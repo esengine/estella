@@ -126,6 +126,17 @@ function collectNodeMeshes(nodes: ImportedNode[], meshFiles: string[], out: Map<
     }
 }
 
+/** Prefer the authored location and fall back to a relocated file beside the model. */
+function findModelDependency(folder: string, file: string): string | undefined {
+    const isFile = (name: string) => {
+        try { return statSync(path.join(folder, name), { throwIfNoEntry: false })?.isFile() ?? false; }
+        catch { return false; }
+    };
+    if (isFile(file)) return file;
+    const leaf = path.posix.basename(file.replace(/\\/g, '/'));
+    return leaf && leaf !== file && isFile(leaf) ? leaf : undefined;
+}
+
 function modelDependencyName(folder: string, uri: string): { name: string; relative: boolean } {
     const relative = isInsideRoot(folder, path.resolve(folder, uri));
     return { name: relative ? uri : path.basename(uri), relative };
@@ -157,9 +168,8 @@ export async function gltfDependenciesCollide(source: string, folder: string): P
     const { gltfExternalPaths } = await import('./gltfImport');
     const origin = path.dirname(source);
     for (const uri of gltfExternalPaths(await readModelHeader(source))) {
-        const leaf = path.basename(uri.replace(/\\/g, '/'));
-        const file = existsSync(path.join(origin, uri)) ? uri : leaf;
-        if (!file || !existsSync(path.join(origin, file))) continue;
+        const file = findModelDependency(origin, uri);
+        if (!file) continue;
         const { name } = modelDependencyName(folder, file);
         const target = path.resolve(folder, name);
         if (existsSync(target) || existsSync(target + META_EXT)) return true;
@@ -246,6 +256,11 @@ function projectUnitsPerMeter(root: string): number {
 export async function importModelFile(opts: ImportModelOptions): Promise<ImportedModel> {
     const { root, projectRoot = root, destDir, absSource } = opts;
     const sourceDir = opts.originDir ?? path.dirname(absSource);
+    const dependencies = new Map<string, string | undefined>();
+    const dependencyFile = (file: string) => {
+        if (!dependencies.has(file)) dependencies.set(file, findModelDependency(sourceDir, file));
+        return dependencies.get(file);
+    };
     const stem = modelStem(absSource);
     const projectRef = (abs: string): string => path.relative(path.resolve(root), abs).split(path.sep).join('/');
     const { scale, lightmapUV, specularMap, lodLevels, lodMinTriangles, maxTriangles, clusterLod, characters, springBones, rootMotion, dynamicGI,
@@ -256,34 +271,12 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
         {
             filename: absSource,
             externalBuffers: (file) => {
-                const abs = path.join(sourceDir, file);
-                return existsSync(abs) ? new Uint8Array(readFileSync(abs)) : null;
+                const found = dependencyFile(file);
+                return found ? new Uint8Array(readFileSync(path.join(sourceDir, found))) : null;
             },
             specularMap,
         },
     );
-
-    // A model exported with the path its artist had on their machine (`E:/props/road/wall.png`) names an image that is not there, and which sits
-    // beside the model in the project it was brought into: the name alone finds it, as a DCC tool's own import does.
-    const beside = new Map<string, string>();
-    for (const [i, uri] of externalFiles.entries()) {
-        if (existsSync(path.join(sourceDir, uri))) continue;
-        const name = uri.split(/[\\/]/).pop() ?? '';
-        if (name === '' || name === uri || !existsSync(path.join(sourceDir, name))) continue;
-        beside.set(uri, name);
-        externalFiles[i] = name;
-    }
-    if (beside.size > 0) {
-        for (const mesh of meshes) {
-            const material = mesh.material as Record<string, unknown> | undefined;
-            if (!material) continue;
-            for (const slot of IMPORTED_MATERIAL_IMAGE_SLOTS) {
-                const image = material[slot] as { external?: boolean; file?: string } | undefined;
-                const found = image?.external && image.file !== undefined ? beside.get(image.file) : undefined;
-                if (image && found !== undefined) image.file = found;
-            }
-        }
-    }
 
     // Before any product is made from the skin: a vertex left on a joint nothing moves would be a sliver in every one.
     warnings.push(...rebindStrayVertices(meshes, nodes, animations.map((a) => a.document)));
@@ -308,7 +301,10 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
 
     const writer = await sourceProductWriter(opts);
     const { absDir, products, sourceUuid } = writer;
-    if (sourceUuid) await placeModelTextures(textures, meshes, externalFiles, absDir, sourceUuid);
+    if (sourceUuid) {
+        const reserved = externalFiles.map(uri => modelDependencyName(absDir, dependencyFile(uri) ?? uri).name);
+        await placeModelTextures(textures, meshes, reserved, absDir, sourceUuid);
+    }
 
     // What each image's sampler asked for, by product name — applied when its `.meta` is first minted and never after: the file's settings are the user's.
     const imageSettings = new Map<string, Record<string, unknown>>(
@@ -325,19 +321,28 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
     // A file already in the project is left where it lies; one from outside comes WITH the model, at the same relative path. That is what
     // keeps the copied .gltf pointing at its own .bin, so re-importing it still works.
     const externalRefs = new Map<string, string>();
+    const registered = new Map<string, string>();
     const external = (uri: string): string => externalRefs.get(uri) ?? uri;
     for (const uri of externalFiles) {
-        const abs = path.join(sourceDir, uri);
-        if (!existsSync(abs)) continue;
+        const file = dependencyFile(uri);
+        if (!file) continue;
+        const abs = path.join(sourceDir, file);
+        const existing = registered.get(abs);
+        if (existing !== undefined) {
+            externalRefs.set(uri, existing);
+            continue;
+        }
         if (isInsideRoot(root, abs)) {
             // Minted only if it has no `.meta` yet: a data map must not arrive as colour.
-            if (await adoptOrphan(abs, imageSettings.get(uri)) === 'adopted') opts.onProduct?.(projectRef(abs), 'registered');
-            externalRefs.set(uri, projectRef(abs));
+            const rel = projectRef(abs);
+            if (await adoptOrphan(abs, imageSettings.get(uri)) === 'adopted') opts.onProduct?.(rel, 'registered');
+            registered.set(abs, rel);
+            externalRefs.set(uri, rel);
             continue;
         }
         // A uri that reaches outside the model's own folder cannot keep its shape in the project: it lands beside the model, and the
         // source's link to it stays broken — said out loud rather than silently rewritten.
-        const { name, relative } = modelDependencyName(absDir, uri);
+        const { name, relative } = modelDependencyName(absDir, file);
         if (!relative) warnings.push(`${uri} came from outside the model's folder; the copy is beside it`);
         const rel = destDir ? `${destDir}/${name}` : name;
         const absDest = resolveInside(absDir, name, 'model directory');
@@ -354,13 +359,14 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
         await adoptOrphan(absDest, imageSettings.get(uri));
         products.push(rel);
         opts.onProduct?.(rel, 'copied');
+        registered.set(abs, rel);
         externalRefs.set(uri, rel);
     }
 
     // A texture the model names whose file is not there is left off the material, and said: a reference that resolves to nothing fails to
     // load every time the model is used, and the material is no better for it (a model exported from a tool that kept its own paths names a
     // `.psd` the project never had).
-    const lost = new Set(externalFiles.filter((uri) => !externalRefs.has(uri) && !existsSync(path.join(sourceDir, uri))));
+    const lost = new Set(externalFiles.filter(uri => !externalRefs.has(uri)));
     if (lost.size > 0) {
         for (const mesh of meshes) {
             const material = mesh.material as Record<string, unknown> | undefined;

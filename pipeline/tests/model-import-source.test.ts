@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { importModelFile } from '../src/assets/importModelFile';
+import { gltfDependenciesCollide, importModelFile } from '../src/assets/importModelFile';
 import { scanAssetDatabase } from '../src/assets/assetDb';
 
 function triangleGltf(): string {
@@ -84,5 +84,29 @@ describe('a model import records where its products came from', () => {
         expect(readFileSync(path.join(dir, 'wall.png'), 'utf8')).toBe(previous);
         writeFileSync(incoming, previous);
         expect((await importModelFile(options)).products).toContain('assets/wall.png');
+    });
+
+    it('uses the same beside-model geometry for preflight, import and reimport', async () => {
+        const root = mkdtempSync(path.join(tmpdir(), 'model-buffer-dest-'));
+        const originDir = mkdtempSync(path.join(tmpdir(), 'model-buffer-origin-'));
+        roots.push(root, originDir);
+        const dir = path.join(root, 'assets');
+        mkdirSync(dir);
+        const doc = JSON.parse(triangleGltf());
+        const bytes = Buffer.from(doc.buffers[0].uri.split(',')[1], 'base64');
+        doc.buffers[0].uri = 'original/shared%20mesh.bin';
+        writeFileSync(path.join(originDir, 'shared mesh.bin'), bytes);
+        const absSource = path.join(dir, 'tri.gltf');
+        const originSource = path.join(originDir, 'tri.gltf');
+        writeFileSync(originSource, JSON.stringify(doc));
+        writeFileSync(absSource, JSON.stringify(doc));
+        const options = { root, absSource, destDir: 'assets' };
+        expect(await gltfDependenciesCollide(originSource, dir)).toBe(false);
+        const imported = await importModelFile({ ...options, originDir });
+        expect(imported.prefab).toBe('assets/tri.esprefab');
+        expect(imported.products).toContain('assets/shared mesh.bin');
+        expect(readFileSync(path.join(dir, 'shared mesh.bin'))).toEqual(bytes);
+        expect(await gltfDependenciesCollide(originSource, dir)).toBe(true);
+        expect((await importModelFile(options)).prefab).toBe(imported.prefab);
     });
 });

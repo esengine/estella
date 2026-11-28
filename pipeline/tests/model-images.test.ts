@@ -69,6 +69,36 @@ describe('preparing a model\'s images', () => {
         expect([...decoded.data.subarray(0, 4)]).toEqual([10, 20, 30, 255]);
     });
 
+    it('converts a DDS beside the model when the authored path is unavailable and prefers an exact match', async () => {
+        const root = mkdtempSync(path.join(tmpdir(), 'model-dds-beside-'));
+        try {
+            const dir = path.join(root, 'assets');
+            const absSource = path.join(dir, 'wall.gltf');
+            mkdirSync(path.join(dir, 'original'), { recursive: true });
+            const doc = JSON.parse(new TextDecoder().decode(plainTriangle()));
+            doc.images = [{ uri: 'original/wall%20paint.dds' }];
+            doc.textures = [{ source: 0 }];
+            doc.materials = [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0 } }];
+            doc.meshes[0].primitives[0].material = 0;
+            writeFileSync(absSource, JSON.stringify(doc));
+            writeFileSync(path.join(dir, 'wall paint.dds'), dds([30, 20, 10, 255]));
+            const run = async (color: number[]) => {
+                const result = await importModelFile({ root, absSource, destDir: 'assets' });
+                expect(result.warnings).not.toContainEqual(expect.stringContaining('could not be read'));
+                const texture = result.products.find(file => file.endsWith('.png'))!;
+                expect(texture).toBeDefined();
+                const prefab = JSON.parse(readFileSync(path.join(root, result.prefab!), 'utf8'));
+                expect(prefab.entities.flatMap((entity: { components: unknown[] }) => entity.components))
+                    .toContainEqual(expect.objectContaining({ type: 'MeshRenderer', data: expect.objectContaining({ texture }) }));
+                expect([...PNG.sync.read(readFileSync(path.join(root, texture))).data.subarray(0, 4)]).toEqual(color);
+                return texture;
+            };
+            const first = await run([10, 20, 30, 255]);
+            writeFileSync(path.join(dir, 'original/wall paint.dds'), dds([60, 50, 40, 255]));
+            expect(await run([40, 50, 60, 255])).toBe(first);
+        } finally { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+    });
+
     it('keeps a converted DDS from taking the name of an authored PNG', () => {
         const result = model({
             baseColorTexture: { file: 'day/paint.dds', external: true },
