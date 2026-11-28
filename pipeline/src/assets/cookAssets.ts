@@ -67,6 +67,7 @@ import {
 import { cookCached } from './cookCache';
 import { cookTexture, loadTextureEncoder, needsLosslessTextureCook, pngDimensions, fillClearTexels, fillsClearTexels, COMPRESSED_TARGETS, type BasisEncoderModule } from './textureCook';
 import { meshTextureRoles } from './textureUsage';
+import { TILE_DOCUMENT, wholeTileImageIds } from './tileImageUsage';
 import { makeStreamTail, type StreamTail } from './streamTail';
 import { matchScriptAssetRefs, scanScriptAssetRefs, unregisteredScriptRefs } from './scriptAssetRefs';
 import { metaTypeFor } from './assetMeta';
@@ -422,7 +423,6 @@ function mapTileDocumentRefs(
 }
 
 const TILED_MAP = /\.(?:tmj|tmx)$/i;
-const TILE_DOCUMENT = /\.(?:tmj|tmx|tsj|estileset)$/i;
 
 function parseTileDocument(text: string, docPath: string): Record<string, unknown> {
   if (TILED_MAP.test(docPath)) return parseTiledMapDocument(text);
@@ -694,16 +694,12 @@ export async function cookAssets(
   // fixed grids or read individual tile images before building their own atlas.
   const included = [...reachable.keys()];
   const terrainImages = new Set<string>();
-  const wholeTileImages = new Set<string>();
   for (const uuid of included) {
-    const asset = byUuid.get(uuid);
-    if (!asset) continue;
-    if (asset.type === 'terrain-tiles') {
+    if (byUuid.get(uuid)?.type === 'terrain-tiles') {
       for (const dep of index.deps[uuid] ?? []) terrainImages.add(dep);
-    } else if (TILE_DOCUMENT.test(asset.path)) {
-      for (const dep of index.deps[uuid] ?? []) if (byUuid.get(dep)?.type === 'texture') wholeTileImages.add(dep);
     }
   }
+  const wholeTileImages = wholeTileImageIds(byUuid, index.deps, included);
   const preservesImage = (uuid: string) => terrainImages.has(uuid) || wholeTileImages.has(uuid);
 
   const absOut = path.isAbsolute(opts.outDir) ? opts.outDir : path.join(root, opts.outDir);
