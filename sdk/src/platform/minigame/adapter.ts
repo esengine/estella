@@ -66,6 +66,7 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
     private openDataResolved_ = false;
     private recorder_: PlatformScreenRecorder | null | undefined;
     private cacheWriteId_ = 0;
+    private readonly subpackageMounts_ = new Map<string, Promise<void>>();
 
     constructor(profile: MiniGameProfile) {
         this.profile_ = profile;
@@ -202,22 +203,28 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         return this.g_.createImage();
     }
 
-    /** Download an on-demand subpackage so its files become readable. */
+    /** Share a platform mount across readers and retry only after a failed attempt. */
     loadSubpackage(name: string): Promise<void> {
-        return new Promise<void>((resolve, reject) => {
-            const load = this.g_.loadSubpackage;
-            if (!load) {
-                resolve();
-                return;
-            }
+        const existing = this.subpackageMounts_.get(name);
+        if (existing) return existing;
+        const load = this.g_.loadSubpackage;
+        if (!load) return Promise.resolve();
+
+        const pending = new Promise<void>((resolve, reject) => {
             load.call(this.g_, {
                 name,
-                success: () => resolve(),
-                fail: (err: unknown) =>
-                    reject(new Error(`loadSubpackage("${name}") failed: ${JSON.stringify(err)}`)),
+                success: resolve,
+                fail: reject,
                 complete: () => {},
             });
+        }).catch((cause: unknown) => {
+            this.subpackageMounts_.delete(name);
+            const error = cause as { errMsg?: string; message?: string } | undefined;
+            const detail = error?.errMsg ?? error?.message ?? (typeof cause === 'string' ? cause : 'host error');
+            throw Object.assign(new Error(`loadSubpackage("${name}") failed: ${detail}`), { cause });
         });
+        this.subpackageMounts_.set(name, pending);
+        return pending;
     }
 
     /** One rewarded ad over the host's RewardedVideoAd; null when this vendor
