@@ -15,12 +15,20 @@ export interface LoadedTilemapTileset {
     rows: number;
     /** Number of IDs reserved by this atlas or image-collection page, when known. */
     tileCount?: number;
+    /** Occupied local IDs on a sparse image-collection page. Dense pages omit it. */
+    imageTileIds?: ReadonlySet<number>;
     /** Full imported atlas dimensions, before any texture streaming. */
     atlasSize?: { width: number; height: number };
     firstId: number;   // global tile-id at which this tileset begins (Tiled firstgid)
     /** Atlas border before the first tile, and gap between tiles (px, Tiled). */
     margin: number;
     spacing: number;
+}
+
+/** Whether a tile ID addresses a tile in a dense range or sparse image collection. */
+export function tiledLocalIdExists(id: number, count?: number, imageTileIds?: ReadonlySet<number>): boolean {
+    return Number.isInteger(id) && id >= 0 && (count === undefined || id < count)
+        && (imageTileIds === undefined || imageTileIds.has(id));
 }
 
 export interface LoadedTilemapSource {

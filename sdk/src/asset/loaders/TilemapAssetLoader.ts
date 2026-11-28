@@ -169,9 +169,11 @@ export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
             }));
             const grid = packCollectionGrid(decodedTiles, mapData.tileWidth, mapData.tileHeight);
             const atlas = await ctx.createOwnedTexture(grid.width, grid.height, grid.pixels, true);
+            const tileCount = page[page.length - 1].id - first + 1;
+            const imageTileIds = new Set(decodedTiles.map(tile => tile.id));
             output.push({
                 textureHandle: atlas.value.handle, columns: grid.columns, rows: grid.rows,
-                tileCount: page[page.length - 1].id - first + 1,
+                tileCount, ...(imageTileIds.size < tileCount ? { imageTileIds } : {}),
                 firstId: ts.firstGid + first, margin: 0, spacing: 0,
                 atlasSize: { width: grid.width, height: grid.height },
             });

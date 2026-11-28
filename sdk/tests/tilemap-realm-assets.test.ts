@@ -316,9 +316,11 @@ describe('a tilemap runtime belongs to one app', () => {
         const map = JSON.parse(COLLECTION_MAP);
         map.tilesets[0].tiles[0].id = 8;
         map.tilesets[0].tiles[1].id = 4095;
+        map.tilesets[0].tiles.push({ ...map.tilesets[0].tiles[0], id: 10 });
         map.layers[0].data = [4096];
         map.layers.push({ type: 'objectgroup', objects: [
             { id: 1, gid: 4096, x: 0, y: 4 }, { id: 2, gid: 6, x: 8, y: 4 },
+            { id: 3, gid: 10, x: 16, y: 4 },
         ] });
         const assets = realm(JSON.stringify(map));
         const engine = await loadWasmModule(), registry = new engine.Registry();

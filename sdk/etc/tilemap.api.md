@@ -143,6 +143,7 @@ tilesets: LoadedTilemapTileset[]
 atlasSize: { width: number; height: number; } | undefined
 columns: number
 firstId: number
+imageTileIds: ReadonlySet<number> | undefined
 margin: number
 rows: number
 spacing: number

@@ -625,6 +625,20 @@ it('ignores Tiled atlas metadata and animation frames outside the declared range
     expect(map.tileProperties?.size).toBe(0);
 });
 
+it('keeps sparse collection metadata only on IDs that still have an image', () => {
+    const map = parseTmjJson({ width: 1, height: 1, tilewidth: 16, tileheight: 16, tilesets: [{
+        firstgid: 5, columns: 0, tilecount: 2,
+        tiles: [
+            { id: 8, image: 'stone.png', animation: [{ tileid: 9, duration: 100 }, { tileid: 10, duration: 200 }] },
+            { id: 9, properties: [{ name: 'collision', value: true }] },
+            { id: 10, image: 'bush.png', properties: [{ name: 'collision', value: true }] },
+        ],
+    }] })!;
+    expect([...map.tileAnimations!]).toEqual([[13, [{ tileId: 15, duration: 200 }]]]);
+    expect(map.collisionTileIds).toEqual([15]);
+    expect([...map.tileProperties!.keys()]).toEqual([15]);
+});
+
 describe('loadTiledMap', () => {
     function createMockWorld(): World {
         let nextId = 1;

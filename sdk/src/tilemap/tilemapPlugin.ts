@@ -10,7 +10,7 @@ import { initTilemapAPI, shutdownTilemapAPI, type TilemapToolkit, Tilemaps } fro
 import { Tilemap } from './components';
 import { registerWorldSceneComponentCodec } from '../scene/scene';
 import { sceneAssetScopeForEntity } from '../scene/sceneManagerResource';
-import type { LoadedTilemapSource, PublishedTilemap, PublishedTileset } from './tilesetCache';
+import { tiledLocalIdExists, type LoadedTilemapSource, type PublishedTilemap, type PublishedTileset } from './tilesetCache';
 import { appRegistryAsset } from '../asset/registryLookup';
 import { atlasCells, resolveTilesetModel } from './tilesetResolve';
 import { tilemapLayerTilesetRefs } from './layerTilesetRefs';
@@ -538,7 +538,7 @@ export class TilemapRuntime {
                                 if (!ts?.textureHandle) continue;
                                 const localId = dec.globalId - ts.firstId;
                                 const { columns: cols, rows, tileCount, margin, spacing, atlasSize } = ts;
-                                if (cols <= 0 || rows <= 0 || localId >= (tileCount ?? cols * rows)) continue;
+                                if (cols <= 0 || rows <= 0 || !tiledLocalIdExists(localId, tileCount ?? cols * rows, ts.imageTileIds)) continue;
                                 const col = localId % cols;
                                 const row = Math.floor(localId / cols);
                                 const { tileWidth, tileHeight } = cached;

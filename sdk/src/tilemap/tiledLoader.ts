@@ -15,6 +15,7 @@ import { CHUNK_SIZE } from './chunkCodec';
 import { tileIdOf, tileFlagsOf, TILE_FLIP_H, TILE_FLIP_V, TILE_FLIP_D } from './tileBits';
 import { log } from '../util/logger';
 import { rebaseDocumentRef, resolveRelativePath, resolveDocumentRef, resolveTiledRef, isLogicalAssetRef, resolveIndexedSiblingRef } from '../asset/documentRef';
+import { tiledLocalIdExists } from './tilesetCache';
 import { mapTilesetImages } from './tiledRefs';
 import { walkTmjLayers, readTiledGids, tiledMapDimensions, tiledLayerStorage, tiledChunkStorage, TILED_GID_MASK, assertTileLayerGid, parseTiledTilesetDocument } from './tiledData';
 
@@ -401,14 +402,15 @@ export function parseTmjJson(json: Record<string, unknown>): TiledMapData | null
         for (const [index, ts] of rawTilesets.entries()) {
             const { firstGid, tileCount, collectionTiles } = tilesets[index];
             // Collections can have sparse IDs greater than the number of images.
-            const limit = !collectionTiles && tileCount > 0 ? tileCount : Infinity;
+            const limit = !collectionTiles && tileCount > 0 ? tileCount : undefined;
+            const imageTileIds = collectionTiles ? new Set(collectionTiles.map(tile => tile.id)) : undefined;
             const tsTw = (ts.tilewidth as number) || tileWidth || 1;
             const tsTh = (ts.tileheight as number) || tileHeight || 1;
             const rawTiles = ts.tiles as Array<Record<string, unknown>> | undefined;
             if (rawTiles) {
                 for (const tile of rawTiles) {
                     const localId = (tile.id as number);
-                    if (!Number.isInteger(localId) || localId < 0 || localId >= limit) continue;
+                    if (!tiledLocalIdExists(localId, limit, imageTileIds)) continue;
                     // Global engine id = tileset-local id + firstGid (matches the
                     // global GIDs stored in the layer). firstgid 1 -> localId + 1.
                     const engineId = localId + firstGid;
@@ -418,7 +420,7 @@ export function parseTmjJson(json: Record<string, unknown>): TiledMapData | null
                         const frames: TiledAnimFrame[] = [];
                         for (const frame of rawAnim) {
                             const id = (frame.tileid as number) ?? 0;
-                            if (!Number.isInteger(id) || id < 0 || id >= limit) continue;
+                            if (!tiledLocalIdExists(id, limit, imageTileIds)) continue;
                             frames.push({ tileId: id + firstGid, duration: (frame.duration as number) ?? 100 });
                         }
                         if (frames.length > 0) tileAnimations.set(engineId, frames);
