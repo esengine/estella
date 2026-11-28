@@ -119,11 +119,11 @@ function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta, ctx: 
     // `removed` records the ROOTS of deleted subtrees; expand the transitive
     // closure over the (re-parented) tree so deleting a parent drops its whole
     // subtree (no orphaned, parent-less entities survive).
-    const removed = removedClosure(entities, delta.removed);
-    const kept = entities.filter((e) => !removed.has(e.prefabEntityId));
+    const removed = delta.removed.length > 0 ? removedClosure(entities, delta.removed) : undefined;
+    const kept = removed ? entities.filter((e) => !removed.has(e.prefabEntityId)) : entities;
 
     const removedIds = new Set<number>();
-    if (removed.size) {
+    if (removed?.size) {
         for (const entity of entities) {
             if (removed.has(entity.prefabEntityId)) removedIds.add(entity.id);
         }
@@ -228,13 +228,21 @@ function removedClosure(
         if (list) list.push(e.prefabEntityId);
         else childrenByAddr.set(parentAddr, [e.prefabEntityId]);
     }
+    return collectRemovedSubtrees(removedRoots, childrenByAddr);
+}
+
+/** Only membership matters. A stack visits each descendant without shifting wide sibling lists. */
+function collectRemovedSubtrees(
+    roots: readonly PrefabEntityId[],
+    childrenOf: ReadonlyMap<PrefabEntityId, readonly PrefabEntityId[]>,
+): Set<PrefabEntityId> {
     const closure = new Set<PrefabEntityId>();
-    const queue = [...removedRoots];
-    while (queue.length > 0) {
-        const cur = queue.shift()!;
+    const pending = [...roots];
+    while (pending.length > 0) {
+        const cur = pending.pop()!;
         if (closure.has(cur)) continue;
         closure.add(cur);
-        for (const child of childrenByAddr.get(cur) ?? []) queue.push(child);
+        for (const child of childrenOf.get(cur) ?? []) pending.push(child);
     }
     return closure;
 }
@@ -420,14 +428,7 @@ export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadP
     if (delta.removed.length > 0) {
         const childrenOf = new Map<PrefabEntityId, PrefabEntityId[]>();
         for (const e of next.entities) childrenOf.set(e.prefabEntityId, e.children);
-        const remove = new Set<PrefabEntityId>();
-        const queue = delta.removed.filter((id) => id !== next.rootEntityId);
-        while (queue.length > 0) {
-            const cur = queue.shift()!;
-            if (remove.has(cur)) continue;
-            remove.add(cur);
-            for (const c of childrenOf.get(cur) ?? []) queue.push(c);
-        }
+        const remove = collectRemovedSubtrees(delta.removed.filter((id) => id !== next.rootEntityId), childrenOf);
         if (remove.size > 0) {
             next = {
                 ...next,

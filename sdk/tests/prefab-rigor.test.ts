@@ -970,13 +970,16 @@ describe('structural deletion', () => {
         };
     }
 
-    it('removing a parent drops its whole subtree; collapse records only the subtree root', () => {
+    it('removes overlapping subtrees in expansion and apply; collapse records only the subtree root', () => {
         const prefab = chainPrefab();
-        const delta: PrefabInstanceDelta = { prefab: '@uuid:chain', overrides: [], added: [], removed: ['mid'] };
+        const delta: PrefabInstanceDelta = { prefab: '@uuid:chain', overrides: [], added: [], removed: ['mid', 'leaf', 'mid'] };
         let nid = 0;
         const { entities } = expandInstance(prefab, delta, () => nid++);
         const ids = entities.map((e) => e.prefabEntityId);
         expect(ids).toEqual(['root']); // mid + its descendant leaf both gone
+        const applied = applyDeltaToSource(prefab, delta);
+        expect(applied.entities.map(e => [e.prefabEntityId, e.children])).toEqual([['root', []]]);
+        expect(prefab.entities[0].children).toEqual(['mid']);
         // Collapse: both mid and leaf are absent from the instance, but only the
         // subtree root `mid` is recorded (leaf's parent is itself removed).
         const back = collapseInstance(prefab, '@uuid:chain', entities);
