@@ -875,6 +875,8 @@ async function loadSceneAssetsAndSpawn(
         let auxiliary: ReturnType<typeof prepareSceneAuxiliaryAssets> | undefined;
         try {
             assertCurrent();
+            // This can fail before the destination downloads assets or retires the active scene.
+            requireUnambiguousSceneHierarchy(data);
             if (assets) {
                 const progress = options?.onProgress;
                 const result = await timed('assets', () => attempt.preloadAssets(() => assets.preloadSceneAssets(data,

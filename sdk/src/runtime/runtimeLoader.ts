@@ -9,7 +9,7 @@ import { SceneOwner } from '../ecs/component';
 import { tilemapLayerTilesetRefs } from '../tilemap/layerTilesetRefs';
 import { SceneEntityBatch } from '../scene/sceneHierarchy';
 import { SceneAssetProgress } from '../scene/sceneAssetProgress';
-import { requireSupportedSceneDocument } from '../scene/sceneFormat';
+import { requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../scene/sceneFormat';
 import { bakesOf } from './bakes';
 import { migrateOwnedSceneData, spawnAndLoadEntities, spawnAndLoadEntitiesJob, revealStagedEntities,
          updateCameraAspectRatio, sceneHasPrefabEntries, expandScenePrefabAssets, type SceneData, type SceneComponentData, type StagedSpawn,
@@ -405,7 +405,7 @@ async function readRuntimeScene(
 
     // A cooked scene keeps prefab refs and overrides. Expand them through the
     // same loader as authoring before discovery walks the resulting entities.
-    const runtimeAssets = ensureRuntimeAssets(app, module, source);
+    let runtimeAssets: AssetsClass | undefined;
     // Resolution writes handles over authored refs. Only a freshly parsed private document can be used in place.
     let sceneData = options.sceneData;
     let copyMs = 0;
@@ -416,7 +416,8 @@ async function readRuntimeScene(
     }
     if (sceneHasPrefabEntries(sceneData)) {
         await turn();
-        sceneData = await timed('prefab', () => expandScenePrefabAssets(sceneData, runtimeAssets, attempt));
+        const assets = runtimeAssets = ensureRuntimeAssets(app, module, source);
+        sceneData = await timed('prefab', () => expandScenePrefabAssets(sceneData, assets, attempt));
         attempt.assertCurrent();
     }
     // A streamed world's cell, as the world remembers it: what was destroyed taken out, what was left set back, before anything
@@ -434,6 +435,8 @@ async function readRuntimeScene(
     if (onPhase) onPhase('migrate', copyMs + performance.now() - migrationBegan);
 
     await turn();
+    // Both a packaged scene switch and a streamed cell prepare before publication.
+    requireUnambiguousSceneHierarchy(sceneData);
     const discoverBegan = onPhase ? performance.now() : 0;
 
     // Eager scene assets (textures / fonts / materials / anim-clips / tilemaps /
@@ -443,7 +446,7 @@ async function readRuntimeScene(
     // that resolve `@uuid:` refs at runtime — e.g. the tilemap plugin — find the
     // SAME resolver the preload keyed the caches with) and persists across scene
     // loads. Spine stays a two-phase load+apply below (skipSpine).
-    const sceneAssets = runtimeAssets;
+    const sceneAssets = runtimeAssets ?? ensureRuntimeAssets(app, module, source);
     // Video source refs resolve through the SAME channel as every other asset
     // (the editor's play realm wires this too) — a cooked build maps the
     // authored logical ref (clip.mp4 / @uuid) to its staged .esv. The staged path

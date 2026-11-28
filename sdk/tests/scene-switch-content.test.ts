@@ -5,12 +5,13 @@ import { App } from '../src/app/app';
 import { EmbeddedBackend } from '../src/asset/Backend';
 import { AssetScope, ownedAssetLease } from '../src/asset/AssetLease';
 import { AssetPlugin, Assets } from '../src/asset/AssetPlugin';
+import { Assets as AssetService } from '../src/asset/Assets';
 import { MeshRenderer, Sprite } from '../src/ecs/component';
 import { defineSystem, Schedule } from '../src/ecs/system';
 import { worldCellDocumentPath } from '../src/residency/report';
-import { initRuntime, loadRuntimeScene } from '../src/runtime/runtimeLoader';
+import { createRuntimeSceneConfig, initRuntime, loadRuntimeScene } from '../src/runtime/runtimeLoader';
 import type { SceneData } from '../src/scene/scene';
-import { SceneLoadCancelled, SceneManager, type SceneManagerState } from '../src/scene/sceneManager';
+import { SceneLoadCancelled, SceneManager, type SceneConfig, type SceneManagerState } from '../src/scene/sceneManager';
 import { sceneManagerPlugin } from '../src/scene/scenePlugin';
 import type { Entity } from '../src/types';
 import { switchTheme } from '../src/ui/behavior/theme-apply';
@@ -109,6 +110,36 @@ it('prepares raw scene assets before a same-name reload retires its live instanc
         expect(scenes.getScene('home')).not.toBe(home);
         expect(loadAssets).toHaveBeenCalledTimes(2); expect(setup).toHaveBeenCalledOnce();
     } finally { gate.resolve(); app.quit(); }
+});
+
+describe.each(['authored', 'packaged', 'streamed'] as const)('%s destination validation', entry => {
+    it.each(['duplicate-id', 'parent-cycle'] as const)('rejects %s before asset preload or scene handoff', async code => {
+        const { app, scenes, assets, stillPlaying } = await game(entry === 'authored' ? '2D' : '3D');
+        const preload = vi.spyOn(AssetService.prototype, 'preloadSceneAssets');
+        const data: SceneData = { ...empty, entities: [
+            { id: 1, name: 'One', parent: null, children: [], components: [] },
+            { id: 2, name: 'Two', parent: null, children: [], components: [] },
+        ] };
+        if (code === 'duplicate-id') data.entities[1].id = 1;
+        else {
+            data.entities[0].parent = 2; data.entities[0].children = [2];
+            data.entities[1].parent = 1; data.entities[1].children = [1];
+        }
+        const config: SceneConfig = entry === 'authored' ? { name: 'next', data } : createRuntimeSceneConfig('next', data, {
+            app, module: null,
+            source: { backend: assets.backend, decodePixels: async () => { throw new Error('unexpected image'); } },
+        }, undefined, entry === 'streamed' ? {} : undefined);
+        scenes.register(config);
+        try {
+            const incoming = entry === 'streamed' ? scenes.loadAdditive('next') : scenes.switchTo('next');
+            config.rush?.();
+            await expect(drive(scenes, incoming)).rejects.toThrow(code);
+            expect(preload).not.toHaveBeenCalled();
+            expect(app.getResource(Assets)).toBe(assets);
+            await stillPlaying();
+            expect(scenes.getScene('next')).toBeNull();
+        } finally { preload.mockRestore(); app.quit(); }
+    });
 });
 
 it('cancels a blocked preparation on unload or re-registration and cannot publish its late result', async () => {
