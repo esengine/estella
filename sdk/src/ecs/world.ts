@@ -255,6 +255,7 @@ export class World {
     /** Allocation order, updated on an explicit reorder. Generation is part of the entity handle. */
     private readonly entities_ = new Map<Entity, number>();
     private nextEntityRank_ = 0;
+    private entityRemovalRevision_ = 0;
     private reservedSpawns_?: { lifetime: symbol; entities: Set<Entity> };
     /** Worlds that only query components keep their cached hits across bare spawns. */
     private tracksPopulation_ = false;
@@ -680,7 +681,7 @@ export class World {
     }
 
     private forgetEntity_(entity: Entity): void {
-        this.entities_.delete(entity);
+        if (this.entities_.delete(entity)) ++this.entityRemovalRevision_;
         this.queries_.markStructuralChange();
         const wasReserved = this.reservedSpawns_?.entities.delete(entity);
         if (!wasReserved && this.tracksPopulation_) this.queries_.markComponentDirty(ENTITY_POPULATION);
@@ -754,6 +755,11 @@ export class World {
      *  despawned one alike — {@link isStale} tells the two apart. */
     valid(entity: Entity): boolean {
         return this.entities_.has(entity);
+    }
+
+    /** @internal Detects removals from SDK membership. Pair with entityLifetime for native resets. */
+    get entityRemovalRevision(): number {
+        return this.entityRemovalRevision_;
     }
 
     /** @internal Cleanup during core disconnect can check just the subtree's destruction reservation. */

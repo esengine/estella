@@ -8,7 +8,7 @@
  * beside the game's, and a module-scoped table is one bundle chunk away from
  * being two tables that never meet.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Entity } from '../src';
 import { App as RuntimeApp } from '../src/app/app';
 import { SceneManagerState } from '../src/scene/sceneManager';
@@ -24,10 +24,14 @@ import {
 type App = Parameters<typeof enableSceneOrigins>[0];
 
 /** The four members the origins table asks of an App. */
-function fakeApp(alive: Set<number>, population = { lifetime: Symbol() }): App {
+function fakeApp(alive: Set<number>, population = { lifetime: Symbol(), removals: 0 }): App {
     const resources = new Map<symbol, unknown>();
     return {
-        world: { valid: (e: Entity) => alive.has(e as unknown as number), get entityLifetime() { return population.lifetime; } },
+        world: {
+            valid: (e: Entity) => alive.has(e as unknown as number),
+            get entityLifetime() { return population.lifetime; },
+            get entityRemovalRevision() { return population.removals; },
+        },
         hasResource: (def: { _id: symbol }) => resources.has(def._id),
         getResource: (def: { _id: symbol }) => resources.get(def._id),
         insertResource: (def: { _id: symbol }, v: unknown) => resources.set(def._id, v),
@@ -61,11 +65,13 @@ describe('scene origins', () => {
 
     it('drops dead rows on the next load rather than growing per restart', () => {
         const alive = new Set([10]);
-        const app = fakeApp(alive);
+        const population = { lifetime: Symbol(), removals: 0 };
+        const app = fakeApp(alive, population);
         enableSceneOrigins(app);
         recordSceneOrigins(app, new Map([[1, ent(10)]]));
 
         alive.delete(10); // the scene unloaded; its entities are gone
+        population.removals++;
         alive.add(20);
         recordSceneOrigins(app, new Map([[1, ent(20)]]));
 
@@ -93,7 +99,7 @@ describe('scene origins', () => {
     });
 
     it('clears a host-supplied map before recording the next population', () => {
-        const population = { lifetime: Symbol() };
+        const population = { lifetime: Symbol(), removals: 0 };
         const app = fakeApp(new Set([10, 11]), population);
         const table = new Map([[ent(10), 5]]);
         app.insertResource(SceneOrigins, table);
@@ -103,6 +109,18 @@ describe('scene origins', () => {
         population.lifetime = Symbol();
         recordSceneOrigins(app, new Map([[7, ent(11)]]));
         expect([...table]).toEqual([[ent(11), 7]]);
+    });
+
+    it('prunes dead caller-supplied IDs on the following batch even without an SDK removal', () => {
+        const app = fakeApp(new Set([10]));
+        enableSceneOrigins(app);
+        const table = app.getResource(SceneOrigins);
+        recordSceneOrigins(app, new Map([[1, ent(10)]]));
+        table.set(ent(11), 2);
+        recordSceneOrigins(app, new Map([[3, ent(12)]]));
+        expect([...table]).toEqual([[ent(10), 1], [ent(12), 3]]);
+        recordSceneOrigins(app, new Map());
+        expect([...table]).toEqual([[ent(10), 1]]);
     });
 });
 
@@ -141,4 +159,28 @@ it.skipIf(!HAS_WASM)('retires authored origins before a replacement registry can
         first.delete();
         next.delete();
     }
+});
+
+it('checks new batches without rescanning live origins and prunes removals after despawn observers run', () => {
+    const app = RuntimeApp.new();
+    const { world } = app;
+    enableSceneOrigins(app);
+    const early = world.spawn(), later = world.spawn();
+    recordSceneOrigins(app, new Map([[15, early]]));
+
+    const valid = vi.spyOn(world, 'valid');
+    try {
+        recordSceneOrigins(app, new Map([[25, later]]));
+        expect(valid).not.toHaveBeenCalledWith(early);
+        expect(sceneOriginOf(app, early)).toBe(15);
+        expect(sceneOriginOf(app, later)).toBe(25);
+    } finally { valid.mockRestore(); }
+
+    const removed = vi.fn((entity: Entity) => sceneOriginOf(app, entity));
+    const unsubscribe = world.onDespawn(removed);
+    try { world.despawn(early); } finally { unsubscribe(); }
+    expect(removed.mock.results[0]?.value).toBe(15);
+    const next = world.spawn();
+    recordSceneOrigins(app, new Map([[35, next]]));
+    expect([...app.getResource(SceneOrigins)]).toEqual([[later, 25], [next, 35]]);
 });

@@ -27,6 +27,7 @@ export const SceneOrigins = defineResource<Map<Entity, number>>(new Map(), 'Scen
 class SceneOriginMap extends Map<Entity, number> {
     readonly #world: World;
     #lifetime: symbol;
+    #prunedAt: number | undefined;
 
     constructor(world: World) {
         super();
@@ -39,6 +40,24 @@ class SceneOriginMap extends Map<Entity, number> {
         if (this.#lifetime !== lifetime) {
             super.clear();
             this.#lifetime = lifetime;
+            this.#prunedAt = undefined;
+        }
+    }
+
+    record(entityMap: ReadonlyMap<number, Entity>): void {
+        this.refresh_();
+        const world = this.#world;
+        const revision = world.entityRemovalRevision;
+        if (this.#prunedAt !== revision) {
+            for (const entity of super.keys()) {
+                if (!world.valid(entity)) super.delete(entity);
+            }
+            this.#prunedAt = Number.isSafeInteger(revision) ? revision : undefined;
+        }
+        for (const [source, entity] of entityMap) {
+            // Keep accepting caller-supplied IDs and prune their dead rows on the next batch.
+            if (this.#prunedAt !== undefined && !world.valid(entity)) this.#prunedAt = undefined;
+            super.set(entity, source);
         }
     }
 
@@ -46,7 +65,11 @@ class SceneOriginMap extends Map<Entity, number> {
     override get(entity: Entity): number | undefined { this.refresh_(); return super.get(entity); }
     override has(entity: Entity): boolean { this.refresh_(); return super.has(entity); }
     override delete(entity: Entity): boolean { this.refresh_(); return super.delete(entity); }
-    override set(entity: Entity, source: number): this { this.refresh_(); return super.set(entity, source); }
+    override set(entity: Entity, source: number): this {
+        this.refresh_();
+        this.#prunedAt = undefined;
+        return super.set(entity, source);
+    }
     override entries() { this.refresh_(); return super.entries(); }
     override keys() { this.refresh_(); return super.keys(); }
     override values() { this.refresh_(); return super.values(); }
@@ -99,6 +122,10 @@ export function sceneOriginsEnabled(app: App): boolean {
 export function recordSceneOrigins(app: App, entityMap: ReadonlyMap<number, Entity>): void {
     const table = originTable(app);
     if (!table) return;
+    if (table instanceof SceneOriginMap) {
+        table.record(entityMap);
+        return;
+    }
     // A scene reloaded on every death would otherwise grow one dead row per
     // entity per restart, forever.
     for (const entity of table.keys()) {

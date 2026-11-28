@@ -16286,6 +16286,7 @@ Generator<number, T, void>
 @internal endIteration: () => void
 @internal ensureTransformsComposed: () => void
 @internal entityLifetime: symbol
+@internal entityRemovalRevision: number
 @internal entitySubsetInStorageOrder: (candidates: readonly Entity[]) => Entity[]
 @internal flushEngineStamps: () => void
 @internal getChangeSequence: () => number
