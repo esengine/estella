@@ -189,22 +189,20 @@ export class NativePlatformAdapter implements PlatformAdapter {
     bindInputEvents(callbacks: InputEventCallbacks): void {
         const pointer = createPrimaryPointer(callbacks);
         const heldKeys = new Set<string>();
-        const heldTouches = new Set<number>();
         const heldButtons = new Set<number>();
-        const cancelInput = (): void => {
+        const cancelInput = (retire = false): void => {
             for (const code of heldKeys) callbacks.onKeyUp(code);
             heldKeys.clear();
-            for (const id of heldTouches) pointer.cancel(id);
-            heldTouches.clear();
+            pointer.cancelAll(retire);
             for (const button of heldButtons) cancelPointer(callbacks, button);
             heldButtons.clear();
             callbacks.onInputCancel?.();
         };
         const listener: NativeInputListener = {
-            onTouchStart: (id, x, y) => { heldTouches.add(id); pointer.start(id, x, y); },
-            onTouchMove: (id, x, y) => { if (heldTouches.has(id)) pointer.move(id, x, y); },
-            onTouchEnd: (id, x, y) => { if (heldTouches.delete(id)) pointer.end(id, x, y); },
-            onTouchCancel: (id) => { if (heldTouches.delete(id)) pointer.cancel(id); },
+            onTouchStart: pointer.start,
+            onTouchMove: pointer.move,
+            onTouchEnd: pointer.end,
+            onTouchCancel: pointer.cancel,
             // Straight through, NOT via createPrimaryPointer: a mouse already is
             // the pointer and carries a button, and routing it through the touch
             // synthesizer would drop every button but the first.
@@ -216,9 +214,9 @@ export class NativePlatformAdapter implements PlatformAdapter {
             onKeyUp: (code) => { if (heldKeys.delete(code)) callbacks.onKeyUp(code); },
         };
         this.inputBinding_.bind(callbacks, scope => {
-            scope.add(cancelInput);
+            scope.add(() => cancelInput(true));
             scope.add(this.bridge_.registerInput(listener));
-            const offHide = this.bridge_.onHide?.(cancelInput);
+            const offHide = this.bridge_.onHide?.(() => cancelInput());
             if (offHide) scope.add(offHide);
         });
     }

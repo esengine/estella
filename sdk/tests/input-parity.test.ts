@@ -60,6 +60,50 @@ describe('input adapter parity (web vs native)', () => {
 
     afterEach(() => { element.remove(); });
 
+    it('drops late movement from a cancelled contact and accepts a new start for that id', () => {
+        const { callbacks, trace } = recorder();
+        const touch = (type: string) => {
+            const event = new Event(type, { cancelable: true });
+            Object.defineProperty(event, 'changedTouches', { value: [{ identifier: 7, clientX: 5, clientY: 8 }] });
+            element.dispatchEvent(event);
+        };
+        webAdapter.bindInputEvents(callbacks, element);
+        try {
+            touch('touchstart');
+            touch('touchcancel');
+            const cancelled = trace.slice();
+            touch('touchmove');
+            touch('touchend');
+            expect(trace).toEqual(cancelled);
+            touch('touchstart');
+            touch('touchmove');
+            expect(trace.slice(cancelled.length).map(line => line.split(' ')[0])).toEqual([
+                'touchStart', 'pointerDown', 'touchMove', 'pointerMove',
+            ]);
+        } finally { webAdapter.unbindInputEvents(callbacks); }
+    });
+
+    it('drops the rest of a touch batch when a raw touch callback unbinds input', () => {
+        const { callbacks, trace } = recorder();
+        const rawStart = callbacks.onTouchStart;
+        callbacks.onTouchStart = (id, x, y) => {
+            rawStart?.(id, x, y);
+            webAdapter.unbindInputEvents(callbacks);
+        };
+        webAdapter.bindInputEvents(callbacks, element);
+        try {
+            const event = new Event('touchstart', { cancelable: true });
+            Object.defineProperty(event, 'changedTouches', {
+                value: [
+                    { identifier: 7, clientX: 5, clientY: 8 },
+                    { identifier: 8, clientX: 9, clientY: 12 },
+                ],
+            });
+            element.dispatchEvent(event);
+            expect(trace).toEqual(['touchStart 7 5,8', 'touchCancel 7']);
+        } finally { webAdapter.unbindInputEvents(callbacks); }
+    });
+
     /**
      * The same logical actions through each adapter's own idiom: DOM events for
      * the web, the host's es_onNative* entry points for native. Both records must

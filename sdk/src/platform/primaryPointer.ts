@@ -17,6 +17,7 @@ export interface PrimaryPointer {
     move(id: number, x: number, y: number): void;
     end(id: number, x?: number, y?: number): void;
     cancel(id: number): void;
+    cancelAll(retire?: boolean): void;
 }
 
 export function cancelPointer(callbacks: InputEventCallbacks, button: number): void {
@@ -25,34 +26,66 @@ export function cancelPointer(callbacks: InputEventCallbacks, button: number): v
 }
 
 export function createPrimaryPointer(callbacks: InputEventCallbacks): PrimaryPointer {
-    let primary: number | null = null;
+    const contacts = new Map<number, symbol>();
+    let primary: symbol | undefined;
+    let cancelling = false;
+    let retired = false;
+
+    const releasePrimary = () => {
+        primary = undefined;
+        cancelPointer(callbacks, 0);
+    };
+    const cancel = (id: number) => {
+        const contact = contacts.get(id);
+        if (contact === undefined) return;
+        contacts.delete(id);
+        callbacks.onTouchCancel?.(id, contact === primary);
+        if (contact === primary) releasePrimary();
+    };
+
     return {
         start(id, x, y) {
+            if (retired || cancelling || contacts.has(id)) return;
+            // Raw callbacks can cancel, rebind, or reuse the same identifier.
+            const contact = Symbol();
+            contacts.set(id, contact);
             callbacks.onTouchStart?.(id, x, y);
-            if (primary === null) {
-                primary = id;
+            if (primary === undefined && contacts.get(id) === contact) {
+                primary = contact;
                 callbacks.onPointerDown(0, x, y);
             }
         },
         move(id, x, y) {
+            const contact = contacts.get(id);
+            if (contact === undefined) return;
             callbacks.onTouchMove?.(id, x, y);
-            if (id === primary) callbacks.onPointerMove(x, y);
+            if (contact === primary && contacts.get(id) === contact) callbacks.onPointerMove(x, y);
         },
         end(id, x, y) {
+            const contact = contacts.get(id);
+            if (contact === undefined) return;
+            contacts.delete(id);
             const positioned = x !== undefined && y !== undefined;
             if (positioned) callbacks.onTouchEnd?.(id, x, y);
             else callbacks.onTouchEnd?.(id);
-            if (id === primary) {
-                primary = null;
+            if (contact === primary) {
+                primary = undefined;
                 if (positioned) callbacks.onPointerUp(0, x, y);
                 else callbacks.onPointerUp(0);
             }
         },
-        cancel(id) {
-            callbacks.onTouchCancel?.(id, id === primary);
-            if (id === primary) {
-                primary = null;
-                cancelPointer(callbacks, 0);
+        cancel,
+        cancelAll(retire = false) {
+            if (retire) retired = true;
+            if (cancelling) return;
+            cancelling = true;
+            try {
+                for (const id of contacts.keys()) cancel(id);
+                // A raw end callback may have removed the primary contact
+                // while its synthesized pointer is still held.
+                if (primary !== undefined) releasePrimary();
+            } finally {
+                cancelling = false;
             }
         },
     };

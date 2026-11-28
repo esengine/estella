@@ -238,7 +238,6 @@ class WebPlatformAdapter implements PlatformAdapter {
 
         const heldKeys = new Set<string>();
         const heldButtons = new Set<number>();
-        const heldTouches = new Set<number>();
         const onKeyDown = (e: Event) => {
             const key = e as KeyboardEvent;
             const target = key.target as HTMLElement | null;
@@ -254,15 +253,15 @@ class WebPlatformAdapter implements PlatformAdapter {
             const code = (e as KeyboardEvent).code;
             if (heldKeys.delete(code)) callbacks.onKeyUp(code);
         };
-        const onBlur = () => {
+        const cancelInput = (retire = false) => {
             for (const code of heldKeys) callbacks.onKeyUp(code);
             heldKeys.clear();
             for (const button of heldButtons) cancelPointer(callbacks, button);
             heldButtons.clear();
-            for (const id of heldTouches) pointer.cancel(id);
-            heldTouches.clear();
+            pointer.cancelAll(retire);
             callbacks.onInputCancel?.();
         };
+        const onBlur = () => cancelInput();
         const onVisibilityChange = () => { if (doc.hidden) onBlur(); };
         const onMouseMove = (e: Event) => {
             const mouse = e as MouseEvent;
@@ -311,18 +310,10 @@ class WebPlatformAdapter implements PlatformAdapter {
                 receive(touch.identifier, (touch.clientX - left) * scaleX, (touch.clientY - top) * scaleY);
             }
         };
-        const beginTouch = (id: number, x: number, y: number) => {
-            heldTouches.add(id);
-            pointer.start(id, x, y);
-        };
-        const endTouch = (id: number, x: number, y: number) => {
-            if (heldTouches.delete(id)) pointer.end(id, x, y);
-        };
         const onTouchCancel = (e: Event) => {
             const te = e as TouchEvent;
             for (let i = 0; i < te.changedTouches.length; i++) {
-                const id = te.changedTouches[i].identifier;
-                if (heldTouches.delete(id)) pointer.cancel(id);
+                pointer.cancel(te.changedTouches[i].identifier);
             }
         };
         const onWheel = (e: Event) => {
@@ -347,7 +338,7 @@ class WebPlatformAdapter implements PlatformAdapter {
         };
 
         this.inputBinding_.bind(callbacks, scope => {
-            scope.add(onBlur);
+            scope.add(() => cancelInput(true));
             this.resetGamepadPoll_(); // A standalone poll may have used the main window.
             scope.add(() => this.resetGamepadPoll_());
             this.gamepadWindow_ = win;
@@ -368,9 +359,9 @@ class WebPlatformAdapter implements PlatformAdapter {
             scope.listen(doc, 'mousemove', onOutsideMouseMove, { capture: true });
             scope.listen(el, 'mousemove', onMouseMove);
             scope.listen(el, 'mousedown', onMouseDown);
-            scope.listen(el, 'touchstart', e => forwardTouches(e, beginTouch), { passive: false });
+            scope.listen(el, 'touchstart', e => forwardTouches(e, pointer.start), { passive: false });
             scope.listen(el, 'touchmove', e => forwardTouches(e, pointer.move), { passive: false });
-            scope.listen(el, 'touchend', e => forwardTouches(e, endTouch), { passive: false });
+            scope.listen(el, 'touchend', e => forwardTouches(e, pointer.end), { passive: false });
             scope.listen(el, 'touchcancel', onTouchCancel);
             scope.listen(el, 'wheel', onWheel);
         });

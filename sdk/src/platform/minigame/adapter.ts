@@ -526,12 +526,10 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         };
 
         const pointer = createPrimaryPointer(callbacks);
-        const heldTouches = new Set<number>();
-        const cancelInput = () => {
+        const cancelInput = (retire = false) => {
             for (const code of heldKeys) callbacks.onKeyUp(code);
             heldKeys.clear();
-            for (const id of heldTouches) pointer.cancel(id);
-            heldTouches.clear();
+            pointer.cancelAll(retire);
             callbacks.onInputCancel?.();
         };
         // A pointer is read in logical pixels and scaled by pixelRatio to reach the
@@ -541,26 +539,25 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
 
         const onTouchStart = (res: MiniGameTouchEvent) => {
             for (const touch of res.changedTouches) {
-                heldTouches.add(touch.identifier);
                 pointer.start(touch.identifier, touch.clientX * toLogical, touch.clientY * toLogical);
             }
         };
         const onTouchMove = (res: MiniGameTouchEvent) => {
             for (const touch of res.changedTouches) {
-                if (heldTouches.has(touch.identifier)) pointer.move(touch.identifier, touch.clientX * toLogical, touch.clientY * toLogical);
+                pointer.move(touch.identifier, touch.clientX * toLogical, touch.clientY * toLogical);
             }
         };
         const onTouchEnd = (res: MiniGameTouchEvent) => {
             for (const touch of res.changedTouches) {
-                if (heldTouches.delete(touch.identifier)) pointer.end(touch.identifier, touch.clientX * toLogical, touch.clientY * toLogical);
+                pointer.end(touch.identifier, touch.clientX * toLogical, touch.clientY * toLogical);
             }
         };
         const onTouchCancel = (res: MiniGameTouchEvent) => {
-            for (const touch of res.changedTouches) if (heldTouches.delete(touch.identifier)) pointer.cancel(touch.identifier);
+            for (const touch of res.changedTouches) pointer.cancel(touch.identifier);
         };
 
         this.inputBinding_.bind(callbacks, scope => {
-            scope.add(cancelInput);
+            scope.add(() => cancelInput(true));
             if (typeof g.onKeyDown === 'function') {
                 scope.add(miniGameEvents.keyDown(g, onKeyDown));
                 scope.add(miniGameEvents.keyUp(g, onKeyUp));
@@ -572,7 +569,7 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
             g.onTouchEnd(onTouchEnd);
             scope.add(() => g.offTouchEnd(onTouchEnd));
             scope.add(miniGameEvents.touchCancel(g, onTouchCancel));
-            scope.add(this.onAppHide(cancelInput));
+            scope.add(this.onAppHide(() => cancelInput()));
         });
     }
 
