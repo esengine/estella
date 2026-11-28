@@ -19,11 +19,11 @@ import type { DecodedChunk } from './chunkCodec';
 import { CHUNK_SIZE } from './chunkCodec';
 import { tileIdOf, tileFlagsOf } from './tileBits';
 import { collisionBoxes, collisionGrid } from './collisionBoxes';
-import { tileCellCenter, type TileGridLayout } from './tileGeometry';
+import { tileCellCenter, type TileGridLayout, type TileGridParams } from './tileGeometry';
 import { tileColliderShape, oneWayNormalWorld } from './tiledLoader';
 import { collider2DOutline, shapeCenter } from '../physics/ColliderShape2D';
 import type { Collider2DShape } from '../physics/ColliderShape2D';
-import type { TilesetModel } from './tilesetResolve';
+import type { ResolvedTileCollision, TilesetModel } from './tilesetResolve';
 
 /**
  * One tile-collision outline in world pixels — the polylines/circles a backend strokes,
@@ -61,13 +61,33 @@ export function tileCollisionOutlines(
     originY: number,
     layout?: TileGridLayout,
 ): TileCollisionPiece[] {
-    const pieces: TileCollisionPiece[] = [];
+    return createTileCollisionOutlineReader(model, tileW, tileH, originX, originY, layout)(chunks);
+}
+
+/** Prepare the collision rules and grid once for repeated chunk previews. Recreate when the model or grid changes. @experimental */
+export function createTileCollisionOutlineReader(
+    model: TilesetModel,
+    tileW: number,
+    tileH: number,
+    originX: number,
+    originY: number,
+    layout?: TileGridLayout,
+): (chunks: readonly DecodedChunk[]) => TileCollisionPiece[] {
     const boxIds = new Set(model.collidableTileIds);
     const shapes = model.tileShapes;
+    const grid = collisionGrid(tileW, tileH, layout);
+    return chunks => outlineChunks(chunks, boxIds, shapes, grid, originX, originY);
+}
+
+function outlineChunks(
+    chunks: readonly DecodedChunk[], boxIds: Set<number>, shapes: ReadonlyMap<number, ResolvedTileCollision>,
+    grid: TileGridParams, originX: number, originY: number,
+): TileCollisionPiece[] {
+    const pieces: TileCollisionPiece[] = [];
     const hasBoxes = boxIds.size > 0;
     const hasShapes = shapes.size > 0;
     if (!hasBoxes && !hasShapes) return pieces;
-    const grid = collisionGrid(tileW, tileH, layout);
+    const { tileWidth: tileW, tileHeight: tileH } = grid;
 
     for (const chunk of chunks) {
         const baseX = chunk.x * CHUNK_SIZE;

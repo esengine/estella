@@ -16,7 +16,7 @@ export {
     type TiledObjectData, type TiledObjectGroupData, type TiledObjectShape,
     type TiledAnimFrame, type TilemapLoadOptions,
 } from './tiledLoader';
-export { tileCollisionOutlines, type TileCollisionPiece } from './tileCollisionOutline';
+export { createTileCollisionOutlineReader, tileCollisionOutlines, type TileCollisionPiece } from './tileCollisionOutline';
 export {
     DestructibleTilemap, createDestructibleTilemap, peeringRetile,
     type DestructibleTilemapOptions, type DestructibleTilemapData, type TileEdit, type TileEditCause, type TileHit,
