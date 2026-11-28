@@ -17,6 +17,7 @@ import { UIWorldAnchor } from '../src/ui/core/world-anchor';
 import { UITabView } from '../src/ui/behavior/tab-view';
 import type { Assets } from '../src/asset/Assets';
 import type { Entity } from '../src/types';
+import { reservePromise } from '../src/util/reservePromise';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 import type { CppRegistry, ESEngineModule } from '../src/wasm';
 
@@ -340,10 +341,68 @@ describe.skipIf(!HAS_WASM)('virtual prefab instances: in a world', () => {
         expect(deferredRecord(w, p)).toBeUndefined(); expect(deferredEntities(w)).toEqual([]);
     });
 
+    it('retires virtual pages when a replacement registry reuses their entity handles', async () => {
+        const prefabs = { page: prefab('page', ['old']), other: prefab('other', ['new']) };
+        const w = new World(), first = new engine.Registry(), second = new engine.Registry();
+        const assets = assetsFor(prefabs);
+        w.connectCpp(first, engine);
+        try {
+            const pages = new UIPages(w, assets);
+            await loadSceneWithAssets(w, sceneOf(entry(2, 'page', [mark()])), { assets });
+            const old = find(w, 'page');
+            expect(pages.registerDeferredAll()).toEqual(['page']);
+            await pages.open('page');
+
+            w.disconnectCpp();
+            w.connectCpp(second, engine);
+            w.spawn();
+            const reused = w.spawn();
+            expect(reused).toBe(old);
+            expect(deferredRecord(w, reused)).toBeUndefined();
+            expect(deferredEntities(w)).toEqual([]);
+            expect(pages.has('page')).toBe(false);
+            await expect(pages.open('page')).rejects.toThrow(/no page/);
+
+            await loadSceneWithAssets(w, sceneOf(entry(2, 'other', [mark()])), { assets });
+            expect(pages.registerDeferredAll()).toEqual(['other']);
+            const current = await pages.open('other');
+            expect(current.find('new')).toBeDefined();
+            expect(current.find('old')).toBeUndefined();
+        } finally { w.disconnectCpp(); first.delete(); second.delete(); }
+    });
+
     it('a page that is not a virtual instance, or has no name, cannot be registered as one', async () => {
         const w = world();
         const pages = new UIPages(w, assetsFor({}));
         const plain = w.spawn(); w.insert(plain, Name, { value: 'plain' });
         expect(pages.registerDeferred(plain)).toBeNull();
+    });
+
+    it('cancels an opening page while its asset is pending across registry replacement', async () => {
+        const asset = prefab('page', ['stale child']);
+        const assets = assetsFor({ page: asset });
+        const data = await assets.loadPrefab('page');
+        const request = reservePromise<typeof data>();
+        const w = new World(), first = new engine.Registry(), second = new engine.Registry();
+        w.connectCpp(first, engine);
+        try {
+            await loadSceneWithAssets(w, sceneOf(entry(2, 'page', [mark()])), { assets });
+            const old = find(w, 'page'), pages = new UIPages(w, assets);
+            const load = vi.spyOn(assets, 'loadPrefab').mockReturnValueOnce(request.promise);
+            expect(pages.registerDeferred(old)).toBe('page');
+            const opening = expect(pages.open('page')).rejects.toThrow(/cancelled/);
+            expect(load).toHaveBeenCalledWith('page');
+
+            w.disconnectCpp();
+            w.connectCpp(second, engine);
+            w.spawn();
+            const reused = w.spawn();
+            expect(reused).toBe(old);
+            await opening;
+            request.resolve(data);
+            await request.promise;
+            expect(w.getAllEntities()).toHaveLength(2);
+            expect(pages.has('page')).toBe(false);
+        } finally { request.resolve(data); w.disconnectCpp(); first.delete(); second.delete(); }
     });
 });

@@ -12,8 +12,16 @@ import type { DeferredRecord } from '../prefab/deferred';
 import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../types';
 
-const records = new WeakMap<World, Map<Entity, DeferredRecord>>();
+const records = new WeakMap<World, { lifetime: symbol; entities: Map<Entity, DeferredRecord> }>();
 const bindings = new WeakMap<DeferredRecord, ReadonlyMap<number, Entity>>();
+
+function recordsFor(world: World, lifetime?: symbol): Map<Entity, DeferredRecord> | undefined {
+    const state = records.get(world);
+    if (!state) return undefined;
+    if (state.lifetime === (lifetime ?? world.entityLifetime)) return state.entities;
+    records.delete(world);
+    return undefined;
+}
 
 /** Resolved in the owning world when its scene loads, before page-local source ids can collide. */
 export function deferredExternalEntities(record: DeferredRecord): ReadonlyMap<number, Entity> | undefined {
@@ -37,8 +45,9 @@ export function expandVirtualRequested(): boolean {
 export function registerDeferredInstances(world: World, list: readonly DeferredRecord[] | undefined,
     entities: ReadonlyMap<number, Entity>, external?: ReadonlyMap<number, Entity>): void {
     if (!list || list.length === 0) return;
-    let own = records.get(world);
-    if (!own) records.set(world, own = new Map());
+    const lifetime = world.entityLifetime;
+    let own = recordsFor(world, lifetime);
+    if (!own) records.set(world, { lifetime, entities: own = new Map() });
     for (const record of list) {
         const entity = entities.get(record.id);
         if (entity === undefined) continue;
@@ -54,7 +63,7 @@ export function registerDeferredInstances(world: World, list: readonly DeferredR
 
 /** What `entity` would be made from, if it is a virtual instance. */
 export function deferredRecord(world: World, entity: Entity): DeferredRecord | undefined {
-    const own = records.get(world);
+    const own = recordsFor(world);
     const record = own?.get(entity);
     if (record === undefined) return undefined;
     if (!world.valid(entity)) { own!.delete(entity); return undefined; }
@@ -63,7 +72,7 @@ export function deferredRecord(world: World, entity: Entity): DeferredRecord | u
 
 /** Every virtual instance of the world, in the order they were registered. */
 export function deferredEntities(world: World): Entity[] {
-    const own = records.get(world);
+    const own = recordsFor(world);
     if (!own) return [];
     const out: Entity[] = [];
     for (const entity of [...own.keys()]) { if (world.valid(entity)) out.push(entity); else own.delete(entity); }

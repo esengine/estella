@@ -27,6 +27,7 @@ import { instantiatePrefabWithBindings } from '../../prefab';
 import type { PrefabData, PrefabOverride } from '../../prefab';
 import type { DeferredRecord } from '../../prefab/deferred';
 import { deferredEntities, deferredRecord } from '../../scene/deferredInstances';
+import { SceneLoadAttempt } from '../../scene/sceneLoadAttempt';
 import type { World } from '../../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../../types';
 
@@ -63,6 +64,7 @@ export interface PageHandle {
 interface PageState {
     def: PageDef;
     deferred?: DeferredRecord;
+    deferredLifetime?: symbol;
     handle: PageHandle | null;
     building: Promise<PageHandle> | null;
     open: boolean;
@@ -74,17 +76,17 @@ export class UIPages {
     private readonly pages_ = new Map<string, PageState>();
     private readonly builtListeners_: Array<(page: PageHandle) => void> = [];
     private readonly prefabs_ = new Map<string, Promise<PrefabData>>();
-    private readonly mounts_ = new Set<Entity>();
+    private readonly mounts_ = new Map<Entity, string>();
 
     constructor(private readonly world_: World, private readonly assets_: Assets) {}
 
     register(id: string, def: PageDef): void {
-        if (this.pages_.has(id)) throw new Error(`UIPages: page "${id}" is already registered`);
+        if (this.has(id)) throw new Error(`UIPages: page "${id}" is already registered`);
         if (def.mount === undefined && def.parent === undefined) throw new Error(`UIPages: page "${id}" needs a mount or a parent`);
         this.pages_.set(id, { def, handle: null, building: null, open: false });
     }
 
-    has(id: string): boolean { return this.pages_.has(id); }
+    has(id: string): boolean { return this.currentState_(id) !== undefined; }
 
     /**
      * Register a virtual instance of the scene (prefab/deferred.ts) as a page named after its root: the root is the mount, and the
@@ -93,17 +95,15 @@ export class UIPages {
      */
     registerDeferred(entity: Entity, onClose: PageDef['onClose'] = 'keep'): string | null {
         const record = deferredRecord(this.world_, entity);
-        if (record === undefined || this.mounts_.has(entity)) return null;
+        const registered = this.mounts_.get(entity);
+        if (record === undefined || (registered !== undefined && this.has(registered))) return null;
         const name = this.world_.has(entity, Name) ? (this.world_.get(entity, Name) as NameData).value : '';
         if (name === '') throw new Error(`UIPages: a virtual instance needs a name to be a page (entity ${entity})`);
-        const previous = this.pages_.get(name)?.def.mount;
-        if (typeof previous === 'number' && this.mounts_.has(previous) && !this.world_.valid(previous)) {
-            this.pages_.delete(name);
-            this.mounts_.delete(previous);
-        }
         this.register(name, { prefab: record.prefab, mount: entity, overrides: record.overrides, onClose });
-        this.state_(name).deferred = record;
-        this.mounts_.add(entity);
+        const state = this.state_(name);
+        state.deferred = record;
+        state.deferredLifetime = this.world_.entityLifetime;
+        this.mounts_.set(entity, name);
         return name;
     }
 
@@ -142,7 +142,9 @@ export class UIPages {
         const state = this.state_(id);
         if (state.handle === null) {
             state.building ??= this.build_(id, state).finally(() => { state.building = null; });
-            state.handle = await state.building;
+            const handle = await state.building;
+            this.assertPageCurrent_(id, state);
+            state.handle = handle;
         }
         if (!state.open || !isEntityActive(this.world_, state.handle.root)) setEntityActive(this.world_, state.handle.root, true);
         state.open = true;
@@ -159,10 +161,26 @@ export class UIPages {
         else if (this.world_.valid(handle.root)) setEntityActive(this.world_, handle.root, false);
     }
 
-    private state_(id: string): PageState {
+    private currentState_(id: string): PageState | undefined {
         const state = this.pages_.get(id);
+        const mount = state?.def.mount;
+        if (state?.deferred && typeof mount === 'number'
+            && (state.deferredLifetime !== this.world_.entityLifetime || !this.world_.valid(mount))) {
+            this.pages_.delete(id);
+            this.mounts_.delete(mount);
+            return undefined;
+        }
+        return state;
+    }
+
+    private state_(id: string): PageState {
+        const state = this.currentState_(id);
         if (!state) throw new Error(`UIPages: no page "${id}"`);
         return state;
+    }
+
+    private assertPageCurrent_(id: string, state: PageState): void {
+        if (this.currentState_(id) !== state) throw new Error(`UIPages: page "${id}" lost its mount`);
     }
 
     private prefab_(ref: string): Promise<PrefabData> {
@@ -177,14 +195,22 @@ export class UIPages {
 
     private async build_(id: string, state: PageState): Promise<PageHandle> {
         const { def } = state;
-        const prefab = await this.prefab_(def.prefab);
         const world = this.world_;
+        const attempt = new SceneLoadAttempt(world, id);
+        const prefab = await attempt.waitForShared(() => this.prefab_(def.prefab));
+        this.assertPageCurrent_(id, state);
         const mount = def.mount === undefined ? undefined : resolve(def.mount);
         const made = await instantiatePrefabWithBindings(world, prefab, {
+            attempt,
             assets: this.assets_,
             overrides: def.overrides,
             parent: def.mount === undefined ? resolve(def.parent!) : undefined,
         }, mount, state.deferred);
+        try {
+            attempt.assertCurrent();
+            this.assertPageCurrent_(id, state);
+        }
+        catch (error) { attempt.discardEntities(); throw error; }
         let root = made.root;
         if (mount !== undefined) {
             // The prefab came up as a root of its own. Its children move under the mount, in order, and the empty root goes.
