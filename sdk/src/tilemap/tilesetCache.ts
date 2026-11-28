@@ -11,8 +11,10 @@ export type LoadedTilemapChunk = TiledChunkData;
 export interface LoadedTilemapTileset {
     textureHandle: number;
     columns: number;
-    /** Declared tile rows (= ceil(tileCount / columns)). */
+    /** Rows occupied by the declared tiles or inferred from the atlas. */
     rows: number;
+    /** Number of IDs reserved by this atlas or image-collection page, when known. */
+    tileCount?: number;
     /** Full imported atlas dimensions, before any texture streaming. */
     atlasSize?: { width: number; height: number };
     firstId: number;   // global tile-id at which this tileset begins (Tiled firstgid)

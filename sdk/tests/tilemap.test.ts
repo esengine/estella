@@ -263,7 +263,7 @@ describe('image-collection tilesets fold into a grid atlas', () => {
         const era = await loader.registry.prepare('maps/level.tmj', ctx);
         expect(uploads).toEqual([{ width: 4, height: 2 }]); // ONE folded 2x1 page
         const src = (era.published as { source: LoadedTilemapSource }).source;
-        expect(src.tilesets[0]).toEqual({ textureHandle: 77, columns: 2, rows: 1, firstId: 5, margin: 0, spacing: 0,
+        expect(src.tilesets[0]).toEqual({ textureHandle: 77, columns: 2, rows: 1, firstId: 5, tileCount: 2, margin: 0, spacing: 0,
             atlasSize: { width: 4, height: 2 } });
     });
 
@@ -612,6 +612,19 @@ describe('TilemapAPI', () => {
     });
 });
 
+it('ignores Tiled atlas metadata and animation frames outside the declared range', () => {
+    const map = parseTmjJson({ width: 1, height: 1, tilewidth: 16, tileheight: 16, tilesets: [{
+        firstgid: 5, image: 'atlas.png', columns: 4, tilecount: 2,
+        tiles: [
+            { id: 0, animation: [{ tileid: 1, duration: 100 }, { tileid: 2, duration: 200 }] },
+            { id: 2, properties: [{ name: 'collision', value: true }] },
+        ],
+    }] })!;
+    expect([...map.tileAnimations!]).toEqual([[5, [{ tileId: 6, duration: 100 }]]]);
+    expect(map.collisionTileIds).toEqual([]);
+    expect(map.tileProperties?.size).toBe(0);
+});
+
 describe('loadTiledMap', () => {
     function createMockWorld(): World {
         let nextId = 1;
@@ -709,7 +722,27 @@ describe('loadTiledMap', () => {
         try {
             const [entity] = loadTiledMap(world, map, new Map([['first.png', 42], ['last.png', 84]]));
             expect(setTilesets).toHaveBeenCalledWith(entity, 8, 3);
-            expect(setTilesets).toHaveReturnedWith([1, 42, 4, 2, 3, 0, 5, 0, 2, 0, 0, 0, 10, 84, 3, 1, 5, 0]);
+            expect(setTilesets).toHaveReturnedWith([0x40001, 42, 4, 2, 3, 0, 0x40005, 0, 2, 0, 0, 0, 0x6000a, 84, 3, 1, 5, 0]);
+        } finally {
+            shutdownTilemapAPI(world);
+        }
+    });
+
+    it('installs the declared range for a single unpadded Tiled atlas', () => {
+        const world = createMockWorld();
+        const map = parseTmjJson({ width: 2, height: 1, tilewidth: 16, tileheight: 16,
+            layers: [{ type: 'tilelayer', data: [2, 3] }],
+            tilesets: [{ firstgid: 1, image: 'atlas.png', columns: 4, tilecount: 2 }],
+        })!;
+        const heap = new Uint8Array(64);
+        const setTilesets = vi.fn((_entity: number, ptr: number, count: number) =>
+            [...new Uint32Array(heap.buffer, ptr, count * 6)]);
+        initTilemapAPI({ HEAPU8: heap, _malloc: () => 8, _free: vi.fn(),
+            tilemap_initLayer: vi.fn(), tilemap_setTiles: vi.fn(), tilemap_setTilesets: setTilesets,
+            tilemap_setOriginEntity: vi.fn(), tilemap_setGridType: vi.fn(), tilemap_setHexParams: vi.fn() }, world, world);
+        try {
+            loadTiledMap(world, map, new Map([['atlas.png', 42]]));
+            expect(setTilesets).toHaveReturnedWith([0x80020001, 42, 4, 0, 0, 0]);
         } finally {
             shutdownTilemapAPI(world);
         }

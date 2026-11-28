@@ -280,7 +280,7 @@ export function parseTmjJson(json: Record<string, unknown>): TiledMapData | null
                 tileWidth: (ts.tilewidth as number) ?? tileWidth,
                 tileHeight: (ts.tileheight as number) ?? tileHeight,
                 columns: (ts.columns as number) ?? 1,
-                tileCount: (ts.tilecount as number) ?? 0,
+                tileCount: Number.isInteger(ts.tilecount) && (ts.tilecount as number) > 0 ? ts.tilecount as number : 0,
                 margin: (ts.margin as number) ?? 0,
                 spacing: (ts.spacing as number) ?? 0,
                 ...(collectionTiles?.length ? { collectionTiles } : {}),
@@ -398,25 +398,30 @@ export function parseTmjJson(json: Record<string, unknown>): TiledMapData | null
     const tileShapes = new Map<number, ResolvedTileCollision>();
 
     if (rawTilesets) {
-        for (const ts of rawTilesets) {
-            const firstGid = (ts.firstgid as number) ?? 1;
+        for (const [index, ts] of rawTilesets.entries()) {
+            const { firstGid, tileCount, collectionTiles } = tilesets[index];
+            // Collections can have sparse IDs greater than the number of images.
+            const limit = !collectionTiles && tileCount > 0 ? tileCount : Infinity;
             const tsTw = (ts.tilewidth as number) || tileWidth || 1;
             const tsTh = (ts.tileheight as number) || tileHeight || 1;
             const rawTiles = ts.tiles as Array<Record<string, unknown>> | undefined;
             if (rawTiles) {
                 for (const tile of rawTiles) {
                     const localId = (tile.id as number);
+                    if (!Number.isInteger(localId) || localId < 0 || localId >= limit) continue;
                     // Global engine id = tileset-local id + firstGid (matches the
                     // global GIDs stored in the layer). firstgid 1 -> localId + 1.
                     const engineId = localId + firstGid;
 
                     const rawAnim = tile.animation as Array<Record<string, unknown>> | undefined;
                     if (rawAnim && rawAnim.length > 0) {
-                        const frames: TiledAnimFrame[] = rawAnim.map(f => ({
-                            tileId: ((f.tileid as number) ?? 0) + firstGid,
-                            duration: (f.duration as number) ?? 100,
-                        }));
-                        tileAnimations.set(engineId, frames);
+                        const frames: TiledAnimFrame[] = [];
+                        for (const frame of rawAnim) {
+                            const id = (frame.tileid as number) ?? 0;
+                            if (!Number.isInteger(id) || id < 0 || id >= limit) continue;
+                            frames.push({ tileId: id + firstGid, duration: (frame.duration as number) ?? 100 });
+                        }
+                        if (frames.length > 0) tileAnimations.set(engineId, frames);
                     }
 
                     const tileProps = tile.properties as Array<Record<string, unknown>> | undefined;
@@ -1243,16 +1248,19 @@ export function loadTiledMap(
     const toolkit = tilemapsForWorld(world);
     const entities: Entity[] = [];
     const firstTileset = mapData.tilesets[0];
+    const useLayerAtlas = mapData.tilesets.length === 1 && firstTileset.firstGid === 1 && !firstTileset.margin && !firstTileset.spacing;
     const layout = tiledGridLayout(mapData);
     const animatedLayers = tiledAnimationLayers(world);
     const slots = mapData.tilesets.map(ts => ({
         firstId: ts.firstGid, textureHandle: textureHandles.get(ts.image) ?? 0,
         columns: ts.columns, margin: ts.margin, spacing: ts.spacing,
+        tileCount: ts.collectionTiles ? undefined : ts.tileCount,
+        useLayerAtlas,
     }));
-    // Keep simple direct imports editable through the layer's single-atlas fields.
-    // Other imports need the full range table, including ranges whose texture is missing.
+    // A single atlas with an implicit range can use the editable layer fields.
+    // Known counts need the range table even when the map references only one image.
     const useTable = slots.length > 1 || (firstTileset &&
-        (firstTileset.firstGid !== 1 || firstTileset.margin || firstTileset.spacing));
+        (firstTileset.firstGid !== 1 || firstTileset.margin || firstTileset.spacing || (slots[0].tileCount ?? 0) > 0));
 
     let layerIndex = 0;
     for (const layer of mapData.layers) {

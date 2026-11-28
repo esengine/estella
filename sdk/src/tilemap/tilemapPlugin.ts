@@ -537,8 +537,8 @@ export class TilemapRuntime {
                                 }
                                 if (!ts?.textureHandle) continue;
                                 const localId = dec.globalId - ts.firstId;
-                                const { columns: cols, rows, margin, spacing, atlasSize } = ts;
-                                if (cols <= 0 || rows <= 0 || localId >= cols * rows) continue;
+                                const { columns: cols, rows, tileCount, margin, spacing, atlasSize } = ts;
+                                if (cols <= 0 || rows <= 0 || localId >= (tileCount ?? cols * rows)) continue;
                                 const col = localId % cols;
                                 const row = Math.floor(localId / cols);
                                 const { tileWidth, tileHeight } = cached;

@@ -92,7 +92,7 @@ export function shutdownTilemapAPI(owner?: object): void {
 
 /**
  * u32s per slot in the `tilemap_setTilesets` buffer, in the order
- * [firstId | tileCount << 16, textureHandle, columns, margin, spacing, extrude].
+ * [firstId | tileCount << 16 | useLayerAtlas << 31, textureHandle, columns, margin, spacing, extrude].
  * A zero count keeps the original range inference. Two files unpack
  * it and no generator spans them, so the number is named on both sides —
  * `TilemapBindings.cpp` is the other half.
@@ -153,6 +153,8 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
     setTilesets(entity: number, slots: {
         firstId: number; textureHandle: number; columns: number;
         margin?: number; spacing?: number; extrude?: number; tileCount?: number;
+        /** Use the live layer texture and columns for a single-slot table. */
+        useLayerAtlas?: boolean;
     }[]): void {
         const m = moduleOf();
         if (!m) return;
@@ -164,7 +166,7 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
         for (const [i, slot] of encodable.entries()) {
             const count = slot.tileCount ?? 0;
             const encodableCount = Number.isInteger(count) && count > 0 ? Math.min(count, TILE_ID_MASK - slot.firstId + 1) : 0;
-            packed[i * STRIDE] = slot.firstId | (encodableCount << 16);
+            packed[i * STRIDE] = slot.firstId | (encodableCount << 16) | (slot.useLayerAtlas ? 0x80000000 : 0);
             packed[i * STRIDE + 1] = slot.textureHandle;
             packed[i * STRIDE + 2] = slot.columns;
             packed[i * STRIDE + 3] = slot.margin ?? 0;

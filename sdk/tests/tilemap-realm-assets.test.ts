@@ -120,7 +120,7 @@ describe('a tilemap era owns the textures it resolved', () => {
 
     it('publishes and holds every Tiled atlas at its imported size while meshes share the same handles', async () => {
         const map = JSON.parse(GRID_MAP);
-        map.tilesets.push({ ...map.tilesets[0], firstgid: 5, image: '../tiles/second.png' });
+        map.tilesets.push({ ...map.tilesets[0], firstgid: 5, image: '../tiles/second.png', tilecount: undefined });
         const assets = realm(JSON.stringify(map));
         assets.setTextureStreamingStart(64);
         assets.getTextureLoader().setPixelDecoder(async (_path, _flip, edge) => {
@@ -136,6 +136,7 @@ describe('a tilemap era owns the textures it resolved', () => {
             const mapLease = await assets.acquireTyped('tilemap', 'maps/level.tmj');
             const { source } = assets.resolveRegistryAsset<PublishedTilemap>('tilemap', 'maps/level.tmj')!;
             expect(source.tilesets.map(slot => slot.textureHandle)).toEqual(meshes.map(mesh => mesh.value.handle));
+            expect(source.tilesets.map(({ rows, tileCount }) => [rows, tileCount])).toEqual([[2, 4], [32, undefined]]);
             expect(meshes.map(mesh => mesh.value.width)).toEqual([512, 512]);
             const second = meshes[1].value;
             expect(await assets.resizeTexture(second.handle, 64)).toBeNull();
@@ -357,11 +358,13 @@ describe('a tilemap runtime belongs to one app', () => {
         const { TilemapPlugin } = await import('../src/tilemap/tilemapPlugin');
         const map = JSON.parse(GRID_MAP);
         map.tilesets.push({ ...map.tilesets[0], firstgid: 5, image: '../tiles/props.png', margin: 2, spacing: 1 });
+        map.tilesets.push({ ...map.tilesets[1], firstgid: 10, tilecount: 3 });
         map.layers = [{ type: 'group', offsetx: 12, offsety: 5, opacity: 0.5, tintcolor: '#80ff8040', layers: [
             map.layers[0],
             { type: 'objectgroup', objects: [
                 { id: 1, gid: 0x90000008, x: 4, y: 9, width: 4, height: 4 },
                 { id: 3, gid: 9, x: 12, y: 9, width: 4, height: 4 },
+                { id: 4, gid: 13, x: 16, y: 9, width: 4, height: 4 },
             ] },
             { type: 'group', visible: false, layers: [{ type: 'objectgroup', objects: [{ id: 2, point: true }] }] },
         ] }];

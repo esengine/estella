@@ -7,6 +7,7 @@ import {
     type TiledCollectionTile, type TiledMapData, type TiledTilesetData,
 } from '../../tilemap/tiledLoader';
 import type { LoadedTilemapTileset, PublishedTilemap } from '../../tilemap/tilesetCache';
+import { atlasCells } from '../../tilemap/tilesetResolve';
 import { log } from '../../util/logger';
 import { parseTiledMapDocument } from '../../tilemap/tiledData';
 
@@ -93,10 +94,13 @@ export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
                     + '(collision still generates). Check that the image exists at that '
                     + 'path and is imported into the project.', e);
             }
-            const rows = ts.columns > 0 ? Math.max(1, Math.ceil(ts.tileCount / ts.columns)) : 1;
+            const tileCount = ts.tileCount > 0 ? ts.tileCount : undefined;
+            const margin = ts.margin ?? 0, spacing = ts.spacing ?? 0;
+            const rows = tileCount !== undefined && ts.columns > 0 ? Math.ceil(tileCount / ts.columns)
+                : atlasSize ? atlasCells(atlasSize.height, margin, mapData.tileHeight, spacing) : 1;
             tilesets.push({
                 textureHandle, columns: ts.columns, rows, firstId: ts.firstGid,
-                margin: ts.margin ?? 0, spacing: ts.spacing ?? 0, atlasSize,
+                ...(tileCount !== undefined ? { tileCount } : {}), margin, spacing, atlasSize,
             });
         }
 
@@ -167,6 +171,7 @@ export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
             const atlas = await ctx.createOwnedTexture(grid.width, grid.height, grid.pixels, true);
             output.push({
                 textureHandle: atlas.value.handle, columns: grid.columns, rows: grid.rows,
+                tileCount: page[page.length - 1].id - first + 1,
                 firstId: ts.firstGid + first, margin: 0, spacing: 0,
                 atlasSize: { width: grid.width, height: grid.height },
             });

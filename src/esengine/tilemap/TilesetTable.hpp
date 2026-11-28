@@ -28,6 +28,7 @@ struct TilesetSlot {
     // texel and stretch the tile instead.
     uint32_t extrude = 0;
     uint16_t tile_count = 0;      // 0 = range inferred from the next slot and atlas grid
+    bool use_layer_atlas = false; // single slot takes its texture and columns from the live layer
     bool operator==(const TilesetSlot&) const = default;
 };
 

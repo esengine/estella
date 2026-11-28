@@ -34,10 +34,12 @@ TEST_CASE("tilemap binding accepts bounded slots and the original unbounded form
     const auto layer = registry.create();
     auto map = activeCtx().require<TilemapWorlds>().select(registry);
     map->initLayer(layer, 8, 8, 16, 16);
-    const u32 packed[] = { (2u << 16) | 1u, 42, 4, 0, 0, 0, 5, 84, 4, 0, 0, 0 };
+    const u32 packed[] = { 0x80020001u, 42, 4, 0, 0, 0, 5, 84, 4, 0, 0, 0 };
     tilemap_setTilesetsInWorld(registry, layer.raw, reinterpret_cast<uintptr_t>(packed), 2);
     const auto& slots = map->getLayerData(layer)->tilesets;
     REQUIRE(slots.size() == 2);
+    CHECK(slots[0].use_layer_atlas);
+    CHECK_FALSE(slots[1].use_layer_atlas);
     CHECK(resolveTilesetSlot(slots, 2) == 0);
     CHECK(resolveTilesetSlot(slots, 3) == -1);
     CHECK(resolveTilesetSlot(slots, 5) == 1);

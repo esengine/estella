@@ -274,12 +274,15 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
         // The layer's tileset slot list: the multi-tileset table when present
         // (Tiled imports), else a single slot from the painted/synthetic tileset.
         const std::vector<tilemap::TilesetSlot>* slotsPtr;
-        if (!layer.tilesets.empty()) {
+        const bool useLayerAtlas = layer.tilesets.size() == 1 && layer.tilesets.front().use_layer_atlas;
+        if (!layer.tilesets.empty() && !useLayerAtlas) {
             slotsPtr = &layer.tilesets;
         } else {
             if (!singleTileset.isValid() || singleColumns == 0) continue;
-            single_slot_scratch_.clear();
-            single_slot_scratch_.push_back(tilemap::TilesetSlot{ 1, singleTileset.id(), singleColumns });
+            auto slot = useLayerAtlas ? layer.tilesets.front() : tilemap::TilesetSlot{};
+            slot.texture_handle = singleTileset.id();
+            slot.columns = singleColumns;
+            single_slot_scratch_.assign(1, slot);
             slotsPtr = &single_slot_scratch_;
         }
         const std::vector<tilemap::TilesetSlot>& slots = *slotsPtr;

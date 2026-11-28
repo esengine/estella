@@ -435,6 +435,20 @@ TEST_CASE("tilemaps: IDs outside a known tileset range do not draw spare atlas c
     frame();
     REQUIRE(h.list.commandCount() == 1);
     CHECK(h.list.command(0).index_count == 12);
+
+    // A direct single-atlas import retains both the bound and live atlas edits.
+    auto& layer = registry.get<ecs::TilemapLayer>(entity);
+    layer.tileset = texture;
+    layer.tilesetColumns = 4;
+    slot.tile_count = 2;
+    slot.use_layer_atlas = true;
+    system.setTilesets(entity, {slot});
+    frame();
+    REQUIRE(h.list.commandCount() == 1);
+    CHECK(h.list.command(0).index_count == 6);
+    layer.tileset = {};
+    frame();
+    CHECK(h.list.commandCount() == 0);
     resources.shutdown();
 }
 

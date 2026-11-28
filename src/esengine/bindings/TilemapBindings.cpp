@@ -84,7 +84,7 @@ void setTiles(tilemap::TilemapSystem& map, u32 entity, uintptr_t tilesPtr, u32 c
 }
 
 // Multi-tileset table: `count` slots, each SLOT_STRIDE packed u32
-// [first_id | tile_count << 16, textureHandle, columns, margin, spacing, extrude].
+// [first_id | tile_count << 16 | use_layer_atlas << 31, textureHandle, columns, margin, spacing, extrude].
 // Empty table reverts the layer to its single tileset.
 void setTilesets(tilemap::TilemapSystem& map, u32 entity, uintptr_t dataPtr, u32 count) {
     // The SDK's TILESET_SLOT_STRIDE. No generator spans this boundary, so the
@@ -102,7 +102,8 @@ void setTilesets(tilemap::TilemapSystem& map, u32 entity, uintptr_t dataPtr, u32
         tilemap::TilesetSlot slot;
         const u32 range = d[i * SLOT_STRIDE + 0];
         slot.first_id = static_cast<u16>(range);
-        slot.tile_count = static_cast<u16>(range >> 16);
+        slot.tile_count = static_cast<u16>((range >> 16) & tilemap::TILE_ID_MASK);
+        slot.use_layer_atlas = (range & 0x80000000u) != 0;
         slot.texture_handle = d[i * SLOT_STRIDE + 1];
         slot.columns = d[i * SLOT_STRIDE + 2];
         slot.margin = d[i * SLOT_STRIDE + 3];
