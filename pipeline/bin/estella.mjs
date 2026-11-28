@@ -745,21 +745,6 @@ function findProjectRoot(from) {
   return null;
 }
 
-/** The project's raw settings file, for the fields read before the parser runs. */
-function projectSettings(projectDir) {
-  for (const name of PROJECT_FILES) {
-    const file = path.join(projectDir, name);
-    if (existsSync(file)) {
-      try {
-        return JSON.parse(readFileSync(file, 'utf8'));
-      } catch {
-        return {};
-      }
-    }
-  }
-  return {};
-}
-
 /**
  * The engine runtime for this target. The build tree is preferred over the copy
  * synced into the editor's public/, so a machine that built the engine and never
@@ -1023,19 +1008,37 @@ if (opts.platform === 'server') {
   process.exit(0);
 }
 
-const project = projectSettings(opts.projectDir);
+const { mod: fmt, cleanup: cleanupFmt } = await loadPipeline(
+  path.join(PIPELINE, 'src', 'project', 'index.ts'), 'projectFormat.mjs');
+const manifestFile = PROJECT_FILES.find((name) => existsSync(path.join(opts.projectDir, name))) ?? fmt.PROJECT_MANIFEST_FILE;
+let manifest;
+try {
+  const project = await fmt.readManifestWithDiagnostics(opts.projectDir, manifestFile);
+  manifest = project.manifest;
+  for (const { key, under } of project.ignoredKeys) {
+    console.warn(under
+      ? `  ! ${manifestFile}: "${key}" belongs under "${under}" — ignored where it is`
+      : `  ! ${manifestFile}: "${key}" is not a project setting — ignored`);
+  }
+} catch (error) {
+  console.error(`Cannot read ${manifestFile}: ${error.message}`);
+  cleanupFmt();
+  process.exit(2);
+}
+
 // A profile names its target, so `--profile` alone is enough; the parser that
 // applies it refuses one that disagrees with an explicit --platform.
-const platform = opts.platform ?? project.packaging?.profiles?.[opts.profile]?.platform ?? 'web';
+const platform = opts.platform ? fmt.normalizePlatform(opts.platform)
+  : manifest.packaging?.profiles?.[opts.profile]?.platform ?? 'web';
 
-const entryScene = opts.scene ?? project.defaultScene ?? (
-  firstExisting([
-    path.join(opts.projectDir, 'assets', 'scenes', 'main.esscene'),
-    path.join(opts.projectDir, 'scenes', 'main.esscene'),
-  ])?.slice(opts.projectDir.length + 1).replace(/\\/g, '/')
-);
+const entryScene = opts.scene ?? manifest.defaultScene ?? [
+  path.posix.join(fmt.resolveLayout(manifest).scenes, 'main.esscene'),
+  'assets/scenes/main.esscene',
+  'scenes/main.esscene',
+].find((file) => existsSync(path.join(opts.projectDir, file)));
 if (!entryScene) {
   console.error(`No entry scene found in ${opts.projectDir} (pass --scene <project-relative path>).`);
+  cleanupFmt();
   process.exit(2);
 }
 
@@ -1058,36 +1061,20 @@ const desktopTemplates = platform !== 'desktop' ? [] : (opts.template
     return dir ? [{ os, dir }] : [];
   }));
 
-const { mod: fmt, cleanup: cleanupFmt } = await loadPipeline(
-  path.join(PIPELINE, 'src', 'project', 'index.ts'), 'projectFormat.mjs');
-const { parseManifest, ignoredManifestKeys } = fmt;
-// PARSED, not read by hand: the parser normalizes legacy platform ids and drops
-// values that could not be judged against. A setting read straight off the JSON
-// here is a second answer to what a project means.
-const manifest = parseManifest(project);
-for (const { key, under } of ignoredManifestKeys(project)) {
-  console.warn(under
-    ? `  ! project.esproject: "${key}" belongs under "${under}" — ignored where it is`
-    : `  ! project.esproject: "${key}" is not a project setting — ignored`);
-}
-
 // A project that has Luban or Protobuf switched on is packaged from generated files that are up to date, or not at
 // all. One that has them off is not touched, and nothing is looked for or downloaded.
-if (project.tools?.luban?.enabled === true || project.tools?.protobuf?.enabled === true) {
+if (manifest.tools?.luban?.enabled === true || manifest.tools?.protobuf?.enabled === true) {
   const { mod: toolsCli, cleanup: cleanupTools } = await loadPipeline(path.join(PIPELINE, 'src', 'tools', 'toolsCli.ts'), 'toolsCli.mjs');
+  let stop;
   try {
-    const stop = await toolsCli.prepareProjectTools(opts.projectDir);
-    if (stop) {
-      console.error(stop);
-      process.exit(1);
-    }
+    stop = await toolsCli.prepareProjectTools(opts.projectDir);
   } finally { cleanupTools(); }
+  if (stop) {
+    console.error(stop);
+    cleanupFmt();
+    process.exit(1);
+  }
 }
-
-const { mod: exporter, cleanup: cleanupExport } = await loadPipeline(
-  path.join(PIPELINE, 'src', 'export', 'exportGame.ts'), 'exportGame.mjs');
-const { mod: projectOpts, cleanup: cleanupProjectOpts } = await loadPipeline(
-  path.join(PIPELINE, 'src', 'export', 'projectExportOptions.ts'), 'projectExportOptions.mjs');
 
 // A platform the project defines in .esengine/platforms/, loaded the way the
 // build dialog loads it, so a headless package is the one the dialog makes.
@@ -1104,9 +1091,15 @@ if (!fmt.BUILTIN_PLATFORMS.includes(platform)) {
   if (!projectPlatform) {
     console.error(`Unknown platform "${platform}": not a built-in (${fmt.BUILTIN_PLATFORMS.join(', ')}),`
       + ` and ${opts.projectDir} defines none by that id in .esengine/platforms/.`);
+    cleanupFmt();
     process.exit(2);
   }
 }
+
+const { mod: exporter, cleanup: cleanupExport } = await loadPipeline(
+  path.join(PIPELINE, 'src', 'export', 'exportGame.ts'), 'exportGame.mjs');
+const { mod: projectOpts, cleanup: cleanupProjectOpts } = await loadPipeline(
+  path.join(PIPELINE, 'src', 'export', 'projectExportOptions.ts'), 'projectExportOptions.mjs');
 
 let code = 1;
 try {

@@ -31,10 +31,10 @@ export async function readTextInRoot(abs: string): Promise<string> {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
-async function readManifestJson(root: string): Promise<unknown> {
-  const manifestPath = path.join(root, PROJECT_MANIFEST_FILE);
+async function readManifestJson(root: string, filename = PROJECT_MANIFEST_FILE): Promise<unknown> {
+  const manifestPath = path.join(root, filename);
   if (!existsSync(manifestPath)) {
-    throw new Error(`not an Estella project (missing ${PROJECT_MANIFEST_FILE}): ${root}`);
+    throw new Error(`not an Estella project (missing ${filename}): ${root}`);
   }
   return JSON.parse(await readTextInRoot(manifestPath));
 }
@@ -44,11 +44,15 @@ export async function readManifest(root: string): Promise<ProjectManifest> {
   return parseManifest(await readManifestJson(root));
 }
 
+/** Parse the same manifest while retaining ignored-key diagnostics for the caller. */
+export async function readManifestWithDiagnostics(root: string, filename?: string) {
+  const raw = await readManifestJson(root, filename);
+  return { manifest: parseManifest(raw), ignoredKeys: ignoredManifestKeys(raw) };
+}
+
 /** Open a project: require + parse `project.esproject`, load workspace if present. */
 export async function openProject(root: string): Promise<OpenedProject> {
-  const raw = await readManifestJson(root);
-  const manifest = parseManifest(raw);
-  const ignoredKeys = ignoredManifestKeys(raw);
+  const { manifest, ignoredKeys } = await readManifestWithDiagnostics(root);
 
   let workspace: WorkspaceState = {};
   const wsPath = path.join(root, WORKSPACE_DIR, WORKSPACE_FILE);
