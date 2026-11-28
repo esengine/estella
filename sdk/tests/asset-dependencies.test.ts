@@ -928,8 +928,7 @@ describe('a change reaches what was built from it', () => {
 
     it('a cycle is a plan, not a hang', async () => {
         // `A takes B` while B READ A is a real shape. Entered at the file A lives
-        // at: A rebuilds, B because it read that file, then A again because the B
-        // it holds is a new era. Each vertex is planned once, so it terminates.
+        // at: B reads the edited file first, then A takes the replacement B.
         const prepared: string[] = [];
         const assets = realm({ 'a.aa': '{}', 'b.bb': '{}' });
         assets.register({
@@ -958,7 +957,7 @@ describe('a change reaches what was built from it', () => {
         assets.invalidate('a.aa');
         await settled();
 
-        expect(prepared).toEqual(['aa', 'bb', 'aa']);
+        expect(prepared).toEqual(['bb', 'aa']);
     });
 });
 
@@ -1015,8 +1014,7 @@ describe('propagation keeps the type all the way to the effect', () => {
         assets.invalidate('p');
         await settled();
 
-        expect(prepared.lastIndexOf('cc'), 'cc last rebuilt before bb, so from the old bb')
-            .toBeGreaterThan(prepared.indexOf('bb'));
+        expect(prepared).toEqual(['aa', 'bb', 'cc']);
     });
 
     /** An asset AT p, and an asset that READ the file at p. */

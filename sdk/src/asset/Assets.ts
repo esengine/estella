@@ -2578,6 +2578,7 @@ export class Assets {
     invalidate(ref: string): boolean {
         const refs = this.invalidationRefs_(ref);
         const plan = this.rebuildPlan_(refs);
+        const scheduledSlots = new Set(plan.flatMap(group => group.map(asset => assetPairKey(asset.type, asset.path))));
         // A failed preparation has no live era, but its canonical cooldown
         // rejection still records why it failed. Clear it before rebuilding
         // holders reached by the restored source, rather than reusing failure.
@@ -2588,7 +2589,7 @@ export class Assets {
                     && error.sources.some(path => sources.has(this.assetIdentity_(path)))) cache.invalidate(key);
             }
         }
-        const ended = refs.map(path => this.invalidateSource_(path));
+        const ended = refs.map(path => this.invalidateSource_(path, scheduledSlots));
         const pending = ended.flatMap(result => result.rebuilt ? [result.rebuilt] : []);
         if (pending.length || plan.length) {
             this.track_(pending.length ? Promise.all(pending).then(() => this.rebuildAssetGraph_(plan)) : this.rebuildAssetGraph_(plan));
@@ -2673,11 +2674,11 @@ export class Assets {
      * End every era at one PATH: a file changed, and whatever it names changed
      * with it. What `invalidate(ref)` is, and what a hot update's changed key is.
      */
-    private invalidateSource_(ref: string): { hit: boolean; rebuilt?: Promise<void> } {
+    private invalidateSource_(ref: string, scheduledSlots: Set<string>): { hit: boolean; rebuilt?: Promise<void> } {
         let hit = false;
         const work: Array<Promise<void>> = [];
         for (const type of this.loaders_.keys()) {
-            const ended = this.invalidateAsset_({ type, path: ref });
+            const ended = this.invalidateAsset_({ type, path: ref }, false, scheduledSlots);
             hit = ended.hit || hit;
             if (ended.rebuilt) work.push(ended.rebuilt);
         }
@@ -2715,7 +2716,7 @@ export class Assets {
      * the other; a plan that knows the difference and then ends both has thrown
      * away what it knew.
      */
-    private invalidateAsset_(asset: AssetIdentity, fromGraph = false): { hit: boolean; rebuilt?: Promise<void> } {
+    private invalidateAsset_(asset: AssetIdentity, fromGraph = false, scheduledSlots?: Set<string>): { hit: boolean; rebuilt?: Promise<void> } {
         const { type } = asset;
         // Handle-bound graph nodes already carry their cache key, including a skeleton/atlas pair.
         const cache = this.genericCache_.get(type);
@@ -2724,13 +2725,20 @@ export class Assets {
         const variants = bySource ? this.sampledPaths_(type, sceneBindingBase(path)) : [path];
         const named = fromGraph ? asset.path : this.registryIdentity_(asset.path);
         const work: Promise<void>[] = [];
+        let hit = false;
         if (this.loaders_.get(type)?.registry) {
             for (const key of this.registrySlots_.refreshKeys(type, named, bySource)) {
+                const slot = assetPairKey(type, key);
+                // A directly changed slot in the graph must wait for its inputs at its scheduled position.
+                if (scheduledSlots?.has(slot)) { hit = true; continue; }
                 const ready = this.republishSlot_(type, key);
-                if (ready) work.push(ready);
+                if (ready) {
+                    scheduledSlots?.add(slot);
+                    hit = true;
+                    work.push(ready);
+                }
             }
         }
-        let hit = work.length > 0;
         for (const key of variants) {
             const ended = this.endCachedEra_(asset, key);
             const dropped = this.loaders_.get(type)?.invalidate?.(ended.residencyPath) || ended.dropped;
@@ -2814,10 +2822,7 @@ export class Assets {
      *  on a change publish at their position in the plan, after their inputs. */
     private async rebuildChangedFiles_(files: readonly string[]): Promise<void> {
         const plan = this.rebuildPlan_(files);
-        const planned = new Set<string>();
-        for (const group of plan) {
-            for (const asset of group) planned.add(assetPairKey(asset.type, asset.path));
-        }
+        const planned = new Set(plan.flatMap(group => group.map(asset => assetPairKey(asset.type, asset.path))));
         const direct: Promise<void>[] = [];
         for (const file of files) {
             const identity = this.registryIdentity_(file);
