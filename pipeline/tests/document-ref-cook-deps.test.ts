@@ -26,6 +26,9 @@ import { ManifestModel, type AddressableManifest } from '../../sdk/src/asset/Add
 import { Catalog } from '../../sdk/src/asset/Catalog';
 import type { LoadContext } from '../../sdk/src/asset/AssetLoader';
 import { AnimClipAssetLoader } from '../../sdk/src/asset/loaders/AnimClipAssetLoader';
+import { TimelineAssetLoader } from '../../sdk/src/asset/loaders/TimelineAssetLoader';
+import { Assets } from '../../sdk/src/asset/Assets';
+import type { PublishedTimeline } from '../../sdk/src/timeline/TimelineTypes';
 import { metaTypeForExt } from '../../tools/assetMetaTable.js';
 
 let root: string;
@@ -37,6 +40,8 @@ const CLIP = '33333333-3333-4333-8333-333333333333';
 const CONTROLLER = '44444444-4444-4444-8444-444444444444';
 const LAYER_CLIP = '88888888-8888-4888-8888-888888888888';
 const CHILD_CLIP = '12345678-1234-4234-8234-123456789abc';
+const CHILD_SOUND = '12345678-1234-4234-8234-123456789abe';
+const CHILD_PREFAB = '12345678-1234-4234-8234-123456789abf';
 const FRAME = '55555555-5555-4555-8555-555555555555';
 const FNT = '66666666-6666-4666-8666-666666666666';
 const FNT_PAGE = '77777777-7777-4777-8777-777777777777';
@@ -146,7 +151,14 @@ beforeAll(() => {
   writeAsset('assets/anim/frame0.png', 'texture', FRAME, 'PNG');
   writeAsset('assets/anim/idle.esanim', 'animclip', CLIP, clip);
   writeAsset('assets/anim/wave.estimeline', 'animation', LAYER_CLIP, layerClip);
-  writeAsset('assets/anim/nested/wave.estimeline', 'animation', CHILD_CLIP, JSON.stringify({ version: '1.2', tracks: [] }));
+  writeAsset('assets/anim/nested/wave.estimeline', 'animation', CHILD_CLIP, JSON.stringify({ version: '1.3', tracks: [
+    { type: 'audio', events: [{ time: 0, clip: 'voice.ogg' }] },
+    { type: 'spawn', clips: [{ start: 0, duration: 1, prefab: './actor.esprefab' }] },
+  ] }));
+  writeAsset('assets/anim/nested/voice.ogg', 'audio', CHILD_SOUND, 'sound payload');
+  writeAsset('assets/anim/nested/actor.esprefab', 'prefab', CHILD_PREFAB, JSON.stringify({
+    version: '2', rootEntityId: 'actor', entities: [{ prefabEntityId: 'actor', name: 'Actor', parent: null, children: [], components: [] }],
+  }));
   writeAsset('assets/anim/player.esanimator', 'animatorcontroller', CONTROLLER, controller);
   writeAsset('assets/fonts/tiny.png', 'texture', FNT_PAGE, 'PNG');
   writeAsset('assets/fonts/tiny.fnt', metaTypeForExt('.fnt')!, FNT, fnt);
@@ -442,6 +454,31 @@ describe('assets named only inside another document are cooked', () => {
     expect(res.ok).toBe(true);
     expect(res.included).toEqual(expect.arrayContaining([SCENE, ESENV, SPECULAR, CONTROLLER, CLIP, LAYER_CLIP, CHILD_CLIP, FRAME, FNT, FNT_PAGE, OLD_FNT, OLD_FNT_PAGE, GROOM, CURVES, CARDS_MESH, CARDS_MATERIAL]));
     expect(res.unused).toEqual([]);
+  });
+
+  it('loads the audio and prefab named by a staged nested timeline through its authored catalog address', async () => {
+    const cooked = await cookAssets(root, {
+      entryScenes: ['assets/scenes/main.esscene'], outDir: 'build-timeline-refs', contentAddressed: true,
+    });
+    expect(cooked.ok, cooked.failed.join('\n')).toBe(true);
+    expect(cooked.included).toEqual(expect.arrayContaining([CHILD_CLIP, CHILD_SOUND, CHILD_PREFAB]));
+    const model = ManifestModel.fromJson(JSON.parse(await buildAddressableManifest(cooked.outDir)));
+    const assets = Assets.create({ manifest: model, module: null, backend: {
+      resolveUrl: ref => ref,
+      fetchText: async file => readFileSync(path.join(cooked.outDir, file), 'utf8'),
+      fetchBinary: async () => new ArrayBuffer(0),
+    } });
+    assets.register(new TimelineAssetLoader());
+    try {
+      const lease = await assets.acquireTyped('timeline', `@uuid:${LAYER_CLIP}`);
+      const child = assets.resolveRegistryAsset<PublishedTimeline>('timeline', `@uuid:${CHILD_CLIP}`)!;
+      expect(child.asset.tracks).toMatchObject([
+        { events: [{ clip: 'assets/anim/nested/voice.ogg' }] },
+        { clips: [{ prefab: 'assets/anim/nested/actor.esprefab' }] },
+      ]);
+      expect(child.prefabs?.has('assets/anim/nested/actor.esprefab')).toBe(true);
+      lease.release();
+    } finally { assets.releaseAll(); }
   });
 
   // Shipping the atlas is only half of it: content-addressed staging moves the

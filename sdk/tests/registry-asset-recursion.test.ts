@@ -62,6 +62,44 @@ describe('nested registry assets', () => {
             }
         } finally { lease.release(); }
     });
+
+    it('prepares spawn prefabs and resolves audio from the nested document after a reload', async () => {
+        const root = 'assets/cutscenes/main.estimeline', child = 'assets/cutscenes/intro/child.estimeline';
+        const prefab = 'assets/cutscenes/intro/actor.esprefab';
+        const sound = 'assets/cutscenes/intro/voice.ogg', replacement = 'assets/cutscenes/intro/revised.ogg';
+        const nested = (clip: string) => JSON.stringify({ version: '1.3', duration: 1, tracks: [
+            { type: 'spawn', clips: [{ start: 0, duration: 1, prefab: './actor.esprefab', name: 'Lead' }] },
+            { type: 'audio', events: [{ time: 0, clip }, { time: 0.5, clip: 'registeredVoice' }] },
+        ] });
+        const files = new Map([
+            [root, timeline('./intro/child.estimeline')], [child, nested('voice.ogg')],
+            [prefab, JSON.stringify({ version: '2', name: 'Lead', rootEntityId: 'actor',
+                entities: [{ prefabEntityId: 'actor', name: 'Lead', parent: null, children: [], components: [] }] })],
+        ]);
+        const assets = realm(async path => {
+            const text = files.get(path);
+            if (text === undefined) throw new Error(`missing ${path}`);
+            return text;
+        });
+        assets.setAssetRefResolver(ref => ref, ref => ref === sound || ref === replacement ? 'audio'
+            : files.has(ref) ? (ref === prefab ? 'prefab' : 'timeline') : undefined);
+        const lease = await assets.acquireTyped('timeline', root);
+        try {
+            const check = (clip: string) => {
+                const published = assets.resolveRegistryAsset<PublishedTimeline>('timeline', child)!;
+                expect(published.asset.tracks).toMatchObject([
+                    { clips: [{ prefab }] }, { events: [{ clip }, { clip: 'registeredVoice' }] },
+                ]);
+                expect(published.prefabs?.get(prefab)).toBeDefined();
+            };
+            check(sound);
+            files.set(child, nested('./revised.ogg'));
+            assets.invalidate(child);
+            await assets.assetGraphSettled();
+            check(replacement);
+        } finally { lease.release(); }
+        expect(assets.sizes().registrySlots).toBe(0);
+    });
     it('publishes the decoded keyframe storage once per file load', async () => {
         const text = JSON.stringify({ version: '1.3', tracks: [{ type: 'property', channels: [{
             property: 'position.x', keyframes: [{ time: 0, value: 1 }, { time: 2, value: 4, outTangent: 3 }],

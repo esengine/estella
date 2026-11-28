@@ -291,7 +291,15 @@ export interface TimelineAssetPaths {
     prefabs: string[];
 }
 
-/** Rebase the clips that play other timeline documents, leaving authored data intact. */
+function rebaseClipRefs<K extends string, T extends Record<K, string>>(items: T[], field: K, resolve: (ref: string) => string): T[] {
+    const mapped = items.map(item => {
+        const ref = resolve(item[field]);
+        return ref === item[field] ? item : { ...item, [field]: ref };
+    });
+    return mapped.some((item, i) => item !== items[i]) ? mapped : items;
+}
+
+/** Resolve file references used by playback, leaving authored data intact. */
 export function resolveTimelineClipRefs(asset: TimelineAsset, resolve: (ref: string) => string): TimelineAsset {
     const refs = new Map<string, string>();
     const resolved = (ref: string) => {
@@ -304,18 +312,20 @@ export function resolveTimelineClipRefs(asset: TimelineAsset, resolve: (ref: str
     };
     const tracks = asset.tracks.map(track => {
         if (track.type === TrackType.Sequence) {
-            const clips = track.clips.map(clip => {
-                const timeline = resolved(clip.timeline);
-                return timeline === clip.timeline ? clip : { ...clip, timeline };
-            });
-            if (clips.some((clip, i) => clip !== track.clips[i])) return { ...track, clips };
+            const clips = rebaseClipRefs(track.clips, 'timeline', resolved);
+            if (clips !== track.clips) return { ...track, clips };
         }
         if (track.type === TrackType.Animation) {
-            const clips = track.clips.map(item => {
-                const clip = resolved(item.clip);
-                return clip === item.clip ? item : { ...item, clip };
-            });
-            if (clips.some((clip, i) => clip !== track.clips[i])) return { ...track, clips };
+            const clips = rebaseClipRefs(track.clips, 'clip', resolved);
+            if (clips !== track.clips) return { ...track, clips };
+        }
+        if (track.type === TrackType.Spawn) {
+            const clips = rebaseClipRefs(track.clips, 'prefab', resolved);
+            if (clips !== track.clips) return { ...track, clips };
+        }
+        if (track.type === TrackType.Audio) {
+            const events = rebaseClipRefs(track.events, 'clip', resolved);
+            if (events !== track.events) return { ...track, events };
         }
         return track;
     });
