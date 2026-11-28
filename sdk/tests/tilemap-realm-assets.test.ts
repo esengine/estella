@@ -33,7 +33,9 @@ function createPoolFake() {
     return {
         budget: 0,
         createTexture: vi.fn((): number => { const h = next++; live.add(h); return h; }),
-        createTextureFromBytes: vi.fn((): number => { const h = next++; live.add(h); return h; }),
+        createTextureFromBytes: vi.fn((_width: number, _height: number, _pixels: Uint8Array): number => {
+            const h = next++; live.add(h); return h;
+        }),
         adoptTextureContent: vi.fn((target: number, source: number) => live.has(target) && live.has(source)),
         registerTextureWithPath: vi.fn((handle: number, path: string) => { byPath.set(path, handle); }),
         acquireTextureByPath: vi.fn((path: string): number => byPath.get(path) ?? 0),
@@ -227,9 +229,93 @@ describe('a tilemap era owns the textures it resolved', () => {
         held.release();
         expect(pool.liveTextures(), 'a composed texture nothing can name was left behind').toBe(0);
     });
+
+    it('uploads only nearby collection IDs together and keeps the tile words, collision and animation IDs', async () => {
+        const map = JSON.parse(COLLECTION_MAP);
+        map.width = 2;
+        map.tilewidth = map.tileheight = 64;
+        map.layers[0] = { ...map.layers[0], width: 2, data: [9, 4096] };
+        Object.assign(map.tilesets[0].tiles[0], { id: 8, animation: [{ tileid: 4095, duration: 80 }] });
+        Object.assign(map.tilesets[0].tiles[1], { id: 4095, properties: [{ name: 'collision', value: true }] });
+        const assets = realm(JSON.stringify(map));
+        assets.getTextureLoader().setPixelDecoder(async url => ({
+            width: 64, height: 64, pixels: new Uint8Array(64 * 64 * 4).fill(url.endsWith('rock.png') ? 25 : 96),
+        }));
+        const ref = 'maps/sparse.tmj';
+        const held = await assets.acquireTyped('tilemap', ref);
+        try {
+            const source = assets.resolveRegistryAsset<PublishedTilemap>('tilemap', ref)!.source;
+            expect([...source.layers[0].tiles]).toEqual([9, 4096]);
+            expect(source.collisionTileIds).toEqual([4096]);
+            expect(source.tileAnimations?.get(9)).toEqual([{ tileId: 4096, duration: 80 }]);
+            const uploads = pool.createTextureFromBytes.mock.calls;
+            expect(uploads.reduce((bytes, [, , pixels]) => bytes + pixels.byteLength, 0)).toBe(2 * 64 * 64 * 4);
+            expect(uploads.map(([, , pixels]) => pixels[0])).toEqual([25, 96]);
+            expect(source.tilesets.map(slot => [slot.firstId, !!slot.textureHandle])).toEqual([[1, false], [9, true], [4096, true]]);
+        } finally { held.release(); assets.releaseAll(); }
+        expect(pool.liveTextures()).toBe(0);
+    });
+
+    it('releases earlier collection pages when a later tile cannot match the grid', async () => {
+        const map = JSON.parse(COLLECTION_MAP);
+        map.tilesets[0].tiles[1].id = 4095;
+        const assets = realm(JSON.stringify(map));
+        assets.getTextureLoader().setPixelDecoder(async url => ({
+            width: url.endsWith('rock.png') ? 4 : 2, height: 4, pixels: new Uint8Array(64),
+        }));
+        try {
+            await expect(assets.acquireTyped('tilemap', 'maps/broken.tmj')).rejects.toThrow(/bush\.png.*must match/);
+            expect(pool.createTextureFromBytes).toHaveBeenCalledOnce();
+            expect(pool.liveTextures()).toBe(0);
+        } finally { assets.releaseAll(); }
+    });
 });
 
 describe('a tilemap runtime belongs to one app', () => {
+    it.skipIf(!HAS_WASM)('projects objects from sparse collection pages and keeps authored IDs in the layer', async () => {
+        const { App } = await import('../src/app/app');
+        const { Assets: AssetsResource } = await import('../src/asset/AssetPlugin');
+        const { Sprite, Transform } = await import('../src/ecs/component');
+        const { Tilemap, TilemapLayer } = await import('../src/tilemap/components');
+        const { Tilemaps } = await import('../src/tilemap/tilemapAPI');
+        const { TilemapPlugin } = await import('../src/tilemap/tilemapPlugin');
+        const map = JSON.parse(COLLECTION_MAP);
+        map.tilesets[0].tiles[0].id = 8;
+        map.tilesets[0].tiles[1].id = 4095;
+        map.layers[0].data = [4096];
+        map.layers.push({ type: 'objectgroup', objects: [
+            { id: 1, gid: 4096, x: 0, y: 4 }, { id: 2, gid: 6, x: 8, y: 4 },
+        ] });
+        const assets = realm(JSON.stringify(map));
+        const engine = await loadWasmModule(), registry = new engine.Registry();
+        const app = App.new();
+        app.connectCpp(registry, engine);
+        app.insertResource(AssetsResource, assets);
+        app.addPlugin(new TilemapPlugin());
+        const ref = 'maps/sparse.tmj';
+        try {
+            await assets.acquireTyped('tilemap', ref);
+            const parent = app.world.spawn();
+            app.world.insert(parent, Transform);
+            app.world.insert(parent, Tilemap, { source: ref });
+            await app.tick(1 / 60);
+            const layers = app.world.getEntitiesWithComponents([TilemapLayer]);
+            const sprites = app.world.getEntitiesWithComponents([Sprite]);
+            expect(layers).toHaveLength(1);
+            expect(sprites).toHaveLength(1);
+            expect(app.getResource(Tilemaps).getTile(layers[0], 0, 0)).toBe(4096);
+            const source = assets.resolveRegistryAsset<PublishedTilemap>('tilemap', ref)!.source;
+            expect(app.world.get(sprites[0], Sprite)).toMatchObject({
+                texture: source.tilesets.find(slot => slot.firstId === 4096)!.textureHandle,
+                uvOffset: { x: 0.125, y: 0.125 }, uvScale: { x: 0.75, y: 0.75 },
+            });
+        } finally {
+            app.quit();
+            assets.releaseAll();
+            (registry as unknown as { delete(): void }).delete();
+        }
+    });
+
     it.skipIf(!HAS_WASM)('projects Tiled tile objects from a padded atlas with their transforms and color', async () => {
         const { App } = await import('../src/app/app');
         const { Assets: AssetsResource } = await import('../src/asset/AssetPlugin');

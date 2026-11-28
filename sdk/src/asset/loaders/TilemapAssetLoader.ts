@@ -4,11 +4,34 @@ import type { AssetLoader, LoadContext, TilemapResult, RegistryAssetLoader } fro
 import type { RegistryEra } from '../registryAssets';
 import {
     packCollectionGrid, parseTmjWithExternals,
-    type TiledMapData, type TiledTilesetData,
+    type TiledCollectionTile, type TiledMapData, type TiledTilesetData,
 } from '../../tilemap/tiledLoader';
 import type { LoadedTilemapTileset, PublishedTilemap } from '../../tilemap/tilesetCache';
 import { log } from '../../util/logger';
 import { parseTiledMapDocument } from '../../tilemap/tiledData';
+
+// Trade a few blank cells for fewer texture uploads and slots in the render table.
+const COLLECTION_PAGE_GAP = 16;
+const MAX_COLLECTION_PAGES = 16;
+
+function collectionPages(tiles: readonly TiledCollectionTile[]): TiledCollectionTile[][] {
+    if (!tiles.length) return [];
+    const ordered = [...tiles].sort((a, b) => a.id - b.id);
+    const gaps: { index: number; size: number }[] = [];
+    for (let i = 1; i < ordered.length; i++) {
+        const size = ordered[i].id - ordered[i - 1].id - 1;
+        if (size >= COLLECTION_PAGE_GAP) gaps.push({ index: i, size });
+    }
+    // Split the largest gaps first when a collection has more gaps than pages.
+    const splits = gaps.sort((a, b) => b.size - a.size).slice(0, MAX_COLLECTION_PAGES - 1)
+        .map(gap => gap.index).sort((a, b) => a - b);
+    let start = 0;
+    return [...splits, ordered.length].map(end => {
+        const page = ordered.slice(start, end);
+        start = end;
+        return page;
+    });
+}
 
 export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
     readonly type = 'tilemap';
@@ -43,12 +66,13 @@ export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
             throw new Error(`Failed to parse tilemap: ${path}`);
         }
 
-        const tilesets = [];
+        const tilesets: LoadedTilemapTileset[] = [];
         for (const ts of mapData.tilesets) {
-            // Image-collection tileset: fold the loose per-tile images into one
-            // grid atlas — from here on it IS a grid tileset to everyone.
+            // A collection becomes one or more normal grid atlases without rewriting the map's GIDs.
             if (ts.collectionTiles?.length) {
-                tilesets.push(await this.foldCollection_(path, ts, mapData, ctx));
+                const nextFirst = mapData.tilesets.reduce((next, other) =>
+                    other.firstGid > ts.firstGid ? Math.min(next, other.firstGid) : next, Infinity);
+                tilesets.push(...await this.foldCollection_(path, ts, mapData, ctx, nextFirst - ts.firstGid));
                 continue;
             }
             let textureHandle = 0;
@@ -99,41 +123,54 @@ export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
     }
 
     /**
-     * Fold an image-collection tileset into one grid atlas: decode every tile
-     * image through the platform's single decode path, pack them into a
-     * near-square grid keyed by local id (packCollectionGrid), upload once.
+     * Decode each image through the platform's pixel decoder. Each atlas page uses regular
+     * grid slots with its own first GID, so cells and metadata keep their IDs.
      * Uniform tiles matching the map grid only — anything else has no meaning
      * on the fixed-grid renderer yet, so it fails loud with the fix.
      */
     private async foldCollection_(
         mapPath: string, ts: TiledTilesetData, mapData: TiledMapData, ctx: LoadContext,
-    ): Promise<LoadedTilemapTileset> {
+        endId: number,
+    ): Promise<LoadedTilemapTileset[]> {
         if (!ctx.decodePixels || !ctx.createOwnedTexture) {
             throw new Error(
                 `[tilemap] "${mapPath}": tileset "${ts.name}" is an image collection, but this `
                 + 'asset provider cannot decode/compose pixels — load it through the app Assets channel.');
         }
-        const tiles = await Promise.all(ts.collectionTiles!.map(async (tile) => {
-            const decoded = await ctx.decodePixels!(tile.image);
-            if (decoded.width !== mapData.tileWidth || decoded.height !== mapData.tileHeight) {
-                throw new Error(
-                    `[tilemap] "${mapPath}": collection tile "${tile.image}" is `
-                    + `${decoded.width}x${decoded.height}, but the map grid is `
-                    + `${mapData.tileWidth}x${mapData.tileHeight} — collection tiles must match the `
-                    + 'grid (resize them, or author a grid tileset image instead).');
+        const tiles = ts.collectionTiles!;
+        for (const tile of tiles) {
+            if (!Number.isSafeInteger(tile.id) || tile.id < 0) {
+                throw new Error(`[tilemap] "${mapPath}": collection tile "${tile.image}" has an invalid local ID.`);
             }
-            return { id: tile.id, pixels: decoded.pixels };
-        }));
-        const grid = packCollectionGrid(tiles, mapData.tileWidth, mapData.tileHeight);
-        // The atlas is composed here and exists for this era only: nothing else
-        // can name it, so nothing else could ever give it back.
-        const atlas = await ctx.createOwnedTexture(grid.width, grid.height, grid.pixels, true);
-        // A folded image-collection atlas is packed gapless, so no margin/spacing.
-        return {
-            textureHandle: atlas.value.handle, columns: grid.columns, rows: grid.rows,
-            firstId: ts.firstGid, margin: 0, spacing: 0,
-            atlasSize: { width: grid.width, height: grid.height },
-        };
+        }
+        const pages = collectionPages(tiles.filter(tile => tile.id < endId));
+        const output: LoadedTilemapTileset[] = [];
+        if (pages[0]?.[0].id !== 0) {
+            // Leading holes belong to this collection, not the preceding tileset.
+            output.push({ firstId: ts.firstGid, columns: 0, rows: 0, textureHandle: 0, margin: 0, spacing: 0 });
+        }
+        for (const page of pages) {
+            const first = page[0].id;
+            const decodedTiles = await Promise.all(page.map(async tile => {
+                const decoded = await ctx.decodePixels!(tile.image);
+                if (decoded.width !== mapData.tileWidth || decoded.height !== mapData.tileHeight) {
+                    throw new Error(
+                        `[tilemap] "${mapPath}": collection tile "${tile.image}" is `
+                        + `${decoded.width}x${decoded.height}, but the map grid is `
+                        + `${mapData.tileWidth}x${mapData.tileHeight} — collection tiles must match the `
+                        + 'grid (resize them, or author a grid tileset image instead).');
+                }
+                return { id: tile.id - first, pixels: decoded.pixels };
+            }));
+            const grid = packCollectionGrid(decodedTiles, mapData.tileWidth, mapData.tileHeight);
+            const atlas = await ctx.createOwnedTexture(grid.width, grid.height, grid.pixels, true);
+            output.push({
+                textureHandle: atlas.value.handle, columns: grid.columns, rows: grid.rows,
+                firstId: ts.firstGid + first, margin: 0, spacing: 0,
+                atlasSize: { width: grid.width, height: grid.height },
+            });
+        }
+        return output;
     }
 
 }
