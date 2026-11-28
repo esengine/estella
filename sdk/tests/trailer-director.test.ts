@@ -133,7 +133,7 @@ describe.skipIf(!HAS_WASM)('filming the game', () => {
         const foe = w.spawn();
         w.insert(foe, Transform, { position: { x: 0, y: 0, z: -50 } });
         w.insert(foe, Health, { current: 50, max: 50 });
-        w.insert(foe, Hunter, { ...(Hunter as any)._default, attackRange: 110, windup: 0.6, phase: '', phaseTime: 0 });
+        w.insert(foe, Hunter, { attackRange: 110, windup: 0.6, phase: '', phaseTime: 0 });
         const director = new TrailerDirector(app, trailerPlan({ shots: [{ seconds: 5, path: [[0, 5, 10]], look: [0, 0, 0], act: [{ do: 'fight' }] }] }));
         const input = app.getResource(Input) as InputState;
         let attacked = false;
@@ -141,7 +141,7 @@ describe.skipIf(!HAS_WASM)('filming the game', () => {
         input.noteKeyDown = (code: string) => { if (code === 'KeyJ') attacked = true; original(code); };
         director.act(1 / 30);
         expect(attacked).toBe(true);
-        w.update(foe, Hunter, (h: { phase: string; phaseTime: number }) => { h.phase = 'windup'; h.phaseTime = 0.4; });
+        w.update(foe, Hunter, h => { h.phase = 'windup'; h.phaseTime = 0.4; });
         director.act(1 / 30);
         expect(input.isKeyDown('ShiftLeft')).toBe(true);
         director.act(1 / 30);

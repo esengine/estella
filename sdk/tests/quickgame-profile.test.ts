@@ -77,6 +77,7 @@ describe('the quick-game hosts', () => {
     };
     const res = await quickgameProfile.instantiateWasm!('wasm/esengine.wxgame.wasm', {});
     expect(order).toEqual(['switch true', 'read wasm/esengine.wxgame.wasm']);
+    if (!res) throw new Error('Expected QuickGame to instantiate the engine');
     expect(res.instance).toBeInstanceOf(WebAssembly.Instance);
   });
 

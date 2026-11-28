@@ -506,7 +506,7 @@ describe('Assets.loadGroup', () => {
             expect(result.failed).toEqual([]);
             expect(mount).toHaveBeenCalledTimes(1);
             expect(acquire.mock.calls.length + load.mock.calls.length).toBe(1);
-            if ('release' in result) result.release();
+            if ('release' in result && typeof result.release === 'function') result.release();
         } finally {
             mounted();
             await abandoned.catch(() => {});

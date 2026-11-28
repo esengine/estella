@@ -340,7 +340,7 @@ describe('nested sequences', () => {
         const action: TimelineAsset = { ...child, duration: 0.25, tracks: [
             { type: TrackType.Marker, name: '', childPath: '', markers: [{ time: 0.125, name: 'cue' }] },
             { type: TrackType.Particle, name: '', childPath: '', events: [{ time: 0.125, action: 'play' }] },
-            { type: TrackType.Spine, name: '', childPath: '', clips: [
+            { type: TrackType.Spine, name: '', childPath: '', blendIn: 0, clips: [
                 { start: 0, duration: 0.25, animation: 'transient', loop: false, speed: 1 },
             ] },
         ] };

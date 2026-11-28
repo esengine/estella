@@ -7,7 +7,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { App } from '../src/app/app';
 import { Assets } from '../src/asset/AssetPlugin';
 import { Assets as AssetRealm } from '../src/asset/Assets';
-import type { Backend } from '../src/asset/Backend';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { Transform } from '../src/ecs/component';
@@ -292,11 +291,12 @@ describe('collision tiles', () => {
             .mockImplementationOnce(async () => JSON.stringify({ friction: 0.2, restitution: 0.4 }))
             .mockImplementationOnce(() => reload)
             .mockImplementationOnce(async () => JSON.stringify({ friction: 0.8, restitution: 0.1 }));
-        const assets = new AssetRealm({ module: app.wasmModule!, backend: {
-            resolveUrl: (path: string) => path,
-            fetchText: async (path: string) => path === ref ? fetchPhysical(path)
+        const assets = AssetRealm.create({ module: app.wasmModule!, backend: {
+            resolveUrl: path => path,
+            fetchBinary: async path => { throw new Error(`Unexpected binary asset: ${path}`); },
+            fetchText: async path => path === ref ? fetchPhysical(path)
                 : JSON.stringify({ name: path.replace('.esterrainlayerinfo', ''), blend: 'weight', physicalMaterial: alias }),
-        } as unknown as Backend });
+        } });
         assets.setAssetRefResolver(path => path === alias ? ref : path);
         vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
         app.insertResource(Assets, assets);

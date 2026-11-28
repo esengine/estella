@@ -112,7 +112,7 @@ describe('the audio layer', () => {
         let nextId = 0;
         const loadBufferFromData = vi.fn(async (_path: string, _bytes: ArrayBuffer) => ({ id: ++nextId, duration: 0.2, bytes: 4 }));
         const audio = new AudioAPI({ delivery: 'bytes', loadBufferFromData, unloadBuffer: vi.fn(), dispose: vi.fn() } as unknown as PlatformAudioBackend);
-        const catalog = Catalog.fromJson({ version: 1, entries: { [sample]: { buildPath: staged } } });
+        const catalog = Catalog.fromJson({ version: 1, entries: { [sample]: { type: 'audio', buildPath: staged } } });
         const assets = Assets.create({ catalog, module: null, getAudio: () => audio, backend: {
             resolveUrl: ref => ref, fetchBinary, fetchText: async () => '',
         } });

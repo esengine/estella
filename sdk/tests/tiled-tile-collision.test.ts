@@ -38,6 +38,12 @@ function mapJson(tiles: Array<Record<string, unknown>>, data: number[]) {
   };
 }
 
+function parseFixture(tiles: Array<Record<string, unknown>>, data: number[]) {
+  const map = parseTmjJson(mapJson(tiles, data));
+  if (!map) throw new Error('Expected the Tiled collision map to parse');
+  return map;
+}
+
 describe('tiledObjectgroupShape', () => {
   it('folds a full-cell rectangle to a merge-eligible box', () => {
     expect(tiledObjectgroupShape([{ x: 0, y: 0, width: 16, height: 16 }], 16, 16)).toEqual({ type: 'box' });
@@ -85,7 +91,7 @@ describe('tiledCollisionMods', () => {
 
 describe('parseTmjJson tile collision', () => {
   it('routes plain full-cell boxes to collisionTileIds and rich shapes to tileShapes', () => {
-    const map = parseTmjJson(mapJson([
+    const map = parseFixture([
       { id: 0, objectgroup: { objects: [{ x: 0, y: 0, width: 16, height: 16 }] } },        // gid 1: plain box
       { id: 1, objectgroup: { objects: [{ x: 0, y: 8, width: 16, height: 8 }] } },          // gid 2: half slab
       {
@@ -93,7 +99,7 @@ describe('parseTmjJson tile collision', () => {
         objectgroup: { objects: [{ x: 0, y: 0, width: 16, height: 16 }] },
         properties: [{ name: 'oneway', type: 'bool', value: true }],
       },
-    ], [1, 2]));
+    ], [1, 2]);
 
     expect(map.collisionTileIds).toEqual([1]);
     expect(map.tileShapes.get(2)?.shape.type).toBe('polygon');
@@ -101,9 +107,9 @@ describe('parseTmjJson tile collision', () => {
   });
 
   it('keeps the legacy collision=true property as a plain box', () => {
-    const map = parseTmjJson(mapJson([
+    const map = parseFixture([
       { id: 0, properties: [{ name: 'collision', type: 'bool', value: true }] },
-    ], [1, 0]));
+    ], [1, 0]);
     expect(map.collisionTileIds).toEqual([1]);
     expect(map.tileShapes.size).toBe(0);
   });
@@ -111,9 +117,9 @@ describe('parseTmjJson tile collision', () => {
 
 describe('generateLayerTileShapes', () => {
   it('spawns the rotated outline of a full-cell rectangle instead of merging an unrotated box', () => {
-    const map = parseTmjJson(mapJson([
+    const map = parseFixture([
       { id: 0, objectgroup: { objects: [{ x: 0, y: 0, width: 16, height: 16, rotation: 90 }] } },
-    ], [1, 0]));
+    ], [1, 0]);
     expect(map.collisionTileIds).toEqual([]);
     const { world, comps } = mockWorld();
     const spawned = generateLayerTileShapes(world, map.layers[0].tiles, 2, 1, map.tileShapes, 16, 16, 0, 0, 1);
@@ -134,9 +140,9 @@ describe('generateLayerTileShapes', () => {
   });
 
   it('spawns one collider per rich tile in a finite layer, sharing the chunk core semantics', () => {
-    const map = parseTmjJson(mapJson([
+    const map = parseFixture([
       { id: 1, objectgroup: { objects: [{ x: 0, y: 0, width: 16, height: 16, ellipse: true }] } }, // gid 2: circle
-    ], [2, 2]));
+    ], [2, 2]);
     const { world, comps } = mockWorld();
     const spawned = generateLayerTileShapes(
       world, map.layers[0].tiles, 2, 1, map.tileShapes, 16, 16, 0, 0, 100);

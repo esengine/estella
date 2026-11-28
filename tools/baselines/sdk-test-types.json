@@ -105,9 +105,6 @@
   "tests/preload-ai-assets.test.ts": {
     "TS2741|Property 'version' is missing in type '{ name: string; entities: ({ id: number; name: string; parent: null; children: never[]; components: { type: string; data: { fsm: string; current: string; }; }[]; } | { id: number; name: string; parent: null; children: never[]; components: { ...; }[]; })[]; }' but required in type 'SceneData'.": 1
   },
-  "tests/preload-concurrency.test.ts": {
-    "TS2673|Constructor of class 'Assets' is private and only accessible within the class declaration.": 1
-  },
   "tests/preload-texture-import.test.ts": {
     "TS2741|Property 'version' is missing in type '{ name: string; entities: { id: number; name: string; parent: null; children: never[]; components: { type: string; data: { texture: string; visualType: number; }; }[]; }[]; }' but required in type 'SceneData'.": 1
   },
@@ -191,9 +188,6 @@
   },
   "tests/storage.test.ts": {
     "TS2322|Type '{ store: Map<string, string>; name: \"web\"; getStorageItem: (key: string) => string | null; setStorageItem: (key: string, value: string) => void; removeStorageItem: (key: string) => void; ... 11 more ...; createAudioBackend: any; }' is not assignable to type 'PlatformAdapter & { store: Map<string, string>; }'.": 1
-  },
-  "tests/tiled-tile-collision.test.ts": {
-    "TS18047|'map' is possibly 'null'.": 7
   },
   "tests/tilemap.test.ts": {
     "TS2739|Type '{ name: string; width: number; height: number; visible: true; tiles: Uint16Array<ArrayBuffer>; opacity: number; tintColor: { r: number; g: number; b: number; a: number; }; parallaxX: number; parallaxY: number; }' is missing the following properties from type 'TiledLayerData': chunks, infinite": 1,

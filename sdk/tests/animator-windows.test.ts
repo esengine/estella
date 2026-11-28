@@ -192,7 +192,8 @@ describe('an animator window', () => {
         def.states[0]!.transitions[0]!.conditions.push({ param: 'attack-active', op: 'window' }, { param: 'combo', op: 'window' });
         ctrl.update(world, 0);
         ctrl.setBool(E, 'next', true);
-        const windows = vi.spyOn(driver, 'windows');
+        const windows = vi.fn(driver.windows!);
+        driver.windows = windows;
 
         ctrl.update(world, 0.2);
         expect(world.get(E, Animator).currentState).toBe('Attack2');
