@@ -97,7 +97,7 @@ async function scene(options: { physics?: boolean; rules?: WorldRules } = {}): P
     app.insertResource(Assets, {
         acquireTyped: acquire, acquireTexture: (path: string) => acquire('texture', path),
         readMeshData: async () => triangle(), createMesh: () => next++, releaseBuiltMesh: () => {},
-        onInvalidate: () => () => {}, resolveLoadPath: (p: string) => p,
+        onInvalidate: () => () => {}, onSourceChanged: () => () => {}, sourceIdentity: (path: string) => path,
     } as unknown as AssetsApi);
     const drawn = new Map<Entity, Float32Array>(), writes = { n: 0 };
     // Read as the engine is told it: through the module, whichever way it is called.

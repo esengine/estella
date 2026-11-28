@@ -171,6 +171,8 @@ interface BuiltWorld {
     retired: boolean;
     meshData: Map<number, MeshData | null | Promise<MeshData | null>>;
     signature: string;
+    planId: number;
+    inputs: Set<string>;
     data: WorldGenData;
     rules: WorldRules | null;
     plan: WorldPlan | null;
@@ -343,10 +345,13 @@ async function retried<T>(load: () => Promise<T>, attempts = 5): Promise<T> {
     }
 }
 
+// The worker pool is shared across worlds and apps, so plan keys must be unique across both.
+let nextPlanId = 0;
+
 export class WorldGenPlugin implements Plugin {
     name = 'worldgen';
 
-    /** Stops listening for edited rules files. */
+    /** Stops listening for changes to rules and their assets. */
     private watching_: (() => void) | null = null;
 
     build(app: App): void {
@@ -390,7 +395,9 @@ export class WorldGenPlugin implements Plugin {
         const assets = ownedAssetLease(`worldgen:${entity}`, (had?.assets.generation ?? 0) + 1, new AssetScope(), scope => {
             try { scope.releaseAll(); } finally { meshData.clear(); }
         });
-        const built: BuiltWorld = { assets, retired: false, meshData, signature: `${JSON.stringify(data)}#${worldRulesRevision()}`, data: { ...data }, rules: null, plan: null, farPlan: null, failure: null, ground: '', listeners: [], levelled: new Set(), paint: null, levelling: new Set(), plants: null, plantsReady: null, faces: null, waitingForPlanet: false };
+        const built: BuiltWorld = { assets, retired: false, meshData, signature: `${JSON.stringify(data)}#${worldRulesRevision()}`,
+            planId: ++nextPlanId, inputs: new Set(), data: { ...data }, rules: null, plan: null, farPlan: null, failure: null,
+            ground: '', listeners: [], levelled: new Set(), paint: null, levelling: new Set(), plants: null, plantsReady: null, faces: null, waitingForPlanet: false };
         // Rules in a project file are read first, then made like rules registered by code.
         if (isRulesFile(data.rules)) {
             if (!app.hasResource(Assets)) {
@@ -399,13 +406,8 @@ export class WorldGenPlugin implements Plugin {
                 return built;
             }
             const assets = app.getResource(Assets);
-            // A rules file edited and saved is read again, and the world laid out by it again (its old chunks kept until then).
-            if (!this.watching_) {
-                this.watching_ = assets.onInvalidate(({ ref }) => {
-                    const changed = assets.resolveLoadPath(ref);
-                    for (const b of gens.built_.values()) if (isRulesFile(b.data.rules) && assets.resolveLoadPath(b.data.rules) === changed) b.signature = '';
-                });
-            }
+            built.inputs.add(data.rules);
+            this.watchInputs(app, gens);
             void assets.acquireTyped<WorldRules>('world-rules', data.rules).then((receipt) => {
                 if (built.retired || gens.built_.get(entity) !== built) { receipt.release(); return; }
                 built.assets.value.add(receipt);
@@ -428,6 +430,24 @@ export class WorldGenPlugin implements Plugin {
         return built;
     }
 
+    private watchInputs(app: App, gens: WorldGens): void {
+        if (this.watching_) return;
+        const assets = app.getResource(Assets);
+        const changed = (path: string) => {
+            for (const built of gens.built_.values()) {
+                for (const ref of built.inputs) {
+                    if (assets.sourceIdentity(ref) !== path) continue;
+                    built.signature = '';
+                    break;
+                }
+            }
+        };
+        const stopSources = assets.onSourceChanged(changed);
+        // A material can be rebuilt by a texture change while its own source stays the same.
+        const stopAssets = assets.onInvalidate(({ ref }) => changed(assets.sourceIdentity(ref)));
+        this.watching_ = () => { stopSources(); stopAssets(); };
+    }
+
     /** Takes a WorldGen's rules, once they are known: checks the version, and makes the plan (loading what the recipes name first). */
     private adopt(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld, rules: WorldRules, had: BuiltWorld | undefined): void {
         const data = built.data;
@@ -445,6 +465,14 @@ export class WorldGenPlugin implements Plugin {
         if (rules.plants && Object.keys(rules.plants).length > 0 && app.hasResource(Assets)) {
             const set = expandPlants(rules.plants);
             built.plants = set;
+            for (const plant of Object.values(rules.plants)) {
+                for (const part of [...plant.parts, ...plant.far]) {
+                    for (const ref of [part.mesh, part.lod1Mesh, part.lod2Mesh, part.material, part.texture]) {
+                        if (ref) built.inputs.add(ref);
+                    }
+                }
+            }
+            if (built.inputs.size) this.watchInputs(app, gens);
             void retried(() => prepareKinds(app.getResource(Assets), set.kinds)).then((ready) => {
                 if (built.retired || gens.built_.get(entity) !== built) { ready.lease.release(); return; }
                 built.assets.value.add(ready.lease);
@@ -458,6 +486,8 @@ export class WorldGenPlugin implements Plugin {
         // Recipes name their meshes and materials by path: with a renderer they are loaded first, and the plan is made with them.
         const refs = assetRefsOf(rules);
         if (refs.length > 0 && app.hasResource(Assets)) {
+            for (const { ref } of refs) built.inputs.add(ref);
+            this.watchInputs(app, gens);
             void retried(() => this.resolve(app, rules, refs)).then((resolved) => {
                 if (built.retired || gens.built_.get(entity) !== built) { resolved.scope.releaseAll(); return; }
                 built.assets.value.absorb(resolved.scope);
@@ -733,7 +763,7 @@ export class WorldGenPlugin implements Plugin {
         // Water that cannot be handed over keeps the plan here; water there is none of is handed over as none.
         if (water && !waterData && water.queryData && !water.empty) return none();
         const zones = gens.zones(built.data.world);
-        const key = `${built.signature}:plane:t${terrains?.revision_ ?? 0}:w${water?.revision_ ?? 0}:z${zones.revision}`;
+        const key = `${built.planId}:plane:t${terrains?.revision_ ?? 0}:w${water?.revision_ ?? 0}:z${zones.revision}`;
         const flatY = (app.world.tryGet(entity, Transform) as TransformData | null)?.worldPosition.y ?? 0;
         const spec = (): PlaneSpec => ({
             plane: true, rules: { ...built.rules!, fields: undefined, plants: undefined } as WorldRules, seed: built.data.seed, world: built.data.world,
@@ -771,7 +801,7 @@ export class WorldGenPlugin implements Plugin {
 
     /** The name of a face's plan for workers: what it was made from, so a plan made from other rules, zones or sea is a new one. */
     private planKey(built: BuiltWorld, unit: FaceUnit): string {
-        return `${built.signature}:f${unit.face.face}:z${unit.zones.zones.revision}`;
+        return `${built.planId}:f${unit.face.face}:z${unit.zones.zones.revision}`;
     }
 
     /** What a worker makes a face's plan from: plain data, the rules without what is code (the fields a game registered) or what only the main thread reads (the plants' kinds). */
@@ -824,7 +854,7 @@ export class WorldGenPlugin implements Plugin {
                 async: !!unit.away,
                 originX: 0, originZ: 0, sizeX: size, sizeZ: size, extent,
                 loadRadius: layer.drawDistance, unloadRadius: layer.drawDistance + size,
-                generation: `${built.signature}:${ground}`,
+                generation: `${built.planId}:${ground}`,
                 ...(sourcesFor ? { sources: sourcesFor(layer.drawDistance + size) } : {}),
                 make: (cx, cz) => {
                     const x0 = cx * size, z0 = cz * size;
@@ -853,7 +883,7 @@ export class WorldGenPlugin implements Plugin {
                 async: !!unit.away,
                 originX: 0, originZ: 0, sizeX: fsize, sizeZ: fsize, extent: fextent,
                 loadRadius: built.plants.reach, unloadRadius: built.plants.reach + fsize,
-                generation: `${built.signature}:${ground}`,
+                generation: `${built.planId}:${ground}`,
                 ...(sourcesFor ? { sources: sourcesFor(built.plants.reach + fsize) } : {}),
                 make: (cx, cz) => {
                     const x0 = cx * fsize, z0 = cz * fsize;

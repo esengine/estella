@@ -9,13 +9,16 @@ import { setWorldUnitsPerMeter, REFERENCE_UNITS_PER_METER } from '../src/ecs/wor
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
-import { Parent, SceneOwner, Transform } from '../src/ecs/component';
+import { MeshRenderer, Parent, SceneOwner, Transform } from '../src/ecs/component';
+import { Assets } from '../src/asset/AssetPlugin';
+import { Assets as AssetRealm } from '../src/asset/Assets';
 import { createMockModule } from './mocks/wasm';
 import { WorldStreamingSource } from '../src/residency/components';
 import {
     PlacedObject, WorldGen, WorldGenPlugin, WorldGenRes, WorldZone, ZoneShapeKind, type PlacedObjectData,
 } from '../src/worldgen/worldgenPlugin';
 import { registerWorldRules, type WorldRules } from '../src/worldgen/rules';
+import { WorldRulesAssetLoader } from '../src/worldgen/rulesAsset';
 import type { Entity } from '../src/types';
 import { Terrain, TerrainExtent, TerrainPlugin, TerrainsRes } from '../src/terrain/terrainPlugin';
 import { recordSceneOrigins, sceneOriginsEnabled } from '../src/scene/sceneOrigins';
@@ -58,6 +61,54 @@ const world = (app: App, data: Record<string, unknown> = {}): { gen: Entity; sou
 };
 
 describe('a generated world with no renderer', () => {
+    it.each(['code', 'file'] as const)('replaces live placement meshes after a model referenced by %s rules changes', async mode => {
+        const app = boot();
+        const mesh = 'assets/ore.esmesh', alias = '@uuid:5ddc7f66-987c-4423-8355-f27df4a0cc4c';
+        let changedRules: WorldRules = { ...rules, id: 'test:changing-ore', recipes: [{
+            ...rules.recipes[0]!, anchor: { ...rules.recipes[0]!.anchor, mesh: alias },
+        }] };
+        let handle = 11;
+        const load = vi.fn(async () => ({ handle }));
+        const unload = vi.fn();
+        const assets = AssetRealm.create({ module: app.wasmModule, backend: {
+            resolveUrl: path => path, fetchText: async () => JSON.stringify(changedRules), fetchBinary: async () => new ArrayBuffer(0),
+        } });
+        assets.setAssetRefResolver(path => path === alias ? mesh : path);
+        assets.register({ type: 'mesh', extensions: ['.esmesh'], load, unload });
+        assets.register(new WorldRulesAssetLoader());
+        app.insertResource(Assets, assets);
+        if (mode === 'code') registerWorldRules(changedRules);
+        const file = 'assets/ore.esworld';
+        world(app, { rules: mode === 'file' ? file : changedRules.id });
+        const handles = () => new Set(app.world.getEntitiesWithComponents([PlacedObject, MeshRenderer])
+            .map(entity => app.world.get(entity, MeshRenderer).mesh));
+        try {
+            await tick(app, 30);
+            expect(handles()).toEqual(new Set([11]));
+            const ids = objects(app).sort();
+            assets.invalidate('assets/unrelated.esmesh');
+            await tick(app, 5);
+            expect(load).toHaveBeenCalledTimes(1);
+
+            handle = 22;
+            expect(assets.invalidate(mesh)).toBe(true);
+            await tick(app, 30);
+            expect(handles()).toEqual(new Set([22]));
+            expect(objects(app).sort()).toEqual(ids);
+            expect(load).toHaveBeenCalledTimes(2);
+            expect(unload).toHaveBeenCalledWith({ handle: 11 });
+            if (mode === 'file') {
+                changedRules = { ...changedRules, recipes: [{
+                    ...changedRules.recipes[0]!, anchor: { ...changedRules.recipes[0]!.anchor, interactive: 'silver' },
+                }] };
+                assets.invalidate(file);
+                await tick(app, 30);
+                const kinds = app.world.getEntitiesWithComponents([PlacedObject]).map(entity => app.world.get(entity, PlacedObject).kind);
+                expect(new Set(kinds)).toEqual(new Set(['silver']));
+            }
+        } finally { app.quit(); assets.releaseAll(); }
+    });
+
     it('stands its interactive placements as entities with the plan\'s ids, round the source and no further', async () => {
         const app = boot();
         const { gen } = world(app);

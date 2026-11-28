@@ -62,7 +62,7 @@ function assetFixture() {
         readMeshData: async () => triangle(),
         createMesh: () => { const h = next++; generated.add(h); return h; },
         releaseBuiltMesh: (h: number) => { generated.delete(h); },
-        onInvalidate: () => () => {}, resolveLoadPath: (path: string) => path,
+        onInvalidate: () => () => {}, onSourceChanged: () => () => {}, sourceIdentity: (path: string) => path,
     } as unknown as AssetsApi;
     return { api, receipts, generated, calls, hold: (p: Promise<void> | undefined, type = '') => { barrier = p; heldType = type; }, fail: (type: string) => { fail = type; } };
 }
