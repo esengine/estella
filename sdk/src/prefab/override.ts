@@ -8,6 +8,12 @@ import type {
 } from './types';
 import { cloneComponentData } from './clone';
 import { setOwn } from '../util/ownProperties';
+import { canonicalComponentType } from '../scene/legacyComponents';
+
+/** The edit and its target may have been written under different component names. */
+export function matchesOverrideComponent(component: ComponentData, canonicalType: string): boolean {
+    return component.type === canonicalType || canonicalComponentType(component.type) === canonicalType;
+}
 
 /**
  * The fields {@link applyOverrides} reads/writes. Both `ProcessedEntity` (a
@@ -52,7 +58,8 @@ export function applyOverrides(
         switch (override.type) {
             case 'property':
                 if (override.componentType && override.propertyName !== undefined) {
-                    const comp = entity.components.find(c => c.type === override.componentType);
+                    const type = canonicalComponentType(override.componentType);
+                    const comp = entity.components.find(c => matchesOverrideComponent(c, type));
                     if (comp) {
                         setOwn(comp.data, override.propertyName, cloneComponentData({ value: override.value }).value);
                     }
@@ -70,12 +77,11 @@ export function applyOverrides(
                 break;
             case 'component_added':
                 if (override.componentData) {
-                    const exists = entity.components.some(
-                        c => c.type === override.componentData!.type,
-                    );
+                    const type = canonicalComponentType(override.componentData.type);
+                    const exists = entity.components.some(c => matchesOverrideComponent(c, type));
                     if (!exists) {
                         entity.components.push({
-                            type: override.componentData.type,
+                            type,
                             data: cloneComponentData(override.componentData.data),
                         });
                     }
@@ -83,8 +89,8 @@ export function applyOverrides(
                 break;
             case 'component_replaced':
                 if (override.componentData) {
-                    const type = override.componentData.type;
-                    const existing = entity.components.find(c => c.type === type);
+                    const type = canonicalComponentType(override.componentData.type);
+                    const existing = entity.components.find(c => matchesOverrideComponent(c, type));
                     if (existing) {
                         existing.data = cloneComponentData(override.componentData.data);
                     } else {
@@ -97,9 +103,8 @@ export function applyOverrides(
                 break;
             case 'component_removed':
                 if (override.componentType) {
-                    entity.components = entity.components.filter(
-                        c => c.type !== override.componentType,
-                    );
+                    const type = canonicalComponentType(override.componentType);
+                    entity.components = entity.components.filter(c => !matchesOverrideComponent(c, type));
                 }
                 break;
             case 'metadata_set':

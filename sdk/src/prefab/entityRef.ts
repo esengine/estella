@@ -5,12 +5,13 @@ import { getComponent } from '../ecs/component';
 import { mapEntityRefField } from '../ecs/entityRefField';
 import { INVALID_ENTITY } from '../types';
 import { hasOwn } from '../util/ownProperties';
+import { canonicalComponentType } from '../scene/legacyComponents';
 
 type RefMapper = (value: unknown, field: string, index?: number) => unknown;
 
 /** Translate only declared fields present on this component. The caller owns its data. */
 export function mapComponentRefs(component: ComponentData, map: RefMapper): void {
-    for (const field of getComponent(component.type)?.entityFields ?? []) {
+    for (const field of getComponent(canonicalComponentType(component.type))?.entityFields ?? []) {
         if (hasOwn(component.data, field)) component.data[field] = mapEntityRefField(component.data[field], (v, i) => map(v, field, i));
     }
 }
@@ -18,7 +19,7 @@ export function mapComponentRefs(component: ComponentData, map: RefMapper): void
 /** Translate the references written by one edit, leaving the input and inherited fields alone. */
 export function mapOverrideRefs(patch: PrefabOverride, map: RefMapper): PrefabOverride {
     if (patch.type === 'property' && patch.componentType && patch.propertyName !== undefined
-        && getComponent(patch.componentType)?.entityFields.includes(patch.propertyName)) {
+        && getComponent(canonicalComponentType(patch.componentType))?.entityFields.includes(patch.propertyName)) {
         const field = patch.propertyName;
         return { ...patch, value: mapEntityRefField(patch.value, (v, i) => map(v, field, i)) };
     }

@@ -11,9 +11,13 @@
  *          no longer has, which loads as a scene with no lights in it.
  */
 import { describe, it, expect } from 'vitest';
-import { migrateSceneData, SCENE_FORMAT_VERSION, type SceneData } from '../src/scene/scene';
+import { expandScenePrefabs, migrateSceneData, SCENE_FORMAT_VERSION, type SceneData } from '../src/scene/scene';
 import { migratePrefabData } from '../src/prefab/migrate';
+import type { PrefabInstanceEntry } from '../src/prefab/sceneInstance';
+import type { PrefabData } from '../src/prefab/types';
+import { validateOverrides } from '../src/prefab/validate';
 import { needsComponentUpgrade, RENAMED_COMPONENT_TYPES } from '../src/scene/legacyComponents';
+import '../src/physics/PhysicsComponents';
 
 const sceneWith = (components: { type: string; data: Record<string, unknown> }[]): SceneData =>
     ({
@@ -85,6 +89,37 @@ describe('a component renamed by an engine upgrade', () => {
         expect(migrated).toBe(true);
         expect(data.entities[0]!.components[0]!.type).toBe('Light');
         expect(data.entities[0]!.components[0]!.data['intensity']).toBe(2);
+    });
+
+    it('applies legacy instance edits to migrated prefab components and remaps local joint references', async () => {
+        const prefab: PrefabData = {
+            version: '2', rootEntityId: 'root', name: 'Assembly',
+            entities: [
+                { prefabEntityId: 'root', name: 'Root', parent: null, children: ['body'], visible: true,
+                    components: [{ type: 'Mesh2D', data: { mesh: 3 } }, { type: 'Light2D', data: { intensity: 2 } },
+                        { type: 'RevoluteJoint', data: { connectedEntity: 0 } }] },
+                { prefabEntityId: 'body', name: 'Body', parent: 'root', children: [], visible: true, components: [] },
+            ],
+        };
+        const entry: PrefabInstanceEntry = {
+            id: 8, parent: null, prefab: 'assembly.esprefab', added: [], removed: [],
+            overrides: [
+                { prefabEntityId: 'root', type: 'property', componentType: 'RevoluteJoint2D', propertyName: 'connectedEntity', value: 'body' },
+                { prefabEntityId: 'root', type: 'component_replaced', componentData: { type: 'Mesh2D', data: { mesh: 7 } } },
+                { prefabEntityId: 'root', type: 'component_removed', componentType: 'Light2D' },
+                { prefabEntityId: 'root', type: 'component_added', componentData: { type: 'Mesh2D', data: { mesh: 11 } } },
+            ],
+        };
+        const scene = { version: SCENE_FORMAT_VERSION, name: 'Instance', entities: [entry] } as unknown as SceneData;
+        const original = structuredClone(entry);
+        const expanded = await expandScenePrefabs(scene, async () => prefab);
+        const body = expanded.entities.find(entity => entity.name === 'Body')!;
+        expect(expanded.entities.find(entity => entity.id === 8)!.components).toEqual([
+            { type: 'MeshRenderer', data: { mesh: 7 } },
+            { type: 'HingeJoint2D', data: { connectedEntity: body.id } },
+        ]);
+        expect(validateOverrides(migratePrefabData(prefab).data, { instanceOverrides: entry.overrides }).stale).toEqual([]);
+        expect(entry).toEqual(original);
     });
 
     it('suffixes the flat physics set without touching the solid one', () => {

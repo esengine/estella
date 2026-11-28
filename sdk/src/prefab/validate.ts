@@ -7,6 +7,8 @@ import type {
     PrefabOverride,
 } from './types';
 import { PREFAB_ADDRESS_SEP } from './types';
+import { canonicalComponentType } from '../scene/legacyComponents';
+import { matchesOverrideComponent } from './override';
 import {
     checkDocumentIds,
     checkDocumentTopology,
@@ -216,7 +218,8 @@ function reasonForOverride(
         case 'component_removed': {
             const type = override.componentType;
             if (!type) return 'missing componentType';
-            const exists = entity.components.some(c => c.type === type);
+            const canonical = canonicalComponentType(type);
+            const exists = entity.components.some(c => matchesOverrideComponent(c, canonical));
             return exists ? null : `component "${type}" not present on "${entity.prefabEntityId}"`;
         }
         case 'component_replaced':

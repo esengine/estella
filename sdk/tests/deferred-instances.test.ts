@@ -165,12 +165,12 @@ describe.skipIf(!HAS_WASM)('virtual prefab instances: in a world', () => {
         const data = sceneOf(entry(2, 'home'), entry(3, 'shop', [mark()]));
         try {
             if (mode === 'path') {
-                const fetchJson = vi.fn(async () => JSON.parse(JSON.stringify(data)));
-                app.insertResource(AssetsResource, Object.assign(assets, { fetchJson }));
+                const fetchText = vi.fn(async () => JSON.stringify(data));
+                app.insertResource(AssetsResource, Object.assign(assets, { fetchText }));
                 const manager = new SceneManagerState(app);
                 manager.register({ name: 'start', path: 'start.esscene' });
                 await manager.load('start');
-                expect(fetchJson.mock.calls).toEqual([['start.esscene']]);
+                expect(fetchText.mock.calls).toEqual([['start.esscene']]);
             } else if (mode === 'owned') await loadOwnedSceneWithAssets(w, data, { assets });
             else await loadSceneWithAssets(w, data, { assets });
             expect(w.getAllEntities()).toHaveLength(5);

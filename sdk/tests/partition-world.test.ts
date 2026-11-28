@@ -488,6 +488,27 @@ describe('partitionWorld', () => {
         expect(partition.errors.join('\n')).toContain('cell 1,0');
     });
 
+    it('uses legacy prefab overrides for both placement and streamed entity links', () => {
+        const instance = {
+            id: 1, name: 'Joint assembly', parent: null, prefab: 'joint.esprefab',
+            added: [], removed: [],
+            overrides: [
+                { prefabEntityId: 'root', type: 'property', componentType: 'LocalTransform', propertyName: 'position',
+                    value: { x: 1500, y: 0, z: 500 } },
+                { prefabEntityId: 'root', type: 'property', componentType: 'RevoluteJoint', propertyName: 'connectedEntity', value: 2 },
+            ],
+        };
+        const result = partitionWorld(scene(
+            entity(9, 'World', null, { components: [declaration] }), entity(2, 'Persistent body', null), instance,
+        ), 'main', {
+            entityFieldsOf: type => type === 'HingeJoint2D' ? ['connectedEntity'] : [],
+            resolvePrefab: () => ({ rootId: 'root', position: { x: 500, y: 0, z: 500 } }),
+        })!;
+        expect(result.errors).toEqual([]);
+        expect(result.cells.map(({ x, z }) => [x, z])).toEqual([[1, 0]]);
+        expect(result.persistentRefs).toEqual([2]);
+    });
+
     it('places a prefab instance by its override, and refuses one it cannot read', () => {
         const instance = {
             id: 1, name: 'Coin', parent: null, prefab: '@uuid:abc',

@@ -7,6 +7,7 @@
  */
 import type { PrefabInstanceEntry } from '../prefab/sceneInstance';
 import type { SceneComponentData, SceneEntityData } from './scene';
+import { canonicalComponentType } from './legacyComponents';
 
 /**
  * A scene-file entity is either an ordinary entity record or a prefab-instance
@@ -31,7 +32,7 @@ export function visitSceneEntryEntityReferences(
         else visit(type, key, value);
     };
     const component = ({ type, data }: SceneComponentData): void => {
-        for (const key of entityFieldsOf(type)) field(type, key, data?.[key]);
+        for (const key of entityFieldsOf(canonicalComponentType(type))) field(type, key, data?.[key]);
     };
     if (!isPrefabEntry(entry)) {
         for (const row of entry.components ?? []) component(row);
@@ -40,7 +41,7 @@ export function visitSceneEntryEntityReferences(
     for (const override of entry.overrides) {
         const { type, componentType, propertyName, componentData } = override;
         if (type === 'property' && componentType && propertyName !== undefined
-            && entityFieldsOf(componentType).includes(propertyName)) {
+            && entityFieldsOf(canonicalComponentType(componentType)).includes(propertyName)) {
             field(componentType, propertyName, override.value);
         } else if ((type === 'component_added' || type === 'component_replaced') && componentData) {
             component(componentData);
