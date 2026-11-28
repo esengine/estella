@@ -98,24 +98,28 @@ export function entityWorldBox(world: ReadableWorld, entity: Entity, opts?: Enti
 
 /**
  * The drawn world bounds and origin translation for a selection overlay.
- * Mesh geometry takes precedence, then the flat and fallback geometry of
- * {@link entityWorldBox}. The translation applies to the transform origin
- * independently of the bounds' pivot or local centre.
+ * An enabled mesh takes precedence, followed by enabled flat draws and
+ * the caller's fallback geometry. The translation applies to the transform
+ * origin independently of the bounds' pivot or local centre.
  *
  * @experimental
  */
 export function entityWorldSelectionGeometry(
     world: LayoutWorld, entity: Entity, opts?: EntityBoxOptions,
 ): { box: EntityBox; drawOffset?: Vec2 } | null {
-    const center = opts?.parallaxCenter;
-    const mesh = resolveMeshWorldBox(world, entity);
-    if (mesh) {
-        const drawOffset = center ? parallaxOffset(world.get(entity, MeshRenderer).parallax, center) : undefined;
-        return { box: translateBox(mesh, drawOffset), drawOffset };
+    if (!world.valid(entity) || !world.has(entity, Transform) || world.has(entity, UINode)) return null;
+    const renderer = world.has(entity, MeshRenderer) ? world.get(entity, MeshRenderer) : null;
+    if (renderer && renderer.enabled !== false) {
+        const mesh = resolveMeshWorldBox(world, entity);
+        if (mesh) {
+            const drawOffset = parallaxOffset(renderer.parallax, opts?.parallaxCenter);
+            return { box: translateBox(mesh, drawOffset), drawOffset };
+        }
     }
-    const source = resolveEntityWorldBox(world, entity, opts);
+    // A selection made in the hierarchy may still ask for a transform icon.
+    const source = resolveEntityWorldBox(world, entity, opts, { iconPickable: () => true });
     if (!source) return null;
-    const drawOffset = parallaxOffset(source.drawable?.parallax, center);
+    const drawOffset = parallaxOffset(source.drawable?.parallax, opts?.parallaxCenter);
     return { box: translateBox(source.box, drawOffset), drawOffset };
 }
 
@@ -138,12 +142,10 @@ export function entityWorldDrawOffset(world: LayoutWorld, entity: Entity, center
     const mesh = world.has(entity, MeshRenderer) ? world.get(entity, MeshRenderer) : null;
     const sprite = world.has(entity, Sprite) ? world.get(entity, Sprite) : null;
     const shape = world.has(entity, ShapeRenderer) ? world.get(entity, ShapeRenderer) : null;
-    const meshOffset = parallaxOffset(mesh?.parallax, center);
-    if (!meshOffset && !parallaxOffset(sprite?.parallax, center) && !parallaxOffset(shape?.parallax, center)) return undefined;
-
-    if (mesh && meshLocalBounds(world, entity)) return meshOffset;
-    const source = resolveEntityWorldBox(world, entity);
-    return parallaxOffset(source?.drawable?.parallax, center);
+    // Ordinary transforms don't need a mesh-bounds read just to report no offset.
+    if (!parallaxOffset(mesh?.parallax, center) && !parallaxOffset(sprite?.parallax, center)
+        && !parallaxOffset(shape?.parallax, center)) return undefined;
+    return entityWorldSelectionGeometry(world, entity, { parallaxCenter: center })?.drawOffset;
 }
 
 /** @internal Apply a draw offset without changing the world-space box supplied by the caller. */

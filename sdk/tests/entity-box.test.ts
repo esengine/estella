@@ -8,7 +8,7 @@
  * sitting beside its sprite is made of. One definition, these claims.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { entityWorldBox, entityWorldSelectionGeometry, entityBoxCorners, entityBoxRayHit, extendEntityBoxBounds, uiNodeWorldBox, meshWorldBox, withMeshWorldBoxes, type EntityBox } from '../src/ecs/entityBox';
+import { entityWorldBox, entityWorldDrawOffset, entityWorldSelectionGeometry, entityBoxCorners, entityBoxRayHit, extendEntityBoxBounds, uiNodeWorldBox, meshWorldBox, withMeshWorldBoxes, type EntityBox } from '../src/ecs/entityBox';
 import { Canvas, Parent, Transform, Sprite, MeshRenderer, ShapeRenderer } from '../src/ecs/component';
 import { UIDisplay, UINode } from '../src/ui/core/ui-node';
 import { px } from '../src/ui/core/dimension';
@@ -18,7 +18,7 @@ import { pickEntitiesByBounds, pickEntityByRay } from '../src/ecs/entityPick';
 import { Assets } from '../src/asset/Assets';
 import { HttpBackend } from '../src/asset/Backend';
 import { NodeVisibility } from '../src/imported-scene';
-import { MeshRenderers } from '../src/render/meshRenderer';
+import { meshRendererPlugin, MeshRenderers } from '../src/render/meshRenderer';
 import { setNativeEngineApi } from '../src/ecs/bridge/engineApi';
 import { createNativeEngineApi } from '../src/ecs/bridge/nativeEngineApi.generated';
 import type { Entity } from '../src/types';
@@ -314,6 +314,48 @@ it.skipIf(!HAS_WASM)('frames the draws left visible in the prefab preview world'
         expect(frame([mesh, shape, sprite])).not.toEqual(flat);
         world.getCppRegistry()!.setEntityEnabled(root, false);
         expect(frame([mesh, shape, sprite])).toEqual(flat);
+    } finally { app.quit({ keepRenderer: true }); }
+});
+
+it.skipIf(!HAS_WASM)('uses the visible draw for selection bounds, handle offset and ray picks', async () => {
+    const core = await loadWasmModule();
+    const registry = new core.Registry();
+    const app = App.new();
+    app.connectCpp(registry, core, { ownedRegistry: true });
+    app.addPlugin(meshRendererPlugin);
+    const world = app.world;
+    try {
+        const entity = world.spawn();
+        world.insert(entity, Transform);
+        world.insert(entity, MeshRenderer, { parallax: { x: 0, y: 1 } });
+        world.insert(entity, Sprite, { size: { x: 10, y: 10 }, parallax: { x: 0.5, y: 1 } });
+        world.insert(entity, ShapeRenderer, { size: { x: 6, y: 6 }, parallax: { x: 0.75, y: 1 } });
+        app.getResource(MeshRenderers).setGeometry(entity, {
+            positions: [75, -5, 85, -5, 80, 5], indices: [0, 1, 2],
+        });
+        core.transform_update(registry);
+        const parallaxCenter = { x: 20, y: 0 };
+        const opts = { parallaxCenter };
+        const geometry = () => entityWorldSelectionGeometry(world, entity, opts);
+        const pick = (x: number) => pickEntityByRay(world, { origin: { x, y: 0, z: 10 }, dir: { x: 0, y: 0, z: -1 } }, opts);
+        const checkDraw = (cx: number, x: number) => {
+            expect(geometry()).toMatchObject({ box: { cx }, drawOffset: { x, y: 0 } });
+            expect(entityWorldDrawOffset(world, entity, parallaxCenter)).toEqual({ x, y: 0 });
+            expect(pick(cx)).toBe(entity);
+        };
+        checkDraw(100, 20);
+        world.update(entity, MeshRenderer, value => { value.enabled = false; });
+        expect(pick(100)).toBeNull();
+        checkDraw(10, 10);
+        world.update(entity, Sprite, value => { value.enabled = false; });
+        checkDraw(5, 5);
+        world.update(entity, ShapeRenderer, value => { value.enabled = false; });
+        expect(pick(5)).toBeNull();
+        expect(geometry()).toBeNull();
+        expect(entityWorldDrawOffset(world, entity, parallaxCenter)).toBeUndefined();
+        expect(entityWorldSelectionGeometry(world, entity, { ...opts, iconHalf: 2 })).toMatchObject({
+            box: { cx: 0, cy: 0, hw: 2, hh: 2, hd: 2 },
+        });
     } finally { app.quit({ keepRenderer: true }); }
 });
 
