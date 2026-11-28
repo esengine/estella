@@ -10,8 +10,9 @@
  *          document that draws them. A host brings the bytes (how a mesh reference is read) and the simplifier, if it has one.
  */
 
-import { expandScenePrefabs, migrateSceneData, parseSceneFormatVersion, SCENE_FORMAT_VERSION,
+import { expandScenePrefabSources, migrateSceneData, parseSceneFormatVersion, SCENE_FORMAT_VERSION,
     type PrefabAssetResolver, type SceneData, type SceneEntityData } from '../scene/scene';
+import { createPrefabSourceLoader } from '../prefab/source';
 import { needsComponentUpgrade } from '../scene/legacyComponents';
 import { composeTRS, IDENTITY, multiplyAffine } from '../math/mat4';
 import { MeshChannel, MeshChannelType, type MeshData } from '../asset/meshFormat';
@@ -165,6 +166,10 @@ function proxyHierarchy(entities: readonly SceneEntityData[], scene: string): (i
 export async function farProxySurfaces(
     cell: SceneData, loadPrefab: PrefabAssetResolver,
 ): Promise<{ surfaces: FarProxySurface[]; skipped: Array<{ entity: number; reason: FarProxySkip }> }> {
+    return collectFarProxySurfaces(cell, createPrefabSourceLoader(loadPrefab));
+}
+
+async function collectFarProxySurfaces(cell: SceneData, readSource: ReturnType<typeof createPrefabSourceLoader>) {
     // A document may leave an instance's empty edit lists out; the expansion reads all three.
     const entries = (cell.entities ?? []).map((entry) => {
         const instance = entry as unknown as { prefab?: unknown; overrides?: unknown[]; added?: unknown[]; removed?: unknown[] };
@@ -172,7 +177,7 @@ export async function farProxySurfaces(
             ? { ...instance, overrides: instance.overrides ?? [], added: instance.added ?? [], removed: instance.removed ?? [] }
             : entry;
     }) as SceneData['entities'];
-    const expanded = await expandScenePrefabs({ ...cell, entities: entries }, loadPrefab, { expandVirtual: true });
+    const expanded = await expandScenePrefabSources({ ...cell, entities: entries }, readSource, { expandVirtual: true });
     const normalized = parseSceneFormatVersion(expanded.version) > SCENE_FORMAT_VERSION
         || expanded.entities.some(needsComponentUpgrade) ? migrateSceneData(expanded).data : expanded;
     const hierarchyOf = proxyHierarchy(normalized.entities, cell.name);
@@ -323,18 +328,23 @@ function meshCache(host: FarProxyHost): (reference: string) => Promise<MeshData 
     };
 }
 
+/** One source snapshot for every cell in a build, including the deferred manifest pass. */
+function proxySources(host: FarProxyHost) {
+    return { readPrefab: createPrefabSourceLoader(host.loadPrefab), readMesh: meshCache(host) };
+}
+
 /** One cell's proxy, or null when nothing in it is a surface a proxy can be made of. */
 async function assembleCell(
     cell: WorldCell, document: SceneData, plane: 'xz' | 'xy', settings: FarProxySettings, host: FarProxyHost,
-    readMesh: (reference: string) => Promise<MeshData | null>,
+    sources: ReturnType<typeof proxySources>,
 ): Promise<AssembledFarProxy | null> {
-    const { surfaces } = await farProxySurfaces(document, host.loadPrefab);
+    const { surfaces } = await collectFarProxySurfaces(document, sources.readPrefab);
     const intern = refTable();
     const parts: FarProxyPart[] = [];
     const renderers = new Map<number, Record<string, unknown>>();
     let unread = 0;
     for (const surface of surfaces) {
-        const mesh = await readMesh(surface.mesh);
+        const mesh = await sources.readMesh(surface.mesh);
         if (!mesh || mesh.vertexCount === 0 || mesh.indices.length === 0) { unread++; continue; }
         const r = surface.renderer;
         renderers.set(surface.entity, r);
@@ -392,11 +402,11 @@ export async function assembleFarProxies(
     cut: CutWorld, settings: FarProxySettings, host: FarProxyHost,
 ): Promise<AssembledFarProxy[]> {
     const out: AssembledFarProxy[] = [];
-    const readMesh = meshCache(host);
+    const sources = proxySources(host);
     for (const cell of cut.manifest.cells) {
         const document = cut.documents.get(cell.name);
         if (!document) continue;
-        const proxy = await assembleCell(cell, document, cut.manifest.plane ?? 'xz', settings, host, readMesh);
+        const proxy = await assembleCell(cell, document, cut.manifest.plane ?? 'xz', settings, host, sources);
         if (!proxy) continue;
         cell.proxy = proxy.path;
         out.push(proxy);
@@ -410,13 +420,13 @@ export function createFarProxyBuilder(
     cut: CutWorld, settings: FarProxySettings, host: FarProxyHost,
 ): (cellName: string) => Promise<AssembledFarProxy | null> {
     const cells = new Map(cut.manifest.cells.map(cell => [cell.name, cell]));
-    return buildFarProxyCells(cut, settings, host, cells);
+    return buildFarProxyCells(cut, settings, host, cells, proxySources(host));
 }
 
 function buildFarProxyCells(
     cut: CutWorld, settings: FarProxySettings, host: FarProxyHost, cells: ReadonlyMap<string, WorldCell>,
+    sources: ReturnType<typeof proxySources>,
 ): (cellName: string) => Promise<AssembledFarProxy | null> {
-    const readMesh = meshCache(host);
     const made = new Map<string, Promise<AssembledFarProxy | null>>();
     return (cellName) => {
         const cell = cells.get(cellName);
@@ -424,7 +434,7 @@ function buildFarProxyCells(
         if (!cell || !document) return Promise.resolve(null);
         let pending = made.get(cellName);
         if (!pending) {
-            pending = assembleCell(cell, document, cut.manifest.plane ?? 'xz', settings, host, readMesh);
+            pending = assembleCell(cell, document, cut.manifest.plane ?? 'xz', settings, host, sources);
             made.set(cellName, pending);
         }
         return pending;
@@ -442,12 +452,13 @@ export async function deferFarProxies(
     cut: CutWorld, settings: FarProxySettings, host: FarProxyHost,
 ): Promise<(cellName: string) => Promise<AssembledFarProxy | null>> {
     const named = new Map<string, WorldCell>();
+    const sources = proxySources(host);
     for (const cell of cut.manifest.cells) {
         const document = cut.documents.get(cell.name);
-        if (!document || (await farProxySurfaces(document, host.loadPrefab)).surfaces.length === 0) continue;
+        if (!document || (await collectFarProxySurfaces(document, sources.readPrefab)).surfaces.length === 0) continue;
         cell.proxy = farProxyPath(cell.name);
         named.set(cell.name, cell);
     }
     if (named.size > 0) cut.manifest.farDistance = settings.farDistance;
-    return buildFarProxyCells(cut, settings, host, named);
+    return buildFarProxyCells(cut, settings, host, named, sources);
 }

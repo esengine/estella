@@ -10,6 +10,7 @@ import { WorldStreamer, type WorldStreamHost } from '../src/residency/WorldStrea
 import { farProxySettings, farProxySurfaces, farProxySceneName, assembleFarProxies, createFarProxyBuilder, deferFarProxies } from '../src/residency/farProxy';
 import type { CutWorld } from '../src/residency/cutWorld';
 import type { PrefabData } from '../src/prefab/types';
+import { builtinMeshTemplate } from '../src/asset/builtinMeshes';
 import { MeshChannel } from '../src/asset/meshFormat';
 import { loadSceneData, type SceneData } from '../src/scene/scene';
 import { Transform, ensureBuiltinComponentsRegistered } from '../src/ecs/component';
@@ -468,6 +469,43 @@ describe('what a far proxy is made of', () => {
 
         const publish = await deferFarProxies(cut, settings, host);
         expect(await publish(name)).toEqual(proxy);
+    });
+
+    it.each(['eager', 'requested', 'deferred'])('shares one prefab source across cells in a %s proxy build', async mode => {
+        const cells = [cell(0, false), cell(1, false)];
+        const documents = new Map(cells.map(({ name }) => [name, { version: 4, name, entities: [
+            { id: 1, prefab: 'variant', parent: null, overrides: [], added: [], removed: [] },
+        ] } as unknown as SceneData]));
+        const cut: CutWorld = { manifest: world(undefined, ...cells), persistent: { version: 4, name: 'main', entities: [] },
+            documents, errors: [], warnings: [] };
+        const base: PrefabData = { version: '2', name: 'Prop', rootEntityId: 'r', entities: [{
+            prefabEntityId: 'r', name: 'Prop', parent: null, children: [], visible: true,
+            components: [place(10), renderer({ mesh: 'assets/prop.esmesh' })],
+        }] };
+        const variant: PrefabData = { ...base, entities: [], basePrefab: 'base' };
+        const authored = new Map([['variant', variant], ['base', base]]);
+        const host = {
+            loadPrefab: vi.fn(async (ref: string) => {
+                const doc = authored.get(ref) ?? null;
+                authored.delete(ref); // Another read would see the files disappear from this host.
+                return doc;
+            }),
+            readMesh: vi.fn(async () => builtinMeshTemplate('builtin:cube')!.build()),
+        };
+        const settings = { farDistance: 500, ratio: 1, maxWorldError: 0 };
+        const names = cells.map(c => c.name);
+        let proxies;
+        if (mode === 'eager') {
+            proxies = await assembleFarProxies(cut, settings, host);
+        } else {
+            const build = mode === 'deferred' ? await deferFarProxies(cut, settings, host)
+                : createFarProxyBuilder(cut, settings, host);
+            expect(host.readMesh).not.toHaveBeenCalled();
+            proxies = await Promise.all(names.map(build));
+        }
+        expect(proxies.map(proxy => proxy?.document.name)).toEqual(names.map(farProxySceneName));
+        expect(host.loadPrefab.mock.calls).toEqual([['variant'], ['base']]);
+        expect(host.readMesh).toHaveBeenCalledOnce();
     });
 
     it('draws surfaces that differ only in tint as one, the tint carried by the vertices, and drops the lightmap UV', async () => {
