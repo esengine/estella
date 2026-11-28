@@ -143,6 +143,28 @@ describe('input adapter parity (web vs native)', () => {
         expect(driveNative()).toEqual(web);
     });
 
+    it('releases a held Web key even when the newly focused control stops its keyup', () => {
+        const input = new InputState();
+        const control = document.body.appendChild(document.createElement('input'));
+        control.addEventListener('keyup', e => e.stopPropagation());
+        webAdapter.bindInputEvents(inputEventCallbacks(input), element);
+        try {
+            element.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+            expect(input.isKeyDown('KeyW')).toBe(true);
+            control.focus();
+            control.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', bubbles: true }));
+            control.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyA', bubbles: true }));
+            control.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
+            expect(input.isKeyDown('KeyW')).toBe(false);
+            expect(input.isKeyReleased('KeyW')).toBe(true);
+            expect(input.isKeyPressed('KeyA')).toBe(false);
+            expect(input.isKeyReleased('KeyA')).toBe(false);
+        } finally {
+            webAdapter.unbindInputEvents();
+            control.remove();
+        }
+    });
+
     it('keeps a native wheel event from an older host usable without a position', () => {
         const scope = hostScope();
         const native = new NativePlatformAdapter(createHostBridge(scope));

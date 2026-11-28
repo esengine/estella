@@ -354,7 +354,8 @@ class WebPlatformAdapter implements PlatformAdapter {
             scope.listen(win, 'blur', onBlur);
             scope.listen(doc, 'visibilitychange', onVisibilityChange);
             scope.listen(doc, 'keydown', onKeyDown);
-            scope.listen(doc, 'keyup', onKeyUp);
+            // A newly focused control can stop bubbling. Release keys this binding already owns.
+            scope.listen(doc, 'keyup', onKeyUp, { capture: true });
             scope.listen(doc, 'mouseup', onMouseUp, { capture: true });
             // Offscreen surfaces have no DOM coordinates or pointer target.
             if (typeof el.getBoundingClientRect !== 'function') return;
