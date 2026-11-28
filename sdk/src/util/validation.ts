@@ -39,7 +39,6 @@ function validateInto(
     for (const field of Object.keys(data)) {
         const value = data[field];
         if (field.startsWith('_') && field !== '__proto__') continue;
-        const path = prefix ? `${prefix}.${field}` : field;
         if (!hasOwn(defaults, field)) {
             // Unknown members are an error only at the TOP level (a stray key names
             // a field that will silently never apply). Nested objects legally carry
@@ -47,7 +46,7 @@ function validateInto(
             // members beside r/g/b/a — so those pass.
             if (!prefix) {
                 errors.push({
-                    field: path,
+                    field,
                     expected: 'field to exist in component definition',
                     actual: 'unknown field',
                     value,
@@ -57,11 +56,9 @@ function validateInto(
         }
 
         const defaultValue = defaults[field];
+        if (defaultValue === null || typeof defaultValue === 'undefined' || value === null || value === undefined) continue;
         const expectedType = getType(defaultValue);
         const actualType = getType(value);
-
-        if (expectedType === 'null' || expectedType === 'undefined') continue;
-        if (value === null || value === undefined) continue;
 
         if (expectedType !== actualType) {
             // Asset-ref fields carry two legal shapes: a portable string ref
@@ -78,7 +75,7 @@ function validateInto(
                 continue;
             }
             errors.push({
-                field: path,
+                field: prefix ? `${prefix}.${field}` : field,
                 expected: expectedType,
                 actual: actualType,
                 value,
@@ -95,7 +92,7 @@ function validateInto(
                 defaultValue as Record<string, unknown>,
                 value as Record<string, unknown>,
                 undefined,
-                path
+                prefix ? `${prefix}.${field}` : field
             );
         }
     }
@@ -118,10 +115,8 @@ export function assetFieldNames(component: { assetFields?: readonly { field: str
 }
 
 function getType(value: unknown): string {
-    if (value === null) return 'null';
-    if (value === undefined) return 'undefined';
-    if (Array.isArray(value)) return 'array';
-    return typeof value;
+    const type = typeof value;
+    return type === 'object' && Array.isArray(value) ? 'array' : type;
 }
 
 export function formatValidationErrors(

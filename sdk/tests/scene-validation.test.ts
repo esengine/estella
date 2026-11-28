@@ -67,6 +67,16 @@ describe('validateComponentData', () => {
         expect(errors[0].field).toBe('a.b.c');
     });
 
+    it('distinguishes arrays and records at depth while leaving array contents to their consumer', () => {
+        const defaults = { config: { items: [0], point: { x: 0 }, optional: null } };
+        const data = { config: { items: { 0: 1 }, point: [1], optional: ['value'] } };
+        expect(validateComponentData('Test', defaults, data)).toEqual([
+            { field: 'config.items', expected: 'array', actual: 'object', value: { 0: 1 } },
+            { field: 'config.point', expected: 'object', actual: 'array', value: [1] },
+        ]);
+        expect(validateComponentData('Test', defaults, { config: { items: ['value'], point: null } })).toEqual([]);
+    });
+
     it('tolerates unknown NESTED members (wasm colors keep ghost x/y/z/w beside r/g/b/a)', () => {
         const defaults = { color: { r: 1, g: 1, b: 1, a: 1 } };
         const data = { color: { r: 1, g: 0, b: 0, a: 1, x: 1, y: 0, z: 0, w: 1 } };
