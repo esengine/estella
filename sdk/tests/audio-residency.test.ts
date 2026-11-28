@@ -217,6 +217,27 @@ describe('AudioAPI buffer residency', () => {
         expect(audio.getBufferHandle('key')?.id).toBe(2);
     });
 
+    it('keeps a replacement live when synchronous file preparation invalidates the outgoing load', async () => {
+        const handle = sharedSource();
+        let replacement!: Promise<void>;
+        const prepare = vi.fn<NonNullable<Backend['prepareFile']>>().mockImplementationOnce(() => {
+            expect(audio.invalidateBuffer('original')).toBe(true);
+            replacement = audio.preload('replacement');
+            return undefined;
+        });
+        audio.setRefResolver(() => 'physical/shared.wav', undefined, prepare);
+
+        await audio.preload('original');
+        await replacement;
+        expect(audio.getBufferHandle('original')).toBeUndefined();
+        expect(audio.getBufferHandle('replacement')).toBe(handle);
+        expect(backend.loadBuffer).toHaveBeenCalledOnce();
+        expect(backend.unloadBuffer).not.toHaveBeenCalled();
+        expect(() => audio.playSFX('replacement')).not.toThrow();
+        expect(audio.trimBufferCache()).toBe(1);
+        expect(backend.unloadBuffer).toHaveBeenCalledWith(handle);
+    });
+
     it('keeps the authored leases of a cooked group and retires a late file read before it reaches the backend', async () => {
         const src = 'assets/shared.wav';
         audio.setBufferBudget(100); // Both preparations must survive until their concurrent asset acquisitions pin them.

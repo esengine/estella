@@ -599,10 +599,9 @@ export class AudioAPI {
     private async loadFile_(url: string, options: AudioLoadOptions | undefined, current: () => boolean,
                             prepareFile = this.prepareFile_): Promise<AudioBufferHandle | undefined> {
         const ready = prepareFile?.(url);
-        if (ready) {
-            await ready;
-            if (!current()) return;
-        }
+        if (ready) await ready;
+        // The host can invalidate the source during preparation without returning a promise.
+        if (!current()) return;
         return options ? this.backend_.loadBuffer(url, options) : this.backend_.loadBuffer(url);
     }
 
