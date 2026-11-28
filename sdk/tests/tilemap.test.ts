@@ -373,6 +373,34 @@ describe('parseTmjJson', () => {
             .toThrow(/Floor.*-1.5, 0.*invalid chunk geometry/);
     });
 
+    it.each([
+        { x: -0x80000001, y: 0, width: 1, height: 1 },
+        { x: 0x7fffffff, y: 0, width: 2, height: 1 },
+        { x: 0, y: 0x80000000, width: 1, height: 1 },
+        { x: 0, y: 0x7fffffff, width: 1, height: 2 },
+    ])('rejects sparse tile coordinates that cannot cross engine bindings (%j)', extent => {
+        expect(() => parseTmjJson(encodedMap({ chunks: [{ ...extent, data: [1] }] })))
+            .toThrow(/Floor.*chunk.*outside the signed 32-bit tile coordinate range/);
+    });
+
+    it('reads only supplied cells of a legacy short chunk, keeping row strides and negative coordinates', () => {
+        const supplied = [1, 0, 2, 3, 4];
+        let reads = 0;
+        const data = new Proxy(supplied, {
+            get(target, key, receiver) {
+                if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+                return Reflect.get(target, key, receiver);
+            },
+        });
+        const sparse = (cells: number[], height: number) => parseTmjJson(encodedMap({
+            chunks: [{ x: -2, y: -1, width: 4, height, data: cells }],
+        }))!.layers[0].chunks;
+        const chunks = sparse(data, 64);
+        expect(chunks).toEqual(sparse([...supplied, 0, 0, 0], 2));
+        expect(chunks.map(({ x, y }) => [x, y])).toEqual([[-1, -1], [0, -1], [-1, 0]]);
+        expect(reads).toBe(supplied.length);
+    });
+
     it.each(['csv', 'base64'])('rejects oversized tile-layer GIDs in %s before they alias lower tiles', encoding => {
         const dataOf = (gids: number[]) => encoding === 'base64' ? encodedGids(gids) : gids;
         const gid = 0x90002001; // horizontal flip, reserved hex bit, tile ID 8193

@@ -189,6 +189,8 @@ describe('tilemap tileset images are cooked dependencies', () => {
   it.each([
     [{ x: -2, y: 0, width: 2, height: 1, data: [1, 0x100000001] }, /invalid-layer\.tmj:.*Ground.*-2, 0.*invalid GID/],
     [{ x: -1.5, y: 0, width: 2, height: 1, data: [1, 0] }, /invalid-layer\.tmj:.*Ground.*-1.5, 0.*invalid chunk geometry/],
+    [{ x: -0x80000001, y: 0, width: 1, height: 1, data: [1] }, /invalid-layer\.tmj:.*Ground.*-2147483649, 0.*outside the signed 32-bit tile coordinate range/],
+    [{ x: 0, y: 0x7fffffff, width: 1, height: 2, data: [0, 1] }, /invalid-layer\.tmj:.*Ground.*0, 2147483647.*outside the signed 32-bit tile coordinate range/],
   ])('rejects a sparse layer with invalid saved data before exporting it (%j)', async (chunk, diagnostic) => {
     const id = '41414141-4141-4141-8141-414141414141';
     const map = { ...JSON.parse(tmj), infinite: true, layers: [{ type: 'tilelayer', name: 'Ground', chunks: [chunk] }] };

@@ -211,21 +211,25 @@ function rechunkTiledLayer(layer: Record<string, unknown>, rawChunks: Array<Reco
     const engine = new Map<string, TiledChunkData>();
     for (const chunk of rawChunks) {
         const { x: baseX, y: baseY, width: w, height: h } = tiledChunkStorage(layer, chunk);
-        const data = readTiledGids(layer, chunk, w * h);
+        const capacity = w * h;
+        const data = readTiledGids(layer, chunk, capacity);
         if (!data) continue;
+        // Legacy arrays can omit trailing empty cells. Keep the authored row stride.
+        const count = Math.min(capacity, data.length);
         const firstColumn = Math.floor(baseX / CHUNK_SIZE);
         const targets: Array<Uint16Array | undefined> = [];
         let chunkRow: number | undefined;
-        for (let ty = 0; ty < h; ty++) {
+        for (let ty = 0, sourceRow = 0; sourceRow < count; ty++, sourceRow += w) {
             const gy = baseY + ty, cy = Math.floor(gy / CHUNK_SIZE);
             if (chunkRow !== cy) { targets.length = 0; chunkRow = cy; }
-            const sourceRow = ty * w, targetRow = (gy - cy * CHUNK_SIZE) * CHUNK_SIZE;
+            const targetRow = (gy - cy * CHUNK_SIZE) * CHUNK_SIZE;
+            const rowWidth = Math.min(w, count - sourceRow);
             // Stay in document order so overlapping chunks and first appearances resolve as before.
-            for (let tx = 0; tx < w;) {
+            for (let tx = 0; tx < rowWidth;) {
                 const gx = baseX + tx;
                 const cx = Math.floor(gx / CHUNK_SIZE);
                 const column = gx - cx * CHUNK_SIZE;
-                const end = Math.min(w, tx + CHUNK_SIZE - column), cacheIndex = cx - firstColumn;
+                const end = Math.min(rowWidth, tx + CHUNK_SIZE - column), cacheIndex = cx - firstColumn;
                 let target = targets[cacheIndex];
                 for (let at = targetRow + column; tx < end; tx++, at++) {
                     const gid = data[sourceRow + tx];

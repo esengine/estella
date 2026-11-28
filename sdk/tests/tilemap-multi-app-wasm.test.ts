@@ -139,6 +139,20 @@ describe.skipIf(!HAS_WASM)('tilemap runtimes in independent apps', () => {
         expect([tiles.getTile(child, 0, 0), tiles.getTile(child, 1, 0)]).toEqual([1, 5]);
     });
 
+    it('keeps Tiled cells at both ends of the signed coordinate range in native storage', async () => {
+        const { app, tiles } = await scene(mainCore, 1);
+        const map = parseTmjJson({ width: 0, height: 0, infinite: true, tilewidth: 16, tileheight: 16,
+            layers: [{ type: 'tilelayer', chunks: [
+                { x: -0x80000000, y: -0x80000000, width: 1, height: 1, data: [5] },
+                { x: 0x7ffffffe, y: 0x7fffffff, width: 2, height: 1, data: [0, 7] },
+            ] }],
+        })!;
+        const [layer] = loadTiledMap(app.world, map, new Map());
+        await app.tick(1 / 60);
+        expect(tiles.getTile(layer, -0x80000000, -0x80000000)).toBe(5);
+        expect(tiles.getTile(layer, 0x7fffffff, 0x7fffffff)).toBe(7);
+    });
+
     it.each([42, 0])('keeps direct Tiled animations and properties with texture handle %i', async handle => {
         const { app, tiles } = await scene(mainCore, 1);
         const map = parseTmjJson({ width: 2, height: 1, tilewidth: 16, tileheight: 16,

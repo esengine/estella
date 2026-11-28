@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { decodeBase64Bytes } from '../util/base64';
 import { TILE_ID_MASK } from '../wasm/constants.generated';
+import { isTileCoordinate } from './tileGeometry';
 
 type Layer = Record<string, unknown>;
 
@@ -40,8 +41,12 @@ export function tiledChunkStorage(layer: Layer, chunk: Layer) {
     const x = (chunk.x as number | undefined) ?? 0, y = (chunk.y as number | undefined) ?? 0;
     const { width, height } = chunk;
     if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !validDimension(width, 1) || !validDimension(height, 1)
-        || !Number.isSafeInteger(width * height) || !Number.isSafeInteger(x + (width - 1)) || !Number.isSafeInteger(y + (height - 1))) {
+        || !Number.isSafeInteger(width * height)) {
         throw new Error(`${describeTileBlock(layer, chunk)} has invalid chunk geometry. Check its coordinates and dimensions in Tiled.`);
+    }
+    if (!isTileCoordinate(x) || !isTileCoordinate(y)
+        || !isTileCoordinate(x + (width - 1)) || !isTileCoordinate(y + (height - 1))) {
+        throw new Error(`${describeTileBlock(layer, chunk)} extends outside the signed 32-bit tile coordinate range. Move or resize it in Tiled.`);
     }
     return { x, y, width, height };
 }
