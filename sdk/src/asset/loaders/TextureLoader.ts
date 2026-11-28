@@ -196,9 +196,13 @@ export class TextureLoader implements AssetLoader<TextureResult> {
     private async ensureTranscoder_(): Promise<BasisTranscoder | null> {
         if (this.transcoder_) return this.transcoder_;
         if (!this.transcoderProvider_) return null;
-        if (!this.transcoderPending_) this.transcoderPending_ = this.transcoderProvider_();
-        this.transcoder_ = await this.transcoderPending_;
-        return this.transcoder_;
+        if (!this.transcoderPending_) {
+            this.transcoderPending_ = Promise.resolve().then(this.transcoderProvider_).then(transcoder => {
+                this.transcoder_ ??= transcoder;
+                return this.transcoder_;
+            }).finally(() => { this.transcoderPending_ = null; });
+        }
+        return this.transcoderPending_;
     }
     /**
      * What every texture this loader uploaded became, and the device capability

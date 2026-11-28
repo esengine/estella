@@ -15,7 +15,7 @@ import { WASM_DIR, hasSideModule, loadSideModule } from './helpers/loadWasm';
 import { basisTranscoderFor, createWorkerBasisTranscoder } from '../src/asset/basisWorkers';
 import { transcoderFromModule, type BasisWasmModule } from '../src/asset/basisTranscoder';
 import { CompressedTextureFormat, type TranscodeResult } from '../src/asset/compressed';
-import { createSideModuleHost, type SideModuleHost, type SideModuleSource } from '../src/sideModules/host';
+import { createSideModuleHost, SideModuleDownloadError, type SideModuleHost, type SideModuleSource } from '../src/sideModules/host';
 import { log } from '../src/util/logger';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -186,5 +186,25 @@ describe.skipIf(!hasSideModule('basis'))('KTX2 transcoding on workers', () => {
     it('is made once per realm, however many loaders ask', async () => {
         const host: SideModuleHost = { acquire: async () => (main as unknown as { mod: unknown }).mod as never };
         expect(basisTranscoderFor(host)).toBe(basisTranscoderFor(host));
+    });
+
+    it('retries a Basis download after a transient failure and shares the recovered transcoder', async () => {
+        const instantiate = vi.fn(async () => (main as unknown as { mod: never }).mod);
+        instantiate.mockRejectedValueOnce(new SideModuleDownloadError('offline'));
+        const host = createSideModuleHost(instantiate);
+        const error = vi.spyOn(log, 'error').mockImplementation(() => {});
+        try {
+            const first = basisTranscoderFor(host);
+            expect(basisTranscoderFor(host)).toBe(first);
+            expect(await first).toBeNull();
+            const retry = basisTranscoderFor(host);
+            expect(basisTranscoderFor(host)).toBe(retry);
+            const transcoder = await retry;
+            const actual = await transcoder?.transcodeToRgba(ktx2);
+            expect(actual).toBeDefined();
+            same(actual!, await main.transcodeToRgba(ktx2));
+            expect(instantiate).toHaveBeenCalledTimes(2);
+            expect(basisTranscoderFor(host)).toBe(retry);
+        } finally { host.dispose?.(); error.mockRestore(); }
     });
 });

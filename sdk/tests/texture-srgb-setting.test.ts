@@ -21,6 +21,7 @@ vi.mock('../src/wasm/resourceManager', () => ({
 }));
 
 import { TextureLoader } from '../src/asset/loaders/TextureLoader';
+import type { BasisTranscoder } from '../src/asset/compressed';
 import { textureFormatOf } from '../src/asset/textureFormatReport';
 import { TextureContent } from '../src/wasm';
 import { setLinearColorSpace } from '../src/ecs/env';
@@ -69,6 +70,30 @@ describe('a KTX2 texture under the linear pipeline', () => {
 
 describe('the sampler of an engine-uploaded KTX2', () => {
     afterEach(() => { host.manager = rm; setNativeEngineApi(null); });
+
+    it.each(['unavailable', 'rejected'] as const)('retries a shared KTX2 transcoder acquisition after it was %s', async failure => {
+        host.manager = { ...rm, createTextureFromKTX2: undefined };
+        const loader = new TextureLoader(null);
+        const pixels = new Uint8Array(4 * 4 * 4);
+        const provider = vi.fn<() => Promise<BasisTranscoder | null>>(async () => ({
+            transcode: () => null, transcodeToRgba: () => ({ width: 4, height: 4, data: pixels }),
+        }));
+        provider.mockImplementationOnce(async () => {
+            if (failure === 'rejected') throw new Error('offline');
+            return null;
+        });
+        loader.setTranscoderProvider(provider);
+        const load = (file: string) => loader.loadDetached(file, ctx, false);
+
+        const before = await Promise.allSettled([load('a.ktx2'), load('b.ktx2')]);
+        expect(before.map(result => result.status)).toEqual(['rejected', 'rejected']);
+        expect(provider).toHaveBeenCalledOnce();
+        const after = await Promise.all([load('a.ktx2'), load('b.ktx2')]);
+        expect(after.map(result => result.width)).toEqual([4, 4]);
+        expect(provider).toHaveBeenCalledTimes(2);
+        await load('c.ktx2');
+        expect(provider).toHaveBeenCalledTimes(2);
+    });
 
     it.each([true, false])('selects the authored levels and addresses the renderer texture with mipmaps %s', async mipmaps => {
         const createCompressedTexture = vi.fn(() => 7);

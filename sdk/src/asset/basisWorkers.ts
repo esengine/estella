@@ -122,7 +122,14 @@ export function basisTranscoderFor(host: SideModuleHost | null | undefined): Pro
     // One per realm: every loader that asks shares the same workers.
     let made = perHost.get(host);
     if (!made) {
-        made = makeTranscoder(host);
+        made = Promise.resolve().then(() => makeTranscoder(host)).then(transcoder => {
+            // The host decides whether an unavailable module can be retried.
+            if (!transcoder) perHost.delete(host);
+            return transcoder;
+        }, error => {
+            perHost.delete(host);
+            throw error;
+        });
         perHost.set(host, made);
     }
     return made;
