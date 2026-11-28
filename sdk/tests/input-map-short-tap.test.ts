@@ -19,7 +19,7 @@ describe('button alternatives and short taps', () => {
         expect([map.pressed('Fire'), map.released('Fire'), map.down('Fire')]).toEqual([true, true, false]);
     });
     it.each([true, false])('distinguishes overlapping alias handoff from a gap (overlap=%s)', overlap => {
-        const input = new InputState(), map = new InputMap({ Fire: Button(Key('Space'), MouseButton(0)) });
+        const input = new InputState(), map = new InputMap({ Fire: Button(Key('Space'), MouseButton(0), MouseButton(0), Key('Space')) });
         input.noteKeyDown('Space'); map.evaluate(input); input.clearFrameState();
         if (overlap) { input.noteMouseDown(0); input.noteKeyUp('Space'); }
         else { input.noteKeyUp('Space'); input.noteMouseDown(0); }

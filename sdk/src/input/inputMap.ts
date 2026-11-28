@@ -162,18 +162,35 @@ interface ActionState {
 }
 
 function observedButtonEdges(bindings: Binding[], input: InputState,
-    events: readonly ActionEdge[], after: number, previouslyDown: boolean): number {
-    let relevant: ActionEdge[] | undefined;
-    for (const event of events) {
-        if (event.sequence <= after) continue;
-        if (bindings.some(binding => event.source === 'mouse'
-            ? binding.kind === 'mouse' && binding.button === event.code
-            : binding.kind === 'key' && binding.code === event.code
-                || binding.kind === 'keys1d' && (binding.neg === event.code || binding.pos === event.code))) {
-            (relevant ??= []).push(event);
+    eventsByCode: ReadonlyMap<string | number, readonly ActionEdge[]>, after: number, previouslyDown: boolean): number {
+    let first: readonly ActionEdge[] | undefined;
+    let groups: Set<readonly ActionEdge[]> | undefined;
+    const include = (code: string | number) => {
+        const events = eventsByCode.get(code);
+        if (!events || events === first || events[events.length - 1]!.sequence <= after) return;
+        if (first) (groups ??= new Set([first])).add(events);
+        else first = events;
+    };
+    for (const binding of bindings) {
+        switch (binding.kind) {
+            case 'key': include(binding.code); break;
+            case 'mouse': include(binding.button); break;
+            case 'keys1d': include(binding.neg); include(binding.pos); break;
         }
     }
-    if (!relevant) return 0;
+    if (!first) return 0;
+    // A single physical input is already ordered. Combine only fresh events when sources overlap.
+    let relevant = first;
+    let start = 0;
+    if (groups) {
+        const combined: ActionEdge[] = [];
+        for (const group of groups) {
+            for (const event of group) if (event.sequence > after) combined.push(event);
+        }
+        relevant = combined.sort((a, b) => a.sequence - b.sequence);
+    } else {
+        while (relevant[start].sequence <= after) start++;
+    }
     const digital = new Map<string | number, boolean>();
     let other = 0;
     for (const binding of bindings) {
@@ -184,7 +201,7 @@ function observedButtonEdges(bindings: Binding[], input: InputState,
             digital.set(binding.pos, input.isKeyDown(binding.pos));
         } else other = Math.max(other, evalScalar(binding, input));
     }
-    for (let i = relevant.length - 1; i >= 0; i--) digital.set(relevant[i].code, !relevant[i].down);
+    for (let i = relevant.length - 1; i >= start; i--) digital.set(relevant[i].code, !relevant[i].down);
     const down = (): boolean => {
         let value = other;
         for (const binding of bindings) {
@@ -196,7 +213,8 @@ function observedButtonEdges(bindings: Binding[], input: InputState,
         return value >= DOWN_THRESHOLD;
     };
     let held = down(), flags = 0;
-    for (const event of relevant) {
+    for (let i = start; i < relevant.length; i++) {
+        const event = relevant[i];
         digital.set(event.code, event.down);
         const next = down();
         if (held && !next && (previouslyDown || (flags & 1))) flags |= 2;
@@ -349,8 +367,8 @@ export class InputMap {
             // event queue was cleared at cancellation, so any edges here are fresh input.
             st.released = !cancelled && !st.down && prevDown;
             if (cancelled) st.pendingPressed = st.pendingReleased = false;
-            if (def.type === 'button' && edges.events.length) {
-                const observed = observedButtonEdges(def.bindings, input, edges.events, st.tapSequence, !cancelled && prevDown);
+            if (def.type === 'button' && edges.eventsByCode.size && st.tapSequence !== edges.sequence) {
+                const observed = observedButtonEdges(def.bindings, input, edges.eventsByCode, st.tapSequence, !cancelled && prevDown);
                 st.pressed ||= !!(observed & 1);
                 st.released ||= !!(observed & 2);
             }

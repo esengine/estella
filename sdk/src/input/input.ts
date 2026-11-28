@@ -203,7 +203,7 @@ export class InputState {
     noteKeyDown(code: string): void {
         recordTabModifiers(this, code);
         if (!this.keysDown.has(code)) {
-            recordActionEdge(this, 'key', code, true);
+            recordActionEdge(this, code, true);
             this.keysPressed.add(code);
             this.keysPressedFixed.add(code);
         }
@@ -211,14 +211,14 @@ export class InputState {
     }
 
     noteKeyUp(code: string): void {
-        if (this.keysDown.has(code)) recordActionEdge(this, 'key', code, false);
+        if (this.keysDown.has(code)) recordActionEdge(this, code, false);
         this.keysDown.delete(code);
         this.keysReleased.add(code);
         this.keysReleasedFixed.add(code);
     }
 
     noteMouseDown(button: number): void {
-        if (!this.mouseButtons.has(button)) recordActionEdge(this, 'mouse', button, true);
+        if (!this.mouseButtons.has(button)) recordActionEdge(this, button, true);
         if (button === 0) takePrimaryPointerCancellation(this);
         this.mouseButtons.add(button);
         this.mouseButtonsPressed.add(button);
@@ -226,7 +226,7 @@ export class InputState {
     }
 
     noteMouseUp(button: number): void {
-        if (this.mouseButtons.has(button)) recordActionEdge(this, 'mouse', button, false);
+        if (this.mouseButtons.has(button)) recordActionEdge(this, button, false);
         this.mouseButtons.delete(button);
         this.mouseButtonsReleased.add(button);
         this.mouseButtonsReleasedFixed.add(button);
@@ -680,7 +680,7 @@ export function inputEventCallbacks(state: InputState): InputEventCallbacks {
     };
     const discardMouse = (button: number): boolean => {
         const held = state.mouseButtons.delete(button);
-        discardActionEdges(state, 'mouse', button);
+        discardActionEdges(state, button);
         state.mouseButtonsPressed.delete(button);
         state.mouseButtonsReleased.delete(button);
         state.mouseButtonsPressedFixed.delete(button);
@@ -698,7 +698,7 @@ export function inputEventCallbacks(state: InputState): InputEventCallbacks {
             if (executionOwners.has(state)) return;
             if (inputRouter.dispatchKeyUp(code)) {
                 state.keysDown.delete(code);
-                discardActionEdges(state, 'key', code);
+                discardActionEdges(state, code);
             }
             else if (state.keysDown.has(code)) state.noteKeyUp(code);
         },
@@ -730,7 +730,7 @@ export function inputEventCallbacks(state: InputState): InputEventCallbacks {
             }
             if (inputRouter.dispatchPointerUp(button)) {
                 state.mouseButtons.delete(button);
-                discardActionEdges(state, 'mouse', button);
+                discardActionEdges(state, button);
                 if (button === 0) cancelPrimaryPointer(state);
             }
             else if (state.mouseButtons.has(button)) state.noteMouseUp(button);
