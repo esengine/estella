@@ -13,6 +13,7 @@
  */
 import { defineResource } from '../ecs/resource';
 import { RuntimeConfig } from '../defaults';
+import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 
 /** A streamable cell: an additive scene with a world-space center + radius. */
@@ -96,6 +97,7 @@ export interface SceneStreamHost {
 
 export class SceneStreamingController {
     private readonly host_: SceneStreamHost;
+    private readonly world_?: World;
     private readonly cells_ = new Map<string, StreamCell>();
     /** Cells the controller currently considers in-range (hysteresis state). */
     private readonly active_ = new Set<string>();
@@ -110,10 +112,11 @@ export class SceneStreamingController {
     private loadRadius_ = 0;
     private unloadRadius_ = 0;
     private policy_: StreamPolicy = 'unload';
-    private focusEntity_: Entity | null = null;
+    private focusEntity_: { entity: Entity; lifetime?: symbol } | null = null;
 
-    constructor(host: SceneStreamHost, config?: SceneStreamingConfig) {
+    constructor(host: SceneStreamHost, config?: SceneStreamingConfig, world?: World) {
         this.host_ = host;
+        this.world_ = world;
         if (config) this.configure(config);
     }
 
@@ -151,13 +154,19 @@ export class SceneStreamingController {
         this.focusZ_ = z;
     }
 
-    /** Follow an entity; the streaming system reads its Transform each tick. */
+    /** Follow an entity; an attached World retires the binding when its population changes. */
     setFocusEntity(entity: Entity | null): void {
-        this.focusEntity_ = entity;
+        this.focusEntity_ = entity === null ? null : { entity, lifetime: this.world_?.entityLifetime };
     }
 
     getFocusEntity(): Entity | null {
-        return this.focusEntity_;
+        const focus = this.focusEntity_;
+        if (!focus) return null;
+        if (focus.lifetime !== this.world_?.entityLifetime) {
+            this.focusEntity_ = null;
+            return null;
+        }
+        return focus.entity;
     }
 
     /** Scenes the controller currently holds in-range. */

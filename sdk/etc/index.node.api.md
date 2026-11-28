@@ -11081,7 +11081,7 @@ setFocus: (x: number, y: number, z?: number) => void
 setFocusEntity: (entity: Entity | null) => void
 unregister: (scene: string) => void
 update: () => void
-static new (host: SceneStreamHost, config?: SceneStreamingConfig): SceneStreamingController
+static new (host: SceneStreamHost, config?: SceneStreamingConfig, world?: World): SceneStreamingController
 static prototype: SceneStreamingController
 ```
 

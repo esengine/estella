@@ -55,7 +55,7 @@ export const sceneManagerPlugin: Plugin = {
         ensureSceneAiRegistrations();
         const state = new SceneManagerState(app);
         app.insertResource(SceneManager, state);
-        app.insertResource(SceneStreaming, new SceneStreamingController(state));
+        app.insertResource(SceneStreaming, new SceneStreamingController(state, undefined, app.world));
         // Residency rides with scenes rather than being wired at each of the three
         // app assemblies: a cell IS an additive scene, so an assembly that can load
         // one can stream one, and a fourth place to remember is a place to forget.

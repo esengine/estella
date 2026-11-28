@@ -13,7 +13,7 @@ import {
     type SceneStreamHost,
 } from '../src/scene/sceneStreaming';
 import { sceneManagerPlugin, sceneStreamingSystem } from '../src/scene/scenePlugin';
-import { SceneManagerState } from '../src/scene/sceneManager';
+import { SceneManager, SceneManagerState } from '../src/scene/sceneManager';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
@@ -160,6 +160,51 @@ describe('sceneStreamingSystem', () => {
             expect(calls).toEqual(['load:destination']);
         } finally {
             app.quit();
+        }
+    });
+
+    it.skipIf(!HAS_WASM)('does not follow reused handles after the registry changes before the first sample', async () => {
+        const core = await loadWasmModule();
+        const app = App.new(), first = new core.Registry(), next = new core.Registry();
+        app.connectCpp(first, core);
+        try {
+            app.addPlugin(sceneManagerPlugin);
+            const streaming = app.getResource(SceneStreaming);
+            const scenes = app.getResource(SceneManager);
+            streaming.configure({ loadRadius: 8, unloadRadius: 12 });
+            const destination = { x: 0, y: 0, z: 100 };
+            streaming.register({ scene: 'origin', x: 0, y: 0, radius: 0 });
+            streaming.register({ scene: 'destination', ...destination, radius: 0 });
+            scenes.register({ name: 'origin' });
+            scenes.register({ name: 'destination' });
+
+            const { world } = app;
+            const old = world.spawn();
+            world.insert(old, Transform);
+            streaming.setFocusEntity(old);
+            app.connectCpp(next, core);
+            const replacement = world.spawn();
+            expect(replacement).toBe(old);
+            world.insert(replacement, Transform, { position: destination });
+
+            await app.tick(1 / 60);
+            expect(streaming.getActive()).toEqual(['origin']);
+            expect(streaming.getFocusEntity()).toBeNull();
+            await vi.waitFor(() => expect(scenes.getSceneStatus('origin')).toBe('running'));
+            expect(scenes.isLoaded('destination')).toBe(false);
+
+            streaming.setFocusEntity(replacement);
+            await app.tick(1 / 60);
+            expect(streaming.getActive()).toEqual(['destination']);
+            expect(streaming.getFocusEntity()).toBe(replacement);
+            await vi.waitFor(() => {
+                expect(scenes.getSceneStatus('destination')).toBe('running');
+                expect(scenes.isLoaded('origin')).toBe(false);
+            });
+        } finally {
+            app.quit({ keepRenderer: true });
+            first.delete();
+            next.delete();
         }
     });
 });
