@@ -16,6 +16,8 @@ import type { SceneData } from '../src/scene/scene';
 import { connectFakeCpp } from './helpers/fakeEngine';
 import { reservePromise } from '../src/util/reservePromise';
 import { Assets as AssetsResource } from '../src/asset/AssetPlugin';
+import { SceneManagerState } from '../src/scene/sceneManager';
+import { WorldStreamer } from '../src/residency/WorldStreamer';
 import { log } from '../src/util/logger';
 
 const FETCHED = 'the loader reached for the path';
@@ -74,6 +76,39 @@ it('rejects discarded scene preparation while its document fetch is pending', as
   } finally {
     fetched.resolve(JSON.stringify(doc));
     await pending;
+    app.quit();
+  }
+});
+
+it('lets the next demanded cell prepare while an obsolete document fetch is still pending', async () => {
+  const { app, options, fetchText } = await runtimeThatRefusesToFetch();
+  const pending = reservePromise<string>();
+  const cells = [0, 3].map(x => ({
+    name: `cell_${x}_0`, path: `world/cell_${x}_0.json`, x, z: 0,
+    minX: x * 100, maxX: (x + 1) * 100, minZ: 0, maxZ: 100, entityCount: 0, rootCount: 0,
+  }));
+  const [first, next] = cells;
+  fetchText.mockImplementation(path => path === first.path ? pending.promise : Promise.resolve(JSON.stringify({ ...doc, name: next.name })));
+  const scenes = new SceneManagerState(app);
+  const streamer = new WorldStreamer(scenes);
+  streamer.setPolicy({ maxLoadingCells: 1, slowStreaming: 'budget' });
+  const focus = (x: number) => [{ x, z: 50, loadRadius: 60, unloadRadius: 60, prefetchRadius: 60 }];
+  try {
+    await streamer.loadManifest({ version: 1, scene: 'main', cellSize: 100, persistentRefs: [], cells },
+      cell => createRuntimeSceneConfig(cell.name, undefined, options, cell.path));
+    streamer.update(focus(50));
+    await vi.waitFor(() => expect(fetchText).toHaveBeenCalledWith(first.path));
+    streamer.update(focus(270));
+    await vi.waitFor(() => expect(streamer.residencyOf(next.name)).toBe('resident'));
+    expect(streamer.residencyOf(first.name)).toBe('unloaded');
+    expect(streamer.status()).toMatchObject({ cancelCount: 1, loadCount: 1 });
+    pending.resolve(JSON.stringify(doc));
+    await pending.promise;
+    expect(scenes.isLoaded(first.name)).toBe(false);
+    expect(scenes.isLoaded(next.name)).toBe(true);
+  } finally {
+    pending.resolve(JSON.stringify(doc));
+    await streamer.clear();
     app.quit();
   }
 });

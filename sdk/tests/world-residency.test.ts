@@ -813,6 +813,24 @@ describe('WorldStreamer', () => {
         expect(streamer.residencyOf(box.name)).toBe('resident');
     });
 
+    it('releases late preparation before restarting a cell on hosts that cannot cancel it', async () => {
+        const h = recordingHost();
+        const box = cell(0, 0), streamer = new WorldStreamer(h.host);
+        await streamer.loadManifest(manifest(box));
+        h.defer(true);
+        const wanted = [source(50, 50, 10, 20)];
+        streamer.update(wanted);
+        streamer.update([]);
+        streamer.update(wanted);
+        expect(h.calls).toEqual([`register:${box.name}`, `prepare:${box.name}`, `discard:${box.name}`]);
+        h.defer(false);
+        h.settle();
+        await flush();
+        expect(h.calls.slice(3)).toEqual([`discard:${box.name}`, `prepare:${box.name}`, `load:${box.name}`]);
+        expect(streamer.residencyOf(box.name)).toBe('resident');
+        expect(streamer.status()).toMatchObject({ cancelCount: 1, cancelledRefs: 2 });
+    });
+
     it.each([false, true])('shares a clear requested during a discard (already clearing: %s)', async alreadyClearing => {
         const { host, calls } = recordingHost();
         const streamer = new WorldStreamer(host);

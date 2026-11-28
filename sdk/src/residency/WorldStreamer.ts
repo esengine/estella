@@ -59,6 +59,7 @@ export interface WorldStreamHost {
      * answer a headless one gives, and never a claim that succeeded.
      */
     readyRenderPrograms?(name: string): Promise<RenderReadiness>;
+    /** Release preparation, cancelling work in flight when the host supports it. */
     discardPrepared(name: string): number;
     loadAdditive(name: string): Promise<unknown>;
     unload(name: string, options?: { keepPersistent?: boolean; staggered?: boolean }): Promise<void>;
@@ -810,10 +811,10 @@ export class WorldStreamer {
             // Assets are in and only the program obligation is left. Retried
             // here, because a claim refused once (a device that rebuilt mid-
             // readying) costs one more attempt rather than the whole preparation.
-            if (state.assetsReady) {
-                if (!state.desired && !state.speculated) this.discardPrepared_(name, state);
-                else this.settleReadiness_(name, state);
-            }
+            if (!state.desired && !state.speculated) {
+                if (state.assetsReady) this.discardPrepared_(name, state);
+                else this.cancelPreparing_(name, state);
+            } else if (state.assetsReady) this.settleReadiness_(name, state);
             return;
         }
         if (state.residency === 'publishing' || state.residency === 'unloading') return;
@@ -840,19 +841,37 @@ export class WorldStreamer {
     }
 
     private discardPrepared_(name: string, state: CellState): void {
-        const wasPreparing = state.residency === 'preparing';
         // A nested update may request this cell again while the host releases
         // its receipts. Keep it out of publication until the discard commits.
         state.discarding = true;
         try {
             this.cancelledRefs_ += this.host_.discardPrepared(name);
-        } finally {
+        } finally { state.discarding = false; }
+        this.finishDiscard_(state);
+    }
+
+    private cancelPreparing_(name: string, state: CellState): void {
+        // Hold the slot until the old attempt settles. A host that finishes
+        // despite cancellation may still leave receipts under this name.
+        state.discarding = true;
+        try { this.cancelledRefs_ += this.host_.discardPrepared(name); }
+        catch (err) {
             state.discarding = false;
+            log.error('residency', `cell "${name}" could not cancel preparation`, err);
         }
+    }
+
+    private finishDiscard_(state: CellState): void {
+        const wasPreparing = state.residency === 'preparing';
+        state.discarding = false;
         this.setResidency_(state, 'unloaded');
         state.assetsReady = false;
         state.renderReadiness = null;
         this.cancelCount_++;
+        if (wasPreparing && this.clearing_) {
+            state.urgent = false;
+            this.host_.urge?.(state.registeredName, false);
+        }
         if (wasPreparing || state.desired || state.speculated) this.pump_();
     }
 
@@ -876,12 +895,22 @@ export class WorldStreamer {
         state.renderReadiness = null;
         this.run_(() => this.host_.prepare(name),
             () => {
+                if (state.discarding) {
+                    state.failed = false;
+                    this.discardPrepared_(name, state);
+                    return;
+                }
                 // One obligation of two. `prepared` is not the end of the assets
                 // arriving, it is the end of everything publication requires.
                 state.assetsReady = true;
                 this.step_(name);
             },
             (err) => {
+                if (state.discarding) {
+                    state.failed = false;
+                    this.finishDiscard_(state);
+                    return;
+                }
                 this.setResidency_(state, 'unloaded');
                 state.assetsReady = false;
                 state.failed = true;
