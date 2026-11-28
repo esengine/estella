@@ -148,7 +148,45 @@ public:
 private:
     struct SiblingIndices {
         usize scanned = 0;
-        std::unordered_map<u32, u32> positions;
+        u32 firstSlot = 0;
+        std::vector<u32> dense;
+        std::unordered_map<u32, u32> sparse;
+
+        void build(const std::vector<Entity>& list) {
+            const auto [first, last] = std::minmax_element(list.begin(), list.end(),
+                [](Entity a, Entity b) { return a.index() < b.index(); });
+            firstSlot = first->index();
+            // Cap the array size by the sibling count, even for widely spaced slots.
+            const usize span = static_cast<usize>(last->index()) - firstSlot + 1;
+            if (span <= 2 * list.size()) {
+                const auto missing = static_cast<u32>(list.size());
+                dense.resize(span, missing);
+                for (u32 i = 0; i < list.size(); ++i) {
+                    auto& index = dense[list[i].index() - firstSlot];
+                    if (index == missing) index = i;
+                    else if (list[index] != list[i]) {
+                        // A child list can contain a stale handle for a recycled slot.
+                        dense.clear();
+                        break;
+                    }
+                }
+                if (!dense.empty()) return;
+            }
+            sparse.reserve(list.size());
+            for (u32 i = 0; i < list.size(); ++i) sparse.try_emplace(list[i].id(), i);
+        }
+
+        u32 find(Entity child, const std::vector<Entity>& list) const {
+            const auto missing = static_cast<u32>(list.size());
+            if (!dense.empty()) {
+                const u32 offset = child.index() - firstSlot;
+                if (offset >= dense.size()) return missing;
+                const u32 index = dense[offset];
+                return index != missing && list[index] == child ? index : missing;
+            }
+            const auto pos = sparse.find(child.id());
+            return pos == sparse.end() ? missing : pos->second;
+        }
     };
 
     Entity parentOf(Entity entity) const {
@@ -170,12 +208,8 @@ private:
             if (table) table->scanned += index + (found != list.end());
             return index;
         }
-        if (table->positions.empty()) {
-            table->positions.reserve(list.size());
-            for (u32 i = 0; i < list.size(); ++i) table->positions.try_emplace(list[i].id(), i);
-        }
-        const auto pos = table->positions.find(child.id());
-        return pos == table->positions.end() ? static_cast<u32>(list.size()) : pos->second;
+        if (table->dense.empty() && table->sparse.empty()) table->build(list);
+        return table->find(child, list);
     }
 
     void pathFrom(Entity entity, Entity parent, std::vector<u32>& path) {
@@ -235,16 +269,15 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             if (!interactable.enabled || !interactable.raycastTarget) return;
             // The layout tree owns anything with a UINode; this pass is for the rest.
             if (registry.has<UINode>(entity)) return;
-            if (!registry.has<Transform>(entity)) return;
-
-            auto& t = registry.get<Transform>(entity);
-            t.ensureDecomposed();
+            auto* transform = registry.tryGet<Transform>(entity);
+            if (!transform) return;
+            transform->ensureDecomposed();
 
             f32 px = 0.0f, py = 0.0f, hitT = 0.0f;
-            if (!rayHitsPlaneZ(ray, t.worldPosition.z, px, py, hitT)) return;
+            if (!rayHitsPlaneZ(ray, transform->worldPosition.z, px, py, hitT)) return;
 
             if (!pointInTransformedBox(
-                registry, entity, t, px, py, sprite.size.x, sprite.size.y,
+                registry, entity, *transform, px, py, sprite.size.x, sprite.size.y,
                 sprite.pivot.x, sprite.pivot.y
             )) return;
 
@@ -258,16 +291,15 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             if (!registry.isEntityActive(entity)) return;
             if (!interactable.enabled || !interactable.raycastTarget) return;
             if (registry.has<UINode>(entity) || registry.has<Sprite>(entity)) return;
-            if (!registry.has<Transform>(entity)) return;
-
-            auto& t = registry.get<Transform>(entity);
-            t.ensureDecomposed();
+            auto* transform = registry.tryGet<Transform>(entity);
+            if (!transform) return;
+            transform->ensureDecomposed();
 
             f32 px = 0.0f, py = 0.0f, hitT = 0.0f;
-            if (!rayHitsPlaneZ(ray, t.worldPosition.z, px, py, hitT)) return;
+            if (!rayHitsPlaneZ(ray, transform->worldPosition.z, px, py, hitT)) return;
 
             if (!pointInTransformedBox(
-                registry, entity, t, px, py, rect.size.x, rect.size.y,
+                registry, entity, *transform, px, py, rect.size.x, rect.size.y,
                 rect.pivot.x, rect.pivot.y
             )) return;
 
@@ -281,7 +313,8 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             if (!interactable.enabled || !interactable.raycastTarget) return;
             if (!mesh.enabled) return;
             if (registry.has<UINode>(entity)) return;
-            if (!registry.has<Transform>(entity)) return;
+            auto* transform = registry.tryGet<Transform>(entity);
+            if (!transform) return;
 
             // Bounds come from whichever geometry this is, the same way the cull
             // reads them: a resident mesh keeps its own and leaves the component's
@@ -294,11 +327,10 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             const glm::vec3 localMax = resident ? resident->localMax
                                                 : glm::vec3(mesh.localMax, 0.0f);
 
-            auto& t = registry.get<Transform>(entity);
-            t.ensureDecomposed();
+            transform->ensureDecomposed();
 
             f32 hitT = 0.0f;
-            if (!rayHitsOBB(ray, t.worldPosition, t.worldRotation, t.worldScale,
+            if (!rayHitsOBB(ray, transform->worldPosition, transform->worldRotation, transform->worldScale,
                             localMin, localMax, hitT)) return;
 
             consider(entity, hitT, static_cast<i32>(mesh.layer));

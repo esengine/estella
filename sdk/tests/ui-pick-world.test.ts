@@ -18,7 +18,7 @@ import { uiInteractionPlugin } from '../src/ui/input/interaction';
 import { Transform, Sprite, MeshRenderer } from '../src/ecs/component';
 import { Interactable, UIInteraction } from '../src/ui/input/interactable';
 import { ContentRect } from '../src/ui/core/content-rect';
-import type { Entity, Vec3 } from '../src/types';
+import { entityIndex, type Entity, type Vec3 } from '../src/types';
 import type { ESEngineModule, CppRegistry } from '../src/wasm';
 import { loadWasmModule, HAS_WASM } from './helpers/loadWasm';
 
@@ -191,31 +191,44 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
         disposeWorld(world, registry);
     });
 
-    it('picks the last authored sibling across sprite, rectangle and mesh passes after a reorder', () => {
-        const { world, registry } = createWorld();
-        try {
-            const root = world.spawn();
-            world.insert(root, Transform);
-            const sprites = Array.from({ length: 256 }, () => sprite(world, 0, 0));
-            const siblings = sprites.map((_, i) => sprites[(i * 73) % sprites.length]);
-            const area = world.spawn();
-            world.insert(area, Transform);
-            world.insert(area, ContentRect, { size: { x: 100, y: 100 } });
-            world.insert(area, Interactable);
-            const surface = mesh(world, 0, 0, 0);
-            for (const e of [...siblings, area, surface]) world.setParent(e, root);
-            expect(pickAt(registry, 0, 0)).toBe(surface);
+    it.each([{ slots: 'compact', gap: 0 }, { slots: 'sparse', gap: 768 }])(
+        'picks the last authored sibling across sprite, rectangle and mesh passes with $slots slots', ({ gap }) => {
+            const { world, registry } = createWorld();
+            try {
+                const root = world.spawn();
+                world.insert(root, Transform);
+                const sprites = Array.from({ length: 256 }, (_, i) => {
+                    if (i === 128) for (let j = 0; j < gap; ++j) world.spawn();
+                    return sprite(world, 0, 0);
+                });
+                const siblings = sprites.map((_, i) => sprites[(i * 73) % sprites.length]);
+                const area = world.spawn();
+                world.insert(area, Transform);
+                world.insert(area, ContentRect, { size: { x: 100, y: 100 } });
+                world.insert(area, Interactable);
+                const surface = mesh(world, 0, 0, 0);
+                for (const e of [...siblings, area, surface]) world.setParent(e, root);
+                expect(pickAt(registry, 0, 0)).toBe(surface);
 
-            world.applyEntityOrder([surface, ...siblings, area]);
-            expect(pickAt(registry, 0, 0)).toBe(area);
-            world.applyEntityOrder([area, surface, ...siblings]);
-            expect(pickAt(registry, 0, 0)).toBe(siblings.at(-1));
-            world.despawn(siblings.at(-1)!);
-            expect(pickAt(registry, 0, 0)).toBe(siblings.at(-2));
-        } finally {
-            disposeWorld(world, registry);
-        }
-    });
+                world.applyEntityOrder([surface, ...siblings, area]);
+                expect(pickAt(registry, 0, 0)).toBe(area);
+                world.applyEntityOrder([area, surface, ...siblings]);
+                expect(pickAt(registry, 0, 0)).toBe(siblings.at(-1));
+                const removed = siblings.at(-1)!;
+                world.despawn(removed);
+                expect(pickAt(registry, 0, 0)).toBe(siblings.at(-2));
+
+                const recycled = sprite(world, 0, 0);
+                expect(entityIndex(recycled)).toBe(entityIndex(removed));
+                expect(recycled).not.toBe(removed);
+                world.setParent(recycled, root);
+                expect(pickAt(registry, 0, 0)).toBe(recycled);
+                world.applyEntityOrder([recycled, area, surface, ...siblings.slice(0, -1)]);
+                expect(pickAt(registry, 0, 0)).toBe(siblings.at(-2));
+            } finally {
+                disposeWorld(world, registry);
+            }
+        });
 
     it('orders whole subtrees by their roots and a child after its pickable ancestor', () => {
         const { world, registry } = createWorld();
