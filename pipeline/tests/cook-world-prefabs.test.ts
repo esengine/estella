@@ -8,12 +8,18 @@
  * package does not share with an editor Play session — the realm fetches the same
  * prefab over http — so the reading itself is pinned here, against real files.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { cookWorlds } from '../src/world/cookWorld';
+import { cookWorlds, streamedScenes } from '../src/world/cookWorld';
 import { StreamPlane, type WorldManifest } from 'esengine';
+import { scanAssetDatabase } from '../src/assets/assetDb';
+
+vi.mock('node:fs/promises', async importOriginal => {
+    const fs = await importOriginal<typeof import('node:fs/promises')>();
+    return { ...fs, readFile: vi.fn(fs.readFile) };
+});
 
 const SIZE = 1000;
 const UUID = 'aaaabbbb-cccc-dddd-eeee-ffff00001111';
@@ -79,6 +85,49 @@ describe('cooking a world that instances a prefab', () => {
     it.each(['r', 7])('places a prefab with root ID %j in the cell the override moves it to', async rootId => {
         expect(await cellsOf(await projectWith([1500, 0, 500], [500, 0, 500], undefined, rootId)))
             .toEqual(['main.cell_0_0']);
+    });
+
+    it('shares prefab roots across scenes without sharing per-instance overrides or keeping them across cooks', async () => {
+        const root = await projectWith([1500, 2500, 3500], null);
+        const prefabFile = path.join(root, 'assets/prefabs/Hut.esprefab');
+        const ground = 'assets/scenes/main.esscene';
+        const screen = 'assets/scenes/screen.esscene';
+        const original = await readFile(path.join(root, ground), 'utf8');
+        const screenDoc = JSON.parse(original);
+        screenDoc.name = 'screen';
+        screenDoc.entities[0].components[0].data.plane = StreamPlane.Screen;
+        screenDoc.entities[1].overrides = [{ prefabEntityId: 'r', type: 'property', componentType: 'Transform',
+            propertyName: 'position', value: { x: 4500, y: 5500, z: 6500 } }];
+        const resetScenes = async () => {
+            await writeFile(path.join(root, ground), original);
+            await writeFile(path.join(root, screen), JSON.stringify(screenDoc));
+        };
+        await resetScenes();
+        await scanAssetDatabase(root);
+        const reads = vi.mocked(readFile);
+        const prefab = JSON.parse(await readFile(prefabFile, 'utf8'));
+        const scenes = [{ name: 'screen', path: screen }, { name: 'main', path: ground }];
+        const cellNames = async () => {
+            const result = await cookWorlds(root, root, scenes);
+            return Promise.all(result.worlds.map(async world => {
+                const manifest = JSON.parse(await readFile(path.join(root, world.manifest), 'utf8')) as WorldManifest;
+                return manifest.cells.map(cell => cell.name);
+            }));
+        };
+        const prefabReads = () => reads.mock.calls.filter(([file]) => file === prefabFile).length;
+        reads.mockClear();
+        expect(await streamedScenes(root, scenes)).toEqual(['screen', 'main']);
+        expect(prefabReads()).toBe(1);
+        reads.mockClear();
+        expect(await cellNames()).toEqual([['screen.cell_4_5'], ['main.cell_1_3']]);
+        expect(prefabReads()).toBe(1);
+
+        await resetScenes();
+        prefab.entities[0].components[0].data.position.x = 2500;
+        await writeFile(prefabFile, JSON.stringify(prefab));
+        reads.mockClear();
+        expect(await cellNames()).toEqual([['screen.cell_4_5'], ['main.cell_2_3']]);
+        expect(prefabReads()).toBe(1);
     });
 
     it('writes legacy scene entities and prefab instances into their authored cells', async () => {

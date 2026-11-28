@@ -148,9 +148,20 @@ function rootPlacement(rootId: string, authored: PrefabEntityData['components'] 
  * that could await inside it would not be. Both hosts come through here; they
  * differ only in how the bytes are fetched.
  */
-export async function resolvePrefabRoots(
-    scene: SceneData, read: (ref: string) => Promise<unknown | null>,
-): Promise<(ref: string) => PrefabRoot | null> {
+export function resolvePrefabRoots(scene: SceneData, read: PrefabReader): Promise<PrefabRootLookup> {
+    return resolveRoots(scene, read);
+}
+
+type PrefabReader = (ref: string) => Promise<unknown | null>;
+type PrefabRootLookup = (ref: string) => PrefabRoot | null;
+
+/** Reuse successful root placements while visiting scenes in one cook. @internal */
+export function createPrefabRootResolver(read: PrefabReader): (scene: SceneData) => Promise<PrefabRootLookup> {
+    const placements = new Map<string, PrefabRoot>();
+    return scene => resolveRoots(scene, read, placements);
+}
+
+async function resolveRoots(scene: SceneData, read: PrefabReader, placements?: Map<string, PrefabRoot>): Promise<PrefabRootLookup> {
     const { readDocument, readSource } = createPrefabSourceReader(read);
     const roots = new Map<string, PrefabRoot | null>();
     const refs = new Set<string>();
@@ -158,8 +169,13 @@ export async function resolvePrefabRoots(
         if (typeof entry.prefab === 'string') refs.add(entry.prefab);
     }
     // The cook and Play share the same preload limit and the same in-flight
-    // document cache, including reads started while expanding variants.
+    // document cache within each scene, including reads started while expanding variants.
     await runWithConcurrency(Array.from(refs, ref => async () => {
+        const cached = placements?.get(ref);
+        if (cached) {
+            roots.set(ref, cached);
+            return;
+        }
         const document = await readDocument(ref).catch(() => null);
         const authoredRoot = authoredPrefabRoot(document);
         let placement: PrefabRoot | null;
@@ -181,6 +197,7 @@ export async function resolvePrefabRoots(
             placement = authoredRoot ? rootPlacement(authoredRoot.prefabEntityId, authoredRoot.components) : null;
         }
         roots.set(ref, placement);
+        if (placement) placements?.set(ref, placement);
     }), RuntimeConfig.preloadConcurrency);
     return (ref) => roots.get(ref) ?? null;
 }

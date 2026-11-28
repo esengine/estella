@@ -18,7 +18,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { decodeMesh, getComponentRegistry, type FarProxyHost, type PrefabData, type SceneData } from 'esengine';
 import {
-    assembleFarProxies, cutWorld, resolvePrefabRoots, worldManifestPath, registryEntityFields, farProxySettings, WORLD_DIR,
+    assembleFarProxies, cutWorld, createPrefabRootResolver, worldManifestPath, registryEntityFields, farProxySettings, WORLD_DIR,
 } from 'esengine/node';
 import { readCachedAssetIndex, scanAssetDatabase, type AssetIndex } from '../assets/assetDb';
 import { resolveIndexedAssetRef } from '../../../sdk/src/asset/AssetRegistry';
@@ -84,10 +84,11 @@ export async function streamedScenes(
 ): Promise<string[]> {
     const declared: string[] = [];
     const assets = lazyWorldAssets(root);
+    const resolveRoots = createPrefabRootResolver(async ref => (await assets()).loadPrefab(ref));
     for (const scene of scenes) {
         try {
             const document = JSON.parse(await readFile(path.join(root, scene.path), 'utf8')) as SceneData;
-            const resolvePrefab = await resolvePrefabRoots(document, async ref => (await assets()).loadPrefab(ref));
+            const resolvePrefab = await resolveRoots(document);
             if (streamedWorldDeclaration(document, resolvePrefab)) {
                 declared.push(scene.name);
             }
@@ -112,6 +113,7 @@ export async function cookWorlds(
     const farProxies: CookWorldsResult['farProxies'] = [];
     const sceneNames = new Set(scenes.map(scene => scene.name));
     const assets = lazyWorldAssets(root);
+    const resolveRoots = createPrefabRootResolver(async ref => (await assets()).loadPrefab(ref));
     let entityFieldsOf = registryEntityFields();
     let projectFieldsLoaded = false;
 
@@ -124,7 +126,7 @@ export async function cookWorlds(
             continue;  // not staged for this target
         }
         const document = JSON.parse(text) as SceneData;
-        const resolvePrefab = await resolvePrefabRoots(document, async ref => (await assets()).loadPrefab(ref));
+        const resolvePrefab = await resolveRoots(document);
         if (declarations && !projectFieldsLoaded) {
             if (!streamedWorldDeclaration(document, resolvePrefab)) continue;
             const manifest = await readManifest(root);
