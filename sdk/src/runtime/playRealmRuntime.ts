@@ -28,7 +28,8 @@ import type { RuntimeAssetSource } from './runtimeAssets';
 import { HttpBackend } from '../asset/Backend';
 import { Catalog, type CatalogData } from '../asset/Catalog';
 import type { AddressableManifest, ManifestModel } from '../asset/AddressableManifest';
-import type { SceneData } from '../scene/scene';
+import type { PrefabAssetResolver, SceneData } from '../scene/scene';
+import type { PrefabData } from '../prefab/types';
 import { fetchDecodePixels } from '../asset/imageDecode';
 import { applyAssetRefResolvers, indexPackagedManifest } from './packagedRuntime';
 import { assetRefId, localAssetPathWithoutSuffix, normalizeAssetPathSeparators } from '../asset/AssetRegistry';
@@ -292,22 +293,13 @@ export async function cutPlayWorld(
  */
 export async function addPlayFarProxies(
     cut: CutWorld, scene: SceneData, resolveRef: (ref: string) => string, made: PlayMade,
-    simplify?: FarProxyHost['simplify'],
+    host: FarProxyHost,
 ): Promise<void> {
     const settings = farProxySettings(scene, cut);
     if (settings === null || settings.farDistance <= 0) return;
-    const fetched = async (ref: string): Promise<Response | null> => {
-        const response = await fetch(resolveRef(ref));
-        return response.ok ? response : null;
-    };
-    const make = await deferFarProxies(cut, settings, {
-        loadPrefab: async (ref) => (await (await fetched(ref))?.json() ?? null) as never,
-        readMesh: async (ref) => {
-            const response = await fetched(ref);
-            return response ? decodeMesh(new Uint8Array(await response.arrayBuffer())) : null;
-        },
-        ...(simplify ? { simplify } : {}),
-    });
+    // The initial scan caches prefab sources for the lazy builders, while the
+    // scene preparation still owns the leases used by the runtime reader.
+    const make = await deferFarProxies(cut, settings, host);
     for (const cell of cut.manifest.cells) {
         if (!cell.proxy) continue;
         const document = async (): Promise<Uint8Array> => {
@@ -335,6 +327,8 @@ export async function initPlayRealmRuntime(config: PlayRealmRuntimeConfig): Prom
     const source = createPlayRealmSource(assetManifest, assetBaseUrl, config.assetPathMap, config.manifest,
                                          config.compressedTexture, made);
     const resolveRef = source.resolveRef;
+    const readSourcePrefab: PrefabAssetResolver = async ref =>
+        JSON.parse(await source.backend.fetchText(resolveRef(ref))) as PrefabData;
     for (const { path, contents } of config.assetDocuments ?? []) {
         const bytes = new TextEncoder().encode(contents);
         made.bytes.set(path, bytes);
@@ -355,11 +349,15 @@ export async function initPlayRealmRuntime(config: PlayRealmRuntimeConfig): Prom
             ...(config.extraScenes ?? []).filter((s) => s.name !== entryName),
         ],
         async prepareWorld(data, name, readPrefab) {
-            const cut = await cutPlayWorld(data, name, resolveRef,
-                readPrefab ?? (async ref => JSON.parse(await source.backend.fetchText(resolveRef(ref))) as unknown));
+            const loadPrefab = readPrefab ?? readSourcePrefab;
+            const cut = await cutPlayWorld(data, name, resolveRef, loadPrefab);
             if (cut) {
                 life.throwIfAborted();
-                await addPlayFarProxies(cut, data, resolveRef, made, config.simplifyFarProxy);
+                await addPlayFarProxies(cut, data, resolveRef, made, {
+                    loadPrefab,
+                    readMesh: async ref => decodeMesh(new Uint8Array(await source.backend.fetchBinary(resolveRef(ref)))),
+                    simplify: config.simplifyFarProxy,
+                });
             }
             return cut;
         },

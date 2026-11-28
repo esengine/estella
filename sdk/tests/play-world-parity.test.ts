@@ -23,6 +23,7 @@ import { farProxySettings } from '../src/residency/farProxy';
 import { defineComponent } from '../src/ecs/component';
 import type { Entity } from '../src/types';
 import type { SceneData } from '../src/scene/scene';
+import type { PrefabData } from '../src/prefab/types';
 import { decodeMesh, type MeshData } from '../src/asset/meshFormat';
 import { setPlatform } from '../src/platform/base';
 import { webAdapter } from '../src/platform/web';
@@ -294,6 +295,44 @@ describe('what Play hands the shipping runtime', () => {
         expect(simplify).toHaveBeenCalledTimes(1);
         const mesh = (proxy.entities[0]!.components.find((c) => c.type === 'MeshRenderer')!.data as { mesh: string }).mesh;
         expect(decodeMesh(new Uint8Array(await config.source.backend.fetchBinary(mesh))).indices.length).toBe(3);
+    });
+
+    it.each(['captured document', 'runtime asset reader'] as const)('uses the %s for a streamed prefab and its lazy proxy', async from => {
+        const path = 'assets/Hut.esprefab';
+        const prefab: PrefabData = { version: '2', name: 'Hut', rootEntityId: 'r', entities: [{
+            prefabEntityId: 'r', name: 'Hut', parent: null, children: [], visible: true, components: [
+                { type: 'Transform', data: { position: { x: 1500, y: 0, z: 500 } } },
+                { type: 'MeshRenderer', data: { mesh: 'builtin:cube', opaque: true } },
+            ],
+        }] };
+        const data = scene(
+            entity(1, 'World', null, { components: [{ type: 'StreamedWorld',
+                data: { cellSize: SIZE, farProxies: true, farDistance: 4000 } }] }),
+            { id: 2, prefab: PREFAB, parent: null, overrides: [], added: [], removed: [] },
+        );
+        const useSnapshot = from === 'captured document';
+        const config = await boot(data, useSnapshot ? {
+            assetBaseUrl: 'estella://project',
+            assetManifest: { [PREFAB.slice('@uuid:'.length)]: `estella://project/${path}` },
+            assetDocuments: [{ path, contents: JSON.stringify(prefab) }],
+        } : {});
+        let preparing = true;
+        const runtimeRead = vi.fn(async (ref: string) => {
+            expect(preparing).toBe(true);
+            expect(ref).toBe(PREFAB);
+            return prefab;
+        });
+        const cut = (await config.prepareWorld!(data, 'main', useSnapshot ? undefined : runtimeRead))!;
+        const readsDuringPreparation = runtimeRead.mock.calls.length;
+        preparing = false;
+        expect(cut.manifest.cells.map(cell => [cell.name, cell.proxy])).toEqual([
+            ['main.cell_1_0', 'world/main.cell_1_0.far.json'],
+        ]);
+        const proxy = JSON.parse(await config.source.backend.fetchText('world/main.cell_1_0.far.json')) as SceneData;
+        const mesh = proxy.entities[0]?.components.find(component => component.type === 'MeshRenderer')?.data.mesh;
+        expect(typeof mesh).toBe('string');
+        expect(decodeMesh(new Uint8Array(await config.source.backend.fetchBinary(String(mesh)))).indices.length).toBeGreaterThan(0);
+        expect(runtimeRead).toHaveBeenCalledTimes(readsDuringPreparation);
     });
 
     it('carries no world at all for a scene that is not one', async () => {
