@@ -18,7 +18,7 @@ import { loadOwnedSceneWithAssets, loadSceneWithAssets } from './scene';
 import { SceneAssetProgress } from './sceneAssetProgress';
 import { recordSceneOrigins } from './sceneOrigins';
 import { detachFromSceneParent, SceneEntityBatch } from './sceneHierarchy';
-import { discardSceneEntities, SceneLoadCancelled } from './sceneLoadAttempt';
+import { discardSceneEntities, SceneLoadAttempt, SceneLoadCancelled } from './sceneLoadAttempt';
 export { SceneLoadCancelled } from './sceneLoadAttempt';
 import { registerDrawCallback } from '../render/customDraw';
 import { PostProcess, PostProcessStack } from '../postprocess';
@@ -804,18 +804,24 @@ export class SceneManagerState {
             }
             let sceneData = config.data;
             let loadDocument = loadSceneWithAssets;
-            if (!sceneData && config.path) {
+            const path = config.path;
+            if (!sceneData && path) {
                 const began = performance.now();
+                const attempt = new SceneLoadAttempt(this.app_.world, name, { signal: instance.cancellation.signal });
                 const assetServer = this.app_.hasResource(Assets)
                     ? this.app_.getResource(Assets)
                     : null;
                 if (assetServer) {
-                    sceneData = await assetServer.fetchJson<SceneData>(config.path);
+                    sceneData = JSON.parse(await attempt.waitForShared(() => assetServer.fetchText(path))) as SceneData;
                 } else {
-                    const response = await fetch(config.path);
-                    if (!response.ok) throw new Error(`Scene "${name}" could not load "${config.path}" (HTTP ${response.status})`);
-                    sceneData = await response.json() as SceneData;
+                    sceneData = await attempt.waitForShared(async () => {
+                        const response = await fetch(path);
+                        attempt.assertCurrent();
+                        if (!response.ok) throw new Error(`Scene "${name}" could not load "${path}" (HTTP ${response.status})`);
+                        return await response.json() as SceneData;
+                    });
                 }
+                attempt.assertCurrent();
                 loadDocument = loadOwnedSceneWithAssets;
                 config.onPhase?.('fetch', performance.now() - began);
             }

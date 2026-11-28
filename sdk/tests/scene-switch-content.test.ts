@@ -146,6 +146,39 @@ it('rejects an HTTP error even when its body is valid scene JSON', async () => {
     } finally { fetch.mockRestore(); app.quit(); }
 });
 
+it.each(['HTTP', 'Assets'] as const)('cancels an additive %s scene read before reusing its name', async source => {
+    const app = App.new();
+    if (source === 'Assets') app.addPlugin(new AssetPlugin());
+    app.addPlugin(sceneManagerPlugin);
+    const scenes = app.getResource(SceneManager);
+    const pending = reservePromise<string>();
+    const fetch = source === 'HTTP'
+        ? vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(await pending.promise))
+        : vi.spyOn(app.getResource(Assets).backend, 'fetchText').mockReturnValue(pending.promise);
+    const phase = vi.fn(), oldSetup = vi.fn(), newSetup = vi.fn(), settled = vi.fn();
+    scenes.register({ name: 'next', path: 'old.esscene', onPhase: phase, setup: oldSetup });
+    const original = scenes.loadAdditive('next').then(() => settled('loaded'), error => settled(error));
+    try {
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+        await scenes.unload('next');
+        await vi.waitFor(() => expect(settled).toHaveBeenCalledWith(expect.any(SceneLoadCancelled)), { timeout: 300 });
+        scenes.register({ name: 'next', data: empty, setup: newSetup });
+        const replacement = await scenes.loadAdditive('next');
+        pending.resolve(JSON.stringify(empty));
+        await nextTurn();
+        expect(phase).not.toHaveBeenCalled();
+        expect(oldSetup).not.toHaveBeenCalled();
+        expect(newSetup).toHaveBeenCalledOnce();
+        expect(scenes.getScene('next')).toBe(replacement);
+        expect(scenes.getLoadOrder()).toEqual(['next']);
+    } finally {
+        pending.resolve(JSON.stringify(empty));
+        await original;
+        fetch.mockRestore();
+        app.quit();
+    }
+});
+
 it('installs the streamed world belonging to the successful reload and retains its old cells on failure', async () => {
     const app = App.new();
     app.addPlugin(sceneManagerPlugin);
