@@ -46,6 +46,7 @@ import { getAssetTypeEntry } from '../../../sdk/src/assetTypes';
 import { animatorMotionFile, findDocumentAsset, resolveDocumentRef } from '../../../sdk/src/asset/documentRef';
 import { bitmapFontMetricsField, type BitmapFontDocument } from '../../../sdk/src/asset/bitmapFontDocument';
 import { mapGroomAssetRefs } from '../../../sdk/src/groom/groomFormat';
+import { mapWorldRuleAssetRefs } from '../../../sdk/src/worldgen/rulesAsset';
 import { isSoundEventPath, mapSoundEventClipRefs } from '../../../sdk/src/audio/soundEventRefs';
 import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
 import { parseTerrainTiles, terrainTileImageRefs, terrainTileSizeError } from '../../../sdk/src/terrain/tileDocument';
@@ -1032,6 +1033,20 @@ export async function cookAssets(
           data = rewriteGroomRefs(data, entry.path, byPath);
         } catch (err) {
           warnings.push(`${entry.path}: groom ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (entry.type === 'world-rules') {
+        try {
+          const rules: unknown = JSON.parse(Buffer.from(data).toString('utf8').replace(/^\uFEFF/, ''));
+          let changed = false;
+          mapWorldRuleAssetRefs(rules, ref => {
+            const resolved = logicalRef(ref, entry.path, byPath, 'project');
+            changed ||= resolved !== ref;
+            return resolved;
+          });
+          if (changed) data = new TextEncoder().encode(JSON.stringify(rules, null, 2) + '\n');
+        } catch (err) {
+          warnings.push(`${entry.path}: world rule ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
       if (entry.type === 'sound-event' || isSoundEventPath(entry.path)) {

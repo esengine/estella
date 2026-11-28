@@ -28,6 +28,8 @@ import type { LoadContext } from '../../sdk/src/asset/AssetLoader';
 import { AnimClipAssetLoader } from '../../sdk/src/asset/loaders/AnimClipAssetLoader';
 import { TimelineAssetLoader } from '../../sdk/src/asset/loaders/TimelineAssetLoader';
 import { Assets } from '../../sdk/src/asset/Assets';
+import { WorldRulesAssetLoader } from '../../sdk/src/worldgen/rulesAsset';
+import type { WorldRules } from '../../sdk/src/worldgen/rules';
 import type { PublishedTimeline } from '../../sdk/src/timeline/TimelineTypes';
 import { metaTypeForExt } from '../../tools/assetMetaTable.js';
 
@@ -479,6 +481,56 @@ describe('assets named only inside another document are cooked', () => {
       expect(child.prefabs?.has('assets/anim/nested/actor.esprefab')).toBe(true);
       lease.release();
     } finally { assets.releaseAll(); }
+  });
+
+  it('keeps identical world rule files bound to their own models and plant parts through export', async () => {
+    const project = mkdtempSync(path.join(tmpdir(), 'estella-world-rule-refs-'));
+    const worlds = [['north', '10000000-0000-4000-8000-000000000001'], ['south', '10000000-0000-4000-8000-000000000002']] as const;
+    const document = JSON.stringify({ id: 'test:woods', versions: [1], biomes: [],
+      recipes: [{ id: 'grove', version: 1, anchor: { id: 'rock', footprint: 1, mesh: './rock.esmesh' },
+        members: [{ id: 'tree', footprint: 2, plant: 'oak' }] }],
+      layers: [{ id: 'woods', spacing: 10, drawDistance: 30 }],
+      plants: { oak: { drawDistance: 20, farDistance: 40, parts: [{ mesh: 'tree.esmesh' }], far: [{ mesh: './card.esmesh' }] } },
+    });
+    const scenePath = 'assets/main.esscene';
+    const modelPaths = new Set<string>();
+    try {
+      for (const [name, id] of worlds) {
+        const folder = `assets/${name}`;
+        writeAsset(`${folder}/woods.esworld`, 'world-rules', id, document, project);
+        for (const [i, model] of ['rock', 'tree', 'card'].entries()) {
+          const file = `${folder}/${model}.esmesh`;
+          modelPaths.add(file);
+          writeAsset(file, 'mesh', `${id.slice(0, -2)}${name === 'north' ? 1 : 2}${i}`, `${name}/${model}`, project);
+        }
+      }
+      writeAsset(scenePath, 'scene', SCENE, JSON.stringify({ version: '1.0', name: 'Woods', entities: worlds.map(([, id], i) => ({
+        id: i + 1, parent: null, children: [], components: [{ type: 'WorldGen', data: { rules: `@uuid:${id}` } }],
+      })) }), project);
+      const check = async (assets: Assets, fileRef: (name: string, id: string) => string) => {
+        assets.register(new WorldRulesAssetLoader());
+        try {
+          const leases = await Promise.all(worlds.map(([name, id]) => assets.acquireTyped<WorldRules>('world-rules', fileRef(name, id))));
+          for (const [i, [name]] of worlds.entries()) {
+            const { recipes, plants } = leases[i]!.value;
+            expect(recipes[0]?.anchor.mesh).toBe(`assets/${name}/rock.esmesh`);
+            expect(plants?.oak?.parts[0]?.mesh).toBe(`assets/${name}/tree.esmesh`);
+            expect(plants?.oak?.far[0]?.mesh).toBe(`assets/${name}/card.esmesh`);
+          }
+        } finally { assets.releaseAll(); }
+      };
+      const backend = (dir: string) => ({ resolveUrl: (ref: string) => ref,
+        fetchText: async (file: string) => readFileSync(path.join(dir, file), 'utf8'), fetchBinary: async () => new ArrayBuffer(0) });
+      const preview = Assets.create({ module: null, backend: backend(project) });
+      preview.setAssetRefResolver(ref => ref, ref => modelPaths.has(ref) ? 'mesh' : undefined);
+      await check(preview, name => `assets/${name}/woods.esworld`);
+
+      const cooked = await cookAssets(project, { entryScenes: [scenePath], outDir: 'build', contentAddressed: true });
+      expect(cooked.ok, cooked.failed.join('\n')).toBe(true);
+      const manifest = ManifestModel.fromJson(JSON.parse(await buildAddressableManifest(cooked.outDir)));
+      for (const file of modelPaths) expect(manifest.recordForRef(file)?.asset.path).toBeDefined();
+      await check(Assets.create({ manifest, module: null, backend: backend(cooked.outDir) }), (_name, id) => `@uuid:${id}`);
+    } finally { rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
   });
 
   // Shipping the atlas is only half of it: content-addressed staging moves the

@@ -6,7 +6,7 @@
  *          package carries with every mesh and material they name.
  *
  * @details The file is the rules' JSON: what `registerWorldRules` takes, less the fields made by code (a game's own fields stay in
- *          code). Meshes and materials are named by their project paths, so the cook follows them from the file as it follows a
+ *          code). The cook follows models and textures named by the rules as it follows a
  *          material's textures. A file that does not say what rules need is refused with where it went wrong, rather than laying out
  *          a world from half of it.
  */
@@ -21,6 +21,29 @@ export function isRulesFile(ref: string): boolean {
 }
 
 const fail = (where: string, what: string): never => { throw new Error(`${where}: ${what}`); };
+
+/** Visit only asset fields, preserving numeric handles and the rest of the authored document. */
+export function mapWorldRuleAssetRefs(document: unknown, map: (ref: string) => string): void {
+    const object = (value: unknown) => typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
+    const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+    const update = (value: unknown, fields: readonly string[]) => {
+        const entry = object(value);
+        if (!entry) return;
+        for (const field of fields) {
+            const ref = entry[field];
+            if (typeof ref === 'string' && ref) entry[field] = map(ref);
+        }
+    };
+    const rules = object(document);
+    for (const value of list(rules?.recipes)) {
+        const recipe = object(value);
+        for (const member of [recipe?.anchor, ...list(recipe?.members)]) update(member, ['mesh', 'material']);
+    }
+    for (const value of Object.values(object(rules?.plants) ?? {})) {
+        const plant = object(value);
+        for (const part of [...list(plant?.parts), ...list(plant?.far)]) update(part, ['mesh', 'lod1Mesh', 'lod2Mesh', 'material', 'texture']);
+    }
+}
 
 function num(v: unknown, where: string, min = -Infinity): number {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < min) fail(where, `a number${min > -Infinity ? ` of at least ${min}` : ''}, not ${JSON.stringify(v)}`);
@@ -169,8 +192,10 @@ export class WorldRulesAssetLoader implements AssetLoader<WorldRules> {
     readonly extensions = ['.esworld'];
 
     async load(path: string, ctx: LoadContext): Promise<WorldRules> {
-        const text = await ctx.loadText(ctx.catalog.getBuildPath(path));
-        return parseWorldRules(JSON.parse(text), path);
+        const json: unknown = JSON.parse(await ctx.loadText(ctx.catalog.getBuildPath(path)));
+        const document = ctx.sourceAddressOf?.(path) ?? path;
+        mapWorldRuleAssetRefs(json, ref => ctx.catalog.resolveDocumentRef(document, ref, ctx.assetTypeOf));
+        return parseWorldRules(json, document);
     }
 
     unload(): void {
