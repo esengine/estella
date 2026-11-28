@@ -31,6 +31,7 @@ function fakeApp(alive: Set<number>, population = { lifetime: Symbol(), removals
             valid: (e: Entity) => alive.has(e as unknown as number),
             get entityLifetime() { return population.lifetime; },
             get entityRemovalRevision() { return population.removals; },
+            visitEntityRemovals: () => false,
         },
         hasResource: (def: { _id: symbol }) => resources.has(def._id),
         getResource: (def: { _id: symbol }) => resources.get(def._id),
@@ -181,6 +182,22 @@ it('checks new batches without rescanning live origins and prunes removals after
     try { world.despawn(early); } finally { unsubscribe(); }
     expect(removed.mock.results[0]?.value).toBe(15);
     const next = world.spawn();
-    recordSceneOrigins(app, new Map([[35, next]]));
+    const afterRemoval = vi.spyOn(world, 'valid');
+    try {
+        recordSceneOrigins(app, new Map([[35, next]]));
+        expect(afterRemoval).not.toHaveBeenCalledWith(later);
+    } finally { afterRemoval.mockRestore(); }
     expect([...app.getResource(SceneOrigins)]).toEqual([[later, 25], [next, 35]]);
+});
+
+it('still prunes every stale origin if removals outrun the retained history', () => {
+    const app = RuntimeApp.new();
+    enableSceneOrigins(app);
+    const { world } = app;
+    const gone = world.spawn(), remaining = world.spawn();
+    recordSceneOrigins(app, new Map([[1, gone], [2, remaining]]));
+    world.despawn(gone);
+    for (let i = 0; i < 8_192; ++i) world.despawn(world.spawn());
+    recordSceneOrigins(app, new Map());
+    expect([...app.getResource(SceneOrigins)]).toEqual([[remaining, 2]]);
 });

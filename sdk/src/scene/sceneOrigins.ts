@@ -49,8 +49,13 @@ class SceneOriginMap extends Map<Entity, number> {
         const world = this.#world;
         const revision = world.entityRemovalRevision;
         if (this.#prunedAt !== revision) {
-            for (const entity of super.keys()) {
-                if (!world.valid(entity)) super.delete(entity);
+            const covered = world.visitEntityRemovals(this.#prunedAt, entity => {
+                if (super.has(entity) && !world.valid(entity)) super.delete(entity);
+            });
+            if (!covered) {
+                for (const entity of super.keys()) {
+                    if (!world.valid(entity)) super.delete(entity);
+                }
             }
             this.#prunedAt = Number.isSafeInteger(revision) ? revision : undefined;
         }

@@ -256,6 +256,7 @@ export class World {
     private readonly entities_ = new Map<Entity, number>();
     private nextEntityRank_ = 0;
     private entityRemovalRevision_ = 0;
+    private entityRemovals_?: { start: number; rows: Uint32Array };
     private reservedSpawns_?: { lifetime: symbol; entities: Set<Entity> };
     /** Worlds that only query components keep their cached hits across bare spawns. */
     private tracksPopulation_ = false;
@@ -681,7 +682,11 @@ export class World {
     }
 
     private forgetEntity_(entity: Entity): void {
-        if (this.entities_.delete(entity)) ++this.entityRemovalRevision_;
+        if (this.entities_.delete(entity)) {
+            const revision = this.entityRemovalRevision_++;
+            const rows = this.entityRemovals_?.rows;
+            if (rows) rows[revision % rows.length] = entity;
+        }
         this.queries_.markStructuralChange();
         const wasReserved = this.reservedSpawns_?.entities.delete(entity);
         if (!wasReserved && this.tracksPopulation_) this.queries_.markComponentDirty(ENTITY_POPULATION);
@@ -760,6 +765,21 @@ export class World {
     /** @internal Detects removals from SDK membership. Pair with entityLifetime for native resets. */
     get entityRemovalRevision(): number {
         return this.entityRemovalRevision_;
+    }
+
+    /**
+     * Read removals since a revision without mutating the World from `visit`.
+     * Returns false if the reader must rescan, including on its first read.
+     * Readers check `entityLifetime` independently for native resets.
+     * @internal
+     */
+    visitEntityRemovals(since: number | undefined, visit: (entity: Entity) => void): boolean {
+        const end = this.entityRemovalRevision_;
+        const { start, rows } = this.entityRemovals_ ??= { start: end, rows: new Uint32Array(4096) };
+        if (since === undefined || !Number.isSafeInteger(since) || !Number.isSafeInteger(end)
+            || since < start || since > end || end - since > rows.length) return false;
+        for (let i = since; i < end; ++i) visit(rows[i % rows.length] as Entity);
+        return true;
     }
 
     /** @internal Cleanup during core disconnect can check just the subtree's destruction reservation. */

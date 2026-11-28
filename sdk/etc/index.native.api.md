@@ -16290,6 +16290,7 @@ Generator<number, T, void>
 @internal transformEpoch: () => number
 @internal trySetParentBefore: (child: Entity, parent: Entity, before: Entity) => boolean
 @internal useScriptPoolMemory: (memory: PoolMemory, validateOnly?: boolean) => void
+@internal visitEntityRemovals: (since: number | undefined, visit: (entity: Entity) => void) => boolean
 @internal writeReaderCount: (component: AnyComponentDef) => number
 despawn: (entity: Entity) => void
 entityCount: () => number
