@@ -74,6 +74,40 @@ export interface InputMapAsset {
 
 const INPUT_MAP_ASSET_VERSION = 1;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+const isIndex = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+function isAssetBinding(binding: unknown): binding is Binding {
+    if (!isRecord(binding)) return false;
+    switch (binding.kind) {
+        case 'key': return typeof binding.code === 'string';
+        case 'mouse': return isIndex(binding.button);
+        case 'gpButton': return isIndex(binding.button) && (binding.pad === undefined || isIndex(binding.pad));
+        case 'gpAxis': return isIndex(binding.axis) && (binding.pad === undefined || isIndex(binding.pad))
+            && (binding.scale === undefined || (typeof binding.scale === 'number' && Number.isFinite(binding.scale)));
+        case 'keys1d': return typeof binding.neg === 'string' && typeof binding.pos === 'string';
+        case 'keys2d': return ['up', 'down', 'left', 'right'].every(key => typeof binding[key] === 'string');
+        case 'stick': return (binding.stick === 'left' || binding.stick === 'right') && (binding.pad === undefined || isIndex(binding.pad));
+        case 'virtual': return typeof binding.id === 'string';
+        default: return false;
+    }
+}
+
+/** Validate a decoded input map before editing or registering it. Legacy maps without a version use version 1. @experimental */
+export function parseInputMapAsset(raw: unknown): InputMapAsset {
+    if (!isRecord(raw) || !isRecord(raw.actions)) throw new Error('Input map must contain an actions object');
+    if (raw.version !== undefined && raw.version !== INPUT_MAP_ASSET_VERSION) throw new Error('Unsupported input map version');
+    for (const [name, action] of Object.entries(raw.actions)) {
+        if (!isRecord(action) || (action.type !== 'button' && action.type !== 'axis' && action.type !== 'axis2d')
+            || !Array.isArray(action.bindings) || !action.bindings.every(isAssetBinding)) {
+            throw new Error(`Invalid input map action ${JSON.stringify(name)}`);
+        }
+    }
+    return (raw.version === undefined ? { ...raw, version: INPUT_MAP_ASSET_VERSION } : raw) as unknown as InputMapAsset;
+}
+
 // — Binding constructors (Capitalized, matching the engine DSL: Query/Mut/With) —
 /** A keyboard key, by `KeyboardEvent.code` — physical position, not the character
  *  it types, so WASD stays WASD on AZERTY.
@@ -529,5 +563,5 @@ export function defineInputMap(actions: Record<string, ActionDef>): InputMap {
  * loads a map from an asset, so nothing holds this signature up.
  */
 export function loadInputMapAsset(asset: InputMapAsset): InputMap {
-    return defineInputMap(asset.actions);
+    return defineInputMap(parseInputMapAsset(asset).actions);
 }

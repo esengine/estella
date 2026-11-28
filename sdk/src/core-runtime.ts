@@ -347,6 +347,7 @@ export { GestureDetector, type SwipeDirection } from './input/gesture';
 export {
     defineInputMap,
     loadInputMapAsset,
+    parseInputMapAsset,
     InputMap,
     Key,
     MouseButton,

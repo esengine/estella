@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, beforeEach } from 'vitest';
 import { InputState } from '../src/input/input';
-import { defineInputMap, loadInputMapAsset, Axis2D, Button, Keys2D, Key } from '../src/input/inputMap';
+import { defineInputMap, loadInputMapAsset, parseInputMapAsset, Axis2D, Button, Keys2D, Key, Virtual } from '../src/input/inputMap';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 
 beforeEach(() => setDefaultContext(new AppContext()));
@@ -35,5 +35,24 @@ describe('.inputmap asset (data-driven input)', () => {
         expect(s.isPointerOverUI()).toBe(false);
         s.pointerOverUI = true; // set each frame by the UI interaction system
         expect(s.isPointerOverUI()).toBe(true);
+    });
+
+    it('loads legacy unversioned maps and preserves virtual controls', () => {
+        const old = { actions: { Jump: Button(Virtual('touch-jump')) } };
+        expect(parseInputMapAsset(old)).toEqual({ ...old, version: 1 });
+        expect(old).not.toHaveProperty('version');
+        const map = loadInputMapAsset(parseInputMapAsset(old));
+        const input = new InputState();
+        input.setVirtual('touch-jump', 1);
+        map.evaluate(input);
+        expect(map.down('Jump')).toBe(true);
+    });
+
+    it.each([
+        ['actions object', null],
+        ['version', { version: 2, actions: {} }],
+        ['Jump', { version: 1, actions: { Jump: { type: 'button', bindings: [{ kind: 'virtual' }] } } }],
+    ])('rejects malformed assets before registering input systems (%s)', (message, raw) => {
+        expect(() => loadInputMapAsset(raw as Parameters<typeof loadInputMapAsset>[0])).toThrow(String(message));
     });
 });
