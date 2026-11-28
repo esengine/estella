@@ -30,6 +30,7 @@ import {
     collapseInstance,
     rebuildChildren,
     applyDeltaToSource,
+    validatePrefab,
 } from '../src/prefab/index';
 import type { FlattenContext, PrefabInstanceDelta } from '../src/prefab/index';
 import { defineComponent } from '../src/ecs/component';
@@ -598,6 +599,49 @@ describe('diffAgainstSource', () => {
 // ─── validateOverrides ────────────────────────────────────────
 
 describe('validateOverrides', () => {
+    it('keeps resolved, missing, and unavailable targets distinct across shared prefab instances', () => {
+        const child = uuidPrefab();
+        const parent = uuidPrefab();
+        parent.entities[0].nestedPrefab = {
+            prefabPath: 'shared.esprefab',
+            overrides: [{ prefabEntityId: 'absent', type: 'name', value: 'Renamed' }],
+        };
+        parent.entities[1].nestedPrefab = { prefabPath: 'shared.esprefab', overrides: [] };
+        child.entities[1].nestedPrefab = { prefabPath: 'unavailable.esprefab', overrides: [] };
+        const available = { prefabEntityId: 'root/weapon', type: 'name', value: 'Found' } as const;
+        const missing = { prefabEntityId: 'weapon/absent', type: 'name', value: 'Missing' } as const;
+        const unavailable = { prefabEntityId: 'root/weapon/unknown', type: 'name', value: 'Deferred' } as const;
+        const options = {
+            instanceOverrides: [available, missing, unavailable],
+            loadPrefab: (path: string) => path === 'shared.esprefab' ? child : null,
+        };
+        const { stale } = validateOverrides(parent, options);
+
+        expect(stale.map(({ override, site, nestedAt }) => [override.prefabEntityId, site, nestedAt])).toEqual([
+            ['weapon/absent', 'instance', undefined],
+            ['absent', 'nested', 'root'],
+        ]);
+        expect(validatePrefab(parent, options).filter(d => d.code === 'stale-override').map(d => d.entityId))
+            .toEqual(['weapon/absent', 'absent']);
+    });
+
+    it('preserves duplicate-id findings and target order when an index is reused', () => {
+        const child = uuidPrefab();
+        child.entities.push({ ...child.entities[1], components: [] });
+        const property = { type: 'property', componentType: 'Sprite', propertyName: 'color', value: 'Blue' } as const;
+        const nestedEdit = { ...property, prefabEntityId: 'weapon' };
+        const parent = uuidPrefab();
+        parent.entities[0].nestedPrefab = { prefabPath: 'shared.esprefab', overrides: [nestedEdit] };
+        const instanceEdit = { ...property, prefabEntityId: 'root/weapon' };
+        const { stale } = validateOverrides(parent, {
+            instanceOverrides: [instanceEdit, instanceEdit, instanceEdit],
+            loadPrefab: () => child,
+        });
+
+        expect(validateOverrides(child).duplicateIds).toEqual(['weapon']);
+        expect(stale.map(({ override, site }) => [override, site])).toEqual([[nestedEdit, 'nested']]);
+    });
+
     it('returns empty when all overrides resolve', () => {
         const prefab = uuidPrefab();
         const { stale, orphanedChildren } = validateOverrides(prefab, {

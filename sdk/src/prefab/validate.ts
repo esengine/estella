@@ -50,6 +50,58 @@ export interface ValidateResult {
     invalidIds: PrefabEntityId[];
 }
 
+interface OverrideEntityIndex {
+    byId: Map<PrefabEntityId, PrefabEntityData>;
+    firstDuplicates: Map<PrefabEntityId, PrefabEntityData> | undefined;
+}
+
+function indexOverrideEntities(prefab: PrefabData, duplicateIds?: PrefabEntityId[]): OverrideEntityIndex {
+    const byId = new Map<PrefabEntityId, PrefabEntityData>();
+    let firstDuplicates: OverrideEntityIndex['firstDuplicates'];
+    for (const entity of prefab.entities) {
+        const id = entity.prefabEntityId;
+        const previous = byId.get(id);
+        if (previous) {
+            duplicateIds?.push(id);
+            firstDuplicates ??= new Map();
+            if (!firstDuplicates.has(id)) firstDuplicates.set(id, previous);
+        }
+        byId.set(id, entity);
+    }
+    return { byId, firstDuplicates };
+}
+
+function createOverrideLookup(prefab: PrefabData, ownIndex: OverrideEntityIndex, load?: (ref: string) => PrefabData | null) {
+    let dependencyIndexes: WeakMap<PrefabData, OverrideEntityIndex | null> | undefined;
+    const indexFor = (target: PrefabData): OverrideEntityIndex => {
+        if (target === prefab) return ownIndex;
+        const indexes = dependencyIndexes ??= new WeakMap();
+        let index = indexes.get(target);
+        if (!index) {
+            index = indexOverrideEntities(target);
+            indexes.set(target, index);
+        }
+        return index;
+    };
+    const readDependencyEntity = (target: PrefabData, id: PrefabEntityId): PrefabEntityData | undefined => {
+        let index = ownIndex;
+        if (target !== prefab) {
+            const indexes = dependencyIndexes ??= new WeakMap();
+            const cached = indexes.get(target);
+            if (cached === undefined) {
+                // A document consulted only once does not pay to build an index.
+                indexes.set(target, null);
+                return target.entities.find(entity => entity.prefabEntityId === id);
+            }
+            index = cached ?? indexFor(target);
+        }
+        // Preserve which record a dependency lookup reads in a malformed document.
+        return index.firstDuplicates?.get(id) ?? index.byId.get(id);
+    };
+    return (target: PrefabData, address: string) =>
+        overrideTarget(target, indexFor(target).byId, address, readDependencyEntity, load);
+}
+
 /**
  * Find overrides pointing at entities or components that no longer exist.
  *
@@ -73,18 +125,13 @@ export function validateOverrides(
     const duplicateIds: PrefabEntityId[] = [];
     const invalidIds: PrefabEntityId[] = [];
 
-    const byId = new Map<PrefabEntityId, PrefabEntityData>();
-    const seenIds = new Set<PrefabEntityId>();
-    for (const e of prefab.entities) {
-        if (e.prefabEntityId.includes(PREFAB_ADDRESS_SEP)) invalidIds.push(e.prefabEntityId);
-        if (seenIds.has(e.prefabEntityId)) duplicateIds.push(e.prefabEntityId);
-        else seenIds.add(e.prefabEntityId);
-        byId.set(e.prefabEntityId, e);
-    }
+    const ownIndex = indexOverrideEntities(prefab, duplicateIds);
+    const resolveOverride = createOverrideLookup(prefab, ownIndex, options?.loadPrefab);
 
     for (const e of prefab.entities) {
+        if (e.prefabEntityId.includes(PREFAB_ADDRESS_SEP)) invalidIds.push(e.prefabEntityId);
         for (const childId of e.children) {
-            if (!byId.has(childId)) orphanedChildren.push(childId);
+            if (!ownIndex.byId.has(childId)) orphanedChildren.push(childId);
         }
     }
 
@@ -94,10 +141,8 @@ export function validateOverrides(
         site: StaleOverride['site'],
         nestedAt?: PrefabEntityId,
     ): void => {
-        const map = new Map<PrefabEntityId, PrefabEntityData>();
-        for (const e of target.entities) map.set(e.prefabEntityId, e);
         for (const o of overrides) {
-            const entity = overrideTarget(target, map, o.prefabEntityId, options?.loadPrefab);
+            const entity = resolveOverride(target, o.prefabEntityId);
             if (entity === undefined) continue;
             if (!entity) {
                 stale.push({
@@ -141,14 +186,15 @@ export function validateOverrides(
 }
 
 /** Missing documents are unverifiable. A missing member in a resolved asset is stale. */
-function overrideTarget(prefab: PrefabData, index: Map<string, PrefabEntityData>, address: string,
+function overrideTarget(prefab: PrefabData, index: Map<PrefabEntityId, PrefabEntityData>, address: string,
+    readDependencyEntity: (document: PrefabData, id: PrefabEntityId) => PrefabEntityData | undefined,
     load?: (ref: string) => PrefabData | null): PrefabEntityData | null | undefined {
     let document = prefab, id = address;
     const seen = new Set<string>();
     for (;;) {
         const separator = id.indexOf(PREFAB_ADDRESS_SEP);
         const localId = separator < 0 ? id : id.slice(0, separator);
-        const entity = document === prefab ? index.get(localId) : document.entities.find(e => e.prefabEntityId === localId);
+        const entity = document === prefab ? index.get(localId) : readDependencyEntity(document, localId);
         if (separator < 0 && entity) return entity;
         const ref = entity ? entity.nestedPrefab?.prefabPath : document.basePrefab;
         if (!ref) return null;
@@ -243,12 +289,12 @@ export function validatePrefab(
     // contains the address separator cannot be addressed at all.
     const nodes: DocumentNode[] = prefab.entities.map(prefabNode);
     const nodeById = checkDocumentIds(nodes, push);
-    const byId = new Map<PrefabEntityId, PrefabEntityData>();
+    const ownIndex = indexOverrideEntities(prefab);
+    const { byId } = ownIndex;
     for (const e of prefab.entities) {
         if (e.prefabEntityId.includes(PREFAB_ADDRESS_SEP)) {
             push('invalid-id', 'error', `entity id "${e.prefabEntityId}" contains the reserved separator "${PREFAB_ADDRESS_SEP}"`, e.prefabEntityId);
         }
-        byId.set(e.prefabEntityId, e);
     }
 
     // Pass 2: root existence (exactly one, referenced by rootEntityId).
@@ -291,20 +337,19 @@ export function validatePrefab(
     checkEntityRefs(nodes, nodeById, push, (v) => typeof v !== 'string');
 
     // Pass 7: override shape + staleness (variant / instance / nested sites).
+    const resolveOverride = createOverrideLookup(prefab, ownIndex, options?.loadPrefab);
     const checkOverrides = (
         overrides: readonly PrefabOverride[],
         target: PrefabData,
         site: string,
     ): void => {
-        const map = new Map<PrefabEntityId, PrefabEntityData>();
-        for (const x of target.entities) map.set(x.prefabEntityId, x);
         for (const o of overrides) {
             const shape = overrideShapeError(o);
             if (shape) {
                 push('invalid-override', 'error', `${site} override on "${o.prefabEntityId}": ${shape}`, o.prefabEntityId);
                 continue;
             }
-            const entity = overrideTarget(target, map, o.prefabEntityId, options?.loadPrefab);
+            const entity = resolveOverride(target, o.prefabEntityId);
             if (entity === undefined) continue;
             if (!entity) {
                 push('stale-override', 'warning', `${site} override targets "${o.prefabEntityId}", not found in "${target.name}"`, o.prefabEntityId);
