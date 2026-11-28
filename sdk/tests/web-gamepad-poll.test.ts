@@ -10,6 +10,7 @@ function stubBrowser(pads: () => unknown[]) {
     vi.stubGlobal('navigator', { getGamepads });
     vi.stubGlobal('window', {
         addEventListener: (type: string, fn: Listener) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
+        removeEventListener: (type: string, fn: Listener) => listeners.set(type, (listeners.get(type) ?? []).filter(listener => listener !== fn)),
     });
     return { getGamepads, fire: (type: string) => { for (const fn of listeners.get(type) ?? []) fn(); } };
 }
@@ -49,5 +50,19 @@ describe('web gamepad poll', () => {
         expect(webAdapter.pollGamepads()).toHaveLength(1);
         expect(webAdapter.pollGamepads()).toHaveLength(1);
         expect(browser.getGamepads).toHaveBeenCalledTimes(2);
+    });
+
+    it('treats a denied browser gamepad policy as unavailable input without retrying every frame', async () => {
+        const browser = stubBrowser(() => { throw new DOMException('Gamepad access denied', 'SecurityError'); });
+        const { webAdapter } = await import('../src/platform/web');
+        expect(webAdapter.pollGamepads()).toEqual([]);
+        browser.fire('gamepadconnected');
+        for (let i = 0; i < 60; i++) expect(webAdapter.pollGamepads()).toEqual([]);
+        expect(browser.getGamepads).toHaveBeenCalledOnce();
+
+        webAdapter.unbindInputEvents();
+        browser.getGamepads.mockReturnValue([pad]);
+        expect(webAdapter.pollGamepads()).toHaveLength(1);
+        webAdapter.unbindInputEvents();
     });
 });

@@ -80,6 +80,8 @@ class WebPlatformAdapter implements PlatformAdapter {
     device(): WebDevice { return this.device_ ??= new WebDevice(); }
     readonly name = 'web' as const;
     private readonly inputBinding_ = new InputBinding();
+    private gamepadWindow_?: Window;
+    private padAccessDenied_ = false;
     /** Whether a pad is plugged in as far as the page knows: the last look found one, or the browser announced one since. */
     private padsLive_ = false;
     private stopPadEvents_?: () => void;
@@ -346,7 +348,9 @@ class WebPlatformAdapter implements PlatformAdapter {
 
         this.inputBinding_.bind(callbacks, scope => {
             scope.add(onBlur);
+            this.resetGamepadPoll_(); // A standalone poll may have used the main window.
             scope.add(() => this.resetGamepadPoll_());
+            this.gamepadWindow_ = win;
             scope.listen(win, 'blur', onBlur);
             scope.listen(doc, 'visibilitychange', onVisibilityChange);
             scope.listen(doc, 'keydown', onKeyDown);
@@ -379,6 +383,8 @@ class WebPlatformAdapter implements PlatformAdapter {
     private resetGamepadPoll_(): void {
         this.stopPadEvents_?.();
         this.stopPadEvents_ = undefined;
+        this.gamepadWindow_ = undefined;
+        this.padAccessDenied_ = false;
         this.padsLive_ = false;
         this.padPolls_ = 0;
     }
@@ -389,17 +395,27 @@ class WebPlatformAdapter implements PlatformAdapter {
      * once when it announces one (`gamepadconnected`). A pad it announced before this page listened is found by that look.
      */
     pollGamepads(): GamepadSnapshot[] {
-        const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+        if (this.padAccessDenied_) return NO_GAMEPADS;
+        const target = this.gamepadWindow_ ?? (typeof window !== 'undefined' ? window : undefined);
+        const nav = target?.navigator ?? (typeof navigator !== 'undefined' ? navigator : undefined);
         if (!nav || typeof nav.getGamepads !== 'function') return NO_GAMEPADS;
-        if (!this.stopPadEvents_ && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-            const target = window;
+        if (!this.stopPadEvents_ && typeof target?.addEventListener === 'function') {
             const connected = () => { this.padsLive_ = true; };
             target.addEventListener('gamepadconnected', connected);
             this.stopPadEvents_ = () => target.removeEventListener('gamepadconnected', connected);
         }
         if (!this.padsLive_ && this.padPolls_++ % GAMEPAD_LOOK_EVERY !== 0) return NO_GAMEPADS;
+        let pads: ReturnType<Navigator['getGamepads']>;
+        try {
+            pads = nav.getGamepads();
+        } catch (error) {
+            // A document's Permissions Policy can deny gamepad access for the lifetime of this binding.
+            if (typeof error !== 'object' || error === null || !('name' in error) || error.name !== 'SecurityError') throw error;
+            this.padAccessDenied_ = true;
+            return NO_GAMEPADS;
+        }
         const out: GamepadSnapshot[] = [];
-        for (const gp of nav.getGamepads()) {
+        for (const gp of pads) {
             if (!gp) continue; // navigator.getGamepads() is a sparse array (null slots)
             out.push({
                 index: gp.index,

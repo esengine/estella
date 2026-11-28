@@ -163,3 +163,30 @@ it('hands a connected hardware gamepad to the new App and releases its browser l
     expect(padListeners(added.mock.calls)).toHaveLength(2);
     expect(padListeners(removed.mock.calls)).toEqual(padListeners(added.mock.calls));
 });
+
+it('polls gamepads in the window that owns the input canvas', async () => {
+    setPlatform(webAdapter);
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const owner = frame.contentWindow!;
+    const target = owner.document.body.appendChild(owner.document.createElement('canvas'));
+    const mainPoll = vi.fn(() => { throw new DOMException('Gamepad access denied', 'SecurityError'); });
+    const pad = { index: 0, connected: true, buttons: [{ value: 1 }], axes: [], mapping: 'standard' };
+    const activePoll = vi.fn((): typeof pad[] => []);
+    vi.stubGlobal('navigator', { getGamepads: mainPoll });
+    Object.defineProperty(owner.navigator, 'getGamepads', { configurable: true, value: activePoll });
+    expect(webAdapter.pollGamepads()).toEqual([]);
+    expect(mainPoll).toHaveBeenCalledOnce();
+    mainPoll.mockClear();
+    const app = App.new().addPlugin(new InputPlugin(target));
+    try {
+        await app.tick(0);
+        expect(activePoll).toHaveBeenCalledOnce();
+        expect(mainPoll).not.toHaveBeenCalled();
+        activePoll.mockReturnValue([pad]);
+        owner.dispatchEvent(new Event('gamepadconnected'));
+        await app.tick(1 / 60);
+        expect(app.getResource(Input).isGamepadButtonDown(0)).toBe(true);
+    } finally {
+        app.quit();
+    }
+});
