@@ -164,7 +164,7 @@ function vec3(value: unknown, fallback: Vec3): Vec3 {
 
 function localPlacement(
     entry: SceneEntry, options: PartitionOptions, problems: string[],
-): { transform: Readonly<Record<string, unknown>> | null; worldPersistent: boolean } {
+): { transform: Readonly<Record<string, unknown>> | null | undefined; worldPersistent: boolean } {
     if (!isPrefabEntry(entry)) {
         let transform: SceneComponentData | undefined;
         let worldPersistent = false;
@@ -182,7 +182,8 @@ function localPlacement(
             `entity ${instance.id} ("${nameOf(instance)}") instances a prefab this cook cannot read `
             + `(${instance.prefab}), so where it stands is unknown`,
         );
-        return { transform: null, worldPersistent: false };
+        // Keep a provisional origin cell for an unresolved prefab in the diagnostics.
+        return { transform: undefined, worldPersistent: false };
     }
     const transform = asset.transform === undefined ? { position: asset.position } : asset.transform;
     const worldPersistent = asset.worldPersistent ?? false;
@@ -327,9 +328,8 @@ export function partitionWorld(
     for (const root of roots) {
         const { entry } = root;
         const { transform, worldPersistent } = localPlacement(entry, options, errors);
-        const streamed = !worldPersistent
-            && entry.id !== declared.id
-            && (isPrefabEntry(entry) || transform !== null);
+        // Compact prefab instances use their effective root transform, just like expanded entities.
+        const streamed = !worldPersistent && entry.id !== declared.id && transform !== null;
         const rootPosition = vec3(transform?.position, ORIGIN);
         let cell = streamed ? cellAt(rootPosition.x, planeSecond(rootPosition, plane), cellSize) : null;
         if (cell && (!Number.isSafeInteger(cell.x) || !Number.isSafeInteger(cell.z))) {

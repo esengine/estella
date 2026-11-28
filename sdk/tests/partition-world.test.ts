@@ -176,6 +176,37 @@ describe('partitionWorld', () => {
         expect(cut(scene(entity(0, 'Ground', [0, 0, 0])))).toBeNull();
     });
 
+    it.each([StreamPlane.Screen, StreamPlane.Ground])('keeps non-spatial prefab roots persistent like expanded entities (plane %s)', async plane => {
+        const service = migratePrefabData({ version: '2', rootEntityId: 'r', entities: [
+            { prefabEntityId: 'r', ...entity(0, 'Service', null) },
+        ] }).data;
+        const spatial = migratePrefabData({ version: '2', rootEntityId: 'r', entities: [
+            { prefabEntityId: 'r', ...entity(0, 'Origin prop', [0, 0, 0]) },
+        ] }).data;
+        const read = async (ref: string) => ref === 'service' ? service : spatial;
+        const authored = scene(
+            entity(0, 'World', null, { components: [{ ...declaration, data: { cellSize: SIZE, plane } }] }),
+            { id: 1, name: 'Service', parent: null, prefab: 'service', added: [], removed: [], overrides: [] },
+            { id: 2, name: 'Detached from the grid', parent: null, prefab: 'spatial', added: [], removed: [], overrides: [
+                { type: 'component_removed', prefabEntityId: 'r', componentType: 'Transform' },
+            ] },
+            { id: 3, name: 'Origin prop', parent: null, prefab: 'spatial', added: [], removed: [], overrides: [] },
+            entity(4, 'Linked prop', [500, 500, 500], { components: [{ type: 'ThirdPersonCamera', data: { target: 1 } }] }),
+        );
+        const expected = cut(await expandScenePrefabs(authored, read))!;
+        const compact = partitionWorld(authored, 'main', { ...options, resolvePrefab: await resolvePrefabRoots(authored, read) })!;
+
+        expect(expected.errors).toEqual([]);
+        expect(compact.errors).toEqual([]);
+        expect(compact.persistent.entities.map(({ id }) => id)).toEqual([0, 1, 2]);
+        expect(compact.persistentRefs).toEqual(expected.persistentRefs);
+        expect(compact.persistentRefs).toEqual([1]);
+        const cellIds = (partition: NonNullable<ReturnType<typeof partitionWorld>>) => partition.cells.map(cell =>
+            [cell.name, cell.data.entities.map(({ id }) => id)]);
+        expect(cellIds(compact)).toEqual(cellIds(expected));
+        expect(cellIds(compact)).toEqual([['main.cell_0_0', [3, 4]]]);
+    });
+
     it('refuses competing streamed-world declarations before producing any cells', () => {
         const competing = { type: 'StreamedWorld', data: { cellSize: 250, plane: StreamPlane.Screen } };
         const first = entity(1, 'Ground settings', null, { components: [declaration] });
