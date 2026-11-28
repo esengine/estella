@@ -11,9 +11,11 @@
  */
 import { reflectEsshader } from '../../../sdk/src/render/shaderReflect';
 import { builtinShaderTemplate } from '../../../sdk/src/render/builtinShaders';
-import { builtinRefId, resolveDocumentRef, resolveIndexedSiblingRef } from '../../../sdk/src/asset/documentRef';
+import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
+import { builtinRefId, findDocumentAsset, resolveIndexedSiblingRef } from '../../../sdk/src/asset/documentRef';
 import { DATA_TEXTURE_FIELDS } from '../../../sdk/src/asset/textureUse';
 import { textureUse } from '../project/importSettings';
+import { visitDocumentComponents } from './documentComponents';
 
 export interface DataTextureAuditSource {
     /** Project paths of every `.esmaterial`. */
@@ -34,12 +36,6 @@ export interface DataTextureFinding {
 interface MaterialDoc { shader?: unknown; instanceOf?: unknown; properties?: Record<string, unknown> }
 
 const withoutLeadingSlash = (p: string): string => (p.startsWith('/') ? p.slice(1) : p);
-
-/** A ref a document carries, as a project path: a uuid names the asset itself, anything else sits beside the document. */
-function refFrom(src: DataTextureAuditSource, documentPath: string, ref: string): string | null {
-    const path = src.resolveRef(ref.startsWith('@uuid:') ? ref : resolveDocumentRef(documentPath, ref));
-    return path === null ? null : withoutLeadingSlash(path);
-}
 
 /** Every texture read as data by some material and still marked sRGB, in path order. */
 export async function dataTexturesMarkedColour(src: DataTextureAuditSource): Promise<DataTextureFinding[]> {
@@ -133,24 +129,31 @@ export interface NumberTextureFinding {
  */
 export async function numberTexturesMarkedColour(src: NumberTextureAuditSource): Promise<NumberTextureFinding[]> {
     const found = new Map<string, NumberTextureFinding['readBy']>();
+    const exactPath = (candidate: string): string | undefined => {
+        const path = src.resolveRef(candidate);
+        // The resolver can strip a URL suffix itself. Check literal indexed paths first,
+        // so a project fallback cannot hide an exact filename beside the document.
+        if (path !== null && withoutLeadingSlash(path) === candidate) return candidate;
+    };
     for (const document of src.documents) {
         const text = await src.readText(document);
         if (text === null) continue;
-        let parsed: { entities?: Array<{ components?: Array<{ type?: string; data?: Record<string, unknown> }> }> };
-        try { parsed = JSON.parse(text); } catch { continue; }
-        for (const entity of parsed.entities ?? []) {
-            for (const component of entity.components ?? []) {
-                for (const field of DATA_TEXTURE_FIELDS[component.type ?? ''] ?? []) {
-                    const ref = component.data?.[field];
-                    if (typeof ref !== 'string' || ref === '' || builtinRefId(ref) !== null) continue;
-                    const texture = refFrom({ ...src, materials: [] }, document, ref);
-                    if (texture === null || textureUse(src.importer(texture)?.use) === 'data') continue;
-                    const readBy = found.get(texture) ?? [];
-                    readBy.push({ document, component: component.type!, field });
-                    found.set(texture, readBy);
-                }
+        let parsed: unknown;
+        try { parsed = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { continue; }
+        visitDocumentComponents(parsed, (component, fields) => {
+            if (!Object.hasOwn(DATA_TEXTURE_FIELDS, component)) return;
+            for (const field of DATA_TEXTURE_FIELDS[component]!) {
+                const ref = fields?.[field];
+                if (typeof ref !== 'string' || !ref) continue;
+                const path = assetRefId(ref) === null ? findDocumentAsset(document, ref, exactPath) : src.resolveRef(ref);
+                if (!path) continue;
+                const texture = withoutLeadingSlash(path);
+                if (textureUse(src.importer(texture)?.use) === 'data') continue;
+                const readBy = found.get(texture) ?? [];
+                readBy.push({ document, component, field });
+                found.set(texture, readBy);
             }
-        }
+        });
     }
     return [...found].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([texture, readBy]) => ({ texture, readBy }));
 }

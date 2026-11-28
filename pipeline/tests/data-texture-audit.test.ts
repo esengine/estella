@@ -4,7 +4,7 @@
  * @file  Textures a material's shader reads as numbers, still marked sRGB, are found.
  */
 import { describe, it, expect } from 'vitest';
-import { dataTexturesMarkedColour } from '../src/assets/dataTextureAudit';
+import { dataTexturesMarkedColour, numberTexturesMarkedColour } from '../src/assets/dataTextureAudit';
 
 function project(files: Record<string, unknown>, importers: Record<string, Record<string, unknown>>) {
     const text = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
@@ -18,6 +18,36 @@ function project(files: Record<string, unknown>, importers: Record<string, Recor
         importer: (p: string) => importers[p],
     };
 }
+
+it('audits the same data textures as the project index, including prefab edits', async () => {
+    const scene = 'assets/maps/forest.esscene';
+    const prefab = 'assets/maps/trees.esprefab';
+    const files = project({
+        [scene]: { entities: [
+            { components: [{ type: 'Terrain', data: { heightmap: 'maps/heights.png', splatmap: './maps/heights.png' } }] },
+            { prefab: '@uuid:trees', overrides: [{ type: 'property', componentType: 'Foliage', propertyName: 'densityMap', value: 'masks/density#north.png' }],
+                added: [{ components: [{ type: 'Terrain', data: { occlusionMap: './ao.png' } }] }] },
+        ] },
+        [prefab]: {
+            overrides: [{ type: 'component_replaced', componentData: { type: 'Foliage', data: { scaleMap: './scale.png' } } }],
+            entities: [{ nestedPrefab: { prefabPath: '@uuid:tree', overrides: [
+                { type: 'component_added', componentData: { type: 'Terrain', data: { heightmap: './nested.png' } } },
+            ] } }],
+        },
+    }, {
+        'maps/heights.png': {}, 'assets/maps/maps/heights.png': { use: 'data' },
+        'assets/maps/masks/density#north.png': {}, 'masks/density': { use: 'data' },
+        'assets/maps/ao.png': {}, 'assets/maps/scale.png': {}, 'assets/maps/nested.png': {},
+    });
+    const resolveRef = (ref: string) => files.resolveRef(ref) ?? files.resolveRef(ref.split('#', 1)[0]!);
+    expect(await numberTexturesMarkedColour({ ...files, documents: [scene, prefab], resolveRef })).toEqual([
+        { texture: 'assets/maps/ao.png', readBy: [{ document: scene, component: 'Terrain', field: 'occlusionMap' }] },
+        { texture: 'assets/maps/masks/density#north.png', readBy: [{ document: scene, component: 'Foliage', field: 'densityMap' }] },
+        { texture: 'assets/maps/nested.png', readBy: [{ document: prefab, component: 'Terrain', field: 'heightmap' }] },
+        { texture: 'assets/maps/scale.png', readBy: [{ document: prefab, component: 'Foliage', field: 'scaleMap' }] },
+        { texture: 'maps/heights.png', readBy: [{ document: scene, component: 'Terrain', field: 'heightmap' }] },
+    ]);
+});
 
 describe('textures read as data but marked colour', () => {
     it('finds a normal and a packed map bound to the model shader, and leaves colour and cleared ones alone', async () => {

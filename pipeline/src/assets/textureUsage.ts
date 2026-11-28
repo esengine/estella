@@ -15,13 +15,12 @@
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { ComponentData, PrefabOverride } from '../../../sdk/src/prefab/types';
 import type { AssetEntry } from './assetDb';
 import { addrType } from './addressableRecord';
+import { visitDocumentComponents } from './documentComponents';
 import { findDocumentAsset, resolveDocumentRef } from '../../../sdk/src/asset/documentRef';
 import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
 import { COMPONENT_META } from '../../../sdk/src/ecs/component.generated';
-import { canonicalComponentType } from '../../../sdk/src/scene/legacyComponents';
 import { readMaterialProperty } from '../../../sdk/src/render/materialProperty';
 import type { MaterialAssetData } from '../../../sdk/src/render/material';
 import { runWithConcurrency } from '../../../sdk/src/util/runWithConcurrency';
@@ -31,43 +30,6 @@ const SCAN_IO_CONCURRENCY = 48;
 
 /** How a mesh draws a texture: on its surface, or as the baked light the surface reads. */
 export type MeshTextureRole = 'surface' | 'lightmap';
-
-interface Documented {
-  entities?: Array<{
-    components?: ComponentData[];
-    overrides?: PrefabOverride[];
-    added?: Array<{ components?: ComponentData[] }>;
-    nestedPrefab?: { overrides?: PrefabOverride[] };
-  }>;
-  overrides?: PrefabOverride[];
-}
-
-function visitComponentFields(doc: Documented, visit: (type: string, fields: Record<string, unknown>) => void): void {
-  const component = (value: ComponentData | null | undefined) => {
-    if (typeof value?.type === 'string') visit(value.type, value.data);
-  };
-  const overrides = (items?: readonly PrefabOverride[]) => {
-    if (!Array.isArray(items)) return;
-    for (const edit of items) {
-      if (edit?.type === 'property' && edit.componentType && edit.propertyName) {
-        visit(edit.componentType, { [edit.propertyName]: edit.value });
-      } else if (edit?.type === 'component_added' || edit?.type === 'component_replaced') {
-        component(edit.componentData);
-      }
-    }
-  };
-  overrides(doc.overrides);
-  if (!Array.isArray(doc.entities)) return;
-  for (const entity of doc.entities) {
-    if (!entity) continue;
-    if (Array.isArray(entity.components)) entity.components.forEach(component);
-    if (Array.isArray(entity.added)) for (const added of entity.added) {
-      if (Array.isArray(added?.components)) added.components.forEach(component);
-    }
-    overrides(entity.overrides);
-    overrides(entity.nestedPrefab?.overrides);
-  }
-}
 
 type MaterialDocument = Partial<Pick<MaterialAssetData, 'instanceOf' | 'properties'>>;
 
@@ -114,15 +76,13 @@ export async function meshTextureRoles(
   const grooms = new Set<AssetEntry>();
   const docs = entries.filter((e) => e.type === 'scene' || e.type === 'prefab');
   await runWithConcurrency(docs.map(doc => async () => {
-    let parsed: Documented;
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(await read(doc.path)) as Documented;
+      parsed = JSON.parse(await read(doc.path));
     } catch {
       return;
     }
-    if (!parsed) return;
-    visitComponentFields(parsed, (authoredType, data) => {
-      const type = canonicalComponentType(authoredType);
+    visitDocumentComponents(parsed, (type, data) => {
       if (type === 'Groom' && typeof data?.groom === 'string') {
         const groom = resolve(data.groom, doc.path);
         if (groom?.type === 'groom') grooms.add(groom);
