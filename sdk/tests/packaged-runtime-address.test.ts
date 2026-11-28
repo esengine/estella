@@ -55,13 +55,30 @@ describe('packaged addressOf / resolveAddress', () => {
         } };
         const index = indexPackagedManifest(data);
         const source = createPackagedAssetSource(index);
-        for (const ref of ['assets/spine/other.png?v=2', '/assets/spine/other.png#detail', 'assets\\spine\\other.png?v=2']) {
+        for (const ref of ['assets/spine/other.png?v=2', '/assets/spine/other.png#detail', 'assets\\spine\\other.png?v=2', 'assets\\spine\\other.png']) {
             expect(source.resolveRef!(ref)).toBe(image.path);
             expect(source.resolveAddress!(ref)).toBe('assets/spine/other.png');
             expect(index.catalog?.getAtlasFrame(ref)?.uvOffset).toEqual([0.5, 0]);
         }
         const url = 'https://cdn.test/assets/spine/other.png?v=2';
         expect(source.resolveRef!(url)).toBe(url);
+    });
+
+    it('keeps an exact standalone texture separate from the packed frame before its hash', () => {
+        const data = manifest();
+        const entries = data.groups.main.assets;
+        const packed = entries['22222222-2222-4222-8222-222222222222'];
+        packed.metadata = { atlasFrame: { x: 2, y: 0, width: 2, height: 4 }, atlasPageWidth: 4, atlasPageHeight: 4 };
+        const standalone = 'assets/spine/hero.png#night.png';
+        entries.night = { type: 'texture', address: standalone, path: standalone, size: 20, labels: [] };
+
+        const index = indexPackagedManifest(data);
+        for (const ref of [standalone, '/' + standalone, 'assets\\spine\\hero.png#night.png']) {
+            expect(index.model.recordForRef(ref)?.key).toBe('night');
+            expect(index.catalog?.getAtlasFrame(ref)).toBeNull();
+        }
+        expect(index.catalog?.getAtlasFrame('assets/spine/hero.png#preview')?.uvOffset).toEqual([0.5, 0]);
+        expect(index.catalog?.getAtlasFrame(packed.path)).toBeNull();
     });
 
     it('switches all lookups together and keeps separate sources independent', () => {

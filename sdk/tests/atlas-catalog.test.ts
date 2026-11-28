@@ -58,6 +58,18 @@ describe('atlasCatalogFields', () => {
         expect(catalog.getAtlasFrame('page.png')).toBeNull();
     });
 
+    it('resolves catalog aliases with metadata and keeps a literal alias distinct', () => {
+        const fields = atlasCatalogFields(
+            { frame: { x: 2, y: 0, width: 2, height: 4 }, pageWidth: 4, pageHeight: 4 }, 'page.png',
+        );
+        const catalog = Catalog.fromJson({ version: 1, entries: {
+            'sprites/hero.png': { type: 'texture', ...fields },
+        }, addresses: { hero: 'sprites/hero.png', 'sprites/hero.png#night': 'sprites/night.png' } });
+
+        expect(catalog.getAtlasFrame('hero')?.uvOffset).toEqual([0.5, 0]);
+        expect(catalog.getAtlasFrame('sprites/hero.png#night')).toBeNull();
+    });
+
     it('resolves clip siblings and preserves existing project refs, aliases and external URLs', () => {
         const doc = 'assets/anims/hero.esanim';
         const entry = { type: 'texture' };

@@ -538,6 +538,36 @@ describe('a registry-backed asset lives as long as it is held', () => {
         } finally { assets.releaseAll(); }
     });
 
+    it('uses standalone dimensions for a literal frame name beside a packed texture', async () => {
+        const clip = 'assets/intro/hero.esanim', image = 'assets/intro/hero.png';
+        const standalone = image + '#night.png';
+        const manifest: AddressableManifest = { version: '2.0', groups: { main: {
+            bundleMode: 'local', labels: [], assets: {
+                clip: { type: 'anim-clip', path: clip, size: 0, labels: [] },
+                day: { type: 'texture', address: image, path: 'packed/page.png', size: 0, labels: [],
+                    metadata: { atlasFrame: { x: 4, y: 0, width: 4, height: 4 }, atlasPageWidth: 8, atlasPageHeight: 8 } },
+                night: { type: 'texture', path: standalone, address: standalone, size: 0, labels: [] },
+            },
+        } } };
+        const index = indexPackagedManifest(manifest), sprites = new SpriteAnimationAPI();
+        const assets = buildAssets(sprites, () => JSON.stringify({ frameSizing: 'frame', frames: [
+            { texture: './hero.png' }, { texture: './hero.png#night.png' },
+        ] }), { catalog: index.catalog });
+        assets.setManifest(index.model);
+        assets.setAssetRefResolver(index.resolvePath);
+        try {
+            const lease = await assets.acquireTyped('anim-clip', 'clip');
+            const [day, night] = sprites.getClip('clip')!.frames;
+            expect(assets.getAtlasFrame('assets\\intro\\hero.png')?.uvOffset).toEqual([0.5, 0.5]);
+            expect(day).toMatchObject({ size: { x: 4, y: 4 }, uvOffset: { x: 0.5, y: 0.5 } });
+            expect(night.size).toEqual({ x: 8, y: 8 });
+            expect(night.uvOffset).toBeUndefined();
+            expect(night.texture).toBeGreaterThan(0);
+            expect(night.texture).not.toBe(day.texture);
+            lease.release();
+        } finally { assets.releaseAll(); }
+    });
+
     it('resolves uncooked flipbook frames against the editor index before the catalog is populated', async () => {
         const clip = 'assets/intro/hero.esanim', sibling = 'assets/intro/hero.png';
         const local = 'assets/intro/detail.png';

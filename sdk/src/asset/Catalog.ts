@@ -146,14 +146,26 @@ export class Catalog {
         return this.manifest_?.recordForRef(this.resolve(ref))?.asset.sourceImageSize;
     }
 
-    getAtlasFrame(path: string): AtlasFrameInfo | null {
+    private atlasEntryForRef_(ref: string): CatalogEntry | undefined {
         // A frame is keyed by its `@uuid:` spelling; a scene or clip may name the
         // same asset by its bare uuid, in either case.
-        const uuid = assetRefId(path);
-        let entry = (uuid ? this.entries_.get(UUID_REF_PREFIX + uuid) : undefined) ?? this.entries_.get(path);
+        const uuid = assetRefId(ref);
+        return (uuid ? this.entries_.get(UUID_REF_PREFIX + uuid) : undefined) ?? this.entries_.get(ref);
+    }
+
+    getAtlasFrame(ref: string): AtlasFrameInfo | null {
+        let entry = this.atlasEntryForRef_(ref);
         if (!entry) {
-            const local = localAssetPathWithoutSuffix(path);
-            if (local !== path) entry = this.entries_.get(normalizeAssetPathSeparators(local));
+            const portable = normalizeAssetPathSeparators(ref);
+            if (portable !== ref) entry = this.atlasEntryForRef_(portable);
+            const alias = this.addresses_.get(ref) ?? (portable === ref ? undefined : this.addresses_.get(portable));
+            if (!entry && alias !== undefined) entry = this.atlasEntryForRef_(alias);
+            if (!entry && alias === undefined) {
+                const local = localAssetPathWithoutSuffix(portable);
+                // Standalone manifest textures may have no catalog entry. Their exact
+                // names still take precedence over a different texture's crop.
+                if (local !== portable && !this.manifest_?.recordForRef(portable, true)) entry = this.atlasEntryForRef_(local);
+            }
         }
         if (!entry?.atlas || !entry.frame || !entry.uv) return null;
         return {
