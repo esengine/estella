@@ -7,6 +7,7 @@ import { TilemapLayer } from './components';
 import { Transform, Marker, RuntimeOnly, type TilemapLayerData } from '../ecs/component';
 import { RigidBody2D, BoxCollider2D, CircleCollider2D, PolygonCollider2D, ChainCollider2D, OneWayPlatform2D, BodyType } from '../physics/PhysicsComponents';
 import type { Collider2DShape } from '../physics/ColliderShape2D';
+import { readPixelsPerUnit } from '../physics/pixelsPerUnit';
 import type { ResolvedTileCollision } from './tilesetResolve';
 import { collisionBoxes, collisionGrid } from './collisionBoxes';
 import { tileCellCenter, TilemapOrientation, type TileGridLayout, type TileGridParams } from './tileGeometry';
@@ -848,12 +849,13 @@ export function generateTileCollision(
     collisionIds: Set<number>,
     originX: number,
     originY: number,
+    pixelsPerUnit: number = 1,
 ): Entity[] {
     return generateLayerCollision(
         world, layer.tiles, layer.width, layer.height,
         mapData.tileWidth, mapData.tileHeight, collisionIds,
         originX, originY,
-        1, tiledGridLayout(mapData),
+        pixelsPerUnit, tiledGridLayout(mapData),
     );
 }
 
@@ -1280,15 +1282,17 @@ export function loadTiledMap(
         layerIndex++;
     }
 
-    const generateCollision = options.generateObjectCollision !== false;
-    if (generateCollision && mapData.objectGroups.length > 0) {
-        const collisionEntities = loadTiledCollisionObjects(world, mapData, 0, 0);
-        entities.push(...collisionEntities);
-    }
-
+    const generateObjectColliders = options.generateObjectCollision !== false && mapData.objectGroups.length > 0;
     const tileCollisionIds = new Set<number>(
         options.collisionTileIds ?? mapData.collisionTileIds,
     );
+    if (!generateObjectColliders && !tileCollisionIds.size && !mapData.tileShapes?.size) return entities;
+
+    const pixelsPerUnit = readPixelsPerUnit(world);
+    if (generateObjectColliders) {
+        entities.push(...loadTiledCollisionObjects(world, mapData, 0, 0, pixelsPerUnit));
+    }
+
     if (tileCollisionIds.size > 0) {
         for (const layer of mapData.layers) {
             if (!layer.visible) continue;
@@ -1298,8 +1302,8 @@ export function loadTiledMap(
             entities.push(...(layer.infinite
                 ? generateChunkCollision(
                     world, layer.chunks, tileCollisionIds,
-                    mapData.tileWidth, mapData.tileHeight, x, y, 1, layout)
-                : generateTileCollision(world, layer, mapData, tileCollisionIds, x, y)));
+                    mapData.tileWidth, mapData.tileHeight, x, y, pixelsPerUnit, layout)
+                : generateTileCollision(world, layer, mapData, tileCollisionIds, x, y, pixelsPerUnit)));
         }
     }
     if (mapData.tileShapes && mapData.tileShapes.size > 0) {
@@ -1309,10 +1313,10 @@ export function loadTiledMap(
             entities.push(...(layer.infinite
                 ? generateChunkTileShapes(
                     world, layer.chunks, mapData.tileShapes,
-                    mapData.tileWidth, mapData.tileHeight, x, y, 1, layout)
+                    mapData.tileWidth, mapData.tileHeight, x, y, pixelsPerUnit, layout)
                 : generateLayerTileShapes(
                     world, layer.tiles, layer.width, layer.height, mapData.tileShapes,
-                    mapData.tileWidth, mapData.tileHeight, x, y, 1, layout)));
+                    mapData.tileWidth, mapData.tileHeight, x, y, pixelsPerUnit, layout)));
         }
     }
 

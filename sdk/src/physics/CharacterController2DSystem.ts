@@ -17,7 +17,7 @@ import { Query, Mut } from '../ecs/query';
 import { Res, Time, type TimeData } from '../ecs/resource';
 import { playModeOnly } from '../ecs/env';
 import { Physics2D, type Physics2DAPI } from './Physics2D';
-import { readPixelsPerUnit } from './PhysicsSystem';
+import { readPixelsPerUnit } from './pixelsPerUnit';
 import {
     BoxCollider2D, CircleCollider2D, CapsuleCollider2D, activeCollider,
     type BoxCollider2DData, type CircleCollider2DData, type CapsuleCollider2DData,
@@ -260,7 +260,7 @@ export function registerCharacterController2DSystem(app: App): void {
                 if (dt <= 0) return;
                 // Push before reading: this runs ahead of PhysicsStepSystem, the other
                 // caller, so on the first fixed step nobody has pushed one yet.
-                physics.setPixelsPerUnit(readPixelsPerUnit(app));
+                physics.setPixelsPerUnit(readPixelsPerUnit(app.world));
                 const ppu = physics.getPixelsPerUnit();
                 const invDt = 1 / dt;
 

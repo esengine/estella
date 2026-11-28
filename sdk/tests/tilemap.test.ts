@@ -24,7 +24,7 @@ import { TILE_ID_MASK, tileFlagsOf, tileIdOf } from '../src/tilemap/tileBits';
 import { TilemapAssetLoader } from '../src/asset/loaders/TilemapAssetLoader';
 import type { LoadContext } from '../src/asset/AssetLoader';
 import { BodyType, RigidBody2D, BoxCollider2D, CircleCollider2D, PolygonCollider2D, ChainCollider2D } from '../src/physics/PhysicsComponents';
-import { clearUserComponents, Transform, Marker } from '../src/ecs/component';
+import { Canvas, clearUserComponents, Transform, Marker } from '../src/ecs/component';
 import type { World } from '../src/ecs/world';
 import type { Entity } from '../src/types';
 
@@ -628,6 +628,8 @@ describe('loadTiledMap', () => {
                 map.set(comp._name, data);
             }),
             setParent: vi.fn(),
+            getEntitiesWithComponents: vi.fn((types: { _name: string }[]) => [...components]
+                .filter(([, values]) => types.every(type => values.has(type._name))).map(([id]) => id)),
             get: vi.fn((entity: Entity, comp: any) => {
                 return components.get(entity)?.get(comp._name) ?? null;
             }),
@@ -754,6 +756,31 @@ describe('loadTiledMap', () => {
         const [render, collider] = loadTiledMap(world, map, new Map(), { collisionTileIds: [1] });
         expect(world.get(render, TilemapLayer).originOffset).toEqual({ x: 23, y: -6 });
         expect(world.get(collider, Transform).position).toEqual({ x: 31, y: -12, z: 0 });
+        expect(world.get(collider, BoxCollider2D).halfExtents).toEqual({ x: 0.08, y: 0.06 });
+    });
+
+    it.each([false, true])('uses Canvas units for object, box tile and shaped tile collision (infinite=%s)', infinite => {
+        const world = createMockWorld();
+        world.insert(world.spawn(), Canvas, { pixelsPerUnit: Infinity });
+        world.insert(world.spawn(), Canvas, { pixelsPerUnit: 20 });
+        const cells = infinite ? { chunks: [{ x: 0, y: 0, width: 2, height: 1, data: [1, 2] }] } : { data: [1, 2] };
+        const map = parseTmjJson({ width: 2, height: 1, tilewidth: 16, tileheight: 16, infinite, tilesets: [{
+            firstgid: 1, name: 'Ground', image: 'ground.png', tilewidth: 16, tileheight: 16, tilecount: 2, columns: 2,
+            tiles: [
+                { id: 0, properties: [{ name: 'collision', value: true }] },
+                { id: 1, objectgroup: { objects: [{ x: 0, y: 0, width: 16, height: 16, ellipse: true }] } },
+            ],
+        }], layers: [
+            { type: 'tilelayer', offsetx: 4, offsety: 2, ...cells },
+            { type: 'objectgroup', name: 'Collision', objects: [{ x: 60, y: 40, width: 20, height: 10 }] },
+        ] })!;
+
+        const [, object, box, circle] = loadTiledMap(world, map, new Map());
+        expect(world.get(object!, BoxCollider2D).halfExtents).toEqual({ x: 0.5, y: 0.25 });
+        expect(world.get(box!, BoxCollider2D).halfExtents).toEqual({ x: 0.4, y: 0.4 });
+        expect(world.get(circle!, CircleCollider2D).radius).toBe(0.4);
+        expect(world.get(object!, Transform).position).toEqual({ x: 70, y: -45, z: 0 });
+        expect(world.get(box!, Transform).position).toEqual({ x: 12, y: -10, z: 0 });
     });
 
     it('should skip invisible layers', () => {
@@ -1655,6 +1682,7 @@ describe('loadTiledMap — collision integration', () => {
                 map.set(comp._name, data);
             }),
             setParent: vi.fn(),
+            getEntitiesWithComponents: vi.fn(() => []),
             get: vi.fn((entity: Entity, comp: any) => {
                 return components.get(entity)?.get(comp._name) ?? null;
             }),

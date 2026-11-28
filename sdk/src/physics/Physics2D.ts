@@ -13,6 +13,7 @@
 import type { App } from '../app/app';
 import type { Entity, Vec2 } from '../types';
 import { defineResource } from '../ecs/resource';
+import { DEFAULT_PIXELS_PER_UNIT } from '../defaults';
 import type { PhysicsWasmModule } from './PhysicsModuleLoader';
 import { Physics2DRuntime } from './Physics2DRuntime';
 import { Physics2DDebugDraw, type Physics2DDebugDrawConfig } from './Physics2DDebugDraw';
@@ -28,9 +29,6 @@ import {
 // =============================================================================
 // Physics API Helper
 // =============================================================================
-
-/** World pixels per Box2D meter, until a Canvas says otherwise. */
-const DEFAULT_PIXELS_PER_UNIT = 100;
 
 /**
  * Unit contract: Box2D simulates in meters; the engine converts at the

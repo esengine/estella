@@ -2,16 +2,17 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { App } from '../app/app';
 import type { Color } from '../types';
-import type { TransformData, CanvasData } from '../ecs/component';
+import type { TransformData } from '../ecs/component';
 import type { ResourceDef } from '../ecs/resource';
 import type { RigidBody2DData } from './PhysicsComponents';
 import type { Physics2DEventsData } from './Physics2DPlugin';
-import { Transform, Canvas } from '../ecs/component';
+import { Transform } from '../ecs/component';
 import { Draw } from '../render/draw';
 import { defineResource } from '../ecs/resource';
 import { registerWorldDrawCallback } from '../render/customDraw';
 import { RigidBody2D, BodyType } from './PhysicsComponents';
 import { readCollider2DShapes, shapeCenter, collider2DOutline } from './ColliderShape2D';
+import { readPixelsPerUnit } from './pixelsPerUnit';
 
 export interface Physics2DDebugDrawConfig {
     enabled: boolean;
@@ -57,17 +58,6 @@ function bodyTypeColor(bodyType: number): Color {
     }
 }
 
-function readPixelsPerUnit(app: App): number {
-    const entities = app.world.getEntitiesWithComponents([Canvas]);
-    for (const entity of entities) {
-        const canvas = app.world.get(entity, Canvas) as CanvasData;
-        if (canvas && canvas.pixelsPerUnit) {
-            return canvas.pixelsPerUnit;
-        }
-    }
-    return 100;
-}
-
 function drawVelocityArrow(
     x: number, y: number,
     vx: number, vy: number,
@@ -101,7 +91,7 @@ export function drawPhysics2DDebug(
     const config = app.getResource<Physics2DDebugDrawConfig>(Physics2DDebugDraw);
     if (!config || !config.enabled) return;
 
-    const ppu = readPixelsPerUnit(app);
+    const ppu = readPixelsPerUnit(app.world);
     const entities = app.world.getEntitiesWithComponents([RigidBody2D, Transform]);
 
     let physics: VelocityProvider | null = null;

@@ -12,8 +12,8 @@
 
 import type { App } from '../app/app';
 import type { Entity } from '../types';
-import type { TransformData, ParentData, CanvasData } from '../ecs/component';
-import { Transform, Parent, Children, Disabled, Canvas } from '../ecs/component';
+import type { TransformData, ParentData } from '../ecs/component';
+import { Transform, Parent, Children, Disabled } from '../ecs/component';
 import { Res, Time, type TimeData } from '../ecs/resource';
 import { Schedule, defineSystem } from '../ecs/system';
 import { playModeOnly } from '../ecs/env';
@@ -45,6 +45,7 @@ import {
 import { withMalloc } from '../wasm/wasmScratch';
 import { engineApi, type EngineApi } from '../ecs/bridge/engineApi';
 import { StaticBodyPoses2D } from './StaticBodyPoses2D';
+import { readPixelsPerUnit } from './pixelsPerUnit';
 import { ComponentMutationReader } from '../ecs/ComponentMutationReader';
 import { ENTITY_POSE_2D_WORDS } from '../wasm/constants.generated';
 
@@ -56,22 +57,6 @@ import { ENTITY_POSE_2D_WORDS } from '../wasm/constants.generated';
 type PhysicsEngineApi = EngineApi & {
     getTransformPtr?(registry: unknown, entity: number): number;
 };
-
-// =============================================================================
-// Canvas pixelsPerUnit live read
-// =============================================================================
-
-/** The scene's live pixels-per-unit — the one reader of Canvas.pixelsPerUnit. @internal */
-export function readPixelsPerUnit(app: App): number {
-    const entities = app.world.getEntitiesWithComponents([Canvas]);
-    for (const entity of entities) {
-        const canvas = app.world.get(entity, Canvas) as CanvasData;
-        if (canvas && canvas.pixelsPerUnit) {
-            return canvas.pixelsPerUnit;
-        }
-    }
-    return 100;
-}
 
 // =============================================================================
 // Collision filter resolution
@@ -781,7 +766,7 @@ export function registerPhysics2DSystem(
                 // change at runtime (editor: user edits Canvas.pixelsPerUnit)
                 // propagates to physics transforms instead of staying at the
                 // value captured when the wasm module first loaded.
-                const ppu = readPixelsPerUnit(app);
+                const ppu = readPixelsPerUnit(app.world);
                 const invPpu = 1 / ppu;
                 const jointScaleChanged = invPpu !== lastJointInvPpu;
                 // Keep the query API's default scale in sync with the live Canvas,
@@ -1030,7 +1015,7 @@ export function registerPhysics2DSystem(
                 events.sensorEnters = [];
                 events.sensorExits = [];
 
-                const ppu = readPixelsPerUnit(app);
+                const ppu = readPixelsPerUnit(app.world);
                 applyPhysics2DTransforms(app, ppu, parentedBodies, module, time.fixedAlpha);
             },
             { name: 'PhysicsInterpolateSystem' }

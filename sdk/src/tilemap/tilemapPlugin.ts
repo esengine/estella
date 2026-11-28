@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { App, Plugin } from '../app/app';
 import { engineApi } from '../ecs/bridge/engineApi';
-import { Transform, TilemapLayer, Sprite, Canvas, RuntimeOnly, Marker, type TilemapLayerData } from '../ecs/component';
+import { Transform, TilemapLayer, Sprite, RuntimeOnly, Marker, type TilemapLayerData } from '../ecs/component';
 import { Schedule } from '../ecs/system';
 import { defineResource } from '../ecs/resource';
 import type { SystemDef } from '../ecs/system';
@@ -33,6 +33,7 @@ import { log } from '../util/logger';
 import type { Entity } from '../types';
 import type { World } from '../ecs/world';
 import { TilemapOrientation, usesStagger } from './tileGeometry';
+import { readPixelsPerUnit } from '../physics/pixelsPerUnit';
 
 
 interface CollisionInputs {
@@ -235,11 +236,7 @@ export class TilemapRuntime {
                 }
                 // Physics half-extents are metres; tile sizes are pixels. Divide by the
                 // scene's pixelsPerUnit (Canvas, default 100) when spawning tile colliders.
-                let pixelsPerUnit = 100;
-                for (const ce of world.getEntitiesWithComponents([Canvas])) {
-                    const c = world.tryGet(ce, Canvas) as { pixelsPerUnit?: number } | null;
-                    if (c?.pixelsPerUnit) { pixelsPerUnit = c.pixelsPerUnit; break; }
-                }
+                const pixelsPerUnit = readPixelsPerUnit(world);
                 if (!playMode && collisionEntities.size > 0) {
                     for (const entity of collisionEntities.keys()) this.clearLayerCollision_(world, entity);
                 }
