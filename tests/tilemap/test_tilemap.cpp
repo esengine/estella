@@ -399,6 +399,16 @@ TEST_CASE("tilemap_resolve_tileset_slot") {
         CHECK_EQ(resolveTilesetSlot(slots, 9), 2);
         CHECK_EQ(resolveTilesetSlot(slots, 20), 2);
     }
+    SUBCASE("known counts leave gaps and bound the last slot") {
+        std::vector<TilesetSlot> slots{ {1, 100, 4}, {5, 200, 4} };
+        slots[0].tile_count = 2;
+        slots[1].tile_count = 3;
+        CHECK_EQ(resolveTilesetSlot(slots, 2), 0);
+        CHECK_EQ(resolveTilesetSlot(slots, 3), -1);
+        CHECK_EQ(resolveTilesetSlot(slots, 5), 1);
+        CHECK_EQ(resolveTilesetSlot(slots, 7), 1);
+        CHECK_EQ(resolveTilesetSlot(slots, 8), -1);
+    }
 }
 
 TEST_CASE("tilemap_hex_tile_to_world") {

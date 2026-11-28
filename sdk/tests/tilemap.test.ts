@@ -728,6 +728,19 @@ describe('loadTiledMap', () => {
         expect(bindSlots).toHaveReturnedWith([TILE_ID_MASK, 42, 1, 0, 0, 0]);
     });
 
+    it('packs a known slot count while preserving the base ID and six-word stride', () => {
+        const heap = new Uint8Array(128);
+        const bindSlots = vi.fn((_entity: number, ptr: number, count: number) =>
+            [...new Uint32Array(heap.buffer, ptr, count * 6)]);
+        const api = createTilemapAPI({ HEAPU8: heap, _malloc: () => 8, _free: vi.fn(), tilemap_setTilesets: bindSlots });
+        api.setTilesets(1, [
+            { firstId: 1, tileCount: 2, textureHandle: 42, columns: 4 },
+            { firstId: 5, textureHandle: 84, columns: 1 },
+            { firstId: TILE_ID_MASK, tileCount: 65536, textureHandle: 99, columns: 4 },
+        ]);
+        expect(bindSlots).toHaveReturnedWith([0x20001, 42, 4, 0, 0, 0, 5, 84, 1, 0, 0, 0, 0x10000 + TILE_ID_MASK, 99, 4, 0, 0, 0]);
+    });
+
     it('initializes an empty Tiled layer with the sparse tile store', () => {
         const world = createMockWorld();
         const sparse = vi.fn(), bounded = vi.fn();

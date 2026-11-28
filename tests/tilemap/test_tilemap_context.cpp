@@ -1,6 +1,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
+#include <esengine/bindings/ActiveContext.hpp>
+#include <esengine/bindings/TilemapBindings.hpp>
 #include <esengine/core/EstellaContext.hpp>
 #include <esengine/tilemap/TilemapWorlds.hpp>
 #include "../renderer/MockGfxDevice.hpp"
@@ -25,6 +27,21 @@ TEST_CASE("headless contexts own independent tilemap data") {
     CHECK(b->getTile(layer, -33, 64) == 9);
     CHECK_FALSE(first.isInitialized());
     CHECK_FALSE(second.isInitialized());
+}
+
+TEST_CASE("tilemap binding accepts bounded slots and the original unbounded form together") {
+    ecs::Registry registry;
+    const auto layer = registry.create();
+    auto map = activeCtx().require<TilemapWorlds>().select(registry);
+    map->initLayer(layer, 8, 8, 16, 16);
+    const u32 packed[] = { (2u << 16) | 1u, 42, 4, 0, 0, 0, 5, 84, 4, 0, 0, 0 };
+    tilemap_setTilesetsInWorld(registry, layer.raw, reinterpret_cast<uintptr_t>(packed), 2);
+    const auto& slots = map->getLayerData(layer)->tilesets;
+    REQUIRE(slots.size() == 2);
+    CHECK(resolveTilesetSlot(slots, 2) == 0);
+    CHECK(resolveTilesetSlot(slots, 3) == -1);
+    CHECK(resolveTilesetSlot(slots, 5) == 1);
+    CHECK(resolveTilesetSlot(slots, 10) == 1);
 }
 
 TEST_CASE("renderer initialization retains tilemaps prepared headlessly") {

@@ -398,6 +398,46 @@ TEST_CASE("tilemaps: a layer that has not changed draws again without making or 
     resources.shutdown();
 }
 
+TEST_CASE("tilemaps: IDs outside a known tileset range do not draw spare atlas cells") {
+    Harness h;
+    RenderContext context(h.device);
+    resource::ResourceManager resources;
+    resources.init(h.device);
+    const u8 pixels[64 * 16 * 4] = {};
+    const auto texture = resources.createTexture(resource::ResourceContent::Retained, 64, 16, pixels, TextureFormat::RGBA8);
+    ecs::Registry registry;
+    const auto entity = registry.create();
+    registry.emplace<ecs::Transform>(entity);
+    registry.emplace<ecs::TilemapLayer>(entity).cellSize = {16, 16};
+    tilemap::TilemapWorlds worlds;
+    auto& system = *worlds.select(registry);
+    system.initLayer(entity, 16, 16, 16, 16);
+    tilemap::TilesetSlot slot{1, texture.id(), 4};
+    slot.tile_count = 2;
+    system.setTilesets(entity, {slot});
+    system.setTile(entity, 3, 3, 2);
+    system.setTile(entity, 4, 3, 3);
+
+    Frustum frustum;
+    RenderFrameContext frameContext{context, resources};
+    RenderCollectContext collect{registry, frustum, h.clips, h.pool, h.list, frameContext, {}};
+    TilemapRenderPlugin plugin; plugin.setTilemapWorlds(&worlds); plugin.init(frameContext);
+    const auto projection = glm::ortho(0.0f, 200.0f, -200.0f, 0.0f);
+    frustum.extractFromMatrix(projection); collect.camera = computeCameraView(projection);
+    const auto frame = [&] { h.pool.beginFrame(); h.list.clear(); plugin.collect(collect); };
+
+    frame();
+    REQUIRE(h.list.commandCount() == 1);
+    CHECK(h.list.command(0).index_count == 6);
+
+    slot.tile_count = 3;
+    system.setTilesets(entity, {slot});
+    frame();
+    REQUIRE(h.list.commandCount() == 1);
+    CHECK(h.list.command(0).index_count == 12);
+    resources.shutdown();
+}
+
 TEST_CASE("tilemaps: a layer placed anew every frame is built per frame, and goes back to held geometry once it stands still") {
     Harness h;
     RenderContext context(h.device);

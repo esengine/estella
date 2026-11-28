@@ -27,6 +27,7 @@ struct TilesetSlot {
     // send the exact cell rect; 0 = a packed atlas, where it must inset half a
     // texel and stretch the tile instead.
     uint32_t extrude = 0;
+    uint16_t tile_count = 0;      // 0 = range inferred from the next slot and atlas grid
     bool operator==(const TilesetSlot&) const = default;
 };
 
@@ -45,7 +46,8 @@ inline uint32_t atlasCells(float size, float margin, float tileSize, float spaci
 
 /**
  * Index of the slot owning @p id — the one with the largest first_id <= id.
- * Returns -1 if none (id below the first slot, or empty table). @p slots must be
+ * A known count bounds that slot even if the texture has more cells.
+ * Returns -1 for IDs outside all ranges. @p slots must be
  * sorted ascending by first_id (TilemapSystem::setTilesets guarantees this).
  */
 inline int resolveTilesetSlot(const std::vector<TilesetSlot>& slots, uint16_t id) {
@@ -57,7 +59,9 @@ inline int resolveTilesetSlot(const std::vector<TilesetSlot>& slots, uint16_t id
             break;
         }
     }
-    return found;
+    if (found < 0) return -1;
+    const auto& slot = slots[found];
+    return slot.tile_count == 0 || id - slot.first_id < slot.tile_count ? found : -1;
 }
 
 }  // namespace tilemap
