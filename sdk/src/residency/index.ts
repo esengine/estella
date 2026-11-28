@@ -34,7 +34,7 @@ export {
     RememberState, WorldMemory, WorldMemoryRes, type RememberStateData, type WorldMemoryData,
 } from './worldMemory';
 export {
-    farProxySettings, farProxySurfaces, farProxyPath, farProxyMeshPath, farProxySceneName, groupFarProxy, assembleFarProxies, deferFarProxies,
+    farProxySettings, farProxySurfaces, createFarProxySurfaceReader, farProxyPath, farProxyMeshPath, farProxySceneName, groupFarProxy, assembleFarProxies, deferFarProxies,
     createFarProxyBuilder,
     type FarProxySettings, type FarProxySurface, type FarProxySkip, type FarProxyPart, type FarProxyGroup, type FarProxyHost,
     type AssembledFarProxy,

@@ -7,7 +7,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { WorldCell, WorldManifest, ResidencySource } from '../src/residency/cells';
 import { WorldStreamer, type WorldStreamHost } from '../src/residency/WorldStreamer';
-import { farProxySettings, farProxySurfaces, farProxySceneName, assembleFarProxies, createFarProxyBuilder, deferFarProxies } from '../src/residency/farProxy';
+import { farProxySettings, farProxySurfaces, farProxySceneName, assembleFarProxies, createFarProxyBuilder, createFarProxySurfaceReader, deferFarProxies } from '../src/residency/farProxy';
 import type { CutWorld } from '../src/residency/cutWorld';
 import type { PrefabData } from '../src/prefab/types';
 import { builtinMeshTemplate } from '../src/asset/builtinMeshes';
@@ -506,6 +506,26 @@ describe('what a far proxy is made of', () => {
         expect(proxies.map(proxy => proxy?.document.name)).toEqual(names.map(farProxySceneName));
         expect(host.loadPrefab.mock.calls).toEqual([['variant'], ['base']]);
         expect(host.readMesh).toHaveBeenCalledOnce();
+    });
+
+    it('reports every attempted dependency when a shared prefab source fails to resolve', async () => {
+        const variant = (name: string, basePrefab: string): PrefabData => ({
+            version: '2', name, rootEntityId: 'r', basePrefab, entities: [],
+        });
+        const documents = new Map([['variant', variant('variant', 'base')], ['base', variant('base', 'missing')]]);
+        const load = vi.fn(async ref => documents.get(ref) ?? null);
+        const scan = createFarProxySurfaceReader(load);
+        const scene = { version: 4, name: 'cell', entities: [
+            { id: 1, prefab: 'variant', parent: null, overrides: [], added: [], removed: [] },
+            entity(2, null, [place(10), renderer()]),
+        ] } as unknown as SceneData;
+        for (let cell = 0; cell < 2; cell++) {
+            const refs: string[] = [];
+            const result = await scan(scene, ref => refs.push(ref));
+            expect(refs).toEqual(['variant', 'base', 'missing']);
+            expect(result.surfaces.map(surface => surface.entity)).toEqual([2]);
+        }
+        expect(load.mock.calls.flat()).toEqual(['variant', 'base', 'missing']);
     });
 
     it('draws surfaces that differ only in tint as one, the tint carried by the vertices, and drops the lightmap UV', async () => {

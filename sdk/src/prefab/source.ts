@@ -31,10 +31,10 @@ export function capturePrefabSource(prefab: PrefabData, resolve: (ref: string) =
 /** One scene read. Root inspection and full expansion use the same migrated documents. */
 export function createPrefabSourceReader(load: (ref: string) => Promise<unknown>): {
     readDocument: (ref: string) => Promise<PrefabData>;
-    readSource: (ref: string) => Promise<PrefabSource>;
+    readSource: (ref: string, onReference?: (ref: string) => void) => Promise<PrefabSource>;
 } {
     const documents = new Map<string, Promise<PrefabData>>();
-    const sources = new Map<string, Promise<PrefabSource>>();
+    const sources = new Map<string, { pending: Promise<PrefabSource>; visited: Set<string> }>();
     const readDocument = (ref: string): Promise<PrefabData> => {
         let pending = documents.get(ref);
         if (!pending) {
@@ -51,18 +51,25 @@ export function createPrefabSourceReader(load: (ref: string) => Promise<unknown>
         }
         return pending;
     };
-    const readSource = (ref: string): Promise<PrefabSource> => {
-        let pending = sources.get(ref);
-        if (!pending) {
-            pending = (async () => {
+    const readSource = (ref: string, onReference?: (ref: string) => void): Promise<PrefabSource> => {
+        let entry = sources.get(ref);
+        if (!entry) {
+            const visited = new Set<string>();
+            const pending = (async () => {
                 const prefab = await readDocument(ref);
                 const dependencies = new Map<string, PrefabData>();
-                await preloadNestedPrefabs(prefab, readDocument, dependencies);
+                await preloadNestedPrefabs(prefab, readDocument, dependencies, visited);
                 return { prefab, dependencies };
             })();
-            sources.set(ref, pending);
+            entry = { pending, visited };
+            sources.set(ref, entry);
         }
-        return pending;
+        const { pending, visited } = entry;
+        if (!onReference) return pending;
+        return pending.finally(() => {
+            onReference(ref);
+            for (const dependency of visited) if (dependency !== ref) onReference(dependency);
+        });
     };
     return { readDocument, readSource };
 }

@@ -12,7 +12,7 @@
 
 import { expandScenePrefabSources, migrateSceneData, parseSceneFormatVersion, SCENE_FORMAT_VERSION,
     type PrefabAssetResolver, type SceneData, type SceneEntityData } from '../scene/scene';
-import { createPrefabSourceLoader } from '../prefab/source';
+import { createPrefabSourceReader } from '../prefab/source';
 import { needsComponentUpgrade } from '../scene/legacyComponents';
 import { composeTRS, IDENTITY, multiplyAffine } from '../math/mat4';
 import { MeshChannel, MeshChannelType, type MeshData } from '../asset/meshFormat';
@@ -166,10 +166,17 @@ function proxyHierarchy(entities: readonly SceneEntityData[], scene: string): (i
 export async function farProxySurfaces(
     cell: SceneData, loadPrefab: PrefabAssetResolver,
 ): Promise<{ surfaces: FarProxySurface[]; skipped: Array<{ entity: number; reason: FarProxySkip }> }> {
-    return collectFarProxySurfaces(cell, createPrefabSourceLoader(loadPrefab));
+    return createFarProxySurfaceReader(loadPrefab)(cell);
 }
 
-async function collectFarProxySurfaces(cell: SceneData, readSource: ReturnType<typeof createPrefabSourceLoader>) {
+/** Inspect cells from the same prefab snapshot. The callback reports each attempted prefab dependency in a cell. @experimental */
+export function createFarProxySurfaceReader(loadPrefab: PrefabAssetResolver):
+    (cell: SceneData, onPrefabRef?: (ref: string) => void) => ReturnType<typeof farProxySurfaces> {
+    const { readSource } = createPrefabSourceReader(loadPrefab);
+    return (cell, onPrefabRef) => collectFarProxySurfaces(cell, onPrefabRef ? ref => readSource(ref, onPrefabRef) : readSource);
+}
+
+async function collectFarProxySurfaces(cell: SceneData, readSource: ReturnType<typeof createPrefabSourceReader>['readSource']) {
     // A document may leave an instance's empty edit lists out; the expansion reads all three.
     const entries = (cell.entities ?? []).map((entry) => {
         const instance = entry as unknown as { prefab?: unknown; overrides?: unknown[]; added?: unknown[]; removed?: unknown[] };
@@ -330,7 +337,7 @@ function meshCache(host: FarProxyHost): (reference: string) => Promise<MeshData 
 
 /** One source snapshot for every cell in a build, including the deferred manifest pass. */
 function proxySources(host: FarProxyHost) {
-    return { readPrefab: createPrefabSourceLoader(host.loadPrefab), readMesh: meshCache(host) };
+    return { readSurfaces: createFarProxySurfaceReader(host.loadPrefab), readMesh: meshCache(host) };
 }
 
 /** One cell's proxy, or null when nothing in it is a surface a proxy can be made of. */
@@ -338,7 +345,7 @@ async function assembleCell(
     cell: WorldCell, document: SceneData, plane: 'xz' | 'xy', settings: FarProxySettings, host: FarProxyHost,
     sources: ReturnType<typeof proxySources>,
 ): Promise<AssembledFarProxy | null> {
-    const { surfaces } = await collectFarProxySurfaces(document, sources.readPrefab);
+    const { surfaces } = await sources.readSurfaces(document);
     const intern = refTable();
     const parts: FarProxyPart[] = [];
     const renderers = new Map<number, Record<string, unknown>>();
@@ -455,7 +462,7 @@ export async function deferFarProxies(
     const sources = proxySources(host);
     for (const cell of cut.manifest.cells) {
         const document = cut.documents.get(cell.name);
-        if (!document || (await collectFarProxySurfaces(document, sources.readPrefab)).surfaces.length === 0) continue;
+        if (!document || (await sources.readSurfaces(document)).surfaces.length === 0) continue;
         cell.proxy = farProxyPath(cell.name);
         named.set(cell.name, cell);
     }
