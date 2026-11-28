@@ -144,6 +144,34 @@ describe('partitionWorld', () => {
         expect(compact.manifest.cells.map(cell => cell.name)).toEqual(preview.manifest.cells.map(cell => cell.name));
     });
 
+    it.each([
+        [StreamPlane.Screen, 'main.cell_2_3'],
+        [StreamPlane.Ground, 'main.cell_2_4'],
+    ])('matches expanded placement when a legacy instance adds and edits its own transform (plane %s)', async (plane, cell) => {
+        const prefab = migratePrefabData({ version: '2', rootEntityId: 'r', entities: [
+            { prefabEntityId: 'r', name: 'Root', parent: null, children: [], components: [], visible: true },
+        ] }).data;
+        const authored = scene(entity(0, 'World', null, { components: [{ ...declaration, data: { cellSize: SIZE, plane } }] }), {
+            id: 1, name: 'Legacy instance', prefab: 'old', parent: null, added: [], removed: [], overrides: [
+                { type: 'component_added', prefabEntityId: 'r', componentData: { type: 'LocalTransform', data: {
+                    position: { x: 500, y: 500, z: 500 },
+                } } },
+                { type: 'property', prefabEntityId: 'r', componentType: 'LocalTransform', propertyName: 'position',
+                    value: { x: 2500, y: 3500, z: 4500 } },
+            ],
+        });
+        const before = JSON.stringify(authored);
+        const expanded = migrateSceneData(await expandScenePrefabs(authored, async () => prefab)).data;
+        const preview = cutWorld(expanded, 'main', options)!;
+        const resolvePrefab = await resolvePrefabRoots(authored, async () => prefab);
+        const compact = cutWorld(authored, 'main', { ...options, resolvePrefab })!;
+
+        expect(preview.manifest.cells.map(entry => entry.name)).toEqual([cell]);
+        expect(compact.errors).toEqual([]);
+        expect(compact.manifest.cells).toEqual(preview.manifest.cells);
+        expect(JSON.stringify(authored)).toBe(before);
+    });
+
     it('leaves a scene that never declared itself streamed alone', () => {
         expect(cut(scene(entity(0, 'Ground', [0, 0, 0])))).toBeNull();
     });

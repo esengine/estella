@@ -25,7 +25,7 @@
  */
 
 import { isPrefabEntry, visitSceneEntryEntityReferences } from '../scene/sceneEntry';
-import { upgradedComponentRecords } from '../scene/legacyComponents';
+import { canonicalComponentType, upgradedComponentRecords } from '../scene/legacyComponents';
 import { cellAt, cellSquare, planeSecond } from './cells';
 import { StreamPlane } from './components';
 import { applyOverrides } from '../prefab/override';
@@ -189,16 +189,18 @@ function localPlacement(
     const overrides = instance.overrides?.filter(override => {
         if (override.prefabEntityId !== asset.rootId) return false;
         const type = overriddenComponentType(override);
-        return type === 'Transform' || type === 'WorldPersistent';
+        return type === 'WorldPersistent' || (type !== undefined && canonicalComponentType(type) === 'Transform');
     });
     if (!overrides?.length) return { transform, worldPersistent };
     const root = { prefabEntityId: asset.rootId, name: '', visible: true,
         components: transform ? [{ type: 'Transform', data: { ...transform } }] : [] };
     if (worldPersistent) root.components.push({ type: 'WorldPersistent', data: {} });
     applyOverrides(root, overrides);
+    // Expansion applies the instance edits before migrating their component records.
+    const components = upgradedComponentRecords(root.components);
     return {
-        transform: root.components.find(component => component.type === 'Transform')?.data ?? null,
-        worldPersistent: root.components.some(component => component.type === 'WorldPersistent'),
+        transform: components.find(component => component.type === 'Transform')?.data ?? null,
+        worldPersistent: components.some(component => component.type === 'WorldPersistent'),
     };
 }
 

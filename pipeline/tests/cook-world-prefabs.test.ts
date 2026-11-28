@@ -101,6 +101,26 @@ describe('cooking a world that instances a prefab', () => {
         });
     });
 
+    it('writes a compact instance with a legacy transform override into its 2D cell', async () => {
+        const root = await projectWith([500, 500, 500], null);
+        const prefabFile = path.join(root, 'assets/prefabs/Hut.esprefab');
+        const prefab = JSON.parse(await readFile(prefabFile, 'utf8'));
+        prefab.entities[0].components = [];
+        await writeFile(prefabFile, JSON.stringify(prefab));
+        const sceneFile = path.join(root, 'assets/scenes/main.esscene');
+        const scene = JSON.parse(await readFile(sceneFile, 'utf8'));
+        scene.entities[0].components[0].data.plane = StreamPlane.Screen;
+        const instance = scene.entities[1];
+        instance.overrides = [{ prefabEntityId: 'r', type: 'component_added', componentData: {
+            type: 'WorldTransform', data: { position: { x: 2500, y: 3500, z: 4500 } },
+        } }];
+        await writeFile(sceneFile, JSON.stringify(scene));
+
+        expect(await cellsOf(root)).toEqual(['main.cell_2_3']);
+        const cell = JSON.parse(await readFile(path.join(root, 'world/main.cell_2_3.json'), 'utf8'));
+        expect(cell.entities).toEqual([instance]);
+    });
+
     it('writes canonical child lists and texture settings into streamed output files', async () => {
         const root = await projectWith([1500, 0, 500], null);
         const sceneFile = path.join(root, 'assets/scenes/main.esscene');
