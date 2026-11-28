@@ -56,7 +56,7 @@ export type PreparedEra<T> = RegistryEra<T> & Preparation;
 /** How one kind of registry-backed asset is prepared. Publishing is the slot's:
  *  it holds the era and answers the lookup, so there is nowhere else to write. */
 export interface RegistryAssetKind<T> {
-    prepare(path: string, owner: AssetDependencyOwner): Promise<PreparedEra<T>>;
+    prepare(path: string, owner: AssetDependencyOwner, refreshKey: () => string | undefined): Promise<PreparedEra<T>>;
 }
 
 /** A holder's claim on a slot. Its `generation` names the SLOT, not an era —
@@ -172,13 +172,14 @@ export class RegistryAssetSlots {
     private async publishInitial_<T>(kind: RegistryAssetKind<T>, slot: Slot<T>): Promise<void> {
         while (this.ownsPreparation_(slot)) {
             const ticket = slot.refresh;
+            const current = () => ticket === slot.refresh && this.ownsPreparation_(slot);
             let era: PreparedEra<T>;
-            try { era = await (slot.refreshWhileLoading ?? kind).prepare(slot.privateKey ?? slot.key, slot); }
+            try { era = await (slot.refreshWhileLoading ?? kind).prepare(slot.privateKey ?? slot.key, slot, () => current() ? slot.refreshName : undefined); }
             catch (error) {
                 if (ticket === slot.refresh || !this.ownsPreparation_(slot)) throw error;
                 continue;
             }
-            if (ticket === slot.refresh && this.ownsPreparation_(slot)) {
+            if (current()) {
                 this.publish_(slot, era);
                 return;
             }
@@ -210,7 +211,7 @@ export class RegistryAssetSlots {
         }
         const isCurrent = () => ticket === slot.refresh && slot.era !== null && this.byName_.get(key) === slot;
         let era: PreparedEra<T>;
-        try { era = await kind.prepare(slot.privateKey ?? slot.key, slot); }
+        try { era = await kind.prepare(slot.privateKey ?? slot.key, slot, () => isCurrent() ? slot.refreshName : undefined); }
         catch (error) {
             if (isCurrent() && error instanceof PreparationFailure) {
                 slot.retrySources = retryEdges(slot, error.sources);

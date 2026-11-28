@@ -292,6 +292,51 @@ describe('nested registry assets', () => {
 });
 
 describe('generation-bound asset dependencies', () => {
+    it.each(['first load', 'replacement'] as const)('rereads a changed source during a registry asset’s %s', async mode => {
+        const entered = barrier(), proceed = barrier();
+        let source = 'first-input.json';
+        let text = 'initial', suspended = false;
+        const fetch = vi.fn(async (path: string) => {
+            expect(path).toBe(source);
+            const snapshot = text;
+            if (suspended) {
+                suspended = false;
+                entered.open();
+                await proceed.wait;
+            }
+            return snapshot;
+        });
+        const assets = realm(fetch);
+        assets.register({ type: 'source-backed', extensions: [], registry: {
+            async prepare(path, ctx) {
+                const published = await ctx.readSource!(source);
+                return { published, value: path };
+            },
+        } });
+        const type = 'source-backed', path = 'reader';
+        const held = mode === 'replacement' ? await assets.acquireTyped(type, path) : undefined;
+        if (held) source = 'replacement-input.json';
+        text = 'stale';
+        suspended = true;
+        if (held) assets.invalidate(path);
+        const loading = held ? Promise.resolve(held) : assets.acquireTyped(type, path);
+        try {
+            await entered.wait;
+            expect(assets.resolveRegistryAsset(type, path)).toBe(held ? 'initial' : undefined);
+            text = 'latest';
+            assets.invalidate(source);
+            proceed.open();
+            await loading;
+            if (!held) expect(assets.resolveRegistryAsset(type, path)).toBe('latest');
+            await assets.assetGraphSettled();
+            expect(assets.resolveRegistryAsset(type, path)).toBe('latest');
+        } finally {
+            proceed.open();
+            (await loading).release();
+        }
+        expect(assets.sizes().registrySlots).toBe(0);
+    });
+
     it('hands a nested reader a live generation if the last external holder releases during its acquire', async () => {
         const assets = realm(async () => '');
         const live = new Set<number>();

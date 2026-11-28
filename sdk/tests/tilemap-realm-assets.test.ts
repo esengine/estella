@@ -19,6 +19,7 @@ import type { Backend } from '../src/asset/Backend';
 import type { PublishedTilemap, PublishedTileset } from '../src/tilemap/tilesetCache';
 import { resolveTilesetModel } from '../src/tilemap/tilesetResolve';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
+import { reservePromise } from '../src/util/reservePromise';
 
 // The tilemap loaders come with the subsystem now, not with the asset
 // registry: a package without tilemaps does not carry a tilemap parser.
@@ -97,11 +98,11 @@ const TILESET_DOC = JSON.stringify({
     tileWidth: 4, tileHeight: 4, columns: 2, rows: 2,
 });
 
-function realm(text: string): Assets {
+function realm(text: string | ((url: string) => Promise<string>)): Assets {
     const assets = Assets.create({
         backend: {
             fetchBinary: vi.fn(async () => new ArrayBuffer(8)),
-            fetchText: vi.fn(async () => text),
+            fetchText: typeof text === 'string' ? vi.fn(async () => text) : text,
             resolveUrl: (p: string) => `http://test/${p}`,
         } as unknown as Backend,
         catalog: Catalog.empty(),
@@ -200,6 +201,38 @@ describe('a tilemap era owns the textures it resolved', () => {
             for (const lease of held) lease.release();
             expect(pool.liveTextures()).toBe(0);
         } finally { assets.releaseAll(); }
+    });
+
+    it('publishes the latest external Tiled tileset when it changes during a first load', async () => {
+        const mapPath = 'maps/level.tmj', tilesetPath = 'maps/props.tsj';
+        const map = { ...JSON.parse(COLLECTION_MAP), tilesets: [{ firstgid: 1, source: './props.tsj' }] };
+        const tileset = JSON.parse(COLLECTION_MAP).tilesets[0];
+        const entered = reservePromise<void>(), proceed = reservePromise<void>();
+        let reads = 0;
+        const assets = realm(async url => {
+            if (url.endsWith(mapPath)) return JSON.stringify(map);
+            expect(url.endsWith(tilesetPath)).toBe(true);
+            if (++reads === 1) {
+                entered.resolve();
+                await proceed.promise;
+                return JSON.stringify(tileset);
+            }
+            const tiles = [{ ...tileset.tiles[0], properties: [{ name: 'solid', type: 'bool', value: true }] }];
+            return JSON.stringify({ ...tileset, tiles });
+        });
+        const loading = assets.acquireTyped('tilemap', mapPath);
+        try {
+            await entered.promise;
+            assets.invalidate(tilesetPath);
+            proceed.resolve();
+            const held = await loading;
+            expect(reads).toBe(2);
+            expect(assets.resolveRegistryAsset<PublishedTilemap>('tilemap', mapPath)?.source.tileProperties?.get(1)?.get('solid')).toBe('true');
+            await assets.assetGraphSettled();
+            expect(pool.liveTextures()).toBe(1);
+            held.release();
+            expect(pool.liveTextures()).toBe(0);
+        } finally { proceed.resolve(); assets.releaseAll(); }
     });
 
     it('a tilemap gives back every tileset image it loaded', async () => {

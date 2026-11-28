@@ -2635,8 +2635,10 @@ export class Assets {
         const eras = this.eras_();
         for (const preparation of this.preparations_) {
             const owner = preparation.owner;
-            if (owner && this.genericCache_.get(owner.type)?.isPreparing(owner)) {
-                eras.push({ type: owner.type, path: owner.key, edges: preparation.pendingEdges() });
+            if (!owner) continue;
+            const path = preparation.refreshKey?.() ?? (this.genericCache_.get(owner.type)?.isPreparing(owner) ? owner.key : undefined);
+            if (path !== undefined) {
+                eras.push({ type: owner.type, path, edges: preparation.pendingEdges() });
             }
         }
         const roots = matchingDependents(eras, edge => isInvalidatable(edge) && changed.has(canonical(edge.path)));
@@ -3640,7 +3642,7 @@ export class Assets {
         // and where that asset is served from is a property of the revision the
         // preparation runs in.
         return {
-            prepare: (key, owner) => {
+            prepare: (key, owner, refreshKey) => {
                 const identity = sceneBindingBase(key);
                 const profile = sceneBindingProfile(key);
                 const readInputs = profile !== undefined && profile !== inputs.signature ? SceneTextureInputs.fromSignature(profile) : inputs;
@@ -3648,7 +3650,7 @@ export class Assets {
                     const path = this.resolveLoadPath_(identity);
                     const file = path === identity ? this.manifestRecord_(identity)?.asset.path ?? path : path;
                     return registry.prepare(file, ctx, owner);
-                }, owner, readInputs);
+                }, owner, readInputs, refreshKey);
             },
         };
     }
@@ -3673,9 +3675,10 @@ export class Assets {
      */
     private async prepared_<T extends object>(
         work: (ctx: RecordingContext) => Promise<T>, owner?: AssetDependencyOwner, inputs = this.sceneTextureImports_.current,
+        refreshKey?: () => string | undefined,
     ): Promise<T & Preparation> {
         this.assertLoading_();
-        const recorder = new DependencyRecorder(owner);
+        const recorder = new DependencyRecorder(owner, refreshKey);
         this.preparations_.add(recorder);
         try {
             return recorder.commit(await work(this.recordingContext_(recorder, inputs)));

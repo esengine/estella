@@ -271,7 +271,7 @@ export class DependencyRecorder {
     private readonly failed_ = new Set<string>();
     private state_: 'open' | 'committed' | 'rolled-back' = 'open';
 
-    constructor(readonly owner?: AssetDependencyOwner) {}
+    constructor(readonly owner?: AssetDependencyOwner, readonly refreshKey?: () => string | undefined) {}
 
     /** Reads already started and acquisitions already requested by this preparation. */
     pendingEdges(): readonly DependencyReceipt[] {
