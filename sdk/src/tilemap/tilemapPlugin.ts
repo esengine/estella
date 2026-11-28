@@ -652,7 +652,14 @@ export class TilemapRuntime {
         const sameContent = previous && generation !== undefined && revision !== undefined
             && previous.generation === generation && previous.revision === revision;
         const moved = !!previous && (previous.originX !== originX || previous.originY !== originY);
-        if (!rebuild && sameContent && !moved) return;
+        if (!rebuild && sameContent) {
+            if (moved) {
+                this.translateLayerColliders_(world, current, originX - previous.originX, originY - previous.originY);
+                previous.originX = originX;
+                previous.originY = originY;
+            }
+            return;
+        }
         const retained = previous && generation !== undefined && previous.generation === generation
             && revision !== undefined && previous.revision !== undefined && revision >= previous.revision ? previous.native : null;
         const native = sameContent ? previous.native : tiles.readCollisionChunks(entity, retained);
@@ -670,12 +677,7 @@ export class TilemapRuntime {
             chunks = decodeTilemapChunks(blob);
         }
         if (rebuild) this.clearLayerCollision_(world, entity);
-        else if (current && moved) {
-            const dx = originX - previous.originX, dy = originY - previous.originY;
-            for (const collider of current) world.update(collider, Transform, value => {
-                value.position.x += dx; value.position.y += dy;
-            });
-        }
+        else if (moved) this.translateLayerColliders_(world, current, originX - previous.originX, originY - previous.originY);
         const layout = { orientation: layer.orientation ?? 0, hexSideLength: layer.hexSideLength ?? 0,
             staggerAxisX: layer.staggerAxis === 1, staggerIndexEven: layer.staggerIndex === 1 };
         const groups = this.collisionChunks_.get(entity) ?? new Map<string, { chunk: DecodedChunk; colliders: Map<string, Entity> }>();
@@ -721,6 +723,14 @@ export class TilemapRuntime {
         this.collisionEntities_.set(entity, all);
         this.collisionInputs_.set(entity, { outline, generation, revision, gridKey, originX, originY,
             width: layer.cellSize.x, height: layer.cellSize.y, pixelsPerUnit: ppu, ids, shapes, native });
+    }
+
+    private translateLayerColliders_(world: World, colliders: Set<Entity> | undefined, dx: number, dy: number): void {
+        if (!colliders) return;
+        for (const collider of colliders) world.update(collider, Transform, value => {
+            value.position.x += dx;
+            value.position.y += dy;
+        });
     }
 
     private clearLayerCollision_(world: { valid(e: Entity): boolean; despawn(e: Entity): void }, entity: number): void {

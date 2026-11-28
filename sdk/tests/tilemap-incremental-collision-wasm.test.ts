@@ -115,6 +115,28 @@ describe.skipIf(!HAS_WASM || !hasSideModule('physics'))('incremental tile collis
         expect(hits(20, 0)).toHaveLength(0);
     });
 
+    it('moves existing bodies and positions newly painted tiles at the latest origin', async () => {
+        const { app, world, layer, tiles, bodies, hits } = await scene();
+        tiles.setTile(layer, 0, 0, 1);
+        await app.tick(1 / 60);
+        const [original] = bodies();
+
+        world.update(layer, TilemapLayer, value => { value.originOffset = { x: 64, y: 72 }; });
+        await app.tick(1 / 60);
+        expect(bodies()).toEqual([original]);
+        expect(hits(0, 0)).toHaveLength(0);
+        expect(hits(4, -3)).toHaveLength(1);
+
+        world.update(layer, TilemapLayer, value => { value.originOffset = { x: 96, y: 96 }; });
+        tiles.setTile(layer, 20, 0, 1);
+        await app.tick(1 / 60);
+        expect(bodies()).toHaveLength(2);
+        expect(bodies()).toContain(original);
+        expect(hits(4, -3)).toHaveLength(0);
+        expect(hits(6, -4)).toHaveLength(1);
+        expect(hits(26, -4)).toHaveLength(1);
+    });
+
     it.each([false, true])('sees fixed-step edits in the same physics step regardless of plugin order (physics first=%s)', async physicsFirst => {
         const { app, layer, tiles, hits } = await scene(0, physicsFirst);
         await app.tick(1 / 60);
