@@ -471,6 +471,34 @@ describe('picking entities by ray', () => {
             .toEqual([ent(5), ent(2), ent(1)]);
     });
 
+    it.skipIf(!HAS_WASM)('does not invent a pickable icon for a mesh whose geometry is missing', async () => {
+        const core = await loadWasmModule();
+        const registry = new core.Registry();
+        const app = App.new();
+        app.connectCpp(registry, core, { ownedRegistry: true });
+        app.addPlugin(meshRendererPlugin);
+        const world = app.world;
+        try {
+            const spriteEntity = world.spawn(), mesh = world.spawn();
+            world.insert(spriteEntity, Transform);
+            world.insert(spriteEntity, Sprite, { size: { x: 10, y: 10 } });
+            world.insert(mesh, Transform);
+            world.insert(mesh, MeshRenderer, { layer: 1 });
+            core.transform_update(registry);
+            const ray = down(0, 0), options = { iconHalf: 8 };
+            expect(pickEntityByRay(world, ray, options)).toBe(spriteEntity);
+            expect(pickEntitiesByRay(world, ray, options)).toEqual([spriteEntity]);
+            expect(pickEntitiesByBounds(world, () => true, options)).toEqual([spriteEntity]);
+            expect(pickEntityByRay(world, ray, { ...options, iconPickable: e => e === mesh })).toBe(mesh);
+
+            const meshes = app.getResource(MeshRenderers);
+            meshes.setGeometry(mesh, { positions: [-3, -3, 3, -3, 0, 3], indices: [0, 1, 2] });
+            expect(pickEntitiesByRay(world, ray, options)).toEqual([mesh, spriteEntity]);
+            meshes.clearGeometry(mesh);
+            expect(pickEntitiesByRay(world, ray, options)).toEqual([spriteEntity]);
+        } finally { app.quit({ keepRenderer: true }); }
+    });
+
     it('ranks a blended sprite over the opaque mesh at the same draw order', () => {
         const world = fakeWorld({
             1: { Transform: T(0, 0, 20), MeshRenderer: { opaque: true, layer: 0 } },

@@ -97,7 +97,7 @@ export interface EntityPickOptions {
     pickable?(entity: Entity): boolean;
     /** Whether to try other bounds for a selectable entity without a mesh box. */
     fallbackPickable?(entity: Entity): boolean;
-    /** Whether an icon is drawn for an entity whose renderer is disabled. */
+    /** Whether an icon is drawn for an entity whose renderer is disabled or has no geometry. */
     iconPickable?(entity: Entity): boolean;
     /** The project's sorting-layer masks, so hits rank the way the frame stacked them. */
     ySortLayers?: number;
@@ -250,14 +250,14 @@ function visitPickHits(
             // A mesh's extent is in its vertices, so it is asked for before the icon
             // fallback would answer with the size of a gizmo.
             const renderer = world.has(entity, MeshRenderer) ? readMesh(entity) : null;
-            const hiddenMesh = renderer?.enabled === false;
-            const meshBox = renderer && !hiddenMesh ? resolveMeshWorldBox(world, entity, readTransform, readMeshBounds) : null;
+            const meshBox = renderer && renderer.enabled !== false
+                ? resolveMeshWorldBox(world, entity, readTransform, readMeshBounds) : null;
             const meshHit = !!(meshBox && submit(entity, meshBox, renderer, renderer?.opaque));
             if (unranked && meshHit) continue;
             if (meshBox ? !world.has(entity, Sprite) && !world.has(entity, ShapeRenderer)
                 : opts.fallbackPickable && !opts.fallbackPickable(entity)) continue;
             const flat = resolveEntityWorldBox(world, entity, opts,
-                { hiddenMesh, iconPickable: opts.iconPickable, readTransform, drawablesOnly: !!meshBox }, readSprite);
+                { hiddenMesh: renderer !== null && !meshBox, iconPickable: opts.iconPickable, readTransform, drawablesOnly: !!meshBox }, readSprite);
             const flatHit = !!(flat && submit(entity, flat.box, flat.drawable));
             if (unranked && flatHit) continue;
             repeated ||= meshHit && flatHit;
