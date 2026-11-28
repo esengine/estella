@@ -25,14 +25,15 @@ afterEach(async () => {
 });
 
 /** A project holding one prefab whose root sits at `at`, and a scene instancing it. */
-async function projectWith(at: [number, number, number], override: number[] | null, ref = `@uuid:${UUID}`): Promise<string> {
+async function projectWith(at: [number, number, number], override: number[] | null, ref = `@uuid:${UUID}`,
+    rootId: string | number = 'r'): Promise<string> {
     project = await mkdtemp(path.join(tmpdir(), 'cook-world-'));
     await mkdir(path.join(project, 'assets', 'scenes'), { recursive: true });
     await mkdir(path.join(project, 'assets', 'prefabs'), { recursive: true });
     await writeFile(path.join(project, 'assets', 'prefabs', 'Hut.esprefab'), JSON.stringify({
-        rootEntityId: 'r',
+        rootEntityId: rootId,
         entities: [{
-            prefabEntityId: 'r', name: 'Hut',
+            prefabEntityId: rootId, name: 'Hut',
             components: [{ type: 'Transform', data: { position: { x: at[0], y: at[1], z: at[2] } } }],
         }],
     }));
@@ -46,7 +47,7 @@ async function projectWith(at: [number, number, number], override: number[] | nu
             {
                 id: 1, name: 'Hut', parent: null, prefab: ref,
                 overrides: override === null ? [] : [{
-                    type: 'property', prefabEntityId: 'r',
+                    type: 'property', prefabEntityId: String(rootId),
                     componentType: 'Transform', propertyName: 'position',
                     value: { x: override[0], y: override[1], z: override[2] },
                 }],
@@ -75,8 +76,8 @@ describe('cooking a world that instances a prefab', () => {
         expect(await cellsOf(await projectWith([1500, 0, 500], null, ref))).toEqual(['main.cell_1_0']);
     });
 
-    it('and in the cell an override moves it to, not the asset\'s', async () => {
-        expect(await cellsOf(await projectWith([1500, 0, 500], [500, 0, 500])))
+    it.each(['r', 7])('places a prefab with root ID %j in the cell the override moves it to', async rootId => {
+        expect(await cellsOf(await projectWith([1500, 0, 500], [500, 0, 500], undefined, rootId)))
             .toEqual(['main.cell_0_0']);
     });
 

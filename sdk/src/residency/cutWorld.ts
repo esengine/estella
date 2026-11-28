@@ -18,8 +18,8 @@ import type { WorldCell, WorldManifest } from './cells';
 import type { SceneData } from '../scene/scene';
 import { upgradedComponentRecords } from '../scene/legacyComponents';
 import { flattenPrefab } from '../prefab/flatten';
-import { createPrefabSourceLoader } from '../prefab/source';
-import type { PrefabData, PrefabEntityData } from '../prefab/types';
+import { createPrefabSourceReader } from '../prefab/source';
+import type { PrefabEntityData } from '../prefab/types';
 import { cloneComponentData } from '../prefab/clone';
 import { RuntimeConfig } from '../defaults';
 import { runWithConcurrency } from '../util/runWithConcurrency';
@@ -151,16 +151,7 @@ function rootPlacement(rootId: string, authored: PrefabEntityData['components'] 
 export async function resolvePrefabRoots(
     scene: SceneData, read: (ref: string) => Promise<unknown | null>,
 ): Promise<(ref: string) => PrefabRoot | null> {
-    const documents = new Map<string, Promise<PrefabData | null>>();
-    const readDocument = (ref: string) => {
-        let pending = documents.get(ref);
-        if (!pending) {
-            pending = Promise.resolve().then(() => read(ref) as Promise<PrefabData | null>).catch(() => null);
-            documents.set(ref, pending);
-        }
-        return pending;
-    };
-    const readSource = createPrefabSourceLoader(readDocument);
+    const { readDocument, readSource } = createPrefabSourceReader(read);
     const roots = new Map<string, PrefabRoot | null>();
     const refs = new Set<string>();
     for (const entry of (scene.entities ?? []) as unknown as Array<{ prefab?: string }>) {
@@ -169,7 +160,7 @@ export async function resolvePrefabRoots(
     // The cook and Play share the same preload limit and the same in-flight
     // document cache, including reads started while expanding variants.
     await runWithConcurrency(Array.from(refs, ref => async () => {
-        const document = await readDocument(ref);
+        const document = await readDocument(ref).catch(() => null);
         const authoredRoot = authoredPrefabRoot(document);
         let placement: PrefabRoot | null;
         // A plain root can be read without expanding the rest of its subtree.

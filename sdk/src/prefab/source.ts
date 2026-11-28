@@ -28,11 +28,14 @@ export function capturePrefabSource(prefab: PrefabData, resolve: (ref: string) =
     return { prefab, dependencies };
 }
 
-/** One scene read. Each referenced document, including a failed read, is resolved once for the pass. */
-export function createPrefabSourceLoader(load: (ref: string) => Promise<PrefabData | null>): (ref: string) => Promise<PrefabSource> {
+/** One scene read. Root inspection and full expansion use the same migrated documents. */
+export function createPrefabSourceReader(load: (ref: string) => Promise<unknown>): {
+    readDocument: (ref: string) => Promise<PrefabData>;
+    readSource: (ref: string) => Promise<PrefabSource>;
+} {
     const documents = new Map<string, Promise<PrefabData>>();
     const sources = new Map<string, Promise<PrefabSource>>();
-    const read = (ref: string): Promise<PrefabData> => {
+    const readDocument = (ref: string): Promise<PrefabData> => {
         let pending = documents.get(ref);
         if (!pending) {
             pending = (async () => {
@@ -48,17 +51,23 @@ export function createPrefabSourceLoader(load: (ref: string) => Promise<PrefabDa
         }
         return pending;
     };
-    return ref => {
+    const readSource = (ref: string): Promise<PrefabSource> => {
         let pending = sources.get(ref);
         if (!pending) {
             pending = (async () => {
-                const prefab = await read(ref);
+                const prefab = await readDocument(ref);
                 const dependencies = new Map<string, PrefabData>();
-                await preloadNestedPrefabs(prefab, read, dependencies);
+                await preloadNestedPrefabs(prefab, readDocument, dependencies);
                 return { prefab, dependencies };
             })();
             sources.set(ref, pending);
         }
         return pending;
     };
+    return { readDocument, readSource };
+}
+
+/** Each referenced document, including a failed read, is resolved once for the pass. */
+export function createPrefabSourceLoader(load: (ref: string) => Promise<PrefabData | null>): (ref: string) => Promise<PrefabSource> {
+    return createPrefabSourceReader(load).readSource;
 }

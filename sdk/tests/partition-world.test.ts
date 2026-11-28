@@ -16,7 +16,8 @@ import { farProxySettings } from '../src/residency/farProxy';
 import { RuntimeConfig } from '../src/defaults';
 import { StreamPlane } from '../src/residency/components';
 import { desiredResidency, manifestPlane, planeSecond } from '../src/residency/cells';
-import { loadSceneData, migrateSceneData, type SceneData } from '../src/scene/scene';
+import { expandScenePrefabs, loadSceneData, migrateSceneData, type SceneData } from '../src/scene/scene';
+import { migratePrefabData } from '../src/prefab/migrate';
 import { validateScene } from '../src/scene/validateScene';
 import { Transform, ensureBuiltinComponentsRegistered } from '../src/ecs/component';
 import { World } from '../src/ecs/world';
@@ -122,6 +123,25 @@ describe('partitionWorld', () => {
         ] }));
         expect(cutWorld(authored, 'main', { ...options, resolvePrefab })!.manifest.cells.map(cell => cell.name))
             .toEqual(['main.cell_1_-1']);
+    });
+
+    it('places a numeric-id prefab using the same instance override as the expanded editor scene', async () => {
+        const prefab = { version: '1.0', rootEntityId: 7, entities: [
+            { prefabEntityId: 7, components: [{ type: 'LocalTransform', data: { position: { x: 500, y: 0, z: 0 } } }] },
+        ] };
+        const authored = scene(entity(0, 'World', null, { components: [declaration] }), {
+            id: 1, name: 'Legacy instance', prefab: 'old', parent: null, added: [], removed: [], overrides: [
+                { type: 'property', prefabEntityId: '7', componentType: 'Transform', propertyName: 'position',
+                    value: { x: 2500, y: 0, z: 500 } },
+            ],
+        });
+        const expanded = await expandScenePrefabs(authored, async () => migratePrefabData(prefab).data);
+        const preview = cutWorld(expanded, 'main', options)!;
+        const resolvePrefab = await resolvePrefabRoots(authored, async () => prefab);
+        const compact = cutWorld(authored, 'main', { ...options, resolvePrefab })!;
+        expect(preview.manifest.cells.map(cell => cell.name)).toEqual(['main.cell_2_0']);
+        expect(compact.errors).toEqual([]);
+        expect(compact.manifest.cells.map(cell => cell.name)).toEqual(preview.manifest.cells.map(cell => cell.name));
     });
 
     it('leaves a scene that never declared itself streamed alone', () => {
