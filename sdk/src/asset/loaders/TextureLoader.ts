@@ -267,6 +267,13 @@ export class TextureLoader implements AssetLoader<TextureResult> {
     async loadFromPixels(
         width: number, height: number, pixels: Uint8Array, flipY: boolean, content: TextureContent, srgb = true,
     ): Promise<TextureResult> {
+        return this.uploadPixels(width, height, pixels, flipY, content, srgb);
+    }
+
+    /** @internal Upload and hand ownership to the caller in the same turn. */
+    uploadPixels(
+        width: number, height: number, pixels: Uint8Array, flipY: boolean, content: TextureContent, srgb: boolean,
+    ): TextureResult {
         const rm = this.resourceManager_();
         // A collage of colour images, so colour, unless the caller says its texels are numbers: the engine takes the code as said.
         const format = samplesAsSrgb(srgb) ? 2 : 1;

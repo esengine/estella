@@ -861,19 +861,25 @@ export class Assets {
      * A texture made here from pixels and not read from a file: RGBA, a byte a channel, rows from the top (`flipY` false keeps them as given, for
      * a texture a shader reads by its own coordinates). `srgb` false says its texels are numbers and not colours (a map a shader looks values up
      * in). Returns its handle, to give a material (`Material.setUniform(m, 'u_map', { textureId })`) or a `MeshRenderer.texture`; give it back with
-     * {@link releaseBuiltTexture}. A game that works something out as it runs (a map of a world it has just generated) has no file to load it from.
+     * {@link releaseBuiltTexture} when done. The asset realm also releases it during {@link releaseAll}.
      */
     async createTexture(image: { width: number; height: number; pixels: Uint8Array }, options: { srgb?: boolean; flipY?: boolean } = {}): Promise<number> {
         if (image.pixels.length !== image.width * image.height * 4) throw new Error(`createTexture: ${image.width} by ${image.height} is ${image.width * image.height * 4} bytes of RGBA, and ${image.pixels.length} were given`);
-        const made = await this.textureLoader_.loadFromPixels(image.width, image.height, image.pixels, options.flipY ?? true, TextureContent.Retained, options.srgb ?? true);
-        if (made.handle !== 0) this.builtTextures_.add(made.handle);
-        return made.handle;
+        const epoch = this.resetEpoch_;
+        this.assertLoading_(epoch);
+        const { handle } = this.textureLoader_.uploadPixels(image.width, image.height, image.pixels,
+            options.flipY ?? true, TextureContent.Retained, options.srgb ?? true);
+        // Teardown must already own the upload when it runs, while the pool is still live.
+        if (handle !== 0) this.builtTextures_.add(handle);
+        await Promise.resolve();
+        this.assertLoading_(epoch);
+        return handle;
     }
 
     /** Gives back a texture {@link createTexture} made. */
     releaseBuiltTexture(handle: number): void {
         if (!this.builtTextures_.delete(handle)) return;
-        requireResourceManager().releaseTexture(handle);
+        this.textureLoader_.releaseHandle(handle);
     }
 
     private async loadTextureVariant_(ref: string, flip: boolean, inputs = this.sceneTextureImports_.current): Promise<TextureResult> {
@@ -3051,6 +3057,7 @@ export class Assets {
                     disposeAll(generations, ({ value }) => this.retire_(value));
                 },
                 () => disposeAll([...this.builtMeshes_.keys()], handle => this.releaseBuiltMesh(handle)),
+                () => disposeAll([...this.builtTextures_], handle => this.releaseBuiltTexture(handle)),
                 () => this.refCounter_?.clear(),
             ], dispose => dispose());
         } finally {

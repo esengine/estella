@@ -4,9 +4,11 @@ import { describe, it, expect, vi } from 'vitest';
 import { Assets } from '../src/asset/Assets';
 import type { Backend } from '../src/asset/Backend';
 
-const {releaseTexture} = vi.hoisted(() => ({ releaseTexture: vi.fn() }));
+const { createTextureFromBytes, releaseTexture } = vi.hoisted(() => ({
+    createTextureFromBytes: vi.fn(), releaseTexture: vi.fn(),
+}));
 vi.mock('../src/wasm/resourceManager', () => ({
-    requireResourceManager: () => ({ releaseTexture }),
+    requireResourceManager: () => ({ createTextureFromBytes, releaseTexture }),
     getResourceManager: () => null, evictTextureDimensions: vi.fn(),
 }));
 const deferred = <T>() => {
@@ -19,6 +21,38 @@ const make = (fetchText: Backend['fetchText'] = async () => '{}') => Assets.crea
 });
 
 describe('loading across wholesale asset teardown', () => {
+    it('returns each runtime-built texture to the pool exactly once', async () => {
+        const assets = make(), image = { width: 1, height: 1, pixels: new Uint8Array(4) };
+        createTextureFromBytes.mockReset().mockReturnValueOnce(41).mockReturnValueOnce(42).mockReturnValueOnce(43);
+        releaseTexture.mockClear();
+        const manuallyReleased = await assets.createTexture(image);
+        await assets.createTexture(image);
+        const retained = await assets.createTexture(image);
+        assets.releaseBuiltTexture(manuallyReleased);
+
+        assets.releaseAll();
+        expect(releaseTexture.mock.calls).toEqual([[41], [42], [43]]);
+        assets.releaseBuiltTexture(retained);
+        assets.releaseAll();
+        expect(releaseTexture.mock.calls).toEqual([[41], [42], [43]]);
+    });
+
+    it('returns a runtime-built texture that finishes across teardown and permits a fresh upload', async () => {
+        const assets = make(), image = { width: 1, height: 1, pixels: new Uint8Array(4) };
+        createTextureFromBytes.mockReset().mockReturnValueOnce(41).mockReturnValueOnce(42);
+        releaseTexture.mockClear();
+        const old = assets.createTexture(image).catch(error => error);
+        expect(createTextureFromBytes).toHaveBeenCalledTimes(1);
+        assets.releaseAll();
+        // App shutdown can disconnect the resource pool before the promise resumes.
+        expect(releaseTexture.mock.calls).toEqual([[41]]);
+
+        expect(await old).toMatchObject({ message: expect.stringMatching(/Assets were released while loading/) });
+        expect(await assets.createTexture(image)).toBe(42);
+        assets.releaseAll();
+        expect(releaseTexture.mock.calls).toEqual([[41], [42]]);
+    });
+
     it('immediately returns a composed texture held by a stalled preparation', async () => {
         const pending = deferred<string>(), entered = deferred<void>();
         const assets = make(async () => { entered.resolve(); return pending.promise; });
@@ -37,14 +71,18 @@ describe('loading across wholesale asset teardown', () => {
     it('rejects a new acquisition started by an unload before executing its loader', async () => {
         const assets = make(), nested = vi.fn(async () => ({ handle: 99 }));
         let request: Promise<unknown> | undefined;
+        let texture: Promise<unknown> | undefined;
+        createTextureFromBytes.mockClear();
         assets.register({ type: 'child', extensions: [], load: nested, unload: vi.fn() });
         assets.register({ type: 'parent', extensions: [], load: async () => ({}), unload: () => {
             assets.releaseAll(); // A nested release must not reopen the loading door.
             request = assets.acquireTyped('child', 'child').then(() => 'unexpected success', e => e);
+            texture = assets.createTexture({ width: 1, height: 1, pixels: new Uint8Array(4) }).then(() => 'unexpected success', e => e);
         } });
         await assets.acquireTyped('parent', 'parent');
         assets.releaseAll();
         expect(await request).toBeInstanceOf(Error); expect(nested).not.toHaveBeenCalled();
+        expect(await texture).toBeInstanceOf(Error); expect(createTextureFromBytes).not.toHaveBeenCalled();
         expect(assets.sizes()).toMatchObject({ refRows: 0, genericCached: 0 });
         const next = await assets.acquireTyped('child', 'child');
         next.release(); expect(nested).toHaveBeenCalledTimes(1);
