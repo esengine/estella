@@ -329,49 +329,53 @@ export function filterLowHangingWalkableObstacles(hf: NavHeightfield, walkableCl
 export function filterLedgeSpans(
     hf: NavHeightfield, walkableHeight: number, walkableClimb: number,
 ): void {
-    const { width: w, depth: d } = hf;
+    const { width: w, depth: d, spans } = hf;
+    const lowestStep = -walkableClimb;
     for (let z = 0; z < d; z++) {
         for (let x = 0; x < w; x++) {
-            for (let s = hf.spans[x + z * w] ?? null; s; s = s.next) {
+            span: for (let s = spans[x + z * w] ?? null; s; s = s.next) {
                 if (s.area === NAV_AREA_NULL) continue;
                 const bot = s.smax;
                 const top = s.next ? s.next.smin : NAV_SPAN_MAX_HEIGHT;
 
-                // How far DOWN the biggest reachable neighbour is, and the spread
-                // between the neighbours that are close enough to walk onto.
-                let minDrop = NAV_SPAN_MAX_HEIGHT;
-                let accessMin = s.smax;
-                let accessMax = s.smax;
+                // The source floor is part of the reachable height range.
+                let accessMin = 0;
+                let accessMax = 0;
 
                 for (let dir = 0; dir < 4; dir++) {
                     const nx = x + DIR_X[dir]!;
                     const nz = z + DIR_Z[dir]!;
                     if (nx < 0 || nz < 0 || nx >= w || nz >= d) {
-                        minDrop = Math.min(minDrop, -walkableClimb - bot);
+                        if (lowestStep - bot < lowestStep) {
+                            s.area = NAV_AREA_NULL;
+                            continue span;
+                        }
                         continue;
                     }
-                    let ns = hf.spans[nx + nz * w] ?? null;
+                    let ns = spans[nx + nz * w] ?? null;
                     // The gap under the neighbour's lowest span: the floor there
                     // is the bottom of the world, not the span above it.
-                    let nbot = -walkableClimb;
-                    let ntop = ns ? ns.smin : NAV_SPAN_MAX_HEIGHT;
-                    if (Math.min(top, ntop) - Math.max(bot, nbot) > walkableHeight) {
-                        minDrop = Math.min(minDrop, nbot - bot);
+                    if (lowestStep - bot < lowestStep && Math.min(top, ns?.smin ?? NAV_SPAN_MAX_HEIGHT)
+                        - Math.max(bot, lowestStep) > walkableHeight) {
+                        s.area = NAV_AREA_NULL;
+                        continue span;
                     }
                     for (; ns; ns = ns.next) {
-                        nbot = ns.smax;
-                        ntop = ns.next ? ns.next.smin : NAV_SPAN_MAX_HEIGHT;
-                        if (Math.min(top, ntop) - Math.max(bot, nbot) <= walkableHeight) continue;
-                        minDrop = Math.min(minDrop, nbot - bot);
-                        if (Math.abs(nbot - bot) <= walkableClimb) {
-                            accessMin = Math.min(accessMin, nbot);
-                            accessMax = Math.max(accessMax, nbot);
+                        const step = ns.smax - bot;
+                        // Higher floors cannot restore headroom or get back within climbing range.
+                        const openingFloor = Math.max(bot, ns.smax);
+                        if (step > walkableClimb || top - openingFloor <= walkableHeight) break;
+                        if ((ns.next?.smin ?? NAV_SPAN_MAX_HEIGHT) - openingFloor <= walkableHeight) continue;
+                        if (step < lowestStep) {
+                            s.area = NAV_AREA_NULL;
+                            continue span;
                         }
+                        accessMin = Math.min(accessMin, step);
+                        accessMax = Math.max(accessMax, step);
                     }
                 }
 
-                if (minDrop < -walkableClimb) s.area = NAV_AREA_NULL;
-                else if (accessMax - accessMin > walkableClimb) s.area = NAV_AREA_NULL;
+                if (accessMax - accessMin > walkableClimb) s.area = NAV_AREA_NULL;
             }
         }
     }

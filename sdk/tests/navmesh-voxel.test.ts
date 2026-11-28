@@ -125,6 +125,25 @@ describe('filterLedgeSpans', () => {
         filterLedgeSpans(hf, 4, 2);
         expect(column(hf, 4, 5)[0]!.area).toBe(NAV_AREA_WALKABLE);
     });
+
+    it.each([[44, NAV_AREA_WALKABLE], [45, NAV_AREA_NULL]])('checks headroom above a lower floor under a neighboring deck at %i', (deck, expected) => {
+        const hf = field();
+        for (let z = 4; z <= 6; z++) for (let x = 4; x <= 6; x++) {
+            addSpan(hf, x, z, 0, x === 6 && z === 5 ? 35 : 40, NAV_AREA_WALKABLE, 1);
+        }
+        addSpan(hf, 6, 5, deck, deck + 1, NAV_AREA_WALKABLE, 1);
+        filterLedgeSpans(hf, 4, 2);
+        expect(column(hf, 5, 5)[0]!.area).toBe(expected);
+    });
+
+    it('rejects a span when the combined spread of individually climbable neighbors exceeds the step height', () => {
+        const hf = field();
+        for (let z = 4; z <= 6; z++) for (let x = 4; x <= 6; x++) {
+            addSpan(hf, x, z, 0, 40 + (x - 5) * 2, NAV_AREA_WALKABLE, 1);
+        }
+        filterLedgeSpans(hf, 4, 2);
+        expect(column(hf, 5, 5)[0]!.area).toBe(NAV_AREA_NULL);
+    });
 });
 
 describe('filterWalkableLowHeightSpans', () => {
