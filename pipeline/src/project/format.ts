@@ -673,6 +673,8 @@ export interface WorkspaceState {
      *  into a list would expand a different row once the list is sorted again. */
     outlinerExpanded?: string[];
     selectedCell?: { x: number; z: number };
+    /** Cells loaded into the editor for `lastOpenedScene`. */
+    loadedCells?: string[];
   };
 }
 
