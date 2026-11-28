@@ -657,8 +657,18 @@ export class TilemapRuntime {
             && revision !== undefined && previous.revision !== undefined && revision >= previous.revision ? previous.native : null;
         const native = sameContent ? previous.native : tiles.readCollisionChunks(entity, retained);
         const oldChunks = this.collisionChunks_.get(entity);
-        const chunks = sameContent && oldChunks ? [...oldChunks.values()].map(value => value.chunk)
-            : native ? [...native.values()].filter(chunk => chunk.tiles.length > 0) : decodeTilemapChunks(tiles.exportChunks(entity));
+        let chunks: DecodedChunk[];
+        if (sameContent && oldChunks) {
+            chunks = [...oldChunks.values()].map(value => value.chunk);
+        } else if (native) {
+            chunks = [...native.values()].filter(chunk => chunk.tiles.length > 0);
+        } else {
+            const blob = tiles.exportChunks(entity);
+            // A valid empty layer still exports a header. If both reads failed,
+            // keep the committed bodies and retry without advancing our revision.
+            if (!blob) return;
+            chunks = decodeTilemapChunks(blob);
+        }
         if (rebuild) this.clearLayerCollision_(world, entity);
         else if (current && moved) {
             const dx = originX - previous.originX, dy = originY - previous.originY;

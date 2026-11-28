@@ -83,6 +83,38 @@ describe.skipIf(!HAS_WASM || !hasSideModule('physics'))('incremental tile collis
         const current = bodies(); await app.stepFrames(3, 1 / 60); expect(bodies()).toEqual(current);
     });
 
+    it('keeps live colliders and retries the same tile revision when both reads fail', async () => {
+        const { app, layer, tiles, bodies, hits } = await scene();
+        tiles.setTile(layer, 0, 0, 1); tiles.setTile(layer, 20, 0, 1);
+        await app.tick(1 / 60);
+        const original = bodies();
+        expect(original).toHaveLength(2);
+
+        const read = vi.spyOn(tiles, 'readCollisionChunks').mockReturnValue(null);
+        const exported = vi.spyOn(tiles, 'exportChunks').mockReturnValue('');
+        tiles.setTile(layer, 0, 0, 0);
+        const revision = tiles.getEditRevision(layer);
+        await app.tick(1 / 60);
+        expect(read).toHaveBeenCalled();
+        expect(exported).toHaveBeenCalled();
+        expect(bodies()).toEqual(original);
+        expect(hits(0, 0)).toHaveLength(1);
+        expect(hits(20, 0)).toHaveLength(1);
+
+        exported.mockRestore();
+        await app.tick(1 / 60);
+        expect(tiles.getEditRevision(layer)).toBe(revision);
+        expect(hits(0, 0)).toHaveLength(0);
+        expect(hits(20, 0)).toHaveLength(1);
+        expect(bodies()).toHaveLength(1);
+        expect(original).toContain(bodies()[0]);
+
+        tiles.removeChunk(layer, 1, 0);
+        await app.tick(1 / 60);
+        expect(bodies()).toHaveLength(0);
+        expect(hits(20, 0)).toHaveLength(0);
+    });
+
     it.each([false, true])('sees fixed-step edits in the same physics step regardless of plugin order (physics first=%s)', async physicsFirst => {
         const { app, layer, tiles, hits } = await scene(0, physicsFirst);
         await app.tick(1 / 60);
