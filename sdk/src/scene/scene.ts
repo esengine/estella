@@ -451,13 +451,14 @@ async function expandPrefabSources(
         }
         assertCurrent?.();
         const { prefab, dependencies } = source;
+        const loadDependency = (ref: string) => dependencies.get(ref) ?? null;
         // A virtual instance is made as its root alone (see prefab/deferred.ts); instances inside it are left to whoever opens it.
-        const virtual = !expandVirtual && isDeferredInstance(prefab, entry.overrides) && canDefer(entry.overrides, prefab)
+        const virtual = !expandVirtual && isDeferredInstance(prefab, entry.overrides, loadDependency) && canDefer(entry.overrides, prefab)
             && entry.added.length === 0 && entry.removed.length === 0;
         const stub = virtual ? rootOnly(prefab) : null;
         const { entities: expanded, unresolved: unresolvedAll } = expandEntry(
             stub ?? prefab, stub ? { ...entry, overrides: rootOverrides(prefab, entry.overrides) } : entry, allocateId,
-            (ref) => dependencies.get(ref) ?? null, expandVirtual || virtual ? undefined : deferred);
+            loadDependency, expandVirtual || virtual ? undefined : deferred);
         const entities = virtual && !stub ? cutToRoot(expanded, entry.id) : expanded;
         const unresolved = virtual ? [] : unresolvedAll;
         if (virtual) deferred.push({ id: entry.id, prefab: entry.prefab, ...deferredBindings(entry.overrides) });

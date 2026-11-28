@@ -12,7 +12,7 @@
  * The mark is ordinary prefab metadata, so it can be set where it belongs: on a prefab's root (every use of the prefab is
  * virtual), on a nested slot (that mounting is), or as an override on one instance in a scene (that instance is).
  */
-import type { PrefabData, PrefabOverride, ProcessedEntity } from './types';
+import { MAX_PREFAB_NESTING_DEPTH, type PrefabData, type PrefabEntityId, type PrefabOverride, type ProcessedEntity } from './types';
 import { mapOverrideRefs } from './entityRef';
 
 /** The metadata key that makes an instance virtual. */
@@ -44,16 +44,37 @@ export function deferredBindings(overrides: readonly PrefabOverride[],
     return { overrides: mapped, ...(external.size ? { externalIds: [...external] } : {}) };
 }
 
-/** Whether the instance of `prefab` with `overrides` is virtual: the root's mark as the prefab has it and the overrides leave it. */
-export function isDeferredInstance(prefab: PrefabData, overrides: readonly PrefabOverride[]): boolean {
-    const root = prefab.entities.find((e) => e.prefabEntityId === prefab.rootEntityId);
-    let marked = root?.metadata?.[DEFERRED_KEY] === true;
-    for (const o of prefab.overrides?.length ? [...prefab.overrides, ...overrides] : overrides) {
-        if (o.prefabEntityId !== prefab.rootEntityId || o.metadataKey !== DEFERRED_KEY) continue;
-        if (o.type === 'metadata_set') marked = o.value === true;
-        else if (o.type === 'metadata_removed') marked = false;
+/** Read the effective root marker before choosing how much of a prefab to expand. */
+export function isDeferredInstance(prefab: PrefabData, overrides: readonly PrefabOverride[],
+    loadPrefab?: (ref: string) => PrefabData | null): boolean {
+    const rootId = prefab.rootEntityId;
+    const instanceMark = deferredOverride(rootId, overrides);
+    if (instanceMark !== undefined) return instanceMark;
+    let authored: boolean | undefined;
+    let layer: PrefabData | null = prefab;
+    for (let depth = 0; layer && depth <= MAX_PREFAB_NESTING_DEPTH; depth++) {
+        // A derived patch wins over every base patch and any authored root.
+        const mark = layer.overrides && deferredOverride(rootId, layer.overrides);
+        if (mark !== undefined) return mark;
+        // The nearest authored root replaces the inherited root wholesale.
+        if (authored === undefined) {
+            const root = layer.entities.find(entity => entity.prefabEntityId === rootId);
+            if (root) authored = root.metadata?.[DEFERRED_KEY] === true;
+        }
+        if (!layer.basePrefab || !loadPrefab) break;
+        layer = loadPrefab(layer.basePrefab);
     }
-    return marked;
+    return authored ?? false;
+}
+
+function deferredOverride(rootId: PrefabEntityId, patches: readonly PrefabOverride[]): boolean | undefined {
+    for (let i = patches.length - 1; i >= 0; i--) {
+        const patch = patches[i];
+        if (patch.prefabEntityId !== rootId || patch.metadataKey !== DEFERRED_KEY) continue;
+        if (patch.type === 'metadata_set') return patch.value === true;
+        if (patch.type === 'metadata_removed') return false;
+    }
+    return undefined;
 }
 
 /** Whether an instance's overrides only touch what a root-only stand-in has. Anything that moves entities about cannot wait. */

@@ -70,6 +70,23 @@ describe('virtual prefab instances: loading a scene', () => {
         expect(out.deferredInstances!.map((r) => r.id)).toEqual([2]);
         expect(out.entities.filter((e) => e.name === 'a')).toHaveLength(1);
     });
+    it('uses inherited deferral and lets later variant and instance overrides replace it', async () => {
+        const base = prefab('base', ['child'], { deferred: true });
+        const middle: PrefabData = { ...base, name: 'middle', entities: [], basePrefab: 'base' };
+        const inherited: PrefabData = { ...middle, name: 'inherited', basePrefab: 'middle' };
+        const eager: PrefabData = { ...inherited, name: 'eager', overrides: [mark(), {
+            prefabEntityId: 'root', type: 'metadata_removed', metadataKey: 'deferred',
+        }] };
+        const replaced: PrefabData = { ...inherited, name: 'replaced', entities: [ent('root', 'replaced', null, ['e-child'])] };
+        const patched: PrefabData = { ...base, name: 'patched', overrides: [mark()] };
+        const patchedVariant: PrefabData = { ...replaced, name: 'patchedVariant', basePrefab: 'patched' };
+        const prefabs = { base, middle, inherited, eager, replaced, patched, patchedVariant };
+        const out = await expandScenePrefabs(sceneOf(entry(2, 'inherited'), entry(3, 'eager'),
+            entry(4, 'eager', [mark()]), entry(5, 'inherited', [mark('root', false)]),
+            entry(6, 'replaced'), entry(7, 'patchedVariant')), loader(prefabs));
+        expect(out.deferredInstances?.map(record => record.id)).toEqual([2, 4, 7]);
+        expect(out.entities.filter(entity => entity.name === 'child').map(entity => entity.parent)).toEqual([3, 5, 6]);
+    });
     it('does not make virtual what moves its parts about: added or removed entities and re-parenting', async () => {
         const prefabs = { p: prefab('p', ['a', 'b']) };
         const added = { ...entry(2, 'p', [mark()]), added: [{ prefabEntityId: 'extra', name: 'extra', components: [], visible: true, parentId: null }] };
@@ -238,6 +255,25 @@ describe.skipIf(!HAS_WASM)('virtual prefab instances: in a world', () => {
             pages.close('outer');
             expect(w.valid(child.root)).toBe(false);
         }
+    });
+
+    it('opens a nested variant whose base marks it deferred, preserving instance bindings', async () => {
+        const base = prefab('page', ['button'], { deferred: true });
+        base.entities[1].components.push({ type: 'UIWorldAnchor', data: { target: 'root' } });
+        const variant: PrefabData = { ...base, name: 'variant', basePrefab: 'base', entities: [] };
+        const outer = prefab('outer', []);
+        outer.entities[0].children.push('slot');
+        outer.entities.push({ ...ent('slot', 'slot', 'root', []), nestedPrefab: { prefabPath: 'variant', overrides: [] } });
+        const assets = assetsFor({ outer, variant, base }), w = world();
+        await loadSceneWithAssets(w, sceneOf(entry(2, 'outer', [{ prefabEntityId: 'slot/e-button', type: 'property',
+            componentType: 'UIWorldAnchor', propertyName: 'target', value: 1 }])), { assets });
+        const mount = find(w, 'page');
+        expect(under(w, mount)).toEqual(['page']);
+        const pages = new UIPages(w, assets);
+        expect(pages.registerDeferredAll()).toEqual(['page']);
+        const opened = await pages.open('page');
+        expect(opened.root).toBe(mount);
+        expect(w.get(opened.find('button')!, UIWorldAnchor).target).toBe(find(w, 'canvas'));
     });
 
     it('keeps a virtual instance where it was in the draw order', async () => {

@@ -196,7 +196,7 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
             // it would be made from is recorded for whoever opens it. A prefab that cannot be cut to its root is flattened whole and
             // cut afterwards.
             const virtual = ctx.deferred !== undefined && canDefer(nestedOverrides, nestedPrefab)
-                && (pe.metadata?.[DEFERRED_KEY] === true || isDeferredInstance(nestedPrefab, nestedOverrides));
+                && (pe.metadata?.[DEFERRED_KEY] === true || isDeferredInstance(nestedPrefab, nestedOverrides, ctx.loadPrefab));
             const stub = virtual ? rootOnly(nestedPrefab) : null;
             const nested = assemblePrefab(
                 stub ?? nestedPrefab,
