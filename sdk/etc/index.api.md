@@ -20097,7 +20097,7 @@ PrefabsPlugin
 
 ## resolvePrefabRoots — function @experimental
 ```
-(scene: SceneData, read: (ref: string) => Promise<unknown | null>): Promise<(ref: string) => PrefabRoot | null>
+(scene: SceneData, read: PrefabReader): Promise<PrefabRootLookup>
 ```
 
 ## resolveQualityProfile — function @experimental

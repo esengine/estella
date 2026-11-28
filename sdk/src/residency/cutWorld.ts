@@ -155,7 +155,11 @@ export function resolvePrefabRoots(scene: SceneData, read: PrefabReader): Promis
 type PrefabReader = (ref: string) => Promise<unknown | null>;
 type PrefabRootLookup = (ref: string) => PrefabRoot | null;
 
-/** Reuse successful root placements while visiting scenes in one cook. @internal */
+/**
+ * Resolve prefab roots across the scenes of a world cook. Create one resolver per cook:
+ * successful placements are reused, and missing prefabs are retried on the next scene.
+ * @experimental
+ */
 export function createPrefabRootResolver(read: PrefabReader): (scene: SceneData) => Promise<PrefabRootLookup> {
     const placements = new Map<string, PrefabRoot>();
     return scene => resolveRoots(scene, read, placements);
