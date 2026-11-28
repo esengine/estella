@@ -24,7 +24,7 @@
  */
 import { leaseBinding, leaseDependencies, leaseOwner, type BindingLease } from './leaseBindings';
 import type { AssetLease, AssetScope } from './AssetLease';
-import { AssetDependencyOwner, type AssetWithReceipts, type DependencyReceipt, type Preparation } from './dependencies';
+import { AssetDependencyOwner, isInvalidatable, PreparationFailure, type AssetWithReceipts, type DependencyReceipt, type Preparation } from './dependencies';
 import { disposeAll } from '../util/disposeAll';
 import { reservePromise } from '../util/reservePromise';
 import { log } from '../util/logger';
@@ -33,6 +33,11 @@ import { sceneBindingBase, sceneImportBinding } from './manifestBinding';
 
 const noNames: readonly string[] = Object.freeze([]);
 const releaseEra = (era: Preparation | null): void => era?.dependencies.releaseAll();
+
+function retryEdges(slot: Slot<unknown>, sources: Iterable<string>): DependencyReceipt[] {
+    const aliases = new Set([sceneBindingBase(slot.key), ...slot.names]);
+    return [...sources].filter(path => !aliases.has(path)).map(path => ({ kind: 'source', path }));
+}
 
 /** What one preparation PRODUCED. What it took is recorded for it — see
  *  dependencies.ts — so an era cannot describe a dependency it does not have. */
@@ -77,6 +82,8 @@ class Slot<T> extends AssetDependencyOwner {
     readonly lookupKeys = new Set<string>();
     refs = 0;
     era: PreparedEra<T> | null = null;
+    /** Watches from the last rejected refresh. They own no assets. */
+    retrySources: readonly DependencyReceipt[] = [];
     loading: Promise<void> | null = null;
     refreshWhileLoading: RegistryAssetKind<T> | null = null;
     waiters = 0;
@@ -201,15 +208,26 @@ export class RegistryAssetSlots {
             await slot.loading;
             return ticket === slot.refresh && this.byName_.get(key) === slot;
         }
-        const era = await kind.prepare(slot.privateKey ?? slot.key, slot);
-        if (era.failedDependencies?.length) {
-            era.dependencies.releaseAll();
-            throw new Error(`Cannot refresh "${name}": dependencies did not load: ${era.failedDependencies.join(', ')}`);
+        const isCurrent = () => ticket === slot.refresh && slot.era !== null && this.byName_.get(key) === slot;
+        let era: PreparedEra<T>;
+        try { era = await kind.prepare(slot.privateKey ?? slot.key, slot); }
+        catch (error) {
+            if (isCurrent() && error instanceof PreparationFailure) {
+                slot.retrySources = retryEdges(slot, error.sources);
+            }
+            throw error;
         }
         // A newer refresh, a last release or a reassigned alias can supersede this request.
-        if (ticket !== slot.refresh || !slot.era || this.byName_.get(key) !== slot) {
+        if (!isCurrent()) {
             era.dependencies.releaseAll();
             return false;
+        }
+        if (era.failedDependencies?.length) {
+            const sources = new Set(era.failedDependencies);
+            for (const edge of era.edges) if (isInvalidatable(edge)) sources.add(edge.path);
+            slot.retrySources = retryEdges(slot, sources);
+            era.dependencies.releaseAll();
+            throw new Error(`Cannot refresh "${name}": dependencies did not load: ${era.failedDependencies.join(', ')}`);
         }
         this.publish_(slot, era);
         return true;
@@ -217,6 +235,7 @@ export class RegistryAssetSlots {
 
     private publish_<T>(slot: Slot<T>, era: PreparedEra<T>): void {
         const previous = slot.era;
+        slot.retrySources = [];
         // A publication callback belongs to this commit only. A held slot need
         // not keep the resource it notified alive after that resource is replaced.
         slot.era = era.didPublish ? { ...era, didPublish: undefined } : era;
@@ -244,7 +263,8 @@ export class RegistryAssetSlots {
         const eras: AssetWithReceipts[] = [];
         for (const slot of this.slots_) {
             const path = slot.refreshName;
-            if (slot.era && path !== undefined) eras.push({ type: slot.type, path, edges: slot.era.edges });
+            if (slot.era && path !== undefined) eras.push({ type: slot.type, path,
+                edges: slot.retrySources.length ? [...slot.era.edges, ...slot.retrySources] : slot.era.edges });
         }
         return eras;
     }
@@ -479,6 +499,7 @@ export class RegistryAssetSlots {
         slot.refreshName = undefined;
         const era = slot.era;
         slot.era = null;
+        slot.retrySources = [];
         if (era && visible) this.changed_(slot.type);
         releaseEra(era);
     }

@@ -236,6 +236,37 @@ describe('nested registry assets', () => {
         expect(assets.publishedRegistryAssets('timeline')).toEqual([]);
     });
 
+    it('retries the last good timeline when a dependency introduced by a rejected edit arrives', async () => {
+        const parent = 'cutscene.estimeline', original = 'original.estimeline', replacement = 'replacement.estimeline';
+        const files = new Map([[parent, timeline(original)], [original, timeline()]]);
+        const fetch = vi.fn(async (file: string) => {
+            const text = files.get(file);
+            if (text === undefined) throw new Error(`missing ${file}`);
+            return text;
+        });
+        const assets = realm(fetch);
+        const held = await assets.acquireTyped('timeline', parent);
+        try {
+            const initial = assets.resolveRegistryAsset<PublishedTimeline>('timeline', parent);
+            files.set(parent, timeline(replacement));
+            assets.invalidate(parent);
+            await assets.assetGraphSettled();
+            expect(fetch).toHaveBeenCalledWith(replacement);
+            expect(assets.resolveRegistryAsset('timeline', parent)).toBe(initial);
+            expect(assets.resolveRegistryAsset('timeline', original)).toBeDefined();
+            expect(assets.resolveRegistryAsset('timeline', replacement)).toBeUndefined();
+
+            files.set(replacement, timeline());
+            assets.invalidate(replacement);
+            await assets.assetGraphSettled();
+            expect(assets.resolveRegistryAsset<PublishedTimeline>('timeline', parent)?.asset.tracks[0])
+                .toMatchObject({ clips: [{ timeline: replacement }] });
+            expect(assets.resolveRegistryAsset('timeline', original)).toBeUndefined();
+            expect(assets.resolveRegistryAsset('timeline', replacement)).toBeDefined();
+        } finally { held.release(); }
+        expect(assets.sizes().registrySlots).toBe(0);
+    });
+
     it('allows the same logical names to acquire one another in the opposite order after teardown', async () => {
         const entered = barrier(), proceed = barrier();
         let restarted = false;

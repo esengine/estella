@@ -14,6 +14,7 @@ import { RegistryAssetSlots, type RegistryAssetKind } from '../src/asset/registr
 import { AssetScope, type AssetLease } from '../src/asset/AssetLease';
 import { sceneImportBinding } from '../src/asset/manifestBinding';
 import { reservePromise } from '../src/util/reservePromise';
+import { PreparationFailure } from '../src/asset/dependencies';
 
 /** A kind whose every era is a distinguishable object owning one dependency. */
 function fixture() {
@@ -484,6 +485,30 @@ describe('a ref-bound asset is owned as a slot', () => {
         expect(slots.published('anim-clip', 'walk.esanim'), 'the entity still uses it').toBeDefined();
         entity.release();
         expect(slots.published('anim-clip', 'walk.esanim')).toBeUndefined();
+    });
+
+    it('watches reads from a rejected refresh until a successful refresh, ignoring superseded failures', async () => {
+        const { kind } = fixture();
+        const slots = new RegistryAssetSlots();
+        const held = await slots.acquire(kind, 'timeline', 'intro', ['intro', 'assets/intro.estimeline']);
+        const before = slots.published('timeline', 'intro');
+        const pending = reservePromise<never>();
+        try {
+            const outdated = expect(slots.republish({ prepare: () => pending.promise }, 'timeline', 'intro'))
+                .rejects.toThrow('older failure');
+            await expect(slots.republish({ prepare: async () => {
+                throw new PreparationFailure(new Error('missing document'), ['assets/intro.estimeline', 'current.json']);
+            } }, 'timeline', 'intro')).rejects.toThrow('missing document');
+            pending.reject(new PreparationFailure(new Error('older failure'), ['obsolete.json']));
+            await outdated;
+
+            expect(slots.published('timeline', 'intro')).toBe(before);
+            expect(slots.dependenciesOf('timeline', 'intro')).toEqual([]);
+            expect(slots.eras()[0]?.edges).toEqual([{ kind: 'source', path: 'current.json' }]);
+            await slots.republish(kind, 'timeline', 'intro');
+            expect(slots.eras()[0]?.edges).toEqual([]);
+        } finally { held.release(); }
+        expect(slots.eras()).toEqual([]);
     });
 
     it('one name under two asset types is two slots', async () => {
