@@ -46,18 +46,25 @@ export interface CookWorldsResult {
 
 /** Partitioning and far proxies read source geometry from the same project index, before packaging renames the files. */
 function worldAssets(root: string, index: AssetIndex): FarProxyHost {
-    const paths = new Map(index.entries.map(entry => [entry.uuid.toLowerCase(), entry.path]));
+    const paths = new Map<string, string>();
+    const indexedPaths = new Set<string>();
+    for (const { uuid, path } of index.entries) {
+        paths.set(uuid.toLowerCase(), path);
+        indexedPaths.add(path);
+    }
+    const assetPath = (ref: string) => resolveIndexedAssetRef(ref, paths, indexedPaths)?.replace(/^\//, '');
     return {
         async loadPrefab(ref) {
-            const relative = resolveIndexedAssetRef(ref, paths);
+            const relative = assetPath(ref);
             if (!relative) return null;
-            const file = resolveInside(root, relative.replace(/^\//, ''), 'project root');
+            const file = resolveInside(root, relative, 'project root');
             return JSON.parse(await readFile(file, 'utf8')) as PrefabData;
         },
         async readMesh(ref) {
-            const relative = resolveIndexedAssetRef(ref, paths);
-            if (!relative?.endsWith('.esmesh')) return null;
-            return decodeMesh(new Uint8Array(await readFile(path.join(root, relative))));
+            const relative = assetPath(ref);
+            if (!relative || !/\.esmesh$/i.test(relative)) return null;
+            const file = resolveInside(root, relative, 'project root');
+            return decodeMesh(new Uint8Array(await readFile(file)));
         },
     };
 }

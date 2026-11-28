@@ -27,7 +27,8 @@ const transform = (x: number, z: number) => ({ type: 'Transform', data: { positi
 const renderer = (mesh: string, material = '') =>
     ({ type: 'MeshRenderer', data: { mesh, material, opaque: true, lit: true, color: { r: 1, g: 1, b: 1, a: 1 } } });
 
-async function world(declaration: Record<string, unknown>, meshRef = `@uuid:${ROCK}`, prefabRef = `@uuid:${PREFAB}`): Promise<string> {
+async function world(declaration: Record<string, unknown>, meshRef = `@uuid:${ROCK}`, prefabRef = `@uuid:${PREFAB}`,
+    meshFile = 'rock.esmesh'): Promise<string> {
     project = await mkdtemp(path.join(tmpdir(), 'cook-far-'));
     for (const dir of ['scenes', 'prefabs', 'models']) await mkdir(path.join(project, 'assets', dir), { recursive: true });
     // A prefab whose child carries the mesh, so a proxy has to expand it to find anything.
@@ -39,8 +40,8 @@ async function world(declaration: Record<string, unknown>, meshRef = `@uuid:${RO
         ],
     }));
     await writeFile(path.join(project, 'assets', 'prefabs', 'Hut.esprefab.meta'), JSON.stringify({ uuid: PREFAB, type: 'prefab' }));
-    await writeFile(path.join(project, 'assets', 'models', 'rock.esmesh'), encodeMesh(builtinMeshTemplate('builtin:sphere')!.build()));
-    await writeFile(path.join(project, 'assets', 'models', 'rock.esmesh.meta'), JSON.stringify({ uuid: ROCK, type: 'mesh' }));
+    await writeFile(path.join(project, 'assets', 'models', meshFile), encodeMesh(builtinMeshTemplate('builtin:sphere')!.build()));
+    await writeFile(path.join(project, 'assets', 'models', `${meshFile}.meta`), JSON.stringify({ uuid: ROCK, type: 'mesh' }));
     await writeFile(path.join(project, 'assets', 'scenes', 'main.esscene'), JSON.stringify({
         version: 4, name: 'main',
         entities: [
@@ -197,6 +198,22 @@ describe('cooking a world with far proxies', () => {
 
     it('includes both an indexed mesh and its neighboring prefab with legacy references', async () => {
         const root = await world({ farProxies: true, farDistance: 5000 }, ROCK.toUpperCase(), PREFAB);
+        const { result } = await cook(root);
+        expect(result.farProxies[0]).toMatchObject({ cells: 1, surfaces: 3 });
+    });
+
+    it.each([
+        ['rock#1%.esmesh', '/assets/models/rock#1%.esmesh'],
+        ['rock.ESMESH', `@uuid:${ROCK}`],
+        ['rock.esmesh', '/assets/models/rock.esmesh#preview'],
+    ])('bakes mesh %s from reference %s', async (file, ref) => {
+        const root = await world({ farProxies: true, farDistance: 5000 }, ref, `@uuid:${PREFAB}`, file);
+        const { result } = await cook(root);
+        expect(result.farProxies[0]).toMatchObject({ cells: 1, surfaces: 3 });
+    });
+
+    it('expands an indexed prefab with a legacy URL suffix', async () => {
+        const root = await world({ farProxies: true, farDistance: 5000 }, `@uuid:${ROCK}`, '/assets/prefabs/Hut.esprefab?rev=1');
         const { result } = await cook(root);
         expect(result.farProxies[0]).toMatchObject({ cells: 1, surfaces: 3 });
     });
