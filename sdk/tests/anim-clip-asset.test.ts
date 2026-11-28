@@ -313,6 +313,30 @@ describe('frame anchor resolution', () => {
 describe('parseAnimClipData anchor bake', () => {
     const handles = new Map([['@uuid:sheet', 7]]);
 
+    it('agrees with the editor frame helpers when only the last frame authors geometry', () => {
+        const texture = 'assets/loose.png';
+        const natural = { x: 72, y: 24 };
+        const data: AnimClipAssetData = {
+            version: ANIM_CLIP_FORMAT_VERSION,
+            type: 'animation-clip',
+            sheet: SHEET,
+            frames: [{ cell: 0 }, { texture }, { cell: 1, size: { x: 64, y: 48 }, offset: { x: 16, y: -12 } }],
+        };
+        const clip = parseAnimClipData('mixed.esanim', data,
+            new Map([...handles, [texture, 8]]), new Map([[texture, natural]]));
+
+        const naturalSizes = [{ x: SHEET.cellWidth, y: SHEET.cellHeight }, natural, { x: SHEET.cellWidth, y: SHEET.cellHeight }];
+        const geometry = data.frames.map((frame, index) => {
+            const size = animClipFrameSize(data, frame, naturalSizes[index]);
+            return { size, pivot: animClipFramePivot(data, frame, size) };
+        });
+        expect(clip.frames.map(({ size, pivot }) => ({ size, pivot }))).toEqual(geometry);
+        expect(clip.frames[0].pivot).toEqual(DEFAULT_ANIM_CLIP_PIVOT);
+        expect(clip.frames[1].size).toEqual(natural);
+        expect(clip.frames[2].pivot).toEqual({ x: 0.25, y: 0.75 });
+        expect(clip.frames[2].size).toEqual({ x: 64, y: 48 });
+    });
+
     it('bakes a resolved anchor onto every frame of an anchoring clip', () => {
         const clip = parseAnimClipData('run.esanim', {
             version: ANIM_CLIP_FORMAT_VERSION,

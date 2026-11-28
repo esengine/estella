@@ -216,9 +216,16 @@ export function animClipFrameSize(
     frame: AnimClipFrameData,
     natural?: AnimClipVec2 | null,
 ): AnimClipVec2 | null {
-    if (frame.size) return { x: frame.size.x, y: frame.size.y };
-    if (!animClipDrivesSize(data)) return null;
-    return natural ? { x: natural.x, y: natural.y } : null;
+    return resolveFrameSize(frame, natural, !!frame.size || animClipDrivesSize(data));
+}
+
+function resolveFrameSize(frame: AnimClipFrameData, natural: AnimClipVec2 | null | undefined, drivesSize: boolean): AnimClipVec2 | null {
+    const size = frame.size ?? (drivesSize ? natural : null);
+    return size ? { x: size.x, y: size.y } : null;
+}
+
+function defaultClipPivot(data: AnimClipAssetData): AnimClipPivotData | null {
+    return animClipDrivesPivot(data) ? data.pivot ?? DEFAULT_ANIM_CLIP_PIVOT : null;
 }
 
 /**
@@ -234,8 +241,10 @@ export function animClipFramePivot(
     frame: AnimClipFrameData,
     size?: AnimClipVec2 | null,
 ): AnimClipPivotData | null {
-    const base = frame.pivot
-        ?? (animClipDrivesPivot(data) ? (data.pivot ?? DEFAULT_ANIM_CLIP_PIVOT) : null);
+    return resolveFramePivot(frame, size, frame.pivot ?? defaultClipPivot(data));
+}
+
+function resolveFramePivot(frame: AnimClipFrameData, size: AnimClipVec2 | null | undefined, base: AnimClipPivotData | null): AnimClipPivotData | null {
     if (!frame.offset) return base ? { x: base.x, y: base.y } : null;
     // Moving the artwork one way is the anchor moving the other. With no size to
     // divide by the shift is dropped rather than guessed; animClipDrivesSize is
@@ -456,6 +465,7 @@ export function bakeAnimClip(
     const sheet = data.sheet;
     const cellCount = sheet ? animClipSheetCols(sheet) * animClipSheetRows(sheet) : 0;
     const drivesSize = animClipDrivesSize(data);
+    const defaultPivot = defaultClipPivot(data);
     let missingNatural = 0;
     const clip: SpriteAnimClip = {
         name: clipPath,
@@ -469,9 +479,9 @@ export function bakeAnimClip(
             const { texture: ref, crop } = animClipFrameImage(sheet, f);
             const texture = textureFor(ref ?? '');
             const natural = crop ? { x: crop.width, y: crop.height } : texture?.size;
-            const size = animClipFrameSize(data, f, natural);
+            const size = resolveFrameSize(f, natural, drivesSize);
             if (drivesSize && !size) missingNatural++;
-            const pivot = animClipFramePivot(data, f, size);
+            const pivot = resolveFramePivot(f, size, f.pivot ?? defaultPivot);
             if (sheet && f.cell !== undefined && f.cell >= cellCount) {
                 log.warn('asset', `${clipPath}: frame cell ${f.cell} outside the ${cellCount}-cell sheet grid; clamped`);
             }
