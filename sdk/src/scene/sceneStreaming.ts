@@ -99,6 +99,8 @@ export class SceneStreamingController {
     private readonly cells_ = new Map<string, StreamCell>();
     /** Cells the controller currently considers in-range (hysteresis state). */
     private readonly active_ = new Set<string>();
+    /** Out-of-range scenes kept resident under the sleep policy. */
+    private readonly retained_ = new Set<string>();
     /** Cells with an async load/unload in flight, so it isn't issued twice. */
     private readonly inFlight_ = new Set<string>();
     private readonly retryAt_ = new Map<string, number>();
@@ -128,12 +130,14 @@ export class SceneStreamingController {
     unregister(scene: string): void {
         this.cells_.delete(scene);
         this.active_.delete(scene);
+        this.retained_.delete(scene);
         this.retryAt_.delete(scene);
     }
 
     clear(): void {
         this.cells_.clear();
         this.active_.clear();
+        this.retained_.clear();
         this.retryAt_.clear();
         // Outstanding operations still own their scene name until they settle.
         this.focusEntity_ = null;
@@ -181,6 +185,11 @@ export class SceneStreamingController {
             this.retryAt_.delete(scene);
             this.reconcile_(scene);
         }
+        // Apply a policy change after computing the latest focus. A retained scene
+        // becoming wanted on this tick can wake in place.
+        if (this.policy_ === 'unload') {
+            for (const scene of this.retained_) this.reconcile_(scene);
+        }
         if (this.retryAt_.size > 0) {
             const now = Date.now();
             for (const [scene, at] of this.retryAt_) {
@@ -195,9 +204,14 @@ export class SceneStreamingController {
         if (this.inFlight_.has(scene)) return;
         const wanted = this.active_.has(scene);
         const loaded = this.host_.isLoaded(scene);
-        if (this.policy_ === 'sleep' && loaded) {
-            if (wanted && this.host_.isSleeping(scene)) this.host_.wake(scene);
-            if (!wanted) this.host_.sleep(scene);
+        if (!wanted && loaded && this.policy_ === 'sleep') {
+            this.retained_.add(scene);
+            if (!this.host_.isSleeping(scene)) this.host_.sleep(scene);
+            return;
+        }
+        this.retained_.delete(scene);
+        if (wanted && loaded) {
+            if (this.host_.isSleeping(scene)) this.host_.wake(scene);
         } else if (wanted !== loaded) {
             void this.changeResidency_(scene, wanted);
         }

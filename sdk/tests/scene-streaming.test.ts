@@ -3,7 +3,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { RuntimeConfig } from '../src/defaults';
-import { Transform } from '../src/ecs/component';
+import { Disabled, Transform } from '../src/ecs/component';
 import { defineSystem, Schedule } from '../src/ecs/system';
 import {
     computeStreaming,
@@ -13,6 +13,7 @@ import {
     type SceneStreamHost,
 } from '../src/scene/sceneStreaming';
 import { sceneManagerPlugin, sceneStreamingSystem } from '../src/scene/scenePlugin';
+import { SceneManagerState } from '../src/scene/sceneManager';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
@@ -217,6 +218,48 @@ describe('SceneStreamingController', () => {
         expect(calls).toEqual(['load:near', 'sleep:near', 'wake:near']);
     });
 
+    it.skipIf(!HAS_WASM)('wakes re-entered cells and unloads out-of-range sleeping cells after a policy change', async () => {
+        const core = await loadWasmModule();
+        const app = App.new();
+        app.connectCpp(new core.Registry(), core, { ownedRegistry: true });
+        const scenes = new SceneManagerState(app);
+        const c = new SceneStreamingController(scenes, { loadRadius: 10, unloadRadius: 20, policy: 'sleep' });
+        const far = { scene: 'far', x: 100, y: 0, z: 100, radius: 0 };
+        const park = { scene: 'park', x: -100, y: 0, radius: 0 };
+        for (const [id, cell] of [near, far, park].entries()) {
+            c.register(cell);
+            scenes.register({ name: cell.scene, data: { version: 4, name: cell.scene, entities: [
+                { id: id + 1, name: cell.scene, parent: null, children: [], components: [] },
+            ] } });
+        }
+        try {
+            c.update();
+            await vi.waitFor(() => expect(scenes.getScene('near')?.entities.size).toBe(1));
+            const entity = [...scenes.getScene('near')!.entities][0]!;
+            c.setFocus(far.x, far.y, far.z); c.update();
+            await vi.waitFor(() => expect(scenes.getScene('far')?.entities.size).toBe(1));
+            c.setFocus(park.x, park.y); c.update();
+            await vi.waitFor(() => expect(scenes.getScene('park')?.entities.size).toBe(1));
+            expect(scenes.isSleeping('near')).toBe(true);
+            expect(scenes.isSleeping('far')).toBe(true);
+            expect(app.world.has(entity, Disabled)).toBe(true);
+
+            c.configure({ loadRadius: 10, unloadRadius: 20, policy: 'unload' });
+            c.setFocus(0, 0); c.update();
+            await vi.waitFor(() => {
+                expect(scenes.isSleeping('near')).toBe(false);
+                expect(app.world.has(entity, Disabled)).toBe(false);
+                expect(scenes.isLoaded('far')).toBe(false);
+                expect(scenes.isLoaded('park')).toBe(false);
+            });
+            expect(c.getActive()).toEqual(['near']);
+            expect([...scenes.getScene('near')!.entities]).toEqual([entity]);
+        } finally {
+            for (const { scene } of [near, far, park]) await scenes.unload(scene);
+            app.quit({ keepRenderer: true });
+        }
+    });
+
     it('does not re-issue a load while one is in flight', async () => {
         const { host, calls } = mockHost();
         const c = new SceneStreamingController(host, { loadRadius: 10, unloadRadius: 20 });
@@ -226,6 +269,27 @@ describe('SceneStreamingController', () => {
         c.update(); // same tick range, still active → no second load
         await flush();
         expect(calls).toEqual(['load:near']);
+    });
+
+    it('applies the new policy to a pending load that finishes out of range', async () => {
+        const { host, calls, loaded } = mockHost();
+        let finish!: () => void;
+        const load = vi.spyOn(host, 'loadAdditive').mockImplementationOnce(name => new Promise<void>(resolve => {
+            finish = () => { loaded.add(name); resolve(); };
+        }));
+        const c = new SceneStreamingController(host, { loadRadius: 10, unloadRadius: 20, policy: 'sleep' });
+        c.register(near);
+        c.update();
+        c.setFocus(100, 0);
+        c.configure({ loadRadius: 10, unloadRadius: 20, policy: 'unload' });
+        c.update();
+        expect(calls).toEqual([]);
+        finish();
+        await flush();
+        expect(load).toHaveBeenCalledOnce();
+        expect(calls).toEqual(['unload:near']);
+        expect(loaded.has('near')).toBe(false);
+        expect(c.getActive()).toEqual([]);
     });
 
     it.each(['load', 'unload'] as const)('retries a failed %s once the cooldown passes if demand is unchanged', async action => {
