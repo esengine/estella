@@ -15,7 +15,7 @@ import { tileIdOf, tileFlagsOf, TILE_FLIP_H, TILE_FLIP_V, TILE_FLIP_D } from './
 import { log } from '../util/logger';
 import { rebaseDocumentRef, resolveRelativePath, resolveDocumentRef, resolveTiledRef, isLogicalAssetRef, resolveIndexedSiblingRef } from '../asset/documentRef';
 import { mapTilesetImages } from './tiledRefs';
-import { walkTmjLayers, readTiledGids, tiledMapDimensions, tiledLayerStorage, TILED_GID_MASK, assertTileLayerGid } from './tiledData';
+import { walkTmjLayers, readTiledGids, tiledMapDimensions, tiledLayerStorage, tiledChunkStorage, TILED_GID_MASK, assertTileLayerGid } from './tiledData';
 
 export interface TiledChunkData {
     x: number;
@@ -210,13 +210,9 @@ export function decodeTiledGid(gid: number): { globalId: number; flipH: boolean;
 function rechunkTiledLayer(layer: Record<string, unknown>, rawChunks: Array<Record<string, unknown>>): TiledChunkData[] {
     const engine = new Map<string, TiledChunkData>();
     for (const chunk of rawChunks) {
-        const baseX = (chunk.x as number) ?? 0;
-        const baseY = (chunk.y as number) ?? 0;
-        const w = (chunk.width as number) ?? 0;
-        const h = (chunk.height as number) ?? 0;
+        const { x: baseX, y: baseY, width: w, height: h } = tiledChunkStorage(layer, chunk);
         const data = readTiledGids(layer, chunk, w * h);
-        if (!data || w <= 0 || h <= 0 || !Number.isInteger(baseX) || !Number.isInteger(baseY)
-            || !Number.isInteger(w) || !Number.isInteger(h)) continue;
+        if (!data) continue;
         const firstColumn = Math.floor(baseX / CHUNK_SIZE);
         const targets: Array<Uint16Array | undefined> = [];
         let chunkRow: number | undefined;
@@ -233,7 +229,7 @@ function rechunkTiledLayer(layer: Record<string, unknown>, rawChunks: Array<Reco
                 let target = targets[cacheIndex];
                 for (let at = targetRow + column; tx < end; tx++, at++) {
                     const gid = data[sourceRow + tx];
-                    if (!gid) continue;
+                    if (gid === 0 || gid === undefined) continue;
                     const cell = convertGid(gid, layer, chunk);
                     if (!target) {
                         const key = `${cx},${cy}`;
@@ -302,7 +298,10 @@ export function parseTmjJson(json: Record<string, unknown>): TiledMapData | null
             const tiles = new Uint16Array(infinite ? 0 : lw * lh);
             if (data) {
                 const end = Math.min(data.length, tiles.length);
-                for (let i = 0; i < end; i++) tiles[i] = convertGid(data[i], layer, layer);
+                for (let i = 0; i < end; i++) {
+                    const gid = data[i];
+                    if (gid !== 0 && gid !== undefined) tiles[i] = convertGid(gid, layer, layer);
+                }
             }
 
             layers.push({

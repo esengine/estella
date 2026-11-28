@@ -23,12 +23,27 @@ export function tiledMapDimensions(map: Layer) {
 }
 
 export function tiledLayerStorage(layer: Layer, map: { width: number; height: number }) {
+    const width = layer.width ?? map.width, height = layer.height ?? map.height;
+    if (!validDimension(width, 0) || !validDimension(height, 0) || !Number.isSafeInteger(width * height)) {
+        throw new Error(`${describeTileBlock(layer, layer)} has invalid layer dimensions. Check its width and height in Tiled.`);
+    }
     return {
-        width: (layer.width as number | undefined) ?? map.width,
-        height: (layer.height as number | undefined) ?? map.height,
+        width,
+        height,
         // An empty chunks array still describes a sparse layer.
         chunks: Array.isArray(layer.chunks) ? layer.chunks as Layer[] : undefined,
     };
+}
+
+/** Keep the cook and the renderer in agreement about the coordinate space of sparse layers. */
+export function tiledChunkStorage(layer: Layer, chunk: Layer) {
+    const x = (chunk.x as number | undefined) ?? 0, y = (chunk.y as number | undefined) ?? 0;
+    const { width, height } = chunk;
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !validDimension(width, 1) || !validDimension(height, 1)
+        || !Number.isSafeInteger(width * height) || !Number.isSafeInteger(x + (width - 1)) || !Number.isSafeInteger(y + (height - 1))) {
+        throw new Error(`${describeTileBlock(layer, chunk)} has invalid chunk geometry. Check its coordinates and dimensions in Tiled.`);
+    }
+    return { x, y, width, height };
 }
 
 export function parseTiledMapDocument(text: string, path?: string): Layer {
@@ -77,6 +92,10 @@ function encodedTileData(layer: Layer, block: Layer, count: number): string | un
 }
 
 export function assertTileLayerGid(gid: number, layer: Layer, block: Layer): void {
+    // A few older tools serialize the same bits as a signed int after setting flip flags.
+    if (!Number.isInteger(gid) || gid < -0x80000000 || gid > 0xffffffff) {
+        throw new Error(`${describeTileBlock(layer, block)} contains an invalid GID (${JSON.stringify(gid)}). Expected a 32-bit integer.`);
+    }
     if ((gid & OUT_OF_RANGE_GID_BITS) !== 0) {
         throw new Error(`${describeTileBlock(layer, block)} uses tile ID ${gid & TILED_GID_MASK}, above Estella's limit of ${TILE_ID_MASK}. `
             + 'Reduce or reorder the map’s tilesets in Tiled so the layer uses IDs within that limit.');
@@ -103,7 +122,10 @@ function validateGidBlock(layer: Layer, block: Layer, count: number): void {
     const gids = readTiledGids(layer, block, count);
     if (!gids) return;
     const end = Math.min(count, gids.length);
-    for (let i = 0; i < end; i++) assertTileLayerGid(gids[i], layer, block);
+    for (let i = 0; i < end; i++) {
+        const gid = gids[i];
+        if (gid !== 0 && gid !== undefined) assertTileLayerGid(gid, layer, block);
+    }
 }
 
 /** Check the same cell IDs the loader converts for rendering and collision. */
@@ -114,7 +136,10 @@ export function validateTiledTileData(map: Layer): void {
         if (layer.type !== 'tilelayer') continue;
         const { width, height, chunks } = tiledLayerStorage(layer, dimensions);
         if (chunks) {
-            for (const chunk of chunks) validateGidBlock(layer, chunk, ((chunk.width as number) ?? 0) * ((chunk.height as number) ?? 0));
+            for (const chunk of chunks) {
+                const { width, height } = tiledChunkStorage(layer, chunk);
+                validateGidBlock(layer, chunk, width * height);
+            }
         } else {
             validateGidBlock(layer, layer, width * height);
         }

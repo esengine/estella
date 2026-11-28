@@ -354,6 +354,25 @@ describe('parseTmjJson', () => {
             .toThrow(/Floor.*-1, 2.*8 bytes/);
     });
 
+    it.each([0x100000001, 1.5, '1', null])('rejects invalid numeric-layer values before interpreting their flags (%j)', gid => {
+        expect(() => parseTmjJson(encodedMap({ data: [1, gid], encoding: 'csv' })))
+            .toThrow(/Floor.*invalid GID.*32-bit/);
+        expect(() => parseTmjJson(encodedMap({ encoding: 'csv', chunks: [{ x: -2, y: 0, width: 2, height: 1, data: [1, gid] }] })))
+            .toThrow(/Floor.*-2, 0.*invalid GID.*32-bit/);
+    });
+
+    it('keeps signed 32-bit flip flags and legacy short arrays', () => {
+        const signed = parseTmjJson(encodedMap({ data: [0x80000003 | 0], encoding: 'csv' }))!;
+        const unsigned = parseTmjJson(encodedMap({ data: [0x80000003, 0], encoding: 'csv' }))!;
+        expect(signed.layers[0].tiles).toEqual(unsigned.layers[0].tiles);
+    });
+
+    it('rejects noninteger layer and chunk geometry rather than changing the layout', () => {
+        expect(() => parseTmjJson(encodedMap({ width: 1.5, data: [1] }))).toThrow(/Floor.*invalid layer dimensions/);
+        expect(() => parseTmjJson(encodedMap({ chunks: [{ x: -1.5, y: 0, width: 1, height: 1, data: [1] }] })))
+            .toThrow(/Floor.*-1.5, 0.*invalid chunk geometry/);
+    });
+
     it.each(['csv', 'base64'])('rejects oversized tile-layer GIDs in %s before they alias lower tiles', encoding => {
         const dataOf = (gids: number[]) => encoding === 'base64' ? encodedGids(gids) : gids;
         const gid = 0x90002001; // horizontal flip, reserved hex bit, tile ID 8193

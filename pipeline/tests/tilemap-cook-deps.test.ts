@@ -186,6 +186,20 @@ describe('tilemap tileset images are cooked dependencies', () => {
     expect(result.failed).toEqual([expect.stringMatching(/zero-size\.tmj: Invalid Tiled map dimensions/)]);
   });
 
+  it.each([
+    [{ x: -2, y: 0, width: 2, height: 1, data: [1, 0x100000001] }, /invalid-layer\.tmj:.*Ground.*-2, 0.*invalid GID/],
+    [{ x: -1.5, y: 0, width: 2, height: 1, data: [1, 0] }, /invalid-layer\.tmj:.*Ground.*-1.5, 0.*invalid chunk geometry/],
+  ])('rejects a sparse layer with invalid saved data before exporting it (%j)', async (chunk, diagnostic) => {
+    const id = '41414141-4141-4141-8141-414141414141';
+    const map = { ...JSON.parse(tmj), infinite: true, layers: [{ type: 'tilelayer', name: 'Ground', chunks: [chunk] }] };
+    writeAsset('assets/maps/invalid-layer.tmj', 'tilemap', id, JSON.stringify(map));
+    const scenePath = 'assets/scenes/invalid-layer.esscene';
+    writeAsset(scenePath, 'scene', id.replace(/.$/, '0'), scene.replace(TILEMAP, id));
+    const result = await cookAssets(root, { entryScenes: [scenePath], outDir: 'build-invalid-layer' });
+    expect(result.ok).toBe(false);
+    expect(result.failed).toEqual([expect.stringMatching(diagnostic)]);
+  });
+
   it('reports the same JSON export guidance as the loader for a Tiled XML map', async () => {
     const id = '12121212-1212-4212-8212-121212121212';
     const scenePath = 'assets/scenes/xml-tilemap.esscene';
