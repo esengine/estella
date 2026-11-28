@@ -26,7 +26,7 @@
  * Pure data (no World / wasm) — unit-testable as the data-loss safety net.
  */
 
-import { flattenPrefab, preparePrefabBindings } from './flatten';
+import { preparePrefabBindings } from './flatten';
 import { instanceRef, mapComponentRefs } from './entityRef';
 import { isSceneTarget, sharedPrefabEdits } from './publishBindings';
 import { diffEntities } from './diff';
@@ -296,7 +296,7 @@ function collapseAgainstBaseline(
 function collapseBaseline(
     prefab: PrefabData,
     loadPrefab: SyncPrefabResolver,
-): { entities: DiffBaselineEntity[]; parentOf: Map<PrefabEntityId, PrefabEntityId | null> } {
+): { entities: DiffBaselineEntity[]; parentOf: Map<PrefabEntityId, PrefabEntityId | null>; addresses?: ReadonlyMap<PrefabEntityId, number> } {
     const hasNested = !!prefab.basePrefab || !!prefab.overrides?.length || prefab.entities.some((e) => e.nestedPrefab);
     if (!hasNested) {
         const parentOf = new Map<PrefabEntityId, PrefabEntityId | null>();
@@ -304,13 +304,14 @@ function collapseBaseline(
         return { entities: prefab.entities, parentOf };
     }
     let nid = 1;  // 0 is no entity: a reference field mapped to it names nothing.
-    const flat = flattenPrefab(prefab, [], { allocateId: () => nid++, loadPrefab }).entities;
+    const { entities: flat, addresses, applyEdits } = preparePrefabBindings(prefab, [], { allocateId: () => nid++, loadPrefab });
+    applyEdits(flat);
     const addrById = new Map(flat.map((e) => [e.id, e.prefabEntityId]));
     const parentOf = new Map<PrefabEntityId, PrefabEntityId | null>();
     for (const e of flat) {
         parentOf.set(e.prefabEntityId, e.parent != null ? (addrById.get(e.parent) ?? null) : null);
     }
-    return { entities: flat, parentOf };
+    return { entities: flat, parentOf, addresses };
 }
 
 // ── Scene-entry boundary ────────────────────────────────────────────────────
@@ -381,7 +382,7 @@ export interface SourceDelta {
  * Pure: `source` is not mutated.
  */
 export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadPrefab?: SyncPrefabResolver): PrefabData {
-    const { overrides, added } = sharedPrefabEdits(delta, () => loadPrefab ? collapseBaseline(source, loadPrefab).entities : source.entities);
+    const { overrides, added } = sharedPrefabEdits(delta, () => loadPrefab ? collapseBaseline(source, loadPrefab) : source);
 
     // A mounted or inherited entity is owned by another file. Layer its edits
     // in this asset's address space so a target in a sibling slot still resolves.
@@ -391,7 +392,7 @@ export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadP
         if (o.type === 'parent') return false;
         const separator = o.prefabEntityId.indexOf(PREFAB_ADDRESS_SEP);
         return !!source.basePrefab || previouslyLayered.has(o.prefabEntityId)
-            || (separator >= 0 && slots.has(o.prefabEntityId.slice(0, separator)));
+            || slots.has(separator < 0 ? o.prefabEntityId : o.prefabEntityId.slice(0, separator));
     });
     const layers = new Set(layered);
     let next = applyOverridesToSource(source, overrides.filter(o => !layers.has(o)));
@@ -511,7 +512,7 @@ export function buildVariant(
     delta: { overrides: readonly PrefabOverride[]; added: readonly AddedEntity[] },
     loadPrefab?: SyncPrefabResolver,
 ): PrefabData {
-    const { overrides, added } = sharedPrefabEdits(delta, () => loadPrefab ? collapseBaseline(base, loadPrefab).entities : base.entities);
+    const { overrides, added } = sharedPrefabEdits(delta, () => loadPrefab ? collapseBaseline(base, loadPrefab) : base);
     const entities: PrefabEntityData[] = added.map((a) => ({
         prefabEntityId: a.prefabEntityId,
         name: a.name,

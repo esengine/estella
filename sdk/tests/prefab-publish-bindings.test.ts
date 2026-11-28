@@ -17,6 +17,33 @@ const base: PrefabData = { version: '2', name: 'Rig', rootEntityId: 'root', enti
 ] };
 beforeEach(() => { defineComponent(type, { target: 0, links: [], amount: 1 }, { entityFields: ['target', 'links'] }); });
 
+it('applies and validates edits to a mounted root addressed by its slot ID', () => {
+    const outer: PrefabData = { version: '2', name: 'Outer', rootEntityId: 'scene', entities: [
+        node('scene', null, ['slot']),
+        { ...node('slot', 'scene', []), nestedPrefab: { prefabPath: 'rig', overrides: [] } },
+    ] };
+    const load = (ref: string) => ref === 'rig' ? base : null;
+    const delta: SourceDelta = { added: [], removed: [], overrides: [
+        { prefabEntityId: 'slot', type: 'property', componentType: type, propertyName: 'target', value: 'scene' },
+        { prefabEntityId: 'slot/root', type: 'property', componentType: type, propertyName: 'amount', value: 10 },
+        { prefabEntityId: 'slot', type: 'property', componentType: type, propertyName: 'amount', value: 20 },
+        { prefabEntityId: 'slot', type: 'property', componentType: type, propertyName: 'links', value: ['scene', 902] },
+    ] };
+    expect(validateOverrides(outer, { instanceOverrides: delta.overrides, loadPrefab: load }).stale).toEqual([]);
+
+    const entry = { id: 42, parent: null, prefab: 'outer', ...delta };
+    const published = applyDeltaToSource(outer, delta, load);
+    for (const [asset, instance] of [[outer, entry], [published, { ...entry, overrides: [] }]] as const) {
+        let id = 100;
+        const { entities, unresolved } = expandEntry(asset, instance, () => id++, load);
+        expect(unresolved).toEqual([]);
+        expect(entities.find(e => e.prefabEntityId === 'slot/root')!.components[0].data)
+            .toMatchObject({ target: 42, amount: 20, links: [
+                42, instance === entry ? 902 : entities.find(e => e.prefabEntityId === 'slot/other')!.id,
+            ] });
+    }
+});
+
 for (const action of ['apply', 'variant'] as const) {
     it(action + ' shares only prefab-local targets across scalar, ordered and whole-component edits', () => {
         const delta: SourceDelta = { removed: [], overrides: [

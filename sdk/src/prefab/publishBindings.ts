@@ -15,7 +15,10 @@ export function isSceneTarget(value: unknown): value is number {
 }
 
 /** Keep each external binding on the scene instance. A shared list keeps its local entries and order. */
-export function sharedPrefabEdits(delta: AssetEdits, readBaseline: () => readonly DiffBaselineEntity[]): AssetEdits {
+export function sharedPrefabEdits(delta: AssetEdits, readBaseline: () => {
+    entities: readonly DiffBaselineEntity[];
+    addresses?: ReadonlyMap<string, number>;
+}): AssetEdits {
     // An asset's entity table can attach children only to its own authored ids.
     // A scene attachment below a mounted member, and its subtree, stay on the instance.
     const local = new Set<string>();
@@ -32,14 +35,18 @@ export function sharedPrefabEdits(delta: AssetEdits, readBaseline: () => readonl
     }
     const privateTarget = (v: unknown) => isSceneTarget(v) || (typeof v === 'string' && local.has(v));
     let entities: Map<string, DiffBaselineEntity> | undefined;
+    let addresses: ReadonlyMap<string, number> | undefined;
     let ids: Map<number, string>;
     const sourceField = (entity: string, type: string, field: string): unknown => {
         if (!entities) {
             const baseline = readBaseline();
-            entities = new Map(baseline.map(e => [e.prefabEntityId, e]));
-            ids = baselineRefIds(baseline);
+            addresses = baseline.addresses;
+            entities = new Map(baseline.entities.map(e => [e.prefabEntityId, e]));
+            ids = baselineRefIds(baseline.entities);
         }
-        return entities.get(entity)?.components.find(c => c.type === type)?.data[field];
+        const id = addresses?.get(entity);
+        const resolved = id === undefined ? entity : ids.get(id) ?? entity;
+        return entities.get(resolved)?.components.find(c => c.type === type)?.data[field];
     };
     const stableRef = (ref: unknown) => typeof ref === 'string' ? ref : typeof ref === 'number' ? ids.get(ref) ?? INVALID_ENTITY : INVALID_ENTITY;
 

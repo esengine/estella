@@ -125,20 +125,22 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
             idMapping.set(pe.prefabEntityId, reserved ?? ctx.allocateId());
         }
     }
-    // Each address visits only its own prefixes. Preserve override order and
-    // every matching authored slot, including a slot with a composed id.
+    // Visit the address and its prefixes in override order. A bare slot ID
+    // names the mounted root, just like the full slot/root address.
     const routedPatches = slotOverrides ? new Set<PrefabOverride>() : undefined;
     if (slotOverrides && routedPatches) {
         for (const patch of overrides) {
             const address = patch.prefabEntityId;
-            for (let i = address.indexOf(PREFAB_ADDRESS_SEP); i !== -1;
+            for (let i = address.indexOf(PREFAB_ADDRESS_SEP);;
                 i = address.indexOf(PREFAB_ADDRESS_SEP, i + PREFAB_ADDRESS_SEP.length)) {
-                const slot = address.slice(0, i);
-                if (!slotOverrides.has(slot)) continue;
-                const patches = slotOverrides.get(slot);
-                if (patches) patches.push(patch);
-                else slotOverrides.set(slot, [patch]);
-                routedPatches.add(patch);
+                const slot = i === -1 ? address : address.slice(0, i);
+                if (slotOverrides.has(slot)) {
+                    const patches = slotOverrides.get(slot);
+                    if (patches) patches.push(patch);
+                    else slotOverrides.set(slot, [patch]);
+                    routedPatches.add(patch);
+                }
+                if (i === -1) break;
             }
         }
     }
@@ -178,7 +180,9 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
             const slotPatches = slotOverrides?.get(pe.prefabEntityId);
             if (slotPatches) {
                 for (const patch of slotPatches) {
-                    const childPatch = { ...patch, prefabEntityId: patch.prefabEntityId.slice(slotPrefix.length) };
+                    const prefabEntityId = patch.prefabEntityId === pe.prefabEntityId
+                        ? nestedPrefab.rootEntityId : patch.prefabEntityId.slice(slotPrefix.length);
+                    const childPatch = { ...patch, prefabEntityId };
                     origins.set(childPatch, ctx.origins.get(patch) ?? local);
                     routed.push(childPatch);
                 }

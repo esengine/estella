@@ -197,14 +197,14 @@ function overrideTarget(prefab: PrefabData, index: Map<PrefabEntityId, PrefabEnt
         const separator = id.indexOf(PREFAB_ADDRESS_SEP);
         const localId = separator < 0 ? id : id.slice(0, separator);
         const entity = document === prefab ? index.get(localId) : readDependencyEntity(document, localId);
-        if (separator < 0 && entity) return entity;
+        if (separator < 0 && entity && !entity.nestedPrefab) return entity;
         const ref = entity ? entity.nestedPrefab?.prefabPath : document.basePrefab;
         if (!ref) return null;
         if (!load || seen.has(ref)) return undefined;
         const next = load(ref);
         if (!next) return undefined;
         seen.add(ref);
-        if (entity) id = id.slice(separator + 1);
+        if (entity) id = separator < 0 ? next.rootEntityId : id.slice(separator + 1);
         document = next;
     }
 }
