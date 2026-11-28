@@ -210,6 +210,7 @@ export {
     CharacterDynamicBodies,
 } from './physics/CharacterController2D';
 export { PlatformerController2D, type PlatformerController2DData } from './physics/PlatformerController2D';
+export { readPixelsPerUnit } from './physics/pixelsPerUnit';
 
 export {
     readCollider2DShapes,
