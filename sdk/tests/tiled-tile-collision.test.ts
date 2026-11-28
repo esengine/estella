@@ -7,6 +7,8 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { parseTmjJson, tiledObjectgroupShape, tiledCollisionMods, generateLayerTileShapes } from '../src/tilemap/tiledLoader';
+import { tileCollisionOutlines } from '../src/tilemap/tileCollisionOutline';
+import { CHUNK_SIZE } from '../src/tilemap/chunkCodec';
 import type { World } from '../src/ecs/world';
 import type { Entity } from '../src/types';
 
@@ -57,6 +59,14 @@ describe('tiledObjectgroupShape', () => {
       type: 'polygon', points: [[0, 1], [1, 0], [1, 1]],
     });
   });
+  it('rotates polygon vertices and ellipse centres about the authored anchor before normalization', () => {
+    const polygon = tiledObjectgroupShape([{ x: 8, y: 4, rotation: 90,
+      polygon: [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 0, y: 4 }],
+    }], 16, 32);
+    expect(polygon).toEqual({ type: 'polygon', points: [[0.5, 0.125], [0.5, 0.375], [0.25, 0.125]] });
+    const circle = tiledObjectgroupShape([{ x: 8, y: 4, width: 8, height: 4, ellipse: true, rotation: 90 }], 16, 32);
+    expect(circle).toEqual({ type: 'circle', cx: 0.375, cy: 0.25, r: 0.1875 });
+  });
   it('skips points and polylines', () => {
     expect(tiledObjectgroupShape([{ x: 1, y: 1, point: true }, { polyline: [{ x: 0, y: 0 }] }], 16, 16)).toBeNull();
   });
@@ -100,6 +110,29 @@ describe('parseTmjJson tile collision', () => {
 });
 
 describe('generateLayerTileShapes', () => {
+  it('spawns the rotated outline of a full-cell rectangle instead of merging an unrotated box', () => {
+    const map = parseTmjJson(mapJson([
+      { id: 0, objectgroup: { objects: [{ x: 0, y: 0, width: 16, height: 16, rotation: 90 }] } },
+    ], [1, 0]));
+    expect(map.collisionTileIds).toEqual([]);
+    const { world, comps } = mockWorld();
+    const spawned = generateLayerTileShapes(world, map.layers[0].tiles, 2, 1, map.tileShapes, 16, 16, 0, 0, 1);
+    expect(spawned).toHaveLength(1);
+    const { vertices } = comps.get(spawned[0] as number)!.get('PolygonCollider2D');
+    expect(vertices).toHaveLength(4);
+    for (const [i, [x, y]] of [[-8, 8], [-8, -8], [-24, -8], [-24, 8]].entries()) {
+      expect(vertices[i].x).toBeCloseTo(x);
+      expect(vertices[i].y).toBeCloseTo(y);
+    }
+    const tiles = new Uint16Array(CHUNK_SIZE * CHUNK_SIZE);
+    tiles.set(map.layers[0].tiles);
+    const [outline] = tileCollisionOutlines([{ x: 0, y: 0, tiles }], { slots: [], animations: new Map(),
+      collidableTileIds: map.collisionTileIds, tileShapes: map.tileShapes }, 16, 16, 0, 0);
+    const origin = comps.get(spawned[0] as number)!.get('Transform').position;
+    expect(outline.polylines[0].slice(0, 4)).toEqual(vertices.map(({ x, y }: { x: number; y: number }) =>
+      ({ x: x + origin.x, y: y + origin.y })));
+  });
+
   it('spawns one collider per rich tile in a finite layer, sharing the chunk core semantics', () => {
     const map = parseTmjJson(mapJson([
       { id: 1, objectgroup: { objects: [{ x: 0, y: 0, width: 16, height: 16, ellipse: true }] } }, // gid 2: circle

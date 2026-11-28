@@ -480,7 +480,8 @@ export function parseTmjJson(json: Record<string, unknown>): TiledMapData | null
  * normalized {@link ResolvedTileCollision} shape (tile-fraction coordinates, the
  * same space `.estileset` collision resolves into). A full-cell rectangle folds
  * to `box` (merge-eligible); a partial rectangle becomes its 4-corner polygon;
- * an ellipse becomes the inscribed-average circle. Polylines/points are skipped.
+ * an ellipse becomes the inscribed-average circle. Rotate about the authored
+ * anchor in pixels before normalizing. Polylines/points are skipped.
  */
 export function tiledObjectgroupShape(
     objects: Array<Record<string, unknown>> | undefined,
@@ -494,22 +495,30 @@ export function tiledObjectgroupShape(
         const y = (o.y as number) ?? 0;
         const w = (o.width as number) ?? 0;
         const h = (o.height as number) ?? 0;
+        const degrees = typeof o.rotation === 'number' && Number.isFinite(o.rotation) ? o.rotation % 360 : 0;
+        const rad = degrees * DEG_TO_RAD;
+        const cos = Math.cos(rad), sin = Math.sin(rad);
+        const point = (lx: number, ly: number): [number, number] => {
+            const [px, py] = tiledObjectPoint(x, y, lx, ly, cos, sin);
+            return [px / tw, py / th];
+        };
         if (o.ellipse === true) {
             if (w <= 0 || h <= 0) continue;
-            return { type: 'circle', cx: (x + w / 2) / tw, cy: (y + h / 2) / th, r: (w + h) / 4 / tw };
+            const [cx, cy] = point(w / 2, h / 2);
+            return { type: 'circle', cx, cy, r: (w + h) / 4 / tw };
         }
         const poly = o.polygon as Array<{ x: number; y: number }> | undefined;
         if (poly && poly.length >= 3) {
-            return { type: 'polygon', points: poly.map((p) => [(x + p.x) / tw, (y + p.y) / th]) };
+            return { type: 'polygon', points: poly.map((p) => point(p.x, p.y)) };
         }
         if (w > 0 && h > 0) {
             const eps = 0.5; // px — Tiled UI drags land on fractional coords
-            if (Math.abs(x) <= eps && Math.abs(y) <= eps && Math.abs(w - tw) <= eps && Math.abs(h - th) <= eps) {
+            if (degrees === 0 && Math.abs(x) <= eps && Math.abs(y) <= eps && Math.abs(w - tw) <= eps && Math.abs(h - th) <= eps) {
                 return { type: 'box' };
             }
             return {
                 type: 'polygon',
-                points: [[x / tw, y / th], [(x + w) / tw, y / th], [(x + w) / tw, (y + h) / th], [x / tw, (y + h) / th]],
+                points: [point(0, 0), point(w, 0), point(w, h), point(0, h)],
             };
         }
     }
@@ -664,12 +673,16 @@ function objectShapeTransform(
     obj: TiledObjectData, ox: number, oy: number, lx: number, ly: number,
 ): { position: { x: number; y: number; z: number }; rotation?: { w: number; x: number; y: number; z: number } } {
     const rad = obj.rotation * DEG_TO_RAD;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    const position = { x: ox + obj.x + lx * cos - ly * sin, y: oy - (obj.y + lx * sin + ly * cos), z: 0 };
+    const [x, y] = tiledObjectPoint(obj.x, obj.y, lx, ly, Math.cos(rad), Math.sin(rad));
+    const position = { x: ox + x, y: oy - y, z: 0 };
     if (rad === 0) return { position };
     const half = -rad * 0.5;
     return { position, rotation: { w: Math.cos(half), x: 0, y: 0, z: Math.sin(half) } };
+}
+
+/** Rotate a local offset around the object's anchor in Tiled's y-down pixel space. */
+function tiledObjectPoint(x: number, y: number, lx: number, ly: number, cos: number, sin: number): [number, number] {
+    return [x + lx * cos - ly * sin, y + lx * sin + ly * cos];
 }
 
 /**
