@@ -471,6 +471,28 @@ describe('what a far proxy is made of', () => {
         expect(await publish(name)).toEqual(proxy);
     });
 
+    it('stops the manifest scan at the first eligible surface and still bakes all eligible surfaces on request', async () => {
+        const target = cell(0, false);
+        const tail = vi.fn(() => true);
+        const document = { version: 4, name: target.name, entities: [
+            entity(1, null, [{ type: 'ExcludeFromFarProxy', data: {} }]),
+            entity(2, 1, [place(5), renderer()]),
+            entity(3, null, [place(10), renderer({ mesh: 'assets/prop.esmesh' })]),
+            entity(4, null, [place(20), renderer({ mesh: 'assets/prop.esmesh' })]),
+        ] } as unknown as SceneData;
+        const lastRenderer = document.entities[3]!.components[1]!.data;
+        Object.defineProperty(lastRenderer, 'opaque', { get: tail, enumerable: true });
+        const cut: CutWorld = { manifest: world(undefined, target), persistent: document,
+            documents: new Map([[target.name, document]]), errors: [], warnings: [] };
+        const host = { loadPrefab: async () => null, readMesh: vi.fn(async () => builtinMeshTemplate('builtin:cube')!.build()) };
+        const build = await deferFarProxies(cut, { farDistance: 500, ratio: 1, maxWorldError: 0 }, host);
+        expect(target.proxy).toBeDefined();
+        expect(host.readMesh).not.toHaveBeenCalled();
+        expect(tail).not.toHaveBeenCalled();
+        expect((await build(target.name))?.surfaces).toBe(2);
+        expect(host.readMesh).toHaveBeenCalledOnce();
+    });
+
     it.each(['eager', 'requested', 'deferred'])('shares one prefab source across cells in a %s proxy build', async mode => {
         const cells = [cell(0, false), cell(1, false)];
         const documents = new Map(cells.map(({ name }) => [name, { version: 4, name, entities: [
