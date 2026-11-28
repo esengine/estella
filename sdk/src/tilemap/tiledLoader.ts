@@ -671,13 +671,14 @@ function objectShapeTransform(
  * `spawn(lx, ly)` positions AND assembles the entity at the shape centre in the caller's
  * space — world-placed bare collider vs parented Marker region — so only the collider
  * geometry (metres = pixels ÷ ppu) lives here. Returns the entity, or null when the shape
- * yields no collider: too few vertices, or a sensor polyline (an open chain has no sensor
- * mode). Point / gid objects are pre-filtered by the caller.
+ * yields no collider: a hidden object, marker point, tile sprite, too few vertices,
+ * or a sensor polyline (an open chain has no sensor mode).
  */
 function attachObjectShape(
     world: World, obj: TiledObjectData, pixelsPerUnit: number, sensor: boolean, groupName: string,
     spawn: (lx: number, ly: number) => Entity,
 ): Entity | null {
+    if (obj.visible === false || obj.gid !== undefined || obj.shape === 'point') return null;
     if (obj.shape === 'rect') {
         const e = spawn(obj.width * 0.5, obj.height * 0.5);
         world.insert(e, BoxCollider2D, {
@@ -736,8 +737,8 @@ export function generateObjectCollision(
 ): Entity[] {
     const entities: Entity[] = [];
     for (const group of groups) {
+        if (group.visible === false) continue;
         for (const obj of group.objects) {
-            if (obj.shape === 'point') continue;
             const e = attachObjectShape(world, obj, pixelsPerUnit, false, group.name, (lx, ly) => {
                 const entity = world.spawn();
                 const { position, rotation } = objectShapeTransform(obj, originX, originY, lx, ly);
@@ -779,7 +780,6 @@ export function spawnObjectRegion(
     pixelsPerUnit: number,
     sensor: boolean,
 ): Entity | null {
-    if (obj.gid !== undefined || obj.shape === 'point') return null;
     // Local shape centre (parent carries the tilemap origin) → origin 0 in the shared
     // transform; assemble the queryable, gizmo-visible region entity around each collider.
     return attachObjectShape(world, obj, pixelsPerUnit, sensor, obj.name || `object ${obj.id}`, (lx, ly) => {
@@ -795,8 +795,8 @@ export function spawnObjectRegion(
 }
 
 /**
- * @brief Spawn static colliders for EVERY object group of a parsed map (the code-driven
- *        `loadTiledMap` path; the scene path filters by {@link isCollisionObjectGroup}).
+ * @brief Spawn static colliders for visible shapes in every visible object group (the code-driven
+ *        `loadTiledMap` path; the scene path chooses solids and sensors with {@link isCollisionObjectGroup}).
  *
  * NOTE: behaviour fixed to the shared convention — origin at the map's TOP-left with world-y
  * descending (was bottom-left/y-up, a full map-height off the tiles, the same latent bug the

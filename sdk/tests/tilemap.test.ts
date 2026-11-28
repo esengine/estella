@@ -1469,6 +1469,22 @@ describe('loadTiledCollisionObjects', () => {
         objectGroups: groups,
     });
 
+    it('generates collision only for visible shapes, including visibility inherited from a parent group', () => {
+        const world = createMockWorld();
+        const rect = { id: 1, width: 16, height: 16, x: 16, y: 32 };
+        const map = parseTmjJson({ width: 4, height: 4, tilewidth: 16, tileheight: 16, layers: [
+            { type: 'group', visible: false, layers: [{ type: 'objectgroup', name: 'Hidden parent', objects: [rect] }] },
+            { type: 'objectgroup', name: 'Collision', objects: [
+                { ...rect, id: 2, visible: false }, { ...rect, id: 3, gid: 1 }, { ...rect, id: 4, point: true },
+                { ...rect, id: 5, x: 48 },
+            ] },
+        ] })!;
+
+        const entities = loadTiledCollisionObjects(world, map, 0, 0);
+        expect(entities).toHaveLength(1);
+        expect(world.get(entities[0]!, Transform).position).toEqual({ x: 56, y: -40, z: 0 });
+    });
+
     it('should place rect colliders on the tile convention (top-left origin, y-down)', () => {
         const world = createMockWorld();
         const mapData = makeMap([makeGroup('Collision', [
