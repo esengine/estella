@@ -5,6 +5,8 @@ import{Draw,initDrawAPI,shutdownDrawAPI}from'../src/render/draw';
 import{Material,initMaterialAPI,shutdownMaterialAPI}from'../src/render/material';
 import{BlendMode}from'../src/render/blend';
 import type{ESEngineModule}from'../src/wasm';
+import { MaterialAssetLoader } from '../src/asset/loaders/MaterialAssetLoader';
+import type { LoadContext } from '../src/asset/AssetLoader';
 describe('legacy Draw with real material instances',()=>{
   let core:ReturnType<typeof makeCore>;
   function makeCore(){let address=128;return{HEAPF32:new Float32Array(4096),_malloc:(bytes:number)=>{const p=address;address+=bytes;return p;},_free:vi.fn(),
@@ -35,5 +37,26 @@ describe('legacy Draw with real material instances',()=>{
     const read=vi.spyOn(Material,'getUniforms');Draw.drawMeshWithMaterial(1,child);
     expect(stream()).toEqual([10,14,2,42]);const cached=Material.get(child)!.cachedBuffer_;
     Draw.drawMeshWithMaterial(1,child);expect(Material.get(child)!.cachedBuffer_).toBe(cached);expect(read).toHaveBeenCalledTimes(1);read.mockRestore();
+  });
+  it('keeps the parent texture when loading an instance with a missing override', async () => {
+    const inherited = Material.tex(42);
+    const parent = Material.create({ shader: 7, uniforms: { u_albedo: inherited } });
+    const ctx = {
+      catalog: { getBuildPath: (ref: string) => ref },
+      loadText: async () => JSON.stringify({ type: 'material', instanceOf: './leaf.esmaterial', properties: { u_albedo: './replacement.png' } }),
+      acquireAsset: vi.fn(async () => ({ value: { handle: parent } })),
+      acquireTexture: vi.fn().mockRejectedValueOnce(new Error('missing texture')).mockResolvedValue({ value: { handle: 43 } }),
+    } as unknown as LoadContext;
+    const loader = new MaterialAssetLoader();
+    const instance = 'assets/foliage/instance.esmaterial';
+
+    const missing = await loader.load(instance, ctx);
+    expect(ctx.acquireAsset).toHaveBeenCalledWith('material', 'assets/foliage/leaf.esmaterial');
+    expect(ctx.acquireTexture).toHaveBeenCalledWith('assets/foliage/replacement.png');
+    expect(Material.getUniform(missing.handle, 'u_albedo')).toEqual(inherited);
+
+    const restored = await loader.load(instance, ctx);
+    expect(Material.getUniform(restored.handle, 'u_albedo')).toEqual(Material.tex(43));
+    expect(Material.getUniform(parent, 'u_albedo')).toEqual(inherited);
   });
 });

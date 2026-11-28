@@ -17,7 +17,8 @@ interface BakeMaterial {
     shader?: FileRef;
     cutoff?: number;
     useTexture?: number;
-    albedo?: FileRef | 0;
+    /** Resolved file, an explicit clear, or an authored reference without a local path. */
+    albedo?: string | 0 | null;
 }
 
 export interface BakeSurfaceTexture {
@@ -31,6 +32,11 @@ interface MaterialSampling extends BakeSurfaceTexture {
 
 const finite = (value: unknown): number | undefined =>
     typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+
+function isFile(file: string): boolean {
+    try { return statSync(file, { throwIfNoEntry: false })?.isFile() ?? false; }
+    catch { return false; }
+}
 
 /** Find the texture the bake samples, preserving the document that authored each inherited ref. */
 export function surfaceTextureReader(project: SceneBakeInput['materialProject']): (surface: SceneBakeSurface) => BakeSurfaceTexture {
@@ -46,7 +52,7 @@ export function surfaceTextureReader(project: SceneBakeInput['materialProject'])
         const ownerPath = path.relative(root, owner).split(path.sep).join('/');
         const isKnown = (candidate: string) => {
             if (assets) return indexed.has(candidate);
-            try { return statSync(resolveInside(root, candidate, 'bake project'), { throwIfNoEntry: false })?.isFile() ?? false; }
+            try { return isFile(resolveInside(root, candidate, 'bake project')); }
             catch { return false; }
         };
         const id = assetRefId(ref);
@@ -77,7 +83,9 @@ export function surfaceTextureReader(project: SceneBakeInput['materialProject'])
                 if (cutoff !== undefined) own.cutoff = cutoff;
                 if (useTexture !== undefined) own.useTexture = useTexture;
                 if (props?.u_albedo === 0) own.albedo = 0;
-                else if (typeof props?.u_albedo === 'string' && props.u_albedo) own.albedo = { ref: props.u_albedo, owner: current };
+                else if (typeof props?.u_albedo === 'string' && props.u_albedo) {
+                    own.albedo = resolveRef(root, { ref: props.u_albedo, owner: current }) ?? null;
+                }
                 chain.set(current, own);
                 if (typeof doc.instanceOf === 'string' && doc.instanceOf) {
                     current = resolveRef(root, { ref: doc.instanceOf, owner: current });
@@ -88,6 +96,10 @@ export function surfaceTextureReader(project: SceneBakeInput['materialProject'])
             }
         } catch { /* Keep the explicit overrides when the rest of the chain is unavailable. */ }
         for (const [owner, own] of [...chain].reverse()) {
+            // The runtime leaves the inherited binding in place when a texture cannot be acquired.
+            if (inherited.albedo !== undefined && (own.albedo === null || typeof own.albedo === 'string' && !isFile(own.albedo))) {
+                delete own.albedo;
+            }
             inherited = { ...inherited, ...own };
             cache.set(owner, inherited);
         }
@@ -126,7 +138,7 @@ export function surfaceTextureReader(project: SceneBakeInput['materialProject'])
                 const fallback = params.find(param => param.name === 'u_alphaCutoff' && param.type === 'float')?.default[0] ?? 0;
                 sampling = {
                     usesAlbedo: true,
-                    file: enabled && material.albedo ? resolveRef(root, material.albedo) : undefined,
+                    file: enabled && material.albedo ? material.albedo : undefined,
                     cutoff: enabled ? Math.max(0, material.cutoff ?? fallback) : 0,
                 };
             }

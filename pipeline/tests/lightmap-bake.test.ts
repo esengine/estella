@@ -317,7 +317,12 @@ describe('baking a scene', () => {
             writeFile(base, material({ u_albedo: './holes.png', u_useTexture: 1 })),
             writeFile(child, material({}, '@uuid:' + parentId)),
         ]);
-        const materialProject = { root: dir, assets: [{ uuid: parentId, path: 'foliage-library/leaf.esmaterial' }] };
+        const replacementId = '22222222-2222-4222-8222-222222222223';
+        const replacement = path.join(dir, 'leaf-override.png');
+        const materialProject = { root: dir, assets: [
+            { uuid: parentId, path: 'foliage-library/leaf.esmaterial' },
+            { uuid: replacementId, path: 'leaf-override.png' },
+        ] };
         const inputFor = (roof: Partial<SceneBakeSurface>): SceneBakeInput => ({
             materialProject,
             surfaces: [surface('unwrapped.esmesh', 'Floor'), {
@@ -346,6 +351,18 @@ describe('baking a scene', () => {
             },
         });
         expect(Buffer.from(parallel.atlasBytes).equals(cutout)).toBe(true);
+
+        const childInput = inputFor({ material: child });
+        const inherited = await bakeTextureFingerprint('scene', childInput);
+        for (const u_albedo of ['./leaf-override.png', '@uuid:' + replacementId, '@uuid:unknown']) {
+            await writeFile(child, material({ u_albedo }, '@uuid:' + parentId));
+            expect(bake({ material: child }).equals(cutout)).toBe(true);
+            expect(await bakeTextureFingerprint('scene', childInput)).toBe(inherited);
+        }
+        await writeFile(child, material({ u_albedo: '@uuid:' + replacementId }, '@uuid:' + parentId));
+        await writeFile(replacement, await readFile(path.join(dir, 'half.png')));
+        expect(bake({ material: child }).equals(solid)).toBe(true);
+        expect(await bakeTextureFingerprint('scene', childInput)).not.toBe(inherited);
 
         for (const overrides of [{ u_useTexture: 0 }, { u_albedo: 0 }]) {
             await writeFile(child, material(overrides, '@uuid:' + parentId));
