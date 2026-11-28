@@ -12,6 +12,8 @@ import {
 } from '../src/asset/audioRecipe';
 import { contentHashHex } from '../src/asset/contentHash';
 import { AudioAPI } from '../src/audio/Audio';
+import { Assets } from '../src/asset/Assets';
+import { Catalog } from '../src/asset/Catalog';
 import type { PlatformAudioBackend } from '../src/audio/PlatformAudioBackend';
 import { getEditorType } from '../src/assetTypes';
 import { setPlatform } from '../src/platform/base';
@@ -99,6 +101,36 @@ describe('an audio recipe', () => {
 });
 
 describe('the audio layer', () => {
+    it('reads a recipe’s relative recording through the asset catalog and refreshes it after the sample changes', async () => {
+        installAudioRecipes();
+        const recipe = 'assets/effects/hit.essound', sample = 'assets/effects/tap.wav';
+        const staged = 'audio/tap-content.wav';
+        const files: Record<string, unknown> = { [recipe]: { duration: 0.2, layers: [{ source: 'sample', file: './tap.wav' }] },
+            [staged]: encodeWav(renderSound(validateSoundSource(CHIME))) };
+        const fetchBinary = vi.fn(project(files));
+        setPlatform({ readFile: project(files) } as unknown as PlatformAdapter);
+        let nextId = 0;
+        const loadBufferFromData = vi.fn(async (_path: string, _bytes: ArrayBuffer) => ({ id: ++nextId, duration: 0.2, bytes: 4 }));
+        const audio = new AudioAPI({ delivery: 'bytes', loadBufferFromData, unloadBuffer: vi.fn(), dispose: vi.fn() } as unknown as PlatformAudioBackend);
+        const catalog = Catalog.fromJson({ version: 1, entries: { [sample]: { buildPath: staged } } });
+        const assets = Assets.create({ catalog, module: null, getAudio: () => audio, backend: {
+            resolveUrl: ref => ref, fetchBinary, fetchText: async () => '',
+        } });
+        try {
+            const first = await assets.acquireTyped('audio', recipe);
+            expect(fetchBinary.mock.calls).toEqual([[recipe], [staged]]);
+            expect(audio.getBufferHandle(recipe)?.id).toBe(1);
+            files[staged] = encodeWav(renderSound(validateSoundSource({ duration: 0.2, layers: [{ source: 'sine', freq: 270 }] })));
+            assets.invalidate(sample);
+            await assets.assetGraphSettled();
+            const next = await assets.acquireTyped('audio', recipe);
+            expect(audio.getBufferHandle(recipe)?.id).toBe(2);
+            expect(fetchBinary.mock.calls).toEqual([[recipe], [staged], [recipe], [staged]]);
+            expect(new Uint8Array(loadBufferFromData.mock.calls[1]![1])).not.toEqual(new Uint8Array(loadBufferFromData.mock.calls[0]![1]));
+            first.release(); next.release();
+        } finally { assets.releaseAll(); audio.dispose(); }
+    });
+
     it('hands a clip that is a recipe to its backend as the bytes of a .wav', async () => {
         installAudioRecipes();
         const loaded: { src: string; bytes: Uint8Array }[] = [];

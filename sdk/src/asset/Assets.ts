@@ -3321,7 +3321,7 @@ export class Assets {
     }
 
     private audioFile_(ref: string): { path: string; address?: string } {
-        const entry = this.manifestModel_?.assetByKey(extractUuid(ref) ?? ref);
+        const entry = this.manifestRecord_(ref)?.asset;
         const resolved = this.resolveLoadPath_(ref);
         return { path: resolved === ref ? entry?.path ?? resolved : resolved, address: entry?.address };
     }

@@ -11,6 +11,7 @@ import { disposeAll } from '../util/disposeAll';
 import { reservePromise } from '../util/reservePromise';
 import { addAudioSource, audioLoadProfile, removeAudioSource, type AudioSourceKey, type AudioSourceMap } from './audioSourceCache';
 import { isAudioRecipePath, renderAudioRecipe } from '../asset/audioRecipe';
+import { resolveIndexedProjectRef } from '../asset/documentRef';
 import { getPlatform } from '../platform/base';
 
 /** `./a//b.mp3` and `a/b.mp3` are one clip. */
@@ -184,7 +185,7 @@ interface LayerGroup {
  */
 const RECIPE_LOAD: AudioLoadOptions = { loadType: 'decompress' };
 
-type AudioFile = { url: string; address: string; prepareFile?: Backend['prepareFile'] };
+type AudioFile = { url: string; address: string; prepareFile?: Backend['prepareFile']; readRecipeSample?: (ref: string) => Promise<ArrayBuffer> };
 
 export class AudioAPI {
     private readonly voiceStates_ = new WeakMap<AudioHandle, SoftVoice>();
@@ -577,15 +578,17 @@ export class AudioAPI {
      * The `.wav` of a clip that is a recipe (an `.essound`, an `.esmusic`): its source read as any clip is, by the resolver that
      * holds a package's inlined files or from where the path resolves to, and made by `esengine/sound` (see asset/audioRecipe.ts).
      */
-    private recipeClip_(url: string, resolved: string, given: ArrayBuffer | undefined, prepareFile = this.prepareFile_): Promise<ArrayBuffer> {
+    private recipeClip_(url: string, resolved: string, given: ArrayBuffer | undefined, file?: AudioFile): Promise<ArrayBuffer> {
         return renderAudioRecipe(url, async (path) => {
             if (path === url && given) return given;
-            const held = this.assetResolver_?.(path);
+            if (path !== url && file?.readRecipeSample) return file.readRecipeSample(path);
+            const ref = resolveIndexedProjectRef(url, path, () => false);
+            const held = this.assetResolver_?.(ref);
             if (held) return held;
-            const file = path === url ? resolved : this.resolveUrl_(path);
-            const ready = prepareFile?.(file);
+            const locator = path === url ? resolved : this.resolveUrl_(ref);
+            const ready = (file?.prepareFile ?? this.prepareFile_)?.(locator);
             if (ready) await ready;
-            return getPlatform().readFile(file);
+            return getPlatform().readFile(locator);
         });
     }
 
@@ -621,7 +624,7 @@ export class AudioAPI {
             // A file change during the read must not submit old bytes to a replacement backend entry.
             if (!current()) return undefined;
             if (recipe) {
-                bytes = await this.recipeClip_(address, source, bytes ?? undefined, file?.prepareFile);
+                bytes = await this.recipeClip_(address, source, bytes ?? undefined, file);
                 if (!current()) return undefined;
             }
             if (!bytes || (!recipe && this.delivery === 'url')) return this.loadFile_(source, options, current, file?.prepareFile);

@@ -21,7 +21,10 @@ export class AudioAssetLoader implements AssetLoader<AudioResult> {
             return { bufferId: path };
         }
         const buildPath = ctx.catalog.getBuildPath(resolved);
-        const file = { url: ctx.backend.resolveUrl(buildPath), address, prepareFile: ctx.backend.prepareFile?.bind(ctx.backend) };
+        const readSource = ctx.readBinarySource;
+        const file = { url: ctx.backend.resolveUrl(buildPath), address, prepareFile: ctx.backend.prepareFile?.bind(ctx.backend),
+            ...(readSource && { readRecipeSample: (ref: string) => readSource(ctx.catalog.resolveDocumentRef(address, ref, ctx.assetTypeOf)) }),
+        };
         const buffer = await audio.acquireAssetBuffer(path, file, () => ctx.loadBinary(buildPath));
         const result = { bufferId: path };
         if (buffer) this.releases_.set(result, () => {
