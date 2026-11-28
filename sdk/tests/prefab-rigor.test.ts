@@ -33,6 +33,7 @@ import {
     validatePrefab,
 } from '../src/prefab/index';
 import type { FlattenContext, PrefabInstanceDelta } from '../src/prefab/index';
+import { createPrefabSourceReader } from '../src/prefab/source';
 import { defineComponent } from '../src/ecs/component';
 
 // ─── Shared fixtures for hierarchical-address / structural-deletion suites ───
@@ -160,6 +161,50 @@ describe('migratePrefabData', () => {
         const { data, migrated } = migratePrefabData(current);
         expect(migrated).toBe(false);
         expect(data).toBe(current);
+    });
+
+    it('keeps legacy component records private across repeated reads and edits', async () => {
+        const raw = {
+            version: '1.0', name: 'Lamp', rootEntityId: 0,
+            entities: [{ prefabEntityId: 0, name: 'Lamp', parent: null, children: [], visible: true,
+                components: [{ type: 'Light2D', data: { intensity: 2, color: { r: 1 } } }],
+                metadata: { preview: { visible: true } },
+            }],
+            overrides: [{ prefabEntityId: 0, type: 'property', componentType: 'Light2D', propertyName: 'color', value: { r: 0.5 } }],
+        };
+        const original = structuredClone(raw);
+        const first = await createPrefabSourceReader(async () => raw).readDocument('lamp.esprefab');
+        expect(raw).toEqual(original);
+        expect(first.entities[0].components[0].type).toBe('Light');
+        (first.entities[0].components[0].data.color as { r: number }).r = 0;
+        (first.entities[0].metadata!.preview as { visible: boolean }).visible = false;
+        (first.overrides![0].value as { r: number }).r = 0;
+
+        const second = await createPrefabSourceReader(async () => raw).readDocument('lamp.esprefab');
+        expect(second.entities[0].components[0].data).toEqual({ intensity: 2, color: { r: 1 } });
+        expect(second.entities[0].metadata).toEqual({ preview: { visible: true } });
+        expect(second.overrides![0].value).toEqual({ r: 0.5 });
+        expect(raw).toEqual(original);
+    });
+
+    it('migrates numeric targets inside a nested override even if the owning file has string ids', async () => {
+        const outer = {
+            version: PREFAB_FORMAT_VERSION, name: 'Outer', rootEntityId: 'slot',
+            entities: [{ prefabEntityId: 'slot', name: 'Slot', parent: null, children: [], components: [], visible: true,
+                nestedPrefab: { prefabPath: 'inner.esprefab', overrides: [{ prefabEntityId: 0, type: 'name', value: 'Mounted' }] },
+            }],
+        };
+        const inner = {
+            version: '1.0', name: 'Inner', rootEntityId: 0,
+            entities: [{ prefabEntityId: 0, name: 'Inner', parent: null, children: [], components: [], visible: true }],
+        };
+        const original = structuredClone(outer);
+        const { prefab, dependencies } = await createPrefabSourceReader(async path =>
+            path === 'outer.esprefab' ? outer : inner).readSource('outer.esprefab');
+        expect(prefab.entities[0].nestedPrefab!.overrides[0].prefabEntityId).toBe('0');
+        expect(flattenPrefab(prefab, [], { ...freshCtx(), loadPrefab: path => dependencies.get(path) ?? null })
+            .entities[0].name).toBe('Mounted');
+        expect(outer).toEqual(original);
     });
 
     it('upgrades a stale-version file even when its ids are already strings', () => {

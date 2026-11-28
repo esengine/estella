@@ -65,9 +65,10 @@ export function migratePrefabData(raw: unknown): MigrationResult {
         };
     }
 
-    const upgraded = isLegacy
-        ? upgradeNumericIds(obj)
-        : (JSON.parse(JSON.stringify(obj)) as PrefabData);
+    // The ID rewrite reuses component data, metadata, and override payloads.
+    // Detach the document before either migration path takes ownership of them.
+    const copy = JSON.parse(JSON.stringify(obj)) as Record<string, unknown>;
+    const upgraded = isLegacy ? upgradeNumericIds(copy) : copy as unknown as PrefabData;
     // The same door a scene's components come through: a prefab holds the same
     // records, and an upgrade that ran on only one of the two is half an upgrade.
     for (const entity of upgraded.entities) upgradeEntityComponents(entity);
@@ -90,16 +91,16 @@ function needsMigration(obj: Record<string, unknown>): boolean {
         if (typeof er['parent'] === 'number') return true;
         const children = er['children'];
         if (Array.isArray(children) && children.some(c => typeof c === 'number')) return true;
+        const nested = er['nestedPrefab'];
+        if (typeof nested === 'object' && nested !== null
+            && hasNumericOverrideTarget((nested as Record<string, unknown>)['overrides'])) return true;
     }
-    const overrides = obj['overrides'];
-    if (Array.isArray(overrides)) {
-        for (const o of overrides) {
-            if (typeof o !== 'object' || o === null) continue;
-            const or = o as Record<string, unknown>;
-            if (typeof or['prefabEntityId'] === 'number') return true;
-        }
-    }
-    return false;
+    return hasNumericOverrideTarget(obj['overrides']);
+}
+
+function hasNumericOverrideTarget(overrides: unknown): boolean {
+    return Array.isArray(overrides) && overrides.some(o => typeof o === 'object' && o !== null
+        && typeof (o as Record<string, unknown>)['prefabEntityId'] === 'number');
 }
 
 function upgradeNumericIds(obj: Record<string, unknown>): PrefabData {
