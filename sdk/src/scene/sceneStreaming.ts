@@ -98,6 +98,7 @@ export interface SceneStreamHost {
 export class SceneStreamingController {
     private readonly host_: SceneStreamHost;
     private readonly world_?: World;
+    private population_?: symbol;
     private readonly cells_ = new Map<string, StreamCell>();
     /** Cells the controller currently considers in-range (hysteresis state). */
     private readonly active_ = new Set<string>();
@@ -117,6 +118,7 @@ export class SceneStreamingController {
     constructor(host: SceneStreamHost, config?: SceneStreamingConfig, world?: World) {
         this.host_ = host;
         this.world_ = world;
+        this.population_ = world?.entityLifetime;
         if (config) this.configure(config);
     }
 
@@ -177,6 +179,16 @@ export class SceneStreamingController {
     /** Reconcile resident cells against the current focus. Idempotent per tick. */
     update(): void {
         if (this.cells_.size === 0) return;
+        const population = this.world_?.entityLifetime;
+        const replaced = population !== this.population_;
+        if (replaced) {
+            // Residency belongs to the old population. Keep the range decisions
+            // so a cell in the hysteresis band remains wanted.
+            this.population_ = population;
+            this.inFlight_.clear();
+            this.retained_.clear();
+            this.retryAt_.clear();
+        }
         const decision = computeStreaming(
             this.cells_.values(),
             this.focusX_, this.focusY_,
@@ -187,12 +199,15 @@ export class SceneStreamingController {
         for (const scene of decision.toActivate) {
             this.active_.add(scene);
             this.retryAt_.delete(scene);
-            this.reconcile_(scene);
+            if (!replaced) this.reconcile_(scene);
         }
         for (const scene of decision.toDeactivate) {
             this.active_.delete(scene);
             this.retryAt_.delete(scene);
             this.reconcile_(scene);
+        }
+        if (replaced) {
+            for (const scene of this.active_) this.reconcile_(scene);
         }
         // Apply a policy change after computing the latest focus. A retained scene
         // becoming wanted on this tick can wake in place.
@@ -227,18 +242,23 @@ export class SceneStreamingController {
     }
 
     private async changeResidency_(scene: string, wanted: boolean): Promise<void> {
+        const population = this.population_;
         this.inFlight_.add(scene);
+        let failed = false;
         try {
             if (wanted) await this.host_.loadAdditive(scene);
             else await this.host_.unload(scene);
         } catch {
+            failed = true;
+        }
+        if (population !== this.world_?.entityLifetime) return;
+        this.inFlight_.delete(scene);
+        if (failed) {
             // Keep the hysteresis state. The next tick after the asset cooldown
             // retries only if the cell still has the same demand.
             if (this.cells_.has(scene) && this.active_.has(scene) === wanted) {
                 this.retryAt_.set(scene, Date.now() + Math.max(1000, RuntimeConfig.assetFailureCooldown));
             }
-        } finally {
-            this.inFlight_.delete(scene);
         }
         if (this.active_.has(scene) !== wanted) this.reconcile_(scene);
     }

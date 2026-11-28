@@ -139,6 +139,24 @@ describe.skipIf(!HAS_WASM)('scene publication owns its registry', () => {
         } finally { manager.reset(); dispose(); }
     });
 
+    it('refreshes loaded status when an in-place population reset is first observed by a streaming caller', async () => {
+        const module: ESEngineModule = Object.create(core);
+        module.registry_entityChangeResetEpochAddress = undefined;
+        const { app, first, dispose } = setup(module);
+        const api = worldEngineApi(app.world)!;
+        let epoch = api.registry_entityChangeResetEpoch!(first);
+        api.registry_entityChangeResetEpoch = () => epoch;
+        const manager = new SceneManagerState(app);
+        manager.register({ name: 'room' });
+        try {
+            const original = await manager.loadAdditive('room');
+            expect(manager.isLoaded('room')).toBe(true);
+            epoch++;
+            expect(manager.isLoaded('room')).toBe(false);
+            expect(await manager.loadAdditive('room')).not.toBe(original);
+        } finally { manager.reset(); dispose(); }
+    });
+
     it.each(['return', 'resume'])('a staged job can %s after disconnect without touching the new world', async finish => {
         const { options, first, replace, checkReplacement, dispose } = setup();
         const release = vi.fn();

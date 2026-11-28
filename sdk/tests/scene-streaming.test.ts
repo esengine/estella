@@ -14,6 +14,7 @@ import {
 } from '../src/scene/sceneStreaming';
 import { sceneManagerPlugin, sceneStreamingSystem } from '../src/scene/scenePlugin';
 import { SceneManager, SceneManagerState } from '../src/scene/sceneManager';
+import { reservePromise } from '../src/util/reservePromise';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
@@ -211,6 +212,51 @@ describe('sceneStreamingSystem', () => {
 
 describe('SceneStreamingController', () => {
     const near: StreamCell = { scene: 'near', x: 0, y: 0, radius: 0 };
+
+    it.skipIf(!HAS_WASM).each(['resident', 'pending'] as const)('restores %s cell demand after a registry replacement within the hysteresis band', async initial => {
+        const core = await loadWasmModule();
+        const app = App.new(), first = new core.Registry(), next = new core.Registry();
+        const scenes = new SceneManagerState(app);
+        app.connectCpp(first, core);
+        const stream = new SceneStreamingController(scenes, { loadRadius: 10, unloadRadius: 20 }, app.world);
+        const oldSetup = reservePromise<void>();
+        const nextSetup = reservePromise<void>();
+        const setup = vi.fn<() => void | Promise<void>>(() => {});
+        if (initial === 'pending') setup.mockImplementationOnce(() => oldSetup.promise)
+            .mockImplementationOnce(() => nextSetup.promise);
+        const unload = vi.spyOn(scenes, 'unload');
+        stream.register(near);
+        scenes.register({ name: near.scene, setup });
+        try {
+            stream.update();
+            await vi.waitFor(() => expect(setup).toHaveBeenCalledOnce());
+            if (initial === 'resident') await vi.waitFor(() => expect(scenes.getSceneStatus(near.scene)).toBe('running'));
+            const previous = scenes.getScene(near.scene);
+            stream.setFocus(15, 0);
+            app.connectCpp(next, core);
+            stream.update();
+            expect(stream.getActive()).toEqual([near.scene]);
+            await vi.waitFor(() => expect(setup).toHaveBeenCalledTimes(2));
+            if (initial === 'pending') {
+                oldSetup.resolve();
+                await flush();
+                stream.setFocus(30, 0); stream.update();
+                expect(unload).not.toHaveBeenCalled();
+                stream.setFocus(0, 0); stream.update();
+                nextSetup.resolve();
+            }
+            await vi.waitFor(() => expect(scenes.getSceneStatus(near.scene)).toBe('running'));
+            expect(scenes.getScene(near.scene)).not.toBe(previous);
+            stream.update();
+            expect(setup).toHaveBeenCalledTimes(2);
+        } finally {
+            oldSetup.resolve();
+            nextSetup.resolve();
+            await scenes.unload(near.scene);
+            app.quit({ keepRenderer: true });
+            first.delete(); next.delete();
+        }
+    });
 
     it('loads a cell when the focus comes within range', async () => {
         const { host, calls, loaded } = mockHost();

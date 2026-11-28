@@ -1339,6 +1339,7 @@ export class SceneManagerState {
     }
 
     isLoaded(name: string): boolean {
+        this.refreshWorld_();
         return this.scenes_.has(name);
     }
 
