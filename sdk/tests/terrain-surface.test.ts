@@ -6,6 +6,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { Assets } from '../src/asset/AssetPlugin';
+import { Assets as AssetRealm } from '../src/asset/Assets';
+import type { Backend } from '../src/asset/Backend';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { Transform } from '../src/ecs/component';
@@ -283,21 +285,24 @@ describe('collision tiles', () => {
     it.each(['direct', 'layer info'] as const)('loads %s physical material bindings and keeps the live material during reload', async mode => {
         const app = boot();
         const ref = 'ground.esphysmat';
-        let invalidate = () => {};
+        const alias = '@uuid:74444444-4444-4444-8444-444444444444';
         let resolveReload!: (text: string) => void;
         const reload = new Promise<string>(resolve => { resolveReload = resolve; });
         const fetchPhysical = vi.fn(async (_path: string): Promise<string> => { throw new Error('Unavailable physical material'); })
             .mockImplementationOnce(async () => JSON.stringify({ friction: 0.2, restitution: 0.4 }))
-            .mockImplementationOnce(() => reload);
-        app.insertResource(Assets, {
+            .mockImplementationOnce(() => reload)
+            .mockImplementationOnce(async () => JSON.stringify({ friction: 0.8, restitution: 0.1 }));
+        const assets = new AssetRealm({ module: app.wasmModule!, backend: {
+            resolveUrl: (path: string) => path,
             fetchText: async (path: string) => path === ref ? fetchPhysical(path)
-                : JSON.stringify({ name: path.replace('.esterrainlayerinfo', ''), blend: 'weight', physicalMaterial: ref }),
-            onInvalidate: (listener: () => void) => { invalidate = listener; return () => {}; },
-            load: () => new Promise(() => {}),
-        } as never);
+                : JSON.stringify({ name: path.replace('.esterrainlayerinfo', ''), blend: 'weight', physicalMaterial: alias }),
+        } as unknown as Backend });
+        assets.setAssetRefResolver(path => path === alias ? ref : path);
+        vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
+        app.insertResource(Assets, assets);
         const paintLayers = defaultTerrainLayers.map((name, slot) => ({ name, slot,
             info: mode === 'direct' ? 'builtin:' + name : name + '.esterrainlayerinfo',
-            blend: 'weight', hardness: 0.5, physicalMaterial: mode === 'direct' ? ref : '' }));
+            blend: 'weight', hardness: 0.5, physicalMaterial: mode === 'direct' ? alias : '' }));
         const terrain = spawn(app, { extent: TerrainExtent.Area, sizeX: 64, sizeZ: 64, resolution: 17,
             erosion: 0, friction: 0.6, collisionDistance: 1, paintLayers });
         mover(app, 8, 8);
@@ -307,21 +312,33 @@ describe('collision tiles', () => {
         expect(first).toHaveLength(1);
         expect(first[0]![1]).toMatchObject({ friction: 0.2, restitution: 0.4 });
 
-        invalidate();
+        expect(assets.invalidate(ref)).toBe(false);
         await tick(app, 6);
         expect(fetchPhysical.mock.calls).toEqual([[ref], [ref]]);
         expect(pieces(app)[0]![1]).toBe(first[0]![1]);
 
-        resolveReload(JSON.stringify({ friction: 0.8, restitution: 0.1 }));
+        expect(assets.invalidate(ref)).toBe(false);
         await tick(app, 8);
         expect(pieces(app)).toHaveLength(1);
         expect(pieces(app)[0]![1]).toMatchObject({ friction: 0.8, restitution: 0.1 });
-        invalidate();
+        resolveReload(JSON.stringify({ friction: 0.1, restitution: 0.7 }));
+        await tick(app, 8);
+        expect(pieces(app)).toHaveLength(1);
+        expect(pieces(app)[0]![1]).toMatchObject({ friction: 0.8, restitution: 0.1 });
+        const unrelated = await assets.acquireTyped('json', 'unrelated.json');
+        expect(assets.invalidate('unrelated.json')).toBe(true);
+        unrelated.release();
+        await tick(app, 4);
+        expect(fetchPhysical).toHaveBeenCalledTimes(3);
+
+        expect(assets.invalidate(mode === 'direct' ? ref : 'grass.esterrainlayerinfo')).toBe(false);
         await tick(app, 8);
         expect(pieces(app)[0]![1]).toMatchObject({ friction: 0.6, restitution: 0 });
         app.world.update(terrain, Terrain, data => { data.paintLayers = []; });
         await tick(app, 4);
-        expect(fetchPhysical).toHaveBeenCalledTimes(3);
+        expect(fetchPhysical).toHaveBeenCalledTimes(4);
+        app.quit();
+        assets.releaseAll();
     });
 
     it('are owed where a mover stands until they are published, inside the area only, and no longer once the terrain goes', async () => {

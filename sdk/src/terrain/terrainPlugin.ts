@@ -270,7 +270,7 @@ function surfaceTexelsOf(app: App): number {
 /** What the plugin knows about one terrain it has built. */
 interface Built {
     signature: string;
-    paintKey?: string;
+    paintInputs?: { key: string; refs: Set<string> };
     paintTargets?: TerrainPaintTarget[];
     physical?: Map<string, TerrainPhysicalMaterial>;
     paintCollisionRevision?: number;
@@ -879,6 +879,7 @@ export class TerrainPlugin implements Plugin {
     /** Bumped when an asset is edited and saved, so layers are packed again; and the listener that bumps it. */
     private layerEdits_ = 0;
     private watching_: (() => void) | null = null;
+    private watchingPaint_: (() => void) | null = null;
     private images_ = new ImageRevisions();
     private quality_: Readonly<QualityProfile> = defaultQualityProfile('high');
 
@@ -969,6 +970,8 @@ export class TerrainPlugin implements Plugin {
         this.stockLayers_ = 0;
         this.watching_?.();
         this.watching_ = null;
+        this.watchingPaint_?.();
+        this.watchingPaint_ = null;
         this.images_.stop();
     }
 
@@ -1052,9 +1055,10 @@ export class TerrainPlugin implements Plugin {
         if (!(base instanceof FieldSource || base instanceof TiledSource)) return;
         const bindings = built.data.paintLayers ?? [];
         if (!bindings.length && !built.paintTargets) return;
-        const key = JSON.stringify([built.data.layers, bindings, this.layerEdits_]);
-        if (built.paintKey === key) return;
-        built.paintKey = key;
+        const key = JSON.stringify([built.data.layers, bindings]);
+        if (built.paintInputs?.key === key) return;
+        const inputs = { key, refs: new Set(built.data.layers ?? []) };
+        built.paintInputs = inputs;
         const targets = configuredPaint(app, built.data);
         const apply = (rows: TerrainPaintTarget[] | undefined) => {
             base.paintLayout = rows;
@@ -1069,23 +1073,41 @@ export class TerrainPlugin implements Plugin {
             built.paintCollisionRevision = (built.paintCollisionRevision ?? 0) + 1;
         };
         apply(bindings.length ? targets : undefined);
-        if (!app.hasResource(Assets) || !targets.some(row => (row.info && !row.info.startsWith('builtin:'))
-            || (row.materialIndex >= 0 && row.physicalMaterial))) {
+        for (const row of targets) {
+            if (row.info && !row.info.startsWith('builtin:')) inputs.refs.add(row.info);
+            if (row.materialIndex >= 0 && row.physicalMaterial) inputs.refs.add(row.physicalMaterial);
+        }
+        if (!app.hasResource(Assets) || inputs.refs.size === 0) {
             publishPhysical();
             return;
         }
-        this.watchTerrainAssets(app);
         const assets = app.getResource(Assets), epoch = built.epoch;
+        const terrains = app.getResource(TerrainsRes);
+        // These documents are fetched as source text and may never have a cached asset generation.
+        this.watchingPaint_ ??= assets.onSourceChanged(path => {
+            for (const terrain of terrains.built_.values()) {
+                const refs = terrain.paintInputs?.refs;
+                if (!refs) continue;
+                for (const ref of refs) {
+                    if (assets.sourceIdentity(ref) !== path) continue;
+                    terrain.paintInputs = undefined;
+                    break;
+                }
+            }
+        });
+        const current = () => built.epoch === epoch && built.paintInputs === inputs;
         void resolvePaintInfo(app, targets).then(async rows => {
-            if (built.epoch !== epoch || built.paintKey !== key) return;
+            if (!current()) return;
             if (JSON.stringify(rows) !== JSON.stringify(targets)) apply(rows);
+            const refs = new Set(rows.filter(r => r.materialIndex >= 0 && r.physicalMaterial).map(r => r.physicalMaterial));
             const physical = new Map<string, TerrainPhysicalMaterial>();
-            await Promise.all([...new Set(rows.filter(r => r.materialIndex >= 0 && r.physicalMaterial).map(r => r.physicalMaterial))].map(async ref => {
+            await Promise.all([...refs].map(async ref => {
+                inputs.refs.add(ref);
                 try { physical.set(ref, parseTerrainPhysicalMaterial(JSON.parse(await assets.fetchText(ref)))); }
                 catch { /* An unavailable physical material uses the terrain's friction. */ }
             }));
             // Keep the last collision material until the replacement (or fallback) is resolved.
-            if (built.epoch === epoch && built.paintKey === key) publishPhysical(physical);
+            if (current()) publishPhysical(physical);
         });
     }
 
