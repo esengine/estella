@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { Schedule, defineSystem } from '../src/ecs/system';
-import { Input, InputState, inputEventCallbacks } from '../src/input/input';
-import { Button, Key, MouseButton, Axis1D, Virtual, defineInputMap } from '../src/input/inputMap';
+import { GamepadButton, Input, InputState, inputEventCallbacks } from '../src/input/input';
+import { Button, GpButton, Key, MouseButton, Axis1D, Virtual, defineInputMap } from '../src/input/inputMap';
 
 let context: AppContext;
 beforeEach(() => {
@@ -15,17 +15,17 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 function harness() {
-    const map = defineInputMap({ Jump: Button(Key('Space'), MouseButton(0)), Move: Axis1D(Virtual('move')) });
+    const map = defineInputMap({ Jump: Button(Key('Space'), MouseButton(0), GpButton(GamepadButton.South)), Move: Axis1D(Virtual('move')) });
     const app = App.new(), input = new InputState();
     app.insertResource(Input, input);
     app.addBundleSystems(context.drainPendingSystems() as Parameters<App['addBundleSystems']>[0]);
-    const fixed: boolean[] = [], rendered: boolean[] = [], released: boolean[] = [], held: boolean[] = [], movement: number[] = [];
+    const fixed: boolean[] = [], rendered: boolean[] = [], released: boolean[] = [], renderReleased: boolean[] = [], held: boolean[] = [], movement: number[] = [];
     app.addSystemToSchedule(Schedule.FixedUpdate, defineSystem([], () => {
         fixed.push(map.pressed('Jump')); released.push(map.released('Jump')); held.push(map.down('Jump')); movement.push(map.value('Move'));
     }));
-    app.addSystemToSchedule(Schedule.Update, defineSystem([], () => { rendered.push(map.pressed('Jump')); }));
+    app.addSystemToSchedule(Schedule.Update, defineSystem([], () => { rendered.push(map.pressed('Jump')); renderReleased.push(map.released('Jump')); }));
     app.addSystemToSchedule(Schedule.Last, defineSystem([], () => input.clearFrameState()));
-    return { app, input, map, fixed, rendered, released, held, movement };
+    return { app, input, map, fixed, rendered, released, renderReleased, held, movement };
 }
 
 describe('named actions in fixed timestep', () => {
@@ -76,6 +76,31 @@ describe('named actions in fixed timestep', () => {
         await h.app.tick(1 / 120);
         expect(h.fixed).toEqual([false]);
         expect(h.released).toEqual([false]);
+    });
+    it.each([0.5, 1])('clears a held gamepad action without a synthetic release (first tick %s)', async step => {
+        const h = harness();
+        h.input.updateGamepads([{ index: 0, connected: true, buttons: [1], axes: [], mapping: 'standard' }]);
+        await h.app.tick(1 / 60);
+        expect(h.held).toEqual([true]);
+        inputEventCallbacks(h.input).onInputCancel!();
+        await h.app.tick(step / 60);
+        if (step < 1) await h.app.tick((1 - step) / 60);
+        expect(h.map.down('Jump')).toBe(false);
+        expect(h.held).toEqual([true, false]);
+        expect(h.released).toEqual([false, false]);
+        expect(h.renderReleased.every(released => !released)).toBe(true);
+    });
+    it('keeps a real tap received after cancelling a held input', async () => {
+        const h = harness();
+        h.input.noteKeyDown('Space');
+        await h.app.tick(1 / 60);
+        inputEventCallbacks(h.input).onInputCancel!();
+        h.input.noteKeyDown('Space'); h.input.noteKeyUp('Space');
+        await h.app.tick(1 / 60);
+        expect(h.fixed).toEqual([true, true]);
+        expect(h.rendered).toEqual([true, true]);
+        expect(h.released).toEqual([false, true]);
+        expect(h.renderReleased).toEqual([false, true]);
     });
     it('samples axes on the current step rather than the previous render frame', async () => {
         const h = harness();

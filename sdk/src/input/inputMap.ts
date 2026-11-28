@@ -275,7 +275,7 @@ export class InputMap {
     private readonly fixedState_ = new Map<string, ActionState>();
     private pendingListen_: PendingListen | null = null;
     private tapOwner_: { fixed: boolean; cancellation: number } | undefined;
-    private cancellation_ = 0;
+    private readonly cancellation_ = { rendered: 0, fixed: 0 };
 
     constructor(actions: Record<string, ActionDef>) {
         for (const [name, def] of Object.entries(actions)) {
@@ -293,13 +293,10 @@ export class InputMap {
         const tapOwner = edges.owner;
         if (this.tapOwner_ !== tapOwner) {
             this.tapOwner_ = tapOwner;
+            this.cancellation_.rendered = this.cancellation_.fixed = 0;
             for (const states of [this.state_, this.fixedState_]) {
                 for (const state of states.values()) state.tapSequence = 0;
             }
-            for (const state of this.fixedState_.values()) state.pendingPressed = state.pendingReleased = false;
-        }
-        if (this.cancellation_ !== tapOwner.cancellation) {
-            this.cancellation_ = tapOwner.cancellation;
             for (const state of this.fixedState_.values()) state.pendingPressed = state.pendingReleased = false;
         }
         if (tapOwner.fixed) this.evaluateStates_(input, this.fixedState_, false);
@@ -312,6 +309,9 @@ export class InputMap {
 
     private evaluateStates_(input: InputState, states: Map<string, ActionState>, buffer: boolean): void {
         const edges = actionEdges(input);
+        const cadence = states === this.fixedState_ ? 'fixed' : 'rendered';
+        const cancelled = this.cancellation_[cadence] !== edges.owner.cancellation;
+        this.cancellation_[cadence] = edges.owner.cancellation;
         for (const [name, def] of this.defs_) {
             const st = states.get(name)!;
             const prevDown = st.down;
@@ -345,9 +345,12 @@ export class InputMap {
 
             st.down = Math.abs(st.value) >= DOWN_THRESHOLD;
             st.pressed = st.down && !prevDown;
-            st.released = !st.down && prevDown;
+            // Host cancellation clears the old hold without delivering its release. The
+            // event queue was cleared at cancellation, so any edges here are fresh input.
+            st.released = !cancelled && !st.down && prevDown;
+            if (cancelled) st.pendingPressed = st.pendingReleased = false;
             if (def.type === 'button' && edges.events.length) {
-                const observed = observedButtonEdges(def.bindings, input, edges.events, st.tapSequence, prevDown);
+                const observed = observedButtonEdges(def.bindings, input, edges.events, st.tapSequence, !cancelled && prevDown);
                 st.pressed ||= !!(observed & 1);
                 st.released ||= !!(observed & 2);
             }
