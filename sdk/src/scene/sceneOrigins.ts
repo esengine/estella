@@ -8,6 +8,7 @@
  * bundle chunk away from being two maps that never meet.
  */
 import type { App } from '../app/app';
+import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import { defineResource } from '../ecs/resource';
 
@@ -22,6 +23,58 @@ import { defineResource } from '../ecs/resource';
  */
 export const SceneOrigins = defineResource<Map<Entity, number>>(new Map(), 'SceneOrigins');
 
+/** The resource can be read as a Map, including through a reference held across a reset. */
+class SceneOriginMap extends Map<Entity, number> {
+    readonly #world: World;
+    #lifetime: symbol;
+
+    constructor(world: World) {
+        super();
+        this.#world = world;
+        this.#lifetime = world.entityLifetime;
+    }
+
+    private refresh_(): void {
+        const lifetime = this.#world.entityLifetime;
+        if (this.#lifetime !== lifetime) {
+            super.clear();
+            this.#lifetime = lifetime;
+        }
+    }
+
+    override get size(): number { this.refresh_(); return super.size; }
+    override get(entity: Entity): number | undefined { this.refresh_(); return super.get(entity); }
+    override has(entity: Entity): boolean { this.refresh_(); return super.has(entity); }
+    override delete(entity: Entity): boolean { this.refresh_(); return super.delete(entity); }
+    override set(entity: Entity, source: number): this { this.refresh_(); return super.set(entity, source); }
+    override entries() { this.refresh_(); return super.entries(); }
+    override keys() { this.refresh_(); return super.keys(); }
+    override values() { this.refresh_(); return super.values(); }
+    override [Symbol.iterator]() { return this.entries(); }
+    override forEach(callback: (value: number, key: Entity, map: Map<Entity, number>) => void, thisArg?: unknown): void {
+        this.refresh_();
+        super.forEach(callback, thisArg);
+    }
+}
+
+const suppliedLifetimes = new WeakMap<Map<Entity, number>, symbol>();
+
+function originTable(app: App): Map<Entity, number> | undefined {
+    if (!app.hasResource(SceneOrigins)) return undefined;
+    const table = app.getResource(SceneOrigins);
+    // Hosts can still explicitly supply their own map. Keep SDK records bound
+    // to a population even when that map has no lifetime-aware methods.
+    if (!(table instanceof SceneOriginMap)) {
+        const lifetime = app.world.entityLifetime;
+        const previous = suppliedLifetimes.get(table);
+        if (previous !== lifetime) {
+            if (previous !== undefined) table.clear();
+            suppliedLifetimes.set(table, lifetime);
+        }
+    }
+    return table;
+}
+
 /**
  * Start recording origins on `app`. Call before the first scene loads — what is
  * already spawned was not recorded.
@@ -29,7 +82,8 @@ export const SceneOrigins = defineResource<Map<Entity, number>>(new Map(), 'Scen
  * @experimental
  */
 export function enableSceneOrigins(app: App): void {
-    if (!app.hasResource(SceneOrigins)) app.insertResource(SceneOrigins, new Map());
+    if (!app.hasResource(SceneOrigins)) app.insertResource(SceneOrigins, new SceneOriginMap(app.world));
+    else originTable(app);
 }
 
 /** @experimental */
@@ -43,8 +97,8 @@ export function sceneOriginsEnabled(app: App): boolean {
  * @experimental
  */
 export function recordSceneOrigins(app: App, entityMap: ReadonlyMap<number, Entity>): void {
-    if (!app.hasResource(SceneOrigins)) return;
-    const table = app.getResource(SceneOrigins);
+    const table = originTable(app);
+    if (!table) return;
     // A scene reloaded on every death would otherwise grow one dead row per
     // entity per restart, forever.
     for (const entity of table.keys()) {
@@ -60,5 +114,5 @@ export function recordSceneOrigins(app: App, entityMap: ReadonlyMap<number, Enti
  * @experimental
  */
 export function sceneOriginOf(app: App, entity: Entity): number | undefined {
-    return app.hasResource(SceneOrigins) ? app.getResource(SceneOrigins).get(entity) : undefined;
+    return originTable(app)?.get(entity);
 }

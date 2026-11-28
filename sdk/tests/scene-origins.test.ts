@@ -10,6 +10,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Entity } from '../src';
+import { App as RuntimeApp } from '../src/app/app';
+import { SceneManagerState } from '../src/scene/sceneManager';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 import {
     SceneOrigins,
     enableSceneOrigins,
@@ -21,10 +24,10 @@ import {
 type App = Parameters<typeof enableSceneOrigins>[0];
 
 /** The four members the origins table asks of an App. */
-function fakeApp(alive: Set<number>): App {
+function fakeApp(alive: Set<number>, population = { lifetime: Symbol() }): App {
     const resources = new Map<symbol, unknown>();
     return {
-        world: { valid: (e: Entity) => alive.has(e as unknown as number) },
+        world: { valid: (e: Entity) => alive.has(e as unknown as number), get entityLifetime() { return population.lifetime; } },
         hasResource: (def: { _id: symbol }) => resources.has(def._id),
         getResource: (def: { _id: symbol }) => resources.get(def._id),
         insertResource: (def: { _id: symbol }, v: unknown) => resources.set(def._id, v),
@@ -88,4 +91,54 @@ describe('scene origins', () => {
         expect(sceneOriginOf(app, ent(10))).toBe(5);
         expect(app.getResource(SceneOrigins).size).toBe(1);
     });
+
+    it('clears a host-supplied map before recording the next population', () => {
+        const population = { lifetime: Symbol() };
+        const app = fakeApp(new Set([10, 11]), population);
+        const table = new Map([[ent(10), 5]]);
+        app.insertResource(SceneOrigins, table);
+        enableSceneOrigins(app);
+        expect(sceneOriginOf(app, ent(10))).toBe(5);
+
+        population.lifetime = Symbol();
+        recordSceneOrigins(app, new Map([[7, ent(11)]]));
+        expect([...table]).toEqual([[ent(11), 7]]);
+    });
+});
+
+it.skipIf(!HAS_WASM)('retires authored origins before a replacement registry can reuse the same handles', async () => {
+    const engine = await loadWasmModule();
+    const app = RuntimeApp.new();
+    const first = new engine.Registry(), next = new engine.Registry();
+    app.connectCpp(first, engine);
+    const scenes = new SceneManagerState(app);
+    enableSceneOrigins(app);
+    scenes.register({ name: 'area', data: { version: 4, name: 'area', entities: [
+        { id: 15, name: 'Authored actor', parent: null, children: [], components: [] },
+    ] } });
+    try {
+        const area = await scenes.loadAdditive('area');
+        const [authored] = area.entities;
+        expect(sceneOriginOf(app, authored)).toBe(15);
+        const map = app.getResource(SceneOrigins);
+        expect([...map]).toEqual([[authored, 15]]);
+
+        app.connectCpp(next, engine);
+        const spawned = app.world.spawn('Runtime actor');
+        expect(spawned).toBe(authored);
+        expect(map.get(spawned)).toBeUndefined();
+        expect(sceneOriginOf(app, spawned)).toBeUndefined();
+        expect(sceneOriginsEnabled(app)).toBe(true);
+
+        const reloaded = await scenes.loadAdditive('area');
+        const [nextAuthored] = reloaded.entities;
+        expect(nextAuthored).not.toBe(spawned);
+        expect([...map]).toEqual([[nextAuthored, 15]]);
+        expect(sceneOriginOf(app, nextAuthored)).toBe(15);
+    } finally {
+        await scenes.unload('area');
+        app.quit({ keepRenderer: true });
+        first.delete();
+        next.delete();
+    }
 });
