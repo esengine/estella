@@ -52,11 +52,32 @@ export function tiledChunkStorage(layer: Layer, chunk: Layer) {
 }
 
 export function parseTiledMapDocument(text: string, path?: string): Layer {
-    if (text.trimStart().startsWith('<')) {
-        const name = path ? `"${path}"` : 'This map';
-        throw new Error(`${name} is a Tiled XML map. In Tiled, use File → Export As → "JSON map files (*.tmj)", then reference the .tmj.`);
+    return parseTiledJsonDocument(text, 'map', path);
+}
+
+export function parseTiledTilesetDocument(text: string, path?: string): Layer {
+    return parseTiledJsonDocument(text, 'tileset', path);
+}
+
+function parseTiledJsonDocument(text: string, kind: 'map' | 'tileset', path?: string): Layer {
+    const contents = text.trimStart(); // Also removes a UTF-8 BOM from text read off disk.
+    const name = path ? `"${path}"` : `This ${kind}`;
+    if (contents.startsWith('<')) {
+        const guidance = kind === 'map'
+            ? 'In Tiled, use File → Export As → "JSON map files (*.tmj)", then reference the .tmj.'
+            : 'In Tiled, export it as a JSON tileset (.tsj), then update the map’s tileset source.';
+        throw new Error(`${name} is a Tiled XML ${kind}. ${guidance}`);
     }
-    return JSON.parse(text) as Layer;
+    let document: unknown;
+    try { document = JSON.parse(contents); }
+    catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new SyntaxError(`${name} contains invalid JSON for a Tiled ${kind}. ${detail}`);
+    }
+    if (!document || typeof document !== 'object' || Array.isArray(document)) {
+        throw new Error(`${name} must contain a JSON object for a Tiled ${kind}.`);
+    }
+    return document as Layer;
 }
 
 /** Flatten Tiled groups in document order for the loader and package validator. */

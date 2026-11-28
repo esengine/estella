@@ -44,7 +44,8 @@ export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
 
     private async prepare_(path: string, ctx: LoadContext): Promise<RegistryEra<TilemapResult>> {
         const buildPath = ctx.catalog.getBuildPath(path);
-        const json = parseTiledMapDocument(await ctx.loadText(buildPath), path);
+        const document = ctx.sourceAddressOf?.(path) ?? path;
+        const json = parseTiledMapDocument(await ctx.loadText(buildPath), document);
         // External .tsj tilesets resolve relative to the map, through the same
         // text channel as the map itself.
         // An external `.tsj` is not something this map holds — no runtime object
@@ -58,7 +59,7 @@ export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
                 + 'depends on it — load it through the app Assets channel.');
         }
         const mapData = await parseTmjWithExternals(json, readSource, {
-            document: ctx.sourceAddressOf?.(path) ?? path,
+            document,
             sourceAddressOf: ctx.sourceAddressOf,
             isKnownPath: candidate => ctx.assetTypeOf?.(candidate) !== undefined,
         });

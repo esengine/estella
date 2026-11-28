@@ -1281,7 +1281,7 @@ describe('parseTmjJson — group layers, infinite chunks, external tilesets', ()
         };
         const resolver = vi.fn(async (source: string) => {
             expect(source).toBe('tilesets/terrain.tsj');
-            return JSON.stringify(tsj);
+            return '\uFEFF' + JSON.stringify(tsj);
         });
         const json = {
             width: 4, height: 4, tilewidth: 16, tileheight: 16,
@@ -1299,6 +1299,13 @@ describe('parseTmjJson — group layers, infinite chunks, external tilesets', ()
         expect(result.tileAnimations.get(4)).toEqual([
             { tileId: 4, duration: 100 }, { tileId: 5, duration: 150 },
         ]);
+    });
+
+    it('reports the external tileset path when the payload is not a tileset object', async () => {
+        const json = { width: 1, height: 1, tilewidth: 16, tileheight: 16,
+            tilesets: [{ firstgid: 1, source: '../sets/broken.tsj' }], layers: [] };
+        await expect(parseTmjWithExternals(json, async () => 'null', { document: 'assets/maps/level.tmj' }))
+            .rejects.toThrow(/assets\/sets\/broken\.tsj.*JSON (?:object|tileset)/);
     });
 
     it('parseTmjWithExternals never invokes the resolver for inline-only maps', async () => {

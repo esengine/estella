@@ -15,7 +15,7 @@ import { tileIdOf, tileFlagsOf, TILE_FLIP_H, TILE_FLIP_V, TILE_FLIP_D } from './
 import { log } from '../util/logger';
 import { rebaseDocumentRef, resolveRelativePath, resolveDocumentRef, resolveTiledRef, isLogicalAssetRef, resolveIndexedSiblingRef } from '../asset/documentRef';
 import { mapTilesetImages } from './tiledRefs';
-import { walkTmjLayers, readTiledGids, tiledMapDimensions, tiledLayerStorage, tiledChunkStorage, TILED_GID_MASK, assertTileLayerGid } from './tiledData';
+import { walkTmjLayers, readTiledGids, tiledMapDimensions, tiledLayerStorage, tiledChunkStorage, TILED_GID_MASK, assertTileLayerGid, parseTiledTilesetDocument } from './tiledData';
 
 export interface TiledChunkData {
     x: number;
@@ -555,8 +555,8 @@ export async function parseTmjWithExternals(
                 return owner ? mapTilesetImages(ts, ref => resolve(owner.document, ref)) : ts;
             }
             const source = owner ? resolve(owner.document, ts.source) : ts.source;
-            const external = JSON.parse(await resolveExternal(source)) as Record<string, unknown>;
             const location = owner?.sourceAddressOf?.(source) ?? source;
+            const external = parseTiledTilesetDocument(await resolveExternal(source), location);
             // Standalone callers get map-relative images. A loader supplies the authored location
             // so each page can be resolved against its own document even when loaded by UUID.
             return {

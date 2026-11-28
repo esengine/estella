@@ -25,10 +25,10 @@ async function file(relative: string, content: string, uuid?: string, type?: str
 
 beforeAll(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'estella-tiled-documents-'));
-  await file(map, JSON.stringify({ width: 1, height: 1, tilewidth: 16, tileheight: 16,
+  await file(map, '\uFEFF' + JSON.stringify({ width: 1, height: 1, tilewidth: 16, tileheight: 16,
     tilesets: [{ firstgid: 1, source: '../sets/cave.tsj' }, { firstgid: 2, source: legacySet }], layers: [] }), grid, 'tilemap');
   // Untyped on disk, as with an artist's first import from Tiled.
-  await file(tileset, JSON.stringify({ type: 'tileset', name: 'Cave', image: 'stone.png',
+  await file(tileset, '\uFEFF' + JSON.stringify({ type: 'tileset', name: 'Cave', image: 'stone.png',
     tiles: [{ id: 1, image: '../props/sign.png' }] }));
   await file(legacySet, JSON.stringify({ type: 'tileset', name: 'Old props',
     tiles: [{ id: 0, image: legacyImage }] }));
@@ -83,5 +83,7 @@ it('ships the referenced pages and writes the same project paths into the staged
   expect(await staged(tileset)).toMatchObject({ image: local, tiles: [{ id: 1, image: shared }] });
   expect(await staged(legacySet)).toMatchObject({ tiles: [{ id: 0, image: '/' + legacyImage }] });
   expect((await staged(material)).properties.albedo).toBe(local);
-  expect(JSON.parse(await readFile(path.join(root, tileset), 'utf8')).image).toBe('stone.png');
+  const original = await readFile(path.join(root, tileset), 'utf8');
+  expect(original.startsWith('\uFEFF')).toBe(true);
+  expect(JSON.parse(original.slice(1)).image).toBe('stone.png');
 });

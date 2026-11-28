@@ -56,7 +56,7 @@ import { addressableKeys } from './addressableRecord';
 import { visitAnimatorClips } from './animatorRefs';
 import { mapMaterialRefs } from './materialRefs';
 import { mapTilesetImages } from '../../../sdk/src/tilemap/tiledRefs';
-import { parseTiledMapDocument, validateTiledTileData } from '../../../sdk/src/tilemap/tiledData';
+import { parseTiledMapDocument, parseTiledTilesetDocument, validateTiledTileData } from '../../../sdk/src/tilemap/tiledData';
 // Single source for the folder→delivery-group model, shared with the editor Play
 // realm (sdk/src/asset/assetGroups.ts) so cook and editor never disagree.
 import { resolveAssetGroup, resolveAtlas, type AssetGroupsConfig } from '../../../sdk/src/asset/assetGroups';
@@ -424,9 +424,14 @@ function mapTileDocumentRefs(
 const TILED_MAP = /\.(?:tmj|tmx)$/i;
 const TILE_DOCUMENT = /\.(?:tmj|tmx|tsj|estileset)$/i;
 
+function parseTileDocument(text: string, docPath: string): Record<string, unknown> {
+  if (TILED_MAP.test(docPath)) return parseTiledMapDocument(text);
+  if (/\.tsj$/i.test(docPath)) return parseTiledTilesetDocument(text);
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
 function rewriteTilemapRefs(bytes: Uint8Array, docPath: string, byPath: Map<string, AssetEntry>): Uint8Array {
-  const text = Buffer.from(bytes).toString('utf8');
-  const json = TILED_MAP.test(docPath) ? parseTiledMapDocument(text) : JSON.parse(text) as Record<string, unknown>;
+  const json = parseTileDocument(Buffer.from(bytes).toString('utf8'), docPath);
   const staged = mapTileDocumentRefs(json, docPath, (ref, _kind, first) => logicalRef(ref, docPath, byPath, first));
   return new TextEncoder().encode(JSON.stringify(staged, null, 2) + '\n');
 }
@@ -1249,9 +1254,8 @@ export async function cookAssets(
       const keys = shippedKeys ??= addressableKeys(manifestEntries);
       const missing = new Set<string>();
       try {
-        const map = TILED_MAP.test(entry.sourcePath);
-        const doc = map ? parseTiledMapDocument(text) : JSON.parse(text) as Record<string, unknown>;
-        if (map) validateTiledTileData(doc);
+        const doc = parseTileDocument(text, entry.sourcePath);
+        if (TILED_MAP.test(entry.sourcePath)) validateTiledTileData(doc);
         mapTileDocumentRefs(doc, entry.sourcePath, (ref, kind, first) => {
           if (!ref || /^(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(ref)) return ref;
           const id = assetRefId(ref);

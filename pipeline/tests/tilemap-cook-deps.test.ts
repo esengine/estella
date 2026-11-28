@@ -212,6 +212,28 @@ describe('tilemap tileset images are cooked dependencies', () => {
     expect(result.failed).toEqual([expect.stringMatching(/assets\/maps\/xml\.tmx:.*JSON map files \(\*\.tmj\)/)]);
   });
 
+  it('rejects a malformed external tileset even when its reference is packaged', async () => {
+    const id = '23232323-2323-4232-8232-232323232323';
+    const scenePath = 'assets/scenes/broken-tileset.esscene';
+    const mapPath = 'assets/maps/broken.tmj';
+    const tilesetPath = 'assets/maps/broken.tsj';
+    const map = { ...JSON.parse(tmj), tilesets: [{ firstgid: 1, source: './broken.tsj' }] };
+    try {
+      writeAsset(tilesetPath, 'json', '34343434-3434-4343-8343-343434343434', 'null');
+      writeAsset(mapPath, 'tilemap', id, JSON.stringify(map));
+      writeAsset(scenePath, 'scene', id.replace(/.$/, '0'), scene.replace(TILEMAP, id));
+
+      const result = await cookAssets(root, { entryScenes: [scenePath], outDir: 'build-broken-tileset', contentAddressed: true });
+      expect(result.ok).toBe(false);
+      expect(result.failed).toEqual([expect.stringMatching(/assets\/maps\/broken\.tsj:.*JSON object.*tileset/)]);
+    } finally {
+      for (const file of [tilesetPath, mapPath, scenePath]) {
+        rmSync(path.join(root, file), { force: true });
+        rmSync(path.join(root, file + '.meta'), { force: true });
+      }
+    }
+  });
+
   it('keeps a relative native tileset atlas with a query suffix through content-addressed staging', async () => {
     const cooked = await cookAssets(root, {
       entryScenes: ['assets/scenes/painted.esscene'], outDir: 'build-native', contentAddressed: true,
