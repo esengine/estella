@@ -33,6 +33,8 @@ export interface ResolvedTileset {
 /** One render-table slot: a tileset's global id base, atlas texture, and grid width. */
 export interface TilesetModelSlot {
     firstId: number;
+    /** Number of global IDs reserved for this slot, when its range is known. */
+    tileCount?: number;
     textureHandle: number;
     columns: number;
     /** Atlas border (px) before the first tile, and gap (px) between tiles (Tiled). */
@@ -163,6 +165,7 @@ export function resolveTilesetModel(tilesets: ResolvedTileset[]): TilesetModel {
         }
         slots.push({
             firstId, textureHandle, columns: asset.columns,
+            ...(limit !== undefined ? { tileCount: limit } : {}),
             margin: asset.margin || 0, spacing: asset.spacing || 0,
             extrude: asset.extrude || 0,
         });

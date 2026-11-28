@@ -626,6 +626,7 @@ firstId: number
 margin: number
 spacing: number
 textureHandle: number
+tileCount: number | undefined
 ```
 
 ## TilesetTerrain — interface @experimental

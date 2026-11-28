@@ -23,7 +23,7 @@ describe('resolveTilesetModel', () => {
             }),
         };
         const m = resolveTilesetModel([rt]);
-        expect(m.slots).toEqual([{ firstId: 1, textureHandle: 100, columns: 4, margin: 0, spacing: 0, extrude: 0 }]);
+        expect(m.slots).toEqual([{ firstId: 1, tileCount: 8, textureHandle: 100, columns: 4, margin: 0, spacing: 0, extrude: 0 }]);
         // box tiles greedy-merge (collidableTileIds); polygon tiles carry their own shape.
         expect(m.collidableTileIds).toEqual([2]);
         expect(m.tileShapes.get(7)?.shape).toEqual({ type: 'polygon', points: [[0, 1], [1, 1], [0, 0]] }); // normalized
@@ -42,8 +42,8 @@ describe('resolveTilesetModel', () => {
         const m = resolveTilesetModel([a, b]);
         // tileset B starts at firstId 1 + 8 = 9
         expect(m.slots).toEqual([
-            { firstId: 1, textureHandle: 100, columns: 4, margin: 0, spacing: 0, extrude: 0 },
-            { firstId: 9, textureHandle: 200, columns: 4, margin: 0, spacing: 0, extrude: 0 },
+            { firstId: 1, tileCount: 8, textureHandle: 100, columns: 4, margin: 0, spacing: 0, extrude: 0 },
+            { firstId: 9, tileCount: 4, textureHandle: 200, columns: 4, margin: 0, spacing: 0, extrude: 0 },
         ]);
         // A local 2 → global 2; B locals 1,2 → globals 9,10
         expect(m.collidableTileIds).toEqual([2, 9, 10]);
@@ -55,7 +55,7 @@ describe('resolveTilesetModel', () => {
             asset: tileset({ columns: 4, tileCount: 8, margin: 4, spacing: 8 }),
         };
         const m = resolveTilesetModel([rt]);
-        expect(m.slots).toEqual([{ firstId: 1, textureHandle: 100, columns: 4, margin: 4, spacing: 8, extrude: 0 }]);
+        expect(m.slots).toEqual([{ firstId: 1, tileCount: 8, textureHandle: 100, columns: 4, margin: 4, spacing: 8, extrude: 0 }]);
     });
 
     it('keeps collision and animation within the encodable tile IDs', () => {
@@ -100,8 +100,17 @@ describe('resolveTilesetModel', () => {
         const m = resolveTilesetModel([a, b]);
         // a's count falls back to max id 3 → b starts at firstId 4
         expect(m.slots[1].firstId).toBe(4);
+        expect(m.slots.map(slot => slot.tileCount)).toEqual([3, undefined]);
         expect(m.collidableTileIds).toEqual([3, 4]); // a tile 3 → 3; b tile 1 → global 4
         expect([...m.animations]).toEqual([[4, [{ tileId: 5, duration: 100 }]]]);
+    });
+
+    it('provides the last slot span for an atlas whose count is inferred from its height', () => {
+        const model = resolveTilesetModel([
+            { asset: tileset({ tileCount: 8 }), textureHandle: 1 },
+            { asset: tileset({ columns: 2, margin: 2, spacing: 2 }), textureHandle: 2, textureHeight: 38 },
+        ]);
+        expect(model.slots.map(({ firstId, tileCount }) => [firstId, tileCount])).toEqual([[1, 8], [9, 4]]);
     });
 
     it.each(['declared tile count', 'atlas height'])('keeps collision, properties and animation inside the %s', countSource => {
