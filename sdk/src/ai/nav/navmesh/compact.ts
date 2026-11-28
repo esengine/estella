@@ -99,11 +99,6 @@ export class NavCompactField {
         return (this.con[i]! >> (dir * 6)) & 0x3f;
     }
 
-    private setCon(i: number, dir: number, value: number): void {
-        const shift = dir * 6;
-        this.con[i] = (this.con[i]! & ~(0x3f << shift)) | ((value & 0x3f) << shift);
-    }
-
     /** Index of the span reached from `i` in `dir`, or -1. */
     neighbourSpan(x: number, z: number, i: number, dir: number): number {
         const con = this.getCon(i, dir);
@@ -114,35 +109,39 @@ export class NavCompactField {
     }
 
     private connect(): void {
-        const { width: w, depth: d } = this;
+        const { width: w, depth: d, cellIndex, cellCount, y, h, con, walkableHeight, walkableClimb } = this;
         for (let z = 0; z < d; z++) {
             for (let x = 0; x < w; x++) {
                 const c = x + z * w;
-                const start = this.cellIndex[c]!;
-                const end = start + this.cellCount[c]!;
+                const start = cellIndex[c]!;
+                const end = start + cellCount[c]!;
                 for (let i = start; i < end; i++) {
+                    const floor = y[i]!;
+                    const ceiling = floor + h[i]!;
+                    let connections = 0;
                     for (let dir = 0; dir < 4; dir++) {
-                        this.setCon(i, dir, NAV_NOT_CONNECTED);
+                        let connection = NAV_NOT_CONNECTED;
                         const nx = x + DIR_X[dir]!;
                         const nz = z + DIR_Z[dir]!;
-                        if (nx < 0 || nz < 0 || nx >= w || nz >= d) continue;
-                        const nc = nx + nz * w;
-                        const nStart = this.cellIndex[nc]!;
-                        const nEnd = nStart + this.cellCount[nc]!;
-                        for (let k = nStart; k < nEnd; k++) {
-                            const bot = Math.max(this.y[i]!, this.y[k]!);
-                            const top = Math.min(this.y[i]! + this.h[i]!, this.y[k]! + this.h[k]!);
-                            if (top - bot < this.walkableHeight) continue;
-                            if (Math.abs(this.y[k]! - this.y[i]!) > this.walkableClimb) continue;
-                            const offset = k - nStart;
-                            // Six bits is what a direction gets; a column with more
-                            // than 63 floors is beyond what this can address, and
-                            // saying "not connected" is the honest answer for it.
-                            if (offset < 0 || offset >= NAV_NOT_CONNECTED) continue;
-                            this.setCon(i, dir, offset);
-                            break;
+                        if (nx >= 0 && nz >= 0 && nx < w && nz < d) {
+                            const nc = nx + nz * w;
+                            const nStart = cellIndex[nc]!;
+                            // The reserved offset cannot address a floor. Columns are ordered bottom to top.
+                            const nEnd = nStart + Math.min(cellCount[nc]!, NAV_NOT_CONNECTED);
+                            for (let k = nStart; k < nEnd; k++) {
+                                const neighbourFloor = y[k]!;
+                                const step = neighbourFloor - floor;
+                                if (step > walkableClimb) break;
+                                if (step < -walkableClimb) continue;
+                                const headroom = Math.min(ceiling, neighbourFloor + h[k]!) - Math.max(floor, neighbourFloor);
+                                if (headroom < walkableHeight) continue;
+                                connection = k - nStart;
+                                break;
+                            }
                         }
+                        connections |= connection << (dir * 6);
                     }
+                    con[i] = connections;
                 }
             }
         }

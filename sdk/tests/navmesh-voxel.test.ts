@@ -164,6 +164,20 @@ describe('the compact field', () => {
         expect(new NavCompactField(hf, 5, 4).getCon(0, 2)).toBe(NAV_NOT_CONNECTED);
     });
 
+    it('keeps the highest encodable neighbor and rejects the reserved offset in stacked floors', () => {
+        const hf = field();
+        for (let i = 0; i < 64; i++) {
+            addSpan(hf, 1, 0, i * 8, i * 8 + 1, NAV_AREA_WALKABLE, 1);
+        }
+        addSpan(hf, 0, 0, 62 * 8, 62 * 8 + 1, NAV_AREA_WALKABLE, 1);
+        addSpan(hf, 0, 0, 63 * 8, 63 * 8 + 1, NAV_AREA_WALKABLE, 1);
+        const chf = new NavCompactField(hf, 3, 1);
+        expect(chf.getCon(0, 2)).toBe(62);
+        expect(chf.neighbourSpan(0, 0, 0, 2)).toBe(chf.cellIndex[1]! + 62);
+        expect(chf.getCon(1, 2)).toBe(NAV_NOT_CONNECTED);
+        expect([0, 1, 3].map(dir => chf.getCon(0, dir))).toEqual(Array(3).fill(NAV_NOT_CONNECTED));
+    });
+
     it('erodes the walkable area by the width of the agent', () => {
         const hf = field();
         for (let z = 0; z < 10; z++) {
