@@ -196,6 +196,7 @@ export function resolveEntityWorldBox(
 }
 
 type SpriteBoundsReader = (entity: Entity, transform: TransformData, sprite: SpriteData) => EntityBox | null;
+type UiNodeBoundsReader = (entity: Entity) => EntityBox | null;
 
 type BoundsCopy = (registry: unknown, entity: Entity, pointer: number) => boolean;
 type BoundsScratchReader = (api: EngineApi, copy: BoundsCopy, registry: unknown, entity: Entity) => Float32Array | null | undefined;
@@ -230,8 +231,8 @@ function withBoundsScratch<T>(length: number, use: (read: BoundsScratchReader) =
     }
 }
 
-/** @internal Share one lazily allocated render-matrix buffer for a synchronous bounds traversal. */
-export function withSpriteBounds<T>(world: ReadableWorld, use: (read: SpriteBoundsReader) => T): T {
+/** @internal Share one lazily allocated render-matrix buffer across flat geometry. */
+export function withFlatEntityBounds<T>(world: ReadableWorld, use: (sprite: SpriteBoundsReader, ui: UiNodeBoundsReader) => T): T {
     const core = world as Partial<LayoutWorld>;
     return withBoundsScratch(16, read => {
         const readMatrix = (entity: Entity): Float32Array | null | undefined => {
@@ -240,13 +241,25 @@ export function withSpriteBounds<T>(world: ReadableWorld, use: (read: SpriteBoun
             const registry = core.getCppRegistry();
             if (!api?.transform_copyFlatRenderMatrix || !api._malloc || !api._free || !api.HEAPU8 || !registry) return undefined;
             const matrix = read(api, api.transform_copyFlatRenderMatrix, registry, entity);
-            if (matrix === undefined) throw new Error('Could not allocate sprite transform scratch.');
+            if (matrix === undefined) throw new Error('Could not allocate flat transform scratch.');
             return matrix;
         };
-        return use((entity, transform, sprite) => spriteWorldBox(world, entity, transform, sprite, readMatrix));
+        return use(
+            (entity, transform, sprite) => spriteWorldBox(world, entity, transform, sprite, readMatrix),
+            entity => core.getWasmModule && core.getCppRegistry ? uiLayoutBox(core as LayoutWorld, entity, readMatrix) : null,
+        );
     });
 }
 
+/** @internal Share render-matrix scratch among sprite bounds reads. */
+export function withSpriteBounds<T>(world: ReadableWorld, use: (read: SpriteBoundsReader) => T): T {
+    return withFlatEntityBounds(world, read => use(read));
+}
+
+/** @internal Share render-matrix scratch among UI bounds reads. */
+export function withUiNodeBounds<T>(world: LayoutWorld, use: (read: UiNodeBoundsReader) => T): T {
+    return withFlatEntityBounds(world, (_sprite, read) => use(read));
+}
 function spriteWorldBox(
     world: ReadableWorld, entity: Entity, t: TransformData, sprite: SpriteData,
     readMatrix: (entity: Entity) => Float32Array | null | undefined,
@@ -254,7 +267,9 @@ function spriteWorldBox(
     const parented = world.has(entity, Parent);
     if (parented) {
         const matrix = readMatrix(entity);
-        if (matrix !== undefined) return matrix && parentedSpriteBox(matrix, t, sprite);
+        if (matrix !== undefined) {
+            return matrix && flatMatrixBox(matrix, t, sprite.size.x, sprite.size.y, sprite.pivot?.x, sprite.pivot?.y);
+        }
     }
     const w = sprite.size.x * t.worldScale.x;
     const h = sprite.size.y * t.worldScale.y;
@@ -262,13 +277,12 @@ function spriteWorldBox(
     return positionedBox(t, rot, w, h, 0, w * (0.5 - (sprite.pivot?.x ?? 0.5)), h * (0.5 - (sprite.pivot?.y ?? 0.5)));
 }
 
-function parentedSpriteBox(m: Float32Array, t: TransformData, sprite: SpriteData): EntityBox {
+function flatMatrixBox(m: Float32Array, t: TransformData, width: number, height: number,
+                       pivotX = 0.5, pivotY = 0.5): EntityBox {
     const x = { x: m[0], y: m[1], z: m[2] };
     const y = { x: m[4], y: m[5], z: m[6] };
     const sx = v3.len(x), sy = v3.len(y);
-    const { x: width, y: height } = sprite.size;
-    const pivot = sprite.pivot;
-    const offsetX = width * (0.5 - (pivot?.x ?? 0.5)), offsetY = height * (0.5 - (pivot?.y ?? 0.5));
+    const offsetX = width * (0.5 - pivotX), offsetY = height * (0.5 - pivotY);
     return { cx: m[12] + x.x * offsetX + y.x * offsetY,
         cy: m[13] + x.y * offsetX + y.y * offsetY,
         cz: m[14] + x.z * offsetX + y.z * offsetY,
@@ -312,23 +326,35 @@ export type LayoutWorld = ReadableWorld & Pick<World, 'getCppRegistry' | 'getWas
  * @experimental
  */
 export function uiNodeWorldBox(world: LayoutWorld, entity: Entity): EntityBox | null {
+    return withUiNodeBounds(world, read => read(entity));
+}
+
+function uiLayoutBox(world: LayoutWorld, entity: Entity,
+                     readMatrix: (entity: Entity) => Float32Array | null | undefined): EntityBox | null {
     if (!world.valid(entity) || !world.has(entity, UINode) || !world.has(entity, Transform)) return null;
     const engine = worldEngineApi(world);
     const registry = world.getCppRegistry();
     if (!registry || !engine?.uiNode_computedWidth || !engine.uiNode_computedHeight) return null;
 
+    const width = engine.uiNode_computedWidth(registry, entity);
+    const height = engine.uiNode_computedHeight(registry, entity);
+    if (!(width > 0) || !(height > 0)) return null;
     const t = world.get(entity, Transform);
-    const w = engine.uiNode_computedWidth(registry, entity) * t.worldScale.x;
-    const h = engine.uiNode_computedHeight(registry, entity) * t.worldScale.y;
+    const parented = world.has(entity, Parent);
+    if (parented) {
+        const matrix = readMatrix(entity);
+        if (matrix !== undefined) return matrix && flatMatrixBox(matrix, t, width, height);
+    }
+    const w = Math.abs(width * t.worldScale.x), h = Math.abs(height * t.worldScale.y);
     if (!(w > 0) || !(h > 0)) return null;
     return {
         cx: t.worldPosition.x,
         cy: t.worldPosition.y,
         cz: t.worldPosition.z ?? 0,
-        hw: Math.abs(w) / 2,
-        hh: Math.abs(h) / 2,
+        hw: w / 2,
+        hh: h / 2,
         hd: 0,
-        rot: worldRot(t),
+        rot: parented ? worldRot(t) : flatWorldRot(t),
     };
 }
 

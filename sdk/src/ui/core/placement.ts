@@ -26,7 +26,7 @@
  */
 import type { Entity } from '../../types';
 import { Parent, Children } from '../../ecs/component';
-import { uiNodeWorldBox } from '../../ecs/entityBox';
+import { withUiNodeBounds } from '../../ecs/entityBox';
 import type { World } from '../../ecs/world';
 import { DimensionUnit, type Dimension } from './dimension';
 import { UINode, UIPositionType, UIDisplay, type UINodeData } from './ui-node';
@@ -150,8 +150,7 @@ export function uiPlacementOf(world: World, entity: Entity): UIPlacement | null 
 export function moveUINodeBy(world: World, entity: Entity, dx: number, dy: number): Partial<UIInsetFields> | null {
     if (uiPlacementOf(world, entity) !== 'absolute') return null;
     const parent = parentOf(world, entity)!;
-    const box = uiNodeWorldBox(world, entity);
-    const parentBox = uiNodeWorldBox(world, parent);
+    const [box, parentBox] = withUiNodeBounds(world, read => [read(entity), read(parent)]);
     if (!box || !parentBox) return null;
     const node = world.get(entity, UINode) as UINodeData;
     const patch = uiAbsoluteMove(node, box, parentBox, dx, dy);
@@ -172,11 +171,13 @@ export function moveUINodeToward(world: World, entity: Entity, point: { x: numbe
     const parent = parentOf(world, entity)!;
     const children = (world.tryGet(parent, Children) as { entities?: Entity[] } | null)?.entities ?? [];
     const flow: { id: Entity; box: UIRect }[] = [];
-    for (const id of children) {
-        if (id === entity || uiPlacementOf(world, id) !== 'flow') continue;
-        const box = uiNodeWorldBox(world, id);
-        if (box) flow.push({ id, box });
-    }
+    withUiNodeBounds(world, read => {
+        for (const id of children) {
+            if (id === entity || uiPlacementOf(world, id) !== 'flow') continue;
+            const box = read(id);
+            if (box) flow.push({ id, box });
+        }
+    });
     const direction = world.has(parent, FlexContainer)
         ? (world.get(parent, FlexContainer) as { direction: number }).direction
         : FlexDirection.Column;

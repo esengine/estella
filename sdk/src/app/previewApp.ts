@@ -50,7 +50,7 @@ import type { Entity } from '../types';
 import { Transform, MeshRenderer, ShapeRenderer, Sprite } from '../ecs/component';
 import { worldEngineApi } from '../ecs/bridge/engineApi';
 import { UINode } from '../ui/core/ui-node';
-import { extendEntityBoxBounds, extendEntityBoxBoundsInFrame, shapeWorldBox, uiNodeWorldBox, withMeshWorldBoxes, withSpriteBounds, type EntityBox, type EntityBoxBounds } from '../ecs/entityBox';
+import { extendEntityBoxBounds, extendEntityBoxBoundsInFrame, shapeWorldBox, withFlatEntityBounds, withMeshWorldBoxes, type EntityBox, type EntityBoxBounds } from '../ecs/entityBox';
 import { ortho, invertViewOrbit, multiply } from '../math/mat4';
 import { drawPreview, previewCore, DEFAULT_PREVIEW_ORBIT, type PreviewOrbit } from '../render/assetPreview';
 
@@ -145,7 +145,7 @@ export function framePreview(app: App, entities: readonly Entity[], w: number, h
     const aspect = w / h;
     const engine = worldEngineApi(world);
     const registry = world.getCppRegistry();
-    const { screenBounds, boxes, hasMesh } = withMeshWorldBoxes(world, readMesh => withSpriteBounds(world, readSprite => {
+    const { screenBounds, boxes, hasMesh } = withMeshWorldBoxes(world, readMesh => withFlatEntityBounds(world, (readSprite, readUi) => {
         let screenBounds: EntityBoxBounds | null = null;
         const boxes: EntityBox[] = [];
         let hasMesh = false;
@@ -160,7 +160,7 @@ export function framePreview(app: App, entities: readonly Entity[], w: number, h
             if (world.has(e, UINode)) {
                 // Detached UI can retain its old layout size even when its subtree stops drawing.
                 if (registry && engine?.getUINodeHiddenInTree?.(registry, e)) continue;
-                const box = uiNodeWorldBox(world, e);
+                const box = readUi(e);
                 if (box) includeInDrawDomain(e, box);
                 continue;
             }

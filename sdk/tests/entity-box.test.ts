@@ -360,6 +360,53 @@ it.skipIf(!HAS_WASM)('uses the visible draw for selection bounds, handle offset 
 });
 
 describe('an entity world box', () => {
+    it.skipIf(!HAS_WASM).each([3, -3])('uses the drawn corners of a tilted sheared Canvas at X scale %s', async scale => {
+        const core = await loadWasmModule();
+        const app = App.new();
+        const registry = new core.Registry();
+        app.connectCpp(registry, core, { ownedRegistry: true });
+        const world = app.world;
+        try {
+            const anchor = world.spawn(), canvas = world.spawn(), decoration = world.spawn();
+            world.insert(anchor, Transform, {
+                position: { x: 4, y: 2, z: -20 },
+                rotation: turn('y', Math.PI / 3),
+                scale: { x: scale, y: 1, z: 2 },
+            });
+            world.insert(canvas, Transform, { rotation: turn('z', Math.PI / 4) });
+            world.insert(canvas, Canvas);
+            world.insert(canvas, UINode, { width: px(20), height: px(10) });
+            world.setParent(canvas, anchor);
+            world.insert(decoration, Transform);
+            world.insert(decoration, Sprite, { size: { x: 4, y: 4 } });
+            world.setParent(decoration, canvas);
+            core.uiLayout_update(registry, -10, -5, 10, 5, true);
+            world.ensureTransformsComposed();
+
+            const box = uiNodeWorldBox(world, canvas);
+            expect(box).not.toBeNull();
+            const corners = entityBoxCorners(box!);
+            for (let i = 0; i < 4; i++) {
+                const x = i & 1 ? 10 : -10, y = i & 2 ? 5 : -5;
+                const scaledX = scale * (x - y) * Math.SQRT1_2;
+                expect(corners[i].x).toBeCloseTo(4 + scaledX / 2);
+                expect(corners[i].y).toBeCloseTo(2 + (x + y) * Math.SQRT1_2);
+                expect(corners[i].z).toBeCloseTo(-20 - scaledX * Math.sqrt(3) / 2);
+            }
+            const malloc = vi.spyOn(core, '_malloc'), free = vi.spyOn(core, '_free');
+            try {
+                const framing = framePreview(app, [canvas, decoration], 300, 200);
+                expect(framing?.screen).toBeNull();
+                expect(framing?.world[12]).toBeCloseTo(-4 * framing!.world[0]);
+                expect(malloc.mock.calls).toEqual([[64]]);
+                expect(free.mock.calls).toEqual([[malloc.mock.results[0].value]]);
+            } finally { malloc.mockRestore(); free.mockRestore(); }
+            world.update(anchor, Transform, data => { data.scale.x = 0; });
+            world.ensureTransformsComposed();
+            expect(uiNodeWorldBox(world, canvas)).toBeNull();
+        } finally { app.quit({ keepRenderer: true }); }
+    });
+
     it.skipIf(!HAS_WASM)('uses the drawn corners and hit area of a sheared child sprite', async () => {
         const core = await loadWasmModule();
         const app = App.new();
