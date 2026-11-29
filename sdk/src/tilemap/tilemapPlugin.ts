@@ -31,13 +31,23 @@ import { playModeOnly } from '../ecs/env';
 import { log } from '../util/logger';
 import type { Entity } from '../types';
 import type { World } from '../ecs/world';
-import { TilemapOrientation, usesStagger } from './tileGeometry';
+import { TilemapOrientation, usesStagger, type TileGridLayout } from './tileGeometry';
 import { readPixelsPerUnit } from '../physics/pixelsPerUnit';
 
 
+type LayerGridLayout = Required<TileGridLayout>;
+
+function readLayerGridLayout(layer: TilemapLayerData, previous?: LayerGridLayout): LayerGridLayout {
+    const orientation = layer.orientation ?? 0, hexSideLength = layer.hexSideLength ?? 0;
+    const staggerAxisX = layer.staggerAxis === 1, staggerIndexEven = layer.staggerIndex === 1;
+    if (previous && previous.orientation === orientation && previous.hexSideLength === hexSideLength
+        && previous.staggerAxisX === staggerAxisX && previous.staggerIndexEven === staggerIndexEven) return previous;
+    return { orientation, hexSideLength, staggerAxisX, staggerIndexEven };
+}
+
 interface CollisionInputs {
     outline: boolean;
-    gridKey: string;
+    layout: LayerGridLayout;
     originX: number;
     originY: number;
     generation: number | undefined;
@@ -74,7 +84,7 @@ export class TilemapRuntime {
     /** Last applied dimensions, compared separately so fractional sizes cannot alias. */
     private appliedCellSize_ = new Map<number, { x: number; y: number }>();
     /** Last applied layout and the native grid that received it. */
-    private appliedGrid_ = new Map<number, { key: string; generation: number | undefined }>();
+    private appliedGrid_ = new Map<number, { layout: LayerGridLayout; generation: number | undefined }>();
     private animatedLayers_ = new Set<number>();
     private stopTrackingDespawn_: (() => void) | null = null;
     private stopTrackingLayerRemoval_: (() => void) | null = null;
@@ -348,19 +358,15 @@ export class TilemapRuntime {
                     // both read the stagger axis/index; orthogonal/isometric ignore them.
                     // Same worldToTile/renderer path the imported .tmj layers use, so a
                     // painted iso/hex map places tiles exactly like an imported one.
-                    const gridKey = `${layerData.orientation ?? 0}|${layerData.hexSideLength ?? 0}`
-                        + `|${layerData.staggerAxis ?? 0}|${layerData.staggerIndex ?? 0}`;
                     const generation = TilemapAPI.getGeneration(entity);
                     const grid = appliedGrid.get(entity);
+                    const layout = readLayerGridLayout(layerData, grid?.layout);
                     const newGrid = generation !== undefined && grid?.generation !== generation;
-                    if (generation !== 0 && (reinit || newGrid || grid?.key !== gridKey)) {
+                    if (generation !== 0 && (reinit || newGrid || grid?.layout !== layout)) {
                         if (reinit || newGrid) TilemapAPI.setOriginEntity(entity, entity);
-                        TilemapAPI.setGridType(entity, layerData.orientation ?? 0);
-                        TilemapAPI.setHexParams(
-                            entity, layerData.hexSideLength ?? 0,
-                            (layerData.staggerAxis ?? 0) === 1, (layerData.staggerIndex ?? 0) === 1,
-                        );
-                        appliedGrid.set(entity, { key: gridKey, generation });
+                        TilemapAPI.setGridType(entity, layout.orientation);
+                        TilemapAPI.setHexParams(entity, layout.hexSideLength, layout.staggerAxisX, layout.staggerIndexEven);
+                        appliedGrid.set(entity, { layout, generation });
                     }
 
                     if (!hasTileset) {
@@ -427,7 +433,7 @@ export class TilemapRuntime {
                         }
                     }
 
-                    this.syncLayerCollision_(world, entity, layerData, pixelsPerUnit, playMode, generation);
+                    this.syncLayerCollision_(world, entity, layerData, pixelsPerUnit, playMode, generation, layout);
                 }
 
                 const tilemapEntities = world.getEntitiesWithComponents(
@@ -509,8 +515,11 @@ export class TilemapRuntime {
                             appliedCellSize.set(child, { x: cached.tileWidth, y: cached.tileHeight });
                             if (cached.collisionTileIds?.length) nativeCollisionIds.set(child, cached.collisionTileIds);
                             if (cached.tileShapes?.size) nativeTileShapes.set(child, cached.tileShapes);
-                            this.syncLayerCollision_(world, child, world.get(child, TilemapLayer), pixelsPerUnit, playMode,
-                                playMode ? TilemapAPI.getGeneration(child) : undefined);
+                            const layerData = world.get(child, TilemapLayer);
+                            const layerLayout = readLayerGridLayout(layerData);
+                            const generation = TilemapAPI.getGeneration(child);
+                            appliedGrid.set(child, { layout: layerLayout, generation });
+                            this.syncLayerCollision_(world, child, layerData, pixelsPerUnit, playMode, generation, layerLayout);
                         }
 
                         // Tile (GID) objects — a positioned tile rendered as a Sprite,
@@ -658,10 +667,10 @@ export class TilemapRuntime {
     }
 
     private syncLayerCollision_(world: World, entity: Entity, layer: TilemapLayerData, ppu: number, playMode: boolean,
-                                generation: number | undefined): void {
+                                generation: number | undefined, layout: LayerGridLayout): void {
         if (!playMode || !this.toolkit_) return;
         const ids = this.nativeCollisionIds_.get(entity), shapes = this.nativeTileShapes_.get(entity);
-        const outline = this.collisionOutlines_.has(entity) && (layer.orientation ?? 0) === TilemapOrientation.Orthogonal;
+        const outline = this.collisionOutlines_.has(entity) && layout.orientation === TilemapOrientation.Orthogonal;
         const hasBoxes = !!ids?.length, hasShapes = !!shapes?.size;
         const current = this.collisionEntities_.get(entity);
         if (!hasBoxes && !hasShapes) {
@@ -671,11 +680,10 @@ export class TilemapRuntime {
         const tiles = this.toolkit_;
         if (!tiles) return;
         const revision = tiles.getEditRevision(entity);
-        const gridKey = `${layer.orientation ?? 0}|${layer.hexSideLength ?? 0}|${layer.staggerAxis ?? 0}|${layer.staggerIndex ?? 0}`;
         const originX = layer.originOffset?.x ?? 0, originY = layer.originOffset?.y ?? 0;
         const previous = this.collisionInputs_.get(entity);
         const rebuild = !previous || previous.generation !== generation || previous.outline !== outline
-            || previous.gridKey !== gridKey || previous.width !== layer.cellSize.x || previous.height !== layer.cellSize.y
+            || previous.layout !== layout || previous.width !== layer.cellSize.x || previous.height !== layer.cellSize.y
             || previous.pixelsPerUnit !== ppu || previous.ids !== ids || previous.shapes !== shapes;
         const sameContent = previous && generation !== undefined && revision !== undefined
             && previous.generation === generation && previous.revision === revision;
@@ -710,8 +718,6 @@ export class TilemapRuntime {
         }
         if (rebuild) this.clearLayerCollision_(world, entity);
         else if (moved) this.translateLayerColliders_(world, current, originX - previous.originX, originY - previous.originY);
-        const layout = { orientation: layer.orientation ?? 0, hexSideLength: layer.hexSideLength ?? 0,
-            staggerAxisX: layer.staggerAxis === 1, staggerIndexEven: layer.staggerIndex === 1 };
         const groups = this.collisionChunks_.get(entity) ?? new Map<string, { chunk: DecodedChunk; colliders: Map<string, Entity> }>();
         const all = this.collisionEntities_.get(entity) ?? new Set<Entity>();
         const remove = (collider: Entity) => { all.delete(collider); if (world.valid(collider)) world.despawn(collider); };
@@ -753,7 +759,7 @@ export class TilemapRuntime {
         }
         this.collisionChunks_.set(entity, groups);
         this.collisionEntities_.set(entity, all);
-        this.collisionInputs_.set(entity, { outline, generation, revision, gridKey, originX, originY,
+        this.collisionInputs_.set(entity, { outline, generation, revision, layout, originX, originY,
             width: layer.cellSize.x, height: layer.cellSize.y, pixelsPerUnit: ppu, ids, shapes, native });
     }
 

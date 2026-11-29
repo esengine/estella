@@ -88,6 +88,30 @@ describe.skipIf(!HAS_WASM)('projected tile collision ownership', () => {
         expectGrid({ ...grid, tileWidth: 20, orientation: 1 });
     });
 
+    it('shares live hex layout edits between picking and collision and keeps unchanged bodies', async () => {
+        const { app, world, tiles, runtime } = scene(), layer = world.spawn();
+        world.insert(layer, Transform);
+        world.insert(layer, TilemapLayer, { cellSize: { x: 16, y: 24 }, orientation: 3 });
+        runtime.setLayerTilesets(layer, ['builtin:collision']);
+        tiles.initInfiniteLayer(layer, 16, 24);
+        tiles.setTile(layer, 3, 2, 1);
+        await app.tick(1 / 60);
+        const [old] = generated(app, layer);
+
+        world.update(layer, TilemapLayer, data => { data.hexSideLength = 8; data.staggerAxis = 1; data.staggerIndex = 1; });
+        const setHex = vi.spyOn(tiles, 'setHexParams');
+        await app.tick(1 / 60);
+        const center = tileCellCenter({ orientation: 3, tileWidth: 16, tileHeight: 24,
+            hexSideLength: 8, staggerAxisX: true, staggerIndexEven: true }, 3, 2);
+        const [replacement] = generated(app, layer);
+        expect(world.valid(old)).toBe(false);
+        expect(world.get(replacement, Transform).position).toMatchObject(center);
+        expect(tiles.worldToTile(layer, center.x, center.y, 0, 0)).toEqual({ x: 3, y: 2 });
+        await app.stepFrames(3, 1 / 60);
+        expect(generated(app, layer)).toEqual([replacement]);
+        expect(setHex.mock.calls).toEqual([[layer, 8, true, true]]);
+    });
+
     it.each([0, 1, 2, 3])('updates layout %s and shifts origin without replacing stable colliders', async orientation => {
         const { app, world, tiles, runtime } = scene(), layer = world.spawn();
         world.insert(layer, Transform); world.insert(layer, TilemapLayer, { cellSize: { x: 16, y: 24 }, orientation, hexSideLength: 6 });
