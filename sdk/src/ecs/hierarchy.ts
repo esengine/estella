@@ -46,7 +46,12 @@ export function orderEntityRowsByChildren<Id extends number, T extends { id: Id;
         next.set(parent, index + 1);
         const sibling = siblings[index];
         if (sibling === undefined || sibling === id) continue;
-        byId ??= new Map(rows.map(row => [row.id, row]));
+        if (!byId) {
+            byId = new Map();
+            for (const row of rows) {
+                if (row.parent !== null && childrenOf.has(row.parent)) byId.set(row.id, row);
+            }
+        }
         rows[i] = byId.get(sibling) ?? rows[i];
     }
 }

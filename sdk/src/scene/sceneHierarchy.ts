@@ -9,24 +9,36 @@ import type { SceneEntityData } from './scene';
 
 /** Apply saved sibling orders in place, preserving unrelated row slots and authoritative parent links. */
 export function orderSceneSiblings(rows: SceneEntityData[]): void {
-    const order = new Map<number, readonly number[]>();
-    for (const row of rows) if (row.children?.length) order.set(row.id, row.children);
-    if (order.size === 0) return;
+    const groups = new Map<number, { children: readonly number[]; matched: number; members: number[] | null }>();
+    for (const row of rows) {
+        if (row.children?.length) groups.set(row.id, { children: row.children, matched: 0, members: null });
+    }
+    if (groups.size === 0) return;
 
-    const members = new Map<number, number[]>();
     for (const { id, parent } of rows) {
-        if (parent == null || !order.has(parent)) continue;
-        const siblings = members.get(parent);
-        if (siblings) siblings.push(id);
-        else members.set(parent, [id]);
+        if (parent == null) continue;
+        const group = groups.get(parent);
+        if (!group) continue;
+        if (group.members) {
+            group.members.push(id);
+        } else if (group.matched < group.children.length) {
+            if (group.children[group.matched] === id) {
+                group.matched++;
+            } else {
+                // Materialize the already-matched prefix only if this group needs repair.
+                group.members = group.children.slice(0, group.matched);
+                group.members.push(id);
+            }
+        }
     }
-    for (const [parent, children] of order) {
-        const siblings = members.get(parent);
-        const ordered = siblings && orderChildren(siblings, children);
-        if (ordered && ordered !== siblings) order.set(parent, ordered);
-        else order.delete(parent);
+
+    let order: Map<number, readonly number[]> | undefined;
+    for (const [parent, { children, members }] of groups) {
+        if (!members) continue;
+        const ordered = orderChildren(members, children);
+        if (ordered !== members) (order ??= new Map()).set(parent, ordered);
     }
-    orderEntityRowsByChildren(rows, order);
+    if (order) orderEntityRowsByChildren(rows, order);
 }
 
 /** Walk through unowned joints to the first scene-owned ancestor. */
