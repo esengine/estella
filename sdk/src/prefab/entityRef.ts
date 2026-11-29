@@ -59,8 +59,9 @@ export function instanceRef(value: unknown, ids: ReadonlyMap<PrefabEntityId, num
 export function remapComponentEntityRefs(
     components: ComponentData[],
     idMapping: Map<PrefabEntityId, number>,
+    entityFieldsOf?: PrefabEntityFields,
 ): void {
-    remapPrefabReferences(components, idMapping);
+    remapPrefabReferences(components, idMapping, entityFieldsOf);
 }
 
 export function remapPrefabReferences(components: ComponentData[], idMapping: Map<PrefabEntityId, number>, fieldsOf?: PrefabEntityFields): void {

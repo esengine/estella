@@ -4079,6 +4079,7 @@ world: World
 
 ## DiffOptions — interface @experimental
 ```
+entityFieldsOf: PrefabEntityFields | undefined
 floatEpsilon: number | undefined
 ignoreEntityNames: readonly string[] | undefined
 ignoreMetadataKeys: readonly string[] | undefined
@@ -16785,7 +16786,7 @@ AnimationPlugin
 
 ## applyDeltaToSource — function @experimental
 ```
-(source: PrefabData, delta: SourceDelta, loadPrefab?: SyncPrefabResolver): PrefabData
+(source: PrefabData, delta: SourceDelta, loadPrefab?: SyncPrefabResolver, entityFieldsOf?: PrefabEntityFields): PrefabData
 ```
 
 ## applyOverrides — function @experimental
@@ -17035,7 +17036,7 @@ BreakablePlugin
 
 ## buildVariant — function @experimental
 ```
-(base: PrefabData, baseRef: string, name: string, delta: { overrides: readonly PrefabOverride[]; added: readonly AddedEntity[]; }, loadPrefab?: SyncPrefabResolver): PrefabData
+(base: PrefabData, baseRef: string, name: string, delta: { overrides: readonly PrefabOverride[]; added: readonly AddedEntity[]; }, loadPrefab?: SyncPrefabResolver, entityFieldsOf?: PrefabEntityFields): PrefabData
 ```
 
 ## buildWaterfall — function @experimental
@@ -17275,12 +17276,12 @@ BreakablePlugin
 
 ## collapseEntry — function @experimental
 ```
-(prefab: PrefabData, prefabRef: string, expanded: readonly ProcessedEntity[], rootId: number, sceneParent: number | null, loadPrefab?: SyncPrefabResolver): PrefabInstanceEntry
+(prefab: PrefabData, prefabRef: string, expanded: readonly ProcessedEntity[], rootId: number, sceneParent: number | null, loadPrefab?: SyncPrefabResolver, entityFieldsOf?: PrefabEntityFields): PrefabInstanceEntry
 ```
 
 ## collapseInstance — function @experimental
 ```
-(prefab: PrefabData, prefabRef: string, expanded: readonly ProcessedEntity[], loadPrefab?: SyncPrefabResolver): PrefabInstanceDelta
+(prefab: PrefabData, prefabRef: string, expanded: readonly ProcessedEntity[], loadPrefab?: SyncPrefabResolver, entityFieldsOf?: PrefabEntityFields): PrefabInstanceDelta
 ```
 
 ## collectCustomEvents — function @experimental
@@ -17290,7 +17291,7 @@ BreakablePlugin
 
 ## collectExternalEntityRefs — function @experimental
 ```
-(entities: readonly ExtractEntity[]): ExternalEntityRef[]
+(entities: readonly ExtractEntity[], entityFieldsOf?: PrefabEntityFields): ExternalEntityRef[]
 ```
 
 ## collectGarbage — function @experimental
@@ -17530,7 +17531,7 @@ Plugin
 
 ## createScenePrefabIdAllocator — function @experimental
 ```
-(scene: SceneData, entityFieldsOf?: (type: string) => readonly string[]): () => number
+(scene: SceneData, entityFieldsOf?: PrefabEntityFields): () => number
 ```
 
 ## createScrollView — function @experimental
@@ -18110,17 +18111,17 @@ EventBindingPlugin
 
 ## expandEntry — function @experimental
 ```
-(prefab: PrefabData, entry: PrefabInstanceEntry, allocateId: () => number, loadPrefab?: SyncPrefabResolver, deferred?: DeferredRecord[]): { entities: ProcessedEntity[]; rootId: number; unresolved: PrefabOverride[]; }
+(prefab: PrefabData, entry: PrefabInstanceEntry, allocateId: () => number, loadPrefab?: SyncPrefabResolver, deferred?: DeferredRecord[], entityFieldsOf?: PrefabEntityFields): { entities: ProcessedEntity[]; rootId: number; unresolved: PrefabOverride[]; }
 ```
 
 ## expandInstance — function @experimental
 ```
-(prefab: PrefabData, delta: PrefabInstanceDelta, allocateId: () => number, loadPrefab?: SyncPrefabResolver, deferred?: DeferredRecord[]): { entities: ProcessedEntity[]; rootId: number; unresolved: PrefabOverride[]; }
+(prefab: PrefabData, delta: PrefabInstanceDelta, allocateId: () => number, loadPrefab?: SyncPrefabResolver, deferred?: DeferredRecord[], entityFieldsOf?: PrefabEntityFields): { entities: ProcessedEntity[]; rootId: number; unresolved: PrefabOverride[]; }
 ```
 
 ## expandScenePrefabSources — function @experimental
 ```
-(scene: SceneData, readSource: (ref: string) => Promise<PrefabSource>, options?: { expandVirtual?: boolean; }): Promise<SceneData>
+(scene: SceneData, readSource: (ref: string) => Promise<PrefabSource>, options?: ScenePrefabExpansionOptions): Promise<SceneData>
 ```
 
 ## exploredFromString — function @experimental
@@ -18150,7 +18151,7 @@ EventBindingPlugin
 
 ## extractPrefab — function @experimental
 ```
-(entities: readonly ExtractEntity[], rootId: number, name: string, makeId?: (sourceId: number) => PrefabEntityId): PrefabData
+(entities: readonly ExtractEntity[], rootId: number, name: string, makeId?: (sourceId: number) => PrefabEntityId, entityFieldsOf?: PrefabEntityFields): PrefabData
 ```
 
 ## extractSubgraph — function @beta
@@ -18255,7 +18256,7 @@ EventBindingPlugin
 
 ## flattenPrefab — function @experimental
 ```
-(prefab: PrefabData, overrides: PrefabOverride[], ctx: FlattenContext): FlattenResult
+(prefab: PrefabData, overrides: PrefabOverride[], ctx: FlattenContext, entityFieldsOf?: PrefabEntityFields): FlattenResult
 ```
 
 ## flattenSubgraphs — function @beta
@@ -19700,7 +19701,7 @@ PrefabsPlugin
 
 ## preparePrefabEntryCollapse — function @experimental
 ```
-(source: PrefabSource): (prefabRef: string, expanded: readonly ProcessedEntity[], rootId: number, sceneParent: number | null) => PrefabInstanceEntry
+(source: PrefabSource, entityFieldsOf?: PrefabEntityFields): (prefabRef: string, expanded: readonly ProcessedEntity[], rootId: number, sceneParent: number | null) => PrefabInstanceEntry
 ```
 
 ## presentedCameraView — const @beta
@@ -19980,7 +19981,7 @@ PrefabsPlugin
 
 ## remapComponentEntityRefs — function @experimental
 ```
-(components: ComponentData[], idMapping: Map<PrefabEntityId, number>): void
+(components: ComponentData[], idMapping: Map<PrefabEntityId, number>, entityFieldsOf?: PrefabEntityFields): void
 ```
 
 ## remapEntityFields — function @experimental
@@ -21230,7 +21231,7 @@ UIVisibilityPlugin
 
 ## validateScene — function @experimental
 ```
-(scene: SceneData): DocumentDiagnostic[]
+(scene: SceneData, externalRefs?: Pick<ReadonlySet<number>, "has">): DocumentDiagnostic[]
 ```
 
 ## validateSubgraph — function @beta

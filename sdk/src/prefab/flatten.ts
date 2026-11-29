@@ -28,8 +28,9 @@ export function flattenPrefab(
     prefab: PrefabData,
     overrides: PrefabOverride[],
     ctx: FlattenContext,
+    entityFieldsOf?: PrefabEntityFields,
 ): FlattenResult {
-    const plan = preparePrefabBindings(prefab, overrides, ctx);
+    const plan = preparePrefabBindings(prefab, overrides, ctx, undefined, entityFieldsOf);
     plan.applyEdits(plan.entities);
     plan.applyChildOrders(plan.entities);
     return { entities: plan.entities, rootId: plan.rootId, unresolved: plan.unresolved };
@@ -260,7 +261,7 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
                 const rootAddress = nested.entities.find(e => e.id === nested.rootId)!.prefabEntityId;
                 // The enclosing scene may still be allocating a sibling or an added member.
                 ctx.finishDeferred.push(() => records.push({ id: nested.rootId, prefab: nestedPath,
-                    ...slotBindings(nestedOverrides, origins, prefix, rootAddress, nestedPrefab, nested.addresses) }));
+                    ...slotBindings(nestedOverrides, origins, prefix, rootAddress, nestedPrefab, nested.addresses, ctx.entityFieldsOf) }));
             }
 
             // Namespace the nested subtree's stable ids by this slot so two
@@ -346,7 +347,7 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
 
 /** A virtual slot reopens as its own prefab. Keep its local addresses and capture any enclosing targets by source id. */
 function slotBindings(overrides: PrefabOverride[], origins: ReadonlyMap<PrefabOverride, ReferenceScope>, prefix: string,
-    root: PrefabEntityId, prefab: PrefabData, addresses: ReadonlyMap<PrefabEntityId, number>) {
+    root: PrefabEntityId, prefab: PrefabData, addresses: ReadonlyMap<PrefabEntityId, number>, entityFieldsOf?: PrefabEntityFields) {
     let authoredIds: Set<PrefabEntityId> | undefined;
     return deferredBindings(overrides, (patch, value) => {
         const owner = origins.get(patch);
@@ -363,7 +364,7 @@ function slotBindings(overrides: PrefabOverride[], origins: ReadonlyMap<PrefabOv
         if (address + PREFAB_ADDRESS_SEP === prefix) return root;
         if (address.startsWith(prefix)) return address.slice(prefix.length);
         return owner.ids.get(ref) ?? (patch.type === 'children_order' ? undefined : ref);
-    });
+    }, entityFieldsOf);
 }
 
 /**

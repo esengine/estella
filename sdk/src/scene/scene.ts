@@ -15,6 +15,7 @@ import { upgradeEntityComponents } from './legacyComponents';
 import { isPrefabEntry, visitSceneEntryEntityReferences, type SceneEntry } from './sceneEntry';
 import { isSceneEntityId, requireSupportedSceneDocument, requireUnambiguousSceneHierarchy, sceneLoadError, SCENE_FORMAT_VERSION } from './sceneFormat';
 import { canDefer, createPrefabRootProjector, cutToRoot, deferredBindings, isDeferredInstance, rootOverrides, type DeferredRecord, VARIANT_KEY } from '../prefab/deferred';
+import { registeredPrefabEntityFields, type PrefabEntityFields } from '../prefab/entityRef';
 import { expandVirtualRequested, registerDeferredInstances } from './deferredInstances';
 import { validateScene } from './validateScene';
 import { runSceneLoad, SceneLoadAttempt, scenePhaseRunner } from './sceneLoadAttempt';
@@ -385,6 +386,12 @@ const toSceneEntityData = (e: ProcessedEntity): SceneEntityData => ({
     visible: e.visible,
 });
 
+interface ScenePrefabExpansionOptions {
+    expandVirtual?: boolean;
+    /** Reference fields for tools that read component declarations without running project scripts. */
+    entityFieldsOf?: PrefabEntityFields;
+}
+
 /**
  * Expand every prefab-instance entry in a scene into ordinary entity records,
  * leaving non-prefab entities untouched. Each instance is flattened via
@@ -396,7 +403,7 @@ const toSceneEntityData = (e: ProcessedEntity): SceneEntityData => ({
 export function expandScenePrefabs(
     scene: SceneData,
     loadPrefab: PrefabAssetResolver,
-    options?: { expandVirtual?: boolean },
+    options?: ScenePrefabExpansionOptions,
 ): Promise<SceneData> {
     return expandScenePrefabSources(scene, createPrefabSourceLoader(loadPrefab), options);
 }
@@ -404,7 +411,7 @@ export function expandScenePrefabs(
 /** Allocate scene IDs for prefab members without taking IDs already named by the document. @experimental */
 export function createScenePrefabIdAllocator(
     scene: SceneData,
-    entityFieldsOf: (type: string) => readonly string[] = type => getComponent(type)?.entityFields ?? [],
+    entityFieldsOf = registeredPrefabEntityFields,
 ): () => number {
     let nextId = 0;
     for (const entry of scene.entities) nextId = Math.max(nextId, entry.id);
@@ -428,7 +435,7 @@ export function createScenePrefabIdAllocator(
 export function expandScenePrefabSources(
     scene: SceneData,
     readSource: (ref: string) => Promise<PrefabSource>,
-    options?: { expandVirtual?: boolean },
+    options?: ScenePrefabExpansionOptions,
 ): Promise<SceneData> {
     return expandPrefabSources(scene, readSource, options);
 }
@@ -436,15 +443,16 @@ export function expandScenePrefabSources(
 async function expandPrefabSources(
     scene: SceneData,
     readSource: (ref: string) => Promise<PrefabSource>,
-    options?: { expandVirtual?: boolean },
+    options?: ScenePrefabExpansionOptions,
     assertCurrent?: () => void,
 ): Promise<SceneData> {
     requireSupportedSceneDocument(scene);
     requireUnambiguousSceneHierarchy(scene);
     const expandVirtual = options?.expandVirtual ?? expandVirtualRequested();
+    const entityFieldsOf = options?.entityFieldsOf;
     const entries = scene.entities as SceneEntry[];
     if (!entries.some(isPrefabEntry)) return { ...scene, entities: scene.entities.slice() };
-    const allocateId = createScenePrefabIdAllocator(scene);
+    const allocateId = createScenePrefabIdAllocator(scene, entityFieldsOf);
 
     const out: SceneEntityData[] = [];
     const deferred: DeferredRecord[] = [];
@@ -473,10 +481,10 @@ async function expandPrefabSources(
         const stub = virtual ? projectRoot(prefab) : null;
         const { entities: expanded, unresolved: unresolvedAll } = expandEntry(
             stub ?? prefab, stub ? { ...entry, overrides: rootOverrides(prefab, entry.overrides) } : entry, allocateId,
-            loadDependency, expandVirtual || virtual ? undefined : deferred);
+            loadDependency, expandVirtual || virtual ? undefined : deferred, entityFieldsOf);
         const entities = virtual && !stub ? cutToRoot(expanded, entry.id) : expanded;
         const unresolved = virtual ? [] : unresolvedAll;
-        if (virtual) deferred.push({ id: entry.id, prefab: entry.prefab, ...deferredBindings(entry.overrides) });
+        if (virtual) deferred.push({ id: entry.id, prefab: entry.prefab, ...deferredBindings(entry.overrides, undefined, entityFieldsOf) });
         if (unresolved.length > 0) {
             const targets = [...new Set(unresolved.map((o) => o.prefabEntityId))].join(', ');
             log.warn('scene', `Prefab instance "${entry.prefab}" (entity ${entry.id}) overrides `

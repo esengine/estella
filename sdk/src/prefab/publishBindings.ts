@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { INVALID_ENTITY } from '../types';
 import { baselineRefIds, type DiffBaselineEntity } from './diff';
-import { mapComponentRefs, mapOverrideRefs } from './entityRef';
+import { mapComponentRefs, mapOverrideRefs, type PrefabEntityFields } from './entityRef';
 import type { SourceDelta } from './sceneInstance';
 import type { PrefabOverride } from './types';
 import { isPrefabChildOrder, PREFAB_ADDRESS_SEP } from './types';
@@ -18,7 +18,7 @@ export function isSceneTarget(value: unknown): value is number {
 export function sharedPrefabEdits(delta: AssetEdits, readBaseline: () => {
     entities: readonly DiffBaselineEntity[];
     addresses?: ReadonlyMap<string, number>;
-}): AssetEdits {
+}, entityFieldsOf?: PrefabEntityFields): AssetEdits {
     // An asset's entity table can attach children only to its own authored ids.
     // A scene attachment below a mounted member, and its subtree, stay on the instance.
     const local = new Set<string>();
@@ -67,7 +67,7 @@ export function sharedPrefabEdits(delta: AssetEdits, readBaseline: () => {
             if (patch.type === 'property' && index === undefined) return INVALID_ENTITY;
             const value = sourceField(patch.prefabEntityId, patch.componentData?.type ?? patch.componentType!, field);
             return stableRef(index === undefined ? value : Array.isArray(value) ? value[index] : undefined);
-        });
+        }, entityFieldsOf);
         if (privateBinding && patch.type === 'property') {
             if (!Array.isArray(patch.value) || patch.value.every(privateTarget)) continue;
             const base = sourceField(patch.prefabEntityId, patch.componentType!, patch.propertyName!);
@@ -80,7 +80,7 @@ export function sharedPrefabEdits(delta: AssetEdits, readBaseline: () => {
         ...entity,
         components: entity.components.map(source => {
             const comp = { ...source, data: { ...source.data } };
-            mapComponentRefs(comp, v => typeof v === 'number' || privateTarget(v) ? INVALID_ENTITY : v);
+            mapComponentRefs(comp, v => typeof v === 'number' || privateTarget(v) ? INVALID_ENTITY : v, entityFieldsOf);
             return comp;
         }),
     }));

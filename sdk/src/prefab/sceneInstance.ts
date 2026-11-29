@@ -27,7 +27,7 @@
  */
 
 import { preparePrefabBindings } from './flatten';
-import { instanceRef, mapComponentRefs, type PrefabEntityFields } from './entityRef';
+import { instanceRef, mapComponentRefs, registeredPrefabEntityFields, type PrefabEntityFields } from './entityRef';
 import { isSceneTarget, sharedPrefabEdits } from './publishBindings';
 import { baselineRefIds, diffEntities } from './diff';
 import type { DeferredRecord } from './deferred';
@@ -35,7 +35,7 @@ import type { DiffBaselineEntity } from './diff';
 import type { PrefabSource } from './source';
 import { cloneComponents } from './clone';
 import { applyOverridesToSource } from './override';
-import { getComponent } from '../ecs/component';
+import { canonicalComponentType } from '../scene/legacyComponents';
 import { orderChildren } from '../ecs/hierarchy';
 import { INVALID_ENTITY } from '../types';
 import { cloneJsonValue } from '../util/cloneJsonValue';
@@ -101,8 +101,9 @@ export function expandInstance(
     allocateId: () => number,
     loadPrefab: SyncPrefabResolver = NO_NESTED,
     deferred?: DeferredRecord[],
+    entityFieldsOf?: PrefabEntityFields,
 ): { entities: ProcessedEntity[]; rootId: number; unresolved: PrefabOverride[] } {
-    return expandWithContext(prefab, delta, { allocateId, loadPrefab, deferred });
+    return expandWithContext(prefab, delta, { allocateId, loadPrefab, deferred }, entityFieldsOf);
 }
 
 /** Expand against the caller's component schema, when it is not the runtime registry. */
@@ -272,21 +273,23 @@ export function collapseInstance(
     prefabRef: string,
     expanded: readonly ProcessedEntity[],
     loadPrefab: SyncPrefabResolver = NO_NESTED,
+    entityFieldsOf?: PrefabEntityFields,
 ): PrefabInstanceDelta {
-    return collapseAgainstBaseline(collapseBaseline(prefab, loadPrefab), prefabRef, expanded);
+    return collapseAgainstBaseline(collapseBaseline(prefab, loadPrefab, entityFieldsOf), prefabRef, expanded, entityFieldsOf);
 }
 
 function collapseAgainstBaseline(
     { entities: baseline, parentOf, childOrderOf }: ReturnType<typeof collapseBaseline>,
     prefabRef: string,
     expanded: readonly ProcessedEntity[],
+    entityFieldsOf?: PrefabEntityFields,
 ): PrefabInstanceDelta {
-    const { overrides, untracked, orphanedSourceIds } = diffEntities(baseline, expanded);
+    const { overrides, untracked, orphanedSourceIds } = diffEntities(baseline, expanded, { entityFieldsOf });
     const byId = new Map(expanded.map(e => [e.id, e.prefabEntityId]));
     const added: AddedEntity[] = untracked.map((u) => ({
         prefabEntityId: u.prefabEntityId,
         name: u.name,
-        components: captureEntityRefs(cloneComponents(u.components), byId, true),
+        components: captureEntityRefs(cloneComponents(u.components), byId, true, entityFieldsOf),
         visible: u.visible,
         parentId: u.parent != null ? (byId.get(u.parent) ?? null) : null,
     }));
@@ -354,11 +357,13 @@ function appendChildOrderOverrides(baseline: readonly TopologyBaseline[], expand
 function collapseBaseline(
     prefab: PrefabData,
     loadPrefab: SyncPrefabResolver,
+    entityFieldsOf?: PrefabEntityFields,
 ) {
     const hasNested = !!prefab.basePrefab || !!prefab.overrides?.length || prefab.entities.some((e) => e.nestedPrefab);
     if (!hasNested) return captureBaselineTopology(prefab.entities);
     let nid = 1;  // 0 is no entity: a reference field mapped to it names nothing.
-    const { entities: flat, addresses, applyEdits, applyChildOrders } = preparePrefabBindings(prefab, [], { allocateId: () => nid++, loadPrefab });
+    const { entities: flat, addresses, applyEdits, applyChildOrders } = preparePrefabBindings(
+        prefab, [], { allocateId: () => nid++, loadPrefab }, undefined, entityFieldsOf);
     applyEdits(flat);
     applyChildOrders(flat);
     return captureBaselineTopology(flat, addresses);
@@ -398,8 +403,9 @@ export function expandEntry(
     allocateId: () => number,
     loadPrefab: SyncPrefabResolver = NO_NESTED,
     deferred?: DeferredRecord[],
+    entityFieldsOf?: PrefabEntityFields,
 ): { entities: ProcessedEntity[]; rootId: number; unresolved: PrefabOverride[] } {
-    const result = expandWithContext(prefab, entry, { allocateId, loadPrefab, deferred, rootId: entry.id });
+    const result = expandWithContext(prefab, entry, { allocateId, loadPrefab, deferred, rootId: entry.id }, entityFieldsOf);
     const root = result.entities.find(e => e.id === result.rootId);
     if (root) root.parent = entry.parent;
     return result;
@@ -416,16 +422,17 @@ export function collapseEntry(
     rootId: number,
     sceneParent: number | null,
     loadPrefab: SyncPrefabResolver = NO_NESTED,
+    entityFieldsOf?: PrefabEntityFields,
 ): PrefabInstanceEntry {
-    return { id: rootId, parent: sceneParent, ...collapseInstance(prefab, prefabRef, expanded, loadPrefab) };
+    return { id: rootId, parent: sceneParent, ...collapseInstance(prefab, prefabRef, expanded, loadPrefab, entityFieldsOf) };
 }
 
 /** Prepare one read-only prefab source snapshot for collapsing multiple scene instances. */
-export function preparePrefabEntryCollapse(source: PrefabSource): (
+export function preparePrefabEntryCollapse(source: PrefabSource, entityFieldsOf?: PrefabEntityFields): (
     prefabRef: string, expanded: readonly ProcessedEntity[], rootId: number, sceneParent: number | null,
 ) => PrefabInstanceEntry {
-    const baseline = collapseBaseline(source.prefab, ref => source.dependencies.get(ref) ?? null);
-    return (prefabRef, expanded, id, parent) => ({ id, parent, ...collapseAgainstBaseline(baseline, prefabRef, expanded) });
+    const baseline = collapseBaseline(source.prefab, ref => source.dependencies.get(ref) ?? null, entityFieldsOf);
+    return (prefabRef, expanded, id, parent) => ({ id, parent, ...collapseAgainstBaseline(baseline, prefabRef, expanded, entityFieldsOf) });
 }
 
 // ── Apply-to-Prefab: fold a whole instance delta back into the asset ─────────
@@ -448,8 +455,10 @@ export interface SourceDelta {
  * instance. Supply the resolver to preserve inherited defaults in mixed lists.
  * Pure: `source` is not mutated.
  */
-export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadPrefab?: SyncPrefabResolver): PrefabData {
-    const { overrides, added } = sharedPrefabEdits(delta, () => loadPrefab ? collapseBaseline(source, loadPrefab) : source);
+export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadPrefab?: SyncPrefabResolver,
+    entityFieldsOf?: PrefabEntityFields): PrefabData {
+    const { overrides, added } = sharedPrefabEdits(delta, () =>
+        loadPrefab ? collapseBaseline(source, loadPrefab, entityFieldsOf) : source, entityFieldsOf);
 
     // A mounted or inherited entity is owned by another file. Layer its edits
     // in this asset's address space so a target in a sibling slot still resolves.
@@ -579,8 +588,10 @@ export function buildVariant(
     name: string,
     delta: { overrides: readonly PrefabOverride[]; added: readonly AddedEntity[] },
     loadPrefab?: SyncPrefabResolver,
+    entityFieldsOf?: PrefabEntityFields,
 ): PrefabData {
-    const { overrides, added } = sharedPrefabEdits(delta, () => loadPrefab ? collapseBaseline(base, loadPrefab) : base);
+    const { overrides, added } = sharedPrefabEdits(delta, () =>
+        loadPrefab ? collapseBaseline(base, loadPrefab, entityFieldsOf) : base, entityFieldsOf);
     const entities: PrefabEntityData[] = added.map((a) => ({
         prefabEntityId: a.prefabEntityId,
         name: a.name,
@@ -635,13 +646,14 @@ function captureEntityRefs(
     components: ComponentData[],
     idMap: Map<number, string>,
     keepExternal = false,
+    entityFieldsOf?: PrefabEntityFields,
 ): ComponentData[] {
     const one = (value: unknown): unknown => {
         if (typeof value !== 'number') return value;
         if (idMap.has(value)) return idMap.get(value)!;      // in-subtree → stable prefab-local id
         return keepExternal ? value : INVALID_ENTITY;
     };
-    for (const comp of components) mapComponentRefs(comp, one);
+    for (const comp of components) mapComponentRefs(comp, one, entityFieldsOf);
     return components;
 }
 
@@ -663,14 +675,13 @@ export interface ExternalEntityRef {
  */
 export function collectExternalEntityRefs(
     entities: readonly ExtractEntity[],
+    entityFieldsOf = registeredPrefabEntityFields,
 ): ExternalEntityRef[] {
     const inSubtree = new Set(entities.map((e) => e.id));
     const out: ExternalEntityRef[] = [];
     for (const e of entities) {
         for (const comp of e.components) {
-            const def = getComponent(comp.type);
-            if (!def || def.entityFields.length === 0) continue;
-            for (const field of def.entityFields) {
+            for (const field of entityFieldsOf(canonicalComponentType(comp.type))) {
                 const value = comp.data[field];
                 for (const target of Array.isArray(value) ? value : [value]) {
                     if (isSceneTarget(target) && !inSubtree.has(target)) out.push({ entityId: e.id, componentType: comp.type, field, target });
@@ -686,6 +697,7 @@ export function extractPrefab(
     rootId: number,
     name: string,
     makeId: (sourceId: number) => PrefabEntityId = () => crypto.randomUUID(),
+    entityFieldsOf?: PrefabEntityFields,
 ): PrefabData {
     // Root first so it reads first in the file. Ids come from `makeId(sourceId)`
     // (UUIDs by default) so a newly authored prefab's entity identities are
@@ -702,7 +714,7 @@ export function extractPrefab(
         name: e.name,
         parent: e.id === rootId ? null : inSubtree(e.parent) ? idMap.get(e.parent!)! : null,
         children: e.children.filter((c) => idMap.has(c)).map((c) => idMap.get(c)!),
-        components: captureEntityRefs(cloneComponents(e.components), idMap),
+        components: captureEntityRefs(cloneComponents(e.components), idMap, false, entityFieldsOf),
         visible: e.visible ?? true,
     }));
 

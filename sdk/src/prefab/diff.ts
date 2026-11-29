@@ -7,9 +7,9 @@ import type {
     PrefabOverride,
     ProcessedEntity,
 } from './types';
-import { getComponent } from '../ecs/component';
 import { mapEntityRefField } from '../ecs/entityRefField';
-import { mapComponentRefs } from './entityRef';
+import { mapComponentRefs, registeredPrefabEntityFields, type PrefabEntityFields } from './entityRef';
+import { canonicalComponentType } from '../scene/legacyComponents';
 import { INVALID_ENTITY } from '../types';
 import { hasOwn } from '../util/ownProperties';
 
@@ -32,6 +32,8 @@ function normalizeEntityRef(value: unknown, runtimeToPrefabId: Map<number, Prefa
 }
 
 export interface DiffOptions {
+    /** Reference fields for the caller's component schema. Defaults to the runtime registry. */
+    entityFieldsOf?: PrefabEntityFields;
     /**
      * Metadata keys whose presence/value should not produce diffs. Editor
      * selection markers, per-panel UI state, and prefab-tracking metadata
@@ -148,6 +150,7 @@ export function diffEntities(
     const ignoredMeta = new Set(options?.ignoreMetadataKeys ?? []);
     const ignoredNames = new Set(options?.ignoreEntityNames ?? []);
     const eps = options?.floatEpsilon ?? 0;
+    const fieldsOf = options?.entityFieldsOf ?? registeredPrefabEntityFields;
 
     const overrides: PrefabOverride[] = [];
     const untracked: ProcessedEntity[] = [];
@@ -194,7 +197,7 @@ export function diffEntities(
         }
 
         diffMetadata(base.metadata, instEntity.metadata, ignoredMeta, instEntity.prefabEntityId, overrides);
-        diffComponents(base.components, instEntity.components, instEntity.prefabEntityId, eps, overrides, baseRefMap, instRefMap);
+        diffComponents(base.components, instEntity.components, instEntity.prefabEntityId, eps, overrides, baseRefMap, instRefMap, fieldsOf);
     }
 
     for (const [id] of baselineById) {
@@ -236,6 +239,7 @@ function diffComponents(
     out: PrefabOverride[],
     baseRefMap: Map<number, PrefabEntityId>,
     instRefMap: Map<number, PrefabEntityId>,
+    fieldsOf: PrefabEntityFields,
 ): void {
     const baseByType = new Map<string, ComponentData>();
     for (const c of baseComps) baseByType.set(c.type, c);
@@ -252,7 +256,7 @@ function diffComponents(
         const baseComp = baseByType.get(type);
         if (!baseComp) {
             const componentData = { type, data: deepClone(instComp.data) };
-            mapComponentRefs(componentData, ref => typeof ref === 'number' ? instRefMap.get(ref) ?? ref : ref);
+            mapComponentRefs(componentData, ref => typeof ref === 'number' ? instRefMap.get(ref) ?? ref : ref, fieldsOf);
             out.push({
                 prefabEntityId: entityId,
                 type: 'component_added',
@@ -264,7 +268,7 @@ function diffComponents(
         // Per-property diff keeps override list small and human-readable,
         // and lets Inspector "revert this field" work without dragging the
         // whole component along.
-        const entityFields = getComponent(type)?.entityFields;
+        const entityFields = fieldsOf(canonicalComponentType(type));
         const baseData = baseComp.data;
         const instData = instComp.data;
         // Preserve source field order before appending instance-only fields.
@@ -284,7 +288,7 @@ function diffComponents(
             // sides normalise through their own runtime-id→stable-id map.
             const baseValue = fromBase ? baseData[key] : undefined;
             const instanceValue = instData[key];
-            const isEntityRef = entityFields?.includes(key);
+            const isEntityRef = entityFields.includes(key);
             const a = isEntityRef ? normalizeEntityRef(baseValue, baseRefMap) : baseValue;
             const b = isEntityRef ? normalizeEntityRef(instanceValue, instRefMap) : instanceValue;
             if (!deepEqual(a, b, eps)) {

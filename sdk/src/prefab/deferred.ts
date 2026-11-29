@@ -13,7 +13,7 @@
  * virtual), on a nested slot (that mounting is), or as an override on one instance in a scene (that instance is).
  */
 import { isPrefabChildOrder, MAX_PREFAB_NESTING_DEPTH, type PrefabData, type PrefabEntityId, type PrefabOverride, type ProcessedEntity } from './types';
-import { mapOverrideRefs } from './entityRef';
+import { mapOverrideRefs, type PrefabEntityFields } from './entityRef';
 import { validatePrefabAssemblyTopology } from './assemblyTopology';
 
 /** The metadata key that makes an instance virtual. */
@@ -35,7 +35,8 @@ export interface DeferredRecord {
 
 /** Store local links as prefab addresses. Capture only the scene ids actually referenced by overrides. */
 export function deferredBindings(overrides: readonly PrefabOverride[],
-    project: (patch: PrefabOverride, value: unknown) => unknown = (_patch, value) => value): Pick<DeferredRecord, 'overrides' | 'externalIds'> {
+    project: (patch: PrefabOverride, value: unknown) => unknown = (_patch, value) => value,
+    entityFieldsOf?: PrefabEntityFields): Pick<DeferredRecord, 'overrides' | 'externalIds'> {
     const external = new Set<number>();
     const mapped = overrides.map(patch => {
         if (patch.type === 'children_order' && isPrefabChildOrder(patch.value)) {
@@ -46,7 +47,7 @@ export function deferredBindings(overrides: readonly PrefabOverride[],
             const ref = project(patch, value);
             if (typeof ref === 'number' && ref > 0 && ref !== 0xffffffff) external.add(ref);
             return ref;
-        });
+        }, entityFieldsOf);
     });
     return { overrides: mapped, ...(external.size ? { externalIds: [...external] } : {}) };
 }
