@@ -1,9 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { createChildLookup } from '../document/diagnostics';
-import { duplicateDocumentIdMessage } from '../document/topology';
+import { checkParentCycle, duplicateDocumentIdMessage } from '../document/topology';
 import { orderChildren } from '../ecs/hierarchy';
 import { PREFAB_ADDRESS_SEP, type PrefabData, type PrefabEntityData, type PrefabEntityId, type PrefabOverride, type ProcessedEntity } from './types';
+
+export class PrefabParentCycle extends Error {}
+
+/** Validate the effective parent links, identifying members by their authored addresses. */
+export function requireAcyclicPrefabParents(entities: readonly ProcessedEntity[], prefabName: string): void {
+    const addresses = new Map(entities.map(entity => [entity.id, entity.prefabEntityId]));
+    const links = new Map(entities.map(entity => [entity.prefabEntityId, {
+        id: entity.prefabEntityId,
+        parent: entity.parent === null ? null : addresses.get(entity.parent),
+    }]));
+    checkParentCycle(links, (_code, _severity, message) => {
+        throw new PrefabParentCycle(`Prefab "${prefabName}" ${message}`);
+    });
+}
 
 /** Move members using their stable addresses. The first scene-delta pass can leave missing targets for the added rows. */
 export function applyParentOverrides(

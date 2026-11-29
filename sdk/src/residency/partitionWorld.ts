@@ -32,6 +32,7 @@ import { canonicalComponentType, upgradedComponentRecords } from '../scene/legac
 import { cellAt, cellSquare, planeSecond } from './cells';
 import { StreamPlane } from './components';
 import { applyOverrides } from '../prefab/override';
+import { PrefabParentCycle } from '../prefab/assemblyTopology';
 import { composeTRS, multiplyAffine } from '../math/mat4';
 import { INVALID_ENTITY } from '../types';
 import type { SceneData, SceneEntityData, SceneComponentData } from '../scene/scene';
@@ -445,7 +446,8 @@ function inspectPrefabChildren(entry: SceneEntry, options: PartitionOptions, err
         }
         return includeBounds ? projection?.children : undefined;
     } catch (error) {
-        if (includeBounds) errors.push(`could not compute the bounds of entity ${entry.id} ("${nameOf(entry)}"): ${String(error)}`);
+        if (error instanceof PrefabParentCycle) errors.push(`entity ${entry.id} ("${nameOf(entry)}"): ${error.message}`);
+        else if (includeBounds) errors.push(`could not compute the bounds of entity ${entry.id} ("${nameOf(entry)}"): ${String(error)}`);
         return undefined;
     }
 }

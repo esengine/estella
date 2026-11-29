@@ -7,7 +7,7 @@ import { INVALID_ENTITY, type Entity } from './types';
 import { getComponent } from './ecs/component';
 import { mapComponentRefs } from './prefab/entityRef';
 import { preparePrefabBindings } from './prefab/flatten';
-import { applyParentOverrides, rebuildChildren } from './prefab/assemblyTopology';
+import { applyParentOverrides, rebuildChildren, requireAcyclicPrefabParents } from './prefab/assemblyTopology';
 import type { ComponentData } from './prefab/types';
 import type { Assets } from './asset/Assets';
 import { loadOwnedSceneWithAssets, SCENE_FORMAT_VERSION, type SceneData } from './scene/scene';
@@ -129,7 +129,10 @@ export async function instantiatePrefabWithBindings(world: World, prefab: Prefab
     const plan = preparePrefabBindings(normalized, overrides, ctx, record ? new Map() : undefined);
     const { entities: processed, rootId } = plan;
     plan.applyEdits(processed);
-    if (applyParentOverrides(processed, overrides, rootId, true)) rebuildChildren(processed);
+    if (applyParentOverrides(processed, overrides, rootId, true)) {
+        requireAcyclicPrefabParents(processed, normalized.name);
+        rebuildChildren(processed);
+    }
     plan.applyChildOrders(processed);
     if (mount !== undefined) {
         if (!world.valid(mount)) throw new Error(`Prefab "${normalized.name}" has no live page mount`);

@@ -27,7 +27,7 @@
  */
 
 import { preparePrefabBindings } from './flatten';
-import { applyParentOverrides, rebuildChildren } from './assemblyTopology';
+import { applyParentOverrides, rebuildChildren, requireAcyclicPrefabParents } from './assemblyTopology';
 import { instanceRef, mapComponentRefs, registeredPrefabEntityFields, type PrefabEntityFields } from './entityRef';
 import { isSceneTarget, sharedPrefabEdits } from './publishBindings';
 import { baselineRefIds, diffEntities } from './diff';
@@ -123,7 +123,7 @@ export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta
     // survives the cascade (and a pure re-parent actually takes effect). This
     // pass sees only prefab entities; a re-parent whose target is an ADDED entity
     // is left in place here and resolved in the second pass below.
-    applyParentOverrides(entities, delta.overrides, rootId, false);
+    const moved = applyParentOverrides(entities, delta.overrides, rootId, false);
 
     // `removed` records the ROOTS of deleted subtrees; expand the transitive
     // closure over the (re-parented) tree so deleting a parent drops its whole
@@ -169,7 +169,8 @@ export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta
     }
     // Second pass over the full id space (kept + added), so a re-parent onto an
     // added entity resolves and any still-unresolved target falls back to root.
-    applyParentOverrides(all, delta.overrides, rootId, true);
+    const movedAfterRemovals = applyParentOverrides(all, delta.overrides, rootId, true);
+    if (moved || movedAfterRemovals || delta.added.length) requireAcyclicPrefabParents(all, prefab.name);
     rebuildChildren(all);
     plan.applyChildOrders(all);
     // Orders can target a parent added by this delta, outside the source asset's table.

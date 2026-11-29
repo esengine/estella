@@ -270,6 +270,23 @@ describe.skipIf(!HAS_WASM)('virtual prefab instances: in a world', () => {
         } finally { app.quit(); }
     });
 
+    it.each(['direct', 'scene'] as const)('rejects cyclic prefab parent overrides at the %s entry point', async mode => {
+        const source = prefab('p', ['door', 'frame']);
+        const overrides: PrefabOverride[] = [
+            { prefabEntityId: 'e-door', type: 'parent', value: 'e-frame' },
+            { prefabEntityId: 'e-frame', type: 'parent', value: 'e-door' },
+        ];
+        const app = App.new();
+        app.connectCpp(new engine.Registry() as unknown as CppRegistry, engine, { ownedRegistry: true });
+        const w = app.world, assets = assetsFor({ p: source });
+        try {
+            const loading = mode === 'direct' ? instantiatePrefab(w, source, { overrides })
+                : loadSceneWithAssets(w, sceneOf(entry(2, 'p', overrides)), { assets });
+            await expect(loading).rejects.toThrow(/parent cycle.*e-door.*e-frame/);
+            expect(w.getAllEntities()).toEqual([]);
+        } finally { app.quit(); }
+    });
+
     it.each(['borrowed', 'owned', 'path'])('opens a virtual prefab on demand after a %s scene load', async mode => {
         const prefabs = { home: prefab('home', ['a', 'b']), shop: prefab('shop', ['x', 'y', 'z']) };
         const app = App.new();

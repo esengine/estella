@@ -338,6 +338,31 @@ describe('cooking a world that instances a prefab', () => {
         await expect(readFile(path.join(root, 'world/main.world.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
+    it.each(['streamed', 'persistent'])('refuses cyclic prefab parent overrides in a %s subtree', async residency => {
+        const root = await projectWith([1500, 0, 500], null);
+        const prefabFile = path.join(root, 'assets/prefabs/Hut.esprefab');
+        const prefab = JSON.parse(await readFile(prefabFile, 'utf8'));
+        prefab.entities[0].children = ['door', 'frame'];
+        if (residency === 'persistent') prefab.entities[0].components.push({ type: 'WorldPersistent', data: {} });
+        prefab.entities.push(...['door', 'frame'].map(prefabEntityId => ({
+            prefabEntityId, name: prefabEntityId, parent: 'r', children: [], components: [],
+        })));
+        await writeFile(prefabFile, JSON.stringify(prefab));
+        const scenePath = 'assets/scenes/main.esscene';
+        const sceneFile = path.join(root, scenePath);
+        const document = JSON.parse(await readFile(sceneFile, 'utf8'));
+        document.entities[1].overrides = [
+            { type: 'parent', prefabEntityId: 'door', value: 'frame' },
+            { type: 'parent', prefabEntityId: 'frame', value: 'door' },
+        ];
+        const staged = JSON.stringify(document);
+        await writeFile(sceneFile, staged);
+
+        await expect(cookWorlds(root, root, [{ name: 'main', path: scenePath }])).rejects.toThrow(/parent cycle.*door.*frame/);
+        expect(await readFile(sceneFile, 'utf8')).toBe(staged);
+        await expect(readFile(path.join(root, 'world/main.world.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
     it('refuses competing world declarations without writing cells or a manifest', async () => {
         const root = await projectWith([1500, 0, 500], null);
         const scenePath = 'assets/scenes/main.esscene';
