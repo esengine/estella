@@ -558,6 +558,24 @@ describe('what a far proxy is made of', () => {
         expect(proxy?.meshes.reduce((sum, item) => sum + item.mesh.indices.length, 0)).toBe(36);
     });
 
+    it('does not let a mesh index borrow a vertex from another mesh in the same proxy', async () => {
+        const target = cell(0, false);
+        const document = { version: 4, name: target.name, entities: [
+            entity(1, null, [place(5), renderer({ mesh: 'assets/bad.esmesh' })]),
+            entity(2, null, [place(10), renderer()]),
+        ] } as unknown as SceneData;
+        const cut: CutWorld = { manifest: world(undefined, target), persistent: document,
+            documents: new Map([[target.name, document]]), errors: [], warnings: [] };
+        const cube = builtinMeshTemplate('builtin:cube')!.build();
+        const [proxy] = await assembleFarProxies(cut, { farDistance: 500, ratio: 1, maxWorldError: 0 }, {
+            loadPrefab: async () => null,
+            readMesh: async () => ({ ...cube, indices: Uint32Array.of(0, 1, cube.vertexCount) }),
+            simplify: async mesh => ({ ...mesh, indices: Uint32Array.of(0, 1, mesh.vertexCount) }),
+        });
+        expect(proxy).toMatchObject({ surfaces: 1, unread: 1, trianglesBefore: 12, trianglesAfter: 12 });
+        expect(proxy!.meshes[0]!.mesh.indices.length).toBe(36);
+    });
+
     it.each(['export', 'requested'] as const)('keeps readable geometry when a mesh read rejects during a %s build', async mode => {
         const target = cell(0, false);
         const document = { version: 4, name: target.name, entities: [

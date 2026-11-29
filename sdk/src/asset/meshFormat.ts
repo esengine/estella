@@ -178,9 +178,12 @@ export interface MeshData {
     skinChunks?: MeshSkinChunks;
 }
 
-/** Count indexed triangles. Missing vertices or an incomplete index list yield zero. @experimental */
+/** Count indexed triangles. Incomplete lists and indices outside the vertex array yield zero. @experimental */
 export function meshTriangleCount(mesh: Pick<MeshData, 'vertexCount' | 'indices'> | null): number {
-    return mesh && mesh.vertexCount > 0 && mesh.indices.length % 3 === 0 ? mesh.indices.length / 3 : 0;
+    if (!mesh || !Number.isSafeInteger(mesh.vertexCount) || mesh.vertexCount <= 0 || mesh.indices.length % 3 !== 0) return 0;
+    const { indices, vertexCount } = mesh;
+    for (let i = 0; i < indices.length; i++) if (indices[i]! >= vertexCount) return 0;
+    return indices.length / 3;
 }
 
 /**

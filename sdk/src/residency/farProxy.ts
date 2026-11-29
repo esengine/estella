@@ -337,9 +337,12 @@ function meshCache(host: FarProxyHost, retryRejectedReads: boolean): (reference:
     return (reference) => {
         let pending = meshes.get(reference);
         if (!pending) {
-            pending = reference.startsWith('builtin:')
+            const read = reference.startsWith('builtin:')
                 ? Promise.resolve(builtinMeshTemplate(reference)?.build() ?? null)
-                : host.readMesh(reference).catch(error => {
+                : host.readMesh(reference);
+            // Validate while the indices are still local to this mesh, once per source.
+            pending = read.then(mesh => meshTriangleCount(mesh) > 0 ? mesh : null,
+                error => {
                     if (!retryRejectedReads) return null;
                     meshes.delete(reference);
                     throw error;
@@ -367,7 +370,7 @@ async function assembleCell(
     let unread = 0;
     for (const surface of surfaces) {
         const mesh = await sources.readMesh(surface.mesh);
-        if (!mesh || meshTriangleCount(mesh) === 0) { unread++; continue; }
+        if (!mesh) { unread++; continue; }
         const r = surface.renderer;
         renderers.set(surface.entity, r);
         // A tint is the vertex colour times the renderer's colour, so it can be carried by the vertices instead: then surfaces
@@ -396,12 +399,14 @@ async function assembleCell(
     for (const [i, group] of groupFarProxy(parts, origin).entries()) {
         // A second UV set is a lightmap's, which no shader reads; carried, it costs bytes and holds seams the simplifier keeps.
         const merged = withoutChannel(group.mesh, MeshChannel.TexCoord1);
+        const trianglesBefore = merged.indices.length / 3;
         const reduced = host.simplify ? await host.simplify(merged, settings.ratio, settings.maxWorldError) : merged;
-        const mesh = meshTriangleCount(reduced) > 0 ? reduced : merged;
+        const trianglesReduced = host.simplify ? meshTriangleCount(reduced) : trianglesBefore;
+        const mesh = trianglesReduced > 0 ? reduced : merged;
         const meshPath = farProxyMeshPath(cell.name, i);
         proxy.meshes.push({ path: meshPath, mesh });
-        proxy.trianglesBefore += meshTriangleCount(merged);
-        proxy.trianglesAfter += meshTriangleCount(mesh);
+        proxy.trianglesBefore += trianglesBefore;
+        proxy.trianglesAfter += trianglesReduced || trianglesBefore;
         // The first source's renderer carries the group's material, textures and switches, as the strings the runtime resolves.
         proxy.document.entities.push({
             id: i + 1, name: 'Far proxy ' + i, parent: null, children: [], visible: true,
