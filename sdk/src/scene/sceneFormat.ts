@@ -12,6 +12,11 @@ import { isPrefabChildOrder } from '../prefab/types';
  */
 export const SCENE_FORMAT_VERSION = 4;
 
+/** Match the UTF-8 decoding of Response.json() when a scene comes from a text backend. */
+export function parseSceneJson(text: string): SceneData {
+    return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text) as SceneData;
+}
+
 /** Older dotted strings use their leading integer. Missing or invalid versions are format 1. */
 export function parseSceneFormatVersion(version: unknown): number {
     if (typeof version === 'number') return Number.isInteger(version) && version > 0 ? version : 1;

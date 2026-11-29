@@ -13,9 +13,9 @@
  *          every build resolve Auto the same way, so what the editor shows is what
  *          ships whichever scenes a build starts from.
  */
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AssetEntry } from './assetDb';
+import { readTextInRoot } from '../project/readProject';
 import { addrType } from './addressableRecord';
 import { visitDocumentComponents } from './documentComponents';
 import { findDocumentAsset, resolveDocumentRef } from '../../../sdk/src/asset/documentRef';
@@ -56,7 +56,7 @@ export async function texturesDrawnIn3D(
 export async function meshTextureRoles(
   root: string,
   entries: readonly AssetEntry[],
-  read: (file: string) => Promise<string> = (file) => readFile(path.join(root, file), 'utf8'),
+  read: (file: string) => Promise<string> = (file) => readTextInRoot(path.join(root, file)),
 ): Promise<Map<string, Set<MeshTextureRole>>> {
   const byUuid = new Map(entries.map((e) => [assetRefId(e.uuid) ?? e.uuid.toLowerCase(), e]));
   const byPath = new Map(entries.map((e) => [e.path, e]));

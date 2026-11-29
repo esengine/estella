@@ -82,6 +82,23 @@ function solidPng(width: number, height: number, rgba: [number, number, number, 
 }
 
 describe('cookAssets (A4)', () => {
+  it('stages a scene with a UTF-8 BOM as JSON and includes its referenced assets', async () => {
+    const scenePath = 'assets/scenes/orphan.esscene';
+    const file = path.join(root, scenePath);
+    const original = readFileSync(file, 'utf8');
+    writeFileSync(file, `\uFEFF${original}`);
+    try {
+      const result = await cookAssets(root, { entryScenes: [scenePath], outDir: 'build/bom-scene' });
+      expect(result.failed).toEqual([]);
+      expect(result.ok).toBe(true);
+      expect(result.inclusion['assets/textures/orphan.png']).toEqual({ reason: 'dependency', via: scenePath });
+      expect(readFileSync(path.join(result.outDir, scenePath), 'utf8')).toBe(original);
+      expect(readFileSync(file, 'utf8')).toBe(`\uFEFF${original}`);
+    } finally {
+      writeFileSync(file, original);
+    }
+  });
+
   it.each([
     ['duplicate-id', [null, null], [1, 1]],
     ['parent-cycle', [2, 1], [1, 2]],
@@ -337,7 +354,12 @@ describe('cookAssets (A4)', () => {
     }
   });
 
-  it.each(['MeshRenderer', 'Mesh2D', 'Groom'])('on Auto, writes KTX2 for %s and keeps the sprite image as PNG', async type => {
+  it.each([
+    { type: 'MeshRenderer', encoding: 'UTF-8', prefix: '' },
+    { type: 'Mesh2D', encoding: 'UTF-8', prefix: '' },
+    { type: 'Groom', encoding: 'UTF-8', prefix: '' },
+    { type: 'MeshRenderer', encoding: 'UTF-8 with BOM', prefix: '\uFEFF' },
+  ])('on Auto, writes KTX2 for $type and keeps the sprite image as PNG ($encoding)', async ({ type, prefix }) => {
     const r = mkdtempSync(path.join(tmpdir(), 'estella-cook-ktx2-'));
     try {
       const TEX = '77777777-7777-4777-8777-777777777777';
@@ -367,7 +389,7 @@ describe('cookAssets (A4)', () => {
           properties: { u_flowMap: 'logo.png' } }));
       }
       const data = type === 'Groom' ? { groom: 't/coat.esgroom' } : { mesh: 'builtin:cube', texture: `@uuid:${TEX}` };
-      wa('s/main.esscene', 'scene', SC, JSON.stringify({
+      wa('s/main.esscene', 'scene', SC, prefix + JSON.stringify({
         version: '1.0', name: 's', entities: [
           { id: 1, name: 'E', parent: null, children: [], components: [{ type, data }] },
           { id: 2, name: 'S', parent: null, children: [], components: [{ type: 'Sprite', data: { texture: `@uuid:${SPRITE}` } }] },

@@ -57,6 +57,16 @@ describe('a registered scene with a document', () => {
       await expect(createRuntimeSceneConfig('cell_0_0', undefined, options).prepare!()).rejects.toThrow(/neither data nor path/);
     } finally { app.quit(); }
   });
+
+  it('prepares a scene read from a file with a UTF-8 BOM', async () => {
+    const { app, options, fetchText } = await runtimeThatRefusesToFetch();
+    fetchText.mockResolvedValueOnce(`\uFEFF${JSON.stringify(doc)}`);
+    const config = createRuntimeSceneConfig(doc.name, undefined, options, 'world/cell_0_0.json');
+    try {
+      await config.prepare!();
+      expect(fetchText).toHaveBeenCalledWith('world/cell_0_0.json');
+    } finally { config.discardPrepared!(); app.quit(); }
+  });
 });
 
 it('rejects discarded scene preparation while its document fetch is pending', async () => {

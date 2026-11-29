@@ -50,7 +50,7 @@ import { mapWorldRuleAssetRefs } from '../../../sdk/src/worldgen/rulesAsset';
 import { isSoundEventPath, mapSoundEventClipRefs } from '../../../sdk/src/audio/soundEventRefs';
 import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
 import { parseTerrainTiles, terrainTileImageRefs, terrainTileSizeError } from '../../../sdk/src/terrain/tileDocument';
-import { requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../../../sdk/src/scene/sceneFormat';
+import { parseSceneJson, requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../../../sdk/src/scene/sceneFormat';
 import type { SceneData } from '../../../sdk/src/scene/scene';
 import { sceneUsesPhysics, sceneUses3DPhysics, type AuthoredPhysicsDocument } from '../../../sdk/src/runtime/scenePhysicsUsage';
 import { collectSubsystems, isSubsystemDocument, recordSubsystemUsage, type Subsystem } from '../project/targetSupport';
@@ -926,14 +926,17 @@ export async function cookAssets(
       const willTranscodeVideo =
         videoEnc != null && entry.type === 'video' && path.extname(entry.path).toLowerCase() !== '.esv';
       const source = willTranscodeVideo ? Buffer.alloc(0) : await readFile(path.join(root, entry.path));
+      let data: Uint8Array = source;
       // Validate the same bytes this cook will package, after reachability selects the scenes.
       let scene: SceneData | undefined;
       if (entry.type === 'scene') {
-        scene = JSON.parse(source.toString('utf8')) as SceneData;
+        // Stage ordinary JSON for downstream exporters while preserving the rest of the source bytes.
+        const text = source.toString('utf8');
+        scene = parseSceneJson(text);
         requireSupportedSceneDocument(scene);
         requireUnambiguousSceneHierarchy(scene);
+        if (text.charCodeAt(0) === 0xfeff) data = source.subarray(3);
       }
-      let data: Uint8Array = source;
       let ext = path.extname(entry.path);
       let tail: StreamTail | null = null;
       let compressedFormats: string[] | undefined;

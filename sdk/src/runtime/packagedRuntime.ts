@@ -27,7 +27,7 @@ import { VideoPlayer } from '../video/VideoAPI';
 import type { App } from '../app/app';
 import type { RuntimeAssetSource } from './runtimeAssets';
 import type { RuntimeInitConfig } from './runtimeLoader';
-import type { SceneData } from '../scene/scene';
+import { parseSceneJson } from '../scene/sceneFormat';
 import { registerSideModule } from '../sideModules/registry';
 import type { AotModuleConfig } from '../ecs/aot/AotSystems';
 import { runtimeProjectSettings, type RuntimeProjectSettings } from './projectSettings';
@@ -313,7 +313,7 @@ export async function loadPackagedSceneList(
     const selected = available.find(scene => scene.name === firstScene);
     if (!selected) throw new Error(`[estella] no scene named "${firstScene}" in this package`);
     const selectedPath = index.resolvePath(selected.path);
-    const data = JSON.parse(await platformReadTextFile(selectedPath)) as SceneData;
+    const data = parseSceneJson(await platformReadTextFile(selectedPath));
     const worlds = new Map(worldFiles?.map(world => [world.scene, world.manifest]));
     return {
         firstScene: selected.name,

@@ -77,6 +77,16 @@ async function cellsOf(root: string): Promise<string[]> {
 }
 
 describe('cooking a world that instances a prefab', () => {
+    it('recognizes and partitions a streamed scene saved with a UTF-8 BOM', async () => {
+        const root = await projectWith([1500, 0, 500], null);
+        const scenePath = 'assets/scenes/main.esscene';
+        const file = path.join(root, scenePath);
+        await writeFile(file, `\uFEFF${await readFile(file, 'utf8')}`);
+
+        expect(await streamedScenes(root, [{ name: 'main', path: scenePath }])).toEqual(['main']);
+        expect(await cellsOf(root)).toEqual(['main.cell_1_0']);
+    });
+
     const references = [UUID, UUID.toUpperCase(), `@uuid:${UUID}`, `@uuid:${UUID.toUpperCase()}`, 'assets/prefabs/Hut.esprefab'];
     it.each(references)('places the instance of %s in the cell containing its asset root', async ref => {
         expect(await cellsOf(await projectWith([1500, 0, 500], null, ref))).toEqual(['main.cell_1_0']);

@@ -16,7 +16,7 @@
 
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { decodeMesh, getComponentRegistry, type FarProxyHost, type PrefabData, type SceneData } from 'esengine';
+import { decodeMesh, getComponentRegistry, type FarProxyHost, type PrefabData } from 'esengine';
 import {
     assembleFarProxies, cutWorld, createPrefabRootResolver, createStreamedWorldDetector, worldManifestPath, registryEntityFields, farProxySettings, WORLD_DIR,
 } from 'esengine/node';
@@ -24,6 +24,7 @@ import { readCachedAssetIndex, scanAssetDatabase, type AssetIndex } from '../ass
 import { resolveIndexedAssetRef } from '../../../sdk/src/asset/AssetRegistry';
 import { assertWorldManifest } from '../../../sdk/src/residency/manifest';
 import { streamedWorldDeclaration } from '../../../sdk/src/residency/partitionWorld';
+import { parseSceneJson } from '../../../sdk/src/scene/sceneFormat';
 import { simplifyFarProxyMesh } from '../assets/meshSimplify';
 import { resolveInside } from '../fs/pathSandbox';
 import { writeFarProxies, type FarProxyCookResult } from './farProxy';
@@ -87,7 +88,7 @@ export async function streamedScenes(
     const isStreamed = createStreamedWorldDetector(async ref => (await assets()).loadPrefab(ref));
     for (const scene of scenes) {
         try {
-            const document = JSON.parse(await readFile(path.join(root, scene.path), 'utf8')) as SceneData;
+            const document = parseSceneJson(await readFile(path.join(root, scene.path), 'utf8'));
             if (await isStreamed(document)) {
                 declared.push(scene.name);
             }
@@ -124,7 +125,7 @@ export async function cookWorlds(
         } catch {
             continue;  // not staged for this target
         }
-        const document = JSON.parse(text) as SceneData;
+        const document = parseSceneJson(text);
         const resolvePrefab = await resolveRoots(document);
         if (declarations && !projectFieldsLoaded) {
             if (!streamedWorldDeclaration(document, resolvePrefab)) continue;

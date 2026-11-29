@@ -15,6 +15,7 @@ import type { RenderReadiness } from '../render/renderReadiness';
 import type { DrawCallback } from '../render/customDraw';
 import { Schedule } from '../ecs/system';
 import { loadOwnedSceneWithAssets, loadSceneWithAssets } from './scene';
+import { parseSceneJson } from './sceneFormat';
 import { SceneAssetProgress } from './sceneAssetProgress';
 import { recordSceneOrigins } from './sceneOrigins';
 import { detachFromSceneParent, SceneEntityBatch } from './sceneHierarchy';
@@ -815,7 +816,7 @@ export class SceneManagerState {
                     ? this.app_.getResource(Assets)
                     : null;
                 if (assetServer) {
-                    sceneData = JSON.parse(await attempt.waitForShared(() => assetServer.fetchText(path))) as SceneData;
+                    sceneData = parseSceneJson(await attempt.waitForShared(() => assetServer.fetchText(path)));
                 } else {
                     sceneData = await attempt.waitForShared(async () => {
                         const response = await fetch(path);

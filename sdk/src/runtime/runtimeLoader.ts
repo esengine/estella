@@ -9,7 +9,7 @@ import { SceneOwner } from '../ecs/component';
 import { uses2DPhysics, uses3DPhysics } from './scenePhysicsUsage';
 import { SceneEntityBatch } from '../scene/sceneHierarchy';
 import { SceneAssetProgress } from '../scene/sceneAssetProgress';
-import { requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../scene/sceneFormat';
+import { parseSceneJson, requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../scene/sceneFormat';
 import { bakesOf } from './bakes';
 import { migrateOwnedSceneData, spawnAndLoadEntities, spawnAndLoadEntitiesJob, revealStagedEntities,
          updateCameraAspectRatio, sceneHasPrefabEntries, expandScenePrefabAssets, type SceneData, type SceneComponentData, type StagedSpawn,
@@ -935,7 +935,7 @@ function createRuntimeSceneConfigWithData(
                 config.onPhase?.('wait', performance.now() - waited);
             }
             const parsed = performance.now();
-            data = JSON.parse(text) as SceneData;
+            data = parseSceneJson(text);
             config.onPhase?.('parse', performance.now() - parsed);
             document = 'owned';
         }
