@@ -11,7 +11,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { runtimeConfigOf } from '../src/project/runtimeConfig';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { exportGame } from '../src/export/exportGame';
@@ -1077,6 +1077,48 @@ describe('exportGame (wechat) — open data context', () => {
     const code = readFileSync(bundled, 'utf8');
     expect(code).not.toContain('?.');
   }, 60_000);
+
+  it('removes the old context script when exporting again after its source is removed', async () => {
+    const { root: r, out: o } = scaffold('wx.onMessage(() => {});');
+    const outputContext = path.join(o, 'open-data');
+    expect((await exportIt(r, o)).ok).toBe(true);
+    expect(existsSync(path.join(outputContext, 'index.js'))).toBe(true);
+
+    writeFileSync(path.join(outputContext, 'keep.txt'), 'separate file');
+    rmSync(path.join(r, 'open-data', 'index.ts'));
+    expect((await exportIt(r, o)).ok).toBe(true);
+    expect(existsSync(path.join(outputContext, 'index.js'))).toBe(false);
+    expect(readFileSync(path.join(outputContext, 'keep.txt'), 'utf8')).toBe('separate file');
+    expect(JSON.parse(readFileSync(path.join(o, 'game.json'), 'utf8'))).not.toHaveProperty('openDataContext');
+  }, 60_000);
+
+  it('preserves scripts outside the output when the old context directory is a link', async () => {
+    const { root: r, out: o } = scaffold();
+    const other = path.join(r, 'other');
+    mkdirSync(other);
+    mkdirSync(o);
+    writeFileSync(path.join(other, 'index.js'), 'owned elsewhere');
+    symlinkSync(other, path.join(o, 'open-data'), 'junction');
+
+    const result = await buildOpenDataContext(r, {
+      packagesDir: OFFICIAL_PACKAGES, export: { outDir: o, target: 'es2016', minify: false },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.errors.join('\n')).toMatch(/escapes the build output through a link/);
+    expect(readFileSync(path.join(other, 'index.js'), 'utf8')).toBe('owned elsewhere');
+  });
+
+  it('preserves the authored context when export output overlaps the project', async () => {
+    const source = 'wx.onMessage(() => {});';
+    const { root: r } = scaffold(source);
+    const result = await buildOpenDataContext(r, {
+      packagesDir: OFFICIAL_PACKAGES, export: { outDir: r, target: 'es2016', minify: false },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.errors.join('\n')).toMatch(/overlaps its project source/);
+    expect(readFileSync(path.join(r, 'open-data', 'index.ts'), 'utf8')).toBe(source);
+    expect(existsSync(path.join(r, 'open-data', 'index.js'))).toBe(false);
+  });
 
   it('a package can be the context, through the one line the project writes', async () => {
     // Which is how a friends board ships without the engine carrying one: the

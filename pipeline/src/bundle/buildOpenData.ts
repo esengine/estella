@@ -10,7 +10,9 @@
  * Pure Node (esbuild + fs/path), no Electron imports.
  */
 import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
+import { containsPath, realPathOf, resolveInside } from '../fs/pathSandbox';
 import { loadEsbuild } from './esbuildRuntime';
 import { officialPackagesPlugin } from './officialPackages';
 import { explainBundleErrors, type BundleMessage } from './bundleDiagnostics';
@@ -39,16 +41,22 @@ export async function buildOpenDataContext(root: string, opts: {
   export?: { outDir: string; target: string; minify: boolean };
   onStart?: () => void;
 }): Promise<BuildOpenDataResult> {
+  const sourceDir = path.join(root, OPEN_DATA_DIR);
   const entry = ENTRIES
-    .map((f) => path.join(root, OPEN_DATA_DIR, f))
+    .map((f) => path.join(sourceDir, f))
     .find((f) => existsSync(f));
-  if (!entry) return { ok: true, outputPath: null, errors: [], warnings: [] };
-
-  const destination = opts.export;
-  const outputPath = destination
-    ? path.join(destination.outDir, OPEN_DATA_DIR, 'index.js')
-    : path.join(root, CACHE_DIR, OUTPUT);
   try {
+    const destination = opts.export;
+    const outputPath = destination
+      ? resolveInside(destination.outDir, path.join(OPEN_DATA_DIR, 'index.js'), 'build output')
+      : path.join(root, CACHE_DIR, OUTPUT);
+    if (destination && containsPath(realPathOf(sourceDir), realPathOf(outputPath))) {
+      throw new Error(`Open data output ${outputPath} overlaps its project source.`);
+    }
+    if (!entry) {
+      if (destination) await rm(outputPath, { force: true });
+      return { ok: true, outputPath: null, errors: [], warnings: [] };
+    }
     opts.onStart?.();
     const { build } = await loadEsbuild();
     const result = await build({
