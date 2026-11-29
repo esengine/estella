@@ -17,7 +17,7 @@ import { partitionWorld, type PartitionOptions, type PrefabRoot } from './partit
 import type { WorldCell, WorldManifest } from './cells';
 import type { SceneData } from '../scene/scene';
 import { upgradedComponentRecords } from '../scene/legacyComponents';
-import { flattenPrefab } from '../prefab/flatten';
+import { preparePrefabBindings } from '../prefab/flatten';
 import { createPrefabSourceReader } from '../prefab/source';
 import type { PrefabEntityData } from '../prefab/types';
 import { cloneComponentData } from '../prefab/clone';
@@ -188,12 +188,20 @@ async function resolveRoots(scene: SceneData, read: PrefabReader, placements?: M
             try {
                 const source = await readSource(ref);
                 let nextId = 1;
-                const { entities, rootId } = flattenPrefab(source.prefab, [], {
+                const { entities, rootId, addresses, applyEdits } = preparePrefabBindings(source.prefab, [], {
                     allocateId: () => nextId++,
                     loadPrefab: dependency => source.dependencies.get(dependency) ?? null,
                 });
+                applyEdits(entities);
                 const root = entities.find(entity => entity.id === rootId);
                 placement = root ? rootPlacement(root.prefabEntityId, root.components) : null;
+                if (placement) {
+                    const aliases = new Set<string>();
+                    for (const [address, id] of addresses) {
+                        if (id === rootId && address !== placement.rootId) aliases.add(address);
+                    }
+                    if (aliases.size > 0) placement.rootAliases = aliases;
+                }
             } catch {
                 placement = null;
             }

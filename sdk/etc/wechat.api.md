@@ -9276,6 +9276,7 @@ value: unknown
 ## PrefabRoot — interface @experimental
 ```
 position: Vec3
+rootAliases: ReadonlySet<string> | undefined
 rootId: string
 streamedWorld: Readonly<Record<string, unknown>> | undefined
 transform: Readonly<Record<string, unknown>> | null | undefined

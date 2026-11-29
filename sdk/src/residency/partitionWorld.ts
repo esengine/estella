@@ -41,6 +41,8 @@ interface Vec3 { x: number; y: number; z: number }
 /** Placement of a prefab asset's root before scene instance overrides. */
 export interface PrefabRoot {
     rootId: string;
+    /** Other prefab addresses that expansion binds to the same root. */
+    rootAliases?: ReadonlySet<string>;
     position: Vec3;
     /** Root component after asset-level overrides. Null means it has no Transform. */
     transform?: Readonly<Record<string, unknown>> | null;
@@ -103,6 +105,10 @@ interface WorldDeclaration {
     prefabEntityId?: string;
 }
 
+function canonicalRootOverride(override: PrefabOverride, asset?: PrefabRoot | null): PrefabOverride {
+    return asset?.rootAliases?.has(override.prefabEntityId) ? { ...override, prefabEntityId: asset.rootId } : override;
+}
+
 function declarationsOn(entry: SceneEntry, asset?: PrefabRoot | null): WorldDeclaration[] | undefined {
     let declarations: WorldDeclaration[] | undefined;
     if (!isPrefabEntry(entry)) {
@@ -115,8 +121,9 @@ function declarationsOn(entry: SceneEntry, asset?: PrefabRoot | null): WorldDecl
     // A scene can declare streaming on the instance itself. Replay only its
     // authored StreamedWorld edits, in the same order as prefab expansion.
     let byTarget: Map<string, PrefabOverride[]> | undefined;
-    for (const override of entry.overrides ?? []) {
-        if (overriddenComponentType(override) !== 'StreamedWorld') continue;
+    for (const edit of entry.overrides ?? []) {
+        if (overriddenComponentType(edit) !== 'StreamedWorld') continue;
+        const override = canonicalRootOverride(edit, asset);
         byTarget ??= new Map();
         const target = byTarget.get(override.prefabEntityId);
         if (target) target.push(override);
@@ -187,12 +194,16 @@ function localPlacement(
     }
     const transform = asset.transform === undefined ? { position: asset.position } : asset.transform;
     const worldPersistent = asset.worldPersistent ?? false;
-    const overrides = instance.overrides?.filter(override => {
-        if (override.prefabEntityId !== asset.rootId) return false;
+    let overrides: PrefabOverride[] | undefined;
+    for (const edit of instance.overrides ?? []) {
+        const override = canonicalRootOverride(edit, asset);
+        if (override.prefabEntityId !== asset.rootId) continue;
         const type = overriddenComponentType(override);
-        return type === 'WorldPersistent' || (type !== undefined && canonicalComponentType(type) === 'Transform');
-    });
-    if (!overrides?.length) return { transform, worldPersistent };
+        if (type === 'WorldPersistent' || (type !== undefined && canonicalComponentType(type) === 'Transform')) {
+            (overrides ??= []).push(override);
+        }
+    }
+    if (!overrides) return { transform, worldPersistent };
     const root = { prefabEntityId: asset.rootId, name: '', visible: true,
         components: transform ? [{ type: 'Transform', data: { ...transform } }] : [] };
     if (worldPersistent) root.components.push({ type: 'WorldPersistent', data: {} });

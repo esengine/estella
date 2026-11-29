@@ -87,6 +87,28 @@ describe('cooking a world that instances a prefab', () => {
             .toEqual(['main.cell_0_0']);
     });
 
+    it('ships a compact nested prefab in the cell selected by its root slot override', async () => {
+        const root = await projectWith([500, 500, 500], [2500, 3500, 4500], undefined, 'slot');
+        const prefabPath = 'assets/prefabs/Hut.esprefab';
+        const nestedPath = 'assets/prefabs/Inner.esprefab';
+        await writeFile(path.join(root, nestedPath), await readFile(path.join(root, prefabPath)));
+        await writeFile(path.join(root, `${nestedPath}.meta`), JSON.stringify({
+            uuid: 'aaaabbbb-cccc-dddd-eeee-ffff00002222', type: 'prefab',
+        }));
+        await writeFile(path.join(root, prefabPath), JSON.stringify({ rootEntityId: 'slot', entities: [
+            { prefabEntityId: 'slot', name: 'Mount', components: [], nestedPrefab: { prefabPath: nestedPath, overrides: [] } },
+        ] }));
+        const sceneFile = path.join(root, 'assets/scenes/main.esscene');
+        const authored = JSON.parse(await readFile(sceneFile, 'utf8'));
+        authored.entities[0].components[0].data.plane = StreamPlane.Screen;
+        await writeFile(sceneFile, JSON.stringify(authored));
+
+        expect(await streamedScenes(root, [{ name: 'main', path: 'assets/scenes/main.esscene' }])).toEqual(['main']);
+        expect(await cellsOf(root)).toEqual(['main.cell_2_3']);
+        const packed = JSON.parse(await readFile(path.join(root, 'world/main.cell_2_3.json'), 'utf8'));
+        expect(packed.entities).toEqual([authored.entities[1]]);
+    });
+
     it('shares prefab roots across scenes without sharing per-instance overrides or keeping them across cooks', async () => {
         const root = await projectWith([1500, 2500, 3500], null);
         const prefabFile = path.join(root, 'assets/prefabs/Hut.esprefab');

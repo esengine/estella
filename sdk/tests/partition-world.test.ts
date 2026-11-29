@@ -96,6 +96,53 @@ it('overlaps prefab reads within the asset preload limit', async () => {
 });
 
 describe('partitionWorld', () => {
+    it.each([StreamPlane.Screen, StreamPlane.Ground])('matches expanded placement for nested root slot overrides (plane %s)', async plane => {
+        const wrapper = migratePrefabData({ version: '2', rootEntityId: 'slot', entities: [
+            { prefabEntityId: 'slot', name: 'Mount', parent: null, children: [], components: [], visible: true,
+                nestedPrefab: { prefabPath: 'inner', overrides: [] } },
+        ] }).data;
+        const inner = migratePrefabData({ version: '2', rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', name: 'Root', parent: null, children: [], visible: true, components: [
+                { type: 'Transform', data: { position: { x: 50, y: 50, z: 50 } } },
+            ] },
+        ] }).data;
+        const read = async (ref: string) => ref === 'outer' ? wrapper : ref === 'inner' ? inner : null;
+        const instance = { id: 1, name: 'Instance', prefab: 'outer', parent: null, added: [], removed: [] };
+        const nestedWorld = (overrides: unknown[]) => scene({ ...instance, overrides }, entity(2, 'Prop', [2500, 3500, 4500]));
+        const placement = scene(entity(0, 'World', null, { components: [{ ...declaration, data: { cellSize: SIZE, plane } }] }), {
+            ...instance, overrides: [
+                { type: 'property', prefabEntityId: 'slot/root', componentType: 'Transform', propertyName: 'position',
+                    value: { x: 1500, y: 1500, z: 1500 } },
+                { type: 'property', prefabEntityId: 'slot', componentType: 'Transform', propertyName: 'position',
+                    value: { x: 2500, y: 3500, z: 4500 } },
+            ],
+        });
+        const componentAdded = { type: 'component_added', prefabEntityId: 'slot', componentData: {
+            type: 'StreamedWorld', data: { cellSize: 100, plane },
+        } };
+        const settings = nestedWorld([componentAdded, {
+            type: 'property', prefabEntityId: 'slot/root', componentType: 'StreamedWorld', propertyName: 'cellSize', value: SIZE,
+        }]);
+        const removed = nestedWorld([componentAdded, {
+            type: 'component_removed', prefabEntityId: 'slot/root', componentType: 'StreamedWorld',
+        }]);
+        for (const authored of [placement, settings, removed]) {
+            const preview = cutWorld(await expandScenePrefabs(authored, read), 'main', options);
+            const resolvePrefab = await resolvePrefabRoots(authored, read);
+            const compact = cutWorld(authored, 'main', { ...options, resolvePrefab });
+            if (authored === removed) {
+                expect(preview).toBeNull();
+                expect(compact).toBeNull();
+                continue;
+            }
+            expect(preview?.manifest.cells.map(entry => entry.name)).toEqual([
+                plane === StreamPlane.Screen ? 'main.cell_2_3' : 'main.cell_2_4',
+            ]);
+            expect(compact?.errors).toEqual([]);
+            expect(compact?.manifest).toEqual(preview?.manifest);
+        }
+    });
+
     it.each([StreamPlane.Screen, StreamPlane.Ground])('cuts legacy scene components the same way as project open (plane %s)', plane => {
         const root = entity(1, 'Old rig', null, { components: [
             { type: 'LocalTransform', data: { position: { x: 1200, y: 2200, z: 3200 } } },
