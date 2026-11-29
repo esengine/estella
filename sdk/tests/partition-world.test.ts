@@ -96,6 +96,34 @@ it('overlaps prefab reads within the asset preload limit', async () => {
 });
 
 describe('partitionWorld', () => {
+    it('clears member addresses when a missing parent promotes a scene entry to a cell root', async () => {
+        const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', ...entity(1, 'Prefab attachment', [1100, 0, 0]) },
+        ] }).data;
+        const document = scene(
+            entity(0, 'World', null, { components: [declaration] }),
+            { ...entity(1, 'Scene attachment', [100, 0, 0], { parent: 99 }), parentPrefabMember: 'socket' },
+            { id: 2, prefab: 'attachment', parent: 99, parentPrefabMember: 'socket', overrides: [], added: [], removed: [] },
+        );
+        const resolvePrefab = await resolvePrefabRoots(document, async () => prefab);
+        const cut = cutWorld(document, 'main', { ...options, resolvePrefab })!;
+        expect(cut.errors).toEqual([]);
+        expect(cut.warnings).toEqual([
+            'entity 1 names a parent (99) the scene does not hold',
+            'entity 2 names a parent (99) the scene does not hold',
+        ]);
+        expect(cut.manifest.cells.map(cell => cell.rootCount)).toEqual([1, 1]);
+        for (const cell of cut.documents.values()) {
+            expect(validateScene(cell)).toEqual([]);
+            expect(cell.entities[0]?.parent).toBeNull();
+            expect(cell.entities[0]).not.toHaveProperty('parentPrefabMember');
+            const expanded = await expandScenePrefabs(cell, async () => prefab);
+            expect(loadSceneData(new World(), expanded).size).toBe(1);
+        }
+        expect(document.entities[1]).toMatchObject({ parent: 99, parentPrefabMember: 'socket' });
+        expect(document.entities[2]).toMatchObject({ parent: 99, parentPrefabMember: 'socket' });
+    });
+
     it.each([StreamPlane.Screen, StreamPlane.Ground])('keeps a member attachment in its host cell and includes its composed bounds in plane %s', async plane => {
         const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
             { prefabEntityId: 'root', ...entity(1, 'Host', [900, 500, 500]), children: ['socket'] },

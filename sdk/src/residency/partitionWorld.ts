@@ -647,15 +647,18 @@ export function partitionWorld(
 
     const documentOf = (members: readonly IndexedEntry[], name: string): SceneData => {
         const list = members.map(({ entry, parentId: parent, children }) => {
+            const row: SceneEntry & { children?: number[] } = { ...entry, parent };
+            // A missing host promotes the entry to a root, so its member address is obsolete here.
+            if (parent === null && row.parentPrefabMember !== undefined) delete row.parentPrefabMember;
             // A compact prefab record need not carry a redundant child list.
             const compact = isPrefabEntry(entry);
-            if (compact && !('children' in entry)) return { ...entry, parent };
+            if (compact && !('children' in entry)) return row;
             const members: number[] = [];
             for (const child of children ?? []) {
                 if (!compact || child.entry.parentPrefabMember === undefined) members.push(child.entry.id);
             }
-            const order = Array.isArray(entry.children) ? orderChildren(members, entry.children) : members;
-            return { ...entry, parent, children: order };
+            row.children = Array.isArray(entry.children) ? orderChildren(members, entry.children) : members;
+            return row;
         });
         return {
             version: scene.version,
