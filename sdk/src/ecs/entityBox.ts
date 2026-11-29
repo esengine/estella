@@ -543,10 +543,14 @@ export function extendEntityBoxBoundsInFrame(
 export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number | null {
     let o = { x: origin.x - b.cx, y: origin.y - b.cy, z: origin.z - b.cz };
     let d = dir;
+    // Only zero is parallel in an unchanged basis. Keep the tolerance after
+    // a basis conversion, where a coplanar ray can pick up rounding error.
+    let parallelEpsilon = Number.MIN_VALUE;
     const { x, y, z, w } = b.rot;
     // An unrotated box already shares the world's axes, including the -q
     // identity a quaternion interpolation can produce.
     if (b.flatAxes) {
+        parallelEpsilon = 1e-9;
         const { x, y } = b.flatAxes;
         // A sheared basis needs its reciprocal axes, since a rotation inverse
         // cannot map the drawn parallelogram back to its local rectangle.
@@ -562,6 +566,7 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
         o = toLocal(o);
         d = toLocal(dir);
     } else if (x !== 0 || y !== 0 || z !== 0 || Math.abs(w) !== 1) {
+        parallelEpsilon = 1e-9;
         const inv = q.conjugate(b.rot);
         o = q.rotate(inv, o);
         d = q.rotate(inv, dir);
@@ -575,7 +580,7 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
     let enter = 0;
     let exit = Infinity;
     for (let i = 0; i < 3; i++) {
-        if (Math.abs(along[i]!) < 1e-9) {
+        if (Math.abs(along[i]!) < parallelEpsilon) {
             if (Math.abs(at[i]!) > half[i]! + 1e-6) return null;
             continue;
         }

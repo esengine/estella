@@ -691,6 +691,14 @@ describe('a ray against an entity box', () => {
         expect(entityBoxRayHit(solid, { x: 0, y: 0, z: 0 }, DOWN_Z)).toBe(0);
     });
 
+    it('honors shallow world-aligned rays across a large distance', () => {
+        const box = { ...FLAT, hw: 1, hh: 1 };
+        expect(entityBoxRayHit(box, { x: 2, y: 0, z: 1e10 }, { x: -2e-10, y: 0, z: -1 })).toBe(1e10);
+        expect(entityBoxRayHit(box, { x: 0, y: 0, z: 1e10 }, { x: 2e-10, y: 0, z: -1 })).toBeNull();
+        expect(entityBoxRayHit({ ...box, rot: { x: 0, y: 0, z: 0, w: -1 } },
+            { x: 0, y: 2, z: 1e10 }, { x: 0, y: -2e-10, z: -1 })).toBe(1e10);
+    });
+
     it('misses what is entirely behind the ray', () => {
         expect(entityBoxRayHit(FLAT, { x: 0, y: 0, z: 100 }, { x: 0, y: 0, z: 1 })).toBeNull();
     });

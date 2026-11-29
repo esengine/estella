@@ -328,6 +328,18 @@ describe('picking entities by ray', () => {
         expect(pickEntitiesByRay(world, down(0, 0))).toEqual([ent(1)]);
     });
 
+    it('keeps shallow world-axis hits within the ray depth range', () => {
+        const world = fakeWorld({
+            1: { Transform: T(0, 0), Sprite: { ...sprite(0), size: { x: 2, y: 2 } } },
+        });
+        const ray = { origin: { x: 2, y: 0, z: 1e10 }, dir: { x: -2e-10, y: 0, z: -1 } };
+        expect(pickEntityByRay(world, ray)).toBe(ent(1));
+        expect(pickEntitiesByRay(world, ray)).toEqual([ent(1)]);
+        const clipped = { ...ray, maxDistance: 1e10 - 1 };
+        expect(pickEntityByRay(world, clipped)).toBeNull();
+        expect(pickEntitiesByRay(world, clipped)).toEqual([]);
+    });
+
     // The play realm boxed a model by its transform alone, so a click anywhere on
     // an imported mesh landed on whatever was behind it.
     it('takes a mesh by its geometry, in a realm that draws no icons', () => {
