@@ -44,6 +44,15 @@ export async function readManifest(root: string): Promise<ProjectManifest> {
   return parseManifest(await readManifestJson(root));
 }
 
+/** Canonical exclusions for content readers that also work before a manifest exists. */
+export async function readAssetExcludedFolders(root: string): Promise<string[]> {
+  try {
+    return [...new Set((await readManifest(root)).assetExclude ?? [])].sort();
+  } catch {
+    return [];
+  }
+}
+
 /** Parse the same manifest while retaining ignored-key diagnostics for the caller. */
 export async function readManifestWithDiagnostics(root: string, filename?: string) {
   const raw = await readManifestJson(root, filename);

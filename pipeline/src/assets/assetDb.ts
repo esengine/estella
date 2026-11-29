@@ -22,7 +22,7 @@ import { existsSync, realpath } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import path from 'node:path';
-import { readManifest, readTextInRoot } from '../project/readProject';
+import { readAssetExcludedFolders, readTextInRoot } from '../project/readProject';
 import { PROJECT_MANIFEST_FILE } from '../project/format';
 import { isInsideRoot } from '../fs/pathSandbox';
 import { META_EXT, isContentDir, isContentFile, isExcludedByProject, isNonContentPath } from './contentPolicy';
@@ -619,15 +619,6 @@ export async function readCachedAssetIndex(root: string): Promise<AssetIndex | n
   return null;
 }
 
-/** A canonical list so reordering equivalent manifest entries does not invalidate the index. */
-async function excludedFolders(root: string): Promise<string[]> {
-  try {
-    return [...new Set((await readManifest(root)).assetExclude ?? [])].sort();
-  } catch {
-    return [];
-  }
-}
-
 /** Check candidate paths against the same files a scan would index, without adopting or walking the project. */
 export function projectAssetPathProbe(root: string): (rel: string) => Promise<boolean> {
   const results = new Map<string, Promise<boolean>>();
@@ -635,7 +626,7 @@ export function projectAssetPathProbe(root: string): (rel: string) => Promise<bo
   let exclude: Promise<string[]> | undefined;
   async function exists(rel: string): Promise<boolean> {
     const file = path.posix.basename(rel);
-    if (!isContentFile(file) || isNonContentPath(rel, await (exclude ??= excludedFolders(root)))) return false;
+    if (!isContentFile(file) || isNonContentPath(rel, await (exclude ??= readAssetExcludedFolders(root)))) return false;
     const abs = path.resolve(root, rel);
     if (!isInsideRoot(root, abs)) return false;
     const folder = path.dirname(abs);
@@ -685,7 +676,7 @@ export async function scanAssetDatabase(
 
   // Adopt-before-index: orphans minted here are picked up by the meta walk below,
   // so a single scan both registers and indexes them (no second pass needed).
-  const exclude = await excludedFolders(root);
+  const exclude = await readAssetExcludedFolders(root);
   const adopted = opts?.adopt === false ? [] : await adoptOrphans(root, '', [], exclude);
   t.adopt = performance.now() - tStart;
 
@@ -779,7 +770,7 @@ export async function updateAssetIndex(
 
   if (changed.length === 0) return full('watcher overflow (no paths)');
   if (changed.length > INCREMENTAL_PATH_LIMIT) return full(`bulk change (${changed.length} paths)`);
-  const exclude = await excludedFolders(root);
+  const exclude = await readAssetExcludedFolders(root);
   const previousExclude = prev.assetExclude;
   if (!previousExclude || previousExclude.length !== exclude.length || previousExclude.some((folder, i) => folder !== exclude[i])) {
     return full('asset exclusions changed');

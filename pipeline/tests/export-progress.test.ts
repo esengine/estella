@@ -71,6 +71,39 @@ describe('export progress', () => {
     }
   }, 60_000);
 
+  it('uses the asset index exclusions when discovering switchable scenes', async () => {
+    const project = path.join(root, 'excluded-scene-project');
+    const startup = 'scenes/start.esscene';
+    const included = 'scenes/library-keep/level.esscene';
+    const excluded = 'scenes/library/old.esscene';
+    for (const [index, scene] of [startup, included, excluded].entries()) {
+      const file = path.join(project, scene);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ version: 4, name: scene, entities: [] }));
+      writeFileSync(`${file}.meta`, meta(`33333333-3333-4333-8333-33333333333${index}`, 'scene'));
+    }
+    writeFileSync(path.join(project, 'project.esproject'), JSON.stringify({
+      formatVersion: '1', name: 'Exclusions', defaultScene: startup, assetExclude: ['.\\scenes\\library\\'],
+    }));
+    const outDir = path.join(root, 'out-ignored-scenes');
+    const opts = {
+      root: project, entryScene: startup, scenesDir: 'scenes', hostsDir: HOSTS, packagesDir: OFFICIAL_PACKAGES,
+      sdkDistDir: path.join(root, '_sdk'), wasmDir: path.join(root, '_wasm'), outDir, platform: 'web' as const,
+    };
+    expect(await exportGame(opts)).toMatchObject({ ok: true });
+    expect(JSON.parse(readFileSync(path.join(outDir, 'game.config.json'), 'utf8')).scenes).toEqual([
+      { path: startup, name: 'start' }, { path: included, name: 'library-keep/level' },
+    ]);
+    expect(await exportGame({ ...opts, entryScene: excluded, outDir: path.join(root, 'out-ignored-entry') })).toMatchObject({
+      ok: false, errors: expect.arrayContaining([expect.stringContaining(`${excluded}: required scene is missing from the asset index`)]),
+    });
+    const preview = path.join(root, 'out-ignored-startup-preview');
+    expect(await exportGame({ ...opts, entryScene: excluded, previewScene: included, outDir: preview, developmentPreview: true })).toMatchObject({ ok: true });
+    expect(JSON.parse(readFileSync(path.join(preview, 'game.config.json'), 'utf8'))).toMatchObject({ entryScene: included, scenes: [
+      { path: included, name: 'library-keep/level' }, { path: startup, name: 'start' },
+    ] });
+  }, 60_000);
+
   it.each(['web', 'desktop'] as const)('fails a %s export with an included newer switchable scene', async platform => {
     const future = 'scenes/future.esscene';
     const file = path.join(root, future);

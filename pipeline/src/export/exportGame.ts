@@ -31,7 +31,8 @@ import type { DebugChannelConfig, PackagedGameConfig } from 'esengine';
 import { packagedDebugChannel } from './debugChannel';
 import { packagedHotUpdate } from './hotUpdateConfig';
 import { isScenePath, normalizeScenePath, projectSceneEntries, type ProjectSceneEntry } from '../project/sceneNames';
-import { isContentDir, isContentFile } from '../assets/contentPolicy';
+import { isContentDir, isContentFile, isExcludedByProject } from '../assets/contentPolicy';
+import { readAssetExcludedFolders } from '../project/readProject';
 import {
   DEFAULT_RUNTIME_CONFIG, packagedRuntimeFields, withAudioLoadTypes, type RuntimeProjectConfig,
 } from '../project/runtimeConfig';
@@ -145,22 +146,23 @@ export async function discoverProjectScenes(
   const startup = normalizeScenePath(entryScene) || boot;
   const dir = normalizeScenePath(scenesDir ?? path.posix.dirname(startup));
   const paths = [boot];
+  const excludedFolders = await readAssetExcludedFolders(root);
   // Preview may boot a draft. Keep the configured startup scene in the registry
   // when it exists, including when it lives outside the scenes directory.
-  if (startup !== boot && existsSync(path.join(root, startup))) paths.push(startup);
+  if (startup !== boot && !isExcludedByProject(startup, excludedFolders) && existsSync(path.join(root, startup))) paths.push(startup);
   const absDir = path.join(root, dir);
-  if (existsSync(absDir)) {
-    const walk = async (sub: string): Promise<void> => {
-      for (const entry of await readdir(path.join(absDir, sub), { withFileTypes: true })) {
-        const rel = sub ? `${sub}/${entry.name}` : entry.name;
+  if (!isExcludedByProject(dir, excludedFolders) && existsSync(absDir)) {
+    const walk = async (folder: string): Promise<void> => {
+      for (const entry of await readdir(path.join(root, folder), { withFileTypes: true })) {
+        const rel = folder ? `${folder}/${entry.name}` : entry.name;
         if (entry.isDirectory()) {
-          if (isContentDir(entry.name)) await walk(rel);
+          if (isContentDir(entry.name) && !isExcludedByProject(rel, excludedFolders)) await walk(rel);
         } else if (isContentFile(entry.name) && isScenePath(entry.name)) {
-          paths.push(dir ? `${dir}/${rel}` : rel);
+          paths.push(rel);
         }
       }
     };
-    await walk('');
+    await walk(dir);
   }
   const [first, ...rest] = projectSceneEntries(paths, dir, startup);
   return [first!, ...rest.filter(scene => scene.path === startup || !excluded.has(scene.path))];
