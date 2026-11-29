@@ -169,8 +169,6 @@ describe('a far proxy', () => {
         expect(t.calls).toContain('load:c_0_0');
         expect(t.calls).not.toContain(`unload:${near}`);
         await t.settle();
-        streamer.update([at(50)]);
-        await t.settle();
         expect(t.loaded.has('c_0_0')).toBe(true);
         expect(t.loaded.has(near)).toBe(false);
     });
@@ -189,11 +187,27 @@ describe('a far proxy', () => {
         await flush();
         expect(t.calls).toEqual([`load:${near}`]);
         await t.settle();
-        streamer.update([at(500)]);
-        await t.settle();
         expect(t.calls).toEqual([`load:${near}`, 'unload:c_0_0']);
         expect(t.loaded.has(near)).toBe(true);
         expect(t.loaded.has('c_0_0')).toBe(false);
+    });
+
+    it('keeps the near cell when the source returns during proxy publication', async () => {
+        const t = host(), streamer = new WorldStreamer(t.h);
+        await streamer.loadManifest(world(1000, cell(0)));
+        streamer.update([at(50)]);
+        await t.settle();
+        streamer.update([at(50)]);
+        await t.settle();
+        t.calls.length = 0;
+
+        streamer.update([at(500)]);
+        await flush();
+        expect(t.calls).toEqual([`load:${near}`]);
+        streamer.update([at(50)]);
+        await t.settle();
+        expect(t.calls).toEqual([`load:${near}`, `unload:${near}`]);
+        expect([...t.loaded]).toEqual(['c_0_0']);
     });
 
     it('arrives before its cell leaves when the cell is still near enough to prefetch', async () => {
@@ -223,8 +237,6 @@ describe('a far proxy', () => {
         await t.settle();
         streamer.update([at(500)]);
         await t.settle();
-        streamer.update([at(500)]);
-        await t.settle();
         expect(t.loaded.has('c_0_0')).toBe(false);
     });
 
@@ -238,6 +250,8 @@ describe('a far proxy', () => {
         await streamer.loadManifest(world(1000, cell(0)));
         streamer.update([at(50)]); await t.settle();
         expect(t.loaded.has('c_0_0')).toBe(true);
+        // Count preparations for this departure, after the initial near handoff.
+        prepare.mockClear();
 
         streamer.update([at(500)]); await t.settle();
         streamer.update([at(500)]); await t.settle();
@@ -247,7 +261,6 @@ describe('a far proxy', () => {
         streamer.update([at(500)]); await t.settle();
         expect(t.loaded.has(near)).toBe(true);
         expect(prepare.mock.calls.filter(([name]) => name === near)).toHaveLength(1);
-        streamer.update([at(500)]); await t.settle();
         expect(t.loaded.has('c_0_0')).toBe(false);
     });
 

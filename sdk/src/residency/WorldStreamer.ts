@@ -521,8 +521,8 @@ export class WorldStreamer {
             this.step_(name);
             if (this.order_ !== order) return;
         }
-        for (const { proxy } of proxies) {
-            this.stepProxy_(proxy);
+        for (const { state } of proxies) {
+            this.stepProxy_(state);
             if (this.order_ !== order) return;
         }
         for (const name of decision.toUnload) {
@@ -650,8 +650,9 @@ export class WorldStreamer {
     }
 
 
-    private stepProxy_(proxy: ProxyState): void {
-        if (proxy.residency === 'loading' || proxy.residency === 'unloading') return;
+    private stepProxy_(state: CellState): void {
+        const proxy = state.proxy;
+        if (!proxy || proxy.residency === 'loading' || proxy.residency === 'unloading') return;
         if (proxy.wanted && (proxy.residency === 'unloaded' || proxy.residency === 'prepared') && !proxy.failed) {
             const prepare = proxy.residency === 'unloaded';
             const population = this.population_;
@@ -672,23 +673,32 @@ export class WorldStreamer {
             },
                 outcome => {
                     proxy.residency = outcome;
-                    if (!proxy.wanted) this.stepProxy_(proxy);
+                    if (!proxy.wanted) this.stepProxy_(state);
+                    else if (outcome === 'resident') this.releaseWaitingCell_(state);
                 },
                 (err) => {
                     proxy.failed = proxy.wanted;
                     log.error('residency', `far proxy "${proxy.scene}" did not load`, err);
                     this.discardProxy_(proxy);
+                    if (proxy.failed) this.releaseWaitingCell_(state);
                 });
         } else if (!proxy.wanted && proxy.residency === 'prepared') {
             this.discardProxy_(proxy);
         } else if (!proxy.wanted && proxy.residency === 'resident') {
             proxy.residency = 'unloading';
             this.run_(() => this.host_.unload(proxy.scene, { keepPersistent: false }),
-                () => { proxy.residency = 'unloaded'; this.stepProxy_(proxy); },
+                () => { proxy.residency = 'unloaded'; this.stepProxy_(state); },
                 (err) => {
                     proxy.residency = this.host_.isLoaded(proxy.scene) ? 'resident' : 'unloaded';
                     log.error('residency', `far proxy "${proxy.scene}" did not unload`, err);
                 });
+        }
+    }
+
+    /** Continue a departure that was waiting for proxy publication or failure. */
+    private releaseWaitingCell_(state: CellState): void {
+        if (state.residency === 'resident' && !state.desired && this.cells_.get(state.registeredName) === state) {
+            this.step_(state.registeredName);
         }
     }
 
@@ -737,12 +747,13 @@ export class WorldStreamer {
                 this.host_.rush?.(name);
             }
         }
-        for (const { proxy } of this.cells_.values()) {
+        for (const state of this.cells_.values()) {
+            const { proxy } = state;
             if (!proxy) continue;
             proxy.wanted = false;
             proxy.failed = false;
             if (proxy.residency === 'loading') this.host_.rush?.(proxy.scene);
-            this.stepProxy_(proxy);
+            this.stepProxy_(state);
         }
         for (const name of this.cells_.keys()) this.step_(name);
         await this.waitForDrain_();
@@ -1118,6 +1129,12 @@ export class WorldStreamer {
                 if (state.demandedAt > 0) {
                     state.demandToResidentMs = now - state.demandedAt;
                     this.lastDemandToResident_ = state.demandToResidentMs;
+                }
+                if (state.proxy && state.desired && this.cells_.get(name) === state) {
+                    // The near scene now covers the cell. A proxy in flight can stand down too.
+                    state.proxy.wanted = false;
+                    state.proxy.failed = false;
+                    this.stepProxy_(state);
                 }
                 this.step_(name);
                 this.pump_();

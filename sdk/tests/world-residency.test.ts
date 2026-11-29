@@ -9,6 +9,7 @@ import {
     desiredResidency, distanceToCell, type WorldCell, type ResidencySource,
 } from '../src/residency/cells';
 import { WorldStreaming, WorldStreamer, type WorldStreamHost } from '../src/residency/WorldStreamer';
+import { farProxySceneName } from '../src/residency/farProxy';
 import type { RenderReadiness } from '../src/render/renderReadiness';
 import type { WorldManifest } from '../src/residency/cells';
 import { World } from '../src/ecs/world';
@@ -341,6 +342,38 @@ describe('WorldStreamer', () => {
             await streamer.clear();
             app.quit({ keepRenderer: true });
             first.delete(); replacement.delete();
+        }
+    });
+
+    it.skipIf(!HAS_WASM)('swaps the near and proxy scenes without another source update after either load', async () => {
+        const engine = await loadWasmModule();
+        const app = App.new(), registry = new engine.Registry();
+        app.connectCpp(registry, engine);
+        app.addPlugin(sceneManagerPlugin);
+        const streamer = app.getResource(WorldStreaming), manager = app.getResource(SceneManager);
+        const tile = { ...cell(0, 0), proxy: 'world/proxy.json' };
+        const proxyName = farProxySceneName(tile.name);
+        const configure = (name: string) => ({ name, setup: (ctx: { spawn(): unknown }) => { ctx.spawn(); } });
+        const expectOnly = async (present: string, absent: string) => {
+            await vi.waitFor(() => {
+                expect(manager.isLoaded(present)).toBe(true);
+                expect(manager.isLoaded(absent)).toBe(false);
+                expect(registry.entityCount()).toBe(1);
+            });
+        };
+        try {
+            await streamer.loadManifest({ ...manifest(tile), farDistance: 150 }, c => configure(c.name), (_, name) => configure(name));
+            const distant = [source(200, 50, 10, 20)];
+            streamer.update(distant);
+            await expectOnly(proxyName, tile.name);
+            streamer.update([source(50, 50, 10, 20)]);
+            await expectOnly(tile.name, proxyName);
+            streamer.update(distant);
+            await expectOnly(proxyName, tile.name);
+        } finally {
+            await streamer.clear();
+            app.quit({ keepRenderer: true });
+            registry.delete();
         }
     });
 
