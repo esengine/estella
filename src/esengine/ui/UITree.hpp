@@ -29,13 +29,13 @@ namespace esengine::ecs {
 struct UITree {
     struct Node {
         Entity entity;
-        Entity parent;
+        i32 parentIndex;  // Nearest UINode ancestor in nodes_, or -1 at a layout root.
         u32 depth;
         u32 subtree_size;
     };
 
     std::vector<Node> nodes_;
-    // FNV-1a hash of the (entity, parent) pairs in DFS order — a compact
+    // FNV-1a hash of the (entity, parent index) pairs in DFS order — a compact
     // fingerprint of the tree's shape. It changes on any spawn/despawn/reparent,
     // sibling reorder, or UINode/Canvas add-remove, which is how a pass knows to
     // rebuild the retained Yoga hierarchy rather than reuse it.
@@ -48,7 +48,7 @@ struct UITree {
         nodes_.clear();
         structure_sig_ = hash::kFnv64Offset;
         for (Entity entity : canvasRoots(reg, true)) {
-            buildDFS(reg, entity, INVALID_ENTITY, 0);
+            buildDFS(reg, entity);
         }
     }
 
@@ -56,7 +56,7 @@ private:
     u64 entity_set_{0};
     struct Frame {
         const Children* children;
-        Entity layoutParent;
+        i32 layoutParentIndex;
         u32 depth;
         i32 nodeIndex;
         usize nextChild;
@@ -65,13 +65,13 @@ private:
     std::vector<u32> visit_stamps_;
     u32 visit_stamp_{0};
 
-    void buildDFS(Registry& reg, Entity entity, Entity layoutParent, u32 depth) {
+    void buildDFS(Registry& reg, Entity entity) {
         if (++visit_stamp_ == 0) {
             std::fill(visit_stamps_.begin(), visit_stamps_.end(), 0);
             ++visit_stamp_;
         }
         pending_.clear();
-        const auto enter = [&](Entity current, Entity parent, u32 currentDepth) {
+        const auto enter = [&](Entity current, i32 parentIndex, u32 currentDepth) {
             const auto index = current.index();
             if (index >= visit_stamps_.size()) visit_stamps_.resize(index + 1, 0);
             if (visit_stamps_[index] == visit_stamp_) return;
@@ -79,25 +79,26 @@ private:
             i32 nodeIndex = -1;
             if (reg.has<UINode>(current)) {
                 nodeIndex = static_cast<i32>(nodes_.size());
-                nodes_.push_back({current, parent, currentDepth, 1});
-                structure_sig_ = hash::fnv1aWord(hash::fnv1aWord(structure_sig_, current.id()), parent.id());
-                parent = current;
+                nodes_.push_back({current, parentIndex, currentDepth, 1});
+                structure_sig_ = hash::fnv1aWord(hash::fnv1aWord(structure_sig_, current.id()), static_cast<u32>(parentIndex));
+                parentIndex = nodeIndex;
                 ++currentDepth;
             }
             // The registry is read-only during the walk, so the component stays
             // valid while this frame visits each of its children.
-            pending_.push_back({reg.tryGet<Children>(current), parent, currentDepth, nodeIndex, 0});
+            pending_.push_back({reg.tryGet<Children>(current), parentIndex, currentDepth, nodeIndex, 0});
         };
-        enter(entity, layoutParent, depth);
+        enter(entity, -1, 0);
         while (!pending_.empty()) {
             auto& frame = pending_.back();
             if (frame.children && frame.nextChild < frame.children->entities.size()) {
                 Entity child = frame.children->entities[frame.nextChild++];
-                if (reg.valid(child)) enter(child, frame.layoutParent, frame.depth);
+                if (reg.valid(child)) enter(child, frame.layoutParentIndex, frame.depth);
                 continue;
             }
             if (frame.nodeIndex >= 0) {
-                nodes_[frame.nodeIndex].subtree_size = static_cast<u32>(nodes_.size() - frame.nodeIndex);
+                const auto index = static_cast<usize>(frame.nodeIndex);
+                nodes_[index].subtree_size = static_cast<u32>(nodes_.size() - index);
             }
             pending_.pop_back();
         }

@@ -35,9 +35,8 @@ static YGSize measureContent(YGNodeConstRef node, float width, YGMeasureMode wid
 
 // Retained Yoga node cache: one YGNode per UI entity, kept alive across frames.
 // A stable UI tree reuses its allocations instead of YGNodeNew/FreeRecursive
-// every solve; entities that leave the tree are reaped. The hierarchy + style
-// are still rebuilt each frame here (Stage 1) — dirty-gating that avoids the
-// rebuild/solve when nothing changed is layered on top separately.
+// every solve. Styles are updated on dirty passes, and child lists are rebuilt
+// only when the layout topology changes.
 struct LayoutCache {
     std::unordered_map<Entity, YGNodeRef> nodes;
     // The content size each measured leaf's YGNode was last solved with; its context points at the entry (a node's address in
@@ -54,6 +53,10 @@ struct LayoutCache {
         YGNodeRef node = YGNodeNew();
         nodes.emplace(entity, node);
         return node;
+    }
+
+    void clearHierarchy() {
+        for (const auto& [entity, node] : nodes) YGNodeRemoveAllChildren(node);
     }
 
     // Free the YGNodes of entities no longer in the tree. YGNodeFree disconnects
@@ -280,69 +283,59 @@ void applyUINodeStyle(Registry& registry, Entity entity, YGNodeRef yg) {
     }
 }
 
-// Lay out the UINode subtree rooted at tree index `rootIdx` in one Yoga solve.
+// Lay out the UINode subtree rooted at tree index `begin` in one Yoga solve.
 // `availW/H` + `parentPivot*` describe the available box the root sits in.
 void layoutUINodeSubtree(
-    Registry& registry, UITree& tree, LayoutCache& cache, i32 rootIdx,
+    Registry& registry, UITree& tree, LayoutCache& cache, usize begin,
     f32 availW, f32 availH, f32 parentPivotX, f32 parentPivotY,
     bool structureChanged, bool forceWriteback,
     const std::unordered_map<Entity, UIContentSize>& contents
 ) {
-    i32 begin = rootIdx;
-    i32 end = rootIdx + tree.nodes_[rootIdx].subtree_size;
+    const auto& nodes = tree.nodes_;
+    const usize end = begin + nodes[begin].subtree_size;
 
-    std::vector<YGNodeRef> yg(static_cast<usize>(end - begin), nullptr);
-    std::unordered_map<Entity, i32> slotOf;  // entity → local slot index
+    std::vector<YGNodeRef> yg;
+    yg.reserve(end - begin);
     // The retained YGNode KEEPS its style between frames, and re-applying it is
     // how Yoga is told what moved: every YGNodeStyleSet* is `if (old != new)
     // { set; markDirtyAndPropagate(); }`, so a field that did not change costs
     // one comparison and dirties nothing. Resetting first (as this used to) made
     // every field look changed, which dirtied every node and threw away the
     // incremental solve the retained nodes exist for.
-    for (i32 k = begin; k < end; ++k) {
-        Entity e = tree.nodes_[k].entity;
-        if (!registry.has<UINode>(e)) continue;  // tree is homogeneously UINode
+    for (usize k = begin; k < end; ++k) {
+        Entity e = nodes[k].entity;
         YGNodeRef node = cache.getOrCreate(e);
         applyUINodeStyle(registry, e, node);
-        yg[static_cast<usize>(k - begin)] = node;
-        slotOf[e] = k - begin;
+        yg.push_back(node);
     }
     YGNodeRef rootYG = yg[0];
-    if (!rootYG) return;
 
     // Parenting is rebuilt only when the tree's shape actually changed. Yoga's
     // own child list is the retained hierarchy the rest of the time — and
     // re-inserting an unchanged child would dirty it for nothing.
     if (structureChanged) {
-        for (i32 k = begin; k < end; ++k) {
-            YGNodeRef node = yg[static_cast<usize>(k - begin)];
-            if (!node) continue;
-            YGNodeRemoveAllChildren(node);
-            if (tree.nodes_[k].subtree_size > 1) cache.unmeasure(tree.nodes_[k].entity, node);
-        }
-        for (i32 k = begin + 1; k < end; ++k) {
-            YGNodeRef child = yg[static_cast<usize>(k - begin)];
-            if (!child) continue;
-            auto it = slotOf.find(tree.nodes_[k].parent);
-            if (it == slotOf.end()) continue;
-            YGNodeRef parentYG = yg[static_cast<usize>(it->second)];
-            YGNodeInsertChild(parentYG, child, YGNodeGetChildCount(parentYG));
+        for (usize k = begin; k < end; ++k) {
+            YGNodeRef node = yg[k - begin];
+            if (nodes[k].subtree_size > 1) cache.unmeasure(nodes[k].entity, node);
+            if (k == begin) continue;
+            const auto parent = static_cast<usize>(nodes[k].parentIndex);
+            YGNodeRef parentYG = yg[parent - begin];
+            YGNodeInsertChild(parentYG, node, YGNodeGetChildCount(parentYG));
         }
     }
 
     // A leaf with content takes that content's size on an axis it leaves auto (see UISystem::setContentSize). After the
     // parenting above, so a node that just lost its children can be measured and one that gained them no longer is.
-    for (i32 k = begin; k < end; ++k) {
-        YGNodeRef node = yg[static_cast<usize>(k - begin)];
-        if (!node) continue;
-        const Entity e = tree.nodes_[k].entity;
-        auto found = tree.nodes_[k].subtree_size == 1 ? contents.find(e) : contents.end();
+    for (usize k = begin; k < end; ++k) {
+        YGNodeRef node = yg[k - begin];
+        const Entity e = nodes[k].entity;
+        auto found = nodes[k].subtree_size == 1 ? contents.find(e) : contents.end();
         if (found != contents.end()) cache.measure(e, node, found->second);
         else cache.unmeasure(e, node);
     }
 
     // The root fills the available box on axes it leaves auto.
-    auto& rootNode = registry.get<UINode>(tree.nodes_[begin].entity);
+    auto& rootNode = registry.get<UINode>(nodes[begin].entity);
     if (rootNode.width.unit == DIM_AUTO) YGNodeStyleSetWidth(rootYG, availW);
     if (rootNode.height.unit == DIM_AUTO) YGNodeStyleSetHeight(rootYG, availH);
 
@@ -353,18 +346,14 @@ void layoutUINodeSubtree(
     // position below is expressed against the parent's computed size, so the
     // same Yoga offset inside a resized parent is a different world position.
     // DFS order guarantees a parent's entry is filled before its children read it.
-    std::vector<u8> resized(static_cast<usize>(end - begin), 0);
+    std::vector<u8> resized(end - begin, 0);
 
-    for (i32 k = begin; k < end; ++k) {
-        YGNodeRef node = yg[static_cast<usize>(k - begin)];
-        if (!node) continue;
-        Entity e = tree.nodes_[k].entity;
+    for (usize k = begin; k < end; ++k) {
+        YGNodeRef node = yg[k - begin];
+        Entity e = nodes[k].entity;
 
-        bool parentResized = false;
-        if (k != begin) {
-            auto it = slotOf.find(tree.nodes_[k].parent);
-            if (it != slotOf.end()) parentResized = resized[static_cast<usize>(it->second)] != 0;
-        }
+        const auto parent = static_cast<usize>(nodes[k].parentIndex);
+        const bool parentResized = k != begin && resized[parent - begin] != 0;
         // Yoga tells us what it recomputed; everything else still holds the
         // output of the last solve, which is still correct.
         if (!forceWriteback && !YGNodeGetHasNewLayout(node) && !parentResized) continue;
@@ -373,7 +362,7 @@ void layoutUINodeSubtree(
         auto& un = registry.get<UINode>(e);
         f32 fw = YGNodeLayoutGetWidth(node);
         f32 fh = YGNodeLayoutGetHeight(node);
-        resized[static_cast<usize>(k - begin)] =
+        resized[k - begin] =
             (un.computed_size_.x != fw || un.computed_size_.y != fh) ? 1 : 0;
         un.computed_size_.x = fw;
         un.computed_size_.y = fh;
@@ -384,7 +373,7 @@ void layoutUINodeSubtree(
         if (k == begin) {
             pw = availW; ph = availH; ppx = parentPivotX; ppy = parentPivotY;
         } else {
-            auto& pn = registry.get<UINode>(tree.nodes_[k].parent);
+            auto& pn = registry.get<UINode>(nodes[parent].entity);
             pw = pn.computed_size_.x; ph = pn.computed_size_.y; ppx = 0.5f; ppy = 0.5f;
         }
         f32 yl = YGNodeLayoutGetLeft(node);
@@ -512,8 +501,7 @@ void placeScreenRoots(Registry& registry, UITree& tree, LayoutCache& cache,
     const f32 cy = box.centerY();
     for (i32 i = 0; i < static_cast<i32>(tree.nodes_.size()); ) {
         auto& node = tree.nodes_[i];
-        bool parentIsUINode = node.parent != INVALID_ENTITY && registry.has<UINode>(node.parent);
-        if (!parentIsUINode && isScreenRoot(registry, node.entity)) {
+        if (node.parentIndex < 0 && isScreenRoot(registry, node.entity)) {
             auto it = cache.nodes.find(node.entity);
             auto* t = registry.tryGet<Transform>(node.entity);
             auto* un = registry.tryGet<UINode>(node.entity);
@@ -581,15 +569,13 @@ void collectScreenDomain(Registry& registry, UIRenderData& tables, std::vector<u
 void unifiedLayoutPass(Registry& registry, UITree& tree, LayoutCache& cache,
                        const LayoutRect& box, bool structureChanged,
                        bool forceWriteback, const std::unordered_map<Entity, UIContentSize>& contents) {
-    for (i32 i = 0; i < static_cast<i32>(tree.nodes_.size()); ) {
+    for (usize i = 0; i < tree.nodes_.size(); ) {
         auto& node = tree.nodes_[i];
 
-        // Every node is a UINode. A subtree root (its parent is not a UINode —
-        // a top-level UI element / Canvas) is resolved in one Yoga solve over its
-        // whole subtree; skip past it. The available box is the layout box's size;
-        // where that box sits is applied by placeScreenRoots.
-        bool parentIsUINode = node.parent != INVALID_ENTITY && registry.has<UINode>(node.parent);
-        if (!parentIsUINode) {
+        // A root has no UINode ancestor in this tree. Resolve its whole subtree
+        // in one solve against the layout box, then skip past it. The box's
+        // position is applied by placeScreenRoots.
+        if (node.parentIndex < 0) {
             layoutUINodeSubtree(registry, tree, cache, i, box.width(), box.height(), 0.5f, 0.5f,
                                 structureChanged, forceWriteback, contents);
         }
@@ -718,6 +704,10 @@ bool UISystem::layoutUpdate(
     // different world position, and Yoga would rightly report no new layout.
     bool structureChanged = first || sigChanged;
     bool forceWriteback = structureChanged || sizeChanged;
+
+    // A control can move between canvases. Release every old parent before any
+    // canvas rebuilds its child list, including parents that left layout.
+    if (structureChanged) layoutCache_->clearHierarchy();
 
     // The retained hierarchy is rebuilt only when the tree's shape changed —
     // which is exactly when an entity may still be owned by the parent it had

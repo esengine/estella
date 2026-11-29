@@ -47,7 +47,9 @@ TEST_CASE("nested canvas roots respect hierarchy instead of component insertion 
         UITree tree; tree.rebuild(registry);
         REQUIRE(tree.nodes_.size() == 3);
         CHECK(tree.nodes_[0].entity == root);
-        CHECK(tree.nodes_[1].parent == root);
+        CHECK(tree.nodes_[0].parentIndex == -1);
+        CHECK(tree.nodes_[1].parentIndex == 0);
+        CHECK(tree.nodes_[2].parentIndex == 1);
         CHECK(tree.nodes_[0].subtree_size == 3);
         uiRenderOrderUpdate(registry);
         CHECK(registry.get<UIVisual>(root).uiOrder == 0);
@@ -87,7 +89,7 @@ TEST_CASE("deep scene groups keep UI traversal and draw order intact") {
     tree.rebuild(registry);
     REQUIRE(tree.nodes_.size() == 2);
     CHECK(tree.nodes_[0].subtree_size == 2);
-    CHECK(tree.nodes_[1].parent == root);
+    CHECK(tree.nodes_[1].parentIndex == 0);
     CHECK(tree.nodes_[1].depth == 1);
     uiRenderOrderUpdate(registry);
     CHECK(registry.get<UIVisual>(parent).uiOrder == 0);

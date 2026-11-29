@@ -244,6 +244,24 @@ describe.skipIf(!HAS_WASM)('incremental layout equals a fresh solve', () => {
         expect(inc.leaf2.x).toBeLessThan(inc.leaf0.x);
     });
 
+    it('moves a control from a later canvas into an earlier canvas through a grouping entity', async () => {
+        const [inc, fresh] = await differential(
+            (app) => {
+                const destination = build(app, 2);
+                const source = build(app, 2);
+                return { ...destination, leaves: [...destination.leaves, ...source.leaves] };
+            },
+            (app, ids) => {
+                const group = app.world.spawn();
+                app.world.setParent(group, ids.row);
+                app.world.setParent(ids.leaves[2], group);
+            },
+        );
+        expect(inc).toEqual(fresh);
+        expect(inc.leaf2.x).toBeCloseTo(inc.leaf1.x + 70, 3);
+        expect(inc.leaf3.x).toBeCloseTo(inc.leaf0.x, 3);
+    });
+
     it('resizing the camera re-places the whole tree', async () => {
         const [inc, fresh] = await differential(
             (app) => build(app, 5),
