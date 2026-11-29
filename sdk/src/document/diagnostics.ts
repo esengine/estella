@@ -154,6 +154,7 @@ export function checkEntityRefs(
     byId: ReadonlyMap<DocumentEntityId, DocumentNode>,
     push: DiagnosticSink,
     isEmptyOrExternalRef: (value: DocumentEntityId) => boolean,
+    isInvalidListSlot?: (value: unknown) => boolean,
 ): void {
     // All rows in one validation use the same component registry.
     const fieldsByType = new Map<string, readonly string[]>();
@@ -171,6 +172,13 @@ export function checkEntityRefs(
                 const count = refs?.length ?? 1;
                 for (let i = 0; i < count; i++) {
                     const ref = refs ? refs[i] : value;
+                    if (refs && isInvalidListSlot?.(ref)) {
+                        const path = `${c.type}.${field}[${i}]`;
+                        push('invalid-entity-ref', 'warning',
+                            `entity ${quote(node.id)} field "${path}" must contain an entity ID or an empty reference`,
+                            node.id, path);
+                        continue;
+                    }
                     if (typeof ref !== 'string' && typeof ref !== 'number') continue;
                     if (byId.has(ref) || isEmptyOrExternalRef(ref)) continue;
                     const path = refs ? `${c.type}.${field}[${i}]` : `${c.type}.${field}`;

@@ -23,7 +23,7 @@ import {
 import { INVALID_ENTITY } from '../types';
 import type { SceneData, SceneEntityData } from './scene';
 import { isPrefabEntry } from './sceneEntry';
-import { sceneDocumentShapeIssue } from './sceneFormat';
+import { isSceneEntityId, sceneDocumentShapeIssue } from './sceneFormat';
 
 /** Ordinary rows already match the shared view. Supply defaults for older and compact rows. */
 function sceneNodes(entities: readonly SceneEntityData[]): readonly DocumentNode[] {
@@ -71,7 +71,9 @@ export function validateScene(scene: SceneData, externalRefs?: Pick<ReadonlySet<
     checkDocumentTopology(nodes, byId, push);
     checkParentCycle(nodes, byId, push);
     // Match the loader's empty handles and allow a streamed scene to address entities outside its own rows.
-    checkEntityRefs(nodes, byId, push, (v) => typeof v !== 'number' || v === INVALID_ENTITY || v < 0 || !!externalRefs?.has(v));
+    checkEntityRefs(nodes, byId, push,
+        v => typeof v !== 'number' || v === INVALID_ENTITY || v < 0 || !!externalRefs?.has(v),
+        v => v != null && !isSceneEntityId(v));
 
     return diags;
 }

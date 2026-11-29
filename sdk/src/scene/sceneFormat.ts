@@ -50,10 +50,15 @@ function isComponentRecord(value: unknown): boolean {
     return isRecord(value) && typeof value.type === 'string' && value.type.length > 0 && isRecord(value.data);
 }
 
+/** Authored scene IDs are integers in the range JavaScript can represent exactly. */
+export function isSceneEntityId(value: unknown): value is number {
+    return Number.isSafeInteger(value);
+}
+
 function sceneRowsIssue(rows: readonly unknown[]): SceneShapeIssue | undefined {
     for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
-        if (!isRecord(row) || typeof row.id !== 'number' || !Number.isSafeInteger(row.id)) {
+        if (!isRecord(row) || !isSceneEntityId(row.id)) {
             return { code: 'malformed-entity', message: `entities[${i}] must be an entity record with an integer ID` };
         }
         const entityId = row.id;

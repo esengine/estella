@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { World } from '../src/ecs/world';
 import { Children, ensureBuiltinComponentsRegistered, getComponent } from '../src/ecs/component';
-import { serializeScene } from '../src/scene/scene';
+import { loadSceneData, serializeScene, SCENE_FORMAT_VERSION } from '../src/scene/scene';
 import { INVALID_ENTITY } from '../src/types';
 import type { ESEngineModule, CppRegistry } from '../src/wasm';
 import { loadWasmModule, HAS_WASM } from './helpers/loadWasm';
@@ -60,6 +60,29 @@ describe.skipIf(!HAS_WASM)('builtin list fields', () => {
             const components = serializeScene(world).entities.find(entity => entity.id === mesh)!.components;
             expect(components.find(component => component.type === 'MeshSkin')?.data).toMatchObject({ joints, skinCache: 2 });
             expect(components.find(component => component.type === 'MeshMorph')?.data).toMatchObject({ weights });
+        } finally {
+            world.disconnectCpp();
+            registry.delete();
+        }
+    });
+
+    it('clears a string joint slot even if it spells an existing runtime handle', () => {
+        const registry = new module.Registry();
+        const world = new World();
+        world.connectCpp(registry, module);
+        try {
+            const unrelated = world.spawn();
+            const joints = [2, String(unrelated), null, true, 2];
+            const ids = loadSceneData(world, {
+                version: SCENE_FORMAT_VERSION, name: 'Rig', entities: [
+                    { id: 1, name: 'Mesh', parent: null, children: [], components: [{ type: 'MeshSkin', data: { joints } }] },
+                    { id: 2, name: 'Bone', parent: null, children: [], components: [] },
+                ],
+            });
+            expect(world.get(ids.get(1)!, getComponent('MeshSkin')!).joints).toEqual([
+                ids.get(2), INVALID_ENTITY, INVALID_ENTITY, INVALID_ENTITY, ids.get(2),
+            ]);
+            expect(joints).toEqual([2, String(unrelated), null, true, 2]);
         } finally {
             world.disconnectCpp();
             registry.delete();

@@ -13,7 +13,7 @@ import { initializeSceneComponents, installWorldHook, shouldExportComponent, typ
 import { type Entity, INVALID_ENTITY } from '../types';
 import { upgradeEntityComponents } from './legacyComponents';
 import { isPrefabEntry, visitSceneEntryEntityReferences, type SceneEntry } from './sceneEntry';
-import { requireSupportedSceneDocument, requireUnambiguousSceneHierarchy, sceneLoadError, SCENE_FORMAT_VERSION } from './sceneFormat';
+import { isSceneEntityId, requireSupportedSceneDocument, requireUnambiguousSceneHierarchy, sceneLoadError, SCENE_FORMAT_VERSION } from './sceneFormat';
 import { canDefer, createPrefabRootProjector, cutToRoot, deferredBindings, isDeferredInstance, rootOverrides, type DeferredRecord, VARIANT_KEY } from '../prefab/deferred';
 import { expandVirtualRequested, registerDeferredInstances } from './deferredInstances';
 import { validateScene } from './validateScene';
@@ -244,15 +244,19 @@ function remapComponentEntityFields(
 ): void {
     if (entityFields.length === 0) return;
     const data = compData.data as Record<string, unknown>;
-    const remap = (editorId: unknown): unknown => {
+    const remap = (editorId: unknown, index?: number): unknown => {
+        // The ABI coerces list entries to numbers. Clear malformed slots before
+        // that can turn an authored string or boolean into a live handle.
+        if (index !== undefined && !isSceneEntityId(editorId)) return INVALID_ENTITY;
         if (typeof editorId !== 'number' || editorId === INVALID_ENTITY) return editorId;
         // No entity has a negative id: one is a field's own "none", which older documents wrote as -1.
         if (editorId < 0) return INVALID_ENTITY;
         const runtimeId = entityMap.get(editorId) ?? external?.get(editorId);
         if (runtimeId === undefined) {
+            const path = index === undefined ? field : `${field}[${index}]`;
             log.warn(
                 'scene',
-                `Entity reference not found: ${compData.type}.${field} ` +
+                `Entity reference not found: ${compData.type}.${path} ` +
                 `references entity ${editorId} which does not exist`,
             );
         }
@@ -263,8 +267,7 @@ function remapComponentEntityFields(
     // at runtime — the reference silently resolves to the wrong thing.
     let field = '';
     for (field of entityFields) {
-        const value = data[field];
-        data[field] = mapEntityRefField(value, remap);
+        if (hasOwn(data, field)) data[field] = mapEntityRefField(data[field], remap);
     }
 }
 

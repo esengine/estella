@@ -155,6 +155,25 @@ describe('validateScene', () => {
             warn.mockRestore();
         }
     });
+
+    it('reports malformed UI reference slots separately from missing numeric IDs', () => {
+        const tabTargets = defineComponent('SceneTabTargets', { pages: [] as number[] }, { entityFields: ['pages'] });
+        const scene = clean();
+        const pages = [2, '2', null, -1, {}, 1.5, 41];
+        scene.entities[0].components.push({ type: 'SceneTabTargets', data: { pages } });
+        const world = new World();
+        const diagnostics = validateScene(scene);
+        const loaded = loadSceneData(world, scene);
+
+        expect(diagnostics.map(d => [d.code, d.field])).toEqual([
+            ['invalid-entity-ref', 'SceneTabTargets.pages[1]'],
+            ['invalid-entity-ref', 'SceneTabTargets.pages[4]'],
+            ['invalid-entity-ref', 'SceneTabTargets.pages[5]'],
+            ['dangling-entity-ref', 'SceneTabTargets.pages[6]'],
+        ]);
+        expect(world.get(loaded.get(1)!, tabTargets).pages).toEqual([loaded.get(2), 0, 0, 0, 0, 0, 0]);
+        expect(pages).toEqual([2, '2', null, -1, {}, 1.5, 41]);
+    });
 });
 
 describe('loadSceneData refuses what it cannot honour', () => {
