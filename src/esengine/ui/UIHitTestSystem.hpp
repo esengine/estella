@@ -83,6 +83,19 @@ inline bool rayHitsPlaneZ(const PickRay& ray, f32 planeZ, f32& outX, f32& outY, 
     return true;
 }
 
+inline f64 rotationComponentRoundoff(const glm::dvec3& value, const glm::dquat& rotation, int axis) {
+    const glm::dvec3 v = glm::abs(value);
+    const glm::dvec3 r = glm::abs(glm::dvec3(rotation.x, rotation.y, rotation.z));
+    const int j = (axis + 1) % 3;
+    const int k = (axis + 2) % 3;
+    // Bound the cross products used by quaternion-vector multiplication
+    // before their terms cancel, for this component only.
+    const auto crossMagnitude = [&](int a, int b) { return r[a] * v[b] + r[b] * v[a]; };
+    const f64 terms = v[axis] + 2.0 * (std::abs(rotation.w) * crossMagnitude(j, k)
+        + r[j] * crossMagnitude(axis, j) + r[k] * crossMagnitude(k, axis));
+    return 16.0 * std::numeric_limits<f64>::epsilon() * terms;
+}
+
 /**
  * @p ray against a box in an entity's own frame — a slab test, after folding the
  * entity's rotation and translation out of the ray.
@@ -99,9 +112,10 @@ inline bool rayHitsOBB(const PickRay& ray,
     const glm::dvec3 worldDir(ray.dir);
     glm::dvec3 origin = glm::dvec3(ray.origin) - glm::dvec3(centre);
     glm::dvec3 dir = worldDir;
+    glm::dquat inverse(1.0, 0.0, 0.0, 0.0);
     f64 parallelTolerance = 0.0;
     if (rotation.x != 0.0f || rotation.y != 0.0f || rotation.z != 0.0f) {
-        const glm::dquat inverse = glm::conjugate(glm::normalize(glm::dquat(rotation)));
+        inverse = glm::conjugate(glm::normalize(glm::dquat(rotation)));
         origin = inverse * origin;
         dir = inverse * worldDir;
         // Only the basis change introduces rounding into a direction component.
@@ -119,7 +133,8 @@ inline bool rayHitsOBB(const PickRay& ray,
     for (int axis = 0; axis < 3; ++axis) {
         if (!std::isfinite(dir[axis]) || !std::isfinite(origin[axis])
             || !std::isfinite(lo[axis]) || !std::isfinite(hi[axis])) return false;
-        if (std::abs(dir[axis]) <= parallelTolerance) {
+        const f64 speed = std::abs(dir[axis]);
+        if (speed == 0.0 || (speed <= parallelTolerance && speed <= rotationComponentRoundoff(worldDir, inverse, axis))) {
             // Parallel to this pair of slabs: it can only ever be inside them.
             if (origin[axis] < lo[axis] || origin[axis] > hi[axis]) return false;
             continue;

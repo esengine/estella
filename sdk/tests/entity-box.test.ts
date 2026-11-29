@@ -766,6 +766,22 @@ describe('a ray against an entity box', () => {
         expect(entityBoxRayHit(sheared, { x: FLAT.hw + clearance, y: 0, z: depth }, DOWN_Z)).toBeNull();
     });
 
+    it('preserves a shallow lateral direction when it crosses a rotated or sheared side', () => {
+        const rot = turn('z', .43);
+        const depth = 2 ** 50;
+        const slope = 2 ** -50;
+        const box = { ...FLAT, hw: 1 };
+        const rotated = { ...box, rot };
+        const sheared = { ...box, flatAxes: { x: { x: 1, y: 0, z: 0 }, y: { x: .6, y: .8, z: 0 } } };
+
+        expect(entityBoxRayHit(rotated, q.rotate(rot, { x: 1.5, y: 0, z: depth }),
+            q.rotate(rot, { x: -slope, y: 0, z: -1 }))).toBe(depth);
+        expect(entityBoxRayHit(rotated, q.rotate(rot, { x: .5, y: 0, z: depth }),
+            q.rotate(rot, { x: slope, y: 0, z: -1 }))).toBeNull();
+        expect(entityBoxRayHit(sheared, { x: 1.5, y: 0, z: depth }, { x: -slope, y: 0, z: -1 })).toBe(depth);
+        expect(entityBoxRayHit(sheared, { x: .5, y: 0, z: depth }, { x: slope, y: 0, z: -1 })).toBeNull();
+    });
+
     it('takes the depth a mesh reports, so a model is not a card', () => {
         const world = {
             ...fakeWorld({ 1: { [name(Transform)]: T(0, 0), [name(MeshRenderer)]: {} } }),

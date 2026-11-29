@@ -551,6 +551,7 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
     // An unrotated box already shares the world's axes, including the -q
     // identity a quaternion interpolation can produce.
     const rotated = x !== 0 || y !== 0 || z !== 0 || Math.abs(w) !== 1;
+    const rotation = rotated ? b.rot : undefined;
     if (b.flatAxes) {
         const { x, y } = b.flatAxes;
         // A sheared basis needs its reciprocal axes, since a rotation inverse
@@ -569,9 +570,9 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
         const toLocal = (v: Vec3) => ({ x: v3.dot(v, axisX), y: v3.dot(v, axisY), z: v3.dot(v, axisZ) });
         o = toLocal(o);
         d = toLocal(dir);
-    } else if (rotated) {
+    } else if (rotation) {
         parallelEpsilon = basisRoundoff(dir);
-        const inv = q.conjugate(b.rot);
+        const inv = q.conjugate(rotation);
         o = q.rotate(inv, o);
         d = q.rotate(inv, dir);
     }
@@ -584,21 +585,29 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
     let enter = 0;
     let exit = Infinity;
     for (let i = 0; i < 3; i++) {
-        if (Math.abs(along[i]!) <= parallelEpsilon) {
+        const direction = along[i]!;
+        const speed = Math.abs(direction);
+        const axis = reciprocalAxes?.[i];
+        // A nearly parallel direction can still cross this slab. Check whether
+        // the projection could actually have rounded this component off.
+        if (speed === 0 || (speed <= parallelEpsilon && speed <= coordinateRoundoff(dir, i, axis, rotation))) {
             const excess = Math.abs(at[i]!) - half[i]!;
             if (excess <= 0) continue;
-            const roundoff = reciprocalAxes ? projectionRoundoff(relativeOrigin, reciprocalAxes[i]!)
-                : rotated ? rotationRoundoff(relativeOrigin, b.rot, i) : 0;
-            if (excess > roundoff) return null;
+            if (excess > coordinateRoundoff(relativeOrigin, i, axis, rotation)) return null;
             continue;
         }
-        const t1 = (-half[i]! - at[i]!) / along[i]!;
-        const t2 = (half[i]! - at[i]!) / along[i]!;
+        const t1 = (-half[i]! - at[i]!) / direction;
+        const t2 = (half[i]! - at[i]!) / direction;
         enter = Math.max(enter, Math.min(t1, t2));
         exit = Math.min(exit, Math.max(t1, t2));
         if (exit < enter) return null;
     }
     return enter;
+}
+
+function coordinateRoundoff(value: Vec3, index: number, axis?: Vec3, rotation?: Quat): number {
+    if (axis) return projectionRoundoff(value, axis);
+    return rotation ? rotationRoundoff(value, rotation, index) : 0;
 }
 
 function projectionRoundoff(point: Vec3, axis: Vec3): number {

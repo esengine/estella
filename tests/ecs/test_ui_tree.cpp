@@ -46,6 +46,21 @@ TEST_CASE("shallow UI rays reach mesh bounds at the far plane") {
     }
 }
 
+TEST_CASE("a narrow direction crosses the side of a rotated mesh before the far endpoint") {
+    const f32 depth = 0x1p50f;
+    const f32 slope = 0x1p-50f;
+    const glm::quat rotation = glm::angleAxis(0.43f, glm::vec3(0, 0, 1));
+    const glm::vec3 centre(0.0f), scale(1.0f), lo(-1.0f, -1.0f, 0.0f), hi(1.0f, 1.0f, 0.0f);
+    const PickRay toward{
+        rotation * glm::vec3(1.5f, 0.0f, depth), rotation * glm::vec3(-slope, 0.0f, -1.0f), depth};
+    const PickRay away{
+        rotation * glm::vec3(0.5f, 0.0f, depth), rotation * glm::vec3(slope, 0.0f, -1.0f), depth};
+    f64 distance = 0;
+    REQUIRE(rayHitsOBB(toward, centre, rotation, scale, lo, hi, distance));
+    CHECK(distance == depth);
+    CHECK_FALSE(rayHitsOBB(away, centre, rotation, scale, lo, hi, distance));
+}
+
 TEST_CASE("mirrored UI boxes keep their pivot and rotated pointer bounds") {
     CHECK_FALSE(pointInOBB(13, 17, 13, 17, 0, 8, .5f, .5f, 0, 1));
     CHECK_FALSE(pointInOBB(13, 17, 13, 17, 10, 0, .5f, .5f, 0, 1));
