@@ -14,7 +14,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { bootMockApp } from './helpers/mockApp';
 import { setPlatform } from '../src/platform/base';
 import type { PlatformAdapter } from '../src/platform/types';
-import { cameraPlugin, renderCameraFrame } from '../src/camera/CameraPlugin';
+import { cameraPlugin, collectCameras, renderCameraFrame } from '../src/camera/CameraPlugin';
 import { RenderPipeline } from '../src/render/renderPipeline';
 import { setRendererBackend, type RendererBackend } from '../src/render/renderer';
 import { defineSystem, Schedule } from '../src/ecs/system';
@@ -26,6 +26,8 @@ import { ScreenScaling } from '../src/camera/ScreenScaling';
 import { Time } from '../src/ecs/resource';
 import { setAppHostPaused } from '../src/app/hostPause';
 import { setViewTarget, BlendCurve, shakeCamera } from '../src/camera/CameraDirector';
+import { App } from '../src/app/app';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 /** Where a world point lands in clip space under a view-projection. */
 const ndcX = (vp: Float32Array, x: number, y: number): number =>
@@ -169,7 +171,7 @@ describe('render order: transforms resolve before cameras are read', () => {
         const cam = app.world.spawn('camera') as Entity;
         app.world.insert(cam, Transform, { position: { x: 0, y: 0, z: 0 } });
         app.world.insert(cam, Camera, { isActive: true, projectionType: ProjectionType.Orthographic, orthoSize: 300 });
-        registry.getCameraEntities = () => [cam];
+        registry.getCameraEntities = () => app.world.get(cam, Camera).isActive ? [cam] : [];
         registry.getCanvasEntities = () => [];
         app.setPipeline(new RenderPipeline());
         setRendererBackend(fakeBackend(registry, [cam]));
@@ -188,6 +190,42 @@ describe('render order: transforms resolve before cameras are read', () => {
         expect(calls.at(-1)).toBe('endFrame');
         expect(renderCameraFrame(app, 320, 180, 9999)).toBe(false);
         expect(calls.at(-1)).toBe('endFrame');
+    });
+
+    it.skipIf(!HAS_WASM).each([
+        ['2D', ProjectionType.Orthographic], ['3D', ProjectionType.Perspective],
+    ] as const)('previews a %s camera switched off in the real WASM world', async (_dimension, projectionType) => {
+        const module = await loadWasmModule();
+        const registry = new module.Registry();
+        const app = App.new();
+        app.connectCpp(registry, module);
+        const world = app.world;
+        try {
+            const parent = world.spawn();
+            const preview = world.spawn();
+            const live = world.spawn();
+            world.insert(preview, Transform);
+            world.insert(preview, Camera, { projectionType, isActive: false });
+            world.setParent(preview, parent);
+            world.insert(live, Transform);
+            world.insert(live, Camera, { isActive: true });
+            app.setPipeline(new RenderPipeline());
+            setRendererBackend(fakeBackend(registry, []));
+            app.addPlugin(cameraPlugin(() => ({ width: 320, height: 180 })));
+
+            expect(collectCameras(module, registry, 320, 180, world).map(camera => camera.entity)).toEqual([live]);
+            expect(renderCameraFrame(app, 320, 180, preview)).toBe(true);
+            expect(renderCameraFrame(app, 320, 180, preview, 9)).toBe(true);
+            expect(world.get(preview, Camera).isActive).toBe(false);
+            registry.setEntityEnabled!(parent, false);
+            expect(renderCameraFrame(app, 320, 180, preview)).toBe(false);
+            registry.setEntityEnabled!(parent, true);
+            world.remove(preview, Transform);
+            expect(renderCameraFrame(app, 320, 180, preview)).toBe(false);
+        } finally {
+            app.quit();
+            registry.delete();
+        }
     });
 
     it('a selected camera preview uses the project fit just as a game frame does', async () => {

@@ -482,6 +482,14 @@ function collectCameraPOVs(
     return out;
 }
 
+/** An explicit preview can inspect a camera that is not active in gameplay. */
+function previewCameraPOV(world: World, entity: Entity): CameraPOV | null {
+    if (!world.isEntityActive(entity)) return null;
+    const camera = world.tryGet(entity, Camera);
+    const transform = world.tryGet(entity, Transform);
+    return camera && transform ? readCameraPOV(entity, camera as CameraFields, transform as CameraTransformFields) : null;
+}
+
 export function collectCameras(
     module: ESEngineModule | null,
     registry: CppRegistry,
@@ -1262,17 +1270,16 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
     pipeline.beginFrame(elapsed, target ?? 0);
     try {
         Renderer.updateTransforms({ _cpp: registry });
-        // An authored-camera preview ignores director selection (so an inactive
-        // camera can be inspected), but uses the same project fit as gameplay.
         const frameCanvas = resolveFrameCanvas(app, module, registry, app.world);
-        const cameras = entity === undefined
-            ? resolveCameras(app, module, registry, width, height, app.world, undefined, frameCanvas, [], elapsed, target ? 'peek' : 'redraw')
-            : collectCameraPOVs(module, registry, width, height, app.world)
-                .filter(pov => pov.entity === entity)
-                .map((pov, i) => {
-                    if (!target) followRenderOrigin(pov.x, pov.y, pov.z);
-                    return buildCameraInfo({ ...pov, renderTarget: 0 }, width, height, frameCanvas.fit, [], i);
-                });
+        let cameras: CameraInfo[];
+        if (entity === undefined) {
+            cameras = resolveCameras(app, module, registry, width, height, app.world, undefined, frameCanvas, [], elapsed, target ? 'peek' : 'redraw');
+        } else {
+            const pov = previewCameraPOV(app.world, entity as Entity);
+            if (!pov) return false;
+            if (!target) followRenderOrigin(pov.x, pov.y, pov.z);
+            cameras = [buildCameraInfo({ ...pov, renderTarget: 0 }, width, height, frameCanvas.fit, [], 0)];
+        }
         if (!cameras.length) return false;
         pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); });
         const clearColor = frameCanvas.data?.backgroundColor;
