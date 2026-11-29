@@ -178,6 +178,73 @@ describe.skipIf(!HAS_WASM)('runtime batch input', () => {
             app.quit();
         }
     });
+
+    it('updates the chunk size of a stationary composite, including returning to auto', async () => {
+        const { app, root, inputs, addPart, tick, releaseBuiltMesh } = await batchFixture(true);
+        const { world } = app;
+        const batching = app.getResource(CompositeBatchingRes);
+        const updateSize = (cellSize: number) => world.insert(root, CompositeBatch, { ...world.get(root, CompositeBatch), cellSize });
+        try {
+            updateSize(32);
+            inputs.set(1, triangle());
+            const parts = [0, 1, 3, 4].map((x) => {
+                const e = addPart(1);
+                world.insert(e, Transform, { position: { x, y: 0, z: 0 } });
+                return e;
+            });
+            // Keep the four parts below the instancing threshold.
+            world.insert(root, CompositeBatch, { ...world.get(root, CompositeBatch), instanceMin: 5 });
+            await tick(5);
+            expect(batching.report(root)).toMatchObject({ chunks: 1, parts: 4 });
+
+            updateSize(2.5);
+            await tick(qualityProfileOf(app).batchScanFrames);
+            expect(batching.report(root)).toMatchObject({ chunks: 2, parts: 4 });
+            expect(releaseBuiltMesh).toHaveBeenCalledWith(42);
+
+            updateSize(0);
+            batching.refresh(root);
+            await tick(1);
+            expect(batching.report(root)).toMatchObject({ chunks: 0, parts: 0, alone: 4 });
+            expect(releaseBuiltMesh.mock.calls).toEqual([[42], [43], [44]]);
+            for (const e of parts) expect(world.get(e, MeshRenderer).enabled).toBe(true);
+
+            const applies = batching.counts.applies;
+            batching.refresh(root);
+            await tick(1);
+            expect(batching.counts.applies).toBe(applies);
+        } finally {
+            app.quit();
+        }
+    });
+
+    it('switches stationary repeated meshes between merging and instancing as the threshold changes', async () => {
+        const { app, root, inputs, addPart, tick, createMesh, releaseBuiltMesh } = await batchFixture(true);
+        const { world } = app;
+        const batching = app.getResource(CompositeBatchingRes);
+        const updateThreshold = (instanceMin: number) => world.insert(root, CompositeBatch, { ...world.get(root, CompositeBatch), instanceMin });
+        try {
+            inputs.set(1, triangle());
+            for (let i = 0; i < 3; i++) addPart(1);
+            await tick(5);
+            expect(batching.report(root)).toMatchObject({ sets: 0, chunks: 1, parts: 3 });
+
+            updateThreshold(3);
+            batching.refresh(root);
+            await tick(1);
+            expect(batching.report(root)).toMatchObject({ sets: 1, chunks: 0, parts: 3 });
+            expect(batching.counts.placementWrites).toBe(1);
+            expect(releaseBuiltMesh).toHaveBeenCalledWith(42);
+
+            updateThreshold(4);
+            batching.refresh(root);
+            await tick(1);
+            expect(batching.report(root)).toMatchObject({ sets: 0, chunks: 1, parts: 3 });
+            expect(createMesh).toHaveBeenCalledTimes(2);
+        } finally {
+            app.quit();
+        }
+    });
 });
 
 describe('mergeMeshes', () => {

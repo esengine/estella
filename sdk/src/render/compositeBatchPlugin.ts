@@ -116,9 +116,15 @@ function sameDrawState(a: MeshRendererData, b: MeshRendererData): boolean {
 interface DrawnChunk { holder: Entity; handle: number; entities: Entity[] }
 interface DrawnSet { holder: Entity; entities: Entity[]; placements: Float32Array }
 
+interface AppliedPlanSettings {
+    cellSize: number;
+    instanceMin: number;
+    resolvedCellSize: number;
+}
+
 interface CompositeState {
     root: Entity;
-    cellSize: number | null;
+    planSettings: AppliedPlanSettings | null;
     parts: Map<Entity, PartState>;
     chunks: Map<string, DrawnChunk>;
     sets: Map<string, DrawnSet>;
@@ -195,7 +201,7 @@ export class CompositeBatchPlugin implements Plugin {
                 let c = state.composites_.get(root);
                 if (!c) {
                     c = {
-                        root, cellSize: null, parts: new Map(), chunks: new Map(), sets: new Map(), owned: new Set(),
+                        root, planSettings: null, parts: new Map(), chunks: new Map(), sets: new Map(), owned: new Set(),
                         moving: new Set(), refused: new Map(), holders: new Set(), nextScan: frame,
                         rootScale: null, transformEpoch: -1,
                     };
@@ -324,8 +330,6 @@ export class CompositeBatchPlugin implements Plugin {
         const rootScale = c.rootScale;
         if (!rootScale || !world.valid(c.root) || !world.has(c.root, CompositeBatch)) return;
         counts.scans++;
-        const settings = world.get(c.root, CompositeBatch) as CompositeBatchData;
-        const limits: CompositeLimits = { ...COMPOSITE_DEFAULTS, instanceMin: settings.instanceMin, cellSize: settings.cellSize };
 
         const defs: RefusalDefs = {
             lod: getComponent('LODGroup'), billboard: getComponent('Billboard'), skin: getComponent('MeshSkin'),
@@ -422,21 +426,30 @@ export class CompositeBatchPlugin implements Plugin {
         for (const e of [...c.parts.keys()]) if (!seen.has(e)) { c.parts.delete(e); structural = true; }
         for (const e of [...c.moving]) if (!seen.has(e)) c.moving.delete(e);
         for (const e of [...c.refused.keys()]) if (!world.valid(e)) c.refused.delete(e);
-        if (!structural && changed.size === 0) return;
+        // A mesh read can yield, so take the authored settings when the plan is about to run.
+        const settings = world.tryGet(c.root, CompositeBatch);
+        if (!settings) return;
+        const { cellSize, instanceMin } = settings;
+        const previous = c.planSettings;
+        const sameCellSize = Object.is(previous?.cellSize, cellSize);
+        const settingsChanged = previous && (!sameCellSize || !Object.is(previous.instanceMin, instanceMin));
+        if (!structural && changed.size === 0 && !settingsChanged) return;
+
         counts.applies++;
-        this.apply(app, c, limits, changed);
+        const limits = { ...COMPOSITE_DEFAULTS, cellSize, instanceMin };
+        const cachedSize = sameCellSize ? previous?.resolvedCellSize : undefined;
+        const resolvedCellSize = this.apply(app, c, limits, changed, cachedSize);
+        c.planSettings = { cellSize, instanceMin, resolvedCellSize };
     }
 
     /** Re-plan the composite and bring its draws in line, re-merging only the chunks whose members changed. */
-    private apply(app: App, c: CompositeState, limits: CompositeLimits, changed: ReadonlySet<Entity>): void {
+    private apply(app: App, c: CompositeState, limits: CompositeLimits, changed: ReadonlySet<Entity>, cachedSize: number | undefined): number {
         const world = app.world;
         const assets = app.getResource(Assets);
         const parts: CompositePart[] = [...c.parts.values()].map((p) => ({
             entity: p.entity, key: p.key, mesh: p.mesh, local: p.local, vertices: p.vertices, center: p.center,
         }));
-        if (c.cellSize === null) c.cellSize = limits.cellSize > 0 ? limits.cellSize : null;
-        const plan = planComposite(parts, limits, c.cellSize ?? undefined);
-        if (c.cellSize === null) c.cellSize = plan.cellSize;
+        const plan = planComposite(parts, limits, cachedSize);
 
         const drawn = new Set<Entity>();
 
@@ -520,6 +533,7 @@ export class CompositeBatchPlugin implements Plugin {
             c.owned.delete(e);
         }
         this.stamp(app, c, plan.sets.reduce((n, s) => n + s.entities.length, 0), drawn.size);
+        return plan.cellSize;
     }
 
     /** Mesh data the scan has already read, so a merge never waits. */
