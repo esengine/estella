@@ -25,6 +25,7 @@ import path from 'node:path';
 import { readAssetExcludedFolders, readTextInRoot } from '../project/readProject';
 import { PROJECT_MANIFEST_FILE } from '../project/format';
 import { isInsideRoot } from '../fs/pathSandbox';
+import { mapLimit } from '../fs/mapLimit';
 import { META_EXT, isContentDir, isContentFile, isExcludedByProject, isNonContentPath } from './contentPolicy';
 import { adoptOrphan, metaTypeForFile } from './assetMeta';
 import { canonicalMetaType, metaTypeForExt } from '../../../tools/assetMetaTable.js';
@@ -387,31 +388,7 @@ const PATH_LIKE = /\.[a-z0-9]{1,16}(?:[?#].*)?$/i;
 
 const SIBLING_REF_TYPES = new Set(['material', 'environment', 'animatorcontroller']);
 
-/**
- * Bounded-concurrency map preserving output order. The scan reads hundreds of
- * tiny files; serial `await readFile` left the disk idle between reads (~5×
- * slower than parallel on an 800-file project). This keeps a fixed number of
- * reads in flight — fast, but without the unbounded fd/memory pressure a raw
- * `Promise.all` would put on a very large tree.
- */
-async function mapLimit<T, R>(
-  items: readonly T[],
-  limit: number,
-  fn: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i], i);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
-}
-
-/** Reads in flight during the scan's meta-walk and dependency-graph passes. */
+/** Reads in flight during the meta-walk and dependency passes. Serial reads were about five times slower on an 800-file project. */
 const SCAN_IO_CONCURRENCY = 48;
 
 /**
