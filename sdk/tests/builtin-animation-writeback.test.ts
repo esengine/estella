@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { World } from '../src/ecs/world';
-import { Sprite, Transform, getComponent } from '../src/ecs/component';
+import { Canvas, Sprite, Transform, getComponent } from '../src/ecs/component';
+import { UINode, UIPositionType, UIPointerEvents, AlignSelf } from '../src/ui/core/ui-node';
+import { auto, percent, px } from '../src/ui/core/dimension';
 import { UIVisual, UIVisualType, UIVisualFit, FillMethod, FillOrigin } from '../src/ui/core/ui-visual';
 import { readProjection, writeProjection } from '../src/ecs/componentProjection';
 import { PTR_ACCESSORS } from '../src/ecs/bridge/ptrAccessors.generated';
@@ -22,6 +24,56 @@ import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 describe.skipIf(!HAS_WASM)('animation component replacement', () => {
     let engine: ESEngineModule;
     beforeAll(async () => { engine = await loadWasmModule(); });
+
+    it.for(['object', 'scalar'])('round-trips UI layout dimensions and preserves computed state through the %s binding', (path, ctx) => {
+        const methods = engine as ESEngineModule & { storeUINodeFields?: (...args: unknown[]) => boolean };
+        const original = methods.storeUINodeFields;
+        if (path === 'scalar' && !original) return ctx.skip();
+        const store = vi.fn(original);
+        methods.storeUINodeFields = path === 'scalar' ? store : undefined;
+        const world = new World(), registry = new engine.Registry();
+        try {
+            world.connectCpp(registry, engine);
+            const e = world.spawn();
+            world.insert(e, Transform);
+            world.insert(e, Canvas);
+            const authored = {
+                ...UINode._default,
+                position: UIPositionType.Absolute, pointerEvents: UIPointerEvents.None, opacity: 0.5,
+                width: px(100), height: percent(50),
+                minWidth: px(80), minHeight: auto(), maxWidth: percent(50), maxHeight: px(200),
+                flexGrow: 2, flexShrink: 0.25, flexBasis: percent(15), alignSelf: AlignSelf.Center,
+                marginLeft: auto(), marginTop: px(5), marginRight: percent(5), marginBottom: px(6),
+                insetLeft: px(12), insetTop: percent(10), insetRight: auto(), insetBottom: px(8),
+            };
+            world.insert(e, UINode, authored);
+            expect(world.get(e, UINode)).toEqual(authored);
+            const projected: Record<string, unknown> = {};
+            readProjection(world, e, UINode, projected);
+            expect(projected).toEqual(authored);
+            const projectedWidth = projected.width;
+            engine.uiLayout_update!(registry, -400, -300, 400, 300, true);
+            const width = () => engine.getUINodeComputedWidth!(registry, e);
+            expect(width()).toBe(100);
+            world.enableChangeSequenceTracking(UINode, false);
+            const cursor = world.getChangeSequence();
+            const changed = { ...authored, width: percent(25), minWidth: auto(), insetLeft: auto() };
+            world.insert(e, UINode, changed);
+            expect(world.get(e, UINode)).toEqual(changed);
+            readProjection(world, e, UINode, projected);
+            expect(projected).toEqual(changed);
+            expect(projected.width).toBe(projectedWidth);
+            expect(world.isChangedAfterSequence(e, UINode, cursor)).toBe(true);
+            expect(width()).toBe(100);
+            engine.uiLayout_update!(registry, -400, -300, 400, 300, true);
+            expect(width()).toBe(200);
+            if (path === 'scalar') expect(store.mock.results.map(call => call.value)).toEqual([true, true]);
+        } finally {
+            methods.storeUINodeFields = original;
+            world.disconnectCpp();
+            registry.delete();
+        }
+    });
 
     it.for(['object', 'scalar'])('round-trips a complete UI visual through the %s binding', (path, ctx) => {
         const methods = engine as ESEngineModule & { storeUIVisualFields?: (...args: unknown[]) => boolean };

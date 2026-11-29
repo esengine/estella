@@ -2686,6 +2686,96 @@ static bool storeTransformFields(Registry& r, u32 e,
     return true;
 }
 
+static void storeUINode(Registry& r, u32 e, const UINodeJS& js) {
+    auto entity = static_cast<Entity>(e);
+    if (!r.valid(entity)) return;
+    if (auto* existing = r.tryGet<esengine::ecs::UINode>(entity)) {
+        uinodeApplyJS(*existing, js);
+        return;
+    }
+    r.emplaceOrReplace<esengine::ecs::UINode>(entity, uinodeFromJS(js));
+}
+
+static bool storeUINodeFields(Registry& r, u32 e,
+    decltype(UINodeJS{}.position) position,
+    decltype(UINodeJS{}.display) display,
+    decltype(UINodeJS{}.opacity) opacity,
+    decltype(UINodeJS{}.pointerEvents) pointerEvents,
+    decltype(UINodeJS{}.width.value) width_value,
+    decltype(UINodeJS{}.width.unit) width_unit,
+    decltype(UINodeJS{}.height.value) height_value,
+    decltype(UINodeJS{}.height.unit) height_unit,
+    decltype(UINodeJS{}.minWidth.value) minWidth_value,
+    decltype(UINodeJS{}.minWidth.unit) minWidth_unit,
+    decltype(UINodeJS{}.minHeight.value) minHeight_value,
+    decltype(UINodeJS{}.minHeight.unit) minHeight_unit,
+    decltype(UINodeJS{}.maxWidth.value) maxWidth_value,
+    decltype(UINodeJS{}.maxWidth.unit) maxWidth_unit,
+    decltype(UINodeJS{}.maxHeight.value) maxHeight_value,
+    decltype(UINodeJS{}.maxHeight.unit) maxHeight_unit,
+    decltype(UINodeJS{}.flexGrow) flexGrow,
+    decltype(UINodeJS{}.flexShrink) flexShrink,
+    decltype(UINodeJS{}.flexBasis.value) flexBasis_value,
+    decltype(UINodeJS{}.flexBasis.unit) flexBasis_unit,
+    decltype(UINodeJS{}.alignSelf) alignSelf,
+    decltype(UINodeJS{}.marginLeft.value) marginLeft_value,
+    decltype(UINodeJS{}.marginLeft.unit) marginLeft_unit,
+    decltype(UINodeJS{}.marginTop.value) marginTop_value,
+    decltype(UINodeJS{}.marginTop.unit) marginTop_unit,
+    decltype(UINodeJS{}.marginRight.value) marginRight_value,
+    decltype(UINodeJS{}.marginRight.unit) marginRight_unit,
+    decltype(UINodeJS{}.marginBottom.value) marginBottom_value,
+    decltype(UINodeJS{}.marginBottom.unit) marginBottom_unit,
+    decltype(UINodeJS{}.insetLeft.value) insetLeft_value,
+    decltype(UINodeJS{}.insetLeft.unit) insetLeft_unit,
+    decltype(UINodeJS{}.insetTop.value) insetTop_value,
+    decltype(UINodeJS{}.insetTop.unit) insetTop_unit,
+    decltype(UINodeJS{}.insetRight.value) insetRight_value,
+    decltype(UINodeJS{}.insetRight.unit) insetRight_unit,
+    decltype(UINodeJS{}.insetBottom.value) insetBottom_value,
+    decltype(UINodeJS{}.insetBottom.unit) insetBottom_unit) {
+    UINodeJS value{};
+    value.position = position;
+    value.display = display;
+    value.opacity = opacity;
+    value.pointerEvents = pointerEvents;
+    value.width.value = width_value;
+    value.width.unit = width_unit;
+    value.height.value = height_value;
+    value.height.unit = height_unit;
+    value.minWidth.value = minWidth_value;
+    value.minWidth.unit = minWidth_unit;
+    value.minHeight.value = minHeight_value;
+    value.minHeight.unit = minHeight_unit;
+    value.maxWidth.value = maxWidth_value;
+    value.maxWidth.unit = maxWidth_unit;
+    value.maxHeight.value = maxHeight_value;
+    value.maxHeight.unit = maxHeight_unit;
+    value.flexGrow = flexGrow;
+    value.flexShrink = flexShrink;
+    value.flexBasis.value = flexBasis_value;
+    value.flexBasis.unit = flexBasis_unit;
+    value.alignSelf = alignSelf;
+    value.marginLeft.value = marginLeft_value;
+    value.marginLeft.unit = marginLeft_unit;
+    value.marginTop.value = marginTop_value;
+    value.marginTop.unit = marginTop_unit;
+    value.marginRight.value = marginRight_value;
+    value.marginRight.unit = marginRight_unit;
+    value.marginBottom.value = marginBottom_value;
+    value.marginBottom.unit = marginBottom_unit;
+    value.insetLeft.value = insetLeft_value;
+    value.insetLeft.unit = insetLeft_unit;
+    value.insetTop.value = insetTop_value;
+    value.insetTop.unit = insetTop_unit;
+    value.insetRight.value = insetRight_value;
+    value.insetRight.unit = insetRight_unit;
+    value.insetBottom.value = insetBottom_value;
+    value.insetBottom.unit = insetBottom_unit;
+    storeUINode(r, e, value);
+    return true;
+}
+
 static void storeUIVisual(Registry& r, u32 e, const UIVisualJS& js) {
     auto entity = static_cast<Entity>(e);
     if (!r.valid(entity)) return;
@@ -4090,15 +4180,7 @@ EMSCRIPTEN_BINDINGS(esengine_registry) {
             if (!r.valid(entity) || !r.has<esengine::ecs::UINode>(entity)) return UINodeJS{};
             return uinodeToJS(r.get<esengine::ecs::UINode>(entity));
         }))
-        .function("addUINode", optional_override([](Registry& r, u32 e, const UINodeJS& js) {
-            auto entity = static_cast<Entity>(e);
-            if (!r.valid(entity)) return;
-            if (auto* existing = r.tryGet<esengine::ecs::UINode>(entity)) {
-                uinodeApplyJS(*existing, js);
-                return;
-            }
-            r.emplaceOrReplace<esengine::ecs::UINode>(entity, uinodeFromJS(js));
-        }))
+        .function("addUINode", &storeUINode)
         .function("removeUINode", optional_override([](Registry& r, u32 e) {
             auto entity = static_cast<Entity>(e);
             if (!r.valid(entity) || !r.has<esengine::ecs::UINode>(entity)) return;
@@ -4169,6 +4251,7 @@ EMSCRIPTEN_BINDINGS(esengine_registry) {
         ;
     emscripten::function("storeSpriteFields", &storeSpriteFields);
     emscripten::function("storeTransformFields", &storeTransformFields);
+    emscripten::function("storeUINodeFields", &storeUINodeFields);
     emscripten::function("storeUIVisualFields", &storeUIVisualFields);
 }
 

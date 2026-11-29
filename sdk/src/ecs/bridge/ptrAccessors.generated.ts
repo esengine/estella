@@ -2936,6 +2936,71 @@ export function fillUINode(
     const insetBottom_ = out.insetBottom; insetBottom_.value = f32[(ptr + 136) >> 2]; insetBottom_.unit = u8[ptr + 140];
 }
 
+function projectUINode(
+    f32: Float32Array, _u32: Uint32Array, u8: Uint8Array,
+    ptr: number, out: UINodePtrData,
+): void {
+    const position = u8[ptr];
+    const display = u8[ptr + 1];
+    const opacity = f32[(ptr + 4) >> 2];
+    const pointerEvents = u8[ptr + 8];
+    const widthVALUE = f32[(ptr + 12) >> 2];
+    const widthUNIT = u8[ptr + 16];
+    const heightVALUE = f32[(ptr + 20) >> 2];
+    const heightUNIT = u8[ptr + 24];
+    const minWidthVALUE = f32[(ptr + 28) >> 2];
+    const minWidthUNIT = u8[ptr + 32];
+    const minHeightVALUE = f32[(ptr + 36) >> 2];
+    const minHeightUNIT = u8[ptr + 40];
+    const maxWidthVALUE = f32[(ptr + 44) >> 2];
+    const maxWidthUNIT = u8[ptr + 48];
+    const maxHeightVALUE = f32[(ptr + 52) >> 2];
+    const maxHeightUNIT = u8[ptr + 56];
+    const flexGrow = f32[(ptr + 60) >> 2];
+    const flexShrink = f32[(ptr + 64) >> 2];
+    const flexBasisVALUE = f32[(ptr + 68) >> 2];
+    const flexBasisUNIT = u8[ptr + 72];
+    const alignSelf = u8[ptr + 76];
+    const marginLeftVALUE = f32[(ptr + 80) >> 2];
+    const marginLeftUNIT = u8[ptr + 84];
+    const marginTopVALUE = f32[(ptr + 88) >> 2];
+    const marginTopUNIT = u8[ptr + 92];
+    const marginRightVALUE = f32[(ptr + 96) >> 2];
+    const marginRightUNIT = u8[ptr + 100];
+    const marginBottomVALUE = f32[(ptr + 104) >> 2];
+    const marginBottomUNIT = u8[ptr + 108];
+    const insetLeftVALUE = f32[(ptr + 112) >> 2];
+    const insetLeftUNIT = u8[ptr + 116];
+    const insetTopVALUE = f32[(ptr + 120) >> 2];
+    const insetTopUNIT = u8[ptr + 124];
+    const insetRightVALUE = f32[(ptr + 128) >> 2];
+    const insetRightUNIT = u8[ptr + 132];
+    const insetBottomVALUE = f32[(ptr + 136) >> 2];
+    const insetBottomUNIT = u8[ptr + 140];
+    out.position = position;
+    out.display = display;
+    out.opacity = opacity;
+    out.pointerEvents = pointerEvents;
+    const width_ = Object(out.width ??= {} as { value: number; unit: number; }); width_.value = widthVALUE; width_.unit = widthUNIT;
+    const height_ = Object(out.height ??= {} as { value: number; unit: number; }); height_.value = heightVALUE; height_.unit = heightUNIT;
+    const minWidth_ = Object(out.minWidth ??= {} as { value: number; unit: number; }); minWidth_.value = minWidthVALUE; minWidth_.unit = minWidthUNIT;
+    const minHeight_ = Object(out.minHeight ??= {} as { value: number; unit: number; }); minHeight_.value = minHeightVALUE; minHeight_.unit = minHeightUNIT;
+    const maxWidth_ = Object(out.maxWidth ??= {} as { value: number; unit: number; }); maxWidth_.value = maxWidthVALUE; maxWidth_.unit = maxWidthUNIT;
+    const maxHeight_ = Object(out.maxHeight ??= {} as { value: number; unit: number; }); maxHeight_.value = maxHeightVALUE; maxHeight_.unit = maxHeightUNIT;
+    out.flexGrow = flexGrow;
+    out.flexShrink = flexShrink;
+    const flexBasis_ = Object(out.flexBasis ??= {} as { value: number; unit: number; }); flexBasis_.value = flexBasisVALUE; flexBasis_.unit = flexBasisUNIT;
+    out.alignSelf = alignSelf;
+    const marginLeft_ = Object(out.marginLeft ??= {} as { value: number; unit: number; }); marginLeft_.value = marginLeftVALUE; marginLeft_.unit = marginLeftUNIT;
+    const marginTop_ = Object(out.marginTop ??= {} as { value: number; unit: number; }); marginTop_.value = marginTopVALUE; marginTop_.unit = marginTopUNIT;
+    const marginRight_ = Object(out.marginRight ??= {} as { value: number; unit: number; }); marginRight_.value = marginRightVALUE; marginRight_.unit = marginRightUNIT;
+    const marginBottom_ = Object(out.marginBottom ??= {} as { value: number; unit: number; }); marginBottom_.value = marginBottomVALUE; marginBottom_.unit = marginBottomUNIT;
+    const insetLeft_ = Object(out.insetLeft ??= {} as { value: number; unit: number; }); insetLeft_.value = insetLeftVALUE; insetLeft_.unit = insetLeftUNIT;
+    const insetTop_ = Object(out.insetTop ??= {} as { value: number; unit: number; }); insetTop_.value = insetTopVALUE; insetTop_.unit = insetTopUNIT;
+    const insetRight_ = Object(out.insetRight ??= {} as { value: number; unit: number; }); insetRight_.value = insetRightVALUE; insetRight_.unit = insetRightUNIT;
+    const insetBottom_ = Object(out.insetBottom ??= {} as { value: number; unit: number; }); insetBottom_.value = insetBottomVALUE; insetBottom_.unit = insetBottomUNIT;
+}
+
 export function writeUINode(
     f32: Float32Array, _u32: Uint32Array, u8: Uint8Array,
     ptr: number, data: UINodePtrData,
@@ -3254,6 +3319,59 @@ function storeTransformFields(write: ScalarWrite, entity: number, data: Transfor
     );
 }
 
+function acceptsUINodeFields(data: UINodePtrData): boolean {
+    if (typeof data.position !== 'number') return false;
+    if (typeof data.display !== 'number') return false;
+    if (typeof data.opacity !== 'number') return false;
+    if (typeof data.pointerEvents !== 'number') return false;
+    if (typeof data.width?.value !== 'number' || typeof data.width?.unit !== 'number') return false;
+    if (typeof data.height?.value !== 'number' || typeof data.height?.unit !== 'number') return false;
+    if (typeof data.minWidth?.value !== 'number' || typeof data.minWidth?.unit !== 'number') return false;
+    if (typeof data.minHeight?.value !== 'number' || typeof data.minHeight?.unit !== 'number') return false;
+    if (typeof data.maxWidth?.value !== 'number' || typeof data.maxWidth?.unit !== 'number') return false;
+    if (typeof data.maxHeight?.value !== 'number' || typeof data.maxHeight?.unit !== 'number') return false;
+    if (typeof data.flexGrow !== 'number') return false;
+    if (typeof data.flexShrink !== 'number') return false;
+    if (typeof data.flexBasis?.value !== 'number' || typeof data.flexBasis?.unit !== 'number') return false;
+    if (typeof data.alignSelf !== 'number') return false;
+    if (typeof data.marginLeft?.value !== 'number' || typeof data.marginLeft?.unit !== 'number') return false;
+    if (typeof data.marginTop?.value !== 'number' || typeof data.marginTop?.unit !== 'number') return false;
+    if (typeof data.marginRight?.value !== 'number' || typeof data.marginRight?.unit !== 'number') return false;
+    if (typeof data.marginBottom?.value !== 'number' || typeof data.marginBottom?.unit !== 'number') return false;
+    if (typeof data.insetLeft?.value !== 'number' || typeof data.insetLeft?.unit !== 'number') return false;
+    if (typeof data.insetTop?.value !== 'number' || typeof data.insetTop?.unit !== 'number') return false;
+    if (typeof data.insetRight?.value !== 'number' || typeof data.insetRight?.unit !== 'number') return false;
+    if (typeof data.insetBottom?.value !== 'number' || typeof data.insetBottom?.unit !== 'number') return false;
+    return true;
+}
+
+function storeUINodeFields(write: ScalarWrite, entity: number, data: UINodePtrData): boolean {
+    return write(entity,
+        data.position,
+        data.display,
+        data.opacity,
+        data.pointerEvents,
+        data.width.value, data.width.unit,
+        data.height.value, data.height.unit,
+        data.minWidth.value, data.minWidth.unit,
+        data.minHeight.value, data.minHeight.unit,
+        data.maxWidth.value, data.maxWidth.unit,
+        data.maxHeight.value, data.maxHeight.unit,
+        data.flexGrow,
+        data.flexShrink,
+        data.flexBasis.value, data.flexBasis.unit,
+        data.alignSelf,
+        data.marginLeft.value, data.marginLeft.unit,
+        data.marginTop.value, data.marginTop.unit,
+        data.marginRight.value, data.marginRight.unit,
+        data.marginBottom.value, data.marginBottom.unit,
+        data.insetLeft.value, data.insetLeft.unit,
+        data.insetTop.value, data.insetTop.unit,
+        data.insetRight.value, data.insetRight.unit,
+        data.insetBottom.value, data.insetBottom.unit,
+    );
+}
+
 function acceptsUIVisualFields(data: UIVisualPtrData): boolean {
     if (typeof data.visualType !== 'number') return false;
     if (typeof data.texture !== 'number') return false;
@@ -3350,7 +3468,7 @@ export const PTR_ACCESSORS: Record<string, PtrAccessor<any>> = {
     Transform: { fill: fillTransform, write: writeTransform, create: createTransformData, projectionBytes: 80, project: projectTransform, acceptsFields: acceptsTransformFields, storeFields: storeTransformFields },
     UIInteraction: { fill: fillUIInteraction, write: writeUIInteraction, create: createUIInteractionData },
     UIMask: { fill: fillUIMask, write: writeUIMask, create: createUIMaskData },
-    UINode: { fill: fillUINode, write: writeUINode, create: createUINodeData },
+    UINode: { fill: fillUINode, write: writeUINode, create: createUINodeData, projectionBytes: 144, project: projectUINode, acceptsFields: acceptsUINodeFields, storeFields: storeUINodeFields },
     UIScroll: { fill: fillUIScroll, write: writeUIScroll, create: createUIScrollData },
     UIVisual: { fill: fillUIVisual, write: writeUIVisual, create: createUIVisualData, projectionBytes: 81, project: projectUIVisual, acceptsFields: acceptsUIVisualFields, storeFields: storeUIVisualFields },
     Velocity: { fill: fillVelocity, write: writeVelocity, create: createVelocityData },

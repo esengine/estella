@@ -6,7 +6,7 @@ from ..field_utils import is_color_field
 
 
 # Complete component values sampled by animation and UI systems.
-SCALAR_PROJECTION_COMPONENTS = {'Sprite', 'Transform', 'UIVisual'}
+SCALAR_PROJECTION_COMPONENTS = {'Sprite', 'Transform', 'UINode', 'UIVisual'}
 
 
 def scalar_write_fields(layout):
@@ -22,6 +22,8 @@ def scalar_write_fields(layout):
             axes = {'vec2': 'xy', 'uvec2': 'xy', 'vec3': 'xyz'}.get(kind, 'xyzw')
             sdk_axes = 'rgba' if kind == 'color' else axes
             fields.extend((f'{name}.{sdk}', f'{name}.{cpp}', 'number') for sdk, cpp in zip(sdk_axes, axes))
+        elif kind == 'struct' and all(m['type'] in ('f32', 'u32', 'u8') for m in field['members']):
+            fields.extend((f'{name}.{m["name"]}', f'{name}.{m["name"]}', 'number') for m in field['members'])
         else:
             return []
     return fields
@@ -380,7 +382,9 @@ class PtrLayoutGenerator:
                 continue
             target = f'out.{name}'
             if projection:
-                target = f'Object({target} ??= {{}} as {self._ts_type_for(field["type"])})'
+                kind = field['type']
+                ts_type = self._struct_ts_type(field) if kind == 'struct' else self._ts_type_for(kind)
+                target = f'Object({target} ??= {{}} as {ts_type})'
             assignments = ' '.join(f'{name}_.{axis} = {value};' for axis, value in reads)
             if projection and field['type'] == 'color':
                 stores.append(f'    const {name}_ = {target};')

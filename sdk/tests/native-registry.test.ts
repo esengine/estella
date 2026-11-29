@@ -15,6 +15,8 @@ import { NativeMemoryProvider } from '../src/ecs/bridge/memoryProvider';
 import { PTR_ACCESSORS } from '../src/ecs/bridge/ptrAccessors.generated';
 import { Sprite } from '../src/ecs/component';
 import { UIVisual } from '../src/ui/core/ui-visual';
+import { UINode } from '../src/ui/core/ui-node';
+import { auto, percent, px } from '../src/ui/core/dimension';
 import { World } from '../src/ecs/world';
 import { Pose } from '../src/animation/pose';
 import { mixPoses } from '../src/animation/poseMix';
@@ -359,6 +361,35 @@ describe('createNativeRegistry', () => {
             bridge.readProjection(1, Sprite, inner);
             expect(inner).toEqual(first);
             expect(legacyBuffer.mock.calls).toEqual([[1]]);
+        } finally { bridge.disconnect(); }
+    });
+
+    it('updates native UI dimensions without writing beyond the reflected fields', () => {
+        const scope = mockNativeScope(), bridge = new BuiltinBridge();
+        const buffer = scope.es_UINode_buffer as (entity: number) => ArrayBuffer;
+        const has = scope.es_UINode_has as (entity: number) => boolean;
+        const snapshot = vi.fn((entity: number, target: ArrayBuffer) => {
+            if (!has(entity)) return false;
+            new Uint8Array(target).set(new Uint8Array(buffer(entity), 0, target.byteLength));
+            return true;
+        });
+        scope.es_UINode_readInto = snapshot;
+        bridge.connect(createNativeRegistry(scope), undefined, { memory: new NativeMemoryProvider(scope) });
+        try {
+            const before = { ...UINode._default, width: px(120), minWidth: percent(20), insetRight: px(8) };
+            const after = { ...before, width: percent(50), minWidth: auto(), insetRight: auto() };
+            bridge.insert(1, UINode, before);
+            const bytes = new Uint8Array(buffer(1));
+            const reflectedBytes = PTR_ACCESSORS.UINode.projectionBytes!;
+            bytes.fill(0x3f, reflectedBytes);
+            const out: Record<string, unknown> = {};
+            bridge.readProjection(1, UINode, out);
+            expect(out).toEqual(before);
+            bridge.set(1, UINode, after, true);
+            bridge.readProjection(1, UINode, out);
+            expect(out).toEqual(after);
+            expect(snapshot).toHaveBeenCalledTimes(2);
+            expect(bytes.subarray(reflectedBytes).every(byte => byte === 0x3f)).toBe(true);
         } finally { bridge.disconnect(); }
     });
 
