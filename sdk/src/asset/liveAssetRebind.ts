@@ -42,15 +42,21 @@ function replaceFields(
         return attempted.length > 0;
     } catch (error) {
         // Include the throwing write. An observer can throw after the component was updated.
+        let transferred = false;
         for (let i = attempted.length - 1; i >= 0; i--) {
             const binding = attempted[i];
             try {
                 const data = boundData(world, binding, newValue);
-                if (data) writeBinding(world, binding, data, oldValue);
+                if (!data) continue;
+                // Adoption can retain the replacement and let go of the
+                // outgoing generation. Only undo fields still owned here.
+                const owner = ownerOf(binding.entity, false, newValue, scope);
+                if (owner === scope) writeBinding(world, binding, data, oldValue);
+                else if (owner) transferred = true;
             } catch { /* The component may have disappeared during rollback. */ }
         }
-        log.warn('asset', 'live asset rebind rolled back — a binding could not be written', error);
-        return false;
+        log.warn('asset', 'live asset rebind: a binding could not be written', error);
+        return transferred;
     }
 }
 

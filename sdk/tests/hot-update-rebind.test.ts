@@ -1078,6 +1078,46 @@ describe('a replacement is a transaction per owning scope', () => {
         expect(assets.sizes().refRows).toBe(0);
     });
 
+    it('does not restore an old handle after a failing write transfers the entity to another scene', async () => {
+        const { app, assets, manager } = sceneApp();
+        app.insertResource(AssetsResource, assets);
+        const world = app.world;
+        manager.register({ name: 'source', setup: sceneHolding(app, assets, 'hero.png', [{ component: Sprite, field: 'texture' }]) });
+        manager.register({ name: 'target' });
+        await manager.load('source');
+        const target = await manager.loadAdditive('target');
+        const [entity] = world.getEntitiesWithComponents([Sprite]);
+        const before = world.get(entity, Sprite).texture;
+        const writes: number[] = [];
+        const set = world.set.bind(world);
+        const observe = vi.spyOn(world, 'set').mockImplementation((e, component, data) => {
+            set(e, component, data);
+            if (e !== entity || component !== Sprite) return;
+            writes.push(world.get(entity, Sprite).texture);
+            if (writes.length !== 1) return;
+            target.adopt(entity);
+            throw new Error('observer failed after transferring the sprite');
+        });
+        try {
+            assets.invalidate('hero.png');
+            await settle(app, 6);
+            const latest = assets.getTexture('hero.png')!.handle;
+            expect(latest).not.toBe(before);
+            expect(writes).toEqual([latest]);
+            expect(world.get(entity, Sprite).texture).toBe(latest);
+            expect(assets.entityScopes.scopeFor(entity, world)?.bindingLease('texture', latest)).toBeDefined();
+            await manager.unload('source');
+            expect(pool.releaseTexture).not.toHaveBeenCalledWith(latest);
+            await manager.unload('target');
+            expect(pool.releaseTexture).toHaveBeenCalledWith(latest);
+            expect(assets.sizes().refRows).toBe(0);
+        } finally {
+            observe.mockRestore();
+            assets.releaseAll();
+            app.quit();
+        }
+    });
+
     it('two scenes holding one texture get one acquisition EACH', async () => {
         // The cardinality the world-wide swap got wrong: it acquired once and
         // moved both owners onto it, so one of the two receipts named an era
