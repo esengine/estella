@@ -105,6 +105,17 @@ describe('validateScene', () => {
         }]);
     });
 
+    it('reports the first cycle using the original record for a repeated ID', () => {
+        const scene = clean();
+        scene.entities[0].parent = 1;
+        scene.entities[0].children = [1, 2];
+        scene.entities.push({ id: 3, name: 'Other cycle', parent: 3, children: [3], components: [] });
+        scene.entities.push({ id: 1, name: 'Duplicate root', parent: null, children: [], components: [] });
+        expect(validateScene(scene).filter(d => d.code === 'parent-cycle')).toEqual([{
+            code: 'parent-cycle', severity: 'error', entityId: 1, message: 'parent cycle detected: 1 → 1',
+        }]);
+    });
+
     it('accepts a forest — a scene has no single root', () => {
         const s = clean();
         s.entities.push({ id: 3, name: 'Camera', parent: null, children: [], components: [] });

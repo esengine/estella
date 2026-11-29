@@ -138,7 +138,7 @@ export function requireUnambiguousSceneHierarchy(scene: SceneData): void {
         else byId.set(row.id, row);
     }
     if (findings.length === 0) {
-        checkParentCycle(scene.entities, byId, (code, _, message) => findings.push({ code, message }));
+        checkParentCycle(byId, (code, _, message) => findings.push({ code, message }));
     }
     if (findings.length > 0) throw sceneLoadError(scene.name, findings);
 }

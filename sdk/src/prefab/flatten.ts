@@ -539,9 +539,8 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
 }
 
 function detectCycle(entities: PrefabEntityData[], prefabName: string): void {
-    const nodes = entities.map(e => ({ id: e.prefabEntityId, parent: e.parent,
-        children: e.children, components: e.components }));
-    checkParentCycle(nodes, new Map(nodes.map(e => [e.id, e])), (_code, _severity, message) => {
+    const byId = new Map(entities.map(({ prefabEntityId: id, parent }) => [id, { id, parent }]));
+    checkParentCycle(byId, (_code, _severity, message) => {
         throw new Error(`Prefab "${prefabName}" ${message}`);
     });
 }

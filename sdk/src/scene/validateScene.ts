@@ -85,7 +85,7 @@ export function validateScene(scene: SceneData, externalRefs?: Pick<ReadonlySet<
     const nodes = sceneNodes(scene.entities);
     const byId = checkDocumentIds(nodes, push);
     checkDocumentTopology(nodes, byId, push);
-    checkParentCycle(nodes, byId, push);
+    checkParentCycle(byId, push);
     // Match the loader's empty handles and allow a streamed scene to address entities outside its own rows.
     checkEntityRefs(nodes, byId, push,
         v => typeof v !== 'number' || v === INVALID_ENTITY || v < 0 || !!externalRefs?.has(v),

@@ -315,7 +315,7 @@ export function validatePrefab(
     checkDocumentTopology(nodes, nodeById, push);
 
     // Pass 4: no parent cycle.
-    checkParentCycle(nodes, nodeById, push);
+    checkParentCycle(nodeById, push);
 
     // Pass 5: every entity reachable from the root (via children edges).
     if (byId.has(prefab.rootEntityId)) {

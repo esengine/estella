@@ -7,24 +7,22 @@ export const quoteDocumentId = (id: DocumentEntityId): string => (typeof id === 
 export const duplicateDocumentIdMessage = (id: DocumentEntityId): string =>
     `entity id ${quoteDocumentId(id)} appears more than once`;
 
-type ParentLink = { parent?: DocumentEntityId | null };
+type ParentLink = { id: DocumentEntityId; parent?: DocumentEntityId | null };
 
-/** Report the first cycle in the authored parent links. */
+/** Report the first cycle in the authored parent links. The index preserves document order. */
 export function checkParentCycle(
-    nodes: readonly (ParentLink & { id: DocumentEntityId })[],
     byId: ReadonlyMap<DocumentEntityId, ParentLink>,
     push: DiagnosticSink,
 ): void {
-    const visitedOn = new Map<DocumentEntityId, number>();
+    let visitedOn: Map<DocumentEntityId, number> | undefined;
     let walk = 0;
     // A repeated visit in the same walk is a cycle. An earlier walk has already checked its chain.
-    for (const node of nodes) {
-        if (visitedOn.has(node.id)) continue;
-        const parent = byId.get(node.id)?.parent;
-        // Roots and edges into checked chains cannot introduce a cycle.
-        if (parent == null || visitedOn.has(parent)) continue;
-        walk++;
-        let id: DocumentEntityId | null | undefined = node.id;
+    for (const node of byId.values()) {
+        if (node.parent == null) continue;
+        visitedOn ??= new Map();
+        if (visitedOn.has(node.id) || visitedOn.has(node.parent)) continue;
+        visitedOn.set(node.id, ++walk);
+        let id: DocumentEntityId | null | undefined = node.parent;
         while (id != null) {
             const previous = visitedOn.get(id);
             if (previous === walk) {
