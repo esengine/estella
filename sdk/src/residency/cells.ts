@@ -238,7 +238,7 @@ export function desiredResidency(
             if (distance <= source.prefetch) speculated = true;
         }
         const isResident = resident.has(cell.name);
-        const demanded = wanted || (kept && (isResident || restoring?.has(cell.name)));
+        const demanded = wanted || (kept && (isResident || (restoring?.has(cell.name) ?? false)));
         const load = demanded && !isResident;
         // A source outside its own radius may still be closer than the one that
         // asked for the cell. Measure it when it could change the ordering.
