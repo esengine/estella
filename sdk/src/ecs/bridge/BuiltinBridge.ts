@@ -843,15 +843,20 @@ export class BuiltinBridge {
         return methods;
     }
 
-    /** @internal One core call for all generated builtin memberships, when supported. */
-    componentNames(entity: Entity): string[] | null {
+    /** @internal One core call for all generated builtin memberships, when supported. Returns an owned list. */
+    componentNames(entity: Entity, parsed?: Map<string, readonly string[]>): string[] | null {
         const registry = this.cppRegistry_;
         if (!registry?.getBuiltinComponentNames) return null;
         throwIfModuleAborted(this.module_, 'getBuiltinComponentNames');
         try {
             const names = registry.getBuiltinComponentNames(entity);
             if (typeof names !== 'string') return null;
-            return names ? names.split('|') : [];
+            const cached = parsed?.get(names);
+            if (cached) return cached.slice();
+            const types = names ? [...new Set(names.split('|'))] : [];
+            if (!parsed) return types;
+            parsed.set(names, types);
+            return types.slice();
         } catch (err) {
             if (isModuleAborted(this.module_)) {
                 throw new WasmModuleAborted('getBuiltinComponentNames', undefined, err);

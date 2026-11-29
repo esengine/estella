@@ -58,4 +58,30 @@ describe.skipIf(!HAS_WASM)('bulk builtin inspection on the core', () => {
             expect(first.getBuiltinComponentNames!(e)).toBe('');
         } finally { a.disconnectCpp(); b.disconnectCpp(); first.delete(); second.delete(); }
     });
+
+    it('keeps batch rows independent for entities with the same native components', () => {
+        const registry = new module.Registry();
+        const world = new World();
+        world.connectCpp(registry, module);
+        try {
+            const plain = world.spawn();
+            const scripted = world.spawn();
+            const script = defineComponent('BatchRowScript', { value: 1 });
+            world.insert(plain, Sprite);
+            world.insert(scripted, Sprite);
+            world.insert(scripted, script);
+            const plainTypes = world.getComponentTypes(plain);
+            const scriptedTypes = world.getComponentTypes(scripted);
+            const rows = world.getComponentTypesBatch([plain, scripted, plain]);
+            expect(rows).toEqual([plainTypes, scriptedTypes, plainTypes]);
+            rows[0].push('caller edit');
+            expect(rows.slice(1)).toEqual([scriptedTypes, plainTypes]);
+
+            registry.removeSprite(plain);
+            expect(world.getComponentTypesBatch([plain, scripted])).toEqual([
+                plainTypes.filter(type => type !== 'Sprite'),
+                scriptedTypes,
+            ]);
+        } finally { world.disconnectCpp(); registry.delete(); }
+    });
 });

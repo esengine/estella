@@ -1782,22 +1782,28 @@ export class World {
     getComponentTypesBatch(entities: readonly Entity[]): string[][] {
         if (entities.length === 0) return [];
         const scriptNames = getUserComponentNamesById();
-        return entities.map(entity => this.componentTypes_(entity, scriptNames));
+        // Read live membership per entity and reuse the decoded list for identical builtin signatures.
+        const parsed = new Map<string, readonly string[]>();
+        return entities.map(entity => this.componentTypes_(entity, scriptNames, parsed));
     }
 
-    private componentTypes_(entity: Entity, scriptNames?: ReadonlyMap<symbol, string>): string[] {
-        const names = this.builtin_.componentNames(entity);
-        const types = new Set<string>(names ?? []);
+    private componentTypes_(
+        entity: Entity, scriptNames?: ReadonlyMap<symbol, string>, parsed?: Map<string, readonly string[]>,
+    ): string[] {
+        const names = this.builtin_.componentNames(entity, parsed);
+        const types = names ?? [];
         const methods = this.builtin_.getMethodCache();
         for (const [name, binding] of names === null ? methods : this.builtin_.getExtraMethodCache()) {
-            try { if (binding.has(entity)) types.add(name); } catch (e) { log.warn('world', `Component check failed for ${name}`, e); }
+            try {
+                if (binding.has(entity) && !types.includes(name)) types.push(name);
+            } catch (e) { log.warn('world', `Component check failed for ${name}`, e); }
         }
         if (this.builtin_.hasCpp) {
             for (const [name, comp] of names === null ? builtinComponentRegistry() : extraBuiltinComponentRegistry()) {
                 if (isBuiltinComponent(comp) && !methods.has(name)) {
                     try {
                         const m = this.builtin_.getBuiltinMethods(comp._cppName);
-                        if (m.has(entity)) types.add(name);
+                        if (m.has(entity) && !types.includes(name)) types.push(name);
                     } catch (e) { log.warn('world', `Builtin check failed for ${name}`, e); }
                 }
             }
@@ -1807,10 +1813,10 @@ export class World {
             const names = scriptNames ?? getUserComponentNamesById();
             for (const id of ids) {
                 const name = names.get(id);
-                if (name !== undefined) types.add(name);
+                if (name !== undefined && !types.includes(name)) types.push(name);
             }
         }
-        return Array.from(types);
+        return types;
     }
 
 
