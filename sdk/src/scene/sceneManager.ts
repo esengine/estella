@@ -1402,7 +1402,8 @@ export class SceneManagerState {
     }
 
     getScene(name: string): SceneContext | null {
-        return this.contexts_.get(name) ?? null;
+        const context = this.contexts_.get(name);
+        return context && this.trackedLifetime_ === this.app_.world.entityLifetime ? context : null;
     }
 
     getSceneStatus(name: string): SceneStatus | null {

@@ -455,6 +455,7 @@ export class WorldStreamer {
      */
     delivery(): Record<string, CellDelivery> {
         const out: Record<string, CellDelivery> = {};
+        if (this.population_ !== this.world_?.entityLifetime) return out;
         for (const [name, state] of this.cells_) {
             if (state.delivery === 0 && Object.keys(state.phases).length === 0) continue;
             out[name] = {
@@ -810,6 +811,9 @@ export class WorldStreamer {
     }
 
     status(): WorldStreamerStatus {
+        // A report can arrive between a core reset and the next reconcile. Only the
+        // update may consume the old states to restore cells in the keep band.
+        const currentPopulation = this.population_ === this.world_?.entityLifetime;
         const desiredCells: string[] = [];
         const prefetchCells: string[] = [];
         const residentCells: string[] = [];
@@ -819,7 +823,7 @@ export class WorldStreamer {
         const proxyCells: string[] = [];
         const urgentCells: string[] = [];
         const queuedCells: string[] = [];
-        for (const [name, state] of this.cells_) {
+        for (const [name, state] of currentPopulation ? this.cells_ : []) {
             if (state.proxy?.residency === 'resident') proxyCells.push(name);
             if (state.desired) desiredCells.push(name);
             if (state.speculated) prefetchCells.push(name);
@@ -834,7 +838,7 @@ export class WorldStreamer {
         }
         return {
             cellCount: this.cells_.size,
-            sourceCount: this.sourceCount_,
+            sourceCount: currentPopulation ? this.sourceCount_ : 0,
             desiredCells, prefetchCells, residentCells, preparedCells,
             loadingCells, unloadingCells,
             proxyCells,
@@ -845,7 +849,7 @@ export class WorldStreamer {
             prefetchHits: this.prefetchHits_, prefetchMisses: this.prefetchMisses_,
             lastDemandToResidentMs: this.lastDemandToResident_,
             urgentCells, queuedCells,
-            holding: this.holding_,
+            holding: currentPopulation && this.holding_,
             holdCount: this.holdCount_,
             holdMs: this.holdMs_ + (this.holding_ ? performance.now() - this.holdStarted_ : 0),
             rushCount: this.rushCount_,

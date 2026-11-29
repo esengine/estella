@@ -10,6 +10,8 @@ import {
 } from '../src/residency/cells';
 import { WorldStreaming, WorldStreamer, type WorldStreamHost } from '../src/residency/WorldStreamer';
 import { farProxySceneName } from '../src/residency/farProxy';
+import { worldResidencyReport } from '../src/residency/report';
+import { enableSceneOrigins } from '../src/scene/sceneOrigins';
 import type { RenderReadiness } from '../src/render/renderReadiness';
 import type { WorldManifest } from '../src/residency/cells';
 import { World } from '../src/ecs/world';
@@ -306,6 +308,49 @@ describe('WorldStreamer', () => {
             await streamer.clear();
             app.quit({ keepRenderer: true });
             registry.delete();
+        }
+    });
+
+    it.skipIf(!HAS_WASM).each(['disconnect', 'in-place reset'] as const)('reports only the current population before the next update after %s', async reset => {
+        const engine = await loadWasmModule();
+        const app = App.new(), first = new engine.Registry(), next = new engine.Registry();
+        const module: ESEngineModule = Object.create(engine);
+        module.registry_entityChangeResetEpochAddress = undefined;
+        app.connectCpp(first, module);
+        const api = worldEngineApi(app.world)!;
+        let epoch = api.registry_entityChangeResetEpoch!(first);
+        api.registry_entityChangeResetEpoch = () => epoch;
+        app.addPlugin(sceneManagerPlugin);
+        enableSceneOrigins(app);
+        const streamer = app.getResource(WorldStreaming), manager = app.getResource(SceneManager);
+        const tile = cell(0, 0);
+        try {
+            await streamer.loadManifest(manifest(tile), c => ({ name: c.name,
+                data: { version: 4, name: c.name, entities: [{ id: 15, name: 'Authored', parent: null, children: [], components: [] }] },
+            }));
+            streamer.update([source(50, 50, 10, 20)]);
+            await vi.waitFor(() => expect(streamer.residencyOf(tile.name)).toBe('resident'));
+            const [authored] = manager.getScene(tile.name)!.entities;
+            expect(worldResidencyReport(app).cellRows[tile.name]).toEqual([{ id: 15, entity: authored }]);
+            if (reset === 'disconnect') app.connectCpp(next, engine);
+            else { first.destroy(authored); epoch++; }
+            app.world.spawn();
+
+            const report = worldResidencyReport(app);
+            expect(report).toMatchObject({ cellCount: 1, residentCells: [], desiredCells: [] });
+            expect(report.cellRows).toEqual({});
+            expect(report.cellEntityCounts).toEqual({});
+            expect(report.delivery).toEqual({});
+            expect(manager.getScene(tile.name)).toBeNull();
+            streamer.update([source(115, 50, 10, 20)]);
+            await vi.waitFor(() => expect(worldResidencyReport(app).residentCells).toEqual([tile.name]));
+            const rows = worldResidencyReport(app).cellRows[tile.name];
+            expect(rows.map(row => row.id)).toEqual([15]);
+            expect(rows[0].entity).not.toBe(authored);
+        } finally {
+            await streamer.clear();
+            app.quit({ keepRenderer: true });
+            first.delete(); next.delete();
         }
     });
 
@@ -1280,7 +1325,9 @@ describe('world residency teardown and replacement', () => {
         const h = recordingHost();
         let publish!: () => void;
         const load = h.host.loadAdditive;
-        h.host.loadAdditive = name => new Promise(resolve => { publish = () => { void load(name).then(resolve); }; });
+        h.host.loadAdditive = name => new Promise(resolve => {
+            publish = () => { void load(name).then(resolve); };
+        });
         const streamer = new WorldStreamer(h.host);
         streamer.loadManifest(manifest(cell(0, 0)));
         streamer.update([source(50, 50, 10, 20)]);
