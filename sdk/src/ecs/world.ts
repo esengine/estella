@@ -1886,7 +1886,7 @@ export class World {
             }
 
             // The requested components determine iteration order independently of the filters.
-            let smallestSet: { keys(): IterableIterator<Entity>; size: number } | null = null;
+            let smallestSet: Map<Entity, unknown> | Set<Entity> | null = null;
             let smallestSize = Infinity;
             for (let i = 0; i < reqScript.length; i++) {
                 const size = reqScript[i].size;
@@ -1915,11 +1915,16 @@ export class World {
                 this.resolveStorages_(withoutFilters, woScript, woBuiltin, false);
             }
             const sparse = !components.length && reqScript.length && !filter ? this.sparseWorldFilter_(reqScript) : null;
-            const hierarchy = hierarchyMask && !smallestSet && !sparse
+            const indexed = smallestSet ?? sparse;
+            const hierarchy = hierarchyMask && !indexed
                 ? (components.length ? components : withFilters).find(comp => this.isHierarchyComponent_(comp))
                 : undefined;
             const candidates = (hierarchy && this.readHierarchyQueryCandidates_(hierarchy._id === Children._id))
-                || (smallestSet ?? sparse ?? this.entities_).keys();
+                || (indexed ?? this.entities_).keys();
+
+            // The script map supplying the candidates has already established its own membership.
+            // Builtin sets are only an index, so their registry membership checks still apply.
+            if (indexed instanceof Map) reqScript.splice(reqScript.indexOf(indexed), 1);
 
             const entities: Entity[] = [];
             candidate: for (const entity of candidates) {
