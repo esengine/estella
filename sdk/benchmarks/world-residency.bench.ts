@@ -3,6 +3,49 @@
 import { bench, describe } from 'vitest';
 import { WorldStreamer } from '../src/residency/WorldStreamer';
 import { desiredResidency, type ResidencySource, type WorldCell } from '../src/residency/cells';
+import { cutWorld, resolvePrefabRoots } from '../src/residency/cutWorld';
+import { StreamPlane } from '../src/residency/components';
+import type { SceneData } from '../src/scene/scene';
+
+describe('world partition / 950 placed prefab instances', async () => {
+    const children = Array.from({ length: 24 }, (_, i) => `child${i}`);
+    const transform = (x: number, y: number, z: number) => ({ type: 'Transform', data: { position: { x, y, z } } });
+    const prefab = { version: '2', name: 'Kit', rootEntityId: 'root', entities: [
+        { prefabEntityId: 'root', name: 'Kit', visible: true, parent: null, children, components: [transform(0, 0, 0)] },
+        ...children.map((id, i) => ({ prefabEntityId: id, name: id, visible: true, parent: 'root', children: [],
+            components: [transform(i * 12, i * 7, 300 + i * 29),
+                { type: i % 2 ? 'MeshRenderer' : 'Sprite', data: { texture: 'assets/kit.png' } }],
+        })),
+    ] };
+    const edit = (prefabEntityId: string, propertyName: string, value: unknown) =>
+        ({ type: 'property', componentType: 'Transform', prefabEntityId, propertyName, value });
+    const instances = Array.from({ length: 950 }, (_, i) => ({
+        id: i + 3, name: `Kit ${i}`, prefab: 'kit', parent: null, added: [], removed: [],
+        overrides: [
+            edit('root', 'position', { x: (i % 38) * 600 + 420, y: Math.floor(i / 38) * 600 + 420, z: Math.floor(i / 38) * 600 + 420 }),
+            edit('root', 'scale', { x: 1, y: 1 + i % 3 / 5, z: 1 + i % 3 / 5 }),
+            ...(i % 19 === 0 ? [
+                edit('child20', 'position', { x: 900, y: 1000, z: 1100 }),
+                { type: 'component_added', prefabEntityId: 'child20', componentData: { type: 'ThirdPersonCamera', data: { target: 2 } } },
+            ] : []),
+        ],
+    }));
+    const entityFieldsOf = (type: string) => type === 'ThirdPersonCamera' ? ['target'] : [];
+    for (const plane of [StreamPlane.Ground, StreamPlane.Screen]) {
+        const scene = { version: 4, name: 'main', entities: [
+            { id: 1, name: 'World', parent: null, children: [], components: [{ type: 'StreamedWorld', data: { cellSize: 600, plane } }] },
+            { id: 2, name: 'Persistent row', parent: null, children: [], components: [] },
+            ...instances,
+        ] } as unknown as SceneData;
+        const resolvePrefab = await resolvePrefabRoots(scene, async () => prefab);
+        const cut = () => cutWorld(scene, 'main', { resolvePrefab, entityFieldsOf });
+        const result = cut();
+        if (result?.errors.length !== 0 || result.manifest.cells.length !== 950 || result.manifest.persistentRefs.join(',') !== '2') {
+            throw new Error('The prefab partition fixture must keep its cells and effective persistent reference');
+        }
+        bench(plane === StreamPlane.Ground ? 'partition in XZ' : 'partition in XY', () => { cut(); });
+    }
+});
 
 function worldGrid(side: number, farDistance?: number): WorldCell[] {
     return Array.from({ length: side * side }, (_, i) => {

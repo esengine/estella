@@ -298,6 +298,7 @@ interface PrefabProjection {
 interface PrefabProjectionSource {
     read(instance: PrefabInstanceEntry, fieldsOf?: PrefabEntityFields): PrefabProjection | undefined;
     mayDeclare(instance: PrefabInstanceEntry): boolean;
+    usesBaseline(instance: PrefabInstanceEntry, fieldsOf: PrefabEntityFields): boolean;
 }
 
 const prefabProjections = new WeakMap<PrefabRoot, PrefabProjectionSource>();
@@ -309,16 +310,28 @@ interface ProjectionCache {
 
 function prefabProjection(instance: PrefabInstanceEntry, source: PrefabProjectionSource, cache?: ProjectionCache): PrefabProjection | undefined {
     if (cache?.entries.has(instance)) return cache.entries.get(instance);
-    const unedited = !instance.overrides?.length && !instance.added?.length && !instance.removed?.length;
-    const baselines = unedited ? cache?.baselines : undefined;
-    const result = baselines?.has(source) ? baselines.get(source) : source.read(instance, cache?.entityFieldsOf);
-    baselines?.set(source, result);
+    const baselines = cache && source.usesBaseline(instance, cache.entityFieldsOf) ? cache.baselines : undefined;
+    let result: PrefabProjection | undefined;
+    if (baselines?.has(source)) {
+        result = baselines.get(source);
+    } else {
+        const input = baselines && instance.overrides?.length ? { ...instance, overrides: [] } : instance;
+        result = source.read(input, cache?.entityFieldsOf);
+        baselines?.set(source, result);
+    }
     cache?.entries.set(instance, result);
     return result;
 }
 
 const declaresWorld = (component: SceneComponentData): boolean => component.type === 'StreamedWorld';
 const editsWorld = (override: PrefabOverride): boolean => overriddenComponentType(override) === 'StreamedWorld';
+
+function editsRootPlacement(edit: PrefabOverride, root: PrefabRoot): boolean {
+    return edit.type === 'property'
+        && (edit.propertyName === 'position' || edit.propertyName === 'rotation' || edit.propertyName === 'scale')
+        && edit.componentType !== undefined && canonicalComponentType(edit.componentType) === 'Transform'
+        && (edit.prefabEntityId === root.rootId || root.rootAliases?.has(edit.prefabEntityId) === true);
+}
 
 function sourceMayDeclare(prefab: PrefabSource['prefab']): boolean {
     return !!prefab.overrides?.some(editsWorld) || prefab.entities.some(entity =>
@@ -333,7 +346,7 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
     catch (error) {
         // The root placement is still known. Keep the failure local to this scene so the next cut can retry the source.
         const unavailable = { ...root };
-        prefabProjections.set(unavailable, { mayDeclare: () => false, read() { throw error; } });
+        prefabProjections.set(unavailable, { mayDeclare: () => false, usesBaseline: () => false, read() { throw error; } });
         return unavailable;
     }
     const { prefab, dependencies } = source;
@@ -376,8 +389,15 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
         }
         return { members, children: nodes.get(rootId)?.children, persistentMembers, worldDeclarations };
     };
-    prefabProjections.set(root, { read, mayDeclare: instance => inheritedDeclaration || !!instance.overrides?.some(editsWorld)
-        || !!instance.added?.some(member => member.components?.some(declaresWorld)) });
+    prefabProjections.set(root, {
+        read,
+        mayDeclare: instance => inheritedDeclaration || !!instance.overrides?.some(editsWorld)
+            || !!instance.added?.some(member => member.components?.some(declaresWorld)),
+        // The root transform comes from localPlacement for each instance. Its placement edits
+        // do not change member transforms, declarations or links in the shared projection.
+        usesBaseline: (instance, fieldsOf) => !instance.added?.length && !instance.removed?.length
+            && (!instance.overrides?.length || (!fieldsOf('Transform').length && instance.overrides.every(edit => editsRootPlacement(edit, root)))),
+    });
     return root;
 }
 

@@ -96,6 +96,36 @@ it('overlaps prefab reads within the asset preload limit', async () => {
 });
 
 describe('partitionWorld', () => {
+    it('keeps bounds and links specific to each placed prefab instance', async () => {
+        const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', ...entity(1, 'Root', [0, 0, 0]), children: ['child'] },
+            { prefabEntityId: 'child', ...entity(2, 'Child', [300, 0, 0]), parent: 'root' },
+        ] }).data;
+        const edit = (prefabEntityId: string, propertyName: string, value: unknown) => ({
+            type: 'property', prefabEntityId, componentType: 'Transform', propertyName, value,
+        });
+        const instance = (id: number, x: number, ...overrides: unknown[]) => ({
+            id, prefab: 'prefab', parent: null, added: [], removed: [], overrides: [
+                edit('root', 'position', { x, y: 0, z: 0 }), ...overrides,
+            ],
+        });
+        const document = scene(
+            entity(0, 'World', null, { components: [declaration] }),
+            instance(1, 900), instance(2, 1900, edit('root', 'scale', { x: 2, y: 1, z: 1 })),
+            instance(3, 2900, edit('child', 'position', { x: 500, y: 0, z: 0 }), {
+                type: 'component_added', prefabEntityId: 'child', componentData: { type: 'ThirdPersonCamera', data: { target: 4 } },
+            }),
+            entity(4, 'Persistent target', null),
+        );
+        const resolvePrefab = await resolvePrefabRoots(document, async () => prefab);
+        const compact = cutWorld(document, 'main', { ...options, resolvePrefab })!;
+        expect(compact.errors).toEqual([]);
+        expect(compact.manifest.persistentRefs).toEqual([4]);
+        expect(compact.manifest.cells.map(cell => [cell.name, cell.maxX])).toEqual([
+            ['main.cell_0_0', 1200], ['main.cell_1_0', 2500], ['main.cell_2_0', 3400],
+        ]);
+    });
+
     it('recognizes a world declaration on an inherited or added prefab child and rejects it', async () => {
         const outer = migratePrefabData({ rootEntityId: 'root', entities: [
             { prefabEntityId: 'root', ...entity(1, 'Root', [0, 0, 0]), children: ['mount'] },
