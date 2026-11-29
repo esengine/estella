@@ -692,6 +692,80 @@ describe('a replacement is a transaction per owning scope', () => {
         expect(assets.sizes().refRows).toBe(0);
     });
 
+    it('finds a batch of texture and mesh bindings in one world pass', async () => {
+        const { app, assets } = sceneApp();
+        const { world } = app;
+        const refs = ['a.png', 'b.png', 'c.png', 'd.png'];
+        const textures = await Promise.all(refs.map(ref => assets.acquireTexture(ref)));
+        let meshHandle = 30;
+        assets.register({
+            type: 'mesh', extensions: ['.esmesh'],
+            load: async () => ({ handle: meshHandle++ }),
+            unload: vi.fn(),
+        });
+        const mesh = await assets.acquireTyped<{ handle: number }>('mesh', 'hero.esmesh');
+        const entities = Array.from({ length: 240 }, () => {
+            const entity = world.spawn();
+            world.insert(entity, Sprite, { texture: 999 });
+            world.insert(entity, MeshRenderer, { mesh: 999 });
+            return entity;
+        });
+        for (const [i, texture] of textures.entries()) {
+            const entity = world.spawn();
+            entities.push(entity);
+            world.insert(entity, MeshRenderer, { texture: texture.value.handle, mesh: mesh.value.handle });
+            if (i !== 0) world.insert(entity, Sprite, { texture: texture.value.handle });
+        }
+        const get = vi.spyOn(world, 'get');
+        const surface = vi.spyOn(assets, 'acquireSurfaceBinding');
+        const typed = vi.spyOn(assets, 'acquireTyped');
+        try {
+            assets.invalidateMany([...refs, 'hero.esmesh']);
+            await app.tick(1 / 60);
+            expect(get.mock.calls.length).toBeLessThanOrEqual(2 * entities.length);
+            expect(surface.mock.calls).toEqual(refs.map((ref, i) => ['texture', ref, i === 0 ? 'mesh' : 'full']));
+            expect(typed.mock.calls).toEqual([['mesh', 'hero.esmesh']]);
+            await settle(app);
+            for (const [i, texture] of textures.entries()) {
+                const entity = entities[240 + i];
+                expect(world.get(entity, MeshRenderer).texture).not.toBe(texture.value.handle);
+                expect(world.get(entity, MeshRenderer).mesh).toBe(31);
+            }
+        } finally {
+            for (const entity of entities) world.despawn(entity);
+            for (const texture of textures) texture.release();
+            mesh.release();
+            assets.releaseAll();
+            app.quit();
+        }
+    });
+
+    it('rechecks batch discovery if a loader writes another asset field synchronously', async () => {
+        const { app, assets } = sceneApp();
+        const { world } = app;
+        const [a, b] = await Promise.all(['a.png', 'b.png'].map(ref => assets.acquireTexture(ref)));
+        const sprite = world.spawn(), mesh = world.spawn();
+        world.insert(sprite, Sprite, { texture: a.value.handle });
+        world.insert(mesh, MeshRenderer, { texture: b.value.handle });
+        const acquire = assets.acquireSurfaceBinding.bind(assets);
+        const load = vi.spyOn(assets, 'acquireSurfaceBinding').mockImplementationOnce((type, ref, use) => {
+            world.insert(sprite, TrailRenderer, { texture: b.value.handle });
+            return acquire(type, ref, use);
+        });
+        try {
+            assets.invalidateMany(['a.png', 'b.png']);
+            await app.tick(1 / 60);
+            expect(load.mock.calls).toEqual([['texture', 'a.png', 'full'], ['texture', 'b.png', 'full']]);
+            await settle(app);
+            expect(world.get(sprite, TrailRenderer).texture).toBe(world.get(mesh, MeshRenderer).texture);
+            expect(world.get(mesh, MeshRenderer).texture).not.toBe(b.value.handle);
+        } finally {
+            world.despawn(sprite); world.despawn(mesh);
+            a.release(); b.release();
+            assets.releaseAll(); app.quit();
+        }
+    });
+
     it('skips a replacement invalidated again before a delayed acquisition is delivered', async () => {
         const { app, assets } = sceneApp();
         const old = await assets.acquireTexture('hero.png'), entity = app.world.spawn();

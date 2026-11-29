@@ -33,23 +33,21 @@ import { assetScopeForEntity } from './scene/sceneManager';
 import type { Assets } from './asset/Assets';
 import type { AssetLease } from './asset/AssetLease';
 import type { AssetFieldType } from './scene/scene';
-import { componentsBindingAssetTypes, liveAssetBindings, type LiveAssetBinding } from './asset/liveAssetBindings';
+import { componentsBindingAssetTypes, liveAssetBindings, liveAssetUses } from './asset/liveAssetBindings';
+import type { SurfaceUse } from './asset/surfaceTextureUses';
 import { migrateLiveBindings } from './asset/liveAssetRebind';
 import { boundValueIn } from './asset/leaseBindings';
 import { log } from './util/logger';
 
-/** Take the replacement out of the realm — by receipt, whatever its kind. */
-function acquire(
-    assets: Assets, type: AssetFieldType, ref: string, first: LiveAssetBinding, rest: Iterable<LiveAssetBinding>,
-): Promise<AssetLease> {
-    if (type !== 'texture' && type !== 'material') return assets.acquireTyped(type, ref);
-    if (first.measuresTextureDensity) {
-        for (const binding of rest) {
-            if (!binding.measuresTextureDensity) return assets.acquireSurfaceBinding(type, ref, 'full');
-        }
-        return assets.acquireSurfaceBinding(type, ref, 'mesh');
+function firstBindingUse(world: World, { type, oldValue }: BindingChange): SurfaceUse | undefined {
+    const bindings = liveAssetBindings(world, type, oldValue);
+    const first = bindings.next();
+    if (first.done) return;
+    if ((type === 'texture' || type === 'material') && first.value.measuresTextureDensity) {
+        for (const binding of bindings) if (!binding.measuresTextureDensity) return 'full';
+        return 'mesh';
     }
-    return assets.acquireSurfaceBinding(type, ref, 'full');
+    return 'full';
 }
 
 /**
@@ -143,11 +141,51 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
         }
     }
 
+    function startReloads(world: World, queue: BindingQueue, canAdvance: () => boolean): void {
+        const { pending, ready } = queue;
+        let uses: ReturnType<typeof liveAssetUses> | undefined;
+        let remaining = 0, version = 0;
+        let stop: (() => void) | undefined;
+        try {
+            while (canAdvance() && pending.length > 0) {
+                if (uses && version !== world.getWorldVersion()) uses = undefined;
+                if (pending.length > 1 && (!uses || remaining === 0)) {
+                    // Loader callbacks may change the world synchronously. Discard
+                    // the snapshot on writes and membership changes before using it again.
+                    stop ??= world.onAssetFieldsChanged(() => { uses = undefined; });
+                    version = world.getWorldVersion();
+                    uses = liveAssetUses(world, pending);
+                    remaining = pending.length;
+                }
+                const change = pending.shift()!;
+                const { ref, type, oldValue } = change;
+                const use = uses && remaining > 0 ? uses.get(type)?.get(oldValue) : firstBindingUse(world, change);
+                if (remaining > 0) remaining--;
+                if (!use) {
+                    log.warn('asset', `hot-update rebind: nothing holds "${ref}" (${type}) at ${String(oldValue)}`);
+                    continue;
+                }
+                queue.reloading++;
+                const replacement = type === 'texture' || type === 'material'
+                    ? assets.acquireSurfaceBinding(type, ref, use) : assets.acquireTyped(type, ref);
+                void replacement.then(
+                    lease => {
+                        if (queue.epoch === assets.epoch) ready.push({ change, lease });
+                        else releaseObsolete(lease);
+                    },
+                    error => {
+                        if (queue.epoch === assets.epoch) log.warn('asset', `hot-update rebind: reloading "${ref}" failed; its holders keep the asset they have`, error);
+                    },
+                ).finally(() => { queue.reloading--; });
+            }
+        } finally { stop?.(); }
+    }
+
     app.addSystemToSchedule(Schedule.Update, defineSystem(
         [GetWorld()],
         (world) => {
             const queue = currentQueue();
-            const { pending, ready } = queue;
+            const { ready } = queue;
             // A directly changed handle can be invalidated before its registry
             // inputs have published new versions. Keep the old binding until
             // the dependency graph has settled, including changes started by a write.
@@ -160,26 +198,7 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
                     log.warn('asset', `hot-update rebind: could not finish publishing "${change.ref}"`, error);
                 }
             }
-            while (canAdvance() && pending.length > 0) {
-                const change = pending.shift()!;
-                const { ref, type, oldValue } = change;
-                const bindings = liveAssetBindings(world, type, oldValue);
-                const first = bindings.next();
-                if (first.done) {
-                    log.warn('asset', `hot-update rebind: nothing holds "${ref}" (${type}) at ${String(oldValue)}`);
-                    continue;
-                }
-                queue.reloading++;
-                void acquire(assets, type, ref, first.value, bindings).then(
-                    lease => {
-                        if (queue.epoch === assets.epoch) ready.push({ change, lease });
-                        else releaseObsolete(lease);
-                    },
-                    error => {
-                        if (queue.epoch === assets.epoch) log.warn('asset', `hot-update rebind: reloading "${ref}" failed; its holders keep the asset they have`, error);
-                    },
-                ).finally(() => { queue.reloading--; });
-            }
+            startReloads(world, queue, canAdvance);
             const current = currentQueue();
             if (current.waiting.length && converged(current)) for (const wake of current.waiting.splice(0)) wake();
         },

@@ -18,7 +18,7 @@
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import { builtinComponentRegistry, getComponentRegistry, isBuiltinComponent, type AnyComponentDef } from '../ecs/component';
-import { collectMaterialTextures } from './surfaceTextureUses';
+import { collectMaterialTextures, type SurfaceUse } from './surfaceTextureUses';
 import type { AssetFieldType } from '../scene/scene';
 
 /** One field of one live component, bound to the asset being replaced. */
@@ -90,22 +90,48 @@ export function* liveAssetBindings(
     world: World, type: AssetFieldType, value: number | string, other?: number | string,
 ): Generator<LiveAssetBinding> {
     if (!value) return;
+    yield* matchingBindings(world, fieldType => fieldType === type,
+        (_type, bound) => bound === value || (other !== undefined && bound === other));
+}
 
+function* matchingBindings(
+    world: World, accepts: (type: AssetFieldType) => boolean,
+    matches: (type: AssetFieldType, value: number | string) => boolean,
+): Generator<LiveAssetBinding & { type: AssetFieldType }> {
     for (const component of storedBindingComponents(world)) {
         if (!component.assetFields.length) continue;
-        const fields = component.assetFields.filter((f) => f.type === type);
+        const fields = component.assetFields.filter(f => accepts(f.type));
         if (fields.length === 0) continue;
         for (const entity of world.getStoredComponentEntities(component)) {
             if (world.isDestructionPending(entity)) continue;
             const data = world.get(entity, component) as Record<string, number | string>;
-            for (const { field, measuresTextureDensity } of fields) {
+            for (const { type, field, measuresTextureDensity } of fields) {
                 const bound = data[field];
-                if (bound === value || (other !== undefined && bound === other)) {
-                    yield { entity, component, field, value: bound, measuresTextureDensity };
+                if (matches(type, bound)) {
+                    yield { entity, component, type, field, value: bound, measuresTextureDensity };
                 }
             }
         }
     }
+}
+
+/** Look up consumers for several pending loads in one read-only pass of the live rows. */
+export function liveAssetUses(
+    world: World, changes: Iterable<{ type: AssetFieldType; oldValue: number | string }>,
+): ReadonlyMap<AssetFieldType, ReadonlyMap<number | string, SurfaceUse | undefined>> {
+    const targets = new Map<AssetFieldType, Map<number | string, SurfaceUse | undefined>>();
+    for (const { type, oldValue } of changes) {
+        let values = targets.get(type);
+        if (!values) targets.set(type, values = new Map());
+        values.set(oldValue, undefined);
+    }
+    for (const { type, value, measuresTextureDensity } of matchingBindings(world, type => targets.has(type),
+        (type, value) => !!targets.get(type)?.has(value))) {
+        const values = targets.get(type)!;
+        if (!measuresTextureDensity) values.set(value, 'full');
+        else if (!values.get(value)) values.set(value, 'mesh');
+    }
+    return targets;
 }
 
 /** Read actual rows, starting with the edited component. A visitor that has found all its handles can stop. */
