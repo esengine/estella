@@ -98,8 +98,8 @@ export class TilemapRuntime {
      *  whole list resolves live → multi-slot table/collision/anim). One entry = the
      *  common single-tileset layer. */
     private tilesetRefs_ = new Map<number, string[]>();
-    /** Ownership used by each native tileset table. The built-in collision palette needs no owner. */
-    private liveResolved_ = new Map<number, { entity?: object; scene?: object } | null>();
+    /** Version and ownership of each installed tileset table. The built-in collision palette has neither. */
+    private liveResolved_ = new Map<number, { version?: number; entity?: object; scene?: object } | null>();
     private lazyTilesetLoads_ = new LazyTilesetLoads();
     /** Tiled DERIVED child layer → its collision query table (see tileQuery). */
     private derivedQueryTables_ = new Map<number, LayerCollisionTable>();
@@ -134,27 +134,35 @@ export class TilemapRuntime {
         const lazyTilesetLoads = this.lazyTilesetLoads_;
         let tilesetRefsChanged = true;
         let observedAssets: AssetsData | null | undefined;
-        let tilesetVersion = -1;
+
+        const clearTilesetData = (entity: number): void => {
+            TilemapAPI.setTilesets(entity, []);
+            if (animatedLayers.delete(entity)) TilemapAPI.clearTileAnimations(entity);
+            this.applyTileProperties_(TilemapAPI, entity, new Map());
+            nativeCollisionIds.delete(entity);
+            nativeTileShapes.delete(entity);
+            liveResolved.delete(entity);
+        };
 
         // The single writer of a layer's `.estileset` ref list: point the render table
         // at `refs` and mark it for re-resolve next sync. Shared by the scene codec
         // (full load) AND the editor's live push (TilemapLiveSync) so both routes carry
         // the SAME meaning — no second source of truth for what tilesets a layer uses.
         const applyTilesetRefs = (entity: number, refs: readonly string[]): void => {
-            tilesetRefsChanged = true;
             const clean = refs.filter((r): r is string => typeof r === 'string' && r !== '');
             const previous = tilesetRefs.get(entity);
-            if (previous && (previous.length !== clean.length || previous.some((ref, index) => ref !== clean[index]))) {
-                // IDs belong to the old table until it is retired. A replacement can still be loading.
-                TilemapAPI.setTilesets(entity, []);
-                if (animatedLayers.delete(entity)) TilemapAPI.clearTileAnimations(entity);
-                this.applyTileProperties_(TilemapAPI, entity, new Map());
-                nativeCollisionIds.delete(entity);
-                nativeTileShapes.delete(entity);
+            if ((previous?.length ?? 0) === clean.length && (!previous || previous.every((ref, index) => ref === clean[index]))) {
+                // Reapply after an explicit push or scene import. Retain the installed table's ownership until then.
+                const applied = liveResolved.get(entity);
+                if (applied) applied.version = undefined;
+                else liveResolved.delete(entity);
+                return;
             }
+            // IDs belong to the old table until it is retired. A replacement can still be loading.
+            if (previous) clearTilesetData(entity);
+            tilesetRefsChanged = true;
             if (clean.length > 0) tilesetRefs.set(entity, clean);
             else tilesetRefs.delete(entity);
-            liveResolved.delete(entity);
         };
         this.applyTilesetRefs_ = applyTilesetRefs;
 
@@ -232,10 +240,11 @@ export class TilemapRuntime {
                 const assets = app.getResource(Assets);
                 const version = assets?.registryAssetVersion?.('tileset') ?? 0;
                 const scopedTilesets = assets?.hasScopedRegistryAssets?.('tileset');
-                if (assets !== observedAssets || version !== tilesetVersion) {
-                    liveResolved.clear();
+                if (assets !== observedAssets) {
+                    // The same path can name a different asset here. Drop the old native tables before releasing their leases.
+                    for (const [entity, applied] of liveResolved) if (applied !== null) clearTilesetData(entity);
+                    lazyTilesetLoads.reset();
                     observedAssets = assets;
-                    tilesetVersion = version;
                 }
                 // Physics half-extents are metres; tile sizes are pixels. Divide by the
                 // scene's pixelsPerUnit (Canvas, default 100) when spawning tile colliders.
@@ -345,7 +354,8 @@ export class TilemapRuntime {
                     const scoped = refs?.length && scopedTilesets && applied !== null;
                     const owner = scoped ? assets.entityScopes.scopeFor(entity, world)?.receiptSet : undefined;
                     const scene = scoped ? sceneAssetScopeForEntity(app, entity)?.receiptSet : undefined;
-                    const needsTileset = applied === undefined || (applied !== null && (applied.entity !== owner || applied.scene !== scene));
+                    const needsTileset = applied === undefined || (applied !== null
+                        && (applied.version !== version || applied.entity !== owner || applied.scene !== scene));
                     // Collision (obstacle) layer: the sentinel `builtin:collision` ref means
                     // this layer paints from the fixed collision palette, not an `.estileset`.
                     // Install its collision model directly — NO render slots (nothing draws)
@@ -399,7 +409,7 @@ export class TilemapRuntime {
                             } else {
                                 nativeTileShapes.delete(entity);
                             }
-                            liveResolved.set(entity, { entity: owner, scene });
+                            liveResolved.set(entity, { version, entity: owner, scene });
                         }
                     }
 

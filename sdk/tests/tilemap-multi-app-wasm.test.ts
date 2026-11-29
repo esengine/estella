@@ -95,6 +95,56 @@ describe.skipIf(!HAS_WASM)('tilemap runtimes in independent apps', () => {
         assets.releaseAll();
     });
 
+    it.each(['loaded', 'pending'])('reacquires a tileset at the same path when the app replaces its asset realm (%s)', async mode => {
+        registerTilemapSupport();
+        const { app, entity, runtime, tiles } = await scene(mainCore, 1);
+        const ref = 'shared.estileset';
+        const nextTurn = () => new Promise(resolve => setTimeout(resolve, 0));
+        const realm = (surface: string) => {
+            let finish!: (document: string) => void;
+            const fetchText = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+            const assets = Assets.create({ backend: { fetchText, resolveUrl: (path: string) => path } as unknown as Backend, module: mainCore });
+            const publish = async () => {
+                finish(JSON.stringify({ version: '1', texture: '', tileWidth: 16, tileHeight: 16, columns: 1, tileCount: 1,
+                    tiles: { '1': { properties: { surface }, collision: surface === 'old' ? { type: 'box' } : undefined } } }));
+                await nextTurn();
+            };
+            return { assets, fetchText, publish };
+        };
+        const old = realm('old'), current = realm('current');
+        const surface = () => tiles.getTileProperty(entity, 0, 0, 'surface');
+        try {
+            app.insertResource(AssetsResource, old.assets);
+            runtime.setLayerTilesets(entity, [ref]);
+            await app.tick(1 / 60); await nextTurn();
+            expect(old.fetchText).toHaveBeenCalledOnce();
+            if (mode === 'loaded') {
+                await old.publish(); await app.tick(1 / 60);
+                expect(surface()).toBe('old');
+                expect(isTileSolid(entity, 0, 0, app.world)).toBe(true);
+                runtime.setLayerTilesets(entity, [ref]); // Queue a refresh before the asset realm is replaced.
+            }
+
+            app.insertResource(AssetsResource, current.assets);
+            await app.tick(1 / 60); await nextTurn();
+            expect(current.fetchText.mock.calls).toEqual([[ref]]);
+            expect(surface()).toBe('');
+            expect(isTileSolid(entity, 0, 0, app.world)).toBe(false);
+            expect(tiles.getTile(entity, 0, 0)).toBe(1);
+
+            await current.publish(); await app.tick(1 / 60);
+            expect(surface()).toBe('current');
+            if (mode === 'pending') await old.publish();
+            await app.tick(1 / 60);
+            expect(old.assets.resolveRegistryAsset('tileset', ref)).toBeUndefined();
+            expect(current.assets.resolveRegistryAsset('tileset', ref)).toBeDefined();
+            expect(surface()).toBe('current');
+        } finally {
+            app.world.despawn(entity); await app.tick(1 / 60);
+            old.assets.releaseAll(); current.assets.releaseAll();
+        }
+    });
+
     it('refreshes collision after a tileset replacement without reassigning its refs', async () => {
         registerTilemapSupport();
         const { app, entity, runtime, tiles } = await scene(mainCore, 1);
