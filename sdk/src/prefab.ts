@@ -89,17 +89,20 @@ export async function instantiatePrefabWithBindings(world: World, prefab: Prefab
 
     if (options?.assets) {
         const assets = options.assets;
-        await preloadNestedPrefabs(
+        await attempt.waitForShared(() => preloadNestedPrefabs(
             normalized,
             async (path) => {
+                attempt.assertCurrent();
                 const lease = await assets.acquireTyped<{ data: PrefabData }>('prefab', path);
                 try {
+                    attempt.assertCurrent();
                     return migratePrefabData(lease.value.data).data;
                 } finally { lease.release(); }
             },
             prefabCache,
-        );
+        ));
     }
+    attempt.assertCurrent();
 
     let nextId = 1;  // 0 is no entity: a reference field mapped to it names nothing.
     const deferred: DeferredRecord[] = [];

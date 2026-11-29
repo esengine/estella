@@ -463,4 +463,37 @@ describe.skipIf(!HAS_WASM)('virtual prefab instances: in a world', () => {
             expect(pages.has('page')).toBe(false);
         } finally { request.resolve(data); w.disconnectCpp(); first.delete(); second.delete(); }
     });
+
+    it('cancels a page waiting on a nested prefab and releases the late acquisition', async () => {
+        const page = prefab('page', ['slot', 'other']);
+        page.entities[1].nestedPrefab = { prefabPath: 'nested', overrides: [] };
+        page.entities[2].nestedPrefab = { prefabPath: 'other', overrides: [] };
+        const assets = assetsFor({ page, nested: prefab('nested', ['child']), other: prefab('other', []) });
+        const lease = await assets.acquireTyped('prefab', 'nested');
+        const release = vi.spyOn(lease, 'release');
+        const request = reservePromise<typeof lease>();
+        const started = reservePromise<void>();
+        const acquire = vi.spyOn(assets, 'acquireTyped').mockImplementationOnce(() => {
+            started.resolve();
+            return request.promise;
+        });
+        const app = App.new();
+        app.connectCpp(new engine.Registry() as unknown as CppRegistry, engine, { ownedRegistry: true });
+        const w = app.world, mount = w.spawn(), pages = new UIPages(w, assets);
+        pages.register('page', { prefab: 'page', mount });
+
+        try {
+            const opening = pages.open('page').then(() => 'opened', (error: Error) => error.message);
+            await started.promise;
+            pages.close('page');
+            const result = await Promise.race([opening, new Promise(resolve => setTimeout(() => resolve('pending'), 0))]);
+            expect(result).toMatch(/cancelled/);
+
+            request.resolve(lease);
+            await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+            expect(acquire.mock.calls).toEqual([['prefab', 'nested']]);
+            expect(w.getAllEntities()).toEqual([mount]);
+            expect((await pages.open('page')).has('child')).toBe(true);
+        } finally { request.resolve(lease); app.quit(); }
+    });
 });
