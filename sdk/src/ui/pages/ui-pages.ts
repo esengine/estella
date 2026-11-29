@@ -71,6 +71,7 @@ interface PageState {
 }
 
 const resolve = (at: Entity | (() => Entity)): Entity => (typeof at === 'function' ? at() : at);
+type DeferredPage = { entity: Entity; name: string; record: DeferredRecord };
 
 export class UIPages {
     private readonly pages_ = new Map<string, PageState>();
@@ -94,28 +95,46 @@ export class UIPages {
      * instance or is already registered.
      */
     registerDeferred(entity: Entity, onClose: PageDef['onClose'] = 'keep'): string | null {
+        const page = this.deferredPage_(entity);
+        if (!page) return null;
+        this.installDeferred_(page, onClose);
+        return page.name;
+    }
+
+    private deferredPage_(entity: Entity): DeferredPage | undefined {
         const record = deferredRecord(this.world_, entity);
         const registered = this.mounts_.get(entity);
-        if (record === undefined || (registered !== undefined && this.has(registered))) return null;
+        if (record === undefined || (registered !== undefined && this.has(registered))) return undefined;
         const name = this.world_.has(entity, Name) ? (this.world_.get(entity, Name) as NameData).value : '';
         if (name === '') throw new Error(`UIPages: a virtual instance needs a name to be a page (entity ${entity})`);
+        return { entity, name, record };
+    }
+
+    private installDeferred_({ entity, name, record }: DeferredPage, onClose: PageDef['onClose']): void {
         this.register(name, { prefab: record.prefab, mount: entity, overrides: record.overrides, onClose });
         const state = this.state_(name);
         state.deferred = record;
         state.deferredLifetime = this.world_.entityLifetime;
         this.mounts_.set(entity, name);
-        return name;
+    }
+
+    private planDeferred_(entities: Iterable<Entity>): DeferredPage[] {
+        const pages = new Map<string, DeferredPage>();
+        for (const entity of entities) {
+            const page = this.deferredPage_(entity);
+            if (!page) continue;
+            if (pages.has(page.name) || this.has(page.name)) throw new Error(`UIPages: page "${page.name}" is already registered`);
+            pages.set(page.name, page);
+        }
+        return [...pages.values()];
     }
 
     /** Register every virtual instance of the world — or only those under `root` — that is not a page yet. Answers their ids. */
     registerDeferredAll(root?: Entity, onClose: PageDef['onClose'] = 'keep'): string[] {
-        const ids: string[] = [];
-        for (const entity of deferredEntities(this.world_)) {
-            if (root !== undefined && !this.isUnder_(entity, root)) continue;
-            const id = this.registerDeferred(entity, onClose);
-            if (id !== null) ids.push(id);
-        }
-        return ids;
+        const entities = deferredEntities(this.world_);
+        const pages = this.planDeferred_(root === undefined ? entities : entities.filter(entity => this.isUnder_(entity, root)));
+        for (const page of pages) this.installDeferred_(page, onClose);
+        return pages.map(page => page.name);
     }
 
     /** Whether the page has been built (and not destroyed since). */
@@ -212,28 +231,37 @@ export class UIPages {
             overrides: def.overrides,
             parent: def.mount === undefined ? resolve(def.parent!) : undefined,
         }, mount, state.deferred);
+        const root = mount ?? made.root;
+        let names: Map<string, Entity>;
         try {
             attempt.assertCurrent();
             this.assertPageCurrent_(id, state);
+            if (mount !== undefined) {
+                // The prefab's children move into the mount in authored order.
+                const children = world.has(made.root, Children) ? [...(world.get(made.root, Children) as ChildrenData).entities] : [];
+                for (const child of children) {
+                    if (!world.trySetParent(child, mount)) throw new Error(`UIPages: page "${id}" could not attach to its mount`);
+                }
+            }
+            const contents = this.pageContents_(root);
+            names = contents.names;
+            const nested = this.planDeferred_(deferredEntities(world, contents.members));
+            // Check the full batch before changing the mount's links or installing any nested page.
+            attempt.assertCurrent();
+            this.assertPageCurrent_(id, state);
+            made.restoreMountReferences?.();
+            if (mount !== undefined) world.despawn(made.root);
+            attempt.assertCurrent();
+            this.assertPageCurrent_(id, state);
+            for (const page of nested) this.installDeferred_(page, def.onClose);
         }
         catch (error) { attempt.discardEntities(); throw error; }
-        let root = made.root;
-        if (mount !== undefined) {
-            // The prefab came up as a root of its own. Its children move under the mount, in order, and the empty root goes.
-            const children = world.has(root, Children) ? [...(world.get(root, Children) as ChildrenData).entities] : [];
-            for (const child of children) world.setParent(child, mount);
-            world.despawn(root);
-            root = mount;
-        }
-        const { names, members } = this.pageContents_(root);
         const handle: PageHandle = {
             id, root,
             find: (name) => names.get(name),
             has: (name) => names.has(name),
             names: () => names.keys(),
         };
-        // Virtual instances inside the page that was just made are pages too, to be opened when they are wanted.
-        for (const entity of deferredEntities(world, members)) this.registerDeferred(entity, def.onClose);
         state.handle = handle;
         setEntityActive(world, root, true);
         state.open = true;

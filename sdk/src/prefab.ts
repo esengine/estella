@@ -78,7 +78,7 @@ export async function instantiatePrefab(
 
 /** @internal A mounted page keeps its scene root and the external bindings captured by its owning scene. */
 export async function instantiatePrefabWithBindings(world: World, prefab: PrefabData, options?: InstantiatePrefabOptions,
-    mount?: Entity, record?: DeferredRecord): Promise<InstantiatePrefabResult> {
+    mount?: Entity, record?: DeferredRecord): Promise<InstantiatePrefabResult & { restoreMountReferences?: () => void }> {
     const attempt = options?.attempt ?? new SceneLoadAttempt(world, prefab.name);
     attempt.assertCurrent();
     // Accept both current and legacy formats — callers that hand us raw JSON
@@ -169,13 +169,14 @@ export async function instantiatePrefabWithBindings(world: World, prefab: Prefab
         if (mount !== undefined && !world.valid(mount)) throw new Error(`Prefab "${normalized.name}" lost its page mount`);
         const registered = mount !== undefined && deferred.length ? new Map(entities).set(rootId, mount) : entities;
         registerDeferredInstances(world, deferred, registered, external);
-        if (record && mount !== undefined) {
+        attempt.assertCurrent();
+        if (!record || mount === undefined) return { root, entities };
+        return { root, entities, restoreMountReferences: () => {
+            attempt.assertCurrent();
             const members = new Set(entities.values());
             members.add(mount);
             restoreMountRefs(world, root, mount, processed.find(e => e.id === rootId)!.components, members);
-        }
-        attempt.assertCurrent();
-        return { root, entities };
+        } };
     } catch (error) {
         attempt.discardEntities();
         throw error;

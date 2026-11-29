@@ -465,6 +465,46 @@ describe.skipIf(!HAS_WASM)('virtual prefab instances: in a world', () => {
         } finally { app.quit(); }
     });
 
+    it.each(['parent', 'mount', 'deferred mount'] as const)('rolls back a page with conflicting nested IDs at a %s', async placement => {
+        const outer = prefab('outer', ['first slot', 'second slot']);
+        outer.entities[0].components.push({ type: 'UIWorldAnchor', data: { target: 'e-first slot/root' } });
+        outer.entities[1].nestedPrefab = { prefabPath: 'first', overrides: [mark()] };
+        outer.entities[2].nestedPrefab = { prefabPath: 'second', overrides: [mark()] };
+        const conflicting = prefab('reserved page', []);
+        const assets = assetsFor({ outer, first: prefab('first page', []), second: conflicting });
+        const app = App.new();
+        app.connectCpp(new engine.Registry() as unknown as CppRegistry, engine, { ownedRegistry: true });
+        const w = app.world;
+        try {
+            const deferred = placement === 'deferred mount';
+            if (deferred) await loadSceneWithAssets(w, sceneOf(entry(2, 'outer', [mark()])), { assets });
+            const host = deferred ? find(w, 'outer') : w.spawn();
+            if (!deferred) w.insert(host, Name, { value: 'host' });
+            const existing = w.spawn();
+            w.insert(existing, Name, { value: 'existing' });
+            w.setParent(existing, host);
+            if (deferred) w.update(host, UIWorldAnchor, draft => { draft.target = existing; });
+            const pages = new UIPages(w, assets);
+            pages.register('reserved page', { prefab: 'first', parent: host });
+            if (deferred) expect(pages.registerDeferred(host)).toBe('outer');
+            else pages.register('outer', { prefab: 'outer', [placement]: host });
+            await expect(pages.open('outer')).rejects.toThrow(/already registered/);
+            expect(pages.isBuilt('outer')).toBe(false);
+            expect(pages.has('first page')).toBe(false);
+            expect(deferredEntities(w)).toEqual(deferred ? [host] : []);
+            expect(under(w, host)).toEqual([deferred ? 'outer' : 'host', 'existing']);
+            if (deferred) expect(w.get(host, UIWorldAnchor).target).toBe(existing);
+
+            conflicting.entities[0].name = 'second page';
+            const handle = await pages.open('outer');
+            expect(handle.has('first page')).toBe(true);
+            expect(handle.has('second page')).toBe(true);
+            expect(pages.has('first page')).toBe(true);
+            expect(pages.has('second page')).toBe(true);
+            if (deferred) expect(w.get(host, UIWorldAnchor).target).toBe(handle.find('first page'));
+        } finally { app.quit(); }
+    });
+
     it('forgets a virtual instance with its entity', async () => {
         const prefabs = { p: prefab('p', ['a']) };
         const w = world();
