@@ -5,7 +5,7 @@ import { App } from '../src/app/app';
 import type { AddressableManifest } from '../src/asset/AddressableManifest';
 import { EmbeddedBackend } from '../src/asset/Backend';
 import { AssetScope, ownedAssetLease } from '../src/asset/AssetLease';
-import { AssetPlugin, Assets } from '../src/asset/AssetPlugin';
+import { AssetPlugin, Assets, releaseRuntimeAssets } from '../src/asset/AssetPlugin';
 import { Assets as AssetService } from '../src/asset/Assets';
 import { MeshRenderer, Sprite } from '../src/ecs/component';
 import { defineSystem, Schedule } from '../src/ecs/system';
@@ -407,6 +407,36 @@ it('releases incoming raw assets immediately when cancelled during staggered out
         finish.resolve(); await scenes.whenLoadsSettle();
         expect(scenes.getScene('next')).toBeNull();
     } finally { finish.resolve(); app.quit(); }
+});
+
+it('reprepares a packaged scene when its runtime asset service is rebuilt with the same settings', async () => {
+    const app = App.new();
+    app.addPlugin(sceneManagerPlugin);
+    const scenes = app.getResource(SceneManager);
+    const path = 'next.esscene';
+    const sceneWithEntities: SceneData = { ...empty, entities: [{ id: 1, name: 'New source', parent: null, children: [], components: [] }] };
+    const original = new EmbeddedBackend({ [path]: JSON.stringify(empty) });
+    const replacement = new EmbeddedBackend({ [path]: JSON.stringify(sceneWithEntities) });
+    const decodePixels = async () => { throw new Error('unexpected image'); };
+    try {
+        await initRuntime({
+            app, module: null, firstScene: 'home', source: { backend: original, decodePixels },
+            scenes: [{ name: 'home', data: { ...empty, name: 'home' } }, { name: 'next', path }],
+        });
+        const oldAssets = app.getResource(Assets);
+        await scenes.prepare('next');
+        releaseRuntimeAssets(app);
+        await loadRuntimeScene({ app, module: null, source: { backend: replacement, decodePixels }, sceneData: empty });
+        const newAssets = app.getResource(Assets);
+        expect(newAssets).not.toBe(oldAssets);
+        expect(newAssets.getManifest()).toBe(oldAssets.getManifest());
+        expect(newAssets.remoteRoot).toBe(oldAssets.remoteRoot);
+        const fetchReplacement = vi.spyOn(newAssets, 'fetchText');
+
+        await scenes.switchTo('next');
+        expect(scenes.getScene('next')?.entities.size).toBe(1);
+        expect(fetchReplacement.mock.calls).toEqual([[path]]);
+    } finally { app.quit(); }
 });
 
 it('opens a packaged scene after a stale preparation reports a cleanup failure', async () => {

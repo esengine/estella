@@ -877,6 +877,7 @@ function createRuntimeSceneConfigWithData(
     // place to live and one owner to release it.
     type ReadyScene = PreparedRuntimeScene & { publishDocument?: () => void };
     interface ContentVersion {
+        runtimeAssets: AssetsClass | undefined;
         manifest: ManifestModel | null;
         remoteRoot: string | undefined;
     }
@@ -987,11 +988,14 @@ function createRuntimeSceneConfigWithData(
     const activeAssets = () => options.app.hasResource(AssetsResource) ? options.app.getResource(AssetsResource) : undefined;
     const contentVersion = (): ContentVersion => {
         const assets = activeAssets();
-        return { manifest: assets?.getManifest() ?? null, remoteRoot: assets?.remoteRoot };
+        // A first load can install runtime Assets after the document is validated.
+        const runtimeAssets = assets && runtimeAssetRealms.has(assets) ? assets : undefined;
+        return { runtimeAssets, manifest: assets?.getManifest() ?? null, remoteRoot: assets?.remoteRoot };
     };
     const matchesAssets = (version: ContentVersion): boolean => {
         const assets = activeAssets();
-        return version.manifest === (assets?.getManifest() ?? null) && version.remoteRoot === assets?.remoteRoot;
+        return (version.runtimeAssets === undefined || (assets === version.runtimeAssets && runtimeAssetRealms.has(assets)))
+            && version.manifest === (assets?.getManifest() ?? null) && version.remoteRoot === assets?.remoteRoot;
     };
     const currentPreparation = (): Preparation | undefined => {
         if (preparation && !matchesAssets(preparation)) {
