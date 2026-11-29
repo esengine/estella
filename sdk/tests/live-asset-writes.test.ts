@@ -84,6 +84,22 @@ describe.skipIf(!HAS_WASM)('live asset field writes', () => {
         } finally { dispose(); }
     });
 
+    it('keeps a pending normal map while hot reload replaces the color texture', async () => {
+        const { world, entity, assets, settle, released, dispose } = realm();
+        const replacement = ownedAssetLease('color.png', 2, { handle: 31 }, () => released('color-next'), 'texture');
+        try {
+            world.insert(entity, MeshRenderer, { texture: 11, normalMap: 'pending.png' as never });
+            const scope = assets.entityScopes.ensure(world, entity);
+            scope.addFieldLease('texture', 11, ownedAssetLease('color.png', 1, { handle: 11 }, () => released('color-old'), 'texture'));
+            expect(migrateLiveBindings(world, 'texture', 11, replacement, () => scope)).toEqual({ moved: 1, revisit: false });
+            expect(world.get(entity, MeshRenderer)).toMatchObject({ texture: 31, normalMap: 0 });
+            await settle('pending.png', 29, 0);
+            expect(world.get(entity, MeshRenderer)).toMatchObject({ texture: 31, normalMap: 29 });
+            expect(released).toHaveBeenCalledWith('color-old');
+            expect(released).not.toHaveBeenCalledWith('pending.png');
+        } finally { replacement.release(); dispose(); }
+    });
+
     it.each(['theme', 'gear', 'property action'])('keeps a loading UI texture through a %s color edit', async source => {
         const { world, entity, assets, settle, released, dispose } = realm();
         try {

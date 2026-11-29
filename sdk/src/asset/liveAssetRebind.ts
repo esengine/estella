@@ -8,6 +8,7 @@ import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import type { AssetScope, AssetLease } from './AssetLease';
 import type { AssetFieldType } from '../scene/scene';
+import { writeProjection } from '../ecs/componentProjection';
 import { hasBindingDeclaration, liveAssetBindings, type LiveAssetBinding } from './liveAssetBindings';
 import { boundValueOf, sameAcquisition } from './leaseBindings';
 import { inheritSurfaceUse } from './surfaceTextureUses';
@@ -15,43 +16,59 @@ import { log } from '../util/logger';
 
 type OwnerScopeResolver = (entity: Entity, create: boolean, value: number | string, preferred?: AssetScope) => AssetScope | null;
 
-function boundData(world: World, binding: LiveAssetBinding, expected: unknown): Record<string, unknown> | null {
+function boundRow(world: World, binding: LiveAssetBinding): Record<string, unknown> | null {
     if (!world.valid(binding.entity) || world.isDestructionPending(binding.entity)) return null;
     if (!hasBindingDeclaration(world, binding.entity, binding.component)) return null;
-    const data = world.tryGet(binding.entity, binding.component) as Record<string, unknown> | null;
-    return data && data[binding.field] === expected ? data : null;
+    return world.tryGet(binding.entity, binding.component) as Record<string, unknown> | null;
 }
 
-function writeBinding(world: World, binding: LiveAssetBinding, data: Record<string, unknown>, value: unknown): void {
-    data[binding.field] = value;
-    world.set(binding.entity, binding.component, data as never);
+function writeFields(world: World, binding: LiveAssetBinding, data: Record<string, unknown>,
+    fields: readonly string[], value: number | string): void {
+    // Script rows can be live references. Stage the whole edit before notifying observers.
+    const updated = { ...data };
+    for (const field of fields) updated[field] = value;
+    writeProjection(world, binding.entity, binding.component, updated);
 }
 
 function replaceFields(
     world: World, scope: AssetScope, bindings: LiveAssetBinding[], ownerOf: OwnerScopeResolver,
     oldValue: number | string, newValue: number | string,
 ): boolean {
-    const attempted: LiveAssetBinding[] = [];
+    const attempted: Array<{ binding: LiveAssetBinding; fields: string[] }> = [];
     try {
-        for (const binding of bindings) {
-            const data = boundData(world, binding, oldValue);
-            if (!data || ownerOf(binding.entity, false, oldValue, scope) !== scope) continue;
-            attempted.push(binding);
-            writeBinding(world, binding, data, newValue);
+        // Discovery emits each component row's fields together.
+        let start = 0;
+        while (start < bindings.length) {
+            const binding = bindings[start];
+            let end = start + 1;
+            while (end < bindings.length && bindings[end].entity === binding.entity
+                && bindings[end].component === binding.component) end++;
+            const data = boundRow(world, binding);
+            const fields: string[] = [];
+            if (data) for (let i = start; i < end; i++) {
+                const { field } = bindings[i];
+                if (data[field] === oldValue) fields.push(field);
+            }
+            start = end;
+            if (!data || fields.length === 0 || ownerOf(binding.entity, false, oldValue, scope) !== scope) continue;
+            attempted.push({ binding, fields });
+            writeFields(world, binding, data, fields, newValue);
         }
         return attempted.length > 0;
     } catch (error) {
         // Include the throwing write. An observer can throw after the component was updated.
         let transferred = false;
         for (let i = attempted.length - 1; i >= 0; i--) {
-            const binding = attempted[i];
+            const { binding, fields } = attempted[i];
             try {
-                const data = boundData(world, binding, newValue);
+                const data = boundRow(world, binding);
                 if (!data) continue;
+                const changed = fields.filter(field => data[field] === newValue);
+                if (!changed.length) continue;
                 // Adoption can retain the replacement and let go of the
                 // outgoing generation. Only undo fields still owned here.
                 const owner = ownerOf(binding.entity, false, newValue, scope);
-                if (owner === scope) writeBinding(world, binding, data, oldValue);
+                if (owner === scope) writeFields(world, binding, data, changed, oldValue);
                 else if (owner) transferred = true;
             } catch { /* The component may have disappeared during rollback. */ }
         }

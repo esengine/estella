@@ -1365,6 +1365,39 @@ describe('a scope migrates all of its bindings or none', () => {
         return world;
     }
 
+    it.each([false, true])('publishes same-row fields together and rolls them back together when a write fails (%s)', fail => {
+        const world = new World(), scope = new AssetScope();
+        const component = defineComponent('GroupedBindingTest', { color: 0, normal: 0, detail: 0 }, {
+            assetFields: ['color', 'normal', 'detail'].map(field => ({ field, type: 'texture' })),
+        });
+        const entity = world.spawn();
+        world.insert(entity, component, { color: 11, normal: 11, detail: 99 });
+        const released = vi.fn();
+        scope.addFieldLease('texture', 11, ownedAssetLease('color.png', 1, { handle: 11 }, () => released(11), 'texture'));
+        const replacement = ownedAssetLease('color.png', 2, { handle: 22 }, () => released(22), 'texture');
+        const set = world.set.bind(world);
+        const writes: Array<{ color: number; normal: number; detail: number }> = [];
+        const observer = vi.spyOn(world, 'set').mockImplementation((id, def, value) => {
+            set(id, def, value);
+            writes.push({ ...world.get(entity, component) });
+            if (fail && writes.length === 1) throw new Error('observer failed after writing the row');
+        });
+        try {
+            expect(migrateLiveBindings(world, 'texture', 11, replacement, () => scope)).toEqual({ moved: fail ? 0 : 1, revisit: false });
+            expect(writes).toEqual([
+                { color: 22, normal: 22, detail: 99 },
+                ...(fail ? [{ color: 11, normal: 11, detail: 99 }] : []),
+            ]);
+            expect(scope.bindingLease('texture', fail ? 11 : 22)).toBeDefined();
+            expect(scope.size).toBe(1);
+        } finally {
+            observer.mockRestore();
+            replacement.release();
+            scope.releaseAll();
+            world.despawn(entity);
+        }
+    });
+
     it('rolls back a failed owner while an independent owner still receives the replacement', () => {
         const scope = new AssetScope();
         let released = 0;
