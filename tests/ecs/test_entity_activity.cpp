@@ -66,6 +66,30 @@ TEST_CASE("destruction and clear do not disable a recycled slot") {
     r.setEntityEnabled(replacement, false); r.clear();
     CHECK(r.isEntityActive(r.create()));
 }
+TEST_CASE("bulk activity reports inherited inactivity and current generations") {
+    Registry r;
+    const auto root = r.create(), child = r.create(), other = r.create();
+    REQUIRE(setParent(r, child, root));
+    REQUIRE(r.setEntityEnabled(root, false));
+    CHECK(r.readInactiveEntities({}) == 2);
+    std::array<u32, 1> shortOutput{other.id()};
+    CHECK(r.readInactiveEntities(shortOutput) == -1);
+    CHECK(shortOutput[0] == other.id());
+    std::array<u32, 2> output{};
+    REQUIRE(r.readInactiveEntities(output) == 2);
+    CHECK(output[0] == root.id());
+    CHECK(output[1] == child.id());
+
+    r.destroy(child);
+    const auto recycled = r.create();
+    REQUIRE(recycled.index() == child.index());
+    CHECK(r.readInactiveEntities(output) == 1);
+    REQUIRE(setParent(r, recycled, root));
+    REQUIRE(r.readInactiveEntities(output) == 2);
+    CHECK(output[1] == recycled.id());
+    r.clear();
+    CHECK(r.readInactiveEntities(output) == 0);
+}
 TEST_CASE("a deep chain resolves iteratively and responds to edits of the relation itself") {
     Registry r;
     const auto root = r.create();

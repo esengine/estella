@@ -1045,6 +1045,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("registry_componentMutationRevision", &esengine::registry_componentMutationRevision);
     emscripten::function("registry_hierarchyRevision", &esengine::registry_hierarchyRevision);
     emscripten::function("registry_readHierarchyMembers", &esengine::registry_readHierarchyMembers);
+    emscripten::function("registry_readInactiveEntities", &esengine::registry_readInactiveEntities);
     emscripten::function("registry_readEntityChanges", &esengine::registry_readEntityChanges);
     emscripten::function("registry_markComponentsChanged", &esengine::registry_markComponentsChanged);
 

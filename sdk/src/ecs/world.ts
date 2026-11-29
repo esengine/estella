@@ -6,7 +6,7 @@
  */
 
 import { throwIfModuleAborted, WasmModuleAborted } from '../wasm/moduleHealth';
-import { type Entity, entityGeneration, entityIndex, makeEntity, INVALID_ENTITY } from '../types';
+import { type Entity, entityGeneration, entityIndex, makeEntity, ENTITY_INDEX_MASK, INVALID_ENTITY } from '../types';
 import { type AnyComponentDef, type ComponentDef, type ComponentData, type BuiltinComponentDef, isBuiltinComponent, builtinComponentRegistry, extraBuiltinComponentRegistry, getUserComponentNamesById, getComponent, Disabled, Name, Parent, Children, Transform, type ParentData, type ChildrenData } from './component';
 import type { CppRegistry, ESEngineModule } from '../wasm';
 import { handleWasmError } from '../wasm/wasmError';
@@ -1816,12 +1816,14 @@ export class World {
 
     /**
      * @internal Read effective inactivity of known live entities during a
-     * synchronous query or snapshot. Activity follows ancestors and scene holds.
+     * synchronous query or snapshot. Whole-world snapshots can read the native
+     * inactive set in bulk. Activity follows ancestors and scene holds.
      */
-    inactiveEntityLookup(): { has(entity: Entity): boolean } | null {
+    inactiveEntityLookup(wholeWorld = false): { has(entity: Entity): boolean } | null {
         const core = this.builtin_.getCppRegistry();
         if (core?.isEntityActive && core.hasInactiveEntities) {
-            return core.hasInactiveEntities() ? { has: e => !core.isEntityActive!(e) } : null;
+            if (!core.hasInactiveEntities()) return null;
+            return (wholeWorld ? this.readInactiveEntities_(core) : null) ?? { has: e => !core.isEntityActive!(e) };
         }
         const storage = this.scripts_.getStorageById(Disabled._id);
         if (!storage?.size && !this.activityHolds_?.size) return null;
@@ -1844,6 +1846,20 @@ export class World {
         this.inactive_ = { set };
         this.inactiveVersion_ = version;
         return set;
+    }
+
+    private readInactiveEntities_(registry: CppRegistry): ReadonlySet<number> | null {
+        const core = worldEngineApi(this);
+        if (!core?.registry_readInactiveEntities || !core._malloc || !core._free || !core.HEAPU32) return null;
+        const count = core.registry_readInactiveEntities(registry, 0, 0);
+        if (!Number.isInteger(count) || count < 0 || count > ENTITY_INDEX_MASK) return null;
+        if (count === 0) return new Set();
+        const allocator = { _malloc: core._malloc.bind(core), _free: core._free.bind(core) };
+        return withMalloc(allocator, count * Uint32Array.BYTES_PER_ELEMENT, ptr => {
+            if (!ptr || core.registry_readInactiveEntities!(registry, ptr, count) !== count) return null;
+            const start = ptr >>> 2;
+            return new Set(core.HEAPU32!.subarray(start, start + count));
+        });
     }
 
     private resolveStorages_(

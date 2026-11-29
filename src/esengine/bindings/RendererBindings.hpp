@@ -628,6 +628,8 @@ u32 registry_hierarchyRevision(ecs::Registry& registry);
 // Query Parent or Children membership, including inactive entities. (0, 0)
 // returns the required capacity; a short or invalid destination returns -1.
 int registry_readHierarchyMembers(ecs::Registry& registry, bool children, uintptr_t outputPtr, int capacity);
+// Read effective inactive handles. (0, 0) queries capacity; invalid destinations return -1.
+int registry_readInactiveEntities(ecs::Registry& registry, uintptr_t outputPtr, int capacity);
 // Output contains entity/flags/component-type rows. Returns -1 when the cursor or capacity
 // cannot cover the retained history; the caller must perform a full refresh.
 int registry_readEntityChanges(ecs::Registry& registry, double after, uintptr_t outputPtr, int capacity);

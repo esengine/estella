@@ -114,6 +114,19 @@ public:
         return inactive_[e.index()] == 0;
     }
     bool hasInactiveEntities() const { return disabled_count_ != 0; }
+    /** Read current inactive handles. An empty output reports the required count. */
+    i32 readInactiveEntities(std::span<u32> output) const {
+        if (!hasInactiveEntities()) return 0;
+        ensureActivity();
+        const auto count = static_cast<usize>(std::count(inactive_.begin(), inactive_.end(), u8{1}));
+        if (output.empty()) return static_cast<i32>(count);
+        if (output.size() < count) return -1;
+        usize written = 0;
+        for (u32 index = 0; index < inactive_.size(); ++index) {
+            if (inactive_[index]) output[written++] = Entity::make(index, generations_[index]).id();
+        }
+        return static_cast<i32>(written);
+    }
     u32 activityEpoch() const { return activity_epoch_; }
     void invalidateActivityHierarchy(Entity root = INVALID_ENTITY) {
         if (disabled_count_) ++activity_epoch_;

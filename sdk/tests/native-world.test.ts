@@ -174,4 +174,38 @@ describe('createNativeWorld', () => {
         expect(world.get(b, Sprite).lit).toBe(false);
         expect(a).not.toBe(b);
     });
+
+    it('reads effective inactivity from the native arena and falls back when the read is refused', () => {
+        const { scope } = mockNativeEcs();
+        const effective = vi.fn((id: number) => id !== 1);
+        scope.es_registry_hasInactiveEntities = () => true;
+        scope.es_registry_isEntityActive = effective;
+        const heap = new Uint32Array(4);
+        const read = vi.fn((ptr: number, capacity: number) => {
+            if (capacity) heap[ptr >>> 2] = 1;
+            return 1;
+        });
+        scope.es_registry_readInactiveEntities = read;
+        const previousApi = nativeEngineApi();
+        const free = vi.fn();
+        const world = createNativeWorld(scope);
+        setNativeEngineApi({ ...createNativeEngineApi(scope), _malloc: () => 4, _free: free, HEAPU32: heap });
+        try {
+            const off = world.spawn(), on = world.spawn();
+            const inactive = world.inactiveEntityLookup(true);
+            expect(inactive?.has(off)).toBe(true);
+            expect(inactive?.has(on)).toBe(false);
+            expect(read.mock.calls).toEqual([[0, 0], [4, 1]]);
+            expect(free.mock.calls).toEqual([[4]]);
+            expect(effective).not.toHaveBeenCalled();
+
+            read.mockReturnValueOnce(1).mockReturnValueOnce(-1);
+            expect(world.inactiveEntityLookup(true)?.has(off)).toBe(true);
+            expect(effective).toHaveBeenCalledWith(off);
+            expect(free).toHaveBeenCalledTimes(2);
+        } finally {
+            world.disconnectCpp();
+            setNativeEngineApi(previousApi);
+        }
+    });
 });

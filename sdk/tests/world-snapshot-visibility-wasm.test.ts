@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { App } from '../src/app/app';
 import type { ESEngineModule } from '../src/wasm';
 import { entityIndex } from '../src/types';
@@ -19,12 +19,19 @@ describe.skipIf(!HAS_WASM)('snapshot visibility with borrowed core values', () =
         const registry = new module.Registry(), world = new World();
         world.connectCpp(registry, module);
         const app = { world, hasResource: () => false } as unknown as App;
+        const readBulk = module.registry_readInactiveEntities ? vi.spyOn(module, 'registry_readInactiveEntities') : null;
+        const readScalar = vi.spyOn(registry, 'isEntityActive');
         try {
             const parent = world.spawn('Parent'), child = world.spawn('Child'), visible = world.spawn('Visible');
             world.setParent(child, parent);
             const owner = Symbol();
             world.setEntityActivityHeld(parent, owner, true);
             const snapshot = worldSnapshot(app, child, true);
+            if (readBulk) {
+                expect(readBulk).toHaveBeenCalledTimes(2);
+                expect(readScalar).not.toHaveBeenCalled();
+                expect(module.registry_readInactiveEntities!(registry, 1, 2)).toBe(-1);
+            }
             expect(snapshot.tree!.entities.filter(row => row.inactive).map(row => row.id)).toEqual([parent, child]);
             expect(snapshot.selected).toMatchObject({ id: child, inactive: true });
             expect(worldSnapshot(app, child, false).selected?.inactive).toBe(true);
@@ -32,7 +39,12 @@ describe.skipIf(!HAS_WASM)('snapshot visibility with borrowed core values', () =
             expect(snapshot.tree!.entities.some(row => row.components.some(c => c.type === 'Disabled'))).toBe(false);
             world.setEntityActivityHeld(parent, owner, false);
             expect(worldSnapshot(app, child, false).selected?.inactive).toBeUndefined();
-        } finally { world.disconnectCpp(); registry.delete(); }
+        } finally {
+            readBulk?.mockRestore();
+            readScalar.mockRestore();
+            world.disconnectCpp();
+            registry.delete();
+        }
     });
 
     it.each([['Sprite', Sprite, 'texture', 'png'], ['MeshRenderer', MeshRenderer, 'mesh', 'esmesh']] as const)(

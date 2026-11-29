@@ -150,10 +150,13 @@ export function worldSnapshot(
         }
     }
 
-    const nameOf = (e: number): string =>
-        (nameDef ? (world.tryGet(e as never, nameDef) as { value?: string } | null)?.value : undefined) ?? `Entity_${e}`;
+    const readName = nameDef && world.resolveGetter(nameDef);
+    const nameOf = (e: Entity): string => {
+        const value = readName ? readName(e) : nameDef ? world.tryGet(e, nameDef) : undefined;
+        return (value as { value?: string } | undefined)?.value ?? `Entity_${e}`;
+    };
     const visibilityIndex = entityVisibilityIndex();
-    const inactive = world.inactiveEntityLookup();
+    const inactive = world.inactiveEntityLookup(withTree);
     const visibilityReaders = new Map<AnyComponentDef, (entity: number) => unknown>();
     const visibilityOf = (e: number, types: string[], components?: readonly SnapshotComponent[]): Pick<SnapshotEntity, 'hideable' | 'hidden'> => {
         const source = entityVisibilitySource(types, visibilityIndex);
@@ -190,6 +193,15 @@ export function worldSnapshot(
     };
 
     let selectedIndex = -1;
+    const inspectable = new Map<string, boolean>();
+    const isInspectable = (type: string): boolean => {
+        let present = inspectable.get(type);
+        if (present === undefined) {
+            present = inspectableDefinition(type) !== undefined;
+            inspectable.set(type, present);
+        }
+        return present;
+    };
     const tree = withTree
         ? {
             version: '1.0' as const, name: 'live' as const,
@@ -197,7 +209,7 @@ export function worldSnapshot(
                 const id = e as never as number;
                 const types = treeTypes![index];
                 if (id === selectedId) selectedIndex = index;
-                return shape(id, filterInspectableTypes(types).map((type) => ({ type, data: {} })), visibilityOf(id, types));
+                return shape(id, types.filter(isInspectable).map((type) => ({ type, data: {} })), visibilityOf(id, types));
             }),
         }
         : null;

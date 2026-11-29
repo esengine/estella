@@ -2073,6 +2073,12 @@ int registry_readHierarchyMembers(ecs::Registry& registry, bool children, uintpt
     for (usize i = 0; i < members.size(); ++i) output[i] = members[i].id();
     return static_cast<int>(members.size());
 }
+int registry_readInactiveEntities(ecs::Registry& registry, uintptr_t outputPtr, int capacity) {
+    if (capacity == 0 && outputPtr == 0) return registry.readInactiveEntities({});
+    if (capacity <= 0 || outputPtr % alignof(u32)) return -1;
+    auto* output = boundarySpanMut<u32>(outputPtr, static_cast<u64>(capacity), "registry_readInactiveEntities");
+    return output ? registry.readInactiveEntities({output, static_cast<usize>(capacity)}) : -1;
+}
 int registry_readEntityChanges(ecs::Registry& registry, double after, uintptr_t outputPtr, int capacity) {
     if (capacity < 0 || capacity > static_cast<int>(ecs::ENTITY_CHANGE_CAPACITY)
         || outputPtr % alignof(ecs::EntityChangeRow)) return -1;
