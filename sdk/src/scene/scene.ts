@@ -650,9 +650,10 @@ const UNLOADABLE_SCENE: ReadonlySet<string> = new Set([
 function checkLoadable(sceneData: SceneData, external?: ReadonlyMap<number, Entity>): void {
     const diags = validateScene(sceneData, external);
     if (diags.length === 0) return;
-    const fatal = diags.filter((d) => UNLOADABLE_SCENE.has(d.code));
+    const fatal: typeof diags = [];
     for (const d of diags) {
-        if (!fatal.includes(d)) log.warn('scene', `${d.code}: ${d.message}`);
+        if (UNLOADABLE_SCENE.has(d.code)) fatal.push(d);
+        else log.warn('scene', `${d.code}: ${d.message}`);
     }
     if (fatal.length > 0) throw sceneLoadError(sceneData.name, fatal);
 }

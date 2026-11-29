@@ -218,6 +218,23 @@ describe('validateScene', () => {
 });
 
 describe('loadSceneData refuses what it cannot honour', () => {
+    it('keeps diagnostic order and the existing world when fatal findings accompany broken links', () => {
+        const world = new World();
+        const retained = world.spawn();
+        const scene = clean();
+        scene.entities[0].children.push(99);
+        scene.entities[1].parent = 50;
+        scene.entities.push({ id: 1, name: 'Duplicate', parent: null, children: [], components: [] });
+        const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+        try {
+            expect(() => resetWorldTo(world, scene)).toThrow(/duplicate-id/);
+            expect(warn.mock.calls.map(([, message]) => message.split(':')[0])).toEqual([
+                'inconsistent-topology', 'missing-child', 'missing-parent',
+            ]);
+            expect(world.getAllEntities()).toEqual([retained]);
+        } finally { warn.mockRestore(); }
+    });
+
     it('refuses a duplicate id rather than keeping whichever came last', () => {
         const world = new World();
         const s = clean();
