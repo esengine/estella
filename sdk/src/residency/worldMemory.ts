@@ -51,6 +51,9 @@ interface Remembered {
     components?: SceneComponentData[];
 }
 
+// String keys retain older or unknown entries verbatim for the next save.
+type RememberedCells = Map<string | null, Map<number | string, Remembered>>;
+
 /** A world's memory as a save holds it. @experimental */
 export interface WorldMemoryData {
     version: 1;
@@ -62,15 +65,15 @@ export interface WorldMemoryData {
 
 /** What a streamed world remembers of its cells. @experimental */
 export class WorldMemory {
-    private readonly saved_ = new Map<string, Map<string, Remembered>>();
+    private readonly saved_ = new Map<string, RememberedCells>();
     /** Authored row ids are local to the current world. */
-    private readonly cellsOf_ = new Map<number, Set<string>>();
+    private readonly cellsOf_ = new Map<number, string | Set<string>>();
     private world_ = '';
     private indexed_: WorldManifest | null = null;
 
     constructor(private readonly app_: App, private readonly manifest_: () => WorldManifest | null) {}
 
-    private entries_(): Map<string, Remembered> {
+    private entries_(): RememberedCells {
         const manifest = this.manifest_();
         if (manifest !== this.indexed_) {
             this.indexed_ = manifest;
@@ -83,11 +86,15 @@ export class WorldMemory {
     }
 
     /** How many entities are remembered, gone ones included. */
-    get size(): number { return this.entries_().size; }
+    get size(): number {
+        let count = 0;
+        for (const rows of this.entries_().values()) count += rows.size;
+        return count;
+    }
 
     /** Whether the entity authored as `id` in `cell` was destroyed and stays so. */
     isGone(cell: string, id: number): boolean {
-        return this.entries_().get(`${cell}:${id}`)?.gone === true;
+        return this.entries_().get(cell)?.get(id)?.gone === true;
     }
 
     /** Forget everything: a new game. */
@@ -97,14 +104,27 @@ export class WorldMemory {
 
     /** The memory as a save holds it. */
     toJSON(): WorldMemoryData {
-        const entries = this.entries_();
-        return { version: 1, world: this.world_, entries: cloneJsonValue(Object.fromEntries(entries)) };
+        const entries: WorldMemoryData['entries'] = Object.create(null);
+        for (const [cell, rows] of this.entries_()) {
+            for (const [id, state] of rows) entries[cell === null ? String(id) : `${cell}:${id}`] = state;
+        }
+        return { version: 1, world: this.world_, entries: cloneJsonValue(entries) };
     }
 
     /** Take a save's memory in place of this one. Cells already in keep what they are; the next one brought in reads it. */
     read(data: WorldMemoryData): void {
         if (data?.version !== 1) throw new Error('WorldMemory: not a world memory this version reads');
-        this.saved_.set(data.world, new Map(Object.entries(cloneJsonValue(data.entries ?? {}))));
+        const cells: RememberedCells = new Map();
+        for (const [key, state] of Object.entries(cloneJsonValue(data.entries ?? {}))) {
+            const split = key.lastIndexOf(':');
+            const cell = split < 0 ? null : key.slice(0, split);
+            const suffix = key.slice(split + 1);
+            const id = Number(suffix);
+            let rows = cells.get(cell);
+            if (!rows) cells.set(cell, rows = new Map());
+            rows.set(cell !== null && Number.isSafeInteger(id) && String(id) === suffix ? id : suffix, state);
+        }
+        this.saved_.set(data.world, cells);
         if (!this.manifest_()) this.world_ = data.world;
     }
 
@@ -115,15 +135,15 @@ export class WorldMemory {
     adapt(sceneName: string, data: SceneData): SceneData {
         const manifest = this.manifest_();
         if (!manifest || !manifest.cells.some((c) => c.name === sceneName)) return data;
-        const entries = this.entries_();
+        const entries = this.entries_().get(sceneName);
         const entities = data.entities ?? [];
-        const doomed = new Set<number>();
-        if (entries.size > 0) {
+        let doomed: Set<number> | undefined;
+        if (entries) {
             for (const entity of entities) {
-                if (entries.get(`${sceneName}:${entity.id}`)?.gone) doomed.add(entity.id);
+                if (entries.get(entity.id)?.gone) (doomed ??= new Set()).add(entity.id);
             }
         }
-        if (doomed.size > 0) {
+        if (doomed) {
             // Validate before a deletion can hide an ambiguous authored hierarchy.
             requireUnambiguousSceneHierarchy(data);
             // The runtime attaches by parent. Older files can have stale children lists.
@@ -141,21 +161,23 @@ export class WorldMemory {
             }
         }
         for (const entity of entities) {
-            let cells = this.cellsOf_.get(entity.id);
-            if (!cells) this.cellsOf_.set(entity.id, cells = new Set());
-            cells.add(sceneName);
+            const cells = this.cellsOf_.get(entity.id);
+            if (cells === undefined) this.cellsOf_.set(entity.id, sceneName);
+            else if (cells instanceof Set) cells.add(sceneName);
+            else if (cells !== sceneName) this.cellsOf_.set(entity.id, new Set([cells, sceneName]));
         }
-        if (entries.size === 0) return data;
+        if (!entries) return data;
         const kept: SceneEntityData[] = [];
+        const removed = doomed;
         for (const entity of entities) {
-            if (doomed.has(entity.id)) continue;
-            const left = entries.get(`${sceneName}:${entity.id}`)?.components;
+            if (removed?.has(entity.id)) continue;
+            const left = entries.get(entity.id)?.components;
             let row = entity;
             if (left) {
                 const components = entity.components.filter((c) => !left.some((l) => l.type === c.type));
                 row = { ...row, components: [...components, ...cloneJsonValue(left)] };
             }
-            if (entity.children?.some(id => doomed.has(id))) row = { ...row, children: entity.children.filter(id => !doomed.has(id)) };
+            if (removed && entity.children?.some(id => removed.has(id))) row = { ...row, children: entity.children.filter(id => !removed.has(id)) };
             kept.push(row);
         }
         return { ...data, entities: kept };
@@ -170,30 +192,31 @@ export class WorldMemory {
         if (id === undefined || !manifest) return;
         const entries = this.entries_();
         const cell = this.cellOf_(entity, id);
-        if (!cell) return;
+        if (cell === null) return;
         const manager = this.app_.hasResource(SceneManager) ? this.app_.getResource(SceneManager) : null;
-        const status = manager?.getSceneStatus(cell.name) ?? null;
-        const key = `${cell.name}:${id}`;
+        const status = manager?.getSceneStatus(cell) ?? null;
+        let rows = entries.get(cell);
+        if (!rows) entries.set(cell, rows = new Map());
         // Destroyed while its cell is in: gone for good. Taken out with its cell: remembered as it is now.
         if (status !== null && status !== 'unloading') {
-            entries.set(key, { gone: true });
+            rows.set(id, { gone: true });
             return;
         }
-        entries.set(key, { components: this.snapshot_(entity, cell.name, manifest) });
+        rows.set(id, { components: this.snapshot_(entity, cell, manifest) });
     }
 
     /** The cell an entity was brought in with: the one of the cells holding its id whose scene owns it. */
-    private cellOf_(entity: Entity, id: number): { name: string } | null {
+    private cellOf_(entity: Entity, id: number): string | null {
         const cells = this.cellsOf_.get(id);
-        if (!cells) return null;
+        if (cells === undefined) return null;
         const owner = this.app_.world.tryGet(entity, SceneOwner);
-        if (owner) return cells.has(owner.scene) ? { name: owner.scene } : null;
+        if (typeof cells === 'string') return !owner || owner.scene === cells ? cells : null;
+        if (owner) return cells.has(owner.scene) ? owner.scene : null;
         const manager = this.app_.hasResource(SceneManager) ? this.app_.getResource(SceneManager) : null;
         for (const name of cells) {
-            if (manager?.getScene(name)?.entities.has(entity)) return { name };
+            if (manager?.getScene(name)?.entities.has(entity)) return name;
         }
-        // A scene already gone from its slot (taken out over several frames): the only candidate is it.
-        return cells.size === 1 ? { name: [...cells][0]! } : null;
+        return null;
     }
 
     /** What is kept of an entity: its game components, its Transform if asked, entity fields as authored ids. */
@@ -207,7 +230,8 @@ export class WorldMemory {
             const id = sceneOriginOf(this.app_, handle);
             if (id === undefined) return INVALID_ENTITY;
             const document = sceneDocumentOriginOf(this.app_, handle) ?? world.tryGet(handle, SceneOwner)?.scene;
-            const local = this.cellsOf_.get(id)?.has(cell) === true;
+            const cells = this.cellsOf_.get(id);
+            const local = cells === cell || (cells instanceof Set && cells.has(cell));
             if (document === cell || (!managed && document === undefined && local)) return id;
             // A local row wins during load. Only the published persistent ids may cross this boundary.
             if (!local && document === manifest.scene && manifest.persistentRefs.includes(id)) return id;

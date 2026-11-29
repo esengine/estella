@@ -92,6 +92,19 @@ describe('a cell brought back from memory', () => {
         expect(exportedItems()).toEqual(['key']);
     });
 
+    it('restores only the matching cell when two cells share authored IDs', () => {
+        const other = { ...cell, name: 'w:annex.cell_2_0', x: 2 };
+        const active = { ...manifest, cells: [cell, other] };
+        const memory = new WorldMemory({} as never, () => active);
+        const key = `${other.name}:1`;
+        const entries = { [key]: { components: [{ type: 'Health', data: { current: 9 } }] }, [`${cell.name}:01`]: { gone: true as const } };
+        memory.read({ version: 1, world: 'w', entries });
+        const first = document(), second = { ...document(), name: other.name };
+        expect(memory.adapt(cell.name, first)).toEqual(first);
+        expect(memory.adapt(other.name, second).entities[0].components).toContainEqual(entries[key].components[0]);
+        expect(memory.toJSON()).toEqual({ version: 1, world: 'w', entries });
+    });
+
     it('restores remembered target lists by authored id after the cell receives new entity handles', () => {
         const app = App.new(), w = app.world, memory = new WorldMemory(app, () => manifest);
         const type = 'RememberedTargetList', defaults = { targets: [] as number[], values: [] as number[] };
@@ -126,7 +139,8 @@ describe('a cell brought back from memory', () => {
         { staggered: false, supplied: false }, { staggered: true, supplied: false }, { staggered: true, supplied: true },
     ])('keeps in-scope references when unloading with staggered=$staggered and a supplied origin map=$supplied', async ({ staggered, supplied }) => {
         const app = App.new(), w = app.world, scenes = new SceneManagerState(app);
-        const active = { ...manifest, persistentRefs: [42] };
+        const late = { ...cell, name: 'late', x: 2 };
+        const active = { ...manifest, persistentRefs: [42], cells: [cell, late] };
         const memory = new WorldMemory(app, () => active);
         const type = 'ScopedRememberedTargets';
         const refs = defineComponent(type, { targets: [] as number[] }, { entityFields: ['targets'] });
@@ -145,13 +159,15 @@ describe('a cell brought back from memory', () => {
         } });
         scenes.register({ name: manifest.scene, data: { ...document(), entities: [entity(42, [], []), entity(43, [], [])] } });
         scenes.register({ name: 'overlay', data: { ...document(), entities: [entity(3, [], []), entity(8, [], [])] } });
-        scenes.register({ name: 'late', data: { ...document(), entities: [entity(3, [], [])] } });
+        const neighbor = { ...document(), entities: [entity(3, [], []), entity(1, [], [])] };
+        scenes.register({ name: late.name, data: neighbor });
         const stop = w.onDespawn(value => memory.despawned(value));
         try {
             const [local, actor] = [...(await scenes.loadAdditive(cell.name)).entities];
             const [persistent, unlisted] = [...(await scenes.loadAdditive(manifest.scene)).entities];
             const [other] = [...(await scenes.loadAdditive('overlay')).entities];
             memory.adapt(cell.name, rows);
+            memory.adapt(late.name, neighbor);
             w.insert(actor, RememberState, { keepTransform: false });
             w.insert(actor, refs, { targets: [local, other, persistent, unlisted, local] });
 
