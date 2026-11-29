@@ -155,6 +155,12 @@ export function streamedWorldDeclaration(scene: SceneData, resolvePrefab?: Parti
     return undefined;
 }
 
+/** A declaration on an ordinary scene row is enough to classify the scene without opening its prefabs. */
+export function hasDirectStreamedWorldDeclaration(scene: SceneData): boolean {
+    return (scene.entities as SceneEntry[] | undefined)?.some(entry =>
+        !isPrefabEntry(entry) && declarationsOn(entry) !== undefined) ?? false;
+}
+
 /** Read the settings from the same authored declaration used to select a streamed scene. */
 export function streamedWorldData(scene: SceneData): Record<string, unknown> | null {
     return streamedWorldDeclaration(scene)?.data ?? null;

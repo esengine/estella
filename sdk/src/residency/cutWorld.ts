@@ -13,7 +13,10 @@
  *          impossible, because there is nowhere left to disagree.
  */
 
-import { partitionWorld, preparePrefabBounds, streamedWorldDeclaration, type PartitionOptions, type PrefabRoot } from './partitionWorld';
+import {
+    hasDirectStreamedWorldDeclaration, partitionWorld, preparePrefabBounds, streamedWorldDeclaration,
+    type PartitionOptions, type PrefabRoot,
+} from './partitionWorld';
 import type { WorldCell, WorldManifest } from './cells';
 import type { SceneData } from '../scene/scene';
 import { upgradedComponentRecords } from '../scene/legacyComponents';
@@ -165,7 +168,16 @@ export function createPrefabRootResolver(read: PrefabReader): (scene: SceneData)
     return scene => resolveRoots(scene, read, placements);
 }
 
-async function resolveRoots(scene: SceneData, read: PrefabReader, placements?: Map<string, PrefabRoot>): Promise<PrefabRootLookup> {
+/** Classify scenes for target checks without preparing the prefab geometry needed for a world cut. @experimental */
+export function createStreamedWorldDetector(read: PrefabReader): (scene: SceneData) => Promise<boolean> {
+    const placements = new Map<string, PrefabRoot>();
+    return async scene => hasDirectStreamedWorldDeclaration(scene)
+        || streamedWorldDeclaration(scene, await resolveRoots(scene, read, placements, false)) !== undefined;
+}
+
+async function resolveRoots(
+    scene: SceneData, read: PrefabReader, placements?: Map<string, PrefabRoot>, includeBounds = true,
+): Promise<PrefabRootLookup> {
     const { readDocument, readSource } = createPrefabSourceReader(read);
     const roots = new Map<string, PrefabRoot | null>();
     const refs = new Set<string>();
@@ -212,7 +224,7 @@ async function resolveRoots(scene: SceneData, read: PrefabReader, placements?: M
         if (placement) placements?.set(ref, placement);
     }), RuntimeConfig.preloadConcurrency);
     const lookup = (ref: string) => roots.get(ref) ?? null;
-    if (roots.size && streamedWorldDeclaration(scene, lookup)) {
+    if (includeBounds && roots.size && streamedWorldDeclaration(scene, lookup)) {
         await runWithConcurrency(Array.from(roots, ([ref, root]) => async () => {
             if (root) roots.set(ref, await preparePrefabBounds(root, () => readSource(ref)));
         }), RuntimeConfig.preloadConcurrency);

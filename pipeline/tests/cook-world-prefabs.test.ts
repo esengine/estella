@@ -146,7 +146,7 @@ describe('cooking a world that instances a prefab', () => {
         const prefabReads = () => reads.mock.calls.filter(([file]) => file === prefabFile).length;
         reads.mockClear();
         expect(await streamedScenes(root, scenes)).toEqual(['screen', 'main']);
-        expect(prefabReads()).toBe(1);
+        expect(prefabReads()).toBe(0);
         reads.mockClear();
         expect(await cellNames()).toEqual([['screen.cell_4_5'], ['main.cell_1_3']]);
         expect(prefabReads()).toBe(1);
@@ -157,6 +157,36 @@ describe('cooking a world that instances a prefab', () => {
         reads.mockClear();
         expect(await cellNames()).toEqual([['screen.cell_4_5'], ['main.cell_2_3']]);
         expect(prefabReads()).toBe(1);
+    });
+
+    it('finds a declaration inherited from a prefab without reading a descendant needed only for cell bounds', async () => {
+        const root = await projectWith([100, 100, 100], null);
+        const prefabFile = path.join(root, 'assets/prefabs/Hut.esprefab');
+        const inner = 'assets/prefabs/Inner.esprefab';
+        const innerFile = path.join(root, inner);
+        const prefab = JSON.parse(await readFile(prefabFile, 'utf8'));
+        await writeFile(innerFile, JSON.stringify(prefab));
+        await writeFile(`${innerFile}.meta`, JSON.stringify({ uuid: 'aaaabbbb-cccc-dddd-eeee-ffff00002222', type: 'prefab' }));
+        prefab.entities[0].components.push({ type: 'StreamedWorld', data: { cellSize: SIZE } });
+        prefab.entities[0].children = ['mount'];
+        prefab.entities.push({ prefabEntityId: 'mount', name: 'Mount', parent: 'r', children: [], components: [],
+            nestedPrefab: { prefabPath: inner, overrides: [] } });
+        await writeFile(prefabFile, JSON.stringify(prefab));
+        const scenePath = 'assets/scenes/main.esscene';
+        const sceneFile = path.join(root, scenePath);
+        const scene = JSON.parse(await readFile(sceneFile, 'utf8'));
+        scene.entities.shift();
+        await writeFile(sceneFile, JSON.stringify(scene));
+        await scanAssetDatabase(root);
+        const reads = vi.mocked(readFile);
+        reads.mockClear();
+
+        expect(await streamedScenes(root, [{ name: 'main', path: scenePath }])).toEqual(['main']);
+        expect(reads.mock.calls.filter(([file]) => file === prefabFile || file === innerFile).map(([file]) => file)).toEqual([prefabFile]);
+
+        scene.entities[0].overrides = [{ type: 'component_removed', prefabEntityId: 'r', componentType: 'StreamedWorld' }];
+        await writeFile(sceneFile, JSON.stringify(scene));
+        expect(await streamedScenes(root, [{ name: 'main', path: scenePath }])).toEqual([]);
     });
 
     it('writes legacy scene entities and prefab instances into their authored cells', async () => {

@@ -18,7 +18,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { decodeMesh, getComponentRegistry, type FarProxyHost, type PrefabData, type SceneData } from 'esengine';
 import {
-    assembleFarProxies, cutWorld, createPrefabRootResolver, worldManifestPath, registryEntityFields, farProxySettings, WORLD_DIR,
+    assembleFarProxies, cutWorld, createPrefabRootResolver, createStreamedWorldDetector, worldManifestPath, registryEntityFields, farProxySettings, WORLD_DIR,
 } from 'esengine/node';
 import { readCachedAssetIndex, scanAssetDatabase, type AssetIndex } from '../assets/assetDb';
 import { resolveIndexedAssetRef } from '../../../sdk/src/asset/AssetRegistry';
@@ -84,12 +84,11 @@ export async function streamedScenes(
 ): Promise<string[]> {
     const declared: string[] = [];
     const assets = lazyWorldAssets(root);
-    const resolveRoots = createPrefabRootResolver(async ref => (await assets()).loadPrefab(ref));
+    const isStreamed = createStreamedWorldDetector(async ref => (await assets()).loadPrefab(ref));
     for (const scene of scenes) {
         try {
             const document = JSON.parse(await readFile(path.join(root, scene.path), 'utf8')) as SceneData;
-            const resolvePrefab = await resolveRoots(document);
-            if (streamedWorldDeclaration(document, resolvePrefab)) {
+            if (await isStreamed(document)) {
                 declared.push(scene.name);
             }
         } catch { /* The scene loader handles unreadable documents. */ }
