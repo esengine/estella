@@ -73,11 +73,8 @@ export class TilemapRuntime {
     private initializedLayers_ = new Set<number>();
     /** Last applied dimensions, compared separately so fractional sizes cannot alias. */
     private appliedCellSize_ = new Map<number, { x: number; y: number }>();
-    /** TilemapLayer entity → the grid params last pushed (orientation|side|axis|index).
-     *  Grid type + stagger/hex params live in the C++ LayerData; the component is the
-     *  authority, so an orientation edit (or a cellSize re-init, which resets LayerData)
-     *  must re-push — otherwise the drawn/hit grid diverges from the authored one. */
-    private appliedGrid_ = new Map<number, string>();
+    /** Last applied layout and the native grid that received it. */
+    private appliedGrid_ = new Map<number, { key: string; generation: number | undefined }>();
     private animatedLayers_ = new Set<number>();
     private stopTrackingDespawn_: (() => void) | null = null;
     private stopTrackingLayerRemoval_: (() => void) | null = null;
@@ -334,7 +331,6 @@ export class TilemapRuntime {
                         TilemapAPI.initInfiniteLayer(
                             entity, layerData.cellSize.x, layerData.cellSize.y,
                         );
-                        TilemapAPI.setOriginEntity(entity, entity);
                         initializedLayers.add(entity);
                         appliedCellSize.set(entity, { x: cellSize.x, y: cellSize.y });
                         reinit = true;
@@ -354,13 +350,17 @@ export class TilemapRuntime {
                     // painted iso/hex map places tiles exactly like an imported one.
                     const gridKey = `${layerData.orientation ?? 0}|${layerData.hexSideLength ?? 0}`
                         + `|${layerData.staggerAxis ?? 0}|${layerData.staggerIndex ?? 0}`;
-                    if (reinit || appliedGrid.get(entity) !== gridKey) {
+                    const generation = TilemapAPI.getGeneration(entity);
+                    const grid = appliedGrid.get(entity);
+                    const newGrid = generation !== undefined && grid?.generation !== generation;
+                    if (generation !== 0 && (reinit || newGrid || grid?.key !== gridKey)) {
+                        if (reinit || newGrid) TilemapAPI.setOriginEntity(entity, entity);
                         TilemapAPI.setGridType(entity, layerData.orientation ?? 0);
                         TilemapAPI.setHexParams(
                             entity, layerData.hexSideLength ?? 0,
                             (layerData.staggerAxis ?? 0) === 1, (layerData.staggerIndex ?? 0) === 1,
                         );
-                        appliedGrid.set(entity, gridKey);
+                        appliedGrid.set(entity, { key: gridKey, generation });
                     }
 
                     if (!hasTileset) {
@@ -370,7 +370,6 @@ export class TilemapRuntime {
 
                     // A resolved tileset belongs to its asset scopes and the native grid that received it.
                     const applied = liveResolved.get(entity);
-                    const generation = applied ? TilemapAPI.getGeneration(entity) : undefined;
                     const gridReplaced = generation !== undefined && applied?.generation !== generation;
                     const scoped = refs?.length && scopedTilesets && applied !== null;
                     const owner = scoped ? assets.entityScopes.scopeFor(entity, world)?.receiptSet : undefined;
@@ -408,8 +407,7 @@ export class TilemapRuntime {
                         if (resolvedList.length === refs.length) {
                             // A registry version change may have replaced a different layer's asset. Explicit pushes
                             // still reapply the table, including after importing baked collision data for the same refs.
-                            const resolvedGeneration = generation ?? TilemapAPI.getGeneration(entity);
-                            const unchanged = applied?.version !== undefined && resolvedGeneration !== undefined && applied.generation === resolvedGeneration
+                            const unchanged = applied?.version !== undefined && generation !== undefined && applied.generation === generation
                                 && resolvedList.length === applied.tilesets.length
                                 && resolvedList.every((tileset, index) => tileset === applied.tilesets[index]);
                             if (!unchanged) {
@@ -425,7 +423,7 @@ export class TilemapRuntime {
                                 if (model.tileShapes.size > 0) nativeTileShapes.set(entity, model.tileShapes);
                                 else nativeTileShapes.delete(entity);
                             }
-                            liveResolved.set(entity, { version, generation: resolvedGeneration, entity: owner, scene, tilesets: resolvedList });
+                            liveResolved.set(entity, { version, generation, entity: owner, scene, tilesets: resolvedList });
                         }
                     }
 
@@ -511,7 +509,8 @@ export class TilemapRuntime {
                             appliedCellSize.set(child, { x: cached.tileWidth, y: cached.tileHeight });
                             if (cached.collisionTileIds?.length) nativeCollisionIds.set(child, cached.collisionTileIds);
                             if (cached.tileShapes?.size) nativeTileShapes.set(child, cached.tileShapes);
-                            this.syncLayerCollision_(world, child, world.get(child, TilemapLayer), pixelsPerUnit, playMode);
+                            this.syncLayerCollision_(world, child, world.get(child, TilemapLayer), pixelsPerUnit, playMode,
+                                playMode ? TilemapAPI.getGeneration(child) : undefined);
                         }
 
                         // Tile (GID) objects — a positioned tile rendered as a Sprite,
@@ -659,7 +658,7 @@ export class TilemapRuntime {
     }
 
     private syncLayerCollision_(world: World, entity: Entity, layer: TilemapLayerData, ppu: number, playMode: boolean,
-                                gridGeneration?: number): void {
+                                generation: number | undefined): void {
         if (!playMode || !this.toolkit_) return;
         const ids = this.nativeCollisionIds_.get(entity), shapes = this.nativeTileShapes_.get(entity);
         const outline = this.collisionOutlines_.has(entity) && (layer.orientation ?? 0) === TilemapOrientation.Orthogonal;
@@ -671,7 +670,6 @@ export class TilemapRuntime {
         }
         const tiles = this.toolkit_;
         if (!tiles) return;
-        const generation = gridGeneration ?? tiles.getGeneration(entity);
         const revision = tiles.getEditRevision(entity);
         const gridKey = `${layer.orientation ?? 0}|${layer.hexSideLength ?? 0}|${layer.staggerAxis ?? 0}|${layer.staggerIndex ?? 0}`;
         const originX = layer.originOffset?.x ?? 0, originY = layer.originOffset?.y ?? 0;

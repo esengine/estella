@@ -34,6 +34,29 @@ function generated(app: App, layer: number) {
 }
 describe.skipIf(!HAS_WASM)('projected tile collision ownership', () => {
     beforeAll(async () => { core = await loadWasmModule(); });
+    it('restores isometric layout and origin on a replacement finite grid', async () => {
+        const { app, world, tiles, runtime } = scene(), layer = world.spawn();
+        world.insert(layer, Transform);
+        world.insert(layer, TilemapLayer, { cellSize: { x: 16, y: 24 }, orientation: 1 });
+        runtime.setLayerTilesets(layer, ['builtin:collision']);
+        await app.tick(1 / 60);
+        const origin = vi.spyOn(tiles, 'setOriginEntity');
+        const gridType = vi.spyOn(tiles, 'setGridType');
+        const isoCenter = tileCellCenter({ orientation: 1, tileWidth: 16, tileHeight: 24 }, 3, 2);
+
+        tiles.initLayer(layer, 6, 5, 16, 24);
+        tiles.setTile(layer, 3, 2, 7);
+        await app.stepFrames(3, 1 / 60);
+        expect(tiles.worldToTile(layer, isoCenter.x, isoCenter.y, 0, 0)).toEqual({ x: 3, y: 2 });
+        expect(origin.mock.calls).toEqual([[layer, layer]]);
+        expect(gridType.mock.calls).toEqual([[layer, 1]]);
+        tiles.setTile(layer, -1, 0, 7);
+        tiles.setTile(layer, 6, 0, 7);
+        expect(tiles.getTile(layer, -1, 0)).toBe(0);
+        expect(tiles.getTile(layer, 6, 0)).toBe(0);
+        expect(tiles.getTile(layer, 3, 2)).toBe(7);
+    });
+
     it('restores the saved grid and tile data without waiting for a tileset', async () => {
         const { app, world, tiles } = scene(), original = world.spawn();
         const grid = { orientation: 3, tileWidth: 16, tileHeight: 24, hexSideLength: 6, staggerAxisX: true, staggerIndexEven: true };
