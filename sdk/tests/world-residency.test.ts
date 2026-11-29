@@ -12,6 +12,7 @@ import { WorldStreaming, WorldStreamer, type WorldStreamHost } from '../src/resi
 import { farProxySceneName } from '../src/residency/farProxy';
 import { worldResidencyReport } from '../src/residency/report';
 import { enableSceneOrigins } from '../src/scene/sceneOrigins';
+import { MeshRenderer, Sprite } from '../src/ecs/component';
 import type { RenderReadiness } from '../src/render/renderReadiness';
 import type { WorldManifest } from '../src/residency/cells';
 import { World } from '../src/ecs/world';
@@ -305,6 +306,45 @@ describe('WorldStreamer', () => {
             expect(streamer.status().holding).toBe(false);
         } finally {
             release.resolve();
+            await streamer.clear();
+            app.quit({ keepRenderer: true });
+            registry.delete();
+        }
+    });
+
+    it.skipIf(!HAS_WASM).each([0, 128])('reports sorted source rows and counts inactive renderers with %i extra objects', async extras => {
+        const engine = await loadWasmModule();
+        const app = App.new(), registry = new engine.Registry();
+        app.connectCpp(registry, engine);
+        app.addPlugin(sceneManagerPlugin);
+        enableSceneOrigins(app);
+        const streamer = app.getResource(WorldStreaming), manager = app.getResource(SceneManager);
+        const tile = cell(0, 0);
+        try {
+            await streamer.loadManifest(manifest(tile), c => ({ name: c.name, data: { version: 4, name: c.name, entities: [
+                { id: 50, name: 'Inert', parent: null, children: [], components: [] },
+                { id: 5, name: 'Hidden sprite', parent: null, children: [], components: [
+                    { type: 'Disabled', data: {} }, { type: 'Sprite', data: {} },
+                ] },
+            ] }, setup(ctx) {
+                const dynamic = ctx.spawn();
+                app.world.insert(dynamic, Sprite, {});
+                app.world.insert(dynamic, MeshRenderer, {});
+                for (let i = 0; i < extras; i++) ctx.spawn();
+            } }));
+            streamer.update([source(50, 50, 10, 20)]);
+            await vi.waitFor(() => expect(streamer.residencyOf(tile.name)).toBe('resident'));
+            const report = worldResidencyReport(app);
+            expect(report.cellRows[tile.name].map(row => row.id)).toEqual([5, 50]);
+            expect(report.cellEntityCounts[tile.name]).toBe(3 + extras);
+            expect(report.cellRenderCounts[tile.name]).toBe(2);
+            const authored = report.cellRows[tile.name][0].entity as Entity;
+            app.world.despawn(authored);
+            expect(manager.getScene(tile.name)?.entities.has(authored)).toBe(false);
+            const after = worldResidencyReport(app);
+            expect(after.cellRows[tile.name].map(row => row.id)).toEqual([50]);
+            expect(after.cellRenderCounts[tile.name]).toBe(1);
+        } finally {
             await streamer.clear();
             app.quit({ keepRenderer: true });
             registry.delete();

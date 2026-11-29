@@ -15,10 +15,11 @@
  */
 
 import type { App } from '../app/app';
-import { SceneManager } from '../scene/sceneManager';
+import type { Entity } from '../types';
+import { SceneManager, type SceneContext } from '../scene/sceneManager';
 import { WorldStreaming, worldResidencyView, type CellDelivery } from './WorldStreamer';
 import type { RenderReadinessStamp } from '../render/renderReadiness';
-import { stableEntityId } from './identity';
+import { visitSceneOrigins } from '../scene/sceneOrigins';
 import { manifestPlane } from './cells';
 import { renderableComponents } from '../ecs/component';
 
@@ -141,24 +142,41 @@ export function worldResidencyReport(app: App): WorldResidencyReport {
     const assetRefsByCell: Record<string, number> = {};
     const authoredCellEntityCounts: Record<string, number> = {};
     const cellRows: Record<string, Array<{ id: number; entity: number }>> = {};
-    const drawing = renderableComponents();
+    const populated: SceneContext[] = [];
+    let members = 0;
     for (const cell of manifest.cells) {
         authoredCellEntityCounts[cell.name] = cell.entityCount;
         const context = scenes.getScene(cell.name);
         // A cell nothing brought in has no row at all, which is the difference
         // between "not here" and "here and empty" that a zero would hide.
         if (context === null) continue;
+        populated.push(context);
+        members += context.entities.size;
+    }
+    const world = app.world;
+    const drawing = renderableComponents();
+    // Bulk membership is useful when the report describes much of the world.
+    // A small loaded cell beside a large persistent scene should only probe its own rows.
+    let renderers: Set<Entity> | undefined;
+    if (members >= 128 && members * 2 >= world.entityCount()) {
+        renderers = new Set();
+        for (const component of drawing) {
+            for (const entity of world.getStoredComponentEntities(component)) renderers.add(entity);
+        }
+    }
+    const hasRenderer = (entity: Entity) => renderers ? renderers.has(entity)
+        : drawing.some(component => world.has(entity, component));
+    for (const context of populated) {
         let drawn = 0;
         const rows: Array<{ id: number; entity: number }> = [];
         for (const entity of context.entities) {
-            if (drawing.some((component) => app.world.has(entity, component))) drawn++;
-            const authored = stableEntityId(app, entity);
-            if (authored !== undefined) rows.push({ id: authored, entity });
+            if (hasRenderer(entity)) drawn++;
         }
-        cellEntityCounts[cell.name] = context.entities.size;
-        cellRenderCounts[cell.name] = drawn;
-        cellRows[cell.name] = rows.sort((a, b) => a.id - b.id);
-        assetRefsByCell[cell.name] = scenes.assetScopeFor(cell.name)?.size ?? 0;
+        visitSceneOrigins(app, context.entities, (entity, id) => rows.push({ id, entity }));
+        cellEntityCounts[context.name] = context.entities.size;
+        cellRenderCounts[context.name] = drawn;
+        cellRows[context.name] = rows.sort((a, b) => a.id - b.id);
+        assetRefsByCell[context.name] = scenes.assetScopeFor(context.name)?.size ?? 0;
     }
 
     const persistent = [...(scenes.getScene(manifest.scene)?.entities ?? [])].sort((a, b) => a - b);
