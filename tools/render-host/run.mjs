@@ -1081,32 +1081,44 @@ app.whenReady().then(async () => {
         return { ok: got.every((g, k) => Math.abs(g - cfg.rgb[k]) <= tol), want: cfg.rgb, got, w, h };
       })()`);
     }
-    // Optional offscreen MESH-preview assertion (ESTELLA_VERIFY_MESH_PREVIEW =
-    // {w,h}). The claim is the FRAMING a mesh thumbnail adds over a material ball:
-    // the geometry lands inside the frame and reaches it, at any authored scale.
+    // Optional mesh-preview assertion (ESTELLA_VERIFY_MESH_PREVIEW = {w,h}).
+    // Check both framing at the authored scale and equal pixel scale across aspect ratios.
     let meshPreview = null;
     if (process.env.ESTELLA_VERIFY_MESH_PREVIEW) {
       const cfg = JSON.parse(process.env.ESTELLA_VERIFY_MESH_PREVIEW);
       meshPreview = await exec(`(async () => {
         const cfg = ${JSON.stringify(cfg)};
-        const cap = await window.__estellaHeadless.api.renderSceneMeshPreview(cfg.w, cfg.h);
-        if (!cap) return { ok: false, reason: 'no scene mesh' };
-        const { width: w, height: h, rgba } = cap;
-        const lit = (x, y) => { const i = (y * w + x) * 4; return rgba[i] | rgba[i + 1] | rgba[i + 2]; };
-        let border = 0;
-        for (let x = 0; x < w; x++) { if (lit(x, 0)) border++; if (lit(x, h - 1)) border++; }
-        for (let y = 0; y < h; y++) { if (lit(0, y)) border++; if (lit(w - 1, y)) border++; }
-        // Reaching the outer eighth is what "fitted" means, and it holds for any
-        // shape — a fill ratio would only hold for one that is roughly square.
-        const pad = Math.floor(w / 8);
-        let reach = 0;
-        for (let y = 0; y < h; y++) {
-          for (let x = 0; x < w; x++) {
-            const outer = x < pad || y < pad || x >= w - pad || y >= h - pad;
-            if (outer && lit(x, y)) reach++;
+        const captureBounds = async (w, h) => {
+          const cap = await window.__estellaHeadless.api.renderSceneMeshPreview(w, h);
+          if (!cap || cap.width !== w || cap.height !== h) return null;
+          const { rgba } = cap;
+          let left = w, top = h, right = -1, bottom = -1;
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const i = (y * w + x) * 4;
+              if (!(rgba[i] | rgba[i + 1] | rgba[i + 2])) continue;
+              left = Math.min(left, x);
+              top = Math.min(top, y);
+              right = Math.max(right, x);
+              bottom = Math.max(bottom, y);
+            }
           }
-        }
-        return { ok: border === 0 && reach > 0, border, reach, w, h };
+          if (right < left || left === 0 || top === 0 || right === w - 1 || bottom === h - 1) return null;
+          return { left, top, right, bottom, width: right - left + 1, height: bottom - top + 1 };
+        };
+        const { w, h } = cfg;
+        const side = Math.min(w, h);
+        const reference = await captureBounds(side, side);
+        const wide = await captureBounds(2 * side, side);
+        const tall = await captureBounds(side, 2 * side);
+        const requested = w === h ? reference : await captureBounds(w, h);
+        const matches = (bounds) => bounds && reference
+          && Math.abs(bounds.width - reference.width) <= 2
+          && Math.abs(bounds.height - reference.height) <= 2;
+        const pad = Math.floor(side / 8);
+        const fillsFrame = reference && (reference.left < pad || reference.top < pad
+          || reference.right >= side - pad || reference.bottom >= side - pad);
+        return { ok: Boolean(fillsFrame && matches(wide) && matches(tall) && matches(requested)), reference, wide, tall, requested };
       })()`);
     }
     // Optional editor-grid assertion (ESTELLA_VERIFY_GRID = minor spacing, world

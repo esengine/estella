@@ -2407,6 +2407,28 @@ glm::vec3 previewEyeDirection() {
     return glm::vec3(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
 }
 
+glm::mat4 meshPreviewViewProjection(const glm::vec3& lo, const glm::vec3& hi, i32 width, i32 height) {
+    const glm::vec3 centre = (lo + hi) * 0.5f;
+    const f32 radius = std::max(glm::length(hi - lo) * 0.5f, 1e-4f);
+    const glm::vec3 eye = centre + previewEyeDirection() * (radius * 4.0f);
+    const glm::mat4 view = glm::lookAt(eye, centre, glm::vec3(0.0f, 1.0f, 0.0f));
+
+    // Frame the bounds after applying the orbit so a thin mesh stays legible.
+    f32 half = 1e-4f;
+    for (i32 corner = 0; corner < 8; ++corner) {
+        const glm::vec3 at{(corner & 1) ? hi.x : lo.x, (corner & 2) ? hi.y : lo.y, (corner & 4) ? hi.z : lo.z};
+        const glm::vec3 v = glm::vec3(view * glm::vec4(at, 1.0f));
+        half = std::max({half, std::abs(v.x), std::abs(v.y)});
+    }
+    half *= 1.08f;
+
+    // Expand the longer axis to keep the same world units per pixel on both axes.
+    const f32 aspect = static_cast<f32>(width) / static_cast<f32>(height);
+    const f32 hx = aspect >= 1.0f ? half * aspect : half;
+    const f32 hy = aspect >= 1.0f ? half : half / aspect;
+    return math::ortho(-hx, hx, -hy, hy, 0.01f, radius * 8.0f) * view;
+}
+
 // A preview is one picture, read back once: a program still compiling in the background would leave it empty, and the
 // next one asks for a freshly loaded material whose program is compiling again. So a preview waits for its programs.
 struct WaitForPrograms {
@@ -2454,23 +2476,8 @@ bool renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u3
             g_transformSystem->update(world);
         }
 
-        const glm::vec3 centre = (res->localMin + res->localMax) * 0.5f;
-        const f32 radius = std::max(glm::length(res->localMax - res->localMin) * 0.5f, 1e-4f);
-        const glm::vec3 eye = centre + previewEyeDirection() * (radius * 4.0f);
-        const glm::mat4 view = glm::lookAt(eye, centre, glm::vec3(0.0f, 1.0f, 0.0f));
-        f32 half = 1e-4f;
-        for (i32 corner = 0; corner < 8; ++corner) {
-            const glm::vec3 world{
-                (corner & 1) ? res->localMax.x : res->localMin.x,
-                (corner & 2) ? res->localMax.y : res->localMin.y,
-                (corner & 4) ? res->localMax.z : res->localMin.z,
-            };
-            const glm::vec3 v = glm::vec3(view * glm::vec4(world, 1.0f));
-            half = std::max({half, std::abs(v.x), std::abs(v.y)});
-        }
-        half *= 1.08f;
-        const glm::mat4 proj = math::ortho(-half, half, -half, half, 0.01f, radius * 8.0f);
-        return g_renderFrame->renderToTarget(reg, proj * view, static_cast<u32>(w), static_cast<u32>(h));
+        const glm::mat4 vp = meshPreviewViewProjection(res->localMin, res->localMax, w, h);
+        return g_renderFrame->renderToTarget(reg, vp, static_cast<u32>(w), static_cast<u32>(h));
     }
 
     // Otherwise a 2×2 quad filling the ortho [-1,1] with the material — a sprite, so a sprite shader
@@ -2522,29 +2529,8 @@ bool renderer_renderMeshPreview(u32 meshId, i32 w, i32 h) {
         g_transformSystem->update(world);
     }
 
-    // Frame the mesh's own bounds: an .esmesh is authored at whatever scale its
-    // source used, so a fixed box would show one model whole and another as a dot.
-    const glm::vec3 centre = (res->localMin + res->localMax) * 0.5f;
-    const f32 radius = std::max(glm::length(res->localMax - res->localMin) * 0.5f, 1e-4f);
-    const glm::vec3 eye = centre + previewEyeDirection() * (radius * 4.0f);
-    const glm::mat4 view = glm::lookAt(eye, centre, glm::vec3(0.0f, 1.0f, 0.0f));
-
-    // The box is measured AFTER the turn: a flat model seen off-axis is much
-    // smaller than its diagonal, and framing by the diagonal draws it as a stamp
-    // in the middle of an empty thumbnail.
-    f32 half = 1e-4f;
-    for (i32 corner = 0; corner < 8; ++corner) {
-        const glm::vec3 world{
-            (corner & 1) ? res->localMax.x : res->localMin.x,
-            (corner & 2) ? res->localMax.y : res->localMin.y,
-            (corner & 4) ? res->localMax.z : res->localMin.z,
-        };
-        const glm::vec3 v = glm::vec3(view * glm::vec4(world, 1.0f));
-        half = std::max({half, std::abs(v.x), std::abs(v.y)});
-    }
-    half *= 1.08f;
-    const glm::mat4 proj = math::ortho(-half, half, -half, half, 0.01f, radius * 8.0f);
-    return g_renderFrame->renderToTarget(reg, proj * view, static_cast<u32>(w), static_cast<u32>(h));
+    const glm::mat4 vp = meshPreviewViewProjection(res->localMin, res->localMax, w, h);
+    return g_renderFrame->renderToTarget(reg, vp, static_cast<u32>(w), static_cast<u32>(h));
 }
 
 /**
@@ -2587,22 +2573,8 @@ bool renderer_renderMeshSetPreview(uintptr_t meshesPtr, uintptr_t materialsPtr, 
         g_transformSystem->update(world);
     }
 
-    const glm::vec3 centre = (lo + hi) * 0.5f;
-    const f32 radius = std::max(glm::length(hi - lo) * 0.5f, 1e-4f);
-    const glm::vec3 eye = centre + previewEyeDirection() * (radius * 4.0f);
-    const glm::mat4 view = glm::lookAt(eye, centre, glm::vec3(0.0f, 1.0f, 0.0f));
-    f32 half = 1e-4f;
-    for (i32 corner = 0; corner < 8; ++corner) {
-        const glm::vec3 at{(corner & 1) ? hi.x : lo.x, (corner & 2) ? hi.y : lo.y, (corner & 4) ? hi.z : lo.z};
-        const glm::vec3 v = glm::vec3(view * glm::vec4(at, 1.0f));
-        half = std::max({half, std::abs(v.x), std::abs(v.y)});
-    }
-    half *= 1.08f;
-    // As wide as the target, so a preview that is not square is not stretched.
-    const f32 aspect = static_cast<f32>(w) / static_cast<f32>(h);
-    const f32 hx = aspect >= 1.0f ? half * aspect : half, hy = aspect >= 1.0f ? half : half / aspect;
-    const glm::mat4 proj = math::ortho(-hx, hx, -hy, hy, 0.01f, radius * 8.0f);
-    return g_renderFrame->renderToTarget(reg, proj * view, static_cast<u32>(w), static_cast<u32>(h));
+    const glm::mat4 vp = meshPreviewViewProjection(lo, hi, w, h);
+    return g_renderFrame->renderToTarget(reg, vp, static_cast<u32>(w), static_cast<u32>(h));
 }
 
 bool renderer_renderRegistryPreview(ecs::Registry& registry, uintptr_t worldViewProjectionPtr,
