@@ -784,7 +784,7 @@ describe('overlapping registered scene loads', () => {
             const first = await manager.load('cell'), [mesh] = first.entities;
             const leaving = expect(manager.unload('cell', { staggered: true })).rejects.toBeInstanceOf(SceneLoadCancelled);
             const queued = expect(manager.load('cell')).rejects.toBeInstanceOf(SceneLoadCancelled);
-            expect(app.world.has(mesh!, Disabled)).toBe(true);
+            expect(app.world.isEntityActive(mesh!)).toBe(false);
             manager.reset();
             await Promise.all([leaving, queued]);
             manager.register({ name: 'cell' });
@@ -793,7 +793,7 @@ describe('overlapping registered scene loads', () => {
             turn.open();
             await finished.promise;
             expect(app.world.valid(mesh!)).toBe(true);
-            expect(app.world.has(mesh!, Disabled)).toBe(false);
+            expect(app.world.isEntityActive(mesh!)).toBe(true);
             expect(assets.sizes().refRows).toBe(1);
             expect(manager.getActive()).toBeNull();
             await manager.unload('cell');
@@ -954,11 +954,11 @@ describe('overlapping registered scene loads', () => {
             manager.urge('cell', false);
             const leaving = manager.unload('cell', { staggered: true });
             const joining = manager.unload('cell', { staggered: true });
-            expect(app.world.has(visible, Disabled)).toBe(true);
+            expect(app.world.isEntityActive(visible)).toBe(false);
             expect(() => source.spawn()).toThrow(SceneLoadCancelled);
             app.world.setParent(guest, joint);
             destination.adopt(visible); destination.adopt(invisible); destination.adopt(nested);
-            expect(app.world.has(leavingChild, Disabled)).toBe(true);
+            expect(app.world.isEntityActive(leavingChild)).toBe(false);
             expect(app.world.has(nested, Parent)).toBe(false);
             expect(app.world.has(nested, Disabled)).toBe(false);
             await Promise.all([leaving, joining, manager.unload('cell')]);

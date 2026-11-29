@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { Children, Disabled, Parent, SceneOwner } from '../ecs/component';
+import { Parent, SceneOwner } from '../ecs/component';
 import { detachPreservingWorldTransform } from '../ecs/entityUtils';
 import { detachSurvivingDescendants } from '../ecs/hierarchy';
 import type { World } from '../ecs/world';
@@ -22,7 +22,7 @@ export function detachFromSceneParent(world: World, entity: Entity, previous: Re
 /** Membership can change between the frames of an unload. */
 export class SceneEntityBatch {
     private readonly pending: Set<Entity>;
-    private hidden: Set<Entity> | null = null;
+    private readonly activityOwner = Symbol();
 
     constructor(private readonly world: World, entities: Iterable<Entity>, private readonly lifetime = world.entityLifetime) {
         this.pending = new Set(entities);
@@ -35,23 +35,16 @@ export class SceneEntityBatch {
             detachPreservingWorldTransform);
     }
 
-    hideRoots(candidates: Iterable<Entity> = this.pending): void {
-        const hidden = this.hidden ??= new Set<Entity>();
-        for (const entity of candidates) {
+    hideRoots(): void {
+        for (const entity of this.pending) {
             if (this.world.entityLifetime !== this.lifetime) return;
-            if (!this.pending.has(entity) || !this.world.valid(entity) || this.world.has(entity, Disabled)) continue;
-            const parent = this.world.tryGet(entity, Parent)?.entity as Entity | undefined;
-            if (parent !== undefined && this.pending.has(parent)) continue;
-            hidden.add(entity);
-            this.world.insert(entity, Disabled, {});
+            if (this.world.valid(entity)) this.world.setEntityActivityHeld(entity, this.activityOwner, true);
         }
     }
 
     release(entity: Entity): void {
-        if (!this.pending.delete(entity) || !this.hidden || this.world.entityLifetime !== this.lifetime || !this.world.valid(entity)) return;
-        const children = this.world.tryGet(entity, Children);
-        if (children) this.hideRoots(children.entities);
-        if (this.hidden.delete(entity) && this.world.entityLifetime === this.lifetime) this.world.remove(entity, Disabled);
+        if (!this.pending.delete(entity) || this.world.entityLifetime !== this.lifetime) return;
+        this.world.setEntityActivityHeld(entity, this.activityOwner, false);
     }
 
     despawn(entity: Entity): void {
@@ -61,6 +54,5 @@ export class SceneEntityBatch {
             if (this.pending.has(entity) && this.world.entityLifetime === this.lifetime) this.world.despawn(entity);
         }
         this.pending.delete(entity);
-        this.hidden?.delete(entity);
     }
 }

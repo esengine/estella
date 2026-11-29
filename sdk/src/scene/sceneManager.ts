@@ -71,7 +71,7 @@ interface SceneSwitch {
 
 /** Operations supplied to a scene's staggered unload hook. @beta */
 export interface SceneRetirement {
-    /** Hide the remaining roots until they are adopted or destroyed. */
+    /** Hold the remaining entities inactive until they are adopted or destroyed. */
     hideRoots(): void;
     /** Destroy the entity if it still belongs to this unload, preserving other scenes' descendants. */
     despawn(entity: Entity): void;

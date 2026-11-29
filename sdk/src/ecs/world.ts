@@ -241,7 +241,7 @@ export class World {
     /** @see inactiveEntities_ */
     private inactive_: { set: Set<Entity> } | null = null;
     private inactiveVersion_ = -1;
-    private stagedEntities_: Set<Entity> | undefined;
+    private activityHolds_: Map<Entity, symbol | Set<symbol>> | undefined;
     private coreActivityEpoch_ = -1;
     private readonly hierarchyQueryStamps_ = new Map<symbol, { type: number; revision: number }>();
     private hierarchyContentStamp_ = -1;
@@ -351,7 +351,7 @@ export class World {
             this.lifetimeRegistry_ = registry;
             this.lifetimeReset_ = reset;
             this.entityLifetime_ = Symbol();
-            this.clearStagedEntities_();
+            this.clearActivityHolds_();
             this.iterationDepth_ = 0;
             // A native clear already returned these slots. Only their SDK rows are still ours.
             if (this.reservedSpawns_) this.releaseReservedSpawns_();
@@ -394,7 +394,7 @@ export class World {
         } finally {
             // Disconnect listeners can still return entities to their original registry.
             this.entityLifetime_ = Symbol();
-            this.clearStagedEntities_();
+            this.clearActivityHolds_();
             this.iterationDepth_ = 0;
             this.lifetimeRegistry_ = null;
             this.lifetimeReset_ = undefined;
@@ -685,7 +685,7 @@ export class World {
     }
 
     private forgetEntity_(entity: Entity): void {
-        if (this.stagedEntities_?.delete(entity)) this.queries_.markComponentDirty(Disabled._id);
+        if (this.activityHolds_?.delete(entity)) this.queries_.markComponentDirty(Disabled._id);
         if (this.entities_.delete(entity)) {
             const revision = this.entityRemovalRevision_++;
             const rows = this.entityRemovals_?.rows;
@@ -803,21 +803,31 @@ export class World {
         return this.valid(entity) && !this.inactiveEntities_()?.has(entity);
     }
 
-    /** @internal Suspend a loading entity without changing its authored Disabled tag. */
-    setEntityStaged(entity: Entity, staged: boolean): void {
-        if (staged) {
-            (this.stagedEntities_ ??= new Set()).add(entity);
-        } else if (!this.stagedEntities_?.delete(entity)) {
-            return;
+    /** @internal Temporarily hold an entity inactive for one scene operation. */
+    setEntityActivityHeld(entity: Entity, owner: symbol, held: boolean): void {
+        const owners = this.activityHolds_?.get(entity);
+        if (held) {
+            if (owners === owner) return;
+            if (owners instanceof Set) {
+                owners.add(owner);
+                return;
+            }
+            (this.activityHolds_ ??= new Map()).set(entity, owners ? new Set([owners, owner]) : owner);
+            if (owners) return;
+        } else {
+            if (owners instanceof Set) {
+                if (!owners.delete(owner) || owners.size) return;
+            } else if (owners !== owner) return;
+            this.activityHolds_?.delete(entity);
         }
         this.builtin_.getCppRegistry()?.setEntityEnabled?.(entity,
-            !staged && !this.scripts_.getStorageById(Disabled._id)?.has(entity));
+            !held && !this.scripts_.getStorageById(Disabled._id)?.has(entity));
         this.queries_.markComponentDirty(Disabled._id);
     }
 
-    private clearStagedEntities_(): void {
-        if (!this.stagedEntities_?.size) return;
-        this.stagedEntities_.clear();
+    private clearActivityHolds_(): void {
+        if (!this.activityHolds_?.size) return;
+        this.activityHolds_.clear();
         this.queries_.markComponentDirty(Disabled._id);
     }
 
@@ -1166,7 +1176,7 @@ export class World {
         // Re-parenting moves the switched-off closure, so every query's answer can
         // change — but ONLY in a world that has something switched off. Charged
         // against the tag rather than the hierarchy, which moves on every despawn.
-        if (this.stagedEntities_?.size || this.scripts_.getStorageById(Disabled._id)?.size) {
+        if (this.activityHolds_?.size || this.scripts_.getStorageById(Disabled._id)?.size) {
             this.queries_.markComponentDirty(Disabled._id);
         }
 
@@ -1583,7 +1593,7 @@ export class World {
             this.names_.remove(entity);
         }
         this.scripts_.remove(entity, component);
-        if (component._id === Disabled._id && !this.stagedEntities_?.has(entity)) {
+        if (component._id === Disabled._id && !this.activityHolds_?.has(entity)) {
             this.builtin_.getCppRegistry()?.setEntityEnabled?.(entity, true);
         }
         this.finishComponentRemoval_(entity, component);
@@ -1796,14 +1806,14 @@ export class World {
             return core.hasInactiveEntities() ? { has: e => !core.isEntityActive!(e) } : null;
         }
         const storage = this.scripts_.getStorageById(Disabled._id);
-        if (!storage?.size && !this.stagedEntities_?.size) return null;
+        if (!storage?.size && !this.activityHolds_?.size) return null;
         // One version covers both halves: a re-parent in a world that has anything
         // switched off bumps the tag's version too (see trackHierarchyWrite_).
         const version = this.queries_.componentVersion(Disabled._id);
         if (this.inactive_ && this.inactiveVersion_ === version) return this.inactive_.set;
 
         const set = new Set<Entity>();
-        const pending = [...(storage?.keys() ?? []), ...(this.stagedEntities_ ?? [])];
+        const pending = [...(storage?.keys() ?? []), ...(this.activityHolds_?.keys() ?? [])];
         while (pending.length) {
             const entity = pending.pop()!;
             if (set.has(entity)) continue;

@@ -14,6 +14,7 @@ import { CommandsInstance } from '../src/ecs/commands';
 import { Query, QueryInstance, With } from '../src/ecs/query';
 import { ResourceStorage } from '../src/ecs/resource';
 import { detachFromSceneParent, SceneEntityBatch } from '../src/scene/sceneHierarchy';
+import { revealStagedEntities, SCENE_FORMAT_VERSION, spawnAndLoadEntitiesJob } from '../src/scene/scene';
 import { INVALID_ENTITY, type Entity } from '../src/types';
 import type { ESEngineModule, CppRegistry } from '../src/wasm';
 import { loadWasmModule, HAS_WASM } from './helpers/loadWasm';
@@ -228,7 +229,9 @@ describe.skipIf(!HAS_WASM)('Entity Hierarchy (WASM integration)', () => {
             expect(world.get(survivor, Transform).worldPosition).toEqual({ x: 13, y: 7, z: 10 });
             const retiring = new Set([root, joint]);
             new SceneEntityBatch(world, retiring).hideRoots();
-            expect(world.has(root, Disabled)).toBe(true);
+            expect(registry.isEntityActive(root)).toBe(false);
+            expect(registry.isEntityActive(joint)).toBe(false);
+            expect(world.has(root, Disabled)).toBe(false);
             expect(world.has(joint, Disabled)).toBe(false);
 
             detachFromSceneParent(world, survivor, retiring);
@@ -236,6 +239,50 @@ describe.skipIf(!HAS_WASM)('Entity Hierarchy (WASM integration)', () => {
             expect(world.valid(survivor)).toBe(true);
             expect(world.tryGet(survivor, Parent)).toBeNull();
             expect(world.get(survivor, Transform).position).toEqual({ x: 13, y: 7, z: 10 });
+        } finally { disposeWorld(world, registry); }
+    });
+
+    it('keeps a retiring child inactive after it moves under a live parent', () => {
+        const { world, registry } = createWorld();
+        try {
+            const root = world.spawn(), child = world.spawn(), live = world.spawn();
+            world.insert(root, Disabled, {});
+            world.insert(child, Sprite, {});
+            world.setParent(child, root);
+            const retirement = new SceneEntityBatch(world, [root, child]);
+            retirement.hideRoots();
+            world.remove(root, Disabled);
+            world.setParent(child, live);
+
+            expect(registry.isEntityActive(child)).toBe(false);
+            expect(registry.isEntityActive(root)).toBe(false);
+            expect(world.queryEntities([Sprite])).toEqual([]);
+            retirement.release(child);
+            expect(world.queryEntities([Sprite])).toEqual([child]);
+            retirement.despawn(root);
+            expect(world.valid(child)).toBe(true);
+            expect(world.get(child, Parent).entity).toBe(live);
+        } finally { disposeWorld(world, registry); }
+    });
+
+    it('keeps loading and retirement activity holds independent', () => {
+        const { world, registry } = createWorld();
+        try {
+            const job = spawnAndLoadEntitiesJob(world, {
+                version: SCENE_FORMAT_VERSION, name: 'Overlap',
+                entities: [{ id: 1, name: 'Root', parent: null, children: [], components: [] }],
+            }, undefined, undefined, true);
+            let next = job.next();
+            while (!next.done) next = job.next();
+            const entity = next.value.entities.get(1)!;
+            const retirement = new SceneEntityBatch(world, [entity]);
+            retirement.hideRoots();
+            retirement.hideRoots();
+            revealStagedEntities(world, next.value);
+            revealStagedEntities(world, next.value);
+            expect(registry.isEntityActive(entity)).toBe(false);
+            retirement.release(entity);
+            expect(registry.isEntityActive(entity)).toBe(true);
         } finally { disposeWorld(world, registry); }
     });
 

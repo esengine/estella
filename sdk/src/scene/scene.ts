@@ -633,6 +633,7 @@ export interface StagedSpawn {
     lifetime?: symbol;
     /** Entities with a temporary activity gate. Authored Disabled tags are independent of it. */
     hidden: Entity[];
+    activityOwner?: symbol;
 }
 
 /**
@@ -740,6 +741,7 @@ function* spawnSceneJob(
         }
     }
     const { entities: entityMap, hidden } = spawn;
+    const activityOwner = staged ? (spawn.activityOwner ??= Symbol()) : undefined;
     const rows: SceneEntityData[] = [];
     let skipped = 0;
     for (const row of sceneData.entities) {
@@ -758,9 +760,9 @@ function* spawnSceneJob(
         for (const entityData of rows) {
             const entity = world.spawnImmediate(undefined, created => {
                 entityMap.set(entityData.id, created);
-                if (staged) {
+                if (activityOwner) {
                     hidden.push(created);
-                    world.setEntityStaged(created, true);
+                    world.setEntityActivityHeld(created, activityOwner, true);
                 }
             });
             assertCurrent();
@@ -835,9 +837,12 @@ function* spawnSceneJob(
  * arrival a system can see is the one when it is switched on. The other half of {@link spawnAndLoadEntitiesJob}.
  */
 export function revealStagedEntities(world: World, spawn: StagedSpawn): void {
-    for (const entity of spawn.hidden) {
-        if (spawn.lifetime !== undefined && spawn.lifetime !== world.entityLifetime) return;
-        world.setEntityStaged(entity, false);
+    const owner = spawn.activityOwner;
+    if (owner) {
+        for (const entity of spawn.hidden) {
+            if (spawn.lifetime !== undefined && spawn.lifetime !== world.entityLifetime) return;
+            world.setEntityActivityHeld(entity, owner, false);
+        }
     }
     for (const entity of spawn.entities.values()) {
         if (spawn.lifetime !== undefined && spawn.lifetime !== world.entityLifetime) return;

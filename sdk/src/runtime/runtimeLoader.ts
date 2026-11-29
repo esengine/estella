@@ -1104,7 +1104,7 @@ function createRuntimeSceneConfigWithData(
         },
     };
     if (streamed) {
-        // Hidden at once, every top of the doomed set switched off in this frame, then destroyed under the budget:
+        // Hold the doomed entities inactive in this frame, then destroy them under the budget:
         // incremental unregistration (`s.LevelStreamingUnregisterComponentsTimeLimit`), with the place gone the moment it goes.
         config.retire = async (doomed, retirement = new SceneEntityBatch(options.app.world, doomed)) => {
             retirement.hideRoots();
