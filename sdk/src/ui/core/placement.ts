@@ -152,47 +152,48 @@ export function uiPlacementOf(world: World, entity: Entity): UIPlacement | null 
 export function moveUINodeBy(world: World, entity: Entity, dx: number, dy: number): Partial<UIInsetFields> | null {
     if (uiPlacementOf(world, entity) !== 'absolute') return null;
     const parent = parentOf(world, entity)!;
-    const engine = worldEngineApi(world), registry = world.getCppRegistry();
-    const transform = world.tryGet(entity, Transform);
-    if (!registry || !engine?.uiNode_computedWidth || !engine.uiNode_computedHeight
-        || !transform || !world.has(parent, Transform)) return null;
-    const layoutBox = (id: Entity, cx: number, cy: number): UIRect => ({
-        cx, cy, hw: engine.uiNode_computedWidth!(registry, id) / 2, hh: engine.uiNode_computedHeight!(registry, id) / 2,
-    });
-    const box = layoutBox(entity, transform.position.x, transform.position.y);
-    const parentBox = layoutBox(parent, 0, 0);
-    if (!(box.hw > 0 && box.hh > 0 && parentBox.hw > 0 && parentBox.hh > 0)) return null;
+    const read = localLayoutBoxes(world);
+    const box = read(entity), parentBox = read(parent);
+    if (!box || !parentBox) return null;
     const node = world.get(entity, UINode) as UINodeData;
-    const patch = uiAbsoluteMove(node, box, parentBox, dx, dy);
+    const patch = uiAbsoluteMove(node, box, { ...parentBox, cx: 0, cy: 0 }, dx, dy);
     if (Object.keys(patch).length > 0) world.set(entity, UINode, { ...node, ...patch });
     return patch;
 }
 
 /**
- * Move a flow node to the slot among its siblings that `point` (layout frame, y
- * up) falls in, in a live world. The order is the world's own sibling order, so
- * the layout, hit testing and drawing follow it alike.
+ * Move a flow node to the slot among its siblings that `point` falls in. Use
+ * `'parent'` for a y-up point in the parent's layout coordinates. The world
+ * applies the new sibling order to layout, hit testing and drawing alike.
  * @returns whether the order changed
  *
  * @experimental
  */
-export function moveUINodeToward(world: World, entity: Entity, point: { x: number; y: number }): boolean {
+export function moveUINodeToward(
+    world: World, entity: Entity, point: { x: number; y: number }, space: 'world' | 'parent' = 'world',
+): boolean {
     if (uiPlacementOf(world, entity) !== 'flow') return false;
     const parent = parentOf(world, entity)!;
     const children = (world.tryGet(parent, Children) as { entities?: Entity[] } | null)?.entities ?? [];
+    const current = children.indexOf(entity);
+    if (current < 0) return false;
     const flow: { id: Entity; box: UIRect }[] = [];
-    withUiNodeBounds(world, read => {
-        for (const id of children) {
-            if (id === entity || uiPlacementOf(world, id) !== 'flow') continue;
+    let now = 0;
+    const readFlow = (read: (id: Entity) => UIRect | null) => {
+        for (const [index, id] of children.entries()) {
+            if (index === current || uiPlacementOf(world, id) !== 'flow') continue;
             const box = read(id);
-            if (box) flow.push({ id, box });
+            if (!box) continue;
+            flow.push({ id, box });
+            if (index < current) now++;
         }
-    });
+    };
+    if (space === 'parent') readFlow(localLayoutBoxes(world));
+    else withUiNodeBounds(world, readFlow);
     const direction = world.has(parent, FlexContainer)
         ? (world.get(parent, FlexContainer) as { direction: number }).direction
         : FlexDirection.Column;
     const slot = uiFlowSlot(direction, flow.map((f) => f.box), point);
-    const now = flow.filter((f) => children.indexOf(f.id) < children.indexOf(entity)).length;
     if (slot === now) return false;
 
     // The world's order decides a parent's child order; the node goes beside the sibling it lands next to.
@@ -203,6 +204,19 @@ export function moveUINodeToward(world: World, entity: Entity, point: { x: numbe
     order.splice(slot < flow.length ? at : at + 1, 0, entity);
     world.applyEntityOrder(order);
     return true;
+}
+
+function localLayoutBoxes(world: World): (id: Entity) => UIRect | null {
+    const engine = worldEngineApi(world), registry = world.getCppRegistry();
+    return id => {
+        if (!registry || !engine?.uiNode_computedWidth || !engine.uiNode_computedHeight) return null;
+        const transform = world.tryGet(id, Transform);
+        if (!transform) return null;
+        const hw = engine.uiNode_computedWidth(registry, id) / 2;
+        const hh = engine.uiNode_computedHeight(registry, id) / 2;
+        if (!(hw > 0 && hh > 0)) return null;
+        return { cx: transform.position.x, cy: transform.position.y, hw, hh };
+    };
 }
 
 function parentOf(world: World, entity: Entity): Entity | null {

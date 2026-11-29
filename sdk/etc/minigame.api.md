@@ -19376,7 +19376,7 @@ MeshRendererPlugin
 
 ## moveUINodeToward — function @experimental
 ```
-(world: World, entity: Entity, point: { x: number; y: number; }): boolean
+(world: World, entity: Entity, point: { x: number; y: number; }, space?: "parent" | "world"): boolean
 ```
 
 ## nearestPushers — function @experimental
