@@ -89,6 +89,27 @@ TEST_CASE("hierarchy writes repair the children mirror and stamp actual changes"
     CHECK(r.changedSince<Children>(root, beforeDestroy));
 }
 
+TEST_CASE("appending and reordering siblings repairs changes before an intact mirror tail") {
+    Registry registry;
+    const auto root = registry.create(), a = registry.create(), b = registry.create();
+    const auto c = registry.create(), d = registry.create(), e = registry.create();
+    for (const auto child : {a, b, c, d}) REQUIRE(setParent(registry, child, root));
+
+    auto& mirror = registry.get<Children>(root).entities;
+    mirror = {b, a, c, d};
+    const auto beforeAppend = registry.beginChangeRead();
+    REQUIRE(setParent(registry, e, root));
+    CHECK(mirror == std::vector<Entity>{a, b, c, d, e});
+    CHECK(registry.changedSince<Children>(root, beforeAppend));
+
+    mirror = {b, a, c, d, e};
+    const auto beforeReorder = registry.beginChangeRead();
+    REQUIRE(setParent(registry, c, root, a));
+    CHECK(mirror == std::vector<Entity>{c, a, b, d, e});
+    CHECK(mirror == registry.childOf().sources(root));
+    CHECK(registry.changedSince<Children>(root, beforeReorder));
+}
+
 TEST_CASE("a destroyed parent leaves its children roots") {
     Registry r;
     const auto root = r.create(), child = r.create(), leaf = r.create();
