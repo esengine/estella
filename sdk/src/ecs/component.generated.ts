@@ -752,6 +752,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
         },
         assetFields: [],
         entityFields: ['joints'],
+        listFields: ['joints'],
         colorFields: [],
         animatableFields: [],
         fields: {

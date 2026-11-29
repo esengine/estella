@@ -496,6 +496,39 @@ describe('createNativeRegistry', () => {
         expect((reg.getMeshSkin(4) as { joints: number[] }).joints).toEqual([]);
     });
 
+    it.each(['generated', 'legacy'] as const)('preserves joints and the cache mode with %s native joint bindings', binding => {
+        const states = new Map<number, { skinCache: number; joints: number[] }>();
+        const emplace = (entity: number) => {
+            if (!states.has(entity)) states.set(entity, { skinCache: 0, joints: [] });
+            return states.get(entity)!;
+        };
+        const readJoints = (entity: number) => [...(states.get(entity)?.joints ?? [])];
+        const writeJoints = (entity: number, joints: number[]) => { emplace(entity).joints = [...joints]; };
+        const reg = createNativeRegistry({
+            es_MeshSkin_has: (entity: number) => states.has(entity),
+            es_MeshSkin_remove: (entity: number) => states.delete(entity),
+            es_get_MeshSkin: (entity: number) => ({ skinCache: states.get(entity)?.skinCache }),
+            es_set_MeshSkin: (entity: number, data: { skinCache?: number }) => {
+                if (data.skinCache !== undefined) emplace(entity).skinCache = data.skinCache;
+            },
+            ...(binding === 'generated' ? {
+                es_MeshSkin_joints_get: readJoints,
+                es_MeshSkin_joints_set: writeJoints,
+            } : {
+                es_getMeshSkinJoints: readJoints,
+                es_setMeshSkinJoints: writeJoints,
+            }),
+        }) as unknown as Record<string, Function>;
+
+        reg.addMeshSkin(4, { joints: [9, 0, 7, 9], skinCache: 2 });
+        expect(reg.getMeshSkin(4)).toEqual({ joints: [9, 0, 7, 9], skinCache: 2 });
+        reg.addMeshSkin(4, { joints: [], skinCache: 0 });
+        expect(reg.getMeshSkin(4)).toEqual({ joints: [], skinCache: 0 });
+        reg.removeMeshSkin(4);
+        expect(reg.hasMeshSkin(4)).toBe(false);
+        expect(reg.getMeshSkin(4).joints).toEqual([]);
+    });
+
     it('a list field crosses by its own pair, beside the buffer the rest goes through', () => {
         // ShadowCaster2D is the first component with BOTH a POD field the accessors
         // write into the zero-copy buffer and one whose storage is a pointer. Skip

@@ -49,6 +49,16 @@ class NativeLayoutTests(unittest.TestCase):
         self.assertIn('dest.size != 24', reader)
         self.assertLess(reader.index('c->ensureDecomposed()'), reader.index('std::memmove(dest.data, c, 24)'))
 
+    def test_mesh_skin_joint_names_share_the_generated_bindings(self):
+        code = NativeBindingsGenerator([Component('MeshSkin', 'esengine::ecs', [
+            Property('joints', 'std::vector<Entity>', annotations={'entity_ref': ''}),
+            Property('skinCache', 'i32'),
+        ])], []).generate()
+        self.assertIn('c.skinCache =', code)
+        self.assertIn('c.joints.push_back(v)', code)
+        self.assertIn('"es_getMeshSkinJoints", es_MeshSkin_joints_get, 1', code)
+        self.assertIn('"es_setMeshSkinJoints", es_MeshSkin_joints_set, 2', code)
+
 
 if __name__ == '__main__':
     unittest.main()

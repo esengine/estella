@@ -54,11 +54,11 @@ describe.skipIf(!HAS_WASM)('builtin list fields', () => {
             const second = world.spawn();
             const joints = [second, INVALID_ENTITY, first, second];
             const weights = [0.75, -0.25, 0];
-            world.insert(mesh, getComponent('MeshSkin')!, { joints });
+            world.insert(mesh, getComponent('MeshSkin')!, { joints, skinCache: 2 });
             world.insert(mesh, getComponent('MeshMorph')!, { weights });
 
             const components = serializeScene(world).entities.find(entity => entity.id === mesh)!.components;
-            expect(components.find(component => component.type === 'MeshSkin')?.data).toMatchObject({ joints });
+            expect(components.find(component => component.type === 'MeshSkin')?.data).toMatchObject({ joints, skinCache: 2 });
             expect(components.find(component => component.type === 'MeshMorph')?.data).toMatchObject({ weights });
         } finally {
             world.disconnectCpp();

@@ -109,8 +109,8 @@ class NativeBindingsGenerator:
 
         A variable-length field has no place in the zero-copy component buffer the
         ptr accessors write through — its storage is a pointer — so it crosses as
-        its own pair of bindings. Two entity lists predate this and keep the
-        hand-written pair the registry wires them by (TypeSystem.HAND_WIRED_ENTITY_LISTS).
+        its own pair of bindings. Hierarchy storage keeps its hand-written
+        bindings (TypeSystem.HAND_WIRED_ENTITY_LISTS).
         """
         out = []
         for prop in comp.properties:
@@ -368,6 +368,10 @@ class NativeBindingsGenerator:
                 for fn, arity in ((f'es_{comp.name}_{prop.name}_get', 1),
                                   (f'es_{comp.name}_{prop.name}_set', 2)):
                     lines.append(f'    esjs::setFunction(global, "{fn}", {fn}, {arity});')
+                if comp.name == 'MeshSkin' and prop.name == 'joints':
+                    # SDK bundles from before the generated pair still call these names.
+                    lines.append('    esjs::setFunction(global, "es_getMeshSkinJoints", es_MeshSkin_joints_get, 1);')
+                    lines.append('    esjs::setFunction(global, "es_setMeshSkinJoints", es_MeshSkin_joints_set, 2);')
         lines.append('}')
         lines.append('')
         return '\n'.join(lines)

@@ -42,8 +42,7 @@ export const REGISTRY_BINDINGS = {
     removeParent: 'es_removeParent',
     hasChildren: 'es_hasChildren',
     getChildren: 'es_getChildren',
-    // MeshSkin's joints are a variable-length entity list, so the component has no
-    // POD layout and no generated accessor — the same reason Children is here.
+    // Legacy host names, retained for SDK bundles and hosts built separately.
     getMeshSkinJoints: 'es_getMeshSkinJoints',
     setMeshSkinJoints: 'es_setMeshSkinJoints',
     // The web build reaches this as an embind free function on the module; a

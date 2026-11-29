@@ -137,17 +137,17 @@ export function createNativeRegistry(
         const kids = (hostCall(scope, REGISTRY_BINDINGS.getChildren, [parent]) as Entity[] | undefined) ?? [];
         for (const child of kids) hostCall(scope, REGISTRY_BINDINGS.removeParent, [child]);
     };
-    // MeshSkin, the third component with no POD layout: its joints are a variable
-    // -length entity list, so it has no ptr accessor and the loop below never
-    // reaches it. Without these, every rigged glTF dies at `insertBuiltin(MeshSkin)`.
+    // Compatibility for hosts that predate the generated MeshSkin joint bindings.
     reg.hasMeshSkin = (e: Entity): boolean =>
         !!hostCallOpt(scope, `es_MeshSkin_has`, [e]);
     reg.removeMeshSkin = (e: Entity): void => { hostCallOpt(scope, `es_MeshSkin_remove`, [e]); };
-    reg.getMeshSkin = (e: Entity): { joints: Entity[] } => ({
+    reg.getMeshSkin = (e: Entity) => ({
+        skinCache: (hostCallOpt(scope, 'es_get_MeshSkin', [e]) as { skinCache?: number } | undefined)?.skinCache ?? 0,
         joints: (hostCall(scope, REGISTRY_BINDINGS.getMeshSkinJoints, [e]) as Entity[] | undefined) ?? [],
     });
-    reg.addMeshSkin = (e: Entity, data: { joints?: Iterable<Entity> }): void => {
+    reg.addMeshSkin = (e: Entity, data: { joints?: Iterable<Entity>; skinCache?: number }): void => {
         hostCall(scope, REGISTRY_BINDINGS.setMeshSkinJoints, [e, [...(data.joints ?? [])]]);
+        hostCallOpt(scope, 'es_set_MeshSkin', [e, { skinCache: data.skinCache ?? 0 }]);
     };
 
     // The rest of the components a variable-length field keeps out of the buffer
@@ -182,7 +182,9 @@ export function createNativeRegistry(
     // cannot be addressed with wasm32 offsets. The host deliberately withholds
     // its buffer; use actual C++ members instead. Lists retain their own bindings.
     for (const [cppName, meta] of Object.entries(COMPONENT_META)) {
-        if (cppName === 'Parent' || cppName === 'Children' || cppName === 'MeshSkin') continue;
+        if (cppName === 'Parent' || cppName === 'Children') continue;
+        if (cppName === 'MeshSkin' && (typeof scope.es_MeshSkin_joints_get !== 'function'
+            || typeof scope.es_MeshSkin_joints_set !== 'function')) continue;
         if (typeof scope[`es_${cppName}_buffer`] === 'function') continue;
         const get = scope[`es_get_${cppName}`] as ((e: Entity) => Record<string, unknown>) | undefined;
         const set = scope[`es_set_${cppName}`] as ((e: Entity, data: unknown) => void) | undefined;

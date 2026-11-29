@@ -26,7 +26,6 @@
 
 #include "esengine/ecs/TransformSystem.hpp"       // ecs::setParent, the composition epoch
 #include "esengine/ecs/components/Hierarchy.hpp"  // Parent / Children
-#include "esengine/ecs/components/MeshRenderer.hpp"     // MeshSkin
 
 using namespace esengine;
 
@@ -67,34 +66,6 @@ esjs::Val js_getChildren(const esjs::Args& a) {
         });
     }
     return arr;
-}
-
-// MeshSkin's joints are a variable-length entity list, so the component has no POD
-// layout and nothing generated can carry it — the same reason Children is here. A
-// glTF with a rig inserts one, and without these the insert fails on a device.
-esjs::Val js_getMeshSkinJoints(const esjs::Args& a) {
-    esjs::Val arr = esjs::array();
-    if (auto* s = host().registry->tryGet<ecs::MeshSkin>(esn_entity(a[0]))) {
-        uint32_t i = 0;
-        for (Entity joint : s->joints) {
-            esjs::setAt(arr, i++, esjs::uint32(joint.id()));
-        }
-    }
-    return arr;
-}
-esjs::Val js_setMeshSkinJoints(const esjs::Args& a) {
-    if (a.size() < 2) return esjs::undefined();
-    auto& skin = host().registry->getOrEmplace<ecs::MeshSkin>(esn_entity(a[0]));
-    skin.joints.clear();
-    uint32_t len = 0;
-    esjs::Val lenv = esjs::get(a[1], "length");
-    len = esjs::toUint32(lenv);
-    skin.joints.reserve(len);
-    for (uint32_t i = 0; i < len; ++i) {
-        esjs::Val v = esjs::getAt(a[1], i);
-        skin.joints.push_back(esn_entity(v));
-    }
-    return esjs::undefined();
 }
 
 /**
@@ -160,8 +131,6 @@ void registerEcsBindings(HostState& h, esjs::Val global) {
     bindGlobal(global, "es_removeParent", js_removeParent, 1);
     bindGlobal(global, "es_hasChildren", js_hasChildren, 1);
     bindGlobal(global, "es_getChildren", js_getChildren, 1);
-    bindGlobal(global, "es_getMeshSkinJoints", js_getMeshSkinJoints, 1);
-    bindGlobal(global, "es_setMeshSkinJoints", js_setMeshSkinJoints, 2);
     bindGlobal(global, "es_registryLayoutEpoch", js_layoutEpoch, 0);
     bindGlobal(global, "es_transformEpochBuffer", js_transformEpochBuffer, 0);
     bindGlobal(global, "es_transformEnsureComposed", js_transformEnsureComposed, 0);
