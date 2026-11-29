@@ -128,6 +128,66 @@ TEST_CASE("a destroyed parent leaves its children roots") {
     CHECK_FALSE(r.has<Parent>(child));
 }
 
+TEST_CASE("destroying a child reconciles a stale or missing children mirror") {
+    Registry registry;
+    const auto parent = registry.create(), a = registry.create(), b = registry.create();
+    const auto c = registry.create(), d = registry.create(), unrelated = registry.create();
+    for (const auto child : {a, b, c, d}) REQUIRE(setParent(registry, child, parent));
+
+    registry.get<Children>(parent).entities = {d, unrelated, c, a};
+    const auto beforeDestroy = registry.beginChangeRead();
+    registry.destroy(b);
+    CHECK(registry.childOf().sources(parent) == std::vector<Entity>{a, c, d});
+    CHECK(registry.get<Children>(parent).entities == std::vector<Entity>{a, c, d});
+    CHECK(registry.changedSince<Children>(parent, beforeDestroy));
+    CHECK(registry.valid(unrelated));
+
+    registry.remove<Children>(parent);
+    registry.destroy(c);
+    REQUIRE(registry.has<Children>(parent));
+    CHECK(registry.get<Children>(parent).entities == std::vector<Entity>{a, d});
+}
+
+TEST_CASE("wide children snapshots follow reparenting, sorting, destruction, and registry reuse") {
+    Registry registry;
+    const auto first = registry.create(), second = registry.create();
+    std::vector<Entity> originalFirst, originalSecond;
+    for (int i = 0; i < 80; ++i) {
+        originalFirst.push_back(registry.create());
+        REQUIRE(setParent(registry, originalFirst.back(), first));
+    }
+    for (int i = 0; i < 80; ++i) {
+        originalSecond.push_back(registry.create());
+        REQUIRE(setParent(registry, originalSecond.back(), second));
+    }
+
+    const auto moved = originalFirst[32];
+    REQUIRE(setParent(registry, moved, second, originalSecond[16]));
+    originalFirst.erase(originalFirst.begin() + 32);
+    originalSecond.insert(originalSecond.begin() + 16, moved);
+    CHECK(registry.get<Children>(first).entities == originalFirst);
+    CHECK(registry.get<Children>(second).entities == originalSecond);
+
+    std::reverse(originalSecond.begin(), originalSecond.end());
+    applySceneEntityOrder(registry, originalSecond.data(), originalSecond.size());
+    CHECK(registry.get<Children>(second).entities == originalSecond);
+    auto& mirror = registry.get<Children>(second).entities;
+    std::swap(mirror[5], mirror[6]);
+    registry.destroy(originalSecond[35]);
+    originalSecond.erase(originalSecond.begin() + 35);
+    CHECK(mirror == originalSecond);
+    CHECK(registry.childOf().sources(second) == originalSecond);
+
+    registry.clear();
+    const auto reused = registry.create();
+    std::vector<Entity> replacement;
+    for (int i = 0; i < 70; ++i) {
+        replacement.push_back(registry.create());
+        REQUIRE(setParent(registry, replacement.back(), reused));
+    }
+    CHECK(registry.get<Children>(reused).entities == replacement);
+}
+
 TEST_CASE("a native destroy observer can still see the subtree before links are removed") {
     Registry r;
     const auto root = r.create(), child = r.create();

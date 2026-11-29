@@ -437,7 +437,6 @@ inline bool isDescendantOf(Registry& registry, Entity entity, Entity ancestor) {
  *          the middle no longer reorders the rest.
  */
 inline void syncHierarchyComponents(Registry& registry, Entity entity, Entity oldParent, Entity newParent) {
-    const auto& rel = registry.childOf();
     if (!entity.isValid()) {
     } else if (newParent.isValid()) {
         if (auto* parent = registry.tryGet<Parent>(entity)) {
@@ -448,29 +447,8 @@ inline void syncHierarchyComponents(Registry& registry, Entity entity, Entity ol
     } else if (registry.has<Parent>(entity)) {
         registry.remove<Parent>(entity);
     }
-    const auto syncChildren = [&](Entity owner) {
-        if (!owner.isValid() || !registry.valid(owner)) return;
-        auto* mirror = registry.tryGet<Children>(owner);
-        if (!mirror) {
-            if (!rel.hasSources(owner)) return;
-            mirror = &registry.emplace<Children>(owner);
-        }
-        auto& children = mirror->entities;
-        const auto count = rel.count(owner);
-        bool changed = children.size() != count;
-        if (changed) children.resize(count);
-        usize index = 0;
-        rel.eachSource(owner, [&](Entity child) {
-            if (children[index] != child) {
-                children[index] = child;
-                changed = true;
-            }
-            ++index;
-        });
-        if (changed) registry.markChanged<Children>(owner);
-    };
-    syncChildren(oldParent);
-    if (newParent != oldParent) syncChildren(newParent);
+    registry.syncChildren(oldParent);
+    if (newParent != oldParent) registry.syncChildren(newParent);
 }
 
 inline bool setParent(Registry& registry, Entity child, Entity newParent, Entity before = INVALID_ENTITY) {

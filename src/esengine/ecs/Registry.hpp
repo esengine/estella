@@ -474,16 +474,7 @@ public:
         }
         const Entity parent = child_of_.target(entity);
         child_of_.onDestroy(entity);
-        if (valid(parent)) {
-            if (auto* component = tryGet<Children>(parent)) {
-                auto& children = component->entities;
-                const auto child = std::find(children.begin(), children.end(), entity);
-                if (child != children.end()) {
-                    children.erase(child);
-                    markChanged<Children>(parent);
-                }
-            }
-        }
+        syncChildren(parent);
 
         component_masks_[idx].forEachSet([&](u32 bit) {
             if (bit < pools_.size() && pools_[bit]) {
@@ -550,6 +541,38 @@ public:
      */
     const ExclusiveRelation& childOf() const { return child_of_; }
     ExclusiveRelation& childOf() { return child_of_; }
+
+    /** Keep the Children component in the exact order of the authoritative relation. */
+    void syncChildren(Entity owner) {
+        if (!valid(owner)) return;
+        const auto count = child_of_.count(owner);
+        auto* mirror = tryGet<Children>(owner);
+        if (!mirror) {
+            if (count == 0) return;
+            mirror = &emplace<Children>(owner);
+        }
+        auto& children = mirror->entities;
+        // A wide sibling list can reuse the relation's contiguous snapshot across edits.
+        if (count >= 32) {
+            const auto& order = child_of_.packedSources(owner);
+            if (children != order) {
+                children = order;
+                markChanged<Children>(owner);
+            }
+            return;
+        }
+        bool changed = children.size() != count;
+        if (changed) children.resize(count);
+        usize index = 0;
+        child_of_.eachSource(owner, [&](Entity child) {
+            if (children[index] != child) {
+                children[index] = child;
+                changed = true;
+            }
+            ++index;
+        });
+        if (changed) markChanged<Children>(owner);
+    }
 
     /**
      * @brief Slots permanently out of circulation, their generation spent.

@@ -73,6 +73,17 @@ public:
         return out;
     }
 
+    /** A contiguous snapshot for repeated work on one target. Valid until the relation is edited or another target is requested. */
+    const std::vector<Entity>& packedSources(Entity target) {
+        if (scratch_owner_ == target && target.isValid()) return scratch_;
+        scratch_owner_ = INVALID_ENTITY;
+        scratch_.clear();
+        scratch_.reserve(count(target));
+        eachSource(target, [this](Entity child) { scratch_.push_back(child); });
+        scratch_owner_ = target;
+        return scratch_;
+    }
+
     /** @brief Whether @p ancestor is @p entity's target, or its target's, and so on up. Bounded: no cycle can form here. */
     bool isDescendantOf(Entity entity, Entity ancestor) const {
         if (!hasSources(ancestor)) return false;
@@ -99,7 +110,8 @@ public:
         if (hasTarget(source)) detach(source);
         grow(std::max(source.index(), target.index()));
         const u32 s = source.index(), t = target.index();
-        if (before.isValid() && read(target_, before) == target.raw) {
+        const bool insertBefore = before.isValid() && read(target_, before) == target.raw;
+        if (insertBefore) {
             const u32 b = before.index();
             const u32 p = prev_[b];
             prev_[s] = p;
@@ -116,6 +128,14 @@ public:
         target_[s] = target.raw;
         ++count_[t];
         ++links_;
+        if (scratch_owner_ == target) {
+            if (insertBefore) {
+                const auto position = std::find(scratch_.begin(), scratch_.end(), before);
+                scratch_.insert(position, source);
+            } else {
+                scratch_.push_back(source);
+            }
+        }
         setSubtreeDepth(source, depth_[t] + 1);
         noteRetargeted(source.raw);
         markTree(target);
@@ -139,7 +159,7 @@ public:
      */
     bool sortSources(Entity target, const std::vector<u32>& rank) {
         if (count(target) <= 1) return false;
-        scratch_ = sources(target);
+        packedSources(target);
         const auto rankOf = [&rank](Entity e) { return e.index() < rank.size() ? rank[e.index()] : NONE; };
         if (std::is_sorted(scratch_.begin(), scratch_.end(), [&](Entity a, Entity b) { return rankOf(a) < rankOf(b); })) return false;
         std::stable_sort(scratch_.begin(), scratch_.end(), [&](Entity a, Entity b) { return rankOf(a) < rankOf(b); });
@@ -164,6 +184,10 @@ public:
      *          (destroyWithChildren) destroys them first.
      */
     void onDestroy(Entity entity) {
+        if (scratch_owner_ == entity) {
+            scratch_owner_ = INVALID_ENTITY;
+            scratch_.clear();
+        }
         const u32 i = entity.index();
         if (i >= target_.size()) return;
         if (target_[i] != NONE || first_[i] != NONE) markTree(entity);
@@ -188,6 +212,8 @@ public:
 
     void clear() {
         target_.clear(); first_.clear(); last_.clear(); next_.clear(); prev_.clear(); count_.clear(); depth_.clear();
+        scratch_owner_ = INVALID_ENTITY;
+        scratch_.clear();
         links_ = 0;
         retargeted_.clear();
         retargetedOverflow_ = true;
@@ -261,6 +287,7 @@ public:
 private:
     std::vector<u32> target_, first_, last_, next_, prev_, count_, depth_;
     std::vector<Entity> scratch_;
+    Entity scratch_owner_ = INVALID_ENTITY;
     std::vector<u32> walk_;
     u32 links_ = 0;
     u32 epoch_ = 1;
@@ -417,13 +444,18 @@ private:
     /** @brief Takes @p source out of its target's list; its depth is the caller's. */
     void detach(Entity source) {
         const u32 s = source.index();
-        const u32 t = Entity::fromRaw(target_[s]).index();
+        const Entity owner = Entity::fromRaw(target_[s]);
+        const u32 t = owner.index();
         const u32 p = prev_[s], n = next_[s];
         if (p == NONE) first_[t] = n; else next_[Entity::fromRaw(p).index()] = n;
         if (n == NONE) last_[t] = p; else prev_[Entity::fromRaw(n).index()] = p;
         target_[s] = prev_[s] = next_[s] = NONE;
         --count_[t];
         --links_;
+        if (scratch_owner_ == owner) {
+            const auto position = std::find(scratch_.begin(), scratch_.end(), source);
+            if (position != scratch_.end()) scratch_.erase(position);
+        }
     }
 
     /** @brief @p root's depth becomes @p depth, and each entity under it follows: O(subtree), only when the depth moved. */
