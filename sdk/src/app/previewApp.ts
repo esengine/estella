@@ -253,10 +253,11 @@ export function renderPreviewWorld(
     return drawPreview(core, () => {
         const worldPtr = malloc(64), screenPtr = framing.screen ? malloc(64) : 0;
         try {
+            if (!worldPtr || (framing.screen && !screenPtr)) return false;
             const heap = new Float32Array(module.HEAPU8.buffer);
             heap.set(framing.world, worldPtr >>> 2);
             if (framing.screen) heap.set(framing.screen, screenPtr >>> 2);
-            module.renderer_renderRegistryPreview!(registry, worldPtr, screenPtr, options?.studio ? 1 : 0, w, h);
+            return module.renderer_renderRegistryPreview!(registry, worldPtr, screenPtr, options?.studio ? 1 : 0, w, h);
         } finally {
             free(worldPtr);
             if (screenPtr) free(screenPtr);

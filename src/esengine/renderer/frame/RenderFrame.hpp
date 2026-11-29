@@ -662,7 +662,7 @@ public:
      * post-process) reusing the real collect+execute path, so a material preview matches the
      * viewport exactly. Clobbers the transient draw list/pool, which the next real frame rebuilds.
      */
-    void renderToTarget(ecs::Registry& registry, const glm::mat4& viewProjection, u32 w, u32 h);
+    bool renderToTarget(ecs::Registry& registry, const glm::mat4& viewProjection, u32 w, u32 h);
     /**
      * A whole world into the same preview target: @p registry as a camera with
      * @p worldViewProjection sees it, then — when @p screenProjection is given —
@@ -673,7 +673,7 @@ public:
      * registry's lights — never whatever the viewport happens to be set to.
      * What a prefab preview draws: an instance in a world of its own.
      */
-    void renderRegistryToTarget(ecs::Registry& registry, Shared<const ecs::UIRenderData> uiData,
+    bool renderRegistryToTarget(ecs::Registry& registry, Shared<const ecs::UIRenderData> uiData,
                                 const glm::mat4& worldViewProjection, const glm::mat4* screenProjection,
                                 const ViewLighting& lighting, u32 w, u32 h);
     const u8* getPreviewPixels() const { return preview_.pixels.data(); }
@@ -850,7 +850,8 @@ private:
      * list is cleared and they are dropped. A span, not a callback: a hook here
      * would become where every future pass is inserted.
      */
-    void renderSurface(ecs::Registry& registry, const glm::mat4& viewProjection,
+    RenderTarget* preparePreviewTarget(PreviewSurface& surface, u32 w, u32 h);
+    bool renderSurface(ecs::Registry& registry, const glm::mat4& viewProjection,
                        PreviewSurface& surface, u32 w, u32 h,
                        std::span<const PendingSkeletalBatch> extraSkeletalBatches);
 

@@ -98,7 +98,7 @@ export async function renderMeshSetPreview(
 ): Promise<ImageData | null> {
     if (!isRgbaImageSize(w, h)) return null;
     const m = previewCore(module) as (PreviewCore & {
-        renderer_renderMeshSetPreview?(meshes: number, materials: number, count: number, w: number, h: number): void;
+        renderer_renderMeshSetPreview?(meshes: number, materials: number, count: number, w: number, h: number): boolean | void;
         _malloc?(n: number): number; _free?(p: number): void; HEAPU32?: Uint32Array;
     }) | null;
     const live = draws.filter((d) => d.mesh !== 0);
@@ -108,10 +108,11 @@ export async function renderMeshSetPreview(
         const bytes = live.length * 4;
         const meshes = malloc(bytes), materials = malloc(bytes);
         try {
+            if (!meshes || !materials) return false;
             const heap = new Uint32Array(m.HEAPU8.buffer);
             live.forEach((d, i) => { heap[(meshes >>> 2) + i] = d.mesh; heap[(materials >>> 2) + i] = d.material; });
             aimPreview(m, orbit);
-            m.renderer_renderMeshSetPreview!(meshes, materials, live.length, w, h);
+            return m.renderer_renderMeshSetPreview!(meshes, materials, live.length, w, h);
         } finally { free(meshes); free(materials); }
     });
 }

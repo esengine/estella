@@ -1283,24 +1283,30 @@ void RenderFrame::runPendingReplay(const glm::mat4& projection, u32 w, u32 h) {
     snapshot_readback_ = device_.requestReadback(rt->getFramebuffer(), w, h);
 }
 
-void RenderFrame::renderToTarget(ecs::Registry& registry, const glm::mat4& viewProjection, u32 w, u32 h) {
-    renderSurface(registry, viewProjection, preview_, w, h, {});
+bool RenderFrame::renderToTarget(ecs::Registry& registry, const glm::mat4& viewProjection, u32 w, u32 h) {
+    return renderSurface(registry, viewProjection, preview_, w, h, {});
 }
 
-void RenderFrame::renderSurface(ecs::Registry& registry, const glm::mat4& viewProjection,
-                                PreviewSurface& surface, u32 w, u32 h,
-                                std::span<const PendingSkeletalBatch> extraSkeletalBatches) {
-    if (w == 0 || h == 0) return;
-    if (!device_.isDeviceUsable()) return;
-
+RenderTarget* RenderFrame::preparePreviewTarget(PreviewSurface& surface, u32 w, u32 h) {
+    if (w == 0 || h == 0 || !device_.isDeviceUsable()) return nullptr;
     if (surface.target == 0) {
         surface.target = target_manager_.create(w, h, /*depth=*/true, /*linearFilter=*/false);
     } else if (auto* existing = target_manager_.get(surface.target);
                existing && (existing->getWidth() != w || existing->getHeight() != h)) {
         existing->resize(w, h);
     }
-    auto* rt = target_manager_.get(surface.target);
-    if (!rt) return;
+    auto* target = target_manager_.get(surface.target);
+    if (target && target->getFramebuffer() != FramebufferHandle::Default) return target;
+    target_manager_.release(surface.target);
+    surface.target = 0;
+    return nullptr;
+}
+
+bool RenderFrame::renderSurface(ecs::Registry& registry, const glm::mat4& viewProjection,
+                                PreviewSurface& surface, u32 w, u32 h,
+                                std::span<const PendingSkeletalBatch> extraSkeletalBatches) {
+    auto* rt = preparePreviewTarget(surface, w, h);
+    if (!rt) return false;
 
     RenderPassDesc previewPass{rt->getFramebuffer(), /*clearColor=*/true};
     previewPass.clearDepth = true;  // a mesh drawn here needs its near faces to win
@@ -1349,23 +1355,16 @@ void RenderFrame::renderSurface(ecs::Registry& registry, const glm::mat4& viewPr
     surface.height = h;
     surface.pixels.clear();
     surface.readback = device_.requestReadback(rt->getFramebuffer(), w, h);
+    return surface.readback != ReadbackHandle::Invalid;
 }
 
-void RenderFrame::renderRegistryToTarget(ecs::Registry& registry, Shared<const ecs::UIRenderData> uiData,
+bool RenderFrame::renderRegistryToTarget(ecs::Registry& registry, Shared<const ecs::UIRenderData> uiData,
                                          const glm::mat4& worldViewProjection,
                                          const glm::mat4* screenProjection,
                                          const ViewLighting& lighting, u32 w, u32 h) {
-    if (w == 0 || h == 0) return;
-    if (!device_.isDeviceUsable()) return;
     auto& surface = preview_;
-    if (surface.target == 0) {
-        surface.target = target_manager_.create(w, h, /*depth=*/true, /*linearFilter=*/false);
-    } else if (auto* existing = target_manager_.get(surface.target);
-               existing && (existing->getWidth() != w || existing->getHeight() != h)) {
-        existing->resize(w, h);
-    }
-    auto* rt = target_manager_.get(surface.target);
-    if (!rt) return;
+    auto* rt = preparePreviewTarget(surface, w, h);
+    if (!rt) return false;
 
     // The frame's own UI binding, overlay projection and origin belong to the
     // registry the viewport draws. This one is borrowed for the picture and put
@@ -1437,6 +1436,7 @@ void RenderFrame::renderRegistryToTarget(ecs::Registry& registry, Shared<const e
     surface.height = h;
     surface.pixels.clear();
     surface.readback = device_.requestReadback(rt->getFramebuffer(), w, h);
+    return surface.readback != ReadbackHandle::Invalid;
 }
 
 i32 RenderFrame::pollSnapshotReadback() {
@@ -1504,9 +1504,8 @@ bool RenderFrame::renderSkeletalPreview(SkeletalPreviewId id, const glm::mat4& v
     // Taken before the draw: a render that throws or bails must not leave last
     // frame's geometry to be drawn again on top of the next one.
     const auto batches = std::exchange(preview->pending, {});
-    renderSurface(preview->registry, viewProjection, preview->surface,
+    return renderSurface(preview->registry, viewProjection, preview->surface,
                   preview->surface.width, preview->surface.height, batches);
-    return true;
 }
 
 i32 RenderFrame::pollSkeletalPreview(SkeletalPreviewId id) {

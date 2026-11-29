@@ -5,12 +5,41 @@ import { drawPreview, renderMeshPreview, renderMeshSetPreview, type PreviewCore 
 import { aimPreviewWorld, framePreview, renderPreviewWorld } from '../src/app/previewApp';
 import type { App } from '../src/app/app';
 import { Material, initMaterialAPI, shutdownMaterialAPI } from '../src/render/material';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 afterEach(() => { shutdownMaterialAPI(); vi.unstubAllGlobals(); });
 const core = () => ({ HEAPU8: new Uint8Array(8), renderer_pollPreviewReadback: () => 1,
     renderer_getPreviewSize: () => 4, renderer_getPreviewWidth: () => 1,
     renderer_getPreviewHeight: () => 1, renderer_getPreviewPtr: () => 4 } as unknown as PreviewCore);
 const imageData = () => vi.stubGlobal('ImageData', class {
     constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+});
+
+it.skipIf(!HAS_WASM)('reports a rejected preview submission at the core boundary', async () => {
+    const module = await loadWasmModule();
+    expect(module.renderer_renderMeshPreview(1, 1, 1)).toBe(false);
+    expect(module.renderer_renderMaterialPreview(1, 1, 1, 0, 0)).toBe(false);
+});
+
+it('skips a previous frame when asset or scene submission is rejected', async () => {
+    imageData();
+    const m = {
+        ...core(), HEAPU8: new Uint8Array(256),
+        renderer_pollPreviewReadback: vi.fn(() => 1),
+        renderer_renderMaterialPreview: vi.fn(() => false),
+        renderer_renderMeshPreview: vi.fn(() => false),
+        renderer_renderMeshSetPreview: vi.fn(() => false),
+        renderer_renderRegistryPreview: vi.fn(() => false),
+        _malloc: vi.fn(() => 32), _free: vi.fn(),
+    };
+    const app = { wasmModule: m, world: { getCppRegistry: () => ({}) } } as unknown as App;
+    const framing = { world: new Float32Array(16), screen: null };
+    expect(await renderMeshPreview(m, 1, 1, 1)).toBeNull();
+    expect(await renderMeshSetPreview(m, [{ mesh: 1, material: 0 }], 1, 1)).toBeNull();
+    expect(await renderPreviewWorld(app, framing, 1, 1)).toBeNull();
+    expect(m.renderer_pollPreviewReadback).not.toHaveBeenCalled();
+    m.renderer_renderMeshPreview.mockReturnValueOnce(true);
+    expect((await renderMeshPreview(m, 1, 1, 1))?.width).toBe(1);
+    expect(m.renderer_pollPreviewReadback).toHaveBeenCalledOnce();
 });
 
 it('rejects invalid preview dimensions before touching the scene or the shared renderer', async () => {

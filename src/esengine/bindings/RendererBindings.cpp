@@ -2426,8 +2426,8 @@ void renderer_setPreviewOrbit(f32 yawDegrees, f32 pitchDegrees) {
     g_previewPitch = std::isfinite(pitchDegrees) ? pitchDegrees : 21.10f;
 }
 
-void renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u32 textureId) {
-    if (!g_renderFrame || w <= 0 || h <= 0) return;
+bool renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u32 textureId) {
+    if (!g_renderFrame || w <= 0 || h <= 0) return false;
     const WaitForPrograms wait;
 
     ecs::Registry reg;
@@ -2470,8 +2470,7 @@ void renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u3
         }
         half *= 1.08f;
         const glm::mat4 proj = math::ortho(-half, half, -half, half, 0.01f, radius * 8.0f);
-        g_renderFrame->renderToTarget(reg, proj * view, static_cast<u32>(w), static_cast<u32>(h));
-        return;
+        return g_renderFrame->renderToTarget(reg, proj * view, static_cast<u32>(w), static_cast<u32>(h));
     }
 
     // Otherwise a 2×2 quad filling the ortho [-1,1] with the material — a sprite, so a sprite shader
@@ -2489,7 +2488,7 @@ void renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u3
     }
 
     const glm::mat4 vp = math::ortho(-1.0f, 1.0f, -1.0f, 1.0f, -1.0f, 1.0f);
-    g_renderFrame->renderToTarget(reg, vp, static_cast<u32>(w), static_cast<u32>(h));
+    return g_renderFrame->renderToTarget(reg, vp, static_cast<u32>(w), static_cast<u32>(h));
 }
 
 /**
@@ -2498,12 +2497,12 @@ void renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u3
  * path) — so a thumbnail shows what the viewport would. The eye stands off-axis
  * because a model seen head-on is a silhouette.
  */
-void renderer_renderMeshPreview(u32 meshId, i32 w, i32 h) {
-    if (!g_renderFrame || w <= 0 || h <= 0) return;
+bool renderer_renderMeshPreview(u32 meshId, i32 w, i32 h) {
+    if (!g_renderFrame || w <= 0 || h <= 0) return false;
     const WaitForPrograms wait;
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     const Mesh* res = rm ? rm->getMesh(resource::MeshHandle{meshId}) : nullptr;
-    if (!res) return;
+    if (!res) return false;
 
     ecs::Registry reg;
     auto entity = reg.create();
@@ -2545,7 +2544,7 @@ void renderer_renderMeshPreview(u32 meshId, i32 w, i32 h) {
     }
     half *= 1.08f;
     const glm::mat4 proj = math::ortho(-half, half, -half, half, 0.01f, radius * 8.0f);
-    g_renderFrame->renderToTarget(reg, proj * view, static_cast<u32>(w), static_cast<u32>(h));
+    return g_renderFrame->renderToTarget(reg, proj * view, static_cast<u32>(w), static_cast<u32>(h));
 }
 
 /**
@@ -2553,12 +2552,12 @@ void renderer_renderMeshPreview(u32 meshId, i32 w, i32 h) {
  * per mesh) seen whole, framed to all of them together, through the same throwaway scene and collect path as the others.
  * @p meshesPtr and @p materialsPtr are @p count u32s each; a pair whose mesh is not loaded is left out.
  */
-void renderer_renderMeshSetPreview(uintptr_t meshesPtr, uintptr_t materialsPtr, i32 count, i32 w, i32 h) {
-    if (!g_renderFrame || w <= 0 || h <= 0 || count <= 0) return;
+bool renderer_renderMeshSetPreview(uintptr_t meshesPtr, uintptr_t materialsPtr, i32 count, i32 w, i32 h) {
+    if (!g_renderFrame || w <= 0 || h <= 0 || count <= 0) return false;
     auto* meshes = boundarySpan<u32>(meshesPtr, static_cast<u64>(count), "renderer_renderMeshSetPreview.meshes");
     auto* mats = boundarySpan<u32>(materialsPtr, static_cast<u64>(count), "renderer_renderMeshSetPreview.materials");
     auto* rm = ctx().tryGet<resource::ResourceManager>();
-    if (!meshes || !mats || !rm) return;
+    if (!meshes || !mats || !rm) return false;
     const WaitForPrograms wait;
 
     ecs::Registry reg;
@@ -2578,7 +2577,7 @@ void renderer_renderMeshSetPreview(uintptr_t meshesPtr, uintptr_t materialsPtr, 
         hi = glm::max(hi, res->localMax);
         any = true;
     }
-    if (!any) return;
+    if (!any) return false;
     auto light = reg.create();
     reg.emplace<ecs::Transform>(light).position = glm::vec3(0.0f, 0.0f, 1.0f);
     reg.emplace<ecs::Light>(light).type = static_cast<i32>(ecs::LightType::Directional);
@@ -2603,17 +2602,18 @@ void renderer_renderMeshSetPreview(uintptr_t meshesPtr, uintptr_t materialsPtr, 
     const f32 aspect = static_cast<f32>(w) / static_cast<f32>(h);
     const f32 hx = aspect >= 1.0f ? half * aspect : half, hy = aspect >= 1.0f ? half : half / aspect;
     const glm::mat4 proj = math::ortho(-hx, hx, -hy, hy, 0.01f, radius * 8.0f);
-    g_renderFrame->renderToTarget(reg, proj * view, static_cast<u32>(w), static_cast<u32>(h));
+    return g_renderFrame->renderToTarget(reg, proj * view, static_cast<u32>(w), static_cast<u32>(h));
 }
 
-void renderer_renderRegistryPreview(ecs::Registry& registry, uintptr_t worldViewProjectionPtr,
+bool renderer_renderRegistryPreview(ecs::Registry& registry, uintptr_t worldViewProjectionPtr,
                                     uintptr_t screenProjectionPtr, i32 studio, i32 w, i32 h) {
-    if (!g_renderFrame || w <= 0 || h <= 0) return;
+    if (!g_renderFrame || w <= 0 || h <= 0) return false;
     const auto* world = boundarySpan<f32>(worldViewProjectionPtr, 16, "renderer_renderRegistryPreview.worldViewProjection");
-    if (!world) return;
+    if (!world) return false;
     const f32* screen = screenProjectionPtr != 0
         ? boundarySpan<f32>(screenProjectionPtr, 16, "renderer_renderRegistryPreview.screenProjection")
         : nullptr;
+    if (screenProjectionPtr != 0 && !screen) return false;
     const WaitForPrograms wait;
     ensureTransformsUpdated(registry);
     const auto* ui = ctx().tryGet<ecs::UISystem>();
@@ -2623,7 +2623,7 @@ void renderer_renderRegistryPreview(ecs::Registry& registry, uintptr_t worldView
     // asset must not change because someone dimmed the key light in the view.
     RenderFrame::ViewLighting lighting;
     lighting.studio = studio != 0;
-    g_renderFrame->renderRegistryToTarget(registry, ui ? ui->renderData(registry) : nullptr, worldVP,
+    return g_renderFrame->renderRegistryToTarget(registry, ui ? ui->renderData(registry) : nullptr, worldVP,
                                           screen ? &screenVP : nullptr, lighting,
                                           static_cast<u32>(w), static_cast<u32>(h));
 }
