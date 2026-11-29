@@ -298,6 +298,24 @@ describe('cooking a world that instances a prefab', () => {
         await expect(readFile(path.join(root, 'world/main.world.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
+    it('recognizes a prefab child declaration during target checks and refuses to cook it', async () => {
+        const root = await projectWith([1500, 0, 500], null);
+        const scenePath = 'assets/scenes/main.esscene';
+        const sceneFile = path.join(root, scenePath);
+        const scene = JSON.parse(await readFile(sceneFile, 'utf8'));
+        scene.entities.shift();
+        scene.entities[0].added = [{ prefabEntityId: 'settings', name: 'Settings', parentId: null, visible: true,
+            components: [{ type: 'StreamedWorld', data: { cellSize: SIZE } }] }];
+        const staged = JSON.stringify(scene);
+        await writeFile(sceneFile, staged);
+        const scenes = [{ name: 'main', path: scenePath }];
+
+        expect(await streamedScenes(root, scenes)).toEqual(['main']);
+        await expect(cookWorlds(root, root, scenes)).rejects.toThrow(/StreamedWorld.*must target its prefab root.*"settings"/);
+        expect(await readFile(sceneFile, 'utf8')).toBe(staged);
+        await expect(readFile(path.join(root, 'world/main.world.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
     it('rejects persistence on an added prefab member before writing world files', async () => {
         const root = await projectWith([1500, 0, 500], null);
         const scenePath = 'assets/scenes/main.esscene';

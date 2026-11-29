@@ -224,7 +224,9 @@ async function resolveRoots(
         if (placement) placements?.set(ref, placement);
     }), RuntimeConfig.preloadConcurrency);
     const lookup = (ref: string) => roots.get(ref) ?? null;
-    if (includeBounds && roots.size && streamedWorldDeclaration(scene, lookup)) {
+    // Target checks can stop at an already known declaration. Otherwise only
+    // the prefab sources can tell us whether a mounted subtree declares one.
+    if (roots.size && (includeBounds || !streamedWorldDeclaration(scene, lookup))) {
         await runWithConcurrency(Array.from(roots, ([ref, root]) => async () => {
             if (root) roots.set(ref, await preparePrefabProjection(root, () => readSource(ref)));
         }), RuntimeConfig.preloadConcurrency);

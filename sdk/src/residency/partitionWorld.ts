@@ -110,7 +110,7 @@ function canonicalRootOverride(override: PrefabOverride, asset?: PrefabRoot | nu
     return asset?.rootAliases?.has(override.prefabEntityId) ? { ...override, prefabEntityId: asset.rootId } : override;
 }
 
-function declarationsOn(entry: SceneEntry, asset?: PrefabRoot | null): WorldDeclaration[] | undefined {
+function declarationsOn(entry: SceneEntry, asset?: PrefabRoot | null, cache?: ProjectionCache): WorldDeclaration[] | undefined {
     let declarations: WorldDeclaration[] | undefined;
     if (!isPrefabEntry(entry)) {
         for (const component of entry.components ?? []) {
@@ -119,12 +119,19 @@ function declarationsOn(entry: SceneEntry, asset?: PrefabRoot | null): WorldDecl
         return declarations;
     }
 
-    // A scene can declare streaming on the instance itself. Replay only its
-    // authored StreamedWorld edits, in the same order as prefab expansion.
+    let children: PrefabProjection | undefined;
+    const source = asset && prefabProjections.get(asset);
+    if (source?.mayDeclare(entry)) {
+        try { children = prefabProjection(entry, source, cache); }
+        catch { /* Bounds validation reports unreadable instance projections when required. */ }
+    }
+    // Replay root edits without needing geometry. When available, the projected children
+    // already include their effective overrides, removals and scene-added members.
     let byTarget: Map<string, PrefabOverride[]> | undefined;
     for (const edit of entry.overrides ?? []) {
         if (overriddenComponentType(edit) !== 'StreamedWorld') continue;
         const override = canonicalRootOverride(edit, asset);
+        if (children && override.prefabEntityId !== asset?.rootId) continue;
         byTarget ??= new Map();
         const target = byTarget.get(override.prefabEntityId);
         if (target) target.push(override);
@@ -142,14 +149,21 @@ function declarationsOn(entry: SceneEntry, asset?: PrefabRoot | null): WorldDecl
         const component = target.components[0];
         if (component) (declarations ??= []).push({ entry, data: component.data ?? {}, prefabEntityId });
     }
+    for (const { address, data } of children?.worldDeclarations ?? []) {
+        (declarations ??= []).push({ entry, data, prefabEntityId: address });
+    }
     return declarations;
 }
 
 /** Effective declaration from a scene entry or a resolved prefab root. */
 export function streamedWorldDeclaration(scene: SceneData, resolvePrefab?: PartitionOptions['resolvePrefab']): WorldDeclaration | undefined {
+    return firstWorldDeclaration(scene, resolvePrefab);
+}
+
+function firstWorldDeclaration(scene: SceneData, resolvePrefab?: PartitionOptions['resolvePrefab'], cache?: ProjectionCache): WorldDeclaration | undefined {
     for (const entry of scene.entities ?? []) {
         const asset = isPrefabEntry(entry) ? resolvePrefab?.(entry.prefab) : undefined;
-        const declaration = declarationsOn(entry, asset)?.[0];
+        const declaration = declarationsOn(entry, asset, cache)?.[0];
         if (declaration) return declaration;
     }
     return undefined;
@@ -276,9 +290,31 @@ interface IndexedEntry {
 interface PrefabProjection {
     children: IndexedEntry[] | undefined;
     persistentMembers: Array<{ address: string; name: string }> | undefined;
+    worldDeclarations: Array<{ address: string; data: Record<string, unknown> }> | undefined;
 }
 
-const prefabProjections = new WeakMap<PrefabRoot, (instance: PrefabInstanceEntry) => PrefabProjection | undefined>();
+interface PrefabProjectionSource {
+    read(instance: PrefabInstanceEntry): PrefabProjection | undefined;
+    mayDeclare(instance: PrefabInstanceEntry): boolean;
+}
+
+const prefabProjections = new WeakMap<PrefabRoot, PrefabProjectionSource>();
+type ProjectionCache = Map<PrefabInstanceEntry, PrefabProjection | undefined>;
+
+function prefabProjection(instance: PrefabInstanceEntry, source: PrefabProjectionSource, cache?: ProjectionCache): PrefabProjection | undefined {
+    if (cache?.has(instance)) return cache.get(instance);
+    const result = source.read(instance);
+    cache?.set(instance, result);
+    return result;
+}
+
+const declaresWorld = (component: SceneComponentData): boolean => component.type === 'StreamedWorld';
+const editsWorld = (override: PrefabOverride): boolean => overriddenComponentType(override) === 'StreamedWorld';
+
+function sourceMayDeclare(prefab: PrefabSource['prefab']): boolean {
+    return !!prefab.overrides?.some(editsWorld) || prefab.entities.some(entity =>
+        entity.components?.some(declaresWorld) || entity.nestedPrefab?.overrides?.some(editsWorld));
+}
 
 /** Keep the subtree source with the resolved root without exposing it on the placement object. */
 export async function preparePrefabProjection(root: PrefabRoot, load: () => Promise<PrefabSource>): Promise<PrefabRoot> {
@@ -288,13 +324,14 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
     catch (error) {
         // The root placement is still known. Keep the failure local to this scene so the next cut can retry the source.
         const unavailable = { ...root };
-        prefabProjections.set(unavailable, () => { throw error; });
+        prefabProjections.set(unavailable, { mayDeclare: () => false, read() { throw error; } });
         return unavailable;
     }
     const { prefab, dependencies } = source;
     const loadDependency = (ref: string) => dependencies.get(ref) ?? null;
+    const inheritedDeclaration = sourceMayDeclare(prefab) || [...dependencies.values()].some(sourceMayDeclare);
     let baseline: PrefabProjection | undefined;
-    prefabProjections.set(root, instance => {
+    const read = (instance: PrefabInstanceEntry): PrefabProjection | undefined => {
         const edited = !!(instance.overrides?.length || instance.added?.length || instance.removed?.length);
         if (!edited && baseline) return baseline;
         if (!prefab.basePrefab && prefab.entities.length === 1 && !prefab.entities[0]?.nestedPrefab && !instance.added?.length) {
@@ -306,6 +343,7 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
         }, () => nextId++, loadDependency);
         const nodes = new Map<number, IndexedEntry>();
         let persistentMembers: PrefabProjection['persistentMembers'];
+        let worldDeclarations: PrefabProjection['worldDeclarations'];
         for (const item of entities) {
             const components = upgradedComponentRecords(item.components);
             const entry = components === item.components ? item : { ...item, components };
@@ -313,15 +351,20 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
             if (item.id !== rootId && item.parent != null && components.some(component => component.type === 'WorldPersistent')) {
                 (persistentMembers ??= []).push({ address: item.prefabEntityId, name: item.name });
             }
+            if (item.id !== rootId) for (const component of components) {
+                if (declaresWorld(component)) (worldDeclarations ??= []).push({ address: item.prefabEntityId, data: component.data ?? {} });
+            }
         }
         for (const node of nodes.values()) {
             const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
             if (parent) (parent.children ??= []).push(node);
         }
-        const projection = { children: nodes.get(rootId)?.children, persistentMembers };
+        const projection = { children: nodes.get(rootId)?.children, persistentMembers, worldDeclarations };
         if (!edited) baseline = projection;
         return projection;
-    });
+    };
+    prefabProjections.set(root, { read, mayDeclare: instance => inheritedDeclaration || !!instance.overrides?.some(editsWorld)
+        || !!instance.added?.some(member => member.components?.some(declaresWorld)) });
     return root;
 }
 
@@ -329,12 +372,13 @@ function nonRootPersistence(entity: string): string {
     return `${entity} carries WorldPersistent but is not top-level — a subtree is the residency atom, so persistence is its root's answer`;
 }
 
-function inspectPrefabChildren(entry: SceneEntry, options: PartitionOptions, errors: string[], includeBounds: boolean): IndexedEntry[] | undefined {
+function inspectPrefabChildren(entry: SceneEntry, options: PartitionOptions, errors: string[], includeBounds: boolean, cache: ProjectionCache): IndexedEntry[] | undefined {
     if (!isPrefabEntry(entry)) return undefined;
     const root = options.resolvePrefab?.(entry.prefab);
-    if (!root) return undefined;
+    const source = root && prefabProjections.get(root);
+    if (!source) return undefined;
     try {
-        const projection = prefabProjections.get(root)?.(entry);
+        const projection = prefabProjection(entry, source, cache);
         for (const member of projection?.persistentMembers ?? []) {
             errors.push(nonRootPersistence(`entity ${entry.id} ("${nameOf(entry)}") prefab member "${member.address}" ("${member.name}")`));
         }
@@ -354,7 +398,8 @@ export function partitionWorld(
     scene: SceneData, sceneName: string, options: PartitionOptions,
 ): WorldPartition | null {
     const entries = (scene.entities ?? []) as unknown as SceneEntry[];
-    const found = streamedWorldDeclaration(scene, options.resolvePrefab);
+    const projections: ProjectionCache = new Map();
+    const found = firstWorldDeclaration(scene, options.resolvePrefab, projections);
     if (!found) return null;
     const { entry: declared, data: declaration, prefabEntityId } = found;
     const cellSize = typeof declaration?.cellSize === 'number' ? declaration.cellSize : 0;
@@ -369,7 +414,7 @@ export function partitionWorld(
     const errors: string[] = [];
     const warnings: string[] = [];
     const byId = new Map<number, IndexedEntry>();
-    let otherDeclaration: SceneEntry | undefined;
+    let otherDeclaration: WorldDeclaration | undefined;
     for (const source of entries) {
         if (byId.has(source.id)) {
             return { cellSize, plane, persistent: scene, cells: [], persistentRefs: [], warnings,
@@ -383,14 +428,13 @@ export function partitionWorld(
         byId.set(entry.id, { entry, parentId: null, children: undefined, bucket: undefined });
         if (!otherDeclaration) {
             const asset = isPrefabEntry(source) ? options.resolvePrefab?.(source.prefab) : undefined;
-            if (declarationsOn(source, asset)?.[source === declared ? 1 : 0]) otherDeclaration = source;
+            otherDeclaration = declarationsOn(source, asset, projections)?.[source === declared ? 1 : 0];
         }
     }
     if (otherDeclaration) {
-        const first = `entity ${declared.id} ("${nameOf(declared)}")`;
-        const locations = otherDeclaration !== declared
-            ? `${first} and entity ${otherDeclaration.id} ("${nameOf(otherDeclaration)}")`
-            : first;
+        const location = ({ entry, prefabEntityId }: WorldDeclaration) => `entity ${entry.id} ("${nameOf(entry)}")`
+            + (prefabEntityId !== undefined ? ` prefab member "${prefabEntityId}"` : '');
+        const locations = `${location(found)} and ${location(otherDeclaration)}`;
         return { cellSize, plane, persistent: scene, cells: [], persistentRefs: [], warnings,
             errors: [`Scene "${sceneName}" can have only one StreamedWorld declaration; found multiple on ${locations}`] };
     }
@@ -456,7 +500,7 @@ export function partitionWorld(
                 bucket.minZ = Math.min(bucket.minZ, second);
                 bucket.maxZ = Math.max(bucket.maxZ, second);
             }
-            const prefabChildren = inspectPrefabChildren(node.entry, options, errors, bucket !== null);
+            const prefabChildren = inspectPrefabChildren(node.entry, options, errors, bucket !== null, projections);
             const children = node.children && prefabChildren ? [...node.children, ...prefabChildren] : node.children ?? prefabChildren;
             if (!children) continue;
             // A folder passes its parent's matrix on. Only a node with children needs its own matrix.

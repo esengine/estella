@@ -11,7 +11,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { partitionWorld, type PartitionOptions } from '../src/residency/partitionWorld';
-import { cutWorld, resolvePrefabRoots } from '../src/residency/cutWorld';
+import { createStreamedWorldDetector, cutWorld, resolvePrefabRoots } from '../src/residency/cutWorld';
 import { farProxySettings } from '../src/residency/farProxy';
 import { RuntimeConfig } from '../src/defaults';
 import { StreamPlane } from '../src/residency/components';
@@ -96,6 +96,36 @@ it('overlaps prefab reads within the asset preload limit', async () => {
 });
 
 describe('partitionWorld', () => {
+    it('recognizes a world declaration on an inherited or added prefab child and rejects it', async () => {
+        const outer = migratePrefabData({ rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', ...entity(1, 'Root', [0, 0, 0]), children: ['mount'] },
+            { prefabEntityId: 'mount', ...entity(2, 'Mount', null), parent: 'root',
+                nestedPrefab: { prefabPath: 'inner', overrides: [] } },
+        ] }).data;
+        const inner = migratePrefabData({ rootEntityId: 'settings', entities: [
+            { prefabEntityId: 'settings', ...entity(1, 'Settings', null, { components: [declaration] }) },
+        ] }).data;
+        const read = async (ref: string) => ref === 'outer' ? outer : ref === 'inner' ? inner : null;
+        const test = async (document: SceneData, address: string) => {
+            const expanded = cutWorld(await expandScenePrefabs(document, read), 'main', options)!;
+            expect(expanded.errors).toHaveLength(1);
+            expect(await createStreamedWorldDetector(read)(document)).toBe(true);
+            const resolvePrefab = await resolvePrefabRoots(document, read);
+            const compact = cutWorld(document, 'main', { ...options, resolvePrefab });
+            expect(compact?.errors).toHaveLength(1);
+            expect(compact?.errors[0]).toContain(address);
+        };
+        const instance = { id: 1, name: 'Instance', prefab: 'outer', parent: null, added: [], removed: [], overrides: [] };
+        await test(scene(instance), 'mount/settings');
+        const withoutMarker = { ...instance, overrides: [{ type: 'component_removed', componentType: 'StreamedWorld', prefabEntityId: 'mount' }] };
+        const ordinary = scene(withoutMarker);
+        expect(await createStreamedWorldDetector(read)(ordinary)).toBe(false);
+        expect(cutWorld(ordinary, 'main', { ...options, resolvePrefab: await resolvePrefabRoots(ordinary, read) })).toBeNull();
+        await test(scene({ ...withoutMarker, added: [{ prefabEntityId: 'extra', name: 'Extra', parentId: null, visible: true,
+            components: [declaration] }] }), 'extra');
+        await test(scene(entity(0, 'World', null, { components: [declaration] }), instance), 'mount/settings');
+    });
+
     it.each([false, true])('rejects a persistent prefab member after expansion (persistent root: %s)', async persistentRoot => {
         const marker = { type: 'WorldPersistent', data: {} };
         const wrapper = migratePrefabData({ version: '2', rootEntityId: 'slot', entities: [
