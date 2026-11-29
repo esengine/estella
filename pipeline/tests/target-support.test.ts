@@ -52,6 +52,20 @@ describe('collectSubsystems', () => {
   it('ignores non-component `type` fields', () => {
     expect(collectSubsystems({ importer: { type: 'texture' }, asset: { type: 'scene' } }).size).toBe(0);
   });
+
+  it('follows authored prefab edits without counting component-shaped metadata', () => {
+    const variant = {
+      entities: [
+        { nestedPrefab: { overrides: [{ type: 'component_added', componentData: { type: 'RigidBody' } }] } },
+        { added: [{ components: [{ type: 'BoxCollider3D' }] }] },
+      ],
+      overrides: [
+        { type: 'component_replaced', componentData: { type: 'PostProcessVolume', data: { effects: [{ type: 'bloom' }] } } },
+        { type: 'metadata_set', value: { components: [{ type: 'Video' }] } },
+      ],
+    };
+    expect([...collectSubsystems(variant)].sort()).toEqual(['fxBasic', 'physics', 'physics3d', 'postprocess']);
+  });
 });
 
 describe('subsystemGapWarnings', () => {

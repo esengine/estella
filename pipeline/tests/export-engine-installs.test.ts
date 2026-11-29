@@ -111,6 +111,20 @@ describe('packaging effects authored on prefab instances', () => {
 });
 
 describe('a web package built on a lean entry', () => {
+    it('stays lean when custom component data contains a built-in component name', async () => {
+        const f = setup([]);
+        try {
+            writeFileSync(path.join(f.root, 'scenes/main.esscene'), JSON.stringify({
+                version: 4, name: 'Main', entities: [{ id: 1, components: [
+                    { type: 'Dialogue', data: { clip: { type: 'Video', value: 'intro' } } },
+                ] }],
+            }));
+            const res = await run(f);
+            expect(res.errors).toEqual([]);
+            expect(readFileSync(path.join(f.out, 'index.html'), 'utf8')).toContain('"esengine":"./sdk/index.lean.js"');
+        } finally { rmSync(f.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+    });
+
     it('plans modules from the staged scene when the source changes during export', async () => {
         const f = setup(['Tilemap']);
         try {

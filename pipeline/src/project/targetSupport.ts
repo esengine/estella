@@ -24,6 +24,8 @@
  * build dialog both read it.
  */
 import { NATIVE_PLATFORMS, type ExportPlatform } from './platforms';
+import { someAuthoredComponent } from '../../../sdk/src/scene/authoredComponents';
+import { canonicalComponentType } from '../../../sdk/src/scene/legacyComponents';
 
 /** An engine subsystem a build target may lack. */
 export type Subsystem =
@@ -233,7 +235,7 @@ const COMPONENT_SUBSYSTEM: ReadonlyMap<string, Subsystem> = new Map(
  * project has refused — the same table the export refuses a build by.
  */
 export function moduleOfComponent(name: string): string | null {
-    const subsystem = COMPONENT_SUBSYSTEM.get(name);
+    const subsystem = COMPONENT_SUBSYSTEM.get(canonicalComponentType(name));
     if (subsystem === undefined) return null;
     const install = SUBSYSTEM_INSTALL[subsystem];
     return install === 'base' || install === 'whole-entry' ? null : install;
@@ -252,35 +254,23 @@ export function recordSubsystemUsage(usage: Map<Subsystem, string[]>, path: stri
     }
 }
 
-/**
- * Collect the subsystems a scene / prefab document puts in use. Pure, and shape-
- * agnostic: it walks for the serialized `type` vocabulary, so nested entities,
- * prefab bodies and overrides are all seen without knowing the document layout.
- */
+/** Collect SDK subsystems used by scene or prefab components, overrides and material shaders. */
 export function collectSubsystems(doc: unknown, into: Set<Subsystem> = new Set()): Set<Subsystem> {
-    if (Array.isArray(doc)) {
-        for (const item of doc) collectSubsystems(item, into);
-        return into;
-    }
     if (doc === null || typeof doc !== 'object') return into;
-    const rec = doc as Record<string, unknown>;
-    if (typeof rec.type === 'string') {
-        const subsystem = COMPONENT_SUBSYSTEM.get(rec.type);
-        if (subsystem) into.add(subsystem);
-        // A material names the built-in shader it is made from.
-        if (rec.type === 'material' && typeof rec.shader === 'string') {
-            const shaderSubsystem = SHADER_SUBSYSTEM[rec.shader];
-            if (shaderSubsystem) into.add(shaderSubsystem);
-        }
-        if (rec.type === 'PostProcessVolume') {
-            collectEffectGroups((rec.data as { effects?: unknown } | null)?.effects, into);
-        } else if (rec.type === 'property' && rec.componentType === 'PostProcessVolume' && rec.propertyName === 'effects') {
-            // Prefab instances can supply the effect list at any nesting level.
-            into.add('postprocess');
-            collectEffectGroups(rec.value, into);
-        }
+    const { type, shader } = doc as Record<string, unknown>;
+    if (type === 'material' && typeof shader === 'string' && Object.hasOwn(SHADER_SUBSYSTEM, shader)) {
+        into.add(SHADER_SUBSYSTEM[shader]);
     }
-    for (const value of Object.values(rec)) collectSubsystems(value, into);
+    someAuthoredComponent(doc, component => {
+        const subsystem = COMPONENT_SUBSYSTEM.get(canonicalComponentType(component.type));
+        if (subsystem) into.add(subsystem);
+        if (component.type === 'PostProcessVolume') collectEffectGroups(component.data?.effects, into);
+    }, (componentType, propertyName, value) => {
+        if (componentType === 'PostProcessVolume' && propertyName === 'effects') {
+            into.add('postprocess');
+            collectEffectGroups(value, into);
+        }
+    });
     return into;
 }
 
