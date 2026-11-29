@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, beforeAll } from 'vitest';
 import { setEntityVisible, isEntityVisible, hasVisibility, setEntityActive, isEntityActive } from '../src/ecs/entityUtils';
-import { ensureBuiltinComponentsRegistered, defineComponent, unregisterComponent } from '../src/ecs/component';
+import { Disabled, ensureBuiltinComponentsRegistered, defineComponent, unregisterComponent } from '../src/ecs/component';
+import { World } from '../src/ecs/world';
 import { UIDisplay } from '../src/ui/core/ui-node';
 
 describe('Entity visibility helpers', () => {
@@ -187,18 +188,16 @@ describe('Entity visibility helpers', () => {
 
     describe('setEntityActive / isEntityActive', () => {
         it('should deactivate entity', () => {
-            const world = mockWorld();
-
-            setEntityActive(world, 1 as any, false);
-            expect(isEntityActive(world, 1 as any)).toBe(false);
+            const world = new World(), entity = world.spawn();
+            setEntityActive(world, entity, false);
+            expect(isEntityActive(world, entity)).toBe(false);
         });
 
         it('should activate entity', () => {
-            const world = mockWorld();
-            world._components.set('Disabled', {});
-
-            setEntityActive(world, 1 as any, true);
-            expect(isEntityActive(world, 1 as any)).toBe(true);
+            const world = new World(), entity = world.spawn();
+            world.insert(entity, Disabled, {});
+            setEntityActive(world, entity, true);
+            expect(isEntityActive(world, entity)).toBe(true);
         });
     });
 });

@@ -15,6 +15,26 @@ describe.skipIf(!HAS_WASM)('snapshot visibility with borrowed core values', () =
     let module: ESEngineModule;
     beforeAll(async () => { ensureBuiltinComponentsRegistered(); module = await loadWasmModule(); });
 
+    it('reports temporary effective inactivity without publishing authored Disabled', () => {
+        const registry = new module.Registry(), world = new World();
+        world.connectCpp(registry, module);
+        const app = { world, hasResource: () => false } as unknown as App;
+        try {
+            const parent = world.spawn('Parent'), child = world.spawn('Child'), visible = world.spawn('Visible');
+            world.setParent(child, parent);
+            const owner = Symbol();
+            world.setEntityActivityHeld(parent, owner, true);
+            const snapshot = worldSnapshot(app, child, true);
+            expect(snapshot.tree!.entities.filter(row => row.inactive).map(row => row.id)).toEqual([parent, child]);
+            expect(snapshot.selected).toMatchObject({ id: child, inactive: true });
+            expect(worldSnapshot(app, child, false).selected?.inactive).toBe(true);
+            expect(worldSnapshot(app, visible, false).selected?.inactive).toBeUndefined();
+            expect(snapshot.tree!.entities.some(row => row.components.some(c => c.type === 'Disabled'))).toBe(false);
+            world.setEntityActivityHeld(parent, owner, false);
+            expect(worldSnapshot(app, child, false).selected?.inactive).toBeUndefined();
+        } finally { world.disconnectCpp(); registry.delete(); }
+    });
+
     it.each([['Sprite', Sprite, 'texture', 'png'], ['MeshRenderer', MeshRenderer, 'mesh', 'esmesh']] as const)(
         'preserves the current unresolved %s asset in inspection and scene saves', async (type, component, field, extension) => {
             const registry = new module.Registry(), world = new World();

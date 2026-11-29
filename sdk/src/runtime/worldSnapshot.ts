@@ -35,6 +35,8 @@ export interface SnapshotEntity {
     /** Whether it has something to hide, and whether it is hidden. */
     hideable?: boolean;
     hidden?: boolean;
+    /** Effective activity from the running world, including scene holds. */
+    inactive?: true;
     /** The id of the document entity it was loaded from, for the entry scene's. */
     src?: number;
 }
@@ -151,6 +153,7 @@ export function worldSnapshot(
     const nameOf = (e: number): string =>
         (nameDef ? (world.tryGet(e as never, nameDef) as { value?: string } | null)?.value : undefined) ?? `Entity_${e}`;
     const visibilityIndex = entityVisibilityIndex();
+    const inactive = world.inactiveEntityLookup();
     const visibilityReaders = new Map<AnyComponentDef, (entity: number) => unknown>();
     const visibilityOf = (e: number, types: string[], components?: readonly SnapshotComponent[]): Pick<SnapshotEntity, 'hideable' | 'hidden'> => {
         const source = entityVisibilitySource(types, visibilityIndex);
@@ -178,10 +181,12 @@ export function worldSnapshot(
     };
     const shape = (id: number, components: SnapshotComponent[], visibility: Pick<SnapshotEntity, 'hideable' | 'hidden'>): SnapshotEntity => {
         const src = srcOf(id);
-        return {
+        const row: SnapshotEntity = {
             id, name: nameOf(id), parent: parentOf.get(id) ?? null, children: childrenOf.get(id) ?? [],
             components, ...visibility, ...(src === undefined ? {} : { src }),
         };
+        if (inactive?.has(id as Entity)) row.inactive = true;
+        return row;
     };
 
     let selectedIndex = -1;

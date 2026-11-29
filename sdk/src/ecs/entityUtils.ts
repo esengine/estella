@@ -16,7 +16,7 @@
  */
 import type { Entity } from '../types';
 import type { World } from './world';
-import { Disabled, getComponent, getComponentRegistry, renderableComponents, Transform, type AnyComponentDef, type RenderableComponentDef } from './component';
+import { getComponent, getComponentRegistry, renderableComponents, Transform, type AnyComponentDef, type RenderableComponentDef } from './component';
 import { UINode, UIDisplay } from '../ui/core/ui-node';
 import { setComponentProperty } from './propertyPath';
 
@@ -110,19 +110,12 @@ export function isEntityVisible(world: World, entity: Entity): boolean {
  * un-switch a sword the author had switched off on its own.
  */
 export function setEntityActive(world: World, entity: Entity, active: boolean): void {
-    if (!world.valid(entity)) return;
-    if (active) {
-        if (world.has(entity, Disabled)) world.remove(entity, Disabled);
-    } else if (!world.has(entity, Disabled)) {
-        world.insert(entity, Disabled, {});
-    }
-    world.getCppRegistry()?.setEntityEnabled?.(entity, active);
+    world.setEntitySelfActive(entity, active);
 }
 
-/** Whether this entity ITSELF is switched on. An ancestor's switch takes it out
- *  of every query without changing this — see {@link setEntityActive}. */
+/** Whether this entity's own switch is on. Use World.isEntityActive for effective activity. */
 export function isEntityActive(world: World, entity: Entity): boolean {
-    return world.valid(entity) && (world.getCppRegistry()?.isEntityEnabled?.(entity) ?? !world.has(entity, Disabled));
+    return world.isEntitySelfActive(entity);
 }
 
 /**

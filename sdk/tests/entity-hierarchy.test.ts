@@ -251,9 +251,11 @@ describe.skipIf(!HAS_WASM)('Entity Hierarchy (WASM integration)', () => {
             world.setParent(child, root);
             const retirement = new SceneEntityBatch(world, [root, child]);
             retirement.hideRoots();
-            world.remove(root, Disabled);
+            setEntityActive(world, root, true);
+            setEntityActive(world, child, true);
             world.setParent(child, live);
 
+            expect(isEntityActive(world, child)).toBe(true);
             expect(registry.isEntityActive(child)).toBe(false);
             expect(registry.isEntityActive(root)).toBe(false);
             expect(world.queryEntities([Sprite])).toEqual([]);

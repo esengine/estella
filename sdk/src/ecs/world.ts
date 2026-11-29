@@ -238,7 +238,7 @@ export class World {
     readonly changes_ = new ChangeTracker();
     /** @internal */
     readonly queries_ = new QueryCache();
-    /** @see inactiveEntities_ */
+    /** @see inactiveEntityLookup */
     private inactive_: { set: Set<Entity> } | null = null;
     private inactiveVersion_ = -1;
     private activityHolds_: Map<Entity, symbol | Set<symbol>> | undefined;
@@ -800,7 +800,26 @@ export class World {
     /** Effective activity, including ancestors; unlike valid(), an inactive
      * entity remains available for inspection, cleanup and serialization. */
     isEntityActive(entity: Entity): boolean {
-        return this.valid(entity) && !this.inactiveEntities_()?.has(entity);
+        return this.valid(entity) && !this.inactiveEntityLookup()?.has(entity);
+    }
+
+    /** @internal Read this entity's own switch, independently of scene activity holds. */
+    isEntitySelfActive(entity: Entity): boolean {
+        if (!this.valid(entity)) return false;
+        if (!this.activityHolds_?.has(entity)) {
+            const core = this.builtin_.getCppRegistry();
+            if (core?.isEntityEnabled) return core.isEntityEnabled(entity);
+        }
+        return !this.has(entity, Disabled);
+    }
+
+    /** @internal Update the entity's own switch and its effective activity. */
+    setEntitySelfActive(entity: Entity, active: boolean): void {
+        if (!this.valid(entity)) return;
+        const disabled = this.has(entity, Disabled);
+        if (active && disabled) this.remove(entity, Disabled);
+        else if (!active && !disabled) this.insert(entity, Disabled, {});
+        else this.syncEntityEnabled_(entity);
     }
 
     /** @internal Temporarily hold an entity inactive for one scene operation. */
@@ -820,9 +839,13 @@ export class World {
             } else if (owners !== owner) return;
             this.activityHolds_?.delete(entity);
         }
-        this.builtin_.getCppRegistry()?.setEntityEnabled?.(entity,
-            !held && !this.scripts_.getStorageById(Disabled._id)?.has(entity));
+        this.syncEntityEnabled_(entity);
         this.queries_.markComponentDirty(Disabled._id);
+    }
+
+    private syncEntityEnabled_(entity: Entity): void {
+        this.builtin_.getCppRegistry()?.setEntityEnabled?.(entity,
+            !this.activityHolds_?.has(entity) && !this.scripts_.getStorageById(Disabled._id)?.has(entity));
     }
 
     private clearActivityHolds_(): void {
@@ -1593,9 +1616,7 @@ export class World {
             this.names_.remove(entity);
         }
         this.scripts_.remove(entity, component);
-        if (component._id === Disabled._id && !this.activityHolds_?.has(entity)) {
-            this.builtin_.getCppRegistry()?.setEntityEnabled?.(entity, true);
-        }
+        if (component._id === Disabled._id) this.syncEntityEnabled_(entity);
         this.finishComponentRemoval_(entity, component);
     }
 
@@ -1794,13 +1815,10 @@ export class World {
 
 
     /**
-     * Every entity switched off, ITSELF or by an ancestor.
-     *
-     * Derived, not tagged down the tree: a scene that wrote the tag on each
-     * descendant would lose which of them the author switched off. Recomputed
-     * when the tag or the hierarchy moves; free when nothing is switched off.
+     * @internal Read effective inactivity of known live entities during a
+     * synchronous query or snapshot. Activity follows ancestors and scene holds.
      */
-    private inactiveEntities_(): { has(entity: Entity): boolean } | null {
+    inactiveEntityLookup(): { has(entity: Entity): boolean } | null {
         const core = this.builtin_.getCppRegistry();
         if (core?.isEntityActive && core.hasInactiveEntities) {
             return core.hasInactiveEntities() ? { has: e => !core.isEntityActive!(e) } : null;
@@ -1930,7 +1948,7 @@ export class World {
         return this.queries_.getOrCompute(cacheKey, depIds, () => {
             const population = !components.length && !withFilters.length;
             if (population) this.tracksPopulation_ = true;
-            const off = includeInactive || namesDisabled ? null : this.inactiveEntities_();
+            const off = includeInactive || namesDisabled ? null : this.inactiveEntityLookup();
 
             const reqScript: Map<Entity, unknown>[] = [];
             const reqBuiltin: BuiltinMethods[] = [];
