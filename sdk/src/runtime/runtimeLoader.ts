@@ -46,7 +46,7 @@ import { waitForShaderCompiles } from '../render/shaderWarmup';
 import type { RenderReadiness } from '../render/renderReadiness';
 import { WorldStreaming } from '../residency/WorldStreamer';
 import { persistentEntityRows } from '../residency/identity';
-import { recordWorldMemoryComponents, WorldMemoryRes } from '../residency/worldMemory';
+import { captureWorldMemoryComponents, WorldMemoryRes } from '../residency/worldMemory';
 import type { WorldManifest } from '../residency/cells';
 import { assertWorldManifest } from '../residency/manifest';
 import type { CutWorld } from '../residency/cutWorld';
@@ -731,25 +731,23 @@ async function publishPreparedScene(
     };
     let staged: StagedSpawn | null = null;
     let entityMap: Map<number, Entity>;
+    const captureMemory = captureWorldMemoryComponents(app, sceneName);
     if (spread) {
         const spawning: StagedSpawn = { entities: new Map(), hidden: [] };
-        const job = spawnAndLoadEntitiesJob(app.world, sceneData, externalEntities, onPhase, true, spawning, undefined, attempt);
+        const job = spawnAndLoadEntitiesJob(app.world, sceneData, externalEntities, onPhase, true, spawning, undefined, attempt, captureMemory);
         try { staged = await spread(job); }
         finally { job.return(spawning); }
         entityMap = staged.entities;
     } else {
         entityMap = await timed('spawn', () =>
-            spawnAndLoadEntities(app.world, sceneData, externalEntities, onPhase, undefined, attempt));
+            spawnAndLoadEntities(app.world, sceneData, externalEntities, onPhase, undefined, attempt, captureMemory));
     }
     assertCurrent();
     app.getResource(AssetsResource).trackSceneAssetReferences(sceneData, entityMap, app.world);
     registerDeferredInstances(app.world, sceneData.deferredInstances, entityMap);
     // Which document row each entity came from, when someone is keeping track
     // (an editor inspecting its own running game). No-op otherwise.
-    mark('origins', () => {
-        recordSceneDocumentOrigins(app, entityMap, sceneName);
-        recordWorldMemoryComponents(app, sceneName, entityMap.values());
-    });
+    mark('origins', () => recordSceneDocumentOrigins(app, entityMap, sceneName));
 
     const cppRegistry = app.world.getCppRegistry();
     // Fold the loaded transforms into world matrices once, before the first frame.

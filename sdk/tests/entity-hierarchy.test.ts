@@ -288,6 +288,27 @@ describe.skipIf(!HAS_WASM)('Entity Hierarchy (WASM integration)', () => {
         } finally { disposeWorld(world, registry); }
     });
 
+    it('yields between post-spawn captures after the staged hierarchy is attached', () => {
+        const { world, registry } = createWorld();
+        try {
+            const capture = vi.fn((entity: Entity) => {
+                expect(world.get(world.findEntityByName('Parent')!, Children).entities).toEqual([world.findEntityByName('Child')]);
+                expect(registry.isEntityActive(entity)).toBe(false);
+            });
+            const job = spawnAndLoadEntitiesJob(world, {
+                version: SCENE_FORMAT_VERSION, name: 'Staged capture', entities: [
+                    { id: 1, name: 'Parent', parent: null, children: [2], components: [] },
+                    { id: 2, name: 'Child', parent: 1, children: [], components: [] },
+                ],
+            }, undefined, undefined, true, undefined, undefined, undefined, capture);
+            while (!capture.mock.calls.length) expect(job.next().done).toBe(false);
+            expect(capture).toHaveBeenCalledTimes(1);
+            expect(job.next().done).toBe(false);
+            expect(capture).toHaveBeenCalledTimes(2);
+            expect(job.next().done).toBe(true);
+        } finally { disposeWorld(world, registry); }
+    });
+
     describe('rejected parenting is atomic', () => {
         it('insert(Parent) returns the retained relationship after rejection', () => {
             const { world, registry } = createWorld();

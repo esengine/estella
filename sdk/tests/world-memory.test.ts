@@ -149,7 +149,10 @@ describe('a cell brought back from memory', () => {
         const source = { backend: new EmbeddedBackend({}), decodePixels: async () => { throw new Error('unexpected image'); } };
         const load = async (state: WorldMemory, sceneData = rows) => {
             app.insertResource(WorldMemoryRes, state);
-            await loadRuntimeScene({ app, source, module: null, sceneName: cell.name, sceneData });
+            const phases: string[] = [];
+            await loadRuntimeScene({ app, source, module: null, sceneName: cell.name, sceneData, onPhase: phase => phases.push(phase) });
+            expect(phases).toContain('spawn.memory');
+            expect(phases.indexOf('spawn.memory')).toBeLessThan(phases.indexOf('origins'));
             return w.findEntityByName('e1')!;
         };
         try {

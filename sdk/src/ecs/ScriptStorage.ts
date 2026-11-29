@@ -261,7 +261,9 @@ export class ScriptStorage {
             }
             return;
         }
-        for (const id of this.entityComponents_.get(entity) ?? []) {
+        const ids = this.entityComponents_.get(entity);
+        if (!ids) return;
+        for (const id of ids) {
             const table = this.tsStorage_.get(id)!;
             yield table.overrides?.get(entity) ?? table.component;
         }

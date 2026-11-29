@@ -60,8 +60,8 @@ type RememberedCells = Map<string | null, Map<number | string, Remembered>>;
 type LoadedComponents = { lifetime: symbol; rows: Map<Entity, string[]> };
 const loadedComponents = new WeakMap<WorldMemory, LoadedComponents>();
 
-/** @internal Remember the components that actually loaded, before gameplay can remove them. */
-export function recordWorldMemoryComponents(app: App, scene: string | undefined, entities: Iterable<Entity>): void {
+/** @internal Capture the components that actually loaded, one staged entity at a time. */
+export function captureWorldMemoryComponents(app: App, scene: string | undefined): ((entity: Entity) => void) | undefined {
     if (!scene || !app.hasResource(WorldMemoryRes) || !app.hasResource(WorldStreaming)) return;
     const memory = app.getResource(WorldMemoryRes);
     const manifest = app.getResource(WorldStreaming).manifest;
@@ -71,13 +71,14 @@ export function recordWorldMemoryComponents(app: App, scene: string | undefined,
     if (loaded?.lifetime !== world.entityLifetime) {
         loadedComponents.set(memory, loaded = { lifetime: world.entityLifetime, rows: new Map() });
     }
-    for (const entity of entities) {
+    const rows = loaded.rows;
+    return entity => {
         let names: string[] | undefined;
         for (const definition of world.getStoredScriptComponents(entity)) {
             if (!definition.transient && definition !== RememberState && definition !== SceneOwner) (names ??= []).push(definition._name);
         }
-        if (names) loaded.rows.set(entity, names);
-    }
+        if (names) rows.set(entity, names);
+    };
 }
 
 /** A world's memory as a save holds it. @experimental */

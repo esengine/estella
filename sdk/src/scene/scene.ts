@@ -648,9 +648,9 @@ export interface StagedSpawn {
 export function spawnAndLoadEntitiesJob(
     world: World, sceneData: SceneData, external?: ReadonlyMap<number, Entity>,
     sink?: ScenePhaseSink, staged = false, spawn: StagedSpawn | undefined = undefined,
-    assertScene?: () => void, attempt = new SceneLoadAttempt(world, sceneData.name),
+    assertScene?: () => void, attempt = new SceneLoadAttempt(world, sceneData.name), afterSpawn?: (entity: Entity) => void,
 ): Generator<number, StagedSpawn, void> {
-    return spawnSceneJob(world, sceneData, external, sink, staged, spawn, assertScene, attempt);
+    return spawnSceneJob(world, sceneData, external, sink, staged, spawn, assertScene, attempt, false, afterSpawn);
 }
 
 /** Attach a parent before its descendants, without changing the order of siblings. */
@@ -691,7 +691,7 @@ function sceneAttachments(rows: SceneEntityData[], entities: ReadonlyMap<number,
 function* spawnSceneJob(
     world: World, sceneData: SceneData, external: ReadonlyMap<number, Entity> | undefined,
     sink: ScenePhaseSink | undefined, staged: boolean, spawn: StagedSpawn = { entities: new Map(), hidden: [] },
-    assertScene: (() => void) | undefined, attempt: SceneLoadAttempt, replaceWorld = false,
+    assertScene: (() => void) | undefined, attempt: SceneLoadAttempt, replaceWorld = false, afterSpawn?: (entity: Entity) => void,
 ): Generator<number, StagedSpawn, void> {
     const assertCurrent = () => { assertScene?.(); attempt.assertCurrent(); };
     // Settle work before yielding and restart the clock after resumption. A phase's observer may itself take time.
@@ -729,7 +729,7 @@ function* spawnSceneJob(
         if (isPrefabEntry(row)) skipped++;
         else rows.push(row);
     }
-    const total = Math.max(1, rows.length * 3);
+    const total = Math.max(1, rows.length * (afterSpawn ? 4 : 3));
     let done = 0;
     let completed = false;
     spawn.lifetime = attempt.lifetime;
@@ -801,6 +801,17 @@ function* spawnSceneJob(
             resume();
         }
         if (onPhase) onPhase('spawn.hierarchy', hierarchyMs + since());
+        if (afterSpawn) {
+            let afterMs = 0;
+            for (const entity of entityMap.values()) {
+                if (world.valid(entity)) afterSpawn(entity);
+                done++;
+                if (onPhase) afterMs += since();
+                yield done / total;
+                resume();
+            }
+            if (onPhase) onPhase('spawn.memory', afterMs + since());
+        }
         for (const [id, entity] of entityMap) {
             if (!world.valid(entity)) throw new Error(`Entity ${id} was removed during scene load for "${sceneData.name}"`);
         }
@@ -833,9 +844,9 @@ export function revealStagedEntities(world: World, spawn: StagedSpawn): void {
 /** Spawn private, migrated records. Binding entity references consumes those records. */
 export function spawnAndLoadEntities(
     world: World, sceneData: SceneData, external?: ReadonlyMap<number, Entity>,
-    onPhase?: ScenePhaseSink, assertCurrent?: () => void, attempt?: SceneLoadAttempt,
+    onPhase?: ScenePhaseSink, assertCurrent?: () => void, attempt?: SceneLoadAttempt, afterSpawn?: (entity: Entity) => void,
 ): Map<number, Entity> {
-    return finishSceneJob(spawnAndLoadEntitiesJob(world, sceneData, external, onPhase, false, undefined, assertCurrent, attempt));
+    return finishSceneJob(spawnAndLoadEntitiesJob(world, sceneData, external, onPhase, false, undefined, assertCurrent, attempt, afterSpawn));
 }
 
 function finishSceneJob(job: Generator<number, StagedSpawn, void>): Map<number, Entity> {
