@@ -53,20 +53,13 @@ void UISystem::hitTestUpdate(Registry& registry, const PickRay& worldRay, const 
 
         auto* interactable = registry.tryGet<Interactable>(entity);
         if (!interactable || !interactable->enabled || !interactable->raycastTarget) continue;
-        if (!registry.has<Transform>(entity)) continue;
+        auto* t = registry.tryGet<Transform>(entity);
+        if (!t) continue;
 
         // Which projection this node was drawn through decides which ray reaches
         // it. Resolved from the same set the renderer partitions by, so what is
         // clickable and what is visible cannot come apart.
         const PickRay& ray = render_ && render_->domain.contains(entity.id()) ? screenRay : worldRay;
-
-        auto& t = registry.get<Transform>(entity);
-        t.ensureDecomposed();
-
-        // Each node answers on the plane it stands on. Orthographically that is
-        // the same point for every node, so a flat UI picks exactly as before.
-        f32 mouseWorldX = 0.0f, mouseWorldY = 0.0f, hitT = 0.0f;
-        if (!rayHitsPlaneZ(ray, t.worldPosition.z, mouseWorldX, mouseWorldY, hitT)) continue;
 
         // Hit geometry from the UINode (CSS box, pivot-centered).
         auto* node = registry.tryGet<UINode>(entity);
@@ -78,9 +71,10 @@ void UISystem::hitTestUpdate(Registry& registry, const PickRay& worldRay, const 
         f32 baseH = node->computed_size_.y;
         f32 pivotX = 0.5f, pivotY = 0.5f;
 
-        if (pointInTransformedBox(
-            registry, entity, t, mouseWorldX, mouseWorldY,
-            baseW, baseH, pivotX, pivotY
+        f32 mouseWorldX = 0.0f, mouseWorldY = 0.0f, hitT = 0.0f;
+        if (rayHitsTransformedBox(
+            ray, registry, entity, *t, baseW, baseH, pivotX, pivotY,
+            mouseWorldX, mouseWorldY, hitT
         )) {
             if (hasMasks && pickAncestorDepth(registry, entity, mouseWorldX, mouseWorldY, true) < 0) {
                 continue;
@@ -274,14 +268,10 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             if (registry.has<UINode>(entity)) return;
             auto* transform = registry.tryGet<Transform>(entity);
             if (!transform) return;
-            transform->ensureDecomposed();
-
             f32 px = 0.0f, py = 0.0f, hitT = 0.0f;
-            if (!rayHitsPlaneZ(ray, transform->worldPosition.z, px, py, hitT)) return;
-
-            if (!pointInTransformedBox(
-                registry, entity, *transform, px, py, sprite.size.x, sprite.size.y,
-                sprite.pivot.x, sprite.pivot.y
+            if (!rayHitsTransformedBox(
+                ray, registry, entity, *transform, sprite.size.x, sprite.size.y,
+                sprite.pivot.x, sprite.pivot.y, px, py, hitT
             )) return;
 
             consider(entity, hitT, static_cast<i32>(sprite.layer));
@@ -296,14 +286,10 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             if (registry.has<UINode>(entity) || registry.has<Sprite>(entity)) return;
             auto* transform = registry.tryGet<Transform>(entity);
             if (!transform) return;
-            transform->ensureDecomposed();
-
             f32 px = 0.0f, py = 0.0f, hitT = 0.0f;
-            if (!rayHitsPlaneZ(ray, transform->worldPosition.z, px, py, hitT)) return;
-
-            if (!pointInTransformedBox(
-                registry, entity, *transform, px, py, rect.size.x, rect.size.y,
-                rect.pivot.x, rect.pivot.y
+            if (!rayHitsTransformedBox(
+                ray, registry, entity, *transform, rect.size.x, rect.size.y,
+                rect.pivot.x, rect.pivot.y, px, py, hitT
             )) return;
 
             // No sorting layer: it ties with a sprite at the same depth and loses to a higher layer, and the later entity wins a tie.
@@ -370,20 +356,18 @@ u32 UISystem::collectPicks(Registry& registry, f32 worldX, f32 worldY, const Pic
         Entity entity = nodes[i].entity;
         if (ray && screen != (render_ && render_->domain.contains(entity.id()))) continue;
         if (!registry.isEntityActive(entity)) continue;
-        if (!registry.has<Transform>(entity)) continue;
+        auto* t = registry.tryGet<Transform>(entity);
+        if (!t) continue;
 
         auto* node = registry.tryGet<UINode>(entity);
         if (!node || node->computed_size_.x <= 0.0f || node->computed_size_.y <= 0.0f) continue;
 
-        auto& t = registry.get<Transform>(entity);
-        t.ensureDecomposed();
         f32 x = worldX, y = worldY, distance = 0.0f;
-        if (ray && !rayHitsPlaneZ(*ray, t.worldPosition.z, x, y, distance)) continue;
-
-        if (!pointInTransformedBox(
-            registry, entity, t, x, y,
-            node->computed_size_.x, node->computed_size_.y, 0.5f, 0.5f
-        )) continue;
+        const f32 w = node->computed_size_.x, h = node->computed_size_.y;
+        const bool hit = ray
+            ? rayHitsTransformedBox(*ray, registry, entity, *t, w, h, 0.5f, 0.5f, x, y, distance)
+            : pointInTransformedBox(registry, entity, *t, x, y, w, h, 0.5f, 0.5f);
+        if (!hit) continue;
 
         const i32 depth = pickAncestorDepth(registry, entity, x, y, hasMasks);
         if (depth < 0) continue;

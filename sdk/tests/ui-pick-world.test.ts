@@ -406,6 +406,33 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
         disposeWorld(world, registry);
     });
 
+    it.each(['sprite', 'content rectangle'] as const)('picks a tilted %s at its intersection depth', kind => {
+        const { world, registry } = createWorld();
+        try {
+            const parent = world.spawn(), surface = world.spawn();
+            world.insert(parent, Transform, {
+                position: { x: 0, y: 0, z: -4 },
+                rotation: { x: 0.5, y: 0, z: 0, w: Math.sqrt(3) / 2 },
+            });
+            world.insert(surface, Transform);
+            world.insert(surface, Interactable);
+            if (kind === 'sprite') world.insert(surface, Sprite, { size: { x: 4, y: 4 } });
+            else world.insert(surface, ContentRect, { size: { x: 4, y: 4 } });
+            world.setParent(surface, parent);
+            const behind = mesh(world, 0, 0, -3, { half: 2 });
+            const origin = { x: 0, y: 0, z: 0 };
+            const ray = (y: number) => {
+                const py = y / 2, pz = -4 + y * Math.sqrt(3) / 2;
+                const length = Math.hypot(py, pz);
+                return { x: 0, y: py / length, z: pz / length };
+            };
+            expect(pickRay(registry, origin, ray(1.8))).toBe(surface);
+            expect(pickRay(registry, origin, ray(-1.8))).toBe(behind);
+            world.despawn(behind);
+            expect(pickRay(registry, origin, ray(-2.75))).toBe(NO_HIT);
+        } finally { disposeWorld(world, registry); }
+    });
+
     it('lets a sprite in front of a mesh win, by depth alone', () => {
         const { world, registry } = createWorld();
         const behind = mesh(world, 0, 0, -200);

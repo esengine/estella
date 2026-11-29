@@ -120,11 +120,17 @@ inline bool rayHitsOBB(const PickRay& ray,
     return true;
 }
 
-inline bool pointInTransformedBox(Registry& registry, Entity entity, Transform& transform,
-                                  f32 px, f32 py, f32 width, f32 height,
-                                  f32 pivotX, f32 pivotY) {
-    if (!hasFlatGeometryArea(registry, entity, transform)) return false;
-    if (!registry.has<Parent>(entity)) {
+inline bool pointInLocalBox(f64 x, f64 y, f32 width, f32 height, f32 pivotX, f32 pivotY) {
+    const f64 x0 = -width * pivotX, x1 = width * (1.0f - pivotX);
+    const f64 y0 = -height * pivotY, y1 = height * (1.0f - pivotY);
+    return x >= std::min(x0, x1) && x <= std::max(x0, x1)
+        && y >= std::min(y0, y1) && y <= std::max(y0, y1);
+}
+
+inline bool pointInFlatBox(Transform& transform, bool parented, f32 px, f32 py,
+                           f32 width, f32 height, f32 pivotX, f32 pivotY) {
+    if (!hasFlatGeometryArea(transform, parented)) return false;
+    if (!parented) {
         return pointInOBB(px, py, transform.worldPosition.x, transform.worldPosition.y,
                           width * transform.worldScale.x, height * transform.worldScale.y,
                           pivotX, pivotY, transform.worldRotation.z, transform.worldRotation.w);
@@ -138,10 +144,48 @@ inline bool pointInTransformedBox(Registry& registry, Entity entity, Transform& 
     const f64 dy = static_cast<f64>(py) - transform.worldPosition.y;
     const f64 localX = (dx * matrix[1].y - dy * matrix[1].x) / determinant;
     const f64 localY = (dy * matrix[0].x - dx * matrix[0].y) / determinant;
-    const f32 x0 = -width * pivotX, x1 = width * (1.0f - pivotX);
-    const f32 y0 = -height * pivotY, y1 = height * (1.0f - pivotY);
-    return localX >= std::min(x0, x1) && localX <= std::max(x0, x1)
-        && localY >= std::min(y0, y1) && localY <= std::max(y0, y1);
+    return pointInLocalBox(localX, localY, width, height, pivotX, pivotY);
+}
+
+inline bool pointInTransformedBox(Registry& registry, Entity entity, Transform& transform,
+                                  f32 px, f32 py, f32 width, f32 height,
+                                  f32 pivotX, f32 pivotY) {
+    return !registry.has<FlatGeometryCollapsed>(entity)
+        && pointInFlatBox(transform, registry.has<Parent>(entity), px, py, width, height, pivotX, pivotY);
+}
+
+inline bool rayHitsTransformedBox(const PickRay& ray, Registry& registry, Entity entity, Transform& transform,
+                                  f32 width, f32 height, f32 pivotX, f32 pivotY,
+                                  f32& outX, f32& outY, f32& outT) {
+    transform.ensureDecomposed();
+    const bool parented = registry.has<Parent>(entity);
+    const auto& matrix = transform.cachedMatrix_;
+    if (!parented || (matrix[0].z == 0.0f && matrix[1].z == 0.0f)) {
+        return rayHitsPlaneZ(ray, transform.worldPosition.z, outX, outY, outT)
+            && !registry.has<FlatGeometryCollapsed>(entity)
+            && pointInFlatBox(transform, parented, outX, outY, width, height, pivotX, pivotY);
+    }
+
+    // Parented quads draw with the composed basis, including tilt and shear.
+    if (width == 0.0f || height == 0.0f || registry.has<FlatGeometryCollapsed>(entity)) return false;
+    const glm::dvec3 x(matrix[0]), y(matrix[1]), dir(ray.dir), origin(ray.origin);
+    const glm::dvec3 normal = glm::cross(x, y);
+    const f64 denom = glm::dot(dir, normal);
+    if (denom == 0.0 || !std::isfinite(denom)) return false;
+    const glm::dvec3 relative = origin - glm::dvec3(matrix[3]);
+    const f64 t = -glm::dot(relative, normal) / denom;
+    if (!std::isfinite(t) || t < 0.0 || t > ray.maxDistance) return false;
+
+    const glm::dvec3 hit = relative + t * dir;
+    const f64 areaSquared = glm::dot(normal, normal);
+    const f64 localX = glm::dot(glm::cross(hit, y), normal) / areaSquared;
+    const f64 localY = glm::dot(glm::cross(x, hit), normal) / areaSquared;
+    if (!pointInLocalBox(localX, localY, width, height, pivotX, pivotY)) return false;
+    const glm::dvec3 point = origin + t * dir;
+    outX = static_cast<f32>(point.x);
+    outY = static_cast<f32>(point.y);
+    outT = static_cast<f32>(t);
+    return true;
 }
 
 // The live hierarchy includes non-layout ancestors. Report -1 if a mask

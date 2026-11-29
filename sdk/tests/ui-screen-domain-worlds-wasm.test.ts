@@ -127,6 +127,45 @@ describe.skipIf(!HAS_WASM)('screen domain ownership on real WASM', () => {
         expect([...uiPickAllAtScreen(world, 100, 50, camera, overlay)]).toEqual([]);
         expect(uiHitAtScreen(world, camera, overlay, 75, 50)).toBeNull();
     });
+    it('selects and clicks a tilted Canvas child within the drawn perspective quad', () => {
+        const { app, registry, entity: canvas } = make(true);
+        const world = app.world;
+        const anchor = world.spawn(), child = world.spawn();
+        world.insert(anchor, Transform, {
+            position: { x: 0, y: 0, z: -4 },
+            rotation: { x: 0.5, y: 0, z: 0, w: Math.sqrt(3) / 2 },
+        });
+        world.insert(child, Transform);
+        world.insert(child, UINode, {
+            position: UIPositionType.Absolute, width: px(4), height: px(4),
+            insetLeft: px(2), insetTop: px(2),
+        });
+        world.insert(child, Interactable);
+        world.setParent(canvas, anchor);
+        world.setParent(child, canvas);
+        engine.uiLayout_update(registry, -4, -4, 4, 4, true);
+        world.ensureTransformsComposed();
+        const projection = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1.25,-1, 0,0,-2.25,0]);
+        const camera = { ...UICameraInfo._default, valid: true, viewProjection: projection, vpW: 100, vpH: 100 };
+        const pixelY = (localY: number) => 50 + 25 * localY / (4 - localY * Math.sqrt(3) / 2);
+        const picks = (y: number) => [...uiPickAllAtScreen(world, 50, pixelY(y), camera, undefined)];
+        const hit = (y: number) => uiHitAtScreen(world, camera, ScreenOverlay._default, 50, pixelY(y));
+
+        expect(picks(1.8)).toEqual([child, canvas]);
+        expect(hit(1.8)).toBe(child);
+        expect(picks(-2.75)).toEqual([canvas]);
+        expect(hit(-2.75)).toBeNull();
+
+        expect(hit(-1.8)).toBe(child);
+        // Bring the far plane forward to 5. The center is still inside the
+        // frustum, but the point towards the far edge of the quad is clipped.
+        projection[10] = -1.5;
+        projection[14] = -2.5;
+        expect(picks(-1.8)).toEqual([]);
+        expect(hit(-1.8)).toBeNull();
+        expect(hit(0)).toBe(child);
+    });
+
     it.each(['screen', 'world'] as const)('keeps selection and game hits in sync as a %s mask is added or removed', domain => {
         const screen = domain === 'screen';
         const { app, registry, entity: canvas } = make(true);
