@@ -39,6 +39,9 @@ static YGSize measureContent(YGNodeConstRef node, float width, YGMeasureMode wid
 // only when the layout topology changes.
 struct LayoutCache {
     std::unordered_map<Entity, YGNodeRef> nodes;
+    // The same DFS order as UITree. Rebuild this lookup only with the Yoga hierarchy.
+    std::vector<YGNodeRef> orderedNodes;
+    std::vector<u8> resized;
     // The content size each measured leaf's YGNode was last solved with; its context points at the entry (a node's address in
     // an unordered_map stays put while other entries come and go).
     std::unordered_map<Entity, UIContentSize> measured;
@@ -56,8 +59,13 @@ struct LayoutCache {
         return node;
     }
 
-    void clearHierarchy() {
+    void rebuildOrder(const UITree& tree) {
+        // Release every old parent before any subtree binds its new children.
         for (const auto& [entity, node] : nodes) YGNodeRemoveAllChildren(node);
+        orderedNodes.clear();
+        orderedNodes.reserve(tree.nodes_.size());
+        for (const auto& node : tree.nodes_) orderedNodes.push_back(getOrCreate(node.entity));
+        resized.resize(orderedNodes.size());
     }
 
     // Free the YGNodes of entities no longer in the tree. YGNodeFree disconnects
@@ -286,8 +294,7 @@ void layoutUINodeSubtree(
     const auto& nodes = tree.nodes_;
     const usize end = begin + nodes[begin].subtree_size;
 
-    std::vector<YGNodeRef> yg;
-    yg.reserve(end - begin);
+    const auto& yg = cache.orderedNodes;
     const glm::vec2 available{availW, availH};
     // The retained YGNode KEEPS its style between frames, and re-applying it is
     // how Yoga is told what moved: every YGNodeStyleSet* is `if (old != new)
@@ -296,61 +303,61 @@ void layoutUINodeSubtree(
     // every field look changed, which dirtied every node and threw away the
     // incremental solve the retained nodes exist for.
     for (usize k = begin; k < end; ++k) {
-        Entity e = nodes[k].entity;
-        YGNodeRef node = cache.getOrCreate(e);
-        applyUINodeStyle(registry, e, node, k == begin ? &available : nullptr);
-        yg.push_back(node);
+        applyUINodeStyle(registry, nodes[k].entity, yg[k], k == begin ? &available : nullptr);
     }
-    YGNodeRef rootYG = yg[0];
 
     // Parenting is rebuilt only when the tree's shape actually changed. Yoga's
     // own child list is the retained hierarchy the rest of the time — and
     // re-inserting an unchanged child would dirty it for nothing.
     if (structureChanged) {
         for (usize k = begin; k < end; ++k) {
-            YGNodeRef node = yg[k - begin];
+            YGNodeRef node = yg[k];
             if (nodes[k].subtree_size > 1) cache.unmeasure(nodes[k].entity, node);
             if (k == begin) continue;
             const auto parent = static_cast<usize>(nodes[k].parentIndex);
-            YGNodeRef parentYG = yg[parent - begin];
+            YGNodeRef parentYG = yg[parent];
             YGNodeInsertChild(parentYG, node, YGNodeGetChildCount(parentYG));
         }
     }
 
     // A leaf with content takes that content's size on an axis it leaves auto (see UISystem::setContentSize). After the
     // parenting above, so a node that just lost its children can be measured and one that gained them no longer is.
-    for (usize k = begin; k < end; ++k) {
-        YGNodeRef node = yg[k - begin];
-        const Entity e = nodes[k].entity;
-        auto found = nodes[k].subtree_size == 1 ? contents.find(e) : contents.end();
-        if (found != contents.end()) cache.measure(e, node, found->second);
-        else cache.unmeasure(e, node);
+    if (!contents.empty() || !cache.measured.empty()) {
+        for (usize k = begin; k < end; ++k) {
+            const Entity e = nodes[k].entity;
+            const auto found = nodes[k].subtree_size == 1 ? contents.find(e) : contents.end();
+            if (found != contents.end()) cache.measure(e, yg[k], found->second);
+            else cache.unmeasure(e, yg[k]);
+        }
     }
 
-    YGNodeCalculateLayout(rootYG, availW, availH, YGDirectionLTR);
+    YGNodeCalculateLayout(yg[begin], availW, availH, YGDirectionLTR);
 
-    // Which nodes' own box changed, by local slot. A node whose PARENT resized
+    // Which nodes' own box changed, by DFS slot. A node whose PARENT resized
     // has to be written even when Yoga left its own box alone: the local
     // position below is expressed against the parent's computed size, so the
     // same Yoga offset inside a resized parent is a different world position.
     // DFS order guarantees a parent's entry is filled before its children read it.
-    std::vector<u8> resized(end - begin, 0);
+    auto& resized = cache.resized;
 
     for (usize k = begin; k < end; ++k) {
-        YGNodeRef node = yg[k - begin];
+        YGNodeRef node = yg[k];
         Entity e = nodes[k].entity;
 
         const auto parent = static_cast<usize>(nodes[k].parentIndex);
-        const bool parentResized = k != begin && resized[parent - begin] != 0;
+        const bool parentResized = k != begin && resized[parent] != 0;
         // Yoga tells us what it recomputed; everything else still holds the
         // output of the last solve, which is still correct.
-        if (!forceWriteback && !YGNodeGetHasNewLayout(node) && !parentResized) continue;
+        if (!forceWriteback && !YGNodeGetHasNewLayout(node) && !parentResized) {
+            resized[k] = 0;
+            continue;
+        }
         YGNodeSetHasNewLayout(node, false);
 
         auto& un = registry.get<UINode>(e);
         f32 fw = YGNodeLayoutGetWidth(node);
         f32 fh = YGNodeLayoutGetHeight(node);
-        resized[k - begin] =
+        resized[k] =
             (un.computed_size_.x != fw || un.computed_size_.y != fh) ? 1 : 0;
         un.computed_size_.x = fw;
         un.computed_size_.y = fh;
@@ -704,9 +711,7 @@ bool UISystem::layoutUpdate(
     // A released position axis must also be written if Yoga reused its result.
     bool forceWriteback = structureChanged || sizeChanged || animation.positionReleased;
 
-    // A control can move between canvases. Release every old parent before any
-    // canvas rebuilds its child list, including parents that left layout.
-    if (structureChanged) layoutCache_->clearHierarchy();
+    if (structureChanged) layoutCache_->rebuildOrder(tree);
 
     // The retained hierarchy is rebuilt only when the tree's shape changed —
     // which is exactly when an entity may still be owned by the parent it had

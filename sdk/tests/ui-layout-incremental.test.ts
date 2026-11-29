@@ -266,6 +266,23 @@ describe.skipIf(!HAS_WASM)('incremental layout equals a fresh solve', () => {
         expect(inc).toEqual(fresh);
     });
 
+    it('clears a measured leaf when its last content size is withdrawn', async () => {
+        const { app, registry } = createApp();
+        try {
+            const ids = build(app, 2);
+            const leaf = ids.leaves[0], sibling = ids.leaves[1];
+            app.world.insert(leaf, UINode, node({ height: px(40) }));
+            await app.tick(1 / 60);
+            const empty = read(registry, { leaf, sibling });
+            module.ui_setContentSize!(registry, leaf, 123, 40);
+            await app.tick(1 / 60);
+            expect(read(registry, { leaf }).leaf.w).toBe(123);
+            module.ui_setContentSize!(registry, leaf, -1, 0);
+            await app.tick(1 / 60);
+            expect(read(registry, { leaf, sibling })).toEqual(empty);
+        } finally { dispose(app, registry); }
+    });
+
     it('removing a node re-places the survivors', async () => {
         const [inc, fresh] = await differential(
             (app) => build(app, 5),
