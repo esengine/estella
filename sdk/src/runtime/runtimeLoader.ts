@@ -46,7 +46,7 @@ import { waitForShaderCompiles } from '../render/shaderWarmup';
 import type { RenderReadiness } from '../render/renderReadiness';
 import { WorldStreaming } from '../residency/WorldStreamer';
 import { persistentEntityRows } from '../residency/identity';
-import { WorldMemoryRes } from '../residency/worldMemory';
+import { recordWorldMemoryComponents, WorldMemoryRes } from '../residency/worldMemory';
 import type { WorldManifest } from '../residency/cells';
 import { assertWorldManifest } from '../residency/manifest';
 import type { CutWorld } from '../residency/cutWorld';
@@ -746,7 +746,10 @@ async function publishPreparedScene(
     registerDeferredInstances(app.world, sceneData.deferredInstances, entityMap);
     // Which document row each entity came from, when someone is keeping track
     // (an editor inspecting its own running game). No-op otherwise.
-    mark('origins', () => recordSceneDocumentOrigins(app, entityMap, sceneName));
+    mark('origins', () => {
+        recordSceneDocumentOrigins(app, entityMap, sceneName);
+        recordWorldMemoryComponents(app, sceneName, entityMap.values());
+    });
 
     const cppRegistry = app.world.getCppRegistry();
     // Fold the loaded transforms into world matrices once, before the first frame.

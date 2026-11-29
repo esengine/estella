@@ -4,7 +4,7 @@
  * @file  What a streamed world remembers of a cell: the document it is brought back in with.
  */
 import { describe, it, expect } from 'vitest';
-import { RememberState, WorldMemory, type WorldMemoryData } from '../src/residency/worldMemory';
+import { RememberState, WorldMemory, WorldMemoryRes, type WorldMemoryData } from '../src/residency/worldMemory';
 import { App } from '../src/app/app';
 import { defineComponent, unregisterComponent } from '../src/ecs/component';
 import { enableSceneOrigins, recordSceneOrigins, sceneOriginOf, SceneOrigins } from '../src/scene/sceneOrigins';
@@ -12,6 +12,9 @@ import { loadSceneData } from '../src/scene/scene';
 import { SceneManager, SceneManagerState } from '../src/scene/sceneManager';
 import type { SceneData } from '../src/scene/scene';
 import type { WorldManifest } from '../src/residency/cells';
+import { WorldStreaming, type WorldStreamer } from '../src/residency/WorldStreamer';
+import { EmbeddedBackend } from '../src/asset/Backend';
+import { loadRuntimeScene } from '../src/runtime/runtimeLoader';
 
 const cell = { name: 'w.cell_1_0', path: '', x: 1, z: 0, minX: 0, minZ: 0, maxX: 1, maxZ: 1, entityCount: 3, rootCount: 2 };
 const manifest: WorldManifest = { version: 1, scene: 'w', cellSize: 100, persistentRefs: [], cells: [cell] };
@@ -133,6 +136,50 @@ describe('a cell brought back from memory', () => {
             expect(ids.get(3)).not.toBe(target);
             expect(w.get(ids.get(1)!, restored)).toEqual({ targets: [ids.get(3), 0, 0, ids.get(3)], values });
         } finally { unregisterComponent(type); }
+    });
+
+    it('remembers removed and added game components across reloads and a JSON save', async () => {
+        const app = App.new(), w = app.world, memory = new WorldMemory(app, () => manifest);
+        const status = defineComponent('CellPoison', { damage: 5 });
+        const reward = defineComponent('CellReward', { count: 0 });
+        const upgrade = defineComponent('CellUpgrade', { enabled: true });
+        const rows = { ...document(), entities: [entity(1, [], [{ type: 'CellPoison', data: { damage: 7 } }])] };
+        enableSceneOrigins(app);
+        app.insertResource(WorldStreaming, { manifest } as WorldStreamer);
+        const source = { backend: new EmbeddedBackend({}), decodePixels: async () => { throw new Error('unexpected image'); } };
+        const load = async (state: WorldMemory, sceneData = rows) => {
+            app.insertResource(WorldMemoryRes, state);
+            await loadRuntimeScene({ app, source, module: null, sceneName: cell.name, sceneData });
+            return w.findEntityByName('e1')!;
+        };
+        try {
+            const first = await load(memory);
+            w.insert(first, RememberState, { keepTransform: false });
+            w.remove(first, status);
+            w.insert(first, reward, { count: 3 });
+            memory.despawned(first);
+            w.despawn(first);
+
+            const reopened = new WorldMemory(app, () => manifest);
+            reopened.read(JSON.parse(JSON.stringify(memory.toJSON())) as WorldMemoryData);
+            const updated = { ...rows, entities: [entity(1, [], [...rows.entities[0].components, { type: 'CellUpgrade', data: {} }])] };
+            const second = await load(reopened, updated);
+            expect(w.has(second, status)).toBe(false);
+            expect(w.get(second, reward)).toEqual({ count: 3 });
+            expect(w.has(second, upgrade)).toBe(true);
+
+            reopened.despawned(second);
+            w.despawn(second);
+            const third = await load(reopened, updated);
+            expect(w.has(third, status)).toBe(false);
+            w.insert(third, status, { damage: 2 });
+            reopened.despawned(third);
+            w.despawn(third);
+            expect(w.get(await load(reopened, updated), status)).toEqual({ damage: 2 });
+        } finally {
+            for (const component of [status, reward, upgrade]) unregisterComponent(component._name);
+            app.quit();
+        }
     });
 
     it.each([

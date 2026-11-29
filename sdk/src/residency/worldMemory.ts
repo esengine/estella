@@ -18,15 +18,17 @@
 
 import type { App } from '../app/app';
 import { INVALID_ENTITY, type Entity } from '../types';
-import { defineComponent, SceneOwner, type ComponentDef } from '../ecs/component';
+import { defineComponent, getComponent, SceneOwner, type ComponentDef } from '../ecs/component';
 import { mapEntityRefField } from '../ecs/entityRefField';
 import { visitSerializedComponents, type SceneComponentData, type SceneData, type SceneEntityData } from '../scene/scene';
 import { requireUnambiguousSceneHierarchy } from '../scene/sceneFormat';
+import { canonicalComponentType } from '../scene/legacyComponents';
 import { SceneManager } from '../scene/sceneManager';
 import { sceneDocumentOriginOf, sceneOriginOf } from '../scene/sceneOrigins';
 import { defineResource } from '../ecs/resource';
 import { cloneJsonValue } from '../util/cloneJsonValue';
 import type { WorldManifest } from './cells';
+import { WorldStreaming } from './WorldStreamer';
 
 /** The fields of the `RememberState` component. @experimental */
 export interface RememberStateData {
@@ -49,10 +51,34 @@ export const RememberState: ComponentDef<RememberStateData> = defineComponent<Re
 interface Remembered {
     gone?: true;
     components?: SceneComponentData[];
+    removedComponents?: string[];
 }
 
 // String keys retain older or unknown entries verbatim for the next save.
 type RememberedCells = Map<string | null, Map<number | string, Remembered>>;
+
+type LoadedComponents = { lifetime: symbol; rows: Map<Entity, string[]> };
+const loadedComponents = new WeakMap<WorldMemory, LoadedComponents>();
+
+/** @internal Remember the components that actually loaded, before gameplay can remove them. */
+export function recordWorldMemoryComponents(app: App, scene: string | undefined, entities: Iterable<Entity>): void {
+    if (!scene || !app.hasResource(WorldMemoryRes) || !app.hasResource(WorldStreaming)) return;
+    const memory = app.getResource(WorldMemoryRes);
+    const manifest = app.getResource(WorldStreaming).manifest;
+    if (!manifest?.cells.some(cell => cell.name === scene)) return;
+    const world = app.world;
+    let loaded = loadedComponents.get(memory);
+    if (loaded?.lifetime !== world.entityLifetime) {
+        loadedComponents.set(memory, loaded = { lifetime: world.entityLifetime, rows: new Map() });
+    }
+    for (const entity of entities) {
+        let names: string[] | undefined;
+        for (const definition of world.getStoredScriptComponents(entity)) {
+            if (!definition.transient && definition !== RememberState && definition !== SceneOwner) (names ??= []).push(definition._name);
+        }
+        if (names) loaded.rows.set(entity, names);
+    }
+}
 
 /** A world's memory as a save holds it. @experimental */
 export interface WorldMemoryData {
@@ -171,11 +197,18 @@ export class WorldMemory {
         const removed = doomed;
         for (const entity of entities) {
             if (removed?.has(entity.id)) continue;
-            const left = entries.get(entity.id)?.components;
+            const state = entries.get(entity.id);
+            const left = state?.components;
+            const removedTypes = state?.removedComponents;
             let row = entity;
-            if (left) {
-                const components = entity.components.filter((c) => !left.some((l) => l.type === c.type));
-                row = { ...row, components: [...components, ...cloneJsonValue(left)] };
+            if (left || removedTypes?.length) {
+                const components = entity.components.filter((c) => {
+                    if (left?.some((l) => l.type === c.type)) return false;
+                    if (!removedTypes?.length) return true;
+                    const type = canonicalComponentType(c.type);
+                    return !removedTypes.includes(getComponent(type)?._name ?? type);
+                });
+                row = { ...row, components: left ? [...components, ...cloneJsonValue(left)] : components };
             }
             if (removed && entity.children?.some(id => removed.has(id))) row = { ...row, children: entity.children.filter(id => !removed.has(id)) };
             kept.push(row);
@@ -186,6 +219,9 @@ export class WorldMemory {
     /** Told of every entity the world destroys: a remembered one is written down as left, or as gone. */
     despawned(entity: Entity): void {
         const world = this.app_.world;
+        const loaded = loadedComponents.get(this);
+        const original = loaded?.lifetime === world.entityLifetime ? loaded.rows.get(entity) : undefined;
+        if (original) loaded!.rows.delete(entity);
         if (!world.has(entity, RememberState)) return;
         const id = sceneOriginOf(this.app_, entity);
         const manifest = this.manifest_();
@@ -202,7 +238,18 @@ export class WorldMemory {
             rows.set(id, { gone: true });
             return;
         }
-        rows.set(id, { components: this.snapshot_(entity, cell, manifest) });
+        const components = this.snapshot_(entity, cell, manifest);
+        const previous = rows.get(id)?.removedComponents;
+        if (!original && !previous) {
+            rows.set(id, { components });
+            return;
+        }
+        const present = new Set<string>();
+        for (const definition of world.getStoredScriptComponents(entity)) present.add(definition._name);
+        const removed = new Set(previous);
+        for (const type of original ?? []) if (!present.has(type)) removed.add(type);
+        for (const type of present) removed.delete(type);
+        rows.set(id, removed.size ? { components, removedComponents: [...removed] } : { components });
     }
 
     /** The cell an entity was brought in with: the one of the cells holding its id whose scene owns it. */
