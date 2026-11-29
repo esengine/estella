@@ -409,6 +409,37 @@ it('releases incoming raw assets immediately when cancelled during staggered out
     } finally { finish.resolve(); app.quit(); }
 });
 
+it('opens a packaged scene after a stale preparation reports a cleanup failure', async () => {
+    const app = App.new();
+    app.addPlugin(sceneManagerPlugin);
+    const scenes = app.getResource(SceneManager);
+    const released = vi.fn();
+    const brokenRelease = vi.fn(() => { throw new Error('old asset unloader failed'); });
+    try {
+        await initRuntime({
+            app, module: null, firstScene: 'home',
+            scenes: [{ name: 'home', data: { ...empty, name: 'home' } }, { name: 'next', data: empty }],
+            source: { backend: new EmbeddedBackend({}), decodePixels: async () => { throw new Error('unexpected image'); } },
+        });
+        const assets = app.getResource(Assets);
+        const loadAssets = assets.preloadSceneAssets.bind(assets);
+        const preload = vi.spyOn(assets, 'preloadSceneAssets').mockImplementationOnce(async (...args) => {
+            const stale = await loadAssets(...args);
+            stale.scope.add(ownedAssetLease('healthy', 1, 0, released));
+            stale.scope.add(ownedAssetLease('broken', 1, 0, brokenRelease));
+            return stale;
+        });
+        await scenes.prepare('next');
+        assets.setRemoteRoot('https://updates.example.invalid');
+
+        await scenes.switchTo('next');
+        expect(scenes.getActive()).toBe('next');
+        expect(preload).toHaveBeenCalledTimes(2);
+        expect(brokenRelease).toHaveBeenCalledOnce();
+        expect(released).toHaveBeenCalledOnce();
+    } finally { app.quit(); }
+});
+
 it('selects the project palette before plugins build and keeps an in-game choice across scenes', async () => {
     const app = App.new();
     app.addPlugin(sceneManagerPlugin);

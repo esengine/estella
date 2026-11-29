@@ -979,10 +979,9 @@ function createRuntimeSceneConfigWithData(
         if (pending.cancel.signal.aborted) return 0;
         pending.progress.close();
         if (streamed) bakesOf(options.app).release(config);
-        const scope = pending.attempt.assets?.scope;
-        const owed = scope?.size ?? 0;
+        const owed = pending.attempt.assets?.scope.size ?? 0;
         try { pending.cancel.abort(new SceneLoadCancelled(name)); }
-        finally { scope?.releaseAll(); }
+        finally { pending.attempt.discardAssets(); }
         return owed;
     };
     const activeAssets = () => options.app.hasResource(AssetsResource) ? options.app.getResource(AssetsResource) : undefined;
