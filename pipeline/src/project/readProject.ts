@@ -7,7 +7,7 @@
  * reader, so a headless build and an open window agree on what the project says.
  */
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { stripUtf8Bom } from '../../../sdk/src/util/utf8';
 import {
@@ -31,17 +31,24 @@ export async function readTextInRoot(abs: string): Promise<string> {
   return stripUtf8Bom(await readFile(abs, 'utf8'));
 }
 
+const decodeManifest = (text: string): unknown => JSON.parse(stripUtf8Bom(text));
+
 async function readManifestJson(root: string, filename = PROJECT_MANIFEST_FILE): Promise<unknown> {
   const manifestPath = path.join(root, filename);
   if (!existsSync(manifestPath)) {
     throw new Error(`not an Estella project (missing ${filename}): ${root}`);
   }
-  return JSON.parse(await readTextInRoot(manifestPath));
+  return decodeManifest(await readFile(manifestPath, 'utf8'));
 }
 
 /** Require + parse a project's `project.esproject` manifest (no workspace load). */
 export async function readManifest(root: string): Promise<ProjectManifest> {
   return parseManifest(await readManifestJson(root));
+}
+
+/** Read the same manifest when a filesystem watcher needs its initial rules synchronously. */
+export function readManifestSync(root: string): ProjectManifest {
+  return parseManifest(decodeManifest(readFileSync(path.join(root, PROJECT_MANIFEST_FILE), 'utf8')));
 }
 
 /** Canonical exclusions for content readers that also work before a manifest exists. */

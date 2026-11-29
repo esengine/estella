@@ -69,6 +69,6 @@ export function isPluginSourcePath(rel: string): boolean {
 }
 
 /** What the project watcher reports: content, plus plugin sources. */
-export function isWatchedPath(rel: string): boolean {
-  return isPluginSourcePath(rel) || !isNonContentPath(rel);
+export function isWatchedPath(rel: string, exclude?: readonly string[]): boolean {
+  return isPluginSourcePath(rel) || !isNonContentPath(rel, exclude);
 }

@@ -820,11 +820,11 @@ export function parseManifest(raw: unknown): ProjectManifest {
     manifest.layout = o.layout as Partial<ProjectLayout>;
   }
   if (Array.isArray(o.assetExclude)) {
-    // Normalised to the one spelling the walkers compare with; an entry that names nothing is dropped, not an error.
+    // Exclusions name folders directly inside the project. Drop empty and invalid entries.
     const folders = (o.assetExclude as unknown[])
-      .filter((f): f is string => typeof f === 'string')
-      .map((f) => f.replace(/\\/g, '/').replace(/^\.?\/+|\/+$/g, ''))
-      .filter((f) => f.length > 0 && !f.split('/').includes('..'));
+      .filter((f): f is string => typeof f === 'string' && !f.split(/[/\\]/).includes('..'))
+      .map(projectRelativePath)
+      .filter((f): f is string => !!f);
     if (folders.length > 0) manifest.assetExclude = folders;
   }
   if (Array.isArray(o.acceptance)) {

@@ -31,6 +31,11 @@ describe('the manifest field', () => {
   it('is absent when none is given', () => {
     expect(parseManifest({ name: 'p' }).assetExclude).toBeUndefined();
   });
+
+  it('normalizes relative separators and current-directory segments', () => {
+    const m = parseManifest({ name: 'p', assetExclude: ['.\\art//./source\\', '././docs/', '.', '/assets', 'C:\\SDK'] });
+    expect(m.assetExclude).toEqual(['art/source', 'docs']);
+  });
 });
 
 describe('the content policy', () => {
@@ -45,7 +50,7 @@ describe('the content policy', () => {
 
 describe('the asset scan', () => {
   it('neither indexes nor adopts what an excluded folder holds', async () => {
-    writeFileSync(path.join(root, 'project.esproject'), JSON.stringify({ name: 'p', assetExclude: ['art'] }));
+    writeFileSync(path.join(root, 'project.esproject'), JSON.stringify({ name: 'p', assetExclude: ['.\\art//./source\\'] }));
     put('assets/textures/a.png', 'PNG');
     put('art/source/b.png', 'PNG');
     await scanAssetDatabase(root, { write: false });
