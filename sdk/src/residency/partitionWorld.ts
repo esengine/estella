@@ -450,15 +450,24 @@ function inspectPrefabChildren(entry: SceneEntry, options: PartitionOptions, err
     }
 }
 
-/** Route scene attachments through this placement's projected members without editing the shared prefab tree. */
-function prefabAttachmentBranches(children: readonly IndexedEntry[], prefabChildren: readonly IndexedEntry[] | undefined) {
+/** Placements sharing an expanded tree can share its address index too. */
+function prefabMembersByAddress(children: readonly IndexedEntry[],
+    cache: Map<readonly IndexedEntry[], ReadonlyMap<string, IndexedEntry>>): ReadonlyMap<string, IndexedEntry> {
+    const cached = cache.get(children);
+    if (cached) return cached;
     const members = new Map<string, IndexedEntry>();
-    const pending = [...(prefabChildren ?? [])];
+    const pending = [...children];
     while (pending.length) {
         const node = pending.pop()!;
         members.set(node.prefabMember!, node);
         for (const child of node.children ?? []) pending.push(child);
     }
+    cache.set(children, members);
+    return members;
+}
+
+/** Route scene attachments through this placement's projected members without editing the shared prefab tree. */
+function prefabAttachmentBranches(children: readonly IndexedEntry[], members: ReadonlyMap<string, IndexedEntry>) {
     const branches = new Map<IndexedEntry, IndexedEntry[]>();
     const direct: IndexedEntry[] = [];
     for (const child of children) {
@@ -543,6 +552,7 @@ export function partitionWorld(
     // Assign whole subtrees to shared cell buckets and expand their bounds in
     // the same walk. Null identifies the persistent document.
     const cellEntries = new Map<string, CellEntries>();
+    let memberIndexes: Map<readonly IndexedEntry[], ReadonlyMap<string, IndexedEntry>> | undefined;
     const stack: Array<{
         node: IndexedEntry; transform: ReturnType<typeof localPlacement>['transform']; parentMatrix: readonly number[] | null;
         attachments?: ReadonlyMap<IndexedEntry, IndexedEntry[]>;
@@ -588,7 +598,8 @@ export function partitionWorld(
             let direct = node.children;
             let branches = attachments;
             if (prefabChildren && direct?.some(child => child.entry.parentPrefabMember !== undefined)) {
-                ({ direct, branches } = prefabAttachmentBranches(direct, prefabChildren));
+                const members = prefabMembersByAddress(prefabChildren, memberIndexes ??= new Map());
+                ({ direct, branches } = prefabAttachmentBranches(direct, members));
             }
             const attached = attachments?.get(node);
             const projected = prefabChildren ?? attached;

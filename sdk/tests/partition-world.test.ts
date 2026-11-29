@@ -148,6 +148,32 @@ describe('partitionWorld', () => {
         ]);
     });
 
+    it('resolves attachments against the effective members of each prefab projection', async () => {
+        const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', ...entity(1, 'Host', [800, 0, 0]), children: ['left', 'right'] },
+            { prefabEntityId: 'left', ...entity(2, 'Left', [150, 0, 0]), parent: 'root' },
+            { prefabEntityId: 'right', ...entity(3, 'Right', [50, 0, 0]), parent: 'root' },
+        ] }).data;
+        const place = (id: number, x: number, removed: string[] = []) => ({
+            id, prefab: 'rig', parent: null, added: [], removed, overrides: [{
+                type: 'property', prefabEntityId: 'root', componentType: 'Transform', propertyName: 'position',
+                value: { x, y: 0, z: 0 },
+            }],
+        });
+        const attached = (id: number, parent: number, parentPrefabMember: string) => ({
+            ...entity(id, 'Attachment', [300, 0, 0], { parent }), parentPrefabMember,
+        });
+        const document = scene(
+            entity(0, 'World', null, { components: [declaration] }),
+            place(1, 800), place(2, 1800), place(3, 2800, ['left']),
+            attached(4, 1, 'left'), attached(5, 2, 'right'), attached(6, 3, 'left'),
+        );
+        const resolvePrefab = await resolvePrefabRoots(document, async () => prefab);
+        const cut = cutWorld(document, 'main', { ...options, resolvePrefab })!;
+        expect(cut.errors).toEqual([]);
+        expect(cut.manifest.cells.map(({ maxX, entityCount }) => [maxX, entityCount])).toEqual([[1250, 2], [2150, 2], [3100, 2]]);
+    });
+
     it('recognizes a world declaration on an inherited or added prefab child and rejects it', async () => {
         const outer = migratePrefabData({ rootEntityId: 'root', entities: [
             { prefabEntityId: 'root', ...entity(1, 'Root', [0, 0, 0]), children: ['mount'] },
