@@ -35,6 +35,9 @@ vi.mock('../src/ui/util/ui-pick', () => ({
     screenToUiLayout: (_overlay: unknown, x: number, y: number) => ({ x, y }),
     isScreenEntity: () => true,
     uiPointerRay: () => ({}), uiLayoutRay: () => ({}), uiHitTestWorld: () => hit.entity,
+    uiPointerRayFor: (_world: unknown, _entity: unknown, _cam: unknown, _overlay: unknown,
+        { screenX, screenY }: { screenX: number; screenY: number }) =>
+        ({ origin: { x: screenX, y: screenY, z: 1 }, dir: { x: 0, y: 0, z: -1 } }),
     uiHitAtScreen: (_world: unknown, _cam: unknown, _overlay: unknown, x: number) =>
         x >= 200 && hit.wheelTarget !== null ? hit.wheelTarget : hit.entity,
 }));

@@ -2,18 +2,20 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { defineComponent, Transform } from '../../ecs/component';
 import { defineSystem } from '../../ecs/system';
-import { Res, Time, type TimeData } from '../../ecs/resource';
+import { Res, Time } from '../../ecs/resource';
 import { SystemLabel } from '../../ecs/systemLabels';
 import { Input, type InputState } from '../../input/input';
 import type { World } from '../../ecs/world';
 import type { Entity, Vec2 } from '../../types';
 import { worldEngineApi } from '../../ecs/bridge/engineApi';
 import { UINode } from '../core/ui-node';
+import { UICameraInfo, type UICameraData } from '../core/ui-camera-info';
+import { ScreenOverlay, type ScreenOverlayData } from '../core/screen-overlay';
 import { px, DimensionUnit } from '../core/dimension';
 import { UIEventType, type UIEventQueue } from '../core/events';
 import { Interactable } from '../input/interactable';
 import { UIControlPointers, type ControlPointer } from '../input/control-pointers';
-import { isScreenEntity } from '../util/ui-pick';
+import { isScreenEntity, uiPointerAtDepth, uiPointerRayFor } from '../util/ui-pick';
 import { isPointerBlockedInTree } from '../util/helpers';
 import { createLiveVisibilityQuery } from '../util/live-visibility';
 import { createLocalTransformReader } from '../util/local-transform';
@@ -81,14 +83,25 @@ export function createVirtualControlSystem(world: World, events: UIEventQueue) {
             thumb: { x: 0, y: 0 }, value: { x: 0, y: 0 } }; states.set(entity, state); }
         return state;
     };
-    const point = (entity: Entity, pointer: ControlPointer): Vec2 | null => {
-        const screen = isScreenEntity(world, entity);
-        const px = screen ? pointer.layoutX : pointer.worldX, py = screen ? pointer.layoutY : pointer.worldY;
-        const resolved = localTransform.point(entity, px, py);
-        if (resolved !== undefined) return resolved;
+    const point = (entity: Entity, pointer: ControlPointer, camera: UICameraData, overlay: ScreenOverlayData,
+        sample: Pick<ControlPointer, 'screenX' | 'screenY'> = pointer): Vec2 | null => {
+        let flat: Vec2 | null;
+        if (camera.valid || overlay.active) {
+            const ray = uiPointerRayFor(world, entity, camera, overlay, sample);
+            if (!ray) return null;
+            const local = localTransform.rayPoint(entity, ray);
+            if (local !== undefined) return local;
+            flat = uiPointerAtDepth(world, entity, camera, overlay, world.get(entity, Transform).worldPosition.z, sample);
+        } else {
+            flat = isScreenEntity(world, entity)
+                ? { x: pointer.layoutX, y: pointer.layoutY } : { x: pointer.worldX, y: pointer.worldY };
+            const local = localTransform.point(entity, flat.x, flat.y);
+            if (local !== undefined) return local;
+        }
+        if (!flat) return null;
         const t = world.get(entity, Transform);
         if (!t.worldScale.x || !t.worldScale.y) return null;
-        const x = px - t.worldPosition.x, y = py - t.worldPosition.y;
+        const x = flat.x - t.worldPosition.x, y = flat.y - t.worldPosition.y;
         const q = t.worldRotation;
         const angle = Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
         const local = { x: (x * Math.cos(angle) + y * Math.sin(angle)) / t.worldScale.x,
@@ -107,8 +120,8 @@ export function createVirtualControlSystem(world: World, events: UIEventQueue) {
         world.insert(child, UINode, { ...node, insetLeft: px(x), insetTop: px(y) });
     };
     return {
-        system: defineSystem([Res(Input), Res(UIControlPointers), Res(Time)],
-            (current: InputState, frame: { pointers: Map<number, ControlPointer> }, time: TimeData) => {
+        system: defineSystem([Res(Input), Res(UIControlPointers), Res(Time), Res(UICameraInfo), Res(ScreenOverlay)],
+            (current, frame, time, camera, overlay) => {
                 input = current;
                 let hidden = createLiveVisibilityQuery(world, hiddenFallback);
                 let groups: Map<Entity, PointerGroup> | null = null;
@@ -147,11 +160,13 @@ export function createVirtualControlSystem(world: World, events: UIEventQueue) {
                                 pointer = held.find(p => p.pressed);
                                 fresh = !!pointer;
                             }
-                            const local = pointer ? point(entity, pointer) : null;
-                            if (pointer && local) {
+                            const local = pointer ? point(entity, pointer, camera, overlay) : null;
+                            const start = local && fresh && data.mode === VirtualJoystickMode.Follow && pointer?.pressPosition
+                                ? point(entity, pointer, camera, overlay, pointer.pressPosition) : local;
+                            if (pointer && local && start) {
                                 if (fresh) {
                                     state.pointer = pointer.id;
-                                    state.origin = data.mode === VirtualJoystickMode.Follow ? local : { x: 0, y: 0 };
+                                    state.origin = data.mode === VirtualJoystickMode.Follow ? start : { x: 0, y: 0 };
                                 }
                                 const dx = local.x - state.origin.x, dy = local.y - state.origin.y;
                                 value = joystickAxis(dx, dy, data.radius, data.deadZone);

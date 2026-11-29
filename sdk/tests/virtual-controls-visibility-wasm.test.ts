@@ -6,6 +6,8 @@ import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { Canvas, Transform } from '../src/ecs/component';
 import { InputState } from '../src/input/input';
 import { UINode, UIDisplay } from '../src/ui/core/ui-node';
+import { UICameraInfo } from '../src/ui/core/ui-camera-info';
+import { ScreenOverlay } from '../src/ui/core/screen-overlay';
 import { UIEventQueue } from '../src/ui/core/events';
 import { Interactable } from '../src/ui/input/interactable';
 import { createVirtualControlSystem, VirtualButton, VirtualJoystick } from '../src/ui/behavior/virtual-controls';
@@ -24,7 +26,8 @@ describe.skipIf(!HAS_WASM)('virtual controls read authored visibility on real WA
         id: 1, entity, pressedEntity: pressed ? entity : null, pressed, down: true,
         layoutX: 50, layoutY: 100, worldX: 50, worldY: 100, screenX: 0, screenY: 0,
     });
-    const tick = () => (controls.system._fn as (...args: unknown[]) => void)(input, { pointers }, { delta: 1 / 60 });
+    const tick = () => (controls.system._fn as (...args: unknown[]) => void)(
+        input, { pointers }, { delta: 1 / 60 }, UICameraInfo._default, ScreenOverlay._default);
     beforeAll(async () => { engine = await loadWasmModule(); });
     beforeEach(() => {
         setDefaultContext(new AppContext()); registry = new engine.Registry();

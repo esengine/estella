@@ -7,6 +7,8 @@ import { Transform } from '../src/ecs/component';
 import { UIEventQueue } from '../src/ui/core/events';
 import { Interactable } from '../src/ui/input/interactable';
 import { UINode, UIPointerEvents } from '../src/ui/core/ui-node';
+import { UICameraInfo } from '../src/ui/core/ui-camera-info';
+import { ScreenOverlay } from '../src/ui/core/screen-overlay';
 import { createVirtualControlSystem, VirtualJoystick, VirtualButton, VirtualJoystickMode, joystickAxis } from '../src/ui/behavior/virtual-controls';
 import type { World } from '../src/ecs/world';
 import type { Entity } from '../src/types';
@@ -34,8 +36,8 @@ function fixture() {
     const input = new InputState(); const pointers = new Map<number, ControlPointer>();
     const events = new UIEventQueue();
     const control = createVirtualControlSystem(world, events);
-    const invoke = control.system._fn as unknown as (input: InputState, frame: { pointers: Map<number, ControlPointer> }, time: { delta: number }) => void;
-    const tick = () => invoke(input, { pointers }, { delta: 1 / 60 });
+    const tick = () => (control.system._fn as (...args: unknown[]) => void)(
+        input, { pointers }, { delta: 1 / 60 }, UICameraInfo._default, ScreenOverlay._default);
     const point = (id: number, entity: number, x: number, y: number, pressed = false) => {
         pointers.set(id, { id, entity: entity as Entity, pressedEntity: pressed ? entity as Entity : null,
             down: true, pressed, layoutX: x, layoutY: y, worldX: x, worldY: y, screenX: 0, screenY: 0 });
