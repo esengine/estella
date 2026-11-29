@@ -8,6 +8,25 @@
 using namespace esengine;
 using namespace esengine::ecs;
 
+TEST_CASE("shallow UI rays reach a plane only within their visible segment") {
+    const f32 slope = 0x1p-36f;
+    PickRay ray{{-4.0f, 0.0f, -4.0f * slope}, {1.0f, 0.0f, slope}, 8.0f};
+    f32 x = 0, y = 0, distance = 0;
+    REQUIRE(rayHitsPlaneZ(ray, 2.0f * slope, x, y, distance));
+    CHECK(x == 2.0f);
+    CHECK(y == 0.0f);
+    CHECK(distance == 6.0f);
+    CHECK(rayHitsPlaneZ(ray, 4.0f * slope, x, y, distance));
+    CHECK(distance == 8.0f);
+    CHECK_FALSE(rayHitsPlaneZ(ray, 5.0f * slope, x, y, distance));
+    CHECK_FALSE(rayHitsPlaneZ(ray, -5.0f * slope, x, y, distance));
+    ray.maxDistance = std::numeric_limits<f32>::quiet_NaN();
+    CHECK_FALSE(rayHitsPlaneZ(ray, 2.0f * slope, x, y, distance));
+    ray.maxDistance = 8.0f;
+    ray.dir.z = 0.0f;
+    CHECK_FALSE(rayHitsPlaneZ(ray, ray.origin.z, x, y, distance));
+}
+
 TEST_CASE("mirrored UI boxes keep their pivot and rotated pointer bounds") {
     CHECK_FALSE(pointInOBB(13, 17, 13, 17, 0, 8, .5f, .5f, 0, 1));
     CHECK_FALSE(pointInOBB(13, 17, 13, 17, 10, 0, .5f, .5f, 0, 1));

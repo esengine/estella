@@ -392,6 +392,24 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
         } finally { disposeWorld(world, registry); }
     });
 
+    it('hits a shallow-angle sprite exactly at the far plane', () => {
+        const { world, registry } = createWorld();
+        const slope = 2 ** -36;
+        const projection = new Float32Array([-slope, 0, .25, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1]);
+        const camera = { ...UICameraInfo._default, valid: true, viewProjection: projection, vpW: 100, vpH: 100 };
+        const pick = () => {
+            module.transform_update(registry);
+            return uiHitAtScreen(world, camera, ScreenOverlay._default, 50, 50);
+        };
+        try {
+            sprite(world, -5, 0, { z: -5 * slope, size: 1 });
+            sprite(world, 5, 0, { z: 5 * slope, size: 1 });
+            expect(pick()).toBeNull();
+            const edge = sprite(world, 4, 0, { z: 4 * slope, size: 1 });
+            expect(pick()).toBe(edge);
+        } finally { disposeWorld(world, registry); }
+    });
+
     it('meets a sprite on the sprite\'s own plane, not on z = 0', () => {
         const { world, registry } = createWorld();
         // Same geometry as the mesh case, so what differs is only which pass

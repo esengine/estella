@@ -68,12 +68,18 @@ struct PickRay {
  * the pointer never reaches, and answering with a position would invent one.
  */
 inline bool rayHitsPlaneZ(const PickRay& ray, f32 planeZ, f32& outX, f32& outY, f32& outT) {
-    if (std::abs(ray.dir.z) <= 1e-9f) return false;
-    const f32 t = (planeZ - ray.origin.z) / ray.dir.z;
-    if (t < 0.0f || t > ray.maxDistance) return false;
-    outX = ray.origin.x + ray.dir.x * t;
-    outY = ray.origin.y + ray.dir.y * t;
-    outT = t;
+    // The plane has an exact axis normal, so its denominator has no cancellation.
+    if (ray.dir.z == 0.0f || !std::isfinite(ray.dir.z)) return false;
+    const glm::dvec3 origin(ray.origin), dir(ray.dir);
+    const f64 t = (static_cast<f64>(planeZ) - origin.z) / dir.z;
+    constexpr f64 limit = std::numeric_limits<f32>::max();
+    if (!(t >= 0.0 && t <= static_cast<f64>(ray.maxDistance) && t <= limit)) return false;
+    const f64 x = origin.x + dir.x * t;
+    const f64 y = origin.y + dir.y * t;
+    if (!(std::abs(x) <= limit && std::abs(y) <= limit)) return false;
+    outX = static_cast<f32>(x);
+    outY = static_cast<f32>(y);
+    outT = static_cast<f32>(t);
     return true;
 }
 
