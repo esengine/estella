@@ -7,7 +7,7 @@ export const quoteDocumentId = (id: DocumentEntityId): string => (typeof id === 
 export const duplicateDocumentIdMessage = (id: DocumentEntityId): string =>
     `entity id ${quoteDocumentId(id)} appears more than once`;
 
-type ParentLink = { id: DocumentEntityId; parent?: DocumentEntityId | null };
+type ParentLink = { parent?: DocumentEntityId | null };
 
 /** Report the first cycle in the authored parent links. The index preserves document order. */
 export function checkParentCycle(
@@ -17,23 +17,20 @@ export function checkParentCycle(
     let visitedOn: Map<DocumentEntityId, number> | undefined;
     let walk = 0;
     // A repeated visit in the same walk is a cycle. An earlier walk has already checked its chain.
-    for (const node of byId.values()) {
+    for (const [nodeId, node] of byId) {
         if (node.parent == null) continue;
         visitedOn ??= new Map();
-        if (visitedOn.has(node.id) || visitedOn.has(node.parent)) continue;
-        visitedOn.set(node.id, ++walk);
+        if (visitedOn.has(nodeId) || visitedOn.has(node.parent)) continue;
+        visitedOn.set(nodeId, ++walk);
         let id: DocumentEntityId | null | undefined = node.parent;
         while (id != null) {
             const previous = visitedOn.get(id);
             if (previous === walk) {
                 const cycle = [String(id)];
-                const first = byId.get(id)!;
-                let link = first.parent!;
-                let entry = byId.get(link)!;
-                while (entry !== first) {
+                let link = byId.get(id)!.parent!;
+                while (link !== id) {
                     cycle.push(String(link));
-                    link = entry.parent!;
-                    entry = byId.get(link)!;
+                    link = byId.get(link)!.parent!;
                 }
                 cycle.push(String(id));
                 push('parent-cycle', 'error', `parent cycle detected: ${cycle.join(' → ')}`, id);

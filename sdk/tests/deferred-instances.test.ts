@@ -109,6 +109,18 @@ describe('virtual prefab instances: loading a scene', () => {
         expect(repaired.entities.some(entity => entity.name === 'button')).toBe(false);
     });
 
+    it.each(['scene instance', 'nested slot'] as const)('rejects prefab source cycles before cutting a deferred %s to its root', async mount => {
+        const page = prefab('page', [], { deferred: true });
+        page.entities.push(ent('a', 'a', 'b', ['b']), ent('b', 'b', 'a', ['a']));
+        const outer = prefab('outer', ['slot']);
+        outer.entities[1].nestedPrefab = { prefabPath: 'page', overrides: [] };
+        const scene = sceneOf(entry(2, mount === 'nested slot' ? 'outer' : 'page'));
+        for (const expandVirtual of [false, true]) {
+            await expect(expandScenePrefabs(scene, loader({ page, outer }), { expandVirtual }))
+                .rejects.toThrow(/Prefab "page" parent cycle.*a → b → a/);
+        }
+    });
+
     it('expands an unmarked instance whole and a marked one to its root, with a record of what it would be made from', async () => {
         const prefabs = { home: prefab('home', ['a', 'b', 'c']), shop: prefab('shop', ['x', 'y']) };
         const scene = sceneOf(entry(2, 'home'), entry(3, 'shop', [mark()]));

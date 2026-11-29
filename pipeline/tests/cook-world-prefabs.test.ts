@@ -338,20 +338,24 @@ describe('cooking a world that instances a prefab', () => {
         await expect(readFile(path.join(root, 'world/main.world.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
-    it.each(['streamed', 'persistent'])('refuses cyclic prefab parent overrides in a %s subtree', async residency => {
+    it.each([
+        ['streamed', 'overrides'], ['persistent', 'overrides'], ['streamed', 'source'], ['persistent', 'source'],
+    ])('refuses cyclic prefab parents in a %s subtree (%s)', async (residency, origin) => {
         const root = await projectWith([1500, 0, 500], null);
         const prefabFile = path.join(root, 'assets/prefabs/Hut.esprefab');
         const prefab = JSON.parse(await readFile(prefabFile, 'utf8'));
-        prefab.entities[0].children = ['door', 'frame'];
+        const fromSource = origin === 'source';
+        prefab.entities[0].children = fromSource ? [] : ['door', 'frame'];
         if (residency === 'persistent') prefab.entities[0].components.push({ type: 'WorldPersistent', data: {} });
-        prefab.entities.push(...['door', 'frame'].map(prefabEntityId => ({
-            prefabEntityId, name: prefabEntityId, parent: 'r', children: [], components: [],
-        })));
+        prefab.entities.push(
+            { prefabEntityId: 'door', name: 'Door', parent: fromSource ? 'frame' : 'r', children: fromSource ? ['frame'] : [], components: [] },
+            { prefabEntityId: 'frame', name: 'Frame', parent: fromSource ? 'door' : 'r', children: fromSource ? ['door'] : [], components: [] },
+        );
         await writeFile(prefabFile, JSON.stringify(prefab));
         const scenePath = 'assets/scenes/main.esscene';
         const sceneFile = path.join(root, scenePath);
         const document = JSON.parse(await readFile(sceneFile, 'utf8'));
-        document.entities[1].overrides = [
+        if (!fromSource) document.entities[1].overrides = [
             { type: 'parent', prefabEntityId: 'door', value: 'frame' },
             { type: 'parent', prefabEntityId: 'frame', value: 'door' },
         ];

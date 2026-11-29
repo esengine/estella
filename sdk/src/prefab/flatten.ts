@@ -14,8 +14,7 @@ import { isPrefabChildOrder, MAX_PREFAB_NESTING_DEPTH, PREFAB_ADDRESS_SEP } from
 import { cloneComponents, cloneMetadata } from './clone';
 import { mapOverrideRefs, prefabRef, remapPrefabReferences, type PrefabEntityFields } from './entityRef';
 import { applyOverrides, bucketOverridesByEntity } from './override';
-import { checkParentCycle } from '../document/diagnostics';
-import { duplicatePrefabId, validatePrefabAssemblyTopology } from './assemblyTopology';
+import { duplicatePrefabId, requireAcyclicPrefabTopology, validatePrefabAssemblyTopology } from './assemblyTopology';
 import { INVALID_ENTITY } from '../types';
 import { orderChildren, orderEntityRowsByChildren } from '../ecs/hierarchy';
 
@@ -525,7 +524,7 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
     }
 
     // Validate no cycles among the merged set before flatten downstream.
-    detectCycle(merged, variant.name);
+    requireAcyclicPrefabTopology(new Map(merged.map(entity => [entity.prefabEntityId, entity])), variant.name);
 
     return {
         version: base.version,
@@ -536,11 +535,4 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
         // basePrefab intentionally dropped; the merged result is no longer a
         // variant for downstream flatten purposes.
     };
-}
-
-function detectCycle(entities: PrefabEntityData[], prefabName: string): void {
-    const byId = new Map(entities.map(({ prefabEntityId: id, parent }) => [id, { id, parent }]));
-    checkParentCycle(byId, (_code, _severity, message) => {
-        throw new Error(`Prefab "${prefabName}" ${message}`);
-    });
 }
