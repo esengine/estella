@@ -3,7 +3,7 @@
 import { RuntimeConfig } from '../defaults';
 import type { Backend } from './Backend';
 import { manifestBackend } from './manifestBackend';
-import { atlasFrameUv, Catalog, type AtlasFrameInfo } from './Catalog';
+import { applyAtlasFrame, Catalog, type AtlasFrameInfo } from './Catalog';
 import { ManifestModel, type AddressableManifest, type AddressableManifestAsset, type AddressableAssetType } from './AddressableManifest';
 import { diffManifests, type AssetChange, type UpdatePlan, type UpdateFile } from './hotUpdate';
 import { pathWithinRemoteRoot, physicalAssetFiles, remoteAssetUrl } from './physicalAssetFiles';
@@ -2148,7 +2148,8 @@ export class Assets {
         }
     }
 
-    resolveSceneAssetPaths(sceneData: SceneData, result: SceneAssetResult): void {
+    /** Resolve prepared handles and apply atlas frames. Live writes can defer frame placement until commit. */
+    resolveSceneAssetPaths(sceneData: SceneData, result: SceneAssetResult, applyFrame = applyAtlasFrame): void {
         for (const entity of sceneData.entities) {
             // Discovery and spawning skip hidden rows; prefab entries bind after expansion.
             if (entity.visible === false || !Array.isArray(entity.components)) continue;
@@ -2188,15 +2189,7 @@ export class Assets {
 
                     if (type !== 'texture') continue;
                     const atlasInfo = result.atlasFrameFor ? result.atlasFrameFor(ref, path) : this.atlasFrameIn_(this.catalog, ref, path);
-                    if (atlasInfo) {
-                        Object.assign(comp.data, atlasFrameUv(atlasInfo, comp.data));
-                        if (atlasInfo.trim) {
-                            comp.data['_trimOffsetX'] = atlasInfo.trim.offsetX;
-                            comp.data['_trimOffsetY'] = atlasInfo.trim.offsetY;
-                            comp.data['_trimSourceW'] = atlasInfo.trim.sourceW;
-                            comp.data['_trimSourceH'] = atlasInfo.trim.sourceH;
-                        }
-                    }
+                    if (atlasInfo) applyFrame(atlasInfo, comp.data);
                 }
             }
         }

@@ -6,6 +6,7 @@ import type { AnyComponentDef, AssetFieldMeta } from '../ecs/component';
 import type { Entity } from '../types';
 import type { Assets, SceneAssetResult } from './Assets';
 import { AssetRefCounter } from './AssetRefCounter';
+import { applyAtlasFrame, type AtlasFrameInfo } from './Catalog';
 import type { AssetLease, AssetScope, FieldLeaseBinding } from './AssetLease';
 import { sceneAssetScopeForEntity } from '../scene/sceneManagerResource';
 import { SCENE_FORMAT_VERSION, type SceneData } from '../scene/scene';
@@ -99,28 +100,31 @@ async function resolveAssetFields(
             for (const missing of result.missing) {
                 log.warn('asset', `${component._name} on entity ${entity}: could not load "${missing.ref}"`);
             }
+            const pending = (data: Record<string, unknown>, field: string): boolean =>
+                currentFields.has(field) && data[field] === (defaults[field] ?? 0);
             let candidates = requests;
             while (candidates.length && present()) {
-                const now = world.get(entity, component) as Record<string, unknown>;
-                const live = candidates.filter(({ field }) => currentFields.has(field) && now[field] === (defaults[field] ?? 0));
+                const rowBefore = world.get(entity, component) as Record<string, unknown>;
+                const live = candidates.filter(({ field }) => pending(rowBefore, field));
                 if (!live.length) return;
-                // The same conversion as scene loading composes a winning atlas frame with the current UVs.
-                const data = { ...now };
+                const data = { ...rowBefore };
                 for (const { field } of live) data[field] = authored[field];
                 row.data = data;
-                assets.resolveSceneAssetPaths(scene, result);
-                const bound = live.filter(({ field }) => currentFields.has(field) && typeof data[field] === 'number' && data[field] !== 0);
+                const frames: AtlasFrameInfo[] = [];
+                assets.resolveSceneAssetPaths(scene, result, frame => { frames.push(frame); });
+                if (!present()) return;
+                const rowAfter = world.get(entity, component) as Record<string, unknown>;
+                const bound = live.filter(({ field }) => pending(rowAfter, field) && typeof data[field] === 'number' && data[field] !== 0);
                 if (bound.length !== live.length) {
                     // Drop failed or reentrantly superseded paths and their derived UVs. Each retry removes a field.
                     candidates = bound;
                     continue;
                 }
-                if (!present()) return;
                 try {
                     world.update(entity, component, draft => {
-                        for (const [key, value] of Object.entries(data)) {
-                            if (value !== now[key] && typeof value !== 'string') draft[key] = value;
-                        }
+                        for (const { field } of bound) draft[field] = data[field];
+                        // Compose with the live UVs after the resolver and all its callbacks.
+                        for (const frame of frames) applyAtlasFrame(frame, draft);
                     });
                 } finally {
                     // A write observer may already have removed the component or replaced a handle.

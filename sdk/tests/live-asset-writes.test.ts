@@ -340,6 +340,26 @@ describe.skipIf(!HAS_WASM)('live asset field writes', () => {
         } finally { dispose(); }
     });
 
+    it('uses UV edits made during resolution when it publishes the atlas handle', async () => {
+        const { world, entity, assets, settle, dispose } = realm();
+        const convert = assets.resolveSceneAssetPaths.bind(assets);
+        vi.spyOn(assets, 'resolveSceneAssetPaths').mockImplementationOnce((...args) => {
+            convert(...args);
+            world.update(entity, Sprite, draft => {
+                draft.uvOffset = { x: 0.25, y: 0.5 };
+                draft.uvScale = { x: 0.5, y: 0.25 };
+            });
+        });
+        try {
+            world.insert(entity, Sprite, { texture: 'frame.png' as never });
+            await settle('frame.png', 11, 0);
+            expect(world.get(entity, Sprite)).toMatchObject({
+                texture: 11, uvOffset: { x: 0.625, y: 0.75 }, uvScale: { x: 0.25, y: 0.125 },
+            });
+            expect(assets.entityScopes.scopeFor(entity, world)?.bindingLease('texture', 11)).toBeDefined();
+        } finally { dispose(); }
+    });
+
     it('does not publish a prepared handle after the same asset service resets', async () => {
         const { world, entity, assets, waiting, settle, released, dispose } = realm();
         let ready!: () => void, resume!: () => void;
@@ -478,9 +498,9 @@ describe.skipIf(!HAS_WASM)('live asset field writes', () => {
     it('keeps the normal map when texture conversion reentrantly replaces only the color texture', async () => {
         const { world, entity, assets, waiting, released, settle, dispose } = realm();
         const convert = assets.resolveSceneAssetPaths.bind(assets);
-        vi.spyOn(assets, 'resolveSceneAssetPaths').mockImplementationOnce((scene, result) => {
+        vi.spyOn(assets, 'resolveSceneAssetPaths').mockImplementationOnce((...args) => {
             world.update(entity, MeshRenderer, draft => { draft.texture = 'new.png' as never; });
-            convert(scene, result);
+            convert(...args);
         });
         try {
             world.insert(entity, MeshRenderer, { texture: 'old.png' as never, normalMap: 'normal.png' as never });

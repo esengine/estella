@@ -23,6 +23,17 @@ export function atlasFrameUv(frame: AtlasFrameInfo, inner?: Partial<UvRect>): Uv
     };
 }
 
+/** Apply the packed frame to the authored component row. */
+export function applyAtlasFrame(frame: AtlasFrameInfo, data: Record<string, unknown>): void {
+    Object.assign(data, atlasFrameUv(frame, data));
+    if (frame.trim) {
+        data['_trimOffsetX'] = frame.trim.offsetX;
+        data['_trimOffsetY'] = frame.trim.offsetY;
+        data['_trimSourceW'] = frame.trim.sourceW;
+        data['_trimSourceH'] = frame.trim.sourceH;
+    }
+}
+
 export interface CatalogEntry {
     type: string;
     atlas?: string;
