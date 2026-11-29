@@ -499,6 +499,31 @@ describe('picking entities by ray', () => {
         } finally { app.quit({ keepRenderer: true }); }
     });
 
+    it.skipIf(!HAS_WASM)('ignores unused inline vertices when clicking or box-selecting a mesh', async () => {
+        const core = await loadWasmModule();
+        const app = App.new();
+        const registry = new core.Registry();
+        app.connectCpp(registry, core, { ownedRegistry: true });
+        app.addPlugin(meshRendererPlugin);
+        const world = app.world;
+        try {
+            const entity = world.spawn();
+            world.insert(entity, Transform);
+            world.insert(entity, MeshRenderer);
+            const geometry = { positions: [500, 500, 0, 0, 20, 0, 0, 10], indices: [1, 2, 3] };
+            const meshes = app.getResource(MeshRenderers);
+            meshes.setGeometry(entity, geometry);
+            core.transform_update(registry);
+
+            expect(pickEntityByRay(world, down(5, 5))).toBe(entity);
+            expect(pickEntityByRay(world, down(300, 300))).toBeNull();
+            expect(pickEntitiesByRay(world, down(300, 300))).toEqual([]);
+            expect(pickEntitiesByBounds(world, box => box.cx + box.hw >= 300)).toEqual([]);
+            expect(pickEntitiesByBounds(world, box => box.cx + box.hw === 20)).toEqual([entity]);
+            expect(meshes.getGeometry(entity)).toEqual(geometry);
+        } finally { app.quit({ keepRenderer: true }); }
+    });
+
     it('ranks a blended sprite over the opaque mesh at the same draw order', () => {
         const world = fakeWorld({
             1: { Transform: T(0, 0, 20), MeshRenderer: { opaque: true, layer: 0 } },

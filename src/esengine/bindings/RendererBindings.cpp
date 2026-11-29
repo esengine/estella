@@ -8,6 +8,7 @@
 #include "TestProbeBindings.hpp"
 
 #include <limits>
+#include <vector>
 #include "../resource/ShaderParser.hpp"
 #include "ActiveContext.hpp"
 #include "BoundarySpan.hpp"
@@ -386,23 +387,29 @@ bool meshRenderer_trySetGeometry(ecs::Registry& registry, u32 entity,
     const u32* indices = boundarySpan<u32>(indicesPtr, indexCount, "meshRenderer_setGeometry.indices");
     if (!posUv || !indices || (colorsPtr && !colors)) return false;
 
+    // Mark references during index validation so each vertex contributes to the
+    // bounds at most once, even when it belongs to many triangles.
+    std::vector<u8> referenced(vertexCount, 0);
     for (u32 i = 0; i < indexCount; ++i) {
-        if (indices[i] >= vertexCount) {
-            ES_LOG_WARN("meshRenderer_setGeometry: index {} out of range (vertexCount {}); rejected",
-                        indices[i], vertexCount);
+        const u32 index = indices[i];
+        if (index >= vertexCount) {
+            ES_LOG_WARN("meshRenderer_setGeometry: index {} out of range (vertexCount {}); rejected", index, vertexCount);
             return false;
         }
+        referenced[index] = 1;
     }
 
-    glm::vec2 mn(posUv[0], posUv[1]);
-    glm::vec2 mx = mn;
-    // Reject the whole upload before changing the vertices or the bounds used by rendering and picking.
+    // Only referenced vertices can draw, but the whole payload must be finite
+    // before we change the live vertices or their bounds.
+    glm::vec2 mn(std::numeric_limits<f32>::max());
+    glm::vec2 mx(-std::numeric_limits<f32>::max());
     for (u32 v = 0; v < vertexCount; ++v) {
         const f32* at = posUv + static_cast<usize>(v) * 4;
         if (!std::isfinite(at[0]) || !std::isfinite(at[1])) {
             ES_LOG_WARN("meshRenderer_setGeometry: nonfinite position at vertex {}; rejected", v);
             return false;
         }
+        if (!referenced[v]) continue;
         const glm::vec2 position(at[0], at[1]);
         mn = glm::min(mn, position);
         mx = glm::max(mx, position);

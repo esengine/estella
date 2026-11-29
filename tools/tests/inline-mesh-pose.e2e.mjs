@@ -20,6 +20,10 @@ const scene = { version: 4, name: 'Inline mesh pose', entities: [
         opaque: true, lit: false, cullBackfaces: false, color: { r: 0, g: 1, b: 0, a: 1 },
         geometry: { positions: [-30, -20, 30, -20, 30, 20, -30, 20], indices: [0, 1, 2, 0, 2, 3] },
     }),
+    entity(2, 'Offscreen mesh with an unused vertex inside the view', { position: { x: 600, y: 0, z: 0 } }, 'MeshRenderer', {
+        opaque: true, lit: false, cullBackfaces: false,
+        geometry: { positions: [-600, 0, -30, -20, 30, -20, 0, 20], indices: [1, 2, 3] },
+    }),
 ] };
 const cube = builtinMeshTemplate('builtin:cube').build();
 const validMesh = encodeMesh(cube);
@@ -71,6 +75,15 @@ try {
         }, rotation);
         const flat = await capture({ x: 0, y: 0, z: 0, w: 1 });
         assert.ok(flat.width > 10 && flat.height > 10, `${backend}: the unrotated mesh must be visible`);
+        const culled = await page.evaluate(async () => {
+            const { api } = window.__estellaHeadless;
+            api.setCpuProfiling(true);
+            await api.step(1);
+            const count = api.getCounters()['render.culled'];
+            api.setCpuProfiling(false);
+            return count;
+        });
+        assert.ok(culled >= 1, `${backend}: an unindexed vertex must not keep the offscreen mesh in view (culled ${culled})`);
         const pitch = await capture({ x: 0.5, y: 0, z: 0, w: Math.sqrt(0.75) });
         assert.ok(Math.abs(pitch.width - flat.width) <= 1 && Math.abs(pitch.height - flat.height / 2) <= 1,
             `${backend}: pitching the inline mesh 60° should halve its height: ${JSON.stringify({ flat, pitch })}`);
@@ -91,7 +104,7 @@ try {
         }
         const meshes = () => page.evaluate(() => window.__estellaHeadless.device.meshes());
         const beforeUpload = new Set((await meshes()).map(m => m.handle));
-        assert.equal(await upload('valid.esmesh'), 1, `${backend}: a valid asset should replace the inline mesh`);
+        assert.equal(await upload('valid.esmesh'), 2, `${backend}: a valid asset should replace both inline meshes`);
         if (backend === 'webgl2') {
             const resident = (await meshes()).find(m => !beforeUpload.has(m.handle));
             assert.equal(resident?.realized, true);
