@@ -363,7 +363,22 @@ export class VoxelField {
         const gx = Math.floor(fx), gy = Math.floor(fy), gz = Math.floor(fz);
         const tx = fx - gx, ty = fy - gy, tz = fz - gz;
         const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-        const row = (dy: number, dz: number): number => lerp(this.at_(gx, gy + dy, gz + dz), this.at_(gx + 1, gy + dy, gz + dz), tx);
+        const n = this.chunkCells, side = this.side;
+        const cx = Math.floor(gx / n), cy = Math.floor(gy / n), cz = Math.floor(gz / n);
+        const x0 = gx - cx * n + 1, y0 = gy - cy * n + 1, z0 = gz - cz * n + 1;
+        let row: (dy: number, dz: number) => number;
+        if (x0 < n && y0 < n && z0 < n && cy >= this.rowMin && cy <= this.rowMax) {
+            const samples = this.chunk(cx, cy, cz).distances!;
+            const scale = this.range_ / 127;
+            const base = x0 + y0 * side + z0 * side * side;
+            row = (dy, dz) => {
+                const i = base + dy * side + dz * side * side;
+                return lerp(samples[i]! * scale, samples[i + 1]! * scale, tx);
+            };
+        } else {
+            // At a seam, retain the owning sample for each corner, including the volume's virtual floor and ceiling.
+            row = (dy, dz) => lerp(this.at_(gx, gy + dy, gz + dz), this.at_(gx + 1, gy + dy, gz + dz), tx);
+        }
         return lerp(lerp(row(0, 0), row(1, 0), ty), lerp(row(0, 1), row(1, 1), ty), tz);
     }
 

@@ -57,6 +57,17 @@ describe('a volume', () => {
         expect(f.materialAt(3.5, 3, 3.5)).toBe(-1);
     });
 
+    it('interpolates the same field within a chunk and across its faces and corners', () => {
+        const byteDistance = 4 / 127;
+        const f = make((x, y, z, out) => { out.distance = (x + 2 * y + 3 * z) * byteDistance; });
+        for (const [x, y, z] of [[1.25, 1.5, 2.75], [-2.25, -3.5, -1.75], [7.25, 2.5, 1.25], [-0.25, -8.5, 7.75]]) {
+            expect(f.distanceAt(x, y, z)).toBeCloseTo((x + 2 * y + 3 * z) * byteDistance, 12);
+        }
+        const bounded = make((_x, _y, _z, out) => { out.distance = 0; });
+        expect(bounded.distanceAt(0, -16.5, 0)).toBeCloseTo((-4 - 32 * byteDistance) / 2, 12);
+        expect(bounded.distanceAt(0, 15.5, 0)).toBe(2);
+    });
+
     it('holds what a height field cannot: air under solid, in one column', () => {
         const f = make();
         f.apply({ kind: 'sphere', center: { x: 4, y: -8, z: 4 }, radius: 3 }, 'subtract');
