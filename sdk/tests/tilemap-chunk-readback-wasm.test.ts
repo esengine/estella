@@ -196,8 +196,11 @@ describe.skipIf(!HAS_WASM)('bounded tile chunk readback', () => {
       expect(tiles.importChunks(10, wrapped)).toBe(true);
       expect(tiles.exportChunks(10)).toBe(saved);
       const revision = tiles.getEditRevision(10);
-      for (const suffix of ['!', '\u0000', '\u00e9', '\ud800']) {
-        expect(tiles.importChunks(10, `${fixture}${suffix}`)).toBe(false);
+      const corrupt = ['!', '\t', '\u0000', '\u00e9', '\ud800'].map(suffix => `${fixture}${suffix}`);
+      corrupt.push(Buffer.from(fixture, 'base64url').subarray(0, -2).toString('base64url'));
+      for (const invalid of corrupt) {
+        expect(tiles.importChunks(10, invalid)).toBe(false);
+        expect(decodeTilemapChunks(invalid)).toHaveLength(0);
         expect(tiles.getEditRevision(10)).toBe(revision);
         expect(tiles.exportChunks(10)).toBe(saved);
       }

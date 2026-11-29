@@ -71,7 +71,7 @@ export function decodeTilemapChunks(blob: string): DecodedChunk[] {
   if (!blob) return [];
   let bytes: Uint8Array;
   try {
-    bytes = decodeBase64Bytes(blob);
+    bytes = decodeBase64Bytes(blob, true);
   } catch {
     return [];
   }
@@ -93,6 +93,9 @@ export function decodeTilemapChunks(blob: string): DecodedChunk[] {
   const side = wrote[0]!;
   if (side <= 0) return [];
   const count = dv.getUint32(off - 4, true);
+  const perChunk = 8 + side * side * 2;
+  // Match the engine importer: reject a short payload before reading any chunks.
+  if (count > Math.floor((bytes.byteLength - off) / perChunk)) return [];
 
   const aligned = side === CHUNK_SIZE;
   const sameEncoding = wrote[1] === TILE_ID_MASK && wrote[2] === TILE_FLIP_H && wrote[3] === TILE_FLIP_V && wrote[4] === TILE_FLIP_D;
@@ -107,9 +110,7 @@ export function decodeTilemapChunks(blob: string): DecodedChunk[] {
     }
     return chunk;
   };
-  const perChunk = 8 + side * side * 2;
   for (let c = 0; c < count; c++) {
-    if (off + perChunk > bytes.byteLength) break;   // truncated → stop
     const cx = dv.getInt32(off, true);
     const cy = dv.getInt32(off + 4, true);
     const left = cx * side, top = cy * side;

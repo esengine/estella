@@ -108,7 +108,15 @@ describe('a map saved before this engine', () => {
         expect(chunks[0]!.tiles[0]).toBe(4 | TILE_FLIP_D);
         expect(chunks[0]!.tiles.at(-1)).toBe(8 | TILE_FLIP_V);
         expect(chunks[1]!.tiles[0]).toBe(9);
-        expect(decodeTilemapChunks(map.slice(0, -16))[0]!.tiles[0]).toBe(3);
+    });
+
+    it.each([TILEMAP_BLOB_MAGIC_V1, TILEMAP_BLOB_MAGIC_V2])('rejects all chunks when the final record is truncated (%i)', magic => {
+        const map = blob(RUNNING, [
+            { x: -1, y: 0, cells: [[0, 0, 3]] },
+            { x: 1, y: 0, cells: [[0, 0, 9]] },
+        ], magic);
+        expect(decodeTilemapChunks(map)).toHaveLength(2);
+        expect(decodeTilemapChunks(map.slice(0, -16))).toEqual([]);
     });
 
     it('accepts padded base64 and unpadded base64url with line breaks', () => {
