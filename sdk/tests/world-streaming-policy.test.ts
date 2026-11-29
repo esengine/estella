@@ -15,6 +15,8 @@ import { defineComponent, Disabled } from '../src/ecs/component';
 import { createMockModule } from './mocks/wasm';
 import { spawnAndLoadEntitiesJob, revealStagedEntities, type SceneData } from '../src/scene/scene';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
+import { INVALID_ENTITY } from '../src/types';
+import { log } from '../src/util/logger';
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 
@@ -450,6 +452,27 @@ describe('a staged spawn', () => {
         expect(w.isEntityActive(root)).toBe(true);
         // What the author switched off stays off.
         expect(w.has(off, Disabled)).toBe(true);
+    });
+
+    it('checks external targets again when a staggered cell binds its component fields', () => {
+        const w = world();
+        const live = w.spawn(), removed = w.spawn();
+        const Route = defineComponent('StagedRoute', { targets: [0] }, { entityFields: ['targets'] });
+        const scene: SceneData = { version: 4, name: 'cell', entities: [{
+            id: 1, name: 'Cell route', parent: null, children: [],
+            components: [{ type: 'StagedRoute', data: { targets: [1, 2, 3, 4, 0] } }],
+        }] };
+        const job = spawnAndLoadEntitiesJob(w, scene, new Map([[2, live], [3, removed], [4, INVALID_ENTITY]]), undefined, true);
+        const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+        try {
+            expect(job.next().done).toBe(false);
+            w.despawn(removed);
+            let next = job.next();
+            while (!next.done) next = job.next();
+            const row = next.value.entities.get(1)!;
+            expect(w.get(row, Route).targets).toEqual([row, live, 0, 0, 0]);
+            expect(warn.mock.calls).toEqual([['scene', expect.stringContaining('StagedRoute.targets[2]')]]);
+        } finally { warn.mockRestore(); }
     });
 
     it('keeps child-first rows out of active queries at every yield and during spawn callbacks', () => {

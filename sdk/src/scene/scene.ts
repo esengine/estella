@@ -244,7 +244,7 @@ export function remapEntityFields(
 
 function remapComponentEntityFields(
     compData: SceneComponentData, entityFields: readonly string[], entityMap: ReadonlyMap<number, Entity>,
-    external?: ReadonlyMap<number, Entity>,
+    external?: ReadonlyMap<number, Entity>, world?: World,
 ): void {
     if (entityFields.length === 0) return;
     const data = compData.data as Record<string, unknown>;
@@ -255,7 +255,11 @@ function remapComponentEntityFields(
         if (typeof editorId !== 'number' || editorId === INVALID_ENTITY) return editorId;
         // No entity has a negative id: one is a field's own "none", which older documents wrote as -1.
         if (editorId < 0) return INVALID_ENTITY;
-        const runtimeId = entityMap.get(editorId) ?? external?.get(editorId);
+        const local = entityMap.get(editorId);
+        if (local !== undefined) return local;
+        // Staggered publication may have yielded since the caller collected its external rows.
+        const target = external?.get(editorId);
+        const runtimeId = target !== undefined && (target === INVALID_ENTITY || !world || world.valid(target)) ? target : undefined;
         if (runtimeId === undefined) {
             log.warn(
                 'scene',
@@ -1072,7 +1076,7 @@ export function importComponentData(
         log.warn('scene', `Unknown component type: ${compData.type}${context}`);
         return false;
     }
-    if (references) remapComponentEntityFields(compData, comp.entityFields, references.entityMap, references.external);
+    if (references) remapComponentEntityFields(compData, comp.entityFields, references.entityMap, references.external, world);
 
     if (mode === 'replace' && comp.transientFields?.some(field => field in compData.data)) {
         const data = { ...compData.data };
