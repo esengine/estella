@@ -8,7 +8,7 @@
 import { patchComponentFields, World } from '../ecs/world';
 import { liveEntities } from '../ecs/liveEntityHandles';
 import { createChildOrderReader, orderChildren, orderEntityRowsByChildren } from '../ecs/hierarchy';
-import { orderSceneSiblings } from './sceneHierarchy';
+import { joinScenePrefabChildren, orderSceneSiblings } from './sceneHierarchy';
 import { initializeSceneComponents, installWorldHook, shouldExportComponent, type WorldHooks } from './worldHooks';
 import { type Entity, INVALID_ENTITY } from '../types';
 import { upgradeEntityComponents } from './legacyComponents';
@@ -493,6 +493,7 @@ async function expandPrefabSources(
         }
         for (const pe of entities) out.push(toSceneEntityData(pe));
     }
+    joinScenePrefabChildren(out, scene.entities);
     return deferred.length > 0 ? { ...scene, entities: out, deferredInstances: deferred } : { ...scene, entities: out };
 }
 

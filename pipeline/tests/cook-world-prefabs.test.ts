@@ -264,10 +264,12 @@ describe('cooking a world that instances a prefab', () => {
         const sceneFile = path.join(root, 'assets/scenes/main.esscene');
         const scene = JSON.parse(await readFile(sceneFile, 'utf8'));
         scene.entities[0].children = [1];
+        scene.entities[1].children = [5, 2];
         scene.entities.push(
             { id: 2, parent: 1, name: 'Group', children: [4, 0, 3], components: [] },
             { id: 3, parent: 2, name: 'Sign', children: [], components: [] },
             { id: 4, parent: 2, name: 'Wall', children: [], components: [] },
+            { id: 5, parent: 1, name: 'Lamp', children: [], components: [] },
         );
         scene.textureImporterSettings = { 'assets/sign.png': { sRGB: false } };
         await writeFile(sceneFile, JSON.stringify(scene));
@@ -277,7 +279,7 @@ describe('cooking a world that instances a prefab', () => {
         const cell = JSON.parse(await readFile(path.join(root, 'world/main.cell_1_0.json'), 'utf8'));
         expect(persistent.entities[0].children).toEqual([]);
         expect(cell.entities.find((row: { id: number }) => row.id === 2).children).toEqual([4, 3]);
-        expect(cell.entities.find((row: { id: number }) => row.id === 1)).not.toHaveProperty('children');
+        expect(cell.entities.find((row: { id: number }) => row.id === 1).children).toEqual([5, 2]);
         expect(persistent.textureImporterSettings).toEqual(scene.textureImporterSettings);
         expect(cell.textureImporterSettings).toEqual(scene.textureImporterSettings);
     });

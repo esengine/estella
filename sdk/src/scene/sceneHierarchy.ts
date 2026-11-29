@@ -6,6 +6,39 @@ import { detachSurvivingDescendants, orderChildren, orderEntityRowsByChildren } 
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import type { SceneEntityData } from './scene';
+import { isPrefabEntry } from './sceneEntry';
+
+/** Join scene-owned attachments to expanded prefab roots and to their own scene parents. */
+export function joinScenePrefabChildren(rows: SceneEntityData[], authored: readonly SceneEntityData[]): void {
+    const prefabRoots = new Map<number, SceneEntityData>();
+    for (const entry of authored) {
+        if (isPrefabEntry(entry)) prefabRoots.set(entry.id, entry);
+    }
+    if (prefabRoots.size === 0) return;
+
+    const attachments = new Map<number, number[]>();
+    for (const { id, parent } of authored) {
+        if (parent == null || (!prefabRoots.has(id) && !prefabRoots.has(parent))) continue;
+        const children = attachments.get(parent);
+        if (children) children.push(id);
+        else attachments.set(parent, [id]);
+    }
+    if (attachments.size === 0) return;
+
+    const index = new Map(rows.map((row, i) => [row.id, i]));
+    for (const [id, children] of attachments) {
+        const i = index.get(id);
+        if (i === undefined) continue;
+        const row = rows[i]!;
+        const saved = prefabRoots.get(id)?.children;
+        const ordered = Array.isArray(saved) ? orderChildren(children, saved) : children;
+        const linked = new Set(row.children);
+        for (const child of ordered) {
+            if (index.has(child)) linked.add(child);
+        }
+        if (linked.size !== (row.children?.length ?? 0)) rows[i] = { ...row, children: [...linked] };
+    }
+}
 
 /** Apply saved sibling orders in place, preserving unrelated row slots and authoritative parent links. */
 export function orderSceneSiblings(rows: SceneEntityData[]): void {
