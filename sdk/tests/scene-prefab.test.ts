@@ -285,6 +285,40 @@ describe('Prefab scene loading (PF1)', () => {
         expect(out.entities.map((e) => e.name)).toEqual(['Ground']);
     });
 
+    it.each([false, true])('keeps the instance root and its scene attachment when a removal names the root (mounted: %s)', async mounted => {
+        const turret = turretPrefab();
+        const prefab: PrefabData = mounted ? { ...turret, name: 'Mount', rootEntityId: 'mount', entities: [{
+            prefabEntityId: 'mount', name: 'Mount', parent: null, children: [], components: [], visible: true,
+            nestedPrefab: { prefabPath: 'turret', overrides: [] },
+        }] } : turret;
+        const removed = mounted ? ['mount', 'mount/root', 'mount/scope'] : ['root', 'scope'];
+        const scene = { version: 4, name: 'Attachment', entities: [
+            { id: 1, name: 'Ground', parent: null, children: [2], components: [] },
+            { id: 2, prefab: REF, parent: 1, overrides: [], added: [], removed },
+            { id: 3, name: 'Scene attachment', parent: 2, children: [], components: [] },
+        ] } as unknown as SceneData;
+        const expanded = await expandScenePrefabs(scene, async ref => ref === REF ? prefab : turret);
+        const root = expanded.entities.find(row => row.id === 2);
+        expect(root).toMatchObject({ parent: 1 });
+        expect(root?.children).toContain(3);
+        expect(expanded.entities.find(row => row.name === 'Barrel')?.parent).toBe(2);
+        expect(expanded.entities.some(row => row.name === 'Scope')).toBe(false);
+    });
+
+    it.each(['left', 'left/root'])('removes a mounted subtree addressed as %s', address => {
+        const turret = turretPrefab();
+        const links = defineComponent('MountedSubtreeRemovalLinks', { targets: [] as string[] }, { entityFields: ['targets'] });
+        const root = { prefabEntityId: 'host', name: 'Host', parent: null, children: ['left', 'right'], visible: true,
+            components: [{ type: links._name, data: { targets: ['left', 'left/barrel', 'right'] } }] };
+        const slot = (id: string) => ({ ...root, prefabEntityId: id, parent: 'host', children: [], components: [], nestedPrefab: { prefabPath: 'turret', overrides: [] } });
+        const prefab: PrefabData = { ...turret, rootEntityId: 'host', entities: [root, slot('left'), slot('right')] };
+        let next = 10;
+        const result = expandEntry(prefab, { id: 2, parent: null, prefab: REF, overrides: [], added: [], removed: [address] }, () => next++, () => turret);
+        expect(result.entities.map(row => row.prefabEntityId)).toEqual(['host', 'right/root', 'right/barrel', 'right/scope']);
+        const surviving = result.entities.find(row => row.prefabEntityId === 'right/root')!;
+        expect(result.entities[0].components[0].data.targets).toEqual([INVALID_ENTITY, INVALID_ENTITY, surviving.id]);
+    });
+
     it('expands prefab members without exceeding the safe scene ID range', async () => {
         const max = Number.MAX_SAFE_INTEGER;
         const scene = { version: 4, name: 'Imported IDs', entities: [

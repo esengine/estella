@@ -125,18 +125,9 @@ export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta
     // is left in place here and resolved in the second pass below.
     const moved = applyParentOverrides(entities, delta.overrides, rootId, false);
 
-    // `removed` records the ROOTS of deleted subtrees; expand the transitive
-    // closure over the (re-parented) tree so deleting a parent drops its whole
-    // subtree (no orphaned, parent-less entities survive).
-    const removed = delta.removed.length > 0 ? removedClosure(entities, delta.removed) : undefined;
-    const kept = removed ? entities.filter((e) => !removed.has(e.prefabEntityId)) : entities;
-
-    const removedIds = new Set<number>();
-    if (removed?.size) {
-        for (const entity of entities) {
-            if (removed.has(entity.prefabEntityId)) removedIds.add(entity.id);
-        }
-    }
+    // Resolve both slot aliases and full addresses before following the re-parented links.
+    const removedIds = delta.removed.length > 0 ? removedClosure(entities, delta.removed, idByPrefabId, rootId) : undefined;
+    const kept = removedIds?.size ? entities.filter(entity => !removedIds.has(entity.id)) : entities;
     // A saved scene can still describe a member as added after Apply published it.
     // Keep the asset's identity and overlay that scene's saved values on the member.
     const all = kept.slice();
@@ -154,14 +145,14 @@ export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta
         const member = members.get(a.prefabEntityId)!;
         if (member.id === rootId) continue;
         const parent = a.parentId == null ? undefined : idByPrefabId.get(a.parentId);
-        member.parent = parent === undefined || removedIds.has(parent) ? rootId : parent;
+        member.parent = parent === undefined || removedIds?.has(parent) ? rootId : parent;
         member.name = a.name;
         member.visible = a.visible;
         member.components = cloneComponents(a.components);
         upgradeEntityComponents(member);
         for (const comp of member.components) mapComponentRefs(comp, ref => instanceRef(ref, idByPrefabId), entityFieldsOf);
     }
-    if (removedIds.size) {
+    if (removedIds?.size) {
         for (const entity of all) {
             for (const component of entity.components) {
                 mapComponentRefs(component, ref => typeof ref === 'number' && removedIds.has(ref) ? INVALID_ENTITY : ref, entityFieldsOf);
@@ -182,37 +173,40 @@ export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta
 }
 
 /**
- * The full set of stable ids to drop for a `removed` list of subtree roots:
- * each root plus every descendant, walked over the flattened entities' parent
- * links (in composed-address space, so it cascades through nested boundaries).
+ * Resolve removal addresses once and follow the same parent links used to spawn
+ * the instance. The root is the scene entry's attachment point.
  */
 function removedClosure(
     entities: readonly ProcessedEntity[],
     removedRoots: readonly PrefabEntityId[],
-): Set<PrefabEntityId> {
-    const addrById = new Map(entities.map((e) => [e.id, e.prefabEntityId]));
-    const childrenByAddr = new Map<PrefabEntityId, PrefabEntityId[]>();
+    idByAddress: ReadonlyMap<PrefabEntityId, number>,
+    rootId: number,
+): Set<number> {
+    const roots: number[] = [];
+    for (const address of removedRoots) {
+        const id = idByAddress.get(address);
+        if (id !== undefined && id !== rootId) roots.push(id);
+    }
+    if (roots.length === 0) return new Set();
+    const children = new Map<number, number[]>();
     for (const e of entities) {
         if (e.parent == null) continue;
-        const parentAddr = addrById.get(e.parent);
-        if (parentAddr === undefined) continue;
-        const list = childrenByAddr.get(parentAddr);
-        if (list) list.push(e.prefabEntityId);
-        else childrenByAddr.set(parentAddr, [e.prefabEntityId]);
+        const group = children.get(e.parent);
+        if (group) group.push(e.id);
+        else children.set(e.parent, [e.id]);
     }
-    return collectRemovedSubtrees(removedRoots, childrenByAddr);
+    return collectRemovedSubtrees(roots, children, rootId);
 }
 
 /** Only membership matters. A stack visits each descendant without shifting wide sibling lists. */
-function collectRemovedSubtrees(
-    roots: readonly PrefabEntityId[],
-    childrenOf: ReadonlyMap<PrefabEntityId, readonly PrefabEntityId[]>,
-): Set<PrefabEntityId> {
-    const closure = new Set<PrefabEntityId>();
+function collectRemovedSubtrees<Id>(
+    roots: readonly Id[], childrenOf: ReadonlyMap<Id, readonly Id[]>, protectedRoot: Id,
+): Set<Id> {
+    const closure = new Set<Id>();
     const pending = [...roots];
     while (pending.length > 0) {
         const cur = pending.pop()!;
-        if (closure.has(cur)) continue;
+        if (cur === protectedRoot || closure.has(cur)) continue;
         closure.add(cur);
         for (const child of childrenOf.get(cur) ?? []) pending.push(child);
     }
@@ -462,7 +456,7 @@ export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadP
     if (delta.removed.length > 0) {
         const childrenOf = new Map<PrefabEntityId, PrefabEntityId[]>();
         for (const e of next.entities) childrenOf.set(e.prefabEntityId, e.children);
-        const remove = collectRemovedSubtrees(delta.removed.filter((id) => id !== next.rootEntityId), childrenOf);
+        const remove = collectRemovedSubtrees(delta.removed, childrenOf, next.rootEntityId);
         if (remove.size > 0) {
             next = {
                 ...next,
