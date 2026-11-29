@@ -24,7 +24,8 @@ import { UINode, type UINodeData } from '../core/ui-node';
 import { percent } from '../core/dimension';
 import { UICameraInfo, type UICameraData } from '../core/ui-camera-info';
 import { ScreenOverlay, type ScreenOverlayData } from '../core/screen-overlay';
-import { uiPointerAtDepth } from '../util/ui-pick';
+import { uiPointerAtDepth, uiPointerRayFor } from '../util/ui-pick';
+import { createLocalTransformReader } from '../util/local-transform';
 import { UIControlPointers, type UIControlPointersData } from '../input/control-pointers';
 import { UIInteraction, type UIInteractionData } from '../input/interactable';
 import { Interactable, type InteractableData } from '../input/interactable';
@@ -77,18 +78,24 @@ function keyStep(d: UISliderData): number {
  * focused), and value→visual sync for every UISlider.
  */
 export function createSliderSystem(world: World, events: UIEventQueue): SystemDef {
+    return createSliderBehavior(world, events).system;
+}
+
+/** @internal The plugin can release the matrix scratch before the world disconnects. */
+export function createSliderBehavior(world: World, events: UIEventQueue) {
     // Press on a track captures the drag until release, even off-entity.
     let active: Entity | null = null;
     let lastCancellationVersion = 0;
     const engine = worldEngineApi(world);
     const registry = world.getCppRegistry();
+    const track = createLocalTransformReader(world);
     const receivesInput = (e: Entity): boolean => world.isEntityActive(e)
         && !world.isDestructionPending(e)
         && (!world.has(e, Interactable) || (world.get(e, Interactable) as InteractableData).enabled)
         && (!world.has(e, UINode) || !engine?.getUINodeHiddenInTree?.(registry!, e));
     const shown = new EntityStateMap<Pick<UISliderData, 'value' | 'min' | 'max' | 'fill' | 'handle'>>();
 
-    return defineSystem(
+    const system = defineSystem(
         [Res(Input), Res(UICameraInfo), Res(ScreenOverlay), Res(UIControlPointers)],
         (input: InputState, camera: UICameraData, overlay: ScreenOverlayData, controls: UIControlPointersData) => {
             const version = primaryPointerCancellationVersion(input);
@@ -115,16 +122,23 @@ export function createSliderSystem(world: World, events: UIEventQueue): SystemDe
                     if (!input.isMouseButtonDown(0)) {
                         active = null;
                     } else if ((camera.valid || overlay.active) && world.has(e, Transform)) {
-                        const t = world.get(e, Transform) as TransformData;
-                        const pointer = uiPointerAtDepth(world, e, camera, overlay, t.worldPosition.z, controls.primary);
-                        if (!pointer) active = null;
-                        else {
-                            const w = (registry ? engine?.getUINodeComputedWidth?.(registry, e) ?? 0 : 0) * t.worldScale.x;
-                            if (w > 0) {
-                                const left = t.worldPosition.x - w / 2;
-                                next = sliderClamp(d.min + ((pointer.x - left) / w) * (d.max - d.min), d);
-                            }
+                        const sample = controls.primary;
+                        const ray = sample ? uiPointerRayFor(world, e, camera, overlay, sample) : undefined;
+                        const local = ray ? track.rayPoint(e, ray) : ray;
+                        const width = registry ? engine?.getUINodeComputedWidth?.(registry, e) ?? 0 : 0;
+                        let fraction: number | undefined;
+                        if (local === null) active = null;
+                        else if (local) {
+                            if (width > 0) fraction = 0.5 + local.x / width;
+                        } else {
+                            // Compatibility with hosts that only publish flat pointer coordinates.
+                            const t = world.get(e, Transform) as TransformData;
+                            const pointer = uiPointerAtDepth(world, e, camera, overlay, t.worldPosition.z, sample);
+                            const span = width * t.worldScale.x;
+                            if (!pointer) active = null;
+                            else if (span > 0) fraction = 0.5 + (pointer.x - t.worldPosition.x) / span;
                         }
+                        if (fraction !== undefined) next = sliderClamp(d.min + fraction * (d.max - d.min), d);
                     }
                 }
 
@@ -178,4 +192,5 @@ export function createSliderSystem(world: World, events: UIEventQueue): SystemDe
         },
         { name: 'UISliderSystem' },
     );
+    return { system, dispose: track.dispose };
 }

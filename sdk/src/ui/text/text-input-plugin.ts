@@ -35,7 +35,7 @@ import {
     splitLines, caretLineCol, lineSelections, alignOffset,
     type TextFieldDisplay,
 } from './text-input-view';
-import { uiLayoutToScreen, uiPointerAtDepth, isScreenEntity, uiLayoutRay, uiPointerRay } from '../util/ui-pick';
+import { uiLayoutToScreen, uiPointerAtDepth, isScreenEntity, uiPointerRayFor } from '../util/ui-pick';
 import { createLocalTransformReader } from '../util/local-transform';
 import { isProjectable, projectCameraPoint } from '../util/math';
 import { ScreenOverlay, type ScreenOverlayData } from '../core/screen-overlay';
@@ -329,15 +329,13 @@ export class TextInputPlugin implements Plugin {
             if (!cam || !overlay) return null;
             const box = boxOf(entity);
             if (!world.has(entity, Transform) || !box || !(box.w > 0)) return null;
-            const screen = isScreenEntity(world, entity);
-            if (screen ? !overlay.active : !cam.valid) return null;
             let local;
             let sample: ControlPointer['pressPosition'];
             for (const press of app.getResource(UIControlPointers).pointers.values()) {
                 if (press.pressedEntity !== entity) continue;
                 sample = press.pressPosition ?? press;
-                const ray = screen ? uiLayoutRay(overlay, sample.screenX, sample.screenY) : uiPointerRay(cam, sample.screenX, sample.screenY);
-                local = localTransform.rayPoint(entity, ray);
+                const ray = uiPointerRayFor(world, entity, cam, overlay, sample);
+                local = ray && localTransform.rayPoint(entity, ray);
                 break;
             }
             if (local === null) return null;
@@ -346,6 +344,7 @@ export class TextInputPlugin implements Plugin {
                 boxX = box.px * box.w + local.x;
                 boxY = (1 - box.py) * box.h - local.y;
             } else {
+                if (!sample && (isScreenEntity(world, entity) ? !overlay.active : !cam.valid)) return null;
                 const pointer = uiPointerAtDepth(world, entity, cam, overlay, world.get(entity, Transform).worldPosition.z, sample);
                 if (!pointer) return null;
                 const frame = boxFrame(entity, box);

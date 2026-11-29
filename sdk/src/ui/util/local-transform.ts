@@ -11,9 +11,12 @@ import type { WorldRay } from './math';
 export function createLocalTransformReader(world: World) {
     let owner: EngineApi | null = null, pointer = 0;
     let matrixHeap: Float32Array | null = null;
+    let offDisconnect: (() => void) | undefined;
     const dispose = (): void => {
         const oldPointer = pointer, oldOwner = owner;
         pointer = 0; owner = null; matrixHeap = null;
+        offDisconnect?.();
+        offDisconnect = undefined;
         if (oldPointer) oldOwner?._free?.(oldPointer);
     };
     const readMatrix = (entity: Entity): number | null | undefined => {
@@ -23,6 +26,7 @@ export function createLocalTransformReader(world: World) {
         if (!pointer) {
             pointer = api._malloc(64);
             if (!pointer) throw new Error('Could not allocate UI transform scratch.');
+            offDisconnect = world.onCoreDisconnect(dispose);
         }
         if (!api.transform_copyFlatRenderMatrix(registry, entity, pointer)) return null;
         const heap = api.HEAPU8;

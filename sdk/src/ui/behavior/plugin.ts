@@ -30,7 +30,7 @@ import { UINode } from '../core/ui-node';
 import { getEntityDepth, walkParentChain } from '../util/helpers';
 import { UIDialog, createDialogSystem } from './dialog';
 import { installWidgetTheme } from './theme-apply';
-import { UISlider, createSliderSystem } from './slider';
+import { UISlider, createSliderBehavior } from './slider';
 import { UIMeter, createMeterSystem } from './meter';
 import { UIToggle, UIToggleGroup, createToggleSystem } from './toggle';
 import { UIDropdown, closeAllDropdowns, createDropdownSystem } from './dropdown';
@@ -145,15 +145,18 @@ export class UIBehaviorPlugin implements Plugin {
 
         registerComponent('VirtualJoystick', VirtualJoystick);
         registerComponent('VirtualButton', VirtualButton);
+        registerComponent('UISlider', UISlider);
         const virtualControls = createVirtualControlSystem(world, events);
-        this.controlCleanup_.set(app, virtualControls.dispose);
+        const sliders = createSliderBehavior(world, events);
+        this.controlCleanup_.set(app, () => {
+            try { virtualControls.dispose(); } finally { sliders.dispose(); }
+        });
         app.addSystemToSchedule(Schedule.PreUpdate, virtualControls.system,
             { runAfter: [SystemLabel.UIInteraction], runIf: playModeOnly, activeWhen: [VirtualJoystick, VirtualButton] });
 
-        registerComponent('UISlider', UISlider);
         app.addSystemToSchedule(
             Schedule.Update,
-            createSliderSystem(world, events),
+            sliders.system,
             { runIf: playModeOnly, activeWhen: [UISlider] },
         );
 

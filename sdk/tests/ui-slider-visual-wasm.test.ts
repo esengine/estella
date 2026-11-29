@@ -12,6 +12,7 @@ import { ScreenOverlay } from '../src/ui/core/screen-overlay';
 import { UIInteraction, Interactable } from '../src/ui/input/interactable';
 import { px } from '../src/ui/core/dimension';
 import { initUIHelpers } from '../src/ui/util/helpers';
+import { createLocalTransformReader } from '../src/ui/util/local-transform';
 import { UIEventQueue } from '../src/ui/core/events';
 import { UINode, UIPositionType } from '../src/ui/core/ui-node';
 import { uiInteractionPlugin } from '../src/ui/input/interaction';
@@ -49,10 +50,15 @@ describe.skipIf(!HAS_WASM)('slider visual reconciliation on real WASM', () => {
         expect(app.world.get(handle, UINode).insetLeft.value).toBe(50);
     });
 
-    it('tracks the drawn perspective slider and drops capture when its track is clipped', async () => {
+    it.each(['flat', 'tilted', 'mirrored'] as const)('tracks a %s perspective slider and drops capture when clipped', async kind => {
         const world = app.world;
         const anchor = world.spawn(), root = world.spawn();
-        world.insert(anchor, Transform, { position: { x: 0, y: 0, z: -4 } });
+        const tilted = kind === 'tilted', mirrored = kind === 'mirrored';
+        world.insert(anchor, Transform, {
+            position: { x: 0, y: 0, z: -4 },
+            rotation: tilted ? { x: 0, y: 0.5, z: 0, w: Math.sqrt(3) / 2 } : undefined,
+            scale: mirrored ? { x: -1, y: 1, z: 1 } : undefined,
+        });
         world.insert(root, Canvas);
         world.insert(root, Transform);
         world.insert(root, UINode, { width: px(8), height: px(8) });
@@ -71,17 +77,19 @@ describe.skipIf(!HAS_WASM)('slider visual reconciliation on real WASM', () => {
         flushPendingRegistrations(app);
         const callbacks = inputEventCallbacks(input);
         const frame = async () => { await app.tick(1 / 60); input.clearFrameState(); };
+        const pixelX = (x: number) => tilted
+            ? 50 + 25 * x / (4 + x * Math.sqrt(3) / 2) : 50 + (mirrored ? -12.5 : 12.5) * x;
         try {
-            callbacks.onPointerDown?.(0, 62.5, 50);
+            callbacks.onPointerDown?.(0, pixelX(1), 50);
             await frame();
             expect(slider.getValue()).toBeCloseTo(.75);
             expect(world.get(slider.fillEntity, UIVisual).fillAmount).toBeCloseTo(.75);
-            callbacks.onPointerMove?.(68.75, 50);
+            callbacks.onPointerMove?.(pixelX(1.5), 50);
             await frame();
             expect(slider.getValue()).toBeCloseTo(.875);
 
             viewProjection[10] = -2; viewProjection[14] = -3;
-            callbacks.onPointerMove?.(37.5, 50);
+            callbacks.onPointerMove?.(pixelX(-1), 50);
             await frame();
             expect(slider.getValue()).toBeCloseTo(.875);
             viewProjection[10] = -1.25; viewProjection[14] = -2.25;
@@ -90,10 +98,36 @@ describe.skipIf(!HAS_WASM)('slider visual reconciliation on real WASM', () => {
 
             callbacks.onPointerUp?.(0);
             await frame();
-            callbacks.onPointerDown?.(0, 37.5, 50);
+            callbacks.onPointerDown?.(0, pixelX(-1), 50);
             await frame();
             expect(slider.getValue()).toBeCloseTo(.25);
         } finally { uiInteractionPlugin.cleanup(app); }
+    });
+
+    it('reuses one matrix buffer and releases it when the core disconnects', () => {
+        const world = app.world;
+        const node = world.spawn();
+        world.insert(node, Transform);
+        world.ensureTransformsComposed();
+        const reader = createLocalTransformReader(world);
+        const copy = vi.spyOn(engine, 'transform_copyFlatRenderMatrix');
+        const free = vi.spyOn(engine, '_free');
+        try {
+            const ray = { origin: { x: 0.5, y: 0.25, z: 1 }, dir: { x: 0, y: 0, z: -1 } };
+            expect(reader.rayPoint(node, ray)).toEqual({ x: 0.5, y: 0.25 });
+            expect(reader.rayPoint(node, ray)).toEqual({ x: 0.5, y: 0.25 });
+            const [first, second] = copy.mock.calls.map(call => call[2]);
+            expect(first).toBeGreaterThan(0);
+            expect(second).toBe(first);
+            world.disconnectCpp();
+            expect(free.mock.calls.filter(([ptr]) => ptr === first)).toHaveLength(1);
+            reader.dispose();
+            expect(free.mock.calls.filter(([ptr]) => ptr === first)).toHaveLength(1);
+        } finally {
+            reader.dispose();
+            copy.mockRestore();
+            free.mockRestore();
+        }
     });
 
     async function captureSlider() {

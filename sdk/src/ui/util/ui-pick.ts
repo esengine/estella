@@ -71,16 +71,22 @@ export function uiPointerFor(
     : { x: camera.worldMouseX, y: camera.worldMouseY };
 }
 
+/** Ray through a sampled framebuffer point in the entity's draw domain. */
+export function uiPointerRayFor(
+  world: PickableWorld, entity: Entity, camera: UICameraData, overlay: ScreenOverlayData,
+  { screenX, screenY }: { screenX: number; screenY: number },
+): WorldRay | null {
+  if (isScreenEntity(world, entity)) return overlay.active ? uiLayoutRay(overlay, screenX, screenY) : null;
+  return camera.valid ? uiPointerRay(camera, screenX, screenY) : null;
+}
+
 /** Resolve a sampled framebuffer point at an entity's depth in its draw domain. */
 export function uiPointerAtDepth(
   world: PickableWorld, entity: Entity, camera: UICameraData, overlay: ScreenOverlayData,
   z: number, sample?: { screenX: number; screenY: number },
 ): { x: number; y: number } | null {
   if (!sample) return uiPointerFor(world, entity, camera, overlay);
-  const { screenX, screenY } = sample;
-  const ray = isScreenEntity(world, entity)
-    ? (overlay.active ? uiLayoutRay(overlay, screenX, screenY) : null)
-    : (camera.valid ? uiPointerRay(camera, screenX, screenY) : null);
+  const ray = uiPointerRayFor(world, entity, camera, overlay, sample);
   if (!ray || Math.abs(ray.dir.z) <= 1e-9) return null;
   const distance = (z - ray.origin.z) / ray.dir.z;
   if (!Number.isFinite(distance) || distance < 0 || distance > (ray.maxDistance ?? Infinity)) return null;

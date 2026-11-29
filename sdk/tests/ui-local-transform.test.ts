@@ -17,23 +17,27 @@ function host() {
 }
 const entity = 1 as Entity;
 
+function transformWorld(getWasmModule: () => unknown): World {
+    return { getWasmModule, getCppRegistry: () => ({}), onCoreDisconnect: () => () => {} } as unknown as World;
+}
+
 describe('rendered local transform reader', () => {
     it('inverts shear and translation for points, and only the basis for vectors', () => {
-        const { api } = host(), reader = createLocalTransformReader({ getWasmModule: () => api, getCppRegistry: () => ({}) } as unknown as World);
+        const { api } = host(), reader = createLocalTransformReader(transformWorld(() => api));
         expect(reader.point(entity, 24, 7)).toEqual({ x: 5, y: 4 });
         expect(reader.vector(entity, 14, 12)).toEqual({ x: 5, y: 4 });
         expect(api._malloc).toHaveBeenCalledTimes(1);
         reader.dispose(); reader.dispose(); expect(api._free).toHaveBeenCalledTimes(1);
     });
     it('reads the current heap after growth instead of the retired typed view', () => {
-        const { api, matrix } = host(), reader = createLocalTransformReader({ getWasmModule: () => api, getCppRegistry: () => ({}) } as unknown as World);
+        const { api, matrix } = host(), reader = createLocalTransformReader(transformWorld(() => api));
         expect(reader.point(entity, 24, 7)).toEqual({ x: 5, y: 4 });
         api.HEAPU8 = new Uint8Array(512); matrix[12] = 20;
         expect(reader.point(entity, 34, 7)).toEqual({ x: 5, y: 4 });
         expect(api._malloc).toHaveBeenCalledTimes(1); reader.dispose();
     });
     it('maps a ray onto the local coordinates of a tilted, sheared surface', () => {
-        const { api, matrix } = host(), reader = createLocalTransformReader({ getWasmModule: () => api, getCppRegistry: () => ({}) } as unknown as World);
+        const { api, matrix } = host(), reader = createLocalTransformReader(transformWorld(() => api));
         matrix[2] = 1; matrix[6] = 2; matrix[14] = -20;
         expect(reader.rayPoint(entity, { origin: { x: 24, y: 7, z: 3 }, dir: { x: 0, y: 0, z: -1 } })).toEqual({ x: 5, y: 4 });
         expect(reader.rayPoint(entity, { origin: { x: 24, y: 7, z: 3 }, dir: { x: 0, y: 0, z: 1 } })).toBeNull();
@@ -42,21 +46,21 @@ describe('rendered local transform reader', () => {
     });
     it('releases scratch through its original host when the world changes cores', () => {
         const first = host(), second = host(); let api = first.api;
-        const reader = createLocalTransformReader({ getWasmModule: () => api, getCppRegistry: () => ({}) } as unknown as World);
+        const reader = createLocalTransformReader(transformWorld(() => api));
         reader.point(entity, 24, 7); api = second.api; reader.point(entity, 24, 7);
         expect(first.api._free).toHaveBeenCalledTimes(1); expect(first.api._free).toHaveBeenCalledWith(16);
         expect(second.api._free).not.toHaveBeenCalled(); reader.dispose();
         expect(second.api._free).toHaveBeenCalledTimes(1); expect(second.api._free).toHaveBeenCalledWith(16);
     });
     it('rejects singular, missing and nonfinite transforms instead of requesting fallback', () => {
-        const { api, matrix } = host(), reader = createLocalTransformReader({ getWasmModule: () => api, getCppRegistry: () => ({}) } as unknown as World);
+        const { api, matrix } = host(), reader = createLocalTransformReader(transformWorld(() => api));
         matrix[0] = 0; expect(reader.point(entity, 24, 7)).toBeNull();
         matrix[0] = Infinity; expect(reader.vector(entity, 14, 12)).toBeNull();
         api.transform_copyFlatRenderMatrix.mockReturnValue(false); expect(reader.point(entity, 24, 7)).toBeNull();
         expect(reader.point(entity, NaN, 7)).toBeNull(); reader.dispose();
     });
     it('permits the legacy path only when the host lacks the matrix capability', () => {
-        const reader = createLocalTransformReader({ getWasmModule: () => ({}), getCppRegistry: () => ({}) } as unknown as World);
+        const reader = createLocalTransformReader(transformWorld(() => ({})));
         expect(reader.point(entity, 24, 7)).toBeUndefined(); reader.dispose();
     });
 });
