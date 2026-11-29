@@ -3,9 +3,10 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { AssetScope } from '../src/asset/AssetLease';
+import { EmbeddedBackend } from '../src/asset/Backend';
 import { Assets as AssetsResource } from '../src/asset/AssetPlugin';
 import { World } from '../src/ecs/world';
-import { Children, Name } from '../src/ecs/component';
+import { Children, Name, defineComponent } from '../src/ecs/component';
 import type { ChildrenData, NameData } from '../src/ecs/component';
 import { instantiatePrefab, type PrefabData, type PrefabOverride } from '../src/prefab';
 import { cutToRoot, isDeferredInstance, rootOnly } from '../src/prefab/deferred';
@@ -13,6 +14,7 @@ import { expandScenePrefabs, loadOwnedSceneWithAssets, loadSceneWithAssets, type
 import { SceneManagerState } from '../src/scene/sceneManager';
 import { deferredEntities, deferredRecord } from '../src/scene/deferredInstances';
 import { UIPages } from '../src/ui/pages/ui-pages';
+import { loadRuntimeScene } from '../src/runtime/runtimeLoader';
 import { UIWorldAnchor } from '../src/ui/core/world-anchor';
 import { UITabView } from '../src/ui/behavior/tab-view';
 import type { Assets } from '../src/asset/Assets';
@@ -55,6 +57,32 @@ describe('virtual prefab instances: the marks', () => {
 });
 
 describe('virtual prefab instances: loading a scene', () => {
+    it.skipIf(!HAS_WASM)('binds external scene targets when a runtime scene publishes a deferred page', async () => {
+        const engine = await loadWasmModule();
+        const app = App.new(), w = app.world;
+        app.connectCpp(new engine.Registry() as unknown as CppRegistry, engine, { ownedRegistry: true });
+        const external = w.spawn();
+        const ref = 'page.esprefab';
+        const page = prefab('page', ['button'], { deferred: true });
+        const Anchor = defineComponent('DeferredRuntimeAnchor', { target: 0 }, { entityFields: ['target'] });
+        page.entities[1].components.push({ type: 'DeferredRuntimeAnchor', data: {} });
+        const scene = sceneOf(entry(9, ref, [{ prefabEntityId: 'e-button', type: 'property',
+            componentType: 'DeferredRuntimeAnchor', propertyName: 'target', value: 20 }]));
+        const backend = new EmbeddedBackend({ [ref]: JSON.stringify(page) });
+        try {
+            await loadRuntimeScene({ app, module: null, sceneData: scene, externalEntities: new Map([[20, external]]),
+                source: { backend, decodePixels: async () => { throw new Error('unexpected image'); } } });
+            const pages = new UIPages(w, app.getResource(AssetsResource));
+            expect(pages.registerDeferredAll(undefined, 'destroy')).toEqual(['page']);
+            const opened = await pages.open('page');
+            expect(w.get(opened.find('button')!, Anchor).target).toBe(external);
+            pages.close('page');
+            w.despawn(external);
+            const reopened = await pages.open('page');
+            expect(w.get(reopened.find('button')!, Anchor).target).toBe(0);
+        } finally { app.quit(); }
+    });
+
     it.each(['scene instance', 'nested slot'] as const)('rejects invalid child records even when deferred through a %s', async mount => {
         const page = prefab('page', ['button'], { deferred: true });
         const outer = prefab('outer', []);

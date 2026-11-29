@@ -747,7 +747,7 @@ async function publishPreparedScene(
     }
     assertCurrent();
     app.getResource(AssetsResource).trackSceneAssetReferences(sceneData, entityMap, app.world);
-    registerDeferredInstances(app.world, sceneData.deferredInstances, entityMap);
+    registerDeferredInstances(app.world, sceneData.deferredInstances, entityMap, externalEntities);
     // Which document row each entity came from, when someone is keeping track
     // (an editor inspecting its own running game). No-op otherwise.
     mark('origins', () => recordSceneDocumentOrigins(app, entityMap, sceneName));
