@@ -153,7 +153,7 @@ export function checkEntityRefs(
     nodes: readonly DocumentNode[],
     byId: ReadonlyMap<DocumentEntityId, DocumentNode>,
     push: DiagnosticSink,
-    isEmptyRef: (value: DocumentEntityId) => boolean,
+    isEmptyOrExternalRef: (value: DocumentEntityId) => boolean,
 ): void {
     // All rows in one validation use the same component registry.
     const fieldsByType = new Map<string, readonly string[]>();
@@ -166,12 +166,18 @@ export function checkEntityRefs(
             }
             if (fields.length === 0) continue;
             for (const field of fields) {
-                const v = c.data[field];
-                if (typeof v !== 'string' && typeof v !== 'number') continue;
-                if (isEmptyRef(v) || byId.has(v)) continue;
-                push('dangling-entity-ref', 'warning',
-                    `entity ${quote(node.id)} field "${c.type}.${field}" references ${quote(v)}, which is not in the document`,
-                    node.id, `${c.type}.${field}`);
+                const value = c.data[field];
+                const refs = Array.isArray(value) ? value : undefined;
+                const count = refs?.length ?? 1;
+                for (let i = 0; i < count; i++) {
+                    const ref = refs ? refs[i] : value;
+                    if (typeof ref !== 'string' && typeof ref !== 'number') continue;
+                    if (byId.has(ref) || isEmptyOrExternalRef(ref)) continue;
+                    const path = refs ? `${c.type}.${field}[${i}]` : `${c.type}.${field}`;
+                    push('dangling-entity-ref', 'warning',
+                        `entity ${quote(node.id)} field "${path}" references ${quote(ref)}, which is not in the document`,
+                        node.id, path);
+                }
             }
         }
     }

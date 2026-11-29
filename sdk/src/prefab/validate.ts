@@ -334,13 +334,13 @@ export function validatePrefab(
         }
     }
 
-    // Pass 6: entity-ref component fields must resolve within the prefab. A
-    // prefab's ids are strings, so a numeric field is a runtime handle that never
-    // belonged to the document.
-    checkEntityRefs(nodes, nodeById, push, (v) => typeof v !== 'string');
+    const resolveOverride = createOverrideLookup(prefab, ownIndex, options?.loadPrefab);
+    // Pass 6: component refs use the same composed addresses as overrides.
+    // An unresolved dependency makes its members unverifiable.
+    checkEntityRefs(nodes, nodeById, push, (v) => typeof v !== 'string'
+        || ((prefab.basePrefab !== undefined || v.includes(PREFAB_ADDRESS_SEP)) && resolveOverride(prefab, v) !== null));
 
     // Pass 7: override shape + staleness (variant / instance / nested sites).
-    const resolveOverride = createOverrideLookup(prefab, ownIndex, options?.loadPrefab);
     const checkOverrides = (
         overrides: readonly PrefabOverride[],
         target: PrefabData,

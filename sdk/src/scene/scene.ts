@@ -618,8 +618,8 @@ const UNLOADABLE_SCENE: ReadonlySet<string> = new Set([
 ]);
 
 /** Refuse a scene the loader cannot honour; report the rest and carry on. */
-function checkLoadable(sceneData: SceneData): void {
-    const diags = validateScene(sceneData);
+function checkLoadable(sceneData: SceneData, external?: ReadonlyMap<number, Entity>): void {
+    const diags = validateScene(sceneData, external);
     if (diags.length === 0) return;
     const fatal = diags.filter((d) => UNLOADABLE_SCENE.has(d.code));
     for (const d of diags) {
@@ -711,7 +711,7 @@ function* spawnSceneJob(
         if (onPhase) mark = performance.now();
     };
     assertCurrent();
-    checkLoadable(sceneData);
+    checkLoadable(sceneData, external);
     if (onPhase) onPhase('spawn.validate', since());
     if (replaceWorld) {
         for (const entity of world.getAllEntities()) {

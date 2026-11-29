@@ -8,7 +8,8 @@ import { describe, it, expect, vi } from 'vitest';
 import type { SceneData, DocumentDiagnostic } from '../src/index';
 import { validateScene, SCENE_FORMAT_VERSION, loadSceneData, resetWorldTo } from '../src/index';
 import { World } from '../src/ecs/world';
-import { defineComponent } from '../src/ecs/component';
+import { defineComponent, ensureBuiltinComponentsRegistered } from '../src/ecs/component';
+import { log } from '../src/util/logger';
 
 function clean(): SceneData {
     return {
@@ -124,6 +125,35 @@ describe('validateScene', () => {
         const s = clean();
         s.entities[1].components.push({ type: 'Watcher', data: { target: 0 } });
         expect(validateScene(s)).toEqual([]);
+    });
+
+    it('identifies missing slots in a skin without changing valid joints or empty entries', () => {
+        ensureBuiltinComponentsRegistered();
+        const scene = clean();
+        const joints = Object.freeze([2, 0, 41, 2, -1, 42]);
+        scene.entities[0].components.push({ type: 'MeshSkin', data: { joints } });
+        expect(validateScene(scene)).toEqual([
+            expect.objectContaining({ code: 'dangling-entity-ref', severity: 'warning', entityId: 1, field: 'MeshSkin.joints[2]' }),
+            expect.objectContaining({ code: 'dangling-entity-ref', severity: 'warning', entityId: 1, field: 'MeshSkin.joints[5]' }),
+        ]);
+        expect(joints).toEqual([2, 0, 41, 2, -1, 42]);
+    });
+
+    it('recognizes external IDs while binding a scene reference list', () => {
+        const routes = defineComponent('ExternalRoutes', { targets: [] as number[] }, { entityFields: ['targets'] });
+        const scene = clean();
+        scene.entities[0].components.push({ type: 'ExternalRoutes', data: { targets: [2, 50, 51] } });
+        const world = new World();
+        const shared = world.spawn();
+        const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+        try {
+            const loaded = loadSceneData(world, scene, new Map([[50, shared]]));
+            expect(world.get(loaded.get(1)!, routes).targets).toEqual([loaded.get(2), shared, 0]);
+            const warnings = warn.mock.calls.filter(([, message]) => message.startsWith('dangling-entity-ref'));
+            expect(warnings).toEqual([['scene', expect.stringContaining('ExternalRoutes.targets[2]')]]);
+        } finally {
+            warn.mockRestore();
+        }
     });
 });
 

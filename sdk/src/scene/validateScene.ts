@@ -48,7 +48,7 @@ function sceneNodes(entities: readonly SceneEntityData[]): readonly DocumentNode
  * Pure + total — nothing here throws, and the caller decides what a finding
  * costs.
  */
-export function validateScene(scene: SceneData): DocumentDiagnostic[] {
+export function validateScene(scene: SceneData, externalRefs?: Pick<ReadonlySet<number>, 'has'>): DocumentDiagnostic[] {
     const diags: DocumentDiagnostic[] = [];
     const push: DiagnosticSink = (code, severity, message, entityId, field): void => {
         diags.push({
@@ -70,8 +70,8 @@ export function validateScene(scene: SceneData): DocumentDiagnostic[] {
     const byId = checkDocumentIds(nodes, push);
     checkDocumentTopology(nodes, byId, push);
     checkParentCycle(nodes, byId, push);
-    // A scene's ids are numbers, and 0 is how an unset reference is written.
-    checkEntityRefs(nodes, byId, push, (v) => v === INVALID_ENTITY || typeof v !== 'number');
+    // Match the loader's empty handles and allow a streamed scene to address entities outside its own rows.
+    checkEntityRefs(nodes, byId, push, (v) => typeof v !== 'number' || v === INVALID_ENTITY || v < 0 || !!externalRefs?.has(v));
 
     return diags;
 }

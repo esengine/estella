@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import type { PrefabData, PrefabDiagnostic } from '../src/prefab/index';
 import { validatePrefab, PREFAB_FORMAT_VERSION } from '../src/prefab/index';
-import { defineComponent } from '../src/ecs/component';
+import { defineComponent, ensureBuiltinComponentsRegistered } from '../src/ecs/component';
 
 function clean(): PrefabData {
     return {
@@ -124,6 +124,21 @@ describe('validatePrefab', () => {
         const p = clean();
         p.entities[1].components = [{ type: 'FollowTargetV', data: { target: 'root' } }];
         expect(codes(validatePrefab(p))).not.toContain('dangling-entity-ref');
+    });
+
+    it('reports missing joint slots and resolves composed prefab addresses when available', () => {
+        ensureBuiltinComponentsRegistered();
+        const prefab = clean();
+        prefab.entities[1].nestedPrefab = { prefabPath: 'module', overrides: [] };
+        prefab.entities[0].components.push({
+            type: 'MeshSkin', data: { joints: ['root', 0, 'weapon/weapon', 'weapon/missing', 'ghost'] },
+        });
+        const fields = (options?: Parameters<typeof validatePrefab>[1]) =>
+            validatePrefab(prefab, options).filter(d => d.code === 'dangling-entity-ref').map(d => d.field);
+        expect(fields()).toEqual(['MeshSkin.joints[4]']);
+        expect(fields({ loadPrefab: ref => ref === 'module' ? clean() : null })).toEqual([
+            'MeshSkin.joints[3]', 'MeshSkin.joints[4]',
+        ]);
     });
 
     it('flags a malformed override (missing componentType)', () => {
