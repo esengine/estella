@@ -9,6 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { stripUtf8Bom } from '../../../sdk/src/util/utf8';
 import {
   PROJECT_MANIFEST_FILE,
   WORKSPACE_DIR,
@@ -27,8 +28,7 @@ import {
  * many and the door is one.
  */
 export async function readTextInRoot(abs: string): Promise<string> {
-  const text = await readFile(abs, 'utf8');
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  return stripUtf8Bom(await readFile(abs, 'utf8'));
 }
 
 async function readManifestJson(root: string, filename = PROJECT_MANIFEST_FILE): Promise<unknown> {

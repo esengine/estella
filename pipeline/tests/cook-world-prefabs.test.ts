@@ -97,10 +97,10 @@ describe('cooking a world that instances a prefab', () => {
         expect(staged.entities.find((row: { id: number }) => row.id === 2)?.components[0].data.joints).toEqual(joints);
     });
 
-    it('recognizes and partitions a streamed scene saved with a UTF-8 BOM', async () => {
+    it.each(['scene', 'prefab'] as const)('partitions a streamed world with a UTF-8 BOM in its %s', async document => {
         const root = await projectWith([1500, 0, 500], null);
         const scenePath = 'assets/scenes/main.esscene';
-        const file = path.join(root, scenePath);
+        const file = path.join(root, document === 'scene' ? scenePath : 'assets/prefabs/Hut.esprefab');
         await writeFile(file, `\uFEFF${await readFile(file, 'utf8')}`);
 
         expect(await streamedScenes(root, [{ name: 'main', path: scenePath }])).toEqual(['main']);

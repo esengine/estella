@@ -99,6 +99,34 @@ describe('cookAssets (A4)', () => {
     }
   });
 
+  it('stages a reachable prefab with a UTF-8 BOM and its texture dependency', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'estella-cook-prefab-bom-'));
+    const scene = 'assets/main.esscene', prefab = 'assets/crate.esprefab', texture = 'assets/crate.png';
+    const prefabUuid = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const document = JSON.stringify({ version: '2', name: 'Crate', rootEntityId: 'r', entities: [{
+      prefabEntityId: 'r', name: 'Crate', parent: null, children: [], visible: true,
+      components: [{ type: 'Sprite', data: { texture: `@uuid:${USED_TEX}` } }],
+    }] });
+    try {
+      mkdirSync(path.join(root, 'assets'));
+      writeFileSync(path.join(root, 'project.esproject'), JSON.stringify({ formatVersion: '1', name: 'Crate', defaultScene: scene }));
+      for (const [asset, type, uuid, content] of [
+        [scene, 'scene', ENTRY_SCENE, JSON.stringify({ version: 4, name: 'main', entities: [{ id: 1, parent: null,
+          prefab: `@uuid:${prefabUuid}`, overrides: [], added: [], removed: [] }] })],
+        [prefab, 'prefab', prefabUuid, `\uFEFF${document}`],
+        [texture, 'texture', USED_TEX, 'TEXTURE'],
+      ]) {
+        writeFileSync(path.join(root, asset), content);
+        writeFileSync(path.join(root, asset + '.meta'), JSON.stringify({ uuid, version: '2.0', type, importer: {} }));
+      }
+      const result = await cookAssets(root, { entryScenes: [scene], outDir: 'build/cooked' });
+      expect(result.failed).toEqual([]);
+      expect(result.inclusion[texture]).toEqual({ reason: 'dependency', via: prefab });
+      expect(readFileSync(path.join(result.outDir, prefab), 'utf8')).toBe(document);
+      expect(readFileSync(path.join(root, prefab), 'utf8')).toBe(`\uFEFF${document}`);
+    } finally { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+  });
+
   it.each([
     ['duplicate-id', [null, null], [1, 1]],
     ['parent-cycle', [2, 1], [1, 2]],

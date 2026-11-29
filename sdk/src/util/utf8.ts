@@ -20,6 +20,11 @@ const nativeEncoder: TextEncoder | null =
 const nativeDecoder: TextDecoder | null =
     typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
 
+/** Some text backends preserve the leading UTF-8 byte-order mark. */
+export function stripUtf8Bom(text: string): string {
+    return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
 /** `str` as UTF-8 bytes. */
 export function encodeUtf8(str: string): Uint8Array {
     if (nativeEncoder) return nativeEncoder.encode(str);

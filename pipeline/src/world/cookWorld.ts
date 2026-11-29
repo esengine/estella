@@ -29,7 +29,7 @@ import { simplifyFarProxyMesh } from '../assets/meshSimplify';
 import { resolveInside } from '../fs/pathSandbox';
 import { writeFarProxies, type FarProxyCookResult } from './farProxy';
 import { extractProjectSchemas } from '../project/extractSchemas';
-import { readManifest } from '../project/readProject';
+import { readManifest, readTextInRoot } from '../project/readProject';
 import { resolveScripts } from '../project/format';
 
 /** One streamed scene, as `game.config.json` names it. */
@@ -59,7 +59,7 @@ function worldAssets(root: string, index: AssetIndex): FarProxyHost {
             const relative = assetPath(ref);
             if (!relative) return null;
             const file = resolveInside(root, relative, 'project root');
-            return JSON.parse(await readFile(file, 'utf8')) as PrefabData;
+            return JSON.parse(await readTextInRoot(file)) as PrefabData;
         },
         async readMesh(ref) {
             const relative = assetPath(ref);

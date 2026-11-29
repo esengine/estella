@@ -3,6 +3,7 @@
 import type { AssetLoader, LoadContext, PrefabResult } from '../AssetLoader';
 import { migratePrefabData } from '../../prefab';
 import { log } from '../../util/logger';
+import { stripUtf8Bom } from '../../util/utf8';
 
 export class PrefabAssetLoader implements AssetLoader<PrefabResult> {
     readonly type = 'prefab';
@@ -12,7 +13,7 @@ export class PrefabAssetLoader implements AssetLoader<PrefabResult> {
     async load(path: string, ctx: LoadContext): Promise<PrefabResult> {
         const buildPath = ctx.catalog.getBuildPath(path);
         const text = await ctx.loadText(buildPath);
-        const raw = JSON.parse(text) as unknown;
+        const raw = JSON.parse(stripUtf8Bom(text)) as unknown;
         const { data, migrated, fromVersion, toVersion } = migratePrefabData(raw);
         if (migrated) {
             log.info(

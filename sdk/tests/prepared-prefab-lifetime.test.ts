@@ -41,6 +41,13 @@ function realm(root: PrefabData = leaf('before')) {
 }
 
 describe('prepared prefab ownership through the real Assets and graph loaders', () => {
+    it('loads a prefab with a UTF-8 BOM from a text backend', async () => {
+        const prefab = leaf('木箱');
+        const { assets, docs } = realm();
+        docs.set(REF, `\uFEFF${JSON.stringify(prefab)}`);
+        try { expect((await assets.loadPrefab(REF)).data).toEqual(prefab); }
+        finally { assets.releaseAll(); }
+    });
     it.each(['scriptgraph', 'timeline'] as const)('prepares the rest of a prefab that points back to its spawning %s', async type => {
         const ref = type === 'timeline' ? 'a.estimeline' : 'a.esgraph';
         const root = leaf('recursive spawn');

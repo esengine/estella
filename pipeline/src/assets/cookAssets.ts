@@ -927,15 +927,16 @@ export async function cookAssets(
         videoEnc != null && entry.type === 'video' && path.extname(entry.path).toLowerCase() !== '.esv';
       const source = willTranscodeVideo ? Buffer.alloc(0) : await readFile(path.join(root, entry.path));
       let data: Uint8Array = source;
+      // Stage plain JSON for downstream exporters while retaining all other source bytes.
+      if ((entry.type === 'scene' || entry.type === 'prefab') && source[0] === 0xef && source[1] === 0xbb && source[2] === 0xbf) {
+        data = source.subarray(3);
+      }
       // Validate the same bytes this cook will package, after reachability selects the scenes.
       let scene: SceneData | undefined;
       if (entry.type === 'scene') {
-        // Stage ordinary JSON for downstream exporters while preserving the rest of the source bytes.
-        const text = source.toString('utf8');
-        scene = parseSceneJson(text);
+        scene = parseSceneJson(source.toString('utf8'));
         requireSupportedSceneDocument(scene);
         requireUnambiguousSceneHierarchy(scene);
-        if (text.charCodeAt(0) === 0xfeff) data = source.subarray(3);
       }
       let ext = path.extname(entry.path);
       let tail: StreamTail | null = null;
