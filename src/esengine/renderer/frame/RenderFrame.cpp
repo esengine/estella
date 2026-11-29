@@ -1283,6 +1283,36 @@ void RenderFrame::runPendingReplay(const glm::mat4& projection, u32 w, u32 h) {
     snapshot_readback_ = device_.requestReadback(rt->getFramebuffer(), w, h);
 }
 
+namespace {
+
+class ScopedPreviewView {
+public:
+    ScopedPreviewView(const glm::dvec3& origin, RenderFrame::ViewLighting& lighting,
+                      const RenderFrame::ViewLighting& previewLighting, bool& sharedCollect)
+        : origin_(origin),
+          lighting_(lighting),
+          shared_collect_(sharedCollect),
+          saved_lighting_(std::exchange(lighting, previewLighting)),
+          saved_shared_collect_(std::exchange(sharedCollect, false)) {}
+
+    ~ScopedPreviewView() {
+        lighting_ = saved_lighting_;
+        shared_collect_ = saved_shared_collect_;
+    }
+
+    ScopedPreviewView(const ScopedPreviewView&) = delete;
+    ScopedPreviewView& operator=(const ScopedPreviewView&) = delete;
+
+private:
+    ScopedRenderOrigin origin_;
+    RenderFrame::ViewLighting& lighting_;
+    bool& shared_collect_;
+    const RenderFrame::ViewLighting saved_lighting_;
+    const bool saved_shared_collect_;
+};
+
+} // namespace
+
 bool RenderFrame::renderToTarget(ecs::Registry& registry, const glm::mat4& viewProjection, u32 w, u32 h,
                                  const glm::dvec3& origin) {
     return renderSurface(registry, viewProjection, preview_, w, h, {}, origin);
@@ -1309,7 +1339,8 @@ bool RenderFrame::renderSurface(ecs::Registry& registry, const glm::mat4& viewPr
                                 const glm::dvec3& origin) {
     auto* rt = preparePreviewTarget(surface, w, h);
     if (!rt) return false;
-    const ScopedRenderOrigin drawOrigin{origin};
+    // Preview geometry uses its own camera and registry lights.
+    const ScopedPreviewView previewView{origin, view_lighting_, ViewLighting{}, collect_view_set_};
 
     RenderPassDesc previewPass{rt->getFramebuffer(), /*clearColor=*/true};
     previewPass.clearDepth = true;  // a mesh drawn here needs its near faces to win
@@ -1369,16 +1400,14 @@ bool RenderFrame::renderRegistryToTarget(ecs::Registry& registry, Shared<const e
     auto* rt = preparePreviewTarget(surface, w, h);
     if (!rt) return false;
 
-    // The frame's own UI binding, overlay projection and origin belong to the
+    // The frame's own UI binding and overlay projection belong to the
     // registry the viewport draws. This one is borrowed for the picture and put
     // back, so the next real frame partitions its own entities, not these.
     auto savedUI = ui_data_;
     const glm::mat4 savedOverlay = overlay_projection_;
     const i32 savedX = overlay_vp_x_, savedY = overlay_vp_y_;
     const u32 savedW = overlay_vp_w_, savedH = overlay_vp_h_;
-    const ScopedRenderOrigin drawOrigin{glm::dvec3(0.0)};
-    const ViewLighting savedLighting = view_lighting_;
-    view_lighting_ = lighting;
+    const ScopedPreviewView previewView{glm::dvec3(0.0), view_lighting_, lighting, collect_view_set_};
     setUIRenderData(std::move(uiData));
 
     RenderPassDesc pass{rt->getFramebuffer(), /*clearColor=*/true};
@@ -1430,7 +1459,6 @@ bool RenderFrame::renderRegistryToTarget(ecs::Registry& registry, Shared<const e
     overlay_projection_ = savedOverlay;
     overlay_vp_x_ = savedX; overlay_vp_y_ = savedY; overlay_vp_w_ = savedW; overlay_vp_h_ = savedH;
     setUIRenderData(std::move(savedUI));
-    view_lighting_ = savedLighting;
 
     if (surface.readback != ReadbackHandle::Invalid) device_.discardReadback(surface.readback);
     surface.width = w;

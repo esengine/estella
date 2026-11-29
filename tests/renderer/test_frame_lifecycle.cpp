@@ -55,6 +55,64 @@ void drawBusyFrame(RenderFrame& frame, ecs::Registry& registry) {
     frame.endFrame();
 }
 
+class PreviewCollectProbe final : public RenderTypePlugin {
+public:
+    void collect(RenderCollectContext& ctx) override {
+        sees_origin = ctx.frustum.intersectsAABB(glm::vec3(0.0f), glm::vec3(0.25f));
+        light_count = ctx.frame_context.render_context.lights().count();
+    }
+
+    bool sees_origin = false;
+    u32 light_count = 0;
+};
+
+void testPreviewViewIsolation() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    resources.init(device);
+    ecs::Registry registry;
+    RenderFrame frame(device, context, resources);
+    auto probe = makeUnique<PreviewCollectProbe>();
+    auto& collected = *probe;
+    frame.addPlugin(std::move(probe));
+    frame.init(kW, kH);
+
+    const Entity entity = registry.create();
+    registry.emplace<ecs::Transform>(entity);
+    auto& light = registry.emplace<ecs::Light>(entity);
+    light.type = static_cast<i32>(ecs::LightType::Directional);
+    light.intensity = 1.0f;
+    ecs::TransformSystem{}.ensureComposed(registry);
+
+    const glm::mat4 preview(1.0f);
+    glm::mat4 shared = preview;
+    shared[3].x = 20.0f;
+    const RenderFrame::ViewLighting studio{true, 0.0f, 0.0f, 0.0f, 0.0f};
+    frame.beginFrame();
+    frame.setViewLighting(studio);
+    frame.setCollectView(&shared);
+    CHECK(frame.renderToTarget(registry, preview, kW, kH),
+          "asset preview submits its readback");
+    CHECK(collected.sees_origin && collected.light_count == 1,
+          "asset preview uses its own frustum and registry light");
+    CHECK(frame.viewLighting().studio, "asset preview restores the viewport lighting mode");
+
+    frame.setViewLighting({});
+    CHECK(frame.renderRegistryToTarget(registry, {}, preview, nullptr, studio, kW, kH),
+          "prefab preview submits its readback");
+    CHECK(collected.sees_origin && collected.light_count == 0,
+          "prefab preview uses its own frustum and requested studio lighting");
+    CHECK(!frame.viewLighting().studio, "prefab preview restores the viewport lighting mode");
+
+    frame.begin(preview);
+    frame.collectAll(registry);
+    CHECK(!collected.sees_origin && collected.light_count == 1,
+          "viewport still uses its shared frustum and scene lighting after the previews");
+    frame.end();
+    frame.endFrame();
+}
+
 void testLightBudgetAcrossViews() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -238,6 +296,7 @@ void testGpuParticleReset() {
 }  // namespace
 
 int main() {
+    testPreviewViewIsolation();
     testLightBudgetAcrossViews();
     {
         MockGfxDevice device;
