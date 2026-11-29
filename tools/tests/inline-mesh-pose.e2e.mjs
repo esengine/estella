@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { requireCurrentEngine } from '../lib/engineBuild.mjs';
+import { ROOT } from '../lib/repo.mjs';
+import { serveHost } from '../lib/staticServer.mjs';
+
+const host = path.join(ROOT, 'build/render-host');
+requireCurrentEngine(ROOT, path.join(host, 'wasm'));
+const entity = (id, name, transform, type, data) => ({ id, name, parent: null, children: [], visible: true,
+    components: [{ type: 'Transform', data: transform }, { type, data }] });
+const scene = { version: 4, name: 'Inline mesh pose', entities: [
+    entity(0, 'Camera', { position: { x: 0, y: 0, z: 400 } }, 'Camera', {
+        projectionType: 1, orthoSize: 200, nearPlane: 1, farPlane: 2000, isActive: true, clearFlags: 3,
+    }),
+    entity(1, 'Inline mesh', { scale: { x: 1.5, y: 2, z: 3 } }, 'MeshRenderer', {
+        opaque: true, lit: false, cullBackfaces: false, color: { r: 0, g: 1, b: 0, a: 1 },
+        geometry: { positions: [-30, -20, 30, -20, 30, 20, -30, 20], indices: [0, 1, 2, 0, 2, 3] },
+    }),
+] };
+const server = await serveHost(host);
+const browser = await chromium.launch({ channel: 'chromium', headless: true,
+    args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--mute-audio'] });
+try {
+    for (const backend of process.argv.includes('--webgl-only') ? ['webgl2'] : ['webgl2', 'webgpu']) {
+        const page = await browser.newPage({ viewport: { width: 256, height: 256 } });
+        const errors = [];
+        page.on('pageerror', error => errors.push(String(error)));
+        await page.route('**/scenes/inline-mesh-pose.esscene', route => route.fulfill({ json: scene }));
+        await page.goto(`http://127.0.0.1:${server.address().port}/?w=256&h=256&backend=${backend}`);
+        await page.evaluate(async () => { await window.__estellaHeadless.ready; });
+        const loaded = await page.evaluate(() => window.__estellaHeadless.api.loadScene('/scenes/inline-mesh-pose.esscene'));
+        assert.deepEqual(loaded.missing, []);
+        const capture = rotation => page.evaluate(async rotation => {
+            const { api } = window.__estellaHeadless;
+            api.setField(1, 'Transform', 'rotation', '', rotation);
+            await api.step(2);
+            if (!await api.waitForShaders()) throw new Error('Shader compilation did not complete');
+            await api.step(1);
+            const { width, height, rgba } = await api.captureViewportPixels();
+            let x0 = width, x1 = -1, y0 = height, y1 = -1;
+            for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4;
+                if (rgba[i + 1] <= 200 || rgba[i] >= 20 || rgba[i + 2] >= 20) continue;
+                x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+                y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+            }
+            return { width: x1 - x0 + 1, height: y1 - y0 + 1 };
+        }, rotation);
+        const flat = await capture({ x: 0, y: 0, z: 0, w: 1 });
+        assert.ok(flat.width > 10 && flat.height > 10, `${backend}: the unrotated mesh must be visible`);
+        const pitch = await capture({ x: 0.5, y: 0, z: 0, w: Math.sqrt(0.75) });
+        assert.ok(Math.abs(pitch.width - flat.width) <= 1 && Math.abs(pitch.height - flat.height / 2) <= 1,
+            `${backend}: pitching the inline mesh 60° should halve its height: ${JSON.stringify({ flat, pitch })}`);
+        const yaw = await capture({ x: 0, y: 0.5, z: 0, w: Math.sqrt(0.75) });
+        assert.ok(Math.abs(yaw.width - flat.width / 2) <= 1 && Math.abs(yaw.height - flat.height) <= 1,
+            `${backend}: turning the inline mesh 60° should halve its width: ${JSON.stringify({ flat, yaw })}`);
+        const roll = await capture({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 });
+        assert.deepEqual(roll, { width: flat.height, height: flat.width });
+        await page.evaluate(() => window.__estellaHeadless.api.setField(1, 'MeshRenderer', 'mesh', '', 65000));
+        const fallback = await capture({ x: 0.5, y: 0, z: 0, w: Math.sqrt(0.75) });
+        assert.deepEqual(fallback, pitch, `${backend}: an unavailable mesh asset should use the pitched inline geometry`);
+        assert.deepEqual(errors, []);
+        console.log(JSON.stringify({ backend, flat, pitch, yaw, roll, fallback }));
+        await page.close();
+    }
+} finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+}

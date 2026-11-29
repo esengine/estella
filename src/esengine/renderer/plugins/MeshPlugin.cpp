@@ -2128,13 +2128,10 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
             continue;
         }
 
-        f32 angle = 2.0f * std::atan2(rotation.z, rotation.w);
-        bool rotated = std::abs(angle) > 0.001f;
-        f32 cosA = 1.0f, sinA = 0.0f;
-        if (rotated) {
-            cosA = std::cos(angle);
-            sinA = std::sin(angle);
-        }
+        // The inline vertices start in the local XY plane. Use the same full rotation as their bounds and resident meshes.
+        const glm::mat3 basis = glm::mat3_cast(rotation);
+        const glm::vec3 axisX = basis[0] * scale.x;
+        const glm::vec3 axisY = basis[1] * scale.y;
 
         u32 tint = packColor(mesh.color);
         bool tinted = tint != 0xFFFFFFFFu;
@@ -2142,12 +2139,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         scratch_.resize(mesh.vertices.size());
         for (usize v = 0; v < mesh.vertices.size(); ++v) {
             const auto& in = mesh.vertices[v];
-            glm::vec2 local(in.position.x * scale.x, in.position.y * scale.y);
-            glm::vec3 world = rotated
-                ? glm::vec3(position.x + local.x * cosA - local.y * sinA,
-                            position.y + local.x * sinA + local.y * cosA,
-                            position.z)
-                : glm::vec3(position.x + local.x, position.y + local.y, position.z);
+            const glm::vec3 world = position + axisX * in.position.x + axisY * in.position.y;
             scratch_[v] = { world, tinted ? mulColor(in.color, tint) : in.color, in.uv };
         }
 
