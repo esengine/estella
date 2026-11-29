@@ -62,6 +62,22 @@ describe.skipIf(!HAS_WASM)('live native tile collision', () => {
         expect(colliders()).toHaveLength(0);
     });
 
+    it('retains a grid through a same-frame Transform replacement and tears it down if the Transform stays removed', async () => {
+        const { app, entity, tiles, colliders } = await scene();
+        const original = colliders();
+        app.world.remove(entity, Transform);
+        app.world.insert(entity, Transform);
+        await app.tick(1 / 60);
+        expect(tiles.getTile(entity, 0, 0)).toBe(1);
+        expect(colliders()).toEqual(original);
+
+        app.world.remove(entity, Transform);
+        await app.tick(1 / 60);
+        expect(app.world.has(entity, TilemapLayer)).toBe(true);
+        expect(tiles.hasLayer(entity)).toBe(false);
+        expect(colliders()).toHaveLength(0);
+    });
+
     it('inherits layer movement without rebuilding and removes collision with its palette', async () => {
         const { app, entity, colliders } = await scene();
         const original = [...colliders()];

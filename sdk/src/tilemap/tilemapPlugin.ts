@@ -268,6 +268,8 @@ export class TilemapRuntime {
             if (initializedLayers.has(entity) || animatedLayers.has(entity) || tilesetRefs.has(entity)
                 || nativeCollisionIds.has(entity) || this.collisionOutlines_.has(entity)) removeLayer(entity);
         });
+        let checkedWorldVersion = -1;
+        let checkedLifetime = world.entityLifetime;
 
         const tilemapSyncSystem: SystemDef = {
             _id: Symbol('TilemapSyncSystem'),
@@ -298,10 +300,16 @@ export class TilemapRuntime {
                     [TilemapLayer, Transform],
                 );
 
-                for (const entity of initializedLayers) {
-                    if (!world.valid(entity as Entity) || !world.has(entity as Entity, TilemapLayer)
-                        || (appliedCellSize.has(entity) && !world.has(entity as Entity, Transform))) {
-                        removeLayer(entity as Entity);
+                // Membership and Transform presence can only drift after a structural change or world reset.
+                const worldVersion = world.getWorldVersion(), lifetime = world.entityLifetime;
+                if (worldVersion !== checkedWorldVersion || lifetime !== checkedLifetime) {
+                    checkedWorldVersion = worldVersion;
+                    checkedLifetime = lifetime;
+                    for (const entity of initializedLayers) {
+                        if (!world.valid(entity as Entity) || !world.has(entity as Entity, TilemapLayer)
+                            || (appliedCellSize.has(entity) && !world.has(entity as Entity, Transform))) {
+                            removeLayer(entity as Entity);
+                        }
                     }
                 }
 
