@@ -46,11 +46,15 @@ export type DiagnosticSink = (
     field?: string,
 ) => void;
 
+/** @internal A normalized node whose format allows the reverse links to be omitted. */
+export const implicitDocumentChildren = Symbol();
+
 /** One entity of a document, in the terms every format shares. */
 export interface DocumentNode {
     id: DocumentEntityId;
     parent: DocumentEntityId | null;
     children: readonly DocumentEntityId[];
+    [implicitDocumentChildren]?: true;
     components: readonly { type: string; data: Record<string, unknown> }[];
 }
 
@@ -111,9 +115,7 @@ export function checkDocumentIds(
 /**
  * Parent and children agree with each other, and both name entities that exist.
  *
- * `rootIsDetached` decides what a null parent means: a prefab has exactly one
- * root and anything else adrift is broken, while a scene is a forest and a null
- * parent is ordinary.
+ * Formats that allow omitted reverse links can mark them in the normalized view.
  */
 export function checkDocumentTopology(
     nodes: readonly DocumentNode[],
@@ -127,7 +129,7 @@ export function checkDocumentTopology(
             if (!parent) {
                 push('missing-parent', 'error',
                     `entity ${quote(node.id)} parent ${quote(node.parent)} does not exist`, node.id);
-            } else if (!hasChild(parent.children, node.id)) {
+            } else if (!hasChild(parent.children, node.id) && !parent[implicitDocumentChildren]) {
                 push('inconsistent-topology', 'error',
                     `entity ${quote(node.id)} claims parent ${quote(node.parent)} but that parent's children omit it`, node.id);
             }

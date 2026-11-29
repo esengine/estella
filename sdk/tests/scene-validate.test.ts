@@ -57,6 +57,21 @@ describe('validateScene', () => {
         expect(scene).toEqual(before);
     });
 
+    it('accepts legacy compact parents with an omitted child list', () => {
+        const scene = { version: 4, name: 'Prefab attachments', entities: [
+            { id: 2, parent: 1, children: [], components: [] },
+            { id: 1, parent: null, prefab: 'panel.esprefab', overrides: [], added: [], removed: [] },
+            { id: 3, parent: 1, children: [], components: [] },
+        ] } as unknown as SceneData;
+        expect(validateScene(scene)).toEqual([]);
+        expect(scene.entities[1]).not.toHaveProperty('children');
+
+        scene.entities[1].children = [2, 99];
+        expect(validateScene(scene).map(d => [d.code, d.entityId])).toEqual([
+            ['missing-child', 1], ['inconsistent-topology', 3],
+        ]);
+    });
+
     it('flags a duplicate id', () => {
         const s = clean();
         s.entities.push({ id: 1, name: 'Impostor', parent: null, children: [], components: [] });

@@ -16,6 +16,7 @@ import {
     checkDocumentTopology,
     checkParentCycle,
     checkEntityRefs,
+    implicitDocumentChildren,
     type DiagnosticSink,
     type DocumentDiagnostic,
     type DocumentNode,
@@ -45,6 +46,7 @@ function sceneNodes(entities: readonly SceneEntityData[]): readonly DocumentNode
             parent: row.parent ?? null,
             children: row.children ?? [],
             components: compact ? [] : row.components,
+            ...(compact && row.children == null ? { [implicitDocumentChildren]: true } : {}),
         };
     }
     if (memberAttachments) {
