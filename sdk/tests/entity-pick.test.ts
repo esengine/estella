@@ -383,6 +383,44 @@ describe('picking entities by ray', () => {
         } finally { app.quit({ keepRenderer: true }); }
     });
 
+    it.skipIf(!HAS_WASM)('selects the first hit among many overlapping depth-layer sprites', async () => {
+        const core = await loadWasmModule();
+        const app = App.new();
+        const registry = new core.Registry();
+        app.connectCpp(registry, core, { ownedRegistry: true });
+        const world = app.world;
+        const count = 4096;
+        try {
+            let expected: Entity | undefined;
+            for (let i = 0; i < count; i++) {
+                const z = (i * 103) % 997;
+                const entity = world.spawn();
+                world.insert(entity, Transform, { position: { x: 0, y: 0, z } });
+                world.insert(entity, Sprite, { size: { x: 4, y: 4 }, layer: i % 8 });
+                // At the nearest depth, the later draw wins.
+                if (z === 996) expected = entity;
+            }
+            world.ensureTransformsComposed();
+            const ray = { origin: { x: 0, y: 0, z: 1100 }, dir: { x: 0, y: 0, z: -1 } };
+            const options = { depthLayers: 0xff };
+            expect(expected).toBeDefined();
+            const stack = pickEntitiesByRay(world, ray, options);
+            expect(stack).toHaveLength(count);
+            expect(stack[0]).toBe(expected);
+            const pick = () => pickEntityByRay(world, ray, options);
+            expect(pick()).toBe(expected);
+            if (process.env.ESTELLA_BENCH_DEPTH_PICK === '1') {
+                for (let i = 0; i < 30; i++) pick();
+                const samples = Array.from({ length: 31 }, () => {
+                    const start = performance.now();
+                    for (let i = 0; i < 10; i++) if (pick() !== expected) throw Error('Depth pick did not match the stack');
+                    return (performance.now() - start) / 10;
+                }).sort((a, b) => a - b);
+                console.log(`${count} overlapping depth sprites, one top hit, median ${samples[15].toFixed(3)} ms`);
+            }
+        } finally { app.quit({ keepRenderer: true }); }
+    });
+
     it.skipIf(!HAS_WASM)('orders meshes under an active mirrored parent using engine bounds', async () => {
         const core = await loadWasmModule();
         const app = App.new();

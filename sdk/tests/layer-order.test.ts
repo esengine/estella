@@ -10,7 +10,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  LayerOrder, layerOrderOf, layerFrontness, compareDrawRank, sortingIdentity,
+  LayerOrder, layerOrderOf, layerFrontness, compareDrawRank, firstRankedPick, rankPickCandidates, sortingIdentity,
+  type PickCandidate,
 } from '../src/render/layerOrder';
 
 describe('layerOrderOf', () => {
@@ -53,6 +54,30 @@ describe('layerFrontness', () => {
     expect(layerFrontness(LayerOrder.YSort, -100, 0))
       .toBeGreaterThan(layerFrontness(LayerOrder.YSort, 100, 0));
     expect(layerFrontness(LayerOrder.YSort, 10, 999)).toBe(-10); // z is not consulted
+  });
+});
+
+describe('firstRankedPick on depth layers', () => {
+  const hit = (index: number, worldZ: number, hitDistance?: number, order = LayerOrder.Depth): PickCandidate<number> =>
+    ({ entity: index, index, rank: { layer: index, order, worldZ, worldY: 0, orderInLayer: 0, groupInner: -index, hitDistance } });
+
+  it('uses the same depth and tie-break as full sorting with or without ray distances', () => {
+    const depths = [hit(0, 6), hit(1, 10), hit(2, 6), hit(3, 10)];
+    const distances = [hit(0, 50, 2), hit(1, 10, 1), hit(2, 100, 1), hit(3, 200, 2)];
+    expect(firstRankedPick(depths)).toBe(3);
+    expect(firstRankedPick(distances)).toBe(2);
+    for (const candidates of [depths, distances]) {
+      expect(firstRankedPick([...candidates].reverse())).toBe(rankPickCandidates(candidates)[0]);
+    }
+  });
+
+  it('matches a complete sort when depth comparators can interleave', () => {
+    for (const candidates of [
+      [hit(0, 10, 2), hit(1, 0, undefined, LayerOrder.Painter), hit(2, 0, 4)],
+      [hit(0, 10, 8), hit(1, 5), hit(2, 0, 2)],
+    ]) {
+      expect(firstRankedPick(candidates)).toBe(rankPickCandidates(candidates)[0]);
+    }
   });
 });
 

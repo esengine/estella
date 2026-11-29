@@ -175,10 +175,27 @@ export function rankPickCandidates<T>(candidates: ReadonlyArray<PickCandidate<T>
         .map((c) => c.entity);
 }
 
-/** @internal Find the first ranked hit without sorting ordinary painter and Y-sort draws. */
+/** @internal Find the first ranked hit without sorting when the rank is a total order. */
 export function firstRankedPick<T>(candidates: ReadonlyArray<PickCandidate<T>>): T | undefined {
     let best = candidates[0];
     if (candidates.length <= 1) return best?.entity;
+    if (best.rank.order === LayerOrder.Depth) {
+        const usesDistance = best.rank.hitDistance !== undefined;
+        let bestDepth = usesDistance ? -best.rank.hitDistance! : best.rank.worldZ;
+        for (const candidate of candidates) {
+            const { rank } = candidate;
+            if (rank.order !== LayerOrder.Depth || (rank.hitDistance !== undefined) !== usesDistance) {
+                return rankPickCandidates(candidates)[0];
+            }
+            const depth = usesDistance ? -rank.hitDistance! : rank.worldZ;
+            if (!Number.isFinite(depth)) return rankPickCandidates(candidates)[0];
+            if (depth > bestDepth || (depth === bestDepth && candidate.index > best.index)) {
+                best = candidate;
+                bestDepth = depth;
+            }
+        }
+        return best.entity;
+    }
     for (const candidate of candidates) {
         const { rank } = candidate;
         // Depth can compare across layers, and group order only compares two
