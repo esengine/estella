@@ -651,7 +651,7 @@ export function spawnAndLoadEntitiesJob(
 }
 
 /** Keep entity creation in document order while honoring each parent's sibling order on attachment. */
-function orderSceneAttachments(rows: SceneEntityData[]): void {
+function orderSceneSiblings(rows: SceneEntityData[]): void {
     const order = new Map<number, readonly number[]>();
     for (const row of rows) if (row.children?.length) order.set(row.id, row.children);
     if (order.size === 0) return;
@@ -670,6 +670,41 @@ function orderSceneAttachments(rows: SceneEntityData[]): void {
         else order.delete(parent);
     }
     orderEntityRowsByChildren(rows, order);
+}
+
+/** Attach a parent before its descendants, without changing the order of siblings. */
+function sceneAttachments(rows: SceneEntityData[], entities: ReadonlyMap<number, Entity>): SceneEntityData[] {
+    orderSceneSiblings(rows);
+    const pending = new Set<number>();
+    for (const { id, parent } of rows) {
+        if (parent !== null && entities.has(parent) && entities.has(id)) pending.add(id);
+    }
+    if (!pending.size) return [];
+    const waiting = new Map<number, SceneEntityData[]>();
+    const ready: SceneEntityData[] = [];
+    const ordered: SceneEntityData[] = [];
+    for (const row of rows) {
+        if (!pending.has(row.id)) continue;
+        const parent = row.parent!;
+        if (pending.has(parent)) {
+            const siblings = waiting.get(parent);
+            if (siblings) siblings.push(row);
+            else waiting.set(parent, [row]);
+            continue;
+        }
+        ready.push(row);
+        while (ready.length) {
+            const next = ready.pop()!;
+            pending.delete(next.id);
+            ordered.push(next);
+            const children = waiting.get(next.id);
+            if (!children) continue;
+            waiting.delete(next.id);
+            // The stack keeps this parent's deferred children in the original sibling order.
+            for (let i = children.length - 1; i >= 0; i--) ready.push(children[i]);
+        }
+    }
+    return ordered;
 }
 
 function* spawnSceneJob(
@@ -778,23 +813,20 @@ function* spawnSceneJob(
             onPhase('spawn.components', total);
         }
 
-        orderSceneAttachments(rows);
+        const attachments = sceneAttachments(rows, entityMap);
         let hierarchyMs = 0;
-        for (const entityData of rows) {
-            if (entityData.parent !== null) {
-                const entity = entityMap.get(entityData.id);
-                const parentEntity = entityMap.get(entityData.parent);
-                if (entity !== undefined && parentEntity !== undefined) {
-                    if (!world.trySetParent(entity, parentEntity)) {
-                        const parentName = rows.find(row => row.id === entityData.parent)?.name;
-                        throw new Error(`Scene "${sceneData.name}" could not attach "${entityData.name}" to "${parentName ?? entityData.parent}"`);
-                    }
-                    done++;
-                    if (onPhase) hierarchyMs += since();
-                    yield done / total;
-                    resume();
-                }
+        for (const entityData of attachments) {
+            const entity = entityMap.get(entityData.id);
+            const parentEntity = entityMap.get(entityData.parent!);
+            if (entity === undefined || parentEntity === undefined) continue;
+            if (!world.trySetParent(entity, parentEntity)) {
+                const parentName = rows.find(row => row.id === entityData.parent)?.name;
+                throw new Error(`Scene "${sceneData.name}" could not attach "${entityData.name}" to "${parentName ?? entityData.parent}"`);
             }
+            done++;
+            if (onPhase) hierarchyMs += since();
+            yield done / total;
+            resume();
         }
         if (onPhase) onPhase('spawn.hierarchy', hierarchyMs + since());
         for (const [id, entity] of entityMap) {

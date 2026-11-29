@@ -3,6 +3,8 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { World } from '../src/ecs/world';
 import { Children, Name, Parent, Sprite, Transform } from '../src/ecs/component';
+import { getDefaultContext } from '../src/ecs/context';
+import { loadSceneData, SCENE_FORMAT_VERSION } from '../src/scene/scene';
 import { resolveChildEntity } from '../src/ecs/childPath';
 import { sampleTimelineInWorld } from '../src/timeline/TimelineEvaluator';
 import { InterpType, TrackType, WrapMode, type TimelineAsset } from '../src/timeline/TimelineTypes';
@@ -32,6 +34,41 @@ describe.skipIf(!HAS_WASM)('named child paths through real WASM', () => {
         };
         return { world, registry, node, dispose };
     }
+
+    it('attaches ancestors before descendants while preserving authored sibling and spawn order', () => {
+        const { world, dispose } = realm();
+        const context = getDefaultContext();
+        const previous = context.editorBridge;
+        const notifications: { name: string; active: boolean }[] = [];
+        context.editorBridge = {
+            registerComponent() {},
+            onParentChanged(child) {
+                const entity = child as Entity;
+                notifications.push({ name: world.get(entity, Name).value, active: world.isEntityActive(entity) });
+            },
+        };
+        try {
+            const scene = {
+                name: 'Child-first', version: SCENE_FORMAT_VERSION,
+                entities: [
+                    { id: 4, name: 'Leaf', parent: 3, children: [], components: [] },
+                    { id: 5, name: 'Bud', parent: 3, children: [], components: [] },
+                    { id: 2, name: 'Sibling', parent: 1, children: [], components: [] },
+                    { id: 3, name: 'Branch', parent: 1, children: [5, 4], components: [] },
+                    { id: 1, name: 'Root', parent: null, children: [3, 2], components: [{ type: 'Disabled', data: {} }] },
+                ],
+            };
+            const ids = loadSceneData(world, scene);
+            expect(notifications.map(event => event.name)).toEqual(['Branch', 'Bud', 'Leaf', 'Sibling']);
+            expect(notifications.every(event => !event.active)).toBe(true);
+            expect(world.get(ids.get(1)!, Children).entities).toEqual([ids.get(3), ids.get(2)]);
+            expect(world.get(ids.get(3)!, Children).entities).toEqual([ids.get(5), ids.get(4)]);
+            expect(world.getAllEntities()).toEqual([ids.get(4), ids.get(5), ids.get(2), ids.get(3), ids.get(1)]);
+        } finally {
+            context.editorBridge = previous;
+            dispose();
+        }
+    });
 
     it('keeps root, missing segments and first matching sibling semantics', () => {
         const { world, node, dispose } = realm();
