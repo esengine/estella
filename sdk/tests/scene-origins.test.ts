@@ -21,6 +21,7 @@ import {
     recordSceneDocumentOrigins,
     sceneDocumentOriginOf,
     sceneOriginOf,
+    visitSceneOrigins,
 } from '../src/scene/sceneOrigins';
 
 type App = Parameters<typeof enableSceneOrigins>[0];
@@ -64,6 +65,22 @@ describe('scene origins', () => {
         enableSceneOrigins(app);
         recordSceneOrigins(app, new Map([[1, ent(10)]]));
         expect(sceneOriginOf(app, ent(99))).toBeUndefined();
+    });
+
+    it.each([false, true])('reads only the current population in a batch (host map: %s)', supplied => {
+        const population = { lifetime: Symbol(), removals: 0 };
+        const app = fakeApp(new Set([10, 11, 12]), population);
+        if (supplied) app.insertResource(SceneOrigins, new Map());
+        enableSceneOrigins(app);
+        recordSceneDocumentOrigins(app, new Map([[0, ent(10)], [7, ent(11)]]), 'main');
+        const found = vi.fn();
+        visitSceneOrigins(app, [ent(11), ent(12), ent(10)], found);
+        expect(found.mock.calls).toEqual([[ent(11), 7], [ent(10), 0]]);
+
+        found.mockClear();
+        population.lifetime = Symbol();
+        visitSceneOrigins(app, [ent(10), ent(11)], found);
+        expect(found).not.toHaveBeenCalled();
     });
 
     it('drops dead rows on the next load rather than growing per restart', () => {

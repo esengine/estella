@@ -95,6 +95,14 @@ class SceneOriginMap extends Map<Entity, number> {
         }
     }
 
+    visit(entities: Iterable<Entity>, use: (entity: Entity, source: number) => void): void {
+        this.refresh_();
+        for (const entity of entities) {
+            const source = super.get(entity);
+            if (source !== undefined) use(entity, source);
+        }
+    }
+
     override get size(): number { this.refresh_(); return super.size; }
     override get(entity: Entity): number | undefined { this.refresh_(); return super.get(entity); }
     override has(entity: Entity): boolean { this.refresh_(); return super.has(entity); }
@@ -226,4 +234,16 @@ export function sceneDocumentOriginOf(app: App, entity: Entity): string | undefi
  */
 export function sceneOriginOf(app: App, entity: Entity): number | undefined {
     return originTable(app)?.get(entity);
+}
+
+/** @internal Read one population's origins in a synchronous scan. */
+export function visitSceneOrigins(app: App, entities: Iterable<Entity>, use: (entity: Entity, source: number) => void): void {
+    const table = originTable(app);
+    if (table instanceof SceneOriginMap) table.visit(entities, use);
+    else if (table) {
+        for (const entity of entities) {
+            const source = table.get(entity);
+            if (source !== undefined) use(entity, source);
+        }
+    }
 }

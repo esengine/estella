@@ -17,7 +17,7 @@
 import type { App } from '../app/app';
 import type { Entity } from '../types';
 import { SceneManager } from '../scene/sceneManager';
-import { sceneOriginOf } from '../scene/sceneOrigins';
+import { sceneOriginOf, visitSceneOrigins } from '../scene/sceneOrigins';
 import type { WorldManifest } from './cells';
 
 /**
@@ -35,10 +35,9 @@ export function persistentEntityRows(
     const wanted = new Set(manifest.persistentRefs);
     const persistent = app.getResource(SceneManager).getScene(manifest.scene);
     if (persistent === null) return rows;
-    for (const entity of persistent.entities) {
-        const authored = sceneOriginOf(app, entity);
-        if (authored !== undefined && wanted.has(authored)) rows.set(authored, entity);
-    }
+    visitSceneOrigins(app, persistent.entities, (entity, authored) => {
+        if (wanted.has(authored)) rows.set(authored, entity);
+    });
     return rows;
 }
 
