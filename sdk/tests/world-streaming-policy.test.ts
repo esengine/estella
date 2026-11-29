@@ -14,6 +14,7 @@ import { World } from '../src/ecs/world';
 import { defineComponent, Disabled } from '../src/ecs/component';
 import { createMockModule } from './mocks/wasm';
 import { spawnAndLoadEntitiesJob, revealStagedEntities, type SceneData } from '../src/scene/scene';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 
@@ -441,13 +442,73 @@ describe('a staged spawn', () => {
         const spawn = next.value;
         const root = spawn.entities.get(1)!;
         const off = spawn.entities.get(3)!;
-        expect(spawn.hidden).toEqual([root]);
-        expect(w.has(root, Disabled)).toBe(true);
+        expect(spawn.hidden).toEqual([...spawn.entities.values()]);
+        expect(w.isEntityActive(root)).toBe(false);
+        expect(w.has(root, Disabled)).toBe(false);
 
         revealStagedEntities(w, spawn);
-        expect(w.has(root, Disabled)).toBe(false);
+        expect(w.isEntityActive(root)).toBe(true);
         // What the author switched off stays off.
         expect(w.has(off, Disabled)).toBe(true);
+    });
+
+    it('keeps child-first rows out of active queries at every yield and during spawn callbacks', () => {
+        const w = world();
+        const activeOnSpawn: boolean[] = [];
+        w.onSpawn(entity => activeOnSpawn.push(w.isEntityActive(entity)));
+        const [root, child, off] = data.entities;
+        const scene = { ...data, entities: [child, { ...off, parent: 1 }, { ...root, children: [2, 3] }] };
+        const job = spawnAndLoadEntitiesJob(w, scene, undefined, undefined, true);
+        let next = job.next();
+        while (!next.done) {
+            expect(w.getAllEntities().every(entity => !w.isEntityActive(entity))).toBe(true);
+            expect(w.getEntitiesWithComponents([Tag])).toEqual([]);
+            next = job.next();
+        }
+        expect(activeOnSpawn).toEqual([false, false, false]);
+        const spawn = next.value;
+        const childEntity = spawn.entities.get(2)!, authoredOff = spawn.entities.get(3)!;
+        expect(w.has(childEntity, Disabled)).toBe(false);
+        expect(w.isEntityActive(childEntity)).toBe(false);
+        revealStagedEntities(w, spawn);
+        expect(w.isEntityActive(childEntity)).toBe(true);
+        expect(w.isEntityActive(authoredOff)).toBe(false);
+    });
+
+    it.skipIf(!HAS_WASM)('keeps the core inactive when a spawn callback edits the authored tag', async () => {
+        const engine = await loadWasmModule();
+        const registry = new engine.Registry();
+        const w = new World();
+        w.connectCpp(registry, engine);
+        const existing = w.spawn();
+        const seen: boolean[] = [];
+        w.onSpawn(entity => {
+            w.insert(entity, Disabled, {});
+            w.remove(entity, Disabled);
+            seen.push(registry.isEntityActive(entity));
+        });
+        try {
+            const job = spawnAndLoadEntitiesJob(w, data, undefined, undefined, true);
+            let next = job.next();
+            while (!next.done) {
+                expect(registry.isEntityActive(existing)).toBe(true);
+                for (const entity of w.getAllEntities()) {
+                    if (entity !== existing) expect(registry.isEntityActive(entity)).toBe(false);
+                }
+                next = job.next();
+            }
+            expect(seen).toEqual([false, false, false]);
+            const authoredOff = next.value.entities.get(3)!;
+            w.remove(authoredOff, Disabled);
+            expect(registry.isEntityActive(authoredOff)).toBe(false);
+            w.insert(authoredOff, Disabled, {});
+            revealStagedEntities(w, next.value);
+            expect(registry.isEntityActive(next.value.entities.get(2)!)).toBe(true);
+            expect(registry.isEntityActive(authoredOff)).toBe(false);
+        } finally {
+            w.disconnectCpp();
+            registry.delete();
+        }
     });
 
     it('tells Added filters its components arrived when it was switched on', () => {

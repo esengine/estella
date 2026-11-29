@@ -886,7 +886,7 @@ describe('overlapping registered scene loads', () => {
             let clock = 0;
             bakes.step(() => clock += 1000);
             const [partial] = app.world.getAllEntities();
-            expect(app.world.has(partial!, Disabled)).toBe(true);
+            expect(app.world.isEntityActive(partial!)).toBe(false);
             manager.reset();
             await cancelled;
             await vi.waitFor(() => expect(assets.sizes().refRows).toBe(0));

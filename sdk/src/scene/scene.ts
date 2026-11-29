@@ -17,7 +17,7 @@ import { canDefer, createPrefabRootProjector, cutToRoot, deferredBindings, isDef
 import { expandVirtualRequested, registerDeferredInstances } from './deferredInstances';
 import { validateScene } from './validateScene';
 import { runSceneLoad, SceneLoadAttempt, scenePhaseRunner } from './sceneLoadAttempt';
-import { getComponent, Name, Camera, RuntimeOnly, Disabled, type AnyComponentDef, type AssetFieldMeta } from '../ecs/component';
+import { getComponent, Name, Camera, RuntimeOnly, type AnyComponentDef, type AssetFieldMeta } from '../ecs/component';
 import { mapEntityRefField } from '../ecs/entityRefField';
 import { deepClone } from '../util/deepClone';
 import { AssetScope, type AssetLease } from '../asset/AssetLease';
@@ -626,12 +626,12 @@ function checkLoadable(sceneData: SceneData): void {
     if (fatal.length > 0) throw sceneLoadError(sceneData.name, fatal);
 }
 
-/** What a staged spawn made: the entities by document id, and the roots it switched off until {@link revealStagedEntities}. */
+/** What a staged spawn made, including its activity gates until publication. */
 export interface StagedSpawn {
     entities: Map<number, Entity>;
     /** Entity namespace in which these roots were hidden. */
     lifetime?: symbol;
-    /** Roots switched off while the rest arrived. An entity the author switched off is not among them, and stays off. */
+    /** Entities with a temporary activity gate. Authored Disabled tags are independent of it. */
     hidden: Entity[];
 }
 
@@ -639,8 +639,8 @@ export interface StagedSpawn {
  * {@link spawnAndLoadEntities} as a job: it yields how far along it is after every entity, so a caller with a per-frame
  * budget (a streamed cell) stops wherever the budget runs out and goes on the next frame.
  *
- * With `staged`, every root is switched off (`Disabled`) the moment it exists, so nothing sees a cell half arrived;
- * {@link revealStagedEntities} switches it on whole. A root the author switched off is left as written.
+ * With `staged`, each entity stays inactive from its spawn listeners until
+ * {@link revealStagedEntities}. Authored `Disabled` tags are preserved.
  */
 export function spawnAndLoadEntitiesJob(
     world: World, sceneData: SceneData, external?: ReadonlyMap<number, Entity>,
@@ -756,14 +756,15 @@ function* spawnSceneJob(
     try {
         let entityMs = 0;
         for (const entityData of rows) {
-            const entity = world.spawnImmediate(undefined, created => entityMap.set(entityData.id, created));
+            const entity = world.spawnImmediate(undefined, created => {
+                entityMap.set(entityData.id, created);
+                if (staged) {
+                    hidden.push(created);
+                    world.setEntityStaged(created, true);
+                }
+            });
             assertCurrent();
             world.insert(entity, Name, { value: entityData.name });
-            if (staged && entityData.parent === null && !entityData.components.some((c) => c.type === 'Disabled')) {
-                assertCurrent();
-                world.insert(entity, Disabled, {});
-                hidden.push(entity);
-            }
             done++;
             if (onPhase) entityMs += since();
             yield done / total;
@@ -771,17 +772,6 @@ function* spawnSceneJob(
         }
         if (skipped > 0) {
             log.warn('scene', 'Prefab-instance entry skipped in synchronous load; use loadSceneWithAssets to load prefab scenes');
-        }
-        if (staged) {
-            // A child whose parent is not in this document (a cell parented to the persistent world) is a root here too.
-            for (const entityData of rows) {
-                if (entityData.parent === null || entityMap.has(entityData.parent)) continue;
-                if (entityData.components.some((c) => c.type === 'Disabled')) continue;
-                assertCurrent();
-                const entity = entityMap.get(entityData.id)!;
-                world.insert(entity, Disabled, {});
-                hidden.push(entity);
-            }
         }
         if (onPhase) onPhase('spawn.entities', entityMs + since());
 
@@ -845,9 +835,9 @@ function* spawnSceneJob(
  * arrival a system can see is the one when it is switched on. The other half of {@link spawnAndLoadEntitiesJob}.
  */
 export function revealStagedEntities(world: World, spawn: StagedSpawn): void {
-    for (const root of spawn.hidden) {
+    for (const entity of spawn.hidden) {
         if (spawn.lifetime !== undefined && spawn.lifetime !== world.entityLifetime) return;
-        if (world.valid(root) && world.has(root, Disabled)) world.remove(root, Disabled);
+        world.setEntityStaged(entity, false);
     }
     for (const entity of spawn.entities.values()) {
         if (spawn.lifetime !== undefined && spawn.lifetime !== world.entityLifetime) return;
