@@ -2582,26 +2582,50 @@ export class Assets {
      * Returns true if any cache held `ref` itself.
      */
     invalidate(ref: string): boolean {
-        const refs = this.invalidationRefs_(ref);
+        return this.invalidateMany([ref]).has(ref);
+    }
+
+    /** Invalidate one change batch against a single dependency graph. Returns
+     * the requested refs whose own caches or registry slots were affected. */
+    invalidateMany(changedRefs: Iterable<string>): ReadonlySet<string> {
+        const requested = new Map<string, string[]>();
+        const refs = new Set<string>();
+        for (const ref of changedRefs) {
+            if (requested.has(ref)) continue;
+            const expanded = this.invalidationRefs_(ref);
+            requested.set(ref, expanded);
+            for (const path of expanded) refs.add(path);
+        }
+        const hits = new Set<string>();
+        if (refs.size === 0) return hits;
+
         const plan = this.rebuildPlan_(refs);
         const scheduledSlots = new Set(plan.flatMap(group => group.map(asset => assetPairKey(asset.type, asset.path))));
         // A failed preparation has no live era, but its canonical cooldown
         // rejection still records why it failed. Clear it before rebuilding
         // holders reached by the restored source, rather than reusing failure.
-        const sources = new Set(refs.map(path => this.assetIdentity_(path)));
+        const sources = new Set(Array.from(refs, path => this.assetIdentity_(path)));
         for (const cache of this.genericCache_.values()) {
             for (const [key, error] of cache.failures()) {
                 if (error instanceof PreparationFailure
                     && error.sources.some(path => sources.has(this.assetIdentity_(path)))) cache.invalidate(key);
             }
         }
-        const ended = refs.map(path => this.invalidateSource_(path, scheduledSlots));
-        const pending = ended.flatMap(result => result.rebuilt ? [result.rebuilt] : []);
+        const ended = new Set<string>();
+        const pending: Promise<void>[] = [];
+        for (const path of refs) {
+            const { hit, rebuilt } = this.invalidateSource_(path, scheduledSlots);
+            if (hit) ended.add(path);
+            if (rebuilt) pending.push(rebuilt);
+        }
         if (pending.length || plan.length) {
             this.track_(pending.length ? Promise.all(pending).then(() => this.rebuildAssetGraph_(plan)) : this.rebuildAssetGraph_(plan));
         }
         for (const path of refs) this.fireSourceChanged_(path);
-        return ended.some(result => result.hit);
+        for (const [ref, expanded] of requested) {
+            if (expanded.some(path => ended.has(path))) hits.add(ref);
+        }
+        return hits;
     }
 
     /** Editing a physical atlas page changes the pixels of every frame that reads it. */
@@ -2636,9 +2660,9 @@ export class Assets {
     /** What a change to `ref` reaches. Not filtered by path: an asset that
      *  happens to live at the changed file can still be what the chain reaches
      *  LAST, and dropping it there is the same erasure one level up. */
-    private rebuildPlan_(refs: string | readonly string[]): AssetIdentity[][] {
+    private rebuildPlan_(refs: Iterable<string>): AssetIdentity[][] {
         const canonical = cachedPaths(path => this.graphPath_(path));
-        const changed = new Set((typeof refs === 'string' ? [refs] : refs).map(canonical));
+        const changed = new Set(Array.from(refs, canonical));
         const eras = this.eras_();
         for (const preparation of this.preparations_) {
             const owner = preparation.owner;

@@ -1017,6 +1017,22 @@ describe('propagation keeps the type all the way to the effect', () => {
         expect(prepared).toEqual(['aa', 'bb', 'cc']);
     });
 
+    it('rebuilds a shared chain once and in dependency order for a change batch', async () => {
+        const assets = realm({});
+        const prepared: string[] = [];
+        chainOverOnePath(assets, prepared);
+        try {
+            await assets.acquireTyped('cc', 'p');
+            prepared.length = 0;
+
+            const hits = assets.invalidateMany(['q', 'x', 'q', 'missing']);
+            await assets.assetGraphSettled();
+
+            expect(hits).toEqual(new Set(['q']));
+            expect(prepared).toEqual(['aa', 'bb', 'cc']);
+        } finally { assets.releaseAll(); }
+    });
+
     /** An asset AT p, and an asset that READ the file at p. */
     function overOnePath(assets: Assets, prepared: string[]): void {
         assets.register({

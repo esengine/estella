@@ -86,7 +86,7 @@ describe('the import settings of one texture request', () => {
         } finally { assets.releaseAll(); }
     });
 
-    it('reloads every sampler variant when the physical atlas page is edited', async () => {
+    it('reloads every sampler variant once when a batch names a physical atlas page and one frame', async () => {
         const assets = assetsWithPixels(), path = 'art/page.png';
         const page = { path, type: 'texture' as const, size: 32, labels: [], metadata: { atlasFrame: { x: 0, y: 0, width: 2, height: 2 } } };
         assets.setManifest({ version: '2.0', groups: { main: { bundleMode: 'local', labels: [], assets: {
@@ -96,7 +96,10 @@ describe('the import settings of one texture request', () => {
         try {
             const acquire = () => Promise.all(['smooth', 'pixel'].map(ref => assets.acquireTexture(ref)));
             const before = await acquire();
-            expect(assets.invalidate('/' + path)).toBe(true);
+            const invalidated = vi.fn();
+            assets.onInvalidate(invalidated);
+            expect(assets.invalidateMany(['/' + path, 'smooth'])).toEqual(new Set(['/' + path, 'smooth']));
+            expect(invalidated.mock.calls.map(([event]) => event.ref).sort()).toEqual(['pixel', 'smooth']);
             const after = await acquire();
             expect(uploads).toHaveLength(4);
             for (let i = 0; i < 2; i++) {
