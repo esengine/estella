@@ -2408,9 +2408,10 @@ glm::vec3 previewEyeDirection() {
     return glm::vec3(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
 }
 
-glm::mat4 meshPreviewViewProjection(const glm::vec3& lo, const glm::vec3& hi, i32 width, i32 height) {
+bool renderMeshPreviewToTarget(ecs::Registry& reg, const glm::vec3& lo, const glm::vec3& hi, u32 width, u32 height) {
     const f32 aspect = static_cast<f32>(width) / static_cast<f32>(height);
-    return makeMeshPreviewViewProjection(lo, hi, previewEyeDirection(), aspect);
+    const auto camera = makeMeshPreviewCamera(lo, hi, previewEyeDirection(), aspect);
+    return g_renderFrame->renderToTarget(reg, camera.viewProjection, width, height, camera.origin);
 }
 
 // A preview is one picture, read back once: a program still compiling in the background would leave it empty, and the
@@ -2460,8 +2461,7 @@ bool renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u3
             g_transformSystem->update(world);
         }
 
-        const glm::mat4 vp = meshPreviewViewProjection(res->localMin, res->localMax, w, h);
-        return g_renderFrame->renderToTarget(reg, vp, static_cast<u32>(w), static_cast<u32>(h));
+        return renderMeshPreviewToTarget(reg, res->localMin, res->localMax, static_cast<u32>(w), static_cast<u32>(h));
     }
 
     // Otherwise a 2×2 quad filling the ortho [-1,1] with the material — a sprite, so a sprite shader
@@ -2513,8 +2513,7 @@ bool renderer_renderMeshPreview(u32 meshId, i32 w, i32 h) {
         g_transformSystem->update(world);
     }
 
-    const glm::mat4 vp = meshPreviewViewProjection(res->localMin, res->localMax, w, h);
-    return g_renderFrame->renderToTarget(reg, vp, static_cast<u32>(w), static_cast<u32>(h));
+    return renderMeshPreviewToTarget(reg, res->localMin, res->localMax, static_cast<u32>(w), static_cast<u32>(h));
 }
 
 /**
@@ -2557,8 +2556,7 @@ bool renderer_renderMeshSetPreview(uintptr_t meshesPtr, uintptr_t materialsPtr, 
         g_transformSystem->update(world);
     }
 
-    const glm::mat4 vp = meshPreviewViewProjection(lo, hi, w, h);
-    return g_renderFrame->renderToTarget(reg, vp, static_cast<u32>(w), static_cast<u32>(h));
+    return renderMeshPreviewToTarget(reg, lo, hi, static_cast<u32>(w), static_cast<u32>(h));
 }
 
 bool renderer_renderRegistryPreview(ecs::Registry& registry, uintptr_t worldViewProjectionPtr,

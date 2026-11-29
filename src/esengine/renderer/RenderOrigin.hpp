@@ -24,6 +24,20 @@ inline glm::dvec3& renderOrigin() {
 
 inline void setRenderOrigin(const glm::dvec3& origin) { renderOrigin() = origin; }
 
+/** Temporarily switch to the origin a nested draw's projection was built for. */
+class ScopedRenderOrigin {
+public:
+    explicit ScopedRenderOrigin(const glm::dvec3& origin) : previous_(renderOrigin()) {
+        setRenderOrigin(origin);
+    }
+    ~ScopedRenderOrigin() { setRenderOrigin(previous_); }
+    ScopedRenderOrigin(const ScopedRenderOrigin&) = delete;
+    ScopedRenderOrigin& operator=(const ScopedRenderOrigin&) = delete;
+
+private:
+    glm::dvec3 previous_;
+};
+
 /// A world position as the frame draws it: from the origin.
 inline glm::vec3 rebased(const glm::vec3& world) {
     return glm::vec3(glm::dvec3(world) - renderOrigin());

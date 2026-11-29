@@ -660,9 +660,11 @@ public:
      * Render @p registry once to an offscreen @p w×@p h target with @p viewProjection and read
      * the RGBA pixels back (queried via getPreview*). A self-contained mini-frame (no
      * post-process) reusing the real collect+execute path, so a material preview matches the
-     * viewport exactly. Clobbers the transient draw list/pool, which the next real frame rebuilds.
+     * viewport exactly. The projection is relative to @p origin, independent of the viewport's
+     * origin. Clobbers the transient draw list/pool, which the next real frame rebuilds.
      */
-    bool renderToTarget(ecs::Registry& registry, const glm::mat4& viewProjection, u32 w, u32 h);
+    bool renderToTarget(ecs::Registry& registry, const glm::mat4& viewProjection, u32 w, u32 h,
+                        const glm::dvec3& origin = glm::dvec3(0.0));
     /**
      * A whole world into the same preview target: @p registry as a camera with
      * @p worldViewProjection sees it, then — when @p screenProjection is given —
@@ -853,7 +855,8 @@ private:
     RenderTarget* preparePreviewTarget(PreviewSurface& surface, u32 w, u32 h);
     bool renderSurface(ecs::Registry& registry, const glm::mat4& viewProjection,
                        PreviewSurface& surface, u32 w, u32 h,
-                       std::span<const PendingSkeletalBatch> extraSkeletalBatches);
+                       std::span<const PendingSkeletalBatch> extraSkeletalBatches,
+                       const glm::dvec3& origin);
 
     Stats stats_;
     /**

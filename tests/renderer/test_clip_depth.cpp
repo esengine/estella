@@ -4,6 +4,7 @@
 
 #include "esengine/renderer/frame/FrameConstants.hpp"
 #include "esengine/renderer/frame/MeshPreviewCamera.hpp"
+#include "esengine/renderer/RenderOrigin.hpp"
 #include "esengine/math/Math.hpp"
 
 #include <cstdio>
@@ -90,9 +91,9 @@ int main() {
     // The same model authored at different scales fills the same preview.
     const glm::vec3 lo{-0.5f, -1.0f, -0.25f}, hi{0.5f, 1.0f, 0.25f};
     const glm::vec3 orbit = glm::normalize(glm::vec3(1, 1, 2));
-    const glm::mat4 preview = makeMeshPreviewViewProjection(lo, hi, orbit, 2.0f);
+    const glm::mat4 preview = makeMeshPreviewCamera(lo, hi, orbit, 2.0f).viewProjection;
     for (const float scale : {0.0005f, 1000.0f}) {
-        const glm::mat4 scaled = makeMeshPreviewViewProjection(lo * scale, hi * scale, orbit, 2.0f);
+        const glm::mat4 scaled = makeMeshPreviewCamera(lo * scale, hi * scale, orbit, 2.0f).viewProjection;
         const glm::mat4 scaledWgpu = toClipDepthRange(scaled, ClipDepthRange::ZeroToOne);
         bool inside = true, sameFraming = true;
         for (int corner = 0; corner < 8; ++corner) {
@@ -107,6 +108,27 @@ int main() {
         CHECK(inside, "preview clips enclose the mesh at its authored scale on both depth conventions");
         CHECK(sameFraming, "scaling the mesh preserves its framing");
     }
+
+    // A non-centred mesh with a midpoint between representable float world positions.
+    const glm::vec3 offset{1e7f, -1e7f, 1e7f};
+    const glm::vec3 boundsMin{-1, -2, -3}, boundsMax{2, 2, 3};
+    const auto localPreview = makeMeshPreviewCamera(boundsMin, boundsMax, orbit, 1.0f);
+    const auto shiftedPreview = makeMeshPreviewCamera(boundsMin + offset, boundsMax + offset, orbit, 1.0f);
+    CHECK(shiftedPreview.origin - localPreview.origin == glm::dvec3(offset),
+          "preview midpoint retains sub-unit precision far from zero");
+    CHECK(shiftedPreview.viewProjection == localPreview.viewProjection,
+          "shifting the mesh does not change framing or orbit");
+    {
+        const ScopedRenderOrigin viewport{glm::dvec3(4e6, 5e6, 6e6)};
+        const glm::dvec3 viewportOrigin = renderOrigin();
+        {
+            const ScopedRenderOrigin previewOrigin{shiftedPreview.origin};
+            CHECK(rebased(boundsMin + offset) == glm::vec3(glm::dvec3(boundsMin) - localPreview.origin),
+                  "preview geometry is rebased relative to its own midpoint");
+        }
+        CHECK(renderOrigin() == viewportOrigin, "the preview restores the viewport origin");
+    }
+    CHECK(renderOrigin() == glm::dvec3(0.0), "nested origin scopes restore the previous state");
 
     std::printf(g_failures ? "\n%d check(s) failed\n" : "\nall checks passed\n", g_failures);
     return g_failures == 0 ? 0 : 1;

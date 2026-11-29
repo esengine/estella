@@ -1283,8 +1283,9 @@ void RenderFrame::runPendingReplay(const glm::mat4& projection, u32 w, u32 h) {
     snapshot_readback_ = device_.requestReadback(rt->getFramebuffer(), w, h);
 }
 
-bool RenderFrame::renderToTarget(ecs::Registry& registry, const glm::mat4& viewProjection, u32 w, u32 h) {
-    return renderSurface(registry, viewProjection, preview_, w, h, {});
+bool RenderFrame::renderToTarget(ecs::Registry& registry, const glm::mat4& viewProjection, u32 w, u32 h,
+                                 const glm::dvec3& origin) {
+    return renderSurface(registry, viewProjection, preview_, w, h, {}, origin);
 }
 
 RenderTarget* RenderFrame::preparePreviewTarget(PreviewSurface& surface, u32 w, u32 h) {
@@ -1304,9 +1305,11 @@ RenderTarget* RenderFrame::preparePreviewTarget(PreviewSurface& surface, u32 w, 
 
 bool RenderFrame::renderSurface(ecs::Registry& registry, const glm::mat4& viewProjection,
                                 PreviewSurface& surface, u32 w, u32 h,
-                                std::span<const PendingSkeletalBatch> extraSkeletalBatches) {
+                                std::span<const PendingSkeletalBatch> extraSkeletalBatches,
+                                const glm::dvec3& origin) {
     auto* rt = preparePreviewTarget(surface, w, h);
     if (!rt) return false;
+    const ScopedRenderOrigin drawOrigin{origin};
 
     RenderPassDesc previewPass{rt->getFramebuffer(), /*clearColor=*/true};
     previewPass.clearDepth = true;  // a mesh drawn here needs its near faces to win
@@ -1373,10 +1376,9 @@ bool RenderFrame::renderRegistryToTarget(ecs::Registry& registry, Shared<const e
     const glm::mat4 savedOverlay = overlay_projection_;
     const i32 savedX = overlay_vp_x_, savedY = overlay_vp_y_;
     const u32 savedW = overlay_vp_w_, savedH = overlay_vp_h_;
-    const glm::dvec3 savedOrigin = renderOrigin();
+    const ScopedRenderOrigin drawOrigin{glm::dvec3(0.0)};
     const ViewLighting savedLighting = view_lighting_;
     view_lighting_ = lighting;
-    setRenderOrigin(glm::dvec3(0.0));
     setUIRenderData(std::move(uiData));
 
     RenderPassDesc pass{rt->getFramebuffer(), /*clearColor=*/true};
@@ -1428,7 +1430,6 @@ bool RenderFrame::renderRegistryToTarget(ecs::Registry& registry, Shared<const e
     overlay_projection_ = savedOverlay;
     overlay_vp_x_ = savedX; overlay_vp_y_ = savedY; overlay_vp_w_ = savedW; overlay_vp_h_ = savedH;
     setUIRenderData(std::move(savedUI));
-    setRenderOrigin(savedOrigin);
     view_lighting_ = savedLighting;
 
     if (surface.readback != ReadbackHandle::Invalid) device_.discardReadback(surface.readback);
@@ -1505,7 +1506,7 @@ bool RenderFrame::renderSkeletalPreview(SkeletalPreviewId id, const glm::mat4& v
     // frame's geometry to be drawn again on top of the next one.
     const auto batches = std::exchange(preview->pending, {});
     return renderSurface(preview->registry, viewProjection, preview->surface,
-                  preview->surface.width, preview->surface.height, batches);
+                  preview->surface.width, preview->surface.height, batches, glm::dvec3(0.0));
 }
 
 i32 RenderFrame::pollSkeletalPreview(SkeletalPreviewId id) {
