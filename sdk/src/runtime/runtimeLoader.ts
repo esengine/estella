@@ -182,6 +182,8 @@ export interface LoadRuntimeSceneOptions {
     /** Authored ids this scene may reference in ANOTHER document — the persistent
      *  rows a streamed cell names. See {@link SceneLoadOptions.externalEntities}. */
     externalEntities?: ReadonlyMap<number, Entity>;
+    /** @internal External IDs to keep free during expansion, even before the targets are resident. */
+    externalEntityIds?: Pick<ReadonlySet<number>, 'has'>;
     /** Where this load spent its time. See {@link SceneLoadOptions.onPhase}. */
     onPhase?: (phase: string, ms: number) => void;
     app: App;
@@ -377,7 +379,8 @@ async function readRuntimeScene(
     if (sceneHasPrefabEntries(sceneData)) {
         await turn();
         const assets = runtimeAssets = ensureRuntimeAssets(app, module, source);
-        sceneData = await timed('prefab', () => expandScenePrefabAssets(sceneData, assets, attempt));
+        const externalIds = options.externalEntityIds ?? options.externalEntities;
+        sceneData = await timed('prefab', () => expandScenePrefabAssets(sceneData, assets, attempt, externalIds));
         attempt.assertCurrent();
     }
     // A streamed world's cell, as the world remembers it: what was destroyed taken out, what was left set back, before anything
@@ -962,6 +965,8 @@ function createRuntimeSceneConfigWithData(
             }
             const ready = await prepareWithAttempt({
                 ...options, sceneData: data, sceneName: name, onPhase: config.onPhase, gate,
+                externalEntityIds: options.externalEntityIds
+                    ?? (config.externalEntities && sceneHasPrefabEntries(data) ? config.externalEntities() : undefined),
                 onProgress: guardedAssetProgress(assertActive, observer, sceneProgress),
             }, sceneOwned ?? options.app.hasResource(SceneManager), attempt, sceneOwned === undefined ? 'prepare' : 'load', document);
             completed = true;
@@ -1303,7 +1308,7 @@ function registerRuntimeScenes(
         }
         ownsWorld = true;
         const { manifest, documents } = world;
-        const piece = { ...options, streamedPiece: true };
+        const piece = { ...options, streamedPiece: true, externalEntityIds: new Set(manifest.persistentRefs) };
         return streamer.loadManifest(manifest, cell => {
             const scene = createRuntimeSceneConfig(cell.name, documents?.get(cell.name), piece, cell.path, { label: cell.name });
             scene.externalEntities = () => persistentEntityRows(app, manifest);

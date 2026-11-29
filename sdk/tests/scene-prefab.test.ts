@@ -485,7 +485,7 @@ describe('Prefab scene loading (PF1)', () => {
         createMockModule();
         const world = new World();
         const Links = defineComponent('StreamedPrefabLinks', { targets: [0] }, { entityFields: ['targets'] });
-        const first = world.spawn(), second = world.spawn();
+        const first = world.spawn(), second = world.spawn(), reserved = world.spawn();
         const scene = { version: 4, name: 'cell', entities: [{
             id: 1, prefab: REF, parent: null, added: [], removed: [], overrides: [{
                 prefabEntityId: 'root', type: 'component_added',
@@ -493,11 +493,12 @@ describe('Prefab scene loading (PF1)', () => {
             }],
         }] } as unknown as SceneData;
         const instances = await loadSceneWithAssets(world, scene, {
-            assets: mockAssets({ [REF]: turretPrefab() }), externalEntities: new Map([[2, first], [3, second]]),
+            assets: mockAssets({ [REF]: turretPrefab() }), externalEntities: new Map([[2, first], [3, second], [4, reserved]]),
         });
         expect(world.get(instances.get(1)!, Links).targets).toEqual([first, second, world.findEntityByName('Barrel'), 0]);
         expect(instances.has(2)).toBe(false);
         expect(instances.has(3)).toBe(false);
+        expect(instances.has(4)).toBe(false);
     });
 
     // ── extractPrefab: live subtree → a new prefab asset (the authoring path). ──

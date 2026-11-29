@@ -14,6 +14,7 @@ import { createRuntimeSceneConfig, initRuntime, loadRuntimeScene } from '../src/
 import type { SceneData } from '../src/scene/scene';
 import { SceneLoadCancelled, SceneManager, type SceneConfig, type SceneManagerState } from '../src/scene/sceneManager';
 import { sceneManagerPlugin } from '../src/scene/scenePlugin';
+import { sceneOriginOf } from '../src/scene/sceneOrigins';
 import type { Entity } from '../src/types';
 import { switchTheme } from '../src/ui/behavior/theme-apply';
 import { themeColors, LIGHT_TOKENS, DARK_TOKENS, setTheme } from '../src/ui/theme/tokens';
@@ -245,6 +246,35 @@ it.each([
         await drive(scenes, scenes.switchTo('home'));
         expect(scenes.getScene('home')?.entities.size).toBe(needsFetch ? 1 : 0);
         expect(fetch).toHaveBeenCalledTimes(needsFetch ? 1 : 0);
+    } finally { app.quit(); }
+});
+
+it('keeps persistent IDs reserved when preparing a cell before its targets are available', async () => {
+    const app = App.new();
+    app.addPlugin(sceneManagerPlugin);
+    const scenes = app.getResource(SceneManager);
+    const path = 'assembly.esprefab';
+    const backend = new EmbeddedBackend({ [path]: JSON.stringify({ rootEntityId: 'root', entities: [
+        { prefabEntityId: 'root', name: 'Assembly', parent: null, children: ['child'], components: [] },
+        { prefabEntityId: 'child', name: 'Child', parent: 'root', children: [], components: [] },
+    ] }) });
+    const block = { ...empty, name: 'block', entities: [
+        { id: 1, prefab: path, parent: null, overrides: [], added: [], removed: [] },
+    ] } as SceneData;
+    try {
+        await initRuntime({
+            app, module: null, firstScene: 'home', scenes: [{ name: 'home', data: { ...empty, name: 'home' } }],
+            worlds: [{ version: 1, scene: 'home', cellSize: 10, persistentRefs: [2], cells: [{
+                name: 'block', path: 'block.json', x: 0, z: 0, minX: 0, minZ: 0, maxX: 10, maxZ: 10,
+                entityCount: 1, rootCount: 1,
+            }] }],
+            cellDocuments: new Map([['block', block]]),
+            source: { backend, decodePixels: async () => { throw new Error('unexpected image'); } },
+        });
+        const loading = scenes.loadAdditive('block');
+        scenes.rush('block');
+        const cell = await loading;
+        expect([...cell.entities].map(entity => sceneOriginOf(app, entity))).toEqual([1, 3]);
     } finally { app.quit(); }
 });
 

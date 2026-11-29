@@ -355,7 +355,7 @@ export type PrefabAssetResolver = (ref: string) => Promise<PrefabData | null>;
 /** Expansion copies the prefab documents. Their asset receipts end when the copy is complete. */
 export async function expandScenePrefabAssets(
     scene: SceneData, assets: Pick<import('../asset/Assets').Assets, 'acquireTyped'>,
-    attempt: SceneLoadAttempt,
+    attempt: SceneLoadAttempt, externalEntityIds?: Pick<ReadonlySet<number>, 'has'>,
 ): Promise<SceneData> {
     const sources = new AssetScope();
     const check = () => attempt.assertCurrent();
@@ -371,7 +371,7 @@ export async function expandScenePrefabAssets(
     });
     let completed = false;
     try {
-        const result = await attempt.waitForShared(() => expandPrefabSources(scene, read, undefined, check));
+        const result = await attempt.waitForShared(() => expandPrefabSources(scene, read, { externalEntityIds }, check));
         completed = true;
         return result;
     } finally {
@@ -391,6 +391,8 @@ const toSceneEntityData = (e: ProcessedEntity): SceneEntityData => ({
 
 interface ScenePrefabExpansionOptions {
     expandVirtual?: boolean;
+    /** IDs belonging to another document, including targets not yet bound to a runtime entity. */
+    externalEntityIds?: Pick<ReadonlySet<number>, 'has'>;
     /** Reference fields for tools that read component declarations without running project scripts. */
     entityFieldsOf?: PrefabEntityFields;
 }
@@ -415,6 +417,7 @@ export function expandScenePrefabs(
 export function createScenePrefabIdAllocator(
     scene: SceneData,
     entityFieldsOf = registeredPrefabEntityFields,
+    externalEntityIds?: Pick<ReadonlySet<number>, 'has'>,
 ): () => number {
     // An absent ID can name a persistent row or a missing target.
     const reserved = new Set<number>();
@@ -430,7 +433,7 @@ export function createScenePrefabIdAllocator(
     }
     let nextId = advanceSceneId(maxId);
     return () => {
-        const id = findAvailableSceneId(nextId, candidate => reserved.has(candidate));
+        const id = findAvailableSceneId(nextId, candidate => reserved.has(candidate) || !!externalEntityIds?.has(candidate));
         reserved.add(id);
         nextId = advanceSceneId(id);
         return id;
@@ -458,7 +461,7 @@ async function expandPrefabSources(
     const entityFieldsOf = options?.entityFieldsOf;
     const entries = scene.entities as SceneEntry[];
     if (!entries.some(isPrefabEntry)) return { ...scene, entities: scene.entities.slice() };
-    const allocateId = createScenePrefabIdAllocator(scene, entityFieldsOf);
+    const allocateId = createScenePrefabIdAllocator(scene, entityFieldsOf, options?.externalEntityIds);
 
     const out: SceneEntityData[] = [];
     const hosts = prefabAttachmentHosts(scene.entities);
@@ -942,7 +945,7 @@ async function loadSceneDocument(
     if (options?.assets && sceneHasPrefabEntries(scene)) {
         const assets = options.assets;
         const timed = scenePhaseRunner(attempt.observe(options.onPhase));
-        scene = await timed('prefab', () => expandScenePrefabAssets(scene, assets, attempt));
+        scene = await timed('prefab', () => expandScenePrefabAssets(scene, assets, attempt, options.externalEntities));
         attempt.assertCurrent();
     }
     const { data } = ownership === 'owned' ? migrateOwnedSceneData(scene) : migrateSceneData(scene);
