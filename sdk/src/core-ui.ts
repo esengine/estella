@@ -82,6 +82,7 @@ export {
     isPointerBlockedInTree,
     uiPickWorld,
     uiPickAllWorld,
+    uiPickAllAtScreen,
     type PickableWorld,
     TextInput,
     TextInputFilter,

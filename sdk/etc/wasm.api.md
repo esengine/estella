@@ -778,6 +778,7 @@ uiHitTest_getHitEntityInWorld: ((registry: CppRegistry) => number) | undefined
 uiHitTest_inputsChanged: ((registry: CppRegistry) => boolean) | undefined
 uiHitTest_pick: ((registry: CppRegistry, worldX: number, worldY: number) => number) | undefined
 uiHitTest_pickAll: ((registry: CppRegistry, worldX: number, worldY: number) => number) | undefined
+uiHitTest_pickAllRay: ((registry: CppRegistry, screen: boolean, originX: number, originY: number, originZ: number, dirX: number, dirY: number, dirZ: number, maxDistance: number) => number) | undefined
 uiHitTest_pickResult: ((index: number) => number) | undefined
 uiHitTest_pickResultInWorld: ((registry: CppRegistry, index: number) => number) | undefined
 uiHitTest_update: (registry: CppRegistry, originX: number, originY: number, originZ: number, dirX: number, dirY: number, dirZ: number) => void

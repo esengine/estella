@@ -1109,6 +1109,7 @@ EMSCRIPTEN_BINDINGS(esengine_ui_systems) {
     emscripten::function("uiHitTest_getHitEntityInWorld", ES_RENDER_BIND(uiHitTest_getHitEntityInWorld));
     emscripten::function("uiHitTest_pick", ES_RENDER_BIND(uiHitTest_pick));
     emscripten::function("uiHitTest_pickAll", ES_RENDER_BIND(uiHitTest_pickAll));
+    emscripten::function("uiHitTest_pickAllRay", ES_RENDER_BIND(uiHitTest_pickAllRay));
     emscripten::function("uiHitTest_pickResult", ES_RENDER_BIND(uiHitTest_pickResult));
     emscripten::function("uiHitTest_pickResultInWorld", ES_RENDER_BIND(uiHitTest_pickResultInWorld));
     emscripten::function("uiNode_computedWidth", &esengine::uiNode_computedWidth);

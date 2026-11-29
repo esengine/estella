@@ -987,6 +987,9 @@ export interface ESEngineModule extends TilemapBindings {
     uiHitTest_getHitEntityInWorld?(registry: CppRegistry): number;
     uiHitTest_pick?(registry: CppRegistry, worldX: number, worldY: number): number;
     uiHitTest_pickAll?(registry: CppRegistry, worldX: number, worldY: number): number;
+    uiHitTest_pickAllRay?(registry: CppRegistry, screen: boolean,
+                         originX: number, originY: number, originZ: number,
+                         dirX: number, dirY: number, dirZ: number, maxDistance: number): number;
     uiHitTest_pickResult?(index: number): number;
     uiHitTest_pickResultInWorld?(registry: CppRegistry, index: number): number;
     uiNode_computedWidth(registry: CppRegistry, entity: number): number;

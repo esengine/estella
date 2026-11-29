@@ -461,6 +461,7 @@ export interface NativeEngineApi {
     uiHitTest_inputsChanged?(registry: unknown): boolean;
     uiHitTest_pick?(registry: unknown, worldX: number, worldY: number): number;
     uiHitTest_pickAll?(registry: unknown, worldX: number, worldY: number): number;
+    uiHitTest_pickAllRay?(registry: unknown, screen: boolean, originX: number, originY: number, originZ: number, dirX: number, dirY: number, dirZ: number, maxDistance: number): number;
     uiHitTest_pickResult?(index: number): number;
     uiHitTest_pickResultInWorld?(registry: unknown, index: number): number;
     uiHitTest_update?(registry: unknown, originX: number, originY: number, originZ: number, dirX: number, dirY: number, dirZ: number): void;
@@ -937,6 +938,7 @@ export function createNativeEngineApi(
     bind('uiHitTest_inputsChanged', 'es_uiHitTest_inputsChanged', true);
     bind('uiHitTest_pick', 'es_uiHitTest_pick', true);
     bind('uiHitTest_pickAll', 'es_uiHitTest_pickAll', true);
+    bind('uiHitTest_pickAllRay', 'es_uiHitTest_pickAllRay', true);
     bind('uiHitTest_pickResult', 'es_uiHitTest_pickResult', false);
     bind('uiHitTest_pickResultInWorld', 'es_uiHitTest_pickResultInWorld', true);
     bind('uiHitTest_update', 'es_uiHitTest_update', true);

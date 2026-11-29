@@ -60,6 +60,8 @@ u32 uiHitTest_getHitEntity();
 u32 uiHitTest_getHitEntityInWorld(ecs::Registry& registry);
 u32 uiHitTest_pick(ecs::Registry& registry, f32 worldX, f32 worldY);
 u32 uiHitTest_pickAll(ecs::Registry& registry, f32 worldX, f32 worldY);
+u32 uiHitTest_pickAllRay(ecs::Registry& registry, bool screen,
+                        f32 originX, f32 originY, f32 originZ, f32 dirX, f32 dirY, f32 dirZ, f32 maxDistance);
 u32 uiHitTest_pickResult(u32 index);
 u32 uiHitTest_pickResultInWorld(ecs::Registry& registry, u32 index);
 

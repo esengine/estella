@@ -12,7 +12,7 @@ import { textFrame } from '../src/ui/text/plugin';
 import { Interactable } from '../src/ui/input/interactable';
 import { UICameraInfo } from '../src/ui/core/ui-camera-info';
 import { ScreenOverlay } from '../src/ui/core/screen-overlay';
-import { uiHitAtScreen } from '../src/ui/util/ui-pick';
+import { uiHitAtScreen, uiPickAllAtScreen, uiPickAllWorld } from '../src/ui/util/ui-pick';
 import type { CppRegistry, ESEngineModule } from '../src/wasm';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
@@ -93,6 +93,38 @@ describe.skipIf(!HAS_WASM)('screen domain ownership on real WASM', () => {
         expect(uiHitAtScreen(world, camera, overlay, 100, 50)).toBe(hud);
         expect(uiHitAtScreen(world, camera, overlay, 150, 50)).toBe(hud);
         expect(uiHitAtScreen(world, camera, overlay, 200, 50)).toBeNull();
+    });
+
+    it('selects UI at its own perspective depth and discards candidates beyond the far plane', () => {
+        const { app, registry, entity: hud } = make(true);
+        const world = app.world;
+        const panel = (x: number, z: number) => {
+            const anchor = world.spawn(), canvas = world.spawn();
+            world.insert(anchor, Transform, { position: { x, y: 0, z } });
+            world.insert(canvas, Transform);
+            world.insert(canvas, Canvas);
+            world.insert(canvas, UINode, { width: px(1), height: px(1) });
+            world.setParent(canvas, anchor);
+            return canvas;
+        };
+        const visible = panel(2, -4), clipped = panel(9, -18);
+        engine.uiLayout_update(registry, -50, -50, 50, 50, true);
+        // Center the computed boxes on their world anchors.
+        for (const canvas of [visible, clipped]) {
+            world.update(canvas, Transform, transform => { transform.position.x = 0; transform.position.y = 0; });
+        }
+        world.ensureTransformsComposed();
+
+        const projection = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1.25,-1, 0,0,-2.25,0]);
+        const overlayProjection = new Float32Array([.02,0,0,0, 0,.02,0,0, 0,0,-1,0, 0,0,0,1]);
+        const camera = { ...UICameraInfo._default, valid: true, viewProjection: projection, vpW: 100, vpH: 100 };
+        const overlay = { ...ScreenOverlay._default, active: true, projection: overlayProjection, vpW: 100, vpH: 100 };
+        expect(world.get(clipped, Transform).worldPosition).toEqual({ x: 9, y: 0, z: -18 });
+        expect(uiPickAllWorld(world, 0, 0)).not.toContain(visible);
+        expect(uiPickAllWorld(world, 9, 0)).toContain(clipped);
+        expect([...uiPickAllAtScreen(world, 75, 50, camera, overlay)]).toEqual([hud, visible]);
+        expect([...uiPickAllAtScreen(world, 100, 50, camera, overlay)]).toEqual([]);
+        expect(uiHitAtScreen(world, camera, overlay, 75, 50)).toBeNull();
     });
     it('refreshes screen membership when only non-layout descendants change', () => {
         const { app, registry, entity: canvas } = make(true);

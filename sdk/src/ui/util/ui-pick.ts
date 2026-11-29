@@ -196,7 +196,10 @@ export function uiPickWorld(world: PickableWorld, worldX: number, worldY: number
 export function uiPickAllWorld(world: PickableWorld, worldX: number, worldY: number): Entity[] {
   const c = core(world);
   if (!c?.engine.uiHitTest_pickAll || !(c.engine.uiHitTest_pickResultInWorld || c.engine.uiHitTest_pickResult)) return [];
-  const count = c.engine.uiHitTest_pickAll(c.registry, worldX, worldY);
+  return readPickResults(c, c.engine.uiHitTest_pickAll(c.registry, worldX, worldY));
+}
+
+function readPickResults(c: NonNullable<ReturnType<typeof core>>, count: number): Entity[] {
   const out: Entity[] = [];
   for (let i = 0; i < count; i++) {
     const e = c.engine.uiHitTest_pickResultInWorld
@@ -205,4 +208,29 @@ export function uiPickAllWorld(world: PickableWorld, worldX: number, worldY: num
     if (e !== NO_HIT) out.push(e);
   }
   return out;
+}
+
+function pickUiDomain(world: PickableWorld, view: UICameraData | ScreenOverlayData, x: number, y: number): Entity[] {
+  const c = core(world);
+  if (!c || !(c.engine.uiHitTest_pickResultInWorld || c.engine.uiHitTest_pickResult)) return [];
+  const screen = 'projection' in view;
+  if (c.engine.uiHitTest_pickAllRay) {
+    const ray = screen ? uiLayoutRay(view, x, y) : uiPointerRay(view, x, y);
+    const count = c.engine.uiHitTest_pickAllRay(c.registry, screen, ray.origin.x, ray.origin.y, ray.origin.z,
+      ray.dir.x, ray.dir.y, ray.dir.z, ray.maxDistance ?? -1);
+    return readPickResults(c, count);
+  }
+  if (!c.engine.uiHitTest_pickAll) return [];
+  const point = screen ? screenToUiLayout(view, x, y) : screenToUiWorld(view, x, y);
+  return readPickResults(c, c.engine.uiHitTest_pickAll(c.registry, point.x, point.y))
+    .filter(hit => (c.engine.ui_isScreenDomain?.(c.registry, hit) ?? false) === screen);
+}
+
+/** Selectable UI at a framebuffer pixel, with screen controls before world controls. */
+export function* uiPickAllAtScreen(
+  world: PickableWorld, x: number, y: number,
+  camera: UICameraData | null | undefined, overlay: ScreenOverlayData | undefined,
+): IterableIterator<Entity> {
+  if (overlay?.active && containsPixel(overlay, x, y)) yield* pickUiDomain(world, overlay, x, y);
+  if (camera?.valid && containsPixel(camera, x, y)) yield* pickUiDomain(world, camera, x, y);
 }

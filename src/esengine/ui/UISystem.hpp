@@ -171,6 +171,7 @@ public:
     /** @brief All UI entities under the point, most specific first. Returns the
      *         count; read entries via pickResult. */
     u32 pickAll(Registry& registry, f32 worldX, f32 worldY);
+    u32 pickAllAlongRay(Registry& registry, const PickRay& ray, bool screen);
 
     /** @brief Entry `index` of the last pickAll (or INVALID_ENTITY). */
     u32 pickResult(u32 index) const;
@@ -221,6 +222,7 @@ private:
     void selectPick(Registry& registry);
     const UIRenderData& lastLayout() const;
     void propagateDetachedUIState(Registry& registry);
+    u32 collectPicks(Registry& registry, f32 worldX, f32 worldY, const PickRay* ray, bool screen);
     /** @brief World-space pick for entities outside the layout tree (see .cpp) */
     void hitWorldContent(Registry& registry, const PickRay& ray,
                          const resource::ResourceManager* resources);

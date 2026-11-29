@@ -90,6 +90,13 @@ u32 uiHitTest_pickAll(ecs::Registry& registry, f32 worldX, f32 worldY) {
     return ctx().require<ecs::UISystem>().pickAll(registry, worldX, worldY);
 }
 
+u32 uiHitTest_pickAllRay(ecs::Registry& registry, bool screen,
+                        f32 originX, f32 originY, f32 originZ, f32 dirX, f32 dirY, f32 dirZ, f32 maxDistance) {
+    ecs::PickRay ray{{originX, originY, originZ}, {dirX, dirY, dirZ}};
+    if (maxDistance >= 0.0f) ray.maxDistance = maxDistance;
+    return ctx().require<ecs::UISystem>().pickAllAlongRay(registry, ray, screen);
+}
+
 u32 uiHitTest_pickResult(u32 index) {
     return ctx().require<ecs::UISystem>().pickResult(index);
 }

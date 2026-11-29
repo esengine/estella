@@ -343,6 +343,14 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
 }
 
 u32 UISystem::pickAll(Registry& registry, f32 worldX, f32 worldY) {
+    return collectPicks(registry, worldX, worldY, nullptr, false);
+}
+
+u32 UISystem::pickAllAlongRay(Registry& registry, const PickRay& ray, bool screen) {
+    return collectPicks(registry, 0.0f, 0.0f, &ray, screen);
+}
+
+u32 UISystem::collectPicks(Registry& registry, f32 worldX, f32 worldY, const PickRay* ray, bool screen) {
     selectPick(registry);
     pickResults_.clear();
     if (!tree.builtFor(registry)) return 0;
@@ -358,6 +366,7 @@ u32 UISystem::pickAll(Registry& registry, f32 worldX, f32 worldY) {
 
     for (i32 i = static_cast<i32>(nodes.size()) - 1; i >= 0; i--) {
         Entity entity = nodes[i].entity;
+        if (ray && screen != (render_ && render_->domain.contains(entity.id()))) continue;
         if (!registry.isEntityActive(entity)) continue;
         if (!registry.has<Transform>(entity)) continue;
 
@@ -366,13 +375,15 @@ u32 UISystem::pickAll(Registry& registry, f32 worldX, f32 worldY) {
 
         auto& t = registry.get<Transform>(entity);
         t.ensureDecomposed();
+        f32 x = worldX, y = worldY, distance = 0.0f;
+        if (ray && !rayHitsPlaneZ(*ray, t.worldPosition.z, x, y, distance)) continue;
 
         if (!pointInTransformedBox(
-            registry, entity, t, worldX, worldY,
+            registry, entity, t, x, y,
             node->computed_size_.x, node->computed_size_.y, 0.5f, 0.5f
         )) continue;
 
-        if (isClippedByMask(registry, entity, worldX, worldY)) continue;
+        if (isClippedByMask(registry, entity, x, y)) continue;
 
         i32 depth = 0;
         for (Entity a = entity; registry.has<Parent>(a);) {
