@@ -6,6 +6,7 @@ import { chromium } from 'playwright';
 import { requireCurrentEngine } from '../lib/engineBuild.mjs';
 import { ROOT } from '../lib/repo.mjs';
 import { serveHost } from '../lib/staticServer.mjs';
+import { builtinMeshTemplate, encodeMesh } from '../../sdk/dist/index.js';
 
 const host = path.join(ROOT, 'build/render-host');
 requireCurrentEngine(ROOT, path.join(host, 'wasm'));
@@ -20,6 +21,13 @@ const scene = { version: 4, name: 'Inline mesh pose', entities: [
         geometry: { positions: [-30, -20, 30, -20, 30, 20, -30, 20], indices: [0, 1, 2, 0, 2, 3] },
     }),
 ] };
+const cube = builtinMeshTemplate('builtin:cube').build();
+const meshFiles = {
+    'valid.esmesh': encodeMesh(cube),
+    'nan.esmesh': encodeMesh({ ...cube, aabbMin: [NaN, cube.aabbMin[1], cube.aabbMin[2]] }),
+    'infinite.esmesh': encodeMesh({ ...cube, aabbMax: [cube.aabbMax[0], Infinity, cube.aabbMax[2]] }),
+    'reversed.esmesh': encodeMesh({ ...cube, aabbMin: [cube.aabbMin[0], cube.aabbMin[1], cube.aabbMax[2] + 1] }),
+};
 const server = await serveHost(host);
 const browser = await chromium.launch({ channel: 'chromium', headless: true,
     args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--mute-audio'] });
@@ -27,8 +35,14 @@ try {
     for (const backend of process.argv.includes('--webgl-only') ? ['webgl2'] : ['webgl2', 'webgpu']) {
         const page = await browser.newPage({ viewport: { width: 256, height: 256 } });
         const errors = [];
+        let corruptRecoverySource = false;
         page.on('pageerror', error => errors.push(String(error)));
         await page.route('**/scenes/inline-mesh-pose.esscene', route => route.fulfill({ json: scene }));
+        await page.route('**/mesh-bounds-check/*.esmesh', route => {
+            const file = path.basename(new URL(route.request().url()).pathname);
+            const bytes = meshFiles[file === 'valid.esmesh' && corruptRecoverySource ? 'reversed.esmesh' : file];
+            return route.fulfill({ contentType: 'application/octet-stream', headers: { 'cache-control': 'no-store' }, body: Buffer.from(bytes) });
+        });
         await page.goto(`http://127.0.0.1:${server.address().port}/?w=256&h=256&backend=${backend}`);
         await page.evaluate(async () => { await window.__estellaHeadless.ready; });
         const loaded = await page.evaluate(() => window.__estellaHeadless.api.loadScene('/scenes/inline-mesh-pose.esscene'));
@@ -62,6 +76,33 @@ try {
         await page.evaluate(() => window.__estellaHeadless.api.setField(1, 'MeshRenderer', 'mesh', '', 65000));
         const fallback = await capture({ x: 0.5, y: 0, z: 0, w: Math.sqrt(0.75) });
         assert.deepEqual(fallback, pitch, `${backend}: an unavailable mesh asset should use the pitched inline geometry`);
+        const upload = file => page.evaluate(async file => {
+            try { return await window.__estellaHeadless.loadMeshAsset(`/mesh-bounds-check/${file}`); }
+            catch (error) { return String(error); }
+        }, file);
+        for (const file of ['nan.esmesh', 'infinite.esmesh', 'reversed.esmesh']) {
+            assert.match(String(await upload(file)), /the engine rejected the geometry/, `${backend}: ${file} should be refused`);
+        }
+        const meshes = () => page.evaluate(() => window.__estellaHeadless.device.meshes());
+        const beforeUpload = new Set((await meshes()).map(m => m.handle));
+        assert.equal(await upload('valid.esmesh'), 1, `${backend}: a valid asset should replace the inline mesh`);
+        if (backend === 'webgl2') {
+            const resident = (await meshes()).find(m => !beforeUpload.has(m.handle));
+            assert.equal(resident?.realized, true);
+            assert.ok(await page.evaluate(() => window.__estellaHeadless.device.lose()));
+            await page.waitForFunction(() => window.__estellaHeadless.device.contextLost());
+            await page.evaluate(async () => { await window.__estellaHeadless.api.step(1); });
+            assert.ok(await page.evaluate(() => window.__estellaHeadless.device.restore()));
+            await page.waitForFunction(() => !window.__estellaHeadless.device.contextLost());
+            assert.ok(await page.evaluate(() => window.__estellaHeadless.device.recover()));
+
+            corruptRecoverySource = true;
+            assert.equal(await page.evaluate(() => window.__estellaHeadless.device.recoverFull()), false);
+            assert.deepEqual((await meshes()).find(m => m.handle === resident.handle), { handle: resident.handle, realized: false });
+            corruptRecoverySource = false;
+            assert.equal(await page.evaluate(() => window.__estellaHeadless.device.recoverFull()), true);
+            assert.deepEqual((await meshes()).find(m => m.handle === resident.handle), resident);
+        }
         assert.deepEqual(errors, []);
         console.log(JSON.stringify({ backend, flat, pitch, yaw, roll, fallback }));
         await page.close();

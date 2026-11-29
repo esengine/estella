@@ -513,6 +513,12 @@ bool marshalMeshChannels(MeshUpload& out, const char* who,
         ES_LOG_WARN("{}: indexCount {} is not a triangle list", who, indexCount);
         return false;
     }
+    if (!std::isfinite(minX) || !std::isfinite(minY) || !std::isfinite(minZ)
+        || !std::isfinite(maxX) || !std::isfinite(maxY) || !std::isfinite(maxZ)
+        || minX > maxX || minY > maxY || minZ > maxZ) {
+        ES_LOG_WARN("{}: invalid local bounds", who);
+        return false;
+    }
 
     const u8* table = boundarySpan<u8>(channelsPtr, static_cast<u64>(channelCount) * 8, who);
     const u8* verts = boundarySpan<u8>(vertexPtr, vertexBytes, who);
