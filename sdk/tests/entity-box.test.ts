@@ -19,6 +19,7 @@ import { Assets } from '../src/asset/Assets';
 import { HttpBackend } from '../src/asset/Backend';
 import { NodeVisibility } from '../src/imported-scene';
 import { meshRendererPlugin, MeshRenderers } from '../src/render/meshRenderer';
+import { q } from '../src/math/quat';
 import { setNativeEngineApi } from '../src/ecs/bridge/engineApi';
 import { createNativeEngineApi } from '../src/ecs/bridge/nativeEngineApi.generated';
 import type { Entity } from '../src/types';
@@ -393,6 +394,12 @@ describe('an entity world box', () => {
                 expect(corners[i].y).toBeCloseTo(2 + (x + y) * Math.SQRT1_2);
                 expect(corners[i].z).toBeCloseTo(-20 - scaledX * Math.sqrt(3) / 2);
             }
+            const axis = box!.flatAxes!.x;
+            expect(entityBoxRayHit(box!, {
+                x: box!.cx - (box!.hw + 10) * axis.x,
+                y: box!.cy - (box!.hw + 10) * axis.y,
+                z: box!.cz - (box!.hw + 10) * axis.z,
+            }, axis)).toBeCloseTo(10);
             const malloc = vi.spyOn(core, '_malloc'), free = vi.spyOn(core, '_free');
             try {
                 const framing = framePreview(app, [canvas, decoration], 300, 200);
@@ -434,6 +441,16 @@ describe('an entity world box', () => {
             });
             expect(pick(8, 4)).toBe(child);
             expect(pick(8, 6)).toBeNull();
+            const shallow = (at: number, across: number) => {
+                const x = box.flatAxes!.x;
+                return pickEntityByRay(world, {
+                    origin: { x: box.cx + at * x.x, y: box.cy + at * x.y, z: 1e12 },
+                    dir: { x: across * x.x, y: across * x.y, z: -1 },
+                });
+            };
+            const outside = 2 * box.hw;
+            expect(shallow(outside, -outside / 1e12)).toBe(child);
+            expect(shallow(0, outside / 1e12)).toBeNull();
             const record = vi.fn();
             world.openSpeculation({ record });
             try {
@@ -697,6 +714,23 @@ describe('a ray against an entity box', () => {
         expect(entityBoxRayHit(box, { x: 0, y: 0, z: 1e10 }, { x: 2e-10, y: 0, z: -1 })).toBeNull();
         expect(entityBoxRayHit({ ...box, rot: { x: 0, y: 0, z: 0, w: -1 } },
             { x: 0, y: 2, z: 1e10 }, { x: 0, y: -2e-10, z: -1 })).toBe(1e10);
+    });
+
+    it('keeps the shallow direction component of a rotated solid and accepts roundoff along its face', () => {
+        const rot = turn('y', .43);
+        const box = { ...FLAT, hw: 1, hh: 1, hd: 1, rot };
+        const hit = (x: number, dx: number, scale: number) =>
+            entityBoxRayHit(box, q.rotate(rot, { x, y: 0, z: 1e10 }), q.rotate(rot, { x: dx * scale, y: 0, z: -scale }));
+        for (const scale of [0.25, 1, 64]) {
+            const distance = hit(2, -2e-10, scale);
+            expect(distance).not.toBeNull();
+            expect(distance! * scale).toBeCloseTo(1e10 - 1, 4);
+            expect(hit(0, 2e-10, scale)).toBeNull();
+        }
+
+        const from = q.rotate(rot, { x: -20, y: 0, z: 0 });
+        const coplanar = q.rotate(rot, { x: 1, y: 0, z: 0 });
+        expect(entityBoxRayHit({ ...box, hd: 0 }, from, coplanar)).toBeCloseTo(19);
     });
 
     it('misses what is entirely behind the ray', () => {
