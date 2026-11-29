@@ -13,7 +13,7 @@
 import { describe, it, expect } from 'vitest';
 import { expandScenePrefabs, migrateSceneData, SCENE_FORMAT_VERSION, type SceneData } from '../src/scene/scene';
 import { migratePrefabData } from '../src/prefab/migrate';
-import type { PrefabInstanceEntry } from '../src/prefab/sceneInstance';
+import { applyDeltaToSource, buildVariant, expandEntry, type PrefabInstanceEntry, type SourceDelta } from '../src/prefab/sceneInstance';
 import type { PrefabData } from '../src/prefab/types';
 import { validateOverrides, validatePrefab } from '../src/prefab/validate';
 import { validateScene } from '../src/scene/validateScene';
@@ -28,6 +28,14 @@ const sceneWith = (components: { type: string; data: Record<string, unknown> }[]
     } as unknown as SceneData);
 
 const componentsOf = (scene: SceneData) => scene.entities[0]!.components;
+
+function jointPrefab(): PrefabData {
+    return { version: '2', name: 'Mechanism', rootEntityId: 'root', entities: [
+        { prefabEntityId: 'root', name: 'Root', parent: null, children: ['body'], visible: true,
+            components: [{ type: 'HingeJoint2D', data: { connectedEntity: 'body' } }] },
+        { prefabEntityId: 'body', name: 'Body', parent: 'root', children: [], visible: true, components: [] },
+    ] };
+}
 
 describe('a component renamed by an engine upgrade', () => {
     it('reports a broken joint reference under its authored name in scenes and prefabs', () => {
@@ -135,6 +143,44 @@ describe('a component renamed by an engine upgrade', () => {
         ]);
         expect(validateOverrides(migratePrefabData(prefab).data, { instanceOverrides: entry.overrides }).stale).toEqual([]);
         expect(entry).toEqual(original);
+    });
+
+    it('normalizes components added to an instance before exposing its expanded entities', async () => {
+        const entry: PrefabInstanceEntry = { id: 8, parent: null, prefab: 'mechanism.esprefab', removed: [], overrides: [], added: [{
+            prefabEntityId: 'arm', name: 'Arm', parentId: 'root', visible: true, components: [
+                { type: 'RevoluteJoint', data: { connectedEntity: 'body' } },
+                { type: 'Mesh2D', data: { mesh: 7 } },
+                { type: 'StateMachine', data: {} },
+            ],
+        }] };
+        const scene = { version: SCENE_FORMAT_VERSION, name: 'Instance', entities: [entry] } as unknown as SceneData;
+        const original = structuredClone(entry);
+        const expanded = await expandScenePrefabs(scene, async () => jointPrefab());
+        const body = expanded.entities.find(entity => entity.name === 'Body')!;
+        expect(expanded.entities.find(entity => entity.name === 'Arm')?.components).toEqual([
+            { type: 'HingeJoint2D', data: { connectedEntity: body.id } },
+            { type: 'MeshRenderer', data: { mesh: 7 } },
+        ]);
+        expect(entry).toEqual(original);
+    });
+
+    it.each(['source', 'variant'])('keeps the inherited body when publishing a legacy replacement to a %s', target => {
+        const base = jointPrefab();
+        const delta: SourceDelta = { removed: [], overrides: [{
+            type: 'component_replaced', prefabEntityId: 'root',
+            componentData: { type: 'RevoluteJoint', data: { connectedEntity: 70, enableMotor: true } },
+        }], added: [{ prefabEntityId: 'arm', name: 'Arm', parentId: 'root', visible: true,
+            components: [{ type: 'Mesh2D', data: { mesh: 7 } }] }] };
+        const original = structuredClone({ base, delta });
+        const asset = target === 'source' ? applyDeltaToSource(base, delta) : buildVariant(base, 'base', 'Variant', delta);
+        let id = 100;
+        const { entities } = expandEntry(asset, { id: 8, parent: null, prefab: 'result', overrides: [], added: [], removed: [] }, () => id++, () => base);
+        const body = entities.find(entity => entity.name === 'Body')!;
+        expect(entities.find(entity => entity.id === 8)?.components[0]).toEqual({
+            type: 'HingeJoint2D', data: { connectedEntity: body.id, enableMotor: true },
+        });
+        expect(asset.entities.find(entity => entity.prefabEntityId === 'arm')?.components[0]?.type).toBe('MeshRenderer');
+        expect({ base, delta }).toEqual(original);
     });
 
     it('suffixes the flat physics set without touching the solid one', () => {

@@ -36,7 +36,7 @@ import type { DiffBaselineEntity } from './diff';
 import type { PrefabSource } from './source';
 import { cloneComponents } from './clone';
 import { applyOverridesToSource } from './override';
-import { canonicalComponentType } from '../scene/legacyComponents';
+import { canonicalComponentType, upgradeEntityComponents } from '../scene/legacyComponents';
 import { orderChildren } from '../ecs/hierarchy';
 import { INVALID_ENTITY } from '../types';
 import { cloneJsonValue } from '../util/cloneJsonValue';
@@ -158,6 +158,7 @@ export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta
         member.name = a.name;
         member.visible = a.visible;
         member.components = cloneComponents(a.components);
+        upgradeEntityComponents(member);
         for (const comp of member.components) mapComponentRefs(comp, ref => instanceRef(ref, idByPrefabId), entityFieldsOf);
     }
     if (removedIds.size) {

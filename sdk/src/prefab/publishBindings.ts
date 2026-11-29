@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { INVALID_ENTITY } from '../types';
+import { canonicalComponentType, upgradeEntityComponents } from '../scene/legacyComponents';
 import { baselineRefIds, type DiffBaselineEntity } from './diff';
 import { mapComponentRefs, mapOverrideRefs, type PrefabEntityFields } from './entityRef';
 import type { SourceDelta } from './sceneInstance';
@@ -46,7 +47,8 @@ export function sharedPrefabEdits(delta: AssetEdits, readBaseline: () => {
         }
         const id = addresses?.get(entity);
         const resolved = id === undefined ? entity : ids.get(id) ?? entity;
-        return entities.get(resolved)?.components.find(c => c.type === type)?.data[field];
+        const canonical = canonicalComponentType(type);
+        return entities.get(resolved)?.components.find(c => canonicalComponentType(c.type) === canonical)?.data[field];
     };
     const stableRef = (ref: unknown) => typeof ref === 'string' ? ref : typeof ref === 'number' ? ids.get(ref) ?? INVALID_ENTITY : INVALID_ENTITY;
 
@@ -76,13 +78,13 @@ export function sharedPrefabEdits(delta: AssetEdits, readBaseline: () => {
         }
         overrides.push(next);
     }
-    const added = delta.added.filter(entity => !local.has(entity.prefabEntityId)).map(entity => ({
-        ...entity,
-        components: entity.components.map(source => {
-            const comp = { ...source, data: { ...source.data } };
+    const added = delta.added.filter(entity => !local.has(entity.prefabEntityId)).map(entity => {
+        const member = { ...entity, components: entity.components.map(comp => ({ ...comp, data: { ...comp.data } })) };
+        upgradeEntityComponents(member);
+        for (const comp of member.components) {
             mapComponentRefs(comp, v => typeof v === 'number' || privateTarget(v) ? INVALID_ENTITY : v, entityFieldsOf);
-            return comp;
-        }),
-    }));
+        }
+        return member;
+    });
     return { overrides, added };
 }
