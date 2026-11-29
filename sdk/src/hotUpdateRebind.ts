@@ -87,7 +87,7 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
     // the air.
     let reloading = 0;
     const waiting: Array<() => void> = [];
-    const converged = (): boolean => pending.length === 0 && ready.length === 0 && reloading === 0;
+    const converged = (): boolean => !assets.assetGraphPending && pending.length === 0 && ready.length === 0 && reloading === 0;
 
     assets.onInvalidate((event) => {
         // The type vocabulary is one: what a loader answers to is what a field
@@ -121,7 +121,10 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
     app.addSystemToSchedule(Schedule.Update, defineSystem(
         [GetWorld()],
         (world) => {
-            while (ready.length > 0) {
+            // A directly changed handle can be invalidated before its registry
+            // inputs have published new versions. Keep the old binding until
+            // the dependency graph has settled, including changes started by a write.
+            while (!assets.assetGraphPending && ready.length > 0) {
                 const { change, lease } = ready.shift()!;
                 try {
                     publish(world, change, lease);
@@ -129,7 +132,7 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
                     log.warn('asset', `hot-update rebind: could not finish publishing "${change.ref}"`, error);
                 }
             }
-            while (pending.length > 0) {
+            while (!assets.assetGraphPending && pending.length > 0) {
                 const change = pending.shift()!;
                 if (change.epoch !== assets.epoch) continue;
                 const { ref, type, oldValue } = change;

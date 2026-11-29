@@ -26,7 +26,7 @@ import { Assets as AssetsResource } from '../src/asset/AssetPlugin';
 import type { Backend } from '../src/asset/Backend';
 import type { Entity } from '../src/types';
 import { ensureBuiltinComponentsRegistered } from '../src/ecs/component';
-import { installHotUpdateRebind } from '../src/hotUpdateRebind';
+import { installHotUpdateRebind, LiveBindings } from '../src/hotUpdateRebind';
 import { connectFakeCpp } from './helpers/fakeEngine';
 import { SceneManager, SceneManagerState, type SceneContext } from '../src/scene/sceneManager';
 import { AssetScope, ownedAssetLease, type AssetLease } from '../src/asset/AssetLease';
@@ -711,6 +711,65 @@ describe('a replacement is a transaction per owning scope', () => {
         expect(assets.sizes().refRows).toBe(1);
         app.world.despawn(entity);
         expect(assets.sizes().refRows).toBe(0);
+    });
+
+    it.each([
+        { change: 'a mesh and its settings', refs: ['hero.esmesh', 'hero.settings'] },
+        { change: 'its settings alone', refs: ['hero.settings'] },
+    ])('keeps the original mesh bound while updating $change', async ({ refs }) => {
+        const { app, assets } = sceneApp();
+        let version = 1;
+        let finish!: () => void;
+        const updating = new Promise<void>(resolve => { finish = resolve; });
+        let begin!: () => void;
+        const started = new Promise<void>(resolve => { begin = resolve; });
+        const prepared: number[] = [];
+        assets.register<number>({
+            type: 'mesh-settings', extensions: ['.settings'],
+            registry: { prepare: async () => {
+                const next = version;
+                if (next > 1) { begin(); await updating; }
+                return { published: next, value: next };
+            } },
+        });
+        assets.register({
+            type: 'mesh', extensions: ['.esmesh'],
+            load: async (_path, ctx) => {
+                const settings = await ctx.acquireAsset<number>('mesh-settings', 'hero.settings');
+                prepared.push(settings.value);
+                return { handle: prepared.length + 100 };
+            },
+            unload: vi.fn(),
+        });
+        const ref = 'hero.esmesh';
+        const original = await assets.acquireTyped<{ handle: number }>('mesh', ref);
+        const entity = app.world.spawn();
+        app.world.insert(entity, MeshRenderer, { mesh: original.value.handle });
+        assets.entityScopes.ensure(app.world, entity).add(original);
+        try {
+            version = 2;
+            assets.invalidateMany(refs);
+            await started;
+            let converged = false;
+            void app.getResource(LiveBindings).settled().then(() => { converged = true; });
+            await settle(app, 3);
+            expect(converged).toBe(false);
+            expect(app.world.get(entity, MeshRenderer).mesh).toBe(original.value.handle);
+            expect(prepared).toEqual([1]);
+            finish();
+            await assets.assetGraphSettled();
+            await settle(app);
+            expect(converged).toBe(true);
+            expect(app.world.get(entity, MeshRenderer).mesh).toBe(102);
+            expect(prepared).toEqual([1, 2]);
+            expect(assets.sizes().refRows).toBe(1);
+        } finally {
+            finish();
+            await assets.assetGraphSettled();
+            app.world.despawn(entity);
+            assets.releaseAll();
+            app.quit();
+        }
     });
 
     it('releases the replacement when a write synchronously despawns its owner', async () => {

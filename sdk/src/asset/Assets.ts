@@ -2588,6 +2588,7 @@ export class Assets {
     /** Invalidate one change batch against a single dependency graph. Returns
      * the requested refs whose own caches or registry slots were affected. */
     invalidateMany(changedRefs: Iterable<string>): ReadonlySet<string> {
+        const epoch = this.epoch;
         const requested = new Map<string, string[]>();
         const refs = new Set<string>();
         for (const ref of changedRefs) {
@@ -2618,8 +2619,9 @@ export class Assets {
             if (hit) ended.add(path);
             if (rebuilt) pending.push(rebuilt);
         }
-        if (pending.length || plan.length) {
-            this.track_(pending.length ? Promise.all(pending).then(() => this.rebuildAssetGraph_(plan)) : this.rebuildAssetGraph_(plan));
+        if (epoch === this.epoch && (pending.length || plan.length)) {
+            const rebuild = () => this.rebuildAssetGraph_(plan, epoch);
+            this.track_(pending.length ? Promise.all(pending).then(rebuild) : rebuild());
         }
         for (const path of refs) this.fireSourceChanged_(path);
         for (const [ref, expanded] of requested) {
@@ -2657,6 +2659,11 @@ export class Assets {
         }
     }
 
+    /** @internal The live-binding coordinator leaves current handles in place while their inputs change. */
+    get assetGraphPending(): boolean {
+        return this.settling_.size > 0;
+    }
+
     /** What a change to `ref` reaches. Not filtered by path: an asset that
      *  happens to live at the changed file can still be what the chain reaches
      *  LAST, and dropping it there is the same erasure one level up. */
@@ -2689,10 +2696,11 @@ export class Assets {
     }
 
     /** Each group only once everything it was built from has landed. */
-    private async rebuildAssetGraph_(plan: AssetIdentity[][]): Promise<void> {
+    private async rebuildAssetGraph_(plan: AssetIdentity[][], epoch: number): Promise<void> {
         for (const group of plan) {
             const work: Promise<void>[] = [];
             for (const vertex of group) {
+                if (epoch !== this.epoch) return;
                 const { rebuilt } = this.invalidateAsset_(vertex, true);
                 if (rebuilt) work.push(rebuilt);
             }
@@ -2851,6 +2859,7 @@ export class Assets {
     /** Plan from the outgoing receipts. Directly changed slots that also depend
      *  on a change publish at their position in the plan, after their inputs. */
     private async rebuildChangedFiles_(files: readonly string[]): Promise<void> {
+        const epoch = this.epoch;
         const plan = this.rebuildPlan_(files);
         const planned = new Set(plan.flatMap(group => group.map(asset => assetPairKey(asset.type, asset.path))));
         const direct: Promise<void>[] = [];
@@ -2868,7 +2877,7 @@ export class Assets {
             }
         }
         await Promise.all(direct);
-        await this.rebuildAssetGraph_(plan);
+        await this.rebuildAssetGraph_(plan, epoch);
     }
 
     /** Fire every onInvalidate listener with one generation's ending. Isolates
@@ -3044,6 +3053,7 @@ export class Assets {
         this.releasing_ = true;
         // Pending loads lose ownership even if a user-provided unload throws.
         this.resetEpoch_++;
+        this.settling_.clear();
         try {
             for (const waiting of this.pendingBatchWaits_) waiting.abort(assetResetError());
             this.pendingBatchWaits_.clear();

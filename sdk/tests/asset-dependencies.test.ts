@@ -1033,6 +1033,44 @@ describe('propagation keeps the type all the way to the effect', () => {
         } finally { assets.releaseAll(); }
     });
 
+    it('cannot invalidate the new realm with a propagation from before releaseAll', async () => {
+        const assets = realm({});
+        let delay = false;
+        let finish!: () => void;
+        const updating = new Promise<void>(resolve => { finish = resolve; });
+        assets.register({
+            type: 'settings', extensions: ['.settings'],
+            registry: { prepare: async () => {
+                if (delay) { delay = false; await updating; }
+                return { published: 'settings' };
+            } },
+        });
+        let next = 0;
+        assets.register({
+            type: 'mesh', extensions: ['.esmesh'],
+            load: async (_path, ctx) => {
+                await ctx.acquireAsset('settings', 'room.settings');
+                return { handle: ++next };
+            },
+            unload: vi.fn(),
+        });
+        const ref = 'room.esmesh';
+        try {
+            await assets.acquireTyped('mesh', ref);
+            delay = true;
+            assets.invalidate('room.settings');
+            const outgoing = assets.assetGraphSettled();
+            expect(assets.assetGraphPending).toBe(true);
+            assets.releaseAll();
+            expect(assets.assetGraphPending).toBe(false);
+            const fresh = await assets.acquireTyped('mesh', ref);
+            finish();
+            await outgoing;
+            expect(assets.isCurrentBindingLease('mesh', ref, fresh)).toBe(true);
+            fresh.release();
+        } finally { finish(); assets.releaseAll(); }
+    });
+
     /** An asset AT p, and an asset that READ the file at p. */
     function overOnePath(assets: Assets, prepared: string[]): void {
         assets.register({
