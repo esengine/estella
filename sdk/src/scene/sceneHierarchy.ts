@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { Parent, SceneOwner } from '../ecs/component';
 import { detachPreservingWorldTransform } from '../ecs/entityUtils';
-import { detachSurvivingDescendants, orderChildren, orderEntityRowsByChildren } from '../ecs/hierarchy';
+import { detachSurvivingDescendants, orderChildren } from '../ecs/hierarchy';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import type { SceneEntityData } from './scene';
@@ -63,36 +63,52 @@ export function joinScenePrefabChildren(rows: SceneEntityData[], authored: reado
 
 /** Apply saved sibling orders in place, preserving unrelated row slots and authoritative parent links. */
 export function orderSceneSiblings(rows: SceneEntityData[]): void {
-    const groups = new Map<number, { children: readonly number[]; matched: number; members: number[] | null }>();
+    const groups = new Map<number, { children: readonly number[]; matched: number }>();
     for (const row of rows) {
-        if (row.children?.length) groups.set(row.id, { children: row.children, matched: 0, members: null });
+        if (row.children?.length) groups.set(row.id, { children: row.children, matched: 0 });
     }
     if (groups.size === 0) return;
 
+    let repairs: Map<number, {
+        slots: number[];
+        listed: Map<number, SceneEntityData | undefined>;
+        unlisted: SceneEntityData[];
+    }> | undefined;
     for (const { id, parent } of rows) {
         if (parent == null) continue;
         const group = groups.get(parent);
         if (!group) continue;
-        if (group.members) {
-            group.members.push(id);
-        } else if (group.matched < group.children.length) {
+        if (group.matched < group.children.length) {
             if (group.children[group.matched] === id) {
                 group.matched++;
             } else {
-                // Materialize the already-matched prefix only if this group needs repair.
-                group.members = group.children.slice(0, group.matched);
-                group.members.push(id);
+                const listed = new Map<number, SceneEntityData | undefined>();
+                for (const child of group.children) listed.set(child, undefined);
+                (repairs ??= new Map()).set(parent, { slots: [], listed, unlisted: [] });
+                groups.delete(parent);
+                if (groups.size === 0) break;
             }
         }
     }
 
-    let order: Map<number, readonly number[]> | undefined;
-    for (const [parent, { children, members }] of groups) {
-        if (!members) continue;
-        const ordered = orderChildren(members, children);
-        if (ordered !== members) (order ??= new Map()).set(parent, ordered);
+    if (!repairs) return;
+    // Record the slots of each affected group. The map keeps the first occurrence of each saved ID.
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (row.parent == null) continue;
+        const repair = repairs.get(row.parent);
+        if (!repair) continue;
+        repair.slots.push(i);
+        if (repair.listed.get(row.id) === undefined && repair.listed.has(row.id)) repair.listed.set(row.id, row);
+        else repair.unlisted.push(row);
     }
-    if (order) orderEntityRowsByChildren(rows, order);
+    for (const { slots, listed, unlisted } of repairs.values()) {
+        let next = 0;
+        for (const row of listed.values()) {
+            if (row) rows[slots[next++]] = row;
+        }
+        for (const row of unlisted) rows[slots[next++]] = row;
+    }
 }
 
 /** Walk through unowned joints to the first scene-owned ancestor. */
