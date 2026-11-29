@@ -74,8 +74,10 @@ export function uiPointerFor(
 /** Resolve a sampled framebuffer point at an entity's depth in its draw domain. */
 export function uiPointerAtDepth(
   world: PickableWorld, entity: Entity, camera: UICameraData, overlay: ScreenOverlayData,
-  screenX: number, screenY: number, z: number,
+  z: number, sample?: { screenX: number; screenY: number },
 ): { x: number; y: number } | null {
+  if (!sample) return uiPointerFor(world, entity, camera, overlay);
+  const { screenX, screenY } = sample;
   const ray = isScreenEntity(world, entity)
     ? (overlay.active ? uiLayoutRay(overlay, screenX, screenY) : null)
     : (camera.valid ? uiPointerRay(camera, screenX, screenY) : null);

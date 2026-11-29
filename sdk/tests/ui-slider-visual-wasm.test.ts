@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../src/app/app';
+import { App, flushPendingRegistrations } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { Schedule } from '../src/ecs/system';
 import { Canvas, Disabled, Transform } from '../src/ecs/component';
@@ -13,7 +13,8 @@ import { UIInteraction, Interactable } from '../src/ui/input/interactable';
 import { px } from '../src/ui/core/dimension';
 import { initUIHelpers } from '../src/ui/util/helpers';
 import { UIEventQueue } from '../src/ui/core/events';
-import { UINode } from '../src/ui/core/ui-node';
+import { UINode, UIPositionType } from '../src/ui/core/ui-node';
+import { uiInteractionPlugin } from '../src/ui/input/interaction';
 import { UIVisual } from '../src/ui/core/ui-visual';
 import { UISlider, createSliderSystem } from '../src/ui/behavior/slider';
 import { createSlider } from '../src/ui/widgets/slider';
@@ -46,6 +47,53 @@ describe.skipIf(!HAS_WASM)('slider visual reconciliation on real WASM', () => {
         await app.tick(1 / 60);
         expect(app.world.get(fill, UIVisual).fillAmount).toBe(.5);
         expect(app.world.get(handle, UINode).insetLeft.value).toBe(50);
+    });
+
+    it('tracks the drawn perspective slider and drops capture when its track is clipped', async () => {
+        const world = app.world;
+        const anchor = world.spawn(), root = world.spawn();
+        world.insert(anchor, Transform, { position: { x: 0, y: 0, z: -4 } });
+        world.insert(root, Canvas);
+        world.insert(root, Transform);
+        world.insert(root, UINode, { width: px(8), height: px(8) });
+        world.setParent(root, anchor);
+        const slider = createSlider({ world, events, parent: root, value: .5, node: {
+            position: UIPositionType.Absolute, width: px(4), height: px(2), insetLeft: px(2), insetTop: px(3),
+        } });
+        engine.uiLayout_update(registry, -4, -4, 4, 4, true);
+        world.ensureTransformsComposed();
+        const input = new InputState();
+        const viewProjection = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1.25,-1, 0,0,-2.25,0]);
+        app.insertResource(Input, input);
+        app.insertResource(UICameraInfo, { ...UICameraInfo._default, valid: true, viewProjection,
+            vpW: 100, vpH: 100, screenW: 100, screenH: 100 });
+        uiInteractionPlugin.build(app);
+        flushPendingRegistrations(app);
+        const callbacks = inputEventCallbacks(input);
+        const frame = async () => { await app.tick(1 / 60); input.clearFrameState(); };
+        try {
+            callbacks.onPointerDown?.(0, 62.5, 50);
+            await frame();
+            expect(slider.getValue()).toBeCloseTo(.75);
+            expect(world.get(slider.fillEntity, UIVisual).fillAmount).toBeCloseTo(.75);
+            callbacks.onPointerMove?.(68.75, 50);
+            await frame();
+            expect(slider.getValue()).toBeCloseTo(.875);
+
+            viewProjection[10] = -2; viewProjection[14] = -3;
+            callbacks.onPointerMove?.(37.5, 50);
+            await frame();
+            expect(slider.getValue()).toBeCloseTo(.875);
+            viewProjection[10] = -1.25; viewProjection[14] = -2.25;
+            await frame();
+            expect(slider.getValue()).toBeCloseTo(.875);
+
+            callbacks.onPointerUp?.(0);
+            await frame();
+            callbacks.onPointerDown?.(0, 37.5, 50);
+            await frame();
+            expect(slider.getValue()).toBeCloseTo(.25);
+        } finally { uiInteractionPlugin.cleanup(app); }
     });
 
     async function captureSlider() {

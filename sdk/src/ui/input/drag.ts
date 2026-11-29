@@ -22,7 +22,7 @@ import { UIEvents, UIEventQueue } from '../core/events';
 import { UICameraInfo } from '../core/ui-camera-info';
 import { ScreenLayout, type ScreenLayoutData } from '../core/screen-layout';
 import { ScreenOverlay, type ScreenOverlayData } from '../core/screen-overlay';
-import { uiPointerAtDepth, uiPointerFor } from '../util/ui-pick';
+import { uiPointerAtDepth } from '../util/ui-pick';
 import { UIControlPointers, type ControlPointer, type UIControlPointersData } from './control-pointers';
 import type { UICameraData } from '../core/ui-camera-info';
 import { playModeOnly } from '../../ecs/env';
@@ -165,9 +165,7 @@ export class DragPlugin implements Plugin {
                 // a transform, and the two share coordinates only if the pointer
                 // was projected into the domain the entity is laid out in.
                 const primary = controls.primary;
-                const pointerFor = (entity: Entity) => primary
-                    ? uiPointerAtDepth(world, entity, camera, overlay, primary.screenX, primary.screenY, dragDepth)
-                    : uiPointerFor(world, entity, camera, overlay);
+                const pointerFor = (entity: Entity) => uiPointerAtDepth(world, entity, camera, overlay, dragDepth, primary);
 
                 if (input.isMouseButtonPressed(0) && input.isMouseButtonDown(0)) {
                     const draggableEntities = world.getEntitiesWithComponents([Draggable, UIInteraction]);
