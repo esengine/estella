@@ -7,6 +7,7 @@ import { Tilemap } from '../src/tilemap/components';
 import { TilemapPlugin, TilemapRuntimeState } from '../src/tilemap/tilemapPlugin';
 import { Tilemaps } from '../src/tilemap/tilemapAPI';
 import { tileCellCenter } from '../src/tilemap/tileGeometry';
+import { loadComponent, loadSceneData, serializeEntityComponents } from '../src/scene/scene';
 import { Physics2DPlugin } from '../src/physics/Physics2DPlugin';
 import { Physics2DRuntime } from '../src/physics/Physics2DRuntime';
 import { Physics2D } from '../src/physics/Physics2D';
@@ -33,6 +34,37 @@ function generated(app: App, layer: number) {
 }
 describe.skipIf(!HAS_WASM)('projected tile collision ownership', () => {
     beforeAll(async () => { core = await loadWasmModule(); });
+    it('restores the saved grid and tile data without waiting for a tileset', async () => {
+        const { app, world, tiles } = scene(), original = world.spawn();
+        const grid = { orientation: 3, tileWidth: 16, tileHeight: 24, hexSideLength: 6, staggerAxisX: true, staggerIndexEven: true };
+        world.insert(original, Transform);
+        world.insert(original, TilemapLayer, { cellSize: { x: 16, y: 24 }, orientation: 3, hexSideLength: 6, staggerAxis: 1, staggerIndex: 1 });
+        tiles.initInfiniteLayer(original, 16, 24);
+        tiles.setTile(original, 3, -2, 7);
+        const saved = serializeEntityComponents(world, original);
+        const restored = loadSceneData(world, { version: '1.0', name: 'Restored', entities: [
+            { id: 1, name: 'Layer', parent: null, children: [], components: saved },
+        ] }).get(1)!;
+        const expectGrid = (layout: typeof grid) => {
+            const center = tileCellCenter(layout, 3, -2);
+            expect(tiles.worldToTile(restored, center.x, center.y, 0, 0)).toEqual({ x: 3, y: -2 });
+            const anchor = tiles.tileToWorld(restored, 3, -2, 0, 0);
+            const isIsometric = layout.orientation === 1; // Isometric anchors are already cell centers.
+            expect(anchor.x + (isIsometric ? 0 : layout.tileWidth / 2)).toBeCloseTo(center.x, 6);
+            expect(anchor.y - (isIsometric ? 0 : layout.tileHeight / 2)).toBeCloseTo(center.y, 6);
+            expect(tiles.getTile(restored, 3, -2)).toBe(7);
+        };
+        await app.tick(1 / 60);
+        expectGrid(grid);
+        tiles.destroyLayer(restored);
+        loadComponent(world, restored, saved.find(component => component.type === 'TilemapLayer')!);
+        await app.tick(1 / 60);
+        expectGrid(grid);
+        world.update(restored, TilemapLayer, layer => { layer.cellSize.x = 20; layer.orientation = 1; });
+        await app.tick(1 / 60);
+        expectGrid({ ...grid, tileWidth: 20, orientation: 1 });
+    });
+
     it.each([0, 1, 2, 3])('updates layout %s and shifts origin without replacing stable colliders', async orientation => {
         const { app, world, tiles, runtime } = scene(), layer = world.spawn();
         world.insert(layer, Transform); world.insert(layer, TilemapLayer, { cellSize: { x: 16, y: 24 }, orientation, hexSideLength: 6 });

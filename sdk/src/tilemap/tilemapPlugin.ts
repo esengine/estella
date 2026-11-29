@@ -210,8 +210,11 @@ export class TilemapRuntime {
             importData: (entity, outOfBand) => {
                 const blob = outOfBand.chunks;
                 if (typeof blob === 'string' && blob !== '') {
+                    const hadGrid = TilemapAPI.hasLayer(entity);
                     if (TilemapAPI.importChunks(entity, blob)) {
                         this.initializedLayers_.add(entity);
+                        // Import can recreate a grid with placeholder geometry after its previous native layer was removed.
+                        if (!hadGrid) this.appliedCellSize_.delete(entity);
                     } else {
                         log.error('tilemap', 'Could not load saved tiles. The chunk data is damaged'
                             + ' or contains a tile ID this engine cannot represent.');
@@ -308,11 +311,10 @@ export class TilemapRuntime {
                     if (!layerData) continue;
 
                     const refs = tilesetRefs.get(entity);
-                    // A layer needs either a copied texture (legacy) or .estileset ref(s).
-                    if (!this.derivedLayers_.has(entity) && !animatedLayers.has(entity) && !layerData.tileset && (!refs || refs.length === 0)) {
-                        this.clearLayerCollision_(world, entity);
-                        continue;
-                    }
+                    const hasTileset = this.derivedLayers_.has(entity) || animatedLayers.has(entity)
+                        || !!layerData.tileset || !!refs?.length;
+                    // A saved grid still needs the authored geometry while it has no tileset.
+                    if (!hasTileset && !initializedLayers.has(entity)) continue;
 
                     // RC2a: the TilemapLayer component is the single source of visual
                     // metadata; the C++ renderer reads tint/opacity/tileset/columns/
@@ -359,6 +361,11 @@ export class TilemapRuntime {
                             (layerData.staggerAxis ?? 0) === 1, (layerData.staggerIndex ?? 0) === 1,
                         );
                         appliedGrid.set(entity, gridKey);
+                    }
+
+                    if (!hasTileset) {
+                        this.clearLayerCollision_(world, entity);
+                        continue;
                     }
 
                     // Ownership can change without publishing a new asset, for example when an
