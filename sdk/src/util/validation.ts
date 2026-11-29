@@ -57,8 +57,11 @@ function validateInto(
 
         const defaultValue = defaults[field];
         if (defaultValue === null || typeof defaultValue === 'undefined' || value === null || value === undefined) continue;
-        const expectedType = getType(defaultValue);
-        const actualType = getType(value);
+        const defaultType = typeof defaultValue;
+        const valueType = typeof value;
+        if (defaultType === valueType && defaultType !== 'object') continue;
+        const expectedType = defaultType === 'object' && Array.isArray(defaultValue) ? 'array' : defaultType;
+        const actualType = valueType === 'object' && Array.isArray(value) ? 'array' : valueType;
 
         if (expectedType !== actualType) {
             // Asset-ref fields carry two legal shapes: a portable string ref
@@ -112,11 +115,6 @@ function isAssetField(fields: AssetFields | undefined, name: string): boolean {
  *  numeric runtime handle (0) both denote the same asset (or its absence). */
 export function assetFieldNames(component: { assetFields?: readonly { field: string }[] }): ReadonlySet<string> {
     return new Set((component.assetFields ?? []).map((a) => a.field));
-}
-
-function getType(value: unknown): string {
-    const type = typeof value;
-    return type === 'object' && Array.isArray(value) ? 'array' : type;
 }
 
 export function formatValidationErrors(

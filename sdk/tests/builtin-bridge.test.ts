@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { BuiltinBridge } from '../src/ecs/bridge/BuiltinBridge';
+import { Transform } from '../src/ecs/component';
 import { COMPONENT_META, ABI_LAYOUT_HASH } from '../src/ecs/component.generated';
 import type { CppRegistry, ESEngineModule } from '../src/wasm';
 
@@ -25,6 +26,32 @@ function makeCompleteRegistry(): Record<string, (...args: unknown[]) => unknown>
 }
 
 describe('BuiltinBridge', () => {
+    it('validates and completes the same snapshot of authored component fields', () => {
+        const bridge = new BuiltinBridge();
+        const reg = makeCompleteRegistry();
+        const writes: unknown[] = [];
+        reg.addTransform = (_entity, value) => writes.push(value);
+        bridge.connect(reg as unknown as CppRegistry);
+
+        let reads = 0;
+        const data = {
+            get position() { return { x: ++reads, y: 5 }; },
+            scale: undefined,
+            ignored: 100,
+        };
+        const entity = 1 as never;
+        const { merged } = bridge.insert(entity, Transform, data as never);
+
+        expect(reads).toBe(1);
+        expect(writes).toEqual([merged]);
+        expect(merged.position).toEqual({ x: 1, y: 5, z: 0 });
+        expect(merged.scale).toEqual({ x: 1, y: 1, z: 1 });
+        expect(merged).not.toHaveProperty('ignored');
+        expect(() => bridge.insert(entity, Transform, { position: { x: 'invalid' } } as never))
+            .toThrow(/position\.x/);
+        expect(writes).toHaveLength(1);
+    });
+
     it('connects successfully in strict mode when every component has all four methods', () => {
         const bridge = new BuiltinBridge();
         const reg = makeCompleteRegistry() as unknown as CppRegistry;

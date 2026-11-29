@@ -315,6 +315,22 @@ export function mergeIntoDefaults<T extends object>(
         for (const key of Object.keys(data)) values[key] = (data as Record<string, unknown>)[key];
         authored = values;
     }
+    mergeAuthoredDefaults(out, authored, fields);
+    return out as T;
+}
+
+/** @internal Complete an already validated, prototype-free snapshot of builtin fields. */
+export function completeBuiltinDefaults(
+    defaults: Record<string, unknown>, snapshot: Record<string, unknown>,
+): Record<string, unknown> {
+    const out = { ...defaults };
+    mergeAuthoredDefaults(out, snapshot, 'all');
+    return out;
+}
+
+function mergeAuthoredDefaults(
+    out: Record<string, unknown>, authored: Record<string, unknown> | undefined, fields: 'all' | 'declared',
+): void {
     for (const key of Object.keys(out)) {
         const base = out[key];
         const value = authored?.[key];
@@ -333,7 +349,6 @@ export function mergeIntoDefaults<T extends object>(
             if (value !== undefined) setOwn(out, key, value);
         }
     }
-    return out as T;
 }
 
 function classifyKeys(obj: object): { flatKeys: string[]; objectKeys: string[]; arrayKeys: string[] } | null {

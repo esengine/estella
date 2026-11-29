@@ -13,7 +13,7 @@
 */
 import { flushEngineStamps } from '../engineStamps';
 import type { Entity } from '../../types';
-import { mergeIntoDefaults } from '../component';
+import { completeBuiltinDefaults, mergeIntoDefaults } from '../component';
 import type { BuiltinComponentDef } from '../component';
 import { copyComponentData } from '../componentProjection';
 import type { CppRegistry, ESEngineModule } from '../../wasm';
@@ -918,7 +918,7 @@ export class BuiltinBridge {
 
     insert<T>(entity: Entity, component: BuiltinComponentDef<T>, data?: Partial<T>): { merged: T; isNew: boolean } {
         const defaults = component._default as Record<string, unknown>;
-        const filtered: Record<string, unknown> = {};
+        const filtered: Record<string, unknown> = Object.create(null);
         if (data !== null && data !== undefined && typeof data === 'object') {
             for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
                 if (v === undefined) continue;
@@ -938,7 +938,7 @@ export class BuiltinBridge {
         }
         // Merged one level in, as a script component's `create` is: a builtin whose
         // field grew an axis still reads the data written before it did.
-        const merged = mergeIntoDefaults(component._default as object, filtered) as T;
+        const merged = completeBuiltinDefaults(defaults, filtered) as T;
 
         let isNew = true;
         if (this.cppRegistry_) {
