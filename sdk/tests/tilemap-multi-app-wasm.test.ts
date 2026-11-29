@@ -9,6 +9,7 @@ import { App } from '../src/app/app';
 import { Transform, TilemapLayer } from '../src/ecs/component';
 import { TilemapPlugin, TilemapRuntimeState } from '../src/tilemap/tilemapPlugin';
 import { TilemapAPI, Tilemaps } from '../src/tilemap/tilemapAPI';
+import { TilemapLiveSync } from '../src/tilemap/tilemapLiveSync';
 import { Tilemap } from '../src/tilemap/components';
 import { isTileSolid } from '../src/tilemap/tileQuery';
 import { loadSceneData, serializeEntityComponents } from '../src/scene/scene';
@@ -114,6 +115,51 @@ describe.skipIf(!HAS_WASM)('tilemap runtimes in independent apps', () => {
         for (let i = 0; i < 20; i++) await app.tick(1 / 60);
         expect(setTilesets).toHaveBeenCalledOnce();
         app.world.despawn(entity); await app.tick(1 / 60); held.release(); assets.releaseAll();
+    });
+
+    it.each(['clear', 'pending replacement', 'collision palette'])('retires old tile metadata on a live tileset change (%s)', async mode => {
+        registerTilemapSupport();
+        const { app, entity, tiles } = await scene(mainCore, 1);
+        let finishReplacement!: (document: string) => void;
+        const doc = (surface: string, solid: boolean) => JSON.stringify({ version: '1', texture: '', tileWidth: 16, tileHeight: 16,
+            columns: 2, tileCount: 2, tiles: { '1': { properties: { surface }, collision: solid ? { type: 'box' } : undefined,
+                animation: solid ? [{ tile: 1, durationMs: 100 }, { tile: 2, durationMs: 100 }] : undefined } } });
+        const assets = Assets.create({ backend: { fetchText: async (path: string) => path === 'old.estileset' ? doc('stone', true)
+            : new Promise<string>(resolve => { finishReplacement = resolve; }), resolveUrl: (path: string) => path } as unknown as Backend, module: mainCore });
+        app.insertResource(AssetsResource, assets);
+        const held = await assets.acquireTyped('tileset', 'old.estileset');
+        try {
+            TilemapLiveSync.setLayerTilesets(app, entity, ['old.estileset']);
+            await app.tick(1 / 60);
+            expect(tiles.getTileProperty(entity, 0, 0, 'surface')).toBe('stone');
+            expect(isTileSolid(entity, 0, 0, app.world)).toBe(true);
+            const setSlots = vi.spyOn(tiles, 'setTilesets');
+            const clearAnimation = vi.spyOn(tiles, 'clearTileAnimations');
+            const advance = vi.spyOn(tiles, 'advanceAnimations');
+
+            const refs = mode === 'clear' ? [] : [mode === 'collision palette' ? 'builtin:collision' : 'new.estileset'];
+            TilemapLiveSync.setLayerTilesets(app, entity, refs);
+            await app.tick(1 / 60);
+            expect(tiles.getTile(entity, 0, 0)).toBe(1);
+            expect(tiles.getTileProperty(entity, 0, 0, 'surface')).toBe('');
+            expect(isTileSolid(entity, 0, 0, app.world)).toBe(mode === 'collision palette');
+            expect(setSlots).toHaveBeenCalledWith(entity, []);
+            expect(clearAnimation).toHaveBeenCalledWith(entity);
+            expect(advance).not.toHaveBeenCalled();
+
+            if (mode === 'pending replacement') {
+                await new Promise(resolve => setTimeout(resolve, 0));
+                finishReplacement(doc('sand', false));
+                await new Promise(resolve => setTimeout(resolve, 0));
+                await app.tick(1 / 60);
+                expect(tiles.getTileProperty(entity, 0, 0, 'surface')).toBe('sand');
+            }
+        } finally {
+            app.world.despawn(entity);
+            await app.tick(1 / 60);
+            held.release();
+            assets.releaseAll();
+        }
     });
 
     it('keeps missing atlas ranges when deriving layers from a Tiled asset', async () => {

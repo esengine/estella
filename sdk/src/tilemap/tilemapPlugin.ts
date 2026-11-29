@@ -128,6 +128,7 @@ export class TilemapRuntime {
         // hardcoding TilemapLayer knowledge in scene.ts.
         const nativeCollisionIds = this.nativeCollisionIds_;
         const nativeTileShapes = this.nativeTileShapes_;
+        const animatedLayers = this.animatedLayers_ = tiledAnimationLayers(app.world);
         const tilesetRefs = this.tilesetRefs_;
         const liveResolved = this.liveResolved_;
         const lazyTilesetLoads = this.lazyTilesetLoads_;
@@ -142,14 +143,17 @@ export class TilemapRuntime {
         const applyTilesetRefs = (entity: number, refs: readonly string[]): void => {
             tilesetRefsChanged = true;
             const clean = refs.filter((r): r is string => typeof r === 'string' && r !== '');
-            if (clean.length > 0) tilesetRefs.set(entity, clean.slice());
-            else {
-                if (tilesetRefs.has(entity)) {
-                    nativeCollisionIds.delete(entity);
-                    nativeTileShapes.delete(entity);
-                }
-                tilesetRefs.delete(entity);
+            const previous = tilesetRefs.get(entity);
+            if (previous && (previous.length !== clean.length || previous.some((ref, index) => ref !== clean[index]))) {
+                // IDs belong to the old table until it is retired. A replacement can still be loading.
+                TilemapAPI.setTilesets(entity, []);
+                if (animatedLayers.delete(entity)) TilemapAPI.clearTileAnimations(entity);
+                this.applyTileProperties_(TilemapAPI, entity, new Map());
+                nativeCollisionIds.delete(entity);
+                nativeTileShapes.delete(entity);
             }
+            if (clean.length > 0) tilesetRefs.set(entity, clean);
+            else tilesetRefs.delete(entity);
             liveResolved.delete(entity);
         };
         this.applyTilesetRefs_ = applyTilesetRefs;
@@ -195,13 +199,13 @@ export class TilemapRuntime {
                             + ' or contains a tile ID this engine cannot represent.');
                     }
                 }
+                applyTilesetRefs(entity, tilemapLayerTilesetRefs(outOfBand));
                 const ids = outOfBand.collidableTileIds;
                 if (Array.isArray(ids) && ids.length > 0) {
                     nativeCollisionIds.set(entity, ids.map(Number).filter((n) => Number.isInteger(n)));
                 } else {
                     nativeCollisionIds.delete(entity);
                 }
-                applyTilesetRefs(entity, tilemapLayerTilesetRefs(outOfBand));
             },
         });
 
@@ -209,7 +213,6 @@ export class TilemapRuntime {
         const initializedLayers = this.initializedLayers_;
         const appliedCellSize = this.appliedCellSize_;
         const appliedGrid = this.appliedGrid_;
-        const animatedLayers = this.animatedLayers_ = tiledAnimationLayers(world);
         this.stopTrackingDespawn_ = world.onDespawn(entity => {
             // A directly imported layer can die before the first sync sees it.
             if (animatedLayers.delete(entity) && !initializedLayers.has(entity)) TilemapAPI.destroyLayer(entity);
