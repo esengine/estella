@@ -225,7 +225,7 @@ export class UIPages {
             world.despawn(root);
             root = mount;
         }
-        const names = this.nameIndex_(root);
+        const { names, members } = this.pageContents_(root);
         const handle: PageHandle = {
             id, root,
             find: (name) => names.get(name),
@@ -233,7 +233,7 @@ export class UIPages {
             names: () => names.keys(),
         };
         // Virtual instances inside the page that was just made are pages too, to be opened when they are wanted.
-        this.registerDeferredAll(root, def.onClose);
+        for (const entity of deferredEntities(world, members)) this.registerDeferred(entity, def.onClose);
         state.handle = handle;
         setEntityActive(world, root, true);
         state.open = true;
@@ -253,17 +253,19 @@ export class UIPages {
     }
 
     /** Names are only looked for inside the page, depth first; where one is used twice the first one wins. */
-    private nameIndex_(root: Entity): Map<string, Entity> {
-        const world = this.world_, index = new Map<string, Entity>();
+    private pageContents_(root: Entity): { names: Map<string, Entity>; members: Entity[] } {
+        const world = this.world_, names = new Map<string, Entity>();
+        const members: Entity[] = [];
         const walk = (entity: Entity): void => {
+            members.push(entity);
             if (world.has(entity, Name)) {
                 const name = (world.get(entity, Name) as NameData).value;
-                if (name !== '' && !index.has(name)) index.set(name, entity);
+                if (name !== '' && !names.has(name)) names.set(name, entity);
             }
             if (world.has(entity, Children)) for (const child of (world.get(entity, Children) as ChildrenData).entities) walk(child);
         };
         walk(root);
-        return index;
+        return { names, members };
     }
 
     private destroy_(state: PageState, handle: PageHandle): void {

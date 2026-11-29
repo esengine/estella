@@ -12,13 +12,20 @@ import type { DeferredRecord } from '../prefab/deferred';
 import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../types';
 
-const records = new WeakMap<World, { lifetime: symbol; entities: Map<Entity, DeferredRecord> }>();
+interface RegisteredDeferred {
+    entity: Entity;
+    record: DeferredRecord;
+    order: number;
+}
+
+const records = new WeakMap<World, { lifetime: symbol; entities: Map<Entity, RegisteredDeferred>; nextOrder: number }>();
+const observedWorlds = new WeakSet<World>();
 const bindings = new WeakMap<DeferredRecord, ReadonlyMap<number, Entity>>();
 
-function recordsFor(world: World, lifetime?: symbol): Map<Entity, DeferredRecord> | undefined {
+function recordsFor(world: World, lifetime?: symbol) {
     const state = records.get(world);
     if (!state) return undefined;
-    if (state.lifetime === (lifetime ?? world.entityLifetime)) return state.entities;
+    if (state.lifetime === (lifetime ?? world.entityLifetime)) return state;
     records.delete(world);
     return undefined;
 }
@@ -46,35 +53,49 @@ export function registerDeferredInstances(world: World, list: readonly DeferredR
     entities: ReadonlyMap<number, Entity>, external?: ReadonlyMap<number, Entity>): void {
     if (!list || list.length === 0) return;
     const lifetime = world.entityLifetime;
-    let own = recordsFor(world, lifetime);
-    if (!own) records.set(world, { lifetime, entities: own = new Map() });
+    let state = recordsFor(world, lifetime);
+    if (!state) records.set(world, state = { lifetime, entities: new Map(), nextOrder: 0 });
+    if (!observedWorlds.has(world)) {
+        observedWorlds.add(world);
+        world.onDespawn(entity => records.get(world)?.entities.delete(entity));
+    }
+    const own = state.entities;
     for (const record of list) {
         const entity = entities.get(record.id);
         if (entity === undefined) continue;
-        if (!record.externalIds?.length) {
-            own.set(entity, record);
-            continue;
+        let local = record;
+        if (record.externalIds?.length) {
+            local = { ...record };
+            bindings.set(local, new Map(record.externalIds.map(id => [id, entities.get(id) ?? external?.get(id) ?? INVALID_ENTITY])));
         }
-        const local = { ...record };
-        bindings.set(local, new Map(record.externalIds.map(id => [id, entities.get(id) ?? external?.get(id) ?? INVALID_ENTITY])));
-        own.set(entity, local);
+        own.set(entity, { entity, record: local, order: own.get(entity)?.order ?? state.nextOrder++ });
     }
 }
 
 /** What `entity` would be made from, if it is a virtual instance. */
 export function deferredRecord(world: World, entity: Entity): DeferredRecord | undefined {
-    const own = recordsFor(world);
+    const own = recordsFor(world)?.entities;
     const record = own?.get(entity);
     if (record === undefined) return undefined;
     if (!world.valid(entity)) { own!.delete(entity); return undefined; }
-    return record;
+    return record.record;
 }
 
-/** Every virtual instance of the world, in the order they were registered. */
-export function deferredEntities(world: World): Entity[] {
-    const own = recordsFor(world);
+/** Every virtual instance of the world (or the given members), in registration order. */
+export function deferredEntities(world: World, members?: readonly Entity[]): Entity[] {
+    const own = recordsFor(world)?.entities;
     if (!own) return [];
+    if (members) {
+        const matches: RegisteredDeferred[] = [];
+        for (const entity of members) {
+            const entry = own.get(entity);
+            if (!entry) continue;
+            if (world.valid(entity)) matches.push(entry);
+            else own.delete(entity);
+        }
+        return matches.sort((a, b) => a.order - b.order).map(entry => entry.entity);
+    }
     const out: Entity[] = [];
-    for (const entity of [...own.keys()]) { if (world.valid(entity)) out.push(entity); else own.delete(entity); }
+    for (const entity of own.keys()) { if (world.valid(entity)) out.push(entity); else own.delete(entity); }
     return out;
 }

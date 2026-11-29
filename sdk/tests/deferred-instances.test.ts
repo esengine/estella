@@ -443,6 +443,28 @@ describe.skipIf(!HAS_WASM)('virtual prefab instances: in a world', () => {
         expect(deferredEntities(w)).toEqual([]);
     });
 
+    it('registers virtual pages already under a mount as well as those built into it', async () => {
+        const outer = prefab('outer', ['new slot']);
+        outer.entities[1].nestedPrefab = { prefabPath: 'new', overrides: [mark()] };
+        const assets = assetsFor({ outer, new: prefab('new page', ['new content']), old: prefab('old page', ['old content']),
+            outside: prefab('outside page', []) });
+        const app = App.new();
+        app.connectCpp(new engine.Registry() as unknown as CppRegistry, engine, { ownedRegistry: true });
+        const w = app.world;
+        try {
+            await loadSceneWithAssets(w, sceneOf(entry(2, 'old', [mark()]), { ...entry(3, 'outside', [mark()]), parent: null }), { assets });
+            const pages = new UIPages(w, assets);
+            pages.register('outer', { prefab: 'outer', mount: find(w, 'canvas') });
+            expect(pages.has('old page')).toBe(false);
+            await pages.open('outer');
+            expect(pages.has('outside page')).toBe(false);
+            const old = find(w, 'old page'), fresh = find(w, 'new page');
+            expect(deferredEntities(w, [fresh, old])).toEqual([old, fresh]);
+            expect((await pages.open('old page')).has('old content')).toBe(true);
+            expect((await pages.open('new page')).has('new content')).toBe(true);
+        } finally { app.quit(); }
+    });
+
     it('forgets a virtual instance with its entity', async () => {
         const prefabs = { p: prefab('p', ['a']) };
         const w = world();
