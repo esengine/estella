@@ -234,7 +234,18 @@ function morphNameBytes(names: Uint8Array[]): number {
     return (names.reduce((n, b) => n + 2 + b.length, 0) + 3) & ~3;
 }
 
+function assertMeshBounds(min: MeshData['aabbMin'], max: MeshData['aabbMax']): void {
+    for (let axis = 0; axis < 3; axis++) {
+        const lo = min[axis]!, hi = max[axis]!;
+        if (typeof lo !== 'number' || typeof hi !== 'number'
+            || !Number.isFinite(Math.fround(lo)) || !Number.isFinite(Math.fround(hi)) || lo > hi) {
+            throw new Error(`.esmesh has invalid local bounds on ${'XYZ'[axis]}`);
+        }
+    }
+}
+
 export function encodeMesh(data: MeshData): Uint8Array {
+    assertMeshBounds(data.aabbMin, data.aabbMax);
     const jointCount = (data.inverseBindMatrices?.length ?? 0) / 16;
     const names = (data.morph?.names ?? []).map(n => new TextEncoder().encode(n));
     const nameBytes = morphNameBytes(names);
@@ -366,6 +377,7 @@ export function decodeMesh(bytes: Uint8Array): MeshData {
         view.getFloat32(20, true), view.getFloat32(24, true), view.getFloat32(28, true)];
     const aabbMax: [number, number, number] = [
         view.getFloat32(32, true), view.getFloat32(36, true), view.getFloat32(40, true)];
+    assertMeshBounds(aabbMin, aabbMax);
 
     const headerBytes = version >= 3 ? HEADER_BYTES
         : version >= 2 ? HEADER_BYTES_V2 : HEADER_BYTES_V1;

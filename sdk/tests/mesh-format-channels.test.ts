@@ -35,6 +35,24 @@ function mesh(): Uint8Array {
 /** Where the channel table starts: the v3 header is 56 bytes. */
 const TABLE = 56;
 
+describe('.esmesh bounds', () => {
+  it.each([['NaN minimum', 20, NaN], ['infinite maximum', 36, Infinity], ['reversed Z range', 28, 1]])(
+    'refuses an encoded %s', (_description, offset, value) => {
+      const bytes = mesh();
+      new DataView(bytes.buffer, bytes.byteOffset).setFloat32(offset, value, true);
+      expect(() => decodeMesh(bytes)).toThrow(/invalid local bounds/);
+    },
+  );
+
+  it('refuses bounds that exceed Float32 or run backwards before writing', () => {
+    const source = decodeMesh(mesh());
+    expect(() => encodeMesh({ ...source, aabbMax: [1e40, 0, 0] })).toThrow(/invalid local bounds/);
+    expect(() => encodeMesh({ ...source, aabbMin: [0, 1, 0] })).toThrow(/invalid local bounds/);
+    const nearLimit = Math.fround(3e38);
+    expect(decodeMesh(encodeMesh({ ...source, aabbMax: [nearLimit, 0, 0] })).aabbMax).toEqual([nearLimit, 0, 0]);
+  });
+});
+
 describe('decodeMesh channel table', () => {
   it('refuses a semantic the format does not define', () => {
     const bytes = mesh();

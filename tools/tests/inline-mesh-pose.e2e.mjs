@@ -22,11 +22,17 @@ const scene = { version: 4, name: 'Inline mesh pose', entities: [
     }),
 ] };
 const cube = builtinMeshTemplate('builtin:cube').build();
+const validMesh = encodeMesh(cube);
+const corruptBounds = (offset, value) => {
+    const bytes = validMesh.slice();
+    new DataView(bytes.buffer, bytes.byteOffset).setFloat32(offset, value, true);
+    return bytes;
+};
 const meshFiles = {
-    'valid.esmesh': encodeMesh(cube),
-    'nan.esmesh': encodeMesh({ ...cube, aabbMin: [NaN, cube.aabbMin[1], cube.aabbMin[2]] }),
-    'infinite.esmesh': encodeMesh({ ...cube, aabbMax: [cube.aabbMax[0], Infinity, cube.aabbMax[2]] }),
-    'reversed.esmesh': encodeMesh({ ...cube, aabbMin: [cube.aabbMin[0], cube.aabbMin[1], cube.aabbMax[2] + 1] }),
+    'valid.esmesh': validMesh,
+    'nan.esmesh': corruptBounds(20, NaN),
+    'infinite.esmesh': corruptBounds(36, Infinity),
+    'reversed.esmesh': corruptBounds(28, cube.aabbMax[2] + 1),
 };
 const server = await serveHost(host);
 const browser = await chromium.launch({ channel: 'chromium', headless: true,
@@ -81,7 +87,7 @@ try {
             catch (error) { return String(error); }
         }, file);
         for (const file of ['nan.esmesh', 'infinite.esmesh', 'reversed.esmesh']) {
-            assert.match(String(await upload(file)), /the engine rejected the geometry/, `${backend}: ${file} should be refused`);
+            assert.match(String(await upload(file)), /invalid local bounds/, `${backend}: ${file} should be refused`);
         }
         const meshes = () => page.evaluate(() => window.__estellaHeadless.device.meshes());
         const beforeUpload = new Set((await meshes()).map(m => m.handle));
