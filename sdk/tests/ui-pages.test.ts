@@ -84,6 +84,23 @@ describe.skipIf(!HAS_WASM)('UIPages', () => {
         expect((world.get(canvas, Children) as ChildrenData).entities).toEqual([first, mount, last]);   // it kept its place
     });
 
+    it('cancels a pending open when closed and shares the prefab load with a subsequent open', async () => {
+        const { world, pages, loads } = setup({ shop: page('shop', ['item']) });
+        const mount = mountIn(world, 'shop-mount');
+        pages.register('shop', { prefab: 'shop', mount, onClose: 'destroy' });
+
+        const cancelled = expect(pages.open('shop')).rejects.toThrow(/cancelled/);
+        pages.close('shop');
+        expect(pages.isBuilt('shop')).toBe(false);
+        expect(namesUnder(world, mount)).toEqual(['shop-mount']);
+
+        const reopening = pages.open('shop');
+        await cancelled;
+        expect((await reopening).has('item')).toBe(true);
+        expect(namesUnder(world, mount)).toEqual(['shop-mount', 'item']);
+        expect(loads).toEqual(['shop']);
+    });
+
     it('applies the overrides it was registered with', async () => {
         const { world, pages } = setup({ p: page('p', ['x']) });
         const mount = mountIn(world, 'm');

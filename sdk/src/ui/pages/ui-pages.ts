@@ -12,7 +12,7 @@
  *   • `open(id)` builds the page the first time (several callers asking at once share one build), switches it on, and answers a
  *     handle that finds the page's nodes by name — inside the page, so two pages may use the same name.
  *   • `close(id)` switches it off ("keep": the next open is instant) or takes its contents out of the world ("destroy": the
- *     memory comes back and the next open builds it again).
+ *     memory comes back and the next open builds it again). Closing before the first build finishes cancels that open.
  *
  * Where a page goes is one of two things. A `parent` takes a new root added under it, last among its children. A `mount` is an
  * entity already in the scene: the page's contents are built under it, so the page keeps the place the mount has in the draw
@@ -66,7 +66,7 @@ interface PageState {
     deferred?: DeferredRecord;
     deferredLifetime?: symbol;
     handle: PageHandle | null;
-    building: Promise<PageHandle> | null;
+    building: { abort: AbortController; promise: Promise<PageHandle> } | null;
     open: boolean;
 }
 
@@ -141,10 +141,14 @@ export class UIPages {
     async open(id: string): Promise<PageHandle> {
         const state = this.state_(id);
         if (state.handle === null) {
-            state.building ??= this.build_(id, state).finally(() => { state.building = null; });
-            const handle = await state.building;
-            this.assertPageCurrent_(id, state);
-            state.handle = handle;
+            if (state.building === null) {
+                const abort = new AbortController();
+                const promise = this.build_(id, state, abort.signal).finally(() => {
+                    if (state.building?.abort === abort) state.building = null;
+                });
+                state.building = { abort, promise };
+            }
+            return state.building.promise;
         }
         if (!state.open || !isEntityActive(this.world_, state.handle.root)) setEntityActive(this.world_, state.handle.root, true);
         state.open = true;
@@ -153,7 +157,9 @@ export class UIPages {
 
     close(id: string): void {
         const state = this.state_(id);
-        if (!state.open && state.handle === null) return;
+        const building = state.building;
+        state.building = null;
+        building?.abort.abort();
         state.open = false;
         const handle = state.handle;
         if (handle === null) return;
@@ -193,10 +199,10 @@ export class UIPages {
         return p;
     }
 
-    private async build_(id: string, state: PageState): Promise<PageHandle> {
+    private async build_(id: string, state: PageState, signal: AbortSignal): Promise<PageHandle> {
         const { def } = state;
         const world = this.world_;
-        const attempt = new SceneLoadAttempt(world, id);
+        const attempt = new SceneLoadAttempt(world, id, { signal });
         const prefab = await attempt.waitForShared(() => this.prefab_(def.prefab));
         this.assertPageCurrent_(id, state);
         const mount = def.mount === undefined ? undefined : resolve(def.mount);
@@ -228,6 +234,9 @@ export class UIPages {
         };
         // Virtual instances inside the page that was just made are pages too, to be opened when they are wanted.
         this.registerDeferredAll(root, def.onClose);
+        state.handle = handle;
+        setEntityActive(world, root, true);
+        state.open = true;
         for (const listener of [...this.builtListeners_]) listener(handle);
         return handle;
     }
