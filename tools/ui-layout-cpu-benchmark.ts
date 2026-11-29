@@ -4,9 +4,10 @@ import { Canvas, Transform } from '../sdk/src/ecs/component';
 import { UINode } from '../sdk/src/ui/core/ui-node';
 import { FlexContainer } from '../sdk/src/ui/layout/flex';
 import { UILayoutPlugin } from '../sdk/src/ui/layout/layout';
-import { px } from '../sdk/src/ui/core/dimension';
+import { auto, px } from '../sdk/src/ui/core/dimension';
 import type { CppRegistry, ESEngineModule } from '../sdk/src/wasm';
 
+const autoRoot = new URLSearchParams(location.search).get('root') === 'auto';
 document.getElementById('root')!.innerHTML = `<style>
 body{background:#15181e;color:#e3e8ef;font:14px system-ui;margin:0}main{max-width:1080px;margin:auto;padding:28px}
 h1{font-size:22px}p{color:#bac3d1;line-height:1.7}button{padding:9px 18px;border:0;border-radius:6px;background:#307ed4;color:white}button:disabled{opacity:.5}
@@ -46,7 +47,7 @@ run.onclick = async () => {
       if (parent !== null) world.setParent(e, parent);
       return e;
     };
-    const root = spawn(null, { position: 1, width: px(800), height: px(600) });
+    const root = spawn(null, { position: 1, width: autoRoot ? auto() : px(800), height: autoRoot ? auto() : px(600) });
     world.insert(root, Canvas, {}); world.insert(root, FlexContainer, { direction: 1 });
     for (let row = 0; row < 20; row++) {
       const parent = spawn(root, { width: px(760), height: px(26), flexShrink: 0 });
@@ -100,6 +101,7 @@ run.onclick = async () => {
       document.getElementById('rows')!.append(row);
     }
     document.getElementById('raw')!.textContent = JSON.stringify({ schema: 1, controls, nodes: all.length, rounds, frames,
+      rootSizing: autoRoot ? 'auto' : 'fixed',
       date: new Date().toISOString(), build, userAgent: navigator.userAgent, dpr: devicePixelRatio,
       statistic: 'median/nearest-rank P95 of batch-average update times', results,
       scope: 'actual WASM layout update + UINode writes; retained Yoga nodes in both; no full App/Transform/text/GPU; not historical before/after' }, null, 2);

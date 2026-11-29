@@ -22,6 +22,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { UIPositionType, UINode, type UINodeData } from '../src/ui/core/ui-node';
 import { px, auto, percent } from '../src/ui/core/dimension';
 import { App } from '../src/app/app';
+import { TweenAPI, TweenTarget } from '../src/animation/Tween';
 import { Canvas, Transform } from '../src/ecs/component';
 import { FlexContainer } from '../src/ui/layout/flex';
 import { UICameraInfo } from '../src/ui/core/ui-camera-info';
@@ -312,6 +313,44 @@ describe.skipIf(!HAS_WASM)('incremental layout equals a fresh solve', () => {
             { w: 1200, h: 400 },
         );
         expect(inc).toEqual(fresh);
+    });
+
+    it('uses the available width when a Canvas returns to auto sizing', async () => {
+        const [inc, fresh] = await differential(
+            (app) => build(app, 5),
+            async (app, ids, settle) => {
+                const root = app.world.get(ids.root, UINode);
+                app.world.insert(ids.root, UINode, { ...root, width: percent(70), height: px(240) });
+                await settle();
+                app.world.insert(ids.root, UINode, { ...root, width: auto(), height: px(240) });
+            },
+            { w: 1200, h: 400 },
+        );
+        expect(inc).toEqual(fresh);
+        expect(inc.root).toMatchObject({ w: 1200, h: 240 });
+    });
+
+    it.each(['auto', 'fixed'])('reclaims a finished position axis while another tween runs in a %s Canvas', async sizing => {
+        const { app, registry } = createApp();
+        try {
+            const ids = build(app, 2);
+            if (sizing === 'fixed') {
+                const root = app.world.get(ids.root, UINode);
+                app.world.insert(ids.root, UINode, { ...root, width: px(800), height: px(600) });
+            }
+            await app.tick(1 / 60);
+            const leaf = ids.leaves[0];
+            const initial = registry.getTransform(leaf).position;
+            const tween = new TweenAPI(module, registry);
+            tween.to(leaf, TweenTarget.PositionX, initial.x, initial.x - 90, 0.125);
+            tween.to(leaf, TweenTarget.PositionY, initial.y, initial.y + 80, 1);
+            tween.update(0.125);
+            await app.tick(1 / 60);
+            expect(registry.getTransform(leaf).position).toMatchObject({ x: initial.x - 90, y: initial.y + 10 });
+            tween.update(0.125);
+            await app.tick(1 / 60);
+            expect(registry.getTransform(leaf).position).toMatchObject({ x: initial.x, y: initial.y + 20 });
+        } finally { dispose(app, registry); }
     });
 
     // The case the parent-resize propagation exists for, and the only shape that

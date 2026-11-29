@@ -42,6 +42,7 @@ struct LayoutCache {
     // The content size each measured leaf's YGNode was last solved with; its context points at the entry (a node's address in
     // an unordered_map stays put while other entries come and go).
     std::unordered_map<Entity, UIContentSize> measured;
+    std::vector<std::pair<Entity, u8>> positionOverrides;
 
     ~LayoutCache() {
         for (auto& [entity, node] : nodes) YGNodeFree(node);
@@ -213,7 +214,7 @@ void applyInset(YGNodeRef n, YGEdge edge, const Dimension& d) {
     else YGNodeStyleSetPosition(n, edge, d.unit == DIM_PX ? d.value : YGUndefined);
 }
 
-void applyUINodeStyle(Registry& registry, Entity entity, YGNodeRef yg) {
+void applyUINodeStyle(Registry& registry, Entity entity, YGNodeRef yg, const glm::vec2* rootSize) {
     auto& n = registry.get<UINode>(entity);
     YGNodeStyleSetDisplay(yg, n.display == UIDisplay::None
         ? YGDisplayNone : YGDisplayFlex);
@@ -223,8 +224,10 @@ void applyUINodeStyle(Registry& registry, Entity entity, YGNodeRef yg) {
     applyInset(yg, YGEdgeTop, n.insetTop);
     applyInset(yg, YGEdgeRight, n.insetRight);
     applyInset(yg, YGEdgeBottom, n.insetBottom);
-    applyWidth(yg, n.width);
-    applyHeight(yg, n.height);
+    // Resolve the root's automatic axes before writing Yoga styles. Switching
+    // them to Auto and then back to the same size dirties its cached layout.
+    applyWidth(yg, rootSize && n.width.unit == DIM_AUTO ? Dimension{rootSize->x, DIM_PX} : n.width);
+    applyHeight(yg, rootSize && n.height.unit == DIM_AUTO ? Dimension{rootSize->y, DIM_PX} : n.height);
     applySizeLimit<YGNodeStyleSetMinWidth, YGNodeStyleSetMinWidthPercent>(yg, n.minWidth);
     applySizeLimit<YGNodeStyleSetMinHeight, YGNodeStyleSetMinHeightPercent>(yg, n.minHeight);
     applySizeLimit<YGNodeStyleSetMaxWidth, YGNodeStyleSetMaxWidthPercent>(yg, n.maxWidth);
@@ -285,6 +288,7 @@ void layoutUINodeSubtree(
 
     std::vector<YGNodeRef> yg;
     yg.reserve(end - begin);
+    const glm::vec2 available{availW, availH};
     // The retained YGNode KEEPS its style between frames, and re-applying it is
     // how Yoga is told what moved: every YGNodeStyleSet* is `if (old != new)
     // { set; markDirtyAndPropagate(); }`, so a field that did not change costs
@@ -294,7 +298,7 @@ void layoutUINodeSubtree(
     for (usize k = begin; k < end; ++k) {
         Entity e = nodes[k].entity;
         YGNodeRef node = cache.getOrCreate(e);
-        applyUINodeStyle(registry, e, node);
+        applyUINodeStyle(registry, e, node, k == begin ? &available : nullptr);
         yg.push_back(node);
     }
     YGNodeRef rootYG = yg[0];
@@ -322,11 +326,6 @@ void layoutUINodeSubtree(
         if (found != contents.end()) cache.measure(e, node, found->second);
         else cache.unmeasure(e, node);
     }
-
-    // The root fills the available box on axes it leaves auto.
-    auto& rootNode = registry.get<UINode>(nodes[begin].entity);
-    if (rootNode.width.unit == DIM_AUTO) YGNodeStyleSetWidth(rootYG, availW);
-    if (rootNode.height.unit == DIM_AUTO) YGNodeStyleSetHeight(rootYG, availH);
 
     YGNodeCalculateLayout(rootYG, availW, availH, YGDirectionLTR);
 
@@ -460,17 +459,27 @@ void propagateInheritedUIState(Registry& registry, UITree& tree) {
     }
 }
 
-// A tween drives Transform fields directly in C++ (TweenSystem), invisible to the
-// TS change-tracking that feeds tsPropertyDirty. Scan the UINode anim_override_
-// bits so the gate keeps solving while any tween is active — and, via the caller's
-// lastAnimActive_, once more on the frame a tween ends (override already cleared)
-// so layout reclaims the position it had ceded.
-bool anyUIAnimActive(Registry& registry) {
+struct LayoutAnimationState {
     bool active = false;
-    registry.eachLive<UINode>([&](Entity, UINode& n) {
-        if (n.anim_override_ != 0) active = true;
+    bool positionReleased = false;
+};
+
+// TweenSystem writes Transform fields outside the SDK's layout change signal.
+// Compare the position axes with the last layout even if another tween remains active.
+LayoutAnimationState refreshLayoutAnimation(Registry& registry, LayoutCache& cache) {
+    LayoutAnimationState state;
+    for (const auto& [entity, axes] : cache.positionOverrides) {
+        const auto* n = registry.tryGet<UINode>(entity);
+        if (n && (n->anim_override_ & axes) != axes) state.positionReleased = true;
+    }
+    cache.positionOverrides.clear();
+    registry.eachLive<UINode>([&](Entity entity, UINode& n) {
+        if (n.anim_override_ == 0) return;
+        state.active = true;
+        const u8 axes = n.anim_override_ & (UINode::ANIM_POS_X | UINode::ANIM_POS_Y);
+        if (axes) cache.positionOverrides.emplace_back(entity, axes);
     });
-    return active;
+    return state;
 }
 
 /** @brief Whether a subtree root IS the screen: no Transform parent, so the layout
@@ -651,7 +660,7 @@ bool UISystem::layoutUpdate(
 
     LayoutRect box{ boxLeft, boxBottom, boxRight, boxTop };
 
-    bool animNow = anyUIAnimActive(registry);
+    const auto animation = refreshLayoutAnimation(registry, *layoutCache_);
     bool sigChanged = tree.structure_sig_ != lastSig_;
     // A resized box invalidates the solve; a box that merely MOVED does not —
     // Yoga solves against the size alone, and only the screen roots' world
@@ -664,15 +673,15 @@ bool UISystem::layoutUpdate(
     lastSig_ = tree.structure_sig_;
     lastBoxW_ = box.width(); lastBoxH_ = box.height();
     lastBoxCX_ = box.centerX(); lastBoxCY_ = box.centerY();
-    lastAnimActive_ = animNow;
+    lastAnimActive_ = animation.active;
 
     // A fully static frame — no structural, box-size, property, or tween change
     // since the last solve — leaves the retained YGNodes and every UINode's
     // computed output valid, so the whole solve is safely skipped. `wasAnimActive`
-    // forces one more solve on the frame a tween just ended (see anyUIAnimActive).
+    // keeps that final frame in the layout pass too.
     bool first = !layoutPrimed_;
     bool dirty = first || sigChanged || sizeChanged || tsPropertyDirty
-              || animNow || wasAnimActive || contentSizesChanged_;
+              || animation.active || wasAnimActive || contentSizesChanged_;
     layoutPrimed_ = true;
     contentSizesChanged_ = false;
     if (!dirty) {
@@ -692,7 +701,8 @@ bool UISystem::layoutUpdate(
     // against the box, so the same Yoga result inside a resized box is a
     // different world position, and Yoga would rightly report no new layout.
     bool structureChanged = first || sigChanged;
-    bool forceWriteback = structureChanged || sizeChanged;
+    // A released position axis must also be written if Yoga reused its result.
+    bool forceWriteback = structureChanged || sizeChanged || animation.positionReleased;
 
     // A control can move between canvases. Release every old parent before any
     // canvas rebuilds its child list, including parents that left layout.

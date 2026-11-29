@@ -36,7 +36,8 @@ await new Promise((resolve, reject) => {
   server.once('error', reject);
   server.listen(headless ? 0 : 5197, '127.0.0.1', resolve);
 });
-const url = `http://127.0.0.1:${server.address().port}${fixture}`;
+const query = process.argv.includes('--auto-root') ? '?root=auto' : '';
+const url = `http://127.0.0.1:${server.address().port}${fixture}${query}`;
 if (headless) {
   let browser;
   try {

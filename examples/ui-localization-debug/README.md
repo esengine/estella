@@ -168,6 +168,8 @@ positions and computed dimensions. Each ratio records a layout digest to compare
 the computed output across builds. Raw paired data is in
 `layout-cpu-web-2026-10-09.json`. This does not benchmark a fresh Yoga rebuild;
 the incremental-layout SDK regression separately compares against fresh registries.
+Pass `--auto-root` to benchmark the same Canvas filling the available area on both
+axes. The JSON records the root sizing mode alongside the build and the samples.
 
 In the Play fixture, L enables caption binding and switches English/Chinese;
 P toggles length-stress preview and U replaces the active catalog entry.
