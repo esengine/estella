@@ -259,20 +259,25 @@ export function collectSubsystems(doc: unknown, into: Set<Subsystem> = new Set()
             const shaderSubsystem = SHADER_SUBSYSTEM[rec.shader];
             if (shaderSubsystem) into.add(shaderSubsystem);
         }
-        // A volume's effects are named in its data, and each is carried by one group.
-        if (rec.type === 'PostProcessVolume') collectEffectGroups(rec.data, into);
+        if (rec.type === 'PostProcessVolume') {
+            collectEffectGroups((rec.data as { effects?: unknown } | null)?.effects, into);
+        } else if (rec.type === 'property' && rec.componentType === 'PostProcessVolume' && rec.propertyName === 'effects') {
+            // Prefab instances can supply the effect list at any nesting level.
+            into.add('postprocess');
+            collectEffectGroups(rec.value, into);
+        }
     }
     for (const value of Object.values(rec)) collectSubsystems(value, into);
     return into;
 }
 
-function collectEffectGroups(data: unknown, into: Set<Subsystem>): void {
-    const effects = (data as { effects?: unknown } | null)?.effects;
+function collectEffectGroups(effects: unknown, into: Set<Subsystem>): void {
     if (!Array.isArray(effects)) return;
     for (const effect of effects) {
         const type = (effect as { type?: unknown } | null)?.type;
-        const group = typeof type === 'string' ? POST_PROCESS_EFFECT_GROUP[type] : undefined;
-        if (group) into.add(group);
+        if (typeof type === 'string' && Object.hasOwn(POST_PROCESS_EFFECT_GROUP, type)) {
+            into.add(POST_PROCESS_EFFECT_GROUP[type]);
+        }
     }
 }
 

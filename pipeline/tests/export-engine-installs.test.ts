@@ -16,6 +16,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exportGame } from '../src/export/exportGame';
 import { writeFakeSdkDist } from './fixtures/fakeSdkDist';
+import { miniGameSdkStub } from './fixtures/miniGameSdkStub';
+import { wechatExportProfile } from '../src/export/miniGameExportProfile';
 import type { ModuleChoice } from '../src/project/format';
 import { moduleOfComponent } from '../src/project/targetSupport';
 import { OFFICIAL_PACKAGES } from './officialPackagesDir';
@@ -32,6 +34,8 @@ const SDK_FILES = {
     'tilemap/index.js': 'export const tilemap = 1;\n',
     'ai/index.js': 'export const ai = 1;\n',
     'net/replication/index.js': 'export const repl = 1;\n',
+    'fx-atmosphere/index.js': 'globalThis.__testFxAtmosphereInstalled = true;\n',
+    'fx-lighting/index.js': 'globalThis.__testFxLightingInstalled = true;\n',
     'debug-channel/index.js': 'export const channel = 1;\n',
     'shared/core.js': 'export const core = 1;\n',
 };
@@ -53,11 +57,57 @@ function setup(components: string[]): { root: string; out: string } {
     return { root, out: path.join(root, 'dist') };
 }
 
-const run = (f: { root: string; out: string }) => exportGame({
+const run = (f: { root: string; out: string }, platform: 'web' | 'wechat' = 'web') => exportGame({
     minifyScripts: false,
     root: f.root, entryScene: 'scenes/main.esscene', hostsDir: HOSTS, packagesDir: OFFICIAL_PACKAGES,
     sdkDistDir: path.join(f.root, '_sdk'), wasmDir: path.join(f.root, '_wasm'),
-    outDir: f.out,
+    outDir: f.out, platform,
+});
+
+describe('packaging effects authored on prefab instances', () => {
+    it.each(['web', 'wechat'] as const)('installs effects in a %s build when the source prefab has an empty volume', async platform => {
+        const f = setup([]);
+        const prefab = 'scenes/Look.esprefab';
+        try {
+            writeFileSync(path.join(f.root, prefab), JSON.stringify({
+                version: '2', name: 'Look', rootEntityId: 'root', entities: [{
+                    prefabEntityId: 'root', name: 'Look', parent: null, children: [], visible: true,
+                    components: [{ type: 'PostProcessVolume', data: { effects: [] } }],
+                }],
+            }));
+            writeFileSync(path.join(f.root, `${prefab}.meta`), JSON.stringify({
+                uuid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', version: '2.0', type: 'prefab', importer: {},
+            }));
+            writeFileSync(path.join(f.root, 'scenes/main.esscene'), JSON.stringify({
+                version: 4, name: 'Main', entities: [{
+                    id: 1, parent: null, prefab, added: [], removed: [], overrides: [{
+                        type: 'property', prefabEntityId: 'root', componentType: 'PostProcessVolume', propertyName: 'effects',
+                        value: [{ type: 'fog2d', enabled: true, uniforms: {} }, { type: 'ssao', enabled: true, uniforms: {} }],
+                    }],
+                }],
+            }));
+
+            if (platform === 'wechat') {
+                const stub = miniGameSdkStub(wechatExportProfile);
+                writeFileSync(path.join(f.root, '_sdk', 'index.wechat.js'), stub);
+                writeFileSync(path.join(f.root, '_sdk', 'index.wechat.lean.js'), stub);
+                writeFileSync(path.join(f.root, '_wasm', 'esengine.js'), 'module.exports = () => Promise.resolve({});');
+            }
+            const res = await run(f, platform);
+            expect(res.errors).toEqual([]);
+            if (platform === 'web') {
+                const game = readFileSync(path.join(f.out, 'game.js'), 'utf8');
+                const effectImports = [...game.matchAll(/import "(esengine\/fx-[^"]+)"/g)].map(m => m[1]);
+                expect(effectImports).toEqual(['esengine/fx-atmosphere', 'esengine/fx-lighting']);
+                expect(existsSync(path.join(f.out, 'sdk/fx-atmosphere/index.js'))).toBe(true);
+                expect(existsSync(path.join(f.out, 'sdk/fx-lighting/index.js'))).toBe(true);
+            } else {
+                const game = readFileSync(path.join(f.out, 'game-bundle.js'), 'utf8');
+                expect(game.includes('__testFxAtmosphereInstalled')).toBe(true);
+                expect(game.includes('__testFxLightingInstalled')).toBe(true);
+            }
+        } finally { rmSync(f.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+    });
 });
 
 describe('a web package built on a lean entry', () => {

@@ -78,6 +78,16 @@ describe('the engine modules a package installs', () => {
         expect(engineInstalls({ subsystems: ['fxBasic', 'fxAgx'] }).subpaths).toEqual(['esengine/fx-agx', 'esengine/fx-basic']);
     });
 
+    it('uses the same effect vocabulary for prefab property overrides as for volume components', async () => {
+        const { collectSubsystems } = await import('../src/project/targetSupport');
+        const effects = [{ type: 'bloom' }, { type: 'customEffect' }, { type: 'constructor' }];
+        const override = (componentType: string, propertyName: string) => ({
+            prefabEntityId: 'nested/volume', type: 'property', componentType, propertyName, value: effects,
+        });
+        expect([...collectSubsystems({ overrides: [override('PostProcessVolume', 'effects')] })].sort()).toEqual(['fxBasic', 'postprocess']);
+        expect([...collectSubsystems({ overrides: [override('CustomComponent', 'effects'), override('PostProcessVolume', 'other')] })]).toEqual([]);
+    });
+
     it('takes timelines from a TimelinePlayer or from the .estimeline it plays', () => {
         expect(engineInstalls({ subsystems: ['timeline'] }).subpaths).toEqual(['esengine/timeline']);
         expect(engineInstalls({ assetPaths: ['assets/cutscenes/Intro.estimeline'] }).subpaths).toEqual(['esengine/timeline']);
