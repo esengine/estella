@@ -18,7 +18,7 @@ import { registerDeferredInstances } from '../scene/deferredInstances';
 import { runSceneLoad, scenePhaseRunner, SceneLoadAttempt } from '../scene/sceneLoadAttempt';
 import { prepareSpawnOwnership, prepareSceneAuxiliaryAssets, type PreparedSpawnOwnership } from '../prefab/preparedAssetOwnership';
 import type { PrefabData } from '../prefab/types';
-import { recordSceneOrigins, enableSceneOrigins } from '../scene/sceneOrigins';
+import { recordSceneDocumentOrigins, enableSceneOrigins } from '../scene/sceneOrigins';
 import { defineResource } from '../ecs/resource';
 import type { Entity } from '../types';
 import { getTheme, switchTheme, resolveThemeTokens, type ThemeOverrides } from '../ui';
@@ -746,7 +746,7 @@ async function publishPreparedScene(
     registerDeferredInstances(app.world, sceneData.deferredInstances, entityMap);
     // Which document row each entity came from, when someone is keeping track
     // (an editor inspecting its own running game). No-op otherwise.
-    mark('origins', () => recordSceneOrigins(app, entityMap));
+    mark('origins', () => recordSceneDocumentOrigins(app, entityMap, sceneName));
 
     const cppRegistry = app.world.getCppRegistry();
     // Fold the loaded transforms into world matrices once, before the first frame.

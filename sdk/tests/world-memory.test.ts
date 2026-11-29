@@ -9,6 +9,7 @@ import { App } from '../src/app/app';
 import { defineComponent, unregisterComponent } from '../src/ecs/component';
 import { enableSceneOrigins, recordSceneOrigins } from '../src/scene/sceneOrigins';
 import { loadSceneData } from '../src/scene/scene';
+import { SceneManager, SceneManagerState } from '../src/scene/sceneManager';
 import type { SceneData } from '../src/scene/scene';
 import type { WorldManifest } from '../src/residency/cells';
 
@@ -119,6 +120,38 @@ describe('a cell brought back from memory', () => {
             expect(ids.get(3)).not.toBe(target);
             expect(w.get(ids.get(1)!, restored)).toEqual({ targets: [ids.get(3), 0, 0, ids.get(3)], values });
         } finally { unregisterComponent(type); }
+    });
+
+    it('keeps local and allowed persistent targets through unload without aliasing IDs from another scene', async () => {
+        const app = App.new(), w = app.world, scenes = new SceneManagerState(app);
+        const active = { ...manifest, persistentRefs: [42] };
+        const memory = new WorldMemory(app, () => active);
+        const type = 'ScopedRememberedTargets';
+        const refs = defineComponent(type, { targets: [] as number[] }, { entityFields: ['targets'] });
+        enableSceneOrigins(app);
+        app.insertResource(SceneManager, scenes);
+        const rows = { ...document(), entities: [entity(3, [], []), entity(1, [], [])] };
+        scenes.register({ name: cell.name, data: rows });
+        scenes.register({ name: manifest.scene, data: { ...document(), entities: [entity(42, [], []), entity(43, [], [])] } });
+        scenes.register({ name: 'overlay', data: { ...document(), entities: [entity(3, [], [])] } });
+        const stop = w.onDespawn(value => memory.despawned(value));
+        try {
+            const [local, actor] = [...(await scenes.loadAdditive(cell.name)).entities];
+            const [persistent, unlisted] = [...(await scenes.loadAdditive(manifest.scene)).entities];
+            const [other] = [...(await scenes.loadAdditive('overlay')).entities];
+            memory.adapt(cell.name, rows);
+            w.insert(actor, RememberState, { keepTransform: false });
+            w.insert(actor, refs, { targets: [local, other, persistent, unlisted, local] });
+
+            // The target was removed before the actor's snapshot was taken.
+            await scenes.unload(cell.name);
+            expect(memory.toJSON().entries[`${cell.name}:1`].components).toContainEqual({
+                type, data: { targets: [3, 0, 42, 0, 3] },
+            });
+            const restored = loadSceneData(w, memory.adapt(cell.name, rows), new Map([[42, persistent]]));
+            expect(restored.get(3)).not.toBe(local);
+            expect(w.get(restored.get(1)!, refs).targets).toEqual([restored.get(3), 0, persistent, 0, restored.get(3)]);
+        } finally { stop(); unregisterComponent(type); app.quit(); }
     });
 
     it('comes in as it was left, and without what was destroyed and everything under it', () => {

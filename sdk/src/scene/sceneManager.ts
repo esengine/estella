@@ -17,7 +17,7 @@ import { Schedule } from '../ecs/system';
 import { loadOwnedSceneWithAssets, loadSceneWithAssets } from './scene';
 import { parseSceneJson } from './sceneFormat';
 import { SceneAssetProgress } from './sceneAssetProgress';
-import { recordSceneOrigins } from './sceneOrigins';
+import { recordSceneDocumentOrigins } from './sceneOrigins';
 import { detachFromSceneParent, SceneEntityBatch } from './sceneHierarchy';
 import { discardSceneEntities, SceneLoadAttempt, SceneLoadCancelled } from './sceneLoadAttempt';
 export { SceneLoadCancelled } from './sceneLoadAttempt';
@@ -1196,7 +1196,7 @@ export class SceneManagerState {
                     persistent: false,
                 });
             }
-            recordSceneOrigins(this.app_, entityMap);
+            recordSceneDocumentOrigins(this.app_, entityMap, name);
         }
 
         if (!sceneData && handoff) await handoff();

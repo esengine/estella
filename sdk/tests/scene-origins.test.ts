@@ -18,6 +18,8 @@ import {
     enableSceneOrigins,
     sceneOriginsEnabled,
     recordSceneOrigins,
+    recordSceneDocumentOrigins,
+    sceneDocumentOriginOf,
     sceneOriginOf,
 } from '../src/scene/sceneOrigins';
 
@@ -69,15 +71,18 @@ describe('scene origins', () => {
         const population = { lifetime: Symbol(), removals: 0 };
         const app = fakeApp(alive, population);
         enableSceneOrigins(app);
-        recordSceneOrigins(app, new Map([[1, ent(10)]]));
+        recordSceneDocumentOrigins(app, new Map([[1, ent(10)]]), 'old');
 
         alive.delete(10); // the scene unloaded; its entities are gone
         population.removals++;
         alive.add(20);
-        recordSceneOrigins(app, new Map([[1, ent(20)]]));
+        expect(sceneDocumentOriginOf(app, ent(10))).toBe('old');
+        recordSceneDocumentOrigins(app, new Map([[1, ent(20)]]), 'current');
 
         expect(sceneOriginOf(app, ent(20))).toBe(1);
         expect(sceneOriginOf(app, ent(10))).toBeUndefined();
+        expect(sceneDocumentOriginOf(app, ent(10))).toBeUndefined();
+        expect(sceneDocumentOriginOf(app, ent(20))).toBe('current');
     });
 
     it('keeps two Apps apart', () => {
@@ -96,6 +101,8 @@ describe('scene origins', () => {
         recordSceneOrigins(app, new Map([[5, ent(10)]]));
         enableSceneOrigins(app);
         expect(sceneOriginOf(app, ent(10))).toBe(5);
+        recordSceneDocumentOrigins(app, new Map([[5, ent(10)]]), 'old');
+        expect(sceneDocumentOriginOf(app, ent(10))).toBe('old');
         expect(app.getResource(SceneOrigins).size).toBe(1);
     });
 
@@ -110,6 +117,7 @@ describe('scene origins', () => {
         population.lifetime = Symbol();
         recordSceneOrigins(app, new Map([[7, ent(11)]]));
         expect([...table]).toEqual([[ent(11), 7]]);
+        expect(sceneDocumentOriginOf(app, ent(10))).toBeUndefined();
     });
 
     it('prunes dead caller-supplied IDs on the following batch even without an SDK removal', () => {

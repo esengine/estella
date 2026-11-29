@@ -324,7 +324,10 @@ describe('what Play hands the shipping runtime', () => {
         const config = await boot(document, { assetBaseUrl: 'estella://project' });
         const cube = builtinMeshTemplate('builtin:cube')!.build();
         const mesh = encodeMesh(cube);
-        const outside = encodeMesh({ ...cube, indices: Uint32Array.of(0, 1, cube.vertexCount) });
+        // Corrupt the final 16-bit index on disk so the decoder gets the malformed input.
+        const outside = mesh.slice();
+        new DataView(outside.buffer, outside.byteOffset).setUint16(outside.byteLength - 2, cube.vertexCount, true);
+        expect(() => decodeMesh(outside)).toThrow(/index .*out of range/);
         let recovered = false;
         const fetchMesh = vi.fn(async (url: string) => {
             if (url.endsWith('/missing.esmesh')) return new Response(null, { status: 404 });

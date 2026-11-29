@@ -17,13 +17,13 @@
  */
 
 import type { App } from '../app/app';
-import type { Entity } from '../types';
+import { INVALID_ENTITY, type Entity } from '../types';
 import { defineComponent, SceneOwner, type ComponentDef } from '../ecs/component';
 import { mapEntityRefField } from '../ecs/entityRefField';
 import { visitSerializedComponents, type SceneComponentData, type SceneData, type SceneEntityData } from '../scene/scene';
 import { requireUnambiguousSceneHierarchy } from '../scene/sceneFormat';
 import { SceneManager } from '../scene/sceneManager';
-import { sceneOriginOf } from '../scene/sceneOrigins';
+import { sceneDocumentOriginOf, sceneOriginOf } from '../scene/sceneOrigins';
 import { defineResource } from '../ecs/resource';
 import { cloneJsonValue } from '../util/cloneJsonValue';
 import type { WorldManifest } from './cells';
@@ -166,7 +166,8 @@ export class WorldMemory {
         const world = this.app_.world;
         if (!world.has(entity, RememberState)) return;
         const id = sceneOriginOf(this.app_, entity);
-        if (id === undefined || !this.manifest_()) return;
+        const manifest = this.manifest_();
+        if (id === undefined || !manifest) return;
         const entries = this.entries_();
         const cell = this.cellOf_(entity, id);
         if (!cell) return;
@@ -178,7 +179,7 @@ export class WorldMemory {
             entries.set(key, { gone: true });
             return;
         }
-        entries.set(key, { components: this.snapshot_(entity) });
+        entries.set(key, { components: this.snapshot_(entity, cell.name, manifest) });
     }
 
     /** The cell an entity was brought in with: the one of the cells holding its id whose scene owns it. */
@@ -196,9 +197,22 @@ export class WorldMemory {
     }
 
     /** What is kept of an entity: its game components, its Transform if asked, entity fields as authored ids. */
-    private snapshot_(entity: Entity): SceneComponentData[] {
+    private snapshot_(entity: Entity, cell: string, manifest: WorldManifest): SceneComponentData[] {
         const world = this.app_.world;
         const keepTransform = (world.get(entity, RememberState) as RememberStateData).keepTransform !== false;
+        const managed = this.app_.hasResource(SceneManager);
+        const saveReference = (target: unknown): unknown => {
+            if (typeof target !== 'number' || target === INVALID_ENTITY) return target;
+            const handle = target as Entity;
+            const id = sceneOriginOf(this.app_, handle);
+            if (id === undefined) return INVALID_ENTITY;
+            const document = sceneDocumentOriginOf(this.app_, handle) ?? world.tryGet(handle, SceneOwner)?.scene;
+            const local = this.cellsOf_.get(id)?.has(cell) === true;
+            if (document === cell || (!managed && document === undefined && local)) return id;
+            // A local row wins during load. Only the published persistent ids may cross this boundary.
+            if (!local && document === manifest.scene && manifest.persistentRefs.includes(id)) return id;
+            return INVALID_ENTITY;
+        };
         const out: SceneComponentData[] = [];
         visitSerializedComponents(world, entity, (component, def) => {
             if (component.type === 'Transform') {
@@ -210,8 +224,7 @@ export class WorldMemory {
             if (def._builtin) return;
             const data = cloneJsonValue(component.data);
             for (const field of def.entityFields) {
-                if (field in data) data[field] = mapEntityRefField(data[field], target =>
-                    typeof target === 'number' && target !== 0 ? sceneOriginOf(this.app_, target as Entity) ?? 0 : target);
+                if (field in data) data[field] = mapEntityRefField(data[field], saveReference);
             }
             out.push({ type: component.type, data });
         });
