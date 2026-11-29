@@ -9,8 +9,10 @@
  */
 import { describe, it, expect } from 'vitest';
 import { World } from '../src/ecs/world';
-import { Transform, RuntimeOnly, Name, Parent, Sprite, MeshRenderer } from '../src/ecs/component';
+import { Transform, RuntimeOnly, Name, Parent, Sprite, MeshRenderer, defineComponent } from '../src/ecs/component';
 import { serializeScene, resetWorldTo } from '../src/scene/scene';
+import { validateScene } from '../src/scene/validateScene';
+import { INVALID_ENTITY } from '../src/types';
 import { createMockModule } from './mocks/wasm';
 
 // Builtin components are C++-memory-backed; the mock module gives them a home
@@ -57,6 +59,35 @@ describe('serializeScene × RuntimeOnly', () => {
         const c = scene.entities.find((e) => e.name === 'C')!;
         expect(p.children).toContain(c.id);
         expect(c.parent).toBe(p.id);
+    });
+
+    it('clears references to omitted or despawned entities while preserving positions and live references', () => {
+        const world = makeWorld();
+        const references = defineComponent('SnapshotTargets', { target: 0, joints: [] as number[], ordinary: 0 }, {
+            entityFields: ['target', 'joints'],
+        });
+        const sprite = world.spawn('Sprite');
+        const mesh = world.spawn('Mesh');
+        const preview = world.spawn('Preview');
+        const dead = world.spawn('Despawned');
+        world.insert(sprite, Sprite, {});
+        world.insert(mesh, MeshRenderer, {});
+        world.insert(preview, RuntimeOnly, {});
+        world.despawn(dead);
+        const data = { target: preview, joints: [mesh, preview, INVALID_ENTITY, dead, mesh], ordinary: preview };
+        const before = structuredClone(data);
+        world.insert(sprite, references, data);
+
+        const scene = serializeScene(world);
+        const payload = scene.entities.find(entity => entity.id === sprite)!.components.find(comp => comp.type === 'SnapshotTargets')!;
+        expect(payload.data).toEqual({ target: INVALID_ENTITY, joints: [mesh, 0, 0, 0, mesh], ordinary: preview });
+        expect(validateScene(scene)).toEqual([]);
+        expect(world.get(sprite, references)).toEqual(before);
+
+        const restored = resetWorldTo(world, scene);
+        expect(world.get(restored.get(sprite)!, references)).toEqual({
+            target: INVALID_ENTITY, joints: [restored.get(mesh), 0, 0, 0, restored.get(mesh)], ordinary: preview,
+        });
     });
 
     it('keeps authored renderers and their children when a runtime-only parent is omitted', () => {

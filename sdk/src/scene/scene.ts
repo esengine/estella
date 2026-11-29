@@ -21,6 +21,7 @@ import { runSceneLoad, SceneLoadAttempt, scenePhaseRunner } from './sceneLoadAtt
 import { getComponent, Name, Camera, RuntimeOnly, type AnyComponentDef, type AssetFieldMeta } from '../ecs/component';
 import { mapEntityRefField } from '../ecs/entityRefField';
 import { deepClone } from '../util/deepClone';
+import { hasOwn } from '../util/ownProperties';
 import { AssetScope, type AssetLease } from '../asset/AssetLease';
 import type { PrefabResult } from '../asset/AssetLoader';
 import type { SceneAssetResult } from '../asset/Assets';
@@ -1160,8 +1161,8 @@ export function serializeScene(world: World, sceneName = 'scene'): SceneData {
     const registeredTypes = world.getComponentTypesBatch(allEntities);
     const parents: (Entity | null)[] = new Array(allEntities.length).fill(null);
     const children = new Map<Entity, Entity[]>();
+    let included: Set<Entity> | undefined;
     if (parentDef) {
-        let included: Set<Entity> | undefined;
         const readParent = world.resolveGetter(parentDef);
         for (const [i, entity] of allEntities.entries()) {
             if (!registeredTypes[i]!.includes(parentDef._name)) continue;
@@ -1186,15 +1187,27 @@ export function serializeScene(world: World, sceneName = 'scene'): SceneData {
         reorderedChildren.set(parent, ordered);
     }
 
+    // Capture only references that can resolve when this snapshot is loaded as a scene.
+    const referenceInSnapshot = (ref: unknown): unknown => {
+        if (typeof ref !== 'number' || ref === INVALID_ENTITY) return ref;
+        return (included ??= new Set(allEntities)).has(ref as Entity) ? ref : INVALID_ENTITY;
+    };
     const entities: SceneEntityData[] = allEntities.map((entity, i) => {
         const types = registeredTypes[i]!;
         const name = types.includes(Name._name) ? world.tryGet(entity, Name)?.value : undefined;
+        const components: SceneComponentData[] = [];
+        visitSerializedComponents(world, entity, (record, definition) => {
+            for (const field of definition.entityFields) {
+                if (hasOwn(record.data, field)) record.data[field] = mapEntityRefField(record.data[field], referenceInSnapshot);
+            }
+            components.push(record);
+        }, types);
         return {
             id: entity,
             name: name ?? `Entity_${entity}`,
             parent: parents[i]!,
             children: children.get(entity) ?? [],
-            components: serializeEntityComponents(world, entity, types),
+            components,
         };
     });
     // Older loaders attach siblings in row order. Update only the slots held by
