@@ -14,6 +14,7 @@
 #include "BoundarySpan.hpp"
 #include "../renderer/rhi/GfxDevice.hpp"
 #include "../renderer/frame/RenderFrame.hpp"
+#include "../renderer/frame/MeshPreviewCamera.hpp"
 #ifdef ES_ENABLE_GPU_PARTICLES
 #include "../renderer/frame/GpuParticles.hpp"
 #include "../renderer/frame/SkinCache.hpp"
@@ -2408,25 +2409,8 @@ glm::vec3 previewEyeDirection() {
 }
 
 glm::mat4 meshPreviewViewProjection(const glm::vec3& lo, const glm::vec3& hi, i32 width, i32 height) {
-    const glm::vec3 centre = (lo + hi) * 0.5f;
-    const f32 radius = std::max(glm::length(hi - lo) * 0.5f, 1e-4f);
-    const glm::vec3 eye = centre + previewEyeDirection() * (radius * 4.0f);
-    const glm::mat4 view = glm::lookAt(eye, centre, glm::vec3(0.0f, 1.0f, 0.0f));
-
-    // Frame the bounds after applying the orbit so a thin mesh stays legible.
-    f32 half = 1e-4f;
-    for (i32 corner = 0; corner < 8; ++corner) {
-        const glm::vec3 at{(corner & 1) ? hi.x : lo.x, (corner & 2) ? hi.y : lo.y, (corner & 4) ? hi.z : lo.z};
-        const glm::vec3 v = glm::vec3(view * glm::vec4(at, 1.0f));
-        half = std::max({half, std::abs(v.x), std::abs(v.y)});
-    }
-    half *= 1.08f;
-
-    // Expand the longer axis to keep the same world units per pixel on both axes.
     const f32 aspect = static_cast<f32>(width) / static_cast<f32>(height);
-    const f32 hx = aspect >= 1.0f ? half * aspect : half;
-    const f32 hy = aspect >= 1.0f ? half : half / aspect;
-    return math::ortho(-hx, hx, -hy, hy, 0.01f, radius * 8.0f) * view;
+    return makeMeshPreviewViewProjection(lo, hi, previewEyeDirection(), aspect);
 }
 
 // A preview is one picture, read back once: a program still compiling in the background would leave it empty, and the

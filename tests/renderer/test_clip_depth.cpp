@@ -3,6 +3,7 @@
 // the viewpoint the shaders read does not move under the conversion.
 
 #include "esengine/renderer/frame/FrameConstants.hpp"
+#include "esengine/renderer/frame/MeshPreviewCamera.hpp"
 #include "esengine/math/Math.hpp"
 
 #include <cstdio>
@@ -85,6 +86,27 @@ int main() {
     // range — any k·row2 + m·row3 only scales the column it reads.
     CHECK(nearRel(pGl.x, pWgpu.x) && nearRel(pGl.y, pWgpu.y) && nearRel(pGl.z, pWgpu.z),
           "the perspective viewpoint is invariant under the conversion");
+
+    // The same model authored at different scales fills the same preview.
+    const glm::vec3 lo{-0.5f, -1.0f, -0.25f}, hi{0.5f, 1.0f, 0.25f};
+    const glm::vec3 orbit = glm::normalize(glm::vec3(1, 1, 2));
+    const glm::mat4 preview = makeMeshPreviewViewProjection(lo, hi, orbit, 2.0f);
+    for (const float scale : {0.0005f, 1000.0f}) {
+        const glm::mat4 scaled = makeMeshPreviewViewProjection(lo * scale, hi * scale, orbit, 2.0f);
+        const glm::mat4 scaledWgpu = toClipDepthRange(scaled, ClipDepthRange::ZeroToOne);
+        bool inside = true, sameFraming = true;
+        for (int corner = 0; corner < 8; ++corner) {
+            const glm::vec3 point{(corner & 1) ? hi.x : lo.x,
+                                  (corner & 2) ? hi.y : lo.y, (corner & 4) ? hi.z : lo.z};
+            const glm::vec4 reference = preview * glm::vec4(point, 1.0f);
+            const glm::vec4 scaledPoint = scaled * glm::vec4(point * scale, 1.0f);
+            const float zWgpu = ndcZ(scaledWgpu, point * scale);
+            inside &= scaledPoint.z > -1.0f && scaledPoint.z < 1.0f && zWgpu > 0.0f && zWgpu < 1.0f;
+            sameFraming &= near(reference.x, scaledPoint.x) && near(reference.y, scaledPoint.y);
+        }
+        CHECK(inside, "preview clips enclose the mesh at its authored scale on both depth conventions");
+        CHECK(sameFraming, "scaling the mesh preserves its framing");
+    }
 
     std::printf(g_failures ? "\n%d check(s) failed\n" : "\nall checks passed\n", g_failures);
     return g_failures == 0 ? 0 : 1;
