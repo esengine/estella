@@ -94,6 +94,20 @@ describe('the snapshot Play boots', () => {
         expect(names(cut.documents.get('main.cell_1_0')!)).toEqual(['RockB']);
     });
 
+    it('retains the saved sibling order in the cell document passed to Play', async () => {
+        vi.stubGlobal('fetch', refuseFetch);
+        const document = scene(
+            entity(0, 'World', null, { components: [declaration] }),
+            { ...entity(1, 'Panel', [10, 0, 10]), children: [3, 2] },
+            entity(2, 'Content', null, { parent: 1 }),
+            entity(3, 'Background', null, { parent: 1 }),
+        );
+        const cut = (await cutPlayWorld(document, 'main', resolveRef))!;
+        const cell = cut.documents.get('main.cell_0_0')!;
+        expect(cell.entities.map(row => row.id)).toEqual([1, 2, 3]);
+        expect(cell.entities[0].children).toEqual([3, 2]);
+    });
+
     it.each([false, true])('places a fetched prefab root with WorldPersistent=%s', async persistent => {
         const fetched: string[] = [];
         vi.stubGlobal('fetch', (url: string) => {

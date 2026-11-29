@@ -27,6 +27,7 @@
 import { isPrefabEntry, visitSceneEntryEntityReferences } from '../scene/sceneEntry';
 import { isSceneEntityId } from '../scene/sceneFormat';
 import { entityRefPath } from '../ecs/entityRefField';
+import { orderChildren } from '../ecs/hierarchy';
 import { canonicalComponentType, upgradedComponentRecords } from '../scene/legacyComponents';
 import { cellAt, cellSquare, planeSecond } from './cells';
 import { StreamPlane } from './components';
@@ -606,7 +607,9 @@ export function partitionWorld(
         const list = members.map(({ entry, parentId: parent, children }) => {
             // A compact prefab record need not carry a redundant child list.
             if (isPrefabEntry(entry) && !('children' in entry)) return { ...entry, parent };
-            return { ...entry, parent, children: children?.map(child => child.entry.id) ?? [] };
+            const members = children?.map(child => child.entry.id) ?? [];
+            const order = Array.isArray(entry.children) ? orderChildren(members, entry.children) : members;
+            return { ...entry, parent, children: order };
         });
         return {
             version: scene.version,

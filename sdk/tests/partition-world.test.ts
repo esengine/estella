@@ -456,10 +456,10 @@ describe('partitionWorld', () => {
         expect(partition.cells[0].maxX).toBe(1500);
     });
 
-    it.each([StreamPlane.Screen, StreamPlane.Ground])('rebuilds child lists from authored parents for plane %s', plane => {
+    it.each([StreamPlane.Screen, StreamPlane.Ground])('preserves valid child order while rebuilding membership for plane %s', plane => {
         const data = scene(
             { ...entity(0, 'World', null, { components: [{ ...declaration, data: { cellSize: SIZE, plane } }] }), children: [1] },
-            { ...entity(1, 'Root', [100, 100, 100]), children: [4, 2] },
+            { ...entity(1, 'Root', [100, 100, 100]), children: [4, 2, 2, 99] },
             entity(3, 'First child', [0, 0, 0], { parent: 1 }),
             entity(2, 'Second child', [0, 0, 0], { parent: 1 }),
             entity(4, 'Other root', [1500, 1500, 1500]),
@@ -468,7 +468,7 @@ describe('partitionWorld', () => {
         const partition = cut(data)!;
         expect(partition.persistent.entities[0].children).toEqual([]);
         expect(partition.cells.map(cell => cell.data.entities.map(row => row.id))).toEqual([[1, 3, 2], [4]]);
-        expect(partition.cells[0].data.entities[0].children).toEqual([3, 2]);
+        expect(partition.cells[0].data.entities[0].children).toEqual([2, 3]);
         expect([partition.persistent, ...partition.cells.map(cell => cell.data)].flatMap(validateScene)).toEqual([]);
         expect(JSON.stringify(data)).toBe(snapshot);
     });
