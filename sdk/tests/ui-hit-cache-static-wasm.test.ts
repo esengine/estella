@@ -66,8 +66,9 @@ describe.skipIf(!HAS_WASM)('the UI hit test on a frame where nothing changed (WA
 
     function countHitTests(): () => number {
         const domains = vi.spyOn(module as Required<ESEngineModule>, 'uiHitTest_updateDomains');
+        const clipped = vi.spyOn(module as Required<ESEngineModule>, 'uiHitTest_updateClippedDomains');
         const single = vi.spyOn(module, 'uiHitTest_update');
-        return () => domains.mock.calls.length + single.mock.calls.length;
+        return () => domains.mock.calls.length + clipped.mock.calls.length + single.mock.calls.length;
     }
 
     async function frames(a: App, n: number): Promise<void> {
@@ -76,6 +77,7 @@ describe.skipIf(!HAS_WASM)('the UI hit test on a frame where nothing changed (WA
 
     it('reuses consecutive wheel misses and tests again after a scroll callback changes the hit', async () => {
         const { a, input, button } = boot();
+        a.world.update(button, UINode, node => { node.width = px(80); });
         const behavior = new UIBehaviorPlugin();
         behavior.build(a);
         const container = new ScrollContainer({ viewportSize: { x: 100, y: 100 }, contentSize: { x: 100, y: 300 } });
@@ -84,7 +86,7 @@ describe.skipIf(!HAS_WASM)('the UI hit test on a frame where nothing changed (WA
         await frames(a, 2);
         const hitTests = countHitTests();
         try {
-            for (let i = 0; i < 12; i++) wheel(0, 1, 125, 50);
+            for (let i = 0; i < 12; i++) wheel(0, 1, 95, 50);
             await frames(a, 1);
             expect(hitTests()).toBe(2); // final cursor hover, then the wheel batch
             expect(container.getOffset().y).toBe(0);
@@ -216,6 +218,10 @@ describe.skipIf(!HAS_WASM)('the UI hit test on a frame where nothing changed (WA
 
     it('notices an interactable moved under a still pointer, and ignores anything else that moves', async () => {
         const { a } = boot(false);
+        Object.assign(a.getResource(UICameraInfo), {
+            viewProjection: a.getResource(ScreenOverlay).projection.slice(),
+            vpW: 100, vpH: 100, screenW: 100, screenH: 100, valid: true,
+        });
         const area = a.world.spawn();
         a.world.insert(area, Transform, { position: { x: 500, y: 500, z: 0 } });
         a.world.insert(area, ContentRect, { size: { x: 20, y: 20 }, pivot: { x: 0.5, y: 0.5 } });

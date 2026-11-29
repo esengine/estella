@@ -201,7 +201,7 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
         app.insertResource(UICameraInfo, camera);
         app.insertResource(UILayoutGeneration, { generation: 0 });
         uiInteractionPlugin.build(app); flushPendingRegistrations(app);
-        const raycasts = vi.spyOn(module, 'uiHitTest_updateDomains');
+        const raycasts = vi.spyOn(module, 'uiHitTest_updateClippedDomains');
         const hovered = () => [nearSprite, farMesh].filter(entity => world.get(entity, UIInteraction).hovered);
         try {
             world.ensureTransformsComposed();
@@ -369,6 +369,27 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
         expect(pickAt(registry, 0, 0)).toBe(NO_HIT);
 
         disposeWorld(world, registry);
+    });
+
+    it.each(['sprite', 'mesh'] as const)('clips perspective picking of a %s at the camera far plane', kind => {
+        const { world, registry } = createWorld();
+        // Perspective camera with near = 1 and far = 9, looking along -Z.
+        const projection = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1.25,-1, 0,0,-2.25,0]);
+        const camera = { ...UICameraInfo._default, valid: true, viewProjection: projection, vpW: 100, vpH: 100 };
+        const add = (z: number) => kind === 'sprite' ? sprite(world, 0, 0, { z }) : mesh(world, 0, 0, z);
+        const pick = () => {
+            module.transform_update(registry);
+            return uiHitAtScreen(world, camera, ScreenOverlay._default, 50, 50);
+        };
+        try {
+            add(-18);
+            add(-0.5);
+            expect(pick()).toBeNull();
+            const edge = add(-9);
+            expect(pick()).toBe(edge);
+            const inside = add(-6);
+            expect(pick()).toBe(inside);
+        } finally { disposeWorld(world, registry); }
     });
 
     it('meets a sprite on the sprite\'s own plane, not on z = 0', () => {

@@ -279,9 +279,8 @@ function cameraInverse(camera: WorldCameraProjection, cache: ReturnType<typeof c
     return cache.getInverse(vp);
 }
 
-export function cameraScreenRay(camera: WorldCameraProjection, cache: ReturnType<typeof createInvVPCache>, x: number, y: number): WorldRay {
-    const ray = screenRay(x, y, cameraInverse(camera, cache), camera.vpX, camera.vpY, camera.vpW, camera.vpH);
-    const m = camera.rebasedProjection?.viewProjection ?? camera.viewProjection;
+/** Limit a ray in the same coordinate space as the projection matrix. */
+export function clipRayToProjection(ray: WorldRay, m: Float32Array): WorldRay {
     // Intersect the ray with clipW - clipZ = 0 using the matrix the frame
     // actually drew with, before translating the origin back to world space.
     const nx = m[3] - m[2], ny = m[7] - m[6], nz = m[11] - m[10];
@@ -291,6 +290,12 @@ export function cameraScreenRay(camera: WorldCameraProjection, cache: ReturnType
         const distance = -atOrigin / slope;
         if (Number.isFinite(distance)) ray.maxDistance = Math.max(0, distance);
     }
+    return ray;
+}
+
+export function cameraScreenRay(camera: WorldCameraProjection, cache: ReturnType<typeof createInvVPCache>, x: number, y: number): WorldRay {
+    const ray = clipRayToProjection(screenRay(x, y, cameraInverse(camera, cache), camera.vpX, camera.vpY, camera.vpW, camera.vpH),
+        camera.rebasedProjection?.viewProjection ?? camera.viewProjection);
     const origin = camera.rebasedProjection?.origin;
     if (origin) {
         ray.origin.x += origin.x;

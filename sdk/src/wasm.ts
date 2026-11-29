@@ -977,6 +977,11 @@ export interface ESEngineModule extends TilemapBindings {
                              worldDirX: number, worldDirY: number, worldDirZ: number,
                              screenOriginX: number, screenOriginY: number, screenOriginZ: number,
                              screenDirX: number, screenDirY: number, screenDirZ: number): void;
+    uiHitTest_updateClippedDomains?(registry: CppRegistry,
+                                    worldOriginX: number, worldOriginY: number, worldOriginZ: number,
+                                    worldDirX: number, worldDirY: number, worldDirZ: number, worldMaxDistance: number,
+                                    screenOriginX: number, screenOriginY: number, screenOriginZ: number,
+                                    screenDirX: number, screenDirY: number, screenDirZ: number, screenMaxDistance: number): void;
     uiHitTest_inputsChanged?(registry: CppRegistry): boolean;
     uiHitTest_getHitEntity(): number;
     uiHitTest_getHitEntityInWorld?(registry: CppRegistry): number;

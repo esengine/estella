@@ -49,6 +49,12 @@ void uiHitTest_updateDomains(ecs::Registry& registry,
                              f32 worldDirX, f32 worldDirY, f32 worldDirZ,
                              f32 screenOriginX, f32 screenOriginY, f32 screenOriginZ,
                              f32 screenDirX, f32 screenDirY, f32 screenDirZ);
+/** A negative distance leaves that domain unbounded. A zero direction disables it. */
+void uiHitTest_updateClippedDomains(ecs::Registry& registry,
+                                    f32 worldOriginX, f32 worldOriginY, f32 worldOriginZ,
+                                    f32 worldDirX, f32 worldDirY, f32 worldDirZ, f32 worldMaxDistance,
+                                    f32 screenOriginX, f32 screenOriginY, f32 screenOriginZ,
+                                    f32 screenDirX, f32 screenDirY, f32 screenDirZ, f32 screenMaxDistance);
 bool uiHitTest_inputsChanged(ecs::Registry& registry);
 u32 uiHitTest_getHitEntity();
 u32 uiHitTest_getHitEntityInWorld(ecs::Registry& registry);

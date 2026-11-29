@@ -19,6 +19,13 @@ const rayAt = (x: number, y: number) =>
   ({ origin: { x, y, z: 1000 }, dir: { x: 0, y: 0, z: -1 } });
 
 describe('uiHitTestWorld', () => {
+  it('passes the camera limit and keeps an explicitly unbounded screen ray', () => {
+    const update = vi.fn();
+    const engine = { uiHitTest_updateClippedDomains: update, uiHitTest_getHitEntityInWorld: () => 9 };
+    expect(uiHitTestWorld(world(engine), { ...rayAt(10, 20), maxDistance: 50 }, rayAt(30, 40))).toBe(9);
+    expect(update).toHaveBeenCalledWith(REGISTRY, 10, 20, 1000, 0, 0, -1, 50, 30, 40, 1000, 0, 0, -1, -1);
+  });
+
   it('reads the result for the registry that cast the ray', () => {
     const get = vi.fn(() => 41);
     const engine = { uiHitTest_update: vi.fn(), uiHitTest_getHitEntityInWorld: get, uiHitTest_getHitEntity: () => 99 };

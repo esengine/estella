@@ -464,6 +464,7 @@ export interface NativeEngineApi {
     uiHitTest_pickResult?(index: number): number;
     uiHitTest_pickResultInWorld?(registry: unknown, index: number): number;
     uiHitTest_update?(registry: unknown, originX: number, originY: number, originZ: number, dirX: number, dirY: number, dirZ: number): void;
+    uiHitTest_updateClippedDomains?(registry: unknown, worldOriginX: number, worldOriginY: number, worldOriginZ: number, worldDirX: number, worldDirY: number, worldDirZ: number, worldMaxDistance: number, screenOriginX: number, screenOriginY: number, screenOriginZ: number, screenDirX: number, screenDirY: number, screenDirZ: number, screenMaxDistance: number): void;
     uiHitTest_updateDomains?(registry: unknown, worldOriginX: number, worldOriginY: number, worldOriginZ: number, worldDirX: number, worldDirY: number, worldDirZ: number, screenOriginX: number, screenOriginY: number, screenOriginZ: number, screenDirX: number, screenDirY: number, screenDirZ: number): void;
     uiLayout_update?(registry: unknown, boxLeft: number, boxBottom: number, boxRight: number, boxTop: number, propertyDirty: boolean): boolean;
     uiNode_computedHeight?(registry: unknown, entity: number): number;
@@ -939,6 +940,7 @@ export function createNativeEngineApi(
     bind('uiHitTest_pickResult', 'es_uiHitTest_pickResult', false);
     bind('uiHitTest_pickResultInWorld', 'es_uiHitTest_pickResultInWorld', true);
     bind('uiHitTest_update', 'es_uiHitTest_update', true);
+    bind('uiHitTest_updateClippedDomains', 'es_uiHitTest_updateClippedDomains', true);
     bind('uiHitTest_updateDomains', 'es_uiHitTest_updateDomains', true);
     bind('uiLayout_update', 'es_uiLayout_update', true);
     bind('uiNode_computedHeight', 'es_uiNode_computedHeight', true);

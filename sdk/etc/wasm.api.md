@@ -781,6 +781,7 @@ uiHitTest_pickAll: ((registry: CppRegistry, worldX: number, worldY: number) => n
 uiHitTest_pickResult: ((index: number) => number) | undefined
 uiHitTest_pickResultInWorld: ((registry: CppRegistry, index: number) => number) | undefined
 uiHitTest_update: (registry: CppRegistry, originX: number, originY: number, originZ: number, dirX: number, dirY: number, dirZ: number) => void
+uiHitTest_updateClippedDomains: ((registry: CppRegistry, worldOriginX: number, worldOriginY: number, worldOriginZ: number, worldDirX: number, worldDirY: number, worldDirZ: number, worldMaxDistance: number, screenOriginX: number, screenOriginY: number, screenOriginZ: number, screenDirX: number, screenDirY: number, screenDirZ: number, screenMaxDistance: number) => void) | undefined
 uiHitTest_updateDomains: ((registry: CppRegistry, worldOriginX: number, worldOriginY: number, worldOriginZ: number, worldDirX: number, worldDirY: number, worldDirZ: number, screenOriginX: number, screenOriginY: number, screenOriginZ: number, screenDirX: number, screenDirY: number, screenDirZ: number) => void) | undefined
 uiLayout_update: (registry: CppRegistry, boxLeft: number, boxBottom: number, boxRight: number, boxTop: number, propertyDirty: boolean) => boolean
 uiNode_computedHeight: (registry: CppRegistry, entity: number) => number

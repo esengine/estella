@@ -61,6 +61,19 @@ void uiHitTest_updateDomains(ecs::Registry& registry,
                                                  ctx().tryGet<resource::ResourceManager>());
 }
 
+void uiHitTest_updateClippedDomains(ecs::Registry& registry,
+                                    f32 worldOriginX, f32 worldOriginY, f32 worldOriginZ,
+                                    f32 worldDirX, f32 worldDirY, f32 worldDirZ, f32 worldMaxDistance,
+                                    f32 screenOriginX, f32 screenOriginY, f32 screenOriginZ,
+                                    f32 screenDirX, f32 screenDirY, f32 screenDirZ, f32 screenMaxDistance) {
+    ecs::PickRay world{{worldOriginX, worldOriginY, worldOriginZ}, {worldDirX, worldDirY, worldDirZ}};
+    ecs::PickRay screen{{screenOriginX, screenOriginY, screenOriginZ}, {screenDirX, screenDirY, screenDirZ}};
+    if (worldMaxDistance >= 0.0f) world.maxDistance = worldMaxDistance;
+    if (screenMaxDistance >= 0.0f) screen.maxDistance = screenMaxDistance;
+    ctx().require<ecs::UISystem>().hitTestUpdate(registry, world, screen,
+                                                 ctx().tryGet<resource::ResourceManager>());
+}
+
 u32 uiHitTest_getHitEntity() {
     return ctx().require<ecs::UISystem>().getHitEntity();
 }

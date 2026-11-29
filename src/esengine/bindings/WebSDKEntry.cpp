@@ -1103,6 +1103,7 @@ EMSCRIPTEN_BINDINGS(esengine_ui_systems) {
     emscripten::function("uiLayout_update", ES_RENDER_BIND(uiLayout_update));
     emscripten::function("uiHitTest_update", ES_RENDER_BIND(uiHitTest_update));
     emscripten::function("uiHitTest_updateDomains", ES_RENDER_BIND(uiHitTest_updateDomains));
+    emscripten::function("uiHitTest_updateClippedDomains", ES_RENDER_BIND(uiHitTest_updateClippedDomains));
     emscripten::function("uiHitTest_inputsChanged", ES_RENDER_BIND(uiHitTest_inputsChanged));
     emscripten::function("uiHitTest_getHitEntity", ES_RENDER_BIND(uiHitTest_getHitEntity));
     emscripten::function("uiHitTest_getHitEntityInWorld", ES_RENDER_BIND(uiHitTest_getHitEntityInWorld));

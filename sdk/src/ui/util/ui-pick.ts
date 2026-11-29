@@ -6,7 +6,7 @@ import type { UICameraData } from '../core/ui-camera-info';
 import type { ScreenOverlayData } from '../core/screen-overlay';
 import { worldEngineApi } from '../../ecs/bridge/engineApi';
 import { screenToWorld, projectWorldPoint, createInvVPCache, screenRay,
-  cameraScreenToWorld, cameraScreenRay, projectCameraPoint, type WorldRay } from './math';
+  cameraScreenToWorld, cameraScreenRay, clipRayToProjection, projectCameraPoint, type WorldRay } from './math';
 
 const NO_HIT = 0xffffffff;
 const INACTIVE_RAY: WorldRay = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 0 } };
@@ -49,8 +49,8 @@ export function uiLayoutRay(
 ): WorldRay {
   overlayCache.update(overlay.projection);
   const invVP = overlayCache.getInverse(overlay.projection);
-  return screenRay(screenGLX, screenGLY, invVP,
-                   overlay.vpX, overlay.vpY, overlay.vpW, overlay.vpH);
+  return clipRayToProjection(screenRay(screenGLX, screenGLY, invVP,
+    overlay.vpX, overlay.vpY, overlay.vpW, overlay.vpH), overlay.projection);
 }
 
 /**
@@ -128,7 +128,15 @@ function hitWithRays(world: PickableWorld, ray: WorldRay | null, screenRay?: Wor
   // projection it was drawn with. One ray is the older core's only question, and
   // the right answer to it while the two domains coincide.
   const updateDomains = c.engine.uiHitTest_updateDomains;
-  if (screenRay !== undefined && updateDomains) {
+  const clipped = !!c.engine.uiHitTest_updateClippedDomains
+    && (ray?.maxDistance !== undefined || screenRay?.maxDistance !== undefined);
+  if (clipped) {
+    const worldRay = ray ?? INACTIVE_RAY;
+    const screen = (screenRay === undefined ? ray : screenRay) ?? INACTIVE_RAY;
+    c.engine.uiHitTest_updateClippedDomains!(c.registry,
+      worldRay.origin.x, worldRay.origin.y, worldRay.origin.z, worldRay.dir.x, worldRay.dir.y, worldRay.dir.z, worldRay.maxDistance ?? -1,
+      screen.origin.x, screen.origin.y, screen.origin.z, screen.dir.x, screen.dir.y, screen.dir.z, screen.maxDistance ?? -1);
+  } else if (screenRay !== undefined && updateDomains) {
     const worldRay = ray ?? INACTIVE_RAY;
     const screen = screenRay ?? INACTIVE_RAY;
     c.engine.uiHitTest_updateDomains!(c.registry,
@@ -148,7 +156,7 @@ function hitWithRays(world: PickableWorld, ray: WorldRay | null, screenRay?: Wor
     : c.engine.uiHitTest_getHitEntity!();
   if (hit === NO_HIT) return null;
   // Older cores can still report a hit in an inactive domain. Check their answer when they expose domain membership.
-  if (screenRay !== undefined && (!ray || (!screenRay && !updateDomains)) && c.engine.ui_isScreenDomain
+  if (!clipped && screenRay !== undefined && (!ray || (!screenRay && !updateDomains)) && c.engine.ui_isScreenDomain
     && c.engine.ui_isScreenDomain(c.registry, hit) !== Boolean(screenRay)) return null;
   return hit;
 }

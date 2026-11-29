@@ -59,6 +59,7 @@ inline bool pointInOBB(
 struct PickRay {
     glm::vec3 origin{0.0f, 0.0f, 0.0f};
     glm::vec3 dir{0.0f, 0.0f, -1.0f};
+    f32 maxDistance = std::numeric_limits<f32>::infinity();
 };
 
 /**
@@ -69,7 +70,7 @@ struct PickRay {
 inline bool rayHitsPlaneZ(const PickRay& ray, f32 planeZ, f32& outX, f32& outY, f32& outT) {
     if (std::abs(ray.dir.z) <= 1e-9f) return false;
     const f32 t = (planeZ - ray.origin.z) / ray.dir.z;
-    if (t < 0.0f) return false;  // behind the viewer
+    if (t < 0.0f || t > ray.maxDistance) return false;
     outX = ray.origin.x + ray.dir.x * t;
     outY = ray.origin.y + ray.dir.y * t;
     outT = t;
@@ -101,7 +102,7 @@ inline bool rayHitsOBB(const PickRay& ray,
     // pulls in, and a slab test that stops compiling on one platform is worse
     // than two duller names.
     f32 enter = 0.0f;
-    f32 exit = std::numeric_limits<f32>::max();
+    f32 exit = ray.maxDistance;
     for (int axis = 0; axis < 3; ++axis) {
         if (std::abs(dir[axis]) <= 1e-9f) {
             // Parallel to this pair of slabs: it can only ever be inside them.
