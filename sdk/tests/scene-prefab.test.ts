@@ -285,6 +285,17 @@ describe('Prefab scene loading (PF1)', () => {
         expect(out.entities.map((e) => e.name)).toEqual(['Ground']);
     });
 
+    it('expands prefab members without exceeding the safe scene ID range', async () => {
+        const max = Number.MAX_SAFE_INTEGER;
+        const scene = { version: 4, name: 'Imported IDs', entities: [
+            { id: 1, name: 'Existing', parent: 2, children: [], components: [] },
+            { id: max, parent: null, prefab: REF, overrides: [], added: [], removed: [] },
+        ] } as unknown as SceneData;
+        const expanded = await expandScenePrefabs(scene, async () => turretPrefab());
+        expect(expanded.entities.map(e => e.id)).toEqual([1, max, 3, 4]);
+        expect(loadSceneData(new World(), expanded).size).toBe(4);
+    });
+
     it('rejects duplicate authored ids before missing prefab sources can hide them', async () => {
         const scene = {
             version: '1.0',

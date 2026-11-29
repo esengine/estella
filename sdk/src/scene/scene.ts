@@ -14,6 +14,7 @@ import { type Entity, INVALID_ENTITY } from '../types';
 import { upgradeEntityComponents } from './legacyComponents';
 import { isPrefabEntry, visitSceneEntryEntityReferences, type SceneEntry } from './sceneEntry';
 import { isSceneEntityId, requireSupportedSceneDocument, requireUnambiguousSceneHierarchy, sceneLoadError, SCENE_FORMAT_VERSION } from './sceneFormat';
+import { advanceSceneId, findAvailableSceneId } from './sceneIds';
 import { canDefer, createPrefabRootProjector, cutToRoot, deferredBindings, isDeferredInstance, rootOverrides, type DeferredRecord, VARIANT_KEY } from '../prefab/deferred';
 import { registeredPrefabEntityFields, type PrefabEntityFields } from '../prefab/entityRef';
 import { expandVirtualRequested, registerDeferredInstances } from './deferredInstances';
@@ -415,21 +416,24 @@ export function createScenePrefabIdAllocator(
     scene: SceneData,
     entityFieldsOf = registeredPrefabEntityFields,
 ): () => number {
-    let nextId = 0;
-    for (const entry of scene.entities) nextId = Math.max(nextId, entry.id);
-
     // An absent ID can name a persistent row or a missing target.
     const reserved = new Set<number>();
     const reserve = (id: unknown) => {
-        if (typeof id === 'number' && id > nextId && Number.isSafeInteger(id)) reserved.add(id);
+        if (typeof id === 'number' && id > 0 && Number.isSafeInteger(id)) reserved.add(id);
     };
+    let maxId = 0;
     for (const entry of scene.entities) {
+        maxId = Math.max(maxId, entry.id);
+        reserve(entry.id);
         reserve(entry.parent);
         visitSceneEntryEntityReferences(entry, entityFieldsOf, (_type, _field, ref) => reserve(ref));
     }
+    let nextId = advanceSceneId(maxId);
     return () => {
-        do { nextId++; } while (reserved.has(nextId));
-        return nextId;
+        const id = findAvailableSceneId(nextId, candidate => reserved.has(candidate));
+        reserved.add(id);
+        nextId = advanceSceneId(id);
+        return id;
     };
 }
 
