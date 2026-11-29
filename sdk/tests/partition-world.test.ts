@@ -659,6 +659,41 @@ describe('partitionWorld', () => {
         expect(result.errors).toEqual([expect.stringMatching(/MeshSkin\.joints\[1\].*prefab member "mesh".*entity 4/)]);
     });
 
+    it('checks a shared prefab projection against each instance cell without ignoring edited references', async () => {
+        const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', ...entity(1, 'Root', [500, 0, 0]), children: ['mesh'] },
+            { prefabEntityId: 'mesh', ...entity(2, 'Coat', null, {
+                components: [{ type: 'MeshSkin', data: { joints: ['root', 4, false, 55, 2] } }],
+            }), parent: 'root' },
+        ] }).data;
+        const instance = { prefab: 'rig', parent: null, added: [], removed: [] };
+        const document = scene(
+            entity(9, 'World', null, { components: [declaration] }),
+            { ...instance, id: 10, name: 'Far rig', overrides: [] },
+            { ...instance, id: 11, name: 'Near rig', overrides: [
+                { type: 'property', prefabEntityId: 'root', componentType: 'Transform', propertyName: 'position',
+                    value: { x: 1500, y: 0, z: 0 } },
+            ] },
+            { ...instance, id: 12, name: 'Edited rig', overrides: [
+                { type: 'property', prefabEntityId: 'mesh', componentType: 'MeshSkin', propertyName: 'joints', value: [0] },
+            ] },
+            entity(2, 'Persistent joint', null),
+            entity(4, 'Other cell', [1500, 0, 0]),
+        );
+        const result = cutWorld(document, 'main', {
+            entityFieldsOf: type => type === 'MeshSkin' ? ['joints'] : [],
+            resolvePrefab: await resolvePrefabRoots(document, async () => prefab),
+        })!;
+        expect(result.errors).toEqual([expect.stringMatching(/MeshSkin\.joints\[1\].*entity 10.*prefab member "mesh".*entity 4/)]);
+        expect(result.warnings).toEqual([
+            expect.stringMatching(/joints\[2\].*entity 10.*must contain/),
+            expect.stringMatching(/joints\[3\].*entity 10.*entity 55/),
+            expect.stringMatching(/joints\[2\].*entity 11.*must contain/),
+            expect.stringMatching(/joints\[3\].*entity 11.*entity 55/),
+        ]);
+        expect(result.manifest.persistentRefs).toEqual([2]);
+    });
+
     it('checks effective prefab references after overrides and removals using the project schema', async () => {
         const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
             { prefabEntityId: 'root', ...entity(1, 'Root', [500, 0, 0], { components: [
