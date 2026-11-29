@@ -267,11 +267,7 @@ class EditorAPIGenerator:
             if comp.name == 'Parent':
                 lines.append(f'        if (reg.has<{full}>(entity)) {{ esengine::ecs::setParent(reg, entity, INVALID_ENTITY); return true; }}')
             elif comp.name == 'Children':
-                lines.append(f'        if (reg.has<{full}>(entity)) {{')
-                lines.append(f'            const auto kids = reg.get<{full}>(entity).entities;')
-                lines.append(f'            for (auto child : kids) esengine::ecs::setParent(reg, child, INVALID_ENTITY);')
-                lines.append(f'            return true;')
-                lines.append(f'        }}')
+                lines.append('        return esengine::ecs::detachChildren(reg, entity);')
             else:
                 lines.append(f'        if (reg.has<{full}>(entity)) {{ reg.remove<{full}>(entity); return true; }}')
 

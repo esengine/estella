@@ -203,7 +203,8 @@ class EmbindGenerator:
             # A hierarchy component is never written field-wise — setParent owns
             # both halves — so only the read direction is generated for it.
             if comp.name in HIERARCHY_COMPONENTS:
-                lines.extend(self._gen_to_js(comp, full, js))
+                if comp.name == 'Parent':
+                    lines.extend(self._gen_to_js(comp, full, js))
                 continue
 
             # Assign onto an existing component rather than build a new one: a
@@ -352,12 +353,7 @@ class EmbindGenerator:
             '            }',
             '        }))',
             f'        .function("remove{name}", optional_override([](Registry& r, u32 e) {{',
-            '            auto entity = static_cast<Entity>(e);',
-            f'            if (!r.valid(entity) || !r.has<{full}>(entity)) return;',
-            f'            const auto kids = r.get<{full}>(entity).entities;',
-            '            for (auto child : kids) {',
-            '                esengine::ecs::setParent(r, child, INVALID_ENTITY);',
-            '            }',
+            '            esengine::ecs::detachChildren(r, static_cast<Entity>(e));',
             '        }))',
         ]
 
@@ -460,7 +456,10 @@ class EmbindGenerator:
 
             lines.append(f'        // {name}')
             lines.append(f'        .function("has{name}", optional_override([](Registry& r, u32 e) {{')
-            lines.append(f'            return r.has<{full}>(static_cast<Entity>(e));')
+            if name == 'Children':
+                lines.append('            return r.hasHierarchyChildren(static_cast<Entity>(e));')
+            else:
+                lines.append(f'            return r.has<{full}>(static_cast<Entity>(e));')
             lines.append('        }))')
 
             read_hook = READ_HOOKS.get(name)
@@ -468,8 +467,18 @@ class EmbindGenerator:
             if name in HIERARCHY_COMPONENTS:
                 lines.append(f'        .function("get{name}", optional_override([](Registry& r, u32 e) {{')
                 lines.append(f'            auto entity = static_cast<Entity>(e);')
-                lines.append(f'            if (!r.valid(entity) || !r.has<{full}>(entity)) return {js}{{}};')
-                lines.append(f'            return {to_js}(r.get<{full}>(entity));')
+                if name == 'Children':
+                    lines += [
+                        f'            {js} js;',
+                        '            if (!r.valid(entity)) return js;',
+                        '            const auto& relation = r.childOf();',
+                        '            js.entities.reserve(relation.count(entity));',
+                        '            relation.eachSource(entity, [&](Entity child) { js.entities.push_back(child.id()); });',
+                        '            return js;',
+                    ]
+                else:
+                    lines.append(f'            if (!r.valid(entity) || !r.has<{full}>(entity)) return {js}{{}};')
+                    lines.append(f'            return {to_js}(r.get<{full}>(entity));')
                 lines.append('        }))')
                 lines.extend(self._gen_hierarchy_writers(name, full, js))
                 lines.append('')

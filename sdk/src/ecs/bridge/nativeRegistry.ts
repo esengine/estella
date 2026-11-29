@@ -130,6 +130,10 @@ export function createNativeRegistry(
         }
     };
     reg.removeChildren = (parent: Entity): void => {
+        if (typeof reg.detachChildren === 'function') {
+            reg.detachChildren(parent);
+            return;
+        }
         const kids = (hostCall(scope, REGISTRY_BINDINGS.getChildren, [parent]) as Entity[] | undefined) ?? [];
         for (const child of kids) hostCall(scope, REGISTRY_BINDINGS.removeParent, [child]);
     };

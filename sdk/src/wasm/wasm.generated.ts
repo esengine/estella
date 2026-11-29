@@ -1224,6 +1224,8 @@ export interface Registry {
     setParentBefore?(child: Entity, parent: Entity, before: Entity): boolean;
     /** Reorders a child before its sibling, or last with a null sibling; true when moved. */
     moveChildBefore?(child: Entity, parent: Entity, before: Entity): boolean;
+    /** Detaches a parent’s direct children in one hierarchy edit. */
+    detachChildren?(parent: Entity): boolean;
     /** All generated builtin names, separated by |; absent on older cores. */
     getBuiltinComponentNames?(entity: Entity): string;
     /** Host-local component ID; -1 for an unknown name. */

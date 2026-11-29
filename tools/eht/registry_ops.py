@@ -94,4 +94,7 @@ REGISTRY_OPS: Tuple[RegistryOp, ...] = (
     RegistryOp('moveChildBefore', (_e('child'), _e('parent'), _e('before')), 'bool',
                'esengine::ecs::moveChildBefore(r, {0}, {1}, {2})',
                'Reorders a child before its sibling, or last with a null sibling; true when moved.', optional=True),
+    RegistryOp('detachChildren', (_e('parent'),), 'bool',
+               'esengine::ecs::detachChildren(r, {0})',
+               'Detaches a parent’s direct children in one hierarchy edit.', optional=True),
 )

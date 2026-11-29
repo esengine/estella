@@ -458,6 +458,41 @@ TEST_CASE("batched moves, splits and reused roots agree with a fresh walk of the
     }
 }
 
+TEST_CASE("bulk detach follows ChildOf and keeps detached subtrees intact") {
+    Registry r;
+    const auto parent = r.create(), other = r.create(), a = r.create(), pending = r.create(),
+               c = r.create(), foreign = r.create(), grandchild = r.create();
+    REQUIRE(setParent(r, a, parent));
+    REQUIRE(setParent(r, pending, parent));
+    REQUIRE(setParent(r, c, parent));
+    REQUIRE(setParent(r, foreign, other));
+    REQUIRE(setParent(r, grandchild, c));
+    REQUIRE(r.setEntityEnabled(parent, false));
+    REQUIRE_FALSE(r.isEntityActive(grandchild));
+    r.remove<TransformDirty>(c);
+    r.get<Children>(parent).entities = {foreign, a};
+    REQUIRE(r.reserveDestruction(pending));
+
+    REQUIRE(detachChildren(r, parent));
+    CHECK(r.childOf().sources(parent) == std::vector<Entity>{pending});
+    CHECK(r.get<Children>(parent).entities == std::vector<Entity>{pending});
+    CHECK(r.get<Parent>(foreign).entity == other);
+    CHECK(r.childOf().target(foreign) == other);
+    CHECK_FALSE(r.has<Parent>(a));
+    CHECK_FALSE(r.has<Parent>(c));
+    CHECK(r.has<TransformDirty>(c));
+    CHECK(r.childOf().target(grandchild) == c);
+    CHECK(r.isEntityActive(grandchild));
+
+    r.releaseDestruction(pending);
+    r.remove<Children>(parent);
+    REQUIRE(r.hasHierarchyChildren(parent));
+    REQUIRE(detachChildren(r, parent));
+    CHECK_FALSE(r.has<Parent>(pending));
+    CHECK_FALSE(r.hasHierarchyChildren(parent));
+    CHECK_FALSE(detachChildren(r, parent));
+}
+
 TEST_CASE("many newly rooted trees survive one cascade refresh") {
     Registry r;
     auto& rel = r.childOf();

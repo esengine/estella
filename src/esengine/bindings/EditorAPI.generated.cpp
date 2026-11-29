@@ -1176,11 +1176,7 @@ bool editor_removeComponent(Registry& reg, u32 e, const std::string& name) {
     } else if (name == "CharacterController3D") {
         if (reg.has<esengine::ecs::CharacterController3D>(entity)) { reg.remove<esengine::ecs::CharacterController3D>(entity); return true; }
     } else if (name == "Children") {
-        if (reg.has<esengine::ecs::Children>(entity)) {
-            const auto kids = reg.get<esengine::ecs::Children>(entity).entities;
-            for (auto child : kids) esengine::ecs::setParent(reg, child, INVALID_ENTITY);
-            return true;
-        }
+        return esengine::ecs::detachChildren(reg, entity);
     } else if (name == "CircleCollider2D") {
         if (reg.has<esengine::ecs::CircleCollider2D>(entity)) { reg.remove<esengine::ecs::CircleCollider2D>(entity); return true; }
     } else if (name == "ContentRect") {

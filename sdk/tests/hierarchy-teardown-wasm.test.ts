@@ -21,6 +21,25 @@ describe.skipIf(!HAS_WASM)('subtree teardown through real WASM', () => {
         return { world, registry, dispose };
     }
 
+    it('detaches direct children through the raw registry and retains grandchildren', () => {
+        const { world, registry, dispose } = realm();
+        try {
+            const root = world.spawn(), first = world.spawn(), second = world.spawn(), grandchild = world.spawn();
+            world.setParent(first, root);
+            world.setParent(second, root);
+            world.setParent(grandchild, second);
+            registry.removeChildren(root);
+            expect(registry.hasParent(first)).toBe(false);
+            expect(registry.hasParent(second)).toBe(false);
+            expect(registry.getParent(grandchild).entity).toBe(second);
+            const children = registry.getChildren(root).entities;
+            try {
+                expect(children.size()).toBe(0);
+            } finally { children.delete(); }
+            expect(registry.hasChildren(root)).toBe(true);
+        } finally { dispose(); }
+    });
+
     it('deletes a 10,000-level root and releases every entity scope in postorder', () => {
         const { world, dispose } = realm();
         const scopes = new EntityAssetScopes(), events: Entity[] = [], released = new Set<Entity>();

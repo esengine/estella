@@ -54,15 +54,17 @@ esjs::Val js_removeParent(const esjs::Args& a) {
     return esjs::undefined();
 }
 esjs::Val js_hasChildren(const esjs::Args& a) {
-    return esjs::boolean(host().registry->has<ecs::Children>(esn_entity(a[0])));
+    return esjs::boolean(host().registry->hasHierarchyChildren(esn_entity(a[0])));
 }
 esjs::Val js_getChildren(const esjs::Args& a) {
     esjs::Val arr = esjs::array();
-    if (auto* c = host().registry->tryGet<ecs::Children>(esn_entity(a[0]))) {
+    const auto& registry = *host().registry;
+    const auto parent = esn_entity(a[0]);
+    if (registry.valid(parent)) {
         uint32_t i = 0;
-        for (Entity child : c->entities) {
+        registry.childOf().eachSource(parent, [&](Entity child) {
             esjs::setAt(arr, i++, esjs::uint32(child.id()));
-        }
+        });
     }
     return arr;
 }

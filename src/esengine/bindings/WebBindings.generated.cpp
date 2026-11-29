@@ -547,13 +547,6 @@ struct ChildrenJS {
     std::vector<u32> entities;
 };
 
-ChildrenJS childrenToJS(const esengine::ecs::Children& c) {
-    ChildrenJS js;
-    js.entities.reserve(c.entities.size());
-    for (auto e : c.entities) js.entities.push_back(static_cast<u32>(e));
-    return js;
-}
-
 struct ConvexCollider3DJS {
     u32 mesh;
     f32 friction;
@@ -2865,6 +2858,7 @@ EMSCRIPTEN_BINDINGS(esengine_registry) {
         .function("setParent", optional_override([](Registry& r, u32 child, u32 parent) { return esengine::ecs::setParent(r, static_cast<Entity>(child), static_cast<Entity>(parent)); }))
         .function("setParentBefore", optional_override([](Registry& r, u32 child, u32 parent, u32 before) { return esengine::ecs::setParent(r, static_cast<Entity>(child), static_cast<Entity>(parent), static_cast<Entity>(before)); }))
         .function("moveChildBefore", optional_override([](Registry& r, u32 child, u32 parent, u32 before) { return esengine::ecs::moveChildBefore(r, static_cast<Entity>(child), static_cast<Entity>(parent), static_cast<Entity>(before)); }))
+        .function("detachChildren", optional_override([](Registry& r, u32 parent) { return esengine::ecs::detachChildren(r, static_cast<Entity>(parent)); }))
 
         .function("getBuiltinComponentNames", optional_override([](Registry& r, u32 e) {
             const auto entity = static_cast<Entity>(e);
@@ -3190,12 +3184,16 @@ EMSCRIPTEN_BINDINGS(esengine_registry) {
 
         // Children
         .function("hasChildren", optional_override([](Registry& r, u32 e) {
-            return r.has<esengine::ecs::Children>(static_cast<Entity>(e));
+            return r.hasHierarchyChildren(static_cast<Entity>(e));
         }))
         .function("getChildren", optional_override([](Registry& r, u32 e) {
             auto entity = static_cast<Entity>(e);
-            if (!r.valid(entity) || !r.has<esengine::ecs::Children>(entity)) return ChildrenJS{};
-            return childrenToJS(r.get<esengine::ecs::Children>(entity));
+            ChildrenJS js;
+            if (!r.valid(entity)) return js;
+            const auto& relation = r.childOf();
+            js.entities.reserve(relation.count(entity));
+            relation.eachSource(entity, [&](Entity child) { js.entities.push_back(child.id()); });
+            return js;
         }))
         .function("addChildren", optional_override([](Registry& r, u32 e, const ChildrenJS& js) {
             auto entity = static_cast<Entity>(e);
@@ -3205,12 +3203,7 @@ EMSCRIPTEN_BINDINGS(esengine_registry) {
             }
         }))
         .function("removeChildren", optional_override([](Registry& r, u32 e) {
-            auto entity = static_cast<Entity>(e);
-            if (!r.valid(entity) || !r.has<esengine::ecs::Children>(entity)) return;
-            const auto kids = r.get<esengine::ecs::Children>(entity).entities;
-            for (auto child : kids) {
-                esengine::ecs::setParent(r, child, INVALID_ENTITY);
-            }
+            esengine::ecs::detachChildren(r, static_cast<Entity>(e));
         }))
 
         // CircleCollider2D

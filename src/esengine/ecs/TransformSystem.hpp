@@ -451,6 +451,14 @@ inline void syncHierarchyComponents(Registry& registry, Entity entity, Entity ol
     if (newParent != oldParent) registry.syncChildren(newParent);
 }
 
+inline void invalidateReparentedSubtree(Registry& registry, Entity child) {
+    if (!registry.has<TransformDirty>(child)) {
+        registry.emplace<TransformDirty>(child);
+    }
+    invalidateTransformComposition();
+    registry.invalidateActivityHierarchy(child);
+}
+
 inline bool setParent(Registry& registry, Entity child, Entity newParent, Entity before = INVALID_ENTITY) {
     // SDK/scene documents use 0 for no entity; C++ uses UINT32_MAX. Index 0
     // is never allocated, so both null representations mean detachment.
@@ -483,11 +491,25 @@ inline bool setParent(Registry& registry, Entity child, Entity newParent, Entity
         }
     }
 
-    if (!registry.has<TransformDirty>(child)) {
-        registry.emplace<TransformDirty>(child);
+    invalidateReparentedSubtree(registry, child);
+    return true;
+}
+
+/** Detach a parent's direct children, preserving their own subtrees. */
+inline bool detachChildren(Registry& registry, Entity parent) {
+    if (!registry.hasHierarchyChildren(parent)) return false;
+    auto& relation = registry.childOf();
+    relation.discardPackedSources(parent);
+    for (auto child = relation.first(parent); child.isValid();) {
+        const auto next = relation.next(child);
+        if (!registry.destructionPending(child)) {
+            relation.unlink(child);
+            registry.remove<Parent>(child);
+            invalidateReparentedSubtree(registry, child);
+        }
+        child = next;
     }
-    invalidateTransformComposition();
-    registry.invalidateActivityHierarchy(child);
+    registry.syncChildren(parent);
     return true;
 }
 

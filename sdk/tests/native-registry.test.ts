@@ -56,6 +56,21 @@ describe('createNativeRegistry', () => {
         expect(createNativeRegistry({}).setParentBefore).toBeUndefined();
     });
 
+    it('detaches children in one native call and supports older hosts', () => {
+        const detachChildren = vi.fn(() => true);
+        const getChildren = vi.fn(() => [2, 3]);
+        const removeParent = vi.fn();
+        const host = { es_getChildren: getChildren, es_removeParent: removeParent };
+        createNativeRegistry({ ...host, es_registry_detachChildren: detachChildren }).removeChildren(1 as never);
+        expect(detachChildren).toHaveBeenCalledWith(1);
+        expect(getChildren).not.toHaveBeenCalled();
+        expect(removeParent).not.toHaveBeenCalled();
+
+        createNativeRegistry(host).removeChildren(1 as never);
+        expect(getChildren).toHaveBeenCalledWith(1);
+        expect(removeParent.mock.calls).toEqual([[2], [3]]);
+    });
+
     it('uses optional bulk membership on hosts that provide it', () => {
         const calls: number[] = [];
         const reg = createNativeRegistry({ es_getBuiltinComponentNames: (entity: number) => {

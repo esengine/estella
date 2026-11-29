@@ -84,6 +84,14 @@ public:
         return scratch_;
     }
 
+    /** Invalidate the packed order before a batch of edits to this target. */
+    void discardPackedSources(Entity target) {
+        if (scratch_owner_ == target) {
+            scratch_owner_ = INVALID_ENTITY;
+            scratch_.clear();
+        }
+    }
+
     /** @brief Whether @p ancestor is @p entity's target, or its target's, and so on up. Bounded: no cycle can form here. */
     bool isDescendantOf(Entity entity, Entity ancestor) const {
         if (!hasSources(ancestor)) return false;
@@ -184,10 +192,7 @@ public:
      *          (destroyWithChildren) destroys them first.
      */
     void onDestroy(Entity entity) {
-        if (scratch_owner_ == entity) {
-            scratch_owner_ = INVALID_ENTITY;
-            scratch_.clear();
-        }
+        discardPackedSources(entity);
         const u32 i = entity.index();
         if (i >= target_.size()) return;
         if (target_[i] != NONE || first_[i] != NONE) markTree(entity);

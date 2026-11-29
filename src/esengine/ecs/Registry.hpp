@@ -542,6 +542,10 @@ public:
     const ExclusiveRelation& childOf() const { return child_of_; }
     ExclusiveRelation& childOf() { return child_of_; }
 
+    bool hasHierarchyChildren(Entity owner) const {
+        return valid(owner) && (child_of_.hasSources(owner) || has<Children>(owner));
+    }
+
     /** Keep the Children component in the exact order of the authoritative relation. */
     void syncChildren(Entity owner) {
         if (!valid(owner)) return;
