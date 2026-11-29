@@ -95,6 +95,37 @@ describe.skipIf(!HAS_WASM)('drag cancellation on real WASM', () => {
             expect(world.get(entity, DragState).currentWorldPos.x).toBeCloseTo(0.96);
         } finally { uiInteractionPlugin.cleanup(app); }
     });
+    it('starts at the original press when the pointer moves over another draggable before the frame', async () => {
+        Object.assign(app.getResource(UICameraInfo), { screenW: 100, screenH: 100,
+            viewProjection: new Float32Array([0.02,0,0,0, 0,0.02,0,0, 0,0,-0.001,0, 0,0,0,1]) });
+        const world = app.world;
+        const neighbor = world.spawn();
+        world.update(entity, Transform, transform => { transform.position.x = -15; });
+        world.insert(neighbor, Transform, { position: { x: 15, y: 0, z: 0 } });
+        world.insert(neighbor, Draggable);
+        for (const target of [entity, neighbor]) {
+            world.insert(target, Sprite, { size: { x: 10, y: 10 } });
+            world.insert(target, Interactable);
+        }
+        world.ensureTransformsComposed();
+        uiInteractionPlugin.build(app);
+        flushPendingRegistrations(app);
+        const callbacks = inputEventCallbacks(input);
+        try {
+            callbacks.onPointerDown?.(0, 35, 50);
+            callbacks.onPointerMove?.(65, 50);
+            await app.tick(1 / 60);
+
+            expect(world.has(entity, DragState)).toBe(true);
+            const drag = world.get(entity, DragState);
+            expect(drag.isDragging).toBe(true);
+            expect(drag.pointerStartWorld.x).toBeCloseTo(-15);
+            expect(drag.totalDeltaWorld.x).toBeCloseTo(30);
+            expect(world.get(entity, Transform).position.x).toBeCloseTo(15);
+            expect(world.has(neighbor, DragState)).toBe(false);
+        } finally { uiInteractionPlugin.cleanup(app); }
+    });
+
     it('follows world-pointer movement through a sheared parent hierarchy', async () => {
         const grand = app.world.spawn(),parent = app.world.spawn();
         app.world.insert(grand, Transform, { scale: { x: 2, y: 1, z: 1 } });

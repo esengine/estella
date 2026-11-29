@@ -128,7 +128,7 @@ export class DragPlugin implements Plugin {
 
         let pendingEntity: Entity | null = null;
         let pendingStartWorld = { x: 0, y: 0 };
-        let pendingStartPixel: ControlPointer | undefined;
+        let pendingStartPixel: ControlPointer['pressPosition'];
         let dragDepth = 0;
         let activeEntity: Entity | null = null;
         let lastCancellationVersion = primaryPointerCancellationVersion(app.getResource(Input));
@@ -168,40 +168,39 @@ export class DragPlugin implements Plugin {
                 const pointerFor = (entity: Entity) => uiPointerAtDepth(world, entity, camera, overlay, dragDepth, primary);
 
                 if (input.isMouseButtonPressed(0) && input.isMouseButtonDown(0)) {
-                    const draggableEntities = world.getEntitiesWithComponents([Draggable, UIInteraction]);
-                    let bestEntity: Entity | null = null;
-                    let bestLayer = -Infinity;
-                    let bestDepth = -1;
-
-                    for (const entity of draggableEntities) {
-                        const interaction = world.get(entity, UIInteraction) as UIInteractionData;
-                        if (interaction.hovered && eligible(entity)) {
-                            let layer = 0;
-                            if (world.has(entity, Sprite)) {
-                                layer = (world.get(entity, Sprite) as SpriteData).layer;
-                            }
+                    let target = primary?.pressedEntity ?? null;
+                    if (primary) {
+                        if (target !== null && !eligible(target)) target = null;
+                    } else {
+                        let bestLayer = -Infinity;
+                        let bestDepth = -1;
+                        for (const entity of world.getEntitiesWithComponents([Draggable, UIInteraction])) {
+                            const interaction = world.get(entity, UIInteraction) as UIInteractionData;
+                            if (!interaction.hovered || !eligible(entity)) continue;
+                            const layer = world.has(entity, Sprite) ? (world.get(entity, Sprite) as SpriteData).layer : 0;
                             const depth = getEntityDepth(world, entity);
                             if (layer > bestLayer || (layer === bestLayer && depth >= bestDepth)) {
                                 bestLayer = layer;
                                 bestDepth = depth;
-                                bestEntity = entity;
+                                target = entity;
                             }
                         }
                     }
 
-                    if (bestEntity !== null) {
-                        const wt = world.get(bestEntity, Transform) as TransformData;
+                    if (target !== null) {
+                        const wt = world.get(target, Transform) as TransformData;
                         dragDepth = wt.worldPosition.z;
-                        const pointer = pointerFor(bestEntity);
+                        const press = primary?.pressPosition ?? primary;
+                        const pointer = uiPointerAtDepth(world, target, camera, overlay, dragDepth, press);
                         if (!pointer) { stopCapture(); return; }
-                        pendingEntity = bestEntity;
-                        pendingStartPixel = primary;
+                        pendingEntity = target;
+                        pendingStartPixel = press;
                         pendingStartWorld = { x: pointer.x, y: pointer.y };
 
-                        if (!world.has(bestEntity, DragState)) {
-                            world.insert(bestEntity, DragState);
+                        if (!world.has(target, DragState)) {
+                            world.insert(target, DragState);
                         }
-                        world.update(bestEntity, DragState, (d) => {
+                        world.update(target, DragState, (d) => {
                             d.startWorldPos = { x: wt.worldPosition.x, y: wt.worldPosition.y };
                             d.currentWorldPos = { x: wt.worldPosition.x, y: wt.worldPosition.y };
                             d.pointerStartWorld = { x: pointer.x, y: pointer.y };
