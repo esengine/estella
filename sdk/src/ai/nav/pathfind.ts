@@ -62,11 +62,25 @@ export function findPath(
     const clearance = Math.max(0, opts.clearance ?? 0);
 
     const s = resolveEndpoint(grid, start, snapRadius, clearance);
-    let g = resolveEndpoint(grid, goal, snapRadius, clearance);
+    const g = resolveEndpoint(grid, goal, snapRadius, clearance);
     if (!s || !g) return null;
-    const requestedGoal = g;
-    g = cachedGridGoal(grid, s, g, clearance, (x, y) => heuristic(x, y, requestedGoal.x, requestedGoal.y, diagonal)) ?? g;
 
+    const distance = (x: number, y: number) => heuristic(x, y, g.x, g.y, diagonal);
+    const cachedGoal = cachedGridGoal(grid, s, g, clearance, distance);
+    if (cachedGoal) return pathBetweenCells(grid, s, cachedGoal, clearance, diagonal);
+
+    const path = pathBetweenCells(grid, s, g, clearance, diagonal);
+    const end = path[path.length - 1]!;
+    if (end.x === g.x && end.y === g.y) return path;
+
+    // Once disconnection is known, use the same endpoint and search target on
+    // the first request as on later requests, even when paths have equal scores.
+    rememberGridComponents(grid, clearance);
+    const fallback = cachedGridGoal(grid, s, g, clearance, distance);
+    return fallback ? pathBetweenCells(grid, s, fallback, clearance, diagonal) : path;
+}
+
+function pathBetweenCells(grid: NavGrid, s: Cell, g: Cell, clearance: number, diagonal: boolean): Cell[] {
     if (s.x === g.x && s.y === g.y) return [{ x: s.x, y: s.y }];
 
     const state = leaseGridSearch(grid);
@@ -134,7 +148,6 @@ function searchGridPath(
         }
     }
 
-    rememberGridComponents(grid, clearance);
     return reconstruct(cameFrom, nearestIdx, width);
 }
 

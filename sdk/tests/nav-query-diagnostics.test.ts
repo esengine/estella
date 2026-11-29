@@ -64,6 +64,21 @@ describe('route diagnostics', () => {
 });
 
 describe('cached disconnected grid searches', () => {
+    it.each([
+        ['changes the nearest endpoint on a tie', [1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1]],
+        ['takes a different route to the same endpoint', [1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]],
+    ])('keeps cold and warm routes identical when the search otherwise %s', (_, walkable) => {
+        const grid = new NavGrid({ width: 4, height: 4, cellSize: 1, walkable });
+        const start = { x: 0, y: 0 }, goal = { x: 3, y: 3 };
+        const first = findPath(grid, start, goal);
+        expect(first?.[0]).toEqual(start);
+        expect(first?.at(-1)).not.toEqual(goal);
+        expect(findPath(grid, start, goal)).toEqual(first);
+        const warm = new NavGrid({ width: 4, height: 4, cellSize: 1, walkable });
+        findPath(warm, { x: 1, y: 1 }, goal);
+        expect(findPath(warm, start, goal)).toEqual(first);
+    });
+
     it('retains the first search nearest-endpoint distance across deterministic maps', () => {
         let seed = 17;
         const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 0x100000000);
