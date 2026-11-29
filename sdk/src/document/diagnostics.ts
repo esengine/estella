@@ -16,6 +16,7 @@
  */
 import { getComponent } from '../ecs/component';
 import { entityRefPath } from '../ecs/entityRefField';
+import { canonicalComponentType } from '../scene/legacyComponents';
 import { duplicateDocumentIdMessage, quoteDocumentId as quote } from './topology';
 export { checkParentCycle } from './topology';
 
@@ -153,20 +154,36 @@ export function checkDocumentTopology(
  * A warning, not an error: a reference to something the author deleted leaves a
  * document that still loads, with one field reading empty.
  */
-export function checkEntityRefs(
-    nodes: readonly DocumentNode[],
-    byId: ReadonlyMap<DocumentEntityId, DocumentNode>,
+export function createEntityRefChecker(
+    byId: Pick<ReadonlyMap<DocumentEntityId, DocumentNode>, 'has'>,
     push: DiagnosticSink,
     isEmptyOrExternalRef: (value: DocumentEntityId) => boolean,
     isInvalidListSlot?: (value: unknown) => boolean,
-): void {
+) {
+    return (id: DocumentEntityId, type: string, field: string, ref: unknown, index?: number, member?: string): void => {
+        const invalidSlot = index !== undefined && isInvalidListSlot?.(ref);
+        if (!invalidSlot && ((typeof ref !== 'string' && typeof ref !== 'number') || byId.has(ref) || isEmptyOrExternalRef(ref))) return;
+        const path = entityRefPath(type, field, index);
+        const owner = `entity ${quote(id)}` + (typeof member === 'string' ? ` member ${quote(member)}` : '');
+        if (invalidSlot) {
+            push('invalid-entity-ref', 'warning',
+                `${owner} field "${path}" must contain an entity ID or an empty reference`, id, path);
+        } else {
+            push('dangling-entity-ref', 'warning',
+                `${owner} field "${path}" references ${quote(ref as DocumentEntityId)}, which is not in the document`, id, path);
+        }
+    };
+}
+
+/** Walk the declared entity fields in ordinary component records. */
+export function checkEntityRefs(nodes: readonly DocumentNode[], check: ReturnType<typeof createEntityRefChecker>): void {
     // All rows in one validation use the same component registry.
     const fieldsByType = new Map<string, readonly string[]>();
     for (const node of nodes) {
         for (const c of node.components) {
             let fields = fieldsByType.get(c.type);
             if (!fields) {
-                fields = getComponent(c.type)?.entityFields ?? [];
+                fields = getComponent(canonicalComponentType(c.type))?.entityFields ?? [];
                 fieldsByType.set(c.type, fields);
             }
             if (fields.length === 0) continue;
@@ -174,22 +191,7 @@ export function checkEntityRefs(
                 const value = c.data[field];
                 const refs = Array.isArray(value) ? value : undefined;
                 const count = refs?.length ?? 1;
-                for (let i = 0; i < count; i++) {
-                    const ref = refs ? refs[i] : value;
-                    if (refs && isInvalidListSlot?.(ref)) {
-                        const path = entityRefPath(c.type, field, i);
-                        push('invalid-entity-ref', 'warning',
-                            `entity ${quote(node.id)} field "${path}" must contain an entity ID or an empty reference`,
-                            node.id, path);
-                        continue;
-                    }
-                    if (typeof ref !== 'string' && typeof ref !== 'number') continue;
-                    if (byId.has(ref) || isEmptyOrExternalRef(ref)) continue;
-                    const path = entityRefPath(c.type, field, refs ? i : undefined);
-                    push('dangling-entity-ref', 'warning',
-                        `entity ${quote(node.id)} field "${path}" references ${quote(ref)}, which is not in the document`,
-                        node.id, path);
-                }
+                for (let i = 0; i < count; i++) check(node.id, c.type, field, refs ? refs[i] : value, refs ? i : undefined);
             }
         }
     }

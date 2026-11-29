@@ -14,6 +14,7 @@ import {
     checkDocumentTopology,
     checkParentCycle,
     checkEntityRefs,
+    createEntityRefChecker,
     type DiagnosticSink,
     type DocumentDiagnostic,
     type DocumentDiagnosticSeverity,
@@ -337,8 +338,8 @@ export function validatePrefab(
     const resolveOverride = createOverrideLookup(prefab, ownIndex, options?.loadPrefab);
     // Pass 6: component refs use the same composed addresses as overrides.
     // An unresolved dependency makes its members unverifiable.
-    checkEntityRefs(nodes, nodeById, push, (v) => typeof v !== 'string'
-        || ((prefab.basePrefab !== undefined || v.includes(PREFAB_ADDRESS_SEP)) && resolveOverride(prefab, v) !== null));
+    checkEntityRefs(nodes, createEntityRefChecker(nodeById, push, (v) => typeof v !== 'string'
+        || ((prefab.basePrefab !== undefined || v.includes(PREFAB_ADDRESS_SEP)) && resolveOverride(prefab, v) !== null)));
 
     // Pass 7: override shape + staleness (variant / instance / nested sites).
     const checkOverrides = (

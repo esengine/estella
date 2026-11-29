@@ -16,18 +16,21 @@ import {
     checkDocumentTopology,
     checkParentCycle,
     checkEntityRefs,
+    createEntityRefChecker,
     implicitDocumentChildren,
     type DiagnosticSink,
     type DocumentDiagnostic,
     type DocumentNode,
 } from '../document/diagnostics';
+import { getComponent } from '../ecs/component';
+import type { PrefabInstanceEntry } from '../prefab/sceneInstance';
 import { INVALID_ENTITY } from '../types';
 import type { SceneData, SceneEntityData } from './scene';
-import { isPrefabEntry } from './sceneEntry';
+import { isPrefabEntry, visitSceneEntryEntityReferences } from './sceneEntry';
 import { isSceneEntityId, sceneDocumentShapeIssue } from './sceneFormat';
 
 /** Ordinary rows already match the shared view. Supply defaults for older and compact rows. */
-function sceneNodes(entities: readonly SceneEntityData[]): readonly DocumentNode[] {
+function sceneNodes(entities: readonly SceneEntityData[], instances: PrefabInstanceEntry[]): readonly DocumentNode[] {
     let memberAttachments: Map<number, number[]> | undefined;
     let normalized: DocumentNode[] | undefined;
     for (let i = 0; i < entities.length; i++) {
@@ -39,6 +42,7 @@ function sceneNodes(entities: readonly SceneEntityData[]): readonly DocumentNode
             else memberAttachments.set(row.parent, [row.id]);
         }
         const compact = isPrefabEntry(row);
+        if (compact) instances.push(row);
         if (!compact && row.parent !== undefined && row.children != null) continue;
         normalized ??= entities.slice();
         normalized[i] = {
@@ -84,14 +88,23 @@ export function validateScene(scene: SceneData, externalRefs?: Pick<ReadonlySet<
         return diags;
     }
 
-    const nodes = sceneNodes(scene.entities);
+    const instances: PrefabInstanceEntry[] = [];
+    const nodes = sceneNodes(scene.entities, instances);
     const byId = checkDocumentIds(nodes, push);
     checkDocumentTopology(nodes, byId, push);
     checkParentCycle(byId, push);
     // Match the loader's empty handles and allow a streamed scene to address entities outside its own rows.
-    checkEntityRefs(nodes, byId, push,
+    const checkRef = createEntityRefChecker(byId, push,
         v => typeof v !== 'number' || v === INVALID_ENTITY || v < 0 || !!externalRefs?.has(v),
         v => v != null && !isSceneEntityId(v));
+    checkEntityRefs(nodes, checkRef);
+    const fieldsOf = (type: string) => getComponent(type)?.entityFields ?? [];
+    for (const entry of instances) {
+        visitSceneEntryEntityReferences(entry, fieldsOf, (type, field, value, index, member) => {
+            // Prefab-local string addresses need the asset to resolve them. Numbers name scene entities.
+            if (typeof value !== 'string') checkRef(entry.id, type, field, value, index, member);
+        });
+    }
 
     return diags;
 }

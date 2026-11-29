@@ -15,7 +15,8 @@ import { expandScenePrefabs, migrateSceneData, SCENE_FORMAT_VERSION, type SceneD
 import { migratePrefabData } from '../src/prefab/migrate';
 import type { PrefabInstanceEntry } from '../src/prefab/sceneInstance';
 import type { PrefabData } from '../src/prefab/types';
-import { validateOverrides } from '../src/prefab/validate';
+import { validateOverrides, validatePrefab } from '../src/prefab/validate';
+import { validateScene } from '../src/scene/validateScene';
 import { needsComponentUpgrade, RENAMED_COMPONENT_TYPES } from '../src/scene/legacyComponents';
 import '../src/physics/PhysicsComponents';
 
@@ -29,6 +30,20 @@ const sceneWith = (components: { type: string; data: Record<string, unknown> }[]
 const componentsOf = (scene: SceneData) => scene.entities[0]!.components;
 
 describe('a component renamed by an engine upgrade', () => {
+    it('reports a broken joint reference under its authored name in scenes and prefabs', () => {
+        const type = 'RevoluteJoint';
+        const scene = sceneWith([{ type, data: { connectedEntity: 9 } }]);
+        const prefab: PrefabData = { version: '2', name: 'Mechanism', rootEntityId: 'root', entities: [{
+            prefabEntityId: 'root', name: 'Root', parent: null, children: [], visible: true,
+            components: [{ type, data: { connectedEntity: 'missing-body' } }],
+        }] };
+        for (const result of [validateScene(scene), validatePrefab(prefab)]) {
+            expect(result).toEqual([expect.objectContaining({ code: 'dangling-entity-ref', field: `${type}.connectedEntity` })]);
+        }
+        expect(scene.entities[0].components[0].type).toBe(type);
+        expect(prefab.entities[0].components[0].type).toBe(type);
+    });
+
     it('arrives under its new name with its data intact', () => {
         const { data, migrated } = migrateSceneData(sceneWith([
             { type: 'Light2D', data: { type: 2, intensity: 0.7 } },

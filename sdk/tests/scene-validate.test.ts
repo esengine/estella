@@ -10,6 +10,7 @@ import { validateScene, SCENE_FORMAT_VERSION, loadSceneData, resetWorldTo } from
 import { World } from '../src/ecs/world';
 import { defineComponent, ensureBuiltinComponentsRegistered } from '../src/ecs/component';
 import { log } from '../src/util/logger';
+import type { PrefabInstanceEntry } from '../src/prefab/sceneInstance';
 
 function clean(): SceneData {
     return {
@@ -25,6 +26,23 @@ function clean(): SceneData {
 const codes = (d: DocumentDiagnostic[]): string[] => d.map((x) => x.code);
 
 describe('validateScene', () => {
+    it('checks scene addresses in compact prefab overrides and added members', () => {
+        defineComponent('CompactSceneRoutes', { targets: [] as number[], destination: 0 }, { entityFields: ['targets', 'destination'] });
+        const scene = clean();
+        const entry: PrefabInstanceEntry = { id: 3, prefab: 'mechanism.esprefab', parent: null, removed: [], overrides: [
+            { type: 'property', prefabEntityId: 'root', componentType: 'CompactSceneRoutes', propertyName: 'targets', value: [2, 'bolt', 88, 100, 0] },
+            { type: 'component_replaced', prefabEntityId: 'arm', componentData: { type: 'CompactSceneRoutes', data: { destination: 89 } } },
+        ], added: [{ prefabEntityId: 'new-arm', name: 'New arm', parentId: 'root', visible: true,
+            components: [{ type: 'CompactSceneRoutes', data: { targets: [90] } }] }],
+        };
+        scene.entities.push(entry as unknown as SceneData['entities'][number]);
+        expect(validateScene(scene, new Set([100]))).toEqual([
+            expect.objectContaining({ code: 'dangling-entity-ref', entityId: 3, field: 'CompactSceneRoutes.targets[2]', message: expect.stringContaining('member "root"') }),
+            expect.objectContaining({ code: 'dangling-entity-ref', entityId: 3, field: 'CompactSceneRoutes.destination', message: expect.stringContaining('member "arm"') }),
+            expect.objectContaining({ code: 'dangling-entity-ref', entityId: 3, field: 'CompactSceneRoutes.targets[0]', message: expect.stringContaining('member "new-arm"') }),
+        ]);
+    });
+
     it.each([
         [null, 'malformed-entity', /entities\[0\]/],
         [{ id: 1, components: [null] }, 'malformed-component', /components\[0\]/],
