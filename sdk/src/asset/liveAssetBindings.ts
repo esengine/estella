@@ -102,9 +102,10 @@ function* matchingBindings(
         if (!component.assetFields.length) continue;
         const fields = component.assetFields.filter(f => accepts(f.type));
         if (fields.length === 0) continue;
+        const read = world.resolveComponentRead(component);
         for (const entity of world.getStoredComponentEntities(component)) {
             if (world.isDestructionPending(entity)) continue;
-            const data = world.get(entity, component) as Record<string, number | string>;
+            const data = read(entity) as Record<string, number | string>;
             for (const { type, field, measuresTextureDensity } of fields) {
                 const bound = data[field];
                 if (matches(type, bound)) {

@@ -35,6 +35,8 @@ import { UIVisual } from '../src/ui/core/ui-visual';
 import { componentsBindingAssetTypes, liveAssetBindings, visitEntityAssetBindings } from '../src/asset/liveAssetBindings';
 import { migrateLiveBindings } from '../src/asset/liveAssetRebind';
 import { EntityAssetScopes } from '../src/asset/entityAssetScopes';
+import type { CppRegistry } from '../src/wasm';
+import { loadWasmModule } from './helpers/loadWasm';
 
 /** The pool, modelled: every decode mints a handle, invalidate severs revival. */
 function createPoolFake() {
@@ -253,6 +255,27 @@ describe('the hot-update rebinder reaches every declared texture field', () => {
         expect([...liveAssetBindings(world, 'texture', 7)]).toEqual([]);
         world.insert(e, Widget, { icon: 7 });
         expect([...liveAssetBindings(world, 'texture', 7)]).toHaveLength(1);
+    });
+
+    it('keeps nested scans independent and reads current WebAssembly component fields', async () => {
+        const core = await loadWasmModule();
+        const registry = new core.Registry();
+        const world = new World();
+        world.connectCpp(registry as unknown as CppRegistry, core);
+        try {
+            const first = world.spawn(), second = world.spawn();
+            world.insert(first, MeshRenderer, { texture: 7, normalMap: 7 });
+            world.insert(second, MeshRenderer, { texture: 99, normalMap: 99 });
+            const scan = liveAssetBindings(world, 'texture', 7);
+            expect(scan.next().value).toMatchObject({ entity: first, field: 'texture', value: 7 });
+            expect([...liveAssetBindings(world, 'texture', 99)]).toHaveLength(2);
+            // One scan can be paused while a separate scan borrows its own row.
+            expect(scan.next().value).toMatchObject({ entity: first, field: 'normalMap', value: 7 });
+            world.set(second, MeshRenderer, { ...world.get(second, MeshRenderer), normalMap: 7 });
+            expect(scan.next().value).toMatchObject({ entity: second, field: 'normalMap', value: 7 });
+            expect(scan.next().done).toBe(true);
+            expect(world.get(first, MeshRenderer)).toMatchObject({ texture: 7, normalMap: 7 });
+        } finally { world.disconnectCpp(); registry.delete(); }
     });
 
     it('does not hand a dying entity a new owner during despawn callbacks', () => {

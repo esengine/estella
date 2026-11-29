@@ -5,7 +5,7 @@
  * @brief   ECS World with C++ Registry integration
  */
 
-import { WasmModuleAborted } from '../wasm/moduleHealth';
+import { throwIfModuleAborted, WasmModuleAborted } from '../wasm/moduleHealth';
 import { type Entity, entityGeneration, entityIndex, makeEntity, INVALID_ENTITY } from '../types';
 import { type AnyComponentDef, type ComponentDef, type ComponentData, type BuiltinComponentDef, isBuiltinComponent, builtinComponentRegistry, extraBuiltinComponentRegistry, getUserComponentNamesById, getComponent, Disabled, Name, Parent, Children, Transform, type ParentData, type ChildrenData } from './component';
 import type { CppRegistry, ESEngineModule } from '../wasm';
@@ -1416,6 +1416,26 @@ export class World {
             return this.builtin_.get(entity, component) as ComponentData<C>;
         }
         return this.scripts_.get(entity, component as ComponentDef<any>) as ComponentData<C>;
+    }
+
+    /** @internal Borrow a component row for a synchronous scan. The next read can overwrite it. */
+    resolveComponentRead(component: AnyComponentDef): (entity: Entity) => unknown {
+        const ordinary = (entity: Entity) => this.get(entity, component);
+        if (this.get !== worldGet || this.speculation_ || !isBuiltinComponent(component)) return ordinary;
+        const module = this.builtin_.getWasmModule();
+        const read = module && this.builtin_.resolvePtrGetter(component._cppName);
+        if (!read) return ordinary;
+        const operation = `get${component._cppName}`;
+        return entity => {
+            throwIfModuleAborted(module, operation);
+            let row: unknown;
+            try { row = read(entity); }
+            catch (error) {
+                handleWasmError(error, `getBuiltin(${component._name}, entity=${entity})`);
+                return component._default;
+            }
+            return row ?? ordinary(entity);
+        };
     }
 
     /** @internal Read a snapshot into the caller's existing pose records. */
