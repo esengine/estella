@@ -26,6 +26,7 @@ const rounds = 10, frames = 20, controls = 400;
 
 run.onclick = async () => {
   run.disabled = true;
+  status.dataset.state = 'running';
   document.getElementById('rows')!.replaceChildren();
   document.getElementById('raw')!.textContent = '';
   let app: App | null = null, registry: CppRegistry | null = null;
@@ -78,18 +79,22 @@ run.onclick = async () => {
         }
       }
       let maxDifference = 0;
+      const layouts: ReturnType<typeof read>[] = [];
       // Both variants must agree for every node, not only the edited leaves.
       for (const frame of [0, 1]) {
         solve(changed, frame, false); const normal = read();
         solve(changed, frame, true); const forced = read();
+        layouts.push(normal);
         for (let i = 0; i < all.length; i++) for (const key of ['w', 'h', 'x', 'y'] as const)
           maxDifference = Math.max(maxDifference, Math.abs(normal[i][key] - forced[i][key]));
         if (changed && Math.abs(normal[all.indexOf(leaves[0])].w - (frame % 2 ? 22 : 20)) > .001)
           throw Error('Changed width did not apply');
       }
       if (!Number.isFinite(maxDifference) || maxDifference > .001) throw Error('Layout comparison failed');
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(layouts)));
+      const layoutSha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
       const n = percentile(samples.normal, .5), f = percentile(samples.forced, .5);
-      results.push({ rate, changed, samples, normalMedian: n, forcedMedian: f, maxDifference });
+      results.push({ rate, changed, samples, normalMedian: n, forcedMedian: f, maxDifference, layoutSha256 });
       const row = document.createElement('tr');
       row.innerHTML = `<td>${rate * 100}% (${changed}/${controls})</td><td>${f.toFixed(3)} / ${percentile(samples.forced, .95).toFixed(3)}</td><td>${n.toFixed(3)} / ${percentile(samples.normal, .95).toFixed(3)}</td><td>${all.length} 节点一致</td>`;
       document.getElementById('rows')!.append(row);
@@ -99,7 +104,11 @@ run.onclick = async () => {
       statistic: 'median/nearest-rank P95 of batch-average update times', results,
       scope: 'actual WASM layout update + UINode writes; retained Yoga nodes in both; no full App/Transform/text/GPU; not historical before/after' }, null, 2);
     status.textContent = '完成：四种更新比例、两个尺寸状态的全部节点布局一致。';
-  } catch (error) { status.textContent = `失败：${String(error)}`; }
+    status.dataset.state = 'passed';
+  } catch (error) {
+    status.textContent = `失败：${String(error)}`;
+    status.dataset.state = 'failed';
+  }
   finally {
     if (app && registry) { for (const e of app.world.getAllEntities()) app.world.despawn(e);
       app.world.disconnectCpp(); (registry as unknown as { delete(): void }).delete(); }
