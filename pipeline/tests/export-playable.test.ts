@@ -352,12 +352,12 @@ describe('exportGame (playable)', () => {
   it('discovers a project-root entry once and matches exclusions with dot segments', async () => {
     const project = path.join(root, 'root-layout');
     mkdirSync(path.join(project, 'campaign'), { recursive: true });
-    for (const file of ['intro.esscene', 'campaign/next.esscene', 'campaign/dev.esscene']) {
+    for (const file of ['intro.esscene', 'campaign/next.ESSCENE', 'campaign/dev.esscene']) {
       writeFileSync(path.join(project, file), '{}');
     }
     expect(await discoverProjectScenes(project, 'campaign\\..\\intro.esscene', 'campaign/..', ['campaign/unused/../dev.esscene'])).toEqual([
       { name: 'intro', path: 'intro.esscene' },
-      { name: 'campaign/next', path: 'campaign/next.esscene' },
+      { name: 'campaign/next', path: 'campaign/next.ESSCENE' },
     ]);
   });
 

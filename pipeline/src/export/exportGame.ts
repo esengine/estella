@@ -30,7 +30,7 @@ import { exportedAssetFiles, pruneExportedAssets } from './assetCleanup';
 import type { DebugChannelConfig, PackagedGameConfig } from 'esengine';
 import { packagedDebugChannel } from './debugChannel';
 import { packagedHotUpdate } from './hotUpdateConfig';
-import { normalizeScenePath, projectSceneEntries, type ProjectSceneEntry } from '../project/sceneNames';
+import { isScenePath, normalizeScenePath, projectSceneEntries, type ProjectSceneEntry } from '../project/sceneNames';
 import {
   DEFAULT_RUNTIME_CONFIG, packagedRuntimeFields, withAudioLoadTypes, type RuntimeProjectConfig,
 } from '../project/runtimeConfig';
@@ -153,7 +153,7 @@ export async function discoverProjectScenes(
       for (const entry of await readdir(path.join(absDir, sub), { withFileTypes: true })) {
         const rel = sub ? `${sub}/${entry.name}` : entry.name;
         if (entry.isDirectory()) await walk(rel);
-        else if (/\.esscene$/i.test(entry.name)) {
+        else if (isScenePath(entry.name)) {
           paths.push(dir ? `${dir}/${rel}` : rel);
         }
       }

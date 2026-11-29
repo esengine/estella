@@ -2,6 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { projectRelativePath } from './projectPath';
 
+const sceneExtension = /\.esscene$/i;
+
+export function isScenePath(path: string | null | undefined): path is string {
+  return typeof path === 'string' && sceneExtension.test(path);
+}
+
 export interface ProjectSceneEntry {
   name: string;
   path: string;
@@ -25,7 +31,7 @@ export function projectSceneEntries(paths: Iterable<string>, scenesDir: string, 
     seenPaths.add(path);
     const inDirectory = !dir || path.startsWith(`${dir}/`);
     const relative = inDirectory && dir ? path.slice(dir.length + 1) : path;
-    const entry = { path, name: relative.replace(/\.esscene$/i, '') };
+    const entry = { path, name: relative.replace(sceneExtension, '') };
     entries.push(entry);
     (inDirectory ? inside : outside).push(entry);
   }
@@ -51,7 +57,7 @@ function reserveSceneNames(entries: ProjectSceneEntry[], occupied: Set<string>):
     else occupied.add(entry.name);
   }
   for (const entry of collisions) {
-    let name = `@project/${entry.path.replace(/\.esscene$/i, '')}`;
+    let name = `@project/${entry.path.replace(sceneExtension, '')}`;
     while (occupied.has(name)) name = `@project/${name}`;
     entry.name = name;
     occupied.add(name);
