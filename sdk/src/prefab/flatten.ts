@@ -15,6 +15,7 @@ import { cloneComponents, cloneMetadata } from './clone';
 import { mapOverrideRefs, prefabRef, remapPrefabReferences, type PrefabEntityFields } from './entityRef';
 import { applyOverrides, bucketOverridesByEntity } from './override';
 import { createChildLookup, checkParentCycle } from '../document/diagnostics';
+import { duplicateDocumentIdMessage } from '../document/topology';
 import { INVALID_ENTITY } from '../types';
 
 /** Prefix a nested entity's stable id with the slot it was mounted through. */
@@ -68,7 +69,8 @@ export function preparePrefabBindings(prefab: PrefabData, overrides: PrefabOverr
         const scene = { ids: sceneIds, prefix: '', scene: true };
         for (const patch of overrides) origins.set(patch, scene);
     }
-    const result = assemblePrefab(prefab, overrides, { ...ctx, entityFieldsOf, prefix: '', pending, origins, finishDeferred });
+    const visited = ctx.visited ? new Set(ctx.visited) : undefined;
+    const result = assemblePrefab(prefab, overrides, { ...ctx, visited, entityFieldsOf, prefix: '', pending, origins, finishDeferred });
     if (sceneIds) {
         for (const [address, id] of result.addresses) sceneIds.set(address, id);
     }
@@ -417,42 +419,30 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
         );
     }
 
-    const merged: PrefabEntityData[] = base.entities.map(e => ({ ...e }));
-    const mergedById = new Map<PrefabEntityId, PrefabEntityData>();
-    for (const e of merged) mergedById.set(e.prefabEntityId, e);
-
-    const mergedIndex = new Map(merged.map((e, i) => [e.prefabEntityId, i]));
+    const merged: PrefabEntityData[] = [];
+    const mergedIndex = new Map<PrefabEntityId, number>();
+    for (const entity of base.entities) {
+        const id = entity.prefabEntityId;
+        if (mergedIndex.has(id)) throw duplicatePrefabId(base, id);
+        mergedIndex.set(id, merged.length);
+        merged.push({ ...entity });
+    }
+    const baseCount = merged.length;
     const variantEntities = variant.entities ?? [];
+    const variantIds = new Set<PrefabEntityId>();
     for (const ve of variantEntities) {
-        const existing = mergedById.get(ve.prefabEntityId);
-        if (existing) {
-            // Variant entry replaces base authored data wholesale (matching
-            // editing inside the variant, which becomes the
-            // new authored state for that entity within this variant).
-            const replaced: PrefabEntityData = {
-                ...ve,
-                children: [...ve.children],
-                components: ve.components.map(c => ({
-                    type: c.type,
-                    data: { ...c.data },
-                })),
-                ...(ve.metadata ? { metadata: { ...ve.metadata } } : {}),
-            };
-            const idx = mergedIndex.get(ve.prefabEntityId)!;
-            merged[idx] = replaced;
-            mergedById.set(ve.prefabEntityId, replaced);
-            continue;
-        }
-
-        // New entity. Validate its parent points somewhere reachable.
-        if (ve.parent === null) {
+        const id = ve.prefabEntityId;
+        if (variantIds.has(id)) throw duplicatePrefabId(variant, id);
+        variantIds.add(id);
+        const index = mergedIndex.get(id);
+        if (index === undefined && ve.parent === null) {
             throw new Error(
                 `Variant "${variant.name}" entity "${ve.prefabEntityId}" has ` +
                 `parent=null but is not the root. Variant additions must attach ` +
                 `to an existing entity from the base or another variant addition.`,
             );
         }
-        const added: PrefabEntityData = {
+        const owned: PrefabEntityData = {
             ...ve,
             children: [...ve.children],
             components: ve.components.map(c => ({
@@ -461,25 +451,28 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
             })),
             ...(ve.metadata ? { metadata: { ...ve.metadata } } : {}),
         };
-        mergedIndex.set(ve.prefabEntityId, merged.length);
-        merged.push(added);
-        mergedById.set(ve.prefabEntityId, added);
+        if (index === undefined) {
+            mergedIndex.set(id, merged.length);
+            merged.push(owned);
+        } else {
+            // Replace the authored data while retaining the inherited entity's position.
+            merged[index] = owned;
+        }
     }
 
     // Pass 2: link added entities into their parents' children lists,
     // and validate referential integrity.
-    const baseIds = new Set(base.entities.map(e => e.prefabEntityId));
     const extendedChildren = new Map<PrefabEntityId, Set<PrefabEntityId>>();
-    for (const ve of variantEntities) {
-        const isNew = !baseIds.has(ve.prefabEntityId);
-        if (!isNew) continue;
-        const parent = mergedById.get(ve.parent!);
-        if (!parent) {
+    for (let index = baseCount; index < merged.length; index++) {
+        const ve = merged[index];
+        const parentIndex = mergedIndex.get(ve.parent!);
+        if (parentIndex === undefined) {
             throw new Error(
                 `Variant "${variant.name}" entity "${ve.prefabEntityId}" parent ` +
                 `"${ve.parent!}" not found in base or other variant additions.`,
             );
         }
+        const parent = merged[parentIndex];
         let children = extendedChildren.get(parent.prefabEntityId);
         if (!children) {
             children = new Set(parent.children);
@@ -506,9 +499,16 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
     };
 }
 
+function duplicatePrefabId(prefab: PrefabData, id: PrefabEntityId): Error {
+    return new Error(`Prefab "${prefab.name}" ${duplicateDocumentIdMessage(id)}`);
+}
+
 function validateParentChildConsistency(prefab: PrefabData): void {
     const byId = new Map<PrefabEntityId, PrefabEntityData>();
-    for (const e of prefab.entities) byId.set(e.prefabEntityId, e);
+    for (const e of prefab.entities) {
+        if (byId.has(e.prefabEntityId)) throw duplicatePrefabId(prefab, e.prefabEntityId);
+        byId.set(e.prefabEntityId, e);
+    }
     const hasChild = createChildLookup<PrefabEntityId>();
 
     for (const e of prefab.entities) {

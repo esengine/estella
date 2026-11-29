@@ -298,6 +298,24 @@ describe('prefab metadata', () => {
 // ─── Variant additions ────────────────────────────────────────
 
 describe('variant additions', () => {
+    it.each(['standalone', 'base', 'variant', 'inherited variant'] as const)(
+        'rejects duplicate authored ids (%s) before allocating instance ids', source => {
+            const base = uuidPrefab();
+            const variant: PrefabData = { ...base, name: 'Variant', basePrefab: 'base', entities: [] };
+            const leaf: PrefabData = { ...variant, name: 'Leaf', basePrefab: 'variant' };
+            const damaged = source === 'standalone' || source === 'base' ? base : variant;
+            const weapon = base.entities[1];
+            damaged.entities.push(weapon, { ...weapon, name: 'Duplicate weapon' });
+            const input = source === 'standalone' ? base : source === 'inherited variant' ? leaf : variant;
+            const allocateId = vi.fn(() => 1);
+            const visited = new Set(['outer']);
+            expect(() => flattenPrefab(input, [], { allocateId, visited, loadPrefab: loaderFor({ base, variant }) }))
+                .toThrow(`Prefab "${damaged.name}" entity id "weapon" appears more than once`);
+            expect(allocateId).not.toHaveBeenCalled();
+            expect(visited).toEqual(new Set(['outer']));
+        },
+    );
+
     it('variant entities with new ids get added to base with parent wiring', () => {
         const base = uuidPrefab();
         const variant: PrefabData = {
