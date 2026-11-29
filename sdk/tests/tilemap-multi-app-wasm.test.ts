@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HAS_WASM, WASM_DIR, WASM_FILE, loadWasmModule } from './helpers/loadWasm';
 import type { ESEngineModule } from '../src/wasm';
 import { App } from '../src/app/app';
-import { Transform, TilemapLayer } from '../src/ecs/component';
+import { Disabled, Transform, TilemapLayer } from '../src/ecs/component';
 import { TilemapPlugin, TilemapRuntimeState } from '../src/tilemap/tilemapPlugin';
 import { TilemapAPI, Tilemaps } from '../src/tilemap/tilemapAPI';
 import { TilemapLiveSync } from '../src/tilemap/tilemapLiveSync';
@@ -93,6 +93,41 @@ describe.skipIf(!HAS_WASM)('tilemap runtimes in independent apps', () => {
         if (mode === 'pending') { resolve(document); await new Promise(r => setTimeout(r, 0)); }
         expect(assets.resolveRegistryAsset('tileset', ref)).toBeUndefined();
         assets.releaseAll();
+    });
+
+    it('retains a pending tileset for a disabled layer when another layer is removed', async () => {
+        registerTilemapSupport();
+        const { app, entity, runtime, tiles } = await scene(mainCore, 1);
+        const ref = 'pending-ground.estileset';
+        let finish!: (document: string) => void;
+        const fetchText = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+        const assets = Assets.create({ backend: { fetchText, resolveUrl: (path: string) => path } as unknown as Backend,
+            module: mainCore });
+        app.insertResource(AssetsResource, assets);
+        try {
+            const other = app.world.spawn();
+            app.world.insert(other, Transform);
+            app.world.insert(other, TilemapLayer);
+            runtime.setLayerTilesets(other, ['builtin:collision']);
+            runtime.setLayerTilesets(entity, [ref]);
+            await app.tick(1 / 60);
+            await vi.waitFor(() => expect(fetchText).toHaveBeenCalledOnce());
+
+            app.world.insert(entity, Disabled);
+            app.world.despawn(other);
+            await app.tick(1 / 60);
+            finish(JSON.stringify({ version: '1', texture: '', tileWidth: 16, tileHeight: 16, columns: 1, tileCount: 1,
+                tiles: { '1': { properties: { surface: 'stone' } } } }));
+            await vi.waitFor(() => expect(assets.resolveRegistryAsset('tileset', ref)).toBeDefined());
+
+            app.world.remove(entity, Disabled);
+            await app.tick(1 / 60);
+            expect(tiles.getTileProperty(entity, 0, 0, 'surface')).toBe('stone');
+            expect(fetchText).toHaveBeenCalledOnce();
+            app.world.despawn(entity);
+            await app.tick(1 / 60);
+            expect(assets.resolveRegistryAsset('tileset', ref)).toBeUndefined();
+        } finally { assets.releaseAll(); }
     });
 
     it.each(['loaded', 'pending'])('reacquires a tileset at the same path when the app replaces its asset realm (%s)', async mode => {

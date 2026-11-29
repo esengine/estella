@@ -314,11 +314,13 @@ export class TilemapRuntime {
                 }
 
                 if (lazyTilesetLoads.size > 0 && tilesetRefsChanged) {
-                    const active = new Set<string>();
-                    for (const entity of layerEntities) {
-                        for (const ref of tilesetRefs.get(entity) ?? []) active.add(resolveAssetKey(assets, ref));
+                    // A disabled layer still owns its tileset references.
+                    const referenced = new Set<string>();
+                    for (const [entity, refs] of tilesetRefs) {
+                        if (!world.valid(entity as Entity)) continue;
+                        for (const ref of refs) referenced.add(resolveAssetKey(assets, ref));
                     }
-                    lazyTilesetLoads.prune(active);
+                    lazyTilesetLoads.prune(referenced);
                     tilesetRefsChanged = false;
                 }
 
