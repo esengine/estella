@@ -9,9 +9,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { statSync } from 'node:fs';
 import { spineChoiceKey, type ModuleChoice } from '../project/format';
+import type { PhysicsUsage } from '../assets/cookAssets';
 import {
   SIDE_MODULES, SPINE_VERSIONS, spineModuleId, physics3dModuleId, getEditorType,
-  sceneUsesPhysics, sceneUses3DPhysics,
   type SideModuleId, type SpineVersion, type Physics3DBackend,
 } from 'esengine';
 
@@ -48,10 +48,8 @@ export interface CookEntryLike {
 }
 
 export interface SideModuleScanInput {
-  /** Project root — the authored documents are read from here. */
-  root: string;
-  /** Project-relative paths the cook reached; scenes and prefabs are scanned. */
-  includedPaths: readonly string[];
+  /** Solver usage collected from the documents the cook staged. */
+  physicsUsage: PhysicsUsage;
   /** Entries the cook staged, naming what the package physically carries. */
   cookEntries: readonly CookEntryLike[];
   /** Absolute dir `cookEntries[].path` resolve against. */
@@ -196,18 +194,6 @@ function tryRead3xVersion(data: Uint8Array): SpineVersion | null {
   return (ver.startsWith('3.') || ver.startsWith('2.')) ? runtimeFor(ver) : null;
 }
 
-async function readDocuments(root: string, includedPaths: readonly string[]): Promise<unknown[]> {
-  const docs: unknown[] = [];
-  for (const rel of includedPaths) {
-    const ext = path.extname(rel).toLowerCase();
-    if (ext !== '.esscene' && ext !== '.esprefab') continue;
-    try {
-      docs.push(JSON.parse(await readFile(path.join(root, rel), 'utf8')));
-    } catch { /* unreadable or not JSON — the cook already warned */ }
-  }
-  return docs;
-}
-
 /**
  * The union of optional modules any shipped document can ask for. A dynamically
  * switched scene and a prefab spawned from script both have to find their module
@@ -222,16 +208,15 @@ export async function scanSideModuleIds(input: SideModuleScanInput): Promise<Set
  *  export reports, and refuses on. */
 export async function planSideModules(input: SideModuleScanInput): Promise<SideModulePlan> {
   const ids = new Set<SideModuleId>();
-  const docs = await readDocuments(input.root, input.includedPaths);
 
   // The project's own declaration counts as a use: a game that spawns bodies from
   // script has none in any document, and shipping the flag without the binary
   // fails at the first spawn instead of at build time.
   for (const id of input.forced ?? []) ids.add(id as SideModuleId);
-  if (docs.some((d) => sceneUsesPhysics(d as never))) ids.add('physics');
+  if (input.physicsUsage.physics2d) ids.add('physics');
   // Never implied by the 2D flag — that declares the solver 2D scenes use, and
   // this is a different module.
-  if (docs.some((d) => sceneUses3DPhysics(d as never))) ids.add('physics3d');
+  if (input.physicsUsage.physics3d) ids.add('physics3d');
   // The 3D world is one module whichever solver runs it; the project's backend
   // picks the artifact, so a PhysX project never carries Jolt and the reverse.
   if (ids.delete('physics3d')) ids.add(physics3dModuleId(input.physics3dBackend));

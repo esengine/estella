@@ -39,7 +39,7 @@ const entries = (...versions: string[]) =>
   versions.map((v) => ({ path: `hero${v}.skel`, sourcePath: `assets/hero${v}.skel`, type: 'spine' }));
 
 function plan(versions: string[], choices: Record<string, 'auto' | 'include' | 'exclude'> = {}) {
-  return planSideModules({ root: staged, includedPaths: [], cookEntries: entries(...versions), stagedDir: staged, choices });
+  return planSideModules({ physicsUsage: { physics2d: false, physics3d: false }, cookEntries: entries(...versions), stagedDir: staged, choices });
 }
 
 describe('the Spine runtimes a package carries', () => {

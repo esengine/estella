@@ -52,6 +52,7 @@ import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
 import { parseTerrainTiles, terrainTileImageRefs, terrainTileSizeError } from '../../../sdk/src/terrain/tileDocument';
 import { requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../../../sdk/src/scene/sceneFormat';
 import type { SceneData } from '../../../sdk/src/scene/scene';
+import { sceneUsesPhysics, sceneUses3DPhysics } from 'esengine';
 import { collectSubsystems, isSubsystemDocument, recordSubsystemUsage, type Subsystem } from '../project/targetSupport';
 import { addressableKeys } from './addressableRecord';
 import { visitAnimatorClips } from './animatorRefs';
@@ -461,6 +462,11 @@ function unresolvedDocumentRefs(
   return [...missing];
 }
 
+export interface PhysicsUsage {
+  readonly physics2d: boolean;
+  readonly physics3d: boolean;
+}
+
 export interface CookResult {
   ok: boolean;
   /** Absolute output dir the assets + manifest were staged into. */
@@ -473,6 +479,8 @@ export interface CookResult {
   includedPaths: string[];
   /** Subsystem usage in staged documents when content analysis is requested. */
   subsystemUsage: ReadonlyMap<Subsystem, readonly string[]>;
+  /** Solver requirements from staged scenes and prefabs, using the runtime's predicates. */
+  physicsUsage: PhysicsUsage;
   /** The file, in the output, listing the models left as recipes for the game to bake where it loads; absent when there are none. */
   modelBakes?: string;
   /** The shipped audio clips whose import settings choose how they load (not `auto`), by logical path. */
@@ -857,6 +865,13 @@ export async function cookAssets(
 
   const terrainPngSizes = new Map<string, ReturnType<typeof pngDimensions>>();
   const sceneSubsystems = opts.analyzeContent ? new Map<string, Set<Subsystem>>() : undefined;
+  const physicsUsage = { physics2d: false, physics3d: false };
+  const recordPhysics = (file: string, doc: unknown): void => {
+    if (!/\.(?:esscene|esprefab)$/i.test(file) || !Array.isArray((doc as SceneData | null)?.entities)) return;
+    const scene = doc as SceneData;
+    physicsUsage.physics2d ||= sceneUsesPhysics(scene);
+    physicsUsage.physics3d ||= sceneUses3DPhysics(scene);
+  };
   // Each asset cooks on its own, and the encoder runs ENCODER_PARALLELISM images
   // at once, so that many are kept in flight. What each reports is merged back in
   // `reachable` order, which keeps the manifest and the warnings a serial cook's.
@@ -911,11 +926,11 @@ export async function cookAssets(
         videoEnc != null && entry.type === 'video' && path.extname(entry.path).toLowerCase() !== '.esv';
       const source = willTranscodeVideo ? Buffer.alloc(0) : await readFile(path.join(root, entry.path));
       // Validate the same bytes this cook will package, after reachability selects the scenes.
+      let scene: SceneData | undefined;
       if (entry.type === 'scene') {
-        const scene = JSON.parse(source.toString('utf8')) as SceneData;
+        scene = JSON.parse(source.toString('utf8')) as SceneData;
         requireSupportedSceneDocument(scene);
         requireUnambiguousSceneHierarchy(scene);
-        if (sceneSubsystems && isSubsystemDocument(entry.path)) sceneSubsystems.set(entry.path, collectSubsystems(scene));
       }
       let data: Uint8Array = source;
       let ext = path.extname(entry.path);
@@ -1134,6 +1149,10 @@ export async function cookAssets(
         await mkdir(path.dirname(dst), { recursive: true });
         await writeFile(dst, data);
       }
+      if (scene && sceneSubsystems && isSubsystemDocument(entry.path)) {
+        sceneSubsystems.set(entry.path, collectSubsystems(scene));
+        recordPhysics(entry.path, scene);
+      }
       let streamTail: CookManifestEntry['streamTail'];
       if (tail) {
         const tailHash = contentHashHex(tail.bytes);
@@ -1232,6 +1251,7 @@ export async function cookAssets(
         let doc: unknown;
         try { doc = JSON.parse(text); } catch { /* unreadable documents contribute no evidence */ }
         recordSubsystemUsage(subsystemUsage, entry.sourcePath, collectSubsystems(doc));
+        recordPhysics(entry.sourcePath, doc);
       }
     }
     if (entry.type === 'terrain-tiles') {
@@ -1339,7 +1359,7 @@ export async function cookAssets(
   }
   return {
     ok: failed.length === 0,
-    outDir: absOut, manifestPath, included, includedPaths, subsystemUsage, audioLoadTypes, audioEncoded, unused, warnings, failed,
+    outDir: absOut, manifestPath, included, includedPaths, subsystemUsage, physicsUsage, audioLoadTypes, audioEncoded, unused, warnings, failed,
     ...(modelBakes.size > 0 ? { modelBakes: MODEL_BAKES_FILE } : {}),
     inclusion,
   };

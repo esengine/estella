@@ -42,7 +42,7 @@ import { brotliCompress as brotliCompressCb, constants as zlibConstants } from '
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { cookAssets, type Inclusion } from '../assets/cookAssets';
+import { cookAssets, type Inclusion, type PhysicsUsage } from '../assets/cookAssets';
 import { buildAddressableManifest } from '../assets/addressableManifest';
 import type { ExportScene } from './exportGame';
 import type { OnExportProgress } from './exportProgress';
@@ -229,8 +229,7 @@ function packIncludeSuffixes(entries: CookManifest['entries'], nativeSuffixes: R
  *  exporter's collectSideModules). */
 async function scanSideModules(
   profile: MiniGameExportProfile,
-  root: string,
-  includedPaths: readonly string[],
+  physicsUsage: PhysicsUsage,
   cookEntries: CookManifest['entries'],
   absOut: string,
   wasmDir: string,
@@ -244,7 +243,7 @@ async function scanSideModules(
   // each Spine runtime it carries, and fails to boot a skeleton whose runtime it
   // dropped, so the project's per-runtime choice is applied here too.
   const { ids, spine } = await planSideModules({
-    root, includedPaths, cookEntries, stagedDir: absOut, forced, physics3dBackend, choices,
+    physicsUsage, cookEntries, stagedDir: absOut, forced, physics3dBackend, choices,
   });
   for (const r of spine.refused) errors.push(spineRefusalMessage(r));
   onSpine(spine);
@@ -523,7 +522,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   let spineRuntimes: SpineRuntimePlan['decisions'] | undefined;
   const moduleErrors: string[] = [];
   const engineSideModules = await scanSideModules(
-    profile, opts.root, cook.includedPaths, cookEntries, absOut, opts.wasmDir, moduleErrors,
+    profile, cook.physicsUsage, cookEntries, absOut, opts.wasmDir, moduleErrors,
     forcedSideModules(moduleChoiceMap),
     opts.features?.physics?.backend3d,
     moduleChoiceMap,

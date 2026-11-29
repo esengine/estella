@@ -1063,7 +1063,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   // excluded — and an exclusion the content contradicts fails the export.
   const choices = moduleChoices(opts.features, opts.modulesByPlatform?.[platform]);
   const sidePlan = await planSideModules({
-    root: opts.root, includedPaths: cook.includedPaths, cookEntries,
+    physicsUsage: cook.physicsUsage, cookEntries,
     stagedDir: payloadDir,
     // One path for old and new: moduleChoices reads `physics.enabled` as an
     // include, so the legacy flag arrives here as the choice it always meant.

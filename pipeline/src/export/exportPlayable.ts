@@ -30,7 +30,7 @@ import { writeFile, mkdir, readFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import path from 'node:path';
-import { cookAssets, type CookManifest } from '../assets/cookAssets';
+import { cookAssets, type CookManifest, type PhysicsUsage } from '../assets/cookAssets';
 import { addressableKeys, addressableRecord } from '../assets/addressableRecord';
 import { scanAssetDatabase } from '../assets/assetDb';
 import { optimizePlayableAssets, playableAssetsJsonBytes, type PlayableOptimizationAsset, type PlayablePayload } from './playableOptimization';
@@ -152,8 +152,7 @@ function indexHtml(
  * HARD error — the playable would otherwise ship silently broken.
  */
 async function collectSideModules(
-  root: string,
-  includedPaths: readonly string[],
+  physicsUsage: PhysicsUsage,
   manifestEntries: CookManifest['entries'],
   cookDir: string,
   wasmDir: string,
@@ -165,7 +164,7 @@ async function collectSideModules(
   // A playable inlines every runtime it carries into one file under a hard size
   // cap, so it takes the same per-runtime Spine decision as every other target.
   const { ids, spine } = await planSideModules({
-    root, includedPaths, cookEntries: manifestEntries, stagedDir: cookDir, forced, physics3dBackend, choices,
+    physicsUsage, cookEntries: manifestEntries, stagedDir: cookDir, forced, physics3dBackend, choices,
   });
   for (const r of spine.refused) errors.push(spineRefusalMessage(r));
   const { files, unknown } = sideModuleFiles(ids);
@@ -453,7 +452,7 @@ export async function exportPlayable(opts: {
   progress({ phase: 'Embedding modules' });
   const playableChoices = moduleChoices(opts.features, opts.modulesByPlatform?.playable);
   const sideModules = await collectSideModules(
-    opts.root, cook.includedPaths, manifestEntries, cookDir, opts.wasmDir, errors,
+    cook.physicsUsage, manifestEntries, cookDir, opts.wasmDir, errors,
     forcedSideModules(playableChoices),
     opts.features?.physics?.backend3d,
     playableChoices,

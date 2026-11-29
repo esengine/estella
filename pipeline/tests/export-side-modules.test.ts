@@ -104,6 +104,30 @@ describe.each(['wechat', 'douyin'] as const)('%s 3D solver artifacts', (platform
 });
 
 describe('web package side modules', () => {
+  it('keeps both solvers needed by the staged scene when the source changes after cooking', async () => {
+    const f = setup({ version: 4, entities: entities({ type: 'RigidBody2D', data: {} }, { type: 'RigidBody3D', data: {} }) });
+    const entry = 'scenes/main.esscene';
+    const features = { physics: { backend3d: 'physx' as const } };
+    try {
+      const result = await exportGame({
+        root: f.root, entryScene: entry, hostsDir: HOSTS, packagesDir: OFFICIAL_PACKAGES,
+        sdkDistDir: path.join(f.root, '_sdk'), wasmDir: path.join(f.root, '_wasm'), outDir: f.out,
+        features, runtime: runtimeConfigOf({ features }),
+        onProgress({ phase, detail }) {
+          if (phase === 'Cooking assets' && detail?.endsWith(' reachable')) {
+            writeFileSync(path.join(f.root, entry), JSON.stringify({ version: 4, entities: [] }));
+          }
+        },
+      });
+      expect(result.errors).toEqual([]);
+      expect(JSON.parse(readFileSync(path.join(f.root, entry), 'utf8')).entities).toEqual([]);
+      expect(JSON.parse(readFileSync(path.join(f.out, entry), 'utf8')).entities[0].components.map((c: { type: string }) => c.type))
+        .toEqual(['RigidBody2D', 'RigidBody3D']);
+      expect(shipped(f.out)).toEqual(['physics', 'physics3d-physx']);
+      expect(JSON.parse(readFileSync(path.join(f.out, 'game.config.json'), 'utf8')).physics3dBackend).toBe('physx');
+    } finally { rmSync(f.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+  });
+
   it('removes old texture hashes after editing and unreferencing a sprite texture', async () => {
     const tex = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
     const f = setup({ version: '1.0', name: 'Main', entities: entities({ type: 'Sprite', data: { texture: `@uuid:${tex}` } }) }, (root) => {
