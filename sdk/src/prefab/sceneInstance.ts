@@ -27,6 +27,7 @@
  */
 
 import { preparePrefabBindings } from './flatten';
+import { applyParentOverrides, rebuildChildren } from './assemblyTopology';
 import { instanceRef, mapComponentRefs, registeredPrefabEntityFields, type PrefabEntityFields } from './entityRef';
 import { isSceneTarget, sharedPrefabEdits } from './publishBindings';
 import { baselineRefIds, diffEntities } from './diff';
@@ -51,6 +52,8 @@ import type {
     FlattenContext,
     FlattenResult,
 } from './types';
+
+export { rebuildChildren } from './assemblyTopology';
 
 /** Sync nested-prefab resolver passed through to `flattenPrefab`. */
 export type SyncPrefabResolver = (path: string) => PrefabData | null;
@@ -174,57 +177,6 @@ export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta
         ? unresolved.filter(patch => patch.type !== 'children_order' || !members.has(patch.prefabEntityId))
         : unresolved;
     return { entities: all, rootId, unresolved: unresolvedEdits };
-}
-
-/**
- * Apply structural `parent` overrides to flattened entities in place. Each moves
- * a prefab-origin entity under the runtime id of its new stable parent (`value`),
- * or under `rootId` when `value` is null. The instance root is never re-parented.
- * When `fallbackToRoot` is false a target absent from `entities` leaves the entity
- * where it is (a two-phase caller resolves added-entity targets in a later pass);
- * when true, a missing target falls back to `rootId`.
- */
-function applyParentOverrides(
-    entities: ProcessedEntity[],
-    overrides: readonly PrefabOverride[],
-    rootId: number,
-    fallbackToRoot: boolean,
-): void {
-    const idByPrefabId = new Map<PrefabEntityId, number>();
-    const byPrefabId = new Map<PrefabEntityId, ProcessedEntity>();
-    for (const e of entities) {
-        idByPrefabId.set(e.prefabEntityId, e.id);
-        byPrefabId.set(e.prefabEntityId, e);
-    }
-    for (const o of overrides) {
-        if (o.type !== 'parent') continue;
-        const e = byPrefabId.get(o.prefabEntityId);
-        if (!e || e.id === rootId) continue; // never re-parent the instance root
-        const target = o.value == null ? null : String(o.value);
-        if (target === null) {
-            e.parent = rootId;
-            continue;
-        }
-        const np = idByPrefabId.get(target);
-        if (np !== undefined) e.parent = np;
-        else if (fallbackToRoot) e.parent = rootId;
-    }
-}
-
-/** Reconcile parent links with the prefab's child order. New children follow existing siblings. */
-export function rebuildChildren(entities: ProcessedEntity[]): void {
-    const childrenOf = new Map<number, number[]>();
-    for (const e of entities) {
-        if (e.parent == null) continue;
-        const siblings = childrenOf.get(e.parent);
-        if (siblings) siblings.push(e.id);
-        else childrenOf.set(e.parent, [e.id]);
-    }
-    for (const e of entities) {
-        const current = childrenOf.get(e.id);
-        if (current) e.children = orderChildren(current, e.children);
-        else if (e.children.length > 0) e.children = [];
-    }
 }
 
 /**

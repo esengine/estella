@@ -2,7 +2,45 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { createChildLookup } from '../document/diagnostics';
 import { duplicateDocumentIdMessage } from '../document/topology';
-import { PREFAB_ADDRESS_SEP, type PrefabData, type PrefabEntityData, type PrefabEntityId } from './types';
+import { orderChildren } from '../ecs/hierarchy';
+import { PREFAB_ADDRESS_SEP, type PrefabData, type PrefabEntityData, type PrefabEntityId, type PrefabOverride, type ProcessedEntity } from './types';
+
+/** Move members using their stable addresses. The first scene-delta pass can leave missing targets for the added rows. */
+export function applyParentOverrides(
+    entities: ProcessedEntity[], overrides: readonly PrefabOverride[], rootId: number, fallbackToRoot: boolean,
+): boolean {
+    const parents = overrides.filter(override => override.type === 'parent');
+    if (parents.length === 0) return false;
+    const members = new Map(entities.map(entity => [entity.prefabEntityId, entity]));
+    let changed = false;
+    for (const override of parents) {
+        const entity = members.get(override.prefabEntityId);
+        if (!entity || entity.id === rootId) continue;
+        const parent = override.value == null ? rootId
+            : members.get(String(override.value))?.id ?? (fallbackToRoot ? rootId : undefined);
+        if (parent !== undefined && parent !== entity.parent) {
+            entity.parent = parent;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+/** Reconcile parent links with the prefab's child order. New children follow existing siblings. */
+export function rebuildChildren(entities: ProcessedEntity[]): void {
+    const childrenOf = new Map<number, number[]>();
+    for (const e of entities) {
+        if (e.parent == null) continue;
+        const siblings = childrenOf.get(e.parent);
+        if (siblings) siblings.push(e.id);
+        else childrenOf.set(e.parent, [e.id]);
+    }
+    for (const e of entities) {
+        const current = childrenOf.get(e.id);
+        if (current) e.children = orderChildren(current, e.children);
+        else if (e.children.length > 0) e.children = [];
+    }
+}
 
 export function duplicatePrefabId(prefab: PrefabData, id: PrefabEntityId): Error {
     return new Error(`Prefab "${prefab.name}" ${duplicateDocumentIdMessage(id)}`);

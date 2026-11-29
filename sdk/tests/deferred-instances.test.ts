@@ -243,6 +243,33 @@ describe.skipIf(!HAS_WASM)('virtual prefab instances: in a world', () => {
         } finally { app.quit(); }
     });
 
+    it.each(['direct', 'scene', 'page'] as const)('reparents prefab children before applying sibling order in a %s instance', async mode => {
+        const source = prefab('page', ['panel', 'label']);
+        source.entities[1].children.push('first');
+        source.entities.push(ent('first', 'first', 'e-panel', []));
+        const assets = assetsFor({ page: source });
+        const overrides: PrefabOverride[] = [
+            { prefabEntityId: 'e-label', type: 'parent', value: 'e-panel' },
+            { prefabEntityId: 'e-panel', type: 'children_order', value: ['e-label', 'first'] },
+        ];
+        const app = App.new();
+        app.connectCpp(new engine.Registry() as unknown as CppRegistry, engine, { ownedRegistry: true });
+        const w = app.world;
+        try {
+            if (mode === 'direct') await instantiatePrefab(w, source, { assets, overrides });
+            else if (mode === 'scene') await loadSceneWithAssets(w, sceneOf(entry(2, 'page', overrides)), { assets });
+            else {
+                const mount = w.spawn();
+                w.insert(mount, Name, { value: 'page' });
+                const pages = new UIPages(w, assets);
+                pages.register('page', { prefab: 'page', mount, overrides });
+                await pages.open('page');
+            }
+            expect(under(w, find(w, 'page'))).toEqual(['page', 'panel', 'label', 'first']);
+            expect(under(w, find(w, 'panel'))).toEqual(['panel', 'label', 'first']);
+        } finally { app.quit(); }
+    });
+
     it.each(['borrowed', 'owned', 'path'])('opens a virtual prefab on demand after a %s scene load', async mode => {
         const prefabs = { home: prefab('home', ['a', 'b']), shop: prefab('shop', ['x', 'y', 'z']) };
         const app = App.new();
