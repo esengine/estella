@@ -181,13 +181,17 @@ export function outsideSourceReach(cell: WorldCell, bounds: SourceBounds, radius
         cell.minZ - bounds.maxZ > radius || bounds.minZ - cell.maxZ > radius;
 }
 
+function outsidePointReach(cell: WorldCell, x: number, z: number, radius: number): boolean {
+    return cell.minX - x > radius || x - cell.maxX > radius ||
+        cell.minZ - z > radius || z - cell.maxZ > radius;
+}
+
 /** Refine a multi-source box. Far proxies supply the same radius for every source. */
 export function withinIndividualReach(cell: WorldCell, sources: readonly SourceReach[], radius?: number): boolean {
     for (let i = 0; i < sources.length; i++) {
         const source = sources[i]!;
         const sourceReach = radius ?? source.reach;
-        if (cell.minX - source.x > sourceReach || source.x - cell.maxX > sourceReach ||
-            cell.minZ - source.z > sourceReach || source.z - cell.maxZ > sourceReach) continue;
+        if (outsidePointReach(cell, source.x, source.z, sourceReach)) continue;
         return true;
     }
     return false;
@@ -241,9 +245,10 @@ export function desiredResidency(
         const demanded = wanted || (kept && (isResident || (restoring?.has(cell.name) ?? false)));
         const load = demanded && !isResident;
         // A source outside its own radius may still be closer than the one that
-        // asked for the cell. Measure it when it could change the ordering.
+        // asked for the cell. Skip exact distance when an axis already rules out a closer source.
         if (outsideReach < nearest && (speculated || load)) {
             for (const source of sources) {
+                if (outsidePointReach(cell, source.x, source.z, nearest)) continue;
                 const distance = distanceToCell(cell, source.x, source.z);
                 if (distance < nearest) nearest = distance;
             }

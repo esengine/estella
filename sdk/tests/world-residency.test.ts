@@ -150,6 +150,19 @@ describe('desiredResidency', () => {
         });
     });
 
+    it('ranks a diagonal outside-reach source by its exact distance', () => {
+        const cells = [cell(0, 0), cell(2, 0)];
+        const broad = source(150, 200, 200, 200, 200);
+        const diagonal = source(-30, -30, 0, 0, 0);
+        const axial = source(340, 50, 0, 0, 0);
+        for (const sources of [[broad, diagonal, axial], [axial, diagonal, broad]]) {
+            const decision = desiredResidency(cells, sources, new Set());
+            expect(decision.target).toEqual(['c_0_0', 'c_2_0']);
+            expect(decision.toLoad).toEqual(['c_2_0', 'c_0_0']);
+            expect(decision.prefetch).toEqual(decision.toLoad);
+        }
+    });
+
     it('partitions on XZ only — a source overhead still holds the ground', () => {
         // Y is not in the sample at all: a cell is a vertical column, so a source
         // on a tower's roof keeps the floors below it resident.

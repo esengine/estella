@@ -2,11 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { bench, describe } from 'vitest';
 import { WorldStreamer } from '../src/residency/WorldStreamer';
-import type { ResidencySource, WorldCell } from '../src/residency/cells';
+import { desiredResidency, type ResidencySource, type WorldCell } from '../src/residency/cells';
 
-// Time reconciliation after publication has settled. Scene I/O and status reporting are outside the timed loop.
-async function settledWorld(side: number, radius: number, centers: readonly number[], farDistance?: number) {
-    const cells: WorldCell[] = Array.from({ length: side * side }, (_, i) => {
+function worldGrid(side: number, farDistance?: number): WorldCell[] {
+    return Array.from({ length: side * side }, (_, i) => {
         const x = i % side, z = Math.floor(i / side);
         return {
             name: `cell_${x}_${z}`, path: `world/${x}_${z}.json`, x, z, minX: 600 * x, minZ: 600 * z,
@@ -14,6 +13,11 @@ async function settledWorld(side: number, radius: number, centers: readonly numb
             ...(farDistance === undefined ? {} : { proxy: `world/${x}_${z}.far.json` }),
         };
     });
+}
+
+// Time reconciliation after publication has settled. Scene I/O and status reporting are outside the timed loop.
+async function settledWorld(side: number, radius: number, centers: readonly number[], farDistance?: number) {
+    const cells = worldGrid(side, farDistance);
     const loaded = new Set<string>();
     const streamer = new WorldStreamer({
         register() {}, async prepare() {}, discardPrepared: () => 0,
@@ -36,6 +40,24 @@ async function settledWorld(side: number, radius: number, centers: readonly numb
     }
     return { streamer, poses };
 }
+
+describe('world residency ordering / 4096 cells / mixed source radii', () => {
+    const cells = worldGrid(64);
+    const resident = new Set(cells.filter((_, i) => i % 7 === 0).map(cell => cell.name));
+    const restoring = new Set(cells.filter((_, i) => i % 17 === 0).map(cell => cell.name));
+    const poses: ResidencySource[][] = [0, 24, -35, 52].map(offset => [
+        { x: 19200 + offset, z: 19200 - offset, loadRadius: 9600, unloadRadius: 10000, prefetchRadius: 13800 },
+        ...Array.from({ length: 23 }, (_, i) => ({
+            x: 520 + i * 1570 + offset, z: 1200 + (i * 8753) % 36000 - offset,
+            loadRadius: 420, unloadRadius: 620, prefetchRadius: 840,
+        })),
+    ]);
+    let position = 0;
+    bench('order cells requested by wide and narrow sources', () => {
+        position = (position + 1) % poses.length;
+        desiredResidency(cells, poses[position]!, resident, restoring);
+    }, { time: 600, warmupTime: 100 });
+});
 
 for (const centers of [[64], [2, 125]]) {
     describe(`far proxy residency / 16384 cells / ${centers.length} source(s)`, async () => {
