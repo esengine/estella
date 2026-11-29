@@ -180,11 +180,48 @@ describe.skipIf(!HAS_WASM)('tilemap runtimes in independent apps', () => {
             // A rebuilt native layer needs its table reinstalled even when its refs still resolve to the same assets.
             tiles.initLayer(other, 2, 2, 16, 16); tiles.setTile(other, 0, 0, 1);
             setTilesets.mockClear();
-            assets.invalidate('hot.estileset'); await new Promise(r => setTimeout(r, 0)); await app.tick(1 / 60);
-            expect(setTilesets.mock.calls.map(([layer]) => layer)).toEqual([entity, other]);
+            await app.stepFrames(3, 1 / 60);
+            expect(setTilesets.mock.calls.map(([layer]) => layer)).toEqual([other]);
         } finally {
             app.world.despawn(entity); app.world.despawn(other); await app.tick(1 / 60);
             held.release(); otherHeld.release(); assets.releaseAll();
+        }
+    });
+
+    it('reinstalls the resolved tileset properties and animation on a replacement grid', async () => {
+        registerTilemapSupport();
+        const { app, entity, runtime, tiles } = await scene(mainCore, 1);
+        const animation = [{ tile: 1, durationMs: 100 }, { tile: 2, durationMs: 100 }];
+        const document = JSON.stringify({ version: '1', texture: '', tileWidth: 16, tileHeight: 16, columns: 2, tileCount: 2,
+            tiles: { '1': { properties: { surface: 'stone' }, collision: { type: 'box' }, animation } } });
+        const assets = Assets.create({ backend: { fetchText: async () => document,
+            resolveUrl: (path: string) => path } as unknown as Backend, module: mainCore });
+        app.insertResource(AssetsResource, assets);
+        const held = await assets.acquireTyped('tileset', 'ground.estileset');
+        try {
+            runtime.setLayerTilesets(entity, ['ground.estileset']);
+            const animate = vi.spyOn(tiles, 'setTileAnimation');
+            await app.tick(1 / 60);
+            expect(tiles.getTileProperty(entity, 0, 0, 'surface')).toBe('stone');
+            const animations = animate.mock.calls.slice();
+            expect(animations).toHaveLength(1);
+
+            animate.mockClear();
+            tiles.destroyLayer(entity);
+            await app.tick(1 / 60);
+            expect(tiles.hasLayer(entity)).toBe(false);
+            expect(animate).not.toHaveBeenCalled();
+
+            tiles.initLayer(entity, 2, 2, 16, 16);
+            tiles.setTile(entity, 0, 0, 1);
+            expect(tiles.getTileProperty(entity, 0, 0, 'surface')).toBe('');
+            await app.stepFrames(3, 1 / 60);
+            expect(tiles.getTileProperty(entity, 0, 0, 'surface')).toBe('stone');
+            expect(animate.mock.calls).toEqual(animations);
+            expect(isTileSolid(entity, 0, 0, app.world)).toBe(true);
+        } finally {
+            app.world.despawn(entity); await app.tick(1 / 60);
+            held.release(); assets.releaseAll();
         }
     });
 

@@ -368,14 +368,15 @@ export class TilemapRuntime {
                         continue;
                     }
 
-                    // Ownership can change without publishing a new asset, for example when an
-                    // instance retains an existing tileset. Skip native updates while both scopes match.
+                    // A resolved tileset belongs to its asset scopes and the native grid that received it.
                     const applied = liveResolved.get(entity);
+                    const generation = applied ? TilemapAPI.getGeneration(entity) : undefined;
+                    const gridReplaced = generation !== undefined && applied?.generation !== generation;
                     const scoped = refs?.length && scopedTilesets && applied !== null;
                     const owner = scoped ? assets.entityScopes.scopeFor(entity, world)?.receiptSet : undefined;
                     const scene = scoped ? sceneAssetScopeForEntity(app, entity)?.receiptSet : undefined;
                     const needsTileset = applied === undefined || (applied !== null
-                        && (applied.version !== version || applied.entity !== owner || applied.scene !== scene));
+                        && (gridReplaced || applied.version !== version || applied.entity !== owner || applied.scene !== scene));
                     // Collision (obstacle) layer: the sentinel `builtin:collision` ref means
                     // this layer paints from the fixed collision palette, not an `.estileset`.
                     // Install its collision model directly — NO render slots (nothing draws)
@@ -394,7 +395,7 @@ export class TilemapRuntime {
                     // derive its multi-slot render table + animations + collision LIVE (once
                     // per load) — replacing copied columns + the baked collidableTileIds. The
                     // whole list must resolve together so firstId ranges are contiguous.
-                    else if (refs && refs.length > 0 && needsTileset) {
+                    else if (refs && refs.length > 0 && needsTileset && generation !== 0) {
                         const resolvedList: ResolvedTileset[] = [];
                         for (const ref of refs) {
                             const r = appRegistryAsset<PublishedTileset>(app, 'tileset', ref, entity)?.resolved;
@@ -407,8 +408,8 @@ export class TilemapRuntime {
                         if (resolvedList.length === refs.length) {
                             // A registry version change may have replaced a different layer's asset. Explicit pushes
                             // still reapply the table, including after importing baked collision data for the same refs.
-                            const generation = TilemapAPI.getGeneration(entity);
-                            const unchanged = applied?.version !== undefined && generation !== undefined && applied.generation === generation
+                            const resolvedGeneration = generation ?? TilemapAPI.getGeneration(entity);
+                            const unchanged = applied?.version !== undefined && resolvedGeneration !== undefined && applied.generation === resolvedGeneration
                                 && resolvedList.length === applied.tilesets.length
                                 && resolvedList.every((tileset, index) => tileset === applied.tilesets[index]);
                             if (!unchanged) {
@@ -424,11 +425,11 @@ export class TilemapRuntime {
                                 if (model.tileShapes.size > 0) nativeTileShapes.set(entity, model.tileShapes);
                                 else nativeTileShapes.delete(entity);
                             }
-                            liveResolved.set(entity, { version, generation, entity: owner, scene, tilesets: resolvedList });
+                            liveResolved.set(entity, { version, generation: resolvedGeneration, entity: owner, scene, tilesets: resolvedList });
                         }
                     }
 
-                    this.syncLayerCollision_(world, entity, layerData, pixelsPerUnit, playMode);
+                    this.syncLayerCollision_(world, entity, layerData, pixelsPerUnit, playMode, generation);
                 }
 
                 const tilemapEntities = world.getEntitiesWithComponents(
@@ -657,7 +658,8 @@ export class TilemapRuntime {
         else this.appliedTileProperties_.delete(entity);
     }
 
-    private syncLayerCollision_(world: World, entity: Entity, layer: TilemapLayerData, ppu: number, playMode: boolean): void {
+    private syncLayerCollision_(world: World, entity: Entity, layer: TilemapLayerData, ppu: number, playMode: boolean,
+                                gridGeneration?: number): void {
         if (!playMode || !this.toolkit_) return;
         const ids = this.nativeCollisionIds_.get(entity), shapes = this.nativeTileShapes_.get(entity);
         const outline = this.collisionOutlines_.has(entity) && (layer.orientation ?? 0) === TilemapOrientation.Orthogonal;
@@ -669,7 +671,7 @@ export class TilemapRuntime {
         }
         const tiles = this.toolkit_;
         if (!tiles) return;
-        const generation = tiles.getGeneration(entity);
+        const generation = gridGeneration ?? tiles.getGeneration(entity);
         const revision = tiles.getEditRevision(entity);
         const gridKey = `${layer.orientation ?? 0}|${layer.hexSideLength ?? 0}|${layer.staggerAxis ?? 0}|${layer.staggerIndex ?? 0}`;
         const originX = layer.originOffset?.x ?? 0, originY = layer.originOffset?.y ?? 0;
