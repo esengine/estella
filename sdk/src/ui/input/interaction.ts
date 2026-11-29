@@ -340,6 +340,10 @@ export class UIInteractionPlugin implements Plugin {
                                 data = { pointer: event.pointer, worldX: worldPoint.x, worldY: worldPoint.y,
                                     layoutX: layoutPoint.x, layoutY: layoutPoint.y, screenX: screen.x, screenY: screen.y };
                             }
+                            if (point) {
+                                point.pressedEntity = event.entity;
+                                point.pressPosition = event.pressAt && data ? { screenX: data.screenX, screenY: data.screenY } : undefined;
+                            }
                             emitWithBubbling(world, events, event.entity, UIEventType.Press, data);
                             break;
                         }
@@ -369,10 +373,6 @@ export class UIInteractionPlugin implements Plugin {
                 }
                 book.prune(active);
                 for (const pointer of controlPointers.values()) pointer.entity = book.heldBy(pointer.id);
-                for (const event of pointerEvents) if (event.kind === 'press') {
-                    const pointer = controlPointers.get(event.pointer);
-                    if (pointer) pointer.pressedEntity = event.entity;
-                }
 
                 // `hovered` and `pressed` are facts about the ENTITY: true while
                 // any pointer is over or holding it, false once none is.

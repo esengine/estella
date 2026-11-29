@@ -12,7 +12,7 @@ import type { UIVisualData } from '../core/ui-visual';
 import { UIMask, MaskMode } from '../core/ui-mask';
 import { Text, TextAlign, TextVerticalAlign, type TextData } from '../core/text';
 import { Interactable, UIInteraction, type UIInteractionData } from '../input/interactable';
-import { UIControlPointers } from '../input/control-pointers';
+import { UIControlPointers, type ControlPointer } from '../input/control-pointers';
 import { Focusable, FocusManager, FocusManagerState, focusRevisionOf } from '../input/focusable';
 import type { FocusableData } from '../input/focusable';
 import { isFocusEligible } from '../input/focus-inspection';
@@ -35,7 +35,7 @@ import {
     splitLines, caretLineCol, lineSelections, alignOffset,
     type TextFieldDisplay,
 } from './text-input-view';
-import { uiLayoutToScreen, uiPointerFor, isScreenEntity, uiLayoutRay, uiPointerRay } from '../util/ui-pick';
+import { uiLayoutToScreen, uiPointerAtDepth, isScreenEntity, uiLayoutRay, uiPointerRay } from '../util/ui-pick';
 import { createLocalTransformReader } from '../util/local-transform';
 import { isProjectable, projectCameraPoint } from '../util/math';
 import { ScreenOverlay, type ScreenOverlayData } from '../core/screen-overlay';
@@ -332,9 +332,11 @@ export class TextInputPlugin implements Plugin {
             const screen = isScreenEntity(world, entity);
             if (screen ? !overlay.active : !cam.valid) return null;
             let local;
+            let sample: ControlPointer['pressPosition'];
             for (const press of app.getResource(UIControlPointers).pointers.values()) {
                 if (press.pressedEntity !== entity) continue;
-                const ray = screen ? uiLayoutRay(overlay, press.screenX, press.screenY) : uiPointerRay(cam, press.screenX, press.screenY);
+                sample = press.pressPosition ?? press;
+                const ray = screen ? uiLayoutRay(overlay, sample.screenX, sample.screenY) : uiPointerRay(cam, sample.screenX, sample.screenY);
                 local = localTransform.rayPoint(entity, ray);
                 break;
             }
@@ -344,7 +346,8 @@ export class TextInputPlugin implements Plugin {
                 boxX = box.px * box.w + local.x;
                 boxY = (1 - box.py) * box.h - local.y;
             } else {
-                const pointer = uiPointerFor(world, entity, cam, overlay);
+                const pointer = uiPointerAtDepth(world, entity, cam, overlay, world.get(entity, Transform).worldPosition.z, sample);
+                if (!pointer) return null;
                 const frame = boxFrame(entity, box);
                 boxX = (pointer.x - frame.left) / frame.sx;
                 boxY = (frame.top - pointer.y) / frame.sy;

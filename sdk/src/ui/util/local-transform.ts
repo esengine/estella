@@ -62,7 +62,8 @@ export function createLocalTransformReader(world: World) {
         const normal = v3.cross(axisX, axisY);
         const det = v3.dot(normal, ray.dir);
         if (!Number.isFinite(det) || Math.abs(det) <= 1e-9 * v3.len(normal)) return null;
-        if (-v3.dot(delta, normal) / det < 0) return null;
+        const distance = -v3.dot(delta, normal) / det;
+        if (!Number.isFinite(distance) || distance < 0 || distance > (ray.maxDistance ?? Infinity)) return null;
         // Solve directly in the field basis to preserve its scale and shear.
         const x = v3.dot(delta, v3.cross(axisY, ray.dir)) / det;
         const y = v3.dot(delta, v3.cross(ray.dir, axisX)) / det;

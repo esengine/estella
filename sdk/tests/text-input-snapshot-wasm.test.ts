@@ -5,7 +5,7 @@ import { App } from '../src/app/app';
 import { bindRenderSurface } from '../src/app/surface';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { Canvas, Transform } from '../src/ecs/component';
-import { Input, InputState } from '../src/input/input';
+import { Input, InputState, inputEventCallbacks } from '../src/input/input';
 import { createWebTextEditor } from '../src/platform/webTextEditor';
 import type { PlatformCanvas } from '../src/platform/types';
 import { perspective } from '../src/math/mat4';
@@ -146,6 +146,25 @@ describe.skipIf(!HAS_WASM)('text field scene round trips', () => {
         await tick();
 
         expect(app.getResource(UIControlPointers).pointers.get(MOUSE_POINTER)?.pressedEntity).toBe(field);
+        expect(app.world.get(field, TextInput)).toMatchObject({ focused: true, cursorPos: 0 });
+    });
+
+    it.each(['mouse', 'touch'] as const)('places the caret at the %s press when release lands farther along the text in the same frame', async kind => {
+        const tilt = Math.PI / 3, field = worldField(tilt, 'x', 1);
+        await tick();
+        const callbacks = inputEventCallbacks(app.getResource(Input));
+        const screenX = (localX: number) => 400 + localX * Math.cos(tilt) * 300
+            / (Math.tan(fov / 2) * (distance + localX * Math.sin(tilt)));
+        const pressX = screenX(-46), releaseX = screenX(20);
+        if (kind === 'mouse') {
+            callbacks.onPointerDown?.(0, pressX, 300);
+            callbacks.onPointerUp?.(0, releaseX, 300);
+        } else {
+            callbacks.onTouchStart?.(1, pressX, 300);
+            callbacks.onTouchEnd?.(1, releaseX, 300);
+        }
+        await tick();
+        expect(app.getResource(UIControlPointers).pointers.get(kind === 'mouse' ? MOUSE_POINTER : 1)?.pressedEntity).toBe(field);
         expect(app.world.get(field, TextInput)).toMatchObject({ focused: true, cursorPos: 0 });
     });
 
