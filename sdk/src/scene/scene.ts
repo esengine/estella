@@ -8,6 +8,7 @@
 import { patchComponentFields, World } from '../ecs/world';
 import { liveEntities } from '../ecs/liveEntityHandles';
 import { createChildOrderReader, orderChildren, orderEntityRowsByChildren } from '../ecs/hierarchy';
+import { orderSceneSiblings } from './sceneHierarchy';
 import { initializeSceneComponents, installWorldHook, shouldExportComponent, type WorldHooks } from './worldHooks';
 import { type Entity, INVALID_ENTITY } from '../types';
 import { upgradeEntityComponents } from './legacyComponents';
@@ -649,28 +650,6 @@ export function spawnAndLoadEntitiesJob(
     assertScene?: () => void, attempt = new SceneLoadAttempt(world, sceneData.name),
 ): Generator<number, StagedSpawn, void> {
     return spawnSceneJob(world, sceneData, external, sink, staged, spawn, assertScene, attempt);
-}
-
-/** Keep entity creation in document order while honoring each parent's sibling order on attachment. */
-function orderSceneSiblings(rows: SceneEntityData[]): void {
-    const order = new Map<number, readonly number[]>();
-    for (const row of rows) if (row.children?.length) order.set(row.id, row.children);
-    if (order.size === 0) return;
-
-    const members = new Map<number, number[]>();
-    for (const { id, parent } of rows) {
-        if (parent == null || !order.has(parent)) continue;
-        const siblings = members.get(parent);
-        if (siblings) siblings.push(id);
-        else members.set(parent, [id]);
-    }
-    for (const [parent, children] of order) {
-        const siblings = members.get(parent);
-        const ordered = siblings && orderChildren(siblings, children);
-        if (ordered && ordered !== siblings) order.set(parent, ordered);
-        else order.delete(parent);
-    }
-    orderEntityRowsByChildren(rows, order);
 }
 
 /** Attach a parent before its descendants, without changing the order of siblings. */
