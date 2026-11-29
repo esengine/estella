@@ -47,16 +47,20 @@ function invalidIndex(section: string, at: number, value: number, vertexCount: n
 
 const LITTLE_ENDIAN = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
 
+/** Validate complete triangles and collect the bits their indices use for the file's width flag. */
 function checkedIndexBits(indices: Uint32Array, vertexCount: number, section: string): number {
     const count = indices.length;
     assertTriangleList(count, section);
     let bits = 0;
-    for (let i = 0; i < count; i++) {
-        const index = indices[i]!;
-        if (index >= vertexCount) throw invalidIndex(section, i, index, vertexCount);
-        bits |= index;
+    for (let i = 0; i < count; i += 3) {
+        const a = indices[i]!, b = indices[i + 1]!, c = indices[i + 2]!;
+        if (a >= vertexCount || b >= vertexCount || c >= vertexCount) {
+            const at = i + (a >= vertexCount ? 0 : b >= vertexCount ? 1 : 2);
+            throw invalidIndex(section, at, indices[at]!, vertexCount);
+        }
+        bits |= a | b | c;
     }
-    return bits;
+    return bits >>> 0;
 }
 
 function readMeshIndices(view: DataView, at: number, count: number, width: number, vertexCount: number, section: string): Uint32Array {
@@ -289,7 +293,7 @@ export function encodeMesh(data: MeshData): Uint8Array {
     const deltaFloats = data.morph?.deltas.length ?? 0;
     // Narrowed whenever it loses nothing: an index file is a tenth of a mesh, and the
     // meshes with more than 65536 vertices stay on the version every reader knows.
-    const narrow = (indexBits >>> 0) <= MAX_U16_INDEX; // No index used any bits above bit 15.
+    const narrow = indexBits <= MAX_U16_INDEX; // No index used any bits above bit 15.
     const indexBytes = narrow ? 2 : 4;
     const clusters = data.clusters;
     const clusterCount = clusters ? clusters.ranges.length / 2 : 0;

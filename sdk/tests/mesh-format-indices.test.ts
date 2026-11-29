@@ -86,4 +86,10 @@ describe('.esmesh index width', () => {
         expect(() => decodeMesh(bytes)).toThrow(/triangle list/);
         expect(() => encodeMesh(mesh(4, [0, 1]))).toThrow(/triangle list/);
     });
+
+    it.each([3, 4, 5])('reports the first invalid index at position %i after a valid triangle', position => {
+        const indices = [0, 1, 2, 2, 3, 0];
+        indices.fill(4, position);
+        expect(() => encodeMesh(mesh(4, indices))).toThrow(new RegExp(`index ${position}.*out of range`));
+    });
 });
