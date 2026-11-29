@@ -8216,4 +8216,698 @@ export const NOTED = {
     { note: "World streaming honors the newest source positions when a host callback triggers another update." },
   "fix(world): honor zero far distance and clear proxy failures":
     { note: "A far proxy distance of zero turns off proxies in Play and exports." },
+  "feat(gameplay): give action games their feel: stamina, forgiving jumps, sprint, dash, invulnerable frames, poise and hit stop":
+    { note: "Action games get their feel from fields, not code." },
+  "fix(assets): release addressable groups by their acquired receipts":
+    { note: "Releasing an asset group gives back the resources that load acquired." },
+  "fix(animation): resolve frame textures against the live project index":
+    { note: "Animation previews and Play use the same frame images." },
+  "perf(editor): reuse animator controller matches during preview":
+    { note: "Animator debugging and rig selection resolve shared controller references once per scan." },
+  "fix(animation): recover incomplete and overlong active state paths":
+    { note: "Animators recover when the active path no longer points to a leaf." },
+  "perf(animation): avoid building transition paths until an edge fires":
+    { note: "Animator updates allocate less when checking nested transitions." },
+  "perf(animation): sample transition windows on demand":
+    { note: "Animator transition checks sample clip windows only when a condition needs them." },
+  "fix(animation): preserve project texture references on Aseprite reimport":
+    { note: "Aseprite reimport keeps a retired animation's references to other project textures." },
+  "perf(editor): resolve audio load choices during asset indexing":
+    { note: "The editor refreshes large project indexes faster after a file change." },
+  "fix(editor): refresh asset watcher mounts after exclusion changes":
+    { note: "The live asset index follows folder exclusions and Windows case-only renames." },
+  "fix(assets): reconcile exclusions and case-only renames in the index":
+    { note: "The live asset index follows folder exclusions and Windows case-only renames." },
+  "fix(editor): return asset picker focus to search after index changes":
+    { note: "An open asset picker returns keyboard focus to search when its last option disappears." },
+  "fix(editor): navigate asset thumbnail pickers by row and column":
+    { note: "Arrow keys follow the visible thumbnail grid." },
+  "fix(editor): keep asset picker tab order in the inspector":
+    { note: "Tab returns from an asset picker to the surrounding Inspector fields." },
+  "perf(editor): load asset picker thumbnails only for visible options":
+    { note: "Large asset pickers request thumbnails as you scroll." },
+  "fix(editor): keep wrapped asset choices visible during keyboard navigation":
+    { note: "Asset choices keep their wrapped names visible in short pickers." },
+  "perf(editor): index generated assets for inspector slots":
+    { note: "Inspector asset slots reuse generated asset lookups within each project scan." },
+  "perf(editor): notify only subscribers of completed asset thumbnails":
+    { note: "Generated asset previews target updates to the tiles that show them." },
+  "fix(assets): preserve UUIDs when a watcher reports only a move destination":
+    { note: "Moving an asset and its sidecar preserves references to its UUID." },
+  "fix(editor): refresh cached assets after duplicate UUID repair":
+    { note: "Moving an asset and its sidecar preserves references to its UUID." },
+  "fix(assets): resolve atlas frames from exact texture references":
+    { note: "Packed sprites keep the right crop across path spellings." },
+  "fix(audio): resolve recipe recordings through the asset catalog":
+    { note: "Sound and music recipes can read recordings beside their source files." },
+  "fix(editor): resolve recordings from the audio recipe directory":
+    { note: "Sound and music recipes can read recordings beside their source files." },
+  "fix(audio): recheck source ownership after file preparation":
+    { note: "Reloaded audio stays playable when the previous load is invalidated during file preparation." },
+  "fix(render): keep invalid triangle indices out of runtime batches":
+    { note: "Malformed geometry no longer corrupts neighbouring meshes in a render batch." },
+  "fix(assets): ship bitmap font wrapper metrics and page textures":
+    { note: "Bitmap font wrappers keep their metrics and textures in exported games." },
+  "fix(scene): release late prefab receipts from discarded preparation":
+    { note: "Discarded scene preparation releases prefab references even when reads finish late." },
+  "fix(assets): cancel batches waiting for subpackages on reset":
+    { note: "Resetting assets releases batches that are waiting for minigame subpackages." },
+  "fix(scene): cancel pending document and frame budget waits":
+    { note: "Canceled runtime scenes leave pending document and frame budget waits promptly." },
+  "fix(scene): release prefab reads when scene expansion is canceled":
+    { note: "Preview and runtime scenes stop waiting for prefab expansion when canceled." },
+  "fix(editor): cancel tile gestures when their palette changes":
+    { note: "An in-progress tile gesture stops when its palette changes." },
+  "perf(assets): stop dispatching preloads for canceled scenes":
+    { note: "Canceled scenes skip asset loads still in their queue." },
+  "fix(scene): release canceled loads before shared asset preparation completes":
+    { note: "Canceling a preview no longer waits for its shared asset downloads." },
+  "fix(input): ignore callbacks from cancelled touch contacts":
+    { note: "Cancelled touches stop delivering input across platforms." },
+  "fix(export): read shared project settings before choosing the CLI target":
+    { note: "Command-line exports read project settings the same way the editor does." },
+  "fix(editor): reveal a combobox match when arrow navigation resumes":
+    { note: "Arrow keys bring the highlighted suggestion back into view after scrolling." },
+  "fix(editor): reveal focused asset dropdown choices in short windows":
+    { note: "Keyboard choices stay visible in compact asset dropdowns." },
+  "perf(scene): reduce nested component validation work":
+    { note: "Large scenes spend less time validating component fields on load." },
+  "perf(render): reuse shared ancestor transforms during composite scans":
+    { note: "Composite batching scans nested models faster." },
+  "fix(render): apply composite batching settings on the next scan":
+    { note: "Composite batching applies settings edits while parts are stationary." },
+  "perf(editor): read Content Browser file sort values once per row":
+    { note: "File size and modification time sorting in the Content Browser look up each row's sort value once." },
+  "fix(editor): honor file size and modified sorting in all asset views":
+    { note: "The Content Browser sorts by file size or modification time in lists, grids, and columns." },
+  "perf(editor): reuse Content Browser type lookups during filtering and sorting":
+    { note: "Sorting the Content Browser by type resolves each file's type once per refresh." },
+  "fix(editor): stop retrying unavailable Content Browser file stats":
+    { note: "The Content Browser stops repeatedly requesting unavailable file sizes and modification times." },
+  "perf(editor): generate Content Browser thumbnails only when visible":
+    { note: "The Content Browser generates mesh, material, and prefab thumbnails as they come into view." },
+  "fix(project): audit data textures referenced by prefab edits":
+    { note: "Project Health finds terrain and foliage data textures referenced by prefab edits." },
+  "fix(ui): retire deferred prefab pages with their world population":
+    { note: "Deferred prefab pages retire when their world population is replaced." },
+  "fix(editor): dim descriptions of unavailable dropdown choices":
+    { note: "Unavailable dropdown choices now dim their descriptions, including when they are the saved choice." },
+  "fix(assets): prefer literal filenames when resolving document references":
+    { note: "Flipbooks find textures with a `#` in their filename." },
+  "fix(editor): preserve literal texture names in flipbook previews":
+    { note: "Flipbooks find textures with a `#` in their filename." },
+  "feat(build): build the lite mini-game engine without wasm SIMD":
+    { note: "Douyin and the other hosts on the engine without wasm SIMD get the lite engine too." },
+  "chore(build): package the lite mini-game engine without wasm SIMD":
+    { note: "Douyin and the other hosts on the engine without wasm SIMD get the lite engine too." },
+  "feat(build): offer mini-game packaging options from the host feature table":
+    { note: "A Douyin export can compress its engine and move it into a subpackage, as a WeChat one can." },
+  "feat(export): load Douyin wasm through TTWebAssembly and let it ship compressed":
+    { note: "A Douyin export can compress its engine and move it into a subpackage, as a WeChat one can." },
+  "fix(export): restage suffixes Douyin's developer tool does not pack":
+    { note: "A Douyin export no longer loses its prefabs, materials and meshes." },
+  "fix(export): ship Douyin the mini-game runtime built without wasm SIMD":
+    { note: "A Douyin export no longer carries wasm SIMD, which Douyin's iOS host refuses." },
+  "fix(editor): keep dropdown check marks beside wrapped labels":
+    { note: "Selected dropdown values show their names and check marks together." },
+  "fix(editor): refresh asset pickers and browser from the project index":
+    { note: "Open asset pickers and the Content Browser update when the project recognizes an asset type." },
+  "fix(editor): keep the thumbnail column when paging in asset pickers":
+    { note: "Asset picker paging keeps keyboard focus in the same thumbnail column." },
+  "perf(editor): render asset picker pictures only when visible":
+    { note: "Large asset pickers open and filter faster." },
+  "fix(editor): keep audio playing through general asset refreshes":
+    { note: "Refreshing the asset browser keeps an audio preview playing." },
+  "fix(editor): refresh audio previews when their source changes":
+    { note: "Audio previews follow the current clip on disk." },
+  "perf(editor): batch painter order updates during prefab refresh":
+    { note: "Refreshing many prefab instances updates painter order once." },
+  "fix(editor): keep camera preview frames scoped to their target":
+    { note: "Camera previews stay with the selected camera." },
+  "fix(editor): use the runtime physics scale for collider handles":
+    { note: "Editor collider handles use the same scene scale as the game." },
+  "fix(physics): expose the shared scene scale to editor hosts":
+    { note: "Editor collider handles use the same scene scale as the game." },
+  "perf(editor): remove refreshed prefab members in one pass":
+    { note: "Large prefab refreshes spend less time removing old members." },
+  "fix(editor): restore dropdown focus when available choices change":
+    { note: "Open dropdowns keep keyboard focus when choices become unavailable." },
+  "fix(editor): resize dropdowns as live option labels change":
+    { note: "Open dropdowns make room for updated option labels." },
+  "fix(editor): keep dropdown triggers inside narrow panels":
+    { note: "Long dropdown labels stay inside their fields." },
+  "fix(editor): page through long dropdown options":
+    { note: "Page Up and Page Down scroll through long dropdown descriptions." },
+  "fix(editor): page from visible dropdown options after scrolling":
+    { note: "Keyboard paging follows the part of a searchable dropdown you are browsing." },
+  "fix(editor): stabilize dropdown rows when scrollbars appear":
+    { note: "Dropdown labels and check marks stay aligned while filtering." },
+  "fix(editor): open mixed dropdowns at the end with Arrow Up":
+    { note: "Pressing Up on a dropdown with no selected value opens at the last available choice." },
+  "fix(editor): align dropdown indicators with wrapped option names":
+    { note: "Dropdown check marks stay beside the first line of long option names." },
+  "perf(editor): keep entity picker choices across unrelated scene edits":
+    { note: "Entity reference dropdowns reuse their choices after unrelated scene edits." },
+  "perf(editor): keep entity choices through preview and cell changes":
+    { note: "Entity reference dropdowns stay ready while preview worlds rebuild or cells stream." },
+  "perf(editor): reuse scene choices in entity reference pickers":
+    { note: "Entity reference dropdowns reopen faster in large scenes." },
+  "fix(editor): start flipbook previews when the new clip is drawable":
+    { note: "Flipbooks start at their first frame in the editor viewport after loading or replacing a clip." },
+  "fix(editor): reset flipbook previews when the world is rebuilt":
+    { note: "Flipbook previews follow the current scene and clip." },
+  "fix(editor): forget vanished cells when applying world residency":
+    { note: "A world cell that disappears loses its loaded state." },
+  "perf(editor): keep HLOD clusters current through preview changes":
+    { note: "HLOD cluster results stay current while cells stream or the preview world is rebuilt." },
+  "perf(editor): read HLOD meshes concurrently within the preload limit":
+    { note: "HLOD triangle counts refresh faster when a scene uses many distinct meshes." },
+  "fix(editor): keep HLOD actions tied to the current scene":
+    { note: "HLOD waits for the current scene before enabling cluster actions." },
+  "perf(editor): skip unused HLOD proxy signatures during refresh":
+    { note: "The HLOD panel refreshes faster for scenes with unbuilt clusters." },
+  "fix(editor): retry HLOD mesh reads that produced no triangles":
+    { note: "The HLOD panel can recover after reading a mesh with no triangles." },
+  "chore(editor): ship HLOD empty mesh recovery":
+    { note: "The HLOD panel can recover after reading a mesh with no triangles." },
+  "fix(editor): keep HLOD selection in sync with the viewport":
+    { note: "The HLOD panel clears its selection and viewport ring when a cell disappears." },
+  "fix(editor): expire HLOD proxies when the partition grid changes":
+    { note: "HLOD shows when a world grid change requires new proxy meshes." },
+  "fix(editor): share viewport and HLOD mesh source reads":
+    { note: "HLOD previews can build proxies for mesh filenames containing `#` or `%`." },
+  "fix(editor): expire HLOD proxies when a mesh UUID changes path":
+    { note: "HLOD marks proxies out of date when their mesh UUID resolves to a different file." },
+  "fix(editor): discard HLOD builds when their inputs change":
+    { note: "HLOD preview generation follows the current world." },
+  "fix(editor): expire HLOD proxies when a prefab dependency changes path":
+    { note: "HLOD notices when a prefab variant's base UUID resolves to another file." },
+  "fix(editor): retry HLOD mesh reads and keep partial proxies unbuilt":
+    { note: "HLOD retries unavailable meshes on the next scan or build." },
+  "fix(editor): scope HLOD builds and results to the current scene":
+    { note: "HLOD results follow the current scene immediately." },
+  "perf(world): expose shared far proxy surface scans":
+    { note: "The HLOD panel reuses prefab data across cells." },
+  "perf(editor): reuse prefab snapshots for HLOD previews":
+    { note: "The HLOD panel reuses prefab data across cells." },
+  "fix(editor): show unavailable HLOD mesh sources":
+    { note: "The HLOD panel identifies unavailable mesh sources." },
+  "perf(editor): reuse scene child links during prefab refresh":
+    { note: "Prefab refresh finds attached entities through the existing scene hierarchy index." },
+  "fix(editor): serialize input map autosaves with document handoffs":
+    { note: "Rapid input map edits save in order." },
+  "fix(editor): give input capture one active binding":
+    { note: "Input binding capture updates one action at a time." },
+  "fix(tilemap): expose resolved tileset ID spans":
+    { note: "The tile painter uses the resolved ID range of the last tileset in a layer." },
+  "fix(editor): respect inferred tile ID bounds in the painter":
+    { note: "The tile painter uses the resolved ID range of the last tileset in a layer." },
+  "fix(editor): keep submenu choices stable during live updates":
+    { note: "Live menu updates keep the selected branch and keyboard focus on the same choice." },
+  "fix(editor): keep live context menus inside the window":
+    { note: "Open editor menus stay inside the window as their labels change." },
+  "fix(editor): keep material graph previews on the current revision":
+    { note: "Material Graph previews follow the current graph." },
+  "fix(editor): refresh material graph dependencies when subgraphs change":
+    { note: "Material graphs pick up changes to their subgraphs." },
+  "feat(mcp): remember whether agents may change the project":
+    { note: "Connect an AI tool remembers Read only / Can edit." },
+  "fix(editor): recover keyboard focus when live menu options disappear":
+    { note: "Live menus keep keyboard navigation when an option disappears." },
+  "perf(editor): reuse enabled choices during menu keyboard navigation":
+    { note: "Keyboard navigation in long editor menus spends less time finding choices." },
+  "fix(editor): align mesh overlays with render parallax":
+    { note: "Mesh overlays follow the mesh as the camera moves." },
+  "fix(editor): refresh viewport geometry after mesh changes":
+    { note: "Mesh outlines and mesh statistics refresh when a model file changes." },
+  "fix(editor): preserve external entity IDs during prefab refresh":
+    { note: "Prefab refresh preserves references to scene entities outside the instance." },
+  "fix(editor): keep prefab cache entries tied to their resolved paths":
+    { note: "Prefab previews and instance expansion follow UUID changes." },
+  "fix(editor): preserve tile image dimensions in previews":
+    { note: "Tile atlases keep their original grid in the viewport and Play previews." },
+  "refactor(pipeline): share tile image layout rules with the editor":
+    { note: "Tile atlases keep their original grid in the viewport and Play previews." },
+  "fix(editor): recover unavailable prefab instances when their assets return":
+    { note: "Missing prefab placeholders recover in an open scene." },
+  "fix(scene): share scene codec restoration with the editor":
+    { note: "Restoring a tile layer brings back its painted cells and tilesets." },
+  "fix(editor): restore painted tile layers through the scene codec":
+    { note: "Restoring a tile layer brings back its painted cells and tilesets." },
+  "fix(editor): refresh live instances when prefab files return":
+    { note: "Restored prefab files refresh their open scene instances." },
+  "perf(editor): reuse mounted pages in long dropdowns":
+    { note: "Scrolling long editor dropdowns reuses option rows that stay mounted." },
+  "perf(editor): reuse captured prefab versions during live refresh":
+    { note: "Shared nested prefabs reuse their source versions during refresh." },
+  "fix(editor): preserve scene saves when workspace persistence fails":
+    { note: "Scene saves stay saved if the workspace record cannot be written." },
+  "fix(render): use visible draws for selection geometry":
+    { note: "Selection bounds and handles follow the draws that remain visible." },
+  "fix(editor): hide overlays for disabled mesh renderers":
+    { note: "Selection bounds and handles follow the draws that remain visible." },
+  "fix(editor): share tile layer snapshots across viewport overlays":
+    { note: "Tile counts, selection bounds and collision previews read the same tile layer snapshot." },
+  "fix(editor): keep submenu focus visible after scrolling":
+    { note: "Keyboard focus stays in view when a submenu scrolls away." },
+  "fix(editor): align selected marks in editable dropdowns":
+    { note: "Editable dropdowns keep the check mark beside the first line of a wrapped option." },
+  "fix(editor): keep terrain strokes with their authoring scene":
+    { note: "Terrain brush strokes stay with the ground they started on." },
+  "fix(editor): honor threaded rendering in Web export previews":
+    { note: "Web export previews support the dedicated render thread." },
+  "fix(editor): honor tile atlas changes during texture compression":
+    { note: "Changing a texture into a tile atlas keeps its original pixels even while compression is pending." },
+  "fix(editor): keep tile history scoped to its authoring scene":
+    { note: "Tile painting and tileset history stay with the scene they edited." },
+  "fix(editor): apply scene codec data when pasting or resetting component values":
+    { note: "Pasting and resetting tile layer values updates the live viewport." },
+  "fix(tilemap): clear painted chunks on component reset":
+    { note: "Pasting and resetting tile layer values updates the live viewport." },
+  "perf(editor): reuse tile replacement matches across destination changes":
+    { note: "Changing the target tile updates the replacement preview faster on large layers." },
+  "fix(editor): undo tile replacements on unloaded layers":
+    { note: "Undo and redo work for tile replacements even while a layer is unloaded." },
+  "fix(editor): settle live tile strokes before other edits on the layer":
+    { note: "Undo, redo and tile replacements stay applied during a brush drag." },
+  "fix(editor): discard tile strokes when their layer is replaced":
+    { note: "Replacing a tilemap layer discards its unfinished brush stroke." },
+  "fix(editor): cache tile usage by native layer revision":
+    { note: "Tile counts and selection outlines follow live tilemap edits and layer replacement." },
+  "fix(editor): refresh tile palettes and collision previews on asset moves":
+    { note: "Tile palettes and collision previews follow moved tilesets." },
+  "fix(editor): keep title menu navigation after a command is withdrawn":
+    { note: "The title menu keeps keyboard navigation when a plugin withdraws a command." },
+  "fix(editor): keep title-bar focus when an open menu disappears":
+    { note: "The title bar stays keyboard-accessible when a plugin withdraws its last command." },
+  "fix(editor): restore saved scene views only for the matching scene":
+    { note: "Fallback scenes open with their own view." },
+  "fix(editor): remember loaded world cells by scene file":
+    { note: "Loaded world cells stay with their scene file." },
+  "fix(editor): share world cell selection across map and list views":
+    { note: "The World map and list share their cell selection." },
+  "fix(editor): keep world residency tied to the current play session":
+    { note: "The World panel and viewport clear old streaming states when Play stops or reloads." },
+  "fix(editor): guard world cell actions during a recut":
+    { note: "World cell actions wait for the current partition." },
+  "fix(editor): restore world selection against the current scene cut":
+    { note: "The World panel restores cell selection after the opened scene's partition is ready." },
+  "perf(editor): reuse world partitions between residency changes":
+    { note: "World cell actions stay available while loading and unloading cells." },
+  "fix(animation): restore sprite fields when a reloaded flipbook is empty":
+    { note: "An empty flipbook reload restores the sprite's scene appearance." },
+  "refactor(editor): share sprite frame restoration with the runtime":
+    { note: "An empty flipbook reload restores the sprite's scene appearance." },
+  "fix(assets): resolve environment images with indexed sibling fallback":
+    { note: "Environment images resolve consistently in previews, bakes and builds." },
+  "fix(editor): resolve environment images consistently for preview and bake":
+    { note: "Environment images resolve consistently in previews, bakes and builds." },
+  "perf(assets): reuse directory entries when checking for orphan assets":
+    { note: "Projects with existing asset metadata scan faster when opened." },
+  "perf(editor): reuse panorama coordinates across environment preview rows":
+    { note: "Environment previews refresh faster when rotating a sky." },
+  "perf(assets): bypass the project reference cache for single-document updates":
+    { note: "Saving an individual scene or prefab updates its asset dependencies faster." },
+  "fix(picking): match flat renderer bounds to their draw plane":
+    { note: "Shapes and standalone sprites stay selectable where they draw." },
+  "fix(editor): show authored flipbook crops in previews and new sprites":
+    { note: "Cropped Flipbook frames preview the same image region as playback." },
+  "fix(animation): share flipbook frame image regions with the editor":
+    { note: "Cropped Flipbook frames preview the same image region as playback." },
+  "fix(animation): preserve authored flipbook size for downscaled exports":
+    { note: "Exported flipbooks keep their authored frame sizes and anchors when Max Size reduces a texture." },
+  "fix(editor): restore sprite pose when a flipbook becomes empty":
+    { note: "Removing the last flipbook frame restores the sprite's scene appearance in the viewport." },
+  "fix(editor): reload saved flipbooks in the viewport preview":
+    { note: "The viewport plays the saved flipbook after you close or switch its editor tab." },
+  "perf(editor): reuse Flipbook frame boundaries during playback":
+    { note: "Flipbook playback and scrubbing share the viewport’s frame boundaries." },
+  "perf(editor): share flipbook frame geometry across preview sprites":
+    { note: "The viewport does less work when many sprites preview the same flipbook." },
+  "fix(editor): use visible active supports for floor drops":
+    { note: "Drop to Floor lands on visible, active meshes." },
+  "perf(picking): share mesh bounds traversal with preview and editor":
+    { note: "Drop to Floor lands on visible, active meshes." },
+  "fix(import): decode glTF dependency paths once":
+    { note: "glTF models keep their buffers and textures when source paths contain percent signs." },
+  "fix(assets): follow the groom's authored geometry and materials":
+    { note: "Grooms keep their strands and distant hair cards in exported games." },
+  "fix(assets): classify groom textures for automatic compression":
+    { note: "Automatic texture compression recognizes groom surfaces." },
+  "perf(world): share prefab sources across far proxy cells":
+    { note: "HLOD builds reuse prefab data across cells." },
+  "fix(scene): keep imported particle scaling and textures in sync":
+    { note: "Imported particle emitters keep their texture references and follow model scale." },
+  "fix(render): validate inline mesh indices before upload":
+    { note: "Invalid inline mesh geometry leaves the previous mesh intact." },
+  "fix(input): keep cancelled holds out of action release events":
+    { note: "Input actions clear cancelled holds without firing release events." },
+  "perf(input): index action edges by physical input":
+    { note: "Action maps do less work during input bursts." },
+  "fix(input): validate input map assets before loading":
+    { note: "The input map editor protects files it cannot load." },
+  "fix(editor): protect unreadable input maps and edit virtual bindings":
+    { note: "The input map editor protects files it cannot load." },
+  "fix(texture): retry unavailable Basis transcoders":
+    { note: "KTX2 textures can load after a temporary Basis download failure." },
+  "perf(assets): load ready label assets during subpackage mounts":
+    { note: "Asset labels begin loading ready resources while other minigame subpackages mount." },
+  "fix(assets): isolate subpackage mount failures in label loads":
+    { note: "Asset labels still load available resources when a minigame subpackage cannot mount." },
+  "fix(assets): preserve legacy sprite clip types in preloads and packages":
+    { note: "Legacy sprite clips preload through the animation clip loader in the editor and packaged builds." },
+  "fix(prefab): isolate legacy migration and normalize nested override ids":
+    { note: "Legacy prefab migration preserves the original document." },
+  "fix(world): honor legacy prefab instance transforms in cell placement":
+    { note: "Legacy prefab transform overrides place instances in the correct world cells." },
+  "fix(lighting): sample material-owned albedo in lightmap bakes":
+    { note: "Lightmap baking samples inherited albedo textures on foliage and materials with an authored albedo slot." },
+  "fix(editor): pass project material references to the lightmap worker":
+    { note: "Lightmap bakes honor inherited material alpha cutoffs." },
+  "fix(lighting): inherit material cutoffs during lightmap baking":
+    { note: "Lightmap bakes honor inherited material alpha cutoffs." },
+  "fix(lightmap): inherit textures when a material override is missing":
+    { note: "Baked lighting keeps the parent material’s texture when an instance’s replacement is missing." },
+  "perf(lighting): reuse unchanged texture fingerprints between bake checks":
+    { note: "Lighting status checks reuse texture fingerprints for unchanged files." },
+  "fix(editor): refresh lightmap status when sampled textures change":
+    { note: "Lighting status detects changes to the textures and material cutoffs used by a bake." },
+  "fix(lighting): fingerprint the textures sampled by a lightmap bake":
+    { note: "Lighting status detects changes to the textures and material cutoffs used by a bake." },
+  "fix(editor): refresh environment previews when their source files change":
+    { note: "Lighting previews refresh when the environment document or its sky image changes." },
+  "fix(editor): find image references in unsaved scenes and prefabs":
+    { note: "Find Usages and delete confirmation recognize images in unsaved rich text." },
+  "fix(world): restore retained manifest cells after registry replacement":
+    { note: "Manifest streaming rebuilds cells and distant proxies after a registry replacement." },
+  "perf(editor): reject off-marquee boxes before corner projection":
+    { note: "Viewport marquee selection does less work in large scenes." },
+  "perf(picking): reduce sorting-group reads and allocations per hit":
+    { note: "Selection queries do less work in scenes with nested sorting groups." },
+  "fix(editor): check and preserve material shader switches":
+    { note: "Shader sample diagnostics check the material's enabled static switches." },
+  "fix(render): share material switch selection with editor diagnostics":
+    { note: "Shader sample diagnostics check the material's enabled static switches." },
+  "fix(editor): resolve inherited shaders in material sample previews":
+    { note: "Material sample previews use the shader and blend mode the material draws with." },
+  "perf(picking): reuse the mesh bounds buffer across a selection":
+    { note: "Selecting objects in mesh-heavy scenes spends less time retrieving geometry bounds." },
+  "fix(picking): skip mesh placeholders without a visible icon":
+    { note: "Empty or unloaded meshes leave visible objects selectable." },
+  "perf(editor): prepare only meshes drawn by the viewport overlay":
+    { note: "Scene-wide wireframe opens faster in large 3D scenes." },
+  "fix(minigame): share subpackage mounts and propagate host failures":
+    { note: "Mini-game subpackage downloads can be retried after a host failure." },
+  "fix(import): keep same-named model textures distinct":
+    { note: "Models keep distinct DDS textures that share a filename." },
+  "fix(import): keep external DDS files for model reimport":
+    { note: "Imported models keep their external DDS textures when reimported." },
+  "fix(import): share model dependency resolution across import stages":
+    { note: "Models can find relocated geometry and textures beside the source file." },
+  "fix(editor): isolate glTF imports with colliding dependencies":
+    { note: "Imported glTF models keep separate copies of conflicting geometry and texture files." },
+  "fix(import): preserve existing model dependency files":
+    { note: "Imported glTF models keep separate copies of conflicting geometry and texture files." },
+  "fix(import): protect model texture products from other imports":
+    { note: "Models imported into the same project folder keep their own generated textures." },
+  "fix(picking): resolve mesh bounds on native hosts":
+    { note: "Native picking can hit mesh geometry away from its origin." },
+  "perf(navigation): reduce voxel neighbor work during mesh baking":
+    { note: "Navigation mesh baking checks stacked floors faster." },
+  "perf(navigation): stop scanning unreachable ledge candidates":
+    { note: "Navigation mesh baking is faster on stacked floors." },
+  "fix(animation): dispatch cues from nested clips crossed between frames":
+    { note: "Short nested timeline clips emit their cues even when a frame crosses the whole clip." },
+  "fix(timeline): resolve nested clips from their authored documents":
+    { note: "Nested timelines resolve relative clips from the document that names them." },
+  "fix(editor): preview nested timelines from their own directories":
+    { note: "Nested timelines resolve relative clips from the document that names them." },
+  "fix(animation): carry playback direction into nested timelines":
+    { note: "Nested timeline cues follow the intervals their parent actually played." },
+  "perf(editor): reduce outliner guide preparation for deep scenes":
+    { note: "Searching and expanding deeply nested scenes is faster in the Outliner." },
+  "fix(editor): keep Alt-drag copies in the grabbed parallax frame":
+    { note: "Alt-dragged copies keep the pivot you grabbed." },
+  "perf(picking): resolve parallax draw offsets without rebuilding bounds":
+    { note: "Transform handles update faster for large selections with parallax." },
+  "perf(editor): reuse engine draw offsets for selection gizmos":
+    { note: "Transform handles update faster for large selections with parallax." },
+  "fix(editor): align transform gizmos with parallax-shifted selection":
+    { note: "Transform handles follow parallax-shifted objects in the editor." },
+  "fix(picking): select mixed entities through each visible renderer":
+    { note: "Clicking or marquee-selecting a mixed entity uses its visible mesh, sprite and shape." },
+  "perf(editor): resolve shared controller paths once per play snapshot":
+    { note: "Animator preview replies reuse controller paths across entities." },
+  "fix(world): use Play prefab sources for far proxies":
+    { note: "Streamed prefabs keep their distant geometry in Play." },
+  "perf(world): stop Play proxy discovery after the first eligible surface":
+    { note: "Large streamed scenes can start faster in Play." },
+  "fix(editor): align Play transform handles with parallax draws":
+    { note: "Play mode transform handles follow parallax-shifted objects." },
+  "fix(world): let Play retry far proxy mesh reads after transport failures":
+    { note: "Play retries lazy far proxies whose mesh reads temporarily fail." },
+  "fix(prefab): preserve overrides on renamed components":
+    { note: "Older prefab overrides apply after component renames." },
+  "perf(prefab): share linear traversal for subtree removal":
+    { note: "Large prefab subtrees are faster to remove." },
+  "perf(editor): cancel obsolete prefab previews through the shared preview queues":
+    { note: "Prefab inspection takes priority over queued asset thumbnails." },
+  "perf(render): stop canceled prefab preview work before spawning or copying pixels":
+    { note: "Prefab inspection takes priority over queued asset thumbnails." },
+  "fix(render): frame prefab previews in the renderer's draw domains":
+    { note: "Mixed prefab previews show world-space UI and screen-space sprites." },
+  "fix(render): ignore hidden UI bounds when framing prefab previews":
+    { note: "Hidden UI no longer shrinks prefab previews." },
+  "fix(preview): include shapes alongside sprites and meshes":
+    { note: "Prefab previews keep shapes in frame when they share an entity with a sprite." },
+  "fix(render): fit prefab preview geometry in the camera frame":
+    { note: "Prefab mesh previews fill the available thumbnail at the chosen angle." },
+  "fix(preview): frame prefabs around their visible renderers":
+    { note: "Prefab previews frame the visible artwork." },
+  "fix(prefab): apply slot overrides to mounted roots":
+    { note: "Prefab property overrides can address a mounted root by its slot ID." },
+  "fix(prefab): honor inherited deferral on prefab variants":
+    { note: "Prefab variants inherit deferred loading from their base prefab." },
+  "fix(assets): enforce whole preload concurrency limits":
+    { note: "Asset preloads respect their concurrency limit and finish even with a `NaN` limit." },
+  "fix(assets): share indexed preload types with project packaging":
+    { note: "Asset preloads use the project's indexed types for ambiguous files." },
+  "perf(assets): share subpackage readiness scheduling for preloads":
+    { note: "Explicit asset preloads can warm ready resources while a minigame subpackage mounts." },
+  "fix(assets): handle URL suffixes and resolver failures in preloads":
+    { note: "Asset preload lists accept URLs with query strings or fragments and continue after an individual resolver error." },
+  "feat(gameplay): make enemy swings readable: windup, strike and recover, a telegraph colour, commitment and turns":
+    { note: "An enemy's swing can be read and dodged." },
+  "fix(assets): refresh registry assets when an in-flight input changes":
+    { note: "A source saved during asset loading takes effect on the first publication." },
+  "fix(assets): publish locally changed registry assets in dependency order":
+    { note: "Saving an asset refreshes its registry entry once in dependency order." },
+  "fix(assets): retry registry refreshes when missing dependencies arrive":
+    { note: "A restored dependency can finish a live asset refresh." },
+  "fix(assets): release runtime-built textures on asset reset":
+    { note: "Runtime-built textures are released when their asset realm is reset." },
+  "perf(assets): reuse preload plans for repeated refs":
+    { note: "Preloading repeated asset references reuses their loading plan." },
+  "perf(picking): reuse sprite matrix scratch across bounds traversal":
+    { note: "Pointer and marquee selection need fewer engine heap allocations in sprite-heavy scenes." },
+  "fix(tilemap): honor rotations in Tiled tile collision shapes":
+    { note: "Imported Tiled tile colliders honor the collision object's rotation." },
+  "perf(scene): skip subsystem preparation for invisible entities":
+    { note: "Hidden scene entities no longer trigger runtime physics or localization preparation." },
+  "fix(scene): cancel runtime waits for eager asset preparation":
+    { note: "Canceled runtime scenes stop waiting for their asset preloads." },
+  "fix(scene): cancel document reads when their scene retires":
+    { note: "Unloading a scene cancels its pending document load immediately." },
+  "perf(scene): skip repeat origin scans on additive loads":
+    { note: "Additive scene loads spend less time recording entity origins." },
+  "fix(scene): retire authored origins when the world population changes":
+    { note: "Scene origin lookups ignore recycled handles from a previous world population." },
+  "perf(scene): prune origins from recent world removals":
+    { note: "Streaming cells spend less time cleaning up scene origins." },
+  "fix(scene): preserve cancellation when prefab cleanup fails":
+    { note: "A prefab cleanup error no longer replaces a scene cancellation or preparation error." },
+  "fix(render): stop obsolete scene shader waits and report timeouts":
+    { note: "Discarded scene preparations stop checking shader readiness." },
+  "fix(scene): keep streaming focus bound to its world population":
+    { note: "Streaming focus stays at its last position when the followed world is replaced." },
+  "fix(scene): reconcile retained cells when streaming policy changes":
+    { note: "Streaming cells follow policy changes while the world is running." },
+  "fix(scene): restore streaming residency after registry replacement":
+    { note: "Streamed cells return after a world population is replaced." },
+  "fix(editor): align the script editor dropdown with its settings row":
+    { note: "The Script editor dropdown stays aligned in Settings." },
+  "chore(editor): ship script editor dropdown alignment":
+    { note: "The Script editor dropdown stays aligned in Settings." },
+  "fix(sdk): document the world cook and tile collision exports":
+    { note: "The SDK API reference now lists the shared world cook and tile collision helpers." },
+  "fix(editor): require plain Enter to confirm editable dropdown choices":
+    { note: "Editable dropdowns confirm choices with plain Enter." },
+  "perf(picking): resolve selection bounds and draw offset together":
+    { note: "Play selection overlays reuse geometry for the outline and transform handle." },
+  "perf(editor): share one selection geometry read per Play overlay":
+    { note: "Play selection overlays reuse geometry for the outline and transform handle." },
+  "fix(editor): preview timeline sprite frame tracks in Sequencer":
+    { note: "Sequencer previews sprite frame tracks as you scrub." },
+  "fix(timeline): share sprite frame sampling with Sequencer preview":
+    { note: "Sequencer previews sprite frame tracks as you scrub." },
+  "perf(editor): keep nested timeline previews warm on unrelated saves":
+    { note: "Saving an unrelated asset no longer refreshes nested timeline previews." },
+  "fix(editor): wrap menu choice details and anchor content filters":
+    { note: "Long menu options and their details stay readable in narrow panels." },
+  "perf(prefab): reuse entity indexes during override validation":
+    { note: "Prefab override validation is faster for assets with many shared nested instances." },
+  "fix(picking): use the rendered basis for parented sprites":
+    { note: "Sprite selection follows the drawn quad under a scaled parent." },
+  "perf(render): skip invisible scene entities during mesh shader warmup":
+    { note: "Streamed scene shader warmup skips mesh entities marked invisible in the scene document." },
+  "perf(assets): skip handle binding for hidden scene entities":
+    { note: "Hidden scene entities keep their authored asset references during scene preparation." },
+  "feat(sound): add sound_conform, which makes a recording ready for the game and keeps its credit":
+    { note: "A recording can be made ready for the game, with its credit kept." },
+  "feat(pipeline): measure integrated loudness and conform recordings, and keep CREDITS.md rows":
+    { note: "A recording can be made ready for the game, with its credit kept." },
+  "fix(audio): resolve sound event clips from their authored document":
+    { note: "Sound events keep their recordings in preview and exports." },
+  "fix(editor): resolve relative sound event clips during preview":
+    { note: "Sound events keep their recordings in preview and exports." },
+  "perf(animation): prepare sprite clip geometry once per load":
+    { note: "Long sprite animations prepare their frames faster when loading." },
+  "fix(animation): share sprite frame duration validation":
+    { note: "Invalid Sprite frame durations now use the clip’s default timing." },
+  "fix(editor): share sprite timing with the engine":
+    { note: "Invalid Sprite frame durations now use the clip’s default timing." },
+  "perf(animation): skip unchanged sprite frame projections":
+    { note: "Frames with the same appearance no longer rewrite the Sprite component." },
+  "refactor(render): share parallax offsets with viewport handles":
+    { note: "Sprite pivot and Rect grips follow the displayed sprite." },
+  "fix(editor): align sprite rect handles with parallax":
+    { note: "Sprite pivot and Rect grips follow the displayed sprite." },
+  "fix(world): migrate prefab roots before partitioning scenes":
+    { note: "Streamed worlds honor instance overrides on prefabs with legacy numeric entity IDs." },
+  "perf(world): skip prefab geometry during export target checks":
+    { note: "Export checks identify streamed scenes sooner." },
+  "fix(terrain): refresh paint and collision from changed source files":
+    { note: "Saving a terrain layer's physical material updates live collision." },
+  "feat(gameplay): give the third-person camera a fight's view: shoulder, lock-on, sprint widening, eased recovery, recentring and hit shake":
+    { note: "The third-person camera gives a fight its view." },
+  "perf(editor): reuse tile collision rules across preview chunks":
+    { note: "Collision previews rebuild faster on large tilemaps." },
+  "perf(tilemap): prepare layer collision rules for repeated outlines":
+    { note: "Collision previews rebuild faster on large tilemaps." },
+  "fix(editor): align projected tile grids with the measured canvas scale":
+    { note: "Projected tile grids stay aligned when the editor measures the canvas scale." },
+  "fix(tilemap): preserve Tiled atlas ranges through runtime loading":
+    { note: "Imported Tiled maps honor their tilesets' declared tile counts." },
+  "fix(tilemap): use the scene physics scale for code-loaded maps":
+    { note: "Code-loaded Tiled maps size colliders using the scene’s pixels-per-unit setting." },
+  "fix(tilemap): ignore missing tiles in sparse Tiled collections":
+    { note: "Tiled image collections skip holes left by removed tiles." },
+  "fix(tilemap): share Tiled JSON parsing across loading and export":
+    { note: "Tiled maps and external tilesets load and export with a UTF-8 BOM." },
+  "fix(tilemap): validate Tiled layer cells and chunk geometry consistently":
+    { note: "Tiled maps report invalid tile IDs and chunk coordinates when loaded or exported." },
+  "fix(tilemap): validate sparse chunk bounds and skip unsaved cells":
+    { note: "Tiled maps report sparse chunks that reach beyond the engine's tile coordinates." },
+  "perf(tilemap): page sparse Tiled image collections":
+    { note: "Sparse Tiled image collections use smaller texture pages." },
+  "fix(tilemap): exclude hidden objects and tile sprites from object collision":
+    { note: "Code-loaded Tiled maps skip hidden shapes and decorative tile objects when generating object colliders." },
+  "perf(tilemap): skip chunk scans when only the collision origin moves":
+    { note: "Moving a tile layer's origin costs less in play mode." },
+  "fix(tilemap): retry unavailable collision snapshots":
+    { note: "Tilemap collisions stay active when layer data is temporarily unavailable." },
+  "fix(tilemap): share tileset layer references with physics discovery":
+    { note: "Tilemap layers use the same tileset references in the editor and in a build." },
+  "fix(editor): restore legacy tileset references when streamed layers spawn":
+    { note: "Tilemap layers use the same tileset references in the editor and in a build." },
+  "fix(tilemap): retire old metadata when live tileset references change":
+    { note: "Changing a tile layer's tilesets clears the old tile metadata." },
+  "perf(tilemap): retain unchanged layer tables during tileset hot reload":
+    { note: "Tileset hot reload keeps unchanged layers intact." },
+  "fix(tilemap): reacquire lazy tilesets after an asset realm swap":
+    { note: "Painted tile layers follow the current asset realm." },
+  "fix(tilemap): keep runtime tileset ranges within encodable tile IDs":
+    { note: "Oversized tilemap palettes stop at the last paintable cell." },
+  "fix(editor): constrain the tile palette to encodable tile IDs":
+    { note: "Oversized tilemap palettes stop at the last paintable cell." },
+  "fix(tilemap): honor resolved tile counts in the renderer":
+    { note: "Tilemap rendering respects known tileset ID ranges." },
+  "fix(animation): cancel obsolete timeline cues after a seek or stop":
+    { note: "Timeline callbacks can seek or stop playback immediately." },
+  "perf(ecs): reuse unresolved descendant paths until hierarchy changes":
+    { note: "Timeline sampling repeats less work on missing targets." },
+  "fix(timeline): project sprite frames from nested sequence clips":
+    { note: "Sprite frame tracks work inside nested timeline clips." },
+  "fix(timeline): resolve audio and spawn refs from their timelines":
+    { note: "Timeline audio and spawn tracks can reference files beside their own timeline." },
+  "perf(editor): avoid revisiting shared timeline preview dependencies":
+    { note: "Timeline previews prepare reused nested clips faster." },
+  "perf(animation): reuse frame timing across nested sprite instances":
+    { note: "Nested instances of the same Sprite track reuse the selected frame when their playheads match." },
+  "perf(animation): resolve sprite targets before sampling timeline frames":
+    { note: "Timeline sprite tracks check the target before scanning frame timings." },
+  "fix(animation): stop replaying time-zero cues at stationary loop seams":
+    { note: "Looping timelines fire the next time-zero cue once playback moves past the seam." },
+  "perf(picking): reduce ordinary ray hits to the frontmost entity":
+    { note: "Clicking through dense overlapping sprites spends less time ranking hits." },
+  "feat(record): film a trailer of the running game with record_play shots":
+    { note: "A trailer of the real game can be filmed in one call." },
+  "feat(camera): add TrailerDirector, shots of a camera of its own and a stand-in at the controls":
+    { note: "A trailer of the real game can be filmed in one call." },
+  "fix(scene): reject invalid hierarchies before asset preload and handoff":
+    { note: "Invalid destination hierarchies leave the current scene running." },
+  "fix(picking): account for camera parallax in world selection":
+    { note: "Parallax-shifted sprites, shapes and meshes can be selected where they appear." },
+  "fix(editor): select parallax layers where the viewport draws them":
+    { note: "Parallax-shifted sprites, shapes and meshes can be selected where they appear." },
+  "fix(input): poll Web gamepads in the input canvas window":
+    { note: "Web gamepads follow the game canvas." },
+  "fix(input): release held Web keys across focus changes":
+    { note: "Web games release held keys when focus moves to a form control." },
+  "fix(world): cancel obsolete cell preparation before it blocks other loads":
+    { note: "Moving away from a cell releases its ongoing preparation." },
+  "fix(pipeline): resolve streamed world assets through the project index":
+    { note: "Streamed-world builds include meshes with uppercase extensions and resolve legacy asset URL suffixes." },
+  "perf(world): reuse prefab root placement across export scenes":
+    { note: "Projects with multiple scenes can export faster when they share prefabs." },
+  "fix(world): detect streamed declarations on compact prefab children":
+    { note: "Play and export detect StreamedWorld declarations on prefab children." },
+  "fix(world): validate effective prefab entity references after instance edits":
+    { note: "Play and export validate the prefab links that survive instance edits." },
+  "fix(world): keep non-spatial prefab roots in the persistent scene":
+    { note: "Streamed worlds keep prefabs without a root Transform in the persistent scene." },
+  "fix(world): honor nested prefab root aliases when partitioning scenes":
+    { note: "Streamed scenes honor overrides on prefab root slots in Play and exported builds." },
+  "fix(world): validate persistence on compact prefab children":
+    { note: "Play and export identify prefab children that incorrectly carry WorldPersistent." },
+  "perf(ui): index dense sibling slots during world picking":
+    { note: "World pointer picking spends less time resolving overlaps in large sibling groups." },
+  "perf(world): reuse prefab partitions across root placement overrides":
+    { note: "Streamed worlds with many placed copies of a prefab partition faster." },
+  "fix(world): require complete triangle lists for far proxies":
+    { note: "Play, export and the HLOD panel handle incomplete triangle lists consistently." },
+  "fix(editor): use shared triangle counts in the HLOD panel":
+    { note: "Play, export and the HLOD panel handle incomplete triangle lists consistently." },
+  "fix(world): validate local vertex indices before merging far proxies":
+    { note: "Far proxies skip meshes that reference vertices they do not contain." },
+  "fix(editor): cache validated mesh counts in the HLOD panel":
+    { note: "Far proxies skip meshes that reference vertices they do not contain." },
+  "fix(worldgen): preserve world rule asset paths through export":
+    { note: "World rules resolve relative model and plant asset paths from their own directory." },
+  "fix(world): release streaming drains when their population is reset":
+    { note: "A world manifest can finish clearing after its registry population is reset." },
+  "perf(world): skip exact distances for sources that cannot change cell order":
+    { note: "World streaming uses less CPU to prioritize cells with many differently sized sources." },
+  "fix(world): include prefab descendants in streamed cell bounds":
+    { note: "Play and exported worlds start streaming cells near distant prefab children." },
+  "fix(world): finish proxy handoffs when scene loads settle":
+    { note: "Near cells and far proxies complete their handoff as soon as a load settles." },
+  "fix(world): retry a failed far proxy once while it stays in range":
+    { note: "A temporarily unavailable far proxy can recover while the source stays in range." },
+  "fix(scene): cancel render readiness when its registry disconnects":
+    { note: "Pending render readiness no longer holds up a world manifest change after a registry disconnect." },
+  "fix(world): keep urgent reloads prioritized after cell unload":
+    { note: "Returning to a cell while it unloads keeps its reload urgent." },
+  "fix(worldgen): refresh placed chunks when rule assets change":
+    { note: "Generated worlds refresh when their rule files or referenced assets change." },
 };

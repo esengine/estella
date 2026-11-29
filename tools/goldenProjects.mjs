@@ -1739,6 +1739,16 @@ export const SHIPPED = {
     { notCertifiable: "The ghost is a look over time, not a state a game act ends on. sdk/tests/ui-meter.test.ts holds the meter and its ghost." },
   "A UI mask can fade its content at its edges instead of cutting it.":
     { notCertifiable: "A soft edge is a look, not a state a game act ends on. tests/renderer/test_batch_builder.cpp and test_shader_variant.cpp hold the softness in the batch and the shader variant under it." },
+  "Action games get their feel from fields, not code.":
+    { notCertifiable: "Buffered jumps, coyote time, dashes, stamina, invulnerable frames, poise and hit stop are input over time, which a golden frame does not drive, and no golden project authors them. sdk/tests/action-feel.test.ts and platformer-controller-2d-wasm.test.ts hold them." },
+  "An enemy's swing can be read and dodged.":
+    { notCertifiable: "A swing's windup, strike and recover play out over time against a moving player, which a golden frame does not drive, and no golden project has a hunter that swings. sdk/tests/enemy-telegraph.test.ts holds the phases, the telegraph colour, turn taking and the stagger cancel." },
+  "A recording can be made ready for the game, with its credit kept.":
+    { notCertifiable: "Conforming a recording is an editor workflow, done before any game act runs. pipeline/tests/sound-conform.test.ts holds the cut, trim, loudness, fades, loop and the credit." },
+  "The third-person camera gives a fight its view.":
+    { notCertifiable: "Shoulder framing, lock-on, sprint field of view, recentring and hit shake are a view over time, not a state a game act ends on. sdk/tests/camera-feel.test.ts holds them." },
+  "A trailer of the real game can be filmed in one call.":
+    { notCertifiable: "Filming through MCP is an editor workflow, not a game act. sdk/tests/trailer-director.test.ts holds the shots and the stand-in player, and desktop/tests/play-recording.test.ts the recording tool." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */
