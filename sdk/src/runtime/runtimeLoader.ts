@@ -1215,8 +1215,18 @@ function registerRuntimeScenes(
     const worlds = new Map<string, {
         manifest: WorldManifest;
         documents?: ReadonlyMap<string, SceneData>;
-        packageFile?: { path: string; version: string | null };
+        packageFile?: { path: string; version: string | symbol | null };
     }>();
+    const manifestVersions = new WeakMap<ManifestModel, symbol>();
+    const manifestVersion = (model: ManifestModel | null): symbol | null => {
+        if (!model) return null;
+        let version = manifestVersions.get(model);
+        if (!version) {
+            version = Symbol();
+            manifestVersions.set(model, version);
+        }
+        return version;
+    };
     // The packaged path can belong to the shipped revision. Keep the record
     // key so Assets can resolve the active revision at load time.
     const packagedRef = (path?: string): string | undefined =>
@@ -1235,13 +1245,16 @@ function registerRuntimeScenes(
                 const model = assets.getManifest();
                 const record = model?.recordForRef(worldRef);
                 const path = assets.resolveLoadPath(worldRef);
-                const version = record ? record.asset.contentHash ?? model?.revision() ?? null : null;
+                // Only a content hash proves that the same file survived a manifest swap.
+                const version = record?.asset.contentHash || manifestVersion(model);
                 const cached = worlds.get(scene.name);
                 if (!cached || (cached.packageFile && (cached.packageFile.path !== path || cached.packageFile.version !== version))) {
                     const manifest = await assets.fetchJson(worldRef);
                     assertActive();
                     assertWorldManifest(manifest, { scene: scene.name, path: worldPath, sceneNames });
-                    onPublish(() => { worlds.set(scene.name, { manifest, documents: config.cellDocuments, packageFile: { path, version } }); });
+                    onPublish(() => {
+                        worlds.set(scene.name, { manifest, documents: config.cellDocuments, packageFile: { path, version } });
+                    });
                 }
             } else if (config.prepareWorld) {
                 const cut = await config.prepareWorld(data, scene.name, readPrefab);

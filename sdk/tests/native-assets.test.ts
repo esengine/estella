@@ -223,7 +223,7 @@ describe('packaged scene files', () => {
         expect(releaseShow).toHaveBeenCalledOnce();
     });
 
-    it('resolves the streamed world through the active package manifest when revisiting a scene', async () => {
+    it.each(['relocated', 'same-path', 'same-content'] as const)('resolves the active streamed world on revisit (%s)', async delivery => {
         const worldRef = 'world/room.world.json';
         const key = 'afbace01-5555-4555-8555-555555555555';
         const shipped = 'staged/room-world-v1.json', updated = 'staged/room-world-v2.json';
@@ -233,9 +233,10 @@ describe('packaged scene files', () => {
             version: 1, scene: 'room', persistentRefs: [], cellSize: 100,
             cells: [{ name: 'room-cell', path, x: 0, z: 0, minX: 0, minZ: 0, maxX: 100, maxZ: 100, entityCount: 0 }],
         });
-        const manifest = (path: string, bundleMode: 'local' | 'remote') => ({
+        const manifest = (path: string, bundleMode: 'local' | 'remote', size = 100) => ({
             version: '2.0' as const, groups: { main: { bundleMode, labels: [], assets: {
-                [key]: { path, address: worldRef, type: 'json' as const, size: 100, labels: [] },
+                [key]: { path, address: worldRef, type: 'json' as const, size, labels: [],
+                    contentHash: delivery === 'same-content' ? 'a'.repeat(16) : undefined },
             } } },
         });
         const config: PackagedGameConfig = {
@@ -269,11 +270,19 @@ describe('packaged scene files', () => {
             await manager.switchTo('room');
             expect(read.mock.calls.filter(([path]) => path === shipped)).toHaveLength(1);
             await manager.switchTo('menu');
-            assets.setManifest(manifest(updated, 'remote'));
-            assets.setRemoteRoot(cdn);
+            if (delivery === 'relocated') {
+                assets.setManifest(manifest(updated, 'remote'));
+                assets.setRemoteRoot(cdn);
+            } else if (delivery === 'same-path') {
+                files.set(shipped, world('world/cell-v2.json'));
+                assets.setManifest(manifest(shipped, 'local', 101));
+            } else {
+                assets.setManifest({ ...manifest(shipped, 'local'), revision: 'updated' });
+            }
             await manager.switchTo('room');
-            expect(worldCellDocumentPath(app, 'room-cell')).toBe('world/cell-v2.json');
-            expect(fetch.mock.calls.map(([url]) => url)).toEqual([`${cdn}/${updated}`]);
+            expect(worldCellDocumentPath(app, 'room-cell')).toBe(delivery === 'same-content' ? 'world/cell-v1.json' : 'world/cell-v2.json');
+            expect(fetch.mock.calls.map(([url]) => url)).toEqual(delivery === 'relocated' ? [`${cdn}/${updated}`] : []);
+            expect(read.mock.calls.filter(([path]) => path === shipped)).toHaveLength(delivery === 'same-path' ? 2 : 1);
         } finally { app.quit(); }
     });
 
