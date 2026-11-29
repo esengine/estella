@@ -635,9 +635,12 @@ export class SceneManagerState {
      *          up; otherwise the claim, or null when one could not be made.
      */
     async readyRenderPrograms(name: string): Promise<RenderReadiness> {
+        this.refreshWorld_();
         if (this.scenes_.has(name)) return { applicable: false };
         const ready = this.configs_.get(name)?.readyRenderPrograms;
-        return ready ? this.reserveOperation_<RenderReadiness>(name).start(ready) : { applicable: false };
+        if (!ready) return { applicable: false };
+        this.trackWorld_();
+        return this.reserveOperation_<RenderReadiness>(name).start(ready);
     }
 
     /**

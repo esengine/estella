@@ -274,6 +274,44 @@ describe('WorldStreamer', () => {
         }
     });
 
+    it.skipIf(!HAS_WASM)('adopts the next manifest without waiting for readiness-only work in the disconnected world', async () => {
+        const engine = await loadWasmModule();
+        const app = App.new(), first = new engine.Registry(), replacement = new engine.Registry();
+        app.connectCpp(first, engine);
+        app.addPlugin(sceneManagerPlugin);
+        const streamer = app.getResource(WorldStreaming), manager = app.getResource(SceneManager);
+        const tile = cell(0, 0), oldReadiness = reservePromise<RenderReadiness>(), entered = reservePromise<void>();
+        const nearby = [source(50, 50, 10, 20)];
+        let adoption: Promise<void> | undefined;
+        try {
+            await streamer.loadManifest(manifest(tile), c => ({ name: c.name, readyRenderPrograms() {
+                entered.resolve();
+                return oldReadiness.promise;
+            } }));
+            streamer.update(nearby);
+            await entered.promise;
+            const next = { ...manifest(tile), scene: 'next' };
+            adoption = streamer.loadManifest(next, c => ({ name: c.name, setup(ctx) { ctx.spawn(); } }));
+            await flush();
+            expect(streamer.manifest?.scene).toBe('main');
+            app.connectCpp(replacement, engine);
+            await vi.waitFor(() => expect(streamer.manifest).toBe(next));
+            await adoption;
+            streamer.update(nearby);
+            await vi.waitFor(() => expect(streamer.residencyOf(tile.name)).toBe('resident'));
+            oldReadiness.resolve({ applicable: false });
+            await flush();
+            expect(manager.isLoaded(tile.name)).toBe(true);
+            expect(replacement.entityCount()).toBe(1);
+        } finally {
+            oldReadiness.resolve({ applicable: false });
+            await adoption;
+            await streamer.clear();
+            app.quit({ keepRenderer: true });
+            first.delete(); replacement.delete();
+        }
+    });
+
     // `prepared` means every obligation publication has is satisfied — not that
     // the assets arrived. A cell whose programs are not ready is one whose first
     // visible frame pays for them, which is the frame a player is looking at.
