@@ -28,7 +28,7 @@ import { fireGestureClick, hasGestureClick, expireGestureFired } from './gesture
 import { inputRouter } from '../../input/inputRouter';
 import { SystemLabel, PluginName } from '../../ecs/systemLabels';
 import type { UILayoutGenerationData } from '../layout/ui-layout-generation';
-import { UIControlPointers, type ControlPointer, type UiPointerEventData } from './control-pointers';
+import { UIControlPointers, type ControlPointer, type UIControlPointersData, type UiPointerEventData } from './control-pointers';
 import { openList, isPopupHit } from '../core/dropdown-popup';
 import { dropdownAvailable } from './overlay-input';
 
@@ -126,7 +126,7 @@ export class UIInteractionPlugin implements Plugin {
             const c = controlPointers.get(pointer);
             return c ? { pointer, worldX: c.worldX, worldY: c.worldY, layoutX: c.layoutX, layoutY: c.layoutY, screenX: c.screenX, screenY: c.screenY } : undefined;
         };
-        app.insertResource(UIControlPointers, {
+        const pointerState: UIControlPointersData = {
             pointers: controlPointers,
             cancelHold: (pointer: number, to?: Entity): void => {
                 const held = book.cancelHold(pointer, to);
@@ -139,13 +139,14 @@ export class UIInteractionPlugin implements Plugin {
                 const here = controlPointers.get(pointer);
                 if (to !== undefined && here) lastMoveSent.set(pointer, { x: here.worldX, y: here.worldY });
             },
-        });
+        };
+        app.insertResource(UIControlPointers, pointerState);
         /** Where each pointer last hit, so a settled pointer skips the raycast. */
         const lastHit = new UiPointerHitCache();
         const hitProjectionUnchanged = createUiHitProjectionCheck();
         const offExecution = app.onExecutionChange(held => {
             if (!held) return;
-            book.clear(); controlPointers.clear(); lastHit.clear(); expireGestureFired(world);
+            book.clear(); controlPointers.clear(); pointerState.primary = undefined; lastHit.clear(); expireGestureFired(world);
         });
         let lastLayoutGen = -1;
         let lastWorldVersion = -1;
@@ -184,6 +185,7 @@ export class UIInteractionPlugin implements Plugin {
             unregister();
             book.clear();
             controlPointers.clear();
+            pointerState.primary = undefined;
             lastHit.clear();
             expireGestureFired(world);
         });
@@ -230,6 +232,7 @@ export class UIInteractionPlugin implements Plugin {
                     overlay.active ? overlay.surfaceH : camera.screenH);
                 const pointers = uiPointersOf(input);
                 controlPointers.clear();
+                pointerState.primary = undefined;
                 lastHit.retain(pointers);
                 // A plane point can stay put when the camera ray reverses or tilts.
                 const sameProjection = hitProjectionUnchanged(camera, overlay, true);
@@ -257,7 +260,6 @@ export class UIInteractionPlugin implements Plugin {
 
                 // The single-pointer resources every other consumer reads are the
                 // PRIMARY pointer's: the mouse, or the oldest finger on the glass.
-                let primaryWritten = false;
                 const hasHeldPointer = pointers.some(pointer => pointer.down);
                 let overUI = false;
 
@@ -273,11 +275,12 @@ export class UIInteractionPlugin implements Plugin {
                     // drawn with, which is what keeps a click where the pixel is.
                     const worldPointer = camera.valid ? screenToUiWorld(camera, glX, glY) : { x: 0, y: 0 };
                     const layoutPointer = overlay.active ? screenToUiLayout(overlay, glX, glY) : worldPointer;
-                    controlPointers.set(pointer.id, { id: pointer.id, down: pointer.down, pressed: pointer.pressed,
+                    const sample: ControlPointer = { id: pointer.id, down: pointer.down, pressed: pointer.pressed,
                         entity: null, pressedEntity: null, layoutX: layoutPointer.x, layoutY: layoutPointer.y,
-                        worldX: worldPointer.x, worldY: worldPointer.y, screenX: glX, screenY: glY });
-                    if (!primaryWritten && (pointer.down || !hasHeldPointer)) {
-                        primaryWritten = true;
+                        worldX: worldPointer.x, worldY: worldPointer.y, screenX: glX, screenY: glY };
+                    controlPointers.set(pointer.id, sample);
+                    if (!pointerState.primary && (pointer.down || !hasHeldPointer)) {
+                        pointerState.primary = sample;
                         camera.worldMouseX = worldPointer.x;
                         camera.worldMouseY = worldPointer.y;
                         overlay.pointerX = layoutPointer.x;

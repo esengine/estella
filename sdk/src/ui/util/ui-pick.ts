@@ -71,6 +71,20 @@ export function uiPointerFor(
     : { x: camera.worldMouseX, y: camera.worldMouseY };
 }
 
+/** Resolve a sampled framebuffer point at an entity's depth in its draw domain. */
+export function uiPointerAtDepth(
+  world: PickableWorld, entity: Entity, camera: UICameraData, overlay: ScreenOverlayData,
+  screenX: number, screenY: number, z: number,
+): { x: number; y: number } | null {
+  const ray = isScreenEntity(world, entity)
+    ? (overlay.active ? uiLayoutRay(overlay, screenX, screenY) : null)
+    : (camera.valid ? uiPointerRay(camera, screenX, screenY) : null);
+  if (!ray || Math.abs(ray.dir.z) <= 1e-9) return null;
+  const distance = (z - ray.origin.z) / ray.dir.z;
+  if (!Number.isFinite(distance) || distance < 0 || distance > (ray.maxDistance ?? Infinity)) return null;
+  return { x: ray.origin.x + distance * ray.dir.x, y: ray.origin.y + distance * ray.dir.y };
+}
+
 /** Whether @p entity is laid out on the screen rather than in the world — the
  *  engine's own answer (UISystem::screenDomain), never a second derivation. */
 export function isScreenEntity(world: PickableWorld, entity: Entity): boolean {

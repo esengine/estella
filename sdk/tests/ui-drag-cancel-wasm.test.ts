@@ -3,14 +3,16 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, flushPendingRegistrations } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
-import { Canvas, Disabled, Draggable, Transform } from '../src/ecs/component';
+import { Canvas, Disabled, Draggable, Sprite, Transform } from '../src/ecs/component';
 import { Input, InputState, inputEventCallbacks } from '../src/input/input';
 import { inputRouter } from '../src/input/inputRouter';
 import { takePrimaryPointerCancellation } from '../src/input/pointerCancellation';
 import { UICameraInfo } from '../src/ui/core/ui-camera-info';
-import { UINode } from '../src/ui/core/ui-node';
+import { UINode, UIPositionType } from '../src/ui/core/ui-node';
+import { px } from '../src/ui/core/dimension';
 import { UIEvents, UIEventQueue } from '../src/ui/core/events';
-import { UIInteraction } from '../src/ui/input/interactable';
+import { Interactable, UIInteraction } from '../src/ui/input/interactable';
+import { uiInteractionPlugin } from '../src/ui/input/interaction';
 import { DragPlugin } from '../src/ui/input/drag';
 import { DragState } from '../src/ui/input/draggable';
 import type { CppRegistry, ESEngineModule } from '../src/wasm';
@@ -41,6 +43,58 @@ describe.skipIf(!HAS_WASM)('drag cancellation on real WASM', () => {
         expect(app.world.get(entity, DragState).isDragging).toBe(false);
         expect(app.world.get(entity, Transform).position.x).toBeCloseTo(20);
     }
+
+    it.each(['sprite', 'Canvas child'] as const)('keeps a perspective drag on the picked depth of a %s', async kind => {
+        Object.assign(app.getResource(UICameraInfo), { screenW: 100, screenH: 100,
+            viewProjection: new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1.25,-1, 0,0,-2.25,0]) });
+        const world = app.world;
+        world.update(entity, Draggable, draggable => { draggable.dragThreshold = 10; });
+        if (kind === 'sprite') {
+            world.update(entity, Transform, transform => { transform.position.z = -4; });
+            world.insert(entity, Sprite, { size: { x: 4, y: 4 } });
+        } else {
+            const anchor = world.spawn(), canvas = world.spawn();
+            world.insert(anchor, Transform, { position: { x: 0, y: 0, z: -4 } });
+            world.insert(canvas, Transform);
+            world.insert(canvas, Canvas);
+            world.insert(canvas, UINode, { width: px(8), height: px(8) });
+            world.insert(entity, UINode, { position: UIPositionType.Absolute, width: px(2), height: px(2), insetLeft: px(3), insetTop: px(3) });
+            world.setParent(canvas, anchor);
+            world.setParent(entity, canvas);
+            engine.uiLayout_update(registry, -4, -4, 4, 4, true);
+        }
+        world.insert(entity, Interactable);
+        world.ensureTransformsComposed();
+        uiInteractionPlugin.build(app);
+        flushPendingRegistrations(app);
+        const callbacks = inputEventCallbacks(input);
+        const frame = async () => { await app.tick(1 / 60); input.clearFrameState(); };
+        try {
+            callbacks.onPointerDown?.(0, 50, 50);
+            await frame();
+            callbacks.onPointerMove?.(58, 50);
+            await frame();
+            expect(world.get(entity, DragState).isDragging).toBe(false);
+            callbacks.onPointerMove?.(62, 50);
+            await frame();
+            expect(world.get(entity, DragState).isDragging).toBe(true);
+            if (kind === 'Canvas child') {
+                expect(world.get(entity, UINode).insetLeft.value).toBeCloseTo(3.96);
+                engine.uiLayout_update(registry, -4, -4, 4, 4, true);
+            }
+            world.ensureTransformsComposed();
+            // Yoga rounds the composed UI box, while the authored inset retains the fractional delta.
+            expect(world.get(entity, Transform).worldPosition.x).toBeCloseTo(kind === 'Canvas child' ? 1 : 0.96);
+            expect(world.get(entity, Transform).worldPosition.z).toBe(-4);
+
+            const projection = app.getResource(UICameraInfo).viewProjection;
+            projection[10] = -2;
+            projection[14] = -3;
+            await frame();
+            expect(world.get(entity, DragState).isDragging).toBe(false);
+            expect(world.get(entity, DragState).currentWorldPos.x).toBeCloseTo(0.96);
+        } finally { uiInteractionPlugin.cleanup(app); }
+    });
     it('follows world-pointer movement through a sheared parent hierarchy', async () => {
         const grand = app.world.spawn(),parent = app.world.spawn();
         app.world.insert(grand, Transform, { scale: { x: 2, y: 1, z: 1 } });

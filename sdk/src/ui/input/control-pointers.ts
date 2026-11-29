@@ -35,6 +35,8 @@ export interface UiPointerEventData {
 /** Per-app projection of the UI hit tester's captures; never a second raycast. */
 export interface UIControlPointersData {
     pointers: Map<number, ControlPointer>;
+    /** The sample also published in the single-pointer camera and overlay resources. */
+    primary?: ControlPointer;
     /**
      * Take what @p pointer is holding away from it: the held entity gets `press_cancel` and is clicked by nothing when the pointer
      * lifts. With @p to, that entity holds the pointer from now on and hears its moves and its release — a scroll area that has

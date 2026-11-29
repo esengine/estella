@@ -22,7 +22,8 @@ import { UIEvents, UIEventQueue } from '../core/events';
 import { UICameraInfo } from '../core/ui-camera-info';
 import { ScreenLayout, type ScreenLayoutData } from '../core/screen-layout';
 import { ScreenOverlay, type ScreenOverlayData } from '../core/screen-overlay';
-import { uiPointerFor } from '../util/ui-pick';
+import { uiPointerAtDepth, uiPointerFor } from '../util/ui-pick';
+import { UIControlPointers, type ControlPointer, type UIControlPointersData } from './control-pointers';
 import type { UICameraData } from '../core/ui-camera-info';
 import { playModeOnly } from '../../ecs/env';
 import { getEntityDepth } from '../util/helpers';
@@ -127,12 +128,15 @@ export class DragPlugin implements Plugin {
 
         let pendingEntity: Entity | null = null;
         let pendingStartWorld = { x: 0, y: 0 };
+        let pendingStartPixel: ControlPointer | undefined;
+        let dragDepth = 0;
         let activeEntity: Entity | null = null;
         let lastCancellationVersion = primaryPointerCancellationVersion(app.getResource(Input));
         const stopCapture = (): void => {
             const entity = activeEntity ?? pendingEntity;
             const started = activeEntity !== null;
             activeEntity = pendingEntity = null;
+            pendingStartPixel = undefined;
             if (entity === null || !world.valid(entity) || world.isDestructionPending(entity)) return;
             if (world.has(entity, DragState)) {
                 world.update(entity, DragState, d => { d.isDragging = false; });
@@ -145,9 +149,9 @@ export class DragPlugin implements Plugin {
         });
 
         app.addSystemToSchedule(Schedule.PreUpdate, defineSystem(
-            [Res(Input), Res(UICameraInfo), Res(ScreenLayout), Res(ScreenOverlay)],
+            [Res(Input), Res(UICameraInfo), Res(ScreenLayout), Res(ScreenOverlay), Res(UIControlPointers)],
             (input: InputState, camera: UICameraData, layout: ScreenLayoutData,
-             overlay: ScreenOverlayData) => {
+             overlay: ScreenOverlayData, controls: UIControlPointersData) => {
                 const cancellationVersion = primaryPointerCancellationVersion(input);
                 const cancelled = cancellationVersion !== lastCancellationVersion;
                 lastCancellationVersion = cancellationVersion;
@@ -160,8 +164,10 @@ export class DragPlugin implements Plugin {
                 // Per ENTITY, not once per frame: a drag subtracts a pointer from
                 // a transform, and the two share coordinates only if the pointer
                 // was projected into the domain the entity is laid out in.
-                const pointerFor = (entity: Entity): { x: number; y: number } =>
-                    uiPointerFor(world, entity, camera, overlay);
+                const primary = controls.primary;
+                const pointerFor = (entity: Entity) => primary
+                    ? uiPointerAtDepth(world, entity, camera, overlay, primary.screenX, primary.screenY, dragDepth)
+                    : uiPointerFor(world, entity, camera, overlay);
 
                 if (input.isMouseButtonPressed(0) && input.isMouseButtonDown(0)) {
                     const draggableEntities = world.getEntitiesWithComponents([Draggable, UIInteraction]);
@@ -186,14 +192,17 @@ export class DragPlugin implements Plugin {
                     }
 
                     if (bestEntity !== null) {
-                        pendingEntity = bestEntity;
+                        const wt = world.get(bestEntity, Transform) as TransformData;
+                        dragDepth = wt.worldPosition.z;
                         const pointer = pointerFor(bestEntity);
+                        if (!pointer) { stopCapture(); return; }
+                        pendingEntity = bestEntity;
+                        pendingStartPixel = primary;
                         pendingStartWorld = { x: pointer.x, y: pointer.y };
 
                         if (!world.has(bestEntity, DragState)) {
                             world.insert(bestEntity, DragState);
                         }
-                        const wt = world.get(bestEntity, Transform) as TransformData;
                         world.update(bestEntity, DragState, (d) => {
                             d.startWorldPos = { x: wt.worldPosition.x, y: wt.worldPosition.y };
                             d.currentWorldPos = { x: wt.worldPosition.x, y: wt.worldPosition.y };
@@ -218,12 +227,12 @@ export class DragPlugin implements Plugin {
                         return;
                     }
                     const pointer = pointerFor(pendingEntity);
-                    const dx = pointer.x - pendingStartWorld.x;
-                    const dy = pointer.y - pendingStartWorld.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (!pointer) { stopCapture(); return; }
                     const draggable = world.get(pendingEntity, Draggable) as DraggableData;
 
-                    const screenDist = dist * layout.scale;
+                    const screenDist = primary && pendingStartPixel
+                        ? Math.hypot(primary.screenX - pendingStartPixel.screenX, primary.screenY - pendingStartPixel.screenY)
+                        : Math.hypot(pointer.x - pendingStartWorld.x, pointer.y - pendingStartWorld.y) * layout.scale;
                     if (screenDist >= draggable.dragThreshold) {
                         activeEntity = pendingEntity;
                         pendingEntity = null;
@@ -243,6 +252,7 @@ export class DragPlugin implements Plugin {
                     const draggable = world.get(activeEntity, Draggable) as DraggableData;
 
                     const pointer = pointerFor(activeEntity);
+                    if (!pointer) { stopCapture(); return; }
                     const pointerDeltaX = pointer.x - dragState.pointerStartWorld.x;
                     const pointerDeltaY = pointer.y - dragState.pointerStartWorld.y;
 
