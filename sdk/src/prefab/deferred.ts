@@ -29,6 +29,8 @@ export interface DeferredRecord {
     prefab: string;
     /** The overrides the instance carries, in the prefab's own address space. */
     overrides: PrefabOverride[];
+    /** Scene removals to apply when this instance opens, relative to its prefab. */
+    removed?: PrefabEntityId[];
     /** Scene source ids needed by the page when it is built later. */
     externalIds?: number[];
 }

@@ -7,8 +7,9 @@ import { INVALID_ENTITY, type Entity } from './types';
 import { getComponent } from './ecs/component';
 import { mapComponentRefs } from './prefab/entityRef';
 import { preparePrefabBindings } from './prefab/flatten';
+import { expandWithContext } from './prefab/sceneInstance';
 import { applyParentOverrides, rebuildChildren, requireAcyclicPrefabParents } from './prefab/assemblyTopology';
-import type { ComponentData } from './prefab/types';
+import type { ComponentData, FlattenResult } from './prefab/types';
 import type { Assets } from './asset/Assets';
 import { loadOwnedSceneWithAssets, SCENE_FORMAT_VERSION, type SceneData } from './scene/scene';
 import { SceneLoadAttempt } from './scene/sceneLoadAttempt';
@@ -126,14 +127,20 @@ export async function instantiatePrefabWithBindings(world: World, prefab: Prefab
     };
 
     const overrides = options?.overrides ?? [];
-    const plan = preparePrefabBindings(normalized, overrides, ctx, record ? new Map() : undefined);
-    const { entities: processed, rootId } = plan;
-    plan.applyEdits(processed);
-    if (applyParentOverrides(processed, overrides, rootId, true)) {
-        requireAcyclicPrefabParents(processed, normalized.name);
-        rebuildChildren(processed);
+    let layout: Pick<FlattenResult, 'entities' | 'rootId'>;
+    if (record?.removed?.length) {
+        layout = expandWithContext(normalized, { prefab: record.prefab, overrides, added: [], removed: record.removed }, ctx);
+    } else {
+        const plan = preparePrefabBindings(normalized, overrides, ctx, record ? new Map() : undefined);
+        plan.applyEdits(plan.entities);
+        if (applyParentOverrides(plan.entities, overrides, plan.rootId, true)) {
+            requireAcyclicPrefabParents(plan.entities, normalized.name);
+            rebuildChildren(plan.entities);
+        }
+        plan.applyChildOrders(plan.entities);
+        layout = plan;
     }
-    plan.applyChildOrders(processed);
+    const { entities: processed, rootId } = layout;
     if (mount !== undefined) {
         if (!world.valid(mount)) throw new Error(`Prefab "${normalized.name}" has no live page mount`);
         const referenceRoot = allocateId();

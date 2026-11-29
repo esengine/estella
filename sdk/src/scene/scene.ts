@@ -494,14 +494,15 @@ async function expandPrefabSources(
         const holdsAttachments = hosts.has(entry.id);
         const virtual = !expandVirtual && !holdsAttachments
             && isDeferredInstance(prefab, entry.overrides, loadDependency) && canDefer(entry.overrides, prefab)
-            && entry.added.length === 0 && entry.removed.length === 0;
+            && entry.added.length === 0;
         const stub = virtual ? projectRoot(prefab) : null;
         const { entities: expanded, unresolved: unresolvedAll } = expandEntry(
             stub ?? prefab, stub ? { ...entry, overrides: rootOverrides(prefab, entry.overrides) } : entry, allocateId,
             loadDependency, expandVirtual || virtual || holdsAttachments ? undefined : deferred, entityFieldsOf);
         const entities = virtual && !stub ? cutToRoot(expanded, entry.id) : expanded;
         const unresolved = virtual ? [] : unresolvedAll;
-        if (virtual) deferred.push({ id: entry.id, prefab: entry.prefab, ...deferredBindings(entry.overrides, undefined, entityFieldsOf) });
+        if (virtual) deferred.push({ id: entry.id, prefab: entry.prefab, ...deferredBindings(entry.overrides, undefined, entityFieldsOf),
+            ...(entry.removed.length ? { removed: [...entry.removed] } : {}) });
         if (unresolved.length > 0) {
             const targets = [...new Set(unresolved.map((o) => o.prefabEntityId))].join(', ');
             log.warn('scene', `Prefab instance "${entry.prefab}" (entity ${entry.id}) overrides `

@@ -115,7 +115,13 @@ export function expandInstance(
 export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta, ctx: FlattenContext,
     entityFieldsOf?: PrefabEntityFields): FlattenResult {
     const idByPrefabId = new Map<PrefabEntityId, number>();
-    const plan = preparePrefabBindings(prefab, delta.overrides, ctx, idByPrefabId, entityFieldsOf);
+    // Moves and additions may have links crossing a slot boundary. Resolve
+    // those removals against the live hierarchy before cutting any affected slot.
+    const removals = ctx.deferred && delta.removed.length > 0 ? {
+        slots: removalsBySlot(delta.removed),
+        eager: delta.added.length > 0 || delta.overrides.some(patch => patch.type === 'parent'),
+    } : undefined;
+    const plan = preparePrefabBindings(prefab, delta.overrides, ctx, idByPrefabId, entityFieldsOf, removals);
     const { entities, rootId, unresolved } = plan;
 
     // Structural re-parent overrides move a prefab-origin entity BEFORE the
@@ -170,6 +176,24 @@ export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta
         ? unresolved.filter(patch => patch.type !== 'children_order' || !members.has(patch.prefabEntityId))
         : unresolved;
     return { entities: all, rootId, unresolved: unresolvedEdits };
+}
+
+/** Match a removal to every enclosing slot, with the address local to that slot. */
+function removalsBySlot(addresses: readonly PrefabEntityId[]): Map<string, PrefabEntityId[]> {
+    const slots = new Map<string, PrefabEntityId[]>();
+    for (const address of addresses) {
+        let end = address.indexOf(PREFAB_ADDRESS_SEP);
+        while (end !== -1) {
+            end += PREFAB_ADDRESS_SEP.length;
+            const prefix = address.slice(0, end);
+            const local = address.slice(end);
+            const list = slots.get(prefix);
+            if (list) list.push(local);
+            else slots.set(prefix, [local]);
+            end = address.indexOf(PREFAB_ADDRESS_SEP, end);
+        }
+    }
+    return slots;
 }
 
 /**

@@ -158,7 +158,7 @@ describe('virtual prefab instances: loading a scene', () => {
         expect(out.deferredInstances?.map(record => record.id)).toEqual([2, 4, 7]);
         expect(out.entities.filter(entity => entity.name === 'child').map(entity => entity.parent)).toEqual([3, 5, 6]);
     });
-    it('does not make virtual what moves its parts about: added or removed entities and re-parenting', async () => {
+    it('does not make virtual an instance with added entities or re-parenting', async () => {
         const prefabs = { p: prefab('p', ['a', 'b']) };
         const added = { ...entry(2, 'p', [mark()]), added: [{ prefabEntityId: 'extra', name: 'extra', components: [], visible: true, parentId: null }] };
         const reparent = entry(3, 'p', [mark(), { prefabEntityId: 'e-a', type: 'parent', value: 'e-b' }]);
@@ -170,6 +170,55 @@ describe('virtual prefab instances: loading a scene', () => {
         const out = await expandScenePrefabs(sceneOf(entry(2, 'p', [mark(), { prefabEntityId: 'e-a', type: 'name', value: 'renamed' }])), loader({ p: prefab('p', ['a']) }));
         expect(out.deferredInstances![0]!.overrides).toEqual([mark(), { prefabEntityId: 'e-a', type: 'name', value: 'renamed' }]);
         expect(out.entities.map((e) => e.name)).not.toContain('renamed');
+    });
+
+    it('stores deep removals on the owning deferred slot while sibling slots keep their own records', async () => {
+        const page = prefab('page', ['button', 'label'], { deferred: true });
+        const wrapper = prefab('wrapper', ['inner'], { deferred: true });
+        wrapper.entities[1].nestedPrefab = { prefabPath: 'page', overrides: [] };
+        const outer = prefab('outer', ['edited', 'untouched']);
+        outer.entities[1].nestedPrefab = { prefabPath: 'wrapper', overrides: [] };
+        outer.entities[2].nestedPrefab = { prefabPath: 'page', overrides: [] };
+        const scene = sceneOf({ ...entry(2, 'outer'), removed: ['e-edited/e-inner/e-button'] });
+        const read = loader({ page, wrapper, outer });
+        const preview = await expandScenePrefabs(scene, read, { expandVirtual: true });
+        const runtime = await expandScenePrefabs(scene, read, { expandVirtual: false });
+        const childrenOfEditedPage = (loaded: SceneData) => {
+            const wrapperRoot = loaded.entities.find(row => 'name' in row && row.name === 'wrapper')!;
+            const pageRoot = loaded.entities.find(row => row.parent === wrapperRoot.id);
+            return loaded.entities.filter(row => row.parent === pageRoot?.id).map(row => 'name' in row && row.name);
+        };
+        expect(childrenOfEditedPage(preview)).toEqual(['label']);
+        expect(childrenOfEditedPage(runtime)).toEqual([]);
+        expect(runtime.deferredInstances).toEqual([
+            expect.objectContaining({ prefab: 'wrapper', removed: ['e-inner/e-button'] }),
+            expect.objectContaining({ prefab: 'page' }),
+        ]);
+        expect(runtime.deferredInstances?.[1].removed).toBeUndefined();
+    });
+
+    it.each(['e-slot', 'e-slot/root'])('publishes no deferred record when deleting %s', async address => {
+        const page = prefab('page', ['button'], { deferred: true });
+        const outer = prefab('outer', ['slot']);
+        outer.entities[1].nestedPrefab = { prefabPath: 'page', overrides: [] };
+        const scene = sceneOf({ ...entry(2, 'outer'), removed: [address] });
+        const out = await expandScenePrefabs(scene, loader({ page, outer }), { expandVirtual: false });
+        expect(out.entities.map(row => 'name' in row && row.name)).toEqual(['canvas', 'outer']);
+        expect(out.deferredInstances).toBeUndefined();
+    });
+
+    it('applies cross-slot moves before deleting a subtree in a deferred slot', async () => {
+        const page = prefab('page', ['group'], { deferred: true });
+        page.entities[1].children.push('label');
+        page.entities.push(ent('label', 'label', 'e-group', []));
+        const outer = prefab('outer', ['slot']);
+        outer.entities[1].nestedPrefab = { prefabPath: 'page', overrides: [] };
+        const scene = sceneOf({ ...entry(2, 'outer', [{
+            prefabEntityId: 'e-slot/label', type: 'parent', value: 'root',
+        }]), removed: ['e-slot/e-group'] });
+        const out = await expandScenePrefabs(scene, loader({ page, outer }), { expandVirtual: false });
+        expect(out.entities.filter(row => row.parent === 2).map(row => 'name' in row && row.name)).toEqual(['page', 'label']);
+        expect(out.entities.some(row => 'name' in row && row.name === 'group')).toBe(false);
     });
 });
 
@@ -227,6 +276,40 @@ describe.skipIf(!HAS_WASM)('virtual prefab instances: in a world', () => {
         walk(e); return out;
     };
     const find = (w: World, name: string): Entity => { const e = w.getAllEntities().find((x) => w.has(x, Name) && nameOf(w, x) === name); if (e === undefined) throw new Error('no entity ' + name); return e; };
+
+    it.each(['scene', 'nested'] as const)('keeps deleted members absent after opening and reopening a %s page', async placement => {
+        const page = prefab('page', ['button', 'label'], { deferred: true });
+        const wrapper = prefab('wrapper', ['slot'], { deferred: true });
+        wrapper.entities[1].nestedPrefab = { prefabPath: 'page', overrides: [] };
+        const outer = prefab('outer', ['wrapper']);
+        outer.entities[1].nestedPrefab = { prefabPath: 'wrapper', overrides: [] };
+        const removed = placement === 'scene' ? ['e-button'] : ['e-wrapper/e-slot/e-button'];
+        const scene = sceneOf({ ...entry(2, placement === 'scene' ? 'page' : 'outer'), removed });
+        const assets = assetsFor({ page, wrapper, outer });
+        const app = App.new(), w = app.world;
+        app.connectCpp(new engine.Registry() as unknown as CppRegistry, engine, { ownedRegistry: true });
+        try {
+            await loadSceneWithAssets(w, scene, { assets });
+            const pages = new UIPages(w, assets);
+            if (placement === 'nested') {
+                expect(pages.registerDeferredAll(undefined, 'destroy')).toEqual(['wrapper']);
+                await pages.open('wrapper');
+                expect(pages.has('page')).toBe(true);
+            } else {
+                expect(pages.registerDeferredAll(undefined, 'destroy')).toEqual(['page']);
+            }
+            const handle = await pages.open('page');
+            const root = find(w, 'page');
+            expect(handle.find('label')).toBeDefined();
+            expect(under(w, root)).toEqual(['page', 'label']);
+            pages.close('page');
+            expect(under(w, root)).toEqual(['page']);
+            await pages.open('page');
+            expect(under(w, root)).toEqual(['page', 'label']);
+        } finally {
+            app.quit();
+        }
+    });
 
     it.each(['direct', 'scene', 'deferred'] as const)('applies the same sibling order to a %s prefab instance', async mode => {
         const source = prefab('page', ['background', 'caption', 'badge']);

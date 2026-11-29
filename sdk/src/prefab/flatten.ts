@@ -54,7 +54,8 @@ interface AssemblyContext extends FlattenContext {
     pending: PendingEdits[];
     origins: ReadonlyMap<PrefabOverride, ReferenceScope>;
     prefix: string;
-    finishDeferred: Array<() => void>;
+    finishDeferred: Array<{ id: number; publish: () => void }>;
+    removals?: NestedRemovals;
     projectRoot: ReturnType<typeof createPrefabRootProjector>;
 }
 
@@ -62,11 +63,17 @@ interface AssembledPrefab extends FlattenResult {
     addresses: Map<PrefabEntityId, number>;
 }
 
+interface NestedRemovals {
+    slots: ReadonlyMap<string, PrefabEntityId[]>;
+    eager: boolean;
+}
+
 /** Scene deltas finish this same assembly after reserving ids for their added members. */
 export function preparePrefabBindings(prefab: PrefabData, overrides: PrefabOverride[], ctx: FlattenContext,
-    sceneIds?: Map<PrefabEntityId, number>, entityFieldsOf?: PrefabEntityFields) {
+    sceneIds?: Map<PrefabEntityId, number>, entityFieldsOf?: PrefabEntityFields,
+    removals?: NestedRemovals) {
     const pending: PendingEdits[] = [];
-    const finishDeferred: Array<() => void> = [];
+    const finishDeferred: AssemblyContext['finishDeferred'] = [];
     const origins = new Map<PrefabOverride, ReferenceScope>();
     if (sceneIds) {
         const scene = { ids: sceneIds, prefix: '', scene: true };
@@ -74,16 +81,20 @@ export function preparePrefabBindings(prefab: PrefabData, overrides: PrefabOverr
     }
     const visited = ctx.visited ? new Set(ctx.visited) : undefined;
     const projectRoot = createPrefabRootProjector();
-    const result = assemblePrefab(prefab, overrides, { ...ctx, visited, entityFieldsOf, prefix: '', pending, origins, finishDeferred, projectRoot });
+    const result = assemblePrefab(prefab, overrides, { ...ctx, visited, entityFieldsOf, prefix: '', pending, origins, finishDeferred,
+        removals, projectRoot });
     if (sceneIds) {
         for (const [address, id] of result.addresses) sceneIds.set(address, id);
     }
     function applyEdits(entities: readonly ProcessedEntity[]): void {
-        for (const finish of finishDeferred) finish();
-        if (pending.length === 0) return;
-        const byId = new Map(entities.map(e => [e.id, e]));
+        const filtered = entities !== result.entities;
+        const byId = pending.length > 0 || (filtered && finishDeferred.length > 0)
+            ? new Map(entities.map(e => [e.id, e])) : undefined;
+        for (const record of finishDeferred) {
+            if (!filtered || byId?.has(record.id)) record.publish();
+        }
         for (const edits of pending) {
-            const target = byId.get(edits.id);
+            const target = byId?.get(edits.id);
             if (!target) continue;
             const patches = edits.patches.map(patch => {
                 const owner = edits.origins.get(patch) ?? edits.local;
@@ -240,7 +251,8 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
             // A virtual mounting (marked on the slot, on the nested prefab's root, or by an override) is made as its root alone; what
             // it would be made from is recorded for whoever opens it. A prefab that cannot be cut to its root is flattened whole and
             // cut afterwards.
-            const virtual = ctx.deferred !== undefined && canDefer(nestedOverrides, nestedPrefab)
+            const removed = ctx.removals?.slots.get(prefix);
+            const virtual = ctx.deferred !== undefined && !(ctx.removals?.eager && removed) && canDefer(nestedOverrides, nestedPrefab)
                 && (pe.metadata?.[DEFERRED_KEY] === true || isDeferredInstance(nestedPrefab, nestedOverrides, ctx.loadPrefab));
             const stub = virtual ? ctx.projectRoot(nestedPrefab) : null;
             const nested = assemblePrefab(
@@ -259,8 +271,9 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
                 const records = ctx.deferred;
                 const rootAddress = nested.entities.find(e => e.id === nested.rootId)!.prefabEntityId;
                 // The enclosing scene may still be allocating a sibling or an added member.
-                ctx.finishDeferred.push(() => records.push({ id: nested.rootId, prefab: nestedPath,
-                    ...slotBindings(nestedOverrides, origins, prefix, rootAddress, nestedPrefab, nested.addresses, ctx.entityFieldsOf) }));
+                ctx.finishDeferred.push({ id: nested.rootId, publish: () => records.push({ id: nested.rootId, prefab: nestedPath,
+                    ...(removed ? { removed } : {}),
+                    ...slotBindings(nestedOverrides, origins, prefix, rootAddress, nestedPrefab, nested.addresses, ctx.entityFieldsOf) }) });
             }
 
             // Namespace the nested subtree's stable ids by this slot so two
