@@ -817,10 +817,15 @@ export class WorldStreamer {
         const loadingCells: string[] = [];
         const unloadingCells: string[] = [];
         const proxyCells: string[] = [];
+        const urgentCells: string[] = [];
+        const queuedCells: string[] = [];
         for (const [name, state] of this.cells_) {
             if (state.proxy?.residency === 'resident') proxyCells.push(name);
             if (state.desired) desiredCells.push(name);
             if (state.speculated) prefetchCells.push(name);
+            if (state.urgent) urgentCells.push(name);
+            if ((state.residency === 'unloaded' && (state.desired || state.speculated))
+                || (state.residency === 'prepared' && state.desired)) queuedCells.push(name);
             if (state.residency === 'resident') residentCells.push(name);
             else if (state.residency === 'prepared') preparedCells.push(name);
             else if (state.residency === 'preparing' || state.residency === 'publishing') {
@@ -839,10 +844,7 @@ export class WorldStreamer {
             cancelledRefs: this.cancelledRefs_,
             prefetchHits: this.prefetchHits_, prefetchMisses: this.prefetchMisses_,
             lastDemandToResidentMs: this.lastDemandToResident_,
-            urgentCells: [...this.cells_].filter(([, state]) => state.urgent).map(([name]) => name),
-            queuedCells: [...this.cells_].filter(([, state]) =>
-                (state.residency === 'unloaded' && (state.desired || state.speculated))
-                || (state.residency === 'prepared' && state.desired)).map(([name]) => name),
+            urgentCells, queuedCells,
             holding: this.holding_,
             holdCount: this.holdCount_,
             holdMs: this.holdMs_ + (this.holding_ ? performance.now() - this.holdStarted_ : 0),

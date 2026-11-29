@@ -91,7 +91,12 @@ describe('streaming policy', () => {
         s.update([source(-10, 50, 1000)]);
         await flush();
         expect(h.calls.filter((c) => c.startsWith('prepare:'))).toEqual(['prepare:c_0_0', 'prepare:c_1_0']);
-        expect(s.status().queuedCells.sort()).toEqual(['c_2_0', 'c_3_0']);
+        expect(s.status()).toMatchObject({
+            desiredCells: ['c_3_0', 'c_1_0', 'c_2_0', 'c_0_0'],
+            loadingCells: ['c_1_0', 'c_0_0'],
+            queuedCells: ['c_3_0', 'c_2_0'],
+            urgentCells: [],
+        });
 
         h.prepared('c_1_0');
         await flush();
@@ -303,7 +308,10 @@ describe('Bakes hold and finish', () => {
     it('finish runs what is left at once and settles the promise', async () => {
         const bakes = new Bakes();
         let steps = 0;
-        const handle = bakes.run('job', (function* () { for (let i = 0; i < 100; i++) { steps++; yield i / 100; } return 'made'; })());
+        const handle = bakes.run('job', (function* () {
+            for (let i = 0; i < 100; i++) { steps++; yield i / 100; }
+            return 'made';
+        })());
         handle.finish();
         await expect(handle.done).resolves.toBe('made');
         expect(steps).toBe(100);
