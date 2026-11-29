@@ -95,34 +95,44 @@ inline bool rayHitsOBB(const PickRay& ray,
                        const glm::vec3& scale,
                        const glm::vec3& localMin, const glm::vec3& localMax,
                        f32& outT) {
-    const glm::quat inverse = glm::conjugate(glm::normalize(rotation));
-    const glm::vec3 origin = inverse * (ray.origin - centre);
-    const glm::vec3 dir = inverse * ray.dir;
+    if (!(ray.maxDistance >= 0.0f)) return false;
+    const glm::dvec3 worldDir(ray.dir);
+    glm::dvec3 origin = glm::dvec3(ray.origin) - glm::dvec3(centre);
+    glm::dvec3 dir = worldDir;
+    f64 parallelTolerance = 0.0;
+    if (rotation.x != 0.0f || rotation.y != 0.0f || rotation.z != 0.0f) {
+        const glm::dquat inverse = glm::conjugate(glm::normalize(glm::dquat(rotation)));
+        origin = inverse * origin;
+        dir = inverse * worldDir;
+        // Only the basis change introduces rounding into a direction component.
+        const f64 magnitude = std::max({std::abs(worldDir.x), std::abs(worldDir.y), std::abs(worldDir.z)});
+        parallelTolerance = 16.0 * std::numeric_limits<f64>::epsilon() * magnitude;
+    }
 
-    const glm::vec3 a = localMin * scale;
-    const glm::vec3 b = localMax * scale;
-    const glm::vec3 lo = glm::min(a, b);
-    const glm::vec3 hi = glm::max(a, b);
+    const glm::dvec3 a = glm::dvec3(localMin) * glm::dvec3(scale);
+    const glm::dvec3 b = glm::dvec3(localMax) * glm::dvec3(scale);
+    const glm::dvec3 lo = glm::min(a, b);
+    const glm::dvec3 hi = glm::max(a, b);
 
-    // Not `near`/`far`: both are macros in the Windows headers the native host
-    // pulls in, and a slab test that stops compiling on one platform is worse
-    // than two duller names.
-    f32 enter = 0.0f;
-    f32 exit = ray.maxDistance;
+    f64 enter = 0.0;
+    f64 exit = static_cast<f64>(ray.maxDistance);
     for (int axis = 0; axis < 3; ++axis) {
-        if (std::abs(dir[axis]) <= 1e-9f) {
+        if (!std::isfinite(dir[axis]) || !std::isfinite(origin[axis])
+            || !std::isfinite(lo[axis]) || !std::isfinite(hi[axis])) return false;
+        if (std::abs(dir[axis]) <= parallelTolerance) {
             // Parallel to this pair of slabs: it can only ever be inside them.
             if (origin[axis] < lo[axis] || origin[axis] > hi[axis]) return false;
             continue;
         }
-        f32 t0 = (lo[axis] - origin[axis]) / dir[axis];
-        f32 t1 = (hi[axis] - origin[axis]) / dir[axis];
+        f64 t0 = (lo[axis] - origin[axis]) / dir[axis];
+        f64 t1 = (hi[axis] - origin[axis]) / dir[axis];
         if (t0 > t1) std::swap(t0, t1);
         enter = std::max(enter, t0);
         exit = std::min(exit, t1);
         if (enter > exit) return false;
     }
-    outT = enter;
+    if (enter > static_cast<f64>(std::numeric_limits<f32>::max())) return false;
+    outT = static_cast<f32>(enter);
     return true;
 }
 

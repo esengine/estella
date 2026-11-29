@@ -27,6 +27,24 @@ TEST_CASE("shallow UI rays reach a plane only within their visible segment") {
     CHECK_FALSE(rayHitsPlaneZ(ray, ray.origin.z, x, y, distance));
 }
 
+TEST_CASE("shallow UI rays reach mesh bounds at the far plane") {
+    const f32 slope = 0x1p-36f;
+    PickRay ray{{-4.0f, 0.0f, -4.0f * slope}, {1.0f, 0.0f, slope}, 8.0f};
+    const glm::vec3 scale{-1.0f, 1.0f, 1.0f}, lo{-0.5f, -0.5f, 0.0f}, hi{0.5f, 0.5f, slope};
+    for (const f32 angle : {0.0f, 0.37f}) {
+        const auto rotation = glm::angleAxis(angle, glm::vec3(0, 0, 1));
+        f32 distance = 0;
+        REQUIRE(rayHitsOBB(ray, {4.0f, 0.0f, 4.0f * slope}, rotation, scale, lo, hi, distance));
+        CHECK(distance == 8.0f);
+        CHECK_FALSE(rayHitsOBB(ray, {5.0f, 0.0f, 5.0f * slope}, rotation, scale, lo, hi, distance));
+        PickRay parallel = ray;
+        parallel.dir.z = 0.0f;
+        CHECK_FALSE(rayHitsOBB(parallel, {4.0f, 0.0f, 4.0f * slope}, rotation, scale, lo, hi, distance));
+        parallel.maxDistance = std::numeric_limits<f32>::quiet_NaN();
+        CHECK_FALSE(rayHitsOBB(parallel, {0.0f, 0.0f, parallel.origin.z}, rotation, scale, lo, hi, distance));
+    }
+}
+
 TEST_CASE("mirrored UI boxes keep their pivot and rotated pointer bounds") {
     CHECK_FALSE(pointInOBB(13, 17, 13, 17, 0, 8, .5f, .5f, 0, 1));
     CHECK_FALSE(pointInOBB(13, 17, 13, 17, 10, 0, .5f, .5f, 0, 1));

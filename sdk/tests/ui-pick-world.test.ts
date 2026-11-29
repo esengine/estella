@@ -392,20 +392,22 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
         } finally { disposeWorld(world, registry); }
     });
 
-    it('hits a shallow-angle sprite exactly at the far plane', () => {
+    it.each(['sprite', 'mesh'] as const)('hits a shallow-angle %s exactly at the far plane', kind => {
         const { world, registry } = createWorld();
         const slope = 2 ** -36;
         const projection = new Float32Array([-slope, 0, .25, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1]);
         const camera = { ...UICameraInfo._default, valid: true, viewProjection: projection, vpW: 100, vpH: 100 };
+        const add = (x: number) => kind === 'sprite'
+            ? sprite(world, x, 0, { z: x * slope, size: 1 }) : mesh(world, x, 0, x * slope, { half: 0.5 });
         const pick = () => {
             module.transform_update(registry);
             return uiHitAtScreen(world, camera, ScreenOverlay._default, 50, 50);
         };
         try {
-            sprite(world, -5, 0, { z: -5 * slope, size: 1 });
-            sprite(world, 5, 0, { z: 5 * slope, size: 1 });
+            add(-5);
+            add(5);
             expect(pick()).toBeNull();
-            const edge = sprite(world, 4, 0, { z: 4 * slope, size: 1 });
+            const edge = add(4);
             expect(pick()).toBe(edge);
         } finally { disposeWorld(world, registry); }
     });
