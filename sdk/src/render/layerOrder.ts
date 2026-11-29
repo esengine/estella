@@ -111,6 +111,8 @@ export interface DrawRank {
     opaque?: boolean;
     worldY: number;
     worldZ: number;
+    /** Distance along a shared pick ray for a depth-tested hit. */
+    hitDistance?: number;
 }
 
 /**
@@ -119,14 +121,17 @@ export interface DrawRank {
  *
  * The sorting layer normally decides, because a higher layer is simply painted
  * later. Two DEPTH layers are the exception, and not a special case bolted on: a
- * depth layer resolves per PIXEL, so an opaque draw at a nearer z occludes what a
+ * depth layer resolves per PIXEL, so an opaque draw nearer the camera occludes what a
  * later layer puts over it — that is the whole point of the 2.5D opt-in, and it is
  * what a paired pixel check proves (near sprite in the LOWER layer, still in
  * front). Ranking those two by layer would answer with the sprite that the depth
  * buffer rejected.
  */
 export function compareDrawRank(a: DrawRank, b: DrawRank): number {
-    if (a.order === LayerOrder.Depth && b.order === LayerOrder.Depth) return a.worldZ - b.worldZ;
+    if (a.order === LayerOrder.Depth && b.order === LayerOrder.Depth) {
+        if (a.hitDistance !== undefined && b.hitDistance !== undefined) return b.hitDistance - a.hitDistance;
+        return a.worldZ - b.worldZ;
+    }
     if (a.layer !== b.layer) return a.layer - b.layer;
     // Below the layer and above the rule, exactly where the sort key puts it: a
     // stated order is the author overriding what the rule would infer, and the pick

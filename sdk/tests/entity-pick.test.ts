@@ -351,6 +351,38 @@ describe('picking entities by ray', () => {
             .toEqual([ent(2), ent(1)]);
     });
 
+    it.skipIf(!HAS_WASM)('orders intersecting depth-layer draws by the visible ray from either side', async () => {
+        const core = await loadWasmModule();
+        const app = App.new();
+        const registry = new core.Registry();
+        app.connectCpp(registry, core, { ownedRegistry: true });
+        const world = app.world;
+        try {
+            const parent = world.spawn();
+            world.insert(parent, Transform, {
+                rotation: q.axis('y', Math.PI / 2), scale: { x: 2, y: 1, z: 1 },
+            });
+            const draw = (x: number, z: number, layer: number) => {
+                const entity = world.spawn();
+                world.insert(entity, Transform, { position: { x, y: 0, z } });
+                world.insert(entity, Sprite, { size: { x: 6, y: 6 }, layer });
+                world.setParent(entity, parent);
+                return entity;
+            };
+            const near = draw(1, 4, 1), far = draw(-1, -4, 2);
+            world.ensureTransformsComposed();
+            expect(world.get(near, Transform).worldPosition.z).toBeLessThan(world.get(far, Transform).worldPosition.z);
+            const options = { depthLayers: (1 << 1) | (1 << 2) };
+            const ray = { origin: { x: 12, y: 0, z: 0 }, dir: { x: -1, y: 0, z: 0 } };
+            const back = { origin: { x: -12, y: 0, z: 0 }, dir: { x: 1, y: 0, z: 0 } };
+            expect(pickEntitiesByRay(world, ray, options)).toEqual([near, far]);
+            expect(pickEntityByRay(world, ray, options)).toBe(near);
+            expect(pickEntitiesByRay(world, back, options)).toEqual([far, near]);
+            expect(pickEntityByRay(world, back, options)).toBe(far);
+            expect(pickEntitiesByRay(world, { ...ray, maxDistance: 11 }, options)).toEqual([near]);
+        } finally { app.quit({ keepRenderer: true }); }
+    });
+
     it.skipIf(!HAS_WASM)('orders meshes under an active mirrored parent using engine bounds', async () => {
         const core = await loadWasmModule();
         const app = App.new();

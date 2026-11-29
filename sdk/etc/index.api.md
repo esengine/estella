@@ -4341,6 +4341,7 @@ pass: DrawPass
 ## DrawRank — interface @experimental
 ```
 groupInner: number | null | undefined
+hitDistance: number | undefined
 layer: number
 opaque: boolean | undefined
 order: LayerOrder

@@ -14,7 +14,7 @@ import type { WorldRay } from '../ui/util/math';
 import { Transform, MeshRenderer, ShapeRenderer, Sprite, SortingGroup, Parent, type SortingGroupData, type TransformData } from './component';
 import { borrowedComponentReader } from './borrowedComponentReader';
 import {
-    firstRankedPick, layerOrderOf, layerVisibleToCamera, rankPickCandidates, sortingIdentity, type PickCandidate,
+    firstRankedPick, LayerOrder, layerOrderOf, layerVisibleToCamera, rankPickCandidates, sortingIdentity, type PickCandidate,
 } from '../render/layerOrder';
 import {
     resolveEntityWorldBox, resolveMeshWorldBox, entityBoxRayHit, parallaxOffset, shapeWorldBox, translateBox, withMeshBounds, withSpriteBounds,
@@ -125,7 +125,7 @@ export function pickEntitiesByRay(
     const readTransform = borrowedComponentReader(world, Transform);
     const repeated = visitPickHits(world, opts, rayIntersection(ray), readTransform, {
         ranked(entity, distance, identity, offsetY, opaque) {
-            const candidate = rankRayHit(readTransform, opts, entity, hits.length + opaqueHits.length, identity, offsetY, opaque);
+            const candidate = rankRayHit(readTransform, opts, entity, hits.length + opaqueHits.length, identity, offsetY, distance, opaque);
             if (opaque) opaqueHits.push({ candidate, distance });
             else hits.push(candidate);
         },
@@ -152,7 +152,7 @@ export function pickEntityByRay(world: PickWorld, ray: WorldRay, opts: EntityPic
         ranked(entity, distance, identity, offsetY, opaque) {
             const position = index++;
             if (opaque && distance > nearestDistance) return;
-            const candidate = rankRayHit(readTransform, opts, entity, position, identity, offsetY, opaque);
+            const candidate = rankRayHit(readTransform, opts, entity, position, identity, offsetY, distance, opaque);
             if (opaque) {
                 nearestOpaque = candidate;
                 nearestDistance = distance;
@@ -177,20 +177,22 @@ function rayIntersection(ray: WorldRay): (box: EntityBox) => number | null {
 
 function rankRayHit(
     readTransform: (entity: Entity) => TransformData, opts: EntityPickOptions, entity: Entity, index: number,
-    identity: ReturnType<typeof sortingIdentity>, offsetY: number, opaque?: boolean,
+    identity: ReturnType<typeof sortingIdentity>, offsetY: number, distance: number, opaque?: boolean,
 ): PickCandidate<Entity> {
     const t = readTransform(entity);
+    const order = layerOrderOf(identity.layer, opts.ySortLayers ?? 0, opts.depthLayers ?? 0);
     return {
         entity,
         index,
         rank: {
             layer: identity.layer,
-            order: layerOrderOf(identity.layer, opts.ySortLayers ?? 0, opts.depthLayers ?? 0),
+            order,
             orderInLayer: identity.orderInLayer,
             groupInner: identity.groupInner,
             opaque,
             worldY: t.worldPosition.y + offsetY,
             worldZ: t.worldPosition.z ?? 0,
+            hitDistance: order === LayerOrder.Depth ? distance : undefined,
         },
     };
 }
