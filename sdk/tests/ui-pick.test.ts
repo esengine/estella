@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, vi } from 'vitest';
-import { uiHitTestWorld, uiPickWorld, uiPickAllWorld, type PickableWorld } from '../src/ui/util/ui-pick';
+import { uiHitAtScreen, uiHitTestWorld, uiPickWorld, uiPickAllWorld, type PickableWorld } from '../src/ui/util/ui-pick';
+import { UICameraInfo } from '../src/ui/core/ui-camera-info';
+import { ScreenOverlay } from '../src/ui/core/screen-overlay';
 
 const REGISTRY = { registry: true };
 
@@ -56,6 +58,21 @@ describe('uiPickWorld', () => {
 
   it('answers null on a core that does not carry the entry point', () => {
     expect(uiPickWorld(world({} as any), 0, 0)).toBeNull();
+  });
+});
+
+describe('uiHitAtScreen', () => {
+  it('uses the active projection with a single-ray core and rejects results from the inactive domain', () => {
+    const engine = { ...hitTester(42), ui_isScreenDomain: vi.fn(() => true) };
+    const projection = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1,0, 0,0,0,1]);
+    const overlay = { ...ScreenOverlay._default, active: true, projection, vpX: 50, vpW: 100, vpH: 100 };
+    expect(uiHitAtScreen(world(engine), UICameraInfo._default, overlay, 100, 50)).toBe(42);
+    expect(engine.uiHitTest_update).toHaveBeenCalledWith(REGISTRY, 0, 0, 1, 0, 0, -1);
+    engine.ui_isScreenDomain.mockReturnValue(false);
+    expect(uiHitAtScreen(world(engine), UICameraInfo._default, overlay, 100, 50)).toBeNull();
+    engine.uiHitTest_update.mockClear();
+    expect(uiHitAtScreen(world(engine), UICameraInfo._default, overlay, 150, 50)).toBeNull();
+    expect(engine.uiHitTest_update).not.toHaveBeenCalled();
   });
 });
 

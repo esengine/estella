@@ -13,6 +13,8 @@ import { App, flushPendingRegistrations } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { Input, InputState } from '../src/input/input';
 import { UICameraInfo } from '../src/ui/core/ui-camera-info';
+import { ScreenOverlay } from '../src/ui/core/screen-overlay';
+import { uiHitAtScreen } from '../src/ui/util/ui-pick';
 import { UILayoutGeneration } from '../src/ui/layout/ui-layout-generation';
 import { uiInteractionPlugin } from '../src/ui/input/interaction';
 import { Transform, Sprite, MeshRenderer } from '../src/ecs/component';
@@ -130,6 +132,23 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
         disposeWorld(world, registry);
     });
 
+    it.each(['sprite', 'mesh'] as const)('only picks a world %s inside a valid camera viewport', kind => {
+        const { world, registry } = createWorld();
+        try {
+            const entity = kind === 'sprite' ? sprite(world, 0, 0) : mesh(world, 0, 0, 0);
+            module.transform_update(registry);
+            const projection = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1,0, 0,0,0,1]);
+            const camera = { ...UICameraInfo._default, valid: true, viewProjection: projection, vpW: 100, vpH: 100 };
+            const overlay = { ...ScreenOverlay._default, active: true, projection, vpW: 250, vpH: 100 };
+            expect(uiHitAtScreen(world, camera, overlay, 50, 50)).toBe(entity);
+            expect(uiHitAtScreen(world, { ...camera, vpX: 100 }, overlay, 50, 50)).toBeNull();
+            expect(uiHitAtScreen(world, { ...camera, valid: false }, overlay, 50, 50)).toBeNull();
+            expect(module.uiHitTest_getHitEntityInWorld!(registry)).toBe(NO_HIT);
+            expect(uiHitAtScreen(world, camera, { ...overlay, active: false }, 100, 50)).toBeNull();
+            expect(uiHitAtScreen(world, camera, overlay, 50, 50)).toBe(entity);
+        } finally { disposeWorld(world, registry); }
+    });
+
     it('misses outside the sprite, so the box is the sprite and not the world', () => {
         const { world, registry } = createWorld();
         sprite(world, 0, 0, { size: 100 });
@@ -182,7 +201,7 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
         app.insertResource(UICameraInfo, camera);
         app.insertResource(UILayoutGeneration, { generation: 0 });
         uiInteractionPlugin.build(app); flushPendingRegistrations(app);
-        const raycasts = vi.spyOn(module, 'uiHitTest_update');
+        const raycasts = vi.spyOn(module, 'uiHitTest_updateDomains');
         const hovered = () => [nearSprite, farMesh].filter(entity => world.get(entity, UIInteraction).hovered);
         try {
             world.ensureTransformsComposed();

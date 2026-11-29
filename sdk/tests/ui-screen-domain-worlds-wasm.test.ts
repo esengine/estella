@@ -3,13 +3,16 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
-import { Canvas, Transform } from '../src/ecs/component';
+import { Canvas, Sprite, Transform } from '../src/ecs/component';
 import { entityIndex } from '../src/types';
 import { UINode } from '../src/ui/core/ui-node';
 import { px } from '../src/ui/core/dimension';
 import { Text } from '../src/ui/core/text';
 import { textFrame } from '../src/ui/text/plugin';
 import { Interactable } from '../src/ui/input/interactable';
+import { UICameraInfo } from '../src/ui/core/ui-camera-info';
+import { ScreenOverlay } from '../src/ui/core/screen-overlay';
+import { uiHitAtScreen } from '../src/ui/util/ui-pick';
 import type { CppRegistry, ESEngineModule } from '../src/wasm';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
@@ -71,6 +74,25 @@ describe.skipIf(!HAS_WASM)('screen domain ownership on real WASM', () => {
         expect(engine.ui_isScreenDomain!(registry, entity)).toBe(true);
         app.world.despawn(entity);
         expect(engine.ui_isScreenDomain!(registry, entity)).toBe(false);
+    });
+    it('uses only the drawn domain when the camera and HUD viewports do not overlap', () => {
+        const { app, registry, entity: hud } = make(true);
+        const world = app.world;
+        world.insert(hud, Interactable);
+        const sprite = world.spawn();
+        world.insert(sprite, Transform);
+        world.insert(sprite, Sprite, { size: { x: 20, y: 20 } });
+        world.insert(sprite, Interactable);
+        engine.uiLayout_update(registry, -50, -50, 50, 50, true);
+        engine.transform_update(registry);
+
+        const projection = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1,0, 0,0,0,1]);
+        const camera = { ...UICameraInfo._default, valid: true, viewProjection: projection, vpW: 100, vpH: 100 };
+        const overlay = { ...ScreenOverlay._default, active: true, projection, vpX: 100, vpW: 100, vpH: 100 };
+        expect(uiHitAtScreen(world, camera, overlay, 50, 50)).toBe(sprite);
+        expect(uiHitAtScreen(world, camera, overlay, 100, 50)).toBe(hud);
+        expect(uiHitAtScreen(world, camera, overlay, 150, 50)).toBe(hud);
+        expect(uiHitAtScreen(world, camera, overlay, 200, 50)).toBeNull();
     });
     it('refreshes screen membership when only non-layout descendants change', () => {
         const { app, registry, entity: canvas } = make(true);

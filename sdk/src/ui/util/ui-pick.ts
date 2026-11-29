@@ -9,6 +9,7 @@ import { screenToWorld, projectWorldPoint, createInvVPCache, screenRay,
   cameraScreenToWorld, cameraScreenRay, projectCameraPoint, type WorldRay } from './math';
 
 const NO_HIT = 0xffffffff;
+const INACTIVE_RAY: WorldRay = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 0 } };
 const vpCache = createInvVPCache();
 const overlayCache = createInvVPCache();
 
@@ -115,32 +116,48 @@ function core(world: PickableWorld) {
 export function uiHitTestWorld(
   world: PickableWorld, ray: WorldRay, screenRay?: WorldRay,
 ): Entity | null {
+  return hitWithRays(world, ray, screenRay);
+}
+
+function hitWithRays(world: PickableWorld, ray: WorldRay | null, screenRay?: WorldRay | null): Entity | null {
+  const activeRay = ray ?? screenRay;
+  if (!activeRay) return null;
   const c = core(world);
   if (!c || !(c.engine.uiHitTest_getHitEntityInWorld || c.engine.uiHitTest_getHitEntity)) return null;
   // Two rays when the caller has a screen: each entity is tested through the
   // projection it was drawn with. One ray is the older core's only question, and
   // the right answer to it while the two domains coincide.
-  if (screenRay && c.engine.uiHitTest_updateDomains) {
-    c.engine.uiHitTest_updateDomains(c.registry,
-                                     ray.origin.x, ray.origin.y, ray.origin.z,
-                                     ray.dir.x, ray.dir.y, ray.dir.z,
-                                     screenRay.origin.x, screenRay.origin.y, screenRay.origin.z,
-                                     screenRay.dir.x, screenRay.dir.y, screenRay.dir.z);
+  const updateDomains = c.engine.uiHitTest_updateDomains;
+  if (screenRay !== undefined && updateDomains) {
+    const worldRay = ray ?? INACTIVE_RAY;
+    const screen = screenRay ?? INACTIVE_RAY;
+    c.engine.uiHitTest_updateDomains!(c.registry,
+                                      worldRay.origin.x, worldRay.origin.y, worldRay.origin.z,
+                                      worldRay.dir.x, worldRay.dir.y, worldRay.dir.z,
+                                      screen.origin.x, screen.origin.y, screen.origin.z,
+                                      screen.dir.x, screen.dir.y, screen.dir.z);
   } else if (c.engine.uiHitTest_update) {
     c.engine.uiHitTest_update(c.registry,
-                              ray.origin.x, ray.origin.y, ray.origin.z,
-                              ray.dir.x, ray.dir.y, ray.dir.z);
+                              activeRay.origin.x, activeRay.origin.y, activeRay.origin.z,
+                              activeRay.dir.x, activeRay.dir.y, activeRay.dir.z);
   } else {
     return null;
   }
   const hit = c.engine.uiHitTest_getHitEntityInWorld
     ? c.engine.uiHitTest_getHitEntityInWorld(c.registry)
     : c.engine.uiHitTest_getHitEntity!();
-  return hit === NO_HIT ? null : hit;
+  if (hit === NO_HIT) return null;
+  // Older cores can still report a hit in an inactive domain. Check their answer when they expose domain membership.
+  if (screenRay !== undefined && (!ray || (!screenRay && !updateDomains)) && c.engine.ui_isScreenDomain
+    && c.engine.ui_isScreenDomain(c.registry, hit) !== Boolean(screenRay)) return null;
+  return hit;
 }
 
-/** Editor pick: topmost UI entity under the point, regardless of Interactable;
- *  {@link uiHitTestWorld} is the runtime raycast. */
+function containsPixel(viewport: Pick<UICameraData, 'vpX' | 'vpY' | 'vpW' | 'vpH'>, x: number, y: number): boolean {
+  return x >= viewport.vpX && x < viewport.vpX + viewport.vpW
+    && y >= viewport.vpY && y < viewport.vpY + viewport.vpH;
+}
+
 /**
  * What the GAME's pointer would hit at framebuffer pixel (@p screenGLX, @p screenGLY)
  * — the interaction system's own question, so anything that synthesises a click
@@ -152,14 +169,14 @@ export function uiHitAtScreen(
   world: PickableWorld, camera: UICameraData, overlay: ScreenOverlayData,
   screenGLX: number, screenGLY: number,
 ): Entity | null {
-  if (!camera.valid && !overlay.active) return null;
-  // With no camera there is no world ray: inverting a projection never written
-  // yields NaN, which answers "no" by accident. The screen's ray stands in.
-  const screenRay = overlay.active ? uiLayoutRay(overlay, screenGLX, screenGLY) : undefined;
-  const worldRay = camera.valid ? uiPointerRay(camera, screenGLX, screenGLY) : screenRay!;
-  return uiHitTestWorld(world, worldRay, screenRay);
+  const worldRay = camera.valid && containsPixel(camera, screenGLX, screenGLY)
+    ? uiPointerRay(camera, screenGLX, screenGLY) : null;
+  const screenRay = overlay.active && containsPixel(overlay, screenGLX, screenGLY)
+    ? uiLayoutRay(overlay, screenGLX, screenGLY) : null;
+  return hitWithRays(world, worldRay, screenRay);
 }
 
+/** Editor pick: topmost UI entity under the point, regardless of Interactable. */
 export function uiPickWorld(world: PickableWorld, worldX: number, worldY: number): Entity | null {
   const c = core(world);
   if (!c?.engine.uiHitTest_pick) return null;

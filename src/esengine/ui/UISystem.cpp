@@ -240,6 +240,8 @@ private:
  */
 void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
                                const resource::ResourceManager* resources) {
+    // Framebuffer picking sends a zero direction for an inactive world viewport.
+    if (ray.dir == glm::vec3(0.0f)) return;
     Entity best = INVALID_ENTITY;
     f32 bestT = 0.0f;
     i32 bestLayer = 0;
