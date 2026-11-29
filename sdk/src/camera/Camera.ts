@@ -18,7 +18,7 @@ import { cameraScreenToWorld, projectCameraPoint, projectDirectionAt, nearPlaneS
  * inverse-view-projection cache, so two Apps running at once never share a
  * single cached `app` or clobber each other's cache.
  */
-/** How far inside the near plane a cut lands, as a fraction of the segment. */
+/** How far inside a cut lands, as a fraction of the retained segment. */
 const CLIP_NUDGE = 1e-4;
 
 /**
@@ -151,28 +151,40 @@ export class CameraViewAPI {
     }
 
     /**
-     * The part of segment @p a → @p b that can be drawn, cut at the near plane.
+     * The part of segment @p a → @p b inside the requested depth planes.
      *
      * @details One end behind the eye still leaves a visible part, and dropping the
      *          whole segment is what makes a wireframe come apart as the eye moves
-     *          into it. Null when none of it is in front.
+     *          into it. Set `clipFarPlane` to also cut at the far plane, for
+     *          overlays that must match the rendered depth range.
      */
-    clipSegment(a: Vec3, b: Vec3): { a: Vec3; b: Vec3 } | null {
+    clipSegment(a: Vec3, b: Vec3, clipFarPlane = false): { a: Vec3; b: Vec3 } | null {
         const cam = this.cam();
         if (!cam) return null;
-        const at = (p: Vec3) => projectCameraPoint(cam, p.x, p.y, p.z);
-        const sa = nearPlaneSide(at(a));
-        const sb = nearPlaneSide(at(b));
-        if (sa >= 0 && sb >= 0) return { a, b };
-        if (sa < 0 && sb < 0) return null;
-        const cross = sa / (sa - sb);
-        const t = sa >= 0 ? cross * (1 - CLIP_NUDGE) : cross + (1 - cross) * CLIP_NUDGE;
-        const cut = {
+        const pa = projectCameraPoint(cam, a.x, a.y, a.z);
+        const pb = projectCameraPoint(cam, b.x, b.y, b.z);
+        const nearA = nearPlaneSide(pa);
+        const nearB = nearPlaneSide(pb);
+        if (!Number.isFinite(nearA) || !Number.isFinite(nearB) || (nearA < 0 && nearB < 0)) return null;
+        let enter = nearA < 0 ? nearA / (nearA - nearB) : 0;
+        let leave = nearB < 0 ? nearA / (nearA - nearB) : 1;
+        if (clipFarPlane) {
+            const farA = pa.clipW - pa.clipZ;
+            const farB = pb.clipW - pb.clipZ;
+            if (farA < 0 && farB < 0) return null;
+            if (farA < 0) enter = Math.max(enter, farA / (farA - farB));
+            if (farB < 0) leave = Math.min(leave, farA / (farA - farB));
+        }
+        if (enter > leave) return null;
+        if (enter === 0 && leave === 1) return { a, b };
+
+        const nudge = (leave - enter) * CLIP_NUDGE;
+        const cut = (t: number) => ({
             x: a.x + (b.x - a.x) * t,
             y: a.y + (b.y - a.y) * t,
             z: a.z + (b.z - a.z) * t,
-        };
-        return sa >= 0 ? { a, b: cut } : { a: cut, b };
+        });
+        return { a: enter === 0 ? a : cut(enter + nudge), b: leave === 1 ? b : cut(leave - nudge) };
     }
 
     /**

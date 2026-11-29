@@ -73,6 +73,23 @@ describe('CameraViewAPI', () => {
         expect(makeCamera().getWorldMousePosition()).toEqual({ x: 50, y: -25 });
     });
 
+    it('clips to both depth planes when an overlay requires the rendered depth range', () => {
+        const origin = { x: 2 ** 28, y: -(2 ** 28), z: 2 ** 28 };
+        const cam = makeCamera({ ...mockUICameraData,
+            rebasedProjection: { origin, viewProjection: new Float32Array(perspective(Math.PI / 2, 4 / 3, 1, 10)) },
+        });
+        const before = { ...origin, z: origin.z - 0.5 };
+        const inside = { ...origin, z: origin.z - 5 };
+        const after = { ...origin, z: origin.z - 20 };
+        const clipped = cam.clipSegment(before, after, true);
+        expect(clipped?.a.z).toBeCloseTo(origin.z - 1, 2);
+        expect(clipped?.b.z).toBeCloseTo(origin.z - 10, 2);
+        expect(cam.clipSegment(after, before, true)).toEqual({ a: clipped?.b, b: clipped?.a });
+        expect(cam.clipSegment(after, { ...after, x: origin.x + 1 }, true)).toBeNull();
+        expect(cam.clipSegment(inside, after, true)?.a).toBe(inside);
+        expect(cam.clipSegment(inside, after)?.b).toBe(after);
+    });
+
     it('returns the world bounds', () => {
         expect(makeCamera().getWorldBounds()).toEqual({
             left: -400, right: 400, bottom: -300, top: 300,
