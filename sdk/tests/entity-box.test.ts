@@ -153,6 +153,38 @@ it('frames mixed scene geometry and keeps distant UI in its own preview projecti
     }
 });
 
+it('keeps valid preview framing and selection geometry when other transforms are non-finite', () => {
+    const sprite = { size: { x: 40, y: 15 }, pivot: { x: 0.5, y: 0.5 } };
+    const world = {
+        ...fakeWorld({
+            1: { Transform: T(12, 9), Sprite: sprite },
+            2: { Transform: T(NaN, 0), MeshRenderer: {} },
+            3: { Transform: T(0, Infinity), UINode: {} },
+            4: { Transform: T(0, NaN), ShapeRenderer: { size: { x: 10, y: 10 } } },
+            5: { Transform: T(30, 60), UINode: {} },
+        }) as object,
+        getAllEntities: () => [ent(1), ent(2), ent(3), ent(4), ent(5)],
+        getCppRegistry: () => ({}),
+        getWasmModule: () => ({
+            meshRenderer_localBounds: () => ({ minX: -1, minY: -1, minZ: -1, maxX: 1, maxY: 1, maxZ: 1 }),
+            uiNode_computedWidth: () => 40,
+            uiNode_computedHeight: () => 20,
+            ui_isScreenDomain: (_registry: unknown, entity: Entity) => entity === ent(3) || entity === ent(5),
+        }),
+    } as never;
+    const app = { world } as unknown as App;
+
+    const valid = framePreview(app, [ent(1), ent(5)], 300, 200);
+    expect(valid?.screen).toBeInstanceOf(Float32Array);
+    expect(framePreview(app, [ent(2), ent(3), ent(4), ent(1), ent(5)], 300, 200)).toEqual(valid);
+    expect(framePreview(app, [ent(1), ent(5), ent(2), ent(3), ent(4)], 300, 200)).toEqual(valid);
+    expect(framePreview(app, [ent(2), ent(3), ent(4)], 300, 200)).toBeNull();
+    expect(entityWorldSelectionGeometry(world, ent(2))).toBeNull();
+    expect(uiNodeWorldBox(world, ent(3))).toBeNull();
+    expect(entityWorldBox(world, ent(4))).toBeNull();
+    expect(pickEntitiesByBounds(world, () => true)).toEqual([ent(1)]);
+});
+
 it.skipIf(!HAS_WASM)('frames world-space UI through the world camera and plain HUD sprites through the overlay', async () => {
     const module = await loadWasmModule();
     const assets = Assets.create({ backend: new HttpBackend({ baseUrl: '' }), module });

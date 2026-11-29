@@ -47,6 +47,20 @@ export interface EntityBox {
     flatAxes?: { x: Vec3; y: Vec3 };
 }
 
+/** @internal Screen out malformed bounds before outlining, framing or area selection. */
+export function isUsableEntityBox(box: EntityBox): boolean {
+    const { cx, cy, cz, hw, hh, hd, rot, flatAxes } = box;
+    return Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(cz)
+        && hw >= 0 && hh >= 0 && hd >= 0
+        && Number.isFinite(hw) && Number.isFinite(hh) && Number.isFinite(hd)
+        && hasFiniteCoordinates(rot) && Number.isFinite(rot.w)
+        && (!flatAxes || (hasFiniteCoordinates(flatAxes.x) && hasFiniteCoordinates(flatAxes.y)));
+}
+
+function hasFiniteCoordinates(value: Vec3): boolean {
+    return Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z);
+}
+
 /** @experimental */
 export interface EntityBoxOptions {
     /** The presented camera's parallax centre, relative to its render origin. */
@@ -93,7 +107,9 @@ function flatWorldRot(t: TransformData): Quat {
  */
 export function entityWorldBox(world: ReadableWorld, entity: Entity, opts?: EntityBoxOptions): EntityBox | null {
     const source = resolveEntityWorldBox(world, entity, opts);
-    return source ? translateBox(source.box, parallaxOffset(source.drawable?.parallax, opts?.parallaxCenter)) : null;
+    if (!source) return null;
+    const box = translateBox(source.box, parallaxOffset(source.drawable?.parallax, opts?.parallaxCenter));
+    return isUsableEntityBox(box) ? box : null;
 }
 
 /**
@@ -113,14 +129,19 @@ export function entityWorldSelectionGeometry(
         const mesh = resolveMeshWorldBox(world, entity);
         if (mesh) {
             const drawOffset = parallaxOffset(renderer.parallax, opts?.parallaxCenter);
-            return { box: translateBox(mesh, drawOffset), drawOffset };
+            return selectionGeometry(mesh, drawOffset);
         }
     }
     // A selection made in the hierarchy may still ask for a transform icon.
     const source = resolveEntityWorldBox(world, entity, opts, { iconPickable: () => true });
     if (!source) return null;
     const drawOffset = parallaxOffset(source.drawable?.parallax, opts?.parallaxCenter);
-    return { box: translateBox(source.box, drawOffset), drawOffset };
+    return selectionGeometry(source.box, drawOffset);
+}
+
+function selectionGeometry(box: EntityBox, drawOffset?: Vec2): { box: EntityBox; drawOffset?: Vec2 } | null {
+    const translated = translateBox(box, drawOffset);
+    return isUsableEntityBox(translated) ? { box: translated, drawOffset } : null;
 }
 
 /** The world translation applied to a renderable by the presented camera. @experimental */
@@ -150,7 +171,7 @@ export function entityWorldDrawOffset(world: LayoutWorld, entity: Entity, center
 
 /** @internal Apply a draw offset without changing the world-space box supplied by the caller. */
 export function translateBox(box: EntityBox, offset?: Readonly<Vec2>): EntityBox {
-    return offset && (offset.x || offset.y) ? { ...box, cx: box.cx + offset.x, cy: box.cy + offset.y } : box;
+    return offset && (offset.x !== 0 || offset.y !== 0) ? { ...box, cx: box.cx + offset.x, cy: box.cy + offset.y } : box;
 }
 
 /** @internal Resolve geometry and its draw order together, with optional renderer visibility. */
@@ -326,7 +347,8 @@ export type LayoutWorld = ReadableWorld & Pick<World, 'getCppRegistry' | 'getWas
  * @experimental
  */
 export function uiNodeWorldBox(world: LayoutWorld, entity: Entity): EntityBox | null {
-    return withUiNodeBounds(world, read => read(entity));
+    const box = withUiNodeBounds(world, read => read(entity));
+    return box && isUsableEntityBox(box) ? box : null;
 }
 
 function uiLayoutBox(world: LayoutWorld, entity: Entity,
@@ -401,8 +423,10 @@ function meshLocalBounds(world: LayoutWorld, entity: Entity): LocalBounds | null
  */
 export function meshWorldBox(world: LayoutWorld, entity: Entity, parallaxCenter?: Readonly<Vec2>): EntityBox | null {
     const box = resolveMeshWorldBox(world, entity);
-    if (!box || !parallaxCenter) return box;
-    return translateBox(box, parallaxOffset(world.get(entity, MeshRenderer).parallax, parallaxCenter));
+    if (!box) return null;
+    const translated = parallaxCenter
+        ? translateBox(box, parallaxOffset(world.get(entity, MeshRenderer).parallax, parallaxCenter)) : box;
+    return isUsableEntityBox(translated) ? translated : null;
 }
 
 /**
@@ -417,7 +441,8 @@ export function withMeshWorldBoxes<T>(
     const readTransform = borrowedComponentReader(world, Transform);
     return withMeshBounds(world, read => use((entity, drawOffset) => {
         const box = resolveMeshWorldBox(world, entity, readTransform, read);
-        return box && translateBox(box, drawOffset);
+        const translated = box && translateBox(box, drawOffset);
+        return translated && isUsableEntityBox(translated) ? translated : null;
     }));
 }
 
@@ -554,9 +579,7 @@ export function entityBoxRayIntersector(
 }
 
 function isUsableRay(origin: Vec3, dir: Vec3): boolean {
-    return (dir.x !== 0 || dir.y !== 0 || dir.z !== 0)
-        && Number.isFinite(dir.x) && Number.isFinite(dir.y) && Number.isFinite(dir.z)
-        && Number.isFinite(origin.x) && Number.isFinite(origin.y) && Number.isFinite(origin.z);
+    return (dir.x !== 0 || dir.y !== 0 || dir.z !== 0) && hasFiniteCoordinates(dir) && hasFiniteCoordinates(origin);
 }
 
 function rayBoxDistance(b: EntityBox, origin: Vec3, dir: Vec3, maxDistance: number): number | null {

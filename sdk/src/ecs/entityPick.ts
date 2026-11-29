@@ -17,7 +17,7 @@ import {
     firstRankedPick, LayerOrder, layerOrderOf, layerVisibleToCamera, rankPickCandidates, sortingIdentity, type PickCandidate,
 } from '../render/layerOrder';
 import {
-    resolveEntityWorldBox, resolveMeshWorldBox, entityBoxRayIntersector, parallaxOffset, shapeWorldBox, translateBox, withMeshBounds, withSpriteBounds,
+    resolveEntityWorldBox, resolveMeshWorldBox, entityBoxRayIntersector, isUsableEntityBox, parallaxOffset, shapeWorldBox, translateBox, withMeshBounds, withSpriteBounds,
     type EntityBox, type LayoutWorld, type EntityBoxOptions,
 } from './entityBox';
 
@@ -198,7 +198,7 @@ export function pickEntitiesByBounds(
     world: PickWorld, intersects: (box: EntityBox, entity: Entity) => boolean, opts: EntityPickOptions = {},
 ): Entity[] {
     const hits: Entity[] = [];
-    visitPickHits(world, opts, (box, entity) => intersects(box, entity) ? 0 : null, borrowedComponentReader(world, Transform),
+    visitPickHits(world, opts, (box, entity) => isUsableEntityBox(box) && intersects(box, entity) ? 0 : null, borrowedComponentReader(world, Transform),
         { unranked: entity => hits.push(entity) });
     return hits;
 }

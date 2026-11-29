@@ -50,7 +50,7 @@ import type { Entity } from '../types';
 import { Transform, MeshRenderer, ShapeRenderer, Sprite } from '../ecs/component';
 import { worldEngineApi } from '../ecs/bridge/engineApi';
 import { UINode } from '../ui/core/ui-node';
-import { extendEntityBoxBounds, extendEntityBoxBoundsInFrame, shapeWorldBox, withFlatEntityBounds, withMeshWorldBoxes, type EntityBox, type EntityBoxBounds } from '../ecs/entityBox';
+import { extendEntityBoxBounds, extendEntityBoxBoundsInFrame, isUsableEntityBox, shapeWorldBox, withFlatEntityBounds, withMeshWorldBoxes, type EntityBox, type EntityBoxBounds } from '../ecs/entityBox';
 import { ortho, invertViewOrbit, multiply } from '../math/mat4';
 import { drawPreview, previewCore, DEFAULT_PREVIEW_ORBIT, type PreviewOrbit } from '../render/assetPreview';
 
@@ -152,6 +152,7 @@ export function framePreview(app: App, entities: readonly Entity[], w: number, h
         // UI elements and sprites can draw in either pass, including plain
         // sprites parented under a screen Canvas without a layout component.
         const includeInDrawDomain = (entity: Entity, box: EntityBox) => {
+            if (!isUsableEntityBox(box)) return;
             if (isScreenEntity(world, entity)) screenBounds = extendEntityBoxBounds(screenBounds, box);
             else boxes.push(box);
         };
@@ -179,7 +180,10 @@ export function framePreview(app: App, entities: readonly Entity[], w: number, h
                     const box = readSprite(e, transform, sprite);
                     if (box) includeInDrawDomain(e, box);
                 }
-                if (shape && shape.enabled !== false) boxes.push(shapeWorldBox(transform, shape));
+                if (shape && shape.enabled !== false) {
+                    const box = shapeWorldBox(transform, shape);
+                    if (isUsableEntityBox(box)) boxes.push(box);
+                }
             }
         }
         return { screenBounds, boxes, hasMesh };
