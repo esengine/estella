@@ -216,6 +216,8 @@ export class TilemapRuntime {
                         log.error('tilemap', 'Could not load saved tiles. The chunk data is damaged'
                             + ' or contains a tile ID this engine cannot represent.');
                     }
+                } else if ('chunks' in outOfBand && (blob === undefined || blob === '')) {
+                    TilemapAPI.setTiles(entity, new Uint16Array(0));
                 }
                 applyTilesetRefs(entity, tilemapLayerTilesetRefs(outOfBand));
                 const ids = outOfBand.collidableTileIds;
