@@ -5,7 +5,7 @@
  *        Package Project dialog can show a live build log.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -110,6 +110,35 @@ describe('export progress', () => {
     }
     // Cooking is first; writing the host page is among the last.
     expect(phases.indexOf('Cooking assets')).toBeLessThan(phases.indexOf('Writing host page'));
+  }, 60_000);
+
+  it('boots the device preview selection while keeping the shipping scene names', async () => {
+    const project = path.join(root, 'preview-project');
+    const startup = 'intro.esscene';
+    const level = 'scenes/intro.esscene';
+    const draft = '@project/intro.esscene';
+    for (const [index, scene] of [startup, level, draft].entries()) {
+      const file = path.join(project, scene);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ version: 4, name: scene, entities: [] }));
+      writeFileSync(`${file}.meta`, meta(`22222222-2222-4222-8222-22222222222${index}`, 'scene'));
+    }
+    const opts = {
+      root: project, entryScene: startup, scenesDir: 'scenes', hostsDir: HOSTS, packagesDir: OFFICIAL_PACKAGES,
+      sdkDistDir: path.join(root, '_sdk'), wasmDir: path.join(root, '_wasm'), platform: 'web' as const,
+      excludeScenes: [draft],
+    };
+    const config = (outDir: string) => JSON.parse(readFileSync(path.join(outDir, 'game.config.json'), 'utf8'));
+    const shipped = path.join(root, 'out-scene-shipping');
+    const preview = path.join(root, 'out-scene-preview');
+    expect(await exportGame({ ...opts, outDir: shipped })).toMatchObject({ ok: true });
+    expect(config(shipped)).toMatchObject({ entryScene: startup, scenes: [
+      { path: startup, name: '@project/intro' }, { path: level, name: 'intro' },
+    ] });
+    expect(await exportGame({ ...opts, outDir: preview, previewScene: draft, developmentPreview: true })).toMatchObject({ ok: true });
+    expect(config(preview)).toMatchObject({ entryScene: draft, scenes: [
+      { path: draft, name: '@project/@project/intro' }, ...config(shipped).scenes,
+    ] });
   }, 60_000);
 
   it('does not claim a step a native target never takes', async () => {

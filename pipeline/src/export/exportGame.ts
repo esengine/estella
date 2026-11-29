@@ -132,15 +132,21 @@ export interface NativeAppConfig {
 export type ExportScene = ProjectSceneEntry;
 
 /**
- * The entry scene is always first and ships even if excluded. Other scenes
+ * The boot scene is always first and is included even if excluded. Other scenes
  * under `scenesDir` ship unless listed in `excludeScenes`.
  * Resolve names before exclusions so toggling a scene's shipping status keeps other names stable.
  */
-export async function discoverProjectScenes(root: string, entryScene: string, scenesDir?: string, excludeScenes?: string[]): Promise<[ExportScene, ...ExportScene[]]> {
+export async function discoverProjectScenes(
+  root: string, entryScene: string, scenesDir?: string, excludeScenes?: string[], previewScene?: string,
+): Promise<[ExportScene, ...ExportScene[]]> {
   const excluded = new Set((excludeScenes ?? []).map(normalizeScenePath));
-  const pathOfEntry = normalizeScenePath(entryScene);
-  const dir = normalizeScenePath(scenesDir ?? path.posix.dirname(pathOfEntry));
-  const paths = [pathOfEntry];
+  const boot = normalizeScenePath(previewScene ?? entryScene);
+  const startup = normalizeScenePath(entryScene) || boot;
+  const dir = normalizeScenePath(scenesDir ?? path.posix.dirname(startup));
+  const paths = [boot];
+  // Preview may boot a draft. Keep the configured startup scene in the registry
+  // when it exists, including when it lives outside the scenes directory.
+  if (startup !== boot && existsSync(path.join(root, startup))) paths.push(startup);
   const absDir = path.join(root, dir);
   if (existsSync(absDir)) {
     const walk = async (sub: string): Promise<void> => {
@@ -154,8 +160,8 @@ export async function discoverProjectScenes(root: string, entryScene: string, sc
     };
     await walk('');
   }
-  const [first, ...rest] = projectSceneEntries(paths, dir, pathOfEntry);
-  return [first!, ...rest.filter(scene => !excluded.has(scene.path))];
+  const [first, ...rest] = projectSceneEntries(paths, dir, startup);
+  return [first!, ...rest.filter(scene => scene.path === startup || !excluded.has(scene.path))];
 }
 
 /** The build's own record of which chunks each entry reaches (sdk/rolldown.config.js). */
@@ -456,8 +462,10 @@ export interface ExportGameOptions {
   /** Editor LAN preview only; shipping exports leave the preview client out. */
   developmentPreview?: boolean;
   root: string;
-  /** The project-relative scene to boot. */
+  /** The project-relative startup scene for shipping. */
   entryScene: string;
+  /** A scene to boot in the device preview, preserving the shipping scene names. */
+  previewScene?: string;
   /** Project-relative scenes dir (manifest layout); default the entry's dir.
    *  Every `.esscene` under it ships as a switchable scene. */
   scenesDir?: string;
@@ -776,7 +784,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   const runtime = opts.runtime ?? DEFAULT_RUNTIME_CONFIG;
   const progress = opts.onProgress ?? (() => {});
   const debugChannel = packagedDebugChannel(opts);
-  const scenes = await discoverProjectScenes(opts.root, opts.entryScene, opts.scenesDir, opts.excludeScenes);
+  const scenes = await discoverProjectScenes(opts.root, opts.entryScene, opts.scenesDir, opts.excludeScenes, opts.previewScene);
   const entryScene = scenes[0].path;
 
   // These targets return before the common cook, so check their selected scenes before staging.
