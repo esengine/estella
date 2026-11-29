@@ -452,7 +452,10 @@ function buildFarProxyCells(
         if (!cell || !document) return Promise.resolve(null);
         let pending = made.get(cellName);
         if (!pending) {
-            pending = assembleCell(cell, document, cut.manifest.plane ?? 'xz', settings, host, sources);
+            pending = assembleCell(cell, document, cut.manifest.plane ?? 'xz', settings, host, sources).catch(error => {
+                made.delete(cellName);
+                throw error;
+            });
             made.set(cellName, pending);
         }
         return pending;

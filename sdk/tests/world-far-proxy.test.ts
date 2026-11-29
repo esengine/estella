@@ -309,17 +309,52 @@ describe('a far proxy', () => {
         expect(t.loaded.has(near)).toBe(false);
     });
 
-    it('allows one fresh proxy attempt after a failed reach is left and entered again', async () => {
+    it('recovers a temporarily unavailable proxy after a cooldown without moving the source', async () => {
+        let now = 0;
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
         const t = host(), streamer = new WorldStreamer(t.h);
-        t.failing.add(near);
-        await streamer.loadManifest(world(1000, cell(0)));
-        streamer.update([at(500)]); await t.settle();
-        streamer.update([at(500)]); await t.settle();
-        expect(t.calls.filter(call => call === `load:${near}`)).toHaveLength(1);
-        streamer.update([at(3000)]);
-        t.failing.delete(near);
-        streamer.update([at(500)]); await t.settle();
-        expect(t.loaded.has(near)).toBe(true);
+        const distant = [at(500)];
+        try {
+            await streamer.loadManifest(world(1000, cell(0)));
+            t.failing.add(near);
+            streamer.update(distant);
+            await t.settle();
+            t.failing.delete(near);
+            now = 999;
+            streamer.update(distant);
+            await t.settle();
+            expect(t.calls).toEqual([`load:${near}`]);
+            now = 1000;
+            streamer.update(distant);
+            await t.settle();
+            expect(t.calls).toEqual([`load:${near}`, `load:${near}`]);
+            expect(streamer.status().proxyCells).toEqual(['c_0_0']);
+        } finally {
+            clock.mockRestore();
+            const cleared = streamer.clear();
+            await t.settle();
+            await cleared;
+        }
+    });
+
+    it('allows one fresh proxy attempt after a failed reach is left and entered again', async () => {
+        let now = 0;
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const t = host(), streamer = new WorldStreamer(t.h);
+        try {
+            t.failing.add(near);
+            await streamer.loadManifest(world(1000, cell(0)));
+            streamer.update([at(500)]); await t.settle();
+            now = 1000;
+            streamer.update([at(500)]); await t.settle();
+            now = 60000;
+            streamer.update([at(500)]); await t.settle();
+            expect(t.calls.filter(call => call === `load:${near}`)).toHaveLength(2);
+            streamer.update([at(3000)]);
+            t.failing.delete(near);
+            streamer.update([at(500)]); await t.settle();
+            expect(t.loaded.has(near)).toBe(true);
+        } finally { clock.mockRestore(); }
     });
 
     it('retries a failed proxy when the same manifest is reused after clear', async () => {
@@ -482,6 +517,26 @@ describe('what a far proxy is made of', () => {
 
         const publish = await deferFarProxies(cut, settings, host);
         expect(await publish(name)).toEqual(proxy);
+    });
+
+    it('allows a fresh deferred proxy build after a failed generation', async () => {
+        const target = cell(0, false);
+        const document = { version: 4, name: target.name, entities: [
+            entity(1, null, [place(5), renderer()]),
+        ] } as unknown as SceneData;
+        const cut: CutWorld = { manifest: world(undefined, target), persistent: document,
+            documents: new Map([[target.name, document]]), errors: [], warnings: [] };
+        const simplify = vi.fn(async mesh => mesh).mockRejectedValueOnce(new Error('simplifier unavailable'));
+        const build = await deferFarProxies(cut, { farDistance: 500, ratio: 1, maxWorldError: 0 },
+            { loadPrefab: async () => null, readMesh: async () => null, simplify });
+        const first = build(target.name);
+        expect(build(target.name)).toBe(first);
+        await expect(first).rejects.toThrow('simplifier unavailable');
+        const retry = build(target.name);
+        expect(retry).not.toBe(first);
+        await expect(retry).resolves.toMatchObject({ cell: target.name, surfaces: 1 });
+        expect(build(target.name)).toBe(retry);
+        expect(simplify).toHaveBeenCalledTimes(2);
     });
 
     it('stops the manifest scan at the first eligible surface and still bakes all eligible surfaces on request', async () => {

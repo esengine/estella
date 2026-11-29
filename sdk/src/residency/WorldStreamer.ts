@@ -219,14 +219,16 @@ interface ProxyState {
     residency: 'unloaded' | 'loading' | 'prepared' | 'resident' | 'unloading';
     /** Whether the last reconciliation wants it in the world. */
     wanted: boolean;
-    /** A proxy that failed to load stops holding its cell's unload back. */
-    failed: boolean;
+    /** A failed proxy releases the near cell. Infinity means its one retry also failed. */
+    retryAfter: number | undefined;
 }
+
+const PROXY_RETRY_DELAY_MS = 1000;
 
 function newCellState(cell: WorldCell, registeredName: string, proxyScene?: string): CellState {
     return {
         registeredName, cell, proxy: proxyScene === undefined ? undefined : {
-            scene: proxyScene, residency: 'unloaded', wanted: false, failed: false,
+            scene: proxyScene, residency: 'unloaded', wanted: false, retryAfter: undefined,
         },
         residency: 'unloaded', desired: false, speculated: false,
         assetsReady: false, renderReadiness: null, readinessInFlight: false, discarding: false,
@@ -513,7 +515,7 @@ export class WorldStreamer {
         // leaving) reads its proxy's want to decide whether it may go.
         for (const { state, proxy, inRange } of proxies) {
             proxy.wanted = !this.clearing_ && inRange && !(state.residency === 'resident' && state.desired);
-            if (!proxy.wanted) proxy.failed = false;
+            if (!proxy.wanted) proxy.retryAfter = undefined;
         }
         // Demanded first and nearest first: a place a player is walking into
         // outranks one they might. Then speculation, then what nobody needs.
@@ -522,7 +524,7 @@ export class WorldStreamer {
             if (this.order_ !== order) return;
         }
         for (const { state } of proxies) {
-            this.stepProxy_(state);
+            this.stepProxy_(state, now);
             if (this.order_ !== order) return;
         }
         for (const name of decision.toUnload) {
@@ -580,7 +582,7 @@ export class WorldStreamer {
                     (!individual || withinIndividualReach(cell, individual))) candidates.push(state);
                 inRange = inFarBounds && sources.some(source => distanceToCell(cell, source.x, source.z) <= far);
             }
-            if (proxy && (inRange || proxy.wanted || proxy.failed || proxy.residency !== 'unloaded')) proxies.push({ state, proxy, inRange });
+            if (proxy && (inRange || proxy.wanted || proxy.retryAfter !== undefined || proxy.residency !== 'unloaded')) proxies.push({ state, proxy, inRange });
         }
         return { candidates: renamed ? [...this.cells_.values()] : candidates, proxies };
     }
@@ -650,10 +652,11 @@ export class WorldStreamer {
     }
 
 
-    private stepProxy_(state: CellState): void {
+    private stepProxy_(state: CellState, now?: number): void {
         const proxy = state.proxy;
         if (!proxy || proxy.residency === 'loading' || proxy.residency === 'unloading') return;
-        if (proxy.wanted && (proxy.residency === 'unloaded' || proxy.residency === 'prepared') && !proxy.failed) {
+        if (proxy.wanted && (proxy.residency === 'unloaded' || proxy.residency === 'prepared')) {
+            if (proxy.retryAfter !== undefined && (now ?? performance.now()) < proxy.retryAfter) return;
             const prepare = proxy.residency === 'unloaded';
             const population = this.population_;
             proxy.residency = 'loading';
@@ -673,14 +676,17 @@ export class WorldStreamer {
             },
                 outcome => {
                     proxy.residency = outcome;
+                    if (outcome === 'resident') proxy.retryAfter = undefined;
                     if (!proxy.wanted) this.stepProxy_(state);
                     else if (outcome === 'resident') this.releaseWaitingCell_(state);
                 },
                 (err) => {
-                    proxy.failed = proxy.wanted;
+                    if (proxy.wanted) {
+                        proxy.retryAfter = proxy.retryAfter === undefined ? performance.now() + PROXY_RETRY_DELAY_MS : Infinity;
+                    }
                     log.error('residency', `far proxy "${proxy.scene}" did not load`, err);
                     this.discardProxy_(proxy);
-                    if (proxy.failed) this.releaseWaitingCell_(state);
+                    if (proxy.retryAfter !== undefined) this.releaseWaitingCell_(state);
                 });
         } else if (!proxy.wanted && proxy.residency === 'prepared') {
             this.discardProxy_(proxy);
@@ -751,7 +757,7 @@ export class WorldStreamer {
             const { proxy } = state;
             if (!proxy) continue;
             proxy.wanted = false;
-            proxy.failed = false;
+            proxy.retryAfter = undefined;
             if (proxy.residency === 'loading') this.host_.rush?.(proxy.scene);
             this.stepProxy_(state);
         }
@@ -906,7 +912,7 @@ export class WorldStreamer {
         } else if (state.residency === 'resident' && !state.desired) {
             // Held until its far proxy is in, so the place does not vanish for the frames the proxy takes to arrive.
             const proxy = state.proxy;
-            if (proxy && proxy.wanted && !proxy.failed && proxy.residency !== 'resident' && !this.clearing_) return;
+            if (proxy && proxy.wanted && proxy.retryAfter === undefined && proxy.residency !== 'resident' && !this.clearing_) return;
             this.beginUnload_(name, state);
         }
     }
@@ -1133,7 +1139,7 @@ export class WorldStreamer {
                 if (state.proxy && state.desired && this.cells_.get(name) === state) {
                     // The near scene now covers the cell. A proxy in flight can stand down too.
                     state.proxy.wanted = false;
-                    state.proxy.failed = false;
+                    state.proxy.retryAfter = undefined;
                     this.stepProxy_(state);
                 }
                 this.step_(name);

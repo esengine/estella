@@ -202,6 +202,8 @@ world.insert(settings, StreamedWorld, {
 
 Handover is gapless in both directions: approaching a cell, its proxy remains until the cell is resident; leaving, the
 cell remains until its proxy is loaded. A proxy that fails to load does not hold its cell.
+While the proxy is still wanted, the streamer retries once after one second. A new request after leaving range gets
+its own retry.
 `WorldStreamerStatus.proxyCells` and the residency report list the cells currently drawn by their proxy.
 
 Play builds the same proxies from the same cells with the same simplification code as a build, and keeps them in
