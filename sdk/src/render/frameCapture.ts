@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { awaitReadback, READBACK_READY } from './readback';
+import { awaitReadback, imageFromHeapReadback, imageFromRgbaReadback, isRgbaImageSize, READBACK_READY } from './readback';
 
 /**
  * Memory-safety model for this module
@@ -253,31 +253,18 @@ export async function getSnapshotImageData(module: CaptureEngine): Promise<Image
         return null;
     }
     const size = module.renderer_getSnapshotSize();
-    if (size === 0) return null;
-
     const w = module.renderer_getSnapshotWidth();
     const h = module.renderer_getSnapshotHeight();
-    if (w === 0 || h === 0) return null;
+    if (!isRgbaImageSize(w, h) || size !== w * h * 4) return null;
 
     const m = module;
-    const bytes = readOut(m, size,
-        m.renderer_getSnapshotPtr && (() => m.renderer_getSnapshotPtr!()),
-        m.renderer_copySnapshot && ((d, n) => m.renderer_copySnapshot!(d, n)));
-    if (!bytes) return null;
-    const pixels = new Uint8ClampedArray(bytes.buffer);
-
-    const flipped = new Uint8ClampedArray(size);
-    const rowBytes = w * 4;
-    for (let y = 0; y < h; y++) {
-        const srcOff = y * rowBytes;
-        const dstOff = (h - 1 - y) * rowBytes;
-        flipped.set(pixels.subarray(srcOff, srcOff + rowBytes), dstOff);
+    if (m.renderer_getSnapshotPtr) {
+        const ptr = m.renderer_getSnapshotPtr();
+        return imageFromHeapReadback(m.HEAPU8, ptr, size, w, h);
     }
-
-    // A mini-game host has no ImageData; the fields every reader uses are the same.
-    return typeof ImageData === 'function'
-        ? new ImageData(flipped, w, h)
-        : { width: w, height: h, data: flipped, colorSpace: 'srgb' } as ImageData;
+    const bytes = readOut(m, size, undefined,
+        m.renderer_copySnapshot && ((d, n) => m.renderer_copySnapshot!(d, n)));
+    return bytes ? imageFromRgbaReadback(bytes, w, h) : null;
 }
 
 /** A frame renders before this resolves: a live loop's next animation frame, or a driver's step. */

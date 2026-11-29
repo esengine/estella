@@ -8,8 +8,8 @@ afterEach(()=>{shutdownMaterialAPI();vi.unstubAllGlobals();});
 describe('material-owned edited textures',()=>{
   it.each([false,true])('skips queued previews after their material is disposed (core replaced: %s)',async(reconnect)=>{
     let ready=false;
-    const core={HEAPU8:new Uint8Array(4),material_define:vi.fn(),material_setUniform:vi.fn(),material_setTexture:vi.fn(),material_undefine:vi.fn(),
-      renderer_renderMaterialPreview:vi.fn(),renderer_pollPreviewReadback:()=>ready?1:0,renderer_getPreviewSize:()=>4,renderer_getPreviewWidth:()=>1,renderer_getPreviewHeight:()=>1,renderer_getPreviewPtr:()=>0};
+    const core={HEAPU8:new Uint8Array(8),material_define:vi.fn(),material_setUniform:vi.fn(),material_setTexture:vi.fn(),material_undefine:vi.fn(),
+      renderer_renderMaterialPreview:vi.fn(),renderer_pollPreviewReadback:()=>ready?1:0,renderer_getPreviewSize:()=>4,renderer_getPreviewWidth:()=>1,renderer_getPreviewHeight:()=>1,renderer_getPreviewPtr:()=>4};
     vi.stubGlobal('ImageData',class{constructor(public data:Uint8ClampedArray,public width:number,public height:number){}});
     initMaterialAPI(core as never);
     const first=Material.create({shader:1}),second=Material.create({shader:1});
@@ -26,8 +26,8 @@ describe('material-owned edited textures',()=>{
   });
   it('keeps submitted texture and shader generations alive through pending preview readback',async()=>{
     let ready=false;
-    const core={HEAPU8:new Uint8Array(4),material_define:vi.fn(),material_setUniform:vi.fn(),material_setTexture:vi.fn(),material_undefine:vi.fn(),
-      renderer_renderMaterialPreview:vi.fn(),renderer_pollPreviewReadback:()=>ready?1:0,renderer_getPreviewSize:()=>4,renderer_getPreviewWidth:()=>1,renderer_getPreviewHeight:()=>1,renderer_getPreviewPtr:()=>0};
+    const core={HEAPU8:new Uint8Array(8),material_define:vi.fn(),material_setUniform:vi.fn(),material_setTexture:vi.fn(),material_undefine:vi.fn(),
+      renderer_renderMaterialPreview:vi.fn(),renderer_pollPreviewReadback:()=>ready?1:0,renderer_getPreviewSize:()=>4,renderer_getPreviewWidth:()=>1,renderer_getPreviewHeight:()=>1,renderer_getPreviewPtr:()=>4};
     vi.stubGlobal('ImageData',class{constructor(public data:Uint8ClampedArray,public width:number,public height:number){}});
     initMaterialAPI(core as never);const m=Material.create({shader:1}),retained=lease(11),a={...lease(11),retain:()=>retained},b=lease(22);
     const retainedProgram = lease(31), oldProgram = { ...lease(31), retain: () => retainedProgram };

@@ -7,7 +7,7 @@
  *        place for the row order to be wrong.
  */
 import type { ESEngineModule } from '../wasm';
-import { awaitReadback, READBACK_READY } from './readback';
+import { awaitReadback, imageFromHeapReadback, isRgbaImageSize, READBACK_READY } from './readback';
 
 /**
  * The preview slice: one draw entry per asset kind plus the readback. Narrowed from
@@ -24,12 +24,6 @@ export interface PreviewOrbit { yaw: number; pitch: number }
 
 /** The angle a preview is seen from unless one is given: off-axis, above and to the right. @experimental */
 export const DEFAULT_PREVIEW_ORBIT: PreviewOrbit = { yaw: 30.96, pitch: 21.1 };
-
-/** @internal Preview dimensions are integer pixels and their RGBA byte count crosses a u32 binding. */
-export function isPreviewSize(width: number, height: number): boolean {
-    return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0
-        && width * height * 4 <= 0xffff_ffff;
-}
 
 /** Set the angle the preview about to be drawn is seen from: every draw sets it, so one turned preview leaves no other turned. */
 export function aimPreview(m: PreviewCore, orbit: PreviewOrbit | undefined): void {
@@ -73,15 +67,8 @@ async function readPreview(m: PreviewCore, draw: () => void, signal?: AbortSigna
     const size = m.renderer_getPreviewSize();
     const w = m.renderer_getPreviewWidth();
     const h = m.renderer_getPreviewHeight();
-    if (size === 0 || w === 0 || h === 0) return null;
-    const pixels = new Uint8ClampedArray(m.HEAPU8.buffer, m.renderer_getPreviewPtr(), size);
-    // Readback rows are bottom-up; flip so the thumbnail is upright.
-    const flipped = new Uint8ClampedArray(size);
-    const rowBytes = w * 4;
-    for (let y = 0; y < h; y++) {
-        flipped.set(pixels.subarray(y * rowBytes, (y + 1) * rowBytes), (h - 1 - y) * rowBytes);
-    }
-    return new ImageData(flipped, w, h);
+    const ptr = m.renderer_getPreviewPtr();
+    return imageFromHeapReadback(m.HEAPU8, ptr, size, w, h);
 }
 
 /**
@@ -92,7 +79,7 @@ async function readPreview(m: PreviewCore, draw: () => void, signal?: AbortSigna
 export async function renderMeshPreview(
     module: unknown, mesh: number, w: number, h: number, orbit?: PreviewOrbit,
 ): Promise<ImageData | null> {
-    if (!isPreviewSize(w, h)) return null;
+    if (!isRgbaImageSize(w, h)) return null;
     const m = previewCore(module);
     if (!m || typeof m.renderer_renderMeshPreview !== 'function' || !mesh) return null;
     return drawPreview(m, () => { aimPreview(m, orbit); return m.renderer_renderMeshPreview(mesh, w, h); });
@@ -109,7 +96,7 @@ export interface PreviewDraw { mesh: number; material: number }
 export async function renderMeshSetPreview(
     module: unknown, draws: readonly PreviewDraw[], w: number, h: number, orbit?: PreviewOrbit,
 ): Promise<ImageData | null> {
-    if (!isPreviewSize(w, h)) return null;
+    if (!isRgbaImageSize(w, h)) return null;
     const m = previewCore(module) as (PreviewCore & {
         renderer_renderMeshSetPreview?(meshes: number, materials: number, count: number, w: number, h: number): void;
         _malloc?(n: number): number; _free?(p: number): void; HEAPU32?: Uint32Array;

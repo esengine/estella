@@ -6,9 +6,9 @@ import { aimPreviewWorld, framePreview, renderPreviewWorld } from '../src/app/pr
 import type { App } from '../src/app/app';
 import { Material, initMaterialAPI, shutdownMaterialAPI } from '../src/render/material';
 afterEach(() => { shutdownMaterialAPI(); vi.unstubAllGlobals(); });
-const core = () => ({ HEAPU8: new Uint8Array(4), renderer_pollPreviewReadback: () => 1,
+const core = () => ({ HEAPU8: new Uint8Array(8), renderer_pollPreviewReadback: () => 1,
     renderer_getPreviewSize: () => 4, renderer_getPreviewWidth: () => 1,
-    renderer_getPreviewHeight: () => 1, renderer_getPreviewPtr: () => 0 } as unknown as PreviewCore);
+    renderer_getPreviewHeight: () => 1, renderer_getPreviewPtr: () => 4 } as unknown as PreviewCore);
 const imageData = () => vi.stubGlobal('ImageData', class {
     constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
 });
@@ -49,6 +49,28 @@ it('rejects invalid preview dimensions before touching the scene or the shared r
     expect(app.getResource).not.toHaveBeenCalled();
 });
 describe('shared preview readback ownership', () => {
+    it('discards incompatible readback metadata and leaves the next request usable', async () => {
+        imageData();
+        const heap = new Uint8Array(24).subarray(8, 16);
+        const m = { ...core(), HEAPU8: heap };
+        const size = vi.spyOn(m, 'renderer_getPreviewSize');
+        const width = vi.spyOn(m, 'renderer_getPreviewWidth');
+        const ptr = vi.spyOn(m, 'renderer_getPreviewPtr');
+
+        size.mockReturnValueOnce(5);
+        expect(await drawPreview(m, () => {})).toBeNull();
+        width.mockReturnValueOnce(1.5);
+        expect(await drawPreview(m, () => {})).toBeNull();
+        ptr.mockReturnValueOnce(0);
+        expect(await drawPreview(m, () => {})).toBeNull();
+        ptr.mockReturnValueOnce(5);
+        expect(await drawPreview(m, () => {})).toBeNull();
+
+        ptr.mockReturnValueOnce(4);
+        const image = await drawPreview(m, () => { heap.set([1, 2, 3, 4], 4); });
+        expect(Array.from(image!.data)).toEqual([1, 2, 3, 4]);
+    });
+
     it('copies each result before a concurrent request overwrites the core buffer', async () => {
         imageData(); const m = core();
         const images = await Promise.all([11, 22, 33].map(value => drawPreview(m, () => m.HEAPU8.fill(value))));

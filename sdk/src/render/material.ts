@@ -9,7 +9,8 @@
 import type { EngineApi } from '../ecs/bridge/engineApi';
 import { WasmBridge } from '../wasm/WasmBridge';
 import { requireResourceManager } from '../wasm/resourceManager';
-import { aimPreview, drawPreview, isPreviewSize, previewCore, type PreviewOrbit } from './assetPreview';
+import { aimPreview, drawPreview, previewCore, type PreviewOrbit } from './assetPreview';
+import { isRgbaImageSize } from './readback';
 import type { Vec2, Vec3, Vec4 } from '../types';
 import { BlendMode } from './blend';
 import { reflectEsshader, type ShaderParam } from './shaderReflect';
@@ -840,7 +841,7 @@ export const Material = {
      */
     async renderPreview(material: MaterialHandle, w: number, h: number,
                         shape: { mesh?: number; texture?: number; orbit?: PreviewOrbit } = {}): Promise<ImageData | null> {
-        if (!isPreviewSize(w, h)) return null;
+        if (!isRgbaImageSize(w, h)) return null;
         const connected = module;
         const m = previewCore(connected);
         const data = materials.get(material);

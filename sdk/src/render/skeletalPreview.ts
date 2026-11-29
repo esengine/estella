@@ -15,7 +15,7 @@
  *        pose again underneath the next one.
  */
 import type { ESEngineModule } from '../wasm';
-import { awaitReadback, READBACK_READY } from './readback';
+import { awaitReadback, imageFromHeapReadback, isRgbaImageSize, READBACK_READY } from './readback';
 import { withScratch } from '../wasm/wasmScratch';
 
 export type SkeletalPreviewCore = Pick<ESEngineModule,
@@ -67,7 +67,7 @@ export class SkeletalPreview {
     /** A preview of `w`×`h`, or null where this core has no such surface. */
     static create(module: unknown, w: number, h: number): SkeletalPreview | null {
         const core = skeletalPreviewCore(module);
-        if (!core || w <= 0 || h <= 0) return null;
+        if (!core || !isRgbaImageSize(w, h)) return null;
         const id = core.renderer_createSkeletalPreview(w, h);
         return id ? new SkeletalPreview(core, id, w, h) : null;
     }
@@ -121,15 +121,8 @@ export class SkeletalPreview {
         const size = core.renderer_getSkeletalPreviewSize(this.id);
         const w = core.renderer_getSkeletalPreviewWidth(this.id);
         const h = core.renderer_getSkeletalPreviewHeight(this.id);
-        if (size === 0 || w === 0 || h === 0) return null;
-        const pixels = new Uint8ClampedArray(core.HEAPU8.buffer, core.renderer_getSkeletalPreviewPtr(this.id), size);
-        // Readback rows are bottom-up; flip so the preview is upright.
-        const flipped = new Uint8ClampedArray(size);
-        const rowBytes = w * 4;
-        for (let y = 0; y < h; y++) {
-            flipped.set(pixels.subarray(y * rowBytes, (y + 1) * rowBytes), (h - 1 - y) * rowBytes);
-        }
-        return new ImageData(flipped, w, h);
+        const ptr = core.renderer_getSkeletalPreviewPtr(this.id);
+        return imageFromHeapReadback(core.HEAPU8, ptr, size, w, h);
     }
 
     /** End it. Idempotent, and the id stops answering rather than addressing

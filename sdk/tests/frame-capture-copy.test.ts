@@ -5,7 +5,7 @@
  *        its heap, where the wasm module hands out addresses; the frame decoded
  *        either way is the same frame.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { decodeFrameCapture, getSnapshotImageData, type CaptureEngine } from '../src/render/frameCapture';
 
 const RECORD = 84;
@@ -84,6 +84,18 @@ describe('a captured frame', () => {
         const b = await getSnapshotImageData(engine(false));
         expect(Array.from(b!.data)).toEqual(Array.from(a!.data));
         expect(Array.from(b!.data)).toEqual([40, 50, 60, 255, 10, 20, 30, 255]);
+    });
+
+    it('rejects mismatched or truncated snapshot bytes', async () => {
+        const byCopy = engine(false);
+        const allocate = vi.spyOn(byCopy, '_malloc');
+        byCopy.renderer_getSnapshotSize = () => 5;
+        expect(await getSnapshotImageData(byCopy)).toBeNull();
+        expect(allocate).not.toHaveBeenCalled();
+
+        const byAddress = engine(true);
+        byAddress.renderer_getSnapshotPtr = () => byAddress.HEAPU8.byteLength - 4;
+        expect(await getSnapshotImageData(byAddress)).toBeNull();
     });
 
     it('is nothing, not garbage, on a host that can neither give addresses nor copy', () => {

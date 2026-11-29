@@ -52,7 +52,8 @@ import { worldEngineApi } from '../ecs/bridge/engineApi';
 import { UINode } from '../ui/core/ui-node';
 import { extendEntityBoxBounds, extendEntityBoxBoundsInFrame, isUsableEntityBox, shapeWorldBox, withFlatEntityBounds, withMeshWorldBoxes, type EntityBox, type EntityBoxBounds } from '../ecs/entityBox';
 import { ortho, invertViewOrbit, multiply } from '../math/mat4';
-import { drawPreview, isPreviewSize, previewCore, DEFAULT_PREVIEW_ORBIT, type PreviewOrbit } from '../render/assetPreview';
+import { drawPreview, previewCore, DEFAULT_PREVIEW_ORBIT, type PreviewOrbit } from '../render/assetPreview';
+import { isRgbaImageSize } from '../render/readback';
 
 /** @experimental */
 export interface PreviewAppOptions {
@@ -141,7 +142,7 @@ function fitFraming({ minX, minY, maxX, maxY }: EntityBoxBounds, aspect: number,
  */
 export function framePreview(app: App, entities: readonly Entity[], w: number, h: number,
                              orbit: PreviewOrbit = DEFAULT_PREVIEW_ORBIT): PreviewFraming | null {
-    if (!isPreviewSize(w, h)) return null;
+    if (!isRgbaImageSize(w, h)) return null;
     const world = app.world;
     const aspect = w / h;
     const engine = worldEngineApi(world);
@@ -212,7 +213,7 @@ export function framePreview(app: App, entities: readonly Entity[], w: number, h
  * @experimental
  */
 export function aimPreviewWorld(app: App, framing: PreviewFraming, w: number, h: number): void {
-    if (!isPreviewSize(w, h)) return;
+    if (!isRgbaImageSize(w, h)) return;
     const cam = app.getResource(UICameraInfo);
     cam.viewProjection.set(framing.world);
     cam.vpX = 0; cam.vpY = 0; cam.vpW = w; cam.vpH = h; cam.screenW = w; cam.screenH = h;
@@ -241,7 +242,7 @@ export function aimPreviewWorld(app: App, framing: PreviewFraming, w: number, h:
 export function renderPreviewWorld(
     app: App, framing: PreviewFraming, w: number, h: number, options?: { studio?: boolean; signal?: AbortSignal },
 ): Promise<ImageData | null> {
-    if (!isPreviewSize(w, h)) return Promise.resolve(null);
+    if (!isRgbaImageSize(w, h)) return Promise.resolve(null);
     const module = app.wasmModule as ESEngineModule | null;
     const core = previewCore(module);
     const registry = app.world.getCppRegistry();
