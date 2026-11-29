@@ -850,6 +850,30 @@ describe('screenRay', () => {
         expect(rayPlaneHit(ray, { x: 0, y: 0, z: -5 }, { x: 1, y: 0, z: 0 })).toBeNull();
     });
 
+    it('intersects a shallow plane regardless of the scale of its normal', () => {
+        const ray = { origin: { x: 0, y: 1, z: 0 }, dir: { x: 1, y: -1e-12, z: 0 } };
+        const ground = { x: 0, y: 0, z: 0 };
+        for (const y of [1e-8, 1, -1e8]) {
+            const hit = rayPlaneHit(ray, ground, { x: 0, y, z: 0 });
+            expect(hit).not.toBeNull();
+            expect(hit!.x / 1e12).toBeCloseTo(1, 14);
+            expect(hit!.y).toBeCloseTo(0, 14);
+            expect(hit!.z).toBe(0);
+        }
+    });
+
+    it('supports a visible range while keeping line projection available', () => {
+        const ray = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 }, maxDistance: 5 };
+        const normal = { x: 0, y: 0, z: 1 };
+        const edge = { x: 0, y: 0, z: -5 };
+        const beyond = { x: 0, y: 0, z: -6 };
+        const behind = { x: 0, y: 0, z: 1 };
+        expect(rayPlaneHit(ray, edge, normal, 'ray')).toEqual(edge);
+        expect(rayPlaneHit(ray, beyond, normal, 'ray')).toBeNull();
+        expect(rayPlaneHit(ray, behind, normal, 'ray')).toBeNull();
+        expect(rayPlaneHit(ray, behind, normal)).toEqual(behind);
+    });
+
     // The refactor's contract: the old entry point is the new one with the plane
     // 2D content lives on, so no 2D caller can drift from the ray.
     it('is what screenToWorld intersects, for every plane and projection', () => {

@@ -20028,7 +20028,7 @@ PrefabsPlugin
 
 ## rayPlaneHit — function @experimental
 ```
-(ray: WorldRay, point: Vec3, normal: Vec3): Vec3 | null
+(ray: WorldRay, point: Vec3, normal: Vec3, range?: "line" | "ray"): Vec3 | null
 ```
 
 ## readCollider2DShapes — function @experimental

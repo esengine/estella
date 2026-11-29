@@ -90,21 +90,24 @@ export function screenRay(
 }
 
 /**
- * Where @p ray meets the plane through @p point with normal @p normal, or null
- * when the two are parallel — a plane the ray never reaches has no point on it,
- * and a number would be a position the caller did not ask about.
+ * Where the line through the ray meets the plane, or null when parallel.
+ * Use `'ray'` to accept only intersections from the origin to the far limit.
  */
-export function rayPlaneHit(ray: WorldRay, point: Vec3, normal: Vec3): Vec3 | null {
+export function rayPlaneHit(ray: WorldRay, point: Vec3, normal: Vec3, range: 'line' | 'ray' = 'line'): Vec3 | null {
     const denom = ray.dir.x * normal.x + ray.dir.y * normal.y + ray.dir.z * normal.z;
-    if (Math.abs(denom) <= 1e-9) return null;
+    // A direction already projected into world space can carry roundoff. The
+    // parallel test scales with both vectors, including a non-unit normal.
+    const directionScale = Math.max(Math.abs(ray.dir.x), Math.abs(ray.dir.y), Math.abs(ray.dir.z));
+    const normalScale = Math.max(Math.abs(normal.x), Math.abs(normal.y), Math.abs(normal.z));
+    if (!(Math.abs(denom) > 16 * Number.EPSILON * directionScale * normalScale)) return null;
     const t = ((point.x - ray.origin.x) * normal.x
              + (point.y - ray.origin.y) * normal.y
              + (point.z - ray.origin.z) * normal.z) / denom;
-    return {
-        x: ray.origin.x + ray.dir.x * t,
-        y: ray.origin.y + ray.dir.y * t,
-        z: ray.origin.z + ray.dir.z * t,
-    };
+    if (!Number.isFinite(t) || (range === 'ray' && (t < 0 || !(t <= (ray.maxDistance ?? Infinity))))) return null;
+    const x = ray.origin.x + ray.dir.x * t;
+    const y = ray.origin.y + ray.dir.y * t;
+    const z = ray.origin.z + ray.dir.z * t;
+    return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) ? { x, y, z } : null;
 }
 
 /** The plane 2D content lives on, and the one a caller with no depth in mind means. */
