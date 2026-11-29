@@ -303,10 +303,12 @@ export function registerSceneComponentCodec(type: string, codec: SceneComponentC
 /**
  * What a component carries beside its fields — a MeshRenderer's inline `geometry`:
  * saved with the scene by its codec, but no field, so no inspector or set_field
- * reaches it. Empty for a component without such data.
+ * reaches it. Pass a world to include codecs installed by that world's plugins.
+ * Empty for a component without such data.
  */
-export function sceneOutOfBandFields(type: string): readonly string[] {
-    return sceneComponentCodecs.get(type)?.outOfBandFields ?? declaredOutOfBand.get(type) ?? [];
+export function sceneOutOfBandFields(type: string, world?: World): readonly string[] {
+    const codec = world ? sceneComponentCodec(world, type) : sceneComponentCodecs.get(type);
+    return codec?.outOfBandFields ?? declaredOutOfBand.get(type) ?? [];
 }
 
 // MeshRenderer's inline geometry, said here rather than by a top-level call in render/meshRenderer.ts: a statement there

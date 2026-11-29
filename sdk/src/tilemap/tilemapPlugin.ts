@@ -80,6 +80,7 @@ export class TilemapRuntime {
     private appliedGrid_ = new Map<number, string>();
     private animatedLayers_ = new Set<number>();
     private stopTrackingDespawn_: (() => void) | null = null;
+    private stopTrackingLayerRemoval_: (() => void) | null = null;
     /** Tilemap(source) entity → the RuntimeOnly child layer entities derived from its `.tmj`. */
     private sourceLayerEntities_ = new Map<number, Entity[]>();
     private derivedLayers_ = new Set<number>();
@@ -209,7 +210,9 @@ export class TilemapRuntime {
             importData: (entity, outOfBand) => {
                 const blob = outOfBand.chunks;
                 if (typeof blob === 'string' && blob !== '') {
-                    if (!TilemapAPI.importChunks(entity, blob)) {
+                    if (TilemapAPI.importChunks(entity, blob)) {
+                        this.initializedLayers_.add(entity);
+                    } else {
                         log.error('tilemap', 'Could not load saved tiles. The chunk data is damaged'
                             + ' or contains a tile ID this engine cannot represent.');
                     }
@@ -234,6 +237,24 @@ export class TilemapRuntime {
         });
         const sourceLayerEntities = this.sourceLayerEntities_;
         const collisionEntities = this.collisionEntities_;
+        const removeLayer = (entity: Entity): void => {
+            TilemapAPI.destroyLayer(entity);
+            initializedLayers.delete(entity);
+            this.clearLayerCollision_(world, entity);
+            appliedCellSize.delete(entity);
+            appliedGrid.delete(entity);
+            nativeCollisionIds.delete(entity);
+            nativeTileShapes.delete(entity);
+            if (tilesetRefs.delete(entity)) tilesetRefsChanged = true;
+            liveResolved.delete(entity);
+            animatedLayers.delete(entity);
+            this.queryTableCache_.delete(entity);
+            this.derivedQueryTables_.delete(entity);
+            this.derivedLayers_.delete(entity);
+            this.collisionOutlines_.delete(entity);
+            this.appliedTileProperties_.delete(entity);
+        };
+        this.stopTrackingLayerRemoval_ = world.onComponentRemoval(TilemapLayer, removeLayer);
 
         const tilemapSyncSystem: SystemDef = {
             _id: Symbol('TilemapSyncSystem'),
@@ -266,25 +287,8 @@ export class TilemapRuntime {
 
                 for (const entity of initializedLayers) {
                     if (!world.valid(entity as Entity) || !world.has(entity as Entity, TilemapLayer)
-                        || !world.has(entity as Entity, Transform)) {
-                        TilemapAPI.destroyLayer(entity);
-                        initializedLayers.delete(entity);
-                        this.clearLayerCollision_(world, entity);
-                        appliedCellSize.delete(entity);
-                        appliedGrid.delete(entity);
-                        nativeCollisionIds.delete(entity);
-                        nativeTileShapes.delete(entity);
-                        tilesetRefs.delete(entity);
-                        tilesetRefsChanged = true;
-                        liveResolved.delete(entity);
-                        // Without these, a destroyed animated layer stays in the
-                        // per-frame tick set (advanceAnimations on a dead layer,
-                        // and a wrong one after id reuse) and leaks its query table.
-                        animatedLayers.delete(entity);
-                        this.queryTableCache_.delete(entity);
-                        this.derivedLayers_.delete(entity);
-                        this.collisionOutlines_.delete(entity);
-                        this.appliedTileProperties_.delete(entity);
+                        || (appliedCellSize.has(entity) && !world.has(entity as Entity, Transform))) {
+                        removeLayer(entity as Entity);
                     }
                 }
 
@@ -322,7 +326,7 @@ export class TilemapRuntime {
                     const cellSize = layerData.cellSize;
                     const appliedSize = appliedCellSize.get(entity);
                     let reinit = false;
-                    if (!initializedLayers.has(entity)) {
+                    if (!appliedSize) {
                         TilemapAPI.initInfiniteLayer(
                             entity, layerData.cellSize.x, layerData.cellSize.y,
                         );
@@ -330,7 +334,7 @@ export class TilemapRuntime {
                         initializedLayers.add(entity);
                         appliedCellSize.set(entity, { x: cellSize.x, y: cellSize.y });
                         reinit = true;
-                    } else if (appliedSize?.x !== cellSize.x || appliedSize.y !== cellSize.y) {
+                    } else if (appliedSize.x !== cellSize.x || appliedSize.y !== cellSize.y) {
                         TilemapAPI.initInfiniteLayer(
                             entity, layerData.cellSize.x, layerData.cellSize.y,
                         );
@@ -833,6 +837,8 @@ export class TilemapRuntime {
         this.resetLayers();
         this.stopTrackingDespawn_?.();
         this.stopTrackingDespawn_ = null;
+        this.stopTrackingLayerRemoval_?.();
+        this.stopTrackingLayerRemoval_ = null;
         this.toolkit_ = null;
         this.unregisterCodec_?.();
         this.unregisterCodec_ = null;

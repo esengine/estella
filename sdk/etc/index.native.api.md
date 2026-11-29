@@ -20440,7 +20440,7 @@ Plugin
 
 ## sceneOutOfBandFields — function @experimental
 ```
-(type: string): readonly string[]
+(type: string, world?: World): readonly string[]
 ```
 
 ## sceneUses3DPhysics — function @experimental
