@@ -19,6 +19,8 @@ import { SceneManager } from '../src/scene/sceneManager';
 import { sceneManagerPlugin } from '../src/scene/scenePlugin';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 import { reservePromise } from '../src/util/reservePromise';
+import { worldEngineApi } from '../src/ecs/bridge/engineApi';
+import type { ESEngineModule } from '../src/wasm';
 
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
 
@@ -274,10 +276,15 @@ describe('WorldStreamer', () => {
         }
     });
 
-    it.skipIf(!HAS_WASM)('adopts the next manifest without waiting for readiness-only work in the disconnected world', async () => {
+    it.skipIf(!HAS_WASM).each(['disconnect', 'in-place reset'] as const)('adopts the next manifest without waiting for old readiness after a %s', async reset => {
         const engine = await loadWasmModule();
         const app = App.new(), first = new engine.Registry(), replacement = new engine.Registry();
-        app.connectCpp(first, engine);
+        const module: ESEngineModule = Object.create(engine);
+        module.registry_entityChangeResetEpochAddress = undefined;
+        app.connectCpp(first, reset === 'disconnect' ? engine : module);
+        const api = worldEngineApi(app.world)!;
+        let epoch = api.registry_entityChangeResetEpoch!(first);
+        api.registry_entityChangeResetEpoch = () => epoch;
         app.addPlugin(sceneManagerPlugin);
         const streamer = app.getResource(WorldStreaming), manager = app.getResource(SceneManager);
         const tile = cell(0, 0), oldReadiness = reservePromise<RenderReadiness>(), entered = reservePromise<void>();
@@ -294,7 +301,12 @@ describe('WorldStreamer', () => {
             adoption = streamer.loadManifest(next, c => ({ name: c.name, setup(ctx) { ctx.spawn(); } }));
             await flush();
             expect(streamer.manifest?.scene).toBe('main');
-            app.connectCpp(replacement, engine);
+            if (reset === 'disconnect') app.connectCpp(replacement, engine);
+            else {
+                // Simulate the native clear notification without swapping the WASM registry object.
+                epoch++;
+                streamer.update(nearby);
+            }
             await vi.waitFor(() => expect(streamer.manifest).toBe(next));
             await adoption;
             streamer.update(nearby);
@@ -302,13 +314,48 @@ describe('WorldStreamer', () => {
             oldReadiness.resolve({ applicable: false });
             await flush();
             expect(manager.isLoaded(tile.name)).toBe(true);
-            expect(replacement.entityCount()).toBe(1);
+            expect(app.world.getCppRegistry()!.entityCount()).toBe(1);
         } finally {
             oldReadiness.resolve({ applicable: false });
             await adoption;
             await streamer.clear();
             app.quit({ keepRenderer: true });
             first.delete(); replacement.delete();
+        }
+    });
+
+    it.skipIf(!HAS_WASM).each(['disconnect', 'first connection'] as const)('finishes clearing on %s even if the host still owes a readiness response', async change => {
+        const engine = await loadWasmModule(), world = new World(), registry = new engine.Registry();
+        const { host, calls } = recordingHost();
+        const readiness = reservePromise<RenderReadiness>();
+        host.readyRenderPrograms = vi.fn(() => readiness.promise);
+        const streamer = new WorldStreamer(host, world);
+        if (change === 'disconnect') world.connectCpp(registry, engine);
+        try {
+            await streamer.loadManifest(manifest(cell(0, 0)));
+            streamer.update([source(50, 50, 10, 20)]);
+            await vi.waitFor(() => expect(host.readyRenderPrograms).toHaveBeenCalledOnce());
+            let cleared = false;
+            const clearing = streamer.clear().then(() => { cleared = true; });
+            await flush();
+            expect(cleared).toBe(false);
+            world.disconnectCpp();
+            if (change === 'first connection') {
+                // Disconnecting an already detached world leaves the population in place.
+                await flush();
+                expect(cleared).toBe(false);
+                world.connectCpp(registry, engine);
+                streamer.update([]);
+            }
+            await vi.waitFor(() => expect(cleared).toBe(true));
+            await clearing;
+            readiness.resolve({ applicable: false });
+            await flush();
+            expect(calls).not.toContain('load:c_0_0');
+        } finally {
+            readiness.resolve({ applicable: false });
+            await streamer.clear();
+            world.disconnectCpp(); registry.delete();
         }
     });
 

@@ -31,6 +31,7 @@ import { defineResource } from '../ecs/resource';
 import type { World } from '../ecs/world';
 import type { App } from '../app/app';
 import { log } from '../util/logger';
+import { reservePromise } from '../util/reservePromise';
 
 /**
  * Where a cell is in its lifetime.
@@ -275,6 +276,7 @@ export class WorldStreamer {
     private prefetchMisses_ = 0;
     private lastDemandToResident_ = 0;
     private readonly operations_ = new Set<Promise<void>>();
+    private wakeDrain_?: () => void;
     private clearPromise_: Promise<void> | null = null;
     private clearing_ = false;
     private manifestRequest_ = 0;
@@ -343,6 +345,7 @@ export class WorldStreamer {
             this.cells_.set(name, newCellState(state.cell, name, state.proxy?.scene));
         }
         this.residencyEpoch_++;
+        this.wakeDrain_?.();
         this.setHolding_(false);
     }
 
@@ -473,8 +476,9 @@ export class WorldStreamer {
      * the world the first is standing in.
      */
     update(sources: readonly ResidencySource[]): void {
-        if (this.clearing_ || !this.manifest_) return;
+        if (!this.manifest_) return;
         this.refreshPopulation_();
+        if (this.clearing_) return;
         this.sourceCount_ = sources.length;
         if (this.cells_.size === 0) return;
         const bounds = sourceBounds(sources);
@@ -741,17 +745,31 @@ export class WorldStreamer {
             this.stepProxy_(proxy);
         }
         for (const name of this.cells_.keys()) this.step_(name);
-        // Clearing can begin inside a synchronous host callback. Let that
-        // transition finish and register any operation before checking the drain.
-        await Promise.resolve();
-        // Publication may finish by starting an unload, so drain the entire chain; a proxy still loading when the drain
-        // began lands and unloads itself inside it.
-        while (this.operations_.size > 0) await Promise.allSettled([...this.operations_]);
-        this.refreshPopulation_();
+        await this.waitForDrain_();
         this.restoring_.clear();
         const remaining = [...this.cells_].filter(([, state]) => state.residency !== 'unloaded').map(([name]) => name);
         for (const { proxy } of this.cells_.values()) if (proxy && proxy.residency !== 'unloaded') remaining.push(proxy.scene);
         if (remaining.length > 0) throw new Error(`World residency could not release: ${remaining.join(', ')}`);
+    }
+
+    private async waitForDrain_(): Promise<void> {
+        const off = this.world_?.onCoreDisconnect(() => this.wakeDrain_?.());
+        try {
+            // A synchronous host callback can start a drain before its own operation is registered.
+            await Promise.resolve();
+            this.refreshPopulation_();
+            // Publication can start an unload. Follow that chain while it belongs to this population.
+            while (this.operations_.size > 0) {
+                const reset = this.world_ ? reservePromise<void>() : undefined;
+                this.wakeDrain_ = reset?.resolve;
+                const pending = Promise.allSettled([...this.operations_]);
+                await (reset ? Promise.race([pending, reset.promise]) : pending);
+                this.refreshPopulation_();
+            }
+        } finally {
+            off?.();
+            this.wakeDrain_ = undefined;
+        }
     }
 
     /** Track host operations through their completion handlers so replacement cannot reuse a live scene name. */
