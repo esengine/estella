@@ -7,7 +7,7 @@
  * not whether such an entity can be hovered at all.
  * Requires pre-built WASM at build/wasm/web/esengine.wasm.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { World } from '../src/ecs/world';
 import { App, flushPendingRegistrations } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
@@ -163,6 +163,45 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
             input.mouseX = 500; await app.tick(1 / 60);
             expect(world.get(e, UIInteraction).hovered).toBe(false);
         } finally {
+            uiInteractionPlugin.cleanup(app); disposeWorld(world, registry);
+        }
+    });
+
+    it('re-picks overlapping sprites and meshes when the stationary pointer sees a different camera ray', async () => {
+        setDefaultContext(new AppContext());
+        const registry = new module.Registry();
+        const app = App.new(); app.connectCpp(registry, module);
+        const world = app.world;
+        const nearSprite = sprite(world, 0, 0, { z: 10 });
+        const farMesh = mesh(world, 0, 0, -10);
+        const input = new InputState(); input.mouseX = 50; input.mouseY = 50;
+        const projection = new Float32Array([.02,0,0,0, 0,.02,0,0, 0,0,-.001,0, 0,0,0,1]);
+        const camera = { ...UICameraInfo._default, viewProjection: projection, vpW: 100, vpH: 100,
+            screenW: 100, screenH: 100, valid: true };
+        app.insertResource(Input, input);
+        app.insertResource(UICameraInfo, camera);
+        app.insertResource(UILayoutGeneration, { generation: 0 });
+        uiInteractionPlugin.build(app); flushPendingRegistrations(app);
+        const raycasts = vi.spyOn(module, 'uiHitTest_update');
+        const hovered = () => [nearSprite, farMesh].filter(entity => world.get(entity, UIInteraction).hovered);
+        try {
+            world.ensureTransformsComposed();
+            for (let i = 0; i < 3; i++) await app.tick(1 / 60);
+            expect(hovered()).toEqual([nearSprite]);
+            raycasts.mockClear();
+            camera.revision++;
+            await app.tick(1 / 60);
+            expect(raycasts).not.toHaveBeenCalled();
+
+            // Reverse the ray direction without moving its intersection with the Z=0 plane.
+            projection[0] = -.02;
+            projection[10] = .001;
+            camera.revision++;
+            await app.tick(1 / 60);
+            expect(hovered()).toEqual([farMesh]);
+            expect(raycasts).toHaveBeenCalledTimes(1);
+        } finally {
+            raycasts.mockRestore();
             uiInteractionPlugin.cleanup(app); disposeWorld(world, registry);
         }
     });

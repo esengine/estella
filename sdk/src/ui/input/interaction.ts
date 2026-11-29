@@ -6,7 +6,7 @@ import { defineSystem, Schedule } from '../../ecs/system';
 import { Res } from '../../ecs/resource';
 import { Input } from '../../input/input';
 import type { InputState } from '../../input/input';
-import type { Entity } from '../../types';
+import type { Entity, Vec3 } from '../../types';
 import type { World } from '../../ecs/world';
 import { playModeOnly } from '../../ecs/env';
 import { Interactable } from './interactable';
@@ -31,6 +31,45 @@ import type { UILayoutGenerationData } from '../layout/ui-layout-generation';
 import { UIControlPointers, type ControlPointer, type UiPointerEventData } from './control-pointers';
 import { openList, isPopupHit } from '../core/dropdown-popup';
 import { dropdownAvailable } from './overlay-input';
+
+type PickViewport = Pick<UICameraData, 'vpX' | 'vpY' | 'vpW' | 'vpH'>;
+
+function createProjectionSnapshot() {
+    const matrix = new Float32Array(16);
+    let active = false;
+    let x = 0, y = 0, w = 0, h = 0, originX = 0, originY = 0, originZ = 0;
+    return (viewport: PickViewport, projection: Float32Array | undefined, origin: Vec3 | undefined, remember: boolean): boolean => {
+        if (!projection) {
+            const unchanged = !active;
+            if (remember) active = false;
+            return unchanged;
+        }
+        const { vpX, vpY, vpW, vpH } = viewport;
+        const ox = origin?.x ?? 0, oy = origin?.y ?? 0, oz = origin?.z ?? 0;
+        let unchanged = active && x === vpX && y === vpY && w === vpW && h === vpH
+            && originX === ox && originY === oy && originZ === oz;
+        for (let i = 0; unchanged && i < matrix.length; i++) unchanged = projection[i] === matrix[i];
+        if (remember && !unchanged) {
+            active = true;
+            x = vpX; y = vpY; w = vpW; h = vpH;
+            originX = ox; originY = oy; originZ = oz;
+            matrix.set(projection);
+        }
+        return unchanged;
+    };
+}
+
+/** Check the projections that produced the last frame's pointer hits. Hosts can rewrite the same matrix each frame. */
+function createUiHitProjectionCheck() {
+    const world = createProjectionSnapshot();
+    const screen = createProjectionSnapshot();
+    return (camera: UICameraData, overlay: ScreenOverlayData, remember: boolean): boolean => {
+        const rebased = camera.rebasedProjection;
+        const sameWorld = world(camera, camera.valid ? rebased?.viewProjection ?? camera.viewProjection : undefined, rebased?.origin, remember);
+        const sameScreen = screen(overlay, overlay.active ? overlay.projection : undefined, undefined, remember);
+        return sameWorld && sameScreen;
+    };
+}
 
 function emitWithBubbling(
     world: World,
@@ -103,6 +142,7 @@ export class UIInteractionPlugin implements Plugin {
         });
         /** Where each pointer last hit, so a settled pointer skips the raycast. */
         const lastHit = new UiPointerHitCache();
+        const hitProjectionUnchanged = createUiHitProjectionCheck();
         const offExecution = app.onExecutionChange(held => {
             if (!held) return;
             book.clear(); controlPointers.clear(); lastHit.clear(); expireGestureFired(world);
@@ -128,7 +168,8 @@ export class UIInteractionPlugin implements Plugin {
                     overlay.active ? overlay.surfaceH : camera.screenH);
                 const screen = project(position.x, position.y);
                 const previous = controlPointers.get(pointer);
-                if (!previous || previous.screenX !== screen.x || previous.screenY !== screen.y) {
+                if (!previous || previous.screenX !== screen.x || previous.screenY !== screen.y
+                    || !hitProjectionUnchanged(camera, overlay, false)) {
                     under = uiHitAtScreen(world, camera, overlay, screen.x, screen.y);
                 }
             }
@@ -190,6 +231,8 @@ export class UIInteractionPlugin implements Plugin {
                 const pointers = uiPointersOf(input);
                 controlPointers.clear();
                 lastHit.retain(pointers);
+                // A plane point can stay put when the camera ray reverses or tilts.
+                const sameProjection = hitProjectionUnchanged(camera, overlay, true);
                 const layoutChanged = layoutGen.generation !== lastLayoutGen;
                 lastLayoutGen = layoutGen.generation;
                 let geometryChanged: boolean | null = null;
@@ -242,7 +285,7 @@ export class UIInteractionPlugin implements Plugin {
                     }
                     const cached = lastHit.get(pointer.id);
                     const edge = pointer.pressed || pointer.released;
-                    const settled = cached !== undefined
+                    const settled = sameProjection && cached !== undefined
                         && cached.x === layoutPointer.x && cached.y === layoutPointer.y
                         && cached.worldX === worldPointer.x && cached.worldY === worldPointer.y;
                     let entity: Entity | null;
