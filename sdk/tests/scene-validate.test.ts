@@ -94,6 +94,21 @@ describe('validateScene', () => {
         expect(codes(validateScene(s))).toContain('inconsistent-topology');
     });
 
+    it.each([10, 40])('reports broken links in document order with %d siblings', siblings => {
+        const scene = clean();
+        const parent = scene.entities[0];
+        for (let id = 3; id <= siblings + 1; id++) {
+            scene.entities.push({ id, name: `Child ${id}`, parent: 1, children: [], components: [] });
+            parent.children.push(id);
+        }
+        expect(validateScene(scene)).toEqual([]);
+        parent.children.splice(1, 1, 99);
+        expect(validateScene(scene)).toEqual([
+            { code: 'missing-child', severity: 'error', entityId: 1, field: '99', message: 'entity 1 lists child 99 which does not exist' },
+            { code: 'inconsistent-topology', severity: 'error', entityId: 3, message: "entity 3 claims parent 1 but that parent's children omit it" },
+        ]);
+    });
+
     it('flags a parent cycle', () => {
         const s = clean();
         s.entities[0].parent = 2;

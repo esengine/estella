@@ -54,11 +54,12 @@ export interface DocumentNode {
     components: readonly { type: string; data: Record<string, unknown> }[];
 }
 
-/** @internal Index wide immutable link lists once; tiny lists need no index. */
+/** @internal Index wide immutable link lists once; short lists need no index. */
 export function createChildLookup<Id extends DocumentEntityId>(): (children: readonly Id[], id: Id) => boolean {
     let indexes: Map<readonly Id[], ReadonlySet<Id>> | undefined;
     return (children, id) => {
-        if (children.length <= 8) return children.includes(id);
+        // Numeric comparisons stay cheap further into a list than prefab string IDs.
+        if (children.length <= 8 || (children.length <= 32 && typeof id === 'number')) return children.includes(id);
         indexes ??= new Map();
         let index = indexes.get(children);
         if (!index) { index = new Set(children); indexes.set(children, index); }
