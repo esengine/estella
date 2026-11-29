@@ -25,7 +25,9 @@ import { makeWidgetInteractable, Interactable } from '../input/interactable';
 import { FocusManager } from '../input/focusable';
 import { isFocusEligible } from '../input/focus-inspection';
 import { createLocalTransformReader } from '../util/local-transform';
-import { isScreenEntity } from '../util/ui-pick';
+import { uiPointerRayFor } from '../util/ui-pick';
+import { UICameraInfo } from '../core/ui-camera-info';
+import { ScreenOverlay } from '../core/screen-overlay';
 import { worldEngineApi } from '../../ecs/bridge/engineApi';
 import { themeColors } from '../theme/tokens';
 import { UIConsumesDrag } from '../input/drag-consumption';
@@ -185,10 +187,11 @@ export function installColorPickers(app: App): () => void {
             }
             if (enabled && !cancelled && child(root, data.sv, UINode)) {
                 for (const pointer of pointers.values()) if (pointer.down && pointer.entity === data.sv) {
-                    const screen = isScreenEntity(world, data.sv);
-                    const point = local.point(data.sv, screen ? pointer.layoutX : pointer.worldX, screen ? pointer.layoutY : pointer.worldY);
+                    const ray = uiPointerRayFor(world, data.sv, app.getResource(UICameraInfo), app.getResource(ScreenOverlay), pointer);
+                    const point = ray && local.rayPoint(data.sv, ray);
+                    if (!point) continue;
                     const width = engine?.getUINodeComputedWidth?.(registry!, data.sv) ?? 0, height = engine?.getUINodeComputedHeight?.(registry!, data.sv) ?? 0;
-                    if (point && width > 0 && height > 0) {
+                    if (width > 0 && height > 0) {
                         state.hsv.s = Math.max(0, Math.min(1, point.x / width + .5)); state.hsv.v = Math.max(0, Math.min(1, point.y / height + .5));
                         color = col.fromHsv(state.hsv.h, state.hsv.s, state.hsv.v, color.a);
                     }

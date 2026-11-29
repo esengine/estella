@@ -27,6 +27,8 @@ import { UIInteractionPlugin } from '../src/ui/input/interaction';
 import { ScreenOverlay, defaultScreenOverlay } from '../src/ui/core/screen-overlay';
 import { ScreenLayout, screenLayoutRect, screenProjection } from '../src/ui/core/screen-layout';
 import { UICameraInfo } from '../src/ui/core/ui-camera-info';
+import { createLocalTransformReader } from '../src/ui/util/local-transform';
+import { projectCameraPoint } from '../src/ui/util/math';
 import { ListViewRegistry } from '../src/ui/collection/list-view';
 import { ScrollContainerRegistry } from '../src/ui/collection/scroll-container';
 import { UIController } from '../src/ui/controller/ui-controller';
@@ -112,6 +114,59 @@ describe.skipIf(!HAS_WASM)('TreeView / ColorPicker on real WASM', () => {
         expect(app.getResource(UIControlPointers).pointers.get(-1)?.entity).toBe(data.sv);
         expect(col.toHsv(handle.getColor()).s).toBeCloseTo(.5);expect(col.toHsv(handle.getColor()).v).toBeCloseTo(.5);
         input.mouseX+=60;await tick();expect(col.toHsv(handle.getColor()).s).toBeGreaterThan(.7);
+    });
+    it('samples saturation and value at the drawn point on a tilted Canvas color picker', async () => {
+        interaction = new UIInteractionPlugin();
+        interaction.build(app);
+        const world = app.world;
+        const anchor = world.spawn();
+        world.insert(anchor, Transform, {
+            position: { x: 0, y: 0, z: -6 },
+            rotation: { x: 0, y: 0.5, z: 0, w: Math.sqrt(3) / 2 },
+            scale: { x: 0.01, y: 0.01, z: 0.01 },
+        });
+        world.setParent(root, anchor);
+        app.getResource(ScreenOverlay).active = false;
+        const projection = new Float32Array([.75,0,0,0, 0,1,0,0, 0,0,-1.25,-1, 0,0,-2.25,0]);
+        const camera = app.getResource(UICameraInfo);
+        Object.assign(camera, { valid: true, viewProjection: projection, vpW: 800, vpH: 600, screenW: 800, screenH: 600 });
+        const handle = picker();
+        await tick();
+        const data = world.get(handle.entity, UIColorPicker);
+        const width = engine.getUINodeComputedWidth!(registry, data.sv);
+        const height = engine.getUINodeComputedHeight!(registry, data.sv);
+        const input = app.getResource(Input);
+        const transform = createLocalTransformReader(world);
+        const move = (s: number, v: number) => {
+            const point = transform.worldPoint(data.sv, (s - .5) * width, (v - .5) * height)!;
+            const pixel = projectCameraPoint(camera, point.x, point.y, point.z);
+            input.mouseX = pixel.x;
+            input.mouseY = 600 - pixel.y;
+        };
+        const expectChannels = (s: number, v: number) => {
+            const hsv = col.toHsv(handle.getColor());
+            expect(hsv.s).toBeCloseTo(s);
+            expect(hsv.v).toBeCloseTo(v);
+            const cursor = world.get(data.cursor, UINode);
+            expect(cursor.insetLeft.value).toBeCloseTo(s * 100);
+            expect(cursor.insetTop.value).toBeCloseTo((1 - v) * 100);
+        };
+        try {
+            move(.8, .75);
+            input.noteMouseDown(0);
+            await tick();
+            expect(app.getResource(UIControlPointers).pointers.get(-1)?.entity).toBe(data.sv);
+            expectChannels(.8, .75);
+            input.clearFrameState();
+            move(.25, .45);
+            await tick();
+            expectChannels(.25, .45);
+            projection[10] = -3;
+            projection[14] = -4;
+            move(.6, .9);
+            await tick();
+            expectChannels(.25, .45);
+        } finally { transform.dispose(); }
     });
     it('real row clicks select through the shared event queue',async()=>{
         interaction=new UIInteractionPlugin();interaction.build(app);
