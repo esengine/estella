@@ -145,26 +145,47 @@ describe.skipIf(!HAS_WASM)('tilemap runtimes in independent apps', () => {
         }
     });
 
-    it('refreshes collision after a tileset replacement without reassigning its refs', async () => {
+    it('refreshes only layers using a replaced tileset without reassigning their refs', async () => {
         registerTilemapSupport();
         const { app, entity, runtime, tiles } = await scene(mainCore, 1);
         let document = JSON.stringify({ version: '1', texture: '', tileWidth: 16, tileHeight: 16,
             columns: 1, tileCount: 1, tiles: { '1': { collision: { type: 'box' } } } });
-        const assets = Assets.create({ backend: { fetchText: async () => document,
+        const unchanged = document;
+        const assets = Assets.create({ backend: { fetchText: async (ref: string) => ref === 'hot.estileset' ? document : unchanged,
             resolveUrl: (path: string) => path } as unknown as Backend, module: mainCore });
         app.insertResource(AssetsResource, assets);
         const held = await assets.acquireTyped('tileset', 'hot.estileset');
-        runtime.setLayerTilesets(entity, ['hot.estileset']); await app.tick(1 / 60);
-        expect(isTileSolid(entity, 0, 0)).toBe(true);
-        const setTilesets = vi.spyOn(tiles, 'setTilesets');
-        document = JSON.stringify({ version: '1', texture: '', tileWidth: 16, tileHeight: 16,
-            columns: 2, tileCount: 1, tiles: {} });
-        assets.invalidate('hot.estileset'); await new Promise(r => setTimeout(r, 0)); await app.tick(1 / 60);
-        expect(isTileSolid(entity, 0, 0)).toBe(false);
-        expect(setTilesets).toHaveBeenCalledOnce();
-        for (let i = 0; i < 20; i++) await app.tick(1 / 60);
-        expect(setTilesets).toHaveBeenCalledOnce();
-        app.world.despawn(entity); await app.tick(1 / 60); held.release(); assets.releaseAll();
+        const otherHeld = await assets.acquireTyped('tileset', 'stable.estileset');
+        const other = app.world.spawn();
+        try {
+            app.world.insert(other, Transform);
+            app.world.insert(other, TilemapLayer, { cellSize: { x: 16, y: 16 } });
+            tiles.initInfiniteLayer(other, 16, 16); tiles.setTile(other, 0, 0, 1);
+            tiles.setTile(entity, 0, 0, 2); // The second tileset supplies the cell's collision data.
+            runtime.setLayerTilesets(entity, ['stable.estileset', 'hot.estileset']);
+            runtime.setLayerTilesets(other, ['stable.estileset']);
+            await app.tick(1 / 60);
+            const solid = (layer: number) => isTileSolid(layer, 0, 0, app.world);
+            expect([solid(entity), solid(other)]).toEqual([true, true]);
+            const setTilesets = vi.spyOn(tiles, 'setTilesets');
+            const clearAnimations = vi.spyOn(tiles, 'clearTileAnimations');
+            document = JSON.stringify({ version: '1', texture: '', tileWidth: 16, tileHeight: 16,
+                columns: 2, tileCount: 1, tiles: {} });
+            assets.invalidate('hot.estileset'); await new Promise(r => setTimeout(r, 0)); await app.tick(1 / 60);
+            expect([solid(entity), solid(other)]).toEqual([false, true]);
+            for (let i = 0; i < 20; i++) await app.tick(1 / 60);
+            expect(setTilesets.mock.calls.map(([layer]) => layer)).toEqual([entity]);
+            expect(clearAnimations.mock.calls).toEqual([[entity]]);
+
+            // A rebuilt native layer needs its table reinstalled even when its refs still resolve to the same assets.
+            tiles.initLayer(other, 2, 2, 16, 16); tiles.setTile(other, 0, 0, 1);
+            setTilesets.mockClear();
+            assets.invalidate('hot.estileset'); await new Promise(r => setTimeout(r, 0)); await app.tick(1 / 60);
+            expect(setTilesets.mock.calls.map(([layer]) => layer)).toEqual([entity, other]);
+        } finally {
+            app.world.despawn(entity); app.world.despawn(other); await app.tick(1 / 60);
+            held.release(); otherHeld.release(); assets.releaseAll();
+        }
     });
 
     it.each(['clear', 'pending replacement', 'collision palette'])('retires old tile metadata on a live tileset change (%s)', async mode => {

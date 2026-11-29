@@ -12,11 +12,10 @@ import { registerWorldSceneComponentCodec } from '../scene/scene';
 import { sceneAssetScopeForEntity } from '../scene/sceneManagerResource';
 import { tiledLocalIdExists, type LoadedTilemapSource, type PublishedTilemap, type PublishedTileset } from './tilesetCache';
 import { appRegistryAsset } from '../asset/registryLookup';
-import { atlasCells, resolveTilesetModel } from './tilesetResolve';
+import { atlasCells, resolveTilesetModel, type ResolvedTileCollision, type ResolvedTileset } from './tilesetResolve';
 import { tilemapLayerTilesetRefs } from './layerTilesetRefs';
 import { isCollisionPaletteRef, buildCollisionPaletteModel, parseCollisionMaterial } from './collisionPalette';
 import { _bindTileCollisionLookup, type LayerCollisionTable } from './tileQuery';
-import type { ResolvedTileCollision } from './tilesetResolve';
 import {
     chunkColliderPlan, exposedCollisionTiles,
     spawnObjectRegion, isCollisionObjectGroup, decodeTiledGid, initializeTiledLayer, tiledLayerComponent, tiledGridLayout,
@@ -49,6 +48,14 @@ interface CollisionInputs {
     pixelsPerUnit: number;
     ids: number[] | undefined;
     shapes: Map<number, ResolvedTileCollision> | undefined;
+}
+
+interface AppliedTilesets {
+    version?: number;
+    generation: number | undefined;
+    entity?: object;
+    scene?: object;
+    tilesets: ResolvedTileset[];
 }
 
 /**
@@ -99,7 +106,7 @@ export class TilemapRuntime {
      *  common single-tileset layer. */
     private tilesetRefs_ = new Map<number, string[]>();
     /** Version and ownership of each installed tileset table. The built-in collision palette has neither. */
-    private liveResolved_ = new Map<number, { version?: number; entity?: object; scene?: object } | null>();
+    private liveResolved_ = new Map<number, AppliedTilesets | null>();
     private lazyTilesetLoads_ = new LazyTilesetLoads();
     /** Tiled DERIVED child layer → its collision query table (see tileQuery). */
     private derivedQueryTables_ = new Map<number, LayerCollisionTable>();
@@ -375,41 +382,36 @@ export class TilemapRuntime {
                     // per load) — replacing copied columns + the baked collidableTileIds. The
                     // whole list must resolve together so firstId ranges are contiguous.
                     else if (refs && refs.length > 0 && needsTileset) {
-                        const resolvedList = [];
+                        const resolvedList: ResolvedTileset[] = [];
                         for (const ref of refs) {
-                            const key = resolveAssetKey(assets, ref);
                             const r = appRegistryAsset<PublishedTileset>(app, 'tileset', ref, entity)?.resolved;
                             if (r) {
                                 resolvedList.push(r);
                             } else if (assets) {
-                                lazyTilesetLoads.request(assets, ref, key);
+                                lazyTilesetLoads.request(assets, ref, resolveAssetKey(assets, ref));
                             }
                         }
                         if (resolvedList.length === refs.length) {
-                            const model = resolveTilesetModel(resolvedList);
-                            TilemapAPI.setTilesets(entity, model.slots);
-                            // A re-resolve (tileset swap) replaces the whole table —
-                            // clear the old animations/collision first, then set the
-                            // new ones unconditionally, or stale ids from the previous
-                            // tileset keep animating / generating colliders.
-                            TilemapAPI.clearTileAnimations(entity);
-                            for (const [tileId, frames] of model.animations) {
-                                TilemapAPI.setTileAnimation(entity, tileId, frames);
-                                animatedLayers.add(entity);
+                            // A registry version change may have replaced a different layer's asset. Explicit pushes
+                            // still reapply the table, including after importing baked collision data for the same refs.
+                            const generation = TilemapAPI.getGeneration(entity);
+                            const unchanged = applied?.version !== undefined && generation !== undefined && applied.generation === generation
+                                && resolvedList.length === applied.tilesets.length
+                                && resolvedList.every((tileset, index) => tileset === applied.tilesets[index]);
+                            if (!unchanged) {
+                                const model = resolveTilesetModel(resolvedList);
+                                TilemapAPI.setTilesets(entity, model.slots);
+                                TilemapAPI.clearTileAnimations(entity);
+                                for (const [tileId, frames] of model.animations) TilemapAPI.setTileAnimation(entity, tileId, frames);
+                                if (model.animations.size > 0) animatedLayers.add(entity);
+                                else animatedLayers.delete(entity);
+                                this.applyTileProperties_(TilemapAPI, entity, model.tileProperties ?? new Map());
+                                if (model.collidableTileIds.length > 0) nativeCollisionIds.set(entity, model.collidableTileIds);
+                                else nativeCollisionIds.delete(entity);
+                                if (model.tileShapes.size > 0) nativeTileShapes.set(entity, model.tileShapes);
+                                else nativeTileShapes.delete(entity);
                             }
-                            if (model.animations.size === 0) animatedLayers.delete(entity);
-                            this.applyTileProperties_(TilemapAPI, entity, model.tileProperties ?? new Map());
-                            if (model.collidableTileIds.length > 0) {
-                                nativeCollisionIds.set(entity, model.collidableTileIds);
-                            } else {
-                                nativeCollisionIds.delete(entity);
-                            }
-                            if (model.tileShapes.size > 0) {
-                                nativeTileShapes.set(entity, model.tileShapes);
-                            } else {
-                                nativeTileShapes.delete(entity);
-                            }
-                            liveResolved.set(entity, { version, entity: owner, scene });
+                            liveResolved.set(entity, { version, generation, entity: owner, scene, tilesets: resolvedList });
                         }
                     }
 
