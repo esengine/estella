@@ -216,6 +216,33 @@ describe.skipIf(!HAS_WASM)('virtual prefab instances: in a world', () => {
     };
     const find = (w: World, name: string): Entity => { const e = w.getAllEntities().find((x) => w.has(x, Name) && nameOf(w, x) === name); if (e === undefined) throw new Error('no entity ' + name); return e; };
 
+    it.each(['direct', 'scene', 'deferred'] as const)('applies the same sibling order to a %s prefab instance', async mode => {
+        const source = prefab('page', ['background', 'caption', 'badge']);
+        const assets = assetsFor({ page: source });
+        const overrides: PrefabOverride[] = [{
+            prefabEntityId: 'root', type: 'children_order', value: ['e-caption', 'e-background'],
+        }];
+        const app = App.new();
+        app.connectCpp(new engine.Registry() as unknown as CppRegistry, engine, { ownedRegistry: true });
+        const w = app.world;
+        try {
+            let root: Entity;
+            if (mode === 'direct') {
+                root = (await instantiatePrefab(w, source, { assets, overrides })).root;
+            } else {
+                await loadSceneWithAssets(w, sceneOf(entry(2, 'page', mode === 'deferred' ? [mark(), ...overrides] : overrides)), { assets });
+                root = find(w, 'page');
+                if (mode === 'deferred') {
+                    expect(under(w, root)).toEqual(['page']);
+                    const pages = new UIPages(w, assets);
+                    pages.registerDeferred(root);
+                    expect((await pages.open('page')).root).toBe(root);
+                }
+            }
+            expect(under(w, root)).toEqual(['page', 'caption', 'background', 'badge']);
+        } finally { app.quit(); }
+    });
+
     it.each(['borrowed', 'owned', 'path'])('opens a virtual prefab on demand after a %s scene load', async mode => {
         const prefabs = { home: prefab('home', ['a', 'b']), shop: prefab('shop', ['x', 'y', 'z']) };
         const app = App.new();

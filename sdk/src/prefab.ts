@@ -127,6 +127,7 @@ export async function instantiatePrefabWithBindings(world: World, prefab: Prefab
     const plan = preparePrefabBindings(normalized, options?.overrides ?? [], ctx, record ? new Map() : undefined);
     const { entities: processed, rootId } = plan;
     plan.applyEdits(processed);
+    plan.applyChildOrders(processed);
     if (mount !== undefined) {
         if (!world.valid(mount)) throw new Error(`Prefab "${normalized.name}" has no live page mount`);
         const referenceRoot = allocateId();
