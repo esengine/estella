@@ -22,6 +22,16 @@ export const TILE_CELLS = TERRAIN_PATCH_CELLS;
 export interface SurfaceTile { x0: number; z0: number; positions: Float32Array; indices: Uint32Array }
 
 type CellSample = [number, number, number, number, number, number];
+const TRIANGLE_EDGE_TOLERANCE = 1e-9;
+
+function rayOverlapsCellHeight(entryY: number, exitY: number, originYMagnitude: number,
+                               a: number, b: number, c: number, d: number): boolean {
+    const low = Math.min(a, b, c, d), high = Math.max(a, b, c, d);
+    // Include edge hits and the height extrapolation allowed by the triangle test's barycentric tolerance.
+    const margin = 4 * TRIANGLE_EDGE_TOLERANCE * (high - low)
+        + 8 * Number.EPSILON * Math.max(originYMagnitude, Math.abs(low), Math.abs(high));
+    return !(Math.min(entryY, exitY) > high + margin || Math.max(entryY, exitY) < low - margin);
+}
 
 /** At the closed upper edge of a finite surface, the triangle lies on the inside. */
 function cellIndex(at: number, cell: number, upper?: number): number {
@@ -147,26 +157,34 @@ export class TerrainSurface {
         // The two triangles share these four vertices at every step of the walk.
         const p00 = [0, 0, 0], p10 = [0, 0, 0], p01 = [0, 0, 0], p11 = [0, 0, 0];
         const triangles = [[p00, p01, p10], [p10, p01, p11]] as const;
+        const originYMagnitude = Math.abs(oy);
+        let entryY = oy + dy * entry;
         for (let steps = 1; ; steps++) {
             if (a === null || b === null || cc === null || d === null) return null;
-            const x0 = i * c, z0 = k * c;
-            // The cell's two triangles, cut from its (1, 0) corner to its (0, 1) corner, as the patch is.
-            p00[0] = p01[0] = x0;
-            p10[0] = p11[0] = x0 + c;
-            p00[2] = p10[2] = z0;
-            p01[2] = p11[2] = z0 + c;
-            p00[1] = a; p10[1] = b; p01[1] = cc; p11[1] = d;
-            let closest: { distance: number; point: [number, number, number]; normal: [number, number, number] } | null = null;
-            for (const [p0, p1, p2] of triangles) {
-                const hit = rayTriangle(ox, oy, oz, dx, dy, dz, p0, p1, p2);
-                if (hit && hit.t <= maxDistance && (!closest || hit.t < closest.distance)) {
-                    const x = ox + dx * hit.t, z = oz + dz * hit.t;
-                    if (this.covers(x, z)) closest = { distance: hit.t, point: [x, oy + dy * hit.t, z], normal: hit.n };
-                }
-            }
-            if (closest) return closest;
             const next = Math.min(ti, tk);
+            // A ray ending in this cell can go straight to the triangle test.
+            const crossesEdge = next < exit;
+            const nextY = crossesEdge && dy !== 0 ? oy + dy * next : entryY;
+            if (!crossesEdge || rayOverlapsCellHeight(entryY, nextY, originYMagnitude, a, b, cc, d)) {
+                const x0 = i * c, z0 = k * c;
+                // The cell's two triangles, cut from its (1, 0) corner to its (0, 1) corner, as the patch is.
+                p00[0] = p01[0] = x0;
+                p10[0] = p11[0] = x0 + c;
+                p00[2] = p10[2] = z0;
+                p01[2] = p11[2] = z0 + c;
+                p00[1] = a; p10[1] = b; p01[1] = cc; p11[1] = d;
+                let closest: { distance: number; point: [number, number, number]; normal: [number, number, number] } | null = null;
+                for (const [p0, p1, p2] of triangles) {
+                    const hit = rayTriangle(ox, oy, oz, dx, dy, dz, p0, p1, p2);
+                    if (hit && hit.t <= maxDistance && (!closest || hit.t < closest.distance)) {
+                        const x = ox + dx * hit.t, z = oz + dz * hit.t;
+                        if (this.covers(x, z)) closest = { distance: hit.t, point: [x, oy + dy * hit.t, z], normal: hit.n };
+                    }
+                }
+                if (closest) return closest;
+            }
             if (steps === 1_000_000 || !Number.isFinite(next) || next > exit) return null;
+            entryY = nextY;
             // Compute crossing times from their grid edges so additions cannot drift apart at a corner.
             if (ti === tk) {
                 const shared = sk > 0 ? (si > 0 ? d : cc) : (si > 0 ? b : a);
@@ -232,10 +250,10 @@ function rayTriangle(ox: number, oy: number, oz: number, dx: number, dy: number,
     const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
     const sx = ox - p0[0]!, sy = oy - p0[1]!, sz = oz - p0[2]!;
     const u = (sx * px + sy * py + sz * pz) / det;
-    if (!(u >= -1e-9 && u <= 1 + 1e-9)) return null;
+    if (!(u >= -TRIANGLE_EDGE_TOLERANCE && u <= 1 + TRIANGLE_EDGE_TOLERANCE)) return null;
     const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
     const v = (dx * qx + dy * qy + dz * qz) / det;
-    if (!(v >= -1e-9 && u + v <= 1 + 1e-9)) return null;
+    if (!(v >= -TRIANGLE_EDGE_TOLERANCE && u + v <= 1 + TRIANGLE_EDGE_TOLERANCE)) return null;
     const t = (e2x * qx + e2y * qy + e2z * qz) / det;
     if (t < 0 || !Number.isFinite(t)) return null;
     if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }

@@ -206,6 +206,15 @@ describe('the surface', () => {
 describe('a ray against the surface', () => {
     const surface = new TerrainSurface(new NoiseSource(params), 2);
 
+    it('keeps hits exactly at a cell height limit and at the end of the ray', () => {
+        const ground = new TerrainSurface({ infinite: false, bounds: [0, 0, 2, 2], minHeight: 0, maxHeight: 2,
+            height: (x, z) => Math.abs(x - 1) + Math.abs(z - 1), normal: () => null, paint: () => [1, 0, 0, 0] }, 1);
+        for (const y of [-4, 4]) {
+            expect(ground.raycast(1, y, 1, 0, -y, 0, 4)?.point).toEqual([1, 0, 1]);
+            expect(ground.raycast(1, y, 1, 0, -y, 0, 3.999)).toBeNull();
+        }
+    });
+
     it.each([[1, 1], [1, -1], [-1, 1], [-1, -1]])('skips the unvisited cell at a corner in direction (%s, %s)', (dx, dz) => {
         const height = vi.fn((x: number, z: number) => x === -dx && z === dz ? null : 0);
         const ground = new TerrainSurface({ infinite: false, bounds: [-2, -2, 2, 2], minHeight: 0, maxHeight: 2,
