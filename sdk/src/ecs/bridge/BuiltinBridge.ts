@@ -918,14 +918,18 @@ export class BuiltinBridge {
 
     insert<T>(entity: Entity, component: BuiltinComponentDef<T>, data?: Partial<T>): { merged: T; isNew: boolean } {
         const defaults = component._default as Record<string, unknown>;
-        const filtered: Record<string, unknown> = Object.create(null);
+        let filtered: Record<string, unknown> | undefined;
+        let authoredCount = 0;
         if (data !== null && data !== undefined && typeof data === 'object') {
             for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
                 if (v === undefined) continue;
                 if (!hasOwn(defaults, k)) continue;
+                filtered ??= Object.create(null) as Record<string, unknown>;
                 filtered[k] = v;
+                authoredCount++;
             }
-
+        }
+        if (filtered) {
             const errors = validateComponentData(
                 component._name,
                 defaults,
@@ -938,7 +942,7 @@ export class BuiltinBridge {
         }
         // Merged one level in, as a script component's `create` is: a builtin whose
         // field grew an axis still reads the data written before it did.
-        const merged = completeBuiltinDefaults(defaults, filtered) as T;
+        const merged = completeBuiltinDefaults(defaults, filtered, authoredCount) as T;
 
         let isNew = true;
         if (this.cppRegistry_) {

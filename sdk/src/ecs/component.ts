@@ -321,15 +321,15 @@ export function mergeIntoDefaults<T extends object>(
 
 /** @internal Complete an already validated, prototype-free snapshot of builtin fields. */
 export function completeBuiltinDefaults(
-    defaults: Record<string, unknown>, snapshot: Record<string, unknown>,
+    defaults: Record<string, unknown>, snapshot: Record<string, unknown> | undefined, authoredCount: number,
 ): Record<string, unknown> {
     const out = { ...defaults };
-    mergeAuthoredDefaults(out, snapshot, 'all');
+    mergeAuthoredDefaults(out, snapshot, 'all', authoredCount);
     return out;
 }
 
 function mergeAuthoredDefaults(
-    out: Record<string, unknown>, authored: Record<string, unknown> | undefined, fields: 'all' | 'declared',
+    out: Record<string, unknown>, authored: Record<string, unknown> | undefined, fields: 'all' | 'declared', remaining = -1,
 ): void {
     for (const key of Object.keys(out)) {
         const base = out[key];
@@ -337,12 +337,16 @@ function mergeAuthoredDefaults(
         if (value === undefined) {
             if (Array.isArray(base)) out[key] = base.slice();
             else if (base !== null && typeof base === 'object') out[key] = { ...base };
-        } else if (base !== null && typeof base === 'object' && !Array.isArray(base)
-            && value !== null && typeof value === 'object' && !Array.isArray(value)) {
-            out[key] = { ...base, ...value };
-        } else out[key] = value;
+        } else {
+            remaining--;
+            if (base !== null && typeof base === 'object' && !Array.isArray(base)
+                && value !== null && typeof value === 'object' && !Array.isArray(value)) {
+                out[key] = { ...base, ...value };
+            } else out[key] = value;
+        }
     }
-    if (authored && fields === 'all') {
+    // Builtin snapshots know their field count, so the usual enumerable schema needs no second scan.
+    if (authored && fields === 'all' && remaining !== 0) {
         for (const key of Object.keys(authored)) {
             if (hasOwn(out, key)) continue;
             const value = authored[key];

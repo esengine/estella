@@ -360,6 +360,22 @@ describe('Scene', () => {
             expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('entity "ninja"'));
             warnSpy.mockRestore();
         });
+
+        it('reports a storage rejection with the entity name and continues importing', () => {
+            const entity = world.spawn();
+            const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const insert = vi.spyOn(world, 'insert').mockImplementationOnce(() => { throw new Error('storage rejected'); });
+            try {
+                loadComponent(world, entity, { type: 'Sprite', data: {} }, 'Actor');
+                expect(world.has(entity, Sprite)).toBe(false);
+                expect(report).toHaveBeenCalledWith(expect.stringMatching(/Sprite.*entity "Actor".*storage rejected/));
+                loadComponent(world, entity, { type: 'Transform', data: {} }, 'Actor');
+                expect(world.has(entity, Transform)).toBe(true);
+            } finally {
+                insert.mockRestore();
+                report.mockRestore();
+            }
+        });
     });
 
     // =========================================================================

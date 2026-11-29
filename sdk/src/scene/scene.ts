@@ -233,7 +233,14 @@ export function remapEntityFields(
     external?: ReadonlyMap<number, Entity>,
 ): void {
     const comp = getComponent(compData.type);
-    if (!comp || comp.entityFields.length === 0) return;
+    if (comp) remapComponentEntityFields(compData, comp.entityFields, entityMap, external);
+}
+
+function remapComponentEntityFields(
+    compData: SceneComponentData, entityFields: readonly string[], entityMap: ReadonlyMap<number, Entity>,
+    external?: ReadonlyMap<number, Entity>,
+): void {
+    if (entityFields.length === 0) return;
     const data = compData.data as Record<string, unknown>;
     const remap = (editorId: unknown): unknown => {
         if (typeof editorId !== 'number' || editorId === INVALID_ENTITY) return editorId;
@@ -253,7 +260,7 @@ export function remapEntityFields(
     // that skipped this kept the document's own ids, which name other entities
     // at runtime — the reference silently resolves to the wrong thing.
     let field = '';
-    for (field of comp.entityFields) {
+    for (field of entityFields) {
         const value = data[field];
         data[field] = mapEntityRefField(value, remap);
     }
@@ -748,11 +755,11 @@ function* spawnSceneJob(
         // validation, is the difference between a mechanism and a number.
         const byType = onPhase ? new Map<string, number>() : null;
         const unresolved = unresolvedSceneAssets.get(sceneData);
+        const references = { entityMap, external };
         for (const entityData of rows) {
             const entity = entityMap.get(entityData.id)!;
             for (const compData of entityData.components) {
-                remapEntityFields(compData, entityMap, external);
-                importComponentData(world, entity, compData, 'replace', entityData.name, unresolved?.get(compData));
+                importComponentData(world, entity, compData, 'replace', entityData.name, unresolved?.get(compData), references);
                 assertCurrent();
                 if (byType) byType.set(compData.type, (byType.get(compData.type) ?? 0) + since());
             }
@@ -999,6 +1006,7 @@ export function captureAuthoredComponentData(
 export function importComponentData(
     world: World, entity: Entity, compData: SceneComponentData,
     mode: 'replace' | 'patch', entityName?: string, unresolved?: ReadonlyMap<string, string>,
+    references?: { entityMap: ReadonlyMap<number, Entity>; external?: ReadonlyMap<number, Entity> },
 ): boolean {
     // Legacy-format normalization happens once up-front in migrateSceneData;
     // by here compData is already current-shape.
@@ -1008,6 +1016,7 @@ export function importComponentData(
         log.warn('scene', `Unknown component type: ${compData.type}${context}`);
         return false;
     }
+    if (references) remapComponentEntityFields(compData, comp.entityFields, references.entityMap, references.external);
 
     if (mode === 'replace' && comp.transientFields?.some(field => field in compData.data)) {
         const data = { ...compData.data };
@@ -1031,9 +1040,9 @@ export function importComponentData(
 
     // Asset-ref fields validate leniently: their serialized string ref and runtime
     // numeric handle are both legal (a Tiled-imported Tilemap's `source: 0` == "none").
-    const context = entityName ? ` (entity "${entityName}")` : '';
     const errors = validateComponentData(compData.type, comp._default as Record<string, unknown>, compData.data, comp.assetFields);
     if (errors.length > 0) {
+        const context = entityName ? ` (entity "${entityName}")` : '';
         // Salvage, not sacrifice: deserialized data is the one input the strict
         // storage validators must not veto wholesale — drop the invalid fields so
         // their defaults apply and the REST of the component still loads. Without
@@ -1062,6 +1071,7 @@ export function importComponentData(
     } catch (err) {
         // Defense in depth: a deeper boundary rejection costs THIS component, not
         // the scene.
+        const context = entityName ? ` (entity "${entityName}")` : '';
         log.error(
             'scene',
             `component "${compData.type}"${context} failed to ${mode === 'patch' ? 'patch' : 'insert'} — skipped: ${err instanceof Error ? err.message : String(err)}`

@@ -26,6 +26,19 @@ function makeCompleteRegistry(): Record<string, (...args: unknown[]) => unknown>
 }
 
 describe('BuiltinBridge', () => {
+    it('keeps explicitly authored non-enumerable defaults and isolates empty inserts', () => {
+        const bridge = new BuiltinBridge();
+        const defaults = Object.defineProperty({ ...Transform._default }, 'legacy', { value: 1 });
+        const component = { ...Transform, _default: defaults };
+        const first = bridge.insert(1 as never, component, {}).merged;
+        const second = bridge.insert(2 as never, component, { legacy: 2 } as never).merged;
+        first.position.x = 7;
+
+        expect(second.position.x).toBe(defaults.position.x);
+        expect(first).not.toHaveProperty('legacy');
+        expect(second).toHaveProperty('legacy', 2);
+    });
+
     it('validates and completes the same snapshot of authored component fields', () => {
         const bridge = new BuiltinBridge();
         const reg = makeCompleteRegistry();
