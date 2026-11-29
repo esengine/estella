@@ -83,6 +83,36 @@ describe.skipIf(!HAS_WASM || !hasSideModule('physics'))('incremental tile collis
         const current = bodies(); await app.stepFrames(3, 1 / 60); expect(bodies()).toEqual(current);
     });
 
+    it.each(['removed', 'replaced'] as const)('drops old physics bodies when their grid is %s and reads fail', async change => {
+        const { app, layer, tiles, bodies, hits } = await scene();
+        tiles.setTile(layer, 0, 0, 1);
+        await app.tick(1 / 60);
+        expect(bodies()).toHaveLength(1);
+        expect(hits(0, 0)).toHaveLength(1);
+
+        const read = vi.spyOn(tiles, 'readCollisionChunks').mockReturnValue(null);
+        const exported = vi.spyOn(tiles, 'exportChunks').mockReturnValue('');
+        tiles.destroyLayer(layer);
+        if (change === 'replaced') {
+            tiles.initInfiniteLayer(layer, 16, 24);
+            tiles.setTile(layer, 20, 0, 1);
+        } else {
+            vi.spyOn(tiles, 'getGeneration').mockReturnValue(undefined);
+        }
+        await app.tick(1 / 60);
+        expect(bodies()).toHaveLength(0);
+        expect(hits(0, 0)).toHaveLength(0);
+        read.mockRestore();
+        exported.mockRestore();
+        if (change === 'removed') {
+            tiles.initInfiniteLayer(layer, 16, 24);
+            tiles.setTile(layer, 20, 0, 1);
+        }
+        await app.tick(1 / 60);
+        expect(hits(0, 0)).toHaveLength(0);
+        expect(hits(20, 0)).toHaveLength(1);
+    });
+
     it('keeps live colliders and retries the same tile revision when both reads fail', async () => {
         const { app, layer, tiles, bodies, hits } = await scene();
         tiles.setTile(layer, 0, 0, 1); tiles.setTile(layer, 20, 0, 1);

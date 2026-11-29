@@ -699,9 +699,13 @@ export class TilemapRuntime {
             chunks = [...native.values()].filter(chunk => chunk.tiles.length > 0);
         } else {
             const blob = tiles.exportChunks(entity);
-            // A valid empty layer still exports a header. If both reads failed,
-            // keep the committed bodies and retry without advancing our revision.
-            if (!blob) return;
+            if (!blob) {
+                // Keep the last committed bodies through a failed read of the same grid.
+                // A removed or replaced grid can no longer own those bodies.
+                const replaced = previous?.generation !== undefined && generation !== undefined && previous.generation !== generation;
+                if (replaced || !tiles.hasLayer(entity)) this.clearLayerCollision_(world, entity);
+                return;
+            }
             chunks = decodeTilemapChunks(blob);
         }
         if (rebuild) this.clearLayerCollision_(world, entity);
