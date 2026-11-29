@@ -643,6 +643,28 @@ export function spawnAndLoadEntitiesJob(
     return spawnSceneJob(world, sceneData, external, sink, staged, spawn, assertScene, attempt);
 }
 
+/** Keep entity creation in document order while honoring each parent's sibling order on attachment. */
+function orderSceneAttachments(rows: SceneEntityData[]): void {
+    const order = new Map<number, readonly number[]>();
+    for (const row of rows) if (row.children?.length) order.set(row.id, row.children);
+    if (order.size === 0) return;
+
+    const members = new Map<number, number[]>();
+    for (const { id, parent } of rows) {
+        if (parent == null || !order.has(parent)) continue;
+        const siblings = members.get(parent);
+        if (siblings) siblings.push(id);
+        else members.set(parent, [id]);
+    }
+    for (const [parent, children] of order) {
+        const siblings = members.get(parent);
+        const ordered = siblings && orderChildren(siblings, children);
+        if (ordered && ordered !== siblings) order.set(parent, ordered);
+        else order.delete(parent);
+    }
+    orderEntityRowsByChildren(rows, order);
+}
+
 function* spawnSceneJob(
     world: World, sceneData: SceneData, external: ReadonlyMap<number, Entity> | undefined,
     sink: ScenePhaseSink | undefined, staged: boolean, spawn: StagedSpawn = { entities: new Map(), hidden: [] },
@@ -749,6 +771,7 @@ function* spawnSceneJob(
             onPhase('spawn.components', total);
         }
 
+        orderSceneAttachments(rows);
         let hierarchyMs = 0;
         for (const entityData of rows) {
             if (entityData.parent !== null) {

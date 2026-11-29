@@ -15,7 +15,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { World } from '../src/ecs/world';
 import { createMockModule } from './mocks/wasm';
-import { defineBuiltin, defineComponent } from '../src/ecs/component';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
+import { Children, Name, defineBuiltin, defineComponent } from '../src/ecs/component';
 import { INVALID_ENTITY } from '../src/types';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import {
@@ -350,6 +351,33 @@ describe('Prefab scene loading (PF1)', () => {
         expect(world.findEntityByName('Turret')).not.toBeNull();
         expect(world.findEntityByName('BigBarrel')).not.toBeNull(); // name override applied
         expect(world.findEntityByName('Scope')).toBeNull(); // removed
+    });
+
+    it.skipIf(!HAS_WASM)('keeps prefab sibling order through linked expansion and runtime load', async () => {
+        const prefab = turretPrefab();
+        prefab.entities[0].children = ['scope', 'barrel'];
+        const entry: PrefabInstanceEntry = {
+            id: 2, parent: null, prefab: REF, overrides: [], removed: [],
+            added: [{ prefabEntityId: 'label', parentId: null, name: 'Label', components: [], visible: true }],
+        };
+        const scene = { version: 4, name: 'Ordered prefab', entities: [entry] } as unknown as SceneData;
+        const expanded = await expandScenePrefabs(scene, async () => prefab);
+        const root = expanded.entities.find(entity => entity.id === entry.id)!;
+        const childNames = root.children.map(id => expanded.entities.find(entity => entity.id === id)!.name);
+        expect(childNames).toEqual(['Scope', 'Barrel', 'Label']);
+
+        const module = await loadWasmModule();
+        const registry = new module.Registry();
+        const world = new World();
+        world.connectCpp(registry, module);
+        try {
+            const ids = await loadSceneWithAssets(world, scene, { assets: mockAssets({ [REF]: prefab }) });
+            const children = world.get(ids.get(entry.id)!, Children).entities;
+            expect(children.map(entity => world.get(entity, Name).value)).toEqual(childNames);
+        } finally {
+            world.disconnectCpp();
+            registry.delete();
+        }
     });
 
     it('does not allocate prefab members over IDs referenced outside the scene document', async () => {

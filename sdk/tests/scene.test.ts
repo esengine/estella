@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { World } from '../src/ecs/world';
 import { createMockModule } from './mocks/wasm';
-import { defineComponent, defineBuiltin, getUserComponents, unregisterComponent, Name, Camera } from '../src/ecs/component';
+import { defineComponent, defineBuiltin, getUserComponents, unregisterComponent, Name, Camera, Children } from '../src/ecs/component';
 import { INVALID_ENTITY } from '../src/types';
 import {
     loadSceneData,
@@ -61,6 +61,20 @@ describe('Scene', () => {
         world = new World();
         world.connectCpp(module.getRegistry(), module);
         initResourceManager(module.getResourceManager());
+    });
+
+    it('attaches children in authored order independently of scene row order', () => {
+        const row = (id: number, parent: number | null, children: number[] = [], visible = true) =>
+            ({ id, name: `Entity ${id}`, parent, children, visible, components: [] });
+        const data: SceneData = { version: 4, name: 'Ordered children', entities: [
+            row(1, null, [4, 3, 2, 9, 7, 4]), row(2, 1), row(3, 1, [], false), row(4, 1), row(5, 1),
+            row(6, null, [7]), row(7, 6),
+        ] };
+        const ids = loadSceneData(world, data);
+
+        expect(world.getAllEntities()).toEqual([1, 2, 4, 5, 6, 7].map(id => ids.get(id)));
+        expect(world.get(ids.get(1)!, Children).entities).toEqual([4, 2, 5].map(id => ids.get(id)));
+        expect(world.get(ids.get(6)!, Children).entities).toEqual([ids.get(7)]);
     });
 
     it.each([loadSceneWithAssets, loadOwnedSceneWithAssets])('registers resolved entity ownership through %s', async (load) => {

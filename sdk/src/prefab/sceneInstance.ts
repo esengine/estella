@@ -36,6 +36,7 @@ import type { PrefabSource } from './source';
 import { cloneComponents } from './clone';
 import { applyOverridesToSource } from './override';
 import { getComponent } from '../ecs/component';
+import { orderChildren } from '../ecs/hierarchy';
 import { INVALID_ENTITY } from '../types';
 import { cloneJsonValue } from '../util/cloneJsonValue';
 import { PREFAB_ADDRESS_SEP } from './types';
@@ -202,12 +203,19 @@ function applyParentOverrides(
     }
 }
 
-/** Rebuild every entity's `children` array from its `parent` link (consistency). */
+/** Reconcile parent links with the prefab's child order. New children follow existing siblings. */
 export function rebuildChildren(entities: ProcessedEntity[]): void {
-    const byId = new Map(entities.map((e) => [e.id, e]));
-    for (const e of entities) e.children = [];
+    const childrenOf = new Map<number, number[]>();
     for (const e of entities) {
-        if (e.parent != null) byId.get(e.parent)?.children.push(e.id);
+        if (e.parent == null) continue;
+        const siblings = childrenOf.get(e.parent);
+        if (siblings) siblings.push(e.id);
+        else childrenOf.set(e.parent, [e.id]);
+    }
+    for (const e of entities) {
+        const current = childrenOf.get(e.id);
+        if (current) e.children = orderChildren(current, e.children);
+        else if (e.children.length > 0) e.children = [];
     }
 }
 

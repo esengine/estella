@@ -21,7 +21,7 @@ export function createChildOrderReader(world: World): (parent: Entity) => readon
 }
 
 /** Keep the displayed order of valid links and append any unlisted members. */
-export function orderChildren(members: Entity[], order: readonly Entity[]): Entity[] {
+export function orderChildren<Id extends number>(members: Id[], order: readonly Id[]): Id[] {
     if (members.length < 2 || order.length === 0) return members;
     if (order.length === members.length && order.every((child, index) => child === members[index])) return members;
     const remaining = new Set(members);
@@ -31,12 +31,12 @@ export function orderChildren(members: Entity[], order: readonly Entity[]): Enti
 }
 
 /** Place siblings in the same row slots so readers of legacy row order also see the hierarchy order. */
-export function orderEntityRowsByChildren<T extends { id: Entity; parent: Entity | null }>(
-    rows: T[], childrenOf: ReadonlyMap<Entity, readonly Entity[]>,
+export function orderEntityRowsByChildren<Id extends number, T extends { id: Id; parent: Id | null }>(
+    rows: T[], childrenOf: ReadonlyMap<Id, readonly Id[]>,
 ): void {
     if (childrenOf.size === 0) return;
-    const next = new Map<Entity, number>();
-    let byId: Map<Entity, T> | undefined;
+    const next = new Map<Id, number>();
+    let byId: Map<Id, T> | undefined;
     for (let i = 0; i < rows.length; i++) {
         const { id, parent } = rows[i];
         if (parent === null) continue;
