@@ -65,11 +65,18 @@ describe('inline mesh geometry', () => {
             }
             api.setGeometry(entity, { ...triangle(7), positions: [0] });
             expect(api.getGeometry(entity)).toEqual(triangle(3));
+            for (const coordinate of [NaN, Infinity, -Infinity, 1e40, -1e40]) {
+                api.setGeometry(entity, { ...triangle(7), positions: [0, 0, coordinate, 0, 0, 7] });
+                const data = serializeScene(app.world).entities[0].components.find(c => c.type === 'MeshRenderer')!.data;
+                expect(data.geometry).toEqual(triangle(3));
+                expect(engine.meshRenderer_localBounds!(registry, entity)).toMatchObject({ maxX: 3, maxY: 3 });
+            }
             const other = app.world.spawn('No mesh');
             api.setGeometry(other, triangle(7));
             expect(api.getGeometry(other)).toBeUndefined();
-            api.setGeometry(entity, triangle(4));
-            expect(api.getGeometry(entity)).toEqual(triangle(4));
+            api.setGeometry(entity, triangle(3e38));
+            expect(api.getGeometry(entity)).toEqual(triangle(3e38));
+            expect(engine.meshRenderer_localBounds!(registry, entity)).toMatchObject({ maxX: Math.fround(3e38), maxY: Math.fround(3e38) });
             api.clearGeometry(entity);
             expect(api.getGeometry(entity)).toBeUndefined();
             expect(engine.meshRenderer_localBounds!(registry, entity)).toBeNull();
@@ -211,7 +218,7 @@ describe('inline mesh geometry', () => {
         expect(legacy).not.toHaveBeenCalled();
     });
 
-    it('filters malformed topology before allocating for a legacy host upload', () => {
+    it('filters invalid coordinates and topology before allocating for a legacy host upload', () => {
         let offset = 16;
         const alloc = vi.fn((bytes: number) => { const ptr = offset; offset += bytes; return ptr; });
         const upload = vi.fn();
@@ -223,6 +230,7 @@ describe('inline mesh geometry', () => {
         api.setGeometry(entity, { ...triangle(7), indices: [0, 1, 0x1_0000_0002] });
         api.setGeometry(entity, { ...triangle(7), indices: [0, 1, 2.5] });
         api.setGeometry(entity, { ...triangle(7), positions: [...triangle(7).positions, 4] });
+        api.setGeometry(entity, { ...triangle(7), positions: [0, 0, 1e40, 0, 0, 7] });
         expect(alloc).not.toHaveBeenCalled();
         expect(upload).not.toHaveBeenCalled();
         expect(api.getGeometry(entity)).toEqual(triangle(3));

@@ -50,6 +50,7 @@ export class MeshRendererAPI {
      * Upload geometry for an entity's MeshRenderer component. Positions are x,y pairs in
      * component-local space; uvs default to 0,0 (untextured meshes render vertex
      * colors on the white texture); colors are r,g,b,a floats per vertex.
+     * Positions must be finite in Float32. Invalid positions or indices leave the current geometry in place.
      */
     setGeometry(entity: Entity, geometry: MeshRendererGeometry): void {
         const m = this.module_;
@@ -68,6 +69,9 @@ export class MeshRendererAPI {
         if (!Number.isInteger(vertexCount) || indexCount % 3 !== 0) return;
 
         const captured = copyGeometry(geometry);
+        for (const coordinate of captured.positions) {
+            if (typeof coordinate !== 'number' || !Number.isFinite(Math.fround(coordinate))) return;
+        }
         // Validate before Uint32Array can truncate fractions or wrap large indices into the vertex range.
         for (const index of captured.indices) {
             if (!Number.isInteger(index) || index < 0 || index >= vertexCount) return;
@@ -84,8 +88,8 @@ export class MeshRendererAPI {
             const posUv = new Float32Array(buffer, posUvPtr, vertexCount * 4);
             const uvs = captured.uvs;
             for (let v = 0; v < vertexCount; v++) {
-                posUv[v * 4 + 0] = captured.positions[v * 2 + 0] ?? 0;
-                posUv[v * 4 + 1] = captured.positions[v * 2 + 1] ?? 0;
+                posUv[v * 4 + 0] = captured.positions[v * 2 + 0]!;
+                posUv[v * 4 + 1] = captured.positions[v * 2 + 1]!;
                 posUv[v * 4 + 2] = uvs?.[v * 2 + 0] ?? 0;
                 posUv[v * 4 + 3] = uvs?.[v * 2 + 1] ?? 0;
             }
