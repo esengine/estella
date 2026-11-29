@@ -934,13 +934,15 @@ export class World {
         if (candidates.length === 0) return [];
         const members = new Set(candidates);
         // A broad subset is cheaper to read in order than to sort.
-        if (members.size * 4 >= this.entities_.size) {
-            const ordered: Entity[] = [];
-            for (const entity of this.entities_.keys()) if (members.has(entity)) ordered.push(entity);
-            return ordered;
-        }
+        if (members.size * 4 >= this.entities_.size) return this.scanEntitySubset_(members);
         return [...members].filter(entity => this.entities_.has(entity))
             .sort((a, b) => this.entities_.get(a)! - this.entities_.get(b)!);
+    }
+
+    private scanEntitySubset_(members: Map<Entity, unknown> | Set<Entity>): Entity[] {
+        const ordered: Entity[] = [];
+        for (const entity of this.entities_.keys()) if (members.has(entity)) ordered.push(entity);
+        return ordered;
     }
 
     /**
@@ -1915,6 +1917,11 @@ export class World {
                 this.resolveStorages_(withoutFilters, woScript, woBuiltin, false);
             }
             const sparse = !components.length && reqScript.length && !filter ? this.sparseWorldFilter_(reqScript) : null;
+            // A single dense With filter is an ordered subset of the world.
+            if (!sparse && !components.length && reqScript.length === 1 && !reqBuiltin.length
+                && !withoutFilters.length && !off && !filter) {
+                return this.scanEntitySubset_(reqScript[0]);
+            }
             const indexed = smallestSet ?? sparse;
             const hierarchy = hierarchyMask && !indexed
                 ? (components.length ? components : withFilters).find(comp => this.isHierarchyComponent_(comp))
