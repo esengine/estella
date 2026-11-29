@@ -199,11 +199,13 @@ export function withinIndividualReach(cell: WorldCell, sources: readonly SourceR
  * A UNION, never a fold: a fold lets the last source win, and a second camera
  * then deletes the world the first is standing in. The band is the other half —
  * in at `loadRadius`, out past `unloadRadius`, so a boundary is not a treadmill.
+ * `restoring` keeps the same band for cells being rebuilt in a replacement world.
  */
 export function desiredResidency(
     cells: readonly WorldCell[],
     sources: readonly ResidencySource[],
     resident: ReadonlySet<string>,
+    restoring?: ReadonlySet<string>,
 ): ResidencyDecision {
     const target: string[] = [];
     const toUnload: string[] = [];
@@ -236,7 +238,8 @@ export function desiredResidency(
             if (distance <= source.prefetch) speculated = true;
         }
         const isResident = resident.has(cell.name);
-        const load = wanted && !isResident;
+        const demanded = wanted || (kept && (isResident || restoring?.has(cell.name)));
+        const load = demanded && !isResident;
         // A source outside its own radius may still be closer than the one that
         // asked for the cell. Measure it when it could change the ordering.
         if (outsideReach < nearest && (speculated || load)) {
@@ -246,7 +249,7 @@ export function desiredResidency(
             }
         }
         if (speculated || load) queued.push({ name: cell.name, distance: nearest, load, prefetch: speculated });
-        if (wanted || (kept && isResident)) target.push(cell.name);
+        if (demanded) target.push(cell.name);
         else if (isResident) toUnload.push(cell.name);
     }
     // Both queues use the same nearest-first order. A stable sort keeps tied

@@ -16656,7 +16656,7 @@ setHoldHandler: (onHold: ((held: boolean) => void) | null, paused?: () => boolea
 setPolicy: (policy: Partial<StreamingPolicy>) => void
 status: () => WorldStreamerStatus
 update: (sources: readonly ResidencySource[]) => void
-static new (host: WorldStreamHost): WorldStreamer
+static new (host: WorldStreamHost, world?: World): WorldStreamer
 static prototype: WorldStreamer
 ```
 
@@ -17985,7 +17985,7 @@ PluralSelector
 
 ## desiredResidency — function @experimental
 ```
-(cells: readonly WorldCell[], sources: readonly ResidencySource[], resident: ReadonlySet<string>): ResidencyDecision
+(cells: readonly WorldCell[], sources: readonly ResidencySource[], resident: ReadonlySet<string>, restoring?: ReadonlySet<string>): ResidencyDecision
 ```
 
 ## detectAnchor — function @experimental

@@ -28,6 +28,7 @@ import {
     sameReadiness, type RenderReadiness, type RenderReadinessStamp,
 } from '../render/renderReadiness';
 import { defineResource } from '../ecs/resource';
+import type { World } from '../ecs/world';
 import type { App } from '../app/app';
 import { log } from '../util/logger';
 
@@ -221,6 +222,20 @@ interface ProxyState {
     failed: boolean;
 }
 
+function newCellState(cell: WorldCell, registeredName: string, proxyScene?: string): CellState {
+    return {
+        registeredName, cell, proxy: proxyScene === undefined ? undefined : {
+            scene: proxyScene, residency: 'unloaded', wanted: false, failed: false,
+        },
+        residency: 'unloaded', desired: false, speculated: false,
+        assetsReady: false, renderReadiness: null, readinessInFlight: false, discarding: false,
+        restamps: 0, phases: {}, issuedAt: 0, delivery: 0,
+        demandedAt: 0, preparedAt: 0, publishedAt: 0,
+        prepareMs: 0, publishMs: 0, demandToResidentMs: 0, dwellMs: 0, outcome: '',
+        urgent: false, failed: false,
+    };
+}
+
 /** Where one cell's last delivery spent its time. @experimental */
 export interface CellDelivery {
     /** Phases of the preparation, which runs between frames and on no system timer. */
@@ -240,10 +255,13 @@ export class WorldStreamer {
     /** Installed by a runtime that registers several maps in one scene manager. @internal */
     sourceSceneAllowed?: (scene: string) => boolean;
     private readonly host_: WorldStreamHost;
+    private readonly world_?: World;
+    private population_?: symbol;
     private manifest_: WorldManifest | null = null;
     private readonly registrations_: SceneConfig[] = [];
     /** In manifest order, so every list this produces is stable. */
     private readonly cells_ = new Map<string, CellState>();
+    private readonly restoring_ = new Set<string>();
     private readonly occupiedSlots_ = { preparing: 0, publishing: 0 };
     private hasProxies_ = false;
     private sourceCount_ = 0;
@@ -272,8 +290,10 @@ export class WorldStreamer {
     private appPaused_: () => boolean = () => false;
     private residencyEpoch_ = 0;
 
-    constructor(host: WorldStreamHost) {
+    constructor(host: WorldStreamHost, world?: World) {
         this.host_ = host;
+        this.world_ = world;
+        this.population_ = world?.entityLifetime;
     }
 
     /** Adopt a cooked world, or detach it, after the previous world's operations drain. The latest request wins. */
@@ -291,6 +311,7 @@ export class WorldStreamer {
         this.sourceCount_ = 0;
         this.residencyEpoch_++;
         this.cells_.clear();
+        this.restoring_.clear();
         this.hasProxies_ = false;
         if (!manifest) return;
         const register = (config: SceneConfig): void => {
@@ -299,23 +320,30 @@ export class WorldStreamer {
         };
         for (const cell of manifest.cells) {
             register(sceneConfig?.(cell) ?? { name: cell.name, path: cell.path });
-            let proxy: ProxyState | undefined;
+            let proxyScene: string | undefined;
             if (cell.proxy && manifest.farDistance !== undefined) {
-                const scene = farProxySceneName(cell.name);
-                register(proxyConfig?.(cell, scene, cell.proxy) ?? { name: scene, path: cell.proxy });
-                proxy = { scene, residency: 'unloaded', wanted: false, failed: false };
+                proxyScene = farProxySceneName(cell.name);
+                register(proxyConfig?.(cell, proxyScene, cell.proxy) ?? { name: proxyScene, path: cell.proxy });
                 this.hasProxies_ = true;
             }
-            this.cells_.set(cell.name, {
-                registeredName: cell.name, cell, proxy, residency: 'unloaded', desired: false, speculated: false,
-                assetsReady: false, renderReadiness: null, readinessInFlight: false, discarding: false,
-                restamps: 0,
-                phases: {}, issuedAt: 0, delivery: 0,
-                demandedAt: 0, preparedAt: 0, publishedAt: 0,
-                prepareMs: 0, publishMs: 0, demandToResidentMs: 0, dwellMs: 0, outcome: '',
-                urgent: false, failed: false,
-            });
+            this.cells_.set(cell.name, newCellState(cell, cell.name, proxyScene));
         }
+    }
+
+    private refreshPopulation_(): void {
+        const population = this.world_?.entityLifetime;
+        if (population === this.population_) return;
+        this.population_ = population;
+        this.operations_.clear();
+        this.order_ = [];
+        this.occupiedSlots_.preparing = this.occupiedSlots_.publishing = 0;
+        for (const [name, state] of this.cells_) {
+            // The keep band survives a reset, but every live object and preparation must be rebuilt.
+            if (state.residency === 'resident' || state.residency === 'publishing') this.restoring_.add(name);
+            this.cells_.set(name, newCellState(state.cell, name, state.proxy?.scene));
+        }
+        this.residencyEpoch_++;
+        this.setHolding_(false);
     }
 
     get manifest(): WorldManifest | null {
@@ -446,6 +474,7 @@ export class WorldStreamer {
      */
     update(sources: readonly ResidencySource[]): void {
         if (this.clearing_ || !this.manifest_) return;
+        this.refreshPopulation_();
         this.sourceCount_ = sources.length;
         if (this.cells_.size === 0) return;
         const bounds = sourceBounds(sources);
@@ -459,7 +488,7 @@ export class WorldStreamer {
             // unloading does not, so a source that came back re-issues the load.
             if (state.residency === 'resident' || state.residency === 'publishing') resident.add(state.registeredName);
         }
-        const decision = desiredResidency(cells, sources, resident);
+        const decision = desiredResidency(cells, sources, resident, this.restoring_);
 
         const target = new Set(decision.target);
         const speculated = new Set(decision.prefetch);
@@ -467,6 +496,7 @@ export class WorldStreamer {
         for (const state of candidates) {
             const name = state.registeredName;
             const wanted = target.has(name);
+            if (!wanted || state.residency === 'resident') this.restoring_.delete(name);
             if (wanted && !state.desired) this.demand_(state, now);
             state.desired = wanted;
             state.speculated = speculated.has(name);
@@ -511,6 +541,7 @@ export class WorldStreamer {
             // A renamed box can address another registration in the exact decision.
             if (state.registeredName !== state.cell.name) return [...this.cells_.values()];
             if (state.residency !== 'unloaded' || state.desired || state.speculated || state.urgent ||
+                (this.restoring_.size > 0 && this.restoring_.has(state.registeredName)) ||
                 (!outsideSourceReach(state.cell, bounds, bounds.reach) &&
                  (!individual || withinIndividualReach(state.cell, individual)))) candidates.push(state);
         }
@@ -530,7 +561,8 @@ export class WorldStreamer {
             // A renamed box can address a different registration in the exact decision.
             const { cell, proxy } = state;
             renamed ||= state.registeredName !== cell.name;
-            const active = state.residency !== 'unloaded' || state.desired || state.speculated || state.urgent;
+            const active = state.residency !== 'unloaded' || state.desired || state.speculated || state.urgent ||
+                (this.restoring_.size > 0 && this.restoring_.has(state.registeredName));
             if (active) candidates.push(state);
             if (active && !proxy) continue;
             const reach = proxy ? combinedReach : bounds.reach;
@@ -618,10 +650,11 @@ export class WorldStreamer {
         if (proxy.residency === 'loading' || proxy.residency === 'unloading') return;
         if (proxy.wanted && (proxy.residency === 'unloaded' || proxy.residency === 'prepared') && !proxy.failed) {
             const prepare = proxy.residency === 'unloaded';
+            const population = this.population_;
             proxy.residency = 'loading';
             this.run_(async (): Promise<'prepared' | 'resident'> => {
                 if (prepare) await this.host_.prepare(proxy.scene);
-                if (!proxy.wanted) return 'prepared';
+                if (!proxy.wanted || population !== this.world_?.entityLifetime) return 'prepared';
                 const ready = this.host_.readyRenderPrograms;
                 if (ready) {
                     const outcome = await this.askReadiness_(proxy.scene, ready);
@@ -629,7 +662,7 @@ export class WorldStreamer {
                     // later reconciliation retries without fetching its assets again.
                     if (outcome.applicable && !outcome.stamp) return 'prepared';
                 }
-                if (!proxy.wanted) return 'prepared';
+                if (!proxy.wanted || population !== this.world_?.entityLifetime) return 'prepared';
                 await this.host_.loadAdditive(proxy.scene);
                 return 'resident';
             },
@@ -688,6 +721,8 @@ export class WorldStreamer {
     }
 
     private async drainCells_(): Promise<void> {
+        this.refreshPopulation_();
+        this.restoring_.clear();
         this.setHolding_(false);
         for (const [name, state] of this.cells_) {
             state.desired = false;
@@ -712,6 +747,8 @@ export class WorldStreamer {
         // Publication may finish by starting an unload, so drain the entire chain; a proxy still loading when the drain
         // began lands and unloads itself inside it.
         while (this.operations_.size > 0) await Promise.allSettled([...this.operations_]);
+        this.refreshPopulation_();
+        this.restoring_.clear();
         const remaining = [...this.cells_].filter(([, state]) => state.residency !== 'unloaded').map(([name]) => name);
         for (const { proxy } of this.cells_.values()) if (proxy && proxy.residency !== 'unloaded') remaining.push(proxy.scene);
         if (remaining.length > 0) throw new Error(`World residency could not release: ${remaining.join(', ')}`);
@@ -719,10 +756,15 @@ export class WorldStreamer {
 
     /** Track host operations through their completion handlers so replacement cannot reuse a live scene name. */
     private run_<T>(action: () => Promise<T>, done: (value: T) => void, failed: (error: unknown) => void): void {
+        const population = this.population_;
+        if (population !== this.world_?.entityLifetime) return;
         let result: Promise<T>;
         try { result = Promise.resolve(action()); } catch (error) { result = Promise.reject(error); }
-        const operation = result.then(done, failed);
-        this.operations_.add(operation);
+        const operation = result.then(
+            value => { if (population === this.world_?.entityLifetime) done(value); },
+            error => { if (population === this.world_?.entityLifetime) failed(error); },
+        );
+        if (population === this.population_) this.operations_.add(operation);
         void operation.then(
             () => { this.operations_.delete(operation); },
             error => {

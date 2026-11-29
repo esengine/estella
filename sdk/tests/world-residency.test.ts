@@ -8,12 +8,17 @@ import { describe, it, expect, vi } from 'vitest';
 import {
     desiredResidency, distanceToCell, type WorldCell, type ResidencySource,
 } from '../src/residency/cells';
-import { WorldStreamer, type WorldStreamHost } from '../src/residency/WorldStreamer';
+import { WorldStreaming, WorldStreamer, type WorldStreamHost } from '../src/residency/WorldStreamer';
 import type { RenderReadiness } from '../src/render/renderReadiness';
 import type { WorldManifest } from '../src/residency/cells';
 import { World } from '../src/ecs/world';
 import { Health, applyDamage } from '../src/gameplay/Health';
 import { makeEntity, entityIndex, entityGeneration } from '../src/types';
+import { App } from '../src/app/app';
+import { SceneManager } from '../src/scene/sceneManager';
+import { sceneManagerPlugin } from '../src/scene/scenePlugin';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
+import { reservePromise } from '../src/util/reservePromise';
 
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
 
@@ -207,6 +212,68 @@ const manifest = (...cells: WorldCell[]): WorldManifest =>
     ({ version: 1, scene: 'main', cellSize: 100, persistentRefs: [], cells });
 
 describe('WorldStreamer', () => {
+    it.skipIf(!HAS_WASM).each(['resident', 'publishing'] as const)('rebuilds a %s manifest cell in a replacement registry while the source stays in the keep band', async initial => {
+        const engine = await loadWasmModule();
+        const app = App.new(), first = new engine.Registry(), replacement = new engine.Registry();
+        app.connectCpp(first, engine);
+        app.addPlugin(sceneManagerPlugin);
+        const streamer = app.getResource(WorldStreaming), manager = app.getResource(SceneManager);
+        const tile = cell(0, 0);
+        const oldSetup = reservePromise<void>(), nextPrepare = reservePromise<void>();
+        const prepare = vi.fn(async () => {}).mockResolvedValueOnce(undefined).mockImplementationOnce(() => nextPrepare.promise);
+        const setup = vi.fn(async (ctx: { spawn(): unknown }) => { ctx.spawn(); });
+        if (initial === 'publishing') setup.mockImplementationOnce(() => oldSetup.promise);
+        try {
+            await streamer.loadManifest(manifest(tile), c => ({ name: c.name, prepare, setup }));
+            streamer.update([source(50, 50, 10, 20)]);
+            await vi.waitFor(() => expect(setup).toHaveBeenCalledOnce());
+            if (initial === 'resident') await vi.waitFor(() => expect(streamer.residencyOf(tile.name)).toBe('resident'));
+            const before = manager.getScene(tile.name);
+            app.connectCpp(replacement, engine);
+            streamer.update([source(115, 50, 10, 20)]);
+            await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(2));
+            oldSetup.resolve();
+            await flush();
+            streamer.update([source(115, 50, 10, 20)]);
+            expect(streamer.status().desiredCells).toEqual([tile.name]);
+            nextPrepare.resolve();
+            await vi.waitFor(() => expect(streamer.residencyOf(tile.name)).toBe('resident'));
+            expect(replacement.entityCount()).toBe(1);
+            expect(manager.getScene(tile.name)).not.toBe(before);
+        } finally {
+            oldSetup.resolve(); nextPrepare.resolve();
+            await streamer.clear();
+            app.quit({ keepRenderer: true });
+            first.delete(); replacement.delete();
+        }
+    });
+
+    it.skipIf(!HAS_WASM)('rebuilds a far proxy after replacing the registry', async () => {
+        const engine = await loadWasmModule();
+        const app = App.new(), first = new engine.Registry(), replacement = new engine.Registry();
+        app.connectCpp(first, engine);
+        app.addPlugin(sceneManagerPlugin);
+        const streamer = app.getResource(WorldStreaming);
+        const tile = { ...cell(0, 0), proxy: 'world/proxy.json' };
+        const configure = (name: string) => ({ name, setup: (ctx: { spawn(): unknown }) => { ctx.spawn(); } });
+        const distant = [source(200, 50, 10, 20)];
+        try {
+            await streamer.loadManifest({ ...manifest(tile), farDistance: 150 }, c => configure(c.name), (_, name) => configure(name));
+            streamer.update(distant);
+            await vi.waitFor(() => expect(streamer.status().proxyCells).toEqual([tile.name]));
+            expect(first.entityCount()).toBe(1);
+            app.connectCpp(replacement, engine);
+            streamer.update(distant);
+            await vi.waitFor(() => expect(streamer.status().proxyCells).toEqual([tile.name]));
+            expect(replacement.entityCount()).toBe(1);
+            expect(streamer.status().residentCells).toEqual([]);
+        } finally {
+            await streamer.clear();
+            app.quit({ keepRenderer: true });
+            first.delete(); replacement.delete();
+        }
+    });
+
     // `prepared` means every obligation publication has is satisfied — not that
     // the assets arrived. A cell whose programs are not ready is one whose first
     // visible frame pays for them, which is the frame a player is looking at.

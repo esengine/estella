@@ -80,7 +80,7 @@ export const worldResidencyPlugin: Plugin = {
     // than handing the streamer an undefined host.
     dependencies: [SceneManager],
     build(app: App): void {
-        const streamer = new WorldStreamer(app.getResource(SceneManager));
+        const streamer = new WorldStreamer(app.getResource(SceneManager), app.world);
         app.insertResource(WorldStreaming, streamer);
         // Block on slow streaming: the game stops while a cell its player is upon arrives, and the work that brings
         // it in goes on being stepped through that stop.
