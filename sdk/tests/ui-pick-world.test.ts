@@ -18,6 +18,7 @@ import { uiHitAtScreen } from '../src/ui/util/ui-pick';
 import { UILayoutGeneration } from '../src/ui/layout/ui-layout-generation';
 import { uiInteractionPlugin } from '../src/ui/input/interaction';
 import { Transform, Sprite, MeshRenderer } from '../src/ecs/component';
+import { pickEntitiesByRay, pickEntityByRay } from '../src/ecs/entityPick';
 import { Interactable, UIInteraction } from '../src/ui/input/interactable';
 import { ContentRect } from '../src/ui/core/content-rect';
 import { entityIndex, type Entity, type Vec3 } from '../src/types';
@@ -119,6 +120,26 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
 
             expect(pickAt(registry, 0, 0)).toBe(front);
             expect(pickRay(registry, { x: 0, y: 0, z: -1000 }, { x: 0, y: 0, z: 1 })).toBe(back);
+        } finally {
+            disposeWorld(world, registry);
+        }
+    });
+
+    it('editor selection and runtime hit testing see through the same narrow mesh gap', () => {
+        const { world, registry } = createWorld();
+        try {
+            const left = mesh(world, 0, 0, 5, { half: 1 });
+            mesh(world, 2 + 2 ** -20, 0, 5, { half: 1 });
+            const behind = mesh(world, 1, 0, 0, { half: 1 });
+
+            const gapX = 1 + 2 ** -21;
+            const ray = { origin: { x: gapX, y: 0, z: 1000 }, dir: { x: 0, y: 0, z: -1 } };
+            expect(pickAt(registry, gapX, 0)).toBe(behind);
+            expect(pickEntityByRay(world, ray)).toBe(behind);
+            expect(pickEntitiesByRay(world, ray)).toEqual([behind]);
+
+            expect(pickAt(registry, 1, 0)).toBe(left);
+            expect(pickEntityByRay(world, { ...ray, origin: { ...ray.origin, x: 1 } })).toBe(left);
         } finally {
             disposeWorld(world, registry);
         }

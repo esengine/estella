@@ -544,7 +544,8 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
     let o = { x: origin.x - b.cx, y: origin.y - b.cy, z: origin.z - b.cz };
     let d = dir;
     // Only zero is parallel in an unchanged basis.
-    let parallelEpsilon = Number.MIN_VALUE;
+    let parallelEpsilon = 0;
+    let positionEpsilon = 0;
     const { x, y, z, w } = b.rot;
     // An unrotated box already shares the world's axes, including the -q
     // identity a quaternion interpolation can produce.
@@ -558,7 +559,8 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
         const dualX = v3.cross(y, normal), dualY = v3.cross(normal, x);
         const normalLength = Math.sqrt(normalSquared);
         // The reciprocal of unit sheared axes amplifies rounding by 1/sin(angle).
-        parallelEpsilon = rayDirectionRoundoff(dir, normalLength);
+        parallelEpsilon = basisRoundoff(dir, normalLength);
+        positionEpsilon = basisRoundoff(o, normalLength);
         const toLocal = (v: Vec3) => ({
             x: v3.dot(v, dualX) / normalSquared, y: v3.dot(v, dualY) / normalSquared,
             z: v3.dot(v, normal) / normalLength,
@@ -566,7 +568,8 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
         o = toLocal(o);
         d = toLocal(dir);
     } else if (x !== 0 || y !== 0 || z !== 0 || Math.abs(w) !== 1) {
-        parallelEpsilon = rayDirectionRoundoff(dir);
+        parallelEpsilon = basisRoundoff(dir);
+        positionEpsilon = basisRoundoff(o);
         const inv = q.conjugate(b.rot);
         o = q.rotate(inv, o);
         d = q.rotate(inv, dir);
@@ -580,8 +583,8 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
     let enter = 0;
     let exit = Infinity;
     for (let i = 0; i < 3; i++) {
-        if (Math.abs(along[i]!) < parallelEpsilon) {
-            if (Math.abs(at[i]!) > half[i]! + 1e-6) return null;
+        if (Math.abs(along[i]!) <= parallelEpsilon) {
+            if (Math.abs(at[i]!) - half[i]! > positionEpsilon) return null;
             continue;
         }
         const t1 = (-half[i]! - at[i]!) / along[i]!;
@@ -593,9 +596,9 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
     return enter;
 }
 
-function rayDirectionRoundoff(dir: Vec3, basisSine = 1): number {
+function basisRoundoff(value: Vec3, basisSine = 1): number {
     // Allow for rounding of the products and sums in the basis conversion,
-    // in proportion to the input direction's magnitude.
-    const magnitude = Math.max(Math.abs(dir.x), Math.abs(dir.y), Math.abs(dir.z));
-    return Math.max(Number.MIN_VALUE, 16 * Number.EPSILON * magnitude / basisSine);
+    // in proportion to the input vector's magnitude.
+    const magnitude = Math.max(Math.abs(value.x), Math.abs(value.y), Math.abs(value.z));
+    return 16 * Number.EPSILON * magnitude / basisSine;
 }

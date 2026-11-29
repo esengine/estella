@@ -744,6 +744,15 @@ describe('a ray against an entity box', () => {
         expect(entityBoxRayHit(FLAT, { x: -100, y: 0, z: 1 }, { x: 1, y: 0, z: 0 })).toBeNull();
     });
 
+    it('retains a coplanar hit on a rotated box without filling a real gap', () => {
+        const rot = turn('y', .43);
+        const box = { ...FLAT, rot };
+        const dir = q.rotate(rot, { x: 1, y: 0, z: 0 });
+        const start = (z: number) => q.rotate(rot, { x: -100, y: 0, z });
+        expect(entityBoxRayHit(box, start(0), dir)).toBeCloseTo(50);
+        expect(entityBoxRayHit(box, start(2 ** -22), dir)).toBeNull();
+    });
+
     it('takes the depth a mesh reports, so a model is not a card', () => {
         const world = {
             ...fakeWorld({ 1: { [name(Transform)]: T(0, 0), [name(MeshRenderer)]: {} } }),
