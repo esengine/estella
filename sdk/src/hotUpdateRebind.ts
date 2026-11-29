@@ -76,18 +76,39 @@ interface BindingChange {
     ref: string;
     type: AssetFieldType;
     oldValue: number | string;
+}
+
+interface BindingQueue {
     epoch: number;
+    pending: BindingChange[];
+    ready: Array<{ change: BindingChange; lease: AssetLease }>;
+    reloading: number;
+    waiting: Array<() => void>;
 }
 
 export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsData {
-    const pending: BindingChange[] = [];
-    const ready: Array<{ change: BindingChange; lease: AssetLease }> = [];
-    // Reloads started but not yet placed. Without them a caller can ask between
-    // the queues and be told the world has caught up while an acquisition is in
-    // the air.
-    let reloading = 0;
-    const waiting: Array<() => void> = [];
-    const converged = (): boolean => !assets.assetGraphPending && pending.length === 0 && ready.length === 0 && reloading === 0;
+    const newQueue = (): BindingQueue => ({ epoch: assets.epoch, pending: [], ready: [], reloading: 0, waiting: [] });
+    let active = newQueue();
+    const converged = ({ pending, ready, reloading }: BindingQueue): boolean =>
+        !assets.assetGraphPending && pending.length === 0 && ready.length === 0 && reloading === 0;
+
+    function releaseObsolete(lease: AssetLease): void {
+        try { lease.release(); }
+        catch (error) { log.warn('asset', 'hot-update rebind: could not release an obsolete replacement', error); }
+    }
+
+    function currentQueue(): BindingQueue {
+        while (active.epoch !== assets.epoch) {
+            const retired = active;
+            // Lease disposal can invoke an unloader synchronously. New work
+            // raised from it belongs to the new queue.
+            active = newQueue();
+            retired.pending.length = 0;
+            for (const { lease } of retired.ready.splice(0)) releaseObsolete(lease);
+            for (const wake of retired.waiting.splice(0)) wake();
+        }
+        return active;
+    }
 
     assets.onInvalidate((event) => {
         // The type vocabulary is one: what a loader answers to is what a field
@@ -96,22 +117,26 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
         if (!assets.handleBoundTypes().includes(type)) return;
         const oldValue = boundValueIn(event.oldValue);
         if ((typeof oldValue === 'number' || typeof oldValue === 'string') && oldValue) {
-            pending.push({ ref: event.bindingRef ?? event.ref, type, oldValue, epoch: assets.epoch });
+            const epoch = assets.epoch;
+            const queue = currentQueue();
+            if (queue.epoch === epoch) queue.pending.push({ ref: event.bindingRef ?? event.ref, type, oldValue });
         }
     });
 
-    function publish(world: World, change: BindingChange, lease: AssetLease): void {
+    function publish(world: World, queue: BindingQueue, change: BindingChange, lease: AssetLease): void {
         try {
-            if (change.epoch !== assets.epoch) return;
+            if (queue.epoch !== assets.epoch) return;
             const { ref, type, oldValue } = change;
             if (!assets.isCurrentBindingLease(type, ref, lease)) {
                 // A second invalidation still owes the original bindings the latest era.
-                pending.push(change);
+                queue.pending.push(change);
                 return;
             }
             const { moved, revisit } = migrateLiveBindings(world, type, oldValue, lease,
-                (entity, create, value, preferred) => assetScopeForEntity(app, assets, entity, type, value, create, preferred));
-            if (revisit) pending.push(change);
+                (entity, create, value, preferred) => queue.epoch === assets.epoch
+                    ? assetScopeForEntity(app, assets, entity, type, value, create, preferred) : null);
+            if (queue.epoch !== assets.epoch) return;
+            if (revisit) queue.pending.push(change);
             else if (!moved) log.warn('asset', `hot-update rebind: placed nothing for "${type}" at ${String(oldValue)}`);
         } finally {
             lease.release();
@@ -121,20 +146,22 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
     app.addSystemToSchedule(Schedule.Update, defineSystem(
         [GetWorld()],
         (world) => {
+            const queue = currentQueue();
+            const { pending, ready } = queue;
             // A directly changed handle can be invalidated before its registry
             // inputs have published new versions. Keep the old binding until
             // the dependency graph has settled, including changes started by a write.
-            while (!assets.assetGraphPending && ready.length > 0) {
+            const canAdvance = () => queue.epoch === assets.epoch && !assets.assetGraphPending;
+            while (canAdvance() && ready.length > 0) {
                 const { change, lease } = ready.shift()!;
                 try {
-                    publish(world, change, lease);
+                    publish(world, queue, change, lease);
                 } catch (error) {
                     log.warn('asset', `hot-update rebind: could not finish publishing "${change.ref}"`, error);
                 }
             }
-            while (!assets.assetGraphPending && pending.length > 0) {
+            while (canAdvance() && pending.length > 0) {
                 const change = pending.shift()!;
-                if (change.epoch !== assets.epoch) continue;
                 const { ref, type, oldValue } = change;
                 const bindings = liveAssetBindings(world, type, oldValue);
                 const first = bindings.next();
@@ -142,13 +169,19 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
                     log.warn('asset', `hot-update rebind: nothing holds "${ref}" (${type}) at ${String(oldValue)}`);
                     continue;
                 }
-                reloading++;
+                queue.reloading++;
                 void acquire(assets, type, ref, first.value, bindings).then(
-                    lease => { ready.push({ change, lease }); },
-                    error => { log.warn('asset', `hot-update rebind: reloading "${ref}" failed; its holders keep the asset they have`, error); },
-                ).finally(() => { reloading--; });
+                    lease => {
+                        if (queue.epoch === assets.epoch) ready.push({ change, lease });
+                        else releaseObsolete(lease);
+                    },
+                    error => {
+                        if (queue.epoch === assets.epoch) log.warn('asset', `hot-update rebind: reloading "${ref}" failed; its holders keep the asset they have`, error);
+                    },
+                ).finally(() => { queue.reloading--; });
             }
-            if (waiting.length && converged()) for (const wake of waiting.splice(0)) wake();
+            const current = currentQueue();
+            if (current.waiting.length && converged(current)) for (const wake of current.waiting.splice(0)) wake();
         },
         {
             name: 'HotUpdateRebindSystem',
@@ -157,9 +190,10 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
     ));
 
     const coordinator: LiveBindingsData = {
-        settled: () => (converged()
-            ? Promise.resolve()
-            : new Promise<void>((resolve) => { waiting.push(resolve); })),
+        settled: () => {
+            const queue = currentQueue();
+            return converged(queue) ? Promise.resolve() : new Promise<void>(resolve => { queue.waiting.push(resolve); });
+        },
     };
     app.insertResource(LiveBindings, coordinator);
     return coordinator;

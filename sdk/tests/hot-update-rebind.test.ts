@@ -842,6 +842,52 @@ describe('a replacement is a transaction per owning scope', () => {
         expect(assets.sizes().refRows).toBe(0);
     });
 
+    it('settles the new realm while an obsolete replacement is still in flight', async () => {
+        const { app, assets } = sceneApp();
+        const bindSprite = async () => {
+            const lease = await assets.acquireTexture('hero.png');
+            const entity = app.world.spawn();
+            app.world.insert(entity, Sprite, { texture: lease.value.handle });
+            assets.entityScopes.ensure(app.world, entity).add(lease);
+            return { entity, handle: lease.value.handle };
+        };
+        const old = await bindSprite();
+        const { acquire, finish } = delayNextTexture(assets);
+        const bindings = app.getResource(LiveBindings);
+        assets.invalidate('hero.png');
+        await app.tick(1 / 60);
+        const incoming = await acquire('hero.png');
+        const returnObsolete = vi.spyOn(incoming, 'release');
+        let oldSettled = false;
+        void bindings.settled().then(() => { oldSettled = true; });
+        let finished = false;
+        try {
+            app.world.despawn(old.entity);
+            assets.releaseAll();
+            const fresh = await bindSprite();
+            assets.invalidate('hero.png');
+            let newSettled = false;
+            void bindings.settled().then(() => { newSettled = true; });
+            await settle(app);
+            const latest = assets.getTexture('hero.png')!.handle;
+            expect(latest).not.toBe(fresh.handle);
+            expect(app.world.get(fresh.entity, Sprite).texture).toBe(latest);
+            expect(oldSettled).toBe(true);
+            expect(newSettled).toBe(true);
+            expect(returnObsolete).not.toHaveBeenCalled();
+
+            finish(incoming);
+            finished = true;
+            await vi.waitFor(() => expect(returnObsolete).toHaveBeenCalledOnce());
+            expect(app.world.get(fresh.entity, Sprite).texture).toBe(latest);
+            app.world.despawn(fresh.entity);
+        } finally {
+            if (!finished) finish(incoming);
+            assets.releaseAll();
+            app.quit();
+        }
+    });
+
     it('drops a delayed replacement when the realm has released its assets', async () => {
         const { app, assets } = sceneApp();
         const old = await assets.acquireTexture('hero.png'), entity = app.world.spawn();
@@ -858,6 +904,28 @@ describe('a replacement is a transaction per owning scope', () => {
         expect(assets.sizes().refRows).toBe(0);
         expect(assets.entityScopes.size).toBe(0);
         app.world.despawn(entity);
+    });
+
+    it('returns a ready lease from a released realm without waiting for another frame', async () => {
+        const { app, assets } = sceneApp();
+        const before = await assets.acquireTexture('hero.png');
+        const entity = app.world.spawn();
+        app.world.insert(entity, Sprite, { texture: before.value.handle });
+        const { acquire, finish } = delayNextTexture(assets);
+        assets.invalidate('hero.png');
+        await app.tick(1 / 60);
+        const prepared = await acquire('hero.png');
+        const release = vi.spyOn(prepared, 'release');
+        finish(prepared);
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        const bindings = app.getResource(LiveBindings);
+        const superseded = bindings.settled();
+        assets.releaseAll();
+        await Promise.all([superseded, bindings.settled()]);
+        expect(release).toHaveBeenCalledOnce();
+        expect(app.world.get(entity, Sprite).texture).toBe(before.value.handle);
+        app.world.despawn(entity);
+        app.quit();
     });
 
     it('keeps both generations until an existing scene field bound by an observer has caught up', async () => {
