@@ -298,6 +298,22 @@ describe('cooking a world that instances a prefab', () => {
         await expect(readFile(path.join(root, 'world/main.world.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
+    it('rejects persistence on an added prefab member before writing world files', async () => {
+        const root = await projectWith([1500, 0, 500], null);
+        const scenePath = 'assets/scenes/main.esscene';
+        const sceneFile = path.join(root, scenePath);
+        const scene = JSON.parse(await readFile(sceneFile, 'utf8'));
+        scene.entities[1].added = [{ prefabEntityId: 'lamp', name: 'Lamp', parentId: 'r', visible: true,
+            components: [{ type: 'WorldPersistent', data: {} }] }];
+        const staged = JSON.stringify(scene);
+        await writeFile(sceneFile, staged);
+
+        await expect(cookWorlds(root, root, [{ name: 'main', path: scenePath }]))
+            .rejects.toThrow(/prefab member "lamp" \("Lamp"\).*WorldPersistent but is not top-level/);
+        expect(await readFile(sceneFile, 'utf8')).toBe(staged);
+        await expect(readFile(path.join(root, 'world/main.world.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
     it('writes persistent entity links from instance components into the world manifest', async () => {
         const root = await projectWith([1500, 0, 500], null);
         const sceneFile = path.join(root, 'assets/scenes/main.esscene');

@@ -161,6 +161,18 @@ describe('the snapshot Play boots', () => {
         ), 'main', resolveRef)).rejects.toThrow(/only one StreamedWorld.*Landscape.*Overlay/);
     });
 
+    it('refuses persistence on an added prefab member in Play', async () => {
+        const prefab = { rootEntityId: 'r', entities: [{ prefabEntityId: 'r', ...entity(0, 'Root', [0, 0, 0]) }] };
+        const document = scene(entity(0, 'World', null, { components: [declaration] }), {
+            id: 1, name: 'Prop', parent: null, prefab: PREFAB, overrides: [], removed: [], added: [
+                { prefabEntityId: 'member', name: 'Marker', parentId: null, visible: true,
+                    components: [{ type: 'WorldPersistent', data: {} }] },
+            ],
+        });
+        await expect(cutPlayWorld(document, 'main', resolveRef, async () => prefab))
+            .rejects.toThrow(/prefab member "member" \("Marker"\).*WorldPersistent but is not top-level/);
+    });
+
     it.each(['r', 7])('cuts Play when the world declaration overrides prefab root ID %j', async rootId => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({
             rootEntityId: rootId, entities: [{ prefabEntityId: rootId, ...entity(0, 'Settings', [0, 0, 0]) }],

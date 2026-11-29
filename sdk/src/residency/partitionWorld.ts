@@ -273,26 +273,30 @@ interface IndexedEntry {
     spatialOnly?: true;
 }
 
-const prefabBounds = new WeakMap<PrefabRoot, (instance: PrefabInstanceEntry) => IndexedEntry[] | undefined>();
+interface PrefabProjection {
+    children: IndexedEntry[] | undefined;
+    persistentMembers: Array<{ address: string; name: string }> | undefined;
+}
 
-/** Keep the geometry source with the resolved root without exposing it on the placement object. */
-export async function preparePrefabBounds(root: PrefabRoot, load: () => Promise<PrefabSource>): Promise<PrefabRoot> {
-    if (prefabBounds.has(root)) return root;
+const prefabProjections = new WeakMap<PrefabRoot, (instance: PrefabInstanceEntry) => PrefabProjection | undefined>();
+
+/** Keep the subtree source with the resolved root without exposing it on the placement object. */
+export async function preparePrefabProjection(root: PrefabRoot, load: () => Promise<PrefabSource>): Promise<PrefabRoot> {
+    if (prefabProjections.has(root)) return root;
     let source: PrefabSource;
     try { source = await load(); }
     catch (error) {
         // The root placement is still known. Keep the failure local to this scene so the next cut can retry the source.
         const unavailable = { ...root };
-        prefabBounds.set(unavailable, () => { throw error; });
+        prefabProjections.set(unavailable, () => { throw error; });
         return unavailable;
     }
     const { prefab, dependencies } = source;
     const loadDependency = (ref: string) => dependencies.get(ref) ?? null;
-    let baseline: IndexedEntry[] | undefined;
-    let hasBaseline = false;
-    prefabBounds.set(root, instance => {
+    let baseline: PrefabProjection | undefined;
+    prefabProjections.set(root, instance => {
         const edited = !!(instance.overrides?.length || instance.added?.length || instance.removed?.length);
-        if (!edited && hasBaseline) return baseline;
+        if (!edited && baseline) return baseline;
         if (!prefab.basePrefab && prefab.entities.length === 1 && !prefab.entities[0]?.nestedPrefab && !instance.added?.length) {
             return undefined;
         }
@@ -301,30 +305,42 @@ export async function preparePrefabBounds(root: PrefabRoot, load: () => Promise<
             prefab: instance.prefab, overrides: instance.overrides ?? [], added: instance.added ?? [], removed: instance.removed ?? [],
         }, () => nextId++, loadDependency);
         const nodes = new Map<number, IndexedEntry>();
+        let persistentMembers: PrefabProjection['persistentMembers'];
         for (const item of entities) {
             const components = upgradedComponentRecords(item.components);
             const entry = components === item.components ? item : { ...item, components };
             nodes.set(item.id, { entry, parentId: item.parent, children: undefined, bucket: undefined, spatialOnly: true });
+            if (item.id !== rootId && item.parent != null && components.some(component => component.type === 'WorldPersistent')) {
+                (persistentMembers ??= []).push({ address: item.prefabEntityId, name: item.name });
+            }
         }
         for (const node of nodes.values()) {
             const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
             if (parent) (parent.children ??= []).push(node);
         }
-        const children = nodes.get(rootId)?.children;
-        if (!edited) { baseline = children; hasBaseline = true; }
-        return children;
+        const projection = { children: nodes.get(rootId)?.children, persistentMembers };
+        if (!edited) baseline = projection;
+        return projection;
     });
     return root;
 }
 
-function spatialChildren(entry: SceneEntry, options: PartitionOptions, errors: string[]): IndexedEntry[] | undefined {
+function nonRootPersistence(entity: string): string {
+    return `${entity} carries WorldPersistent but is not top-level — a subtree is the residency atom, so persistence is its root's answer`;
+}
+
+function inspectPrefabChildren(entry: SceneEntry, options: PartitionOptions, errors: string[], includeBounds: boolean): IndexedEntry[] | undefined {
     if (!isPrefabEntry(entry)) return undefined;
     const root = options.resolvePrefab?.(entry.prefab);
     if (!root) return undefined;
     try {
-        return prefabBounds.get(root)?.(entry);
+        const projection = prefabProjections.get(root)?.(entry);
+        for (const member of projection?.persistentMembers ?? []) {
+            errors.push(nonRootPersistence(`entity ${entry.id} ("${nameOf(entry)}") prefab member "${member.address}" ("${member.name}")`));
+        }
+        return includeBounds ? projection?.children : undefined;
     } catch (error) {
-        errors.push(`could not compute the bounds of entity ${entry.id} ("${nameOf(entry)}"): ${String(error)}`);
+        if (includeBounds) errors.push(`could not compute the bounds of entity ${entry.id} ("${nameOf(entry)}"): ${String(error)}`);
         return undefined;
     }
 }
@@ -440,7 +456,7 @@ export function partitionWorld(
                 bucket.minZ = Math.min(bucket.minZ, second);
                 bucket.maxZ = Math.max(bucket.maxZ, second);
             }
-            const prefabChildren = bucket ? spatialChildren(node.entry, options, errors) : undefined;
+            const prefabChildren = inspectPrefabChildren(node.entry, options, errors, bucket !== null);
             const children = node.children && prefabChildren ? [...node.children, ...prefabChildren] : node.children ?? prefabChildren;
             if (!children) continue;
             // A folder passes its parent's matrix on. Only a node with children needs its own matrix.
@@ -453,10 +469,7 @@ export function partitionWorld(
                 const childEntry = child.entry;
                 const { transform: childTransform, worldPersistent: childPersistent } = localPlacement(childEntry, options, errors);
                 if (childPersistent && !child.spatialOnly) {
-                    errors.push(
-                        `entity ${childEntry.id} ("${nameOf(childEntry)}") carries WorldPersistent but is not top-level — `
-                        + 'a subtree is the residency atom, so persistence is its root\'s answer',
-                    );
+                    errors.push(nonRootPersistence(`entity ${childEntry.id} ("${nameOf(childEntry)}")`));
                 }
                 stack.push({ node: child, transform: childTransform, parentMatrix: matrix });
             }

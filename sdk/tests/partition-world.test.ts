@@ -96,6 +96,35 @@ it('overlaps prefab reads within the asset preload limit', async () => {
 });
 
 describe('partitionWorld', () => {
+    it.each([false, true])('rejects a persistent prefab member after expansion (persistent root: %s)', async persistentRoot => {
+        const marker = { type: 'WorldPersistent', data: {} };
+        const wrapper = migratePrefabData({ version: '2', rootEntityId: 'slot', entities: [
+            { prefabEntityId: 'slot', name: 'Mount', parent: null, children: [], components: [], visible: true,
+                nestedPrefab: { prefabPath: 'inner', overrides: [] } },
+        ] }).data;
+        const inner = migratePrefabData({ version: '2', rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', name: 'Root', parent: null, children: ['light'], visible: true, components: [
+                { type: 'Transform', data: { position: { x: 200, y: 0, z: 200 } } }, ...(persistentRoot ? [marker] : []),
+            ] },
+            { prefabEntityId: 'light', name: 'Light', parent: 'root', children: [], visible: true, components: [marker] },
+        ] }).data;
+        const read = async (ref: string) => ref === 'outer' ? wrapper : ref === 'inner' ? inner : null;
+        const instance = { id: 1, name: 'House', prefab: 'outer', parent: null, added: [], removed: [], overrides: [] };
+        const authored = (entry: Record<string, unknown>) => scene(entity(0, 'World', null, { components: [declaration] }), entry);
+        const compare = async (input: SceneData, valid: boolean) => {
+            const expanded = cutWorld(await expandScenePrefabs(input, read), 'main', options)!;
+            const resolvePrefab = await resolvePrefabRoots(input, read);
+            const compact = cutWorld(input, 'main', { ...options, resolvePrefab })!;
+            expect(expanded.errors).toHaveLength(valid ? 0 : 1);
+            expect(compact.errors).toHaveLength(expanded.errors.length);
+            return compact;
+        };
+        const invalid = await compare(authored(instance), false);
+        expect(invalid.errors[0]).toMatch(/entity 1 \("House"\).*"slot\/light".*WorldPersistent but is not top-level/);
+        await compare(authored({ ...instance, overrides: [{ type: 'component_removed', componentType: 'WorldPersistent', prefabEntityId: 'slot/light' }] }), true);
+        await compare(authored({ ...instance, removed: ['slot/light'] }), true);
+    });
+
     it.each([StreamPlane.Screen, StreamPlane.Ground])('includes compact prefab descendants in cell bounds after instance edits (plane %s)', async plane => {
         const wrapper = migratePrefabData({ version: '2', rootEntityId: 'mount', entities: [
             { prefabEntityId: 'mount', name: 'Mount', parent: null, children: [], components: [], visible: true,
@@ -652,14 +681,14 @@ describe('partitionWorld', () => {
                 { prefabEntityId: 'child', ...entity(1, 'Child', null), parent: 'r' },
             ] });
         const result = partitionWorld(document, 'main', { ...options, resolvePrefab })!;
-        expect(result.errors).toEqual([]);
+        expect(result.errors).toEqual([expect.stringMatching(/entity 4 .*prefab member "child".*WorldPersistent but is not top-level/)]);
         expect(names(result.persistent)).toEqual(['World', 'Instance 1', 'Instance 3', 'Instance 6']);
         expect(result.cells.map(cell => names(cell.data))).toEqual([['Instance 2', 'Instance 4', 'Instance 5'], ['Camera']]);
         expect(result.persistentRefs).toEqual([3]);
 
         document.entities.push(instance(8, 'variant', [], 7) as unknown as SceneData['entities'][number]);
         const nested = partitionWorld(document, 'main', { ...options, resolvePrefab })!;
-        expect(nested.errors).toEqual([expect.stringMatching(/entity 8 .*WorldPersistent but is not top-level/)]);
+        expect(nested.errors).toEqual([...result.errors, expect.stringMatching(/entity 8 .*WorldPersistent but is not top-level/)]);
     });
 
     it.each([0, -1, Infinity, NaN])('reports an unusable cell size (%s) before placing any cells', cellSize => {

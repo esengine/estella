@@ -14,7 +14,7 @@
  */
 
 import {
-    hasDirectStreamedWorldDeclaration, partitionWorld, preparePrefabBounds, streamedWorldDeclaration,
+    hasDirectStreamedWorldDeclaration, partitionWorld, preparePrefabProjection, streamedWorldDeclaration,
     type PartitionOptions, type PrefabRoot,
 } from './partitionWorld';
 import type { WorldCell, WorldManifest } from './cells';
@@ -226,7 +226,7 @@ async function resolveRoots(
     const lookup = (ref: string) => roots.get(ref) ?? null;
     if (includeBounds && roots.size && streamedWorldDeclaration(scene, lookup)) {
         await runWithConcurrency(Array.from(roots, ([ref, root]) => async () => {
-            if (root) roots.set(ref, await preparePrefabBounds(root, () => readSource(ref)));
+            if (root) roots.set(ref, await preparePrefabProjection(root, () => readSource(ref)));
         }), RuntimeConfig.preloadConcurrency);
     }
     return lookup;
