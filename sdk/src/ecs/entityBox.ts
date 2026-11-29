@@ -541,14 +541,16 @@ export function extendEntityBoxBoundsInFrame(
  * @experimental
  */
 export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number | null {
-    let o = { x: origin.x - b.cx, y: origin.y - b.cy, z: origin.z - b.cz };
+    const relativeOrigin = { x: origin.x - b.cx, y: origin.y - b.cy, z: origin.z - b.cz };
+    let o = relativeOrigin;
     let d = dir;
     // Only zero is parallel in an unchanged basis.
     let parallelEpsilon = 0;
-    let positionEpsilon = 0;
+    let reciprocalAxes: readonly Vec3[] | undefined;
     const { x, y, z, w } = b.rot;
     // An unrotated box already shares the world's axes, including the -q
     // identity a quaternion interpolation can produce.
+    const rotated = x !== 0 || y !== 0 || z !== 0 || Math.abs(w) !== 1;
     if (b.flatAxes) {
         const { x, y } = b.flatAxes;
         // A sheared basis needs its reciprocal axes, since a rotation inverse
@@ -558,18 +560,17 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
         if (!(normalSquared > 0)) return null;
         const dualX = v3.cross(y, normal), dualY = v3.cross(normal, x);
         const normalLength = Math.sqrt(normalSquared);
+        const axisX = v3.scale(dualX, 1 / normalSquared);
+        const axisY = v3.scale(dualY, 1 / normalSquared);
+        const axisZ = v3.scale(normal, 1 / normalLength);
+        reciprocalAxes = [axisX, axisY, axisZ];
         // The reciprocal of unit sheared axes amplifies rounding by 1/sin(angle).
         parallelEpsilon = basisRoundoff(dir, normalLength);
-        positionEpsilon = basisRoundoff(o, normalLength);
-        const toLocal = (v: Vec3) => ({
-            x: v3.dot(v, dualX) / normalSquared, y: v3.dot(v, dualY) / normalSquared,
-            z: v3.dot(v, normal) / normalLength,
-        });
+        const toLocal = (v: Vec3) => ({ x: v3.dot(v, axisX), y: v3.dot(v, axisY), z: v3.dot(v, axisZ) });
         o = toLocal(o);
         d = toLocal(dir);
-    } else if (x !== 0 || y !== 0 || z !== 0 || Math.abs(w) !== 1) {
+    } else if (rotated) {
         parallelEpsilon = basisRoundoff(dir);
-        positionEpsilon = basisRoundoff(o);
         const inv = q.conjugate(b.rot);
         o = q.rotate(inv, o);
         d = q.rotate(inv, dir);
@@ -584,7 +585,11 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
     let exit = Infinity;
     for (let i = 0; i < 3; i++) {
         if (Math.abs(along[i]!) <= parallelEpsilon) {
-            if (Math.abs(at[i]!) - half[i]! > positionEpsilon) return null;
+            const excess = Math.abs(at[i]!) - half[i]!;
+            if (excess <= 0) continue;
+            const roundoff = reciprocalAxes ? projectionRoundoff(relativeOrigin, reciprocalAxes[i]!)
+                : rotated ? rotationRoundoff(relativeOrigin, b.rot, i) : 0;
+            if (excess > roundoff) return null;
             continue;
         }
         const t1 = (-half[i]! - at[i]!) / along[i]!;
@@ -594,6 +599,24 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
         if (exit < enter) return null;
     }
     return enter;
+}
+
+function projectionRoundoff(point: Vec3, axis: Vec3): number {
+    const x = point.x * axis.x, y = point.y * axis.y, z = point.z * axis.z;
+    // The other coordinates contribute only through this slab's projection.
+    return 16 * Number.EPSILON * (Math.abs(x) + Math.abs(y) + Math.abs(z));
+}
+
+function rotationRoundoff(point: Vec3, rotation: Quat, axis: number): number {
+    // Bound the terms in q.rotate before cancellation, for this axis only.
+    const px = Math.abs(point.x), py = Math.abs(point.y), pz = Math.abs(point.z);
+    const x = Math.abs(rotation.x), y = Math.abs(rotation.y), z = Math.abs(rotation.z), w = Math.abs(rotation.w);
+    const tx = 2 * (y * pz + z * py);
+    const ty = 2 * (z * px + x * pz);
+    const tz = 2 * (x * py + y * px);
+    if (axis === 0) return 16 * Number.EPSILON * (px + w * tx + y * tz + z * ty);
+    if (axis === 1) return 16 * Number.EPSILON * (py + w * ty + z * tx + x * tz);
+    return 16 * Number.EPSILON * (pz + w * tz + x * ty + y * tx);
 }
 
 function basisRoundoff(value: Vec3, basisSine = 1): number {

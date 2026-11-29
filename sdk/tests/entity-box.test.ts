@@ -753,6 +753,19 @@ describe('a ray against an entity box', () => {
         expect(entityBoxRayHit(box, start(2 ** -22), dir)).toBeNull();
     });
 
+    it('keeps lateral clearance at large depth for rotated and sheared bounds', () => {
+        const rot = turn('z', .43);
+        const rotated = { ...FLAT, rot };
+        const sheared = { ...FLAT, flatAxes: { x: { x: 1, y: 0, z: 0 }, y: { x: .6, y: .8, z: 0 } } };
+        const depth = 1e10;
+        const clearance = 2 ** -20;
+
+        expect(entityBoxRayHit(rotated, q.rotate(rot, { x: FLAT.hw, y: 0, z: depth }), DOWN_Z)).toBe(depth);
+        expect(entityBoxRayHit(rotated, q.rotate(rot, { x: FLAT.hw + clearance, y: 0, z: depth }), DOWN_Z)).toBeNull();
+        expect(entityBoxRayHit(sheared, { x: FLAT.hw, y: 0, z: depth }, DOWN_Z)).toBe(depth);
+        expect(entityBoxRayHit(sheared, { x: FLAT.hw + clearance, y: 0, z: depth }, DOWN_Z)).toBeNull();
+    });
+
     it('takes the depth a mesh reports, so a model is not a card', () => {
         const world = {
             ...fakeWorld({ 1: { [name(Transform)]: T(0, 0), [name(MeshRenderer)]: {} } }),
