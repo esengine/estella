@@ -1128,6 +1128,7 @@ ResourceDef<AssetsClass>
 @internal acquireMaterialDraft: (path: string, data: MaterialAssetData, signal?: AbortSignal) => Promise<AssetLease<MaterialResult> | null>
 @internal acquireSurfaceBinding: (type: SurfaceAsset, ref: string, use: SurfaceUse) => Promise<AssetLease>
 @internal appScope: AssetScope
+@internal assetGraphPending: boolean
 @internal assetGraphSettled: () => Promise<void>
 @internal dependenciesOf: (type: string, ref: string) => readonly DependencyReceipt[]
 @internal dependentsOfAsset: (asset: AssetIdentity) => AssetIdentity[]
@@ -1177,6 +1178,7 @@ getRefCounter: () => AssetRefCounter | null
 getTexture: (ref: string) => TextureResult | undefined
 getTextureLoader: () => TextureLoader
 invalidate: (ref: string) => boolean
+invalidateMany: (changedRefs: Iterable<string>) => ReadonlySet<string>
 load: <T>(type: string, ref: string) => Promise<T>
 loadAnimClip: (ref: string) => Promise<AnimClipResult>
 loadAnimatorController: (ref: string) => Promise<AnimatorControllerResult>
@@ -1226,7 +1228,7 @@ remoteRoot: string | undefined
 resizeTexture: (handle: number, maxEdge: number) => Promise<{ width: number; height: number; } | null>
 resolveLoadPath: (ref: string) => string
 resolveRef: (ref: string) => string | null
-resolveSceneAssetPaths: (sceneData: SceneData, result: SceneAssetResult) => void
+resolveSceneAssetPaths: (sceneData: SceneData, result: SceneAssetResult, applyFrame?: (frame: AtlasFrameInfo, data: Record<string, unknown>) => void) => void
 restorePersistedUpdate: (key: string) => boolean
 retainDiskCacheVersion: (revision: string, retain?: boolean) => Promise<ContentCacheReport>
 reuploadTexturesAfterDeviceLoss: () => Promise<number>
@@ -11726,6 +11728,7 @@ components: SnapshotComponent[]
 hidden: boolean | undefined
 hideable: boolean | undefined
 id: number
+inactive: true | undefined
 name: string
 parent: number | null
 src: number | undefined
@@ -16024,6 +16027,7 @@ send: (data: string | ArrayBuffer) => void
 @internal hasAssetFieldResolver: boolean
 @internal hasCpp: boolean
 @internal hasPortableScriptAssetRefs: (component: AnyComponentDef) => boolean
+@internal inactiveEntityLookup: (wholeWorld?: boolean) => { has(entity: Entity): boolean; } | null
 @internal insertWithUnresolvedAssets: (entity: Entity, component: AnyComponentDef, data: Record<string, unknown>, paths: ReadonlyMap<string, string>) => void
 @internal invalidateStampedTransforms: () => void
 @internal invalidateTransformComposition: () => void
@@ -16033,6 +16037,7 @@ send: (data: string | ArrayBuffer) => void
 @internal isChangedAfterSequence: (entity: Entity, component: AnyComponentDef, after: number) => boolean
 @internal isChangedSince: (entity: Entity, component: AnyComponentDef, sinceTick: number) => boolean
 @internal isDestructionPending: (entity: Entity, includeCoreDisconnect?: boolean) => boolean
+@internal isEntitySelfActive: (entity: Entity) => boolean
 @internal isIterating: () => boolean
 @internal layoutEpoch: () => number | null
 @internal markChanged: (entity: Entity, component: AnyComponentDef) => void
@@ -16062,6 +16067,7 @@ send: (data: string | ArrayBuffer) => void
 @internal resetQueryCacheStats: () => void
 @internal resetQueryPool: () => void
 @internal resolveChangeSequenceMatcher: (component: AnyComponentDef, added: boolean) => (entity: Entity, after: number) => boolean
+@internal resolveComponentRead: (component: AnyComponentDef) => (entity: Entity) => unknown
 @internal resolveGetter: (component: AnyComponentDef, mode?: "borrowed" | "retained", mutable?: boolean) => ((entity: Entity) => unknown) | null
 @internal resolveHas: (component: AnyComponentDef) => ((entity: Entity) => boolean) | null
 @internal resolveSetter: (component: AnyComponentDef) => ((entity: Entity, data: unknown) => void) | null
@@ -16072,6 +16078,8 @@ send: (data: string | ArrayBuffer) => void
 @internal scriptSpanOf: (component: AnyComponentDef) => { rows: number; stride: number; sparse: number; sparseCount: number; owners: number; ownerCount: number; } | undefined
 @internal setAssetFieldResolver: (resolver: AssetFieldResolver | null) => void
 @internal setChangeAudit: (enabled: boolean) => void
+@internal setEntityActivityHeld: (entity: Entity, owner: symbol, held: boolean) => void
+@internal setEntitySelfActive: (entity: Entity, active: boolean) => void
 @internal setQueryCostEnabled: (enabled: boolean) => void
 @internal setTransformChangeTracking: (on: boolean) => boolean
 @internal spawnImmediate: (name?: string, record?: (entity: Entity) => void) => Entity
@@ -20212,7 +20220,7 @@ Plugin
 
 ## sceneUses3DPhysics — function @experimental
 ```
-(sceneData: SceneData): boolean
+(doc: AuthoredPhysicsDocument): boolean
 ```
 
 ## sceneUsesI18n — function @experimental
@@ -20222,7 +20230,7 @@ Plugin
 
 ## sceneUsesPhysics — function @experimental
 ```
-(sceneData: SceneData): boolean
+(doc: AuthoredPhysicsDocument): boolean
 ```
 
 ## scopeDomain — function @experimental
