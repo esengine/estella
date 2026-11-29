@@ -68,7 +68,7 @@ export interface MiniGameConfigContext {
  * different arbitrary string. It is the same on both sides — `<project>/open-data/`
  * in, `<package>/open-data/` out — so there is one name to know.
  */
-export const OPEN_DATA_DIR = 'open-data';
+export { OPEN_DATA_DIR } from '../bundle/buildOpenData';
 
 /**
  * The engine build EVERY mini-game host takes, and the `build -t` that makes it:

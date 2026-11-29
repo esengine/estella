@@ -15,6 +15,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { exportGame } from '../src/export/exportGame';
+import { buildOpenDataContext } from '../src/bundle/buildOpenData';
 import { miniGameSdkStub } from './fixtures/miniGameSdkStub';
 import { wechatExportProfile } from '../src/export/miniGameExportProfile';
 import { OFFICIAL_PACKAGES } from './officialPackagesDir';
@@ -1101,6 +1102,22 @@ describe('exportGame (wechat) — open data context', () => {
     expect(res.ok).toBe(false);
     expect(res.errors.join('\n')).toMatch(/esengine/);
     // And a failed context leaves the config pointing at nothing.
+    expect(JSON.parse(readFileSync(path.join(o, 'game.json'), 'utf8'))).not.toHaveProperty('openDataContext');
+  }, 60_000);
+
+  it.each(['direct', 'dependency'] as const)('rejects %s engine imports in Play and export even when the package resolves', async via => {
+    const { root: r, out: o } = scaffold(via === 'direct' ? "import 'esengine';" : "import './board';");
+    const pkg = path.join(r, 'node_modules', 'esengine');
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'esengine', exports: { '.': './index.js', './ui': './index.js' } }));
+    writeFileSync(path.join(pkg, 'index.js'), 'globalThis.__ENGINE_BUNDLED__ = true;');
+    writeFileSync(path.join(r, 'open-data', 'board.ts'), "import 'esengine/ui';");
+
+    const preview = await buildOpenDataContext(r, { packagesDir: OFFICIAL_PACKAGES });
+    const exported = await exportIt(r, o);
+    expect([preview.ok, exported.ok]).toEqual([false, false]);
+    expect(preview.errors.join('\n')).toMatch(/open data context.*esengine/i);
+    expect(exported.errors).toEqual(expect.arrayContaining(preview.errors));
     expect(JSON.parse(readFileSync(path.join(o, 'game.json'), 'utf8'))).not.toHaveProperty('openDataContext');
   }, 60_000);
 });

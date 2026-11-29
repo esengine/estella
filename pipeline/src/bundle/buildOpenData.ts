@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The project's open data context, bundled for the play realm.
+ * @file  The project's open data context for Play and mini-game export.
  *
- * The same file a mini-game export bundles (`<root>/open-data/index.ts`), built
- * the same way: as one self-contained script with NO `esengine` — that runtime
- * has no engine, and a context that imports one must fail here rather than on a
- * device. The realm evaluates the output against a stand-in host, so what the
- * editor rehearses is the file that ships.
+ * The context runs in its own host runtime, so the bundle cannot depend on
+ * `esengine`. Play evaluates it against a stand-in host, while exporters keep
+ * the syntax floor and script format the device expects.
  *
  * Pure Node (esbuild + fs/path), no Electron imports.
  */
@@ -17,8 +15,7 @@ import { loadEsbuild } from './esbuildRuntime';
 import { officialPackagesPlugin } from './officialPackages';
 import { explainBundleErrors, type BundleMessage } from './bundleDiagnostics';
 
-/** Same directory name the exporter reads, and the same entry candidates. */
-const OPEN_DATA_DIR = 'open-data';
+export const OPEN_DATA_DIR = 'open-data';
 const ENTRIES = ['index.ts', 'index.js'];
 const CACHE_DIR = '.esengine/cache';
 const OUTPUT = 'open-data.js';
@@ -32,30 +29,43 @@ export interface BuildOpenDataResult {
 }
 
 /**
- * Bundle `<root>/open-data/index.ts` → `<root>/.esengine/cache/open-data.js`.
+ * Bundle the context into the Play cache or beside the exported game.
  *
  * A project with no context directory is `ok` with a null path — most games have
  * none, and that is not a failure. Never throws.
  */
-export async function buildOpenDataContext(root: string, opts: { packagesDir: string }): Promise<BuildOpenDataResult> {
+export async function buildOpenDataContext(root: string, opts: {
+  packagesDir: string;
+  export?: { outDir: string; target: string; minify: boolean };
+  onStart?: () => void;
+}): Promise<BuildOpenDataResult> {
   const entry = ENTRIES
     .map((f) => path.join(root, OPEN_DATA_DIR, f))
     .find((f) => existsSync(f));
   if (!entry) return { ok: true, outputPath: null, errors: [], warnings: [] };
 
-  const outputPath = path.join(root, CACHE_DIR, OUTPUT);
+  const destination = opts.export;
+  const outputPath = destination
+    ? path.join(destination.outDir, OPEN_DATA_DIR, 'index.js')
+    : path.join(root, CACHE_DIR, OUTPUT);
   try {
+    opts.onStart?.();
     const { build } = await loadEsbuild();
     const result = await build({
       entryPoints: [entry],
       bundle: true,
-      // One script that runs on eval, because the realm hands it a host rather
-      // than importing it: a module would need an import map the context has no
-      // business in.
-      format: 'iife',
+      format: destination ? 'cjs' : 'iife',
       platform: 'browser',
-      target: 'es2020',
-      plugins: [officialPackagesPlugin(opts.packagesDir)],
+      target: destination?.target ?? 'es2020',
+      minify: destination?.minify ?? false,
+      plugins: [{
+        name: 'estella-open-data-context',
+        setup(builder) {
+          builder.onResolve({ filter: /^esengine(\/|$)/ }, ({ path: specifier, importer }) => ({
+            errors: [{ text: `The open data context cannot import "${specifier}" (${path.relative(root, importer)}). Run engine code in the main game.` }],
+          }));
+        },
+      }, officialPackagesPlugin(opts.packagesDir)],
       outfile: outputPath,
       sourcemap: false,
       write: true,

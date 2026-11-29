@@ -32,6 +32,7 @@ import type { DebugChannelConfig, MiniGameSideModuleBinary } from 'esengine';
 import { packagedDebugChannel } from './debugChannel';
 import { packagedHotUpdate } from './hotUpdateConfig';
 import { loadEsbuild } from '../bundle/esbuildRuntime';
+import { buildOpenDataContext, OPEN_DATA_DIR } from '../bundle/buildOpenData';
 import { liteEngineAnswer, scriptsMentionOmitted, scriptsMentionSkeletal } from './liteEngine';
 import type { ModuleChoice, ProjectFeatures, ProjectPackaging } from '../project/format';
 import { normalizeScenePath } from '../project/sceneNames';
@@ -55,7 +56,7 @@ import { glOnlyShadersPlugin } from '../bundle/glOnlyShaders';
 import { explainBundleErrors, type BundleMessage } from '../bundle/bundleDiagnostics';
 import { planSideModules, spineRefusalMessage, sideModuleFiles, textureDecoderBytes, type SpineRuntimePlan } from '../bundle/sideModuleScan';
 import { exportedAssetFiles, pruneExportedAssets } from './assetCleanup';
-import { OPEN_DATA_DIR, isEsModule } from './miniGameExportProfile';
+import { isEsModule } from './miniGameExportProfile';
 import type { RpkSigningKey } from './rpk';
 import { loadProjectModules, sideModuleDeclarations, stageProjectModules } from './projectModules';
 import { buildCompiledSystems, type BuildMode } from '../bundle/buildCompiledSystems';
@@ -726,46 +727,14 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     errors.push(...(e.errors ? explainBundleErrors(e.errors) : [String(e.message ?? err)]));
   }
 
-  // 4b. The open data context — a SECOND bundle, for a second JS runtime.
-  //
-  //     It has no WebGL, no wasm and almost none of the host API; it draws on a
-  //     2D canvas the main domain samples as a texture, and it is the only place
-  //     a player's friends can be read. So it cannot share the game bundle, and
-  //     the `esengine` alias is deliberately WITHHELD here: a context that
-  //     imports the engine fails to resolve at export instead of throwing on a
-  //     device, which is the only place that mistake would otherwise surface.
-  //
-  //     The project owns this file and a package may be what it imports
-  //     (`estella-plugin-minigame-services/open-data` is a friends board in one
-  //     line). No directory, no context — which is what asking for none means.
-  const openDataEntry = ['index.ts', 'index.js']
-    .map((f) => path.join(opts.root, OPEN_DATA_DIR, f))
-    .find((f) => existsSync(f));
-  if (openDataEntry) {
-    progress({ phase: 'Bundling open data context' });
-    try {
-      const { build } = await loadEsbuild();
-      const res = await build({
-        entryPoints: [openDataEntry],
-        bundle: true,
-        format: 'cjs',
-        platform: 'browser',
-        // Same syntax floor as the game bundle: the host compiles EVERY .js in
-        // the package, this one included.
-        target: profile.esTarget,
-        plugins: [officialPackagesPlugin(opts.packagesDir)],
-        minify: minifiesScripts(opts),
-        sourcemap: false,
-        outfile: path.join(absOut, OPEN_DATA_DIR, 'index.js'),
-        logLevel: 'silent',
-        write: true,
-      });
-      errors.push(...explainBundleErrors(res.errors));
-    } catch (err) {
-      const e = err as { errors?: BundleMessage[]; message?: string };
-      errors.push(...(e.errors ? explainBundleErrors(e.errors) : [String(e.message ?? err)]));
-    }
-  }
+  // 4b. Share context discovery and validation with Play, using the vendor's syntax floor.
+  const openData = await buildOpenDataContext(opts.root, {
+    packagesDir: opts.packagesDir,
+    export: { outDir: absOut, target: profile.esTarget, minify: minifiesScripts(opts) },
+    onStart: () => progress({ phase: 'Bundling open data context' }),
+  });
+  errors.push(...openData.errors);
+  warnings.push(...openData.warnings);
 
   // 5. Entry + config (vendor-specific emission).
   warnings.push(...cooked.strays);
@@ -807,7 +776,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     includeSuffixes: packIncludeSuffixes(cookEntries, profile.nativeSuffixes),
     // Only a bundle that was actually written counts: an entry that failed to
     // build must not leave the config pointing at a directory with no index.js.
-    hasOpenData: !!openDataEntry && errors.length === 0,
+    hasOpenData: openData.outputPath !== null && errors.length === 0,
     openDataRoot: OPEN_DATA_DIR,
     debugChannel: !!debugChannel,
     ...(workerKinds.length > 0 ? { workersDir: MINIGAME_WORKER_DIR } : {}),
