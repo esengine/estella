@@ -103,6 +103,39 @@ describe('inline mesh geometry', () => {
         } finally { app.quit({ keepRenderer: true }); }
     });
 
+    it.skipIf(!HAS_WASM)('rejects nonfinite positions at the engine upload boundary', async () => {
+        const engine = await loadWasmModule();
+        const app = App.new();
+        const registry = new engine.Registry();
+        app.connectCpp(registry, engine, { ownedRegistry: true });
+        const ptr = engine._malloc(60);
+        try {
+            const entity = app.world.spawn();
+            app.world.insert(entity, MeshRenderer);
+            const vertices = new Float32Array(engine.HEAPU8.buffer, ptr, 12);
+            vertices.set([0, 0, 0, 0, 3, 0, 0, 0, 0, 3, 0, 0]);
+            const indices = ptr + vertices.byteLength;
+            new Uint32Array(engine.HEAPU8.buffer, indices, 3).set([0, 1, 2]);
+            const upload = () => engine.meshRenderer_trySetGeometry!(registry, entity, ptr, 3, 0, indices, 3);
+            const bounds = () => engine.meshRenderer_localBounds!(registry, entity);
+            expect(upload()).toBe(true);
+            expect(bounds()).toMatchObject({ maxX: 3, maxY: 3 });
+            for (const value of [NaN, Infinity, -Infinity]) {
+                vertices[4] = value;
+                expect(upload()).toBe(false);
+                expect(bounds()).toMatchObject({ maxX: 3, maxY: 3 });
+            }
+            engine.meshRenderer_setGeometry!(registry, entity, ptr, 3, 0, indices, 3);
+            expect(bounds()).toMatchObject({ maxX: 3, maxY: 3 });
+            vertices[4] = 5;
+            expect(upload()).toBe(true);
+            expect(bounds()).toMatchObject({ maxX: 5, maxY: 3 });
+        } finally {
+            engine._free(ptr);
+            app.quit({ keepRenderer: true });
+        }
+    });
+
     it.skipIf(!HAS_WASM)('uploads and saves each world independently when both worlds use the same entity id', async () => {
         const engine = await loadWasmModule();
         const a = App.new(), b = App.new();

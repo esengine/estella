@@ -394,16 +394,27 @@ bool meshRenderer_trySetGeometry(ecs::Registry& registry, u32 entity,
         }
     }
 
-    mesh->vertices.resize(vertexCount);
     glm::vec2 mn(posUv[0], posUv[1]);
     glm::vec2 mx = mn;
+    // Reject the whole upload before changing the vertices or the bounds used by rendering and picking.
     for (u32 v = 0; v < vertexCount; ++v) {
+        const f32* at = posUv + static_cast<usize>(v) * 4;
+        if (!std::isfinite(at[0]) || !std::isfinite(at[1])) {
+            ES_LOG_WARN("meshRenderer_setGeometry: nonfinite position at vertex {}; rejected", v);
+            return false;
+        }
+        const glm::vec2 position(at[0], at[1]);
+        mn = glm::min(mn, position);
+        mx = glm::max(mx, position);
+    }
+
+    mesh->vertices.resize(vertexCount);
+    for (u32 v = 0; v < vertexCount; ++v) {
+        const f32* at = posUv + static_cast<usize>(v) * 4;
         auto& out = mesh->vertices[v];
-        out.position = { posUv[v * 4 + 0], posUv[v * 4 + 1] };
-        out.uv = { posUv[v * 4 + 2], posUv[v * 4 + 3] };
+        out.position = { at[0], at[1] };
+        out.uv = { at[2], at[3] };
         out.color = colors ? colors[v] : 0xFFFFFFFFu;
-        mn = glm::min(mn, out.position);
-        mx = glm::max(mx, out.position);
     }
     mesh->indices.assign(indices, indices + indexCount);
     mesh->localMin = mn;
