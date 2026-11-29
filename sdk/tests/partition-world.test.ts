@@ -589,6 +589,40 @@ describe('partitionWorld', () => {
         expect(partition.persistentRefs).toEqual([1]);
     });
 
+    it('checks effective prefab references after overrides and removals using the project schema', async () => {
+        const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', ...entity(1, 'Root', [500, 0, 0], { components: [
+                { type: 'Watchtower', data: { target: 2 } },
+            ] }), children: ['2'] },
+            { prefabEntityId: '2', ...entity(2, 'Local target', null), parent: 'root' },
+        ] }).data;
+        const link = (value: number, target = 'root') => ({ type: 'property', prefabEntityId: target,
+            componentType: 'Watchtower', propertyName: 'target', value });
+        const makeCut = async (overrides: unknown[], removed: string[] = []) => {
+            const document = scene(
+                entity(9, 'World', null, { components: [declaration] }),
+                { id: 1, name: 'Tower', prefab: 'tower', parent: null, added: [], removed, overrides },
+                entity(2, 'Other cell', [2500, 0, 0]), entity(3, 'Persistent target', null),
+            );
+            return cutWorld(document, 'main', {
+                entityFieldsOf: type => type === 'Watchtower' ? ['target'] : [],
+                resolvePrefab: await resolvePrefabRoots(document, async () => prefab),
+            })!;
+        };
+        expect((await makeCut([])).errors).toEqual([]);
+        const replaced = await makeCut([link(2), link(3)]);
+        expect(replaced.errors).toEqual([]);
+        expect(replaced.manifest.persistentRefs).toEqual([3]);
+        const cleared = await makeCut([link(2), { type: 'component_removed', prefabEntityId: 'root', componentType: 'Watchtower' }]);
+        expect(cleared.errors).toEqual([]);
+        expect(cleared.manifest.persistentRefs).toEqual([]);
+        const removed = await makeCut([{ type: 'component_added', prefabEntityId: '2', componentData: {
+            type: 'Watchtower', data: { target: 2 },
+        } }], ['2']);
+        expect(removed.errors).toEqual([]);
+        expect((await makeCut([link(2)])).errors.join('\n')).toMatch(/Watchtower\.target.*entity 2.*cell 2,0/);
+    });
+
     it.each(['component_added', 'component_replaced', 'added member'])(
         'checks scene links in prefab %s data, ignoring local ids and the empty reference', kind => {
             const makeInstance = (target: number) => {

@@ -8,24 +8,26 @@ import { hasOwn } from '../util/ownProperties';
 import { canonicalComponentType } from '../scene/legacyComponents';
 
 type RefMapper = (value: unknown, field: string, index?: number) => unknown;
+export type PrefabEntityFields = (type: string) => readonly string[];
+export const registeredPrefabEntityFields: PrefabEntityFields = type => getComponent(type)?.entityFields ?? [];
 
 /** Translate only declared fields present on this component. The caller owns its data. */
-export function mapComponentRefs(component: ComponentData, map: RefMapper): void {
-    for (const field of getComponent(canonicalComponentType(component.type))?.entityFields ?? []) {
+export function mapComponentRefs(component: ComponentData, map: RefMapper, fieldsOf = registeredPrefabEntityFields): void {
+    for (const field of fieldsOf(canonicalComponentType(component.type))) {
         if (hasOwn(component.data, field)) component.data[field] = mapEntityRefField(component.data[field], (v, i) => map(v, field, i));
     }
 }
 
 /** Translate the references written by one edit, leaving the input and inherited fields alone. */
-export function mapOverrideRefs(patch: PrefabOverride, map: RefMapper): PrefabOverride {
+export function mapOverrideRefs(patch: PrefabOverride, map: RefMapper, fieldsOf = registeredPrefabEntityFields): PrefabOverride {
     if (patch.type === 'property' && patch.componentType && patch.propertyName !== undefined
-        && getComponent(canonicalComponentType(patch.componentType))?.entityFields.includes(patch.propertyName)) {
+        && fieldsOf(canonicalComponentType(patch.componentType)).includes(patch.propertyName)) {
         const field = patch.propertyName;
         return { ...patch, value: mapEntityRefField(patch.value, (v, i) => map(v, field, i)) };
     }
     if ((patch.type === 'component_added' || patch.type === 'component_replaced') && patch.componentData) {
         const componentData = { ...patch.componentData, data: { ...patch.componentData.data } };
-        mapComponentRefs(componentData, map);
+        mapComponentRefs(componentData, map, fieldsOf);
         return { ...patch, componentData };
     }
     return patch;
@@ -58,6 +60,10 @@ export function remapComponentEntityRefs(
     components: ComponentData[],
     idMapping: Map<PrefabEntityId, number>,
 ): void {
+    remapPrefabReferences(components, idMapping);
+}
+
+export function remapPrefabReferences(components: ComponentData[], idMapping: Map<PrefabEntityId, number>, fieldsOf?: PrefabEntityFields): void {
     const resolve = (value: unknown) => typeof value === 'string' ? instanceRef(value, idMapping) : prefabRef(value, idMapping);
-    for (const comp of components) mapComponentRefs(comp, resolve);
+    for (const comp of components) mapComponentRefs(comp, resolve, fieldsOf);
 }

@@ -332,18 +332,23 @@ describe('cooking a world that instances a prefab', () => {
         await expect(readFile(path.join(root, 'world/main.world.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
-    it('writes persistent entity links from instance components into the world manifest', async () => {
+    it('writes only the effective persistent entity links from instance components into the world manifest', async () => {
         const root = await projectWith([1500, 0, 500], null);
         const sceneFile = path.join(root, 'assets/scenes/main.esscene');
         const scene = JSON.parse(await readFile(sceneFile, 'utf8'));
-        scene.entities[1].overrides.push({ prefabEntityId: 'r', type: 'component_added',
-            componentData: { type: 'MeshSkin', data: { joints: ['r', 2, 0] } } });
+        scene.entities[1].overrides.push(
+            { prefabEntityId: 'r', type: 'component_added', componentData: { type: 'MeshSkin', data: { joints: [3, 4] } } },
+            { prefabEntityId: 'r', type: 'property', componentType: 'MeshSkin', propertyName: 'joints', value: ['r', 2, 0] },
+        );
         scene.entities[1].added = [];
         scene.entities[1].removed = [];
         scene.entities.push({ id: 2, name: 'Persistent joint', parent: null, children: [], components: [] });
+        scene.entities.push({ id: 3, name: 'Other cell', parent: null, children: [], components: [
+            { type: 'Transform', data: { position: { x: 2500, y: 0, z: 500 } } },
+        ] }, { id: 4, name: 'Old persistent joint', parent: null, children: [], components: [] });
         await writeFile(sceneFile, JSON.stringify(scene));
 
-        expect(await cellsOf(root)).toEqual(['main.cell_1_0']);
+        expect(await cellsOf(root)).toEqual(['main.cell_1_0', 'main.cell_2_0']);
         const manifest = JSON.parse(await readFile(path.join(root, 'world/main.world.json'), 'utf8')) as WorldManifest;
         expect(manifest.persistentRefs).toEqual([2]);
     });

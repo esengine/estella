@@ -33,7 +33,8 @@ import { composeTRS, multiplyAffine } from '../math/mat4';
 import { INVALID_ENTITY } from '../types';
 import type { SceneData, SceneEntityData, SceneComponentData } from '../scene/scene';
 import type { SceneEntry } from '../scene/sceneEntry';
-import { expandInstance, type PrefabInstanceEntry } from '../prefab/sceneInstance';
+import { expandWithContext, type PrefabInstanceEntry } from '../prefab/sceneInstance';
+import { registeredPrefabEntityFields, type PrefabEntityFields } from '../prefab/entityRef';
 import type { PrefabOverride } from '../prefab/types';
 import type { PrefabSource } from '../prefab/source';
 
@@ -288,23 +289,31 @@ interface IndexedEntry {
 }
 
 interface PrefabProjection {
+    members: SceneEntityData[];
     children: IndexedEntry[] | undefined;
     persistentMembers: Array<{ address: string; name: string }> | undefined;
     worldDeclarations: Array<{ address: string; data: Record<string, unknown> }> | undefined;
 }
 
 interface PrefabProjectionSource {
-    read(instance: PrefabInstanceEntry): PrefabProjection | undefined;
+    read(instance: PrefabInstanceEntry, fieldsOf?: PrefabEntityFields): PrefabProjection | undefined;
     mayDeclare(instance: PrefabInstanceEntry): boolean;
 }
 
 const prefabProjections = new WeakMap<PrefabRoot, PrefabProjectionSource>();
-type ProjectionCache = Map<PrefabInstanceEntry, PrefabProjection | undefined>;
+interface ProjectionCache {
+    entries: Map<PrefabInstanceEntry, PrefabProjection | undefined>;
+    baselines: Map<PrefabProjectionSource, PrefabProjection | undefined>;
+    entityFieldsOf: PrefabEntityFields;
+}
 
 function prefabProjection(instance: PrefabInstanceEntry, source: PrefabProjectionSource, cache?: ProjectionCache): PrefabProjection | undefined {
-    if (cache?.has(instance)) return cache.get(instance);
-    const result = source.read(instance);
-    cache?.set(instance, result);
+    if (cache?.entries.has(instance)) return cache.entries.get(instance);
+    const unedited = !instance.overrides?.length && !instance.added?.length && !instance.removed?.length;
+    const baselines = unedited ? cache?.baselines : undefined;
+    const result = baselines?.has(source) ? baselines.get(source) : source.read(instance, cache?.entityFieldsOf);
+    baselines?.set(source, result);
+    cache?.entries.set(instance, result);
     return result;
 }
 
@@ -330,23 +339,29 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
     const { prefab, dependencies } = source;
     const loadDependency = (ref: string) => dependencies.get(ref) ?? null;
     const inheritedDeclaration = sourceMayDeclare(prefab) || [...dependencies.values()].some(sourceMayDeclare);
-    let baseline: PrefabProjection | undefined;
-    const read = (instance: PrefabInstanceEntry): PrefabProjection | undefined => {
-        const edited = !!(instance.overrides?.length || instance.added?.length || instance.removed?.length);
-        if (!edited && baseline) return baseline;
-        if (!prefab.basePrefab && prefab.entities.length === 1 && !prefab.entities[0]?.nestedPrefab && !instance.added?.length) {
+    const simpleRoot = !prefab.basePrefab && prefab.entities.length === 1 && !prefab.entities[0]?.nestedPrefab
+        ? prefab.entities[0] : undefined;
+    const read = (instance: PrefabInstanceEntry, fieldsOf = registeredPrefabEntityFields): PrefabProjection | undefined => {
+        const hasReferences = (type: string | undefined) => type !== undefined && fieldsOf(canonicalComponentType(type)).length > 0;
+        if (simpleRoot && !instance.added?.length && !simpleRoot.components?.some(component => hasReferences(component.type))
+            && !prefab.overrides?.some(edit => hasReferences(overriddenComponentType(edit)))
+            && !instance.overrides?.some(edit => hasReferences(overriddenComponentType(edit)))) {
             return undefined;
         }
-        let nextId = 1;
-        const { entities, rootId } = expandInstance(prefab, {
+        // Internal members use a disjoint ID range. Positive numbers left in
+        // effective entity fields name scene rows, not generated prefab rows.
+        let nextId = -1;
+        const { entities, rootId } = expandWithContext(prefab, {
             prefab: instance.prefab, overrides: instance.overrides ?? [], added: instance.added ?? [], removed: instance.removed ?? [],
-        }, () => nextId++, loadDependency);
+        }, { allocateId: () => nextId--, loadPrefab: loadDependency }, fieldsOf);
         const nodes = new Map<number, IndexedEntry>();
+        const members: SceneEntityData[] = [];
         let persistentMembers: PrefabProjection['persistentMembers'];
         let worldDeclarations: PrefabProjection['worldDeclarations'];
         for (const item of entities) {
             const components = upgradedComponentRecords(item.components);
             const entry = components === item.components ? item : { ...item, components };
+            members.push(entry);
             nodes.set(item.id, { entry, parentId: item.parent, children: undefined, bucket: undefined, spatialOnly: true });
             if (item.id !== rootId && item.parent != null && components.some(component => component.type === 'WorldPersistent')) {
                 (persistentMembers ??= []).push({ address: item.prefabEntityId, name: item.name });
@@ -359,9 +374,7 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
             const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
             if (parent) (parent.children ??= []).push(node);
         }
-        const projection = { children: nodes.get(rootId)?.children, persistentMembers, worldDeclarations };
-        if (!edited) baseline = projection;
-        return projection;
+        return { members, children: nodes.get(rootId)?.children, persistentMembers, worldDeclarations };
     };
     prefabProjections.set(root, { read, mayDeclare: instance => inheritedDeclaration || !!instance.overrides?.some(editsWorld)
         || !!instance.added?.some(member => member.components?.some(declaresWorld)) });
@@ -398,7 +411,7 @@ export function partitionWorld(
     scene: SceneData, sceneName: string, options: PartitionOptions,
 ): WorldPartition | null {
     const entries = (scene.entities ?? []) as unknown as SceneEntry[];
-    const projections: ProjectionCache = new Map();
+    const projections: ProjectionCache = { entries: new Map(), baselines: new Map(), entityFieldsOf: options.entityFieldsOf };
     const found = firstWorldDeclaration(scene, options.resolvePrefab, projections);
     if (!found) return null;
     const { entry: declared, data: declaration, prefabEntityId } = found;
@@ -525,7 +538,7 @@ export function partitionWorld(
     }
 
     const persistentRefs = new Set<number>();
-    checkReferences(byId, options, persistentRefs, errors);
+    checkReferences(byId, options, persistentRefs, errors, projections);
 
     // Fill the output buckets in authored order. A cell can now assemble its
     // document directly from its own entries, even when roots are interleaved.
@@ -598,12 +611,12 @@ function checkReferences(
     options: PartitionOptions,
     persistentRefs: Set<number>,
     errors: string[],
+    projections: ProjectionCache,
 ): void {
     for (const { entry: holder, bucket: from } of byId.values()) {
         if (from === undefined) continue;
-        visitSceneEntryEntityReferences(holder, options.entityFieldsOf, (componentType, field, candidate) => {
-            // Strings in a prefab delta refer to instance-local IDs. Zero and
-            // legacy negative values are empty references even in old scenes.
+        const check = (componentType: string, field: string, candidate: unknown) => {
+            // Local projected IDs and legacy empty references are nonpositive.
             if (typeof candidate !== 'number' || candidate <= INVALID_ENTITY) return;
             const target = byId.get(candidate);
             if (!target) return;
@@ -616,6 +629,12 @@ function checkReferences(
                 + `entity ${candidate} ("${nameOf(target.entry)}") in ${where} — `
                 + 'residency may delete one without the other',
             );
-        });
+        };
+        const members = isPrefabEntry(holder) ? projections.entries.get(holder)?.members : undefined;
+        if (members) {
+            for (const member of members) visitSceneEntryEntityReferences(member, options.entityFieldsOf, check);
+        } else {
+            visitSceneEntryEntityReferences(holder, options.entityFieldsOf, check);
+        }
     }
 }

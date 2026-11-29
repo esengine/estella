@@ -12,7 +12,7 @@ import type {
 } from './types';
 import { MAX_PREFAB_NESTING_DEPTH, PREFAB_ADDRESS_SEP } from './types';
 import { cloneComponents, cloneMetadata } from './clone';
-import { mapOverrideRefs, prefabRef, remapComponentEntityRefs } from './entityRef';
+import { mapOverrideRefs, prefabRef, remapPrefabReferences, type PrefabEntityFields } from './entityRef';
 import { applyOverrides, bucketOverridesByEntity } from './override';
 import { createChildLookup, checkParentCycle } from '../document/diagnostics';
 import { INVALID_ENTITY } from '../types';
@@ -47,6 +47,7 @@ interface PendingEdits {
 }
 
 interface AssemblyContext extends FlattenContext {
+    entityFieldsOf?: PrefabEntityFields;
     pending: PendingEdits[];
     origins: ReadonlyMap<PrefabOverride, ReferenceScope>;
     prefix: string;
@@ -59,7 +60,7 @@ interface AssembledPrefab extends FlattenResult {
 
 /** Scene deltas finish this same assembly after reserving ids for their added members. */
 export function preparePrefabBindings(prefab: PrefabData, overrides: PrefabOverride[], ctx: FlattenContext,
-    sceneIds?: Map<PrefabEntityId, number>) {
+    sceneIds?: Map<PrefabEntityId, number>, entityFieldsOf?: PrefabEntityFields) {
     const pending: PendingEdits[] = [];
     const finishDeferred: Array<() => void> = [];
     const origins = new Map<PrefabOverride, ReferenceScope>();
@@ -67,7 +68,7 @@ export function preparePrefabBindings(prefab: PrefabData, overrides: PrefabOverr
         const scene = { ids: sceneIds, prefix: '', scene: true };
         for (const patch of overrides) origins.set(patch, scene);
     }
-    const result = assemblePrefab(prefab, overrides, { ...ctx, prefix: '', pending, origins, finishDeferred });
+    const result = assemblePrefab(prefab, overrides, { ...ctx, entityFieldsOf, prefix: '', pending, origins, finishDeferred });
     if (sceneIds) {
         for (const [address, id] of result.addresses) sceneIds.set(address, id);
     }
@@ -86,7 +87,7 @@ export function preparePrefabBindings(prefab: PrefabData, overrides: PrefabOverr
                         return owner.ids.get(value) ?? edits.local.ids.get(value) ?? INVALID_ENTITY;
                     }
                     return owner.scene ? value : prefabRef(value, owner.ids);
-                });
+                }, entityFieldsOf);
                 return { ...mapped, prefabEntityId: target.prefabEntityId };
             });
             applyOverrides(target, patches);
@@ -290,7 +291,7 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
         if (!pe.nestedPrefab) {
             // A field can name a later slot or one of its descendants. Mounted
             // components have already resolved their own local references.
-            remapComponentEntityRefs(entity.components, idMapping);
+            remapPrefabReferences(entity.components, idMapping, ctx.entityFieldsOf);
             entity.children = authored;
         } else if (authored.length) {
             // A mounted root keeps its own subtree, then children authored on

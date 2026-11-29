@@ -27,7 +27,7 @@
  */
 
 import { preparePrefabBindings } from './flatten';
-import { instanceRef, mapComponentRefs } from './entityRef';
+import { instanceRef, mapComponentRefs, type PrefabEntityFields } from './entityRef';
 import { isSceneTarget, sharedPrefabEdits } from './publishBindings';
 import { diffEntities } from './diff';
 import type { DeferredRecord } from './deferred';
@@ -104,9 +104,11 @@ export function expandInstance(
     return expandWithContext(prefab, delta, { allocateId, loadPrefab, deferred });
 }
 
-function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta, ctx: FlattenContext): FlattenResult {
+/** Expand against the caller's component schema, when it is not the runtime registry. */
+export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta, ctx: FlattenContext,
+    entityFieldsOf?: PrefabEntityFields): FlattenResult {
     const idByPrefabId = new Map<PrefabEntityId, number>();
-    const plan = preparePrefabBindings(prefab, delta.overrides, ctx, idByPrefabId);
+    const plan = preparePrefabBindings(prefab, delta.overrides, ctx, idByPrefabId, entityFieldsOf);
     const { entities, rootId, unresolved } = plan;
 
     // Structural re-parent overrides move a prefab-origin entity BEFORE the
@@ -149,12 +151,12 @@ function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta, ctx: 
         member.name = a.name;
         member.visible = a.visible;
         member.components = cloneComponents(a.components);
-        for (const comp of member.components) mapComponentRefs(comp, ref => instanceRef(ref, idByPrefabId));
+        for (const comp of member.components) mapComponentRefs(comp, ref => instanceRef(ref, idByPrefabId), entityFieldsOf);
     }
     if (removedIds.size) {
         for (const entity of all) {
             for (const component of entity.components) {
-                mapComponentRefs(component, ref => typeof ref === 'number' && removedIds.has(ref) ? INVALID_ENTITY : ref);
+                mapComponentRefs(component, ref => typeof ref === 'number' && removedIds.has(ref) ? INVALID_ENTITY : ref, entityFieldsOf);
             }
         }
     }
