@@ -14,6 +14,7 @@
  */
 import { MAX_PREFAB_NESTING_DEPTH, type PrefabData, type PrefabEntityId, type PrefabOverride, type ProcessedEntity } from './types';
 import { mapOverrideRefs } from './entityRef';
+import { validatePrefabAssemblyTopology } from './assemblyTopology';
 
 /** The metadata key that makes an instance virtual. */
 export const DEFERRED_KEY = 'deferred';
@@ -88,10 +89,25 @@ export function canDefer(overrides: readonly PrefabOverride[], prefab: PrefabDat
  */
 export function rootOnly(prefab: PrefabData): PrefabData | null {
     if (prefab.basePrefab) return null;
-    const root = prefab.entities.find((e) => e.prefabEntityId === prefab.rootEntityId);
+    // Validate the authored graph before projecting it, while its child records are still present.
+    const root = validatePrefabAssemblyTopology(prefab).get(prefab.rootEntityId);
     if (!root || root.nestedPrefab) return null;
     return { ...prefab, entities: [{ ...root, children: [] }],
         ...(prefab.overrides ? { overrides: rootOverrides(prefab, prefab.overrides) } : {}) };
+}
+
+/** Reuse the validated projection for repeated mounts of the same source in one expansion. */
+export function createPrefabRootProjector(): typeof rootOnly {
+    let projections: Map<PrefabData, PrefabData | null> | undefined;
+    return prefab => {
+        projections ??= new Map();
+        let root = projections.get(prefab);
+        if (root === undefined) {
+            root = rootOnly(prefab);
+            projections.set(prefab, root);
+        }
+        return root;
+    };
 }
 
 /** Overrides that address the root itself: the only ones a root-only stand-in can use. */

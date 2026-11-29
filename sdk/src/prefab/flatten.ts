@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { DEFERRED_KEY, canDefer, cutToRoot, deferredBindings, isDeferredInstance, rootOnly, rootOverrides } from './deferred';
+import { DEFERRED_KEY, canDefer, createPrefabRootProjector, cutToRoot, deferredBindings, isDeferredInstance, rootOverrides } from './deferred';
 import type {
     PrefabData,
     PrefabEntityData,
@@ -14,8 +14,8 @@ import { MAX_PREFAB_NESTING_DEPTH, PREFAB_ADDRESS_SEP } from './types';
 import { cloneComponents, cloneMetadata } from './clone';
 import { mapOverrideRefs, prefabRef, remapPrefabReferences, type PrefabEntityFields } from './entityRef';
 import { applyOverrides, bucketOverridesByEntity } from './override';
-import { createChildLookup, checkParentCycle } from '../document/diagnostics';
-import { duplicateDocumentIdMessage } from '../document/topology';
+import { checkParentCycle } from '../document/diagnostics';
+import { duplicatePrefabId, validatePrefabAssemblyTopology } from './assemblyTopology';
 import { INVALID_ENTITY } from '../types';
 
 /** Prefix a nested entity's stable id with the slot it was mounted through. */
@@ -53,6 +53,7 @@ interface AssemblyContext extends FlattenContext {
     origins: ReadonlyMap<PrefabOverride, ReferenceScope>;
     prefix: string;
     finishDeferred: Array<() => void>;
+    projectRoot: ReturnType<typeof createPrefabRootProjector>;
 }
 
 interface AssembledPrefab extends FlattenResult {
@@ -70,7 +71,8 @@ export function preparePrefabBindings(prefab: PrefabData, overrides: PrefabOverr
         for (const patch of overrides) origins.set(patch, scene);
     }
     const visited = ctx.visited ? new Set(ctx.visited) : undefined;
-    const result = assemblePrefab(prefab, overrides, { ...ctx, visited, entityFieldsOf, prefix: '', pending, origins, finishDeferred });
+    const projectRoot = createPrefabRootProjector();
+    const result = assemblePrefab(prefab, overrides, { ...ctx, visited, entityFieldsOf, prefix: '', pending, origins, finishDeferred, projectRoot });
     if (sceneIds) {
         for (const [address, id] of result.addresses) sceneIds.set(address, id);
     }
@@ -112,7 +114,7 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
     }
     if (prefab.overrides?.length) overrides = [...prefab.overrides, ...overrides];
 
-    validateParentChildConsistency(prefab);
+    validatePrefabAssemblyTopology(prefab);
 
     const visited = ctx.visited ?? new Set<string>();
     // Stable identity → runtime entity id allocated by ctx.
@@ -204,7 +206,7 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
             // cut afterwards.
             const virtual = ctx.deferred !== undefined && canDefer(nestedOverrides, nestedPrefab)
                 && (pe.metadata?.[DEFERRED_KEY] === true || isDeferredInstance(nestedPrefab, nestedOverrides, ctx.loadPrefab));
-            const stub = virtual ? rootOnly(nestedPrefab) : null;
+            const stub = virtual ? ctx.projectRoot(nestedPrefab) : null;
             const nested = assemblePrefab(
                 stub ?? nestedPrefab,
                 stub ? rootOverrides(nestedPrefab, nestedOverrides) : nestedOverrides,
@@ -497,64 +499,6 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
         // basePrefab intentionally dropped; the merged result is no longer a
         // variant for downstream flatten purposes.
     };
-}
-
-function duplicatePrefabId(prefab: PrefabData, id: PrefabEntityId): Error {
-    return new Error(`Prefab "${prefab.name}" ${duplicateDocumentIdMessage(id)}`);
-}
-
-function validateParentChildConsistency(prefab: PrefabData): void {
-    const byId = new Map<PrefabEntityId, PrefabEntityData>();
-    for (const e of prefab.entities) {
-        if (byId.has(e.prefabEntityId)) throw duplicatePrefabId(prefab, e.prefabEntityId);
-        byId.set(e.prefabEntityId, e);
-    }
-    const hasChild = createChildLookup<PrefabEntityId>();
-
-    for (const e of prefab.entities) {
-        // The address separator is reserved so flatten can compose `slot/localId`
-        // paths unambiguously — an authored id must never contain it.
-        if (e.prefabEntityId.includes(PREFAB_ADDRESS_SEP)) {
-            throw new Error(
-                `Prefab "${prefab.name}" entity id "${e.prefabEntityId}" contains the ` +
-                `reserved separator "${PREFAB_ADDRESS_SEP}". Authored prefab entity ids ` +
-                `must not contain it.`,
-            );
-        }
-        if (e.parent !== null) {
-            const parent = byId.get(e.parent);
-            if (!parent) {
-                throw new Error(
-                    `Prefab "${prefab.name}" entity "${e.prefabEntityId}" parent ` +
-                    `"${e.parent}" does not exist.`,
-                );
-            }
-            if (!hasChild(parent.children, e.prefabEntityId)) {
-                throw new Error(
-                    `Prefab "${prefab.name}" inconsistent topology: entity ` +
-                    `"${e.prefabEntityId}" claims parent "${e.parent}" but the ` +
-                    `parent's children list does not contain it. children is ` +
-                    `the source of truth — fix by adding the child id there.`,
-                );
-            }
-        }
-        for (const childId of e.children) {
-            const child = byId.get(childId);
-            if (!child) {
-                throw new Error(
-                    `Prefab "${prefab.name}" entity "${e.prefabEntityId}" lists ` +
-                    `child "${childId}" which does not exist.`,
-                );
-            }
-            if (child.parent !== e.prefabEntityId) {
-                throw new Error(
-                    `Prefab "${prefab.name}" inconsistent topology: entity ` +
-                    `"${e.prefabEntityId}" lists "${childId}" as a child but ` +
-                    `the child's parent points elsewhere ("${child.parent ?? 'null'}").`,
-                );
-            }
-        }
-    }
 }
 
 function detectCycle(entities: PrefabEntityData[], prefabName: string): void {

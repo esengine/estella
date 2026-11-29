@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import { createChildLookup } from '../document/diagnostics';
+import { duplicateDocumentIdMessage } from '../document/topology';
+import { PREFAB_ADDRESS_SEP, type PrefabData, type PrefabEntityData, type PrefabEntityId } from './types';
+
+export function duplicatePrefabId(prefab: PrefabData, id: PrefabEntityId): Error {
+    return new Error(`Prefab "${prefab.name}" ${duplicateDocumentIdMessage(id)}`);
+}
+
+/** Check the source records before assembling them or projecting only their root. */
+export function validatePrefabAssemblyTopology(prefab: PrefabData): ReadonlyMap<PrefabEntityId, PrefabEntityData> {
+    const byId = new Map<PrefabEntityId, PrefabEntityData>();
+    for (const e of prefab.entities) {
+        if (byId.has(e.prefabEntityId)) throw duplicatePrefabId(prefab, e.prefabEntityId);
+        byId.set(e.prefabEntityId, e);
+    }
+    const hasChild = createChildLookup<PrefabEntityId>();
+
+    for (const e of prefab.entities) {
+        // The address separator is reserved so flatten can compose `slot/localId`
+        // paths unambiguously — an authored id must never contain it.
+        if (e.prefabEntityId.includes(PREFAB_ADDRESS_SEP)) {
+            throw new Error(
+                `Prefab "${prefab.name}" entity id "${e.prefabEntityId}" contains the ` +
+                `reserved separator "${PREFAB_ADDRESS_SEP}". Authored prefab entity ids ` +
+                `must not contain it.`,
+            );
+        }
+        if (e.parent !== null) {
+            const parent = byId.get(e.parent);
+            if (!parent) {
+                throw new Error(
+                    `Prefab "${prefab.name}" entity "${e.prefabEntityId}" parent ` +
+                    `"${e.parent}" does not exist.`,
+                );
+            }
+            if (!hasChild(parent.children, e.prefabEntityId)) {
+                throw new Error(
+                    `Prefab "${prefab.name}" inconsistent topology: entity ` +
+                    `"${e.prefabEntityId}" claims parent "${e.parent}" but the ` +
+                    `parent's children list does not contain it. children is ` +
+                    `the source of truth — fix by adding the child id there.`,
+                );
+            }
+        }
+        for (const childId of e.children) {
+            const child = byId.get(childId);
+            if (!child) {
+                throw new Error(
+                    `Prefab "${prefab.name}" entity "${e.prefabEntityId}" lists ` +
+                    `child "${childId}" which does not exist.`,
+                );
+            }
+            if (child.parent !== e.prefabEntityId) {
+                throw new Error(
+                    `Prefab "${prefab.name}" inconsistent topology: entity ` +
+                    `"${e.prefabEntityId}" lists "${childId}" as a child but ` +
+                    `the child's parent points elsewhere ("${child.parent ?? 'null'}").`,
+                );
+            }
+        }
+    }
+    return byId;
+}

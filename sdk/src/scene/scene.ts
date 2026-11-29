@@ -12,7 +12,7 @@ import { type Entity, INVALID_ENTITY } from '../types';
 import { upgradeEntityComponents } from './legacyComponents';
 import { isPrefabEntry, visitSceneEntryEntityReferences, type SceneEntry } from './sceneEntry';
 import { requireSupportedSceneDocument, requireUnambiguousSceneHierarchy, sceneLoadError, SCENE_FORMAT_VERSION } from './sceneFormat';
-import { canDefer, cutToRoot, deferredBindings, isDeferredInstance, rootOnly, rootOverrides, type DeferredRecord, VARIANT_KEY } from '../prefab/deferred';
+import { canDefer, createPrefabRootProjector, cutToRoot, deferredBindings, isDeferredInstance, rootOverrides, type DeferredRecord, VARIANT_KEY } from '../prefab/deferred';
 import { expandVirtualRequested, registerDeferredInstances } from './deferredInstances';
 import { validateScene } from './validateScene';
 import { runSceneLoad, SceneLoadAttempt, scenePhaseRunner } from './sceneLoadAttempt';
@@ -436,6 +436,7 @@ async function expandPrefabSources(
 
     const out: SceneEntityData[] = [];
     const deferred: DeferredRecord[] = [];
+    const projectRoot = createPrefabRootProjector();
     for (const entry of entries) {
         if (!isPrefabEntry(entry)) {
             out.push(entry);
@@ -457,7 +458,7 @@ async function expandPrefabSources(
         // A virtual instance is made as its root alone (see prefab/deferred.ts); instances inside it are left to whoever opens it.
         const virtual = !expandVirtual && isDeferredInstance(prefab, entry.overrides, loadDependency) && canDefer(entry.overrides, prefab)
             && entry.added.length === 0 && entry.removed.length === 0;
-        const stub = virtual ? rootOnly(prefab) : null;
+        const stub = virtual ? projectRoot(prefab) : null;
         const { entities: expanded, unresolved: unresolvedAll } = expandEntry(
             stub ?? prefab, stub ? { ...entry, overrides: rootOverrides(prefab, entry.overrides) } : entry, allocateId,
             loadDependency, expandVirtual || virtual ? undefined : deferred);

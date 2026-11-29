@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { bench, describe } from 'vitest';
 import { flattenPrefab } from '../src/prefab/flatten';
+import type { PrefabInstanceEntry } from '../src/prefab/sceneInstance';
 import { PREFAB_FORMAT_VERSION, type PrefabData, type PrefabEntityData } from '../src/prefab/types';
+import { expandScenePrefabs, SCENE_FORMAT_VERSION, type SceneData } from '../src/scene/scene';
 
 function row(id: string, parent: string | null, i: number): PrefabEntityData {
     return { prefabEntityId: id, name: id, parent, children: [], visible: true,
@@ -35,6 +37,29 @@ describe('Prefab assembly with mixed 2D and 3D content', () => {
                 if (entities.length !== 2 * count + 1 || parent?.children.length !== 2 * count
                     || !entities.some(e => e.prefabEntityId === 'base-0' && e.name === '3-base-0')) {
                     throw new Error('Prefab assembly lost a replacement or an added child');
+                }
+            },
+            warmupTime: 600, time: 1200,
+        });
+    }
+});
+
+describe('Scene expansion with repeated deferred prefabs', () => {
+    const root = { ...row('root', null, 0), metadata: { deferred: true } };
+    const children = Array.from({ length: 1024 }, (_, i) => row(`child-${i}`, 'root', i));
+    root.children = children.map(e => e.prefabEntityId);
+    const prefab: PrefabData = { version: PREFAB_FORMAT_VERSION, name: 'page', rootEntityId: root.prefabEntityId,
+        entities: [root, ...children] };
+    for (const count of [1, 64]) {
+        const mounts: PrefabInstanceEntry[] = Array.from({ length: count }, (_, i) => ({ id: i + 1, parent: null,
+            prefab: 'page', overrides: [], added: [], removed: [] }));
+        const scene: SceneData = { version: SCENE_FORMAT_VERSION, name: 'Pages', entities: mounts as unknown as SceneData['entities'] };
+        const expand = () => expandScenePrefabs(scene, async () => prefab, { expandVirtual: false });
+        bench(`expand a deferred 1024-child prefab with ${count} scene instance(s)`, async () => { await expand(); }, {
+            setup: async () => {
+                const expanded = await expand();
+                if (expanded.entities.length !== count || expanded.deferredInstances?.length !== count) {
+                    throw new Error('Scene expansion failed to leave the mounted page contents deferred');
                 }
             },
             warmupTime: 600, time: 1200,

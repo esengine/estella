@@ -55,6 +55,32 @@ describe('virtual prefab instances: the marks', () => {
 });
 
 describe('virtual prefab instances: loading a scene', () => {
+    it.each(['scene instance', 'nested slot'] as const)('rejects invalid child records even when deferred through a %s', async mount => {
+        const page = prefab('page', ['button'], { deferred: true });
+        const outer = prefab('outer', []);
+        outer.entities[0].children.push('slot');
+        outer.entities.push({ ...ent('slot', 'slot', 'root', []), nestedPrefab: { prefabPath: 'page', overrides: [] } });
+        const read = loader({ page, outer });
+        const scene = sceneOf(entry(2, mount === 'nested slot' ? 'outer' : 'page'));
+        page.entities.push({ ...page.entities[1] });
+        for (const expandVirtual of [true, false]) {
+            await expect(expandScenePrefabs(scene, read, { expandVirtual }))
+                .rejects.toThrow('Prefab "page" entity id "e-button" appears more than once');
+        }
+
+        page.entities.pop();
+        page.entities[1].children.push('missing');
+        for (const expandVirtual of [true, false]) {
+            await expect(expandScenePrefabs(scene, read, { expandVirtual }))
+                .rejects.toThrow('lists child "missing" which does not exist');
+        }
+
+        page.entities[1].children.length = 0;
+        const repaired = await expandScenePrefabs(scene, read, { expandVirtual: false });
+        expect(repaired.deferredInstances).toHaveLength(1);
+        expect(repaired.entities.some(entity => entity.name === 'button')).toBe(false);
+    });
+
     it('expands an unmarked instance whole and a marked one to its root, with a record of what it would be made from', async () => {
         const prefabs = { home: prefab('home', ['a', 'b', 'c']), shop: prefab('shop', ['x', 'y']) };
         const scene = sceneOf(entry(2, 'home'), entry(3, 'shop', [mark()]));
@@ -67,8 +93,12 @@ describe('virtual prefab instances: loading a scene', () => {
     });
     it('a prefab marked on its root is virtual wherever it is used, and an override can switch it off for one instance', async () => {
         const prefabs = { page: prefab('page', ['a'], { deferred: true }) };
-        const out = await expandScenePrefabs(sceneOf(entry(2, 'page'), entry(3, 'page', [mark('root', false)])), loader(prefabs));
-        expect(out.deferredInstances!.map((r) => r.id)).toEqual([2]);
+        const out = await expandScenePrefabs(sceneOf(
+            entry(2, 'page', [{ prefabEntityId: 'root', type: 'name', value: 'custom page' }]),
+            entry(3, 'page', [mark('root', false)]), entry(4, 'page'),
+        ), loader(prefabs));
+        expect(out.deferredInstances!.map((r) => r.id)).toEqual([2, 4]);
+        expect(out.entities.filter(e => e.id === 2 || e.id === 4).map(e => e.name)).toEqual(['custom page', 'page']);
         expect(out.entities.filter((e) => e.name === 'a')).toHaveLength(1);
     });
     it('uses inherited deferral and lets later variant and instance overrides replace it', async () => {
