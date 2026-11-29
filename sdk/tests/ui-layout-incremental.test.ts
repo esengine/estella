@@ -20,7 +20,7 @@
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { UIPositionType, UINode, type UINodeData } from '../src/ui/core/ui-node';
-import { px, auto } from '../src/ui/core/dimension';
+import { px, auto, percent } from '../src/ui/core/dimension';
 import { App } from '../src/app/app';
 import { Canvas, Transform } from '../src/ecs/component';
 import { FlexContainer } from '../src/ui/layout/flex';
@@ -185,6 +185,49 @@ describe.skipIf(!HAS_WASM)('incremental layout equals a fresh solve', () => {
         expect(inc).toEqual(fresh);
         // And the change actually took, so this is not two identical no-ops.
         expect(inc.leaf2.w).toBeCloseTo(160, 3);
+    });
+
+    it.each([
+        ['minWidth', px(100)],
+        ['minHeight', percent(50)],
+        ['maxWidth', percent(5)],
+        ['maxHeight', px(20)],
+    ] as const)('clears a retained %s when its unit changes to auto', async (field, limit) => {
+        const [inc, fresh] = await differential(
+            (app) => {
+                const ids = build(app, 3);
+                app.world.insert(ids.leaves[0], UINode, node({ width: px(60), height: px(40), [field]: limit }));
+                return ids;
+            },
+            (app, ids) => {
+                const leaf = ids.leaves[0];
+                app.world.insert(leaf, UINode, { ...app.world.get(leaf, UINode), [field]: auto() });
+            },
+        );
+        expect(inc).toEqual(fresh);
+        expect(inc.leaf0).toMatchObject({ w: 60, h: 40 });
+    });
+
+    it.each([
+        ['insetLeft', px(110)],
+        ['insetTop', percent(25)],
+        ['insetRight', percent(20)],
+        ['insetBottom', px(40)],
+    ] as const)('clears a retained %s when its unit changes to auto', async (field, inset) => {
+        const [inc, fresh] = await differential(
+            (app) => {
+                const ids = build(app, 3);
+                app.world.insert(ids.leaves[0], UINode, node({
+                    position: UIPositionType.Absolute, width: px(60), height: px(40), [field]: inset,
+                }));
+                return ids;
+            },
+            (app, ids) => {
+                const leaf = ids.leaves[0];
+                app.world.insert(leaf, UINode, { ...app.world.get(leaf, UINode), [field]: auto() });
+            },
+        );
+        expect(inc).toEqual(fresh);
     });
 
     it('changing the container re-places every child', async () => {

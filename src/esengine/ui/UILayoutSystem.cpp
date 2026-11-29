@@ -191,22 +191,11 @@ void applyHeight(YGNodeRef n, const Dimension& d) {
     else if (d.unit == DIM_AUTO) YGNodeStyleSetHeightAuto(n);
     else YGNodeStyleSetHeight(n, d.value);
 }
-// min/max have no Yoga "auto"; Auto means "no constraint" → leave unset.
-void applyMinWidth(YGNodeRef n, const Dimension& d) {
-    if (d.unit == DIM_PERCENT) YGNodeStyleSetMinWidthPercent(n, d.value);
-    else if (d.unit == DIM_PX) YGNodeStyleSetMinWidth(n, d.value);
-}
-void applyMinHeight(YGNodeRef n, const Dimension& d) {
-    if (d.unit == DIM_PERCENT) YGNodeStyleSetMinHeightPercent(n, d.value);
-    else if (d.unit == DIM_PX) YGNodeStyleSetMinHeight(n, d.value);
-}
-void applyMaxWidth(YGNodeRef n, const Dimension& d) {
-    if (d.unit == DIM_PERCENT) YGNodeStyleSetMaxWidthPercent(n, d.value);
-    else if (d.unit == DIM_PX) YGNodeStyleSetMaxWidth(n, d.value);
-}
-void applyMaxHeight(YGNodeRef n, const Dimension& d) {
-    if (d.unit == DIM_PERCENT) YGNodeStyleSetMaxHeightPercent(n, d.value);
-    else if (d.unit == DIM_PX) YGNodeStyleSetMaxHeight(n, d.value);
+// Auto restores the fresh node's unset style, including on a retained node.
+template<auto SetPoints, auto SetPercent>
+void applySizeLimit(YGNodeRef n, const Dimension& d) {
+    if (d.unit == DIM_PERCENT) SetPercent(n, d.value);
+    else SetPoints(n, d.unit == DIM_PX ? d.value : YGUndefined);
 }
 void applyFlexBasis(YGNodeRef n, const Dimension& d) {
     if (d.unit == DIM_PERCENT) YGNodeStyleSetFlexBasisPercent(n, d.value);
@@ -219,9 +208,9 @@ void applyMargin(YGNodeRef n, YGEdge edge, const Dimension& d) {
     else YGNodeStyleSetMargin(n, edge, d.value);
 }
 void applyInset(YGNodeRef n, YGEdge edge, const Dimension& d) {
-    // Auto = that edge is unconstrained; leave it unset so size/flow decides.
+    // Auto restores the unset edge so size and flow decide its position.
     if (d.unit == DIM_PERCENT) YGNodeStyleSetPositionPercent(n, edge, d.value);
-    else if (d.unit == DIM_PX) YGNodeStyleSetPosition(n, edge, d.value);
+    else YGNodeStyleSetPosition(n, edge, d.unit == DIM_PX ? d.value : YGUndefined);
 }
 
 void applyUINodeStyle(Registry& registry, Entity entity, YGNodeRef yg) {
@@ -236,10 +225,10 @@ void applyUINodeStyle(Registry& registry, Entity entity, YGNodeRef yg) {
     applyInset(yg, YGEdgeBottom, n.insetBottom);
     applyWidth(yg, n.width);
     applyHeight(yg, n.height);
-    applyMinWidth(yg, n.minWidth);
-    applyMinHeight(yg, n.minHeight);
-    applyMaxWidth(yg, n.maxWidth);
-    applyMaxHeight(yg, n.maxHeight);
+    applySizeLimit<YGNodeStyleSetMinWidth, YGNodeStyleSetMinWidthPercent>(yg, n.minWidth);
+    applySizeLimit<YGNodeStyleSetMinHeight, YGNodeStyleSetMinHeightPercent>(yg, n.minHeight);
+    applySizeLimit<YGNodeStyleSetMaxWidth, YGNodeStyleSetMaxWidthPercent>(yg, n.maxWidth);
+    applySizeLimit<YGNodeStyleSetMaxHeight, YGNodeStyleSetMaxHeightPercent>(yg, n.maxHeight);
     YGNodeStyleSetFlexGrow(yg, n.flexGrow);
     YGNodeStyleSetFlexShrink(yg, n.flexShrink);
     applyFlexBasis(yg, n.flexBasis);
