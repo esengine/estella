@@ -206,6 +206,25 @@ describe('the surface', () => {
 describe('a ray against the surface', () => {
     const surface = new TerrainSurface(new NoiseSource(params), 2);
 
+    it.each([[1, 2 ** -44], [0.001, 2 ** -22]])('hits flat ground with a shallow ray at cell size %s', (cell, downward) => {
+        const ground = new TerrainSurface({ infinite: false, bounds: [0, 0, 3 * cell, cell], minHeight: 0, maxHeight: 0,
+            height: () => 0, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0] }, cell);
+        const z = 0.25 * cell;
+        for (const x of [1.25 * cell, 1.875 * cell]) {
+            const y = downward * x;
+            const hit = ground.raycast(0, y, z, 4, -4 * downward, 0, 2 * cell);
+            expect(hit?.distance).toBeCloseTo(x * Math.hypot(1, downward), 12);
+            expect(hit?.point[0]).toBeCloseTo(x, 12);
+            expect(hit?.point[1]).toBeCloseTo(0, 12);
+            expect(hit?.point[2]).toBe(z);
+            expect(hit?.normal[0]).toBeCloseTo(0, 12);
+            expect(hit?.normal[1]).toBeCloseTo(1, 12);
+            expect(hit?.normal[2]).toBeCloseTo(0, 12);
+            expect(ground.raycast(0, y, z, 4, -4 * downward, 0, cell)).toBeNull();
+        }
+        expect(ground.raycast(0, 0, z, 1, 0, 0, 2 * cell)).toBeNull();
+    });
+
     it('picks the nearer of two triangles hit in the same cell from either direction', () => {
         const valley = new TerrainSurface({ infinite: false, bounds: [0, 0, 1, 1], minHeight: 0, maxHeight: 2,
             height: (x, z) => x === z ? 2 : 0, normal: () => null, paint: () => [1, 0, 0, 0] }, 1);

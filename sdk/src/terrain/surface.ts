@@ -197,19 +197,22 @@ function rayTriangle(ox: number, oy: number, oz: number, dx: number, dy: number,
                      p0: readonly number[], p1: readonly number[], p2: readonly number[]): { t: number; n: [number, number, number] } | null {
     const e1x = p1[0]! - p0[0]!, e1y = p1[1]! - p0[1]!, e1z = p1[2]! - p0[2]!;
     const e2x = p2[0]! - p0[0]!, e2y = p2[1]! - p0[1]!, e2z = p2[2]! - p0[2]!;
-    const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
-    const det = e1x * px + e1y * py + e1z * pz;
-    if (Math.abs(det) < 1e-12) return null;
-    const inv = 1 / det;
-    const sx = ox - p0[0]!, sy = oy - p0[1]!, sz = oz - p0[2]!;
-    const u = (sx * px + sy * py + sz * pz) * inv;
-    if (u < -1e-9 || u > 1 + 1e-9) return null;
-    const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
-    const v = (dx * qx + dy * qy + dz * qz) * inv;
-    if (v < -1e-9 || u + v > 1 + 1e-9) return null;
-    const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-    if (t < 0) return null;
     let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    const x = dx * nx, y = dy * ny, z = dz * nz;
+    const det = -(x + y + z);
+    // Detect cancellation in the dot product without an absolute cutoff that
+    // depends on the triangle area or rejects a shallow ray over flat ground.
+    const roundoff = 4 * Number.EPSILON * (Math.abs(x) + Math.abs(y) + Math.abs(z));
+    if (!(Math.abs(det) > roundoff)) return null;
+    const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+    const sx = ox - p0[0]!, sy = oy - p0[1]!, sz = oz - p0[2]!;
+    const u = (sx * px + sy * py + sz * pz) / det;
+    if (!(u >= -1e-9 && u <= 1 + 1e-9)) return null;
+    const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+    const v = (dx * qx + dy * qy + dz * qz) / det;
+    if (!(v >= -1e-9 && u + v <= 1 + 1e-9)) return null;
+    const t = (e2x * qx + e2y * qy + e2z * qz) / det;
+    if (t < 0 || !Number.isFinite(t)) return null;
     if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
     const l = Math.hypot(nx, ny, nz) || 1;
     return { t, n: [nx / l, ny / l, nz / l] };
