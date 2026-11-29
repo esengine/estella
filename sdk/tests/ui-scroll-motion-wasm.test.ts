@@ -9,7 +9,9 @@ import { takePrimaryPointerCancellation } from '../src/input/pointerCancellation
 import { Canvas, Disabled, Transform } from '../src/ecs/component';
 import { UINode } from '../src/ui/core/ui-node';
 import { UICameraInfo } from '../src/ui/core/ui-camera-info';
+import { ScreenOverlay } from '../src/ui/core/screen-overlay';
 import { UIEvents, UIEventQueue } from '../src/ui/core/events';
+import { px } from '../src/ui/core/dimension';
 import { Interactable, UIInteraction } from '../src/ui/input/interactable';
 import { UIBehaviorPlugin } from '../src/ui/behavior/plugin';
 import { ScrollContainer } from '../src/ui/collection/scroll-container';
@@ -18,6 +20,7 @@ import type { Entity } from '../src/types';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 import { UIConsumesDrag } from '../src/ui/input/drag-consumption';
 import { UIControlPointers } from '../src/ui/input/control-pointers';
+import { UIInteractionPlugin } from '../src/ui/input/interaction';
 import { UICollections } from '../src/ui/collection/collection-host';
 import { UIScroll } from '../src/ui/core/ui-scroll';
 
@@ -39,7 +42,7 @@ describe.skipIf(!HAS_WASM)('scroll motion ownership on real WASM', () => {
         // Refresh the shared WASM layout cache for this registry before pointer projection.
         engine.uiLayout_update(registry, -50, -50, 50, 50, true);
     });
-    afterEach(() => { app.quit({ keepRenderer: true }); registry.delete(); });
+    afterEach(() => { plugin.cleanup(app); app.quit({ keepRenderer: true }); registry.delete(); });
     async function step(y: number) {
         app.getResource(UICameraInfo).worldMouseY = y;
         await app.tick(1 / 60); input.clearFrameState();
@@ -76,6 +79,67 @@ describe.skipIf(!HAS_WASM)('scroll motion ownership on real WASM', () => {
         input.noteMouseDown(0); await step(0); await step(-9); await step(-12);
         expect(scroll.getOffset().y).toBe(0);
         expect(cancelHold.mock.calls).toEqual([[4]]);
+    });
+    it.each(['screen', 'tilted'] as const)('scrolls a %s viewport from the retained press in local units', async space => {
+        const screen = space === 'screen';
+        const world = app.world;
+        world.insert(entity, Transform);
+        world.insert(entity, Canvas);
+        world.insert(entity, UINode, { width: px(100), height: px(100) });
+        world.insert(entity, Interactable);
+        if (!screen) {
+            const anchor = world.spawn();
+            world.insert(anchor, Transform, {
+                position: { x: 0, y: 0, z: -6 },
+                rotation: { x: 0.5, y: 0, z: 0, w: Math.sqrt(3) / 2 },
+                scale: { x: .08, y: .08, z: .08 },
+            });
+            world.setParent(entity, anchor);
+        }
+        engine.uiLayout_update(registry, -50, -50, 50, 50, true);
+        world.ensureTransformsComposed();
+        const camera = app.getResource(UICameraInfo);
+        const projection = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1.25,-1, 0,0,-2.25,0]);
+        Object.assign(camera, { valid: !screen, viewProjection: projection });
+        app.insertResource(ScreenOverlay, { ...ScreenOverlay._default, active: screen,
+            projection: new Float32Array([.02,0,0,0, 0,.02,0,0, 0,0,-1,0, 0,0,0,1]),
+            vpW: 100, vpH: 100, surfaceW: 100, surfaceH: 100 });
+        const interaction = new UIInteractionPlugin();
+        interaction.build(app);
+        flushPendingRegistrations(app);
+        const scroll = container();
+        plugin.attachScrollContainer(entity, scroll);
+        const callbacks = inputEventCallbacks(input);
+        const frame = async () => { await app.tick(1 / 60); input.clearFrameState(); };
+        const pixelY = (y: number) => screen ? 50 - y : 50 - 2 * y / (6 - y * .08 * Math.sqrt(3) / 2);
+        try {
+            callbacks.onPointerDown(0, 50, pixelY(-20));
+            callbacks.onPointerMove(50, pixelY(10));
+            await frame();
+            expect(scroll.getOffset().y).toBeCloseTo(30);
+            callbacks.onPointerMove(50, pixelY(20));
+            await frame();
+            expect(scroll.getOffset().y).toBeCloseTo(40);
+
+            if (screen) app.getResource(ScreenOverlay).active = false;
+            else { projection[10] = -3; projection[14] = -4; }
+            await frame();
+            if (screen) app.getResource(ScreenOverlay).active = true;
+            else { projection[10] = -1.25; projection[14] = -2.25; }
+            callbacks.onPointerMove(50, pixelY(30));
+            await frame();
+            expect(scroll.getOffset().y).toBeCloseTo(40);
+
+            callbacks.onPointerUp(0);
+            await frame();
+            callbacks.onPointerDown(0, 50, pixelY(-20));
+            callbacks.onPointerMove(50, pixelY(screen ? -18 : -10));
+            await frame();
+            expect(scroll.getOffset().y).toBeCloseTo(40);
+            callbacks.onPointerMove(50, pixelY(10));
+            await frame();
+            expect(scroll.getOffset().y).toBeCloseTo(70);
+        } finally { interaction.cleanup(app); }
     });
     it('a child control consumes drag without preventing the parent wheel scroll', async () => {
         const scroll = container(); plugin.attachScrollContainer(entity, scroll);

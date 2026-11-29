@@ -6,7 +6,7 @@ import { defineSystem, Schedule } from '../../ecs/system';
 import { Input, unpositionedWheelDelta, wheelFrame, type InputState } from '../../input/input';
 import { pointerProjection } from '../../input/pointerProjection';
 import { primaryPointerCancellationVersion } from '../../input/pointerCancellation';
-import { Transform, type TransformData } from '../../ecs/component';
+import { Transform } from '../../ecs/component';
 import { playModeOnly } from '../../ecs/env';
 import type { Entity, Vec2 } from '../../types';
 
@@ -14,12 +14,14 @@ import { UIEvents, UIEventQueue } from '../core/events';
 import { UICameraInfo, type UICameraData } from '../core/ui-camera-info';
 import { ScreenLayout, type ScreenLayoutData } from '../core/screen-layout';
 import { ScreenOverlay, type ScreenOverlayData } from '../core/screen-overlay';
-import { uiHitAtScreen, uiPointerFor } from '../util/ui-pick';
+import { uiHitAtScreen, uiPointerAtDepth, uiPointerFor, uiPointerRayFor } from '../util/ui-pick';
+import { createLocalTransformReader } from '../util/local-transform';
+import { disposeAll } from '../../util/disposeAll';
 import { PluginName, SystemLabel } from '../../ecs/systemLabels';
 import { ListView, ListViewRegistry } from '../collection/list-view';
 import { UICollections } from '../collection/collection-host';
 import { UIConsumesDrag } from '../input/drag-consumption';
-import { UIControlPointers, type UIControlPointersData } from '../input/control-pointers';
+import { UIControlPointers, type ControlPointer, type UIControlPointersData } from '../input/control-pointers';
 import { ScrollContainer, ScrollContainerRegistry } from '../collection/scroll-container';
 import { createScrollAdoptSystem } from './scroll';
 import { engineApi } from '../../ecs/bridge/engineApi';
@@ -148,9 +150,9 @@ export class UIBehaviorPlugin implements Plugin {
         registerComponent('UISlider', UISlider);
         const virtualControls = createVirtualControlSystem(world, events);
         const sliders = createSliderBehavior(world, events);
-        this.controlCleanup_.set(app, () => {
-            try { virtualControls.dispose(); } finally { sliders.dispose(); }
-        });
+        const scrollTransform = createLocalTransformReader(world);
+        const disposers = [virtualControls.dispose, sliders.dispose, scrollTransform.dispose];
+        this.controlCleanup_.set(app, () => disposeAll(disposers, dispose => dispose(), true));
         app.addSystemToSchedule(Schedule.PreUpdate, virtualControls.system,
             { runAfter: [SystemLabel.UIInteraction], runIf: playModeOnly, activeWhen: [VirtualJoystick, VirtualButton] });
 
@@ -183,7 +185,7 @@ export class UIBehaviorPlugin implements Plugin {
         const offPopupExecution = app.onExecutionChange(held => {
             if (held) { tooltips.reset(); closeAllDropdowns(world); }
         });
-        this.controlCleanup_.set(app, () => { virtualControls.dispose(); offPopupExecution(); tooltips.dispose(); closeAllDropdowns(world); });
+        disposers.push(() => closeAllDropdowns(world), tooltips.dispose, offPopupExecution);
         app.addSystemToSchedule(Schedule.Update, tooltips.system);
 
         registerComponent('UIDropdown', UIDropdown);
@@ -312,7 +314,14 @@ export class UIBehaviorPlugin implements Plugin {
         let dragPointer: number | undefined;
         let capturedContainer: ScrollContainer | null = null;
         let lastCancellationVersion = primaryPointerCancellationVersion(app.getResource(Input));
-        let grabStartWorld: Vec2 = { x: 0, y: 0 };
+        let grabStart: Vec2 = { x: 0, y: 0 };
+        let grabPixel: ControlPointer['pressPosition'];
+        const clearDrag = (): void => {
+            activeEntity = pendingEntity = null;
+            capturedContainer = null;
+            dragPointer = undefined;
+            grabPixel = undefined;
+        };
 
         app.addSystemToSchedule(Schedule.PreUpdate, defineSystem(
             [Res(Input), Res(UICameraInfo), Res(Time), Res(ScreenLayout), Res(ScreenOverlay), Res(UIControlPointers)],
@@ -323,8 +332,7 @@ export class UIBehaviorPlugin implements Plugin {
                 lastCancellationVersion = cancellationVersion;
                 if (cancelled) dynamics.clear();
                 if (!camera.valid && !overlay.active) {
-                    activeEntity = pendingEntity = null;
-                    capturedContainer = null;
+                    clearDrag();
                     dynamics.clear();
                     return;
                 }
@@ -332,82 +340,86 @@ export class UIBehaviorPlugin implements Plugin {
                 if (captured !== null && (cancelled || !scrollAvailable(captured)
                     || scrollContainers.get(captured) !== capturedContainer)) {
                     dynamics.get(captured)?.motion.stop();
-                    activeEntity = pendingEntity = null;
-                    capturedContainer = null;
+                    clearDrag();
                 }
-                // In the domain the grabbed container is laid out in — a scroll
-                // subtracts a pointer from a transform, like a drag does.
-                const pointerFor = (entity: Entity): { x: number; y: number } =>
-                    uiPointerFor(world, entity, camera, overlay);
+                // Sampled pointers use viewport-local coordinates. Hosts that only
+                // publish flat coordinates still use their original world deltas.
+                const pointerFor = (entity: Entity, sample?: ControlPointer['pressPosition']): Vec2 | null => {
+                    if (!sample) return uiPointerFor(world, entity, camera, overlay);
+                    const transform = world.tryGet(entity, Transform);
+                    const ray = uiPointerRayFor(world, entity, camera, overlay, sample);
+                    if (!transform || !ray) return null;
+                    const local = scrollTransform.rayPoint(entity, ray);
+                    if (local !== undefined) return local;
+                    const position = transform.worldPosition;
+                    const point = uiPointerAtDepth(world, entity, camera, overlay, position.z, sample);
+                    return point && {
+                        x: (point.x - position.x) / (transform.worldScale.x || 1),
+                        y: (point.y - position.y) / (transform.worldScale.y || 1),
+                    };
+                };
 
                 // Press over a hovered container (or an interactive child of one)
                 // arms the drag; the nearest container wins so a nested list
                 // scrolls itself, not its ancestor.
                 if (input.isMouseButtonPressed(0) && input.isMouseButtonDown(0)) {
-                    const primary = [...pointers.pointers.values()].find(pointer => pointer.down);
+                    const primary = pointers.primary?.down ? pointers.primary : [...pointers.pointers.values()].find(pointer => pointer.down);
                     const best = primary ? (primary.pressedEntity === null ? null : scrollTargetOf(primary.pressedEntity, true))
                         : hoveredScrollTarget(true);
                     if (best !== null) {
                         const container = scrollContainers.get(best)!;
-                        capturedContainer = container;
-                        dynamicsFor(best, container).stop();
-                        pendingEntity = best;
-                        dragPointer = primary?.id;
-                        grabStartWorld = pointerFor(best);
+                        const press = primary && primary === pointers.primary && world.has(best, Transform)
+                            ? primary.pressPosition ?? primary : undefined;
+                        const origin = pointerFor(best, press);
+                        if (origin) {
+                            capturedContainer = container;
+                            dynamicsFor(best, container).stop();
+                            pendingEntity = best;
+                            dragPointer = primary?.id;
+                            grabStart = origin;
+                            grabPixel = press;
+                        }
                     }
                 }
 
                 // Released before crossing the slop: it was a tap/click, not a drag.
                 if (pendingEntity !== null && !input.isMouseButtonDown(0)) {
-                    pendingEntity = null;
+                    clearDrag();
                 }
 
-                // Cross the slop threshold (screen px, like Draggable) → grab.
-                if (pendingEntity !== null && activeEntity === null) {
-                    const container = scrollContainers.get(pendingEntity);
-                    if (!container) {
-                        pendingEntity = null;
+                const target = activeEntity ?? pendingEntity;
+                if (target !== null) {
+                    const container = scrollContainers.get(target);
+                    const sample = grabPixel && dragPointer !== undefined ? pointers.pointers.get(dragPointer) : undefined;
+                    const pointer = !grabPixel || sample ? pointerFor(target, sample) : null;
+                    if (!container || !pointer) {
+                        dynamics.get(target)?.motion.stop();
+                        clearDrag();
                     } else {
-                        const pointer = pointerFor(pendingEntity);
-                        const dx = pointer.x - grabStartWorld.x;
-                        const dy = pointer.y - grabStartWorld.y;
-                        const screenDist = Math.hypot(dx, dy) * layout.scale;
-                        if (screenDist >= SCROLL_DRAG_THRESHOLD_PX) {
-                            activeEntity = pendingEntity;
-                            pendingEntity = null;
-                            dynamicsFor(activeEntity, container).grab();
-                            // A drag may end on the very same row (especially at a clamped end).
-                            // Retire its click capture as soon as the viewport takes the gesture.
-                            if (dragPointer !== undefined) pointers.cancelHold(dragPointer);
+                        const dx = pointer.x - grabStart.x, dy = pointer.y - grabStart.y;
+                        if (activeEntity === null) {
+                            const screenDist = sample && grabPixel
+                                ? Math.hypot(sample.screenX - grabPixel.screenX, sample.screenY - grabPixel.screenY)
+                                : Math.hypot(dx, dy) * layout.scale;
+                            if (screenDist >= SCROLL_DRAG_THRESHOLD_PX) {
+                                activeEntity = target;
+                                pendingEntity = null;
+                                dynamicsFor(target, container).grab();
+                                // Retire the row's click capture even at a clamped end.
+                                if (dragPointer !== undefined) pointers.cancelHold(dragPointer);
+                            }
                         }
-                    }
-                }
-
-                // Active drag: absolute mapping from the grab point so clamped
-                // overshoot re-tracks the finger. World deltas ÷ viewport scale
-                // = UI px; world y is up, offset y is down — hence the signs.
-                if (activeEntity !== null) {
-                    const container = scrollContainers.get(activeEntity);
-                    if (!container || !world.valid(activeEntity)) {
-                        activeEntity = null;
-                        return;
-                    }
-                    let sx = 1;
-                    let sy = 1;
-                    if (world.has(activeEntity, Transform)) {
-                        const wt = world.get(activeEntity, Transform) as TransformData;
-                        if (wt.worldScale.x !== 0) sx = wt.worldScale.x;
-                        if (wt.worldScale.y !== 0) sy = wt.worldScale.y;
-                    }
-                    const pointer = pointerFor(activeEntity);
-                    const totalDx = pointer.x - grabStartWorld.x;
-                    const totalDy = pointer.y - grabStartWorld.y;
-                    const dyn = dynamicsFor(activeEntity, container);
-                    dyn.dragBy({ x: -totalDx / sx, y: totalDy / sy }, time.delta);
-
-                    if (!input.isMouseButtonDown(0)) {
-                        dyn.release(); // sampled velocity carries into the coast; an over-pulled end springs back
-                        activeEntity = null;
+                        if (activeEntity !== null) {
+                            const scale = grabPixel ? undefined : world.tryGet(target, Transform)?.worldScale;
+                            const dyn = dynamicsFor(target, container);
+                            // Absolute deltas let a pulled end track the pointer
+                            // back. The vertical basis points opposite scrolling.
+                            dyn.dragBy({ x: -dx / (scale?.x || 1), y: dy / (scale?.y || 1) }, time.delta);
+                            if (!input.isMouseButtonDown(0)) {
+                                dyn.release();
+                                clearDrag();
+                            }
+                        }
                     }
                 }
 
