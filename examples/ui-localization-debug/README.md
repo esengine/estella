@@ -144,7 +144,8 @@ only `A` after the second press. Elements → Inside → Text exposes both value
 
 For a repeatable CPU cache comparison, run `node tools/ui-text-cache-benchmark.mjs`,
 open `http://127.0.0.1:5196/__text-cache-benchmark` in the built-in browser and
-press Run comparison. The same 200 bilingual labels run with the real SDK
+press Run comparison. Add `--headless` to run in Chromium and print the JSON
+results directly. The same 200 bilingual labels run with the real SDK
 renderer cache retained or cleared each frame, at 0/1/10/100% update rates.
 The warmed Canvas bitmap atlas uses an in-memory page store and submission sink.
 This isolates CPU geometry/cache work; GPU uploads, WASM copies, Yoga reflow,

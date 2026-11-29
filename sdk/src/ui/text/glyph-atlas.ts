@@ -306,7 +306,10 @@ export class GlyphAtlas {
     private dpr: number;
     private contentScale_ = 1;
     private generation_ = 0;
-    private readonly cache = new Map<string, GlyphEntry>();
+    // A run shares font, style and raster size. Once resolved, plain glyphs
+    // are indexed by codepoint without constructing a string for every hit.
+    private readonly drawable = new Map<string, Map<number | string, GlyphEntry>>();
+    private lastVariant: { fontFamily: string; style: number; pixelSize: number; glyphs: Map<number | string, GlyphEntry> } | undefined;
     private readonly cpuCache = new Map<string, GlyphEntry | null>();
     private readonly missingCounts_ = new Map<string, number>();
     private readonly pages: number[] = [];
@@ -336,7 +339,8 @@ export class GlyphAtlas {
         const pages = this.pages.splice(0);
         this.packers.length = 0;
         this.placements.length = 0;
-        this.cache.clear();
+        this.drawable.clear();
+        this.lastVariant = undefined;
         this.cpuCache.clear();
         this.missingCounts_.clear();
         this.mute_.clear();
@@ -359,8 +363,14 @@ export class GlyphAtlas {
             this.placements.splice(i, 1);
         }
         if (removed.size === 0) return;
-        for (const [key, glyph] of this.cache) {
-            if (glyph && removed.has(glyph.pageId)) this.cache.delete(key);
+        for (const [variant, glyphs] of this.drawable) {
+            for (const [key, glyph] of glyphs) {
+                if (removed.has(glyph.pageId)) glyphs.delete(key);
+            }
+            if (glyphs.size === 0) {
+                this.drawable.delete(variant);
+                if (this.lastVariant?.glyphs === glyphs) this.lastVariant = undefined;
+            }
         }
         const errors: unknown[] = [];
         for (const page of removed) {
@@ -451,7 +461,24 @@ export class GlyphAtlas {
     getGlyph(codepoint: number, fontFamily: string, style = 0, pixelSize = this.renderSize): GlyphEntry | null {
         // A bitmap font is its own atlas: the glyph is already on a page the engine holds.
         if (bitmapFontOf(fontFamily)) return bitmapGlyph(fontFamily, codepoint);
+        if (this.store) {
+            const hit = this.drawableGlyphs(fontFamily, style, pixelSize)?.get(codepoint);
+            if (hit !== undefined) return hit;
+        }
         return this.glyph_({ codepoint, fontFamily, style, pixelSize }, 0);
+    }
+
+    private drawableGlyphs(fontFamily: string, style: number, pixelSize: number, create = false) {
+        const last = this.lastVariant;
+        if (last?.fontFamily === fontFamily && last.style === style && last.pixelSize === pixelSize) return last.glyphs;
+        const key = `${fontFamily}|${style}|${pixelSize}`;
+        let glyphs = this.drawable.get(key);
+        if (!glyphs && create) {
+            glyphs = new Map();
+            this.drawable.set(key, glyphs);
+        }
+        if (glyphs) this.lastVariant = { fontFamily, style, pixelSize, glyphs };
+        return glyphs;
     }
 
     /**
@@ -480,9 +507,12 @@ export class GlyphAtlas {
 
     private glyph_(id: GlyphIdentity, outline: number, shadow?: GlyphShadow): GlyphEntry | null {
         const { codepoint, fontFamily, style, pixelSize } = id;
+        const drawableKey = shadow ? `${codepoint}s${shadow.key}` : outline > 0 ? `${codepoint}o${outline}` : codepoint;
+        if (typeof drawableKey === 'string') {
+            const hit = this.drawableGlyphs(fontFamily, style, pixelSize)?.get(drawableKey);
+            if (hit !== undefined) return hit;
+        }
         const k = this.key(codepoint, fontFamily, style, pixelSize, outline, shadow);
-        const hit = this.cache.get(k);
-        if (hit !== undefined) return hit;
         const cpuHit = this.cpuCache.get(k);
         if (cpuHit !== undefined) {
             this.cpuCache.delete(k);
@@ -556,7 +586,7 @@ export class GlyphAtlas {
             bearingY: raster.bearingY,
             ...(shadow ? { scale: Math.max(1, Math.round(shadow.downsample)) } : {}),
         };
-        this.cache.set(k, entry);
+        this.drawableGlyphs(fontFamily, style, pixelSize, true)!.set(drawableKey, entry);
         if (outline === 0 && !shadow) this.identity_.set(entry, id);
         return entry;
     }

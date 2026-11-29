@@ -34,7 +34,7 @@ function harness() {
   const atlas = new GlyphAtlas(new CanvasGlyphRasterizer(null, { sdf: false, renderSize: 24 }),
     { createPage: () => ++page, uploadSubRegion: () => {} }, { sdf: false, pageSize: 1024 });
   const renderer = Object.assign(Object.create(SdfTextRenderer.prototype), {
-    atlas, sdf: false, module: null, cache_: new Map(),
+    atlas, sdf: false, module: null, cache_: new Map(), drawn_: new Set(),
   }) as SdfTextRenderer;
   const params = Array.from({ length: labels }, (_, i): DrawTextParams => ({
     text: `设置 Settings ${i} 音量 Volume 0123456789`, fontFamily: 'Arial', fontSizePx: 24,
@@ -45,7 +45,9 @@ function harness() {
 
 run.onclick = async () => {
   run.disabled = true;
+  status.dataset.state = 'running';
   document.getElementById('rows')!.replaceChildren();
+  document.getElementById('raw')!.textContent = '';
   const results: unknown[] = [];
   const cached = harness(), rebuilt = harness();
   let submissions = 0, vertices = 0;
@@ -76,16 +78,19 @@ run.onclick = async () => {
       // Exact geometry comparison outside timing, including every vertex/index.
       const capture = (h: ReturnType<typeof harness>, clear: boolean) => {
         const batches: unknown[] = [];
-        setNativeTextSubmit((v, count, indices, _texture, _transform, entity) => batches.push({ entity, count,
+        setNativeTextSubmit((v, count, indices, texture, _transform, entity, _layer, _depth, mode) => batches.push({ entity, count, texture, mode,
           vertices: Array.from(v), indices: Array.from(indices) }));
         draw(h, changed, 1, clear);
         return JSON.stringify(batches);
       };
-      const equal = capture(cached, false) === capture(rebuilt, true);
+      const geometry = capture(cached, false);
+      const equal = geometry === capture(rebuilt, true);
       setNativeTextSubmit((_v, count) => { submissions++; vertices += count; });
       if (!equal) throw Error('Cached and rebuilt geometry differ');
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(geometry));
+      const geometrySha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
       const c = percentile(samples.cached, .5), b = percentile(samples.rebuilt, .5);
-      results.push({ rate, samples, cachedMedian: c, rebuiltMedian: b, geometryEqual: equal });
+      results.push({ rate, samples, cachedMedian: c, rebuiltMedian: b, geometryEqual: equal, geometrySha256 });
       const row = document.createElement('tr');
       row.innerHTML = `<td>${rate * 100}% (${changed}/${labels})</td><td>${b.toFixed(3)} / ${percentile(samples.rebuilt, .95).toFixed(3)}</td><td>${c.toFixed(3)} / ${percentile(samples.cached, .95).toFixed(3)}</td><td>${(b / c).toFixed(2)}×</td><td>通过</td>`;
       document.getElementById('rows')!.append(row);
@@ -95,6 +100,10 @@ run.onclick = async () => {
       date: new Date().toISOString(), submissions, vertices, results, statistic: 'median and nearest-rank P95 of 10 batch-average frame times',
       scope: 'CPU geometry/cache only; warm Canvas bitmap atlas; no GPU/WASM/Yoga; not historical before/after or device acceptance' }, null, 2);
     status.textContent = '完成：4 项几何对照一致。性能数字仅适用于本次环境，无自动速度门槛。';
-  } catch (error) { status.textContent = `失败：${String(error)}`; }
+    status.dataset.state = 'passed';
+  } catch (error) {
+    status.textContent = `失败：${String(error)}`;
+    status.dataset.state = 'failed';
+  }
   finally { setNativeTextSubmit(null); run.disabled = false; }
 };

@@ -238,6 +238,25 @@ describe('REARCH_GUI P1.1c: GlyphAtlas', () => {
         expect(r.rasterize).toHaveBeenCalledTimes(3);
     });
 
+    it('keeps hot glyph lookups scoped to the exact variant and its live page', () => {
+        const r = makeRasterizer();
+        const atlas = new GlyphAtlas(r, makeStore(), { pageSize: 16 });
+        const original = atlas.getGlyph(65, 'Arial', 0, 24)!;
+        const resized = atlas.getGlyph(65, 'Arial', 0, 48)!;
+        const restyled = atlas.getGlyph(65, 'Arial', 1, 24)!;
+        const otherFont = atlas.getGlyph(65, 'Times', 0, 24)!;
+        expect(new Set([original.pageId, resized.pageId, restyled.pageId, otherFont.pageId]).size).toBe(4);
+        expect(atlas.getGlyph(65, 'Arial', 0, 24)).toBe(original);
+        expect(r.rasterize).toHaveBeenCalledTimes(4);
+
+        atlas.retainPages(new Set([resized.pageId]));
+        expect(atlas.getGlyph(65, 'Arial', 0, 24)!.pageId).not.toBe(original.pageId);
+        expect(atlas.getGlyph(65, 'Arial', 0, 48)).toBe(resized);
+        expect(r.rasterize).toHaveBeenCalledTimes(5);
+        atlas.dispose();
+        expect(atlas.getGlyph(65, 'Arial', 0, 48)!.pageId).not.toBe(resized.pageId);
+    });
+
     it('whitespace gets an advance-only entry with no upload', () => {
         const r = makeRasterizer();
         const s = makeStore();
@@ -389,9 +408,9 @@ describe('page-free glyph cache lifetime', () => {
             const calls = rasterizer.rasterize.mock.calls.length;
             atlas.getGlyph(cp, 'Arial', 0, 1);
             expect(rasterizer.rasterize.mock.calls.length).toBe(calls + 1);
-            const glyphCaches = atlas as unknown as { cache: Map<string, unknown>; cpuCache: Map<string, unknown> };
-            const entries = glyphCaches.cache.size + glyphCaches.cpuCache.size;
-            expect(entries).toBeLessThanOrEqual(4097);
+            const glyphCaches = atlas as unknown as { drawable: Map<string, Map<number | string, unknown>>; cpuCache: Map<string, unknown> };
+            expect(glyphCaches.cpuCache.size).toBeLessThanOrEqual(4096);
+            expect([...glyphCaches.drawable.values()].map(glyphs => glyphs.size)).toEqual(drawable ? [1] : []);
             expect(atlas.getGlyph(cp, 'Arial', 0, 2)).toBe(hot);
             if (drawable) {
                 expect(atlas.getGlyph(66, 'Arial')).toBe(drawable);
