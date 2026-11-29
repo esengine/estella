@@ -349,11 +349,13 @@ describe('exportGame (playable)', () => {
     ]);
   }, 60_000);
 
-  it('discovers a project-root entry once and matches exclusions with dot segments', async () => {
+  it('discovers authored scenes in a project-root layout and ignores build output and internal files', async () => {
     const project = path.join(root, 'root-layout');
-    mkdirSync(path.join(project, 'campaign'), { recursive: true });
-    for (const file of ['intro.esscene', 'campaign/next.ESSCENE', 'campaign/dev.esscene']) {
-      writeFileSync(path.join(project, file), '{}');
+    for (const file of ['intro.esscene', 'campaign/next.ESSCENE', 'campaign/dev.esscene',
+      'dist-web/generated.esscene', '.esengine/cache/old.esscene', 'node_modules/example.esscene', '.draft.esscene']) {
+      const abs = path.join(project, file);
+      mkdirSync(path.dirname(abs), { recursive: true });
+      writeFileSync(abs, '{}');
     }
     expect(await discoverProjectScenes(project, 'campaign\\..\\intro.esscene', 'campaign/..', ['campaign/unused/../dev.esscene'])).toEqual([
       { name: 'intro', path: 'intro.esscene' },

@@ -31,6 +31,7 @@ import type { DebugChannelConfig, PackagedGameConfig } from 'esengine';
 import { packagedDebugChannel } from './debugChannel';
 import { packagedHotUpdate } from './hotUpdateConfig';
 import { isScenePath, normalizeScenePath, projectSceneEntries, type ProjectSceneEntry } from '../project/sceneNames';
+import { isContentDir, isContentFile } from '../assets/contentPolicy';
 import {
   DEFAULT_RUNTIME_CONFIG, packagedRuntimeFields, withAudioLoadTypes, type RuntimeProjectConfig,
 } from '../project/runtimeConfig';
@@ -133,7 +134,7 @@ export type ExportScene = ProjectSceneEntry;
 
 /**
  * The boot scene is always first and is included even if excluded. Other scenes
- * under `scenesDir` ship unless listed in `excludeScenes`.
+ * under `scenesDir` follow the project content policy and `excludeScenes`.
  * Resolve names before exclusions so toggling a scene's shipping status keeps other names stable.
  */
 export async function discoverProjectScenes(
@@ -152,8 +153,9 @@ export async function discoverProjectScenes(
     const walk = async (sub: string): Promise<void> => {
       for (const entry of await readdir(path.join(absDir, sub), { withFileTypes: true })) {
         const rel = sub ? `${sub}/${entry.name}` : entry.name;
-        if (entry.isDirectory()) await walk(rel);
-        else if (isScenePath(entry.name)) {
+        if (entry.isDirectory()) {
+          if (isContentDir(entry.name)) await walk(rel);
+        } else if (isContentFile(entry.name) && isScenePath(entry.name)) {
           paths.push(dir ? `${dir}/${rel}` : rel);
         }
       }
