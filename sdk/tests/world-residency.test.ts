@@ -227,6 +227,87 @@ const manifest = (...cells: WorldCell[]): WorldManifest =>
     ({ version: 1, scene: 'main', cellSize: 100, persistentRefs: [], cells });
 
 describe('WorldStreamer', () => {
+    it.each(['wait', 'publish', 'budget'] as const)('keeps returning demand urgent through cell teardown under %s', async policy => {
+        const { host, loaded, calls } = recordingHost();
+        const tile = cell(0, 0);
+        const departure = reservePromise<void>();
+        let priority = false;
+        const preparationPriority: boolean[] = [];
+        const prepare = host.prepare.bind(host);
+        host.prepare = name => {
+            preparationPriority.push(priority);
+            return prepare(name);
+        };
+        host.unload = async name => { await departure.promise; loaded.delete(name); };
+        host.urge = (_name, urgent) => { priority = urgent; };
+        const streamer = new WorldStreamer(host);
+        host.rush = vi.fn(() => { if (streamer.residencyOf(tile.name) === 'unloading') departure.resolve(); });
+        streamer.setPolicy({ slowStreaming: policy });
+        await streamer.loadManifest(manifest(tile));
+        const nearby = [source(50, 50, 10, 20)];
+        streamer.update(nearby);
+        await vi.waitFor(() => expect(streamer.residencyOf(tile.name)).toBe('resident'));
+        vi.mocked(host.rush).mockClear();
+        try {
+            streamer.update([]);
+            expect(streamer.residencyOf(tile.name)).toBe('unloading');
+            streamer.update(nearby);
+            expect(streamer.status().holding).toBe(policy === 'wait');
+            expect(host.rush).toHaveBeenCalledTimes(policy === 'budget' ? 0 : 1);
+            if (policy === 'budget') departure.resolve();
+            await vi.waitFor(() => expect(streamer.residencyOf(tile.name)).toBe('resident'));
+            expect(preparationPriority.at(-1)).toBe(true);
+            expect(calls.filter(call => call === `load:${tile.name}`)).toHaveLength(2);
+            expect(streamer.status().holding).toBe(false);
+        } finally {
+            departure.resolve();
+            await streamer.clear();
+        }
+    });
+
+    it.skipIf(!HAS_WASM)('finishes retiring the old scene before republishing a cell the source returns to', async () => {
+        const engine = await loadWasmModule();
+        const app = App.new(), registry = new engine.Registry();
+        app.connectCpp(registry, engine);
+        app.addPlugin(sceneManagerPlugin);
+        const streamer = app.getResource(WorldStreaming);
+        const tile = cell(0, 0);
+        const started = reservePromise<void>(), release = reservePromise<void>();
+        let retiring = false;
+        let publications = 0;
+        const nearby = [source(50, 50, 10, 20)];
+        try {
+            await streamer.loadManifest(manifest(tile), entry => ({
+                name: entry.name,
+                setup(ctx) { publications++; ctx.spawn(); },
+                async retire(entities, retirement) {
+                    retirement?.hideRoots();
+                    retiring = true;
+                    started.resolve();
+                    await release.promise;
+                    for (const entity of entities) retirement?.despawn(entity);
+                    retiring = false;
+                },
+                rush() { if (retiring) release.resolve(); },
+            }));
+            streamer.update(nearby);
+            await vi.waitFor(() => expect(streamer.residencyOf(tile.name)).toBe('resident'));
+            expect(registry.entityCount()).toBe(1);
+            streamer.update([]);
+            await started.promise;
+            streamer.update(nearby);
+            await vi.waitFor(() => expect(streamer.residencyOf(tile.name)).toBe('resident'));
+            expect(publications).toBe(2);
+            expect(registry.entityCount()).toBe(1);
+            expect(streamer.status().holding).toBe(false);
+        } finally {
+            release.resolve();
+            await streamer.clear();
+            app.quit({ keepRenderer: true });
+            registry.delete();
+        }
+    });
+
     it.skipIf(!HAS_WASM).each(['resident', 'publishing'] as const)('rebuilds a %s manifest cell in a replacement registry while the source stays in the keep band', async initial => {
         const engine = await loadWasmModule();
         const app = App.new(), first = new engine.Registry(), replacement = new engine.Registry();

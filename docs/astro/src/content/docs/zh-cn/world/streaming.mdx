@@ -117,6 +117,9 @@ world.insert(player, WorldStreamingSource, {
 | `'publish'` | 紧急格子立即完成，从不挂起游戏。 | 仍在取回的格子在到达前缺失。 |
 | `'budget'` | 任何工作都不超出预算；紧急格子只额外获得 `priorityExtraMs`。 | 帧率最平稳；流送跟不上时会露出空洞。 |
 
+如果流送源返回时格子仍在卸载，并且重新变为紧急，`wait` 和 `publish` 会立即完成旧卸载，再开始加载。
+`budget` 会按帧预算完成卸载，并为下一次准备保留优先级。
+
 挂起是流送器自己持有的暂停。游戏请求的暂停（如菜单）照常停止流送，挂起也不会结束游戏的暂停。准备或发布失败的格子不会挂起游戏。
 
 `maxLoadingCells` 限制同时准备的格子数；超出时先准备最近的格子。值越大，快速移动的视野远端越早到达，轮次之间可分配的工作也越多。
@@ -266,7 +269,7 @@ report.loadCount;            // 启动以来带进来过多少个地方
 
 报告给出计数而不是画面，因为未绘制的格子与不存在的格子从相机看是一样的。除格子列表（`desiredCells`、`prefetchCells`、
 `residentCells`、`preparedCells`、`loadingCells`、`unloadingCells`、`proxyCells`）外，它还报告策略的活动：`urgentCells`、
-`queuedCells`、`holding`、`holdCount`、`holdMs` 和 `rushCount`（在预算之外完成的发布次数）。
+`queuedCells`、`holding`、`holdCount`、`holdMs` 和 `rushCount`（请求立即完成发布或卸载的次数）。
 
 ## 在编辑器中
 

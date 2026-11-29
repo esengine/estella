@@ -156,7 +156,7 @@ export interface WorldStreamerStatus {
     /** How often the game was held, and how long it was held in all, milliseconds. */
     holdCount: number;
     holdMs: number;
-    /** Publications finished outside the budget because their cell was urgent. */
+    /** Requests to finish an urgent cell's publication or pending unload outside the budget. */
     rushCount: number;
     policy: StreamingPolicy;
 }
@@ -587,8 +587,8 @@ export class WorldStreamer {
 
     /**
      * Which cells a source is upon while they are not in: within `slowStreamingRatio` of the source's load radius
-     * (distance to the cell over load radius). An urgent cell's work may take the budget's priority extra; under `wait` and `publish`
-     * its publication is finished at once.
+     * (distance to the cell over load radius). Its work may take the budget's priority extra. Under `wait` and `publish`,
+     * finish any publication or departure that is keeping the cell from being resident.
      */
     private judgeUrgency_(sources: readonly ResidencySource[], candidates: readonly CellState[], order: readonly string[]): void {
         const ratio = this.policy_.slowStreamingRatio;
@@ -605,7 +605,7 @@ export class WorldStreamer {
                 this.host_.urge?.(name, urgent);
                 if (this.order_ !== order) return;
             }
-            if (urgent && state.residency === 'publishing' && this.policy_.slowStreaming !== 'budget') {
+            if (urgent && (state.residency === 'publishing' || state.residency === 'unloading') && this.policy_.slowStreaming !== 'budget') {
                 this.rush_(name);
                 if (this.order_ !== order) return;
             }
@@ -1147,6 +1147,9 @@ export class WorldStreamer {
                 this.residencyEpoch_++;
                 // A rush said while it left (the world cleared) is not carried to its next arrival.
                 this.host_.urge?.(name, false);
+                if (this.cells_.get(name) !== state) return;
+                // A returning source can already have made the next arrival urgent.
+                if (!this.clearing_ && state.desired && state.urgent) this.host_.urge?.(name, true);
                 this.step_(name);
             },
             (err) => {

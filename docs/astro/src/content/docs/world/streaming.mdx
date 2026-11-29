@@ -133,6 +133,9 @@ frames.
 | `'publish'` | An urgent cell is finished at once; the game is never held. | A cell still being fetched is missing until it arrives. |
 | `'budget'` | Nothing runs outside the budget; an urgent cell only receives `priorityExtraMs`. | The steadiest frame rate; a hole when streaming cannot keep up. |
 
+If a returning source makes a cell urgent during unload, `wait` and `publish` finish the pending unload so the cell can
+start loading again. In `budget` mode the unload keeps its frame budget and the next preparation keeps its priority.
+
 A hold is a pause owned by the streamer. A pause requested by the game (a menu) stops streaming as before, and a hold
 never ends that pause. A cell that failed to prepare or publish does not hold the game.
 
@@ -314,7 +317,7 @@ report.loadCount;            // places brought in since boot
 The report gives counts rather than an image, because a cell that is not drawn and a cell that does not exist look the
 same from a camera. Besides the cell lists (`desiredCells`, `prefetchCells`, `residentCells`, `preparedCells`,
 `loadingCells`, `unloadingCells`, `proxyCells`), it reports the policy's activity: `urgentCells`, `queuedCells`,
-`holding`, `holdCount`, `holdMs` and `rushCount` (publications finished outside the budget).
+`holding`, `holdCount`, `holdMs` and `rushCount` (requests to finish publication or a pending unload outside the budget).
 
 ## In the editor
 
