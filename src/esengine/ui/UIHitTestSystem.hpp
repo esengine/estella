@@ -108,7 +108,7 @@ inline bool rayHitsOBB(const PickRay& ray,
                        const glm::vec3& scale,
                        const glm::vec3& localMin, const glm::vec3& localMax,
                        f64& outT) {
-    if (!(ray.maxDistance >= 0.0f) || ray.dir == glm::vec3(0.0f)) return false;
+    if (!(ray.maxDistance >= 0.0f) || ray.dir == glm::vec3(0.0f) || !std::isfinite(rotation.w)) return false;
     const glm::dvec3 worldDir(ray.dir);
     glm::dvec3 origin = glm::dvec3(ray.origin) - glm::dvec3(centre);
     glm::dvec3 dir = worldDir;
@@ -125,22 +125,22 @@ inline bool rayHitsOBB(const PickRay& ray,
 
     const glm::dvec3 a = glm::dvec3(localMin) * glm::dvec3(scale);
     const glm::dvec3 b = glm::dvec3(localMax) * glm::dvec3(scale);
-    const glm::dvec3 lo = glm::min(a, b);
-    const glm::dvec3 hi = glm::max(a, b);
 
     f64 enter = 0.0;
     f64 exit = static_cast<f64>(ray.maxDistance);
     for (int axis = 0; axis < 3; ++axis) {
         if (!std::isfinite(dir[axis]) || !std::isfinite(origin[axis])
-            || !std::isfinite(lo[axis]) || !std::isfinite(hi[axis])) return false;
+            || !std::isfinite(a[axis]) || !std::isfinite(b[axis])) return false;
+        const f64 lo = std::min(a[axis], b[axis]);
+        const f64 hi = std::max(a[axis], b[axis]);
         const f64 speed = std::abs(dir[axis]);
         if (speed == 0.0 || (speed <= parallelTolerance && speed <= rotationComponentRoundoff(worldDir, inverse, axis))) {
             // Parallel to this pair of slabs: it can only ever be inside them.
-            if (origin[axis] < lo[axis] || origin[axis] > hi[axis]) return false;
+            if (origin[axis] < lo || origin[axis] > hi) return false;
             continue;
         }
-        f64 t0 = (lo[axis] - origin[axis]) / dir[axis];
-        f64 t1 = (hi[axis] - origin[axis]) / dir[axis];
+        f64 t0 = (lo - origin[axis]) / dir[axis];
+        f64 t1 = (hi - origin[axis]) / dir[axis];
         if (t0 > t1) std::swap(t0, t1);
         enter = std::max(enter, t0);
         exit = std::min(exit, t1);

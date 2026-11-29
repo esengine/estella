@@ -673,6 +673,17 @@ const FLAT = { cx: 0, cy: 0, cz: 0, hw: 50, hh: 20, hd: 0, rot: IDENTITY };
 const DOWN_Z = { x: 0, y: 0, z: -1 };
 
 describe('a ray against an entity box', () => {
+    it('rejects an invalid box even on an axis parallel to the ray', () => {
+        const origin = { x: 0, y: 0, z: 100 };
+        for (const bad of [
+            { cx: NaN }, { cy: Infinity }, { hw: NaN }, { hh: Infinity }, { hd: -1 },
+            { rot: { ...IDENTITY, w: NaN } },
+        ]) {
+            expect(entityBoxRayHit({ ...FLAT, ...bad }, origin, DOWN_Z)).toBeNull();
+        }
+        expect(entityBoxRayHit({ ...FLAT, hw: 0 }, origin, DOWN_Z)).toBe(100);
+    });
+
     it('rejects empty and non-finite rays and never reports an infinite hit distance', () => {
         const at = { x: 0, y: 0, z: 0 };
         expect(entityBoxRayHit(FLAT, at, at)).toBeNull();

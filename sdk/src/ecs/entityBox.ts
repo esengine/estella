@@ -577,7 +577,7 @@ function rayBoxDistance(b: EntityBox, origin: Vec3, dir: Vec3, maxDistance: numb
         // cannot map the drawn parallelogram back to its local rectangle.
         const normal = v3.cross(x, y);
         const normalSquared = v3.dot(normal, normal);
-        if (!(normalSquared > 0)) return null;
+        if (!(normalSquared > 0) || !Number.isFinite(normalSquared)) return null;
         const dualX = v3.cross(y, normal), dualY = v3.cross(normal, x);
         const normalLength = Math.sqrt(normalSquared);
         const axisX = v3.scale(dualX, 1 / normalSquared);
@@ -605,18 +605,22 @@ function rayBoxDistance(b: EntityBox, origin: Vec3, dir: Vec3, maxDistance: numb
     let exit = maxDistance;
     for (let i = 0; i < 3; i++) {
         const direction = along[i]!;
+        const position = at[i]!;
+        const extent = half[i]!;
+        if (!Number.isFinite(direction) || !Number.isFinite(position)
+            || !Number.isFinite(extent) || extent < 0) return null;
         const speed = Math.abs(direction);
         const axis = reciprocalAxes?.[i];
         // A nearly parallel direction can still cross this slab. Check whether
         // the projection could actually have rounded this component off.
         if (speed === 0 || (speed <= parallelEpsilon && speed <= coordinateRoundoff(dir, i, axis, rotation))) {
-            const excess = Math.abs(at[i]!) - half[i]!;
+            const excess = Math.abs(position) - extent;
             if (excess <= 0) continue;
             if (excess > coordinateRoundoff(relativeOrigin, i, axis, rotation)) return null;
             continue;
         }
-        const t1 = (-half[i]! - at[i]!) / direction;
-        const t2 = (half[i]! - at[i]!) / direction;
+        const t1 = (-extent - position) / direction;
+        const t2 = (extent - position) / direction;
         enter = Math.max(enter, Math.min(t1, t2));
         exit = Math.min(exit, Math.max(t1, t2));
         if (exit < enter) return null;

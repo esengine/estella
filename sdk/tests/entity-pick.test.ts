@@ -345,6 +345,16 @@ describe('picking entities by ray', () => {
         expect(entities).not.toHaveBeenCalled();
     });
 
+    it('picks the visible mesh behind a nearer mesh with unusable bounds', () => {
+        const bounds = { minX: -1, minY: -1, minZ: -1, maxX: 1, maxY: 1, maxZ: 1 };
+        const world = fakeWorld({
+            1: { Transform: T(NaN, 0, 5), MeshRenderer: { opaque: true } },
+            2: { Transform: T(0, 0), MeshRenderer: { opaque: true } },
+        }, { 1: bounds, 2: bounds });
+        expect(pickEntityByRay(world, down(0, 0))).toBe(ent(2));
+        expect(pickEntitiesByRay(world, down(0, 0))).toEqual([ent(2)]);
+    });
+
     it('keeps shallow world-axis hits within the ray depth range', () => {
         const world = fakeWorld({
             1: { Transform: T(0, 0), Sprite: { ...sprite(0), size: { x: 2, y: 2 } } },

@@ -59,6 +59,18 @@ TEST_CASE("empty and non-finite rays do not hit mesh bounds") {
     CHECK_FALSE(rayHitsOBB(ray, centre, identity, scale, lo, hi, distance));
 }
 
+TEST_CASE("invalid mesh bounds do not become hittable after sorting their endpoints") {
+    const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+    const glm::vec3 centre(0.0f), scale(1.0f), lo(-1.0f), hi(1.0f);
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    const PickRay ray{{-1.0f, 0.0f, 10.0f}, {0.0f, 0.0f, -1.0f}, 10.0f};
+    f64 distance = 0;
+    CHECK_FALSE(rayHitsOBB(ray, centre, identity, scale, lo, {nan, hi.y, hi.z}, distance));
+    CHECK_FALSE(rayHitsOBB(ray, centre, {nan, 0.0f, 0.0f, 0.0f}, scale, lo, hi, distance));
+    CHECK(rayHitsOBB(ray, centre, identity, scale, lo, hi, distance));
+    CHECK(distance == 9.0);
+}
+
 TEST_CASE("a narrow direction crosses the side of a rotated mesh before the far endpoint") {
     const f32 depth = 0x1p50f;
     const f32 slope = 0x1p-50f;
