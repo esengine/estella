@@ -52,7 +52,7 @@ import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
 import { parseTerrainTiles, terrainTileImageRefs, terrainTileSizeError } from '../../../sdk/src/terrain/tileDocument';
 import { requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../../../sdk/src/scene/sceneFormat';
 import type { SceneData } from '../../../sdk/src/scene/scene';
-import { sceneUsesPhysics, sceneUses3DPhysics } from 'esengine';
+import { sceneUsesPhysics, sceneUses3DPhysics, type AuthoredPhysicsDocument } from '../../../sdk/src/runtime/scenePhysicsUsage';
 import { collectSubsystems, isSubsystemDocument, recordSubsystemUsage, type Subsystem } from '../project/targetSupport';
 import { addressableKeys } from './addressableRecord';
 import { visitAnimatorClips } from './animatorRefs';
@@ -867,8 +867,9 @@ export async function cookAssets(
   const sceneSubsystems = opts.analyzeContent ? new Map<string, Set<Subsystem>>() : undefined;
   const physicsUsage = { physics2d: false, physics3d: false };
   const recordPhysics = (file: string, doc: unknown): void => {
-    if (!/\.(?:esscene|esprefab)$/i.test(file) || !Array.isArray((doc as SceneData | null)?.entities)) return;
-    const scene = doc as SceneData;
+    const scene = doc as AuthoredPhysicsDocument | null | undefined;
+    if (!/\.(?:esscene|esprefab)$/i.test(file) || !scene) return;
+    if (!Array.isArray(scene.entities) && !Array.isArray(scene.overrides)) return;
     physicsUsage.physics2d ||= sceneUsesPhysics(scene);
     physicsUsage.physics3d ||= sceneUses3DPhysics(scene);
   };

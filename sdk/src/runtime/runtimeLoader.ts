@@ -6,7 +6,7 @@
  */
 
 import { SceneOwner } from '../ecs/component';
-import { tilemapLayerTilesetRefs } from '../tilemap/layerTilesetRefs';
+import { uses2DPhysics, uses3DPhysics } from './scenePhysicsUsage';
 import { SceneEntityBatch } from '../scene/sceneHierarchy';
 import { SceneAssetProgress } from '../scene/sceneAssetProgress';
 import { requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../scene/sceneFormat';
@@ -14,7 +14,6 @@ import { bakesOf } from './bakes';
 import { migrateOwnedSceneData, spawnAndLoadEntities, spawnAndLoadEntitiesJob, revealStagedEntities,
          updateCameraAspectRatio, sceneHasPrefabEntries, expandScenePrefabAssets, type SceneData, type SceneComponentData, type StagedSpawn,
          type PrefabAssetResolver, type SceneLoadProgressCallback, publishSceneTextureMetadata } from '../scene/scene';
-import { RENAMED_COMPONENT_TYPES } from '../scene/legacyComponents';
 import { registerDeferredInstances } from '../scene/deferredInstances';
 import { runSceneLoad, scenePhaseRunner, SceneLoadAttempt } from '../scene/sceneLoadAttempt';
 import { prepareSpawnOwnership, prepareSceneAuxiliaryAssets, type PreparedSpawnOwnership } from '../prefab/preparedAssetOwnership';
@@ -216,19 +215,7 @@ export interface LoadRuntimeSceneOptions {
     sceneName?: string;
 }
 
-/** Component types whose presence means a scene needs the physics subsystem. */
-const PHYSICS_COMPONENT_TYPES = new Set([
-    'RigidBody2D', 'BoxCollider2D', 'CircleCollider2D', 'CapsuleCollider2D',
-    'SegmentCollider2D', 'PolygonCollider2D', 'ChainCollider2D',
-]);
-
-/** The same question for the 3D world, which is a different module entirely. */
-const PHYSICS3D_COMPONENT_TYPES = new Set([
-    'RigidBody3D', 'BoxCollider3D', 'SphereCollider3D', 'CapsuleCollider3D',
-    'MeshCollider3D', 'ConvexCollider3D', 'CharacterController3D',
-    'CompoundCollider3D', 'Ragdoll',
-    'PointJoint3D', 'HingeJoint3D', 'SliderJoint3D', 'DistanceJoint3D', 'FixedJoint3D', 'SwingTwistJoint3D', 'SixDOFJoint3D',
-]);
+export { sceneUsesPhysics, sceneUses3DPhysics } from './scenePhysicsUsage';
 
 function hasSceneComponent(
     sceneData: SceneData, usesComponent: (component: SceneComponentData) => boolean, scope: 'authored' | 'spawned' = 'authored',
@@ -240,15 +227,6 @@ function hasSceneComponent(
         }
     }
     return false;
-}
-
-function uses3DPhysics(comp: SceneComponentData): boolean {
-    return PHYSICS3D_COMPONENT_TYPES.has(comp.type);
-}
-
-/** True if any entity carries a 3D physics component. */
-export function sceneUses3DPhysics(sceneData: SceneData): boolean {
-    return hasSceneComponent(sceneData, uses3DPhysics);
 }
 
 function usesI18n(comp: SceneComponentData): boolean {
@@ -303,24 +281,6 @@ async function prepareScenePhysics<T>(
     if (support.installed(app)) return;
     if (module) installs.push(() => { if (!support.installed(app)) install(module); });
     else log.warn(id, `scene requires ${id} but this realm could not supply its physics module`);
-}
-
-function uses2DPhysics(comp: SceneComponentData): boolean {
-    if (PHYSICS_COMPONENT_TYPES.has(RENAMED_COMPONENT_TYPES.get(comp.type) ?? comp.type)) return true;
-    if (comp.type !== 'TilemapLayer') return false;
-    const data = comp.data as Record<string, unknown> | undefined;
-    const ids = data?.collidableTileIds;
-    return (Array.isArray(ids) && ids.length > 0)
-        || tilemapLayerTilesetRefs(data).length > 0;
-}
-
-/** True if any entity carries a physics component, or a TilemapLayer that may spawn
- *  colliders at runtime — either baked collidable tile ids (legacy scenes) or a
- *  `.estileset` reference, whose collision shapes derive live at load and are
- *  invisible to a component scan. A visual-only tileset costs one unused physics
- *  module load; missing real tile colliders would break the scene. */
-export function sceneUsesPhysics(sceneData: SceneData): boolean {
-    return hasSceneComponent(sceneData, uses2DPhysics);
 }
 
 /**

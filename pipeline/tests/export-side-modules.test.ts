@@ -270,6 +270,26 @@ describe('web package side modules', () => {
     } finally { rmSync(f.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
   }, 60_000);
 
+  it('ships solvers for components introduced by a prefab instance and its added children', async () => {
+    const f = setup({ version: 4, name: 'Main', entities: [{
+      id: 1, parent: null, prefab: `@uuid:${PFB}`, removed: [],
+      overrides: [{ prefabEntityId: 'root', type: 'component_added', componentData: { type: 'RigidBody2D', data: {} } }],
+      added: [{ prefabEntityId: 'child', name: 'Collider', parentId: 'root', visible: true,
+        components: [{ type: 'BoxCollider3D', data: {} }] }],
+    }] }, root => {
+      const prefab = 'scenes/prop.esprefab';
+      writeFileSync(path.join(root, prefab), JSON.stringify({ version: '2', name: 'Prop', rootEntityId: 'root', entities: [
+        { prefabEntityId: 'root', name: 'Prop', parent: null, children: [], visible: true, components: [{ type: 'Transform', data: {} }] },
+      ] }));
+      writeFileSync(path.join(root, `${prefab}.meta`), meta(PFB, 'prefab'));
+    });
+    try {
+      const res = await run(f);
+      expect(res.errors).toEqual([]);
+      expect(shipped(f.out)).toEqual(['physics', 'physics3d']);
+    } finally { rmSync(f.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+  });
+
   it('fails the export when the content needs a module the wasm dir has not built', async () => {
     const f = setup({ version: '1.0', name: 'Main', entities: entities({ type: 'RigidBody3D', data: {} }) });
     rmSync(path.join(f.root, '_wasm', 'physics3d.js'));
