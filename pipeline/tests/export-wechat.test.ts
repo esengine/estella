@@ -687,7 +687,7 @@ describe('exportGame (wechat)', () => {
       expect(initial.ok, initial.errors.join('\n')).toBe(true);
     }
     writeScene(entry, mainId, 'Chapter');
-    const res = await exportWithEntry(entry);
+    const res = await exportWithEntry(`${directory}/chapter.json/../chapter.esscene`);
     expect(res.ok, res.errors.join('\n')).toBe(true);
     const manifest = JSON.parse(readFileSync(path.join(outDir, 'asset-manifest.json'), 'utf8'));
     const assets = manifest.groups.main.assets;

@@ -2,31 +2,18 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { isNonContentPath } from '../assets/contentPolicy';
 import { DEFAULT_LAYOUT, PROJECT_MANIFEST_FILE, type ProjectManifest, type ProjectPackaging, type WorkspaceState } from './format';
-
-function projectPath(value: string): string | null {
-    const path = value.replace(/\\/g, '/');
-    if (path.startsWith('/') || /^[a-z][\w+.-]*:/i.test(path)) return null;
-    const parts: string[] = [];
-    for (const part of path.split('/')) {
-        if (!part || part === '.') continue;
-        if (part === '..') {
-            if (!parts.length) return null;
-            parts.pop();
-        } else parts.push(part);
-    }
-    return parts.join('/');
-}
+import { projectRelativePath } from './projectPath';
 
 export function isProjectAssetMove(from: string, to: string): boolean {
     return [from, to].every(value => {
-        const path = projectPath(value);
+        const path = projectRelativePath(value);
         return !!path && path !== PROJECT_MANIFEST_FILE && !isNonContentPath(path);
     });
 }
 
 /** A file or a whole folder can move. Compare complete project-relative path segments. */
 export function remapAssetPath(value: string, from: string, to: string): string | null {
-    const file = projectPath(value), old = projectPath(from), target = projectPath(to);
+    const file = projectRelativePath(value), old = projectRelativePath(from), target = projectRelativePath(to);
     if (!file || !old || !target || old === target || (file !== old && !file.startsWith(old + '/'))) return null;
     return target + file.slice(old.length);
 }

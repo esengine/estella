@@ -290,7 +290,7 @@ describe('exportGame (playable)', () => {
   }, 60_000);
 
   it.each([undefined, 'all'] as const)('keeps the nested startup scene name in Playable mode %s', async playableScenes => {
-    const scenesDir = '.\\levels\\';
+    const scenesDir = '.\\unused\\..\\levels\\';
     const entryScene = 'levels/campaign/intro.esscene';
     mkdirSync(path.join(root, 'levels/campaign'), { recursive: true });
     for (const [file, name, uuid] of [
@@ -302,8 +302,8 @@ describe('exportGame (playable)', () => {
       writeFileSync(path.join(root, `${file}.meta`), meta(uuid, 'scene'));
     }
     const result = await exportGame({
-      root, entryScene: `.\\${entryScene.replaceAll('/', '\\')}`, scenesDir,
-      excludeScenes: ['.\\levels\\dev.esscene'], playableScenes, platform: 'playable',
+      root, entryScene: 'levels\\campaign\\old\\..\\intro.esscene', scenesDir,
+      excludeScenes: ['.\\levels\\campaign\\..\\dev.esscene'], playableScenes, platform: 'playable',
       hostsDir: HOSTS, packagesDir: OFFICIAL_PACKAGES, sdkDistDir: path.join(root, '_sdk'),
       wasmDir: path.join(root, '_wasm'), outDir: path.join(root, `dist-nested-${playableScenes ?? 'default'}`),
     });
@@ -355,7 +355,7 @@ describe('exportGame (playable)', () => {
     for (const file of ['intro.esscene', 'campaign/next.esscene', 'campaign/dev.esscene']) {
       writeFileSync(path.join(project, file), '{}');
     }
-    expect(await discoverProjectScenes(project, '.\\intro.esscene', '.', ['campaign/./dev.esscene'])).toEqual([
+    expect(await discoverProjectScenes(project, 'campaign\\..\\intro.esscene', 'campaign/..', ['campaign/unused/../dev.esscene'])).toEqual([
       { name: 'intro', path: 'intro.esscene' },
       { name: 'campaign/next', path: 'campaign/next.esscene' },
     ]);

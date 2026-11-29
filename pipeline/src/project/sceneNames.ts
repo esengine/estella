@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import { projectRelativePath } from './projectPath';
 
 export interface ProjectSceneEntry {
   name: string;
@@ -7,7 +8,7 @@ export interface ProjectSceneEntry {
 }
 
 export function normalizeScenePath(path: string): string {
-  return path.split(/[/\\]/).filter(segment => segment !== '' && segment !== '.').join('/');
+  return projectRelativePath(path) ?? path.split(/[/\\]/).filter(segment => segment !== '' && segment !== '.').join('/');
 }
 
 /** Reserve the export names before registering additional scenes for Play. */

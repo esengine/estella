@@ -27,6 +27,7 @@ import { normalizePlatform, type ExportPlatform } from './platforms';
 import { cspConnectSources } from '../export/cspConnect';
 import { parseProjectTools, type ProjectTools } from '../tools/projectTools';
 import { parseProjectServer, type ProjectServer } from './serverConfig';
+import { projectRelativePath } from './projectPath';
 
 export const PROJECT_FORMAT_VERSION = '1';
 export const PROJECT_MANIFEST_FILE = 'project.esproject';
@@ -775,7 +776,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
   const manifest: ProjectManifest = { formatVersion, name: o.name };
   if (typeof o.version === 'string') manifest.version = o.version;
   if (typeof o.engineBuildId === 'string') manifest.engineBuildId = o.engineBuildId;
-  if (typeof o.defaultScene === 'string') manifest.defaultScene = o.defaultScene;
+  if (typeof o.defaultScene === 'string') manifest.defaultScene = projectRelativePath(o.defaultScene) ?? o.defaultScene;
   if (typeof o.spineVersion === 'string') manifest.spineVersion = o.spineVersion;
   const dr = o.designResolution as { width?: unknown; height?: unknown } | undefined;
   if (dr && typeof dr.width === 'number' && typeof dr.height === 'number') {
@@ -1005,8 +1006,9 @@ export function parseManifest(raw: unknown): ProjectManifest {
     let orientation: ScreenOrientation | undefined =
       p.orientation === 'portrait' || p.orientation === 'landscape' ? p.orientation : undefined;
     if (Array.isArray(p.excludeScenes)) {
-      const ex = p.excludeScenes.filter((s): s is string => typeof s === 'string' && s !== '');
-      if (ex.length > 0) pkg.excludeScenes = ex;
+      const ex = p.excludeScenes.filter((s): s is string => typeof s === 'string' && s !== '')
+        .map(scene => projectRelativePath(scene) ?? scene).filter(Boolean);
+      if (ex.length > 0) pkg.excludeScenes = [...new Set(ex)];
     }
     if (p.outDir && typeof p.outDir === 'object') {
       const od = p.outDir as Record<string, unknown>;
@@ -1219,7 +1221,12 @@ function parseExportProfiles(raw: unknown): Record<string, ExportProfile> | unde
 
 /** Effective layout = defaults overlaid with the manifest's overrides. */
 export function resolveLayout(manifest: Pick<ProjectManifest, 'layout'>): ProjectLayout {
-  return { ...DEFAULT_LAYOUT, ...(manifest.layout ?? {}) };
+  const layout = { ...DEFAULT_LAYOUT, ...(manifest.layout ?? {}) };
+  if (typeof layout.scenes === 'string') {
+    const scenes = projectRelativePath(layout.scenes);
+    if (scenes !== null) layout.scenes = scenes || '.';
+  }
+  return layout;
 }
 
 /** The orientation a design resolution implies: landscape when at least as wide as

@@ -4,6 +4,19 @@ import { describe, it, expect } from 'vitest';
 import { parseManifest, resolveOrientation, orientationFromDesignResolution } from '../src/project/format';
 
 describe('parseManifest — packaging', () => {
+  it('uses the same spelling for a scene path in startup settings and exclusions', () => {
+    const manifest = parseManifest({
+      name: 'X', defaultScene: 'assets\\demo\\..\\scenes\\Main.esscene',
+      packaging: {
+        excludeScenes: ['assets/scenes/tmp/../Sandbox.esscene', './assets/scenes/Sandbox.esscene'],
+        profiles: { QA: { platform: 'web', excludeScenes: ['assets\\scenes\\temp\\..\\Main.esscene'] } },
+      },
+    });
+    expect(manifest.defaultScene).toBe('assets/scenes/Main.esscene');
+    expect(manifest.packaging?.excludeScenes).toEqual(['assets/scenes/Sandbox.esscene']);
+    expect(manifest.packaging?.profiles?.QA.excludeScenes).toEqual(['assets/scenes/Main.esscene']);
+  });
+
   it('parses a valid packaging section', () => {
     const m = parseManifest({
       name: 'X',

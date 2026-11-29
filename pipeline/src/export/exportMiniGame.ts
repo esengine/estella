@@ -34,6 +34,7 @@ import { packagedHotUpdate } from './hotUpdateConfig';
 import { loadEsbuild } from '../bundle/esbuildRuntime';
 import { liteEngineAnswer, scriptsMentionOmitted, scriptsMentionSkeletal } from './liteEngine';
 import type { ModuleChoice, ProjectFeatures, ProjectPackaging } from '../project/format';
+import { normalizeScenePath } from '../project/sceneNames';
 import {
   DEFAULT_RUNTIME_CONFIG, packagedRuntimeFields, withAudioLoadTypes, type RuntimeProjectConfig,
 } from '../project/runtimeConfig';
@@ -405,10 +406,11 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
 
   // Every switchable scene ships; the exporter's caller (exportGame) discovers
   // them from the project's scenes dir. Absent (tests / direct calls): entry only.
-  const scenes: ExportScene[] = opts.scenes ?? [
-    { name: path.basename(opts.entryScene).replace(/\.[^.]+$/, ''), path: opts.entryScene.replace(/\\/g, '/') },
+  const entryScene = normalizeScenePath(opts.entryScene);
+  const scenes: ExportScene[] = opts.scenes?.map(scene => ({ ...scene, path: normalizeScenePath(scene.path) })) ?? [
+    { name: path.posix.basename(entryScene).replace(/\.[^.]+$/, ''), path: entryScene },
   ];
-  const sceneName = scenes.find((s) => s.path === opts.entryScene.replace(/\\/g, '/'))?.name ?? scenes[0].name;
+  const sceneName = scenes.find(s => s.path === entryScene)?.name ?? scenes[0].name;
 
   // 1. Cook reachable assets from every scene root (paths preserved) + the flat
   //    manifest. KTX2 textures are fine here: the scan below sees the staged
