@@ -409,6 +409,44 @@ it('releases incoming raw assets immediately when cancelled during staggered out
     } finally { finish.resolve(); app.quit(); }
 });
 
+it.each(['switch', 'additive'] as const)('retries a superseded scene read during %s loading', async mode => {
+    const app = App.new();
+    app.addPlugin(sceneManagerPlugin);
+    const scenes = app.getResource(SceneManager);
+    const path = 'next.esscene';
+    const stale = reservePromise<string>(), current = reservePromise<string>();
+    const staleRead = reservePromise<void>(), currentRead = reservePromise<void>();
+    try {
+        await initRuntime({
+            app, module: null, firstScene: 'home',
+            scenes: [{ name: 'home', data: { ...empty, name: 'home' } }, { name: 'next', path }],
+            source: { backend: new EmbeddedBackend({}), decodePixels: async () => { throw new Error('unexpected image'); } },
+        });
+        const assets = app.getResource(Assets);
+        const fetch = vi.spyOn(assets, 'fetchText')
+            .mockImplementationOnce(() => { staleRead.resolve(); return stale.promise; })
+            .mockImplementationOnce(() => { currentRead.resolve(); return current.promise; });
+        const warming = mode === 'additive' ? scenes.prepare('next') : undefined;
+        void warming?.catch(() => undefined);
+        if (warming) await staleRead.promise;
+        const entering = mode === 'switch' ? scenes.switchTo('next') : scenes.loadAdditive('next');
+        void entering.catch(() => undefined);
+        await staleRead.promise;
+        await nextTurn();
+        assets.setRemoteRoot('https://updates.example.invalid');
+        stale.reject(new Error('old scene document unavailable'));
+
+        await Promise.race([currentRead.promise, entering]);
+        expect(scenes.getActive()).toBe('home');
+        const updated: SceneData = { ...empty, entities: [{ id: 1, name: 'Updated', parent: null, children: [], components: [] }] };
+        current.resolve(JSON.stringify(updated));
+        await entering;
+        await warming;
+        expect(scenes.getScene('next')?.entities.size).toBe(1);
+        expect(fetch.mock.calls).toEqual([[path], [path]]);
+    } finally { stale.resolve(JSON.stringify(empty)); current.resolve(JSON.stringify(empty)); app.quit(); }
+});
+
 it('reprepares a packaged scene when its runtime asset service is rebuilt with the same settings', async () => {
     const app = App.new();
     app.addPlugin(sceneManagerPlugin);

@@ -1005,37 +1005,50 @@ function createRuntimeSceneConfigWithData(
         }
         return preparation;
     };
+    const ignoreObsoleteFailure = (read: Promise<ReadyScene>, version: ContentVersion, attempt: SceneLoadAttempt) =>
+        read.catch(error => {
+            if (matchesAssets(version)) throw error;
+            attempt.assertCurrent();
+            return undefined;
+        });
+    const startPreparation = (): Preparation => {
+        // Install the slot before a read or observer can reenter. Setup takes this
+        // same promise even when the assets it needs are still arriving.
+        const cancel = createAbort();
+        const started: Preparation = {
+            cancel, attempt: new SceneLoadAttempt(options.app.world, name, {
+                signal: cancel.signal, check: () => started.assertOwner?.(),
+            }),
+            ...contentVersion(),
+            progress: new SceneAssetProgress(),
+            done: Promise.resolve().then(async () => {
+                const ready = await readied(undefined, started.attempt, started.progress.report);
+                started.attempt.assertCurrent();
+                started.ready = ready;
+                return ready;
+            }).catch(error => {
+                started.progress.close();
+                if (preparation === started) preparation = undefined;
+                started.attempt.discardAssets();
+                throw error;
+            }),
+        };
+        preparation = started;
+        started.progress.observe(options.onProgress);
+        return started;
+    };
     const config: SceneConfig = {
         name,
         async prepare(onProgress) {
-            let pending = currentPreparation();
-            if (!pending) {
-                // Install the slot before a read or observer can reenter. Setup takes this
-                // same promise even when the assets it needs are still arriving.
-                const cancel = createAbort();
-                const started: Preparation = {
-                    cancel, attempt: new SceneLoadAttempt(options.app.world, name, {
-                        signal: cancel.signal, check: () => started.assertOwner?.(),
-                    }),
-                    ...contentVersion(),
-                    progress: new SceneAssetProgress(),
-                    done: Promise.resolve().then(async () => {
-                        const ready = await readied(undefined, started.attempt, started.progress.report);
-                        started.attempt.assertCurrent();
-                        started.ready = ready;
-                        return ready;
-                    }).catch(error => {
-                        started.progress.close();
-                        if (preparation === started) preparation = undefined;
-                        started.attempt.discardAssets();
-                        throw error;
-                    }),
-                };
-                pending = preparation = started;
-                pending.progress.observe(options.onProgress);
+            while (true) {
+                const pending = currentPreparation() ?? startPreparation();
+                pending.progress.observe(onProgress);
+                const ready = await ignoreObsoleteFailure(pending.done, pending, pending.attempt);
+                if (ready && matchesAssets(pending)) return;
+                // A load that took the pending preparation now owns its retry.
+                if (pending.assertOwner) return;
+                pending.attempt.assertCurrent();
             }
-            pending.progress.observe(onProgress);
-            await pending.done;
         },
         // The second obligation. It runs on what `prepare` decoded, so the mesh
         // references are already handles; readying from an unprepared scene would
@@ -1084,8 +1097,8 @@ function createRuntimeSceneConfigWithData(
                         await pending.done.catch(() => undefined);
                         throw error;
                     }
-                    const prepared = await pending.done;
-                    if (matchesAssets(pending)) ready = prepared;
+                    const prepared = await ignoreObsoleteFailure(pending.done, pending, pending.attempt);
+                    if (prepared && matchesAssets(pending)) ready = prepared;
                     else discard(pending);
                 } finally {
                     signal?.removeEventListener('abort', retire);
@@ -1095,14 +1108,10 @@ function createRuntimeSceneConfigWithData(
             while (!ready) {
                 const version = contentVersion();
                 const attempt = sceneAttempt(options.app, name, context);
-                try {
-                    const candidate = await readied(!!context, attempt, options.onProgress, context?.reportAssetProgress);
-                    if (matchesAssets(version)) ready = candidate;
-                    else attempt.discardAssets();
-                } catch (error) {
-                    if (matchesAssets(version)) throw error;
-                    attempt.assertCurrent();
-                }
+                const read = readied(!!context, attempt, options.onProgress, context?.reportAssetProgress);
+                const candidate = await ignoreObsoleteFailure(read, version, attempt);
+                if (candidate && matchesAssets(version)) ready = candidate;
+                else attempt.discardAssets();
             }
             await publishRuntimeScene(ready, { externalEntities: () => config.externalEntities?.(), context },
                 streamed ? (job) => overFrames('Bringing in', job) : undefined);
