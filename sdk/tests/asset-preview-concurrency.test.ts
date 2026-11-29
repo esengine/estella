@@ -1,13 +1,52 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { drawPreview, type PreviewCore } from '../src/render/assetPreview';
-afterEach(() => vi.unstubAllGlobals());
+import { drawPreview, renderMeshPreview, renderMeshSetPreview, type PreviewCore } from '../src/render/assetPreview';
+import { aimPreviewWorld, framePreview, renderPreviewWorld } from '../src/app/previewApp';
+import type { App } from '../src/app/app';
+import { Material, initMaterialAPI, shutdownMaterialAPI } from '../src/render/material';
+afterEach(() => { shutdownMaterialAPI(); vi.unstubAllGlobals(); });
 const core = () => ({ HEAPU8: new Uint8Array(4), renderer_pollPreviewReadback: () => 1,
     renderer_getPreviewSize: () => 4, renderer_getPreviewWidth: () => 1,
     renderer_getPreviewHeight: () => 1, renderer_getPreviewPtr: () => 0 } as unknown as PreviewCore);
 const imageData = () => vi.stubGlobal('ImageData', class {
     constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+});
+
+it('rejects invalid preview dimensions before touching the scene or the shared renderer', async () => {
+    imageData();
+    const m = {
+        ...core(), HEAPU8: new Uint8Array(256),
+        renderer_renderMaterialPreview: vi.fn(),
+        renderer_renderMeshPreview: vi.fn(),
+        renderer_renderMeshSetPreview: vi.fn(),
+        renderer_renderRegistryPreview: vi.fn(),
+        material_define: vi.fn(), material_setUniform: vi.fn(), material_setTexture: vi.fn(), material_undefine: vi.fn(),
+        _malloc: vi.fn(() => 16), _free: vi.fn(),
+    };
+    initMaterialAPI(m as never);
+    const material = Material.create({ shader: 1 });
+    const app = {
+        wasmModule: m,
+        world: { getCppRegistry: vi.fn(() => ({})), getWasmModule: () => m },
+        getResource: vi.fn(),
+    } as unknown as App;
+    const framing = { world: new Float32Array(16), screen: null };
+    for (const [w, h] of [[0, 8], [8, -1], [NaN, 8], [8, Infinity], [1.5, 8], [2 ** 32 + 1, 1], [2 ** 16, 2 ** 16]] as const) {
+        expect(await renderMeshPreview(m, 1, w, h)).toBeNull();
+        expect(await renderMeshSetPreview(m, [{ mesh: 1, material: 0 }], w, h)).toBeNull();
+        expect(await Material.renderPreview(material, w, h)).toBeNull();
+        expect(await renderPreviewWorld(app, framing, w, h)).toBeNull();
+        expect(framePreview(app, [], w, h)).toBeNull();
+        aimPreviewWorld(app, framing, w, h);
+    }
+    expect(m.renderer_renderMeshPreview).not.toHaveBeenCalled();
+    expect(m.renderer_renderMeshSetPreview).not.toHaveBeenCalled();
+    expect(m.renderer_renderMaterialPreview).not.toHaveBeenCalled();
+    expect(m.renderer_renderRegistryPreview).not.toHaveBeenCalled();
+    expect(m._malloc).not.toHaveBeenCalled();
+    expect(app.world.getCppRegistry).not.toHaveBeenCalled();
+    expect(app.getResource).not.toHaveBeenCalled();
 });
 describe('shared preview readback ownership', () => {
     it('copies each result before a concurrent request overwrites the core buffer', async () => {
