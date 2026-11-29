@@ -3,7 +3,7 @@
 #pragma once
 
 #include "../core/Types.hpp"
-#include "../ecs/Registry.hpp"
+#include "../ecs/RegistrySystems.hpp"
 #include "TweenData.hpp"
 
 #include <vector>
@@ -24,13 +24,19 @@ public:
     void resumeTween(ecs::Registry& registry, Entity tweenEntity);
 
 private:
-    void applyValue(ecs::Registry& registry, const TweenData& tween, f32 value);
+    static void applyValue(ecs::Registry& registry, const TweenData& tween, f32 value,
+                           std::vector<Entity>& uiFlagged);
     f32 evaluateEasing(const TweenData& tween, f32 t);
 
-    std::vector<Entity> pending_remove_;
-    // UINode entities whose anim_override_ flags were set this frame; cleared at
-    // the start of the next update so layout regains the field once a tween ends.
-    std::vector<Entity> ui_flagged_;
+    struct WorldState : ecs::RegistrySystem {
+        std::vector<Entity> pendingRemove;
+        // Clear these on this world's next update so layout can reclaim released axes.
+        std::vector<Entity> uiFlagged;
+
+        void onEntityDestroyed(Entity) override {}  // Lookups ignore destroyed entity handles.
+        void onRegistryCleared() override { uiFlagged.clear(); }
+    };
+    ecs::RegistrySystems<WorldState> worlds_;
 };
 
 }  // namespace esengine::animation

@@ -353,6 +353,33 @@ describe.skipIf(!HAS_WASM)('incremental layout equals a fresh solve', () => {
         } finally { dispose(app, registry); }
     });
 
+    it('reclaims a tweened axis even when another world updates first', async () => {
+        const scene = createApp(), preview = createApp();
+        try {
+            const sceneLeaf = build(scene.app, 1).leaves[0];
+            const previewLeaf = build(preview.app, 1).leaves[0];
+            expect(sceneLeaf).toBe(previewLeaf);
+            await scene.app.tick(1 / 60);
+            await preview.app.tick(1 / 60);
+            const initial = scene.registry.getTransform(sceneLeaf).position.x;
+            const sceneTween = new TweenAPI(module, scene.registry);
+            const previewTween = new TweenAPI(module, preview.registry);
+            sceneTween.to(sceneLeaf, TweenTarget.PositionX, initial, initial - 90, 0.125);
+            sceneTween.update(0.125);
+            await scene.app.tick(1 / 60);
+            expect(scene.registry.getTransform(sceneLeaf).position.x).toBe(initial - 90);
+
+            previewTween.update(0.125);
+            await preview.app.tick(1 / 60);
+            sceneTween.update(0.125);
+            await scene.app.tick(1 / 60);
+            expect(scene.registry.getTransform(sceneLeaf).position.x).toBe(initial);
+        } finally {
+            dispose(preview.app, preview.registry);
+            dispose(scene.app, scene.registry);
+        }
+    });
+
     // The case the parent-resize propagation exists for, and the only shape that
     // exercises it: a child pinned to its parent's top-left keeps the exact same
     // Yoga box when the parent resizes — same left, top, width, height — so Yoga

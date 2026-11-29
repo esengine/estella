@@ -2,11 +2,35 @@
 #include <doctest.h>
 #include "esengine/animation/TweenSystem.hpp"
 #include "esengine/ecs/components/Transform.hpp"
+#include "esengine/ecs/components/UINode.hpp"
 #include <limits>
 
 using namespace esengine;
 using namespace esengine::ecs;
 using namespace esengine::animation;
+
+TEST_CASE("interleaved tween updates clear only their own world's UI overrides") {
+    Registry scene, preview;
+    TweenSystem system;
+    const auto control = scene.create(), previewControl = preview.create();
+    REQUIRE(control == previewControl);
+    scene.emplace<Transform>(control);
+    preview.emplace<Transform>(previewControl);
+    auto& sceneNode = scene.emplace<UINode>(control);
+    auto& previewNode = preview.emplace<UINode>(previewControl);
+    system.createTween(scene, control, TweenTarget::PositionX, 0, 10, 0.125f);
+    system.createTween(preview, previewControl, TweenTarget::PositionY, 0, 20, 0.125f);
+
+    system.update(scene, 0.125f);
+    CHECK(sceneNode.anim_override_ == UINode::ANIM_POS_X);
+    CHECK(previewNode.anim_override_ == UINode::ANIM_POS_Y);
+    system.update(preview, 0.125f);
+    system.update(preview, 0.125f);
+    CHECK(sceneNode.anim_override_ == UINode::ANIM_POS_X);
+    CHECK(previewNode.anim_override_ == 0);
+    system.update(scene, 0.125f);
+    CHECK(sceneNode.anim_override_ == 0);
+}
 
 TEST_CASE("finite looping tween completion resumes its successor") {
     for (auto mode : {LoopMode::None, LoopMode::Restart, LoopMode::PingPong}) {

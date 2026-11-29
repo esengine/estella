@@ -16,22 +16,25 @@
 namespace esengine::animation {
 
 void TweenSystem::update(ecs::Registry& registry, f32 deltaTime) {
-    pending_remove_.clear();
+    const auto world = worlds_.forRegistry(registry);
+    auto& pendingRemove = world->pendingRemove;
+    auto& uiFlagged = world->uiFlagged;
+    pendingRemove.clear();
 
-    for (auto entity : ui_flagged_) {
+    for (auto entity : uiFlagged) {
         if (auto* n = registry.tryGet<ecs::UINode>(entity)) {
             n->anim_override_ = 0;
             registry.markChanged<ecs::UINode>(entity);
         }
     }
-    ui_flagged_.clear();
+    uiFlagged.clear();
 
     for (auto entity : registry.view<TweenData>()) {
         auto& tween = registry.get<TweenData>(entity);
 
         if (tween.state != TweenState::Running) {
             if (tween.state == TweenState::Completed || tween.state == TweenState::Cancelled) {
-                pending_remove_.push_back(entity);
+                pendingRemove.push_back(entity);
             }
             continue;
         }
@@ -49,7 +52,7 @@ void TweenSystem::update(ecs::Registry& registry, f32 deltaTime) {
                 // staggered entrance sits in its final place and only then jumps out to
                 // animate in. It also keeps UI layout off the animated axis for the
                 // whole wait, since the override flag is set by the write.
-                applyValue(registry, tween, tween.from_value);
+                applyValue(registry, tween, tween.from_value, uiFlagged);
                 continue;
             }
             tweenDelta = -tween.delay;
@@ -84,19 +87,19 @@ void TweenSystem::update(ecs::Registry& registry, f32 deltaTime) {
         f32 easedT = evaluateEasing(tween, rawT);
         f32 value = glm::mix(tween.from_value, tween.to_value, easedT);
 
-        applyValue(registry, tween, value);
+        applyValue(registry, tween, value, uiFlagged);
 
         if (rawT >= 1.0f) {
             if (tween.loop_mode == LoopMode::None) {
                 tween.state = TweenState::Completed;
-                pending_remove_.push_back(entity);
+                pendingRemove.push_back(entity);
             } else if (tween.loop_mode == LoopMode::Restart) {
                 tween.elapsed = 0.0f;
                 if (tween.loops_remaining > 0) {
                     tween.loops_remaining--;
                     if (tween.loops_remaining == 0) {
                         tween.state = TweenState::Completed;
-                        pending_remove_.push_back(entity);
+                        pendingRemove.push_back(entity);
                     }
                 }
             } else if (tween.loop_mode == LoopMode::PingPong) {
@@ -106,7 +109,7 @@ void TweenSystem::update(ecs::Registry& registry, f32 deltaTime) {
                     tween.loops_remaining--;
                     if (tween.loops_remaining == 0) {
                         tween.state = TweenState::Completed;
-                        pending_remove_.push_back(entity);
+                        pendingRemove.push_back(entity);
                     }
                 }
             }
@@ -120,7 +123,7 @@ void TweenSystem::update(ecs::Registry& registry, f32 deltaTime) {
         }
     }
 
-    for (auto entity : pending_remove_) {
+    for (auto entity : pendingRemove) {
         registry.destroy(entity);
     }
 }
@@ -141,7 +144,8 @@ Entity TweenSystem::createTween(ecs::Registry& registry, Entity targetEntity,
     // frame's tween pass would otherwise leave one frame showing the target where it
     // was — and for an entrance, where it was IS where the tween is taking it, so the
     // motion appears to play, stop, and play again.
-    applyValue(registry, tween, from);
+    const auto world = worlds_.forRegistry(registry);
+    applyValue(registry, tween, from, world->uiFlagged);
     return tweenEntity;
 }
 
@@ -279,12 +283,13 @@ static void applyTweenValue(ecs::Registry& registry, Entity entity, TweenTarget 
     }
 }
 
-void TweenSystem::applyValue(ecs::Registry& registry, const TweenData& tween, f32 value) {
+void TweenSystem::applyValue(ecs::Registry& registry, const TweenData& tween, f32 value,
+                             std::vector<Entity>& uiFlagged) {
     Entity target = tween.target_entity;
     if (!registry.valid(target)) {
         return;
     }
-    applyTweenValue(registry, target, tween.target_property, value, ui_flagged_);
+    applyTweenValue(registry, target, tween.target_property, value, uiFlagged);
 }
 
 f32 TweenSystem::evaluateEasing(const TweenData& tween, f32 t) {
