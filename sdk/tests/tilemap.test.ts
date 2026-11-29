@@ -82,6 +82,50 @@ it('imports chunk text through the matching world binding and releases the byte 
     expect(engine.tilemap_importChunksFromBytes).not.toHaveBeenCalled();
 });
 
+it('does not borrow the active host layer when an older world binding lacks an operation', () => {
+    const hostExport = vi.fn(() => 'editor chunks');
+    const hostIndex = vi.fn(() => 0);
+    const hostRead = vi.fn(() => 9);
+    const hostWrite = vi.fn();
+    const hostUpload = vi.fn();
+    const hostRemove = vi.fn();
+    const inWorldExport = vi.fn(() => 'preview chunks');
+    const registry = {};
+    const alloc = vi.fn(() => 8);
+    const engine: EngineApi = {
+        HEAPU8: new Uint8Array(64), _malloc: alloc, _free: vi.fn(),
+        tilemap_initLayerInWorld: vi.fn(),
+        tilemap_readChunkIndex: hostIndex,
+        tilemap_readChunkTiles: vi.fn(() => true),
+        tilemap_getTile: hostRead,
+        tilemap_setTile: hostWrite,
+        tilemap_setTiles: hostUpload,
+        tilemap_removeChunk: hostRemove,
+        tilemap_exportChunks: hostExport,
+        tilemap_getGeneration: () => 12,
+        tilemap_getEditRevision: () => 34,
+    };
+    const scoped = createTilemapAPI({ ...engine, tilemap_exportChunksInWorld: inWorldExport }, registry);
+    expect(scoped.readCollisionChunks(10, null)).toBeNull();
+    expect(scoped.exportChunks(10)).toBe('preview chunks');
+    expect(inWorldExport).toHaveBeenCalledWith(registry, 10);
+    expect(scoped.getGeneration(10)).toBeUndefined();
+    expect(scoped.getEditRevision(10)).toBeUndefined();
+    expect(scoped.getTile(10, 2, 3)).toBe(0);
+    scoped.setTile(10, 2, 3, 4);
+    scoped.setTiles(10, Uint16Array.of(4));
+    scoped.removeChunk(10, 0, 0);
+    expect(createTilemapAPI(engine, registry).exportChunks(10)).toBe('');
+    for (const host of [hostIndex, hostExport, hostRead, hostWrite, hostUpload, hostRemove]) expect(host).not.toHaveBeenCalled();
+    expect(alloc).not.toHaveBeenCalled();
+
+    const legacyCore: EngineApi = { ...engine };
+    delete legacyCore.tilemap_initLayerInWorld;
+    const legacy = createTilemapAPI(legacyCore, registry);
+    expect(legacy.exportChunks(10)).toBe('editor chunks');
+    expect(legacy.getTile(10, 2, 3)).toBe(9);
+});
+
 describe('Tilemap Components', () => {
     beforeEach(() => {
         clearUserComponents();

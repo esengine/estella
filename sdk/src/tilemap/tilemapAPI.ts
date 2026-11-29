@@ -16,11 +16,7 @@ function isTileExtent(value: number): boolean {
 // The binding declarations supply the signatures on both hosts. Some older tilemap
 // cores only expose the original layer API and use a full chunk export for collision.
 type LayerCalls = Pick<EngineApi, Exclude<Extract<keyof EngineApi, `tilemap_${string}`>, `${string}InWorld`>>;
-type OptionalCall = 'tilemap_initInfinite' | 'tilemap_exportChunks' | 'tilemap_importChunks' | 'tilemap_removeChunk'
-    | 'tilemap_importChunksFromBytes'
-    | 'tilemap_getGeneration' | 'tilemap_getEditRevision' | 'tilemap_readChunkIndex' | 'tilemap_readChunkTiles';
-type TilemapModule = Required<Omit<LayerCalls, OptionalCall>> & Pick<LayerCalls, OptionalCall>
-    & Required<Pick<EngineApi, 'HEAPU8' | '_malloc' | '_free'>>;
+type TilemapModule = LayerCalls & Required<Pick<EngineApi, 'HEAPU8' | '_malloc' | '_free'>>;
 
 /** Guarded view of the core: after a wasm abort a call throws instead of reaching
  *  a dead module. A native host's bindings pass through the same channel and
@@ -50,14 +46,12 @@ function tilemapModule(engine: EngineApi, registry?: object | null): TilemapModu
     const core = bridge.module;
     if (!registry || !('tilemap_initLayerInWorld' in engine)) return core as TilemapModule;
 
-    // Inherit the live heap views and allocator. Bind each operation once, retaining the abort guard.
+    // Inherit live heap views and the allocator. Shadow every host operation:
+    // a missing world binding must never reach a layer in the active context.
     const scoped = Object.create(core) as TilemapModule;
     for (const name of worldCalls) {
         const operation: ((registry: object, ...args: never[]) => unknown) | undefined = core[name];
-        // If only the host's byte import exists, use the world's string import instead.
-        if (operation || name === 'tilemap_importChunksFromBytesInWorld') {
-            Object.defineProperty(scoped, name.slice(0, -'InWorld'.length), { value: operation?.bind(core, registry) });
-        }
+        Object.defineProperty(scoped, name.slice(0, -'InWorld'.length), { value: operation?.bind(core, registry) });
     }
     return scoped;
 }
@@ -106,42 +100,43 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
   return {
     initLayer(entity: number, width: number, height: number,
               tileWidth: number, tileHeight: number): void {
-        moduleOf()?.tilemap_initLayer(entity, width, height, tileWidth, tileHeight);
+        moduleOf()?.tilemap_initLayer?.(entity, width, height, tileWidth, tileHeight);
     },
 
     destroyLayer(entity: number): void {
-        moduleOf()?.tilemap_destroyLayer(entity);
+        moduleOf()?.tilemap_destroyLayer?.(entity);
     },
 
     setTile(entity: number, x: number, y: number, tileId: number): void {
         if (!isTileCoordinate(x) || !isTileCoordinate(y)) return;
-        moduleOf()?.tilemap_setTile(entity, x, y, tileId);
+        moduleOf()?.tilemap_setTile?.(entity, x, y, tileId);
     },
 
     getTile(entity: number, x: number, y: number): number {
         if (!isTileCoordinate(x) || !isTileCoordinate(y)) return 0;
-        return moduleOf()?.tilemap_getTile(entity, x, y) ?? 0;
+        return moduleOf()?.tilemap_getTile?.(entity, x, y) ?? 0;
     },
 
     fillRect(entity: number, x: number, y: number,
              w: number, h: number, tileId: number): void {
         if (!isTileCoordinate(x) || !isTileCoordinate(y)) return;
         if (!isTileExtent(w) || !isTileExtent(h) || w === 0 || h === 0) return;
-        moduleOf()?.tilemap_fillRect(entity, x, y, w, h, tileId);
+        moduleOf()?.tilemap_fillRect?.(entity, x, y, w, h, tileId);
     },
 
     /** Replace the layer's tiles. An empty buffer clears its tiles and keeps the layer. */
     setTiles(entity: number, tiles: Uint16Array): void {
         const m = moduleOf();
-        if (!m) return;
+        const upload = m?.tilemap_setTiles;
+        if (!m || !upload) return;
         const bytes = tiles.byteLength;
         if (bytes === 0) {
-            m.tilemap_setTiles(entity, 0, 0);
+            upload(entity, 0, 0);
             return;
         }
         withMalloc(m, bytes, ptr => {
             new Uint16Array(m.HEAPU8.buffer, ptr, tiles.length).set(tiles);
-            m.tilemap_setTiles(entity, ptr, tiles.length);
+            upload(entity, ptr, tiles.length);
         });
     },
 
@@ -157,7 +152,8 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
         useLayerAtlas?: boolean;
     }[]): void {
         const m = moduleOf();
-        if (!m) return;
+        const upload = m?.tilemap_setTilesets;
+        if (!m || !upload) return;
         // A slot beyond the tile word cannot be referenced. Do not send it to
         // the native table, where narrower integer storage could wrap its base.
         const encodable = slots.filter(({ firstId }) => Number.isInteger(firstId) && firstId > 0 && firstId <= TILE_ID_MASK);
@@ -175,40 +171,40 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
         }
         withMalloc(m, packed.byteLength, ptr => {
             new Uint32Array(m.HEAPU8.buffer, ptr, packed.length).set(packed);
-            m.tilemap_setTilesets(entity, ptr, encodable.length);
+            upload(entity, ptr, encodable.length);
         });
     },
 
     hasLayer(entity: number): boolean {
-        if (!moduleOf()) return false;
-        return moduleOf()!.tilemap_hasLayer(entity);
+        return moduleOf()?.tilemap_hasLayer?.(entity) ?? false;
     },
 
     setRenderProps(entity: number, textureHandle: number, tilesetColumns: number,
                    uvTileW: number, uvTileH: number,
                    sortLayer: number, depth: number,
                    parallaxX: number, parallaxY: number): void {
-        moduleOf()?.tilemap_setRenderProps(entity, textureHandle, tilesetColumns,
+        moduleOf()?.tilemap_setRenderProps?.(entity, textureHandle, tilesetColumns,
             uvTileW, uvTileH, sortLayer, depth, parallaxX, parallaxY);
     },
 
     setTint(entity: number, r: number, g: number, b: number, a: number,
             opacity: number): void {
-        moduleOf()?.tilemap_setTint(entity, r, g, b, a, opacity);
+        moduleOf()?.tilemap_setTint?.(entity, r, g, b, a, opacity);
     },
 
     setVisible(entity: number, visible: boolean): void {
-        moduleOf()?.tilemap_setVisible(entity, visible);
+        moduleOf()?.tilemap_setVisible?.(entity, visible);
     },
 
     setOriginEntity(layerKey: number, originEntity: number): void {
-        moduleOf()?.tilemap_setOriginEntity(layerKey, originEntity);
+        moduleOf()?.tilemap_setOriginEntity?.(layerKey, originEntity);
     },
 
     setTileAnimation(entity: number, tileId: number,
                      frames: { tileId: number; duration: number }[]): void {
         const m = moduleOf();
-        if (!m || frames.length === 0) return;
+        const upload = m?.tilemap_setTileAnimation;
+        if (!m || !upload || frames.length === 0) return;
         const buf = new Uint32Array(frames.length * 2);
         for (let i = 0; i < frames.length; i++) {
             buf[i * 2] = frames[i].tileId;
@@ -217,38 +213,38 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
         const bytes = buf.byteLength;
         withMalloc(m, bytes, ptr => {
             new Uint32Array(m.HEAPU8.buffer, ptr, buf.length).set(buf);
-            m.tilemap_setTileAnimation(entity, tileId, ptr, frames.length);
+            upload(entity, tileId, ptr, frames.length);
         });
     },
 
     /** Drop every tile animation on the layer (a tileset swap re-adds the new set's). */
     clearTileAnimations(entity: number): void {
-        moduleOf()?.tilemap_clearTileAnimations(entity);
+        moduleOf()?.tilemap_clearTileAnimations?.(entity);
     },
 
     advanceAnimations(entity: number, dtMs: number): void {
-        moduleOf()?.tilemap_advanceAnimations(entity, dtMs);
+        moduleOf()?.tilemap_advanceAnimations?.(entity, dtMs);
     },
 
     setTileProperty(entity: number, tileId: number,
                     key: string, value: string): void {
-        moduleOf()?.tilemap_setTileProperty(entity, tileId, key, value);
+        moduleOf()?.tilemap_setTileProperty?.(entity, tileId, key, value);
     },
 
     getTileProperty(entity: number, x: number, y: number, key: string): string {
         if (!isTileCoordinate(x) || !isTileCoordinate(y)) return '';
-        return moduleOf()?.tilemap_getTileProperty(entity, x, y, key) ?? '';
+        return moduleOf()?.tilemap_getTileProperty?.(entity, x, y, key) ?? '';
     },
 
     flipTile(entity: number, x: number, y: number,
              flipH: boolean, flipV: boolean, flipD: boolean): void {
         if (!isTileCoordinate(x) || !isTileCoordinate(y)) return;
-        moduleOf()?.tilemap_flipTile(entity, x, y, flipH, flipV, flipD);
+        moduleOf()?.tilemap_flipTile?.(entity, x, y, flipH, flipV, flipD);
     },
 
     rotateTile(entity: number, x: number, y: number, degrees: number): void {
         if (!isTileCoordinate(x) || !isTileCoordinate(y)) return;
-        moduleOf()?.tilemap_rotateTile(entity, x, y, degrees);
+        moduleOf()?.tilemap_rotateTile?.(entity, x, y, degrees);
     },
 
     initInfiniteLayer(entity: number, tileWidth: number, tileHeight: number): void {
@@ -258,7 +254,7 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
             m.tilemap_initInfinite(entity, tileWidth, tileHeight);
             return;
         }
-        moduleOf()?.tilemap_initInfiniteLayer(entity, tileWidth, tileHeight);
+        m?.tilemap_initInfiniteLayer?.(entity, tileWidth, tileHeight);
     },
 
     /** Replace a chunk from a row-major buffer covering the declared width and height. */
@@ -269,13 +265,14 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
         const count = width * height;
         if (count > tiles.length) return;
         const m = moduleOf();
-        if (!m) return;
+        const upload = m?.tilemap_setChunkTiles;
+        if (!m || !upload) return;
         // Even an empty rectangle must supply a pointer to the chunk binding.
         const bytes = Math.max(1, count) * Uint16Array.BYTES_PER_ELEMENT;
         withMalloc(m, bytes, ptr => {
             if (!ptr) return;
             new Uint16Array(m.HEAPU8.buffer, ptr, count).set(count === tiles.length ? tiles : tiles.subarray(0, count));
-            m.tilemap_setChunkTiles(entity, chunkX, chunkY, ptr, width, height);
+            upload(entity, chunkX, chunkY, ptr, width, height);
         });
     },
 
@@ -289,13 +286,13 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
     },
 
     setGridType(entity: number, type: number): void {
-        moduleOf()?.tilemap_setGridType(entity, type);
+        moduleOf()?.tilemap_setGridType?.(entity, type);
     },
 
     /** Hexagonal-grid layout inputs (Tiled hexsidelength/staggeraxis/staggerindex);
      *  only read when the layer's grid type is Hexagonal (3). */
     setHexParams(entity: number, sideLength: number, staggerAxisX: boolean, staggerIndexEven: boolean): void {
-        moduleOf()?.tilemap_setHexParams(entity, sideLength, staggerAxisX ? 1 : 0, staggerIndexEven ? 1 : 0);
+        moduleOf()?.tilemap_setHexParams?.(entity, sideLength, staggerAxisX ? 1 : 0, staggerIndexEven ? 1 : 0);
     },
 
     /** Grid anchor in world pixels; rotation is the layer's world Z angle in radians. */
@@ -303,12 +300,12 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
                 originX: number, originY: number, rotation = 0): { x: number; y: number } {
         if (!isTileCoordinate(tx) || !isTileCoordinate(ty)) return { x: 0, y: 0 };
         const module = moduleOf();
-        if (!module) return { x: 0, y: 0 };
+        if (!module?.tilemap_tileToWorld) return { x: 0, y: 0 };
         const ptr = module.tilemap_tileToWorld(entity, tx, ty, 0, 0);
         const floats = new Float32Array(module.HEAPU8.buffer, ptr, 2);
         const x = floats[0], y = floats[1];
         // The core returns a zero anchor for an absent layer as well as for a valid origin cell.
-        if (x === 0 && y === 0 && !module.tilemap_hasLayer(entity)) return { x: 0, y: 0 };
+        if (x === 0 && y === 0 && !module.tilemap_hasLayer?.(entity)) return { x: 0, y: 0 };
         if (rotation === 0) return { x: originX + x, y: originY + y };
         const c = Math.cos(rotation), s = Math.sin(rotation);
         return { x: originX + (c * x - s * y), y: originY + (s * x + c * y) };
@@ -318,7 +315,7 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
     worldToTile(entity: number, wx: number, wy: number,
                 originX: number, originY: number, rotation = 0): { x: number; y: number } {
         const module = moduleOf();
-        if (!module) return { x: 0, y: 0 };
+        if (!module?.tilemap_worldToTile) return { x: 0, y: 0 };
         const local = tileWorldToLocal(wx, wy, originX, originY, rotation);
         const ptr = module.tilemap_worldToTile(entity, local.x, local.y, 0, 0);
         const floats = new Float32Array(module.HEAPU8.buffer, ptr, 2);
