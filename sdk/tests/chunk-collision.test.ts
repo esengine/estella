@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { decodeTilemapChunks, CHUNK_SIZE } from '../src/tilemap/chunkCodec';
+import { readCollisionChunks, type ChunkReadCore } from '../src/tilemap/nativeCollisionChunks';
 import { generateChunkCollision } from '../src/tilemap/tiledLoader';
 import { BodyType } from '../src/physics/PhysicsComponents';
 import type { World } from '../src/ecs/world';
@@ -56,6 +57,38 @@ describe('decodeTilemapChunks', () => {
     expect(decodeTilemapChunks('')).toEqual([]);
     expect(decodeTilemapChunks(btoa('not a tilemap'))).toEqual([]); // valid base64, bad magic
   });
+});
+
+it('reads unaligned little-endian chunks after the scan grows the native heap', () => {
+  const memory = new WebAssembly.Memory({ initial: 1 });
+  const entries = [{ x: -1, y: 2, revision: 5 }, { x: 4, y: -3, revision: 8 }];
+  const free = vi.fn();
+  const core: ChunkReadCore = {
+    get HEAPU8() { return new Uint8Array(memory.buffer); },
+    _malloc: () => 9,
+    _free: free,
+    tilemap_readChunkIndex: (_entity, ptr, capacity) => {
+      if (capacity === 0) return entries.length;
+      const rows = new DataView(memory.buffer, ptr);
+      entries.forEach(({ x, y, revision }, i) => {
+        rows.setInt32(i * 12, x, true);
+        rows.setInt32(i * 12 + 4, y, true);
+        rows.setUint32(i * 12 + 8, revision, true);
+      });
+      return entries.length;
+    },
+    tilemap_readChunkTiles: (_entity, x, _y, ptr) => {
+      if (x === -1) memory.grow(1);
+      new DataView(memory.buffer, ptr).setUint16(0, x === -1 ? 0x6003 : 0x8006, true);
+      return true;
+    },
+  };
+  const chunks = readCollisionChunks(core, 10, null)!;
+  expect(chunks.get('-1,2')).toMatchObject(entries[0]!);
+  expect(chunks.get('4,-3')).toMatchObject(entries[1]!);
+  expect(chunks.get('-1,2')?.tiles[0]).toBe(0x6003);
+  expect(chunks.get('4,-3')?.tiles[0]).toBe(0x8006);
+  expect(free).toHaveBeenCalledWith(9);
 });
 
 describe('generateChunkCollision', () => {

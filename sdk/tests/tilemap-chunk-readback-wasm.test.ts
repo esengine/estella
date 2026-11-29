@@ -56,6 +56,29 @@ describe.skipIf(!HAS_WASM)('bounded tile chunk readback', () => {
     } finally { core.tilemap_destroyLayer!(10); }
   });
 
+  it('owns changed cell copies, reuses unchanged chunks and keeps cleared chunks empty', () => {
+    core.setActiveContext(null);
+    const tiles = createTilemapAPI(core);
+    tiles.initInfiniteLayer(10, 16, 16);
+    try {
+      tiles.setTile(10, -1, -1, 0x6003);
+      tiles.setTile(10, 0, 0, 4);
+      tiles.setTile(10, CHUNK_SIZE, 0, 5);
+      const previous = tiles.readCollisionChunks(10, null)!;
+      tiles.setTile(10, -1, -1, 0x8006);
+      tiles.setTile(10, 0, 0, 0);
+      const next = tiles.readCollisionChunks(10, previous)!;
+      expect(previous.get('-1,-1')?.tiles.at(-1)).toBe(0x6003);
+      expect(previous.get('0,0')?.tiles[0]).toBe(4);
+      expect(next.get('-1,-1')?.tiles.at(-1)).toBe(0x8006);
+      expect(next.get('-1,-1')?.revision).toBeGreaterThan(previous.get('-1,-1')!.revision);
+      expect(next.get('0,0')?.tiles).toHaveLength(0);
+      expect(next.get('1,0')).toBe(previous.get('1,0'));
+    } finally {
+      tiles.destroyLayer(10);
+    }
+  });
+
   it('keeps invalid SDK coordinates from aliasing valid cells at the integer boundaries', () => {
     core.setActiveContext(null);
     const tiles = createTilemapAPI(core);

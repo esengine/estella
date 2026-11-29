@@ -19,6 +19,29 @@ export interface ChunkReadCore {
  */
 export type CollisionChunkSnapshot = DecodedChunk & { revision: number };
 const EMPTY_TILES = new Uint16Array(0);
+const TILE_COUNT = CHUNK_SIZE ** 2;
+const TILE_BYTES = TILE_COUNT * Uint16Array.BYTES_PER_ELEMENT;
+const LITTLE_ENDIAN = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
+
+function copyChunkTiles(heap: ArrayBufferLike, ptr: number): Uint16Array {
+  if (LITTLE_ENDIAN && ptr % Uint16Array.BYTES_PER_ELEMENT === 0) {
+    const cells = new Uint16Array(heap, ptr, TILE_COUNT);
+    for (let i = 0; i < cells.length; i++) {
+      if (cells[i] !== 0) return cells.slice();
+    }
+    return EMPTY_TILES;
+  }
+  // Keep the same little-endian format for hosts without an aligned view.
+  const input = new DataView(heap, ptr, TILE_BYTES);
+  const tiles = new Uint16Array(TILE_COUNT);
+  let occupied = false;
+  for (let i = 0; i < tiles.length; i++) {
+    const cell = input.getUint16(i * Uint16Array.BYTES_PER_ELEMENT, true);
+    tiles[i] = cell;
+    if (cell !== 0) occupied = true;
+  }
+  return occupied ? tiles : EMPTY_TILES;
+}
 
 /** Copies changed chunks while retaining independent JS arrays for unchanged ones.
  * Empty chunks share a zero-length marker and do not reach geometry. Temporary
@@ -31,24 +54,25 @@ export function readCollisionChunks(core: ChunkReadCore | null, entity: number,
   const count = core.tilemap_readChunkIndex(entity, 0, 0);
   if (!Number.isSafeInteger(count) || count < 0) return null;
   if (count === 0) return new Map();
-  const indexBytes = count * 12, tileBytes = CHUNK_SIZE ** 2 * 2;
-  const ptr = core._malloc(indexBytes + tileBytes);
+  const indexBytes = count * 12;
+  const ptr = core._malloc(indexBytes + TILE_BYTES);
   if (!ptr) return null;
   try {
     if (core.tilemap_readChunkIndex(entity, ptr, count) !== count) return null;
-    const rows = new DataView(core.HEAPU8.buffer, ptr, indexBytes);
     // Chunk reads may grow memory and detach this view; own the index first.
-    const index = Array.from({ length: count }, (_, i) => ({ x: rows.getInt32(i * 12, true),
-      y: rows.getInt32(i * 12 + 4, true), revision: rows.getUint32(i * 12 + 8, true) }));
+    const index = new Uint8Array(core.HEAPU8.buffer, ptr, indexBytes).slice();
+    const rows = new DataView(index.buffer);
+    const tilesPtr = ptr + indexBytes;
     const next = new Map<string, CollisionChunkSnapshot>();
-    for (const { x, y, revision } of index) {
+    for (let offset = 0; offset < indexBytes; offset += 12) {
+      const x = rows.getInt32(offset, true);
+      const y = rows.getInt32(offset + 4, true);
+      const revision = rows.getUint32(offset + 8, true);
       const key = `${x},${y}`, old = previous?.get(key);
       if (old?.revision === revision) { next.set(key, old); continue; }
-      if (!core.tilemap_readChunkTiles(entity, x, y, ptr + indexBytes, CHUNK_SIZE ** 2)) return null;
-      const tiles = new Uint16Array(CHUNK_SIZE ** 2);
-      const input = new DataView(core.HEAPU8.buffer, ptr + indexBytes, tileBytes);
-      for (let cell = 0; cell < tiles.length; cell++) tiles[cell] = input.getUint16(cell * 2, true);
-      next.set(key, { x, y, tiles: tiles.some(tile => tile !== 0) ? tiles : EMPTY_TILES, revision });
+      if (!core.tilemap_readChunkTiles(entity, x, y, tilesPtr, TILE_COUNT)) return null;
+      const tiles = copyChunkTiles(core.HEAPU8.buffer, tilesPtr);
+      next.set(key, { x, y, tiles, revision });
     }
     return next;
   } finally { core._free(ptr); }
