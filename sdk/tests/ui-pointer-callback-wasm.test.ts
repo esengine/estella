@@ -7,6 +7,7 @@ import { CameraViewAPI } from '../src/camera/Camera';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { Input, InputState, inputEventCallbacks } from '../src/input/input';
+import { framebufferToPointer } from '../src/input/pointerProjection';
 import { defineInputMap, Axis2D, Virtual } from '../src/input/inputMap';
 import { Transform } from '../src/ecs/component';
 import { createVirtualControlSystem, VirtualJoystick } from '../src/ui/behavior/virtual-controls';
@@ -160,12 +161,14 @@ describe.skipIf(!HAS_WASM)('pointer callback lifecycle on real WASM', () => {
             expect(camera.worldMouseY).toBeCloseTo(450);
             expect(overlay.pointerX).toBeCloseTo(200);
             expect(overlay.pointerY).toBeCloseTo(450);
+            expect(framebufferToPointer(app, 800, 600, 200, 450)).toEqual({ x: 105.5, y: 54.25 });
             const view = new CameraViewAPI(app);
             expect(view.pointerToWorld(105.5, 54.25)?.x).toBeCloseTo(-0.5);
             resize?.(new DOMRect(5.25, 4.125, 200.5, 100.25));
             await app.tick(1 / 60);
             expect(overlay.pointerX).toBeCloseTo(400);
             expect(overlay.pointerY).toBeCloseTo(300);
+            expect(framebufferToPointer(app, 800, 600, 400, 300)).toEqual({ x: 105.5, y: 54.25 });
         } finally { canvas.remove(); }
     });
     it('scrolls the control under a wheel event without a preceding move', async () => {

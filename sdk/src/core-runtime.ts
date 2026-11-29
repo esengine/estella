@@ -329,6 +329,8 @@ export {
     type TouchPoint,
 } from './input/input';
 
+export { framebufferToPointer } from './input/pointerProjection';
+
 export type { GamepadSnapshot } from './platform/types';
 
 export {
