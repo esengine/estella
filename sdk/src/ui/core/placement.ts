@@ -21,13 +21,15 @@
  *          answer to their own data. {@link moveUINodeBy} and
  *          {@link moveUINodeToward} apply it to a live world.
  *
- *          Boxes are in the frame `uiNodeWorldBox` answers in: y up, one unit per
- *          layout pixel, centre and half extents.
+ *          The pure helpers take y-up boxes with centers and half extents.
+ *          Absolute inset edits use the parent's layout coordinates so the
+ *          written values have the units the layout engine expects.
  */
 import type { Entity } from '../../types';
-import { Parent, Children } from '../../ecs/component';
+import { Parent, Children, Transform } from '../../ecs/component';
 import { withUiNodeBounds } from '../../ecs/entityBox';
 import type { World } from '../../ecs/world';
+import { worldEngineApi } from '../../ecs/bridge/engineApi';
 import { DimensionUnit, type Dimension } from './dimension';
 import { UINode, UIPositionType, UIDisplay, type UINodeData } from './ui-node';
 import { FlexContainer, FlexDirection } from '../layout/flex';
@@ -150,8 +152,16 @@ export function uiPlacementOf(world: World, entity: Entity): UIPlacement | null 
 export function moveUINodeBy(world: World, entity: Entity, dx: number, dy: number): Partial<UIInsetFields> | null {
     if (uiPlacementOf(world, entity) !== 'absolute') return null;
     const parent = parentOf(world, entity)!;
-    const [box, parentBox] = withUiNodeBounds(world, read => [read(entity), read(parent)]);
-    if (!box || !parentBox) return null;
+    const engine = worldEngineApi(world), registry = world.getCppRegistry();
+    const transform = world.tryGet(entity, Transform);
+    if (!registry || !engine?.uiNode_computedWidth || !engine.uiNode_computedHeight
+        || !transform || !world.has(parent, Transform)) return null;
+    const layoutBox = (id: Entity, cx: number, cy: number): UIRect => ({
+        cx, cy, hw: engine.uiNode_computedWidth!(registry, id) / 2, hh: engine.uiNode_computedHeight!(registry, id) / 2,
+    });
+    const box = layoutBox(entity, transform.position.x, transform.position.y);
+    const parentBox = layoutBox(parent, 0, 0);
+    if (!(box.hw > 0 && box.hh > 0 && parentBox.hw > 0 && parentBox.hh > 0)) return null;
     const node = world.get(entity, UINode) as UINodeData;
     const patch = uiAbsoluteMove(node, box, parentBox, dx, dy);
     if (Object.keys(patch).length > 0) world.set(entity, UINode, { ...node, ...patch });
