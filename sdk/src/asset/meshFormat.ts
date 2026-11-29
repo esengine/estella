@@ -37,10 +37,45 @@ export const MESH_CLUSTER_BOUNDS_FLOATS = 10;
 /** Largest vertex index a 16-bit index can name. */
 const MAX_U16_INDEX = 0xffff;
 
-/** Whether every index fits in 16 bits — half the index bytes, for any mesh that small. */
-function fitsU16(indices: Uint32Array): boolean {
-    for (let i = 0; i < indices.length; i++) if (indices[i]! > MAX_U16_INDEX) return false;
-    return true;
+function assertTriangleList(count: number, section: string): void {
+    if (count % 3 !== 0) throw new Error(`.esmesh ${section} count ${count} is not a triangle list`);
+}
+
+function invalidIndex(section: string, at: number, value: number, vertexCount: number): Error {
+    return new Error(`.esmesh ${section} ${at} is out of range: ${value} with ${vertexCount} vertices`);
+}
+
+const LITTLE_ENDIAN = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
+
+function checkedIndexBits(indices: Uint32Array, vertexCount: number, section: string): number {
+    const count = indices.length;
+    assertTriangleList(count, section);
+    let bits = 0;
+    for (let i = 0; i < count; i++) {
+        const index = indices[i]!;
+        if (index >= vertexCount) throw invalidIndex(section, i, index, vertexCount);
+        bits |= index;
+    }
+    return bits;
+}
+
+function readMeshIndices(view: DataView, at: number, count: number, width: number, vertexCount: number, section: string): Uint32Array {
+    const offset = view.byteOffset + at;
+    if (LITTLE_ENDIAN && offset % width === 0) {
+        const data = width === 2 ? new Uint16Array(view.buffer, offset, count) : new Uint32Array(view.buffer, offset, count);
+        const out = new Uint32Array(data);
+        checkedIndexBits(out, vertexCount, section);
+        return out;
+    }
+    assertTriangleList(count, section);
+    // Index sections may start off an aligned word boundary, after packed channels.
+    const out = new Uint32Array(count);
+    for (let i = 0; i < count; i++, at += width) {
+        const index = width === 2 ? view.getUint16(at, true) : view.getUint32(at, true);
+        if (index >= vertexCount) throw invalidIndex(section, i, index, vertexCount);
+        out[i] = index;
+    }
+    return out;
 }
 /** v1 had no joint count; a file that predates skinning reads with the shorter one. */
 const HEADER_BYTES_V1 = 44;
@@ -246,13 +281,15 @@ function assertMeshBounds(min: MeshData['aabbMin'], max: MeshData['aabbMax']): v
 
 export function encodeMesh(data: MeshData): Uint8Array {
     assertMeshBounds(data.aabbMin, data.aabbMax);
+    const indexBits = checkedIndexBits(data.indices, data.vertexCount, 'index');
+    if (data.clusters) checkedIndexBits(data.clusters.coarseIndices, data.vertexCount, 'coarse index');
     const jointCount = (data.inverseBindMatrices?.length ?? 0) / 16;
     const names = (data.morph?.names ?? []).map(n => new TextEncoder().encode(n));
     const nameBytes = morphNameBytes(names);
     const deltaFloats = data.morph?.deltas.length ?? 0;
     // Narrowed whenever it loses nothing: an index file is a tenth of a mesh, and the
     // meshes with more than 65536 vertices stay on the version every reader knows.
-    const narrow = fitsU16(data.indices);
+    const narrow = (indexBits >>> 0) <= MAX_U16_INDEX; // No index used any bits above bit 15.
     const indexBytes = narrow ? 2 : 4;
     const clusters = data.clusters;
     const clusterCount = clusters ? clusters.ranges.length / 2 : 0;
@@ -413,15 +450,8 @@ export function decodeMesh(bytes: Uint8Array): MeshData {
         throw new Error(`.esmesh is truncated: ${bytes.byteLength} bytes, header describes ${expected}`);
     }
     const vertices = bytes.subarray(at, at + vertexBytes);
-    // Copied, not viewed: the index data is not guaranteed 4-byte aligned within
-    // the file, and a Uint32Array view on an odd offset throws.
-    const indices = new Uint32Array(indexCount);
     const indexBase = at + vertexBytes;
-    if (indexBytes === 2) {
-        for (let i = 0; i < indexCount; i++) indices[i] = view.getUint16(indexBase + i * 2, true);
-    } else {
-        for (let i = 0; i < indexCount; i++) indices[i] = view.getUint32(indexBase + i * 4, true);
-    }
+    const indices = readMeshIndices(view, indexBase, indexCount, indexBytes, vertexCount, 'index');
 
     const out: MeshData = { channels, vertexStride, vertexCount, vertices, indices, aabbMin, aabbMax };
     const bindBase = indexBase + indexCount * indexBytes;
@@ -479,8 +509,7 @@ export function decodeMesh(bytes: Uint8Array): MeshData {
                 bounds[c * MESH_CLUSTER_BOUNDS_FLOATS + k] = view.getFloat32(clusterAt + 8 + k * 4, true);
             }
         }
-        const coarseIndices = new Uint32Array(coarseCount);
-        for (let i = 0; i < coarseCount; i++) coarseIndices[i] = view.getUint32(clusterAt + i * 4, true);
+        const coarseIndices = readMeshIndices(view, clusterAt, coarseCount, 4, vertexCount, 'coarse index');
         out.clusters = { coarseIndices, ranges, bounds };
         tailAt = clusterAt + coarseCount * 4;
     }

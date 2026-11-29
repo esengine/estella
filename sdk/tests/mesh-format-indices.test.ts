@@ -64,4 +64,26 @@ describe('.esmesh index width', () => {
         // a big mesh whose indices all happen to be small still narrows: it is the indices that count
         expect(version(encodeMesh(mesh(70000, [0, 1, 2])))).toBe(4);
     });
+
+    it.each([4, 70000])('rejects an index past the vertex array with %i vertices', vertexCount => {
+        const bytes = encodeMesh(mesh(vertexCount, [0, 1, vertexCount - 1]));
+        const unaligned = new Uint8Array(bytes.length + 1);
+        unaligned.set(bytes, 1);
+        expect([...decodeMesh(unaligned.subarray(1)).indices]).toEqual([0, 1, vertexCount - 1]);
+        const view = new DataView(bytes.buffer, bytes.byteOffset);
+        if (vertexCount < 65536) view.setUint16(bytes.length - 2, vertexCount, true);
+        else view.setUint32(bytes.length - 4, vertexCount, true);
+        unaligned.set(bytes, 1);
+        for (const input of [bytes, unaligned.subarray(1)]) {
+            expect(() => decodeMesh(input)).toThrow(/index 2.*out of range/);
+        }
+        expect(() => encodeMesh(mesh(vertexCount, [0, 1, vertexCount]))).toThrow(/index 2.*out of range/);
+    });
+
+    it('rejects an incomplete triangle on read and write', () => {
+        const bytes = encodeMesh(mesh(4, [0, 1, 2]));
+        new DataView(bytes.buffer, bytes.byteOffset).setUint32(16, 2, true);
+        expect(() => decodeMesh(bytes)).toThrow(/triangle list/);
+        expect(() => encodeMesh(mesh(4, [0, 1]))).toThrow(/triangle list/);
+    });
 });

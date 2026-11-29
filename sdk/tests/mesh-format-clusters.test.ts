@@ -73,4 +73,13 @@ describe('.esmesh cluster hierarchy', () => {
         const bytes = encodeMesh(mesh({ clusters: clusters() }));
         expect(() => decodeMesh(bytes.subarray(0, bytes.length - 4))).toThrow(/truncated/);
     });
+
+    it('checks coarse indices against the same vertex array', () => {
+        const source = clusters();
+        const bytes = encodeMesh(mesh({ clusters: source }));
+        new DataView(bytes.buffer, bytes.byteOffset).setUint32(bytes.length - 4, 6, true);
+        expect(() => decodeMesh(bytes)).toThrow(/coarse index 2.*out of range/);
+        source.coarseIndices[2] = 6;
+        expect(() => encodeMesh(mesh({ clusters: source }))).toThrow(/coarse index 2.*out of range/);
+    });
 });

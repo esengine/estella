@@ -27,6 +27,8 @@ const scene = { version: 4, name: 'Inline mesh pose', entities: [
 ] };
 const cube = builtinMeshTemplate('builtin:cube').build();
 const validMesh = encodeMesh(cube);
+const badIndexMesh = validMesh.slice();
+new DataView(badIndexMesh.buffer).setUint16(badIndexMesh.length - 2, cube.vertexCount, true);
 const corruptBounds = (offset, value) => {
     const bytes = validMesh.slice();
     new DataView(bytes.buffer, bytes.byteOffset).setFloat32(offset, value, true);
@@ -34,6 +36,7 @@ const corruptBounds = (offset, value) => {
 };
 const meshFiles = {
     'valid.esmesh': validMesh,
+    'bad-index.esmesh': badIndexMesh,
     'nan.esmesh': corruptBounds(20, NaN),
     'infinite.esmesh': corruptBounds(36, Infinity),
     'reversed.esmesh': corruptBounds(28, cube.aabbMax[2] + 1),
@@ -102,6 +105,7 @@ try {
         for (const file of ['nan.esmesh', 'infinite.esmesh', 'reversed.esmesh']) {
             assert.match(String(await upload(file)), /invalid local bounds/, `${backend}: ${file} should be refused`);
         }
+        assert.match(String(await upload('bad-index.esmesh')), /index .*out of range/, `${backend}: an invalid index should be refused`);
         const meshes = () => page.evaluate(() => window.__estellaHeadless.device.meshes());
         const beforeUpload = new Set((await meshes()).map(m => m.handle));
         assert.equal(await upload('valid.esmesh'), 2, `${backend}: a valid asset should replace both inline meshes`);
