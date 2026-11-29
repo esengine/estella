@@ -52,6 +52,16 @@ describe.skipIf(!HAS_WASM)('live native tile collision', () => {
         tiles.setTile(entity, -1, -1, 1); await app.tick(1 / 60);
         expect(colliders().length).toBeGreaterThan(0);
     });
+    it('untracks the grid and collision as soon as its entity is despawned', async () => {
+        const { app, entity, tiles, colliders } = await scene();
+        const [body] = colliders();
+        expect(body).toBeDefined();
+        app.world.despawn(entity);
+        expect(tiles.hasLayer(entity)).toBe(false);
+        expect(app.world.valid(body)).toBe(false);
+        expect(colliders()).toHaveLength(0);
+    });
+
     it('inherits layer movement without rebuilding and removes collision with its palette', async () => {
         const { app, entity, colliders } = await scene();
         const original = [...colliders()];

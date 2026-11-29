@@ -338,6 +338,24 @@ describe.skipIf(!HAS_WASM)('tilemap runtimes in independent apps', () => {
         expect(tiles.hasLayer(unseen)).toBe(false);
     });
 
+    it('clears queued tileset refs when an imported static layer dies before the first sync', async () => {
+        const main = await scene(mainCore, 11), preview = await scene(mainCore, 29);
+        const map = parseTmjJson({ type: 'map', orientation: 'orthogonal', width: 1, height: 1, tilewidth: 16, tileheight: 16,
+            tilesets: [], layers: [{ type: 'tilelayer', name: 'Ground', width: 1, height: 1, data: [1] }] })!;
+        const [layer] = loadTiledMap(main.app.world, map, new Map());
+        const [previewLayer] = loadTiledMap(preview.app.world, map, new Map());
+        expect(layer).toBe(previewLayer);
+        main.runtime.setLayerTilesets(layer, ['pending.estileset']);
+        const tracked = (main.runtime as unknown as { tilesetRefs_: Map<number, string[]> }).tilesetRefs_;
+        expect(tracked.get(layer)).toEqual(['pending.estileset']);
+        expect(main.tiles.hasLayer(layer)).toBe(true);
+        main.app.world.despawn(layer);
+        expect(tracked.has(layer)).toBe(false);
+        expect(main.tiles.hasLayer(layer)).toBe(false);
+        expect(preview.tiles.hasLayer(previewLayer)).toBe(true);
+        expect(preview.tiles.getTile(previewLayer, 0, 0)).toBe(1);
+    });
+
     it.each(['main', 'preview'] as const)('isolates matching layer IDs on one engine when %s quits', async closing => {
         const main = await scene(mainCore, 11), preview = await scene(mainCore, 29);
         expect(main.entity).toBe(preview.entity);

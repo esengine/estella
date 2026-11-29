@@ -243,10 +243,6 @@ export class TilemapRuntime {
         const initializedLayers = this.initializedLayers_;
         const appliedCellSize = this.appliedCellSize_;
         const appliedGrid = this.appliedGrid_;
-        this.stopTrackingDespawn_ = world.onDespawn(entity => {
-            // A directly imported layer can die before the first sync sees it.
-            if (animatedLayers.delete(entity) && !initializedLayers.has(entity)) TilemapAPI.destroyLayer(entity);
-        });
         const sourceLayerEntities = this.sourceLayerEntities_;
         const collisionEntities = this.collisionEntities_;
         const removeLayer = (entity: Entity): void => {
@@ -267,6 +263,11 @@ export class TilemapRuntime {
             this.appliedTileProperties_.delete(entity);
         };
         this.stopTrackingLayerRemoval_ = world.onComponentRemoval(TilemapLayer, removeLayer);
+        this.stopTrackingDespawn_ = world.onDespawn(entity => {
+            // Scene imports and editor pushes can leave metadata before the first sync initializes the layer.
+            if (initializedLayers.has(entity) || animatedLayers.has(entity) || tilesetRefs.has(entity)
+                || nativeCollisionIds.has(entity) || this.collisionOutlines_.has(entity)) removeLayer(entity);
+        });
 
         const tilemapSyncSystem: SystemDef = {
             _id: Symbol('TilemapSyncSystem'),
