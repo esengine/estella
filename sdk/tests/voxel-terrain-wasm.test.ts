@@ -275,6 +275,9 @@ describe.skipIf(!HAS_WASM)('ground that is a volume', () => {
             const hit = s.terrains.raycast({ x: 3, y: 30, z: 3 }, { x: 0, y: -1, z: 0 })!;
             expect(hit.point.y).toBeCloseTo(10, 1);
             expect(hit.entity).toBe(s.volume);
+            const limitHit = s.terrains.raycast({ x: 3, y: 30, z: 3 }, { x: 0, y: -1, z: 0 }, 20);
+            expect(limitHit).toMatchObject({ entity: s.volume, distance: 20, point: { x: 3, y: 10, z: 3 }, material: 2 });
+            expect(s.terrains.raycast({ x: 3, y: 30, z: 3 }, { x: 0, y: -1, z: 0 }, 19.999)).toBeNull();
             expect(s.terrains.materialAt(s.volume, { x: 3, y: 8, z: 3 })).toBe(2);
         });
     });

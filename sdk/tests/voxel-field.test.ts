@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /** A volume and its skin, with no engine: what can be dug, what it gives back, that chunks meet with no crack, and what a save holds. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { VoxelField, type VoxelFieldData, type VoxelSource } from '../src/voxel/field';
 import { heightVoxelSource, noiseVoxelSource, VoxelMaterial } from '../src/voxel/source';
 import { surfaceNets, type VoxelSurface } from '../src/voxel/surfaceNets';
@@ -186,6 +186,35 @@ describe('the skin', () => {
 });
 
 describe('a ray', () => {
+    it('accepts a surface exactly at the distance limit, with the material on its solid side', () => {
+        const f = make();
+        const down = { x: 0, y: -5, z: 0 };
+        const origin = { x: 3, y: 10, z: 3 };
+        expect(f.raycast(origin, down, 9.999)).toBeNull();
+        expect(f.raycast(origin, down, 10)).toMatchObject({ distance: 10, point: { x: 3, y: 0, z: 3 }, material: 2 });
+        expect(f.raycast({ ...origin, y: 0 }, down, 0)?.distance).toBe(0);
+        expect(f.raycast({ ...origin, y: 0 }, { ...down, y: 1 }, 0)).toBeNull();
+        expect(f.raycast({ ...origin, y: -1 }, down, 0)?.distance).toBe(0);
+    });
+
+    it('keeps a zero-distance plateau in empty space from becoming a surface hit', () => {
+        const f = make((_x, y, _z, out) => { out.distance = Math.max(0, y); });
+        expect(f.raycast({ x: 3, y: 10, z: 3 }, { x: 0, y: -1, z: 0 }, 10)).toBeNull();
+    });
+
+    it('rejects invalid ranges and coordinates before reading any chunks', () => {
+        const source = vi.fn(flat);
+        const f = make(source);
+        const origin = { x: 3, y: -1, z: 3 };
+        const direction = { x: 0, y: 1, z: 0 };
+        for (const max of [-1, NaN, Infinity]) expect(f.raycast(origin, direction, max)).toBeNull();
+        expect(f.raycast({ ...origin, x: NaN }, direction, 1)).toBeNull();
+        expect(f.raycast(origin, { ...direction, x: Infinity }, 1)).toBeNull();
+        expect(f.raycast(origin, { ...direction, y: 0 }, 1)).toBeNull();
+        expect(source).not.toHaveBeenCalled();
+        expect(f.held.chunks).toBe(0);
+    });
+
     it('stops at the surface from above, facing back up', () => {
         const hit = make().raycast({ x: 3, y: 10, z: 3 }, { x: 0, y: -5, z: 0 }, 40)!;
         expect(hit.point.y).toBeCloseTo(0, 1);

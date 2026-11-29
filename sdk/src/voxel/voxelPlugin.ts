@@ -234,7 +234,7 @@ export class VoxelTerrains {
         return () => { this.listeners_.delete(listener); };
     }
 
-    /** Where a ray first meets any volume, within `maxDistance`. */
+    /** Where a ray first meets any volume, up to and including the finite, non-negative `maxDistance`. */
     raycast(origin: VoxelPoint, direction: VoxelPoint, maxDistance = 1000): (VoxelHit & { entity: Entity }) | null {
         let best: (VoxelHit & { entity: Entity }) | null = null;
         for (const entity of [...this.built_.keys()]) {

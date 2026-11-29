@@ -399,10 +399,12 @@ export class VoxelField {
         return best;
     }
 
-    /** Where a ray from `origin` first meets something solid, within `maxDistance`. `direction` need not be of any length. */
+    /** Where a ray first meets something solid, up to and including the finite, non-negative `maxDistance`. Direction need not be unit length. */
     raycast(origin: VoxelPoint, direction: VoxelPoint, maxDistance: number): VoxelHit | null {
+        if (!Number.isFinite(maxDistance) || maxDistance < 0
+            || !Number.isFinite(origin.x) || !Number.isFinite(origin.y) || !Number.isFinite(origin.z)) return null;
         const length = Math.hypot(direction.x, direction.y, direction.z);
-        if (!(length > 0)) return null;
+        if (!(length > 0) || !Number.isFinite(length)) return null;
         const dx = direction.x / length, dy = direction.y / length, dz = direction.z / length;
         const at = (t: number): number => this.distanceAt(origin.x + dx * t, origin.y + dy * t, origin.z + dz * t);
         let before = 0, t = 0, d = at(0);
@@ -410,26 +412,35 @@ export class VoxelField {
         while (t < maxDistance) {
             before = t;
             t = Math.min(maxDistance, t + Math.max(d * 0.75, this.cellSize * 0.25));
+            if (!(t > before)) return null;
             d = at(t);
             if (d < 0) {
                 let lo = before, hi = t;
                 for (let i = 0; i < 12; i++) {
-                    const mid = (lo + hi) * 0.5;
+                    const mid = lo + (hi - lo) * 0.5;
                     if (at(mid) < 0) hi = mid; else lo = mid;
                 }
                 return this.hit_(origin, dx, dy, dz, hi);
             }
         }
+        if (d === 0) {
+            // Confirm that the endpoint enters solid, and read material from that side of the boundary.
+            const solidT = t + this.cellSize / 4096;
+            if (solidT > t && Number.isFinite(solidT) && at(solidT) < 0) {
+                return this.hit_(origin, dx, dy, dz, t, solidT);
+            }
+        }
         return null;
     }
 
-    private hit_(o: VoxelPoint, dx: number, dy: number, dz: number, t: number): VoxelHit {
+    private hit_(o: VoxelPoint, dx: number, dy: number, dz: number, t: number, solidT = t): VoxelHit {
         const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t, e = this.cellSize * 0.5;
         const nx = this.distanceAt(x + e, y, z) - this.distanceAt(x - e, y, z);
         const ny = this.distanceAt(x, y + e, z) - this.distanceAt(x, y - e, z);
         const nz = this.distanceAt(x, y, z + e) - this.distanceAt(x, y, z - e);
         const len = Math.hypot(nx, ny, nz) || 1;
-        return { point: { x, y, z }, normal: { x: nx / len, y: ny / len, z: nz / len }, distance: t, material: Math.max(0, this.materialAt(x, y, z)) };
+        const material = solidT === t ? this.materialAt(x, y, z) : this.materialAt(o.x + dx * solidT, o.y + dy * solidT, o.z + dz * solidT);
+        return { point: { x, y, z }, normal: { x: nx / len, y: ny / len, z: nz / len }, distance: t, material: Math.max(0, material) };
     }
 
     /** What the save holds: every chunk edited, or only those changed since the last call that asked for `changedOnly`. */
