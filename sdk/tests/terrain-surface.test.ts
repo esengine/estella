@@ -206,6 +206,42 @@ describe('the surface', () => {
 describe('a ray against the surface', () => {
     const surface = new TerrainSurface(new NoiseSource(params), 2);
 
+    it.each([[1, 1], [1, -1], [-1, 1], [-1, -1]])('skips the unvisited cell at a corner in direction (%s, %s)', (dx, dz) => {
+        const height = vi.fn((x: number, z: number) => x === -dx && z === dz ? null : 0);
+        const ground = new TerrainSurface({ infinite: false, bounds: [-2, -2, 2, 2], minHeight: 0, maxHeight: 2,
+            height, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0] }, 1);
+        const hit = ground.raycast(-dx / 4, 1, -dz / 4, dx, -1, dz, 2);
+        expect(hit?.point[0]).toBeCloseTo(0.75 * dx, 12);
+        expect(hit?.point[2]).toBeCloseTo(0.75 * dz, 12);
+        expect(height).not.toHaveBeenCalledWith(-dx, dz);
+        expect(height.mock.calls.filter(([x, z]) => x === 0 && z === 0)).toHaveLength(1);
+
+        // Advancing the Z crossing makes the same unavailable cell lie on the ray.
+        expect(ground.raycast(-dx / 4, 1, -dz / 8, dx, -1, dz, 2)).toBeNull();
+        expect(height).toHaveBeenCalledWith(-dx, dz);
+    });
+
+    it('crosses a corner after taking different numbers of steps on the two axes', () => {
+        const height = vi.fn((x: number, z: number) => (x === 3 && z === 0) || (x === 1 && z === 2) ? null : 0);
+        const ground = new TerrainSurface({ infinite: false, bounds: [0, 0, 4, 4], minHeight: 0, maxHeight: 2,
+            height, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0] }, 1);
+        const hit = ground.raycast(0.5, 1.125, 0.25, 2, -1, 1, 4);
+        expect(hit?.point[0]).toBeCloseTo(2.75, 12);
+        expect(hit?.point[2]).toBeCloseTo(1.375, 12);
+        expect(height).not.toHaveBeenCalledWith(3, 0);
+        expect(height).not.toHaveBeenCalledWith(1, 2);
+    });
+
+    it.each([0, 0.5])('starts in the forward cell at corner entry with an origin offset of %s', (offset) => {
+        const height = vi.fn((x: number, z: number) => x > 0 || z > 0 ? null : 0);
+        const ground = new TerrainSurface({ infinite: false, bounds: [-2, -2, 2, 2], minHeight: 0, maxHeight: 0.5,
+            height, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0] }, 1);
+        const hit = ground.raycast(offset, 0.5 + offset, offset, -1, -1, -1, 2);
+        expect(hit?.point[0]).toBeCloseTo(-0.5, 12);
+        expect(hit?.point[2]).toBeCloseTo(-0.5, 12);
+        expect(height.mock.calls.every(([x, z]) => x <= 0 && z <= 0)).toBe(true);
+    });
+
     it.each([[1, 2 ** -44], [0.001, 2 ** -22]])('hits flat ground with a shallow ray at cell size %s', (cell, downward) => {
         const ground = new TerrainSurface({ infinite: false, bounds: [0, 0, 3 * cell, cell], minHeight: 0, maxHeight: 0,
             height: () => 0, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0] }, cell);

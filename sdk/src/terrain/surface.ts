@@ -128,10 +128,21 @@ export class TerrainSurface {
         let i = cellIndex(bounds ? Math.min(Math.max(x, bounds[0]), bounds[2]) : x, c, bounds?.[2]);
         let k = cellIndex(bounds ? Math.min(Math.max(z, bounds[1]), bounds[3]) : z, c, bounds?.[3]);
         const si = dx > 0 ? 1 : -1, sk = dz > 0 ? 1 : -1;
-        const tdi = dx !== 0 ? Math.abs(c / dx) : Infinity, tdk = dz !== 0 ? Math.abs(c / dz) : Infinity;
-        let ti = dx !== 0 ? ((dx > 0 ? (i + 1) * c : i * c) - ox) / dx : Infinity;
-        let tk = dz !== 0 ? ((dz > 0 ? (k + 1) * c : k * c) - oz) / dz : Infinity;
+        const crossing = (index: number, step: number, origin: number, direction: number): number =>
+            direction === 0 ? Infinity : ((index + (step > 0 ? 1 : 0)) * c - origin) / direction;
         if (!(entry <= exit)) return null;
+        let ti = crossing(i, si, ox, dx), tk = crossing(k, sk, oz, dz);
+        // An entry exactly on a grid edge can belong to the cell the ray is leaving.
+        if (entry < exit) {
+            if (ti === entry) {
+                i += si;
+                ti = crossing(i, si, ox, dx);
+            }
+            if (tk === entry) {
+                k += sk;
+                tk = crossing(k, sk, oz, dz);
+            }
+        }
         let a = this.node(i, k), b = this.node(i + 1, k), cc = this.node(i, k + 1), d = this.node(i + 1, k + 1);
         // The two triangles share these four vertices at every step of the walk.
         const p00 = [0, 0, 0], p10 = [0, 0, 0], p01 = [0, 0, 0], p11 = [0, 0, 0];
@@ -154,11 +165,25 @@ export class TerrainSurface {
                 }
             }
             if (closest) return closest;
-            if (steps === 1_000_000 || (dx === 0 && dz === 0) || Math.min(ti, tk) > exit) return null;
+            const next = Math.min(ti, tk);
+            if (steps === 1_000_000 || !Number.isFinite(next) || next > exit) return null;
+            // Compute crossing times from their grid edges so additions cannot drift apart at a corner.
+            if (ti === tk) {
+                const shared = sk > 0 ? (si > 0 ? d : cc) : (si > 0 ? b : a);
+                i += si;
+                k += sk;
+                ti = crossing(i, si, ox, dx);
+                tk = crossing(k, sk, oz, dz);
+                a = si > 0 && sk > 0 ? shared : this.node(i, k);
+                b = si < 0 && sk > 0 ? shared : this.node(i + 1, k);
+                cc = si > 0 && sk < 0 ? shared : this.node(i, k + 1);
+                d = si < 0 && sk < 0 ? shared : this.node(i + 1, k + 1);
+                continue;
+            }
             // Adjacent cells share the two heights on the edge the ray just crossed.
             if (ti < tk) {
-                ti += tdi;
                 i += si;
+                ti = crossing(i, si, ox, dx);
                 if (si > 0) {
                     a = b; cc = d;
                     b = this.node(i + 1, k); d = this.node(i + 1, k + 1);
@@ -167,8 +192,8 @@ export class TerrainSurface {
                     a = this.node(i, k); cc = this.node(i, k + 1);
                 }
             } else {
-                tk += tdk;
                 k += sk;
+                tk = crossing(k, sk, oz, dz);
                 if (sk > 0) {
                     a = cc; b = d;
                     cc = this.node(i, k + 1); d = this.node(i + 1, k + 1);
