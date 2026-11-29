@@ -95,21 +95,22 @@ afterEach(() => {
 });
 
 describe('packaged scene files', () => {
-    it.each(['live', 'restored', 'entry', 'entry-hash', 'reload', 'prepared', 'preparing', 'loading', 'loading-failure'] as const)('uses the updated scene document on %s', async timing => {
+    it.each(['live', 'restored', 'entry', 'entry-hash', 'entry-hashless', 'reload', 'prepared', 'preparing', 'loading', 'loading-failure'] as const)('uses the updated scene document on %s', async timing => {
         const ref = 'levels/Room.esscene';
         const uuid = 'afbace01-1111-4111-8111-111111111111';
         const shippedPath = 'cooked/room-v1.json';
-        const updatedPath = timing === 'entry-hash' ? shippedPath : 'cooked/room-v2.json';
+        const updatedPath = timing === 'entry-hash' || timing === 'entry-hashless' ? shippedPath : 'cooked/room-v2.json';
         const updateRoot = 'https://cdn.invalid/v2';
         const persistKey = 'hotupdate:scene';
         const manifest = (revision: string, path: string, bundleMode: 'local' | 'remote') => ({
             version: '2.0' as const, revision, groups: { main: { bundleMode, labels: [], assets: {
-                [uuid]: { address: ref, path, type: 'scene' as const, size: 32, labels: [], contentHash: revision === 'v1' ? 'a'.repeat(32) : 'b'.repeat(32) },
+                [uuid]: { address: ref, path, type: 'scene' as const, size: 32, labels: [],
+                    contentHash: timing === 'entry-hashless' ? undefined : (revision === 'v1' ? 'a' : 'b').repeat(32) },
             } } },
         });
         const shipped = manifest('v1', shippedPath, 'local');
         const updated = manifest('v2', updatedPath, 'remote');
-        const restoredEntry = timing === 'entry' || timing === 'entry-hash';
+        const restoredEntry = timing === 'entry' || timing === 'entry-hash' || timing === 'entry-hashless';
         const entry = restoredEntry || timing === 'reload';
         const loading = timing === 'loading' || timing === 'loading-failure';
         const config = {

@@ -1207,7 +1207,7 @@ export function applyFixedTimestep(app: Pick<App, 'setFixedTimestep'>, physics: 
 /** Prepare the persistent document and its world together, then hand its cells to the streamer only while it is active. */
 function registerRuntimeScenes(
     config: RuntimeInitConfig, options: Omit<LoadRuntimeSceneOptions, 'sceneData' | 'sceneName'>,
-    shippedManifest: ManifestModel | null,
+    shippedManifest: ManifestModel | null, shippedRemoteRoot: string | undefined,
 ): void {
     const { app } = config;
     const manager = app.getResource(SceneManager);
@@ -1260,11 +1260,18 @@ function registerRuntimeScenes(
         };
         const sceneOptions = worldPath || config.prepareWorld ? { ...options, prepareDocument } : options;
         const sceneRef = packagedRef(scene.path);
-        const shipped = scene.data && sceneRef ? shippedManifest?.recordForRef(sceneRef)?.asset : undefined;
+        const shipped = scene.data && sceneRef ? shippedManifest?.recordForRef(sceneRef) : undefined;
         const preloadedData = (): SceneData | undefined => {
             if (!shipped || !sceneRef) return scene.data;
-            const current = app.getResource(AssetsResource).getManifest()?.recordForRef(sceneRef)?.asset;
-            return current?.path === shipped.path && current.contentHash === shipped.contentHash ? scene.data : undefined;
+            const assets = app.getResource(AssetsResource);
+            const manifest = assets.getManifest();
+            const current = manifest?.recordForRef(sceneRef)?.asset;
+            if (current?.path !== shipped.asset.path) return undefined;
+            const hash = shipped.asset.contentHash;
+            if (hash) return current.contentHash === hash ? scene.data : undefined;
+            // Without a byte identity, the inline document belongs to its original manifest and source.
+            return manifest === shippedManifest && (!shipped.remote || assets.remoteRoot === shippedRemoteRoot)
+                ? scene.data : undefined;
         };
         const registration = createRuntimeSceneConfigWithData(scene.name, preloadedData, sceneOptions, sceneRef);
         if (config.prepareWorld && !worldPath) registration.cleanup = () => { worlds.delete(scene.name); };
@@ -1342,6 +1349,7 @@ export async function initRuntime(config: RuntimeInitConfig): Promise<void> {
     if (config.manifest) assets.setManifest(config.manifest);
     const shippedManifest = config.manifest ? assets.getManifest() : null;
     if (config.remoteRoot) assets.setRemoteRoot(config.remoteRoot);
+    const shippedRemoteRoot = assets.remoteRoot;
     // A persisted update (from a prior applyUpdate) supersedes the shipped manifest
     // + root, so a returning player boots straight onto the already-updated content.
     if (config.persistUpdateKey) assets.restorePersistedUpdate(config.persistUpdateKey);
@@ -1385,7 +1393,7 @@ export async function initRuntime(config: RuntimeInitConfig): Promise<void> {
         physicsEnabled: config.physicsEnabled,
     };
 
-    registerRuntimeScenes(config, sceneOpts, shippedManifest);
+    registerRuntimeScenes(config, sceneOpts, shippedManifest, shippedRemoteRoot);
 
     if (firstScene) {
         const mgr = app.getResource(SceneManager);

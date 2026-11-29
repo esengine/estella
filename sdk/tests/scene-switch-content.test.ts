@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
+import type { AddressableManifest } from '../src/asset/AddressableManifest';
 import { EmbeddedBackend } from '../src/asset/Backend';
 import { AssetScope, ownedAssetLease } from '../src/asset/AssetLease';
 import { AssetPlugin, Assets } from '../src/asset/AssetPlugin';
@@ -208,6 +209,43 @@ it.each(['HTTP', 'Assets'] as const)('cancels an additive %s scene read before r
         fetch.mockRestore();
         app.quit();
     }
+});
+
+it.each([
+    { shippedHash: undefined, activeHash: undefined, needsFetch: true },
+    { shippedHash: 'old', activeHash: 'new', needsFetch: true },
+    { shippedHash: 'same', activeHash: 'same', needsFetch: false },
+])('loads the active packaged entry after a manifest swap ($shippedHash → $activeHash)', async ({ shippedHash, activeHash, needsFetch }) => {
+    const app = App.new();
+    app.addPlugin(sceneManagerPlugin);
+    const scenes = app.getResource(SceneManager);
+    const path = 'scenes/home.esscene';
+    const shipped = { ...empty, name: 'home' };
+    const updated: SceneData = { ...shipped, entities: [{ id: 1, name: 'Updated', parent: null, children: [], components: [] }] };
+    const backend = new EmbeddedBackend({ [path]: JSON.stringify(updated) });
+    const fetch = vi.spyOn(backend, 'fetchText');
+    const manifest = (revision: string, contentHash?: string): AddressableManifest => ({
+        version: '2.0', revision, groups: { main: { bundleMode: 'eager', labels: [], assets: {
+            '00000000-0000-4000-8000-000000000001': { path, type: 'scene', size: 10, labels: [], contentHash },
+        } } },
+    });
+    try {
+        await initRuntime({
+            app, module: null, firstScene: 'home', manifest: manifest('shipped', shippedHash),
+            scenes: [{ name: 'home', path, data: shipped }, { name: 'lobby', data: { ...empty, name: 'lobby' } }],
+            source: { backend, decodePixels: async () => { throw new Error('unexpected image'); } },
+        });
+        await drive(scenes, scenes.switchTo('lobby'));
+        await drive(scenes, scenes.switchTo('home'));
+        expect(scenes.getScene('home')?.entities.size).toBe(0);
+        expect(fetch).not.toHaveBeenCalled();
+
+        await drive(scenes, scenes.switchTo('lobby'));
+        app.getResource(Assets).setManifest(manifest('active', activeHash));
+        await drive(scenes, scenes.switchTo('home'));
+        expect(scenes.getScene('home')?.entities.size).toBe(needsFetch ? 1 : 0);
+        expect(fetch).toHaveBeenCalledTimes(needsFetch ? 1 : 0);
+    } finally { app.quit(); }
 });
 
 it('installs the streamed world belonging to the successful reload and retains its old cells on failure', async () => {
