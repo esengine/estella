@@ -149,10 +149,14 @@ export function snapshotVectors(
     for (const key of fields) {
         const vec = obj[key] as WasmVectorRead | undefined;
         if (!vec || typeof vec.size !== 'function') continue;
-        const out: number[] = [];
-        for (let i = 0; i < vec.size(); i++) out.push(vec.get(i));
-        obj[key] = out;
-        vec.delete();
+        try {
+            const count = vec.size();
+            const out = new Array<number>(count);
+            for (let i = 0; i < count; i++) out[i] = vec.get(i);
+            obj[key] = out;
+        } finally {
+            vec.delete();
+        }
     }
     return obj;
 }

@@ -7,7 +7,7 @@
  *          generated component metadata in one diagnostic.
  */
 import { describe, expect, it } from 'vitest';
-import { BuiltinBridge } from '../src/ecs/bridge/BuiltinBridge';
+import { BuiltinBridge, snapshotVectors } from '../src/ecs/bridge/BuiltinBridge';
 import { Transform } from '../src/ecs/component';
 import { COMPONENT_META, ABI_LAYOUT_HASH } from '../src/ecs/component.generated';
 import type { CppRegistry, ESEngineModule } from '../src/wasm';
@@ -26,6 +26,36 @@ function makeCompleteRegistry(): Record<string, (...args: unknown[]) => unknown>
 }
 
 describe('BuiltinBridge', () => {
+    it('copies vector values in order and preserves arrays returned by native hosts', () => {
+        const ids = [42, 0, 12, 42];
+        const weights = [0.25, 0.75];
+        let released = 0;
+        const vector = {
+            size: () => ids.length,
+            get: (index: number) => ids[index]!,
+            delete: () => { released++; },
+        };
+        const data = snapshotVectors({ joints: vector, weights }, ['joints', 'weights']);
+
+        expect(data.joints).toEqual(ids);
+        expect(data.joints).not.toBe(ids);
+        expect(data.weights).toBe(weights);
+        expect(released).toBe(1);
+    });
+
+    it('releases the vector when reading an element throws', () => {
+        const error = new Error('vector read failed');
+        let released = 0;
+        const vector = {
+            size: () => 2,
+            get: () => { throw error; },
+            delete: () => { released++; },
+        };
+
+        expect(() => snapshotVectors({ joints: vector }, ['joints'])).toThrow(error);
+        expect(released).toBe(1);
+    });
+
     it('keeps explicitly authored non-enumerable defaults and isolates empty inserts', () => {
         const bridge = new BuiltinBridge();
         const defaults = Object.defineProperty({ ...Transform._default }, 'legacy', { value: 1 });

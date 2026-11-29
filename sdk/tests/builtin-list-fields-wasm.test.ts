@@ -10,13 +10,18 @@
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { World } from '../src/ecs/world';
-import { Children } from '../src/ecs/component';
+import { Children, ensureBuiltinComponentsRegistered, getComponent } from '../src/ecs/component';
+import { serializeScene } from '../src/scene/scene';
+import { INVALID_ENTITY } from '../src/types';
 import type { ESEngineModule, CppRegistry } from '../src/wasm';
 import { loadWasmModule, HAS_WASM } from './helpers/loadWasm';
 
 describe.skipIf(!HAS_WASM)('builtin list fields', () => {
     let module: ESEngineModule;
-    beforeAll(async () => { module = await loadWasmModule(); });
+    beforeAll(async () => {
+        ensureBuiltinComponentsRegistered();
+        module = await loadWasmModule();
+    });
 
     it('come back as arrays from get, tryGet and a resolved getter', () => {
         const registry = new module.Registry() as unknown as CppRegistry;
@@ -37,5 +42,27 @@ describe.skipIf(!HAS_WASM)('builtin list fields', () => {
         }
         world.disconnectCpp();
         (registry as unknown as { delete(): void }).delete();
+    });
+
+    it('saves joint slots and morph weights in their original order', () => {
+        const registry = new module.Registry();
+        const world = new World();
+        world.connectCpp(registry, module);
+        try {
+            const mesh = world.spawn();
+            const first = world.spawn();
+            const second = world.spawn();
+            const joints = [second, INVALID_ENTITY, first, second];
+            const weights = [0.75, -0.25, 0];
+            world.insert(mesh, getComponent('MeshSkin')!, { joints });
+            world.insert(mesh, getComponent('MeshMorph')!, { weights });
+
+            const components = serializeScene(world).entities.find(entity => entity.id === mesh)!.components;
+            expect(components.find(component => component.type === 'MeshSkin')?.data).toMatchObject({ joints });
+            expect(components.find(component => component.type === 'MeshMorph')?.data).toMatchObject({ weights });
+        } finally {
+            world.disconnectCpp();
+            registry.delete();
+        }
     });
 });
