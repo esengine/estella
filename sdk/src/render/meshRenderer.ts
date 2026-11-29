@@ -59,14 +59,19 @@ export class MeshRendererAPI {
         // device — the writes below are identical either way.
         if (!upload || !m._malloc || !m._free || !m.HEAPU8) return;
         const allocator = { _malloc: m._malloc, _free: m._free };
-        const vertexCount = Math.floor(geometry.positions.length / 2);
+        const vertexCount = geometry.positions.length / 2;
         const indexCount = geometry.indices.length;
         if (vertexCount === 0 || indexCount === 0) {
             this.clearGeometry(entity);
             return;
         }
+        if (!Number.isInteger(vertexCount) || indexCount % 3 !== 0) return;
 
         const captured = copyGeometry(geometry);
+        // Validate before Uint32Array can truncate fractions or wrap large indices into the vertex range.
+        for (const index of captured.indices) {
+            if (!Number.isInteger(index) || index < 0 || index >= vertexCount) return;
+        }
         const accepted = withScratch<boolean | void>(allocator, alloc => {
             const colors = captured.colors;
             const hasColors = !!colors?.length;
