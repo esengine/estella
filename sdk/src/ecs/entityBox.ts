@@ -382,13 +382,17 @@ export function meshWorldBox(world: LayoutWorld, entity: Entity, parallaxCenter?
 /**
  * Read several meshes' world boxes with one scratch allocation. The reader is
  * valid only within the synchronous callback and reads live geometry per call.
+ * Pass an optional draw offset to position each box in the presented view.
  * @experimental
  */
 export function withMeshWorldBoxes<T>(
-    world: LayoutWorld, use: (read: (entity: Entity) => EntityBox | null) => T,
+    world: LayoutWorld, use: (read: (entity: Entity, drawOffset?: Readonly<Vec2>) => EntityBox | null) => T,
 ): T {
     const readTransform = borrowedComponentReader(world, Transform);
-    return withMeshBounds(world, read => use(entity => resolveMeshWorldBox(world, entity, readTransform, read)));
+    return withMeshBounds(world, read => use((entity, drawOffset) => {
+        const box = resolveMeshWorldBox(world, entity, readTransform, read);
+        return box && translateBox(box, drawOffset);
+    }));
 }
 
 /** @internal Picking can supply shared readers for a single traversal. */

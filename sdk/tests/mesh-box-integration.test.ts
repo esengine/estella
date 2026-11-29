@@ -13,7 +13,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { App } from '../src/app/app';
 import { Transform, MeshRenderer } from '../src/ecs/component';
 import { MeshRendererAPI } from '../src/render/meshRenderer';
-import { meshWorldBox } from '../src/ecs/entityBox';
+import { meshWorldBox, parallaxOffset, withMeshWorldBoxes } from '../src/ecs/entityBox';
 import type { ESEngineModule, CppRegistry } from '../src/wasm';
 import { loadWasmModule, HAS_WASM } from './helpers/loadWasm';
 
@@ -78,6 +78,35 @@ describe.skipIf(!HAS_WASM)('a mesh world box (WASM integration)', () => {
             app.world.insert(e, MeshRenderer, {});
             app.tick(1 / 60);
             expect(meshWorldBox(app.world, e)).toBeNull();
+        } finally {
+            dispose(app, registry);
+        }
+    });
+
+    it('applies each draw offset independently when reading mesh boxes together', async () => {
+        const { app, registry } = createApp();
+        try {
+            const mesh = new MeshRendererAPI(module as never, registry);
+            const world = app.world;
+            const add = (x: number, parallax: { x: number; y: number }) => {
+                const entity = world.spawn();
+                world.insert(entity, Transform, transform(x, 20, -2, 3));
+                world.insert(entity, MeshRenderer, { parallax });
+                mesh.setGeometry(entity, { positions: [0, 0, 20, 0, 0, 10], indices: [0, 1, 2] });
+                return entity;
+            };
+            const first = add(10, { x: 0.5, y: 0 });
+            const second = add(60, { x: 0, y: 1 });
+            await app.tick(1 / 60);
+
+            const center = { x: 100, y: 40 };
+            withMeshWorldBoxes(world, read => {
+                for (const entity of [first, second]) {
+                    const offset = parallaxOffset(world.get(entity, MeshRenderer).parallax, center);
+                    expect(read(entity, offset)).toEqual(meshWorldBox(world, entity, center));
+                }
+                expect(read(first)).toEqual(meshWorldBox(world, first));
+            });
         } finally {
             dispose(app, registry);
         }

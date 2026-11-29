@@ -21566,7 +21566,7 @@ Plugin
 
 ## withMeshWorldBoxes — function @experimental
 ```
-<T>(world: LayoutWorld, use: (read: (entity: Entity) => EntityBox | null) => T): T
+<T>(world: LayoutWorld, use: (read: (entity: Entity, drawOffset?: Readonly<Vec2>) => EntityBox | null) => T): T
 ```
 
 ## worldAxisVector — function @experimental
