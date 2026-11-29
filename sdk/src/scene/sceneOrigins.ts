@@ -25,6 +25,15 @@ export const SceneOrigins = defineResource<Map<Entity, number>>(new Map(), 'Scen
 
 // Keep the public numeric map while remembering the document that owns each id.
 const documentsByTable = new WeakMap<Map<Entity, number>, Map<Entity, string>>();
+type RetiringDocument = { count: number; deferred: Set<Entity> };
+const retiringByTable = new WeakMap<Map<Entity, number>, Map<string, RetiringDocument>>();
+
+function deferOriginRemoval(retiring: ReadonlyMap<string, RetiringDocument>, document: string | undefined, entity: Entity): boolean {
+    const hold = document === undefined ? undefined : retiring.get(document);
+    if (!hold) return false;
+    hold.deferred.add(entity);
+    return true;
+}
 
 function documentTable(table: Map<Entity, number>, document: string | undefined): Map<Entity, string> | undefined {
     let documents = documentsByTable.get(table);
@@ -49,6 +58,7 @@ class SceneOriginMap extends Map<Entity, number> {
         if (this.#lifetime !== lifetime) {
             super.clear();
             documentsByTable.delete(this);
+            retiringByTable.delete(this);
             this.#lifetime = lifetime;
             this.#prunedAt = undefined;
         }
@@ -57,7 +67,12 @@ class SceneOriginMap extends Map<Entity, number> {
     record(entityMap: ReadonlyMap<number, Entity>, document?: string): void {
         this.refresh_();
         const documents = documentTable(this, document);
-        const forget = (entity: Entity): void => { super.delete(entity); documents?.delete(entity); };
+        const retiring = retiringByTable.get(this);
+        const forget = (entity: Entity): void => {
+            if (retiring && deferOriginRemoval(retiring, documents?.get(entity), entity)) return;
+            super.delete(entity);
+            documents?.delete(entity);
+        };
         const world = this.#world;
         const revision = world.entityRemovalRevision;
         if (this.#prunedAt !== revision) {
@@ -83,7 +98,7 @@ class SceneOriginMap extends Map<Entity, number> {
     override get size(): number { this.refresh_(); return super.size; }
     override get(entity: Entity): number | undefined { this.refresh_(); return super.get(entity); }
     override has(entity: Entity): boolean { this.refresh_(); return super.has(entity); }
-    override clear(): void { this.refresh_(); documentsByTable.delete(this); super.clear(); }
+    override clear(): void { this.refresh_(); documentsByTable.delete(this); retiringByTable.delete(this); super.clear(); }
     override delete(entity: Entity): boolean { this.refresh_(); documentsByTable.get(this)?.delete(entity); return super.delete(entity); }
     override set(entity: Entity, source: number): this {
         this.refresh_();
@@ -115,6 +130,7 @@ function originTable(app: App): Map<Entity, number> | undefined {
             if (previous !== undefined) {
                 table.clear();
                 documentsByTable.delete(table);
+                retiringByTable.delete(table);
             }
             suppliedLifetimes.set(table, lifetime);
         }
@@ -156,10 +172,12 @@ export function recordSceneDocumentOrigins(app: App, entityMap: ReadonlyMap<numb
         return;
     }
     const documents = documentTable(table, document);
+    const retiring = retiringByTable.get(table);
     // A scene reloaded on every death would otherwise grow one dead row per
     // entity per restart, forever.
     for (const entity of table.keys()) {
-        if (!app.world.valid(entity)) table.delete(entity);
+        if (app.world.valid(entity) || (retiring && deferOriginRemoval(retiring, documents?.get(entity), entity))) continue;
+        table.delete(entity);
     }
     if (documents) {
         for (const entity of documents.keys()) if (!table.has(entity)) documents.delete(entity);
@@ -169,6 +187,29 @@ export function recordSceneDocumentOrigins(app: App, entityMap: ReadonlyMap<numb
         if (document !== undefined) documents!.set(entity, document);
         else documents?.delete(entity);
     }
+}
+
+/** @internal Retiring actors can still reference rows removed in an earlier unload frame. */
+export function holdSceneDocumentOrigins(app: App, document: string): (() => void) | undefined {
+    const table = originTable(app);
+    if (!table) return;
+    const lifetime = app.world.entityLifetime;
+    let retiring = retiringByTable.get(table);
+    if (!retiring) retiringByTable.set(table, retiring = new Map());
+    let hold = retiring.get(document);
+    if (!hold) retiring.set(document, hold = { count: 0, deferred: new Set() });
+    hold.count++;
+    return () => {
+        if (--hold.count || app.world.entityLifetime !== lifetime || retiringByTable.get(table) !== retiring) return;
+        retiring.delete(document);
+        if (retiring.size === 0) retiringByTable.delete(table);
+        const documents = documentsByTable.get(table);
+        for (const entity of hold.deferred) {
+            if (documents?.get(entity) !== document || app.world.valid(entity)) continue;
+            table.delete(entity);
+            documents.delete(entity);
+        }
+    };
 }
 
 /** @internal The context of a recorded id, including while its entity is being retired. */

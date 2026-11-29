@@ -17,7 +17,7 @@ import { Schedule } from '../ecs/system';
 import { loadOwnedSceneWithAssets, loadSceneWithAssets } from './scene';
 import { parseSceneJson } from './sceneFormat';
 import { SceneAssetProgress } from './sceneAssetProgress';
-import { recordSceneDocumentOrigins } from './sceneOrigins';
+import { holdSceneDocumentOrigins, recordSceneDocumentOrigins } from './sceneOrigins';
 import { detachFromSceneParent, SceneEntityBatch } from './sceneHierarchy';
 import { discardSceneEntities, SceneLoadAttempt, SceneLoadCancelled } from './sceneLoadAttempt';
 export { SceneLoadCancelled } from './sceneLoadAttempt';
@@ -927,12 +927,14 @@ export class SceneManagerState {
             this.releaseSceneAssets_(instance);
         };
         if (!retire) return finish();
+        const releaseOrigins = doomed.length ? holdSceneDocumentOrigins(this.app_, instance.config.name) : undefined;
         return (async () => {
             try {
                 batch.detachSurvivors();
                 await retire(doomed, batch);
             } finally {
-                finish();
+                try { finish(); }
+                finally { releaseOrigins?.(); }
             }
         })();
     }

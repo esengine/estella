@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { RememberState, WorldMemory, type WorldMemoryData } from '../src/residency/worldMemory';
 import { App } from '../src/app/app';
 import { defineComponent, unregisterComponent } from '../src/ecs/component';
-import { enableSceneOrigins, recordSceneOrigins } from '../src/scene/sceneOrigins';
+import { enableSceneOrigins, recordSceneOrigins, sceneOriginOf, SceneOrigins } from '../src/scene/sceneOrigins';
 import { loadSceneData } from '../src/scene/scene';
 import { SceneManager, SceneManagerState } from '../src/scene/sceneManager';
 import type { SceneData } from '../src/scene/scene';
@@ -122,18 +122,30 @@ describe('a cell brought back from memory', () => {
         } finally { unregisterComponent(type); }
     });
 
-    it('keeps local and allowed persistent targets through unload without aliasing IDs from another scene', async () => {
+    it.each([
+        { staggered: false, supplied: false }, { staggered: true, supplied: false }, { staggered: true, supplied: true },
+    ])('keeps in-scope references when unloading with staggered=$staggered and a supplied origin map=$supplied', async ({ staggered, supplied }) => {
         const app = App.new(), w = app.world, scenes = new SceneManagerState(app);
         const active = { ...manifest, persistentRefs: [42] };
         const memory = new WorldMemory(app, () => active);
         const type = 'ScopedRememberedTargets';
         const refs = defineComponent(type, { targets: [] as number[] }, { entityFields: ['targets'] });
+        if (supplied) app.insertResource(SceneOrigins, new Map());
         enableSceneOrigins(app);
         app.insertResource(SceneManager, scenes);
         const rows = { ...document(), entities: [entity(3, [], []), entity(1, [], [])] };
-        scenes.register({ name: cell.name, data: rows });
+        scenes.register({ name: cell.name, data: rows, async retire(doomed, retirement) {
+            retirement!.despawn(doomed[0]);
+            const [, unrelated] = [...scenes.getScene('overlay')!.entities];
+            w.despawn(unrelated);
+            // A neighboring load prunes old origins between the two retirement steps.
+            await scenes.loadAdditive('late');
+            expect(sceneOriginOf(app, doomed[0])).toBe(3);
+            expect(sceneOriginOf(app, unrelated)).toBeUndefined();
+        } });
         scenes.register({ name: manifest.scene, data: { ...document(), entities: [entity(42, [], []), entity(43, [], [])] } });
-        scenes.register({ name: 'overlay', data: { ...document(), entities: [entity(3, [], [])] } });
+        scenes.register({ name: 'overlay', data: { ...document(), entities: [entity(3, [], []), entity(8, [], [])] } });
+        scenes.register({ name: 'late', data: { ...document(), entities: [entity(3, [], [])] } });
         const stop = w.onDespawn(value => memory.despawned(value));
         try {
             const [local, actor] = [...(await scenes.loadAdditive(cell.name)).entities];
@@ -144,10 +156,11 @@ describe('a cell brought back from memory', () => {
             w.insert(actor, refs, { targets: [local, other, persistent, unlisted, local] });
 
             // The target was removed before the actor's snapshot was taken.
-            await scenes.unload(cell.name);
+            await scenes.unload(cell.name, { staggered });
             expect(memory.toJSON().entries[`${cell.name}:1`].components).toContainEqual({
                 type, data: { targets: [3, 0, 42, 0, 3] },
             });
+            if (staggered) expect(sceneOriginOf(app, local)).toBeUndefined();
             const restored = loadSceneData(w, memory.adapt(cell.name, rows), new Map([[42, persistent]]));
             expect(restored.get(3)).not.toBe(local);
             expect(w.get(restored.get(1)!, refs).targets).toEqual([restored.get(3), 0, persistent, 0, restored.get(3)]);
