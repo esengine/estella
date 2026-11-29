@@ -176,9 +176,13 @@ describe('a cell brought back from memory', () => {
             const third = await load(reopened, updated);
             expect(w.has(third, status)).toBe(false);
             w.insert(third, status, { damage: 2 });
+            w.remove(third, upgrade);
             reopened.despawned(third);
             w.despawn(third);
-            expect(w.get(await load(reopened, updated), status)).toEqual({ damage: 2 });
+            const fourth = await load(reopened, updated);
+            expect(w.get(fourth, status)).toEqual({ damage: 2 });
+            expect(w.get(fourth, reward)).toEqual({ count: 3 });
+            expect(w.has(fourth, upgrade)).toBe(false);
         } finally {
             for (const component of [status, reward, upgrade]) unregisterComponent(component._name);
             app.quit();

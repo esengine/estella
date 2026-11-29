@@ -57,7 +57,8 @@ interface Remembered {
 // String keys retain older or unknown entries verbatim for the next save.
 type RememberedCells = Map<string | null, Map<number | string, Remembered>>;
 
-type LoadedComponents = { lifetime: symbol; rows: Map<Entity, string[]> };
+// A single script component needs only its name. Allocate a list for multiple names.
+type LoadedComponents = { lifetime: symbol; rows: Map<Entity, string | string[]> };
 const loadedComponents = new WeakMap<WorldMemory, LoadedComponents>();
 
 /** @internal Capture the components that actually loaded, one staged entity at a time. */
@@ -73,11 +74,14 @@ export function captureWorldMemoryComponents(app: App, scene: string | undefined
     }
     const rows = loaded.rows;
     return entity => {
-        let names: string[] | undefined;
+        let names: string | string[] | undefined;
         for (const definition of world.getStoredScriptComponents(entity)) {
-            if (!definition.transient && definition !== RememberState && definition !== SceneOwner) (names ??= []).push(definition._name);
+            if (definition.transient || definition === RememberState || definition === SceneOwner) continue;
+            if (names === undefined) names = definition._name;
+            else if (typeof names === 'string') names = [names, definition._name];
+            else names.push(definition._name);
         }
-        if (names) rows.set(entity, names);
+        if (names !== undefined) rows.set(entity, names);
     };
 }
 
@@ -222,7 +226,7 @@ export class WorldMemory {
         const world = this.app_.world;
         const loaded = loadedComponents.get(this);
         const original = loaded?.lifetime === world.entityLifetime ? loaded.rows.get(entity) : undefined;
-        if (original) loaded!.rows.delete(entity);
+        if (original !== undefined) loaded!.rows.delete(entity);
         if (!world.has(entity, RememberState)) return;
         const id = sceneOriginOf(this.app_, entity);
         const manifest = this.manifest_();
@@ -241,14 +245,18 @@ export class WorldMemory {
         }
         const components = this.snapshot_(entity, cell, manifest);
         const previous = rows.get(id)?.removedComponents;
-        if (!original && !previous) {
+        if (original === undefined && !previous) {
             rows.set(id, { components });
             return;
         }
         const present = new Set<string>();
         for (const definition of world.getStoredScriptComponents(entity)) present.add(definition._name);
         const removed = new Set(previous);
-        for (const type of original ?? []) if (!present.has(type)) removed.add(type);
+        if (typeof original === 'string') {
+            if (!present.has(original)) removed.add(original);
+        } else if (original) {
+            for (const type of original) if (!present.has(type)) removed.add(type);
+        }
         for (const type of present) removed.delete(type);
         rows.set(id, removed.size ? { components, removedComponents: [...removed] } : { components });
     }
