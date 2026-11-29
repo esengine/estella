@@ -19,11 +19,12 @@
  *          part's vertices, and a part that stood for a hundred instances is now a hundred
  *          copies. {@link StaticBatchGroup} reports both numbers so the trade is visible.
  */
-import { MeshChannel, MeshChannelType, type MeshChannelDesc, type MeshData } from '../asset/meshFormat';
+import type { AssetsData } from '../asset/AssetPlugin';
+import { MeshChannel, MeshChannelType, meshTriangleCount, type MeshChannelDesc, type MeshData } from '../asset/meshFormat';
 
 /** Why a mesh was left out of every batch. Each one is a rule the merge relies on. */
 export type StaticBatchRefusal =
-    /** No geometry behind the handle yet (still loading, or a mesh that failed). */
+    /** No usable triangle geometry behind the handle. */
     | 'no-mesh'
     /** Posed by a skeleton: one draw can only be in one pose. */
     | 'skinned'
@@ -80,6 +81,12 @@ export function layoutRefusal(mesh: MeshData): StaticBatchRefusal | null {
     // A channel that is present has to be float to be transformed in place; absent is fine (flat).
     return need(MeshChannel.Position, 3) && need(MeshChannel.Normal, 3) && need(MeshChannel.Tangent, 4)
         && mesh.channels.some((c) => c.semantic === MeshChannel.Position) ? null : 'layout';
+}
+
+/** Check source-local indices before a batch adds offsets that can hide an invalid index. */
+export async function readBatchMesh(assets: Pick<AssetsData, 'readMeshData'>, handle: number): Promise<MeshData | 'invalid' | null> {
+    const mesh = await assets.readMeshData(handle);
+    return mesh && meshTriangleCount(mesh) === 0 ? 'invalid' : mesh;
 }
 
 /** A column-major 4x4 from a TRS, as the engine resolved the entity's world transform. */

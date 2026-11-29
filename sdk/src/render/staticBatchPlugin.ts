@@ -25,13 +25,13 @@ import {
 } from '../ecs/component';
 import { BodyType } from '../wasm/wasm.generated';
 import { playModeOnly } from '../ecs/env';
-import { Assets } from '../asset/AssetPlugin';
+import { Assets, type AssetsData } from '../asset/AssetPlugin';
 import { MeshChannel, type MeshData } from '../asset/meshFormat';
 import { log } from '../util/logger';
 import { qualityProfileOf } from './qualityRuntime';
 import type { Entity } from '../types';
 import {
-    STATIC_BATCH_DEFAULTS, channelSignature, layoutRefusal, mergeMeshes, planStaticBatches, staticBatchKey, worldMatrix,
+    STATIC_BATCH_DEFAULTS, channelSignature, layoutRefusal, mergeMeshes, planStaticBatches, readBatchMesh, staticBatchKey, worldMatrix,
     type BatchPart, type StaticBatchCandidate, type StaticBatchGroup, type StaticBatchLimits, type StaticBatchRefusal,
     type StaticBatchReport,
 } from './staticBatch';
@@ -258,7 +258,7 @@ export class StaticBatchPlugin implements Plugin {
         world.insert(entity, StaticBatch, { ...(world.get(entity, StaticBatch) as StaticBatchData), state: status, batched });
     }
 
-    private async pass(app: App, state: StaticBatching, assets: ReturnType<App['getResource']> & any, entities: Entity[]): Promise<void> {
+    private async pass(app: App, state: StaticBatching, assets: AssetsData, entities: Entity[]): Promise<void> {
         const world = app.world;
         const lodDef = getComponent('LODGroup');
         const billboardDef = getComponent('Billboard');
@@ -272,7 +272,7 @@ export class StaticBatchPlugin implements Plugin {
         const baked = !!bakedDef && world.getEntitiesWithComponents([bakedDef])
             .some((e) => (world.get(e, bakedDef) as { bakedFrom?: string }).bakedFrom);
 
-        const meshes = new Map<number, MeshData | null>();
+        const meshes = new Map<number, Awaited<ReturnType<typeof readBatchMesh>>>();
         const candidates: StaticBatchCandidate[] = [];
         const info = new Map<number, { mr: MeshRendererData; mesh: MeshData; world: BatchPart['world']; scene: string }>();
 
@@ -292,9 +292,9 @@ export class StaticBatchPlugin implements Plugin {
             }
             if (probed) { this.refuse(app, state, e, 'baked'); continue; }
 
-            if (!meshes.has(mr.mesh)) meshes.set(mr.mesh, await assets.readMeshData(mr.mesh));
+            if (!meshes.has(mr.mesh)) meshes.set(mr.mesh, await readBatchMesh(assets, mr.mesh));
             const mesh = meshes.get(mr.mesh) ?? null;
-            if (!mesh) { this.refuse(app, state, e, 'no-mesh'); continue; }
+            if (!mesh || mesh === 'invalid') { this.refuse(app, state, e, 'no-mesh'); continue; }
             if (baked && mesh.channels.some((c) => c.semantic === MeshChannel.TexCoord1)) { this.refuse(app, state, e, 'baked'); continue; }
             const layout = layoutRefusal(mesh);
             if (layout) { this.refuse(app, state, e, layout); continue; }
@@ -354,7 +354,7 @@ export class StaticBatchPlugin implements Plugin {
     }
 
     /** Rebuild any group that lost a part (its scene unloaded, or the entity was destroyed). */
-    private sweep(app: App, state: StaticBatching, assets: any): void {
+    private sweep(app: App, state: StaticBatching, assets: AssetsData): void {
         const world = app.world;
         for (let i = state.groups_.length - 1; i >= 0; i--) {
             const g = state.groups_[i]!;
@@ -380,28 +380,38 @@ export class StaticBatchPlugin implements Plugin {
         if (mr) world.insert(entity, MeshRenderer, { ...mr, enabled: true });
     }
 
-    private async shrink(app: App, state: StaticBatching, assets: any, g: StaticBatchGroupState, alive: Entity[]): Promise<void> {
+    private async shrink(app: App, state: StaticBatching, assets: AssetsData, g: StaticBatchGroupState, alive: Entity[]): Promise<void> {
         const world = app.world;
         const index = state.groups_.indexOf(g);
         if (index < 0) return;
-        if (alive.length < 2) {
-            for (const e of alive) { this.restore(world, e); this.stamp(app, e, StaticBatchState.Alone, 0); }
-            if (world.valid(g.entity)) world.despawn(g.entity);
+        const meshes = new Map<number, Awaited<ReturnType<typeof readBatchMesh>>>();
+        const parts: BatchPart[] = [];
+        const members: Entity[] = [];
+        const refused = new Set<Entity>();
+        for (const e of alive.length >= 2 ? alive : []) {
+            if (!world.valid(e)) continue;
+            const handle = (world.get(e, MeshRenderer) as MeshRendererData).mesh;
+            if (!meshes.has(handle)) meshes.set(handle, await readBatchMesh(assets, handle));
+            const mesh = meshes.get(handle);
+            if (!world.valid(e)) continue;
+            if (!mesh) return; // A temporarily unavailable source can be read again on the next sweep.
+            if (mesh === 'invalid') { refused.add(e); continue; }
+            const t = world.get(e, Transform) as TransformData;
+            members.push(e);
+            parts.push({ mesh, world: worldMatrix(t.worldPosition, t.worldRotation, t.worldScale) });
+        }
+        if (!world.valid(g.entity) || alive.some((e) => !world.valid(e))) return;
+        if (members.length < 2) {
+            for (const e of alive) {
+                this.restore(world, e);
+                if (!refused.has(e)) this.stamp(app, e, StaticBatchState.Alone, 0);
+            }
+            for (const e of refused) this.refuse(app, state, e, 'no-mesh');
+            world.despawn(g.entity);
             assets.releaseBuiltMesh(g.handle);
             state.groups_.splice(index, 1);
             return;
         }
-        const meshes = new Map<number, MeshData | null>();
-        const parts: BatchPart[] = [];
-        for (const e of alive) {
-            const handle = (world.get(e, MeshRenderer) as MeshRendererData).mesh;
-            if (!meshes.has(handle)) meshes.set(handle, await assets.readMeshData(handle));
-            const mesh = meshes.get(handle);
-            if (!mesh || !world.valid(e)) continue;
-            const t = world.get(e, Transform) as TransformData;
-            parts.push({ mesh, world: worldMatrix(t.worldPosition, t.worldRotation, t.worldScale) });
-        }
-        if (parts.length !== alive.length || !world.valid(g.entity)) return;
         const merged = mergeMeshes(parts);
         const handle = assets.createMesh(merged);
         if (handle === 0) return;
@@ -409,10 +419,11 @@ export class StaticBatchPlugin implements Plugin {
         world.insert(g.entity, MeshRenderer, { ...holder, mesh: handle });
         assets.releaseBuiltMesh(g.handle);
         g.handle = handle;
-        g.parts = alive;
-        for (const e of alive) this.stamp(app, e, StaticBatchState.Merged, alive.length);
+        g.parts = members;
+        for (const e of refused) { this.restore(world, e); this.refuse(app, state, e, 'no-mesh'); }
+        for (const e of members) this.stamp(app, e, StaticBatchState.Merged, members.length);
         g.report = {
-            ...g.report, parts: alive, vertices: merged.vertexCount, triangles: merged.indices.length / 3,
+            ...g.report, parts: members, vertices: merged.vertexCount, triangles: merged.indices.length / 3,
             bytes: merged.vertices.byteLength + merged.indices.byteLength,
             drawsBefore: drawsOf(parts.map((p) => p.mesh)),
         };

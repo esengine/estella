@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { App } from '../src/app/app';
+import { Assets, type AssetsData } from '../src/asset/AssetPlugin';
+import { MeshRenderer, Transform } from '../src/ecs/component';
+import { CompositeBatch, CompositeBatchingRes, CompositeBatchPlugin } from '../src/render/compositeBatchPlugin';
+import { qualityProfileOf } from '../src/render/qualityRuntime';
+import { StaticBatch, StaticBatchingRes, StaticBatchPlugin } from '../src/render/staticBatchPlugin';
+import type { CppRegistry } from '../src/wasm';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../src/asset/meshFormat';
 import {
     mergeMeshes, planStaticBatches, worldMatrix, layoutRefusal, staticBatchKey, channelSignature, STATIC_BATCH_DEFAULTS,
@@ -30,6 +38,100 @@ function triangle(): MeshData {
 const IDENT_Q = { x: 0, y: 0, z: 0, w: 1 };
 const read = (m: MeshData, vertex: number, channel: number, k: number): number =>
     new DataView(m.vertices.buffer, m.vertices.byteOffset).getFloat32(vertex * m.vertexStride + m.channels[channel]!.offset + k * 4, true);
+
+async function batchFixture(composite: boolean) {
+    const module = await loadWasmModule();
+    const app = App.new();
+    const registry = new module.Registry() as unknown as CppRegistry;
+    app.connectCpp(registry, module, { ownedRegistry: true });
+    app.addPlugin(composite ? new CompositeBatchPlugin() : new StaticBatchPlugin());
+    const inputs = new Map<number, MeshData>();
+    const readMeshData = vi.fn(async (handle: number) => inputs.get(handle) ?? null);
+    let nextHandle = 42;
+    const createMesh = vi.fn((_mesh: MeshData) => nextHandle++);
+    const releaseBuiltMesh = vi.fn();
+    app.insertResource(Assets, { readMeshData, createMesh, releaseBuiltMesh } as unknown as AssetsData);
+    const root = app.world.spawn();
+    if (composite) {
+        app.world.insert(root, Transform, {});
+        app.world.insert(root, CompositeBatch, {});
+    }
+    const addPart = (mesh: number) => {
+        const e = app.world.spawn();
+        app.world.insert(e, Transform, {});
+        app.world.insert(e, MeshRenderer, { mesh, enabled: true, opaque: true });
+        if (composite) app.world.setParent(e, root);
+        else app.world.insert(e, StaticBatch, {});
+        return e;
+    };
+    const tick = async (frames: number) => {
+        for (let frame = 0; frame < frames; frame++) {
+            await app.tick(1 / 60);
+            await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+    };
+    return { app, root, inputs, readMeshData, createMesh, releaseBuiltMesh, addPart, tick };
+}
+
+describe.skipIf(!HAS_WASM)('runtime batch input', () => {
+    it.each(['static', 'composite'])('keeps invalid geometry out of a %s batch without losing its neighbours', async (kind) => {
+        const composite = kind === 'composite';
+        const { app, root, inputs, readMeshData, createMesh, addPart, tick } = await batchFixture(composite);
+        try {
+            inputs.set(1, { ...triangle(), indices: Uint32Array.of(0, 1, 3) });
+            inputs.set(2, triangle());
+            inputs.set(3, triangle());
+            const invalid = addPart(1), goodA = addPart(2), goodB = addPart(3), invalidCopy = addPart(1);
+            await tick(5);
+            expect(createMesh).toHaveBeenCalledTimes(1);
+            expect(Array.from(createMesh.mock.calls[0]![0].indices)).toEqual([0, 1, 2, 3, 4, 5]);
+            expect(readMeshData).toHaveBeenCalledTimes(3);
+            for (const e of [invalid, invalidCopy]) expect(app.world.get(e, MeshRenderer).enabled).toBe(true);
+            for (const e of [goodA, goodB]) expect(app.world.get(e, MeshRenderer).enabled).toBe(false);
+            if (composite) {
+                const batching = app.getResource(CompositeBatchingRes);
+                expect(batching.report(root)).toMatchObject({ chunks: 1, refused: 2 });
+                batching.refresh(root);
+                await tick(1);
+                expect(readMeshData).toHaveBeenCalledTimes(3);
+                expect(createMesh).toHaveBeenCalledTimes(1);
+            } else {
+                expect(app.getResource(StaticBatchingRes).report().refused.get(invalid)).toBe('no-mesh');
+            }
+        } finally {
+            app.quit();
+        }
+    });
+
+    it('retries unavailable geometry and excludes invalid geometry when a static batch shrinks', async () => {
+        const { app, inputs, createMesh, releaseBuiltMesh, addPart, tick } = await batchFixture(false);
+        try {
+            for (const mesh of [1, 2, 3, 4]) inputs.set(mesh, triangle());
+            const bad = addPart(1), goodA = addPart(2), goodB = addPart(3), removed = addPart(4);
+            await tick(5);
+            expect(createMesh).toHaveBeenCalledTimes(1);
+
+            const interval = qualityProfileOf(app).batchScanFrames;
+            app.world.despawn(removed);
+            inputs.delete(1);
+            await tick(interval);
+            expect(createMesh).toHaveBeenCalledTimes(1);
+            expect(releaseBuiltMesh).not.toHaveBeenCalled();
+
+            inputs.set(1, { ...triangle(), indices: Uint32Array.of(0, 1, 2, 0) });
+            await tick(interval);
+            expect(createMesh).toHaveBeenCalledTimes(2);
+            expect(Array.from(createMesh.mock.calls[1]![0].indices)).toEqual([0, 1, 2, 3, 4, 5]);
+            expect(releaseBuiltMesh).toHaveBeenCalledWith(42);
+            expect(app.world.get(bad, MeshRenderer).enabled).toBe(true);
+            const report = app.getResource(StaticBatchingRes).report();
+            expect(report.refused.get(bad)).toBe('no-mesh');
+            expect(report.groups[0]?.parts).toEqual([goodA, goodB]);
+        } finally {
+            app.quit();
+        }
+    });
+});
 
 describe('mergeMeshes', () => {
     it('concatenates parts in world space and offsets their indices', () => {

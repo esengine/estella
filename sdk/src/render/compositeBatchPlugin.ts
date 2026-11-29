@@ -32,7 +32,7 @@ import { withScratch } from '../wasm/wasmScratch';
 import type { CppRegistry } from '../wasm';
 import { log } from '../util/logger';
 import type { Entity } from '../types';
-import { channelSignature, layoutRefusal, mergeMeshes, staticBatchKey, type StaticBatchRefusal } from './staticBatch';
+import { channelSignature, layoutRefusal, mergeMeshes, readBatchMesh, staticBatchKey, type StaticBatchRefusal } from './staticBatch';
 import {
     COMPOSITE_DEFAULTS, COMPOSITE_PLACEMENT_FLOATS, canBatchCompositePart, compositeRootScale, placementsOf,
     planComposite, rootLocalMatrix, sameCompositeRootScale, sameMatrix,
@@ -243,7 +243,7 @@ export class CompositeBatchPlugin implements Plugin {
     private meshData(app: App, handle: number): Promise<MeshData | null> {
         let p = this.meshes_.get(handle);
         if (!p) {
-            p = app.getResource(Assets).readMeshData(handle).catch(() => null);
+            p = readBatchMesh(app.getResource(Assets), handle).then((mesh) => mesh === 'invalid' ? null : mesh).catch(() => null);
             this.meshes_.set(handle, p);
         }
         return p;
