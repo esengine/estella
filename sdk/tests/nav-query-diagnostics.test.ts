@@ -125,6 +125,16 @@ describe('cached disconnected grid searches', () => {
         expect(grid.clearanceAt(4, 4)).toBeGreaterThan(1);
     });
 
+    it('finds the nearest fallback on the boundary for the requested clearance', () => {
+        const grid = new NavGrid({ width: 9, height: 7, cellSize: 1 });
+        for (let y = 0; y < grid.height; y++) grid.setObstructed(4, y, true);
+        const start = { x: 2, y: 2 }, goal = { x: 6, y: 3 };
+        for (const diagonal of [false, true]) {
+            expect(findPath(grid, start, goal, { diagonal })?.at(-1)).toEqual({ x: 3, y: 3 });
+            expect(findPath(grid, start, goal, { diagonal, clearance: 2 })?.at(-1)).toEqual({ x: 2, y: 3 });
+        }
+    });
+
     it('keeps weighted routing live after connectivity is remembered', () => {
         const grid = new NavGrid({ width: 9, height: 5, cellSize: 1 });
         for (let y = 0; y < 5; y++) grid.setWalkable(4, y, false);

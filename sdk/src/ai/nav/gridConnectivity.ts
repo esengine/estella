@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { NavGrid, Cell } from './NavGrid';
 
-interface Components { labels: Int32Array; cells: number[][] }
+interface Components { labels: Int32Array; boundaries: number[][] }
 interface Cache { revision: number; radii: Map<number, Components> }
 const caches = new WeakMap<NavGrid, Cache>();
 const fits = (grid: NavGrid, x: number, y: number, radius: number) =>
@@ -19,24 +19,33 @@ export function rememberGridComponents(grid: NavGrid, radius: number): void {
     // Bound storage when a game asks for many different body sizes.
     if (cache.radii.size >= 4) cache.radii.delete(cache.radii.keys().next().value!);
     const { width, height } = grid;
-    const labels = new Int32Array(width * height), cells: number[][] = [];
+    const labels = new Int32Array(width * height), boundaries: number[][] = [];
     for (let i = 0; i < labels.length; i++) {
         if (labels[i] || !fits(grid, i % width, Math.floor(i / width), radius)) continue;
-        const group = [i], label = cells.length + 1;
-        cells.push(group); labels[i] = label;
+        const group = [i], boundary: number[] = [];
+        boundaries.push(boundary);
+        const label = boundaries.length;
+        labels[i] = label;
         for (let head = 0; head < group.length; head++) {
             const at = group[head]!, x = at % width, y = Math.floor(at / width);
+            let bordersBlocker = false;
             for (const next of [x > 0 ? at - 1 : -1, x + 1 < width ? at + 1 : -1,
                 y > 0 ? at - width : -1, y + 1 < height ? at + width : -1]) {
-                if (next < 0 || labels[next] || !fits(grid, next % width, Math.floor(next / width), radius)) continue;
-                labels[next] = label; group.push(next);
+                if (next < 0 || labels[next]) continue;
+                if (!fits(grid, next % width, Math.floor(next / width), radius)) {
+                    bordersBlocker = true;
+                    continue;
+                }
+                labels[next] = label;
+                group.push(next);
             }
+            if (bordersBlocker) boundary.push(at);
         }
     }
-    cache.radii.set(radius, { labels, cells });
+    cache.radii.set(radius, { labels, boundaries });
 }
 
-/** Retarget a disconnected query to its nearest reachable cell; preserve partial routes. */
+/** Retarget a disconnected query using Manhattan or octile distance to the goal. */
 export function cachedGridGoal(
     grid: NavGrid, start: Cell, goal: Cell, radius: number,
     distance: (x: number, y: number) => number,
@@ -45,14 +54,22 @@ export function cachedGridGoal(
     if (!cache || cache.revision !== grid.topologyRevision) return null;
     const components = cache.radii.get(radius);
     if (!components) return null;
-    const label = components.labels[grid.index(start.x, start.y)]!;
+    const startIndex = grid.index(start.x, start.y);
+    const label = components.labels[startIndex]!;
+    const goalLabel = components.labels[grid.index(goal.x, goal.y)]!;
     // A cramped starting cell may escape into an adjacent component; use the search.
-    if (!label || !components.labels[grid.index(goal.x, goal.y)]
-        || label === components.labels[grid.index(goal.x, goal.y)]) return null;
-    let best = grid.index(start.x, start.y), nearest = distance(start.x, start.y);
-    for (const cell of components.cells[label - 1]!) {
-        const score = distance(cell % grid.width, Math.floor(cell / grid.width));
-        if (score < nearest) { nearest = score; best = cell; }
+    if (!label || !goalLabel || label === goalLabel) return null;
+    const { width } = grid;
+    let best = startIndex;
+    let nearest = distance(start.x, start.y);
+    // An interior cell can always step closer to an in-bounds target. Visit
+    // boundary cells in flood-fill order to keep ties identical.
+    for (const cell of components.boundaries[label - 1]!) {
+        const score = distance(cell % width, Math.floor(cell / width));
+        if (score < nearest) {
+            nearest = score;
+            best = cell;
+        }
     }
-    return { x: best % grid.width, y: Math.floor(best / grid.width) };
+    return { x: best % width, y: Math.floor(best / width) };
 }
