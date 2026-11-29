@@ -33,13 +33,16 @@ export interface PathfindOptions {
 
 const SQRT2 = Math.SQRT2;
 
-// Neighbour offsets: first 4 orthogonal, last 4 diagonal. Diagonals are gated on
-// their two shared orthogonal cells to forbid corner-cutting.
-const ORTHO: ReadonlyArray<readonly [number, number]> = [
-    [1, 0], [-1, 0], [0, 1], [0, -1],
-];
-const DIAG: ReadonlyArray<readonly [number, number]> = [
-    [1, 1], [1, -1], [-1, 1], [-1, -1],
+// Each orthogonal step contributes one bit if its destination fits the agent.
+// A diagonal needs both shared orthogonal cells to forbid corner-cutting.
+const EAST = 1 << 0;
+const WEST = 1 << 1;
+const SOUTH = 1 << 2;
+const NORTH = 1 << 3;
+const STEPS: ReadonlyArray<readonly [dx: number, dy: number, required: number]> = [
+    [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0],
+    [1, 1, EAST | SOUTH], [1, -1, EAST | NORTH],
+    [-1, 1, WEST | SOUTH], [-1, -1, WEST | NORTH],
 ];
 
 /**
@@ -88,6 +91,7 @@ function searchGridPath(
     // The nearest the search ever got, in case it never gets there.
     let nearestIdx = startIdx;
     let nearestScore = heuristic(s.x, s.y, g.x, g.y, diagonal);
+    const stepCount = diagonal ? STEPS.length : 4;
 
     heap.push(startIdx, nearestScore);
 
@@ -101,18 +105,20 @@ function searchGridPath(
         const cy = (current - cx) / width;
         const baseG = gScore[current];
 
-        for (let i = 0; i < (diagonal ? 8 : 4); i++) {
-            const [dx, dy] = i < 4 ? ORTHO[i] : DIAG[i - 4];
+        let passable = 0;
+        for (let i = 0; i < stepCount; i++) {
+            const [dx, dy, required] = STEPS[i];
+            if ((passable & required) !== required) continue;
             const nx = cx + dx;
             const ny = cy + dy;
             if (!fits(grid, nx, ny, clearance)) continue;
-            // No corner-cutting: a diagonal needs both shared orthogonals open.
-            if (i >= 4 && (!fits(grid, cx + dx, cy, clearance) || !fits(grid, cx, cy + dy, clearance))) continue;
+            // A closed search node can still be a walkable side of a diagonal.
+            if (required === 0) passable |= 1 << i;
 
             const nIdx = ny * width + nx;
             if (closed[nIdx] === epoch) continue;
 
-            const step = (i < 4 ? 1 : SQRT2) * grid.costAt(nx, ny);
+            const step = (required === 0 ? 1 : SQRT2) * grid.costAt(nx, ny);
             const tentative = baseG + step;
             if (tentative < (seen[nIdx] === epoch ? gScore[nIdx]! : Infinity)) {
                 seen[nIdx] = epoch;
