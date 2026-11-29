@@ -91,7 +91,12 @@ describe('cooking a world that instances a prefab', () => {
         const root = await projectWith([500, 500, 500], [2500, 3500, 4500], undefined, 'slot');
         const prefabPath = 'assets/prefabs/Hut.esprefab';
         const nestedPath = 'assets/prefabs/Inner.esprefab';
-        await writeFile(path.join(root, nestedPath), await readFile(path.join(root, prefabPath)));
+        const inner = JSON.parse(await readFile(path.join(root, prefabPath), 'utf8'));
+        inner.entities[0].children = ['sign'];
+        inner.entities.push({ prefabEntityId: 'sign', name: 'Sign', parent: 'slot', children: [], components: [
+            { type: 'Transform', data: { position: { x: 0, y: 3000, z: 0 } } },
+        ] });
+        await writeFile(path.join(root, nestedPath), JSON.stringify(inner));
         await writeFile(path.join(root, `${nestedPath}.meta`), JSON.stringify({
             uuid: 'aaaabbbb-cccc-dddd-eeee-ffff00002222', type: 'prefab',
         }));
@@ -105,6 +110,8 @@ describe('cooking a world that instances a prefab', () => {
 
         expect(await streamedScenes(root, [{ name: 'main', path: 'assets/scenes/main.esscene' }])).toEqual(['main']);
         expect(await cellsOf(root)).toEqual(['main.cell_2_3']);
+        const manifest = JSON.parse(await readFile(path.join(root, 'world/main.world.json'), 'utf8')) as WorldManifest;
+        expect(manifest.cells[0]).toMatchObject({ minZ: 3000, maxZ: 6500 });
         const packed = JSON.parse(await readFile(path.join(root, 'world/main.cell_2_3.json'), 'utf8'));
         expect(packed.entities).toEqual([authored.entities[1]]);
     });

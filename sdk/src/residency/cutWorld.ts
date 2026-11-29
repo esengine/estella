@@ -13,7 +13,7 @@
  *          impossible, because there is nowhere left to disagree.
  */
 
-import { partitionWorld, type PartitionOptions, type PrefabRoot } from './partitionWorld';
+import { partitionWorld, preparePrefabBounds, streamedWorldDeclaration, type PartitionOptions, type PrefabRoot } from './partitionWorld';
 import type { WorldCell, WorldManifest } from './cells';
 import type { SceneData } from '../scene/scene';
 import { upgradedComponentRecords } from '../scene/legacyComponents';
@@ -211,5 +211,11 @@ async function resolveRoots(scene: SceneData, read: PrefabReader, placements?: M
         roots.set(ref, placement);
         if (placement) placements?.set(ref, placement);
     }), RuntimeConfig.preloadConcurrency);
-    return (ref) => roots.get(ref) ?? null;
+    const lookup = (ref: string) => roots.get(ref) ?? null;
+    if (roots.size && streamedWorldDeclaration(scene, lookup)) {
+        await runWithConcurrency(Array.from(roots, ([ref, root]) => async () => {
+            if (root) roots.set(ref, await preparePrefabBounds(root, () => readSource(ref)));
+        }), RuntimeConfig.preloadConcurrency);
+    }
+    return lookup;
 }

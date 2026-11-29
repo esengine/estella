@@ -33,8 +33,9 @@ import { composeTRS, multiplyAffine } from '../math/mat4';
 import { INVALID_ENTITY } from '../types';
 import type { SceneData, SceneEntityData, SceneComponentData } from '../scene/scene';
 import type { SceneEntry } from '../scene/sceneEntry';
-import type { PrefabInstanceEntry } from '../prefab/sceneInstance';
+import { expandInstance, type PrefabInstanceEntry } from '../prefab/sceneInstance';
 import type { PrefabOverride } from '../prefab/types';
+import type { PrefabSource } from '../prefab/source';
 
 interface Vec3 { x: number; y: number; z: number }
 
@@ -262,6 +263,64 @@ interface IndexedEntry {
     children: IndexedEntry[] | undefined;
     /** Undefined for an unvisited entity, null for the persistent scene. */
     bucket: CellEntries | null | undefined;
+    /** Expanded geometry that contributes bounds without becoming a document row. */
+    spatialOnly?: true;
+}
+
+const prefabBounds = new WeakMap<PrefabRoot, (instance: PrefabInstanceEntry) => IndexedEntry[] | undefined>();
+
+/** Keep the geometry source with the resolved root without exposing it on the placement object. */
+export async function preparePrefabBounds(root: PrefabRoot, load: () => Promise<PrefabSource>): Promise<PrefabRoot> {
+    if (prefabBounds.has(root)) return root;
+    let source: PrefabSource;
+    try { source = await load(); }
+    catch (error) {
+        // The root placement is still known. Keep the failure local to this scene so the next cut can retry the source.
+        const unavailable = { ...root };
+        prefabBounds.set(unavailable, () => { throw error; });
+        return unavailable;
+    }
+    const { prefab, dependencies } = source;
+    const loadDependency = (ref: string) => dependencies.get(ref) ?? null;
+    let baseline: IndexedEntry[] | undefined;
+    let hasBaseline = false;
+    prefabBounds.set(root, instance => {
+        const edited = !!(instance.overrides?.length || instance.added?.length || instance.removed?.length);
+        if (!edited && hasBaseline) return baseline;
+        if (!prefab.basePrefab && prefab.entities.length === 1 && !prefab.entities[0]?.nestedPrefab && !instance.added?.length) {
+            return undefined;
+        }
+        let nextId = 1;
+        const { entities, rootId } = expandInstance(prefab, {
+            prefab: instance.prefab, overrides: instance.overrides ?? [], added: instance.added ?? [], removed: instance.removed ?? [],
+        }, () => nextId++, loadDependency);
+        const nodes = new Map<number, IndexedEntry>();
+        for (const item of entities) {
+            const components = upgradedComponentRecords(item.components);
+            const entry = components === item.components ? item : { ...item, components };
+            nodes.set(item.id, { entry, parentId: item.parent, children: undefined, bucket: undefined, spatialOnly: true });
+        }
+        for (const node of nodes.values()) {
+            const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
+            if (parent) (parent.children ??= []).push(node);
+        }
+        const children = nodes.get(rootId)?.children;
+        if (!edited) { baseline = children; hasBaseline = true; }
+        return children;
+    });
+    return root;
+}
+
+function spatialChildren(entry: SceneEntry, options: PartitionOptions, errors: string[]): IndexedEntry[] | undefined {
+    if (!isPrefabEntry(entry)) return undefined;
+    const root = options.resolvePrefab?.(entry.prefab);
+    if (!root) return undefined;
+    try {
+        return prefabBounds.get(root)?.(entry);
+    } catch (error) {
+        errors.push(`could not compute the bounds of entity ${entry.id} ("${nameOf(entry)}"): ${String(error)}`);
+        return undefined;
+    }
 }
 
 /**
@@ -335,7 +394,9 @@ export function partitionWorld(
     // Assign whole subtrees to shared cell buckets and expand their bounds in
     // the same walk. Null identifies the persistent document.
     const cellEntries = new Map<string, CellEntries>();
-    const stack: Array<{ node: IndexedEntry; position: Vec3; matrix: readonly number[] | null }> = [];
+    const stack: Array<{
+        node: IndexedEntry; transform: ReturnType<typeof localPlacement>['transform']; parentMatrix: readonly number[] | null;
+    }> = [];
     for (const root of roots) {
         const { entry } = root;
         const { transform, worldPersistent } = localPlacement(entry, options, errors);
@@ -359,12 +420,13 @@ export function partitionWorld(
             }
             bucket.rootCount++;
         }
-        const rootMatrix = bucket && transform && root.children ? localMatrix(transform, rootPosition) : null;
-        stack.push({ node: root, position: rootPosition, matrix: rootMatrix });
+        stack.push({ node: root, transform, parentMatrix: null });
         while (stack.length > 0) {
-            const { node, position, matrix } = stack.pop()!;
-            node.bucket = bucket;
+            const { node, transform, parentMatrix } = stack.pop()!;
+            if (!node.spatialOnly) node.bucket = bucket;
+            const local = bucket ? vec3(transform?.position, ORIGIN) : ORIGIN;
             if (bucket) {
+                const position = parentMatrix ? transformPoint(parentMatrix, local) : local;
                 const { x } = position;
                 const second = planeSecond(position, plane);
                 bucket.minX = Math.min(bucket.minX, x);
@@ -372,28 +434,25 @@ export function partitionWorld(
                 bucket.minZ = Math.min(bucket.minZ, second);
                 bucket.maxZ = Math.max(bucket.maxZ, second);
             }
-            const children = node.children;
+            const prefabChildren = bucket ? spatialChildren(node.entry, options, errors) : undefined;
+            const children = node.children && prefabChildren ? [...node.children, ...prefabChildren] : node.children ?? prefabChildren;
             if (!children) continue;
+            // A folder passes its parent's matrix on. Only a node with children needs its own matrix.
+            let matrix = parentMatrix;
+            if (bucket && transform) {
+                const localTransform = localMatrix(transform, local);
+                matrix = parentMatrix ? multiplyAffine(parentMatrix, localTransform) : localTransform;
+            }
             for (const child of children) {
                 const childEntry = child.entry;
                 const { transform: childTransform, worldPersistent: childPersistent } = localPlacement(childEntry, options, errors);
-                if (childPersistent) {
+                if (childPersistent && !child.spatialOnly) {
                     errors.push(
                         `entity ${childEntry.id} ("${nameOf(childEntry)}") carries WorldPersistent but is not top-level — `
                         + 'a subtree is the residency atom, so persistence is its root\'s answer',
                     );
                 }
-                // Persistent subtrees have no cell bounds to expand.
-                const local = bucket ? vec3(childTransform?.position, ORIGIN) : ORIGIN;
-                const childPosition = matrix ? transformPoint(matrix, local) : local;
-                // As in the runtime, a folder passes its parent's matrix on,
-                // and a leaf never needs a matrix to hand to its children.
-                let childMatrix = matrix;
-                if (bucket && childTransform && child.children) {
-                    const localChild = localMatrix(childTransform, local);
-                    childMatrix = matrix ? multiplyAffine(matrix, localChild) : localChild;
-                }
-                stack.push({ node: child, position: childPosition, matrix: childMatrix });
+                stack.push({ node: child, transform: childTransform, parentMatrix: matrix });
             }
         }
     }

@@ -96,6 +96,46 @@ it('overlaps prefab reads within the asset preload limit', async () => {
 });
 
 describe('partitionWorld', () => {
+    it.each([StreamPlane.Screen, StreamPlane.Ground])('includes compact prefab descendants in cell bounds after instance edits (plane %s)', async plane => {
+        const wrapper = migratePrefabData({ version: '2', rootEntityId: 'mount', entities: [
+            { prefabEntityId: 'mount', name: 'Mount', parent: null, children: [], components: [], visible: true,
+                nestedPrefab: { prefabPath: 'inner', overrides: [] } },
+        ] }).data;
+        const transform = (x: number, y: number, z: number) => ({ type: 'Transform', data: { position: { x, y, z } } });
+        const inner = migratePrefabData({ version: '2', rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', name: 'Root', parent: null, children: ['door', 'removed'], visible: true, components: [
+                { type: 'Transform', data: { position: { x: 100, y: 200, z: 300 }, scale: { x: 1, y: 2, z: 3 } } },
+            ] },
+            { prefabEntityId: 'door', name: 'Door', parent: 'root', children: [], visible: true, components: [transform(10, 20, 30)] },
+            { prefabEntityId: 'removed', name: 'Removed', parent: 'root', children: [], visible: true, components: [transform(0, 9000, 9000)] },
+        ] }).data;
+        const instance = { id: 1, name: 'Instance', prefab: 'outer', parent: null, removed: ['mount/removed'], added: [
+            { prefabEntityId: 'added', name: 'Sign', parentId: 'mount/door', visible: true, components: [transform(0, 700, 800)] },
+        ], overrides: [
+            { type: 'property', prefabEntityId: 'mount/door', componentType: 'Transform', propertyName: 'position', value: { x: 10, y: 400, z: 500 } },
+        ] };
+        const authored = scene(entity(0, 'World', null, { components: [{ ...declaration, data: { cellSize: SIZE, plane } }] }), instance);
+        const read = async (ref: string) => ref === 'outer' ? wrapper : ref === 'inner' ? inner : null;
+        const expanded = cutWorld(await expandScenePrefabs(authored, read), 'main', options)!;
+        const resolvePrefab = await resolvePrefabRoots(authored, read);
+        const compact = cutWorld(authored, 'main', { ...options, resolvePrefab })!;
+        const expectedReach = plane === StreamPlane.Screen ? 2400 : 4200;
+        expect(expanded.manifest.cells[0].maxZ).toBe(expectedReach);
+        expect(compact.manifest.cells[0]).toMatchObject({ name: 'main.cell_0_0', maxZ: expectedReach, entityCount: 1 });
+        expect(compact.errors).toEqual([]);
+        expect(compact.documents.get('main.cell_0_0')!.entities).toEqual([instance]);
+        expect(desiredResidency(compact.manifest.cells, [{ x: 110, z: expectedReach, loadRadius: 0, unloadRadius: 0, prefetchRadius: 0 }],
+            new Set()).toLoad).toEqual(['main.cell_0_0']);
+
+        const unedited = { ...instance, added: [], removed: [], overrides: [] };
+        const repeated = scene(entity(0, 'World', null, { components: [{ ...declaration, data: { cellSize: SIZE, plane } }] }),
+            unedited, { ...unedited, id: 2 });
+        const repeatOptions = { ...options, resolvePrefab: await resolvePrefabRoots(repeated, read) };
+        const repeatedCut = cutWorld(repeated, 'main', repeatOptions)!;
+        expect(repeatedCut.errors).toEqual([]);
+        expect(repeatedCut.manifest.cells[0]).toMatchObject({ entityCount: 2, maxZ: plane === StreamPlane.Screen ? 18200 : 27300 });
+    });
+
     it.each([StreamPlane.Screen, StreamPlane.Ground])('matches expanded placement for nested root slot overrides (plane %s)', async plane => {
         const wrapper = migratePrefabData({ version: '2', rootEntityId: 'slot', entities: [
             { prefabEntityId: 'slot', name: 'Mount', parent: null, children: [], components: [], visible: true,
