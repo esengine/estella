@@ -11,6 +11,46 @@ export function parentEntity(world: World, entity: Entity): Entity | undefined {
     return world.tryGet(entity, Parent)?.entity;
 }
 
+/** Read sibling order even when a native write bypasses SDK membership caches. */
+export function createChildOrderReader(world: World): (parent: Entity) => readonly Entity[] {
+    const has = world.resolveHas(Children), read = world.resolveGetter(Children, 'retained');
+    return parent => {
+        if (has && !has(parent)) return [];
+        return ((read ? read(parent) : world.tryGet(parent, Children)) as { entities?: Entity[] } | null)?.entities ?? [];
+    };
+}
+
+/** Keep the displayed order of valid links and append any unlisted members. */
+export function orderChildren(members: Entity[], order: readonly Entity[]): Entity[] {
+    if (members.length < 2 || order.length === 0) return members;
+    if (order.length === members.length && order.every((child, index) => child === members[index])) return members;
+    const remaining = new Set(members);
+    const ordered = order.filter(child => remaining.delete(child));
+    for (const child of remaining) ordered.push(child);
+    return ordered.every((child, index) => child === members[index]) ? members : ordered;
+}
+
+/** Place siblings in the same row slots so readers of legacy row order also see the hierarchy order. */
+export function orderEntityRowsByChildren<T extends { id: Entity; parent: Entity | null }>(
+    rows: T[], childrenOf: ReadonlyMap<Entity, readonly Entity[]>,
+): void {
+    if (childrenOf.size === 0) return;
+    const next = new Map<Entity, number>();
+    let byId: Map<Entity, T> | undefined;
+    for (let i = 0; i < rows.length; i++) {
+        const { id, parent } = rows[i];
+        if (parent === null) continue;
+        const siblings = childrenOf.get(parent);
+        if (!siblings || siblings.length < 2) continue;
+        const index = next.get(parent) ?? 0;
+        next.set(parent, index + 1);
+        const sibling = siblings[index];
+        if (sibling === undefined || sibling === id) continue;
+        byId ??= new Map(rows.map(row => [row.id, row]));
+        rows[i] = byId.get(sibling) ?? rows[i];
+    }
+}
+
 /** Cut surviving subtrees free before a batch of recursive despawns begins. */
 export function detachSurvivingDescendants(
     world: World, roots: Iterable<Entity>, survives: (child: Entity) => boolean,

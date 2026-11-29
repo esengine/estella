@@ -196,10 +196,16 @@ export function moveUINodeToward(
     const slot = uiFlowSlot(direction, flow.map((f) => f.box), point);
     if (slot === now) return false;
 
-    // The world's order decides a parent's child order; the node goes beside the sibling it lands next to.
-    const order = world.getAllEntities().filter((id) => id !== entity);
     const anchor = slot < flow.length ? flow[slot].id : flow[flow.length - 1]?.id;
     if (anchor === undefined) return false;
+    // When dropping past the last flow item, keep any trailing absolute or
+    // non-layout siblings after the new slot.
+    const before = slot < flow.length ? anchor : children[children.indexOf(anchor) + 1];
+    const moved = world.moveChildBefore(entity, parent, before);
+    if (moved !== undefined) return moved;
+
+    // Older cores still accept scene-wide ordering.
+    const order = world.getAllEntities().filter((id) => id !== entity);
     const at = order.indexOf(anchor);
     order.splice(slot < flow.length ? at : at + 1, 0, entity);
     world.applyEntityOrder(order);

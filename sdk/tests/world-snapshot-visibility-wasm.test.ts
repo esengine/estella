@@ -246,13 +246,13 @@ describe.skipIf(!HAS_WASM)('snapshot visibility with borrowed core values', () =
                 expect(full.selected!.children).toEqual(row.children);
             };
             verify(group);
-            expect(worldSnapshot(app, group, false).selected!.children).toEqual([first, second, third]);
+            expect(worldSnapshot(app, group, false).selected!.children).toEqual([second, first, third]);
             // A small group in a large scene should not enumerate unrelated entities.
             for (let i = 0; i < 64; i++) world.spawn();
             const enumerate = world.getAllEntities;
             world.getAllEntities = () => { throw new Error('small group detail enumerated the world'); };
             try {
-                expect(worldSnapshot(app, group, false).selected!.children).toEqual([first, second, third]);
+                expect(worldSnapshot(app, group, false).selected!.children).toEqual([second, first, third]);
             } finally { world.getAllEntities = enumerate; }
             world.applyEntityOrder([third, second, first, group, other]);
             verify(group);

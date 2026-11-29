@@ -202,6 +202,7 @@ isEntityActive: (entity: Entity) => boolean
 isEntityEnabled: (entity: Entity) => boolean
 layoutEpoch: (() => number) | undefined
 markComponentChanged: (component: number, entity: Entity) => void
+moveChildBefore: ((child: Entity, parent: Entity, before: Entity) => boolean) | undefined
 releaseDestruction: (entity: Entity) => void
 removeBillboard: (entity: Entity) => void
 removeBitmapText: (entity: Entity) => void

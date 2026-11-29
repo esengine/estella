@@ -91,4 +91,7 @@ REGISTRY_OPS: Tuple[RegistryOp, ...] = (
     RegistryOp('setParentBefore', (_e('child'), _e('parent'), _e('before')), 'bool',
                'esengine::ecs::setParent(r, {0}, {1}, {2})',
                'Moves child under parent before a sibling; false when the link or sibling is invalid.', optional=True),
+    RegistryOp('moveChildBefore', (_e('child'), _e('parent'), _e('before')), 'bool',
+               'esengine::ecs::moveChildBefore(r, {0}, {1}, {2})',
+               'Reorders a child before its sibling, or last with a null sibling; true when moved.', optional=True),
 )

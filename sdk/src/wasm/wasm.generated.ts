@@ -1222,6 +1222,8 @@ export interface Registry {
     setParent(child: Entity, parent: Entity): boolean;
     /** Moves child under parent before a sibling; false when the link or sibling is invalid. */
     setParentBefore?(child: Entity, parent: Entity, before: Entity): boolean;
+    /** Reorders a child before its sibling, or last with a null sibling; true when moved. */
+    moveChildBefore?(child: Entity, parent: Entity, before: Entity): boolean;
     /** All generated builtin names, separated by |; absent on older cores. */
     getBuiltinComponentNames?(entity: Entity): string;
     /** Host-local component ID; -1 for an unknown name. */

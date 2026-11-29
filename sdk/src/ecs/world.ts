@@ -1022,6 +1022,23 @@ export class World {
         return this.trySetParent_(child, parent, before);
     }
 
+    /** @internal Reorder siblings without moving world storage. Undefined means the core lacks the operation. */
+    moveChildBefore(child: Entity, parent: Entity, before: Entity = INVALID_ENTITY): boolean | undefined {
+        if (this.isIterating()) return false;
+        const registry = this.builtin_.getCppRegistry();
+        if (!registry?.moveChildBefore) return undefined;
+        if (this.reservedForDestruction_(child) || this.reservedForDestruction_(parent)
+            || !this.valid(child) || !this.valid(parent)) return false;
+        try {
+            if (!registry.moveChildBefore(child, parent, before)) return false;
+            this.recordComponentWrite_(parent, Children);
+            return true;
+        } catch (e) {
+            handleWasmError(e, `moveChildBefore(child=${child}, parent=${parent})`);
+            return false;
+        }
+    }
+
     private trySetParent_(child: Entity, parent: Entity, before?: Entity): boolean {
         if (parent === (0xFFFFFFFF as Entity)) parent = INVALID_ENTITY;
         if (this.reservedForDestruction_(child) || this.reservedForDestruction_(parent)) return false;

@@ -510,6 +510,22 @@ inline bool setParent(Registry& registry, Entity child, Entity newParent, Entity
     return true;
 }
 
+/** Reorder one parent's children. A null sibling moves the child to the end. */
+inline bool moveChildBefore(Registry& registry, Entity child, Entity parent, Entity before) {
+    if (before.id() == 0) before = INVALID_ENTITY;
+    if (!registry.valid(child) || !registry.valid(parent) ||
+        registry.destructionPending(child) || registry.destructionPending(parent)) return false;
+    auto& rel = registry.childOf();
+    if (rel.target(child) != parent || rel.next(child) == before) return false;
+    if (before.isValid() &&
+        (!registry.valid(before) || child == before || rel.target(before) != parent || registry.destructionPending(before))) {
+        return false;
+    }
+    rel.link(child, parent, before);
+    syncHierarchyComponents(registry, child, INVALID_ENTITY, parent);
+    return true;
+}
+
 /**
  * @brief Applies a scene's authored entity order to the whole world
  * @param order Entities in the desired order (first draws first, i.e. behind)

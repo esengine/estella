@@ -31,6 +31,7 @@ export const REGISTRY_OPS = {
 
 export const OPTIONAL_REGISTRY_OPS = {
     setParentBefore: 'es_registry_setParentBefore',
+    moveChildBefore: 'es_registry_moveChildBefore',
 } as const satisfies { readonly [K in keyof Registry]?: string };
 
 export type RegistryOp = keyof typeof REGISTRY_OPS | keyof typeof OPTIONAL_REGISTRY_OPS;

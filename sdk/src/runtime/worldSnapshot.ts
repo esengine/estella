@@ -15,6 +15,7 @@ import { entityVisibilityIndex, entityVisibilitySource } from '../ecs/entityUtil
 import { captureAuthoredComponentData, getComponentAssetFieldDescriptors } from '../scene/scene';
 import { Assets } from '../asset/AssetPlugin';
 import { sceneOriginOf } from '../scene/sceneOrigins';
+import { createChildOrderReader, orderChildren, orderEntityRowsByChildren } from '../ecs/hierarchy';
 
 /** Kept as the tree's own shape (name, parent, children) rather than as rows. */
 const STRUCTURAL = new Set(['Name', 'Parent', 'Children', 'WorldTransform']);
@@ -116,24 +117,13 @@ export function worldSnapshot(
 
     const parentOf = new Map<number, number>();
     const childrenOf = new Map<number, number[]>();
+    const reorderedChildren = new Map<Entity, Entity[]>();
+    let readChildren: ReturnType<typeof createChildOrderReader> | undefined;
+    const childOrder = (parent: Entity) => (readChildren ??= createChildOrderReader(world))(parent);
     if (!withTree && selectedId != null && childrenDef) {
         const parent = parentValue(selectedId, detailTypes!);
         if (parent !== undefined && isLiveEntity(world, parent as never)) parentOf.set(selectedId, parent);
-        // Native hierarchy writers can move children without updating the SDK's
-        // membership cache. Ask the current core before reading this relation.
-        const hasChildren = world.resolveHas(childrenDef);
-        let c: { entities?: Entity[] } | null = null;
-        if (!hasChildren) {
-            c = world.tryGet(selectedId as never, childrenDef) as { entities?: Entity[] } | null;
-        } else if (hasChildren(selectedId as never)) {
-            const read = world.resolveGetter(childrenDef, 'retained');
-            c = (read ? read(selectedId as never) : world.tryGet(selectedId as never, childrenDef)) as { entities?: Entity[] } | null;
-        }
-        if (c?.entities?.length) {
-            // Children is maintained with Parent. The inspector's order is the
-            // world's storage order, which can differ from attachment order.
-            childrenOf.set(selectedId, world.entitySubsetInStorageOrder(c.entities).filter(e => isLiveEntity(world, e)));
-        }
+        childrenOf.set(selectedId, childOrder(selectedId).filter(e => isLiveEntity(world, e)));
     } else if (parentDef) {
         const entities = withTree ? all : liveEntities(world);
         const types = treeTypes ?? world.getComponentTypesBatch(entities);
@@ -146,6 +136,15 @@ export function worldSnapshot(
             const children = childrenOf.get(parent);
             if (children) children.push(entity);
             else childrenOf.set(parent, [entity]);
+        }
+        // Membership comes from live Parent links. Within that membership,
+        // the Children relation owns the order shown by layout and the tree.
+        for (const [parent, children] of childrenOf) {
+            if (children.length < 2) continue;
+            const ordered = orderChildren(children, childOrder(parent));
+            if (ordered === children) continue;
+            childrenOf.set(parent, ordered);
+            reorderedChildren.set(parent, ordered);
         }
     }
 
@@ -197,6 +196,8 @@ export function worldSnapshot(
             }),
         }
         : null;
+    const selectedTreeRow = tree?.entities[selectedIndex];
+    if (tree) orderEntityRowsByChildren(tree.entities, reorderedChildren);
 
     let selected: SnapshotEntity | null = null;
     if (selectedId != null) {
@@ -214,7 +215,7 @@ export function worldSnapshot(
             const p = assets.pathForHandle(kind, handle);
             return p === null ? null : (opts.assetPath ? opts.assetPath(p) : p);
         }) : raw;
-        const treeRow = tree?.entities[selectedIndex];
+        const treeRow = selectedTreeRow?.id === selectedId ? selectedTreeRow : undefined;
         selected = treeRow ? { ...treeRow, components } : shape(selectedId, components, visibilityOf(selectedId, types, raw));
     }
     return { tree, selected };

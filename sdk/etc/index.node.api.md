@@ -16035,6 +16035,7 @@ send: (data: string | ArrayBuffer) => void
 @internal isIterating: () => boolean
 @internal layoutEpoch: () => number | null
 @internal markChanged: (entity: Entity, component: AnyComponentDef) => void
+@internal moveChildBefore: (child: Entity, parent: Entity, before?: Entity) => boolean | undefined
 @internal mutationRevision: (component: AnyComponentDef, kind: "topology" | "write") => number
 @internal mutationSequence: (kind: "topology" | "write") => number
 @internal mutationsForCursor: (component: AnyComponentDef, kind: "topology" | "write", reader: number) => Entity[]

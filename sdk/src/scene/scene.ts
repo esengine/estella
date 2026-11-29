@@ -7,6 +7,7 @@
 
 import { patchComponentFields, World } from '../ecs/world';
 import { liveEntities } from '../ecs/liveEntityHandles';
+import { createChildOrderReader, orderChildren, orderEntityRowsByChildren } from '../ecs/hierarchy';
 import { initializeSceneComponents, installWorldHook, shouldExportComponent, type WorldHooks } from './worldHooks';
 import { type Entity, INVALID_ENTITY } from '../types';
 import { upgradeEntityComponents } from './legacyComponents';
@@ -1136,6 +1137,16 @@ export function serializeScene(world: World, sceneName = 'scene'): SceneData {
         }
     }
 
+    const childOrder = createChildOrderReader(world);
+    const reorderedChildren = new Map<Entity, Entity[]>();
+    for (const [parent, siblings] of children) {
+        if (siblings.length < 2) continue;
+        const ordered = orderChildren(siblings, childOrder(parent));
+        if (ordered === siblings) continue;
+        children.set(parent, ordered);
+        reorderedChildren.set(parent, ordered);
+    }
+
     const entities: SceneEntityData[] = allEntities.map((entity, i) => {
         const types = registeredTypes[i]!;
         const name = types.includes(Name._name) ? world.tryGet(entity, Name)?.value : undefined;
@@ -1147,6 +1158,9 @@ export function serializeScene(world: World, sceneName = 'scene'): SceneData {
             components: serializeEntityComponents(world, entity, types),
         };
     });
+    // Older loaders attach siblings in row order. Update only the slots held by
+    // a reordered sibling group so saving preserves what layout just drew.
+    orderEntityRowsByChildren(entities, reorderedChildren);
 
     return {
         version: SCENE_FORMAT_VERSION,
