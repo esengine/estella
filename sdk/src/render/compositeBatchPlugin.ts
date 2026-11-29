@@ -32,9 +32,9 @@ import { withScratch } from '../wasm/wasmScratch';
 import type { CppRegistry } from '../wasm';
 import { log } from '../util/logger';
 import type { Entity } from '../types';
-import { channelSignature, layoutRefusal, mergeMeshes, readBatchMesh, staticBatchKey, type StaticBatchRefusal } from './staticBatch';
+import { channelSignature, layoutRefusal, mergeMeshes, readBatchMesh, staticBatchKey, worldMatrix, type StaticBatchRefusal } from './staticBatch';
 import {
-    COMPOSITE_DEFAULTS, COMPOSITE_PLACEMENT_FLOATS, canBatchCompositePart, compositeRootScale, placementsOf,
+    COMPOSITE_DEFAULTS, COMPOSITE_PLACEMENT_FLOATS, canBatchCompositePart, compositeRootScale, multiply, placementsOf,
     planComposite, rootLocalMatrix, sameCompositeRootScale, sameMatrix,
     type CompositeLimits, type CompositePart, type Mat4, type TRS,
 } from './compositeBatch';
@@ -203,7 +203,7 @@ export class CompositeBatchPlugin implements Plugin {
                 }
                 if (epoch < 0 || c.transformEpoch !== epoch) {
                     c.transformEpoch = epoch;
-                    const scale = compositeRootScale(rootLocalMatrix(this.chain(world, root)!));
+                    const scale = compositeRootScale(rootLocalMatrix(this.rootChain(world, root)));
                     if (!sameCompositeRootScale(scale, c.rootScale)) {
                         c.rootScale = scale;
                         if (c.parts.size || c.owned.size) {
@@ -264,18 +264,43 @@ export class CompositeBatchPlugin implements Plugin {
         return out;
     }
 
-    /** Transform chain up to the specified root or the end of the hierarchy. */
-    private chain(world: App['world'], entity: Entity, root?: Entity): TRS[] | null {
+    /** Transform chain from the top of the hierarchy through the composite root. */
+    private rootChain(world: App['world'], root: Entity): TRS[] {
         const out: TRS[] = [];
-        let at = entity;
-        while (at !== root) {
+        let at = root;
+        for (;;) {
             const t = world.tryGet(at, Transform);
             if (t) out.push({ position: t.position, rotation: t.rotation, scale: t.scale });
             const parent = world.tryGet(at, Parent);
-            if (!parent) return root === undefined ? out.reverse() : null;
+            if (!parent) return out.reverse();
             at = parent.entity;
         }
-        return out.reverse();
+    }
+
+    /** Resolve each shared ancestor just once per scan. The cache starts at the root's identity matrix. */
+    private ancestorLocalMatrix(world: App['world'], entity: Entity, matrices: Map<Entity, Mat4 | null>): Mat4 | null {
+        let parent = entity;
+        const cached = matrices.get(parent);
+        if (cached !== undefined) return cached;
+
+        const path: Entity[] = [];
+        let matrix: Mat4 | null | undefined;
+        while (matrix === undefined) {
+            path.push(parent);
+            const next = world.tryGet(parent, Parent);
+            if (!next) { matrix = null; break; }
+            parent = next.entity;
+            matrix = matrices.get(parent);
+        }
+        for (let i = path.length - 1; i >= 0; i--) {
+            const node = path[i]!;
+            if (matrix) {
+                const t = world.tryGet(node, Transform);
+                if (t) matrix = multiply(matrix, worldMatrix(t.position, t.rotation, t.scale));
+            }
+            matrices.set(node, matrix);
+        }
+        return matrix;
     }
 
     /** Why a part cannot be folded, or null. The same rules a static batch keeps, read the same way. */
@@ -308,6 +333,8 @@ export class CompositeBatchPlugin implements Plugin {
         };
         const seen = new Set<Entity>();
         const changed = new Set<Entity>();
+        const identity = rootLocalMatrix([]);
+        const ancestorMatrices = new Map<Entity, Mat4 | null>([[c.root, identity]]);
         let structural = false;
         for (const e of this.subtree(app, c)) {
             if (!world.has(e, MeshRenderer) || !world.has(e, Transform)) continue;
@@ -328,15 +355,27 @@ export class CompositeBatchPlugin implements Plugin {
                 mesh = await this.meshData(app, mr.mesh);
                 this.resolved_.set(mr.mesh, mesh);
                 if (c.rootScale !== rootScale || state.composites_.get(c.root) !== c) return;
+                // Local transforms and hierarchy may have changed while decoding the mesh.
+                ancestorMatrices.clear();
+                ancestorMatrices.set(c.root, identity);
             }
             if (!world.valid(e) || !world.valid(c.root)) continue;
             if (!mesh) { c.refused.set(e, 'no-mesh'); continue; }
             const layout = layoutRefusal(mesh);
             if (layout) { c.refused.set(e, layout); continue; }
 
-            const chain = this.chain(world, e, c.root);
-            if (!chain) continue;
-            const local = rootLocalMatrix(chain);
+            let local = identity;
+            if (e !== c.root) {
+                const parent = world.tryGet(e, Parent);
+                const t = world.tryGet(e, Transform);
+                if (!parent || !t) continue;
+                local = worldMatrix(t.position, t.rotation, t.scale);
+                if (parent.entity !== c.root) {
+                    const ancestor = this.ancestorLocalMatrix(world, parent.entity, ancestorMatrices);
+                    if (!ancestor) continue;
+                    local = multiply(ancestor, local);
+                }
+            }
             if (!canBatchCompositePart(local, rootScale)) {
                 c.refused.set(e, 'transform');
                 continue;

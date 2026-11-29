@@ -131,6 +131,53 @@ describe.skipIf(!HAS_WASM)('runtime batch input', () => {
             app.quit();
         }
     });
+
+    it('updates shared-parent placements after the parent moves or is reparented', async () => {
+        const { app, root, inputs, createMesh, addPart, tick } = await batchFixture(true);
+        const { world } = app;
+        const batching = app.getResource(CompositeBatchingRes);
+        const position = (x: number) => ({ position: { x, y: 0, z: 0 } });
+        try {
+            inputs.set(1, triangle());
+            inputs.set(2, triangle());
+            world.insert(root, CompositeBatch, { cellSize: 100 });
+            const parent = world.spawn(), group = world.spawn(), destination = world.spawn();
+            world.insert(parent, Transform, position(2));
+            world.insert(destination, Transform, position(10));
+            world.setParent(parent, root);
+            world.setParent(group, parent); // Hierarchy nodes without Transform still pass their parents' placement down.
+            world.setParent(destination, root);
+            for (const mesh of [1, 2]) world.setParent(addPart(mesh), group);
+
+            await tick(5);
+            const expectPlacements = (upload: number, x: number) => {
+                const mesh = createMesh.mock.calls[upload]![0];
+                expect([read(mesh, 0, 0, 0), read(mesh, 3, 0, 0)]).toEqual([x, x]);
+            };
+            expectPlacements(0, 2);
+            const lookup = vi.spyOn(world, 'tryGet');
+            world.insert(root, Transform, position(30));
+            batching.refresh(root);
+            await tick(1);
+            const parentReads = lookup.mock.calls.filter(([entity, component]) => entity === parent && component === Transform);
+            lookup.mockRestore();
+            expect(parentReads).toHaveLength(1);
+            expect(createMesh).toHaveBeenCalledTimes(1);
+
+            world.insert(parent, Transform, position(4));
+            batching.refresh(root);
+            await tick(1);
+            expectPlacements(1, 4);
+
+            world.setParent(group, destination);
+            batching.refresh(root);
+            await tick(1);
+            expectPlacements(2, 10);
+            expect(createMesh).toHaveBeenCalledTimes(3);
+        } finally {
+            app.quit();
+        }
+    });
 });
 
 describe('mergeMeshes', () => {
