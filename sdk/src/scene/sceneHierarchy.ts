@@ -8,24 +8,47 @@ import type { Entity } from '../types';
 import type { SceneEntityData } from './scene';
 import { isPrefabEntry } from './sceneEntry';
 
-/** Join scene-owned attachments to expanded prefab roots and to their own scene parents. */
-export function joinScenePrefabChildren(rows: SceneEntityData[], authored: readonly SceneEntityData[]): void {
+export type PrefabAttachmentMembers = Map<number, ReadonlyMap<string, number>>;
+
+/** Hosts named by an attachment must expose their members during scene expansion. */
+export function prefabAttachmentHosts(authored: readonly SceneEntityData[]): ReadonlySet<number> {
+    const hosts = new Set<number>();
+    for (const row of authored) {
+        if (row.parent != null && row.parentPrefabMember !== undefined) hosts.add(row.parent);
+    }
+    return hosts;
+}
+
+/** Resolve member addresses before rebuilding the links across scene entry boundaries. */
+export function joinScenePrefabChildren(rows: SceneEntityData[], authored: readonly SceneEntityData[],
+    membersByHost: PrefabAttachmentMembers, keepUnavailableMembers = false): void {
     const prefabRoots = new Map<number, SceneEntityData>();
     for (const entry of authored) {
         if (isPrefabEntry(entry)) prefabRoots.set(entry.id, entry);
     }
     if (prefabRoots.size === 0) return;
 
+    let index: Map<number, number> | undefined;
     const attachments = new Map<number, number[]>();
-    for (const { id, parent } of authored) {
+    for (const { id, parent, parentPrefabMember } of authored) {
         if (parent == null || (!prefabRoots.has(id) && !prefabRoots.has(parent))) continue;
-        const children = attachments.get(parent);
+        index ??= new Map(rows.map((row, i) => [row.id, i]));
+        const i = index.get(id);
+        if (i === undefined) continue;
+        const member = parentPrefabMember === undefined ? undefined : membersByHost.get(parent)?.get(parentPrefabMember);
+        const target = member ?? parent;
+        if (parentPrefabMember !== undefined) {
+            const row = { ...rows[i]!, parent: target };
+            if (member === undefined && keepUnavailableMembers) row.parentPrefabMember = parentPrefabMember;
+            else delete row.parentPrefabMember;
+            rows[i] = row;
+        }
+        const children = attachments.get(target);
         if (children) children.push(id);
-        else attachments.set(parent, [id]);
+        else attachments.set(target, [id]);
     }
-    if (attachments.size === 0) return;
+    if (!index) return;
 
-    const index = new Map(rows.map((row, i) => [row.id, i]));
     for (const [id, children] of attachments) {
         const i = index.get(id);
         if (i === undefined) continue;
@@ -33,9 +56,7 @@ export function joinScenePrefabChildren(rows: SceneEntityData[], authored: reado
         const saved = prefabRoots.get(id)?.children;
         const ordered = Array.isArray(saved) ? orderChildren(children, saved) : children;
         const linked = new Set(row.children);
-        for (const child of ordered) {
-            if (index.has(child)) linked.add(child);
-        }
+        for (const child of ordered) linked.add(child);
         if (linked.size !== (row.children?.length ?? 0)) rows[i] = { ...row, children: [...linked] };
     }
 }

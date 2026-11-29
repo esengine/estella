@@ -27,9 +27,16 @@ import { isSceneEntityId, sceneDocumentShapeIssue } from './sceneFormat';
 
 /** Ordinary rows already match the shared view. Supply defaults for older and compact rows. */
 function sceneNodes(entities: readonly SceneEntityData[]): readonly DocumentNode[] {
+    let memberAttachments: Map<number, number[]> | undefined;
     let normalized: DocumentNode[] | undefined;
     for (let i = 0; i < entities.length; i++) {
         const row = entities[i];
+        if (row.parent != null && row.parentPrefabMember !== undefined) {
+            memberAttachments ??= new Map();
+            const children = memberAttachments.get(row.parent);
+            if (children) children.push(row.id);
+            else memberAttachments.set(row.parent, [row.id]);
+        }
         const compact = isPrefabEntry(row);
         if (!compact && row.parent !== undefined && row.children != null) continue;
         normalized ??= entities.slice();
@@ -39,6 +46,15 @@ function sceneNodes(entities: readonly SceneEntityData[]): readonly DocumentNode
             children: row.children ?? [],
             components: compact ? [] : row.components,
         };
+    }
+    if (memberAttachments) {
+        normalized ??= entities.slice();
+        for (const [i, row] of normalized.entries()) {
+            if (typeof row.id !== 'number') continue;
+            const children = memberAttachments.get(row.id);
+            // The serialized parent is the host's ID; the actual member is materialized only during expansion.
+            if (children) normalized[i] = { ...row, children: [...new Set([...row.children, ...children])] };
+        }
     }
     return normalized ?? entities;
 }

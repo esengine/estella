@@ -9475,6 +9475,7 @@ added: AddedEntity[]
 id: number
 overrides: PrefabOverride[]
 parent: number | null
+parentPrefabMember: string | undefined
 prefab: string
 removed: string[]
 ```
@@ -11173,6 +11174,7 @@ components: SceneComponentData[]
 id: number
 name: string
 parent: number | null
+parentPrefabMember: string | undefined
 visible: boolean | undefined
 ```
 

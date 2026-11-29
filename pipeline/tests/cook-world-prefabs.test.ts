@@ -259,6 +259,29 @@ describe('cooking a world that instances a prefab', () => {
         expect(cell.entities).toEqual([instance]);
     });
 
+    it('cooks a stable member attachment using its member transform', async () => {
+        const root = await projectWith([900, 0, 500], null);
+        const prefabPath = path.join(root, 'assets/prefabs/Hut.esprefab');
+        const prefab = JSON.parse(await readFile(prefabPath, 'utf8'));
+        prefab.entities[0].children = ['socket'];
+        prefab.entities.push({ prefabEntityId: 'socket', name: 'Socket', parent: 'r', children: [], components: [
+            { type: 'Transform', data: { position: { x: 250, y: 0, z: 0 } } },
+        ] });
+        await writeFile(prefabPath, JSON.stringify(prefab));
+        const scenePath = path.join(root, 'assets/scenes/main.esscene');
+        const scene = JSON.parse(await readFile(scenePath, 'utf8'));
+        scene.entities.push({ id: 2, name: 'Lamp', parent: 1, parentPrefabMember: 'socket', children: [], components: [
+            { type: 'Transform', data: { position: { x: 400, y: 0, z: 0 } } },
+        ] });
+        await writeFile(scenePath, JSON.stringify(scene));
+
+        expect(await cellsOf(root)).toEqual(['main.cell_0_0']);
+        const cell = JSON.parse(await readFile(path.join(root, 'world/main.cell_0_0.json'), 'utf8'));
+        const manifest = JSON.parse(await readFile(path.join(root, 'world/main.world.json'), 'utf8')) as WorldManifest;
+        expect(cell.entities[1]).toMatchObject({ id: 2, parent: 1, parentPrefabMember: 'socket' });
+        expect(manifest.cells[0].maxX).toBe(1550);
+    });
+
     it('writes ordered child lists and texture settings into streamed output files', async () => {
         const root = await projectWith([1500, 0, 500], null);
         const sceneFile = path.join(root, 'assets/scenes/main.esscene');

@@ -8,7 +8,7 @@
 import { patchComponentFields, World } from '../ecs/world';
 import { liveEntities } from '../ecs/liveEntityHandles';
 import { createChildOrderReader, orderChildren, orderEntityRowsByChildren } from '../ecs/hierarchy';
-import { joinScenePrefabChildren, orderSceneSiblings } from './sceneHierarchy';
+import { joinScenePrefabChildren, orderSceneSiblings, prefabAttachmentHosts, type PrefabAttachmentMembers } from './sceneHierarchy';
 import { initializeSceneComponents, installWorldHook, shouldExportComponent, type WorldHooks } from './worldHooks';
 import { type Entity, INVALID_ENTITY } from '../types';
 import { upgradeEntityComponents } from './legacyComponents';
@@ -49,6 +49,8 @@ export interface SceneEntityData {
     id: number;
     name: string;
     parent: number | null;
+    /** When present, parent names the host instance and this names its internal member. */
+    parentPrefabMember?: string;
     children: number[];
     components: SceneComponentData[];
     visible?: boolean;
@@ -455,6 +457,8 @@ async function expandPrefabSources(
     const allocateId = createScenePrefabIdAllocator(scene, entityFieldsOf);
 
     const out: SceneEntityData[] = [];
+    const hosts = prefabAttachmentHosts(scene.entities);
+    const membersByHost: PrefabAttachmentMembers = new Map();
     const deferred: DeferredRecord[] = [];
     const projectRoot = createPrefabRootProjector();
     for (const entry of entries) {
@@ -476,12 +480,14 @@ async function expandPrefabSources(
         const { prefab, dependencies } = source;
         const loadDependency = (ref: string) => dependencies.get(ref) ?? null;
         // A virtual instance is made as its root alone (see prefab/deferred.ts); instances inside it are left to whoever opens it.
-        const virtual = !expandVirtual && isDeferredInstance(prefab, entry.overrides, loadDependency) && canDefer(entry.overrides, prefab)
+        const holdsAttachments = hosts.has(entry.id);
+        const virtual = !expandVirtual && !holdsAttachments
+            && isDeferredInstance(prefab, entry.overrides, loadDependency) && canDefer(entry.overrides, prefab)
             && entry.added.length === 0 && entry.removed.length === 0;
         const stub = virtual ? projectRoot(prefab) : null;
         const { entities: expanded, unresolved: unresolvedAll } = expandEntry(
             stub ?? prefab, stub ? { ...entry, overrides: rootOverrides(prefab, entry.overrides) } : entry, allocateId,
-            loadDependency, expandVirtual || virtual ? undefined : deferred, entityFieldsOf);
+            loadDependency, expandVirtual || virtual || holdsAttachments ? undefined : deferred, entityFieldsOf);
         const entities = virtual && !stub ? cutToRoot(expanded, entry.id) : expanded;
         const unresolved = virtual ? [] : unresolvedAll;
         if (virtual) deferred.push({ id: entry.id, prefab: entry.prefab, ...deferredBindings(entry.overrides, undefined, entityFieldsOf) });
@@ -491,9 +497,10 @@ async function expandPrefabSources(
                 + `${unresolved.length} thing(s) on ${targets}, which the prefab has no entity for; `
                 + 'those overrides change nothing');
         }
+        if (holdsAttachments) membersByHost.set(entry.id, new Map(entities.map(pe => [pe.prefabEntityId, pe.id])));
         for (const pe of entities) out.push(toSceneEntityData(pe));
     }
-    joinScenePrefabChildren(out, scene.entities);
+    joinScenePrefabChildren(out, scene.entities, membersByHost);
     return deferred.length > 0 ? { ...scene, entities: out, deferredInstances: deferred } : { ...scene, entities: out };
 }
 

@@ -96,6 +96,28 @@ it('overlaps prefab reads within the asset preload limit', async () => {
 });
 
 describe('partitionWorld', () => {
+    it.each([StreamPlane.Screen, StreamPlane.Ground])('keeps a member attachment in its host cell and includes its composed bounds in plane %s', async plane => {
+        const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', ...entity(1, 'Host', [900, 500, 500]), children: ['socket'] },
+            { prefabEntityId: 'socket', ...entity(2, 'Socket', [200, 100, 100]), parent: 'root' },
+        ] }).data;
+        const document = scene(
+            entity(0, 'World', null, { components: [{ ...declaration, data: { cellSize: SIZE, plane } }] }),
+            { id: 1, prefab: 'host', parent: null, overrides: [], added: [], removed: [] },
+            { ...entity(2, 'Attachment', [400, 600, 600], { parent: 1 }), parentPrefabMember: 'socket' },
+        );
+        const compact = cutWorld(document, 'main', { ...options, resolvePrefab: await resolvePrefabRoots(document, async () => prefab) })!;
+        const expanded = cutWorld(await expandScenePrefabs(document, async () => prefab), 'main', options)!;
+        expect(compact.errors).toEqual([]);
+        expect(compact.manifest.cells).toHaveLength(1);
+        expect(compact.manifest.cells[0]).toMatchObject({ x: 0, z: 0, maxX: 1500, maxZ: 1200 });
+        expect(compact.manifest.cells[0].maxX).toBe(expanded.manifest.cells[0].maxX);
+        expect(compact.manifest.cells[0].maxZ).toBe(expanded.manifest.cells[0].maxZ);
+        const cell = compact.documents.get('main.cell_0_0')!;
+        expect(cell.entities[1]).toMatchObject({ parent: 1, parentPrefabMember: 'socket' });
+        expect(validateScene(cell)).toEqual([]);
+    });
+
     it('keeps bounds and links specific to each placed prefab instance', async () => {
         const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
             { prefabEntityId: 'root', ...entity(1, 'Root', [0, 0, 0]), children: ['child'] },

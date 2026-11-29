@@ -86,6 +86,8 @@ export interface PrefabInstanceEntry extends PrefabInstanceDelta {
     id: number;
     /** The instance root's scene parent (its attach point), or null = scene root. */
     parent: number | null;
+    /** When present, parent names the host instance and this names its internal member. */
+    parentPrefabMember?: PrefabEntityId;
 }
 
 /**

@@ -65,6 +65,10 @@ function sceneRowsIssue(rows: readonly unknown[]): SceneShapeIssue | undefined {
         if (row.parent != null && !Number.isSafeInteger(row.parent)) {
             return { code: 'malformed-entity', entityId, message: `entities[${i}].parent must be an integer ID or null` };
         }
+        if (row.parentPrefabMember !== undefined
+            && (row.parent == null || typeof row.parentPrefabMember !== 'string' || row.parentPrefabMember.length === 0)) {
+            return { code: 'malformed-entity', entityId, message: `entities[${i}].parentPrefabMember must name a prefab member and requires a parent ID` };
+        }
         if (row.children != null && (!Array.isArray(row.children) || !row.children.every(Number.isSafeInteger))) {
             return { code: 'malformed-entity', entityId, message: `entities[${i}].children must be an array of integer IDs` };
         }

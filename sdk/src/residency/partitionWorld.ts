@@ -288,7 +288,7 @@ interface IndexedEntry {
     /** Undefined for an unvisited entity, null for the persistent scene. */
     bucket: CellEntries | null | undefined;
     /** Expanded geometry that contributes bounds without becoming a document row. */
-    spatialOnly?: true;
+    prefabMember?: string;
 }
 
 type ReferenceTarget = number | 'invalid';
@@ -403,7 +403,7 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
             // A baseline projection is reused across placements. Keep the
             // scene-facing links once, before checking each instance's cell.
             if (referenceFields) visitSceneEntryEntityReferences(entry, referenceFields, collect);
-            nodes.set(item.id, { entry, parentId: item.parent, children: undefined, bucket: undefined, spatialOnly: true });
+            nodes.set(item.id, { entry, parentId: item.parent, children: undefined, bucket: undefined, prefabMember: member });
             if (item.id !== rootId && item.parent != null && components.some(component => component.type === 'WorldPersistent')) {
                 (persistentMembers ??= []).push({ address: item.prefabEntityId, name: item.name });
             }
@@ -448,6 +448,28 @@ function inspectPrefabChildren(entry: SceneEntry, options: PartitionOptions, err
         if (includeBounds) errors.push(`could not compute the bounds of entity ${entry.id} ("${nameOf(entry)}"): ${String(error)}`);
         return undefined;
     }
+}
+
+/** Route scene attachments through this placement's projected members without editing the shared prefab tree. */
+function prefabAttachmentBranches(children: readonly IndexedEntry[], prefabChildren: readonly IndexedEntry[] | undefined) {
+    const members = new Map<string, IndexedEntry>();
+    const pending = [...(prefabChildren ?? [])];
+    while (pending.length) {
+        const node = pending.pop()!;
+        members.set(node.prefabMember!, node);
+        for (const child of node.children ?? []) pending.push(child);
+    }
+    const branches = new Map<IndexedEntry, IndexedEntry[]>();
+    const direct: IndexedEntry[] = [];
+    for (const child of children) {
+        const address = child.entry.parentPrefabMember;
+        const member = address === undefined ? undefined : members.get(address);
+        if (!member) { direct.push(child); continue; }
+        const attached = branches.get(member);
+        if (attached) attached.push(child);
+        else branches.set(member, [child]);
+    }
+    return { branches, direct };
 }
 
 /**
@@ -523,6 +545,7 @@ export function partitionWorld(
     const cellEntries = new Map<string, CellEntries>();
     const stack: Array<{
         node: IndexedEntry; transform: ReturnType<typeof localPlacement>['transform']; parentMatrix: readonly number[] | null;
+        attachments?: ReadonlyMap<IndexedEntry, IndexedEntry[]>;
     }> = [];
     for (const root of roots) {
         const { entry } = root;
@@ -549,8 +572,8 @@ export function partitionWorld(
         }
         stack.push({ node: root, transform, parentMatrix: null });
         while (stack.length > 0) {
-            const { node, transform, parentMatrix } = stack.pop()!;
-            if (!node.spatialOnly) node.bucket = bucket;
+            const { node, transform, parentMatrix, attachments } = stack.pop()!;
+            if (node.prefabMember === undefined) node.bucket = bucket;
             const local = bucket ? vec3(transform?.position, ORIGIN) : ORIGIN;
             if (bucket) {
                 const position = parentMatrix ? transformPoint(parentMatrix, local) : local;
@@ -562,7 +585,14 @@ export function partitionWorld(
                 bucket.maxZ = Math.max(bucket.maxZ, second);
             }
             const prefabChildren = inspectPrefabChildren(node.entry, options, errors, bucket !== null, projections);
-            const children = node.children && prefabChildren ? [...node.children, ...prefabChildren] : node.children ?? prefabChildren;
+            let direct = node.children;
+            let branches = attachments;
+            if (prefabChildren && direct?.some(child => child.entry.parentPrefabMember !== undefined)) {
+                ({ direct, branches } = prefabAttachmentBranches(direct, prefabChildren));
+            }
+            const attached = attachments?.get(node);
+            const projected = prefabChildren ?? attached;
+            const children = direct && projected ? [...direct, ...projected] : direct ?? projected;
             if (!children) continue;
             // A folder passes its parent's matrix on. Only a node with children needs its own matrix.
             let matrix = parentMatrix;
@@ -573,10 +603,11 @@ export function partitionWorld(
             for (const child of children) {
                 const childEntry = child.entry;
                 const { transform: childTransform, worldPersistent: childPersistent } = localPlacement(childEntry, options, errors);
-                if (childPersistent && !child.spatialOnly) {
+                if (childPersistent && child.prefabMember === undefined) {
                     errors.push(nonRootPersistence(`entity ${childEntry.id} ("${nameOf(childEntry)}")`));
                 }
-                stack.push({ node: child, transform: childTransform, parentMatrix: matrix });
+                stack.push({ node: child, transform: childTransform, parentMatrix: matrix,
+                    attachments: child.prefabMember !== undefined ? branches : undefined });
             }
         }
     }
@@ -606,8 +637,12 @@ export function partitionWorld(
     const documentOf = (members: readonly IndexedEntry[], name: string): SceneData => {
         const list = members.map(({ entry, parentId: parent, children }) => {
             // A compact prefab record need not carry a redundant child list.
-            if (isPrefabEntry(entry) && !('children' in entry)) return { ...entry, parent };
-            const members = children?.map(child => child.entry.id) ?? [];
+            const compact = isPrefabEntry(entry);
+            if (compact && !('children' in entry)) return { ...entry, parent };
+            const members: number[] = [];
+            for (const child of children ?? []) {
+                if (!compact || child.entry.parentPrefabMember === undefined) members.push(child.entry.id);
+            }
             const order = Array.isArray(entry.children) ? orderChildren(members, entry.children) : members;
             return { ...entry, parent, children: order };
         });
