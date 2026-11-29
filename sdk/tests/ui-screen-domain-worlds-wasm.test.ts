@@ -5,7 +5,8 @@ import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { Canvas, Sprite, Transform } from '../src/ecs/component';
 import { entityIndex } from '../src/types';
-import { UINode } from '../src/ui/core/ui-node';
+import { UINode, UIPositionType } from '../src/ui/core/ui-node';
+import { UIMask } from '../src/ui/core/ui-mask';
 import { px } from '../src/ui/core/dimension';
 import { Text } from '../src/ui/core/text';
 import { textFrame } from '../src/ui/text/plugin';
@@ -126,6 +127,53 @@ describe.skipIf(!HAS_WASM)('screen domain ownership on real WASM', () => {
         expect([...uiPickAllAtScreen(world, 100, 50, camera, overlay)]).toEqual([]);
         expect(uiHitAtScreen(world, camera, overlay, 75, 50)).toBeNull();
     });
+    it.each(['screen', 'world'] as const)('keeps selection and game hits in sync as a %s mask is added or removed', domain => {
+        const screen = domain === 'screen';
+        const { app, registry, entity: canvas } = make(true);
+        const world = app.world;
+        if (!screen) {
+            const anchor = world.spawn();
+            world.insert(anchor, Transform, { position: { x: 0, y: 0, z: -4 } });
+            world.setParent(canvas, anchor);
+        }
+        const mask = world.spawn(), child = world.spawn();
+        for (const entity of [mask, child]) world.insert(entity, Transform);
+        world.insert(mask, UINode, {
+            position: UIPositionType.Absolute, width: px(2), height: px(2), insetLeft: px(0), insetTop: px(0),
+        });
+        world.insert(child, UINode, {
+            position: UIPositionType.Absolute, width: px(2), height: px(2), insetLeft: px(3), insetTop: px(0),
+        });
+        world.insert(child, Interactable);
+        world.setParent(mask, canvas);
+        world.setParent(child, mask);
+        engine.uiLayout_update(registry, -5, -5, 5, 5, true);
+        world.ensureTransformsComposed();
+
+        const projection = new Float32Array(screen
+            ? [.2,0,0,0, 0,.2,0,0, 0,0,-1,0, 0,0,0,1]
+            : [.5,0,0,0, 0,.5,0,0, 0,0,-1.25,-1, 0,0,-2.25,0]);
+        const camera = { ...UICameraInfo._default, valid: !screen, viewProjection: projection, vpW: 100, vpH: 100 };
+        const overlay = { ...ScreenOverlay._default, active: screen, projection, vpW: 100, vpH: 100 };
+        const { x, y } = world.get(child, Transform).worldPosition;
+        const pxScale = screen ? 10 : 25 / 4;
+        const sx = 50 + x * pxScale, sy = 50 + y * pxScale;
+        const expectChild = (visible: boolean) => {
+            const hits = [...uiPickAllAtScreen(world, sx, sy, camera, overlay)];
+            expect(hits).toEqual(visible ? [child, canvas] : [canvas]);
+            expect(uiHitAtScreen(world, camera, overlay, sx, sy)).toBe(visible ? child : null);
+        };
+        expectChild(true);
+        world.insert(mask, UIMask);
+        expectChild(false);
+        world.update(mask, UIMask, data => { data.enabled = false; });
+        expectChild(true);
+        world.update(mask, UIMask, data => { data.enabled = true; });
+        expectChild(false);
+        world.remove(mask, UIMask);
+        expectChild(true);
+    });
+
     it('refreshes screen membership when only non-layout descendants change', () => {
         const { app, registry, entity: canvas } = make(true);
         const world = app.world;

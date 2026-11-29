@@ -45,6 +45,7 @@ void UISystem::hitTestUpdate(Registry& registry, const PickRay& worldRay, const 
     }
 
     const auto& nodes = tree.nodes_;
+    const bool hasMasks = registry.countOf<UIMask>() != 0;
 
     for (i32 i = static_cast<i32>(nodes.size()) - 1; i >= 0; i--) {
         Entity entity = nodes[i].entity;
@@ -81,7 +82,7 @@ void UISystem::hitTestUpdate(Registry& registry, const PickRay& worldRay, const 
             registry, entity, t, mouseWorldX, mouseWorldY,
             baseW, baseH, pivotX, pivotY
         )) {
-            if (isClippedByMask(registry, entity, mouseWorldX, mouseWorldY)) {
+            if (hasMasks && pickAncestorDepth(registry, entity, mouseWorldX, mouseWorldY, true) < 0) {
                 continue;
             }
             hitResult.hit_entity = entity;
@@ -355,6 +356,7 @@ u32 UISystem::collectPicks(Registry& registry, f32 worldX, f32 worldY, const Pic
     pickResults_.clear();
     if (!tree.builtFor(registry)) return 0;
     const auto& nodes = tree.nodes_;
+    const bool hasMasks = registry.countOf<UIMask>() != 0;
 
     // Depth-first ranking (a label beats its panel), draw order breaking ties.
     struct Hit {
@@ -383,15 +385,8 @@ u32 UISystem::collectPicks(Registry& registry, f32 worldX, f32 worldY, const Pic
             node->computed_size_.x, node->computed_size_.y, 0.5f, 0.5f
         )) continue;
 
-        if (isClippedByMask(registry, entity, x, y)) continue;
-
-        i32 depth = 0;
-        for (Entity a = entity; registry.has<Parent>(a);) {
-            Entity parent = registry.get<Parent>(a).entity;
-            if (!registry.valid(parent)) break;
-            depth++;
-            a = parent;
-        }
+        const i32 depth = pickAncestorDepth(registry, entity, x, y, hasMasks);
+        if (depth < 0) continue;
         auto* vis = registry.tryGet<UIVisual>(entity);
         hits.push_back({entity, depth, vis ? vis->uiOrder : INT32_MIN});
     }

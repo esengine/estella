@@ -144,18 +144,21 @@ inline bool pointInTransformedBox(Registry& registry, Entity entity, Transform& 
         && localY >= std::min(y0, y1) && localY <= std::max(y0, y1);
 }
 
-inline bool isClippedByMask(
+// The live hierarchy includes non-layout ancestors. Report -1 if a mask
+// clips the point, otherwise return the depth used to order editor picks.
+inline i32 pickAncestorDepth(
     Registry& registry,
     Entity entity,
     f32 worldMouseX,
-    f32 worldMouseY
+    f32 worldMouseY,
+    bool testMasks
 ) {
-    Entity current = entity;
-    while (registry.has<Parent>(current)) {
-        Entity ancestor = registry.get<Parent>(current).entity;
+    i32 depth = 0;
+    while (const auto* parent = registry.tryGet<Parent>(entity)) {
+        Entity ancestor = parent->entity;
         if (!registry.valid(ancestor)) break;
 
-        auto* mask = registry.tryGet<UIMask>(ancestor);
+        const auto* mask = testMasks ? registry.tryGet<UIMask>(ancestor) : nullptr;
         if (mask && mask->enabled) {
             auto* t = registry.tryGet<Transform>(ancestor);
             auto* node = registry.tryGet<UINode>(ancestor);
@@ -166,13 +169,14 @@ inline bool isClippedByMask(
                     registry, ancestor, *t, worldMouseX, worldMouseY,
                     node->computed_size_.x, node->computed_size_.y, 0.5f, 0.5f
                 )) {
-                    return true;
+                    return -1;
                 }
             }
         }
-        current = ancestor;
+        ++depth;
+        entity = ancestor;
     }
-    return false;
+    return depth;
 }
 
 }  // namespace esengine::ecs
