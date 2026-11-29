@@ -6,7 +6,7 @@ import type { UICameraData } from '../core/ui-camera-info';
 import type { ScreenOverlayData } from '../core/screen-overlay';
 import { worldEngineApi } from '../../ecs/bridge/engineApi';
 import { screenToWorld, projectWorldPoint, createInvVPCache, screenRay,
-  cameraScreenToWorld, cameraScreenRay, clipRayToProjection, projectCameraPoint, type WorldRay } from './math';
+  cameraScreenToWorld, cameraScreenRay, clipRayToProjection, projectCameraPoint, rayPlaneHit, type WorldRay } from './math';
 
 const NO_HIT = 0xffffffff;
 const INACTIVE_RAY: WorldRay = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 0 } };
@@ -87,10 +87,8 @@ export function uiPointerAtDepth(
 ): { x: number; y: number } | null {
   if (!sample) return uiPointerFor(world, entity, camera, overlay);
   const ray = uiPointerRayFor(world, entity, camera, overlay, sample);
-  if (!ray || Math.abs(ray.dir.z) <= 1e-9) return null;
-  const distance = (z - ray.origin.z) / ray.dir.z;
-  if (!Number.isFinite(distance) || distance < 0 || distance > (ray.maxDistance ?? Infinity)) return null;
-  return { x: ray.origin.x + distance * ray.dir.x, y: ray.origin.y + distance * ray.dir.y };
+  const point = ray && rayPlaneHit(ray, { x: 0, y: 0, z }, { x: 0, y: 0, z: 1 }, 'ray');
+  return point && { x: point.x, y: point.y };
 }
 
 /** Whether @p entity is laid out on the screen rather than in the world — the

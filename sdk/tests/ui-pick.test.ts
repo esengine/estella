@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, vi } from 'vitest';
-import { uiHitAtScreen, uiHitTestWorld, uiPickWorld, uiPickAllWorld, type PickableWorld } from '../src/ui/util/ui-pick';
+import { uiHitAtScreen, uiHitTestWorld, uiPickWorld, uiPickAllWorld, uiPointerAtDepth, type PickableWorld } from '../src/ui/util/ui-pick';
+import type { Entity } from '../src/types';
 import { UICameraInfo } from '../src/ui/core/ui-camera-info';
 import { ScreenOverlay } from '../src/ui/core/screen-overlay';
 
@@ -17,6 +18,24 @@ const hitTester = (hit: number) =>
 /** A pointer straight down -Z, which is what an orthographic camera casts. */
 const rayAt = (x: number, y: number) =>
   ({ origin: { x, y, z: 1000 }, dir: { x: 0, y: 0, z: -1 } });
+
+describe('uiPointerAtDepth', () => {
+  it.each([false, true])('resolves shallow rays only inside the visible depth range (overlay=%s)', screenDomain => {
+    const slope = 2 ** -36;
+    // Clip Z is world X / 4, and the center ray moves along Z = slope * X.
+    const projection = new Float32Array([-slope, 0, .25, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1]);
+    const camera = { ...UICameraInfo._default, valid: true, viewProjection: projection, vpW: 100, vpH: 100 };
+    const overlay = { ...ScreenOverlay._default, active: true, projection, vpW: 100, vpH: 100 };
+    const w = world({ ui_isScreenDomain: () => screenDomain });
+    const at = (z: number) => uiPointerAtDepth(w, 1 as Entity, camera, overlay, z, { screenX: 50, screenY: 50 });
+    expect(at(2 * slope)).toEqual({ x: 2, y: 0 });
+    expect(at(4 * slope)).toEqual({ x: 4, y: 0 });
+    expect(at(5 * slope)).toBeNull();
+    expect(at(-5 * slope)).toBeNull();
+    projection[0] = 0;
+    expect(at(0)).toBeNull();
+  });
+});
 
 describe('uiHitTestWorld', () => {
   it('passes the camera limit and keeps an explicitly unbounded screen ray', () => {
