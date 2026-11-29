@@ -63,18 +63,19 @@ describe('Scene', () => {
         initResourceManager(module.getResourceManager());
     });
 
-    it('attaches children in authored order independently of scene row order', () => {
+    it('uses authored sibling order for both spawning and attachment without mutating the input', () => {
         const row = (id: number, parent: number | null, children: number[] = [], visible = true) =>
             ({ id, name: `Entity ${id}`, parent, children, visible, components: [] });
         const data: SceneData = { version: 4, name: 'Ordered children', entities: [
-            row(1, null, [4, 3, 2, 9, 7, 4]), row(2, 1), row(3, 1, [], false), row(4, 1), row(5, 1),
-            row(6, null, [7]), row(7, 6),
+            row(1, null, [4, 3, 2, 9, 7, 4]), row(2, 1), row(3, 1, [], false), row(6, null, [7]),
+            row(4, 1), row(5, 1), row(7, 6),
         ] };
         const ids = loadSceneData(world, data);
 
-        expect(world.getAllEntities()).toEqual([1, 2, 4, 5, 6, 7].map(id => ids.get(id)));
+        expect(world.getAllEntities()).toEqual([1, 4, 6, 2, 5, 7].map(id => ids.get(id)));
         expect(world.get(ids.get(1)!, Children).entities).toEqual([4, 2, 5].map(id => ids.get(id)));
         expect(world.get(ids.get(6)!, Children).entities).toEqual([ids.get(7)]);
+        expect(data.entities.map(entity => entity.id)).toEqual([1, 2, 3, 6, 4, 5, 7]);
     });
 
     it.each([loadSceneWithAssets, loadOwnedSceneWithAssets])('registers resolved entity ownership through %s', async (load) => {

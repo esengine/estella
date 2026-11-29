@@ -655,7 +655,6 @@ export function spawnAndLoadEntitiesJob(
 
 /** Attach a parent before its descendants, without changing the order of siblings. */
 function sceneAttachments(rows: SceneEntityData[], entities: ReadonlyMap<number, Entity>): SceneEntityData[] {
-    orderSceneSiblings(rows);
     const pending = new Set<number>();
     for (const { id, parent } of rows) {
         if (parent !== null && entities.has(parent) && entities.has(id)) pending.add(id);
@@ -724,10 +723,24 @@ function* spawnSceneJob(
     const activityOwner = staged ? (spawn.activityOwner ??= Symbol()) : undefined;
     const rows: SceneEntityData[] = [];
     let skipped = 0;
+    let hasInvisible = false;
     for (const row of sceneData.entities) {
-        if (row.visible === false) continue;
-        if (isPrefabEntry(row)) skipped++;
-        else rows.push(row);
+        if (isPrefabEntry(row)) {
+            if (row.visible !== false) skipped++;
+        } else {
+            rows.push(row);
+            if (row.visible === false) hasInvisible = true;
+        }
+    }
+    // Spawn and attach from the same order. A hidden row still occupies an
+    // authored slot before projection, just as it does in the editor model.
+    orderSceneSiblings(rows);
+    if (hasInvisible) {
+        let write = 0;
+        for (const row of rows) {
+            if (row.visible !== false) rows[write++] = row;
+        }
+        rows.length = write;
     }
     const total = Math.max(1, rows.length * (afterSpawn ? 4 : 3));
     let done = 0;

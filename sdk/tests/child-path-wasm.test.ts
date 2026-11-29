@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { World } from '../src/ecs/world';
-import { Children, Name, Parent, Sprite, Transform } from '../src/ecs/component';
+import { Children, Disabled, MeshRenderer, Name, Parent, Sprite, Transform } from '../src/ecs/component';
 import { getDefaultContext } from '../src/ecs/context';
 import { loadSceneData, SCENE_FORMAT_VERSION } from '../src/scene/scene';
 import { resolveChildEntity } from '../src/ecs/childPath';
@@ -35,7 +35,7 @@ describe.skipIf(!HAS_WASM)('named child paths through real WASM', () => {
         return { world, registry, node, dispose };
     }
 
-    it('attaches ancestors before descendants while preserving authored sibling and spawn order', () => {
+    it('applies saved sibling order to spawn and component iteration, then attaches ancestors first', () => {
         const { world, dispose } = realm();
         const context = getDefaultContext();
         const previous = context.editorBridge;
@@ -58,12 +58,19 @@ describe.skipIf(!HAS_WASM)('named child paths through real WASM', () => {
                     { id: 1, name: 'Root', parent: null, children: [3, 2], components: [{ type: 'Disabled', data: {} }] },
                 ],
             };
+            for (const row of scene.entities) {
+                row.components.push({ type: 'Sprite', data: {} }, { type: 'MeshRenderer', data: {} });
+            }
             const ids = loadSceneData(world, scene);
             expect(notifications.map(event => event.name)).toEqual(['Branch', 'Bud', 'Leaf', 'Sibling']);
             expect(notifications.every(event => !event.active)).toBe(true);
             expect(world.get(ids.get(1)!, Children).entities).toEqual([ids.get(3), ids.get(2)]);
             expect(world.get(ids.get(3)!, Children).entities).toEqual([ids.get(5), ids.get(4)]);
-            expect(world.getAllEntities()).toEqual([ids.get(4), ids.get(5), ids.get(2), ids.get(3), ids.get(1)]);
+            const order = [5, 4, 3, 2, 1].map(id => ids.get(id));
+            expect(world.getAllEntities()).toEqual(order);
+            world.remove(ids.get(1)!, Disabled);
+            expect(world.getEntitiesWithComponents([Sprite])).toEqual(order);
+            expect(world.getEntitiesWithComponents([MeshRenderer])).toEqual(order);
         } finally {
             context.editorBridge = previous;
             dispose();
