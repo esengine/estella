@@ -25,6 +25,8 @@
  */
 
 import { isPrefabEntry, visitSceneEntryEntityReferences } from '../scene/sceneEntry';
+import { isSceneEntityId } from '../scene/sceneFormat';
+import { entityRefPath } from '../ecs/entityRefField';
 import { canonicalComponentType, upgradedComponentRecords } from '../scene/legacyComponents';
 import { cellAt, cellSquare, planeSecond } from './cells';
 import { StreamPlane } from './components';
@@ -35,7 +37,7 @@ import type { SceneData, SceneEntityData, SceneComponentData } from '../scene/sc
 import type { SceneEntry } from '../scene/sceneEntry';
 import { expandWithContext, type PrefabInstanceEntry } from '../prefab/sceneInstance';
 import { registeredPrefabEntityFields, type PrefabEntityFields } from '../prefab/entityRef';
-import type { PrefabOverride } from '../prefab/types';
+import type { PrefabOverride, ProcessedEntity } from '../prefab/types';
 import type { PrefabSource } from '../prefab/source';
 
 interface Vec3 { x: number; y: number; z: number }
@@ -289,7 +291,7 @@ interface IndexedEntry {
 }
 
 interface PrefabProjection {
-    members: SceneEntityData[];
+    members: ProcessedEntity[];
     children: IndexedEntry[] | undefined;
     persistentMembers: Array<{ address: string; name: string }> | undefined;
     worldDeclarations: Array<{ address: string; data: Record<string, unknown> }> | undefined;
@@ -368,7 +370,7 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
             prefab: instance.prefab, overrides: instance.overrides ?? [], added: instance.added ?? [], removed: instance.removed ?? [],
         }, { allocateId: () => nextId--, loadPrefab: loadDependency }, fieldsOf);
         const nodes = new Map<number, IndexedEntry>();
-        const members: SceneEntityData[] = [];
+        const members: ProcessedEntity[] = [];
         let persistentMembers: PrefabProjection['persistentMembers'];
         let worldDeclarations: PrefabProjection['worldDeclarations'];
         for (const item of entities) {
@@ -558,7 +560,7 @@ export function partitionWorld(
     }
 
     const persistentRefs = new Set<number>();
-    checkReferences(byId, options, persistentRefs, errors, projections);
+    checkReferences(byId, options, persistentRefs, errors, warnings, projections);
 
     // Fill the output buckets in authored order. A cell can now assemble its
     // document directly from its own entries, even when roots are interleaved.
@@ -626,33 +628,56 @@ export function partitionWorld(
  * outlives every cell). The other two directions point at something residency is
  * entitled to delete, and are refused.
  */
+function referenceSite(holder: SceneEntry, type: string, field: string, index?: number, member?: string): string {
+    return `${entityRefPath(type, field, index)} on entity ${holder.id} ("${nameOf(holder)}")`
+        + (member === undefined ? '' : ` prefab member "${member}"`);
+}
+
 function checkReferences(
     byId: ReadonlyMap<number, IndexedEntry>,
     options: PartitionOptions,
     persistentRefs: Set<number>,
     errors: string[],
+    warnings: string[],
     projections: ProjectionCache,
 ): void {
     for (const { entry: holder, bucket: from } of byId.values()) {
         if (from === undefined) continue;
-        const check = (componentType: string, field: string, candidate: unknown) => {
+        const compact = isPrefabEntry(holder);
+        const members = compact ? projections.entries.get(holder)?.members : undefined;
+        let projectedMember: string | undefined;
+        const check = (componentType: string, field: string, candidate: unknown, index?: number, member?: string) => {
+            // In an unresolved compact row, strings still name prefab-local members.
+            if (compact && !members && typeof candidate === 'string') return;
+            const address = member ?? projectedMember;
+            if (index !== undefined && candidate != null && !isSceneEntityId(candidate)) {
+                warnings.push(`${referenceSite(holder, componentType, field, index, address)} must contain an entity ID or an empty reference`);
+                return;
+            }
             // Local projected IDs and legacy empty references are nonpositive.
             if (typeof candidate !== 'number' || candidate <= INVALID_ENTITY) return;
             const target = byId.get(candidate);
-            if (!target) return;
+            if (!target) {
+                if (index !== undefined) warnings.push(
+                    `${referenceSite(holder, componentType, field, index, address)} references entity ${candidate}, which is not in the document`,
+                );
+                return;
+            }
             const to = target.bucket;
             if (to === undefined || from === to) return;
             if (from !== null && to === null) { persistentRefs.add(candidate); return; }
             const where = to === null ? 'the persistent world' : `cell ${to.x},${to.z}`;
             errors.push(
-                `${componentType}.${field} on entity ${holder.id} ("${nameOf(holder)}") references `
+                `${referenceSite(holder, componentType, field, index, address)} references `
                 + `entity ${candidate} ("${nameOf(target.entry)}") in ${where} — `
                 + 'residency may delete one without the other',
             );
         };
-        const members = isPrefabEntry(holder) ? projections.entries.get(holder)?.members : undefined;
         if (members) {
-            for (const member of members) visitSceneEntryEntityReferences(member, options.entityFieldsOf, check);
+            for (const member of members) {
+                projectedMember = member.prefabEntityId;
+                visitSceneEntryEntityReferences(member, options.entityFieldsOf, check);
+            }
         } else {
             visitSceneEntryEntityReferences(holder, options.entityFieldsOf, check);
         }

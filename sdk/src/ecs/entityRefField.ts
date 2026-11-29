@@ -5,3 +5,8 @@
 export function mapEntityRefField(value: unknown, one: (ref: unknown, index?: number) => unknown): unknown {
     return Array.isArray(value) ? value.map(one) : one(value);
 }
+
+/** The authored field path used in reference diagnostics. */
+export function entityRefPath(type: string, field: string, index?: number): string {
+    return index === undefined ? `${type}.${field}` : `${type}.${field}[${index}]`;
+}

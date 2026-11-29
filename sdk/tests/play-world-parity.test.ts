@@ -30,8 +30,8 @@ import { setPlatform } from '../src/platform/base';
 import { webAdapter } from '../src/platform/web';
 
 // A project component registered in Play before the partition is built.
-defineComponent<{ watches: Entity }>('Watchtower', { watches: 0 as Entity },
-    { entityFields: ['watches'] });
+defineComponent('Watchtower', { watches: 0 as Entity, targets: [] as Entity[] },
+    { entityFields: ['watches', 'targets'] });
 
 const SIZE = 1000;
 const PREFAB = '@uuid:aaaabbbb-cccc-dddd-eeee-ffff00001111';
@@ -215,10 +215,10 @@ describe('the snapshot Play boots', () => {
         await expect(cutPlayWorld(scene(
             entity(0, 'World', null, { components: [declaration] }),
             entity(1, 'Watcher', [500, 0, 500], {
-                components: [{ type: 'Watchtower', data: { watches: 2 } }],
+                components: [{ type: 'Watchtower', data: { watches: 2, targets: [0, 2] } }],
             }),
             entity(2, 'Quarry', [1500, 0, 500]),
-        ), 'main', resolveRef)).rejects.toThrow(/cannot be cut into cells/);
+        ), 'main', resolveRef)).rejects.toThrow(/cannot be cut into cells[\s\S]*Watchtower\.targets\[1\].*entity 2/);
     });
 });
 

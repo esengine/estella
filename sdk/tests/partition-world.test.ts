@@ -619,6 +619,46 @@ describe('partitionWorld', () => {
         expect(partition.persistentRefs).toEqual([1]);
     });
 
+    it('identifies malformed, missing and cross-cell references by their authored slot', () => {
+        const document = scene(
+            entity(9, 'World', null, { components: [declaration] }),
+            entity(1, 'Skin', [500, 0, 500], {
+                components: [{ type: 'MeshSkin', data: { joints: [2, null, '2', 55, 3, 4, 0, -1] } }],
+            }),
+            entity(2, 'Same cell', [600, 0, 500]),
+            entity(3, 'Persistent joint', null),
+            entity(4, 'Other cell', [2500, 0, 500]),
+        );
+        const before = structuredClone(document);
+        const result = partitionWorld(document, 'main', { entityFieldsOf: () => ['joints'] })!;
+        expect(result.errors).toEqual([expect.stringMatching(/MeshSkin\.joints\[5\].*entity 4.*cell 2,0/)]);
+        expect(result.warnings).toEqual([
+            expect.stringMatching(/MeshSkin\.joints\[2\].*entity 1.*must contain an entity ID/),
+            expect.stringMatching(/MeshSkin\.joints\[3\].*entity 1.*entity 55.*not in the document/),
+        ]);
+        expect(result.persistentRefs).toEqual([3]);
+        expect(document).toEqual(before);
+    });
+
+    it('names the expanded prefab member on a cross-cell reference', async () => {
+        const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
+            { prefabEntityId: 'root', ...entity(1, 'Root', [500, 0, 0]), children: ['mesh'] },
+            { prefabEntityId: 'mesh', ...entity(2, 'Coat', null, {
+                components: [{ type: 'MeshSkin', data: { joints: ['root', 4] } }],
+            }), parent: 'root' },
+        ] }).data;
+        const document = scene(
+            entity(9, 'World', null, { components: [declaration] }),
+            { id: 1, name: 'Rig', parent: null, prefab: 'rig', overrides: [], added: [], removed: [] },
+            entity(4, 'Other cell', [2500, 0, 500]),
+        );
+        const result = cutWorld(document, 'main', {
+            entityFieldsOf: type => type === 'MeshSkin' ? ['joints'] : [],
+            resolvePrefab: await resolvePrefabRoots(document, async () => prefab),
+        })!;
+        expect(result.errors).toEqual([expect.stringMatching(/MeshSkin\.joints\[1\].*prefab member "mesh".*entity 4/)]);
+    });
+
     it('checks effective prefab references after overrides and removals using the project schema', async () => {
         const prefab = migratePrefabData({ rootEntityId: 'root', entities: [
             { prefabEntityId: 'root', ...entity(1, 'Root', [500, 0, 0], { components: [
@@ -658,7 +698,7 @@ describe('partitionWorld', () => {
             const makeInstance = (target: number) => {
                 const component = { type: 'MeshSkin', data: { joints: ['2', 0, target, -1] } };
                 return {
-                    id: 1, prefab: 'rig.esprefab', parent: null, removed: [],
+                    id: 1, name: 'Rig', prefab: 'rig.esprefab', parent: null, removed: [],
                     overrides: kind === 'added member' ? [] : [{ prefabEntityId: 'root', type: kind, componentData: component }],
                     added: kind === 'added member' ? [{ prefabEntityId: 'new', components: [component] }] : [],
                 };
@@ -676,10 +716,14 @@ describe('partitionWorld', () => {
             };
             const valid = partitionWorld(scene(...declarationAndTargets, makeInstance(2)), 'main', opts)!;
             expect(valid.errors).toEqual([]);
+            expect(valid.warnings).toEqual([]);
             expect(valid.persistentRefs).toEqual([2]);
             const invalid = partitionWorld(scene(...declarationAndTargets, makeInstance(3),
                 entity(3, 'Other cell', [3500, 0, 500])), 'main', opts)!;
-            expect(invalid.errors.join('\n')).toMatch(/MeshSkin\.joints.*entity 3.*cell 3,0/);
+            const member = kind === 'added member' ? 'new' : 'root';
+            expect(invalid.errors).toEqual([
+                expect.stringContaining(`MeshSkin.joints[2] on entity 1 ("Rig") prefab member "${member}" references entity 3 ("Other cell") in cell 3,0`),
+            ]);
         },
     );
 

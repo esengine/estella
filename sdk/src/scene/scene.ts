@@ -19,7 +19,7 @@ import { expandVirtualRequested, registerDeferredInstances } from './deferredIns
 import { validateScene } from './validateScene';
 import { runSceneLoad, SceneLoadAttempt, scenePhaseRunner } from './sceneLoadAttempt';
 import { getComponent, Name, Camera, RuntimeOnly, type AnyComponentDef, type AssetFieldMeta } from '../ecs/component';
-import { mapEntityRefField } from '../ecs/entityRefField';
+import { entityRefPath, mapEntityRefField } from '../ecs/entityRefField';
 import { deepClone } from '../util/deepClone';
 import { hasOwn } from '../util/ownProperties';
 import { AssetScope, type AssetLease } from '../asset/AssetLease';
@@ -253,10 +253,9 @@ function remapComponentEntityFields(
         if (editorId < 0) return INVALID_ENTITY;
         const runtimeId = entityMap.get(editorId) ?? external?.get(editorId);
         if (runtimeId === undefined) {
-            const path = index === undefined ? field : `${field}[${index}]`;
             log.warn(
                 'scene',
-                `Entity reference not found: ${compData.type}.${path} ` +
+                `Entity reference not found: ${entityRefPath(compData.type, field, index)} ` +
                 `references entity ${editorId} which does not exist`,
             );
         }

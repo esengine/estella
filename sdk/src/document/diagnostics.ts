@@ -15,6 +15,7 @@
  *        costs.
  */
 import { getComponent } from '../ecs/component';
+import { entityRefPath } from '../ecs/entityRefField';
 import { duplicateDocumentIdMessage, quoteDocumentId as quote } from './topology';
 export { checkParentCycle } from './topology';
 
@@ -173,7 +174,7 @@ export function checkEntityRefs(
                 for (let i = 0; i < count; i++) {
                     const ref = refs ? refs[i] : value;
                     if (refs && isInvalidListSlot?.(ref)) {
-                        const path = `${c.type}.${field}[${i}]`;
+                        const path = entityRefPath(c.type, field, i);
                         push('invalid-entity-ref', 'warning',
                             `entity ${quote(node.id)} field "${path}" must contain an entity ID or an empty reference`,
                             node.id, path);
@@ -181,7 +182,7 @@ export function checkEntityRefs(
                     }
                     if (typeof ref !== 'string' && typeof ref !== 'number') continue;
                     if (byId.has(ref) || isEmptyOrExternalRef(ref)) continue;
-                    const path = refs ? `${c.type}.${field}[${i}]` : `${c.type}.${field}`;
+                    const path = entityRefPath(c.type, field, refs ? i : undefined);
                     push('dangling-entity-ref', 'warning',
                         `entity ${quote(node.id)} field "${path}" references ${quote(ref)}, which is not in the document`,
                         node.id, path);

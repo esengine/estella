@@ -77,6 +77,26 @@ async function cellsOf(root: string): Promise<string[]> {
 }
 
 describe('cooking a world that instances a prefab', () => {
+    it('surfaces invalid joint slots in the package warnings and preserves the staged list', async () => {
+        const root = await projectWith([1500, 0, 500], null);
+        const scenePath = 'assets/scenes/main.esscene';
+        const file = path.join(root, scenePath);
+        const document = JSON.parse(await readFile(file, 'utf8'));
+        const joints = [null, '1', 0, 99];
+        document.entities.push({
+            id: 2, name: 'Skin', parent: null, children: [], components: [{ type: 'MeshSkin', data: { joints } }],
+        });
+        await writeFile(file, JSON.stringify(document));
+
+        const result = await cookWorlds(root, root, [{ name: 'main', path: scenePath }]);
+        expect(result.warnings).toEqual([
+            expect.stringMatching(/^main: .*MeshSkin\.joints\[1\]/),
+            expect.stringMatching(/^main: .*MeshSkin\.joints\[3\]/),
+        ]);
+        const staged = JSON.parse(await readFile(file, 'utf8'));
+        expect(staged.entities.find((row: { id: number }) => row.id === 2)?.components[0].data.joints).toEqual(joints);
+    });
+
     it('recognizes and partitions a streamed scene saved with a UTF-8 BOM', async () => {
         const root = await projectWith([1500, 0, 500], null);
         const scenePath = 'assets/scenes/main.esscene';
