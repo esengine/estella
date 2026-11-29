@@ -47,7 +47,6 @@ import { planSideModules, spineRefusalMessage, sideModuleFiles } from '../bundle
 import type { Physics3DBackend } from 'esengine';
 import { engineInstalls, forcedSideModules, moduleChoices, moduleForAsset } from '../bundle/engineInstalls';
 import { LEAN_ENTRY_FILE, FULL_ENTRY_FILE } from '../bundle/importMap';
-import { contentSubsystems } from './contentSubsystems';
 import { scriptsMentionSkeletal } from './liteEngine';
 import type { AddressableManifest } from '../../../sdk/src/asset/AddressableManifest';
 import { atlasCatalogFields, type CatalogData, type CatalogEntry } from '../../../sdk/src/asset/Catalog';
@@ -272,7 +271,7 @@ export async function exportPlayable(opts: {
   // uses the same per-clip settings as other targets. Neither changes sources.
   const cook = await cookAssets(opts.root, {
     entryScenes: sceneList.map((scene) => scene.path), outDir: cookDir, platform: 'playable',
-    resizeTextures: opts.resizeTextures, compressAudio: opts.compressAudio, atlasTextures: opts.atlasTextures, modelRecipes: true,
+    resizeTextures: opts.resizeTextures, compressAudio: opts.compressAudio, atlasTextures: opts.atlasTextures, modelRecipes: true, analyzeContent: true,
   });
   let modelBakes: ModelBakesFile | null = null;
   const baked = new Map<string, { model: number; role: string }>();
@@ -356,7 +355,7 @@ export async function exportPlayable(opts: {
   const scriptsAbs = opts.scriptsEntry ? path.join(opts.root, opts.scriptsEntry) : null;
   // The whole entry installs every subsystem a scene can name, and not what only a file asks for: a texture recipe is drawn by
   // esengine/image, which nothing imports unless an asset is one. Without it a playable shipped its recipes and drew none of them.
-  const usedSubsystems = await contentSubsystems(opts.root, cook.includedPaths);
+  const usedSubsystems = cook.subsystemUsage;
   const needsSkeletal = !usedSubsystems.has('skeletalAnimation') && await scriptsMentionSkeletal(opts.root, opts.scriptsEntry);
   const installs = engineInstalls({
     subsystems: needsSkeletal ? [...usedSubsystems.keys(), 'skeletalAnimation'] : usedSubsystems.keys(),

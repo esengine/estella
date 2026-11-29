@@ -14,7 +14,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { exportGame } from '../src/export/exportGame';
+import { exportGame, type ExportGameOptions } from '../src/export/exportGame';
 import { writeFakeSdkDist } from './fixtures/fakeSdkDist';
 import { miniGameSdkStub } from './fixtures/miniGameSdkStub';
 import { wechatExportProfile } from '../src/export/miniGameExportProfile';
@@ -57,11 +57,11 @@ function setup(components: string[]): { root: string; out: string } {
     return { root, out: path.join(root, 'dist') };
 }
 
-const run = (f: { root: string; out: string }, platform: 'web' | 'wechat' = 'web') => exportGame({
+const run = (f: { root: string; out: string }, platform: 'web' | 'wechat' = 'web', onProgress?: ExportGameOptions['onProgress']) => exportGame({
     minifyScripts: false,
     root: f.root, entryScene: 'scenes/main.esscene', hostsDir: HOSTS, packagesDir: OFFICIAL_PACKAGES,
     sdkDistDir: path.join(f.root, '_sdk'), wasmDir: path.join(f.root, '_wasm'),
-    outDir: f.out, platform,
+    outDir: f.out, platform, onProgress,
 });
 
 describe('packaging effects authored on prefab instances', () => {
@@ -111,6 +111,26 @@ describe('packaging effects authored on prefab instances', () => {
 });
 
 describe('a web package built on a lean entry', () => {
+    it('plans modules from the staged scene when the source changes during export', async () => {
+        const f = setup(['Tilemap']);
+        try {
+            const res = await run(f, 'web', ({ phase, detail }) => {
+                // This progress event publishes the result of the asset cook.
+                if (phase !== 'Cooking assets' || !detail?.endsWith(' reachable')) return;
+                writeFileSync(path.join(f.root, 'scenes/main.esscene'), JSON.stringify({
+                    version: 4, name: 'Edited', entities: [{ id: 1, components: [{ type: 'Transform', data: {} }] }],
+                }));
+            });
+            expect(res.errors).toEqual([]);
+            const source = readFileSync(path.join(f.root, 'scenes/main.esscene'), 'utf8');
+            expect(JSON.parse(source).name).toBe('Edited');
+            const game = readFileSync(path.join(f.out, 'game.js'), 'utf8');
+            expect(game.includes('import "esengine/tilemap"')).toBe(true);
+            const staged = readFileSync(path.join(f.out, 'scenes/main.esscene'), 'utf8');
+            expect(JSON.parse(staged).entities[0].components[0].type).toBe('Tilemap');
+        } finally { rmSync(f.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+    });
+
     it('imports the subsystem its content uses, not only resolves it', async () => {
         const f = setup(['Tilemap']);
         try {

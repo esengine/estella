@@ -61,7 +61,6 @@ import { buildCompiledSystems, type BuildMode } from '../bundle/buildCompiledSys
 import { resolveEmcc } from '../bundle/emccPath';
 import { stageCompiledSystems } from './stageCompiledSystems';
 import type { MiniGameExportProfile, MiniGameVendor } from './miniGameExportProfile';
-import { contentSubsystems } from './contentSubsystems';
 import { MINIGAME_WORKER_DIR, miniGameWorkerKinds, writeMiniGameWorkers } from './miniGameWorkers';
 import type { Physics3DBackend } from 'esengine';
 import { engineInstalls, forcedSideModules, moduleChoices } from '../bundle/engineInstalls';
@@ -418,7 +417,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   progress({ phase: 'Cooking assets' });
   // `platform: profile.id` — the cook reads each texture's per-platform Import
   // Settings under this key, so a vendor must cook against ITS OWN overrides.
-  const cook = await cookAssets(opts.root, { entryScenes: scenes.map((s) => s.path), outDir: absOut, contentAddressed: opts.contentAddressed ?? true, compressTextures: opts.compressTextures, compressAudio: opts.compressAudio, atlasTextures: opts.atlasTextures, transcodeVideo: true, platform: profile.id, textureDecoderBytes: textureDecoderBytes(opts.wasmDir) });
+  const cook = await cookAssets(opts.root, { entryScenes: scenes.map((s) => s.path), outDir: absOut, contentAddressed: opts.contentAddressed ?? true, compressTextures: opts.compressTextures, compressAudio: opts.compressAudio, atlasTextures: opts.atlasTextures, transcodeVideo: true, platform: profile.id, textureDecoderBytes: textureDecoderBytes(opts.wasmDir), analyzeContent: true });
   warnings.push(...cook.warnings);
   for (const file of cook.failed) errors.push(`asset not packaged — ${file}`);
 
@@ -634,7 +633,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   // What this project installs on a lean entry — the same answer the web export
   // gets, from the same evidence, so a subsystem cannot be installed on one
   // target and silently missing on the other.
-  const usedSubsystems = await contentSubsystems(opts.root, cook.includedPaths);
+  const usedSubsystems = cook.subsystemUsage;
   // The engine's job workers, for the kinds the content reaches, where this host starts workers from the package.
   const workerKinds = profile.workers ? miniGameWorkerKinds(usedSubsystems.keys(), cook.includedPaths) : [];
   if (workerKinds.length > 0) {

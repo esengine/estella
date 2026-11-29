@@ -85,7 +85,6 @@ import { checkYouTubeBundle } from './youtubeBundle';
 import { sizeSettingsOf } from './sizeHistory';
 import { loadProjectModules, sideModuleDeclarations, stageProjectModules } from './projectModules';
 import { subsystemGapWarnings, targetGaps } from '../project/targetSupport';
-import { contentSubsystems } from './contentSubsystems';
 import { scriptsMentionSkeletal } from './liteEngine';
 import { planSideModules, spineRefusalMessage, type SpineRuntimeDecision, sideModuleFiles, shipsSideModule, textureDecoderBytes } from '../bundle/sideModuleScan';
 import { nativeSpineMismatch } from './nativeTemplates';
@@ -236,22 +235,6 @@ async function resetRuntimeTree(output: string, name: 'sdk' | 'wasm', sources: r
   }
   await rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   return target;
-}
-
-/**
- * Warn about content this target cannot render. The editor authors every
- * subsystem the engine has, but a target may compile only some of them (the
- * native app leaves out tilemaps, particles and post-processing) — so an export
- * that says nothing writes a package quietly missing half a scene.
- *
- * Scans the scenes and prefabs that were actually cooked, so the warning names
- * the files responsible and a project that never authors a tilemap hears
- * nothing about tilemaps. What each target lacks is declared once, in
- * project/targetSupport.ts.
- */
-async function unsupportedContentWarnings(root: string, includedPaths: string[], platform: ExportPlatform): Promise<string[]> {
-  if (targetGaps(platform).length === 0) return [];
-  return subsystemGapWarnings(platform, await contentSubsystems(root, includedPaths));
 }
 
 export interface ExportGameResult {
@@ -1012,13 +995,14 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   // the runtime can acquire them exactly like the engine's own.
   const projectModules = await loadProjectModules(opts.root, platform);
   const cook = await cookAssets(opts.root, { entryScenes: scenes.map((s) => s.path), outDir: payloadDir, contentAddressed: opts.contentAddressed ?? true, compressTextures: opts.compressTextures, compressAudio: opts.compressAudio, atlasTextures: opts.atlasTextures, transcodeVideo, platform, modelRecipes: platform === 'web', textureDecoderBytes: textureDecoderBytes(opts.wasmDir),
+    analyzeContent: !nativeContent || targetGaps(platform).length > 0,
     // A web game fetches each file as it is needed, so a texture streamed small need not be downloaded whole until it grows.
     streamTails: platform === 'web' });
   warnings.push(...cook.warnings);
   // An asset the game reaches and the cook could not produce is a hole, not a
   // note: the scene still references it and the runtime 404s at boot.
   for (const f of cook.failed) errors.push(`asset not packaged — ${f}`);
-  warnings.push(...await unsupportedContentWarnings(opts.root, cook.includedPaths, platform));
+  warnings.push(...subsystemGapWarnings(platform, cook.subsystemUsage));
   progress({ phase: 'Cooking assets', detail: `${cook.included.length} reachable` });
 
   // What the cook physically staged, read before the flat manifest is dropped
@@ -1120,7 +1104,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     //    so the shipped game shares one SDK with the project bundle and runs
     //    custom systems (same shape as the play realm).
     if (!nativeContent) {
-      const usedSubsystems = await contentSubsystems(opts.root, cook.includedPaths);
+      const usedSubsystems = cook.subsystemUsage;
       // A script can add an Animator to a world no scene mentioned, and the name is exported from `esengine` itself.
       const needsSkeletal = !usedSubsystems.has('skeletalAnimation') && await scriptsMentionSkeletal(opts.root, opts.scriptsEntry);
       plan = engineInstalls({

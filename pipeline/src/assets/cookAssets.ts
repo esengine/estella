@@ -52,6 +52,7 @@ import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
 import { parseTerrainTiles, terrainTileImageRefs, terrainTileSizeError } from '../../../sdk/src/terrain/tileDocument';
 import { requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../../../sdk/src/scene/sceneFormat';
 import type { SceneData } from '../../../sdk/src/scene/scene';
+import { collectSubsystems, isSubsystemDocument, recordSubsystemUsage, type Subsystem } from '../project/targetSupport';
 import { addressableKeys } from './addressableRecord';
 import { visitAnimatorClips } from './animatorRefs';
 import { mapMaterialRefs } from './materialRefs';
@@ -468,10 +469,10 @@ export interface CookResult {
   manifestPath: string | null;
   /** uuids included (reachable from the entry scenes). */
   included: string[];
-  /** The same assets as `included`, by project-relative source path — what a
-   *  caller needs to read the content it just shipped (e.g. to scan the scenes
-   *  for subsystems the target cannot render). */
+  /** The same assets as `included`, by project-relative source path. */
   includedPaths: string[];
+  /** Subsystem usage in staged documents when content analysis is requested. */
+  subsystemUsage: ReadonlyMap<Subsystem, readonly string[]>;
   /** The file, in the output, listing the models left as recipes for the game to bake where it loads; absent when there are none. */
   modelBakes?: string;
   /** The shipped audio clips whose import settings choose how they load (not `auto`), by logical path. */
@@ -563,6 +564,8 @@ export async function cookAssets(
     scriptDirs?: string[];
     /** Leave out what a model source marked `bake: "load"` bakes (its mesh and maps), and list the source for the game to bake where it loads. */
     modelRecipes?: boolean;
+    /** Gather the modules needed to load the documents staged by this cook. */
+    analyzeContent?: boolean;
   },
 ): Promise<CookResult> {
   const contentAddressed = opts.contentAddressed ?? false;
@@ -853,6 +856,7 @@ export async function cookAssets(
   }
 
   const terrainPngSizes = new Map<string, ReturnType<typeof pngDimensions>>();
+  const sceneSubsystems = opts.analyzeContent ? new Map<string, Set<Subsystem>>() : undefined;
   // Each asset cooks on its own, and the encoder runs ENCODER_PARALLELISM images
   // at once, so that many are kept in flight. What each reports is merged back in
   // `reachable` order, which keeps the manifest and the warnings a serial cook's.
@@ -911,6 +915,7 @@ export async function cookAssets(
         const scene = JSON.parse(source.toString('utf8')) as SceneData;
         requireSupportedSceneDocument(scene);
         requireUnambiguousSceneHierarchy(scene);
+        if (sceneSubsystems && isSubsystemDocument(entry.path)) sceneSubsystems.set(entry.path, collectSubsystems(scene));
       }
       let data: Uint8Array = source;
       let ext = path.extname(entry.path);
@@ -1211,6 +1216,7 @@ export async function cookAssets(
   // lacks is a 404 the game shows as a missing texture or absent lighting rather
   // than as an error — and the type it happens on need not be one anyone wired up.
   const shipped = new Set(manifestEntries.map((e) => e.sourcePath));
+  const subsystemUsage = new Map<Subsystem, string[]>();
   let shippedKeys: ReturnType<typeof addressableKeys> | undefined;
   for (const entry of manifestEntries) {
     const type = getAssetTypeEntry(entry.sourcePath);
@@ -1219,6 +1225,15 @@ export async function cookAssets(
     try {
       text = (await readFile(path.join(absOut, entry.path))).toString('utf8');
     } catch { continue; }
+    if (sceneSubsystems && isSubsystemDocument(entry.sourcePath)) {
+      const sceneUsage = sceneSubsystems.get(entry.sourcePath);
+      if (sceneUsage) recordSubsystemUsage(subsystemUsage, entry.sourcePath, sceneUsage);
+      else {
+        let doc: unknown;
+        try { doc = JSON.parse(text); } catch { /* unreadable documents contribute no evidence */ }
+        recordSubsystemUsage(subsystemUsage, entry.sourcePath, collectSubsystems(doc));
+      }
+    }
     if (entry.type === 'terrain-tiles') {
       const keys = shippedKeys ??= addressableKeys(manifestEntries);
       try {
@@ -1324,7 +1339,7 @@ export async function cookAssets(
   }
   return {
     ok: failed.length === 0,
-    outDir: absOut, manifestPath, included, includedPaths, audioLoadTypes, audioEncoded, unused, warnings, failed,
+    outDir: absOut, manifestPath, included, includedPaths, subsystemUsage, audioLoadTypes, audioEncoded, unused, warnings, failed,
     ...(modelBakes.size > 0 ? { modelBakes: MODEL_BAKES_FILE } : {}),
     inclusion,
   };

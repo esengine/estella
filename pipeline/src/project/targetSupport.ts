@@ -239,6 +239,19 @@ export function moduleOfComponent(name: string): string | null {
     return install === 'base' || install === 'whole-entry' ? null : install;
 }
 
+/** Document formats carrying component data or built-in shader selections. */
+export function isSubsystemDocument(path: string): boolean {
+    return /\.(?:esscene|esprefab|esmaterial)$/i.test(path);
+}
+
+export function recordSubsystemUsage(usage: Map<Subsystem, string[]>, path: string, subsystems: Iterable<Subsystem>): void {
+    for (const subsystem of subsystems) {
+        const paths = usage.get(subsystem);
+        if (paths) paths.push(path);
+        else usage.set(subsystem, [path]);
+    }
+}
+
 /**
  * Collect the subsystems a scene / prefab document puts in use. Pure, and shape-
  * agnostic: it walks for the serialized `type` vocabulary, so nested entities,
