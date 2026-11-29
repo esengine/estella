@@ -11,6 +11,13 @@ function isRemoteUrl(url: string): boolean {
     return /^https?:\/\//i.test(url);
 }
 
+/** A transport response was received, but the server did not supply the asset. */
+export class AssetHttpError extends Error {
+    constructor(path: string, readonly status: number, statusText: string) {
+        super(`Failed to fetch '${path}': ${status} ${statusText}`);
+    }
+}
+
 /**
  * Content cache first: hot update wrote its verified, content-addressed (immutable)
  * assets to the platform's disk store keyed by this url, so they load offline and
@@ -24,13 +31,13 @@ async function fetchUrlBinary(url: string, path: string): Promise<ArrayBuffer> {
     // A mini-game's request answers text unless told otherwise, and bytes re-encoded
     // from text are not the image: every hot-updated asset failed its hash there.
     const response = await platformFetch(url, { responseType: 'arraybuffer' });
-    if (!response.ok) throw new Error(`Failed to fetch '${path}': ${response.status} ${response.statusText}`);
+    if (!response.ok) throw new AssetHttpError(path, response.status, response.statusText);
     return response.arrayBuffer();
 }
 
 async function fetchUrlText(url: string, path: string): Promise<string> {
     const response = await platformFetch(url);
-    if (!response.ok) throw new Error(`Failed to fetch '${path}': ${response.status} ${response.statusText}`);
+    if (!response.ok) throw new AssetHttpError(path, response.status, response.statusText);
     return response.text();
 }
 

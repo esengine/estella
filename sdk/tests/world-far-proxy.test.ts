@@ -539,6 +539,21 @@ describe('what a far proxy is made of', () => {
         expect(simplify).toHaveBeenCalledTimes(2);
     });
 
+    it.each(['export', 'requested'] as const)('keeps readable geometry when a mesh read rejects during a %s build', async mode => {
+        const target = cell(0, false);
+        const document = { version: 4, name: target.name, entities: [
+            entity(1, null, [place(5), renderer()]),
+            entity(2, null, [place(10), renderer({ mesh: 'assets/unavailable.esmesh' })]),
+        ] } as unknown as SceneData;
+        const cut: CutWorld = { manifest: world(undefined, target), persistent: document,
+            documents: new Map([[target.name, document]]), errors: [], warnings: [] };
+        const settings = { farDistance: 500, ratio: 1, maxWorldError: 0 };
+        const source = { loadPrefab: async () => null, readMesh: async () => { throw new Error('unreadable'); } };
+        const proxy = mode === 'export' ? (await assembleFarProxies(cut, settings, source))[0]
+            : await createFarProxyBuilder(cut, settings, source)(target.name);
+        expect(proxy).toMatchObject({ surfaces: 1, unread: 1 });
+    });
+
     it('stops the manifest scan at the first eligible surface and still bakes all eligible surfaces on request', async () => {
         const target = cell(0, false);
         const tail = vi.fn(() => true);

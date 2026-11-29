@@ -25,7 +25,7 @@ import { registryEntityFields } from '../residency/componentRefs';
 import { deferFarProxies, farProxySceneName, farProxySettings, type FarProxyHost } from '../residency/farProxy';
 import { decodeMesh, encodeMesh } from '../asset/meshFormat';
 import type { RuntimeAssetSource } from './runtimeAssets';
-import { HttpBackend } from '../asset/Backend';
+import { AssetHttpError, HttpBackend, type Backend } from '../asset/Backend';
 import { Catalog, type CatalogData } from '../asset/Catalog';
 import type { AddressableManifest, ManifestModel } from '../asset/AddressableManifest';
 import type { PrefabAssetResolver, SceneData } from '../scene/scene';
@@ -215,6 +215,20 @@ class OverlayBackend extends HttpBackend {
     }
 }
 
+async function readProxyMesh(backend: Backend, path: string) {
+    let bytes: ArrayBuffer;
+    try {
+        bytes = await backend.fetchBinary(path);
+    } catch (error) {
+        if (error instanceof AssetHttpError && (error.status === 404 || error.status === 410)) return null;
+        throw error;
+    }
+    // An unreadable mesh is skipped just as it is by the cooker. A transport
+    // failure above is different: its bytes may be available on the next try.
+    try { return decodeMesh(new Uint8Array(bytes)); }
+    catch { return null; }
+}
+
 function createPlayRealmSource(
     manifest: Record<string, string>,
     assetBaseUrl?: string,
@@ -355,7 +369,7 @@ export async function initPlayRealmRuntime(config: PlayRealmRuntimeConfig): Prom
                 life.throwIfAborted();
                 await addPlayFarProxies(cut, data, resolveRef, made, {
                     loadPrefab,
-                    readMesh: async ref => decodeMesh(new Uint8Array(await source.backend.fetchBinary(resolveRef(ref)))),
+                    readMesh: ref => readProxyMesh(source.backend, resolveRef(ref)),
                     simplify: config.simplifyFarProxy,
                 });
             }

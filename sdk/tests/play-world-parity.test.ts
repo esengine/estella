@@ -24,7 +24,8 @@ import { defineComponent } from '../src/ecs/component';
 import type { Entity } from '../src/types';
 import type { SceneData } from '../src/scene/scene';
 import type { PrefabData } from '../src/prefab/types';
-import { decodeMesh, type MeshData } from '../src/asset/meshFormat';
+import { decodeMesh, encodeMesh, type MeshData } from '../src/asset/meshFormat';
+import { builtinMeshTemplate } from '../src/asset/builtinMeshes';
 import { setPlatform } from '../src/platform/base';
 import { webAdapter } from '../src/platform/web';
 
@@ -307,6 +308,42 @@ describe('what Play hands the shipping runtime', () => {
         expect(simplify).toHaveBeenCalledTimes(1);
         const mesh = (proxy.entities[0]!.components.find((c) => c.type === 'MeshRenderer')!.data as { mesh: string }).mesh;
         expect(decodeMesh(new Uint8Array(await config.source.backend.fetchBinary(mesh))).indices.length).toBe(3);
+    });
+
+    it('rebuilds a lazy proxy after its mesh fetch recovers and still skips missing meshes', async () => {
+        const props = (mesh: string, layer: number): Component[] => [{ type: 'MeshRenderer', data: { mesh, layer, opaque: true } }];
+        const document = scene(
+            entity(1, 'World', null, { components: [{ type: 'StreamedWorld',
+                data: { cellSize: SIZE, farProxies: true } }] }),
+            entity(2, 'Cube', [100, 0, 100], { components: props('builtin:cube', 0) }),
+            entity(3, 'Temporary failure', [200, 0, 100], { components: props('assets/prop.esmesh', 1) }),
+            entity(4, 'Missing', [300, 0, 100], { components: props('assets/missing.esmesh', 2) }),
+            entity(5, 'Unreadable', [400, 0, 100], { components: props('assets/unreadable.esmesh', 3) }),
+        );
+        const config = await boot(document, { assetBaseUrl: 'estella://project' });
+        const mesh = encodeMesh(builtinMeshTemplate('builtin:cube')!.build());
+        let recovered = false;
+        const fetchMesh = vi.fn(async (url: string) => {
+            if (url.endsWith('/missing.esmesh')) return new Response(null, { status: 404 });
+            if (url.endsWith('/unreadable.esmesh')) return new Response('not a mesh');
+            return recovered ? new Response(mesh.slice().buffer as ArrayBuffer) : new Response(null, { status: 503 });
+        });
+        setPlatform(webAdapter);
+        vi.stubGlobal('fetch', fetchMesh);
+
+        const cut = (await config.prepareWorld!(document, 'main'))!;
+        const path = cut.manifest.cells[0]!.proxy!;
+        await Promise.all([
+            expect(config.source.backend.fetchText(path)).rejects.toThrow(/503/),
+            expect(config.source.backend.fetchText(path)).rejects.toThrow(/503/),
+        ]);
+        recovered = true;
+        const proxy = JSON.parse(await config.source.backend.fetchText(path)) as SceneData;
+        expect(proxy.entities.map(row => row.components.find(component => component.type === 'MeshRenderer')?.data.layer))
+            .toEqual([0, 1]);
+        expect(fetchMesh.mock.calls.filter(([url]) => url.endsWith('/prop.esmesh'))).toHaveLength(2);
+        await expect(config.source.backend.fetchText(path)).resolves.toBe(JSON.stringify(proxy));
+        expect(fetchMesh).toHaveBeenCalledTimes(4);
     });
 
     it.each(['captured document', 'runtime asset reader'] as const)('uses the %s for a streamed prefab and its lazy proxy', async from => {

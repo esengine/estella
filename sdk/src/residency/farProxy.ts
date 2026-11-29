@@ -332,14 +332,18 @@ function refTable(): (value: unknown) => number {
 type Colour = { r: number; g: number; b: number; a: number };
 
 /** Reads a mesh reference once however many surfaces name it: built-ins here, everything else through the host. */
-function meshCache(host: FarProxyHost): (reference: string) => Promise<MeshData | null> {
+function meshCache(host: FarProxyHost, retryRejectedReads: boolean): (reference: string) => Promise<MeshData | null> {
     const meshes = new Map<string, Promise<MeshData | null>>();
     return (reference) => {
         let pending = meshes.get(reference);
         if (!pending) {
             pending = reference.startsWith('builtin:')
                 ? Promise.resolve(builtinMeshTemplate(reference)?.build() ?? null)
-                : host.readMesh(reference).catch(() => null);
+                : host.readMesh(reference).catch(error => {
+                    if (!retryRejectedReads) return null;
+                    meshes.delete(reference);
+                    throw error;
+                });
             meshes.set(reference, pending);
         }
         return pending;
@@ -347,8 +351,8 @@ function meshCache(host: FarProxyHost): (reference: string) => Promise<MeshData 
 }
 
 /** One source snapshot for every cell in a build, including the deferred manifest pass. */
-function proxySources(host: FarProxyHost) {
-    return { ...createSurfaceScanner(host.loadPrefab), readMesh: meshCache(host) };
+function proxySources(host: FarProxyHost, retryRejectedReads = false) {
+    return { ...createSurfaceScanner(host.loadPrefab), readMesh: meshCache(host, retryRejectedReads) };
 }
 
 /** One cell's proxy, or null when nothing in it is a surface a proxy can be made of. */
@@ -465,7 +469,8 @@ function buildFarProxyCells(
 /**
  * Name on `cut`'s manifest a proxy for every cell with a surface one could be made of, and answer how to make each when it is
  * first wanted, instead of making them all now: what a host that cannot wait for every cell to simplify (the editor's Play)
- * does. A cell named whose meshes all fail to read is made as an empty proxy.
+ * does. A cell with only missing or empty meshes gets an empty proxy. Rejected mesh reads fail the generation so a
+ * later request can retry instead of reusing an incomplete proxy.
  *
  * @experimental
  */
@@ -473,7 +478,7 @@ export async function deferFarProxies(
     cut: CutWorld, settings: FarProxySettings, host: FarProxyHost,
 ): Promise<(cellName: string) => Promise<AssembledFarProxy | null>> {
     const named = new Map<string, WorldCell>();
-    const sources = proxySources(host);
+    const sources = proxySources(host, true);
     for (const cell of cut.manifest.cells) {
         const document = cut.documents.get(cell.name);
         if (!document || !(await sources.hasSurface(document))) continue;
