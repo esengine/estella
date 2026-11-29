@@ -25,13 +25,23 @@ import type { SceneData, SceneEntityData } from './scene';
 import { isPrefabEntry } from './sceneEntry';
 import { sceneDocumentShapeIssue } from './sceneFormat';
 
-/** A scene entity as the shared checks read it. */
-const sceneNode = (e: SceneEntityData): DocumentNode => ({
-    id: e.id,
-    parent: e.parent ?? null,
-    children: e.children ?? [],
-    components: isPrefabEntry(e) ? [] : e.components,
-});
+/** Ordinary rows already match the shared view. Supply defaults for older and compact rows. */
+function sceneNodes(entities: readonly SceneEntityData[]): readonly DocumentNode[] {
+    let normalized: DocumentNode[] | undefined;
+    for (let i = 0; i < entities.length; i++) {
+        const row = entities[i];
+        const compact = isPrefabEntry(row);
+        if (!compact && row.parent !== undefined && row.children != null) continue;
+        normalized ??= entities.slice();
+        normalized[i] = {
+            id: row.id,
+            parent: row.parent ?? null,
+            children: row.children ?? [],
+            components: compact ? [] : row.components,
+        };
+    }
+    return normalized ?? entities;
+}
 
 /**
  * Validate a scene's record shapes before checking its IDs, topology, and references.
@@ -56,7 +66,7 @@ export function validateScene(scene: SceneData): DocumentDiagnostic[] {
         return diags;
     }
 
-    const nodes = scene.entities.map(sceneNode);
+    const nodes = sceneNodes(scene.entities);
     const byId = checkDocumentIds(nodes, push);
     checkDocumentTopology(nodes, byId, push);
     checkParentCycle(nodes, byId, push);

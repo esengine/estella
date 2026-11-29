@@ -43,6 +43,19 @@ describe('validateScene', () => {
         expect(validateScene(clean())).toEqual([]);
     });
 
+    it('validates ordinary, legacy and compact rows together without rewriting them', () => {
+        const scene = { version: 4, name: 'Mixed', entities: [
+            { id: 1, children: [2], components: [] },
+            { id: 2, parent: 1, prefab: 'panel.esprefab', overrides: [], added: [], removed: [], components: [null] },
+            { id: 3, parent: null, children: [], components: [{ type: 'Transform', data: {} }] },
+        ] } as unknown as SceneData;
+        const before = structuredClone(scene);
+        for (const row of scene.entities) Object.freeze(row);
+        Object.freeze(scene.entities);
+        expect(validateScene(scene)).toEqual([]);
+        expect(scene).toEqual(before);
+    });
+
     it('flags a duplicate id', () => {
         const s = clean();
         s.entities.push({ id: 1, name: 'Impostor', parent: null, children: [], components: [] });

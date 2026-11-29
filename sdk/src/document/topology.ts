@@ -20,6 +20,9 @@ export function checkParentCycle(
     // A repeated visit in the same walk is a cycle. An earlier walk has already checked its chain.
     for (const node of nodes) {
         if (visitedOn.has(node.id)) continue;
+        const parent = byId.get(node.id)?.parent;
+        // Roots and edges into checked chains cannot introduce a cycle.
+        if (parent == null || visitedOn.has(parent)) continue;
         walk++;
         let id: DocumentEntityId | null | undefined = node.id;
         while (id != null) {

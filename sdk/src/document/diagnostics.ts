@@ -83,15 +83,23 @@ export function checkDocumentIds(
             byId.set(node.id, node);
         }
         const components = node.components;
-        // Most small component lists can be cleared without allocating a set.
-        if (components.length < 2 || (components.length === 2 && components[0].type !== components[1].type)) continue;
-        const types = new Set<string>();
-        for (const { type } of components) {
-            if (types.has(type)) {
+        if (components.length < 2) continue;
+        // Short lists are cheaper to scan directly; larger lists need a set to stay linear.
+        const types = components.length > 4 ? new Set([components[0].type]) : undefined;
+        for (let i = 1; i < components.length; i++) {
+            const { type } = components[i];
+            let repeated: boolean;
+            if (types) {
+                repeated = types.has(type);
+                types.add(type);
+            } else {
+                let earlier = 0;
+                while (earlier < i && components[earlier].type !== type) earlier++;
+                repeated = earlier < i;
+            }
+            if (repeated) {
                 push('duplicate-component', 'error',
                     `entity ${quote(node.id)} has more than one "${type}" component`, node.id, type);
-            } else {
-                types.add(type);
             }
         }
     }
@@ -147,11 +155,17 @@ export function checkEntityRefs(
     push: DiagnosticSink,
     isEmptyRef: (value: DocumentEntityId) => boolean,
 ): void {
+    // All rows in one validation use the same component registry.
+    const fieldsByType = new Map<string, readonly string[]>();
     for (const node of nodes) {
         for (const c of node.components) {
-            const def = getComponent(c.type);
-            if (!def || def.entityFields.length === 0) continue;
-            for (const field of def.entityFields) {
+            let fields = fieldsByType.get(c.type);
+            if (!fields) {
+                fields = getComponent(c.type)?.entityFields ?? [];
+                fieldsByType.set(c.type, fields);
+            }
+            if (fields.length === 0) continue;
+            for (const field of fields) {
                 const v = c.data[field];
                 if (typeof v !== 'string' && typeof v !== 'number') continue;
                 if (isEmptyRef(v) || byId.has(v)) continue;
