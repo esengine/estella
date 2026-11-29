@@ -541,6 +541,25 @@ export function extendEntityBoxBoundsInFrame(
  * @experimental
  */
 export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number | null {
+    return isUsableRay(origin, dir) ? rayBoxDistance(b, origin, dir, Infinity) : null;
+}
+
+/** @internal Validate once when testing the same ray against a scene's boxes. */
+export function entityBoxRayIntersector(
+    origin: Vec3, dir: Vec3, maxDistance?: number,
+): ((box: EntityBox) => number | null) | null {
+    const limit = maxDistance ?? Infinity;
+    if (!(limit >= 0) || !isUsableRay(origin, dir)) return null;
+    return box => rayBoxDistance(box, origin, dir, limit);
+}
+
+function isUsableRay(origin: Vec3, dir: Vec3): boolean {
+    return (dir.x !== 0 || dir.y !== 0 || dir.z !== 0)
+        && Number.isFinite(dir.x) && Number.isFinite(dir.y) && Number.isFinite(dir.z)
+        && Number.isFinite(origin.x) && Number.isFinite(origin.y) && Number.isFinite(origin.z);
+}
+
+function rayBoxDistance(b: EntityBox, origin: Vec3, dir: Vec3, maxDistance: number): number | null {
     const relativeOrigin = { x: origin.x - b.cx, y: origin.y - b.cy, z: origin.z - b.cz };
     let o = relativeOrigin;
     let d = dir;
@@ -583,7 +602,7 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
     // The ray only extends forward. Each slab can shrink the interval, so an
     // empty interval cannot be recovered by the remaining axes.
     let enter = 0;
-    let exit = Infinity;
+    let exit = maxDistance;
     for (let i = 0; i < 3; i++) {
         const direction = along[i]!;
         const speed = Math.abs(direction);
@@ -602,7 +621,7 @@ export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number |
         exit = Math.min(exit, Math.max(t1, t2));
         if (exit < enter) return null;
     }
-    return enter;
+    return Number.isFinite(enter) ? enter : null;
 }
 
 function coordinateRoundoff(value: Vec3, index: number, axis?: Vec3, rotation?: Quat): number {

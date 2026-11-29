@@ -17,7 +17,7 @@ import {
     firstRankedPick, LayerOrder, layerOrderOf, layerVisibleToCamera, rankPickCandidates, sortingIdentity, type PickCandidate,
 } from '../render/layerOrder';
 import {
-    resolveEntityWorldBox, resolveMeshWorldBox, entityBoxRayHit, parallaxOffset, shapeWorldBox, translateBox, withMeshBounds, withSpriteBounds,
+    resolveEntityWorldBox, resolveMeshWorldBox, entityBoxRayIntersector, parallaxOffset, shapeWorldBox, translateBox, withMeshBounds, withSpriteBounds,
     type EntityBox, type LayoutWorld, type EntityBoxOptions,
 } from './entityBox';
 
@@ -120,10 +120,12 @@ export interface EntityPickOptions {
 export function pickEntitiesByRay(
     world: PickWorld, ray: WorldRay, opts: EntityPickOptions = {},
 ): Entity[] {
+    const intersect = entityBoxRayIntersector(ray.origin, ray.dir, ray.maxDistance);
+    if (!intersect) return [];
     const hits: PickCandidate<Entity>[] = [];
     const opaqueHits: { candidate: PickCandidate<Entity>; distance: number }[] = [];
     const readTransform = borrowedComponentReader(world, Transform);
-    const repeated = visitPickHits(world, opts, rayIntersection(ray), readTransform, {
+    const repeated = visitPickHits(world, opts, intersect, readTransform, {
         ranked(entity, distance, identity, offsetY, opaque) {
             const candidate = rankRayHit(readTransform, opts, entity, hits.length + opaqueHits.length, identity, offsetY, distance, opaque);
             if (opaque) opaqueHits.push({ candidate, distance });
@@ -143,12 +145,14 @@ export function pickEntitiesByRay(
 
 /** The topmost ray hit, with the same result as the first entry of {@link pickEntitiesByRay}. @experimental */
 export function pickEntityByRay(world: PickWorld, ray: WorldRay, opts: EntityPickOptions = {}): Entity | null {
+    const intersect = entityBoxRayIntersector(ray.origin, ray.dir, ray.maxDistance);
+    if (!intersect) return null;
     const hits: PickCandidate<Entity>[] = [];
     let index = 0;
     let nearestOpaque: PickCandidate<Entity> | undefined;
     let nearestDistance = Infinity;
     const readTransform = borrowedComponentReader(world, Transform);
-    visitPickHits(world, opts, rayIntersection(ray), readTransform, {
+    visitPickHits(world, opts, intersect, readTransform, {
         ranked(entity, distance, identity, offsetY, opaque) {
             const position = index++;
             if (opaque && distance > nearestDistance) return;
@@ -165,14 +169,6 @@ export function pickEntityByRay(world: PickWorld, ray: WorldRay, opts: EntityPic
     // Keep the same draw ordering for blended hits and the nearest opaque hit.
     if (nearestOpaque) hits.push(nearestOpaque);
     return firstRankedPick(hits) ?? null;
-}
-
-function rayIntersection(ray: WorldRay): (box: EntityBox) => number | null {
-    const maxDistance = ray.maxDistance ?? Infinity;
-    return box => {
-        const distance = entityBoxRayHit(box, ray.origin, ray.dir);
-        return distance !== null && distance <= maxDistance ? distance : null;
-    };
 }
 
 function rankRayHit(

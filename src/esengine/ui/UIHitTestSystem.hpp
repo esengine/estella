@@ -108,7 +108,7 @@ inline bool rayHitsOBB(const PickRay& ray,
                        const glm::vec3& scale,
                        const glm::vec3& localMin, const glm::vec3& localMax,
                        f64& outT) {
-    if (!(ray.maxDistance >= 0.0f)) return false;
+    if (!(ray.maxDistance >= 0.0f) || ray.dir == glm::vec3(0.0f)) return false;
     const glm::dvec3 worldDir(ray.dir);
     glm::dvec3 origin = glm::dvec3(ray.origin) - glm::dvec3(centre);
     glm::dvec3 dir = worldDir;

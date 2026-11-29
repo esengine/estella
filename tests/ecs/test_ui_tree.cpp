@@ -46,6 +46,19 @@ TEST_CASE("shallow UI rays reach mesh bounds at the far plane") {
     }
 }
 
+TEST_CASE("empty and non-finite rays do not hit mesh bounds") {
+    const glm::vec3 centre(0.0f), scale(1.0f), lo(-1.0f), hi(1.0f);
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    f64 distance = 0;
+    PickRay ray{centre, glm::vec3(0.0f), 100.0f};
+    CHECK_FALSE(rayHitsOBB(ray, centre, identity, scale, lo, hi, distance));
+    ray.dir.z = -std::numeric_limits<f32>::infinity();
+    CHECK_FALSE(rayHitsOBB(ray, centre, identity, scale, lo, hi, distance));
+    ray.dir.z = -1.0f;
+    ray.origin.x = std::numeric_limits<f32>::quiet_NaN();
+    CHECK_FALSE(rayHitsOBB(ray, centre, identity, scale, lo, hi, distance));
+}
+
 TEST_CASE("a narrow direction crosses the side of a rotated mesh before the far endpoint") {
     const f32 depth = 0x1p50f;
     const f32 slope = 0x1p-50f;

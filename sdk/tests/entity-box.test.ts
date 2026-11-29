@@ -673,6 +673,15 @@ const FLAT = { cx: 0, cy: 0, cz: 0, hw: 50, hh: 20, hd: 0, rot: IDENTITY };
 const DOWN_Z = { x: 0, y: 0, z: -1 };
 
 describe('a ray against an entity box', () => {
+    it('rejects empty and non-finite rays and never reports an infinite hit distance', () => {
+        const at = { x: 0, y: 0, z: 0 };
+        expect(entityBoxRayHit(FLAT, at, at)).toBeNull();
+        expect(entityBoxRayHit(FLAT, { ...at, z: 1 }, { ...at, z: -Infinity })).toBeNull();
+        expect(entityBoxRayHit(FLAT, { ...at, x: NaN }, DOWN_Z)).toBeNull();
+        expect(entityBoxRayHit(FLAT, { ...at, z: Infinity }, DOWN_Z)).toBeNull();
+        expect(entityBoxRayHit(FLAT, { ...at, z: 1 }, { ...at, z: -Number.MIN_VALUE })).toBeNull();
+    });
+
     it('keeps touching edges for both identity quaternions and resolves a small real turn', () => {
         const nearEdge = { x: 50, y: -20, z: 100 };
         const negated = { ...FLAT, rot: { x: 0, y: 0, z: 0, w: -1 } };

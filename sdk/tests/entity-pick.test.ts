@@ -328,6 +328,23 @@ describe('picking entities by ray', () => {
         expect(pickEntitiesByRay(world, down(0, 0))).toEqual([ent(1)]);
     });
 
+    it('rejects invalid picking rays before visiting the world', () => {
+        const world: PickWorld = fakeWorld({ 1: { Transform: T(0, 0), Sprite: sprite(0) } });
+        const entities = vi.spyOn(world, 'getAllEntities');
+        const ray = down(0, 0);
+        for (const invalid of [
+            { ...ray, origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 0 } },
+            { ...ray, dir: { ...ray.dir, z: -Infinity } },
+            { ...ray, origin: { ...ray.origin, y: NaN } },
+            { ...ray, maxDistance: -1 },
+            { ...ray, maxDistance: NaN },
+        ]) {
+            expect(pickEntityByRay(world, invalid)).toBeNull();
+            expect(pickEntitiesByRay(world, invalid)).toEqual([]);
+        }
+        expect(entities).not.toHaveBeenCalled();
+    });
+
     it('keeps shallow world-axis hits within the ray depth range', () => {
         const world = fakeWorld({
             1: { Transform: T(0, 0), Sprite: { ...sprite(0), size: { x: 2, y: 2 } } },
