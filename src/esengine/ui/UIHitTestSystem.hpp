@@ -67,7 +67,7 @@ struct PickRay {
  * is. False when the two are parallel: a plane seen exactly edge-on is a plane
  * the pointer never reaches, and answering with a position would invent one.
  */
-inline bool rayHitsPlaneZ(const PickRay& ray, f32 planeZ, f32& outX, f32& outY, f32& outT) {
+inline bool rayHitsPlaneZ(const PickRay& ray, f32 planeZ, f32& outX, f32& outY, f64& outT) {
     // The plane has an exact axis normal, so its denominator has no cancellation.
     if (ray.dir.z == 0.0f || !std::isfinite(ray.dir.z)) return false;
     const glm::dvec3 origin(ray.origin), dir(ray.dir);
@@ -79,7 +79,7 @@ inline bool rayHitsPlaneZ(const PickRay& ray, f32 planeZ, f32& outX, f32& outY, 
     if (!(std::abs(x) <= limit && std::abs(y) <= limit)) return false;
     outX = static_cast<f32>(x);
     outY = static_cast<f32>(y);
-    outT = static_cast<f32>(t);
+    outT = t;
     return true;
 }
 
@@ -94,7 +94,7 @@ inline bool rayHitsOBB(const PickRay& ray,
                        const glm::vec3& centre, const glm::quat& rotation,
                        const glm::vec3& scale,
                        const glm::vec3& localMin, const glm::vec3& localMax,
-                       f32& outT) {
+                       f64& outT) {
     if (!(ray.maxDistance >= 0.0f)) return false;
     const glm::dvec3 worldDir(ray.dir);
     glm::dvec3 origin = glm::dvec3(ray.origin) - glm::dvec3(centre);
@@ -132,7 +132,7 @@ inline bool rayHitsOBB(const PickRay& ray,
         if (enter > exit) return false;
     }
     if (enter > static_cast<f64>(std::numeric_limits<f32>::max())) return false;
-    outT = static_cast<f32>(enter);
+    outT = enter;
     return true;
 }
 
@@ -172,7 +172,7 @@ inline bool pointInTransformedBox(Registry& registry, Entity entity, Transform& 
 
 inline bool rayHitsTransformedBox(const PickRay& ray, Registry& registry, Entity entity, Transform& transform,
                                   f32 width, f32 height, f32 pivotX, f32 pivotY,
-                                  f32& outX, f32& outY, f32& outT) {
+                                  f32& outX, f32& outY, f64& outT) {
     transform.ensureDecomposed();
     const bool parented = registry.has<Parent>(entity);
     const auto& matrix = transform.cachedMatrix_;
@@ -200,7 +200,7 @@ inline bool rayHitsTransformedBox(const PickRay& ray, Registry& registry, Entity
     const glm::dvec3 point = origin + t * dir;
     outX = static_cast<f32>(point.x);
     outY = static_cast<f32>(point.y);
-    outT = static_cast<f32>(t);
+    outT = t;
     return true;
 }
 

@@ -11,7 +11,8 @@ using namespace esengine::ecs;
 TEST_CASE("shallow UI rays reach a plane only within their visible segment") {
     const f32 slope = 0x1p-36f;
     PickRay ray{{-4.0f, 0.0f, -4.0f * slope}, {1.0f, 0.0f, slope}, 8.0f};
-    f32 x = 0, y = 0, distance = 0;
+    f32 x = 0, y = 0;
+    f64 distance = 0;
     REQUIRE(rayHitsPlaneZ(ray, 2.0f * slope, x, y, distance));
     CHECK(x == 2.0f);
     CHECK(y == 0.0f);
@@ -33,7 +34,7 @@ TEST_CASE("shallow UI rays reach mesh bounds at the far plane") {
     const glm::vec3 scale{-1.0f, 1.0f, 1.0f}, lo{-0.5f, -0.5f, 0.0f}, hi{0.5f, 0.5f, slope};
     for (const f32 angle : {0.0f, 0.37f}) {
         const auto rotation = glm::angleAxis(angle, glm::vec3(0, 0, 1));
-        f32 distance = 0;
+        f64 distance = 0;
         REQUIRE(rayHitsOBB(ray, {4.0f, 0.0f, 4.0f * slope}, rotation, scale, lo, hi, distance));
         CHECK(distance == 8.0f);
         CHECK_FALSE(rayHitsOBB(ray, {5.0f, 0.0f, 5.0f * slope}, rotation, scale, lo, hi, distance));

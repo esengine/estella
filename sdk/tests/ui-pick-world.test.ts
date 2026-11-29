@@ -111,6 +111,19 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
         return module.uiHitTest_getHitEntity();
     }
 
+    it.each([2 ** -14, 2 ** -17])('picks the nearer of nearly coplanar world objects separated by %s', separation => {
+        const { world, registry } = createWorld();
+        try {
+            const front = sprite(world, 0, 0, { z: separation });
+            const back = mesh(world, 0, 0, 0, { layer: 10 });
+
+            expect(pickAt(registry, 0, 0)).toBe(front);
+            expect(pickRay(registry, { x: 0, y: 0, z: -1000 }, { x: 0, y: 0, z: 1 })).toBe(back);
+        } finally {
+            disposeWorld(world, registry);
+        }
+    });
+
     it('picking leaves interaction ownership and cached membership to the SDK', () => {
         const { world, registry } = createWorld();
         const e = sprite(world, 0, 0);

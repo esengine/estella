@@ -71,7 +71,8 @@ void UISystem::hitTestUpdate(Registry& registry, const PickRay& worldRay, const 
         f32 baseH = node->computed_size_.y;
         f32 pivotX = 0.5f, pivotY = 0.5f;
 
-        f32 mouseWorldX = 0.0f, mouseWorldY = 0.0f, hitT = 0.0f;
+        f32 mouseWorldX = 0.0f, mouseWorldY = 0.0f;
+        f64 hitT = 0.0;
         if (rayHitsTransformedBox(
             ray, registry, entity, *t, baseW, baseH, pivotX, pivotY,
             mouseWorldX, mouseWorldY, hitT
@@ -238,17 +239,17 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
     // Framebuffer picking sends a zero direction for an inactive world viewport.
     if (ray.dir == glm::vec3(0.0f)) return;
     Entity best = INVALID_ENTITY;
-    f32 bestT = 0.0f;
+    f64 bestT = 0.0;
     i32 bestLayer = 0;
     bool haveBest = false;
     PickHierarchyOrder order(registry);
 
     // Nearer wins; at the same distance the higher sorting layer does, and a tie
     // there goes to the later entity — the order the renderer batches in.
-    const auto consider = [&](Entity entity, f32 t, i32 layer) {
+    const auto consider = [&](Entity entity, f64 t, i32 layer) {
         if (haveBest) {
-            const bool sameDepth = std::abs(t - bestT) <= 1e-4f;
-            if (!sameDepth && t > bestT) return;
+            if (t > bestT) return;
+            const bool sameDepth = t == bestT;
             if (sameDepth && layer < bestLayer) return;
             // A full tie goes to the one drawn later, by its place in the hierarchy rather than by where a pool happened to list it or when
             // it was created: a node taken from a pool and added under a panel is made last and drawn first, and a number cannot tell.
@@ -268,7 +269,8 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             if (registry.has<UINode>(entity)) return;
             auto* transform = registry.tryGet<Transform>(entity);
             if (!transform) return;
-            f32 px = 0.0f, py = 0.0f, hitT = 0.0f;
+            f32 px = 0.0f, py = 0.0f;
+            f64 hitT = 0.0;
             if (!rayHitsTransformedBox(
                 ray, registry, entity, *transform, sprite.size.x, sprite.size.y,
                 sprite.pivot.x, sprite.pivot.y, px, py, hitT
@@ -286,7 +288,8 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             if (registry.has<UINode>(entity) || registry.has<Sprite>(entity)) return;
             auto* transform = registry.tryGet<Transform>(entity);
             if (!transform) return;
-            f32 px = 0.0f, py = 0.0f, hitT = 0.0f;
+            f32 px = 0.0f, py = 0.0f;
+            f64 hitT = 0.0;
             if (!rayHitsTransformedBox(
                 ray, registry, entity, *transform, rect.size.x, rect.size.y,
                 rect.pivot.x, rect.pivot.y, px, py, hitT
@@ -318,7 +321,7 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
 
             transform->ensureDecomposed();
 
-            f32 hitT = 0.0f;
+            f64 hitT = 0.0;
             if (!rayHitsOBB(ray, transform->worldPosition, transform->worldRotation, transform->worldScale,
                             localMin, localMax, hitT)) return;
 
@@ -362,7 +365,8 @@ u32 UISystem::collectPicks(Registry& registry, f32 worldX, f32 worldY, const Pic
         auto* node = registry.tryGet<UINode>(entity);
         if (!node || node->computed_size_.x <= 0.0f || node->computed_size_.y <= 0.0f) continue;
 
-        f32 x = worldX, y = worldY, distance = 0.0f;
+        f32 x = worldX, y = worldY;
+        f64 distance = 0.0;
         const f32 w = node->computed_size_.x, h = node->computed_size_.y;
         const bool hit = ray
             ? rayHitsTransformedBox(*ray, registry, entity, *t, w, h, 0.5f, 0.5f, x, y, distance)
