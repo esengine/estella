@@ -539,6 +539,25 @@ describe('what a far proxy is made of', () => {
         expect(simplify).toHaveBeenCalledTimes(2);
     });
 
+    it.each(['export', 'deferred'] as const)('skips incomplete triangle lists during %s proxy assembly', async mode => {
+        const target = cell(0, false);
+        const document = { version: 4, name: target.name, entities: [
+            entity(1, null, [place(5), renderer({ mesh: 'assets/truncated.esmesh' })]),
+            entity(2, null, [place(10), renderer()]),
+        ] } as unknown as SceneData;
+        const cut: CutWorld = { manifest: world(undefined, target), persistent: document,
+            documents: new Map([[target.name, document]]), errors: [], warnings: [] };
+        const cube = builtinMeshTemplate('builtin:cube')!.build();
+        const simplify = vi.fn(async (mesh: typeof cube) => ({ ...mesh, indices: mesh.indices.slice(0, mode === 'export' ? 0 : 4) }));
+        const host = { loadPrefab: async () => null, readMesh: async () => ({ ...cube, indices: cube.indices.slice(0, 4) }), simplify };
+        const settings = { farDistance: 500, ratio: 1, maxWorldError: 0 };
+        const proxy = mode === 'export' ? (await assembleFarProxies(cut, settings, host))[0]
+            : await (await deferFarProxies(cut, settings, host))(target.name);
+        expect(proxy).toMatchObject({ surfaces: 1, unread: 1, trianglesBefore: 12, trianglesAfter: 12 });
+        expect(simplify).toHaveBeenCalledOnce();
+        expect(proxy?.meshes.reduce((sum, item) => sum + item.mesh.indices.length, 0)).toBe(36);
+    });
+
     it.each(['export', 'requested'] as const)('keeps readable geometry when a mesh read rejects during a %s build', async mode => {
         const target = cell(0, false);
         const document = { version: 4, name: target.name, entities: [

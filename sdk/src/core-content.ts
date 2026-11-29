@@ -134,7 +134,7 @@ export { setTextureBudget, setRetainedBudget, getResourceStats, trimTextureCache
  * @beta
  */
 export {
-    MeshChannel, MeshChannelType, MESH_MAX_BONES, packChannels, encodeMesh, decodeMesh,
+    MeshChannel, MeshChannelType, MESH_MAX_BONES, packChannels, encodeMesh, decodeMesh, meshTriangleCount,
     encodeChannelTable, MESH_CLUSTER_BOUNDS_FLOATS, type MeshChannelDesc, type MeshData, type MeshMorphTargets,
     type MeshClusters, type MeshSkinChunks,
 } from './asset/meshFormat';

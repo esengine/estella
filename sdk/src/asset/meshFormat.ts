@@ -178,6 +178,11 @@ export interface MeshData {
     skinChunks?: MeshSkinChunks;
 }
 
+/** Count indexed triangles. Missing vertices or an incomplete index list yield zero. @experimental */
+export function meshTriangleCount(mesh: Pick<MeshData, 'vertexCount' | 'indices'> | null): number {
+    return mesh && mesh.vertexCount > 0 && mesh.indices.length % 3 === 0 ? mesh.indices.length / 3 : 0;
+}
+
 /**
  * The pieces a skinned mesh is drawn in, when its bones are more than one draw can carry. Each
  * is a run of the mesh's indices whose vertices are moved only by the chunk's bones, at most {@link MESH_MAX_BONES} of

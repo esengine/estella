@@ -15,7 +15,7 @@ import { expandScenePrefabSources, migrateSceneData, parseSceneFormatVersion, SC
 import { createPrefabSourceReader } from '../prefab/source';
 import { needsComponentUpgrade } from '../scene/legacyComponents';
 import { composeTRS, IDENTITY, multiplyAffine } from '../math/mat4';
-import { MeshChannel, MeshChannelType, type MeshData } from '../asset/meshFormat';
+import { MeshChannel, MeshChannelType, meshTriangleCount, type MeshData } from '../asset/meshFormat';
 import { channelSignature, mergeMeshes, planStaticBatches, staticBatchKey, type StaticBatchState } from '../render/staticBatch';
 import { builtinMeshTemplate } from '../asset/builtinMeshes';
 import { worldFileStem, type CutWorld } from './cutWorld';
@@ -367,7 +367,7 @@ async function assembleCell(
     let unread = 0;
     for (const surface of surfaces) {
         const mesh = await sources.readMesh(surface.mesh);
-        if (!mesh || mesh.vertexCount === 0 || mesh.indices.length === 0) { unread++; continue; }
+        if (!mesh || meshTriangleCount(mesh) === 0) { unread++; continue; }
         const r = surface.renderer;
         renderers.set(surface.entity, r);
         // A tint is the vertex colour times the renderer's colour, so it can be carried by the vertices instead: then surfaces
@@ -396,11 +396,12 @@ async function assembleCell(
     for (const [i, group] of groupFarProxy(parts, origin).entries()) {
         // A second UV set is a lightmap's, which no shader reads; carried, it costs bytes and holds seams the simplifier keeps.
         const merged = withoutChannel(group.mesh, MeshChannel.TexCoord1);
-        const mesh = host.simplify ? await host.simplify(merged, settings.ratio, settings.maxWorldError) : merged;
+        const reduced = host.simplify ? await host.simplify(merged, settings.ratio, settings.maxWorldError) : merged;
+        const mesh = meshTriangleCount(reduced) > 0 ? reduced : merged;
         const meshPath = farProxyMeshPath(cell.name, i);
         proxy.meshes.push({ path: meshPath, mesh });
-        proxy.trianglesBefore += group.mesh.indices.length / 3;
-        proxy.trianglesAfter += mesh.indices.length / 3;
+        proxy.trianglesBefore += meshTriangleCount(merged);
+        proxy.trianglesAfter += meshTriangleCount(mesh);
         // The first source's renderer carries the group's material, textures and switches, as the strings the runtime resolves.
         proxy.document.entities.push({
             id: i + 1, name: 'Far proxy ' + i, parent: null, children: [], visible: true,
