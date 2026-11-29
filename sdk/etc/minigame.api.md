@@ -9568,7 +9568,7 @@ componentType: string | undefined
 metadataKey: string | undefined
 prefabEntityId: string
 propertyName: string | undefined
-type: "component_added" | "component_removed" | "component_replaced" | "metadata_removed" | "metadata_set" | "name" | "parent" | "property" | "visibility"
+type: "children_order" | "component_added" | "component_removed" | "component_replaced" | "metadata_removed" | "metadata_set" | "name" | "parent" | "property" | "visibility"
 value: unknown
 ```
 

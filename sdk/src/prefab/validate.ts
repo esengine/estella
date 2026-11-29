@@ -6,7 +6,7 @@ import type {
     PrefabEntityId,
     PrefabOverride,
 } from './types';
-import { PREFAB_ADDRESS_SEP } from './types';
+import { isPrefabChildOrder, PREFAB_ADDRESS_SEP } from './types';
 import { canonicalComponentType } from '../scene/legacyComponents';
 import { matchesOverrideComponent } from './override';
 import {
@@ -235,9 +235,9 @@ function reasonForOverride(
         case 'metadata_set':
         case 'name':
         case 'visibility':
+        case 'children_order':
         case 'parent':
-            // A re-parent's target-existence is a topology concern the strict
-            // validator's parent/child passes cover; nothing entity-local is stale.
+            // Assembly reconciles both edits against the surviving topology.
             return null;
     }
 }
@@ -400,6 +400,8 @@ function overrideShapeError(o: PrefabOverride): string | null {
             return typeof o.value === 'string' || o.value === null
                 ? null
                 : 'parent value must be a stable entity id or null';
+        case 'children_order':
+            return isPrefabChildOrder(o.value) ? null : 'child order must be an array of stable entity IDs';
         case 'metadata_set':
         case 'metadata_removed':
             return typeof o.metadataKey === 'string' ? null : 'missing metadataKey';

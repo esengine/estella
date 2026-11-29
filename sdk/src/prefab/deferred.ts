@@ -12,7 +12,7 @@
  * The mark is ordinary prefab metadata, so it can be set where it belongs: on a prefab's root (every use of the prefab is
  * virtual), on a nested slot (that mounting is), or as an override on one instance in a scene (that instance is).
  */
-import { MAX_PREFAB_NESTING_DEPTH, type PrefabData, type PrefabEntityId, type PrefabOverride, type ProcessedEntity } from './types';
+import { isPrefabChildOrder, MAX_PREFAB_NESTING_DEPTH, type PrefabData, type PrefabEntityId, type PrefabOverride, type ProcessedEntity } from './types';
 import { mapOverrideRefs } from './entityRef';
 import { validatePrefabAssemblyTopology } from './assemblyTopology';
 
@@ -37,11 +37,17 @@ export interface DeferredRecord {
 export function deferredBindings(overrides: readonly PrefabOverride[],
     project: (patch: PrefabOverride, value: unknown) => unknown = (_patch, value) => value): Pick<DeferredRecord, 'overrides' | 'externalIds'> {
     const external = new Set<number>();
-    const mapped = overrides.map(patch => mapOverrideRefs({ ...patch }, value => {
-        const ref = project(patch, value);
-        if (typeof ref === 'number' && ref > 0 && ref !== 0xffffffff) external.add(ref);
-        return ref;
-    }));
+    const mapped = overrides.map(patch => {
+        if (patch.type === 'children_order' && isPrefabChildOrder(patch.value)) {
+            const value = patch.value.map(id => project(patch, id)).filter(id => typeof id === 'string');
+            return { ...patch, value };
+        }
+        return mapOverrideRefs({ ...patch }, value => {
+            const ref = project(patch, value);
+            if (typeof ref === 'number' && ref > 0 && ref !== 0xffffffff) external.add(ref);
+            return ref;
+        });
+    });
     return { overrides: mapped, ...(external.size ? { externalIds: [...external] } : {}) };
 }
 

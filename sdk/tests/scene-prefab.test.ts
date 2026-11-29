@@ -32,6 +32,8 @@ import {
     flattenPrefab,
     expandInstance,
     collapseInstance,
+    applyDeltaToSource,
+    buildVariant,
     expandEntry,
     collapseEntry,
     extractPrefab,
@@ -108,6 +110,88 @@ function mockAssets(prefabs: Record<string, PrefabData | null>) {
 }
 
 describe('Prefab scene loading (PF1)', () => {
+    it('round-trips only the edited sibling order and leaves new source children after it', () => {
+        const prefab = turretPrefab();
+        const open = (delta: PrefabInstanceDelta, start = 20) => expandInstance(prefab, delta, () => start++);
+        const initial = open({ prefab: REF, overrides: [], added: [], removed: [] });
+        const parent = initial.entities.find(entity => entity.id === initial.rootId)!;
+        parent.children.reverse();
+        const delta = collapseInstance(prefab, REF, initial.entities);
+        expect(delta.overrides).toEqual([{ prefabEntityId: 'root', type: 'children_order', value: ['scope', 'barrel'] }]);
+
+        const sourceChild = { ...prefab.entities[2], prefabEntityId: 'label', name: 'Label' };
+        prefab.entities.push(sourceChild);
+        prefab.entities[0].children.push('label');
+        const reopened = open(delta, 100);
+        const childOrder = (entities: ProcessedEntity[]) => entities.filter(e => e.parent === entities[0].id).map(e => e.prefabEntityId);
+        expect(childOrder(reopened.entities)).toEqual(['scope', 'barrel', 'label']);
+        expect(reopened.entities[0].children).toEqual(reopened.entities.slice(1).map(e => e.id));
+
+        const variant = buildVariant(prefab, REF, 'Ordered turret', delta);
+        const applied = applyDeltaToSource(prefab, delta);
+        for (const source of [variant, applied]) {
+            let id = 200;
+            expect(childOrder(flattenPrefab(source, [], { allocateId: () => id++, loadPrefab: () => prefab }).entities))
+                .toEqual(['scope', 'barrel', 'label']);
+        }
+        expect(prefab.entities[0].children).toEqual(['barrel', 'scope', 'label']);
+    });
+
+    it.each([false, true])('projects scoped child order through a nested mount (deferred=%s)', async deferred => {
+        const outer = turretPrefab(), nested = turretPrefab();
+        outer.entities[2].nestedPrefab = { prefabPath: 'scope', overrides: [] };
+        if (deferred) outer.entities[2].metadata = { deferred: true };
+        const resolve = (ref: string) => ref === 'scope' ? nested : ref === REF ? outer : null;
+        const open = (delta: PrefabInstanceDelta) => {
+            let id = 100;
+            return expandInstance(outer, delta, () => id++, resolve);
+        };
+        const initial = open({ prefab: REF, overrides: [], added: [], removed: [] });
+        initial.entities.find(entity => entity.prefabEntityId === 'scope/root')!.children.reverse();
+        const delta = collapseInstance(outer, REF, initial.entities, resolve);
+        const patch = { prefabEntityId: 'scope/root', type: 'children_order', value: ['scope/scope', 'scope/barrel'] };
+        expect(delta.overrides).toEqual([patch]);
+        const asset = applyDeltaToSource(outer, delta, resolve);
+        let next = 1;
+        const merged = flattenPrefab(asset, [], { allocateId: () => next++, loadPrefab: resolve });
+        const mountedRoot = merged.entities.find(entity => entity.prefabEntityId === 'scope/root')!;
+        expect(merged.entities.filter(entity => entity.parent === mountedRoot.id).map(entity => entity.name)).toEqual(['Scope', 'Barrel']);
+
+        const scene = { version: 4, name: 'Mounted order', entities: [{ ...delta, id: 1, parent: null }] } as unknown as SceneData;
+        const expanded = await expandScenePrefabs(scene, async ref => resolve(ref), { expandVirtual: false });
+        if (deferred) {
+            const record = expanded.deferredInstances?.[0];
+            expect(record?.overrides).toEqual([{ ...patch, prefabEntityId: 'root', value: ['scope', 'barrel'] }]);
+            let id = 200;
+            const opened = expandInstance(nested, { ...delta, overrides: record!.overrides }, () => id++);
+            expect(opened.entities.slice(1).map(e => e.name)).toEqual(['Scope', 'Barrel']);
+        } else {
+            const mount = expanded.entities.find(entity => entity.name === 'Turret' && entity.parent === 1)!;
+            expect(expanded.entities.filter(entity => entity.parent === mount.id).map(e => e.name)).toEqual(['Scope', 'Barrel']);
+        }
+    });
+
+    it('retains ordering when an instance-local parent holds an inherited child and a local child', () => {
+        const prefab = turretPrefab();
+        const open = (delta: PrefabInstanceDelta) => {
+            let id = 100;
+            return expandInstance(prefab, delta, () => id++);
+        };
+        const initial = open({ prefab: REF, overrides: [{ type: 'parent', prefabEntityId: 'scope', value: 'holder' }], removed: [],
+            added: [
+                { prefabEntityId: 'holder', name: 'Holder', parentId: 'root', components: [], visible: true },
+                { prefabEntityId: 'label', name: 'Label', parentId: 'holder', components: [], visible: true },
+            ],
+        });
+        initial.entities.find(entity => entity.prefabEntityId === 'holder')!.children.reverse();
+        const delta = collapseInstance(prefab, REF, initial.entities);
+        expect(delta.overrides).toContainEqual({ prefabEntityId: 'holder', type: 'children_order', value: ['label', 'scope'] });
+        const reopened = open(delta);
+        expect(reopened.unresolved).toEqual([]);
+        const holder = reopened.entities.find(entity => entity.prefabEntityId === 'holder')!;
+        expect(reopened.entities.filter(entity => entity.parent === holder.id).map(e => e.name)).toEqual(['Label', 'Scope']);
+    });
+
     // ── The delta round-trip safety net (same invariant the editor pins, now
     //    anchored on the SDK core both sides share). ──
     it('round-trips overrides + added + removed (collapse∘expand = identity)', () => {
@@ -374,6 +458,12 @@ describe('Prefab scene loading (PF1)', () => {
             const ids = await loadSceneWithAssets(world, scene, { assets: mockAssets({ [REF]: prefab }) });
             const children = world.get(ids.get(entry.id)!, Children).entities;
             expect(children.map(entity => world.get(entity, Name).value)).toEqual(childNames);
+
+            const order = { type: 'children_order', prefabEntityId: 'root', value: ['label', 'barrel', 'scope'] };
+            const saved = JSON.parse(JSON.stringify({ ...scene, entities: [{ ...entry, overrides: [order] }] })) as SceneData;
+            const updated = await loadSceneWithAssets(world, saved, { assets: mockAssets({ [REF]: prefab }) });
+            expect(world.get(updated.get(entry.id)!, Children).entities.map(entity => world.get(entity, Name).value))
+                .toEqual(['Label', 'Barrel', 'Scope']);
         } finally {
             world.disconnectCpp();
             registry.delete();

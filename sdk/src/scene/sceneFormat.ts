@@ -3,6 +3,7 @@
 import type { DocumentDiagnostic } from '../document/diagnostics';
 import { checkParentCycle, duplicateDocumentIdMessage } from '../document/topology';
 import type { SceneData } from './scene';
+import { isPrefabChildOrder } from '../prefab/types';
 
 /**
  * Current scene format version, incremented for incompatible migrations.
@@ -65,6 +66,9 @@ function sceneRowsIssue(rows: readonly unknown[]): SceneShapeIssue | undefined {
                 const edit = row.overrides[j];
                 if (!isRecord(edit) || typeof edit.type !== 'string' || (edit.componentData != null && !isComponentRecord(edit.componentData))) {
                     return { code: 'malformed-entity', entityId, message: `entities[${i}].overrides[${j}] must be a prefab override record` };
+                }
+                if (edit.type === 'children_order' && !isPrefabChildOrder(edit.value)) {
+                    return { code: 'malformed-entity', entityId, message: `entities[${i}].overrides[${j}] child order must be an array of stable entity IDs` };
                 }
             }
             for (let j = 0; j < row.added.length; j++) {

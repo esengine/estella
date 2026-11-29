@@ -10,13 +10,14 @@ import type {
     FlattenContext,
     FlattenResult,
 } from './types';
-import { MAX_PREFAB_NESTING_DEPTH, PREFAB_ADDRESS_SEP } from './types';
+import { isPrefabChildOrder, MAX_PREFAB_NESTING_DEPTH, PREFAB_ADDRESS_SEP } from './types';
 import { cloneComponents, cloneMetadata } from './clone';
 import { mapOverrideRefs, prefabRef, remapPrefabReferences, type PrefabEntityFields } from './entityRef';
 import { applyOverrides, bucketOverridesByEntity } from './override';
 import { checkParentCycle } from '../document/diagnostics';
 import { duplicatePrefabId, validatePrefabAssemblyTopology } from './assemblyTopology';
 import { INVALID_ENTITY } from '../types';
+import { orderChildren, orderEntityRowsByChildren } from '../ecs/hierarchy';
 
 /** Prefix a nested entity's stable id with the slot it was mounted through. */
 function joinAddress(slotId: PrefabEntityId, localId: PrefabEntityId): PrefabEntityId {
@@ -30,6 +31,7 @@ export function flattenPrefab(
 ): FlattenResult {
     const plan = preparePrefabBindings(prefab, overrides, ctx);
     plan.applyEdits(plan.entities);
+    plan.applyChildOrders(plan.entities);
     return { entities: plan.entities, rootId: plan.rootId, unresolved: plan.unresolved };
 }
 
@@ -97,7 +99,41 @@ export function preparePrefabBindings(prefab: PrefabData, overrides: PrefabOverr
             applyOverrides(target, patches);
         }
     }
-    return { ...result, applyEdits };
+    // Resolve order after structural changes, when every surviving child has an ID and parent.
+    function applyChildOrders(entities: ProcessedEntity[]): void {
+        let byId: Map<number, ProcessedEntity> | undefined;
+        let reordered: Map<number, readonly number[]> | undefined;
+        const apply = (id: number, order: readonly PrefabEntityId[], resolve: (address: PrefabEntityId) => number | undefined) => {
+            const rows = byId ??= new Map(entities.map(entity => [entity.id, entity]));
+            const parent = rows.get(id);
+            if (!parent || parent.children.length < 2) return;
+            const ids: number[] = [];
+            for (const address of order) {
+                const child = resolve(address);
+                if (child !== undefined && rows.get(child)?.parent === id) ids.push(child);
+            }
+            if (!ids.length) return;
+            const siblings = [...new Set(parent.children)].filter(child => rows.get(child)?.parent === id);
+            parent.children = orderChildren(siblings, ids);
+            (reordered ??= new Map()).set(id, parent.children);
+        };
+        for (const { id, patches, local, origins } of pending) {
+            for (const patch of patches) {
+                if (patch.type !== 'children_order' || !isPrefabChildOrder(patch.value)) continue;
+                const owner = origins.get(patch) ?? local;
+                if (!owner.scene) apply(id, patch.value, address => owner.ids.get(address) ?? local.ids.get(address));
+            }
+        }
+        if (sceneIds) {
+            for (const patch of overrides) {
+                if (patch.type !== 'children_order' || !isPrefabChildOrder(patch.value)) continue;
+                const id = sceneIds.get(patch.prefabEntityId);
+                if (id !== undefined) apply(id, patch.value, address => sceneIds.get(address));
+            }
+        }
+        if (reordered) orderEntityRowsByChildren(entities, reordered);
+    }
+    return { ...result, applyEdits, applyChildOrders };
 }
 
 function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: AssemblyContext): AssembledPrefab {
@@ -326,7 +362,7 @@ function slotBindings(overrides: PrefabOverride[], origins: ReadonlyMap<PrefabOv
         const address = owner.prefix + ref;
         if (address + PREFAB_ADDRESS_SEP === prefix) return root;
         if (address.startsWith(prefix)) return address.slice(prefix.length);
-        return owner.ids.get(ref) ?? ref;
+        return owner.ids.get(ref) ?? (patch.type === 'children_order' ? undefined : ref);
     });
 }
 

@@ -271,11 +271,14 @@ describe('web package side modules', () => {
   }, 60_000);
 
   it('ships solvers for components introduced by a prefab instance and its added children', async () => {
+    const order = { prefabEntityId: 'root', type: 'children_order', value: ['label', 'child'] };
     const f = setup({ version: 4, name: 'Main', entities: [{
       id: 1, parent: null, prefab: `@uuid:${PFB}`, removed: [],
-      overrides: [{ prefabEntityId: 'root', type: 'component_added', componentData: { type: 'RigidBody2D', data: {} } }],
-      added: [{ prefabEntityId: 'child', name: 'Collider', parentId: 'root', visible: true,
-        components: [{ type: 'BoxCollider3D', data: {} }] }],
+      overrides: [{ prefabEntityId: 'root', type: 'component_added', componentData: { type: 'RigidBody2D', data: {} } }, order],
+      added: [
+        { prefabEntityId: 'child', name: 'Collider', parentId: 'root', visible: true, components: [{ type: 'BoxCollider3D', data: {} }] },
+        { prefabEntityId: 'label', name: 'Label', parentId: 'root', visible: true, components: [] },
+      ],
     }] }, root => {
       const prefab = 'scenes/prop.esprefab';
       writeFileSync(path.join(root, prefab), JSON.stringify({ version: '2', name: 'Prop', rootEntityId: 'root', entities: [
@@ -287,6 +290,7 @@ describe('web package side modules', () => {
       const res = await run(f);
       expect(res.errors).toEqual([]);
       expect(shipped(f.out)).toEqual(['physics', 'physics3d']);
+      expect(JSON.parse(readFileSync(path.join(f.out, 'scenes/main.esscene'), 'utf8')).entities[0].overrides).toContainEqual(order);
     } finally { rmSync(f.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
   });
 

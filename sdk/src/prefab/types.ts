@@ -85,6 +85,9 @@ export interface NestedPrefabRef {
  *                         `applyOverrides`. The instance root is never re-parented
  *                         this way — its attach point is the instance entry's own
  *                         `parent`.
+ * - `children_order`    — order direct children by stable address. Requires an
+ *                         ordered string array as `value`. Missing children are
+ *                         ignored and unlisted children retain their relative order.
  * - `component_added`   — add a component **only if not already present**
  *                         (idempotent insert). Requires: componentData.
  *                         Use this for variants that want to *augment* the
@@ -117,6 +120,7 @@ export interface PrefabOverride {
         | 'name'
         | 'visibility'
         | 'parent'
+        | 'children_order'
         | 'metadata_set'
         | 'metadata_removed';
     componentType?: string;
@@ -124,6 +128,10 @@ export interface PrefabOverride {
     metadataKey?: string;
     value?: unknown;
     componentData?: ComponentData;
+}
+
+export function isPrefabChildOrder(value: unknown): value is readonly PrefabEntityId[] {
+    return Array.isArray(value) && value.every(id => typeof id === 'string' && id.length > 0);
 }
 
 export interface ProcessedEntity {

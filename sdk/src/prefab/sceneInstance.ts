@@ -16,8 +16,8 @@
  * (`scene.ts` `loadSceneWithAssets`, for `play == ship`) and the editor's
  * model layer build on it, so the two never diverge.
  *
- * A `{prefab, overrides}` pair alone is NOT enough — `PrefabOverride` cannot
- * express structural edits — so the delta also carries `added` (entities added
+ * A `{prefab, overrides}` pair covers edits to entities; the delta also carries
+ * `added` (entities added
  * under the instance) and `removed` (prefab children deleted in the instance),
  * sourced from `diffAgainstSource`'s `untracked` / `orphanedSourceIds`. Both
  * structural buckets reference entities by stable `prefabEntityId`, so the round
@@ -29,7 +29,7 @@
 import { preparePrefabBindings } from './flatten';
 import { instanceRef, mapComponentRefs, type PrefabEntityFields } from './entityRef';
 import { isSceneTarget, sharedPrefabEdits } from './publishBindings';
-import { diffEntities } from './diff';
+import { baselineRefIds, diffEntities } from './diff';
 import type { DeferredRecord } from './deferred';
 import type { DiffBaselineEntity } from './diff';
 import type { PrefabSource } from './source';
@@ -165,7 +165,12 @@ export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta
     // added entity resolves and any still-unresolved target falls back to root.
     applyParentOverrides(all, delta.overrides, rootId, true);
     rebuildChildren(all);
-    return { entities: all, rootId, unresolved };
+    plan.applyChildOrders(all);
+    // Orders can target a parent added by this delta, outside the source asset's table.
+    const unresolvedEdits = members.size > 0 && unresolved.length > 0
+        ? unresolved.filter(patch => patch.type !== 'children_order' || !members.has(patch.prefabEntityId))
+        : unresolved;
+    return { entities: all, rootId, unresolved: unresolvedEdits };
 }
 
 /**
@@ -272,7 +277,7 @@ export function collapseInstance(
 }
 
 function collapseAgainstBaseline(
-    { entities: baseline, parentOf }: ReturnType<typeof collapseBaseline>,
+    { entities: baseline, parentOf, childOrderOf }: ReturnType<typeof collapseBaseline>,
     prefabRef: string,
     expanded: readonly ProcessedEntity[],
 ): PrefabInstanceDelta {
@@ -292,7 +297,50 @@ function collapseAgainstBaseline(
         const p = parentOf.get(id);
         return p == null || !removedSet.has(p);
     });
+    appendChildOrderOverrides(baseline, expanded, untracked, byId, childOrderOf, overrides);
     return { prefab: prefabRef, overrides, added, removed };
+}
+
+type TopologyBaseline = DiffBaselineEntity & { children: readonly (PrefabEntityId | number)[] };
+
+/** Compare the edited order to what expansion would create from membership edits alone. */
+function appendChildOrderOverrides(baseline: readonly TopologyBaseline[], expanded: readonly ProcessedEntity[],
+    added: readonly ProcessedEntity[], byId: ReadonlyMap<number, PrefabEntityId>,
+    childOrderOf: ReadonlyMap<PrefabEntityId, readonly PrefabEntityId[]>, overrides: PrefabOverride[]): void {
+    const orderChanged = expanded.some(parent => {
+        if (parent.children.length === 0) return false;
+        const source = childOrderOf.get(parent.prefabEntityId);
+        return source?.length !== parent.children.length || parent.children.some((id, i) => byId.get(id) !== source[i]);
+    });
+    if (!orderChanged) return;
+    const byAddress = new Map(expanded.map(entity => [entity.prefabEntityId, entity]));
+    const members = new Map<number, number[]>();
+    const addChild = (entity: ProcessedEntity) => {
+        if (entity.parent === null || !byId.has(entity.parent)) return;
+        const children = members.get(entity.parent);
+        if (children) children.push(entity.id);
+        else members.set(entity.parent, [entity.id]);
+    };
+    // Baseline members survive in source row order. Added members follow in delta order.
+    for (const entity of baseline) {
+        const current = byAddress.get(entity.prefabEntityId);
+        if (current) addChild(current);
+    }
+    for (const entity of added) addChild(entity);
+    for (const parent of expanded) {
+        const children = members.get(parent.id);
+        if (!children || children.length < 2) continue;
+        const sourceOrder: number[] = [];
+        for (const address of childOrderOf.get(parent.prefabEntityId) ?? []) {
+            const child = byAddress.get(address);
+            if (child) sourceOrder.push(child.id);
+        }
+        const expected = orderChildren(children, sourceOrder);
+        const ordered = orderChildren(expected, parent.children);
+        if (ordered !== expected) overrides.push({
+            prefabEntityId: parent.prefabEntityId, type: 'children_order', value: ordered.map(id => byId.get(id)!),
+        });
+    }
 }
 
 /**
@@ -306,22 +354,31 @@ function collapseAgainstBaseline(
 function collapseBaseline(
     prefab: PrefabData,
     loadPrefab: SyncPrefabResolver,
-): { entities: DiffBaselineEntity[]; parentOf: Map<PrefabEntityId, PrefabEntityId | null>; addresses?: ReadonlyMap<PrefabEntityId, number> } {
+) {
     const hasNested = !!prefab.basePrefab || !!prefab.overrides?.length || prefab.entities.some((e) => e.nestedPrefab);
-    if (!hasNested) {
-        const parentOf = new Map<PrefabEntityId, PrefabEntityId | null>();
-        for (const e of prefab.entities) parentOf.set(e.prefabEntityId, e.parent);
-        return { entities: prefab.entities, parentOf };
-    }
+    if (!hasNested) return captureBaselineTopology(prefab.entities);
     let nid = 1;  // 0 is no entity: a reference field mapped to it names nothing.
-    const { entities: flat, addresses, applyEdits } = preparePrefabBindings(prefab, [], { allocateId: () => nid++, loadPrefab });
+    const { entities: flat, addresses, applyEdits, applyChildOrders } = preparePrefabBindings(prefab, [], { allocateId: () => nid++, loadPrefab });
     applyEdits(flat);
-    const addrById = new Map(flat.map((e) => [e.id, e.prefabEntityId]));
+    applyChildOrders(flat);
+    return captureBaselineTopology(flat, addresses);
+}
+
+function captureBaselineTopology(entities: TopologyBaseline[], addresses?: ReadonlyMap<PrefabEntityId, number>) {
+    const addrById = baselineRefIds(entities);
     const parentOf = new Map<PrefabEntityId, PrefabEntityId | null>();
-    for (const e of flat) {
-        parentOf.set(e.prefabEntityId, e.parent != null ? (addrById.get(e.parent) ?? null) : null);
+    const childOrderOf = new Map<PrefabEntityId, PrefabEntityId[]>();
+    for (const e of entities) {
+        parentOf.set(e.prefabEntityId, typeof e.parent === 'number' ? addrById.get(e.parent) ?? null : e.parent ?? null);
+        if (e.children.length === 0) continue;
+        const children: PrefabEntityId[] = [];
+        for (const child of e.children) {
+            const address = typeof child === 'number' ? addrById.get(child) : child;
+            if (address !== undefined) children.push(address);
+        }
+        childOrderOf.set(e.prefabEntityId, children);
     }
-    return { entities: flat, parentOf, addresses };
+    return { entities, parentOf, childOrderOf, addresses };
 }
 
 // ── Scene-entry boundary ────────────────────────────────────────────────────
@@ -400,6 +457,7 @@ export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadP
     const slots = new Set(source.entities.filter(e => e.nestedPrefab).map(e => e.prefabEntityId));
     const layered = overrides.filter(o => {
         if (o.type === 'parent') return false;
+        if (o.type === 'children_order') return true;
         const separator = o.prefabEntityId.indexOf(PREFAB_ADDRESS_SEP);
         return !!source.basePrefab || previouslyLayered.has(o.prefabEntityId)
             || slots.has(separator < 0 ? o.prefabEntityId : o.prefabEntityId.slice(0, separator));

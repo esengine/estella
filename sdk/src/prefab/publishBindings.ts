@@ -5,7 +5,7 @@ import { baselineRefIds, type DiffBaselineEntity } from './diff';
 import { mapComponentRefs, mapOverrideRefs } from './entityRef';
 import type { SourceDelta } from './sceneInstance';
 import type { PrefabOverride } from './types';
-import { PREFAB_ADDRESS_SEP } from './types';
+import { isPrefabChildOrder, PREFAB_ADDRESS_SEP } from './types';
 
 type AssetEdits = Pick<SourceDelta, 'overrides' | 'added'>;
 
@@ -53,6 +53,13 @@ export function sharedPrefabEdits(delta: AssetEdits, readBaseline: () => {
     const overrides: PrefabOverride[] = [];
     for (const patch of delta.overrides) {
         if (patch.type === 'parent' && typeof patch.value === 'string' && local.has(patch.value)) continue;
+        if (patch.type === 'children_order' && isPrefabChildOrder(patch.value)) {
+            if (!local.has(patch.prefabEntityId)) {
+                const value = patch.value.filter(id => !local.has(id));
+                if (value.length > 1) overrides.push({ ...patch, value });
+            }
+            continue;
+        }
         let privateBinding = false;
         const next = mapOverrideRefs(patch, (v, field, index) => {
             if (!privateTarget(v)) return typeof v === 'number' ? INVALID_ENTITY : v;
