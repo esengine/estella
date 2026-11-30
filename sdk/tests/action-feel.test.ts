@@ -83,7 +83,7 @@ function player(over: Partial<ThirdPersonControllerData> = {}, stamina?: Partial
 }
 
 const asked = (world: any) => (world.get(PLAYER, CharacterController3D) as CharacterController3DData).velocity;
-const setFloor = (world: any, on: boolean) => { (world.get(PLAYER, CharacterController3D) as CharacterController3DData).isOnFloor = on; };
+const setFloor = (world: any, on: boolean) => { world.insert(PLAYER, CharacterController3D, { ...world.get(PLAYER, CharacterController3D), isOnFloor: on }); };
 const DT = 1 / 60;
 
 describe('a jump forgives both ways', () => {
@@ -165,7 +165,7 @@ describe('one bar pays for every costly action', () => {
         const world = player({ sprintSpeed: 8, sprintCost: 60 }, { current: 10 });
         for (let i = 0; i < 40; i++) requestMotion(world, keys([DODGE_KEY, 'KeyW']), DT);
         expect(Math.hypot(asked(world).x, asked(world).z)).toBeCloseTo(4, 3);
-        (world.get(PLAYER, Stamina) as StaminaData).current = 50;
+        world.insert(PLAYER, Stamina, { ...(world.get(PLAYER, Stamina) as StaminaData), current: 50 });
         requestMotion(world, keys([DODGE_KEY, 'KeyW']), DT);
         expect(Math.hypot(asked(world).x, asked(world).z)).toBeCloseTo(4, 3);
     });

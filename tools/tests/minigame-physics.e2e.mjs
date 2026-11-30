@@ -42,7 +42,7 @@ addPlugin({ name: 'ReadPhysicsPositions', build({ world }) {
 
 async function checkPackage(browser, dir, platform, solver) {
     const wechat = platform === 'wechat';
-    const suffix = wechat ? '.wasm.br' : '.wasm';
+    const suffix = '.wasm.br';   // both vendors load a compressed binary through their own loader
     const modules = ['physics', solver === 'physx' ? 'physics3d-physx' : 'physics3d'];
     const files = (await fs.readdir(path.join(dir, 'wasm'))).filter(name => name.startsWith('physics'));
     assert.deepEqual(files.sort(), modules.flatMap(file => [file + '.js', file]).sort());

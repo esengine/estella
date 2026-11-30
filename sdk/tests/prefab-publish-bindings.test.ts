@@ -35,7 +35,7 @@ it('applies and validates edits to a mounted root addressed by its slot ID', () 
     const published = applyDeltaToSource(outer, delta, load);
     for (const [asset, instance] of [[outer, entry], [published, { ...entry, overrides: [] }]] as const) {
         let id = 100;
-        const { entities, unresolved } = expandEntry(asset, instance, () => id++, load);
+        const { entities, unresolved } = expandEntry(asset, instance as Parameters<typeof expandEntry>[1], () => id++, load);
         expect(unresolved).toEqual([]);
         expect(entities.find(e => e.prefabEntityId === 'slot/root')!.components[0].data)
             .toMatchObject({ target: 42, amount: 20, links: [

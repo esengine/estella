@@ -229,7 +229,7 @@ export async function fetchV8(platform, options = {}) {
  */
 async function forgetConfiguration(buildDir) {
     await rm(path.join(buildDir, 'CMakeCache.txt'), { force: true });
-    await rm(path.join(buildDir, 'CMakeFiles'), { recursive: true, force: true });
+    await rm(path.join(buildDir, 'CMakeFiles'), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 }
 
 /**

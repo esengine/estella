@@ -88,6 +88,13 @@ jobs:
         path: build/wasm/wechat-lite/
         retention-days: 3
 
+    - name: Upload compatibility mini-game wasm artifact
+      uses: actions/upload-artifact@v7
+      with:
+        name: wasm-quickgame
+        path: build/wasm/quickgame/
+        retention-days: 3
+
     - name: Upload wechat GLX wasm artifact
       uses: actions/upload-artifact@v7
       with:

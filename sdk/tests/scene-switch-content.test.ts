@@ -135,7 +135,7 @@ describe.each(['authored', 'packaged', 'streamed'] as const)('%s destination val
         try {
             const incoming = entry === 'streamed' ? scenes.loadAdditive('next') : scenes.switchTo('next');
             config.rush?.();
-            await expect(drive(scenes, incoming)).rejects.toThrow(code);
+            await expect(drive<unknown>(scenes, incoming)).rejects.toThrow(code);
             expect(preload).not.toHaveBeenCalled();
             expect(app.getResource(Assets)).toBe(assets);
             await stillPlaying();
@@ -260,7 +260,7 @@ it('keeps persistent IDs reserved when preparing a cell before its targets are a
     ] }) });
     const block = { ...empty, name: 'block', entities: [
         { id: 1, prefab: path, parent: null, overrides: [], added: [], removed: [] },
-    ] } as SceneData;
+    ] } as unknown as SceneData;
     try {
         await initRuntime({
             app, module: null, firstScene: 'home', scenes: [{ name: 'home', data: { ...empty, name: 'home' } }],

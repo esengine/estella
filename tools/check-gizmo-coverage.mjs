@@ -120,6 +120,7 @@ const DISPOSITION = {
   'CameraImpulseSource.radius': 'extent',
   'CameraDeoccluder.radius': ['no-place', 'how far short of a wall the camera stops, a clearance round the camera and not a region of the entity'],
   'CameraDeoccluder.minimumDistance': ['no-place', 'the closest the camera is drawn to its target, a limit on a pull-in and not a region'],
+  'ThirdPersonCamera.lockRange': ['no-place', 'how far the lock key searches round the followed target for a foe, a limit on a key press and not a region of the camera; the viewport does not outline it'],
   'CameraTargetGroup.radius': ['no-place', 'how big each member counts for the framing, read round each member and not a region of the group entity'],
   'GroupFraming.framingSize': ['not-world', 'a share of the screen'],
   'Light.pulseDepth': ['not-world', 'a share of the intensity the light dims by, seen in the light itself'],

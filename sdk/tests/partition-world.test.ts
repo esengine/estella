@@ -545,7 +545,7 @@ describe('partitionWorld', () => {
         expect(partition.persistent.entities[0].children).toEqual([]);
         expect(partition.cells.map(cell => cell.data.entities.map(row => row.id))).toEqual([[1, 3, 2], [4]]);
         expect(partition.cells[0].data.entities[0].children).toEqual([2, 3]);
-        expect([partition.persistent, ...partition.cells.map(cell => cell.data)].flatMap(validateScene)).toEqual([]);
+        expect([partition.persistent, ...partition.cells.map(cell => cell.data)].flatMap(scene => validateScene(scene))).toEqual([]);
         expect(JSON.stringify(data)).toBe(snapshot);
     });
 

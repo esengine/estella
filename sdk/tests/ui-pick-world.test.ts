@@ -235,7 +235,7 @@ describe.skipIf(!HAS_WASM)('world-space picking (WASM integration)', () => {
         app.insertResource(UICameraInfo, camera);
         app.insertResource(UILayoutGeneration, { generation: 0 });
         uiInteractionPlugin.build(app); flushPendingRegistrations(app);
-        const raycasts = vi.spyOn(module, 'uiHitTest_updateClippedDomains');
+        const raycasts = vi.spyOn(module as Required<typeof module>, 'uiHitTest_updateClippedDomains');
         const hovered = () => [nearSprite, farMesh].filter(entity => world.get(entity, UIInteraction).hovered);
         try {
             world.ensureTransformsComposed();

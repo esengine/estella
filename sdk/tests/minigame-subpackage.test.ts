@@ -6,7 +6,7 @@ import type { MiniGameGlobal } from '../src/platform/minigame/api';
 
 function makeHost() {
     const loadSubpackage = vi.fn<NonNullable<MiniGameGlobal['loadSubpackage']>>();
-    const global = { loadSubpackage } as MiniGameGlobal;
+    const global = { loadSubpackage } as unknown as MiniGameGlobal;
     const adapter = new MiniGamePlatformAdapter({ id: 'wechat', hostLabel: 'WeChat', global });
     return { adapter, loadSubpackage };
 }

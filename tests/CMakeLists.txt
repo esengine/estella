@@ -181,6 +181,12 @@ add_executable(test_tilemap_context
     ${CMAKE_SOURCE_DIR}/src/esengine/renderer/rhi/GfxDevice.cpp
 )
 target_link_libraries(test_tilemap_context PRIVATE esengine)
+# A web build puts the bindings in the SDK target, not the library; the harness calls one of them.
+if(ES_BUILD_WEB OR ES_BUILD_WXGAME)
+    target_sources(test_tilemap_context PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/esengine/bindings/EngineContext.cpp
+        ${CMAKE_SOURCE_DIR}/src/esengine/bindings/TilemapBindings.cpp)
+endif()
 if(EMSCRIPTEN)
     # The context's WebGL overload pulls in GLDevice even though this harness
     # initializes a mock device. Link its WebGL 2 symbols in both sanitizer modes.

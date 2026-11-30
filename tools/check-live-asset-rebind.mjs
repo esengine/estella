@@ -111,7 +111,9 @@ for (const file of REBIND_PATH) {
 function functionBody(text, name) {
   const m = new RegExp(`\\bfunction\\*?\\s+${name}\\b`).exec(text);
   if (!m) return null;
-  let i = text.indexOf('{', m.index);
+  // The brace that ends a line opens the body: a return type may hold braces of its own.
+  const open = /\{[ \t]*\r?\n/.exec(text.slice(m.index));
+  let i = open ? m.index + open.index : -1;
   if (i < 0) return null;
   const start = i;
   for (let depth = 0; i < text.length; i++) {
@@ -125,7 +127,9 @@ function functionBody(text, name) {
 // neighbouring helper while the walk itself had been replaced by a literal.
 const discovery = stripComments(readFileSync(path.join(ROOT, REBIND_PATH[0]), 'utf8'));
 for (const [fn, sources] of [
-  ['liveAssetBindings', ['storedBindingComponents(', 'getStoredComponentEntities(', '.assetFields']],
+  // The walk is shared with the batch lookup, so the public door is held to reaching it.
+  ['liveAssetBindings', ['matchingBindings(']],
+  ['matchingBindings', ['storedBindingComponents(', 'getStoredComponentEntities(', '.assetFields']],
   ['visitEntityAssetBindings', ['storedBindingComponents(', '.assetFields']],
   ['storedBindingComponents', ['builtinComponentRegistry(', 'getStoredScriptComponents(']],
   ['componentsBindingAssetTypes', ['getComponentRegistry(', 'getStoredScriptComponents(', '.assetFields']],

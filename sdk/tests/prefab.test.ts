@@ -35,6 +35,7 @@ function createMockWorld(): World {
     });
     return {
         spawn: vi.fn(() => 0 as Entity),
+        onCoreDisconnect: vi.fn(() => () => {}),
         setParent,
         trySetParent: vi.fn((child: Entity, parent: Entity) => { setParent(child, parent); return true; }),
         insert: vi.fn(),

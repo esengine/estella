@@ -87,7 +87,7 @@ describe('a swing it times itself', () => {
         const world = makeWorld();
         addHunter(world, 1);
         run(world, 0.2);
-        (world.get(1, Perception) as PerceptionData).targetZ = -900;
+        world.insert(1, Perception, { ...(world.get(1, Perception) as PerceptionData), targetZ: -900 });
         run(world, 0.35);
         expect(hunter(world).phase).toBe('strike');
     });
@@ -118,7 +118,7 @@ describe('what a player reads', () => {
         run(world, 0.55);
         expect(hunter(world).phase).toBe('strike');
         const before = yawOfQuaternion((world.get(1, Transform) as TransformData).rotation);
-        Object.assign(world.get(1, Perception), { dirX: 1, dirZ: 0 });
+        world.insert(1, Perception, { ...(world.get(1, Perception) as PerceptionData), dirX: 1, dirZ: 0 });
         run(world, 0.1);
         expect(yawOfQuaternion((world.get(1, Transform) as TransformData).rotation)).toBeCloseTo(before, 5);
     });

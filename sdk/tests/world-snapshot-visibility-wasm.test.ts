@@ -19,7 +19,7 @@ describe.skipIf(!HAS_WASM)('snapshot visibility with borrowed core values', () =
         const registry = new module.Registry(), world = new World();
         world.connectCpp(registry, module);
         const app = { world, hasResource: () => false } as unknown as App;
-        const readBulk = module.registry_readInactiveEntities ? vi.spyOn(module, 'registry_readInactiveEntities') : null;
+        const readBulk = module.registry_readInactiveEntities ? vi.spyOn(module as Required<typeof module>, 'registry_readInactiveEntities') : null;
         const readScalar = vi.spyOn(registry, 'isEntityActive');
         try {
             const parent = world.spawn('Parent'), child = world.spawn('Child'), visible = world.spawn('Visible');

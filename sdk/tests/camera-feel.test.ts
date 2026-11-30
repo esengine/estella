@@ -139,7 +139,7 @@ describe('locked onto a foe', () => {
 
     it('lets go when the foe goes down, and when the key is pressed again', () => {
         const world = withFoe(0, -5, { lockTarget: FOE as Entity });
-        (world.get(FOE, Health) as { current: number }).current = 0;
+        world.insert(FOE, Health, { ...(world.get(FOE, Health) as object), current: 0 });
         updateCameras(world, keys(), noWall, DT);
         expect(view(world).lockTarget).toBe(0);
         const again = withFoe(0, -5, { lockTarget: FOE as Entity });
@@ -168,7 +168,7 @@ describe('the field of view', () => {
 describe('left alone', () => {
     it('swings round behind a character that is going somewhere, after its delay', () => {
         const world = scene({ recenterDelay: 0.5 });
-        (world.get(PLAYER, CharacterController3D) as CharacterController3DData).realVelocity = { x: 4, y: 0, z: 0 };
+        world.insert(PLAYER, CharacterController3D, { ...(world.get(PLAYER, CharacterController3D) as CharacterController3DData), realVelocity: { x: 4, y: 0, z: 0 } });
         for (let i = 0; i < 20; i++) updateCameras(world, keys(), noWall, DT);
         expect(view(world).yaw).toBe(0);
         for (let i = 0; i < 400; i++) updateCameras(world, keys(), noWall, DT);

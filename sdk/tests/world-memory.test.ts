@@ -104,7 +104,7 @@ describe('a cell brought back from memory', () => {
         memory.read({ version: 1, world: 'w', entries });
         const first = document(), second = { ...document(), name: other.name };
         expect(memory.adapt(cell.name, first)).toEqual(first);
-        expect(memory.adapt(other.name, second).entities[0].components).toContainEqual(entries[key].components[0]);
+        expect(memory.adapt(other.name, second).entities[0]!.components).toContainEqual(entries[key]!.components![0]);
         expect(memory.toJSON()).toEqual({ version: 1, world: 'w', entries });
     });
 

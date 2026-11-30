@@ -104,7 +104,7 @@ const SEAM_SURFACES = [
 ];
 
 /** The hierarchy is the composition's other input, and one function writes it. */
-const HIERARCHY_WRITER = { file: 'src/esengine/ecs/TransformSystem.hpp', fn: 'setParent' };
+const HIERARCHY_WRITER = { file: 'src/esengine/ecs/TransformSystem.hpp', fn: 'setParent', through: 'invalidateReparentedSubtree' };
 
 /**
  * The TS producers, which write the component heap through a pointer setter and
@@ -302,10 +302,15 @@ for (const surface of SEAM_SURFACES) {
 
 {
     const text = readFileSync(path.join(ROOT, HIERARCHY_WRITER.file), 'utf8');
-    const i = text.split('\n').findIndex((l) => l.includes(`${HIERARCHY_WRITER.fn}(`) && l.includes('Registry&'));
-    const body = i < 0 ? '' : bodyOf(text.split('\n'), i);
-    if (!body.includes(`${SEAM_CALL}(`)) {
-        errors.push(`${HIERARCHY_WRITER.file} — ${HIERARCHY_WRITER.fn}() moves a subtree without announcing it`);
+    const lines = text.split('\n');
+    const bodyNamed = (name) => {
+        const i = lines.findIndex((l) => l.includes(`${name}(`) && l.includes('Registry&'));
+        return i < 0 ? '' : bodyOf(lines, i);
+    };
+    // setParent shares its announcement with detachChildren, so the call is followed into the helper.
+    const { fn, through } = HIERARCHY_WRITER;
+    if (!bodyNamed(fn).includes(`${through}(`) || !bodyNamed(through).includes(`${SEAM_CALL}(`)) {
+        errors.push(`${HIERARCHY_WRITER.file} — ${fn}() moves a subtree without announcing it through ${through}()`);
     }
 }
 

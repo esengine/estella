@@ -1042,7 +1042,7 @@ describe('propagation keeps the type all the way to the effect', () => {
             type: 'settings', extensions: ['.settings'],
             registry: { prepare: async () => {
                 if (delay) { delay = false; await updating; }
-                return { published: 'settings' };
+                return { published: 'settings', value: 'settings' };
             } },
         });
         let next = 0;

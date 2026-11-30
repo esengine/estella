@@ -11,6 +11,7 @@
     "core-plugins.ts -> ./physics3d/Physics3DModule",
     "core-plugins.ts -> ./physics3d/Physics3DPlugin",
     "core-plugins.ts -> ./spine/SpinePlugin",
+    "core-runtime.ts -> ./physics/pixelsPerUnit",
     "core-runtime.ts -> ./physics3d/ColliderShape3D",
     "core-runtime.ts -> ./physics3d/Physics3DComponents",
     "core-runtime.ts -> ./physics3d/Physics3DDebugDraw",

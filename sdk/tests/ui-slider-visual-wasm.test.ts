@@ -110,7 +110,7 @@ describe.skipIf(!HAS_WASM)('slider visual reconciliation on real WASM', () => {
         world.insert(node, Transform);
         world.ensureTransformsComposed();
         const reader = createLocalTransformReader(world);
-        const copy = vi.spyOn(engine, 'transform_copyFlatRenderMatrix');
+        const copy = vi.spyOn(engine as Required<typeof engine>, 'transform_copyFlatRenderMatrix');
         const free = vi.spyOn(engine, '_free');
         try {
             const ray = { origin: { x: 0.5, y: 0.25, z: 1 }, dir: { x: 0, y: 0, z: -1 } };

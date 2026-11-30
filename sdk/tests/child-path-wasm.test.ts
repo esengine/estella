@@ -59,7 +59,7 @@ describe.skipIf(!HAS_WASM)('named child paths through real WASM', () => {
                 ],
             };
             for (const row of scene.entities) {
-                row.components.push({ type: 'Sprite', data: {} }, { type: 'MeshRenderer', data: {} });
+                (row.components as { type: string; data: object }[]).push({ type: 'Sprite', data: {} }, { type: 'MeshRenderer', data: {} });
             }
             const ids = loadSceneData(world, scene);
             expect(notifications.map(event => event.name)).toEqual(['Branch', 'Bud', 'Leaf', 'Sibling']);

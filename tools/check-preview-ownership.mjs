@@ -69,7 +69,7 @@ const RULES = [
     {
         rule: 'The shared render body takes a SPAN of batches, never a callback. A hook there becomes the place every future pass is inserted, and this is a preview rather than a second orchestration door.',
         holds: () => {
-            const decl = strip(read(FRAME_H)).match(/void renderSurface\(([\s\S]*?)\);/);
+            const decl = strip(read(FRAME_H)).match(/(?:void|bool) renderSurface\(([\s\S]*?)\);/);
             if (!decl) return 'renderSurface is gone — the shared render body was inlined again';
             return /std::function|auto&&\s*\w+|template/.test(decl[1])
                 ? 'renderSurface takes a callback' : null;
@@ -90,7 +90,7 @@ const RULES = [
     {
         rule: 'Handed-over batches are replayed AFTER the collect. Before it, the draw list is cleared and they are silently dropped — which is the whole reason a preview holds them rather than submitting through.',
         holds: () => {
-            const body = strip(read(FRAME_C)).match(/void RenderFrame::renderSurface\([\s\S]*?\n\}/);
+            const body = strip(read(FRAME_C)).match(/(?:void|bool) RenderFrame::renderSurface\([\s\S]*?\n\}/);
             if (!body) return 'renderSurface is gone';
             const collect = body[0].indexOf('collectAll(registry');
             // The LOOP, not the parameter — which is named in the signature above.

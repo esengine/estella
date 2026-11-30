@@ -117,9 +117,16 @@ try {
             window.__clearDone = false;
             window.__clearResult = api.clearWorldResidency().then(() => { window.__clearDone = true; });
         });
-        assert.equal(await page.evaluate(() => window.__clearDone), false);
+        // Clearing cancels a preparation still in flight, so it finishes while the request is held back...
+        await page.evaluate(() => Promise.race([window.__clearResult,
+            new Promise((_, reject) => setTimeout(() => reject(new Error('clearing waited for a cancelled preparation')), 5000))]));
+        const held = await snapshot();   // the held download itself is still pending
+        assert.deepEqual([held.residentCells, held.preparedCells, held.loadingCells, held.unloadingCells], [[], [], [], []]);
+        assert.equal(held.entities, baseline.entities);
+        // ...and what arrives afterwards must not bring any of it back.
         releaseLate();
-        await page.evaluate(() => window.__clearResult);
+        await wait(state => settled(state));
+        await page.evaluate(() => window.__estellaHeadless.api.step(3));
         const cancelled = await snapshot(); assertEmpty(cancelled);
         assert.ok(!cancelled.names.some(name => name?.startsWith('late-')));
         assert.deepEqual(errors, []);

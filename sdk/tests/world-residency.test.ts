@@ -17,7 +17,7 @@ import type { RenderReadiness } from '../src/render/renderReadiness';
 import type { WorldManifest } from '../src/residency/cells';
 import { World } from '../src/ecs/world';
 import { Health, applyDamage } from '../src/gameplay/Health';
-import { makeEntity, entityIndex, entityGeneration } from '../src/types';
+import { makeEntity, entityIndex, entityGeneration, type Entity } from '../src/types';
 import { App } from '../src/app/app';
 import { SceneManager } from '../src/scene/sceneManager';
 import { sceneManagerPlugin } from '../src/scene/scenePlugin';

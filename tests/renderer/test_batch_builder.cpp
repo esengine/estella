@@ -1249,7 +1249,7 @@ TEST_CASE("UI and sprite picking: parent shear follows authored local bounds") {
         registry.emplace<ecs::UIMask>(entity);
         for (const glm::vec2 local : {glm::vec2(9, 14), {-9, -14}, {11, 0}, {0, 16}}) {
             const auto point = glm::vec3(transform.cachedMatrix_ * glm::vec4(local, 0, 1));
-            CHECK(ecs::isClippedByMask(registry, child, point.x, point.y)
+            CHECK((ecs::pickAncestorDepth(registry, child, point.x, point.y, true) < 0)
                   == (std::abs(local.x) > 10 || std::abs(local.y) > 15));
         }
     }
