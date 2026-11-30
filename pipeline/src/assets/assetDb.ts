@@ -16,7 +16,7 @@
  * main.ts. The `.meta` files carry the authored `type`, so this needs no
  * extension→type table — it reads the type each meta already declares.
  */
-import { readFile, writeFile, mkdir, readdir, stat, rename } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir, stat, lstat, rename } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { existsSync, realpath } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -24,7 +24,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { readAssetExcludedFolders, readTextInRoot } from '../project/readProject';
 import { PROJECT_MANIFEST_FILE } from '../project/format';
-import { isInsideRoot } from '../fs/pathSandbox';
+import { isInsideRoot, realRootOf } from '../fs/pathSandbox';
 import { mapLimit } from '../fs/mapLimit';
 import { META_EXT, isContentDir, isContentFile, isExcludedByProject, isNonContentPath } from './contentPolicy';
 import { adoptOrphan, metaTypeForFile } from './assetMeta';
@@ -764,17 +764,8 @@ export async function updateAssetIndex(
   for (const raw of changed) {
     const rel = raw.replace(/\\/g, '/');
     if (rel === PROJECT_MANIFEST_FILE || isNonContentPath(rel, exclude)) continue;
-    const abs = path.join(root, rel);
-    let st: Awaited<ReturnType<typeof stat>> | null;
-    try { st = await stat(abs); } catch { st = null; }
-    if (st?.isDirectory()) return full(`directory changed (${rel})`);
     const content = rel.endsWith(META_EXT) ? rel.slice(0, -META_EXT.length) : rel;
     if (content === '' || content === 'thumbnail.png') continue;
-    // A vanished path that WAS a directory holding assets → its removed children
-    // aren't in `changed`, so only a full walk stays consistent.
-    if (!st && prev.entries.some((e) => e.path.startsWith(`${content}/`))) {
-      return full(`directory removed (${content})`);
-    }
     contentPaths.add(content);
   }
   if (contentPaths.size === 0) {
@@ -790,6 +781,8 @@ export async function updateAssetIndex(
   let resolutionChanged = false;
   const addedUuids = new Set<string>();
   const removedUuids = new Set<string>();
+  const physicalRoot = realRootOf(root);
+  const checkedFolders = new Set<string>();
   const drop = (entry: AssetEntry | undefined, content: string): void => {
     if (!entry) return;
     byPath.delete(content);
@@ -798,21 +791,41 @@ export async function updateAssetIndex(
 
   for (const content of contentPaths) {
     const abs = path.join(root, content);
+    const sidecar = content + META_EXT;
+    const folder = path.dirname(content);
+    if (!checkedFolders.has(folder)) {
+      const physical = await nativeRealpath(path.dirname(abs)).catch(() => null);
+      // A full walk never descends through a directory link. Indexing an alias
+      // here could mistake the original sidecar for a duplicate and rewrite it.
+      if (physical && path.relative(path.join(physicalRoot, folder), physical) !== '') {
+        return full(`linked asset folder (${folder})`);
+      }
+      checkedFolders.add(folder);
+    }
+    const [file, meta] = await Promise.all([
+      lstat(abs).catch(() => null),
+      lstat(abs + META_EXT).catch(() => null),
+    ]);
+    if (file?.isSymbolicLink() || meta?.isSymbolicLink()) return full(`linked asset path (${content})`);
+    if (file?.isDirectory() || meta?.isDirectory()) return full(`directory changed (${content})`);
+    // A vanished directory can still have indexed descendants outside this batch.
+    if (!file && prev.entries.some(entry => entry.path.startsWith(`${content}/`))) {
+      return full(`directory removed (${content})`);
+    }
     const before = byPath.get(content);
     // Reprocess the content path's CURRENT disk state — this one branch covers a
     // content edit, a `.meta` edit, orphan adoption, and deletion (the same states
     // a full scan resolves per file).
-    if (!existsSync(abs)) {
+    if (!file) {
       drop(before, content);
       continue;
     }
-    if (!existsSync(abs + META_EXT)) {
+    if (!meta) {
       // Orphan content with no sidecar: a full scan would mint one this pass
       // (unknown extensions are left alone). Mirror that so it enters the index now.
       if ((await adoptOrphan(abs)) === 'adopted') adopted.push(content);
       else { drop(before, content); continue; }
     }
-    const sidecar = content + META_EXT;
     if (process.platform === 'win32' && !before) {
       const folded = content.toLowerCase();
       if (prev.entries.some(entry => entry.path.toLowerCase() === folded)) return full(`asset path changed case (${content})`);

@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { scanAssetDatabase } from '../src/assets/assetDb';
+import { scanAssetDatabase, updateAssetIndex } from '../src/assets/assetDb';
 import { cookAssets } from '../src/assets/cookAssets';
 
 const SECRET = 'SECRET-BYTES-NOT-IN-THE-PROJECT';
@@ -113,6 +113,24 @@ describe('a link out of the project reaches neither the index nor the build', ()
 
       const { index } = await scanAssetDatabase(root, { write: false, adopt: true });
       expect(index.entries.map((e) => e.path).some((p) => p.includes('deep'))).toBe(false);
+    } finally {
+      rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
+  });
+
+  it('keeps the original UUID when the watcher reports a file through an alias directory', async () => {
+    const { base, root } = makeProject();
+    try {
+      const rel = 'assets/textures/ok.png';
+      const original = path.join(root, rel);
+      writeMeta(original, LEAK_UUID, 'texture');
+      const { index: initial } = await scanAssetDatabase(root, { write: false });
+      linkDir(path.dirname(original), path.join(root, 'assets', 'alias'));
+      const result = await updateAssetIndex(root, initial, ['assets/alias/ok.png.meta'], { write: false });
+      expect(result.index).toEqual(initial);
+      expect(result.reminted).toEqual([]);
+      expect(JSON.parse(readFileSync(original + '.meta', 'utf8')).uuid).toBe(LEAK_UUID);
+      expect((await scanAssetDatabase(root, { write: false })).index).toEqual(initial);
     } finally {
       rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     }

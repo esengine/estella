@@ -250,6 +250,16 @@ describe('updateAssetIndex — incremental == full rescan', () => {
     expect(inc.index.entries.some((e) => e.uuid === FONT)).toBe(false);
   });
 
+  it('drops a file replaced by a directory when the watcher reports its remaining sidecar', async () => {
+    const content = 'assets/textures/player.png';
+    const { index: previous } = await scanAssetDatabase(root, { write: false });
+    rmSync(path.join(root, content));
+    mkdirSync(path.join(root, content));
+    const result = await updateAssetIndex(root, previous, [content + '.meta'], { write: false });
+    expect(result.index.entries.some(entry => entry.path === content)).toBe(false);
+    expect(result.index).toEqual((await scanAssetDatabase(root, { write: false })).index);
+  });
+
   // A removal doesn't recompute the whole graph any more — only the documents that
   // referenced what left. A PATH-ref is the case that proves the set is right: it
   // stops resolving when its target goes, so its referrer MUST be re-read (unlike
