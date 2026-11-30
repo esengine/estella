@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { importModelFile } from '../src/assets/importModelFile';
@@ -26,10 +26,14 @@ function fixture() {
     return doc;
 }
 
-async function importDoc(doc: any, settings = {}) {
+async function importDoc(doc: any, settings = {}, occupied: readonly string[] = []) {
     const root = mkdtempSync(path.join(tmpdir(), 'estella-shared-geometry-')); roots.push(root);
     const source = path.join(root, 'cells.gltf');
     writeFileSync(source, JSON.stringify(doc));
+    for (const file of occupied) {
+        mkdirSync(path.join(root, 'assets'), { recursive: true });
+        writeFileSync(path.join(root, 'assets', file), 'independent data');
+    }
     const options = { root, destDir: 'assets', absSource: source, settings };
     const result = await importModelFile(options);
     return { root, source, options, result, prefab: json(path.join(root, result.prefab!)) };
@@ -69,7 +73,9 @@ describe('model geometry sharing', () => {
         const canonical = renderers(prefab)[0].data.mesh;
         const alias = path.join(root, 'assets/cells_1_0.esmesh');
         writeFileSync(alias, 'stale geometry');
-        writeFileSync(alias + '.meta', JSON.stringify({ uuid: 'legacy-mesh-id', type: 'mesh', importer: {} }));
+        writeFileSync(alias + '.meta', JSON.stringify({
+            uuid: 'legacy-mesh-id', type: 'mesh', source: json(options.absSource + '.meta').uuid, importer: {},
+        }));
         const result = await importModelFile(options);
         expect(readFileSync(alias)).toEqual(readFileSync(path.join(root, canonical)));
         expect(json(alias + '.meta').uuid).toBe('legacy-mesh-id');
@@ -104,10 +110,15 @@ describe('model geometry sharing', () => {
         doc.accessors = [{ bufferView: 0, componentType: 5126, count: pos.length / 3, type: 'VEC3' }, { bufferView: 1, componentType: 5123, count: idx.length, type: 'SCALAR' }];
         doc.meshes = doc.meshes.slice(0, 2).map((m: any) => ({ ...m, primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }));
         doc.nodes = doc.nodes.slice(0, 2); doc.scenes[0].nodes = [0, 1];
-        const { root, prefab } = await importDoc(doc, { lodLevels: 2, lodMinTriangles: 1 });
+        const blocked = 'cells_0_0_lod1.esmesh';
+        const { root, prefab, result } = await importDoc(doc, { lodLevels: 2, lodMinTriangles: 1 }, [blocked]);
         const groups = prefab.entities.flatMap((e: any) => e.components.filter((c: any) => c.type === 'LODGroup'));
         expect(groups).toHaveLength(2);
         expect(groups[0].data).toEqual(groups[1].data);
-        for (const key of ['lod1', 'lod2']) { expect(groups[0].data[key]).toBeTruthy(); expect(readFileSync(path.join(root, groups[0].data[key])).length).toBeGreaterThan(0); }
+        expect(readFileSync(path.join(root, 'assets', blocked), 'utf8')).toBe('independent data');
+        for (const key of ['lod1', 'lod2']) {
+            expect(result.products).toContain(groups[0].data[key]);
+            expect(readFileSync(path.join(root, groups[0].data[key])).subarray(0, 4).toString()).toBe('ESMH');
+        }
     });
 });

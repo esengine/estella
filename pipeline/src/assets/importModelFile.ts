@@ -11,7 +11,7 @@
 import { rebindStrayVertices } from './strayJoints';
 import { extractRootMotion } from './rootMotionExtract';
 import { maxBonesFor } from '../project/skinning';
-import { copyFile, mkdir, open, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -24,7 +24,7 @@ import { sourceProductWriter, type SourceFileLocation } from './sourceProducts';
 import {
     encodeImportedMesh, assembleModelPrefab, materialProducts, applyLightmapUV, importedImageSettings,
     capTriangles, clusterMeshes, generateLods, buildSkins, lodName, encodeGeneratedLod, orderHairTriangles, IMPORTED_MATERIAL_IMAGE_SLOTS,
-    type ImportedMesh, type ImportedNode, type ImportedTexture, type SpecularMapReading,
+    type ImportedMesh, type ImportedNode, type SpecularMapReading,
     trimClipLeadIn,
 } from './modelImport';
 import { modelStem, readModelSource } from './readModelSource';
@@ -185,15 +185,27 @@ export async function gltfDependenciesCollide(source: string, folder: string): P
     return false;
 }
 
-/** Keep generated images on paths owned by this model. A collision must not
- *  replace another asset's pixels or transfer its existing UUID. */
-async function placeModelTextures(
-    textures: ImportedTexture[], meshes: ImportedMesh[], externalFiles: string[], absDir: string, sourceUuid: string,
-): Promise<void> {
-    const authored = new Set(externalFiles.map(file => path.posix.normalize(file.replace(/\\/g, '/')).toLowerCase()));
-    const reserved = new Set([...authored, ...textures.map(texture => texture.name.toLowerCase())]);
-    const replacements = new Map<string, string>();
+/** Choose stable output names without taking over a different asset's path or UUID. */
+function modelProductPlacement(absDir: string, sourceUuid: string | null, externalFiles: readonly string[]) {
+    const key = (name: string) => path.posix.normalize(name.replace(/\\/g, '/')).toLowerCase();
+    const authored = new Set(externalFiles.map(key));
+    const reserved = new Set(authored);
+    const placed = new Map<string, { name: string; fresh: boolean }>();
+    let numbered: Promise<Map<string, { name: string; order: number }[]>> | undefined;
+    async function numberedAlternates() {
+        const groups = new Map<string, { name: string; order: number }[]>();
+        for (const sidecar of await readdir(absDir)) {
+            const match = /^(.*_[a-f0-9]{16})_(\d+)(\.[^.]+)\.meta$/i.exec(sidecar);
+            if (!match) continue;
+            const first = key(match[1] + match[3]);
+            const group = groups.get(first) ?? [];
+            group.push({ name: sidecar.slice(0, -META_EXT.length), order: Number(match[2]) });
+            groups.set(first, group);
+        }
+        return groups;
+    }
     const stateOf = async (name: string) => {
+        if (authored.has(key(name))) return 'occupied';
         const abs = resolveInside(absDir, name, 'product directory');
         if (existsSync(abs + META_EXT)) {
             resolveInside(absDir, name + META_EXT, 'product directory');
@@ -201,32 +213,49 @@ async function placeModelTextures(
         }
         return existsSync(abs) ? 'occupied' : 'free';
     };
-    for (const texture of textures) {
-        const original = texture.name;
-        const preferred = authored.has(original.toLowerCase()) ? 'occupied' : await stateOf(original);
-        if (preferred === 'owned') continue;
-        const { name, ext } = path.posix.parse(original);
-        const stem = `${name}_${contentHashOf(`${sourceUuid}:${original}`)}`;
-        let candidate = `${stem}${ext}`;
-        let state = await stateOf(candidate);
-        for (let n = 2; reserved.has(candidate.toLowerCase()) || state === 'occupied'; n++) {
-            candidate = `${stem}_${n}${ext}`;
-            state = await stateOf(candidate);
-        }
-        if (preferred === 'free' && state !== 'owned') continue;
-        reserved.add(candidate.toLowerCase());
-        replacements.set(original, candidate);
-        texture.name = candidate;
+    function reserve(files: Iterable<string>): void {
+        for (const file of files) reserved.add(key(file));
     }
-    if (!replacements.size) return;
-    for (const mesh of meshes) {
-        if (!mesh.material) continue;
-        for (const slot of IMPORTED_MATERIAL_IMAGE_SLOTS) {
-            const image = mesh.material[slot];
-            const replacement = image && !image.external ? replacements.get(image.file) : undefined;
-            if (image && replacement) image.file = replacement;
+    async function place(original: string): Promise<{ name: string; fresh: boolean }> {
+        const existing = placed.get(original);
+        if (existing) return existing;
+        // Standalone outputs have no project source identity.
+        if (!sourceUuid) return { name: original, fresh: false };
+        const preferred = await stateOf(original);
+        let name = original;
+        let fresh = false;
+        if (preferred !== 'owned') {
+            const parsed = path.posix.parse(original);
+            const stem = path.posix.join(parsed.dir, `${parsed.name}_${contentHashOf(`${sourceUuid}:${original}`)}`);
+            let candidate = `${stem}${parsed.ext}`;
+            let state = await stateOf(candidate);
+            if (state !== 'owned' || reserved.has(key(candidate))) {
+                const prior = (await (numbered ??= numberedAlternates())).get(key(candidate)) ?? [];
+                for (const alternate of prior.sort((a, b) => a.order - b.order)) {
+                    if (reserved.has(key(alternate.name)) || await stateOf(alternate.name) !== 'owned') continue;
+                    candidate = alternate.name;
+                    state = 'owned';
+                    break;
+                }
+                for (let n = 2; reserved.has(key(candidate)) || state === 'occupied'; n++) {
+                    candidate = `${stem}_${n}${parsed.ext}`;
+                    state = await stateOf(candidate);
+                }
+            }
+            // Keep the generated path even if the original conflict has gone away.
+            if (preferred === 'occupied' || state === 'owned') name = candidate;
+            fresh = name === original || state === 'free';
         }
+        reserved.add(key(name));
+        const placement = { name, fresh };
+        placed.set(original, placement);
+        return placement;
     }
+    async function owns(original: string): Promise<boolean> {
+        if (!sourceUuid) return existsSync(path.join(absDir, original));
+        return !(await place(original)).fresh;
+    }
+    return { reserve, place, owns, nameOf: (name: string) => placed.get(name)?.name ?? name };
 }
 
 /** Write the model's meshes, images, materials, animation clips and assembled prefab into the destination. */
@@ -280,10 +309,7 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
 
     const writer = await sourceProductWriter(opts);
     const { absDir, products, sourceUuid } = writer;
-    if (sourceUuid) {
-        const reserved = externalFiles.map(uri => modelDependencyName(absDir, dependencyFile(uri) ?? uri).name);
-        await placeModelTextures(textures, meshes, reserved, absDir, sourceUuid);
-    }
+    if (!sourceUuid && isInsideRoot(root, absSource)) throw new Error(`Missing model source identity for ${projectRef(absSource)}`);
 
     // What each image's sampler asked for, by product name — applied when its `.meta` is first minted and never after: the file's settings are the user's.
     const imageSettings = new Map<string, Record<string, unknown>>(
@@ -291,12 +317,6 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
 
     const unitsPerMeter = features?.physics?.world3d?.unitsPerMeter ?? 100;
     const gi = await modelGIProducts(opts, writer, unitsPerMeter / Math.max(scale, 1e-6), dynamicGI, opts.onProduct);
-    const write = async (name: string, bytes: Uint8Array | string, detail?: string, settle?: (abs: string) => Promise<unknown>): Promise<string> => {
-        const rel = await writer.write(name, bytes, settle ?? (abs => adoptOrphan(abs, imageSettings.get(name))));
-        opts.onProduct?.(rel, detail ?? `${bytes.length} bytes`);
-        return rel;
-    };
-
     // A file already in the project is left where it lies; one from outside comes WITH the model, at the same relative path. That is what
     // keeps the copied .gltf pointing at its own .bin, so re-importing it still works.
     const externalRefs = new Map<string, string>();
@@ -358,6 +378,23 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
         for (const uri of lost) warnings.push(`${uri} is not there; the material is left without that texture`);
     }
 
+    const prefix = destDir ? `${destDir}/` : '';
+    const names = modelProductPlacement(absDir, sourceUuid,
+        [...externalRefs.values()].filter(rel => rel.startsWith(prefix)).map(rel => rel.slice(prefix.length)));
+    names.reserve(textures.map(texture => texture.name));
+    names.reserve(meshes.flatMap(mesh => [`${mesh.name}.esmesh`, ...(mesh.lods ?? []).map((_, i) => `${lodName(mesh, i + 1)}.esmesh`)]));
+    names.reserve(animations.map(animation => `${animation.name}.estimeline`));
+    names.reserve([`${stem}.esprefab`]);
+    const writeNew = (abs: string, bytes: Uint8Array | string) => writeFile(abs, bytes, { flag: 'wx' });
+    const write = async (original: string, bytes: Uint8Array | string, detail?: string,
+                         settleFor?: (name: string) => (abs: string) => Promise<unknown>): Promise<string> => {
+        const { name, fresh } = await names.place(original);
+        const settle = settleFor?.(name) ?? (abs => adoptOrphan(abs, imageSettings.get(original)));
+        const rel = await writer.write(name, bytes, settle, undefined, fresh ? writeNew : undefined);
+        opts.onProduct?.(rel, detail ?? `${bytes.length} bytes`);
+        return rel;
+    };
+
     const meshFiles: string[] = [];
     const meshNames = new Map<ImportedMesh, string>();
     const geometryProducts = new Map<string, string>();
@@ -383,22 +420,24 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
         const name = previous ?? mesh.name;
         geometryProducts.set(signature, name);
         meshNames.set(mesh, name);
-        meshFiles.push(destDir ? `${destDir}/${name}.esmesh` : `${name}.esmesh`);
         // Keep old standalone references and UUIDs working when reimporting a model
         // first imported before sharing was supported. New imports write only the
         // canonical product; the prefab always references it, including its LODs.
-        if (previous === undefined || existsSync(path.join(absDir, `${mesh.name}.esmesh`))) {
+        if (previous === undefined || await names.owns(`${mesh.name}.esmesh`)) {
             const file = mesh.name + '.esmesh';
-            await write(file, bytes, `${mesh.vertexCount} vertices, ${mesh.triangleCount} triangles`, gi.bind(file, mesh));
+            await write(file, bytes, `${mesh.vertexCount} vertices, ${mesh.triangleCount} triangles`, name => gi.bind(name, mesh));
             for (const [i, lodBytes] of levels.entries()) {
                 const level = lodName(mesh, i + 1) + '.esmesh';
-                await write(level, lodBytes, `LOD ${i + 1}: ${mesh.lods![i]!.triangleCount} triangles`, gi.bind(level));
+                await write(level, lodBytes, `LOD ${i + 1}: ${mesh.lods![i]!.triangleCount} triangles`, gi.bind);
             }
         }
+        meshFiles.push(prefix + names.nameOf(`${name}.esmesh`));
     }
     for (const texture of textures) await write(texture.name, texture.bytes);
-    const refs = { prefix: destDir ? `${destDir}/` : '', external, characters, springBones, meshNames };
-    for (const material of materialProducts(meshes, stem, refs)) {
+    const refs = { prefix, external, characters, springBones, meshNames, productName: names.nameOf };
+    const materials = materialProducts(meshes, stem, refs);
+    names.reserve(materials.map(material => `${material.name}.esmaterial`));
+    for (const material of materials) {
         await write(`${material.name}.esmaterial`, `${JSON.stringify(material.data, null, 2)}\n`, Object.keys(material.data.properties).join(', '));
     }
     let firstClip: string | undefined;

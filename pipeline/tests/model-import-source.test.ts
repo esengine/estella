@@ -11,6 +11,9 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { gltfDependenciesCollide, importModelFile } from '../src/assets/importModelFile';
 import { scanAssetDatabase } from '../src/assets/assetDb';
+import { cookAssets } from '../src/assets/cookAssets';
+import { animatedTriangle } from './fixtures/gltfFixtures.mjs';
+import { contentHashOf } from '../../sdk/src/asset/contentHash';
 
 function triangleGltf(): string {
     const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
@@ -117,6 +120,67 @@ describe('a model import records where its products came from', () => {
         expect(reimported.products.map(rel => metaOf(path.join(root, rel)).uuid)).toEqual(ids);
         const after = await scanAssetDatabase(root, { write: false });
         expect(after.index.entries.filter(entry => entry.source === model).map(entry => entry.uuid).sort()).toEqual([...ids].sort());
+    });
+
+    it('keeps same-named assets independent and reuses the imported paths and UUIDs', async () => {
+        const root = mkdtempSync(path.join(tmpdir(), 'model-product-collision-'));
+        roots.push(root);
+        const dir = path.join(root, 'assets');
+        mkdirSync(dir);
+        const absSource = path.join(dir, 'tri.gltf');
+        const doc = JSON.parse(new TextDecoder().decode(animatedTriangle()));
+        doc.meshes[0].primitives[0].material = 0;
+        doc.materials = JSON.parse(triangleGltf()).materials;
+        doc.textures = [{ source: 0 }];
+        doc.images = [{ uri: 'wall.png' }];
+        writeFileSync(absSource, JSON.stringify(doc));
+        writeFileSync(path.join(dir, 'wall.png'), 'image');
+        const source = '22222222-2222-4222-8222-222222222222';
+        writeFileSync(absSource + '.meta', JSON.stringify({ uuid: source, type: 'model' }));
+        const firstFallback = `tri_${contentHashOf(source + ':tri.esmesh')}.esmesh`;
+        const prior = [
+            ['tri.esmesh', 'mesh'], [firstFallback, 'mesh'], ['tri_m0.esmaterial', 'material'],
+            ['tri_Turn.estimeline', 'animation'], ['tri.esprefab', 'prefab'],
+        ].map(([name, type], index) => ({
+            abs: path.join(dir, name), bytes: 'independent ' + name,
+            meta: JSON.stringify({ uuid: `00000000-0000-4000-8000-00000000000${index}`, type }),
+        }));
+        for (const { abs, bytes, meta } of prior) {
+            writeFileSync(abs, bytes);
+            writeFileSync(abs + '.meta', meta);
+        }
+
+        const options = { root, absSource, destDir: 'assets' };
+        const result = await importModelFile(options);
+        for (const { abs, bytes, meta } of prior) {
+            expect(readFileSync(abs, 'utf8')).toBe(bytes);
+            expect(readFileSync(abs + '.meta', 'utf8')).toBe(meta);
+        }
+        const prefab = JSON.parse(readFileSync(path.join(root, result.prefab!), 'utf8'));
+        const components = prefab.entities[0].components as { type: string; data: Record<string, string> }[];
+        const renderer = components.find(component => component.type === 'MeshRenderer')!;
+        expect(result.nodeMeshes.get('Turner')).toEqual([renderer.data.mesh]);
+        const clip = components.find(component => component.type === 'TimelinePlayer')!.data.timeline;
+        expect(result.clips.get('Turn')).toBe(clip);
+        expect(result.products).toEqual([renderer.data.mesh, renderer.data.material, clip, result.prefab]);
+        const ids = result.products.map(rel => metaOf(path.join(root, rel)).uuid);
+        const { index } = await scanAssetDatabase(root, { write: false });
+        expect(index.deps[ids[3]]).toEqual([metaOf(path.join(dir, 'wall.png')).uuid, ...ids.slice(0, 3)].sort());
+
+        const scene = 'assets/main.esscene';
+        writeFileSync(path.join(root, scene), JSON.stringify({ version: 4, name: 'Main', entities: [
+            { id: 1, parent: null, prefab: result.prefab, overrides: [], added: [], removed: [] },
+        ] }));
+        writeFileSync(path.join(root, scene + '.meta'), JSON.stringify({ uuid: '33333333-3333-4333-8333-333333333333', type: 'scene' }));
+        const cooked = await cookAssets(root, { entryScenes: [scene], outDir: 'build', contentAddressed: true });
+        expect(cooked.failed).toEqual([]);
+        expect(cooked.included).toEqual(expect.arrayContaining(ids));
+        for (const { abs } of prior) expect(cooked.included).not.toContain(metaOf(abs).uuid);
+
+        for (const { abs } of prior) { rmSync(abs); rmSync(abs + '.meta'); }
+        const again = await importModelFile(options);
+        expect(again.products).toEqual(result.products);
+        expect(again.products.map(rel => metaOf(path.join(root, rel)).uuid)).toEqual(ids);
     });
 
     it('uses the same beside-model geometry for preflight, import and reimport', async () => {

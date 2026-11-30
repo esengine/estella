@@ -39,10 +39,11 @@ export async function sourceProductWriter({ root, destDir, absSource, beforeWrit
   }
   async function write(name: string, bytes: Uint8Array | string,
                        settle: (abs: string) => Promise<unknown> = adoptOrphan,
-                       prepare?: (abs: string) => Promise<void>): Promise<string> {
+                       prepare?: (abs: string) => Promise<void>,
+                       writeProduct = writeContent): Promise<string> {
     const rel = await edit(name, async abs => {
       await prepare?.(abs);
-      await writeContent(abs, bytes);
+      await writeProduct(abs, bytes);
       await settle(abs);
       if (sourceUuid) await recordImportSource(abs, sourceUuid);
     });

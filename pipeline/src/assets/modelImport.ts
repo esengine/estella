@@ -676,6 +676,8 @@ export interface ProductRefs {
     prefix?: string;
     /** Canonical geometry product stems. Nodes, materials, skin bindings and animation paths keep their own identity. */
     meshNames?: ReadonlyMap<ImportedMesh, string>;
+    /** A generated filename may move to keep existing files independent. */
+    productName?: (name: string) => string;
     /** An external image uri (relative to the source) → the ref a component carries. */
     external?: (uri: string) => string;
     /** Give a skin, hair or eye material the engine's character shader instead of the Model shader (see {@link characterShading}). */
@@ -697,11 +699,15 @@ export interface PrefabAssembly {
     timeline?: string;
 }
 
+function productRef(name: string, refs: ProductRefs): string {
+    return (refs.prefix ?? '') + (refs.productName?.(name) ?? name);
+}
+
 /** How a component spells a reference to an image: a project-relative path. */
 function imageRef(image: ImportedImageRef, refs: ProductRefs): string {
     return image.external
         ? refs.external?.(image.file) ?? image.file
-        : (refs.prefix ?? '') + image.file;
+        : productRef(image.file, refs);
 }
 
 /**
@@ -1030,18 +1036,16 @@ export function materialProducts(meshes: ImportedMesh[], stem: string,
 /** The `LODGroup` that points at a mesh's generated levels; none when it made none. */
 function lodComponent(mesh: ImportedMesh, refs: ProductRefs): ComponentData[] {
     if (!mesh.lods || mesh.lods.length === 0) return [];
-    const prefix = refs.prefix ?? '';
     const data: Record<string, unknown> = {};
     const product = { name: refs.meshNames?.get(mesh) ?? mesh.name };
     mesh.lods.forEach((lod, i) => {
-        data[`lod${i + 1}`] = `${prefix}${lodName(product, i + 1)}.esmesh`;
+        data[`lod${i + 1}`] = productRef(`${lodName(product, i + 1)}.esmesh`, refs);
         data[`lod${i + 1}Size`] = lod.size;
     });
     return [{ type: 'LODGroup', data }];
 }
 
 function meshComponent(mesh: ImportedMesh, stem: string, refs: ProductRefs): ComponentData {
-    const prefix = refs.prefix ?? '';
     const texture = mesh.material?.baseColorTexture
         ? imageRef(mesh.material.baseColorTexture, refs) : null;
     const hasNormals = mesh.data.channels.some(c => c.semantic === MeshChannel.Normal);
@@ -1050,13 +1054,13 @@ function meshComponent(mesh: ImportedMesh, stem: string, refs: ProductRefs): Com
     // reads its own samplers, so a normal map left on the component would be a
     // map nothing samples.
     const material = mesh.material && hasProduct(mesh.material, refs)
-        ? `${prefix}${materialName(stem, mesh.material)}.esmaterial` : null;
+        ? productRef(`${materialName(stem, mesh.material)}.esmaterial`, refs) : null;
     // A normal map needs normals to perturb; without them the engine draws the
     // unlit variant and the map would be a reference to nothing.
     const normalMap = !material && hasNormals && mesh.material?.normalTexture
         ? imageRef(mesh.material.normalTexture, refs) : null;
     return { type: 'MeshRenderer', data: {
-        mesh: `${prefix}${refs.meshNames?.get(mesh) ?? mesh.name}.esmesh`,
+        mesh: productRef(`${refs.meshNames?.get(mesh) ?? mesh.name}.esmesh`, refs),
         // Geometry that carries normals was authored to be shaded, so the product
         // says so. Written rather than assumed: `lit` is a field a user can turn
         // off, and an import that left it out would be one the engine had to guess.
@@ -1275,7 +1279,7 @@ export function assembleModelPrefab(name: string, meshes: ImportedMesh[],
                 self.children.push(collisionId);
                 entities.push(entity(collisionId, `${node.name}_Collision`, id, [transformComponent(),
                     { type: 'RigidBody3D', data: { bodyType: 0 } },
-                    { type: 'MeshCollider3D', data: { mesh: `${refs.prefix ?? ''}${refs.meshNames?.get(mesh) ?? mesh.name}.esmesh`, enabled: true } },
+                    { type: 'MeshCollider3D', data: { mesh: productRef(`${refs.meshNames?.get(mesh) ?? mesh.name}.esmesh`, refs), enabled: true } },
                 ]));
             }
         }
