@@ -202,6 +202,27 @@ describe('cooking a world with far proxies', () => {
         await expect(readFile(path.join(root, 'world/main.cell_0_0.far.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
+    it('leaves a morphing mesh out of the far proxy while retaining it in its near cell', async () => {
+        const root = await world({ farProxies: true, farDistance: 5000 });
+        const mesh = builtinMeshTemplate('builtin:sphere')!.build();
+        const deltas = new Float32Array(mesh.vertexCount * 3);
+        for (let y = 1; y < deltas.length; y += 3) deltas[y] = 1;
+        await writeFile(path.join(root, 'assets/models/rock.esmesh'), encodeMesh({
+            ...mesh, morph: { names: ['Lift'], hasNormals: false, deltas },
+        }));
+        const file = path.join(root, 'assets/scenes/main.esscene');
+        const scene = JSON.parse(await readFile(file, 'utf8'));
+        scene.entities[2].components[0] = transform(2500, 500);
+        scene.entities[2].components.push({ type: 'MeshMorph', data: { weights: [0.75] } });
+        await writeFile(file, JSON.stringify(scene));
+        const { result, manifest } = await cook(root);
+        const morphCell = manifest.cells.find(cell => cell.name === 'main.cell_2_0')!;
+        expect(morphCell.proxy).toBeUndefined();
+        expect(result.farProxies[0]).toMatchObject({ cells: 1, surfaces: 2 });
+        const near = JSON.parse(await readFile(path.join(root, morphCell.path), 'utf8')) as SceneData;
+        expect(near.entities[0]?.components.find(component => component.type === 'MeshMorph')?.data).toEqual({ weights: [0.75] });
+    });
+
     it('includes both an indexed mesh and its neighboring prefab with legacy references', async () => {
         const root = await world({ farProxies: true, farDistance: 5000 }, ROCK.toUpperCase(), PREFAB);
         const { result } = await cook(root);

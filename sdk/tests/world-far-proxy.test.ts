@@ -407,6 +407,7 @@ describe('what a far proxy is made of', () => {
                 entity(6, 5, [place(0), renderer()]),
                 entity(7, null, [place(0), { type: 'RigidBody3D', data: { bodyType: 0 } }, renderer()]),
                 entity(8, null, [place(0), renderer(), { type: 'MeshSkin', data: {} }]),
+                entity(9, null, [place(0), renderer(), { type: 'MeshMorph', data: { weights: [0.75] } }]),
             ],
         } as unknown as SceneData;
         const { surfaces, skipped } = await farProxySurfaces(scene, async () => null);
@@ -415,6 +416,7 @@ describe('what a far proxy is made of', () => {
         expect(skipped).toEqual([
             { entity: 3, reason: 'blended' }, { entity: 4, reason: 'disabled' },
             { entity: 6, reason: 'moves' }, { entity: 8, reason: 'skinned' },
+            { entity: 9, reason: 'morph' },
         ]);
     });
 

@@ -45,7 +45,7 @@ export interface FarProxySurface {
 }
 
 /** Why a MeshRenderer in a cell is left out of its proxy. @experimental */
-export type FarProxySkip = 'disabled' | 'blended' | 'moves' | 'skinned' | 'billboard' | 'no-mesh' | 'excluded';
+export type FarProxySkip = 'disabled' | 'blended' | 'moves' | 'skinned' | 'morph' | 'billboard' | 'no-mesh' | 'excluded';
 
 type Vec3 = { x: number; y: number; z: number };
 type Quat = Vec3 & { w: number };
@@ -158,8 +158,8 @@ function proxyHierarchy(entities: readonly SceneEntityData[], scene: string): (i
  * The surfaces of `cell` a far proxy is made of, with the ones left out and why.
  *
  * Prefab instances are expanded first, so a building placed as a prefab contributes its meshes. A surface qualifies when it is
- * enabled, opaque, drawn from a mesh reference, not skinned, not a billboard, and neither it nor any ancestor moves on its own or
- * carries `ExcludeFromFarProxy`.
+ * enabled, opaque, drawn from a static mesh reference, and neither it nor any ancestor moves on its own or
+ * carries `ExcludeFromFarProxy`. Skinning, morph weights and billboards need the near renderer.
  *
  * @experimental
  */
@@ -209,6 +209,7 @@ async function collectFarProxySurfaces(
         if (renderer.opaque !== true) { skip('blended'); continue; }
         if (typeof renderer.mesh !== 'string' || renderer.mesh === '') { skip('no-mesh'); continue; }
         if (componentOf(entity, 'MeshSkin')) { skip('skinned'); continue; }
+        if (componentOf(entity, 'MeshMorph')) { skip('morph'); continue; }
         const billboard = componentOf(entity, 'Billboard');
         if (billboard && billboard.enabled !== false) { skip('billboard'); continue; }
         const { disabled, excluded, moving, matrix } = hierarchyOf(entity.id);
