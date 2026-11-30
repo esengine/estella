@@ -42,6 +42,8 @@ struct LayoutCache {
     // The same DFS order as UITree. Rebuild this lookup only with the Yoga hierarchy.
     std::vector<YGNodeRef> orderedNodes;
     std::vector<u8> resized;
+    // Per ordered node, which insets and size limits its retained style may hold (applyUINodeStyle).
+    std::vector<u8> constrained;
     // The content size each measured leaf's YGNode was last solved with; its context points at the entry (a node's address in
     // an unordered_map stays put while other entries come and go).
     std::unordered_map<Entity, UIContentSize> measured;
@@ -66,6 +68,7 @@ struct LayoutCache {
         orderedNodes.reserve(tree.nodes_.size());
         for (const auto& node : tree.nodes_) orderedNodes.push_back(getOrCreate(node.entity));
         resized.resize(orderedNodes.size());
+        constrained.assign(orderedNodes.size(), 0xFF);   // a reused node may hold any of them
     }
 
     // Free the YGNodes of entities no longer in the tree. YGNodeFree disconnects
@@ -222,24 +225,34 @@ void applyInset(YGNodeRef n, YGEdge edge, const Dimension& d) {
     else YGNodeStyleSetPosition(n, edge, d.unit == DIM_PX ? d.value : YGUndefined);
 }
 
-void applyUINodeStyle(Registry& registry, Entity entity, YGNodeRef yg, const glm::vec2* rootSize) {
+// An auto inset or size limit is Yoga's unset style, so it only has to be written over one that was set: most nodes
+// set none, and writing all eight on every node cost a fifth of a one-field relayout. `held` has a bit for each of
+// the eight that may be set.
+template<typename Apply>
+void applyConstraint(u8& held, u8 bit, const Dimension& d, Apply apply) {
+    const bool set = d.unit == DIM_PX || d.unit == DIM_PERCENT;
+    if (set || (held & bit)) apply();
+    held = static_cast<u8>(set ? held | bit : held & ~bit);
+}
+
+void applyUINodeStyle(Registry& registry, Entity entity, YGNodeRef yg, const glm::vec2* rootSize, u8& held) {
     auto& n = registry.get<UINode>(entity);
     YGNodeStyleSetDisplay(yg, n.display == UIDisplay::None
         ? YGDisplayNone : YGDisplayFlex);
     YGNodeStyleSetPositionType(yg, n.position == UIPositionType::Absolute
         ? YGPositionTypeAbsolute : YGPositionTypeRelative);
-    applyInset(yg, YGEdgeLeft, n.insetLeft);
-    applyInset(yg, YGEdgeTop, n.insetTop);
-    applyInset(yg, YGEdgeRight, n.insetRight);
-    applyInset(yg, YGEdgeBottom, n.insetBottom);
+    applyConstraint(held, 1, n.insetLeft, [&] { applyInset(yg, YGEdgeLeft, n.insetLeft); });
+    applyConstraint(held, 2, n.insetTop, [&] { applyInset(yg, YGEdgeTop, n.insetTop); });
+    applyConstraint(held, 4, n.insetRight, [&] { applyInset(yg, YGEdgeRight, n.insetRight); });
+    applyConstraint(held, 8, n.insetBottom, [&] { applyInset(yg, YGEdgeBottom, n.insetBottom); });
     // Resolve the root's automatic axes before writing Yoga styles. Switching
     // them to Auto and then back to the same size dirties its cached layout.
     applyWidth(yg, rootSize && n.width.unit == DIM_AUTO ? Dimension{rootSize->x, DIM_PX} : n.width);
     applyHeight(yg, rootSize && n.height.unit == DIM_AUTO ? Dimension{rootSize->y, DIM_PX} : n.height);
-    applySizeLimit<YGNodeStyleSetMinWidth, YGNodeStyleSetMinWidthPercent>(yg, n.minWidth);
-    applySizeLimit<YGNodeStyleSetMinHeight, YGNodeStyleSetMinHeightPercent>(yg, n.minHeight);
-    applySizeLimit<YGNodeStyleSetMaxWidth, YGNodeStyleSetMaxWidthPercent>(yg, n.maxWidth);
-    applySizeLimit<YGNodeStyleSetMaxHeight, YGNodeStyleSetMaxHeightPercent>(yg, n.maxHeight);
+    applyConstraint(held, 16, n.minWidth, [&] { applySizeLimit<YGNodeStyleSetMinWidth, YGNodeStyleSetMinWidthPercent>(yg, n.minWidth); });
+    applyConstraint(held, 32, n.minHeight, [&] { applySizeLimit<YGNodeStyleSetMinHeight, YGNodeStyleSetMinHeightPercent>(yg, n.minHeight); });
+    applyConstraint(held, 64, n.maxWidth, [&] { applySizeLimit<YGNodeStyleSetMaxWidth, YGNodeStyleSetMaxWidthPercent>(yg, n.maxWidth); });
+    applyConstraint(held, 128, n.maxHeight, [&] { applySizeLimit<YGNodeStyleSetMaxHeight, YGNodeStyleSetMaxHeightPercent>(yg, n.maxHeight); });
     YGNodeStyleSetFlexGrow(yg, n.flexGrow);
     YGNodeStyleSetFlexShrink(yg, n.flexShrink);
     applyFlexBasis(yg, n.flexBasis);
@@ -303,7 +316,7 @@ void layoutUINodeSubtree(
     // every field look changed, which dirtied every node and threw away the
     // incremental solve the retained nodes exist for.
     for (usize k = begin; k < end; ++k) {
-        applyUINodeStyle(registry, nodes[k].entity, yg[k], k == begin ? &available : nullptr);
+        applyUINodeStyle(registry, nodes[k].entity, yg[k], k == begin ? &available : nullptr, cache.constrained[k]);
     }
 
     // Parenting is rebuilt only when the tree's shape actually changed. Yoga's
