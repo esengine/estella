@@ -23,6 +23,7 @@ import { spawnSync } from 'node:child_process';
 import { containsPath, isInsideRoot, realPathOf } from '../fs/pathSandbox';
 import path from 'node:path';
 import { cookAssets, type CookManifest, type Inclusion } from '../assets/cookAssets';
+import { scanAssetDatabase } from '../assets/assetDb';
 import { cookWorlds, streamedScenes } from '../world/cookWorld';
 import { buildAddressableManifest } from '../assets/addressableManifest';
 import { packAssets } from '../assets/assetPacks';
@@ -1006,7 +1007,8 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   // for this target before anything is staged — their ids ride game.config.json, so
   // the runtime can acquire them exactly like the engine's own.
   const projectModules = await loadProjectModules(opts.root, platform);
-  const cook = await cookAssets(opts.root, { entryScenes: scenes.map((s) => s.path), outDir: payloadDir, contentAddressed: opts.contentAddressed ?? true, compressTextures: opts.compressTextures, compressAudio: opts.compressAudio, atlasTextures: opts.atlasTextures, transcodeVideo, platform, modelRecipes: platform === 'web', textureDecoderBytes: textureDecoderBytes(opts.wasmDir),
+  const { index: assetIndex } = await scanAssetDatabase(opts.root, { write: false, adopt: false });
+  const cook = await cookAssets(opts.root, { assetIndex, entryScenes: scenes.map((s) => s.path), outDir: payloadDir, contentAddressed: opts.contentAddressed ?? true, compressTextures: opts.compressTextures, compressAudio: opts.compressAudio, atlasTextures: opts.atlasTextures, transcodeVideo, platform, modelRecipes: platform === 'web', textureDecoderBytes: textureDecoderBytes(opts.wasmDir),
     analyzeContent: !nativeContent || targetGaps(platform).length > 0,
     // A web game fetches each file as it is needed, so a texture streamed small need not be downloaded whole until it grows.
     streamTails: platform === 'web' });
@@ -1057,7 +1059,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   // and its references are in the form the runtime resolves. The entry scene it
   // leaves behind is the PERSISTENT world; the places arrive by residency.
   progress({ phase: 'Cutting worlds' });
-  const world = await cookWorlds(opts.root, payloadDir, scenes, { sdkDir: opts.sdkDistDir, packagesDir: opts.packagesDir });
+  const world = await cookWorlds(opts.root, payloadDir, scenes, { sdkDir: opts.sdkDistDir, packagesDir: opts.packagesDir, assetIndex });
   warnings.push(...world.warnings);
   for (const far of world.farProxies) {
     progress({ phase: 'Cutting worlds', detail: `${far.scene}: far proxies for ${far.cells} cell(s), `

@@ -8,11 +8,12 @@
  * material, and mesh files that decode.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtemp, mkdir, writeFile, rm, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, readFile, stat, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { builtinMeshTemplate, decodeMesh, encodeMesh, type WorldManifest, type SceneData } from 'esengine';
-import { cookWorlds } from '../src/world/cookWorld';
+import { cookWorlds, streamedScenes } from '../src/world/cookWorld';
+import { scanAssetDatabase } from '../src/assets/assetDb';
 
 const PREFAB = 'aaaabbbb-cccc-dddd-eeee-ffff00002222';
 const ROCK = 'aaaabbbb-cccc-dddd-eeee-ffff00003333';
@@ -206,9 +207,34 @@ describe('cooking a world with far proxies', () => {
         ['rock#1%.esmesh', '/assets/models/rock#1%.esmesh'],
         ['rock.ESMESH', `@uuid:${ROCK}`],
         ['rock.esmesh', '/assets/models/rock.esmesh#preview'],
+        ['rock', '/assets/models/rock#preview'],
     ])('bakes mesh %s from reference %s', async (file, ref) => {
         const root = await world({ farProxies: true, farDistance: 5000 }, ref, `@uuid:${PREFAB}`, file);
         const { result } = await cook(root);
+        expect(result.farProxies[0]).toMatchObject({ cells: 1, surfaces: 3 });
+    });
+
+    it('uses the moved mesh and a new prefab declaration even when an editor index is stale', async () => {
+        const root = await world({ farProxies: true, farDistance: 5000 });
+        await scanAssetDatabase(root);
+        const original = path.join(root, 'assets/models/rock.esmesh');
+        await rename(original, path.join(root, 'assets/models/rock'));
+        await rename(original + '.meta', path.join(root, 'assets/models/rock.meta'));
+
+        const scenePath = 'assets/scenes/main.esscene';
+        const scene = JSON.parse(await readFile(path.join(root, scenePath), 'utf8'));
+        const settings = path.join(root, 'assets/prefabs/WorldSettings.esprefab');
+        const uuid = 'aaaabbbb-cccc-dddd-eeee-ffff00004444';
+        await writeFile(settings, JSON.stringify({ rootEntityId: 'settings', entities: [{
+            prefabEntityId: 'settings', name: 'Settings', components: scene.entities[0].components,
+        }] }));
+        await writeFile(settings + '.meta', JSON.stringify({ uuid, type: 'prefab' }));
+        scene.entities[0] = { id: 0, parent: null, prefab: '@uuid:' + uuid, overrides: [], added: [], removed: [] };
+        await writeFile(path.join(root, scenePath), JSON.stringify(scene));
+
+        expect(await streamedScenes(root, [{ name: 'main', path: scenePath }])).toEqual(['main']);
+        const { result, manifest } = await cook(root);
+        expect(manifest.farDistance).toBe(5000);
         expect(result.farProxies[0]).toMatchObject({ cells: 1, surfaces: 3 });
     });
 

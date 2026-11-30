@@ -663,6 +663,26 @@ export function projectAssetPathProbe(root: string): (rel: string) => Promise<bo
 /** How far a scan is: the step it is in and how many of that step's items are done. */
 export interface ScanProgress { phase: 'references'; done: number; total: number }
 
+/** Read the source identities without parsing their dependency documents. */
+export async function scanAssetEntries(root: string, exclude?: readonly string[]): Promise<{
+  entries: AssetEntry[]; warnings: string[]; reminted: string[];
+}> {
+  const entries: AssetEntry[] = [];
+  const warnings: string[] = [];
+  const filtered = exclude ?? await readAssetExcludedFolders(root);
+  const metaRels: string[] = [];
+  for await (const metaRel of walkMeta(root, '', filtered)) metaRels.push(metaRel);
+  const walkResults = await mapLimit(metaRels, SCAN_IO_CONCURRENCY, metaRel => readIndexEntry(root, metaRel));
+  for (const result of walkResults) {
+    if ('entry' in result) entries.push(result.entry);
+    else warnings.push(result.warning);
+  }
+  // Which file keeps a duplicated UUID must be deterministic across scans.
+  entries.sort((a, b) => a.path.localeCompare(b.path));
+  const reminted = await resolveDuplicateUuids(root, entries, warnings);
+  return { entries, warnings, reminted };
+}
+
 /**
  * Scan `root` for `.meta` sidecars → build the asset index (registry + dep
  * graph) and (unless `write: false`) write `.esengine/cache/assets.json`.
@@ -671,9 +691,6 @@ export async function scanAssetDatabase(
   root: string,
   opts?: { write?: boolean; adopt?: boolean; onProgress?: (progress: ScanProgress) => void },
 ): Promise<ScanAssetsResult> {
-  const entries: AssetEntry[] = [];
-  const warnings: string[] = [];
-
   // Sub-phase timing: this scan is O(files) and runs on every project open, so
   // make each phase's cost visible (returned as timingMs, folded into the boot
   // profile). performance.now() is a Node global.
@@ -687,20 +704,7 @@ export async function scanAssetDatabase(
   t.adopt = performance.now() - tStart;
 
   const tWalk = performance.now();
-  // The generator walk is just readdir (cheap); the readFile+parse per .meta is
-  // the cost — run those in parallel, then assemble deterministically in order.
-  const metaRels: string[] = [];
-  for await (const metaRel of walkMeta(root, '', exclude)) metaRels.push(metaRel);
-  const walkResults = await mapLimit(metaRels, SCAN_IO_CONCURRENCY, metaRel => readIndexEntry(root, metaRel));
-  for (const r of walkResults) {
-    if ('entry' in r) entries.push(r.entry);
-    else warnings.push(r.warning);
-  }
-
-  entries.sort((a, b) => a.path.localeCompare(b.path));
-  // Sorted FIRST: which file keeps a shared uuid has to be the same answer on every
-  // machine and every re-scan, and path order is the only stable one here.
-  const reminted = await resolveDuplicateUuids(root, entries, warnings);
+  const { entries, warnings, reminted } = await scanAssetEntries(root, exclude);
   t.walk = performance.now() - tWalk;
 
   const tDeps = performance.now();

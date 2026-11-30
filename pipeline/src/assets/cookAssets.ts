@@ -24,7 +24,7 @@ import { existsSync, statSync } from 'node:fs';
 import { isInsideRoot } from '../fs/pathSandbox';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { scanAssetDatabase, type AssetEntry } from './assetDb';
+import { scanAssetDatabase, type AssetEntry, type AssetIndex } from './assetDb';
 import { packAtlas, decodePngImage, encodePagePng, type AtlasInputImage } from './atlasPacker';
 import { atlasTextureSettingsKey, textureImportSettingsFrom } from '../../../sdk/src/asset/textureImportSettings';
 // Per-asset texture cook settings (compress opt-out / format / size cap), read
@@ -550,6 +550,8 @@ export async function cookAssets(
   root: string,
   opts: {
     entryScenes: string[]; outDir: string;
+    /** Share the current source index with world partitioning in the same export. */
+    assetIndex?: AssetIndex;
     contentAddressed?: boolean; compressTextures?: boolean; atlasTextures?: boolean;
     /** Honor PNG Max Size without enabling GPU compression or loading Basis. */
     resizeTextures?: boolean;
@@ -585,7 +587,7 @@ export async function cookAssets(
   // is split again for it.
   const skinBudget = await readManifest(root).then((m) => maxBonesFor(m.features?.rendering?.skinning, platform)).catch(() => MESH_MAX_BONES);
   const streamTails = opts.streamTails ?? false;
-  const { index } = await scanAssetDatabase(root, { write: false, adopt: false });
+  const index = opts.assetIndex ?? (await scanAssetDatabase(root, { write: false, adopt: false })).index;
   const recipeProducts = new Map<string, { model: string; role: ModelProductRole }>();
   const recipeTexts = new Map<string, string>();
   for (const entry of index.entries) {

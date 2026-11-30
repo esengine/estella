@@ -20,7 +20,7 @@ import { decodeMesh, getComponentRegistry, type FarProxyHost, type PrefabData } 
 import {
     assembleFarProxies, cutWorld, createPrefabRootResolver, createStreamedWorldDetector, worldManifestPath, registryEntityFields, farProxySettings, WORLD_DIR,
 } from 'esengine/node';
-import { readCachedAssetIndex, scanAssetDatabase, type AssetIndex } from '../assets/assetDb';
+import { scanAssetEntries, type AssetEntry, type AssetIndex } from '../assets/assetDb';
 import { resolveIndexedAssetRef } from '../../../sdk/src/asset/AssetRegistry';
 import { assertWorldManifest } from '../../../sdk/src/residency/manifest';
 import { streamedWorldDeclaration } from '../../../sdk/src/residency/partitionWorld';
@@ -46,12 +46,12 @@ export interface CookWorldsResult {
 }
 
 /** Partitioning and far proxies read source geometry from the same project index, before packaging renames the files. */
-function worldAssets(root: string, index: AssetIndex): FarProxyHost {
+function worldAssets(root: string, entries: readonly AssetEntry[]): FarProxyHost {
     const paths = new Map<string, string>();
-    const indexedPaths = new Set<string>();
-    for (const { uuid, path } of index.entries) {
+    const indexedPaths = new Map<string, string>();
+    for (const { uuid, path, type } of entries) {
         paths.set(uuid.toLowerCase(), path);
-        indexedPaths.add(path);
+        indexedPaths.set(path, type);
     }
     const assetPath = (ref: string) => resolveIndexedAssetRef(ref, paths, indexedPaths)?.replace(/^\//, '');
     return {
@@ -63,20 +63,17 @@ function worldAssets(root: string, index: AssetIndex): FarProxyHost {
         },
         async readMesh(ref) {
             const relative = assetPath(ref);
-            if (!relative || !/\.esmesh$/i.test(relative)) return null;
+            if (!relative || (indexedPaths.get(relative) !== 'mesh' && !/\.esmesh$/i.test(relative))) return null;
             const file = resolveInside(root, relative, 'project root');
             return decodeMesh(new Uint8Array(await readFile(file)));
         },
     };
 }
 
-function lazyWorldAssets(root: string): () => Promise<FarProxyHost> {
+function lazyWorldAssets(root: string, sourceIndex?: AssetIndex): () => Promise<FarProxyHost> {
     let assets: Promise<FarProxyHost> | undefined;
-    return () => assets ??= (async () => {
-        const index = await readCachedAssetIndex(root)
-            ?? (await scanAssetDatabase(root, { write: false, adopt: false })).index;
-        return worldAssets(root, index);
-    })();
+    return () => assets ??= (async () =>
+        worldAssets(root, sourceIndex?.entries ?? (await scanAssetEntries(root)).entries))();
 }
 
 /** Which of `scenes` have a streamed world declaration understood by Play and the world cooker. */
@@ -106,13 +103,13 @@ export async function streamedScenes(
  */
 export async function cookWorlds(
     root: string, payloadDir: string, scenes: ReadonlyArray<{ name: string; path: string }>,
-    declarations?: { sdkDir: string; packagesDir: string },
+    options?: { sdkDir: string; packagesDir: string; assetIndex?: AssetIndex },
 ): Promise<CookWorldsResult> {
     const worlds: CookedWorld[] = [];
     const warnings: string[] = [];
     const farProxies: CookWorldsResult['farProxies'] = [];
     const sceneNames = new Set(scenes.map(scene => scene.name));
-    const assets = lazyWorldAssets(root);
+    const assets = lazyWorldAssets(root, options?.assetIndex);
     const resolveRoots = createPrefabRootResolver(async ref => (await assets()).loadPrefab(ref));
     let entityFieldsOf = registryEntityFields();
     let projectFieldsLoaded = false;
@@ -127,12 +124,13 @@ export async function cookWorlds(
         }
         const document = parseSceneJson(text);
         const resolvePrefab = await resolveRoots(document);
-        if (declarations && !projectFieldsLoaded) {
+        if (options && !projectFieldsLoaded) {
             if (!streamedWorldDeclaration(document, resolvePrefab)) continue;
             const manifest = await readManifest(root);
             const entry = resolveScripts(manifest).register;
             const result = await extractProjectSchemas(root, {
-                ...declarations, entry, required: manifest.scripts?.register !== undefined, writeCache: false,
+                sdkDir: options.sdkDir, packagesDir: options.packagesDir,
+                entry, required: manifest.scripts?.register !== undefined, writeCache: false,
             });
             if (!result.ok) throw new Error(`Cannot validate streamed world component references from ${entry}:\n${result.errors.join('\n')}`);
             warnings.push(...result.warnings);

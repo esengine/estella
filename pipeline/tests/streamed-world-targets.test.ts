@@ -71,15 +71,21 @@ describe('targets that cannot ship a cut world', () => {
             await mkdir(path.join(project, 'assets', 'scenes'), { recursive: true });
             const declaration = { type: 'StreamedWorld', data: { cellSize: SIZE } };
             const inherited = kind === 'inherited prefab root';
-            if (inherited) await writeFile(path.join(project, 'assets', 'Settings.esprefab'), JSON.stringify({
-                name: 'Settings', rootEntityId: 'r', entities: [{ prefabEntityId: 'r', components: [declaration] }],
-            }));
+            const settings = 'aaaabbbb-cccc-dddd-eeee-ffff00004444';
+            if (inherited) {
+                await scanAssetDatabase(project, { adopt: false });
+                const file = path.join(project, 'assets', 'Settings');
+                await writeFile(file, JSON.stringify({
+                    name: 'Settings', rootEntityId: 'r', entities: [{ prefabEntityId: 'r', components: [declaration] }],
+                }));
+                await writeFile(file + '.meta', JSON.stringify({ uuid: settings, type: 'prefab' }));
+            }
             await writeFile(path.join(project, 'assets', 'scenes', 'main.esscene'),
                 JSON.stringify({
                     version: 4, name: 'main',
                     entities: [
                         instance
-                            ? { id: 0, prefab: 'assets/Settings.esprefab', parent: null, added: [], removed: [],
+                            ? { id: 0, prefab: inherited ? '@uuid:' + settings : 'assets/Settings.esprefab', parent: null, added: [], removed: [],
                                 overrides: inherited ? [] : [{ prefabEntityId: 'r', type: 'component_added', componentData: declaration }] }
                             : { id: 0, name: 'World', parent: null, children: [], visible: true, components: [declaration] },
                         { id: 1, name: 'RockA', parent: null, children: [], visible: true,
