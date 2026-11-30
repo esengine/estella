@@ -14,6 +14,12 @@ published separately; it ships inside the editor.
 
 ## [Unreleased]
 
+## [0.121.1] - 2026-11-30
+
+### Fixed
+
+- **Foliage, terrain collision and other chunked content no longer stop building when a gated plugin asks for it first.** `chunksOf` called inside the build of a plugin with `activeWhen` gave the stepping system that plugin's gate, so in a scene without its components nothing more was built and nothing was logged. The chunk, job, plant growth and plant interaction systems now belong to the app whoever asks first.
+
 ## [0.121.0] - 2026-11-30
 
 ### Changed
@@ -17471,7 +17477,8 @@ not kept before this file was introduced — see the Git history at
 `github.com/esengine/estella` for the full commit-level record since the first
 commit on 2026-01-25.
 
-[Unreleased]: https://github.com/esengine/estella/compare/v0.121.0...HEAD
+[Unreleased]: https://github.com/esengine/estella/compare/v0.121.1...HEAD
+[0.121.1]: https://github.com/esengine/estella/compare/v0.121.0...v0.121.1
 [0.121.0]: https://github.com/esengine/estella/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/esengine/estella/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/esengine/estella/compare/v0.118.0...v0.119.0

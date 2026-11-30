@@ -9606,4 +9606,6 @@ export const NOTED = {
     { note: "Residency reports count renderable entities faster in dense worlds." },
   "perf(world): build streaming status in one pass":
     { note: "Streaming diagnostics take less time on large worlds." },
+  "fix(app): a system installed on first use does not take the asking plugin's gate":
+    { note: "Foliage, terrain collision and other chunked content no longer stop building when a gated plugin asks for it first." },
 };
