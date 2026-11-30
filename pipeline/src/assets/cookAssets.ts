@@ -69,7 +69,7 @@ import { cookCached } from './cookCache';
 import { cookTexture, loadTextureEncoder, needsLosslessTextureCook, pngDimensions, fillClearTexels, fillsClearTexels, COMPRESSED_TARGETS, type BasisEncoderModule } from './textureCook';
 import { meshTextureRoles } from './textureUsage';
 import { wholeTileImageIds } from './tileImageUsage';
-import { mapTileDocumentRefs, parseTileDocument, TILED_MAP, TILE_DOCUMENT } from './tileDocuments';
+import { mapTileDocumentRefs, parseTileDocument, tileDocumentKind, type TileDocumentKind } from './tileDocuments';
 import { makeStreamTail, type StreamTail } from './streamTail';
 import { matchScriptAssetRefs, scanScriptAssetRefs, unregisteredScriptRefs } from './scriptAssetRefs';
 import { metaTypeFor } from './assetMeta';
@@ -403,9 +403,9 @@ function rewriteEnvironmentRefs(
   return new TextEncoder().encode(JSON.stringify(json, null, 2) + '\n');
 }
 
-function rewriteTilemapRefs(bytes: Uint8Array, docPath: string, byPath: Map<string, AssetEntry>): Uint8Array {
-  const json = parseTileDocument(Buffer.from(bytes).toString('utf8'), docPath);
-  const staged = mapTileDocumentRefs(json, docPath, (ref, _kind, first) => logicalRef(ref, docPath, byPath, first));
+function rewriteTilemapRefs(bytes: Uint8Array, docPath: string, kind: TileDocumentKind, byPath: Map<string, AssetEntry>): Uint8Array {
+  const json = parseTileDocument(Buffer.from(bytes).toString('utf8'), kind);
+  const staged = mapTileDocumentRefs(json, kind, (ref, _kind, first) => logicalRef(ref, docPath, byPath, first));
   return new TextEncoder().encode(JSON.stringify(staged, null, 2) + '\n');
 }
 
@@ -683,7 +683,8 @@ export async function cookAssets(
       for (const dep of index.deps[uuid] ?? []) terrainImages.add(dep);
     }
   }
-  const wholeTileImages = wholeTileImageIds(byUuid, index.deps, included);
+  const externalTilesets = new Set(Object.values(index.tiledExternalTilesetsByMap ?? {}).flat());
+  const wholeTileImages = wholeTileImageIds(byUuid, index.deps, included, externalTilesets);
   const preservesImage = (uuid: string) => terrainImages.has(uuid) || wholeTileImages.has(uuid);
 
   const absOut = path.isAbsolute(opts.outDir) ? opts.outDir : path.join(root, opts.outDir);
@@ -1072,9 +1073,10 @@ export async function cookAssets(
       }
       // Tilemaps: relative tileset image/source refs → logical project paths, so the
       // @uuid-loaded map resolves them to the embedded assets (see rewriteTilemapRefs).
-      if (TILE_DOCUMENT.test(entry.path)) {
+      const tileKind = tileDocumentKind(entry.path, externalTilesets.has(entry.uuid));
+      if (tileKind) {
         try {
-          data = rewriteTilemapRefs(data, entry.path, byPath);
+          data = rewriteTilemapRefs(data, entry.path, tileKind, byPath);
         } catch (err) {
           warnings.push(`${entry.path}: tilemap ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -1217,7 +1219,8 @@ export async function cookAssets(
   let shippedKeys: ReturnType<typeof addressableKeys> | undefined;
   for (const entry of manifestEntries) {
     const type = getAssetTypeEntry(entry.sourcePath);
-    if (type?.contentType !== 'json' && type?.contentType !== 'text' && !TILE_DOCUMENT.test(entry.sourcePath)) continue;
+    const tileKind = tileDocumentKind(entry.sourcePath, externalTilesets.has(entry.uuid));
+    if (type?.contentType !== 'json' && type?.contentType !== 'text' && !tileKind) continue;
     let text: string;
     try {
       text = (await readFile(path.join(absOut, entry.path))).toString('utf8');
@@ -1259,13 +1262,13 @@ export async function cookAssets(
       }
       continue;
     }
-    if (TILE_DOCUMENT.test(entry.sourcePath)) {
+    if (tileKind) {
       const keys = shippedKeys ??= addressableKeys(manifestEntries);
       const missing = new Set<string>();
       try {
-        const doc = parseTileDocument(text, entry.sourcePath);
-        if (TILED_MAP.test(entry.sourcePath)) validateTiledTileData(doc);
-        mapTileDocumentRefs(doc, entry.sourcePath, (ref, kind, first) => {
+        const doc = parseTileDocument(text, tileKind);
+        if (tileKind === 'tiled-map') validateTiledTileData(doc);
+        mapTileDocumentRefs(doc, tileKind, (ref, kind, first) => {
           if (!ref || /^(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(ref)) return ref;
           const id = assetRefId(ref);
           const packaged = id ? keys.has(id) : findDocumentAsset(entry.sourcePath, ref, key => keys.get(key), first);

@@ -40,7 +40,7 @@ import { isPrefabEntry } from '../../../sdk/src/scene/sceneEntry';
 import { visitDocumentComponents } from './documentComponents';
 import { visitAnimatorClips } from './animatorRefs';
 import { mapMaterialRefs } from './materialRefs';
-import { mapTileDocumentRefs, parseTileDocument, TILE_DOCUMENT } from './tileDocuments';
+import { canBeTiledExternalTileset, mapTileDocumentRefs, parseTileDocument, tileDocumentKind, TILED_MAP } from './tileDocuments';
 import { assetRefId, localAssetPathWithoutSuffix, UUID_REF_PREFIX, UUID_V4_REGEX as UUID_V4 } from '../../../sdk/src/asset/AssetRegistry';
 import { resolveMeshGI } from '../../../sdk/src/gi/meshGIAssets';
 // The spine-atlas page parser (a dependency-free leaf) — shared with the runtime loaders
@@ -115,6 +115,8 @@ export interface AssetIndex {
   /** Entries are ordered by project path. Incremental updates preserve that order. */
   entries: AssetEntry[];
   deps: Record<string, string[]>;
+  /** External Tiled tilesets without the conventional .tsj suffix, by map UUID. */
+  tiledExternalTilesetsByMap?: Record<string, string[]>;
   /** The content filter used to build this index. Older caches omitted it. */
   assetExclude?: string[];
 }
@@ -306,7 +308,8 @@ const isAudioRecipe = (e: { type: string }): boolean => e.type === 'soundSource'
 type RegisteredComponent = keyof typeof registeredAssetFields;
 type RegisteredSlot = (typeof registeredAssetFields)[RegisteredComponent];
 interface NamedCandidate { ref: string; component: RegisteredComponent }
-type RefCandidate = string | NamedCandidate;
+interface TiledSourceCandidate { ref: string; tiledSource: true }
+type RefCandidate = string | NamedCandidate | TiledSourceCandidate;
 
 /** The parsed copy belongs to this scan. Move the value out so the generic string walk cannot count it a second time. */
 function takeNamedCandidate(holder: Record<string, unknown>, key: string, component: RegisteredComponent, into: NamedCandidate[]): void {
@@ -320,7 +323,7 @@ function takeNamedCandidate(holder: Record<string, unknown>, key: string, compon
 function resolveCandidate(candidate: RefCandidate, resolvePath: (ref: string, slot?: RegisteredSlot) => string | null, known: ReadonlyMap<string, AssetEntry>): string | null {
   const ref = typeof candidate === 'string' ? candidate : candidate.ref;
   const id = assetRefId(ref);
-  if (id === null) return resolvePath(ref, typeof candidate === 'string' ? undefined : registeredAssetFields[candidate.component]);
+  if (id === null) return resolvePath(ref, typeof candidate === 'object' && 'component' in candidate ? registeredAssetFields[candidate.component] : undefined);
   // Preserve missing explicit UUID edges for diagnostics. A bare scene entity ID is not an asset.
   return known.has(id) || (ref.startsWith(UUID_REF_PREFIX) && UUID_V4.test(id)) ? id : null;
 }
@@ -358,7 +361,7 @@ function collectCandidates(value: unknown, into: Set<string>, documentType: stri
 }
 
 /** Reuse candidates while the file stamp matches, including edits that preserve mtime. */
-const CANDIDATE_CACHE_VERSION = 15;
+const CANDIDATE_CACHE_VERSION = 16;
 interface CandidateCache { version: number; files: Record<string, { size: number; mtimeMs: number; ctimeMs: number; type: string; c: RefCandidate[] }> }
 const CANDIDATE_CACHE_FILE = path.join('.esengine', 'cache', 'ref-candidates.json');
 
@@ -423,12 +426,14 @@ async function adoptOrphans(root: string, exclude: readonly string[]): Promise<s
 async function computeDeps(
   root: string,
   entries: readonly AssetEntry[],
-  { targets, onProgress, byPath: indexedPaths }: {
+  { targets, onProgress, byPath: indexedPaths, previousTilesets = {}, removed }: {
     targets?: readonly AssetEntry[];
     onProgress?: (progress: ScanProgress) => void;
     byPath?: ReadonlyMap<string, AssetEntry>;
+    previousTilesets?: Record<string, string[]>;
+    removed?: ReadonlySet<string>;
   } = {},
-): Promise<{ deps: Record<string, string[]>; warnings: string[] }> {
+): Promise<{ deps: Record<string, string[]>; warnings: string[]; tilesetsByMap: Record<string, string[]>; changedTilesets: string[] }> {
   const refEntries = (targets ?? entries).filter(
     // A texture that is a recipe names what it is drawn from: the pictures it lays in, its font files, the picture it is a map of.
     (e) => JSON_REF_TYPES.has(e.type) || e.type === BITMAP_FONT || e.type === 'mesh' || isTextureRecipe(e) || isAudioRecipe(e) || isSoundEventPath(e.path)
@@ -436,7 +441,9 @@ async function computeDeps(
   );
   // A content-only edit to an ordinary texture or audio file cannot introduce
   // outbound references. A full scan still prunes cache entries for removed files.
-  if (targets && refEntries.length === 0) return { deps: {}, warnings: [] };
+  if (targets && refEntries.length === 0 && !Object.keys(previousTilesets).some(uuid => removed?.has(uuid))) {
+    return { deps: {}, warnings: [], tilesetsByMap: previousTilesets, changedTilesets: [] };
+  }
   const byPath = indexedPaths ?? new Map(entries.map(e => [e.path, e]));
   const byKey = new Map(entries.map(e => [e.uuid, e]));
   type DepResult = { uuid: string; refs: string[] } | { warning: string };
@@ -457,9 +464,13 @@ async function computeDeps(
     cacheDirty = true;
     return c;
   };
-  const jsonCandidates = (rel: string, type: string, text: string, bitmapWrapper: boolean): RefCandidate[] => {
-    const isTileDocument = TILE_DOCUMENT.test(rel);
-    const json = isTileDocument ? parseTileDocument(text, rel) : JSON.parse(text);
+  const tilesetsByMap = { ...previousTilesets };
+  for (const uuid of removed ?? []) delete tilesetsByMap[uuid];
+  const externalTilesets = new Set<string>();
+  const jsonCandidates = (entry: AssetEntry, text: string, bitmapWrapper: boolean): RefCandidate[] => {
+    const { path: rel, type } = entry;
+    const tileKind = tileDocumentKind(rel, externalTilesets.has(entry.uuid));
+    const json = tileKind ? parseTileDocument(text, tileKind) : JSON.parse(text);
     if (bitmapWrapper) {
       const wrapper = json as BitmapFontDocument | null;
       const metrics = wrapper?.[bitmapFontMetricsField(wrapper)];
@@ -467,9 +478,11 @@ async function computeDeps(
     }
     const found = new Set<string>();
     const named: NamedCandidate[] = [];
-    if (isTileDocument) {
-      mapTileDocumentRefs(json, rel, ref => {
-        if (ref) found.add(ref);
+    const sources: TiledSourceCandidate[] = [];
+    if (tileKind) {
+      mapTileDocumentRefs(json, tileKind, (ref, kind) => {
+        if (ref && kind === 'tileset source') sources.push({ ref, tiledSource: true });
+        else if (ref) found.add(ref);
         return ref;
       });
     }
@@ -510,8 +523,50 @@ async function computeDeps(
     } else {
       collectCandidates(json, found, type, named);
     }
-    return [...found, ...named];
+    return [...found, ...named, ...sources];
   };
+  const jsonRefs = (entry: AssetEntry, bitmapWrapper = false) => {
+    const cacheType = externalTilesets.has(entry.uuid) ? `${entry.type}:tiled-tileset` : entry.type;
+    return candidatesOf(entry.path, cacheType, text => jsonCandidates(entry, text, bitmapWrapper));
+  };
+  const mapRefs = new Map<string, Promise<RefCandidate[]>>();
+  const changedMaps = refEntries.filter(entry => TILED_MAP.test(entry.path));
+  if (changedMaps.length > 0 && entries.some(canBeTiledExternalTileset)) {
+    // A map's source field declares the role. Reuse its parsed candidates in the
+    // dependency pass so an ordinary JSON table stays an ordinary JSON table.
+    const sets = await mapLimit(changedMaps, SCAN_IO_CONCURRENCY, async entry => {
+      const reading = jsonRefs(entry);
+      mapRefs.set(entry.path, reading);
+      const uuids = new Set<string>();
+      for (const candidate of await reading.catch(() => [])) {
+        if (typeof candidate !== 'object' || !('tiledSource' in candidate)) continue;
+        const id = assetRefId(candidate.ref);
+        const source = id === null
+          ? findDocumentAsset(entry.path, candidate.ref, file => byPath.get(file), 'document')
+          : byKey.get(id);
+        if (source && canBeTiledExternalTileset(source)) uuids.add(source.uuid);
+      }
+      return [...uuids].sort();
+    });
+    for (const [i, uuids] of sets.entries()) {
+      const uuid = changedMaps[i].uuid;
+      if (uuids.length) tilesetsByMap[uuid] = uuids;
+      else delete tilesetsByMap[uuid];
+    }
+  }
+  for (const uuids of Object.values(tilesetsByMap)) for (const uuid of uuids) externalTilesets.add(uuid);
+  const changedTilesets: string[] = [];
+  if (targets && (externalTilesets.size > 0 || Object.keys(previousTilesets).length > 0)) {
+    const oldRoles = new Set(Object.values(previousTilesets).flat());
+    const paths = new Set(refEntries.map(entry => entry.path));
+    for (const uuid of new Set([...oldRoles, ...externalTilesets])) {
+      if (oldRoles.has(uuid) === externalTilesets.has(uuid)) continue;
+      changedTilesets.push(uuid);
+      const entry = byKey.get(uuid);
+      if (entry && !paths.has(entry.path)) refEntries.push(entry);
+    }
+    if (changedTilesets.length) refEntries.sort((a, b) => a.path.localeCompare(b.path));
+  }
   const dependenciesOf = async (entry: AssetEntry): Promise<DepResult> => {
     // A spine `.atlas` is a TEXT manifest (not JSON): its page image names are
     // texture deps — the same edge the SpineAssetLoader walks at runtime. Scan it
@@ -524,7 +579,8 @@ async function computeDeps(
     const bitmapWrapper = isBitmapFont && path.extname(entry.path).toLowerCase() === '.bmfont';
     // These loaders resolve against the document without guessing a project-relative address.
     const documentRelative = bitmapWrapper || skeletalAtlas || entry.type === 'groom';
-    const preferSibling = isBitmapFont || SIBLING_REF_TYPES.has(entry.type) || /\.(?:tmj|tmx|tsj)$/i.test(entry.path);
+    const tileKind = tileDocumentKind(entry.path, externalTilesets.has(entry.uuid));
+    const preferSibling = isBitmapFont || SIBLING_REF_TYPES.has(entry.type) || tileKind === 'tiled-map' || tileKind === 'tiled-tileset';
     const lookup = (ref: string, slot?: RegisteredSlot) => {
       if (documentRelative) {
         const logical = resolveDocumentRef(entry.path, ref).replace(/^\//, '');
@@ -568,7 +624,7 @@ async function computeDeps(
           if (id) refs.add(id);
         }
       } else {
-        const candidates = await candidatesOf(entry.path, entry.type, text => jsonCandidates(entry.path, entry.type, text, bitmapWrapper));
+        const candidates = await (mapRefs.get(entry.path) ?? jsonRefs(entry, bitmapWrapper));
         const resolvePath = (ref: string, slot?: RegisteredSlot): string | null => {
           if (ref.includes('://')) return null;
           return lookup(ref, slot)?.uuid ?? null;
@@ -600,7 +656,7 @@ async function computeDeps(
     if ('warning' in r) warnings.push(r.warning);
     else if (r.refs.length > 0) deps[r.uuid] = r.refs;
   }
-  return { deps, warnings };
+  return { deps, warnings, tilesetsByMap, changedTilesets };
 }
 
 /**
@@ -641,6 +697,10 @@ export async function readCachedAssetIndex(root: string): Promise<AssetIndex | n
         version: typeof raw.version === 'string' ? raw.version : '1.0',
         entries: raw.entries as AssetEntry[],
         deps: (raw.deps as Record<string, string[]>) ?? {},
+        ...(raw.tiledExternalTilesetsByMap && typeof raw.tiledExternalTilesetsByMap === 'object'
+          && !Array.isArray(raw.tiledExternalTilesetsByMap)
+          && Object.values(raw.tiledExternalTilesetsByMap).every(value => Array.isArray(value) && value.every(id => typeof id === 'string'))
+          ? { tiledExternalTilesetsByMap: raw.tiledExternalTilesetsByMap as Record<string, string[]> } : {}),
         ...(Array.isArray(raw.assetExclude) && raw.assetExclude.every((v: unknown) => typeof v === 'string')
           ? { assetExclude: raw.assetExclude as string[] } : {}),
       };
@@ -735,11 +795,12 @@ export async function scanAssetDatabase(
 
   const tDeps = performance.now();
   opts?.onProgress?.({ phase: 'references', done: 0, total: entries.length });
-  const { deps, warnings: depWarnings } = await computeDeps(root, entries, { onProgress: opts?.onProgress });
+  const { deps, warnings: depWarnings, tilesetsByMap } = await computeDeps(root, entries, { onProgress: opts?.onProgress });
   warnings.push(...depWarnings);
 
   t.deps = performance.now() - tDeps;
-  const index: AssetIndex = { version: '1.0', entries, deps, assetExclude: exclude };
+  const index: AssetIndex = { version: '1.0', entries, deps, assetExclude: exclude,
+    ...(Object.keys(tilesetsByMap).length ? { tiledExternalTilesetsByMap: tilesetsByMap } : {}) };
 
   const tWrite = performance.now();
   const outputPath = opts?.write !== false ? await writeIndexIfChanged(root, index) : null;
@@ -954,9 +1015,11 @@ export async function updateAssetIndex(
   // those must be re-read, since a path or bare-uuid ref to a gone asset stops
   // being an edge (an `@uuid:` one does not, and re-reading is how we tell).
   let deps: Record<string, string[]>;
+  let tilesetsByMap: Record<string, string[]>;
   if (resolutionChanged) {
     const r = await computeDeps(root, entries);
     deps = r.deps;
+    tilesetsByMap = r.tilesetsByMap;
     warnings.push(...r.warnings);
   } else {
     deps = { ...prev.deps };
@@ -974,12 +1037,17 @@ export async function updateAssetIndex(
         return entry ? [entry] : [];
       }).sort((a, b) => a.path.localeCompare(b.path));
     for (const e of touched) delete deps[e.uuid]; // clear stale before recompute
-    const r = await computeDeps(root, entries, { targets: touched, byPath });
+    const r = await computeDeps(root, entries, {
+      targets: touched, byPath, previousTilesets: prev.tiledExternalTilesetsByMap, removed: removedUuids,
+    });
+    for (const uuid of r.changedTilesets) delete deps[uuid];
+    tilesetsByMap = r.tilesetsByMap;
     Object.assign(deps, r.deps);
     warnings.push(...r.warnings);
   }
 
-  const index: AssetIndex = { version: '1.0', entries, deps, assetExclude: exclude };
+  const index: AssetIndex = { version: '1.0', entries, deps, assetExclude: exclude,
+    ...(Object.keys(tilesetsByMap).length ? { tiledExternalTilesetsByMap: tilesetsByMap } : {}) };
   const outputPath = opts?.write !== false ? await writeIndexIfChanged(root, index) : null;
   return { ok: true, outputPath, index, warnings, adopted, reminted, fullRescan: false };
 }
