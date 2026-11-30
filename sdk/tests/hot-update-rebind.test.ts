@@ -36,7 +36,7 @@ import { componentsBindingAssetTypes, liveAssetBindings, visitEntityAssetBinding
 import { migrateLiveBindings } from '../src/asset/liveAssetRebind';
 import { EntityAssetScopes } from '../src/asset/entityAssetScopes';
 import type { CppRegistry } from '../src/wasm';
-import { loadWasmModule } from './helpers/loadWasm';
+import { loadWasmModule, HAS_WASM } from './helpers/loadWasm';
 
 /** The pool, modelled: every decode mints a handle, invalidate severs revival. */
 function createPoolFake() {
@@ -257,7 +257,7 @@ describe('the hot-update rebinder reaches every declared texture field', () => {
         expect([...liveAssetBindings(world, 'texture', 7)]).toHaveLength(1);
     });
 
-    it('keeps nested scans independent and reads current WebAssembly component fields', async () => {
+    it.skipIf(!HAS_WASM)('keeps nested scans independent and reads current WebAssembly component fields', async () => {
         const core = await loadWasmModule();
         const registry = new core.Registry();
         const world = new World();
