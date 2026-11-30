@@ -127,6 +127,11 @@ export interface FrameTiming {
      * by its systems.
      */
     busyMs: number;
+    /**
+     * Animation frames the loop passed over before this one because the GPU had not finished the last; their time is in
+     * `frameMs` and in no system's.
+     */
+    gpuSkips: number;
 }
 
 /** A system still running, and what decides who may start beside it. */
@@ -190,10 +195,11 @@ function describeSchedule(value: unknown): string {
 /** How early a capped frame may land and still count as on time: vsync jitter. */
 const CAP_JITTER_MS = 1;
 /**
- * The longest a frame waits for the GPU to finish the one before (see the loop): past it the frame runs anyway, so a device
- * whose answer never comes (a lost fence, a driver that does not say) slows a game to four frames a second, never stops it.
+ * How many animation frames in a row the loop passes over while the GPU is still on the frame before (see the loop). A host
+ * can report a finished frame late, and a wait bounded only by time held a WeChat game near 20 fps; one skip keeps it at
+ * half the display's rate at worst, a fence that never answers included.
  */
-const GPU_WAIT_MAX_MS = 250;
+const GPU_WAIT_MAX_SKIPS = 1;
 export class App {
     private readonly world_: World;
     private readonly resources_: ResourceStorage;
@@ -239,7 +245,7 @@ export class App {
     private targetFrameInterval_ = 0;
     private nextCapFrameAt_ = 0;
     /** When the loop began waiting for the GPU to finish the last frame; null while it is not waiting. */
-    private gpuWaitSince_: number | null = null;
+    private gpuSkips_ = 0;
 
     private module_: ESEngineModule | null = null;
     private ownedCppRegistry_: CppRegistry | null = null;
@@ -1512,14 +1518,11 @@ export class App {
         // picture shows input that much later. So the game stays a frame ahead of the GPU at most; the frame that runs covers the wait.
         const paced = this.frameSource_ !== null;
         // Not under a frame source (a headset): it paces its own frames, and one passed on is a frame it shows nothing new in.
-        if (!paced && Renderer.framePending()) {
-            this.gpuWaitSince_ ??= currentTime;
-            if (currentTime - this.gpuWaitSince_ < GPU_WAIT_MAX_MS) {
-                this.queueLoopFrame_();
-                return;
-            }
+        if (!paced && this.gpuSkips_ < GPU_WAIT_MAX_SKIPS && Renderer.framePending()) {
+            this.gpuSkips_++;
+            this.queueLoopFrame_();
+            return;
         }
-        this.gpuWaitSince_ = null;
         const deltaMs = currentTime - this.lastTime_;
 
         // A cadence, not a minimum gap: a cap of two vsyncs measured frame to frame
@@ -1786,7 +1789,9 @@ export class App {
         this.frameTiming_ = {
             seq: (this.frameTiming_?.seq ?? 0) + 1, frameMs,
             busyMs: frameClock ? frameClock.now() - frameStart : -1,
+            gpuSkips: this.gpuSkips_,
         };
+        this.gpuSkips_ = 0;
         for (const observe of this.frameObservers_) {
             try { observe(frameMs); } catch (e) {
                 log.error('app', 'Frame observer error', e);

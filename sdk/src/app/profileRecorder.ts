@@ -140,6 +140,7 @@ export class ProfileRecorder {
             scopes: costs.scopes,
             nativeScopes: nativeScopesOf(m?.engine_getCpuScopes?.()),
             gpuMs: m?.renderer_getGpuTimeMs?.() ?? -1,
+            gpuSkips: this.app_.getFrameTiming()?.gpuSkips,
             counters: parseScopes(m?.engine_getCounters?.()),
             drawCalls: render.drawCalls,
             triangles: render.triangles,

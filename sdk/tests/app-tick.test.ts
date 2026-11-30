@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { Schedule, defineSystem } from '../src/ecs/system';
 import { Time } from '../src/ecs/resource';
 import { defineResource, Res } from '../src/ecs/resource';
+import { Renderer } from '../src/render/renderer';
 import { setPlatform } from '../src/platform/base';
 import type { PlatformAdapter } from '../src/platform/types';
 
@@ -288,6 +289,46 @@ describe('App.stepFrames()', () => {
             expect(app.getFrameTiming()?.frameMs).toBeCloseTo(VSYNC, 6);
         } finally {
             app.quit();
+            globalThis.requestAnimationFrame = realRaf;
+        }
+    });
+
+    // A host that reports a finished frame late (a WeChat container) must not hold the loop for as long as it takes.
+    it('passes over one animation frame at most while the GPU is on the last one, and says that it did', async () => {
+        const realRaf = globalThis.requestAnimationFrame;
+        let pending: ((ts: number) => void) | null = null;
+        globalThis.requestAnimationFrame = ((fn: FrameRequestCallback) => {
+            pending = fn as unknown as (ts: number) => void;
+            return 1;
+        }) as unknown as typeof globalThis.requestAnimationFrame;
+        setPlatform({ now: () => 1000 } as unknown as PlatformAdapter);
+        const busy = vi.spyOn(Renderer, 'framePending').mockReturnValue(false);
+
+        const app = App.new();
+        let frames = 0;
+        app.addSystemToSchedule(Schedule.Update, defineSystem([], () => { frames++; }, { name: 'Count' }));
+        const settle = async (): Promise<void> => {
+            for (let i = 0; i < 30; i++) await Promise.resolve();
+        };
+
+        try {
+            await app.run();
+            await settle();
+            frames = 0;
+            busy.mockReturnValue(true);   // a fence that never answers
+            const VSYNC = 1000 / 60;
+            for (let i = 1; i <= 8; i++) {
+                const fire = pending!;
+                pending = null;
+                await fire(1000 + i * VSYNC);
+                await settle();
+            }
+
+            expect(frames).toBe(4);
+            expect(app.getFrameTiming()).toMatchObject({ gpuSkips: 1, frameMs: expect.closeTo(VSYNC * 2, 6) });
+        } finally {
+            app.quit();
+            busy.mockRestore();
             globalThis.requestAnimationFrame = realRaf;
         }
     });

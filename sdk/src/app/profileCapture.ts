@@ -42,6 +42,8 @@ export interface CapturedFrame {
     nativeScopes?: ScopeCost[];
     /** -1 when no GPU timer answered. */
     gpuMs?: number;
+    /** Animation frames the loop passed over waiting for the GPU before this one (`FrameTiming.gpuSkips`). */
+    gpuSkips?: number;
     counters?: Record<string, number>;
     drawCalls?: number;
     triangles?: number;

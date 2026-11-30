@@ -2806,6 +2806,7 @@ dtMs: number
 editor: { ms: number; phases: Record<string, number>; parts?: Record<string, number>; } | undefined
 entities: number | undefined
 gpuMs: number | undefined
+gpuSkips: number | undefined
 id: number
 memory: { wasmBytes?: number; jsHeapBytes?: number; vramBytes?: number; audioBytes?: number; audioStreamedCount?: number; audioStreamedSavedBytes?: number; } | undefined
 nativeScopes: ScopeCost[] | undefined
@@ -5467,6 +5468,7 @@ wasmBytes: number
 ```
 busyMs: number
 frameMs: number
+gpuSkips: number
 seq: number
 ```
 
