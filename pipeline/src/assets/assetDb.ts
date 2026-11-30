@@ -112,6 +112,7 @@ async function readIndexEntry(root: string, metaRel: string): Promise<{ entry: A
  */
 export interface AssetIndex {
   version: '1.0';
+  /** Entries are ordered by project path. Incremental updates preserve that order. */
   entries: AssetEntry[];
   deps: Record<string, string[]>;
   /** The content filter used to build this index. Older caches omitted it. */
@@ -422,8 +423,11 @@ async function adoptOrphans(root: string, exclude: readonly string[]): Promise<s
 async function computeDeps(
   root: string,
   entries: readonly AssetEntry[],
-  targets?: readonly AssetEntry[],
-  onProgress?: (progress: ScanProgress) => void,
+  { targets, onProgress, byPath: indexedPaths }: {
+    targets?: readonly AssetEntry[];
+    onProgress?: (progress: ScanProgress) => void;
+    byPath?: ReadonlyMap<string, AssetEntry>;
+  } = {},
 ): Promise<{ deps: Record<string, string[]>; warnings: string[] }> {
   const refEntries = (targets ?? entries).filter(
     // A texture that is a recipe names what it is drawn from: the pictures it lays in, its font files, the picture it is a map of.
@@ -433,7 +437,7 @@ async function computeDeps(
   // A content-only edit to an ordinary texture or audio file cannot introduce
   // outbound references. A full scan still prunes cache entries for removed files.
   if (targets && refEntries.length === 0) return { deps: {}, warnings: [] };
-  const byPath = new Map(entries.map((e) => [e.path, e]));
+  const byPath = indexedPaths ?? new Map(entries.map(e => [e.path, e]));
   const byKey = new Map(entries.map(e => [e.uuid, e]));
   type DepResult = { uuid: string; refs: string[] } | { warning: string };
   // Reading one changed document is cheaper than loading and rewriting the whole
@@ -731,7 +735,7 @@ export async function scanAssetDatabase(
 
   const tDeps = performance.now();
   opts?.onProgress?.({ phase: 'references', done: 0, total: entries.length });
-  const { deps, warnings: depWarnings } = await computeDeps(root, entries, undefined, opts?.onProgress);
+  const { deps, warnings: depWarnings } = await computeDeps(root, entries, { onProgress: opts?.onProgress });
   warnings.push(...depWarnings);
 
   t.deps = performance.now() - tDeps;
@@ -822,12 +826,14 @@ export async function updateAssetIndex(
     return { ok: true, outputPath: null, index: prev, warnings: [], adopted: [], reminted: [], fullRescan: false };
   }
 
-  const byPath = new Map(prev.entries.map((e) => [e.path, e] as const));
+  const byPath = new Map<string, AssetEntry>();
+  for (const entry of prev.entries) byPath.set(entry.path, entry);
   const warnings: string[] = [];
   // An ADD or a uuid/type change makes path + bare-uuid resolution global again —
   // a ref that used to dangle can now land. A REMOVAL cannot do that, so the two
   // are tracked apart; see the deps branch below for what each costs.
   let resolutionChanged = false;
+  let hasNewPath = false;
   const addedUuids = new Set<string>();
   const removedUuids = new Set<string>();
   const drop = (entry: AssetEntry | undefined, content: string): void => {
@@ -910,6 +916,7 @@ export async function updateAssetIndex(
       continue;
     }
     const { entry } = state;
+    if (!before) hasNewPath = true;
     if (before?.uuid !== entry.uuid) addedUuids.add(entry.uuid);
     if (!before || before.uuid !== entry.uuid || before.type !== entry.type || before.source !== entry.source) resolutionChanged = true;
     byPath.set(content, entry);
@@ -925,7 +932,9 @@ export async function updateAssetIndex(
     }
   }
 
-  const entries = [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
+  const entries = [...byPath.values()];
+  // Map replacement and deletion preserve the existing path order.
+  if (hasNewPath) entries.sort((a, b) => a.path.localeCompare(b.path));
   // Here too, and here MOST: a folder of assets dropped in with their sidecars
   // arrives through the watcher, which is exactly where duplicate uuids come from.
   // Before deps, which are keyed by uuid.
@@ -958,9 +967,14 @@ export async function updateAssetIndex(
         if (refs.some((r) => removedUuids.has(r))) reresolve.add(uuid);
       }
     }
-    const touched = entries.filter((e) => contentPaths.has(e.path) || reresolve.has(e.uuid));
+    const touched = removedUuids.size > 0
+      ? entries.filter(e => contentPaths.has(e.path) || reresolve.has(e.uuid))
+      : [...contentPaths].flatMap(content => {
+        const entry = byPath.get(content);
+        return entry ? [entry] : [];
+      }).sort((a, b) => a.path.localeCompare(b.path));
     for (const e of touched) delete deps[e.uuid]; // clear stale before recompute
-    const r = await computeDeps(root, entries, touched);
+    const r = await computeDeps(root, entries, { targets: touched, byPath });
     Object.assign(deps, r.deps);
     warnings.push(...r.warnings);
   }
