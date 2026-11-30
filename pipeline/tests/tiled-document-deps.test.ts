@@ -10,7 +10,7 @@ import { cookAssets } from '../src/assets/cookAssets';
 let root: string;
 const map = 'assets/world/maps/cave.tmj', tileset = 'assets/world/sets/cave.tsj';
 const legacySet = 'old-props.tsj', legacyImage = 'old-sign.png';
-const local = 'assets/world/sets/stone.png', shared = 'assets/world/props/sign.png';
+const local = 'assets/world/sets/stone.png', shared = 'assets/world/props/sign';
 const material = 'assets/world/sets/stone.esmaterial', scene = 'assets/main.esscene';
 const tileImage = '11111111-1111-4111-8111-111111111111';
 const grid = '22222222-2222-4222-8222-222222222222';
@@ -29,12 +29,12 @@ beforeAll(async () => {
     tilesets: [{ firstgid: 1, source: '../sets/cave.tsj' }, { firstgid: 2, source: legacySet }], layers: [] }), grid, 'tilemap');
   // Untyped on disk, as with an artist's first import from Tiled.
   await file(tileset, '\uFEFF' + JSON.stringify({ type: 'tileset', name: 'Cave', image: 'stone.png',
-    tiles: [{ id: 1, image: '../props/sign.png' }] }));
+    tiles: [{ id: 1, image: '../props/sign' }] }));
   await file(legacySet, JSON.stringify({ type: 'tileset', name: 'Old props',
     tiles: [{ id: 0, image: legacyImage }] }));
   await file(legacyImage, 'old sign');
   await file(local, 'stone', tileImage, 'texture');
-  await file(shared, 'sign');
+  await file(shared, 'sign', '44444444-4444-4444-8444-444444444444', 'texture');
   await file('stone.png', 'unrelated root texture');
   await file(material, JSON.stringify({ version: '1.0', type: 'material', shader: 'builtin:standard',
     properties: { albedo: './stone.png' } }), mat, 'material');

@@ -40,6 +40,7 @@ import { isPrefabEntry } from '../../../sdk/src/scene/sceneEntry';
 import { visitDocumentComponents } from './documentComponents';
 import { visitAnimatorClips } from './animatorRefs';
 import { mapMaterialRefs } from './materialRefs';
+import { mapTileDocumentRefs, parseTileDocument, TILE_DOCUMENT } from './tileDocuments';
 import { assetRefId, localAssetPathWithoutSuffix, UUID_REF_PREFIX, UUID_V4_REGEX as UUID_V4 } from '../../../sdk/src/asset/AssetRegistry';
 import { resolveMeshGI } from '../../../sdk/src/gi/meshGIAssets';
 // The spine-atlas page parser (a dependency-free leaf) — shared with the runtime loaders
@@ -362,7 +363,7 @@ function collectCandidates(value: unknown, into: Set<string>, documentType: stri
 }
 
 /** Reuse candidates while the file stamp matches, including edits that preserve mtime. */
-const CANDIDATE_CACHE_VERSION = 14;
+const CANDIDATE_CACHE_VERSION = 15;
 interface CandidateCache { version: number; files: Record<string, { size: number; mtimeMs: number; ctimeMs: number; type: string; c: RefCandidate[] }> }
 const CANDIDATE_CACHE_FILE = path.join('.esengine', 'cache', 'ref-candidates.json');
 
@@ -439,7 +440,8 @@ async function computeDeps(
     return c;
   };
   const jsonCandidates = (rel: string, type: string, text: string, bitmapWrapper: boolean): RefCandidate[] => {
-    const json = JSON.parse(text);
+    const isTileDocument = TILE_DOCUMENT.test(rel);
+    const json = isTileDocument ? parseTileDocument(text, rel) : JSON.parse(text);
     if (bitmapWrapper) {
       const wrapper = json as BitmapFontDocument | null;
       const metrics = wrapper?.[bitmapFontMetricsField(wrapper)];
@@ -447,6 +449,12 @@ async function computeDeps(
     }
     const found = new Set<string>();
     const named: NamedCandidate[] = [];
+    if (isTileDocument) {
+      mapTileDocumentRefs(json, rel, ref => {
+        if (ref) found.add(ref);
+        return ref;
+      });
+    }
     if (type === 'prefab') {
       if (typeof json?.basePrefab === 'string' && json.basePrefab) found.add(json.basePrefab);
       if (Array.isArray(json?.entities)) {

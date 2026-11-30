@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { AssetEntry, AssetIndex } from './assetDb';
-
-export const TILE_DOCUMENT = /\.(?:tmj|tmx|tsj|estileset)$/i;
+import { TILE_DOCUMENT } from './tileDocuments';
 
 /** Fixed grids and per-tile images use the source pixels before any texture cooking. */
 export function wholeTileImageIds(

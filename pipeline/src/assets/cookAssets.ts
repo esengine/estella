@@ -57,8 +57,7 @@ import { collectSubsystems, isSubsystemDocument, recordSubsystemUsage, type Subs
 import { addressableKeys } from './addressableRecord';
 import { visitAnimatorClips } from './animatorRefs';
 import { mapMaterialRefs } from './materialRefs';
-import { mapTilesetImages } from '../../../sdk/src/tilemap/tiledRefs';
-import { parseTiledMapDocument, parseTiledTilesetDocument, validateTiledTileData } from '../../../sdk/src/tilemap/tiledData';
+import { validateTiledTileData } from '../../../sdk/src/tilemap/tiledData';
 // Single source for the folder→delivery-group model, shared with the editor Play
 // realm (sdk/src/asset/assetGroups.ts) so cook and editor never disagree.
 import { resolveAssetGroup, resolveAtlas, type AssetGroupsConfig } from '../../../sdk/src/asset/assetGroups';
@@ -69,7 +68,8 @@ import {
 import { cookCached } from './cookCache';
 import { cookTexture, loadTextureEncoder, needsLosslessTextureCook, pngDimensions, fillClearTexels, fillsClearTexels, COMPRESSED_TARGETS, type BasisEncoderModule } from './textureCook';
 import { meshTextureRoles } from './textureUsage';
-import { TILE_DOCUMENT, wholeTileImageIds } from './tileImageUsage';
+import { wholeTileImageIds } from './tileImageUsage';
+import { mapTileDocumentRefs, parseTileDocument, TILED_MAP, TILE_DOCUMENT } from './tileDocuments';
 import { makeStreamTail, type StreamTail } from './streamTail';
 import { matchScriptAssetRefs, scanScriptAssetRefs, unregisteredScriptRefs } from './scriptAssetRefs';
 import { metaTypeFor } from './assetMeta';
@@ -401,35 +401,6 @@ function rewriteEnvironmentRefs(
     if (typeof json[field] === 'string') json[field] = logicalRef(json[field], envPath, byPath);
   }
   return new TextEncoder().encode(JSON.stringify(json, null, 2) + '\n');
-}
-
-/**
- * A map owns its inline tilesets and references to external sources. A .tsj owns its
- * grid or collection images. Use the same fields for staging and package validation.
- */
-function mapTileDocumentRefs(
-  json: Record<string, unknown>,
-  docPath: string,
-  map: (ref: string, kind: 'tile image' | 'tileset source', first: 'document' | 'project') => string,
-): Record<string, unknown> {
-  const image = (ref: string) => map(ref, 'tile image', 'document');
-  if (docPath.toLowerCase().endsWith('.estileset')) {
-    if (typeof json.texture === 'string' && json.texture) return { ...json, texture: map(json.texture, 'tile image', 'project') };
-  } else if (docPath.toLowerCase().endsWith('.tsj')) {
-    return mapTilesetImages(json, image);
-  } else if (Array.isArray(json.tilesets)) {
-    return { ...json, tilesets: json.tilesets.map(ts => typeof ts?.source === 'string'
-      ? { ...ts, source: map(ts.source, 'tileset source', 'document') } : mapTilesetImages(ts, image)) };
-  }
-  return json;
-}
-
-const TILED_MAP = /\.(?:tmj|tmx)$/i;
-
-function parseTileDocument(text: string, docPath: string): Record<string, unknown> {
-  if (TILED_MAP.test(docPath)) return parseTiledMapDocument(text);
-  if (/\.tsj$/i.test(docPath)) return parseTiledTilesetDocument(text);
-  return JSON.parse(text) as Record<string, unknown>;
 }
 
 function rewriteTilemapRefs(bytes: Uint8Array, docPath: string, byPath: Map<string, AssetEntry>): Uint8Array {
