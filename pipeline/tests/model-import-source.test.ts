@@ -31,7 +31,7 @@ function triangleGltf(): string {
     });
 }
 
-const metaOf = (abs: string) => JSON.parse(readFileSync(`${abs}.meta`, 'utf8')) as { uuid: string; source?: string };
+const metaOf = (abs: string) => JSON.parse(readFileSync(`${abs}.meta`, 'utf8').trimStart()) as { uuid: string; source?: string };
 
 describe('a model import records where its products came from', () => {
     const roots: string[] = [];
@@ -84,6 +84,39 @@ describe('a model import records where its products came from', () => {
         expect(readFileSync(path.join(dir, 'wall.png'), 'utf8')).toBe(previous);
         writeFileSync(incoming, previous);
         expect((await importModelFile(options)).products).toContain('assets/wall.png');
+    });
+
+    it('uses the indexed model settings and preserves product ownership with BOM-prefixed sidecars', async () => {
+        const root = mkdtempSync(path.join(tmpdir(), 'model-source-bom-'));
+        roots.push(root);
+        const dir = path.join(root, 'assets');
+        mkdirSync(dir);
+        const absSource = path.join(dir, 'tri.gltf');
+        const model = '22222222-2222-4222-8222-222222222222';
+        writeFileSync(absSource, triangleGltf());
+        writeFileSync(path.join(dir, 'wall.png'), 'image');
+        writeFileSync(absSource + '.meta', '\uFEFF' + JSON.stringify({ uuid: model, type: 'model', importer: { scale: 12 } }));
+        const before = await scanAssetDatabase(root, { write: false });
+        expect(before.index.entries.find(entry => entry.uuid === model)?.importer?.scale).toBe(12);
+
+        const options = { root, absSource, destDir: 'assets' };
+        const imported = await importModelFile(options);
+        const prefab = JSON.parse(readFileSync(path.join(root, imported.prefab!), 'utf8'));
+        expect(prefab.entities[0].components.find((component: { type: string }) => component.type === 'Transform').data.scale)
+            .toEqual({ x: 12, y: 12, z: 12 });
+        const ids = imported.products.map(rel => {
+            const abs = path.join(root, rel);
+            const meta = metaOf(abs);
+            expect(meta.source).toBe(model);
+            writeFileSync(abs + '.meta', '\uFEFF' + readFileSync(abs + '.meta', 'utf8'));
+            return meta.uuid;
+        });
+
+        const reimported = await importModelFile(options);
+        expect(reimported.products).toEqual(imported.products);
+        expect(reimported.products.map(rel => metaOf(path.join(root, rel)).uuid)).toEqual(ids);
+        const after = await scanAssetDatabase(root, { write: false });
+        expect(after.index.entries.filter(entry => entry.source === model).map(entry => entry.uuid).sort()).toEqual([...ids].sort());
     });
 
     it('uses the same beside-model geometry for preflight, import and reimport', async () => {

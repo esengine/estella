@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { randomUUID } from 'node:crypto';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { readTextInRoot } from '../project/readProject';
 import { META_EXT } from './contentPolicy';
 
 export async function readImportJson(file: string): Promise<Record<string, unknown> | null> {
-    try { return JSON.parse(await readFile(file, 'utf8')); }
+    try { return JSON.parse(await readTextInRoot(file)); }
     catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw error;

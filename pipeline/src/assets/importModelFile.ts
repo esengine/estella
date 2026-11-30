@@ -10,7 +10,7 @@
  */
 import { rebindStrayVertices } from './strayJoints';
 import { extractRootMotion } from './rootMotionExtract';
-import { maxBonesFor, type SkinningConfig } from '../project/skinning';
+import { maxBonesFor } from '../project/skinning';
 import { copyFile, mkdir, open, readFile } from 'node:fs/promises';
 import { constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -19,6 +19,7 @@ import { isInsideRoot, resolveInside } from '../fs/pathSandbox';
 import { adoptOrphan, importSourceOf } from './assetMeta';
 import { META_EXT } from './contentPolicy';
 import { contentHashOf } from '../../../sdk/src/asset/contentHash';
+import { stripUtf8Bom } from '../../../sdk/src/util/utf8';
 import { sourceProductWriter, type SourceFileLocation } from './sourceProducts';
 import {
     encodeImportedMesh, assembleModelPrefab, materialProducts, applyLightmapUV, importedImageSettings,
@@ -28,7 +29,7 @@ import {
 } from './modelImport';
 import { modelStem, readModelSource } from './readModelSource';
 import { modelGIProducts } from './modelGIProducts';
-import { parseManifest } from '../project/format';
+import { readManifest } from '../project/readProject';
 
 export interface ModelImportSettings {
     scale: number;
@@ -87,7 +88,7 @@ const DEFAULTS: ModelImportSettings = {
 /** What a model's `.meta` asks of the import; the schema's defaults where it is silent or unreadable. One read, because two would be two chances to disagree. */
 export function modelSettings(absSource: string): ModelImportSettings {
     try {
-        const meta = JSON.parse(readFileSync(`${absSource}.meta`, 'utf8')) as
+        const meta = JSON.parse(stripUtf8Bom(readFileSync(`${absSource}.meta`, 'utf8'))) as
             { importer?: { scale?: unknown; lightmapUV?: unknown; specularMap?: unknown;
                 lodLevels?: unknown; lodMinTriangles?: unknown; maxTriangles?: unknown; clusterLod?: unknown; characterMaterials?: unknown; springBones?: unknown; rootMotion?: unknown; dynamicGI?: unknown;
                 boneInfluenceLimit?: unknown; highPrecisionSkinWeights?: unknown } };
@@ -228,30 +229,6 @@ async function placeModelTextures(
     }
 }
 
-/** The project's skinning settings (`features.rendering.skinning`), or none when it states none or is no project. */
-function projectSkinning(root: string): SkinningConfig | undefined {
-  try {
-    const file = path.join(root, 'project.esproject');
-    if (!existsSync(file)) return undefined;
-    const text = readFileSync(file, 'utf8');
-    return parseManifest(JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)).features?.rendering?.skinning;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The project's units per metre (`features.physics.world3d.unitsPerMeter`), or the engine's 100 when it states none or is no project. */
-function projectUnitsPerMeter(root: string): number {
-  try {
-    const file = path.join(root, 'project.esproject');
-    if (!existsSync(file)) return 100;
-    const text = readFileSync(file, 'utf8');
-    return parseManifest(JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)).features?.physics?.world3d?.unitsPerMeter ?? 100;
-  } catch {
-    return 100;
-  }
-}
-
 /** Write the model's meshes, images, materials, animation clips and assembled prefab into the destination. */
 export async function importModelFile(opts: ImportModelOptions): Promise<ImportedModel> {
     const { root, projectRoot = root, destDir, absSource } = opts;
@@ -292,7 +269,9 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
     if (characters) orderHairTriangles(meshes);
     // Last of the geometry: a chunk is a run of the triangles in the order they are written. Every platform's bone budget;
     // an export for a platform with a smaller one splits again (cookAssets).
-    const skinning = projectSkinning(projectRoot);
+    // Standalone imports also work without a project manifest.
+    const features = (await readManifest(projectRoot).catch(() => undefined))?.features;
+    const skinning = features?.rendering?.skinning;
     warnings.push(...buildSkins(meshes, {
         maxBonesPerChunk: maxBonesFor(skinning),
         influenceLimit: boneInfluenceLimit || skinning?.boneInfluenceLimit || 0,
@@ -310,7 +289,7 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
     const imageSettings = new Map<string, Record<string, unknown>>(
         [...importedImageSettings(meshes)].map(([file, { settings }]) => [file, { ...settings }]));
 
-    const unitsPerMeter = projectUnitsPerMeter(projectRoot);
+    const unitsPerMeter = features?.physics?.world3d?.unitsPerMeter ?? 100;
     const gi = await modelGIProducts(opts, writer, unitsPerMeter / Math.max(scale, 1e-6), dynamicGI, opts.onProduct);
     const write = async (name: string, bytes: Uint8Array | string, detail?: string, settle?: (abs: string) => Promise<unknown>): Promise<string> => {
         const rel = await writer.write(name, bytes, settle ?? (abs => adoptOrphan(abs, imageSettings.get(name))));

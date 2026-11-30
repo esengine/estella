@@ -10,10 +10,11 @@
  *        shared verbatim with the CLI `tools/asset-meta.js`, so the two mint
  *        doors can never disagree on a file's `.meta` type.
  */
-import { readFile, writeFile, open } from 'node:fs/promises';
+import { writeFile, open } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { META_EXT } from './contentPolicy';
+import { readImportJson } from './importMeta';
 import { importerDefaults } from '../project/importSettings';
 import {
   EXT_TO_TYPE, META_VERSION, metaTypeForExt, metaTypeForContent, needsContentType, CONTENT_SNIFF_BYTES, dataImporterForHead,
@@ -131,8 +132,8 @@ export async function adoptOrphan(absFile: string,
 /** The uuid `<absFile>.meta` holds, or null where it has none (or none that reads). */
 export async function metaUuidOf(absFile: string): Promise<string | null> {
   try {
-    const meta = JSON.parse(await readFile(absFile + META_EXT, 'utf8')) as { uuid?: unknown };
-    return typeof meta.uuid === 'string' ? meta.uuid.toLowerCase() : null;
+    const meta = await readImportJson(absFile + META_EXT);
+    return typeof meta?.uuid === 'string' ? meta.uuid.toLowerCase() : null;
   } catch {
     return null;
   }
@@ -141,8 +142,8 @@ export async function metaUuidOf(absFile: string): Promise<string | null> {
 /** The source that owns a generated asset, if its sidecar records one. */
 export async function importSourceOf(absFile: string): Promise<string | null> {
   try {
-    const meta = JSON.parse(await readFile(absFile + META_EXT, 'utf8')) as { source?: unknown };
-    return typeof meta.source === 'string' ? meta.source.toLowerCase() : null;
+    const meta = await readImportJson(absFile + META_EXT);
+    return typeof meta?.source === 'string' ? meta.source.toLowerCase() : null;
   } catch {
     return null;
   }
@@ -155,13 +156,13 @@ export async function importSourceOf(absFile: string): Promise<string | null> {
  * changes, so a re-import of an unchanged model touches no `.meta`.
  */
 export async function recordImportSource(absProduct: string, sourceUuid: string): Promise<void> {
-  let meta: Record<string, unknown>;
+  let meta: Record<string, unknown> | null;
   try {
-    meta = JSON.parse(await readFile(absProduct + META_EXT, 'utf8')) as Record<string, unknown>;
+    meta = await readImportJson(absProduct + META_EXT);
   } catch {
     return; // no sidecar to say it in (a file of a type the project does not index)
   }
-  if (meta.source === sourceUuid) return;
+  if (!meta || meta.source === sourceUuid) return;
   meta.source = sourceUuid;
   await writeFile(absProduct + META_EXT, JSON.stringify(meta, null, 2) + '\n', 'utf8');
 }
@@ -169,10 +170,8 @@ export async function recordImportSource(absProduct: string, sourceUuid: string)
 /** A product no longer made by its source remains an ordinary asset at the same path and UUID. */
 export async function releaseImportSource(absProduct: string, sourceUuid: string, beforeWrite?: () => void | Promise<void>): Promise<boolean> {
   const sidecar = absProduct + META_EXT;
-  let meta: Record<string, unknown>;
-  try { meta = JSON.parse(await readFile(sidecar, 'utf8')); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
-  if (typeof meta.source !== 'string' || meta.source.toLowerCase() !== sourceUuid) return false;
+  const meta = await readImportJson(sidecar);
+  if (typeof meta?.source !== 'string' || meta.source.toLowerCase() !== sourceUuid) return false;
   await beforeWrite?.();
   delete meta.source;
   await writeFile(sidecar, JSON.stringify(meta, null, 2) + '\n', 'utf8');
