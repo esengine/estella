@@ -272,7 +272,7 @@ function withoutMode(quality: QualityConfig): QualityConfig {
 /** Whether a build has anything to be told about quality: a level, or one of the delivery choices that hold whatever the level. */
 export function qualityShips(quality: QualityConfig): boolean {
   return quality.mode !== 'off' || quality.asyncShaderCompile === true
-    || quality.prewarmShaders === true || quality.renderOnDemand === true;
+    || quality.prewarmShaders === true || quality.renderOnDemand === true || quality.waitForGpu === true;
 }
 
 /** Whether the world config is exactly what a runtime would default to anyway. */

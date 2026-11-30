@@ -294,7 +294,7 @@ describe('App.stepFrames()', () => {
     });
 
     // A host that reports a finished frame late (a WeChat container) must not hold the loop for as long as it takes.
-    it('passes over one animation frame at most while the GPU is on the last one, and says that it did', async () => {
+    it.each([[false, 8, 0], [true, 4, 1]])('waits for the GPU only when asked (%s), passing over one animation frame at most', async (wait, ran, skipped) => {
         const realRaf = globalThis.requestAnimationFrame;
         let pending: ((ts: number) => void) | null = null;
         globalThis.requestAnimationFrame = ((fn: FrameRequestCallback) => {
@@ -305,6 +305,7 @@ describe('App.stepFrames()', () => {
         const busy = vi.spyOn(Renderer, 'framePending').mockReturnValue(false);
 
         const app = App.new();
+        app.setWaitForGpu(wait);
         let frames = 0;
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => { frames++; }, { name: 'Count' }));
         const settle = async (): Promise<void> => {
@@ -324,8 +325,8 @@ describe('App.stepFrames()', () => {
                 await settle();
             }
 
-            expect(frames).toBe(4);
-            expect(app.getFrameTiming()).toMatchObject({ gpuSkips: 1, frameMs: expect.closeTo(VSYNC * 2, 6) });
+            expect(frames).toBe(ran);
+            expect(app.getFrameTiming()).toMatchObject({ gpuSkips: skipped, frameMs: expect.closeTo(VSYNC * (1 + skipped), 6) });
         } finally {
             app.quit();
             busy.mockRestore();

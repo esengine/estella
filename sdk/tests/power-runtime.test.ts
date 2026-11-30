@@ -23,7 +23,7 @@ function fakeApp(cap: number) {
     const app = {
         wasmModule: null, cap,
         insertResource: (resource: unknown, value: QualityController) => { if (resource === Quality) controller = value; },
-        pipeline: { setQuality: () => {} }, addPlugin: vi.fn(), onFrameEnd: () => () => {},
+        pipeline: { setQuality: () => {} }, addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {},
         getTargetFrameRate() { return app.cap; },
         setTargetFrameRate(fps: number) { app.cap = fps; },
     };

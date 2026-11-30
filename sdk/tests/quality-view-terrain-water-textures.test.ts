@@ -46,7 +46,7 @@ function fakeApp(): { app: App; apply: () => void; controller: () => import('../
         wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
         hasResource: (r: unknown) => r === Quality && controller !== undefined, getResource: () => controller,
         pipeline: { setQuality: (_: unknown, callback: () => void) => { apply = callback; } },
-        addPlugin: vi.fn(), onFrameEnd: () => () => {},
+        addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {},
     } as unknown as App;
     return { app, apply: () => apply!(), controller: () => controller! };
 }

@@ -25,7 +25,7 @@ describe('quality runtime device selection', () => {
         const clock = vi.spyOn(platform, 'platformNow').mockImplementation(() => now);
         let controller: import('../src/render/quality').QualityController;
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
-            pipeline: { setQuality: vi.fn() }, addPlugin: vi.fn(), isPaused: () => false,
+            pipeline: { setQuality: vi.fn() }, addPlugin: vi.fn(), setWaitForGpu: vi.fn(), isPaused: () => false,
             getFrameTiming: () => ({ seq: 1, frameMs: 24, busyMs: 22 }),
             onFrameEnd: (fn: () => void) => { frames.push(fn); return () => {}; },
         } as unknown as App;
@@ -48,7 +48,7 @@ describe('quality runtime device selection', () => {
         let controller: import('../src/render/quality').QualityController;
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
             pipeline: { setQuality: (_: unknown, callback: () => void) => { apply = callback; } },
-            addPlugin: vi.fn(), onFrameEnd: () => () => {},
+            addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {},
         } as unknown as App;
         installQuality(app, { mode: 'high', profiles: { high: { shadowDistance: 60, planarReflectionScale: 0.75, planarReflectionMaxSize: 1536 } } }, 4);
         expect(reflectionBudget).toHaveBeenLastCalledWith(0.75, 1536, 0, true);
@@ -62,7 +62,7 @@ describe('quality runtime device selection', () => {
         let controller: import('../src/render/quality').QualityController;
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
             pipeline: { setQuality: (_: unknown, callback: () => void) => { apply = callback; } },
-            addPlugin: vi.fn(), onFrameEnd: () => () => {},
+            addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {},
         } as unknown as App;
         installQuality(app, { mode: 'low', profiles: { low: { refractionSamples: 3 } } }, 4);
         expect(depthGrid).toHaveBeenLastCalledWith(320);
@@ -79,7 +79,7 @@ describe('quality runtime device selection', () => {
         let controller: import('../src/render/quality').QualityController;
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
             pipeline: { setQuality: (_: unknown, callback: () => void) => { apply = callback; } },
-            addPlugin: vi.fn(), onFrameEnd: () => () => {},
+            addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {},
         } as unknown as App;
         installQuality(app, { mode: 'low', profiles: { low: { shadowSoftSamples: 6 } } }, 4);
         expect(softSamples).toHaveBeenLastCalledWith(6);
@@ -91,7 +91,7 @@ describe('quality runtime device selection', () => {
         let controller: import('../src/render/quality').QualityController;
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
             pipeline: { setQuality: (_: unknown, callback: () => void) => { apply = callback; } },
-            addPlugin: vi.fn(), onFrameEnd: () => () => {},
+            addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {},
         } as unknown as App;
         const sent = (): Record<string, number> => Object.fromEntries(qualityValue.mock.calls.map((c) => [c[0], c[1]]));
         qualityValue.mockClear();
@@ -108,7 +108,7 @@ describe('quality runtime device selection', () => {
         let controller: import('../src/render/quality').QualityController;
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
             pipeline: { setQuality: (_: unknown, callback: () => void) => { apply = callback; } },
-            addPlugin: vi.fn(), onFrameEnd: () => () => {},
+            addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {},
         } as unknown as App;
         installQuality(app, { mode: 'high' }, 4);
         expect(prepass).toHaveBeenLastCalledWith(true);
@@ -124,7 +124,7 @@ describe('quality runtime device selection', () => {
         let controller: import('../src/render/quality').QualityController;
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
             pipeline: { setQuality: (_: unknown, callback: () => void) => { apply = callback; } },
-            addPlugin: vi.fn(), onFrameEnd: () => () => {},
+            addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {},
         } as unknown as App;
         installQuality(app, { mode: 'low' }, 4);
         expect(probesPerPixel).toHaveBeenLastCalledWith(false);
@@ -147,7 +147,7 @@ describe('quality runtime device selection', () => {
         let controller: import('../src/render/quality').QualityController;
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
             pipeline: { setQuality: (_: unknown, callback: () => void) => { apply = callback; } },
-            addPlugin: vi.fn(), onFrameEnd: () => () => {},
+            addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {},
         } as unknown as App;
         installQuality(app, { mode: 'medium' }, 4);
         expect(lightingDirect).toHaveBeenLastCalledWith(true);
@@ -163,7 +163,7 @@ describe('quality runtime device selection', () => {
         expect(lightingDirect).toHaveBeenLastCalledWith(false);
     });
     it('leaves shader compiles waited for unless the config asks for them not to be, whatever the level', () => {
-        const app = { wasmModule: null, insertResource: vi.fn(), addPlugin: vi.fn(), onFrameEnd: () => () => {} } as unknown as App;
+        const app = { wasmModule: null, insertResource: vi.fn(), addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {} } as unknown as App;
         installQuality(app, { mode: 'high' }, 4);
         expect(asyncCompile).toHaveBeenLastCalledWith(false);
         installQuality(app, { mode: 'off', asyncShaderCompile: true }, 4);
@@ -174,7 +174,7 @@ describe('quality runtime device selection', () => {
     it('uses this app’s actual renderer identity when a GPU rule matches', () => {
         const insertResource = vi.fn();
         const wasmModule = { deviceIdentity: () => 'WebGL2|NVIDIA|RTX 3060|driver' } as ESEngineModule;
-        const app = { wasmModule, insertResource, addPlugin: vi.fn(), onFrameEnd: () => () => {} } as unknown as App;
+        const app = { wasmModule, insertResource, addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {} } as unknown as App;
         installQuality(app, { mode: 'auto', deviceRules: [{ level: 'high', gpuIncludes: 'RTX' }] }, 1);
         expect(insertResource).toHaveBeenCalledWith(Quality, expect.anything());
         expect(insertResource.mock.calls[0][1].report()).toMatchObject({ level: 'high', reason: 'device-rule' });
@@ -183,7 +183,7 @@ describe('quality runtime device selection', () => {
 
     it('uses platform capacity when this app provides no GPU identity', () => {
         const insertResource = vi.fn();
-        const app = { wasmModule: null, insertResource, addPlugin: vi.fn(), onFrameEnd: () => () => {} } as unknown as App;
+        const app = { wasmModule: null, insertResource, addPlugin: vi.fn(), setWaitForGpu: vi.fn(), onFrameEnd: () => () => {} } as unknown as App;
         installQuality(app, { mode: 'auto', deviceRules: [{ level: 'high', gpuIncludes: 'RTX' }] }, 1);
         expect(insertResource.mock.calls[0][1].report()).toMatchObject({ level: 'low', reason: 'device-capacity' });
         expect(getDeviceIdentity(null)).toBeNull();

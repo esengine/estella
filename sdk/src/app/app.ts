@@ -195,9 +195,8 @@ function describeSchedule(value: unknown): string {
 /** How early a capped frame may land and still count as on time: vsync jitter. */
 const CAP_JITTER_MS = 1;
 /**
- * How many animation frames in a row the loop passes over while the GPU is still on the frame before (see the loop). A host
- * can report a finished frame late, and a wait bounded only by time held a WeChat game near 20 fps; one skip keeps it at
- * half the display's rate at worst, a fence that never answers included.
+ * How many animation frames in a row a loop that waits for the GPU passes over (`setWaitForGpu`). A host can report a
+ * finished frame late; one skip keeps it at half the display's rate at worst, a fence that never answers included.
  */
 const GPU_WAIT_MAX_SKIPS = 1;
 export class App {
@@ -246,6 +245,7 @@ export class App {
     private nextCapFrameAt_ = 0;
     /** When the loop began waiting for the GPU to finish the last frame; null while it is not waiting. */
     private gpuSkips_ = 0;
+    private waitForGpu_ = false;
 
     private module_: ESEngineModule | null = null;
     private ownedCppRegistry_: CppRegistry | null = null;
@@ -977,6 +977,15 @@ export class App {
     }
 
     /**
+     * Whether the loop starts a frame only once the GPU has finished the one before, passing over at most one animation
+     * frame. Off by default: it costs frame rate when the GPU is behind (`FrameTiming.gpuSkips` counts it). On keeps frames
+     * from queueing ahead of the GPU, which shows as input arriving late. A native host and a headset pace their own frames.
+     */
+    setWaitForGpu(on: boolean): void {
+        this.waitForGpu_ = on;
+    }
+
+    /**
      * Keep simulating while the page is hidden (behind other windows, minimized, or never shown, as an editor
      * driven by automation). A browser stops `requestAnimationFrame` for a hidden document: a shipped game wants
      * that, an editor's Play does not. While hidden the loop runs on a timer at the frame cap (60 fps when uncapped).
@@ -1514,11 +1523,11 @@ export class App {
         // A host that passes no timestamp keeps the old measurement.
         const currentTime = typeof rafTime === 'number' && rafTime > 0 ? rafTime : platformNow();
 
-        // One frame in flight: while the GPU is still on the last frame, starting another only queues it behind, and the
-        // picture shows input that much later. So the game stays a frame ahead of the GPU at most; the frame that runs covers the wait.
+        // For a game that asks (setWaitForGpu): while the GPU is still on the last frame, starting another only queues it
+        // behind, and the picture shows input that much later. The frame that runs covers the wait.
         const paced = this.frameSource_ !== null;
         // Not under a frame source (a headset): it paces its own frames, and one passed on is a frame it shows nothing new in.
-        if (!paced && this.gpuSkips_ < GPU_WAIT_MAX_SKIPS && Renderer.framePending()) {
+        if (this.waitForGpu_ && !paced && this.gpuSkips_ < GPU_WAIT_MAX_SKIPS && Renderer.framePending()) {
             this.gpuSkips_++;
             this.queueLoopFrame_();
             return;

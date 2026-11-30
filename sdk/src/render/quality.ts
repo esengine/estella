@@ -66,6 +66,12 @@ export interface QualityConfig {
      * turns it on, because what the engine cannot see change (a script setting a colour, an animation) has to be said with `request` or `hold`.
      */
     renderOnDemand?: boolean;
+    /**
+     * Start a frame only once the GPU has finished the one before, passing over at most one animation frame
+     * (see `App.setWaitForGpu`). Keeps what is on screen close behind the input when the GPU cannot keep up, at the cost of
+     * frame rate there. Off unless a game turns it on. A browser or mini-game loop only.
+     */
+    waitForGpu?: boolean;
     /** Frames still drawn after the last reason to draw. Default 30. */
     renderOnDemandTail?: number;
     /** The longest the loading screen waits for the shaders. Default 30000. */
@@ -117,6 +123,7 @@ export function parseQualityConfig(value: unknown): QualityConfig {
         asyncShaderCompile: raw.asyncShaderCompile === true,
         prewarmShaders: raw.prewarmShaders === true,
         renderOnDemand: raw.renderOnDemand === true,
+        waitForGpu: raw.waitForGpu === true,
         renderOnDemandTail: finite(raw.renderOnDemandTail, 30, 1, 600),
         prewarmTimeoutMs: finite(raw.prewarmTimeoutMs, 30000, 1000, 600000),
     };

@@ -239,7 +239,7 @@ describe('Web shader compilation through a saved project', () => {
 
 describe('the quality block that ships with the level off', () => {
   it('carries a delivery choice, because it holds whatever the level', () => {
-    for (const choice of [{ asyncShaderCompile: true }, { prewarmShaders: true }, { renderOnDemand: true }]) {
+    for (const choice of [{ asyncShaderCompile: true }, { prewarmShaders: true }, { renderOnDemand: true }, { waitForGpu: true }]) {
       const rc = runtimeConfigOf({ features: { rendering: { quality: { mode: 'off', ...choice } } } });
       expect(packagedRuntimeFields(rc).quality).toEqual(rc.quality);
       expect(packagedRuntimeFields(rc).quality?.mode).toBe('off');

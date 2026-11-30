@@ -922,6 +922,7 @@ setPlaySpeed: (speed: number) => void
 setRunInBackground: (on: boolean) => void
 setSideModules: (host: SideModuleHost, options?: { owned?: boolean; }) => void
 setTargetFrameRate: (fps: number) => void
+setWaitForGpu: (on: boolean) => void
 sideModules: SideModuleHost | null
 signal: AbortSignal
 spineInitPromise: Promise<unknown> | undefined
@@ -9871,6 +9872,7 @@ profiles: Partial<Record<QualityLevel, Partial<QualityProfile>>> | undefined
 renderOnDemand: boolean | undefined
 renderOnDemandTail: number | undefined
 targetFps: number | undefined
+waitForGpu: boolean | undefined
 ```
 
 ## QualityController — class @experimental
