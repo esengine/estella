@@ -237,6 +237,30 @@ describe('cooking a world with far proxies', () => {
         expect(sourceReads).toBe(1);
     });
 
+    it('groups equivalent material refs but keeps a separately indexed literal filename separate', async () => {
+        const root = await world({ farProxies: true, farDistance: 5000 });
+        const material = 'assets/hut.esmaterial', literal = material + '#alternate';
+        const uuid = 'aaaabbbb-cccc-dddd-eeee-ffff00004445';
+        await writeFile(path.join(root, material), '{}');
+        await writeFile(path.join(root, literal), '{}');
+        await writeFile(path.join(root, material + '.meta'), JSON.stringify({ uuid, type: 'material' }));
+        await writeFile(path.join(root, literal + '.meta'), JSON.stringify({
+            uuid: 'aaaabbbb-cccc-dddd-eeee-ffff00004446', type: 'material',
+        }));
+        const file = path.join(root, 'assets/scenes/main.esscene');
+        const scene = JSON.parse(await readFile(file, 'utf8'));
+        scene.entities[3].components[1].data.material = '@uuid:' + uuid;
+        scene.entities.push({ id: 5, name: 'Alternate', parent: null, children: [],
+            components: [transform(450, 450), renderer('builtin:cube', literal)] });
+        await writeFile(file, JSON.stringify(scene));
+
+        const { result, manifest } = await cook(root);
+        expect(result.farProxies[0]?.surfaces).toBe(4);
+        const proxy = JSON.parse(await readFile(path.join(root, manifest.cells[0]!.proxy!), 'utf8')) as SceneData;
+        expect(proxy.entities.map(row => row.components.find(c => c.type === 'MeshRenderer')?.data.material))
+            .toEqual(['', '@uuid:' + uuid, literal]);
+    });
+
     it.each([
         ['rock#1%.esmesh', '/assets/models/rock#1%.esmesh'],
         ['rock.ESMESH', `@uuid:${ROCK}`],

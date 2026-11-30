@@ -613,6 +613,31 @@ describe('what a far proxy is made of', () => {
         expect(host.readMesh).toHaveBeenCalledOnce();
     });
 
+    it('merges aliased material and texture records in deferred proxies while retaining distinct draw settings', async () => {
+        const target = cell(0, false);
+        const material = 'assets/stone.esmaterial', texture = 'assets/grain.png', alternate = 'assets/grain.png#alternate';
+        const document = { version: 4, name: target.name, entities: [
+            entity(1, null, [place(5), renderer({ material, texture })]),
+            entity(2, null, [place(10), renderer({ material: '@uuid:stone', texture: '@uuid:grain' })]),
+            entity(3, null, [place(15), renderer({ material, texture, castShadows: false })]),
+            entity(4, null, [place(20), renderer({ material, texture: alternate })]),
+        ] } as unknown as SceneData;
+        const cut: CutWorld = { manifest: world(undefined, target), persistent: document,
+            documents: new Map([[target.name, document]]), errors: [], warnings: [] };
+        const aliases = new Map([['@uuid:stone', material], ['@uuid:grain', texture]]);
+        const build = await deferFarProxies(cut, { farDistance: 500, ratio: 1, maxWorldError: 0 }, {
+            loadPrefab: async () => null,
+            readMesh: async () => null,
+            drawAssetKey: ref => aliases.get(ref) ?? ref,
+        });
+        const proxy = await build(target.name);
+        expect(proxy).toMatchObject({ surfaces: 4, unread: 0, trianglesBefore: 48 });
+        expect(proxy?.meshes.map(entry => entry.mesh.indices.length / 3)).toEqual([24, 12, 12]);
+        expect(proxy?.document.entities.map(row => row.components[1].data)).toMatchObject([
+            { material, texture }, { material, texture, castShadows: false }, { material, texture: alternate },
+        ]);
+    });
+
     it.each(['eager', 'requested', 'deferred'])('shares one prefab source across cells in a %s proxy build', async mode => {
         const cells = [cell(0, false), cell(1, false)];
         const documents = new Map(cells.map(({ name }) => [name, { version: 4, name, entities: [

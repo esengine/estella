@@ -270,6 +270,8 @@ export interface FarProxyHost {
     readMesh(ref: string): Promise<MeshData | null>;
     /** Refs with the same source key share a read and validation within one build. */
     meshSourceKey?(ref: string): string;
+    /** Aliases for one material or texture record share a draw state. Distinct records need distinct keys. */
+    drawAssetKey?(ref: string): string;
     /** Simplify a merged group within the settings' error; a host without one ships the merge as it is. */
     simplify?(mesh: MeshData, ratio: number, maxWorldError: number): Promise<MeshData>;
 }
@@ -321,12 +323,17 @@ function tintVertices(mesh: MeshData, tint: Colour): MeshData | null {
 }
 
 /** Interns a document's asset references to the integers a draw-state key compares. */
-function refTable(): (value: unknown) => number {
-    const ids = new Map<string, number>();
+function refTable(host: FarProxyHost): (value: unknown) => number {
+    const refs = new Map<string, number>();
+    const ids = host.drawAssetKey ? new Map<string, number>() : refs;
     return (value) => {
         if (typeof value !== 'string' || value === '') return 0;
-        let id = ids.get(value);
-        if (id === undefined) { id = ids.size + 1; ids.set(value, id); }
+        const known = refs.get(value);
+        if (known !== undefined) return known;
+        const key = host.drawAssetKey?.(value) ?? value;
+        let id = ids.get(key);
+        if (id === undefined) { id = ids.size + 1; ids.set(key, id); }
+        if (refs !== ids) refs.set(value, id);
         return id;
     };
 }
@@ -377,7 +384,7 @@ async function assembleCell(
     sources: ReturnType<typeof proxySources>,
 ): Promise<AssembledFarProxy | null> {
     const { surfaces } = await sources.readSurfaces(document);
-    const intern = refTable();
+    const intern = refTable(host);
     const parts: FarProxyPart[] = [];
     const renderers = new Map<number, Record<string, unknown>>();
     let unread = 0;

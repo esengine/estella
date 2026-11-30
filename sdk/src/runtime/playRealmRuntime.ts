@@ -233,13 +233,12 @@ function createPlayRealmSource(
     manifest: Record<string, string>,
     assetBaseUrl?: string,
     pathMap?: Record<string, string>,
-    addressable?: AddressableManifest | null,
+    index?: ReturnType<typeof indexPackagedManifest>,
     compressedTexture?: RuntimeAssetSource['compressedTexture'],
     made: PlayMade = { bytes: new Map(), later: new Map() },
 ) {
     const backend = new OverlayBackend(made);
     const base = assetBaseUrl?.replace(/\/$/, '');
-    const index = addressable ? indexPackagedManifest(addressable) : undefined;
     const resolveRef = (ref: string) => resolvePlayAssetRef(ref, manifest, assetBaseUrl, pathMap, index?.model);
     return {
         backend,
@@ -338,7 +337,8 @@ export async function initPlayRealmRuntime(config: PlayRealmRuntimeConfig): Prom
     const { app, module, canvas, sceneData, assetManifest, assetBaseUrl } = config;
     const life = app.signal;
     const made: PlayMade = { bytes: new Map(), later: new Map() };
-    const source = createPlayRealmSource(assetManifest, assetBaseUrl, config.assetPathMap, config.manifest,
+    const index = config.manifest ? indexPackagedManifest(config.manifest) : undefined;
+    const source = createPlayRealmSource(assetManifest, assetBaseUrl, config.assetPathMap, index,
                                          config.compressedTexture, made);
     const resolveRef = source.resolveRef;
     const readSourcePrefab: PrefabAssetResolver = async ref =>
@@ -370,6 +370,10 @@ export async function initPlayRealmRuntime(config: PlayRealmRuntimeConfig): Prom
                 await addPlayFarProxies(cut, data, resolveRef, made, {
                     loadPrefab,
                     readMesh: ref => readProxyMesh(source.backend, resolveRef(ref)),
+                    drawAssetKey: ref => {
+                        const record = index?.model?.recordForRef(ref);
+                        return record ? '@uuid:' + record.key : ref;
+                    },
                     simplify: config.simplifyFarProxy,
                 });
             }

@@ -56,6 +56,10 @@ function worldAssets(root: string, entries: readonly AssetEntry[]): FarProxyHost
     const assetPath = (ref: string) => resolveIndexedAssetRef(ref, paths, indexedPaths)?.replace(/^\//, '');
     return {
         meshSourceKey: ref => assetPath(ref) ?? ref,
+        drawAssetKey: ref => {
+            const relative = assetPath(ref);
+            return relative && indexedPaths.has(relative) ? relative : ref;
+        },
         async loadPrefab(ref) {
             const relative = assetPath(ref);
             if (!relative) return null;
