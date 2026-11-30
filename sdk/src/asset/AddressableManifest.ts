@@ -308,7 +308,7 @@ export class ManifestModel {
         const mesh = this.recordForRef(ref)?.asset;
         if (mesh?.type !== 'mesh') return null;
         return resolveMeshGI(mesh.address ?? mesh.path, mesh.meshGI, (name, type) => {
-            const record = this.recordForRef(name);
+            const record = this.recordForRef(name, true);
             return record?.asset.type === type ? UUID_REF_PREFIX + record.key : undefined;
         });
     }

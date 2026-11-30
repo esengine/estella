@@ -3,7 +3,7 @@
 import type { AddressableManifestAsset } from '../../../sdk/src/asset/AddressableManifest';
 import { textureImportSettingsFrom } from '../../../sdk/src/asset/textureImportSettings';
 import { spineManifestContractFrom } from '../../../sdk/src/asset/spineImportSettings';
-import { extractUuid } from '../../../sdk/src/asset/AssetRegistry';
+import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
 import { resolveMeshGI } from '../../../sdk/src/gi/meshGIAssets';
 import { runtimeAssetTypeFromMetadata as addrType } from '../../../sdk/src/asset/runtimeAssetType';
 
@@ -41,7 +41,7 @@ export function addressableRecord(source: RecordSource, size: number, keys: Read
   const texture = textureImportSettingsFrom(source.importer);
   if (texture) entry.textureImport = texture;
   if (source.sourceImageSize) entry.sourceImageSize = source.sourceImageSize;
-  const lookup = (ref: string) => keys.get(extractUuid(ref) ?? ref);
+  const lookup = (ref: string) => keys.get(assetRefId(ref) ?? ref);
   const spine = spineManifestContractFrom(source.importer, ref => lookup(ref)?.key);
   if (spine) entry.spineImport = spine;
   if (source.type === 'mesh' && source.importer?.meshGI !== undefined) {

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import { assetRefId } from '../asset/AssetRegistry';
+import { findDocumentAsset } from '../asset/documentRef';
+
 /** The two inputs the GI needs from one mesh, in the caller's asset vocabulary. */
 export interface MeshGIRefs { sdf: string; cards: string }
 
@@ -21,6 +24,9 @@ export function resolveMeshGI(mesh: string, binding: unknown, resolve: (ref: str
     if (binding && typeof binding === 'object' && 'active' in binding && binding.active === false) return null;
     const refs = binding === undefined ? siblingMeshGIRefs(mesh) : savedMeshGIRefs(binding);
     if (!refs) return null;
-    const sdf = resolve(refs.sdf, 'meshSdf'), cards = resolve(refs.cards, 'meshCards');
+    const find = (ref: string, type: 'meshSdf' | 'meshCards') => assetRefId(ref) !== null
+        ? resolve(ref, type)
+        : findDocumentAsset(mesh, ref, path => resolve(path, type));
+    const sdf = find(refs.sdf, 'meshSdf'), cards = find(refs.cards, 'meshCards');
     return sdf && cards ? { sdf, cards } : null;
 }

@@ -496,7 +496,8 @@ async function computeDeps(
       if (entry.type === 'mesh') {
         // New imports select one complete bake. Older loose meshes may use the typed pair beside them.
         const pair = resolveMeshGI(entry.path, entry.importer?.meshGI, (ref, type) => {
-          const dep = byKey.get(ref.replace(/^@uuid:/, '').toLowerCase()) ?? byPath.get(ref);
+          const id = assetRefId(ref);
+          const dep = id === null ? byPath.get(ref) : byKey.get(id);
           return dep?.type === type ? dep.uuid : undefined;
         });
         if (pair) { refs.add(pair.sdf); refs.add(pair.cards); }
