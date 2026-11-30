@@ -35,6 +35,8 @@ import { findDocumentAsset, isFileAssetRef, matchesAssetFieldType, resolveDocume
 import { bitmapFontMetricsField, type BitmapFontDocument } from '../../../sdk/src/asset/bitmapFontDocument';
 import { registeredAssetFields } from '../../../sdk/src/asset/registeredAssetFields';
 import { COMPONENT_META } from '../../../sdk/src/ecs/component.generated';
+import { nestedPrefabPaths } from '../../../sdk/src/prefab/collect';
+import { isPrefabEntry } from '../../../sdk/src/scene/sceneEntry';
 import { visitDocumentComponents } from './documentComponents';
 import { visitAnimatorClips } from './animatorRefs';
 import { mapMaterialRefs } from './materialRefs';
@@ -360,7 +362,7 @@ function collectCandidates(value: unknown, into: Set<string>, documentType: stri
 }
 
 /** Reuse candidates while the file stamp matches, including edits that preserve mtime. */
-const CANDIDATE_CACHE_VERSION = 13;
+const CANDIDATE_CACHE_VERSION = 14;
 interface CandidateCache { version: number; files: Record<string, { size: number; mtimeMs: number; ctimeMs: number; type: string; c: RefCandidate[] }> }
 const CANDIDATE_CACHE_FILE = path.join('.esengine', 'cache', 'ref-candidates.json');
 
@@ -445,6 +447,14 @@ async function computeDeps(
     }
     const found = new Set<string>();
     const named: NamedCandidate[] = [];
+    if (type === 'prefab') {
+      if (typeof json?.basePrefab === 'string' && json.basePrefab) found.add(json.basePrefab);
+      if (Array.isArray(json?.entities)) {
+        for (const ref of nestedPrefabPaths(json.entities)) if (ref) found.add(ref);
+      }
+    } else if (type === 'scene' && Array.isArray(json?.entities)) {
+      for (const entity of json.entities) if (isPrefabEntry(entity) && entity.prefab) found.add(entity.prefab);
+    }
     if (type === 'scene' || type === 'prefab') {
       visitDocumentComponents(json, (component, data) => {
         const registered = Object.hasOwn(registeredAssetFields, component)

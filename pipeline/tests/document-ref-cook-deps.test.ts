@@ -28,6 +28,8 @@ import type { LoadContext } from '../../sdk/src/asset/AssetLoader';
 import { AnimClipAssetLoader } from '../../sdk/src/asset/loaders/AnimClipAssetLoader';
 import { TimelineAssetLoader } from '../../sdk/src/asset/loaders/TimelineAssetLoader';
 import { Assets } from '../../sdk/src/asset/Assets';
+import { expandScenePrefabs, type SceneData } from '../../sdk/src/scene/scene';
+import type { PrefabData } from '../../sdk/src/prefab/types';
 import { WorldRulesAssetLoader } from '../../sdk/src/worldgen/rulesAsset';
 import type { WorldRules } from '../../sdk/src/worldgen/rules';
 import type { PublishedTimeline } from '../../sdk/src/timeline/TimelineTypes';
@@ -105,6 +107,55 @@ function writeAsset(rel: string, type: string, uuid: string, body: string | Uint
   writeFileSync(abs, body);
   writeFileSync(`${abs}.meta`, JSON.stringify({ uuid, version: '2.0', type, importer: {} }));
 }
+
+it('packages and expands an extensionless prefab variant with an extensionless base and mount', async () => {
+  const project = mkdtempSync(path.join(tmpdir(), 'estella-prefab-refs-'));
+  const scenePath = 'scenes/main.esscene';
+  const variant = 'assets/prefabs/variant', base = 'assets/prefabs/base', leaf = 'assets/prefabs/body';
+  const scene = { version: 4, name: 'Scene', entities: [
+    { id: 2, parent: null, prefab: variant, overrides: [], added: [], removed: [] },
+  ] } as unknown as SceneData;
+  const rootEntity = { prefabEntityId: 'root', name: 'Body', parent: null, children: [], components: [], visible: true };
+  try {
+    writeAsset(scenePath, 'scene', SCENE, JSON.stringify(scene), project);
+    writeAsset(variant, 'prefab', CHILD_PREFAB, JSON.stringify({
+      version: '2', name: 'Variant', rootEntityId: 'root', basePrefab: base, entities: [],
+    }), project);
+    writeAsset(base, 'prefab', CARDS_MESH, JSON.stringify({
+      version: '2', name: 'Base', rootEntityId: 'root', entities: [{
+        ...rootEntity, nestedPrefab: { prefabPath: leaf, overrides: [] },
+      }],
+    }), project);
+    writeAsset(leaf, 'prefab', CARDS_MATERIAL, JSON.stringify({
+      version: '2', name: 'Body', rootEntityId: 'root', entities: [
+        { ...rootEntity, children: ['badge'] }, { ...rootEntity, prefabEntityId: 'badge', parent: 'root', name: 'Badge' },
+      ],
+    }), project);
+
+    const { index } = await scanAssetDatabase(project, { write: false, adopt: false });
+    expect(index.deps[SCENE]).toEqual([CHILD_PREFAB]);
+    expect(index.deps[CHILD_PREFAB]).toEqual([CARDS_MESH]);
+    expect(index.deps[CARDS_MESH]).toEqual([CARDS_MATERIAL]);
+    const staged = await cookAssets(project, { entryScenes: [scenePath], outDir: 'build', contentAddressed: true });
+    expect(staged.ok, staged.failed.join('\n')).toBe(true);
+    const manifest = ManifestModel.fromJson(JSON.parse(await buildAddressableManifest(staged.outDir)));
+    const assets = Assets.create({ manifest, module: null, backend: {
+      fetchText: async file => readFileSync(path.join(staged.outDir, file), 'utf8'),
+      fetchBinary: async file => new Uint8Array(readFileSync(path.join(staged.outDir, file))).buffer,
+      resolveUrl: file => file,
+    } });
+    try {
+      const expanded = await expandScenePrefabs(scene, async ref => (await assets.loadPrefab(ref)).data as PrefabData, { expandVirtual: true });
+      expect(expanded.entities.map(entity => ({ id: entity.id, name: entity.name, parent: entity.parent }))).toEqual([
+        { id: 2, name: 'Body', parent: null }, { id: 3, name: 'Badge', parent: 2 },
+      ]);
+    } finally {
+      assets.releaseAll();
+    }
+  } finally {
+    rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
 
 // The importer writes the atlas as a SIBLING file name, resolved against the
 // document — not as a project path.

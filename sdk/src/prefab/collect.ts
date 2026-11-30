@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { MAX_PREFAB_NESTING_DEPTH, type PrefabData } from './types';
+import { MAX_PREFAB_NESTING_DEPTH, type PrefabData, type PrefabEntityData } from './types';
 
 type PrefabReads<T = void> = Generator<string, T, PrefabData | null>;
+
+/** Mounts declared by one set of prefab rows. Variants can replace those rows by stable ID. */
+export function* nestedPrefabPaths(entities: readonly PrefabEntityData[]): IterableIterator<string> {
+    for (const entity of entities) {
+        const ref = entity?.nestedPrefab?.prefabPath;
+        if (typeof ref === 'string') yield ref;
+    }
+}
 
 /** One traversal for the editor's resident sources and async asset loaders. */
 function* dependencyReads(root: PrefabData, depth: number): PrefabReads {
@@ -42,9 +50,8 @@ function* dependencyReads(root: PrefabData, depth: number): PrefabReads {
         // its depth error with the prefab that exceeds the limit.
         const nestedDepth = depth + (prefab.basePrefab ? 2 : 1);
         if (nestedDepth > MAX_PREFAB_NESTING_DEPTH + 1) return;
-        for (const entity of entities) {
-            const ref = entity.nestedPrefab?.prefabPath;
-            if (ref === undefined || (mountDepths.get(ref) ?? Infinity) <= nestedDepth) continue;
+        for (const ref of nestedPrefabPaths(entities)) {
+            if ((mountDepths.get(ref) ?? Infinity) <= nestedDepth) continue;
             mountDepths.set(ref, nestedDepth);
             const nested = yield* read(ref);
             if (nested) yield* walk(nested, nestedDepth);
