@@ -687,7 +687,7 @@ int main(int argc, char** argv) {
         }
         while (SDL_PollEvent(&e)) handleEvent(e);
         if (running && eshost::surfaceBound() && eshost::untilFrameDue() == std::chrono::steady_clock::duration::zero()) {
-            eshost::frame();
+            eshost::frame(/*vsyncNanos=*/0);
             // Shown once something has been drawn on it: sizing happens during
             // boot, and a window shown before that is a default-sized empty
             // rectangle that then jumps.

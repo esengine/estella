@@ -364,7 +364,8 @@ IOSPlatform g_platform;
 // between, as every host does.
 - (void)step:(CADisplayLink*)link {
     if (eshost::untilFrameDue(/*floor=*/false) > std::chrono::steady_clock::duration::zero()) return;
-    eshost::frame();
+    // The link's own timestamp is the game clock's tick, not the moment this callback happened to run.
+    eshost::frame(static_cast<long long>(link.timestamp * 1e9));
 }
 
 - (void)viewSafeAreaInsetsDidChange {

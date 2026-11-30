@@ -400,6 +400,13 @@ void frame(long long vsyncNanos) {
         deltaSeconds = std::chrono::duration<double>(nowAt - h.lastFrameAt).count();
         if (deltaSeconds > kMaxDelta) deltaSeconds = kMaxDelta;
         if (deltaSeconds < 0.0) deltaSeconds = 0.0;   // a clock that went backwards
+        // Measured as the callback began, which jitters where the display does not (FrameClock.hpp).
+        if (vsyncNanos <= 0) {
+            const double shown = FrameClock::displayFrame(h.platform->displayRefreshRate(), framePacer().target());
+            deltaSeconds = h.frameClock.step(deltaSeconds, shown);
+        }
+    } else {
+        h.frameClock.reset();
     }
     h.lastFrameAt = nowAt;
     h.haveLastFrame = true;

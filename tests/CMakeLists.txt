@@ -127,6 +127,14 @@ add_executable(test_frame_pacer
 target_include_directories(test_frame_pacer PRIVATE ${CMAKE_SOURCE_DIR}/native/host)
 add_test(NAME test_frame_pacer COMMAND test_frame_pacer)
 
+# The delta a looping host gives a frame it could only time at its start
+# (native/host/FrameClock.hpp).
+add_executable(test_frame_clock
+    input/test_frame_clock.cpp
+)
+target_include_directories(test_frame_clock PRIVATE ${CMAKE_SOURCE_DIR}/native/host)
+add_test(NAME test_frame_clock COMMAND test_frame_clock)
+
 # What a native host reads of game.config.json before any shader compiles.
 add_executable(test_packaged_config
     input/test_packaged_config.cpp

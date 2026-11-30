@@ -86,6 +86,7 @@ struct HostState {
     /// resume does not hand the game the time the app spent in the background.
     std::chrono::steady_clock::time_point lastFrameAt{};
     bool haveLastFrame = false;
+    FrameClock frameClock;   // for a loop with no vsync timestamp
 };
 
 /** The running host. Valid from the first line of {@link boot}; a binding can only

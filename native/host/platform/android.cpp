@@ -167,9 +167,21 @@ void performHttp(JNIEnv* env, const eshost::FetchRequest& req, eshost::FetchResu
 }
 
 void framesTargetRate(float fps);   // FrameDriver, below
+float queryRefreshRate(ANativeActivity* activity);
 
 struct AndroidPlatform final : eshost::Platform {
     void setTargetFrameRate(float fps) override { framesTargetRate(fps); }
+    // Re-read once a second: a panel changes mode under a running game, and nothing at this API floor says when.
+    float displayRefreshRate() override {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - refreshReadAt >= std::chrono::seconds(1)) {
+            refreshReadAt = now;
+            refreshHz = queryRefreshRate(device.activity);
+        }
+        return refreshHz;
+    }
+    float refreshHz = 0.0f;
+    std::chrono::steady_clock::time_point refreshReadAt{};
     eshost::AndroidDevice device;
     int deviceCapabilities() const override { return device.capabilities(); }
     bool startMotion(bool a, bool g, int interval) override { return device.start(a, g, interval); }
@@ -1093,6 +1105,42 @@ void onWindowFocusChanged(ANativeActivity* activity, int hasFocus) {
     if (g_glueWindowFocusChanged) g_glueWindowFocusChanged(activity, hasFocus);
 }
 
+/** `Display.getRefreshRate()` of the activity's window, or 0 when it cannot be asked. */
+float queryRefreshRate(ANativeActivity* activity) {
+    if (!activity || !activity->vm || !activity->clazz) return 0.0f;
+    JNIEnv* env = nullptr;
+    if (activity->vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        if (activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) return 0.0f;
+    }
+    if (env->PushLocalFrame(8) != 0) {
+        env->ExceptionClear();
+        return 0.0f;
+    }
+    float hz = 0.0f;
+    const auto method = [env](jobject on, const char* name, const char* sig) {
+        const jmethodID id = env->GetMethodID(env->GetObjectClass(on), name, sig);
+        if (!id) env->ExceptionClear();
+        return id;
+    };
+    if (const jmethodID getManager = method(activity->clazz, "getWindowManager", "()Landroid/view/WindowManager;")) {
+        if (jobject manager = env->CallObjectMethod(activity->clazz, getManager)) {
+            if (const jmethodID getDisplay = method(manager, "getDefaultDisplay", "()Landroid/view/Display;")) {
+                if (jobject display = env->CallObjectMethod(manager, getDisplay)) {
+                    if (const jmethodID getRate = method(display, "getRefreshRate", "()F")) {
+                        hz = env->CallFloatMethod(display, getRate);
+                    }
+                }
+            }
+        }
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        hz = 0.0f;
+    }
+    env->PopLocalFrame(nullptr);
+    return hz;
+}
+
 /**
  * `Context.getCacheDir()`, asked rather than assembled.
  *
@@ -1238,7 +1286,7 @@ void android_main(android_app* app) {
         if (!g_frames.running || eshost::untilFrameDue() > Clock::duration::zero()) continue;
         hints.updateTarget(eshost::framePacer().budget());
         const auto begin = Clock::now();
-        eshost::frame();
+        eshost::frame(/*vsyncNanos=*/0);   // no timestamp: displayRefreshRate() steadies the delta
         hints.report(Clock::now() - begin);
     }
 }

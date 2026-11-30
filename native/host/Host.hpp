@@ -36,6 +36,7 @@
 
 #include "esengine/core/Types.hpp"
 #include "esengine/renderer/webgpu/WebGPUDevice.hpp"
+#include "FrameClock.hpp"
 #include "FramePacer.hpp"
 
 namespace eshost {
@@ -120,6 +121,9 @@ struct Platform {
     /** The game's target frame rate, as App.setTargetFrameRate set it (0 = as fast as the display goes). The loop already
      *  holds it through framePacer(); this is for telling the OS (Android's frame-rate hint), which only a platform can. */
     virtual void setTargetFrameRate(float /*fps*/) {}
+    /** The display's refresh rate in Hz, asked every frame by a loop that has no vsync timestamp, so that its delta comes
+     *  out in whole display frames (FrameClock.hpp). 0 leaves the delta as measured: a variable-refresh desktop. */
+    virtual float displayRefreshRate() { return 0.0f; }
     virtual ~Platform() = default;
 
     /** A packaged, project-relative file — the APK's `assets/` on Android, the
@@ -368,8 +372,10 @@ void surfaceLost();
  *
  *  @param vsyncNanos The vsync this frame is for, on the steady clock's timeline,
  *         when a display callback hands one over, or 0 to measure the wall clock.
- *         A host whose loop is paced by its present (FramePacer.hpp) passes 0. */
-void frame(long long vsyncNanos = 0);
+ *         A host whose loop is paced by its present (FramePacer.hpp) has none and
+ *         passes 0; the gap it measures is then rounded to the display's frames
+ *         when the platform names a refresh rate. */
+void frame(long long vsyncNanos);
 
 /** @brief The pacer every native host's loop shares (FramePacer.hpp): the cap
  *         App.setTargetFrameRate set, and the floor that keeps a loop from
