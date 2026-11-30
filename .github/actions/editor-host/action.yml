@@ -40,6 +40,13 @@ runs:
         name: wasm-quickgame
         path: build/wasm/quickgame/
 
+    # As for wechat: without it a package that needs no optional system ships the full engine.
+    - name: Download lite compatibility mini-game wasm artifact
+      uses: actions/download-artifact@v8
+      with:
+        name: wasm-quickgame-lite
+        path: build/wasm/quickgame-lite/
+
     - name: Build SDK
       shell: bash
       run: pnpm --filter ./sdk build
@@ -47,12 +54,13 @@ runs:
     - name: Stage wasm for the editor host
       shell: bash
       run: |
-        mkdir -p desktop/public/wasm desktop/public/wasm-wechat desktop/public/wasm-wechat-glx desktop/public/wasm-wechat-lite desktop/public/wasm-quickgame
+        mkdir -p desktop/public/wasm desktop/public/wasm-wechat desktop/public/wasm-wechat-glx desktop/public/wasm-wechat-lite desktop/public/wasm-quickgame desktop/public/wasm-quickgame-lite
         cp build/wasm/web/* desktop/public/wasm/
         cp build/wasm/wechat/* desktop/public/wasm-wechat/
         cp build/wasm/wechat-glx/* desktop/public/wasm-wechat-glx/
         cp build/wasm/wechat-lite/* desktop/public/wasm-wechat-lite/
         cp build/wasm/quickgame/* desktop/public/wasm-quickgame/
+        cp build/wasm/quickgame-lite/* desktop/public/wasm-quickgame-lite/
 
     - name: Build editor renderer bundle
       shell: bash

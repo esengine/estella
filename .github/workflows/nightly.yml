@@ -95,6 +95,14 @@ jobs:
         path: build/wasm/quickgame/
         retention-days: 3
 
+    - name: Upload lite compatibility mini-game wasm artifact
+      uses: actions/upload-artifact@v7
+      with:
+        name: wasm-quickgame-lite
+        path: build/wasm/quickgame-lite/
+        if-no-files-found: error
+        retention-days: 3
+
     - name: Upload wechat GLX wasm artifact
       uses: actions/upload-artifact@v7
       with:
