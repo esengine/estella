@@ -12,12 +12,37 @@ vi.mock('../src/platform', () => ({
     platformOnAppHide: () => () => {}, platformOnAppShow: () => () => {},
 }));
 vi.mock('../src/ecs/bridge/engineApi', () => ({
-    engineApi: () => ({ renderer_setQualityBudgets: vi.fn(), renderer_setShadowDistance: distanceBudget, renderer_setShadow2DSoftSamples: softSamples, renderer_setPlanarReflectionQuality: reflectionBudget, renderer_setDepthPrepass: prepass, renderer_setLightingDirect: lightingDirect, renderer_setAsyncShaderCompile: asyncCompile, renderer_setProbesPerPixel: probesPerPixel, renderer_setParticleDepthGrid: depthGrid, renderer_setQualityConstants: materialConstants, renderer_setQualityValue: qualityValue }),
+    engineApi: () => ({ renderer_setQualityBudgets: vi.fn(), renderer_setShadowDistance: distanceBudget, renderer_setShadow2DSoftSamples: softSamples, renderer_setPlanarReflectionQuality: reflectionBudget, renderer_setDepthPrepass: prepass, renderer_setLightingDirect: lightingDirect, renderer_setAsyncShaderCompile: asyncCompile, renderer_setProbesPerPixel: probesPerPixel, renderer_setParticleDepthGrid: depthGrid, renderer_setQualityConstants: materialConstants, renderer_setQualityValue: qualityValue, renderer_getGpuTimeMs: () => -1, renderer_getSurfaceWaitMs: surfaceWait }),
 }));
 
-const { distanceBudget, softSamples, reflectionBudget, prepass, lightingDirect, asyncCompile, probesPerPixel, depthGrid, materialConstants, qualityValue } = vi.hoisted(() => ({ distanceBudget: vi.fn(), softSamples: vi.fn(), reflectionBudget: vi.fn(), prepass: vi.fn(), lightingDirect: vi.fn(), asyncCompile: vi.fn(), probesPerPixel: vi.fn(), depthGrid: vi.fn(), materialConstants: vi.fn(), qualityValue: vi.fn((_key: string, _value: number) => true) }));
+const { distanceBudget, softSamples, reflectionBudget, prepass, lightingDirect, asyncCompile, probesPerPixel, depthGrid, materialConstants, qualityValue, surfaceWait } = vi.hoisted(() => ({ surfaceWait: vi.fn(() => 0), distanceBudget: vi.fn(), softSamples: vi.fn(), reflectionBudget: vi.fn(), prepass: vi.fn(), lightingDirect: vi.fn(), asyncCompile: vi.fn(), probesPerPixel: vi.fn(), depthGrid: vi.fn(), materialConstants: vi.fn(), qualityValue: vi.fn((_key: string, _value: number) => true) }));
 
 describe('quality runtime device selection', () => {
+    it('does not count the wait for a swapchain image as the frame being busy, so a GPU that is behind lowers resolution', async () => {
+        const platform = await import('../src/platform');
+        const frames: Array<() => void> = [];
+        let now = 0;
+        const clock = vi.spyOn(platform, 'platformNow').mockImplementation(() => now);
+        let controller: import('../src/render/quality').QualityController;
+        const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
+            pipeline: { setQuality: vi.fn() }, addPlugin: vi.fn(), isPaused: () => false,
+            getFrameTiming: () => ({ seq: 1, frameMs: 24, busyMs: 22 }),
+            onFrameEnd: (fn: () => void) => { frames.push(fn); return () => {}; },
+        } as unknown as App;
+        installQuality(app, { mode: 'medium', dynamicResolution: true, profiles: { medium: { renderScale: 1, minRenderScale: 0.5 } } }, 1);
+        const run = (count: number): void => {
+            for (let i = 0; i < count; i++) { now += 24; frames[0]!(); }
+        };
+        // 22 ms of a 16.7 ms budget with nothing waited for is the CPU's frame: resolution stays.
+        run(100);
+        expect(controller!.report()).toMatchObject({ renderScale: 1, busyMs: 22, limitations: expect.arrayContaining(['gpu-timer-unavailable']) });
+        // The same run, 15 ms of it blocked on the swapchain, is the GPU's.
+        surfaceWait.mockReturnValue(15);
+        run(100);
+        expect(controller!.report().renderScale).toBeLessThan(1);
+        surfaceWait.mockReturnValue(0);
+        clock.mockRestore();
+    });
     it('applies the tier shadow range and restores camera coverage when disabled', () => {
         let apply: (() => void) | undefined;
         let controller: import('../src/render/quality').QualityController;

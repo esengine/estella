@@ -211,7 +211,8 @@ export interface QualityReport {
     targetFps: number;
     /** Smoothed frame interval. */
     frameMs: number;
-    /** Smoothed time the frame's own run took, and the GPU's time for it; -1 where the host does not say. */
+    /** Smoothed time the frame's own run took, less any wait for a swapchain image, and the GPU's time for it;
+     *  -1 where the host does not say. */
     busyMs: number;
     gpuMs: number;
     reason: string;

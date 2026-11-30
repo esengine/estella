@@ -800,6 +800,7 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_getCulled(): number;
     /** Last frame's GPU time (ms) via EXT_disjoint_timer_query, or -1 if unavailable. */
     renderer_getGpuTimeMs?(): number;
+    renderer_getSurfaceWaitMs?(): number;
     /** Enable/disable per-frame CPU scope profiling (FrameProfiler). */
     engine_setCpuProfiling?(on: boolean): void;
     /** Last frame's CPU scopes as a JSON object {"render.submit": ms, …}. */
@@ -924,7 +925,7 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_getSnapshotSize(): number;
     renderer_getSnapshotWidth(): number;
     renderer_getSnapshotHeight(): number;
-    renderer_renderMaterialPreview(materialId: number, w: number, h: number, meshId: number, textureId: number): boolean | void;
+    renderer_renderMaterialPreview(materialId: number, w: number, h: number, meshId: number, textureId: number): boolean;
     /** A skeletal preview, owned by its handle: every call names one, so two of
      *  them cannot reach each other and there is no "current" preview. */
     renderer_createSkeletalPreview(w: number, h: number): number;
@@ -943,10 +944,10 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_getSkeletalPreviewWidth(preview: number): number;
     renderer_getSkeletalPreviewHeight(preview: number): number;
     renderer_destroySkeletalPreview(preview: number): void;
-    renderer_renderMeshPreview(meshId: number, w: number, h: number): boolean | void;
-    renderer_renderMeshSetPreview?(meshesPtr: number, materialsPtr: number, count: number, w: number, h: number): boolean | void;
+    renderer_renderMeshPreview(meshId: number, w: number, h: number): boolean;
+    renderer_renderMeshSetPreview?(meshesPtr: number, materialsPtr: number, count: number, w: number, h: number): boolean;
     /** A whole registry into the preview target: a camera view, then its screen-space UI (0 for none); matrices are 16 floats; studio 1 = the studio rig. */
-    renderer_renderRegistryPreview?(registry: CppRegistry, worldViewProjectionPtr: number, screenProjectionPtr: number, studio: number, w: number, h: number): boolean | void;
+    renderer_renderRegistryPreview?(registry: CppRegistry, worldViewProjectionPtr: number, screenProjectionPtr: number, studio: number, w: number, h: number): boolean;
     renderer_setPreviewOrbit?(yawDegrees: number, pitchDegrees: number): void;
     /** Scene draws the last frame left out because a program they use was still compiling. */
     renderer_getDrawsWaitingForProgram?(): number;

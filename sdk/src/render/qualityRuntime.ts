@@ -105,14 +105,20 @@ export function installQuality(app: App, config: QualityConfig, authoredMsaa: nu
         powerTimer = setInterval(check, 5000);
     }
     // The interval is the platform clock's, edge to edge, so it holds what the display made the loop wait; the frame's
-    // own run is the loop's reading of it, and the GPU's is the renderer's.
+    // own run is the loop's reading of it, and the GPU's is the renderer's. A native run also holds the wait for a
+    // swapchain image, which grows with the GPU's load: left in, a GPU that is behind reads as a CPU that is.
     const stop = app.onFrameEnd(() => {
         const now = platformNow();
-        if (!hidden && !app.isPaused() && last > 0) quality.sample({
-            frameMs: now - last,
-            busyMs: app.getFrameTiming()?.busyMs,
-            gpuMs: engineApi(app)?.renderer_getGpuTimeMs?.(),
-        });
+        if (!hidden && !app.isPaused() && last > 0) {
+            const api = engineApi(app);
+            const run = app.getFrameTiming()?.busyMs;
+            const gpuMs = api?.renderer_getGpuTimeMs?.();
+            // Never to zero, which a sample reads as "not known".
+            const busyMs = run !== undefined && run > 0
+                ? Math.max(0.01, run - (api?.renderer_getSurfaceWaitMs?.() ?? 0)) : run;
+            quality.setLimitation('gpu-timer-unavailable', quality.enabled && !(gpuMs !== undefined && gpuMs > 0));
+            quality.sample({ frameMs: now - last, busyMs, gpuMs });
+        }
         last = hidden || app.isPaused() ? 0 : now;
     });
     app.addPlugin({ name: 'quality', build() {}, cleanup() { stop(); hide(); show(); if (powerTimer !== null) clearInterval(powerTimer); } });

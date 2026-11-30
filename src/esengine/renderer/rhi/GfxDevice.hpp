@@ -910,6 +910,10 @@ public:
      * Excludes driver overhead, shader binaries and host-owned swapchain images. */
     virtual u64 estimatedGpuBytes() const;
 
+    /** Time this frame's calls spent blocked until the display handed back a swapchain image, in ms: a wait for the
+     *  GPU, spent inside what the loop times as the frame's own run. 0 where the backend never blocks there. */
+    virtual f32 surfaceWaitMs() const { return 0.0f; }
+
     /**
      * @brief The backend's own name for the object behind `texture`, or 0.
      * @details For a host that writes the contents itself — a JS video frame or

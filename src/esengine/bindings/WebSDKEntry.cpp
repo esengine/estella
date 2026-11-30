@@ -960,6 +960,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_getMeshes", ES_RENDER_BIND(renderer_getMeshes));
     emscripten::function("renderer_getCulled", ES_RENDER_BIND(renderer_getCulled));
     emscripten::function("renderer_getGpuTimeMs", ES_RENDER_BIND(renderer_getGpuTimeMs));
+    emscripten::function("renderer_getSurfaceWaitMs", ES_RENDER_BIND(renderer_getSurfaceWaitMs));
     emscripten::function("engine_setCpuProfiling", ES_RENDER_BIND(engine_setCpuProfiling));
     emscripten::function("engine_setRandomSeed", ES_RENDER_BIND(engine_setRandomSeed));
     emscripten::function("engine_getCpuScopes", ES_RENDER_BIND(engine_getCpuScopes));

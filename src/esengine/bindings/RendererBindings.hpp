@@ -374,6 +374,9 @@ u32 renderer_getText();
 u32 renderer_getMeshes();
 u32 renderer_getCulled();
 f32 renderer_getGpuTimeMs();
+/** Time this frame has spent waiting for a swapchain image (`GfxDevice::surfaceWaitMs`); 0 with a render thread, whose
+ *  wait is not the game thread's. */
+f32 renderer_getSurfaceWaitMs();
 void engine_setCpuProfiling(bool on);
 /** Reseed the engine's randomness (core/RandomSource.hpp) so a run reproduces.
  *  Unset, every run differs — which is what a player wants of particles. */

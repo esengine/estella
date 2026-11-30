@@ -1442,6 +1442,12 @@ f32 renderer_getGpuTimeMs() {
     return g_renderFrame->stats().gpu_time_ms;
 }
 
+f32 renderer_getSurfaceWaitMs() {
+    if (ctx().renderThread().enabled()) return 0.0f;
+    auto* device = g_device;
+    return device ? device->surfaceWaitMs() : 0.0f;
+}
+
 void engine_setCpuProfiling(bool on) {
     FrameProfiler::get().setEnabled(on);
 }

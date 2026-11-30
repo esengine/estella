@@ -241,6 +241,7 @@ export interface NativeEngineApi {
     renderer_getSnapshotSize?(): number;
     renderer_getSnapshotWidth?(): number;
     renderer_getSprites?(): number;
+    renderer_getSurfaceWaitMs?(): number;
     renderer_getTargetDepthTexture?(handle: number): number;
     renderer_getTargetTexture?(handle: number): number;
     renderer_getText?(): number;
@@ -263,10 +264,10 @@ export interface NativeEngineApi {
     renderer_queueMaterialBake?(material: number, shader: number, target: number, x: number, y: number, w: number, h: number, a0: number, a1: number, a2: number, a3: number, b0: number, b1: number, b2: number, b3: number): number;
     renderer_rainCover?(matrixOut: number, sizeOut: number): number;
     renderer_releaseTarget?(handle: number): void;
-    renderer_renderMaterialPreview?(materialId: number, w: number, h: number, meshId: number, textureId: number): void;
-    renderer_renderMeshPreview?(meshId: number, w: number, h: number): void;
-    renderer_renderMeshSetPreview?(meshesPtr: number, materialsPtr: number, count: number, w: number, h: number): void;
-    renderer_renderRegistryPreview?(registry: unknown, worldViewProjectionPtr: number, screenProjectionPtr: number, studio: number, w: number, h: number): void;
+    renderer_renderMaterialPreview?(materialId: number, w: number, h: number, meshId: number, textureId: number): boolean;
+    renderer_renderMeshPreview?(meshId: number, w: number, h: number): boolean;
+    renderer_renderMeshSetPreview?(meshesPtr: number, materialsPtr: number, count: number, w: number, h: number): boolean;
+    renderer_renderRegistryPreview?(registry: unknown, worldViewProjectionPtr: number, screenProjectionPtr: number, studio: number, w: number, h: number): boolean;
     renderer_renderSkeletalPreview?(preview: number, viewProjectionPtr: number): number;
     renderer_replayToDrawCall?(drawCallIndex: number): void;
     renderer_requestProbeCapture?(x: number, y: number, z: number, face: number): void;
@@ -719,6 +720,7 @@ export function createNativeEngineApi(
     bind('renderer_getSnapshotSize', 'es_renderer_getSnapshotSize', false);
     bind('renderer_getSnapshotWidth', 'es_renderer_getSnapshotWidth', false);
     bind('renderer_getSprites', 'es_renderer_getSprites', false);
+    bind('renderer_getSurfaceWaitMs', 'es_renderer_getSurfaceWaitMs', false);
     bind('renderer_getTargetDepthTexture', 'es_renderer_getTargetDepthTexture', false);
     bind('renderer_getTargetTexture', 'es_renderer_getTargetTexture', false);
     bind('renderer_getText', 'es_renderer_getText', false);

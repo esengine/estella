@@ -17,6 +17,7 @@
 #include "../../core/Hash.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -485,6 +486,7 @@ void WebGPUDevice::present() {
     if (!surface_) return;
     presentSurfaceProxy();   // a frame the renderer never ended still reaches the swapchain the right way up
     wgpuSurfacePresent(surface_);
+    surface_wait_ms_ = 0.0f;
     // Also the frame's end, for a frame the renderer never finished (the host's
     // fallback frame, or a tick that drew nothing): a swapchain texture must
     // never outlive the present it belongs to.
@@ -697,7 +699,14 @@ bool WebGPUDevice::acquireFrameView() {
         configureSwapchain(surface_width_, surface_height_);
     }
     WGPUSurfaceTexture st{};
+#ifndef __EMSCRIPTEN__
+    // Blocks while every image is still queued behind the GPU (issue #245). A browser hands one over at once.
+    const auto asked = std::chrono::steady_clock::now();
     wgpuSurfaceGetCurrentTexture(surface_, &st);
+    surface_wait_ms_ += std::chrono::duration<f32, std::milli>(std::chrono::steady_clock::now() - asked).count();
+#else
+    wgpuSurfaceGetCurrentTexture(surface_, &st);
+#endif
     if (st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
         st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal) {
         ES_LOG_ERROR("WebGPUDevice: surface texture unavailable ({})",

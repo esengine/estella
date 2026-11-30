@@ -3894,6 +3894,7 @@ externalIds: number[] | undefined
 id: number
 overrides: PrefabOverride[]
 prefab: string
+removed: string[] | undefined
 ```
 
 ## Device — const @experimental
@@ -4155,6 +4156,7 @@ string | number
 
 ## DocumentNode — interface @experimental
 ```
+[Symbol.implicitDocumentChildren]: true | undefined
 children: readonly DocumentEntityId[]
 components: readonly { type: string; data: Record<string, unknown>; }[]
 id: DocumentEntityId
@@ -4935,7 +4937,9 @@ state: StaticBatchState
 
 ## FarProxyHost — interface @experimental
 ```
+drawAssetKey: ((ref: string) => string) | undefined
 loadPrefab: PrefabAssetResolver
+meshSourceKey: ((ref: string) => string) | undefined
 readMesh: (ref: string) => Promise<MeshData | null>
 simplify: ((mesh: MeshData, ratio: number, maxWorldError: number) => Promise<MeshData>) | undefined
 ```
@@ -4957,7 +4961,7 @@ ratio: number
 
 ## FarProxySkip — type @experimental
 ```
-'disabled' | 'blended' | 'moves' | 'skinned' | 'billboard' | 'no-mesh' | 'excluded'
+'disabled' | 'blended' | 'moves' | 'skinned' | 'morph' | 'billboard' | 'no-mesh' | 'excluded'
 ```
 
 ## FarProxySurface — interface @experimental
@@ -6768,6 +6772,7 @@ settled: () => Promise<void>
 
 ## LoadRuntimeSceneOptions — interface @experimental
 ```
+@internal externalEntityIds: Pick<ReadonlySet<number>, "has"> | undefined
 app: App
 externalEntities: ReadonlyMap<number, number> | undefined
 gate: (() => Promise<void>) | undefined
@@ -17723,7 +17728,7 @@ Plugin
 
 ## createScenePrefabIdAllocator — function @experimental
 ```
-(scene: SceneData, entityFieldsOf?: PrefabEntityFields): () => number
+(scene: SceneData, entityFieldsOf?: PrefabEntityFields, externalEntityIds?: Pick<ReadonlySet<number>, "has">): () => number
 ```
 
 ## createScrollView — function @experimental
@@ -17898,7 +17903,7 @@ PluralSelector
 
 ## deferredEntities — function @experimental
 ```
-(world: World): Entity[]
+(world: World, members?: readonly Entity[]): Entity[]
 ```
 
 ## deferredRecord — function @experimental

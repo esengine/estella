@@ -51,6 +51,7 @@ class MetalComputeQueue;
 class WebGPUDevice final : public GfxDevice {
 public:
     u64 estimatedGpuBytes() const override;
+    f32 surfaceWaitMs() const override { return surface_wait_ms_; }
     /** @brief Depth-stencil attachment shape of a pass — one WGPURenderPipeline
      *         per shape, since WebGPU validates a pipeline's depthStencil state
      *         against the pass it draws into (GL has no such coupling). */
@@ -550,6 +551,7 @@ private:
     /** A capture booked by captureNextFrame, served by endFrame. 0 = none. */
     u32 capture_id_ = 0;
     u32 surface_width_ = 0;
+    f32 surface_wait_ms_ = 0.0f;   // since the last present
     u32 surface_height_ = 0;
     /** The canvas the surface was made for, so a replacement device can re-make it. */
     std::string surface_selector_;
