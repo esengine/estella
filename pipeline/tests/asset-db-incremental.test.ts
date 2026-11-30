@@ -241,6 +241,25 @@ describe('updateAssetIndex — incremental == full rescan', () => {
     await expectIncrementalEqualsFull(before, [texture]);
   });
 
+  it('updates a batch of sidecars and a changed scene dependency against the same project state', async () => {
+    const scene = 'assets/scenes/main.esscene';
+    const paths = Array.from({ length: 32 }, (_, i) => `assets/tiles/texture-${i}.png`);
+    const uuid = (i: number) => `01234567-0000-4000-8000-${i.toString().padStart(12, '0')}`;
+    for (const [i, file] of paths.entries()) writeAsset(file, 'texture', uuid(i), 'PNG');
+    const { index: previous } = await scanAssetDatabase(root, { write: false });
+
+    for (const [i, file] of paths.entries()) {
+      writeFileSync(path.join(root, file + '.meta'), JSON.stringify({ uuid: uuid(i), type: 'texture', labels: ['Tile'] }));
+    }
+    const selected = uuid(paths.length - 1);
+    writeFileSync(path.join(root, scene), sceneBody({ texture: selected }));
+    const updated = await updateAssetIndex(root, previous, [scene, paths[0], ...paths.map(file => file + '.meta')], { write: false });
+    expect(updated.fullRescan).toBe(false);
+    expect(updated.index).toEqual((await scanAssetDatabase(root, { write: false, adopt: false })).index);
+    expect(updated.index.deps[SCENE]).toEqual([selected]);
+    expect(updated.index.entries.filter(entry => entry.labels?.includes('Tile'))).toHaveLength(paths.length);
+  });
+
   it('DELETING an asset drops its entry (dep edges from @uuid: referrers persist, as in full)', async () => {
     const { index: prev } = await scanAssetDatabase(root, { write: false });
     rmSync(path.join(root, 'assets/fonts/ui.fnt'));
@@ -374,6 +393,17 @@ describe('updateAssetIndex — fallbacks (never silent)', () => {
     const inc = await updateAssetIndex(root, prev, ['assets/newdir'], { write: false });
     expect(inc.fullRescan).toBe(true);
     expect(inc.reason).toContain('directory');
+  });
+
+  it('reports an orphan adoption when a later event in the same batch requires a full scan', async () => {
+    const { index: initial } = await scanAssetDatabase(root, { write: false });
+    const orphan = 'assets/textures/orphan.png';
+    writeFileSync(path.join(root, orphan), 'PNG');
+    mkdirSync(path.join(root, 'assets/newdir'));
+    const result = await updateAssetIndex(root, initial, [orphan, 'assets/newdir'], { write: false });
+    expect(result.fullRescan).toBe(true);
+    expect(result.adopted).toEqual([orphan]);
+    expect(result.index).toEqual((await scanAssetDatabase(root, { write: false })).index);
   });
 
   it('a removed directory that held assets falls back (its child moves are invisible)', async () => {

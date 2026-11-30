@@ -744,11 +744,11 @@ export async function updateAssetIndex(
   changed: readonly string[],
   opts?: { write?: boolean },
 ): Promise<IncrementalScanResult> {
-  const full = async (reason: string): Promise<IncrementalScanResult> => ({
-    ...(await scanAssetDatabase(root, opts)),
-    fullRescan: true,
-    reason,
-  });
+  const adopted: string[] = [];
+  const full = async (reason: string): Promise<IncrementalScanResult> => {
+    const result = await scanAssetDatabase(root, opts);
+    return { ...result, adopted: [...adopted, ...result.adopted], fullRescan: true, reason };
+  };
 
   if (changed.length === 0) return full('watcher overflow (no paths)');
   if (changed.length > INCREMENTAL_PATH_LIMIT) return full(`bulk change (${changed.length} paths)`);
@@ -773,7 +773,6 @@ export async function updateAssetIndex(
   }
 
   const byPath = new Map(prev.entries.map((e) => [e.path, e] as const));
-  const adopted: string[] = [];
   const warnings: string[] = [];
   // An ADD or a uuid/type change makes path + bare-uuid resolution global again —
   // a ref that used to dangle can now land. A REMOVAL cannot do that, so the two
@@ -781,66 +780,86 @@ export async function updateAssetIndex(
   let resolutionChanged = false;
   const addedUuids = new Set<string>();
   const removedUuids = new Set<string>();
-  const physicalRoot = realRootOf(root);
-  const checkedFolders = new Set<string>();
   const drop = (entry: AssetEntry | undefined, content: string): void => {
     if (!entry) return;
     byPath.delete(content);
     removedUuids.add(entry.uuid);
   };
 
-  for (const content of contentPaths) {
+  // Classify the whole batch before adopting a file or changing its UUID.
+  // Reads in separate folders can overlap, but results still apply in event order.
+  const physicalRoot = realRootOf(root);
+  const folderChecks = new Map<string, Promise<boolean>>();
+  type EntryRead = Awaited<ReturnType<typeof readIndexEntry>>;
+  type Change = { content: string; state: EntryRead | 'missing' | 'orphan' };
+  const probes = await mapLimit([...contentPaths], SCAN_IO_CONCURRENCY, async (content): Promise<Change | string> => {
     const abs = path.join(root, content);
     const sidecar = content + META_EXT;
     const folder = path.dirname(content);
-    if (!checkedFolders.has(folder)) {
-      const physical = await nativeRealpath(path.dirname(abs)).catch(() => null);
-      // A full walk never descends through a directory link. Indexing an alias
-      // here could mistake the original sidecar for a duplicate and rewrite it.
-      if (physical && path.relative(path.join(physicalRoot, folder), physical) !== '') {
-        return full(`linked asset folder (${folder})`);
-      }
-      checkedFolders.add(folder);
+    let folderCheck = folderChecks.get(folder);
+    if (!folderCheck) {
+      folderCheck = nativeRealpath(path.dirname(abs))
+        .then(physical => path.relative(path.join(physicalRoot, folder), physical) !== '', () => false);
+      folderChecks.set(folder, folderCheck);
     }
+    // A full walk never descends through a directory link.
+    if (await folderCheck) return `linked asset folder (${folder})`;
     const [file, meta] = await Promise.all([
       lstat(abs).catch(() => null),
       lstat(abs + META_EXT).catch(() => null),
     ]);
-    if (file?.isSymbolicLink() || meta?.isSymbolicLink()) return full(`linked asset path (${content})`);
-    if (file?.isDirectory() || meta?.isDirectory()) return full(`directory changed (${content})`);
+    if (file?.isSymbolicLink() || meta?.isSymbolicLink()) return `linked asset path (${content})`;
+    if (file?.isDirectory() || meta?.isDirectory()) return `directory changed (${content})`;
     // A vanished directory can still have indexed descendants outside this batch.
     if (!file && prev.entries.some(entry => entry.path.startsWith(`${content}/`))) {
-      return full(`directory removed (${content})`);
+      return `directory removed (${content})`;
     }
-    const before = byPath.get(content);
-    // Reprocess the content path's CURRENT disk state — this one branch covers a
-    // content edit, a `.meta` edit, orphan adoption, and deletion (the same states
-    // a full scan resolves per file).
-    if (!file) {
-      drop(before, content);
-      continue;
-    }
-    if (!meta) {
-      // Orphan content with no sidecar: a full scan would mint one this pass
-      // (unknown extensions are left alone). Mirror that so it enters the index now.
-      if ((await adoptOrphan(abs)) === 'adopted') adopted.push(content);
-      else { drop(before, content); continue; }
-    }
-    if (process.platform === 'win32' && !before) {
+    if (!file) return { content, state: 'missing' };
+    if (process.platform === 'win32' && !byPath.has(content)) {
       const folded = content.toLowerCase();
-      if (prev.entries.some(entry => entry.path.toLowerCase() === folded)) return full(`asset path changed case (${content})`);
+      if (prev.entries.some(entry => entry.path.toLowerCase() === folded)) return `asset path changed case (${content})`;
     }
-    const [result, caseChanged] = await Promise.all([
+    if (!meta) return { content, state: 'orphan' };
+    const [state, caseChanged] = await Promise.all([
       readIndexEntry(root, sidecar),
       process.platform === 'win32' && hasDifferentSidecarCase(root, sidecar),
     ]);
-    if (caseChanged) return full(`asset path changed case (${content})`);
-    if ('warning' in result) {
-      warnings.push(result.warning);
+    return caseChanged ? `asset path changed case (${content})` : { content, state };
+  });
+  const fallback = probes.find(probe => typeof probe === 'string');
+  if (fallback) return full(fallback);
+
+  for (const probe of probes) {
+    if (typeof probe === 'string') continue;
+    const { content } = probe;
+    let { state } = probe;
+    const before = byPath.get(content);
+    if (state === 'missing') {
       drop(before, content);
       continue;
     }
-    const { entry } = result;
+    if (state === 'orphan') {
+      // Orphan content with no sidecar: a full scan would mint one this pass
+      // (unknown extensions are left alone). Mirror that so it enters the index now.
+      const abs = path.join(root, content);
+      if ((await adoptOrphan(abs)) === 'adopted') {
+        adopted.push(content);
+      } else if (!existsSync(abs) || !existsSync(abs + META_EXT)) {
+        drop(before, content);
+        continue;
+      }
+      const sidecar = content + META_EXT;
+      if (process.platform === 'win32' && await hasDifferentSidecarCase(root, sidecar)) {
+        return full(`asset path changed case (${content})`);
+      }
+      state = await readIndexEntry(root, sidecar);
+    }
+    if ('warning' in state) {
+      warnings.push(state.warning);
+      drop(before, content);
+      continue;
+    }
+    const { entry } = state;
     if (before?.uuid !== entry.uuid) addedUuids.add(entry.uuid);
     if (!before || before.uuid !== entry.uuid || before.type !== entry.type || before.source !== entry.source) resolutionChanged = true;
     byPath.set(content, entry);
