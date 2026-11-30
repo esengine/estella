@@ -347,6 +347,29 @@ describe('standalone atlas ownership', () => {
         );
     });
 
+    it('loads one DragonBones page from the original atlas directory after staging', async () => {
+        const atlas = '@uuid:atlas';
+        const skeleton = '@uuid:skeleton';
+        const source = makeSource({
+            [atlas]: 'assets/hash_tex.json',
+            [skeleton]: 'assets/hash_ske.json',
+            'assets/actors/page.png?revision=2': 'assets/hash.png',
+        });
+        source.resolveAddress = ref => ref === atlas ? 'assets/actors/hero_tex.json' : null;
+        source.backend.fetchText = async ref => ref === 'assets/hash_tex.json'
+            ? JSON.stringify({ imagePath: '.\\page.png?revision=2', SubTexture: [{ name: 'region.png' }] })
+            : '{}';
+        rm.createTextureFromBytes.mockReturnValueOnce(106);
+        const info = await loadDragonBonesAssets(null, source, [{ atlas, skeleton }]);
+        try {
+            expect(source.decodePixels.mock.calls.map(([file]) => file)).toEqual(['assets/hash.png']);
+            expect(rm.getTextureGLId).toHaveBeenCalledWith(106);
+            expect([...info.values()][0].textureId).toBe(7);
+        } finally {
+            releaseUnusedAtlases(info.values());
+        }
+    });
+
     it('retires a DragonBones refill while its image decode is in flight', async () => {
         const source = makeSource({});
         source.backend.fetchText = async () => '{"imagePath":"page.png"}';

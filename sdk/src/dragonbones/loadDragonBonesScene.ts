@@ -36,6 +36,7 @@ import { atlasPagePath, withAtlasPages, type AcquireAtlasPage } from '../runtime
 import type { BasisTranscoder } from '../asset/compressed';
 import type { DragonBonesManager } from './DragonBonesManager';
 import { ownAtlas, bindAtlasTexture, releaseUnusedAtlases } from './atlasOwnership';
+import { dragonBonesAtlasImagePath } from './atlasImagePath';
 
 /** Lazily yields the realm's Basis transcoder, or null where a cook cannot have
  *  produced a compressed page (editor, uncooked dev). Same seam as Spine's. */
@@ -80,13 +81,11 @@ export interface DragonBonesAssetInfo {
 }
 
 /** The image a `_tex.json` names, or '' when it names none. */
-function atlasImageName(atlasJson: string): string {
+function atlasImageName(atlasJson: string): string | undefined {
     try {
-        const parsed: unknown = JSON.parse(atlasJson);
-        const path = (parsed as { imagePath?: unknown } | null)?.imagePath;
-        return typeof path === 'string' ? path : '';
+        return dragonBonesAtlasImagePath(JSON.parse(atlasJson));
     } catch {
-        return '';
+        return undefined;
     }
 }
 

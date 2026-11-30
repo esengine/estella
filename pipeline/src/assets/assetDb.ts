@@ -41,6 +41,7 @@ import { resolveMeshGI } from '../../../sdk/src/gi/meshGIAssets';
 // The spine-atlas page parser (a dependency-free leaf) — shared with the runtime loaders
 // so the dep scan discovers an atlas's texture pages the same way they will be requested.
 import { parseSpineAtlasPages } from '../../../sdk/src/spine/atlasPages';
+import { dragonBonesAtlasImagePath } from '../../../sdk/src/dragonbones/atlasImagePath';
 import { someRichTextImageRef } from './sceneRichTextRefs';
 import { getEditorType } from '../../../sdk/src/assetTypes';
 import { isTextureRecipePath } from '../../../sdk/src/asset/textureRecipePath';
@@ -357,7 +358,7 @@ function collectCandidates(value: unknown, into: Set<string>, documentType: stri
 }
 
 /** Reuse candidates while the file stamp matches, including edits that preserve mtime. */
-const CANDIDATE_CACHE_VERSION = 11;
+const CANDIDATE_CACHE_VERSION = 12;
 interface CandidateCache { version: number; files: Record<string, { size: number; mtimeMs: number; ctimeMs: number; type: string; c: RefCandidate[] }> }
 const CANDIDATE_CACHE_FILE = path.join('.esengine', 'cache', 'ref-candidates.json');
 
@@ -466,16 +467,14 @@ async function computeDeps(
     // texture deps — the same edge the SpineAssetLoader walks at runtime. Scan it
     // apart from the JSON path so the cook embeds those textures (else the atlas
     // ships but its .png is culled and the playable 404s it).
-    // Spine's atlas is a TEXT manifest and needs its own parser; DragonBones'
-    // is JSON, so the generic walk below already finds its `imagePath`.
     const editorType = getEditorType(entry.path);
     const isSpineAtlas = editorType === 'spine-atlas';
+    const skeletalAtlas = SKELETAL_ATLAS_TYPES.has(editorType);
     const isBitmapFont = entry.type === BITMAP_FONT;
     const bitmapWrapper = isBitmapFont && path.extname(entry.path).toLowerCase() === '.bmfont';
     // These loaders resolve against the document without guessing a project-relative address.
-    const documentRelative = bitmapWrapper || entry.type === 'groom';
-    const preferSibling = isBitmapFont || SKELETAL_ATLAS_TYPES.has(editorType)
-      || SIBLING_REF_TYPES.has(entry.type) || /\.(?:tmj|tmx|tsj)$/i.test(entry.path);
+    const documentRelative = bitmapWrapper || skeletalAtlas || entry.type === 'groom';
+    const preferSibling = isBitmapFont || SIBLING_REF_TYPES.has(entry.type) || /\.(?:tmj|tmx|tsj)$/i.test(entry.path);
     const lookup = (ref: string, slot?: RegisteredSlot) => {
       if (documentRelative) {
         const logical = resolveDocumentRef(entry.path, ref).replace(/^\//, '');
@@ -507,11 +506,16 @@ async function computeDeps(
           const dep = typeof page === 'string' ? pageAsset(page) : undefined;
           if (dep) refs.add(dep.uuid);
         }
-      } else if (isSpineAtlas) {
-        const content = await readTextInRoot(path.join(root, entry.path));
-        for (const page of parseSpineAtlasPages(content)) {
-          const dep = pageAsset(page);
-          if (dep) refs.add(dep.uuid);
+      } else if (skeletalAtlas) {
+        const pages = isSpineAtlas
+          ? parseSpineAtlasPages(await readTextInRoot(path.join(root, entry.path)))
+          : await candidatesOf(entry.path, entry.type, text => {
+            const image = dragonBonesAtlasImagePath(JSON.parse(text));
+            return image ? [image] : [];
+          });
+        for (const page of pages) {
+          const id = resolveCandidate(page, ref => lookup(ref)?.uuid ?? null, byKey);
+          if (id) refs.add(id);
         }
       } else {
         const candidates = await candidatesOf(entry.path, entry.type, text => jsonCandidates(entry.path, entry.type, text, bitmapWrapper));
