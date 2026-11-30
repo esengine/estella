@@ -8910,4 +8910,700 @@ export const NOTED = {
     { note: "Returning to a cell while it unloads keeps its reload urgent." },
   "fix(worldgen): refresh placed chunks when rule assets change":
     { note: "Generated worlds refresh when their rule files or referenced assets change." },
+  "fix(animator): return focus to the joint picker field":
+    { note: "The Animator joint picker returns focus to its field after a single selection, Escape or a second press on its trigger." },
+  "fix(project): normalize asset exclude paths across content readers":
+    { note: "Excluded asset folders stay out of live reload." },
+  "fix(editor): honor nested asset exclusions in the project watcher":
+    { note: "Excluded asset folders stay out of live reload." },
+  "perf(assets): batch metadata creation for new project files":
+    { note: "Folders of new assets register faster during a project scan." },
+  "fix(inspector): restore asset picker focus on close and selection":
+    { note: "The asset picker returns focus to its field after selection, Escape or a second tap." },
+  "fix(render): isolate asset preview lighting and culling":
+    { note: "Asset previews keep their own lighting and camera framing." },
+  "fix(editor): refresh previews after live assets settle":
+    { note: "External edits refresh asset previews from the latest asset data." },
+  "perf(assets): batch watcher metadata reads before applying changes":
+    { note: "Asset refresh handles batches of edits faster." },
+  "fix(asset): rebuild live asset changes as one dependency batch":
+    { note: "Batched asset edits rebuild shared dependencies once." },
+  "fix(editor): reload changed assets as one dependency batch":
+    { note: "Batched asset edits rebuild shared dependencies once." },
+  "perf(asset): share runtime binding discovery across a reload batch":
+    { note: "Batched hot reloads find live asset users in one pass." },
+  "fix(editor): keep Package Project open when cancelling a profile draft":
+    { note: "Esc cancels a new profile draft without closing Package Project." },
+  "perf(ecs): reuse validated fields during builtin inserts":
+    { note: "Bulk edits to built-in components spend less time preparing writes." },
+  "fix(ecs): detach children through the shared hierarchy":
+    { note: "Removing a parent's children respects the scene hierarchy." },
+  "perf(inspect): read inactive snapshot entities in bulk":
+    { note: "Play and device inspection read activity faster in large scenes." },
+  "fix(export): normalize project scene paths before registration":
+    { note: "Play and exports agree on scene paths that include relative directory segments." },
+  "fix(editor): keep canonical paths for project scenes":
+    { note: "Play and exports agree on scene paths that include relative directory segments." },
+  "fix(editor): keep canonical scene paths after saving":
+    { note: "Save As keeps the open scene bound to its saved file." },
+  "fix(ui): outline canvas nodes with their drawn bounds":
+    { note: "Selection and preview framing follow the drawn corners of Canvas controls." },
+  "perf(ui): traverse canvas pick ancestors once":
+    { note: "Selecting overlapping Canvas controls takes less CPU time." },
+  "fix(editor): preserve source entity field schemas in the clipboard":
+    { note: "Pasted custom components retain their original entity reference rules." },
+  "fix(ui): sample the color picker on its drawn plane":
+    { note: "The color picker follows its saturation and value plane in perspective." },
+  "perf(ecs): reduce work when inserting built-in components":
+    { note: "Reduce component setup work in scenes." },
+  "fix(editor): preserve prefab attachment ownership when copying entities":
+    { note: "Copies preserve scene-owned attachments to linked prefabs." },
+  "fix(editor): clear external entity links when pasting across scenes":
+    { note: "Cross-scene paste preserves internal links and clears references to entities left behind." },
+  "fix(world): reject cyclic prefab instance parent overrides":
+    { note: "World partitioning rejects prefab overrides that create parent cycles." },
+  "fix(runtime): preserve external links when publishing deferred prefab pages":
+    { note: "Deferred UI pages retain links to entities outside their scene." },
+  "fix(prefab): validate authored topology before deferring children":
+    { note: "Deferred prefabs report broken child links and duplicate entity IDs during scene loading." },
+  "perf(picking): find the first depth-layer hit in one pass":
+    { note: "Selecting the front object is faster in densely overlapping depth layers." },
+  "fix(picking): rank depth-layer hits along the camera ray":
+    { note: "Depth-layer selection follows the camera when the scene is viewed from the side." },
+  "fix(editor): reload pending scene changes after a failed device preview build":
+    { note: "Device preview catches up on scene changes after a failed build." },
+  "fix(preview): keep shipping scene names in device previews":
+    { note: "Device previews keep the same scene names as published builds." },
+  "fix(editor): preserve the project startup scene for device preview":
+    { note: "Device previews keep the same scene names as published builds." },
+  "fix(editor): keep dropdown tab navigation inside dialogs":
+    { note: "Tab stays in the dialog after closing a dropdown." },
+  "perf(document): reuse entity indexes during cycle checks":
+    { note: "Large scene hierarchies validate faster." },
+  "fix(scene): report missing entries in entity reference lists":
+    { note: "Scene and prefab validation identifies missing joints and other list references by index." },
+  "fix(ui): start drags from the captured press position":
+    { note: "Fast drags keep the original press target and position." },
+  "fix(editor): stabilize drawer controls before keyboard dropdowns open":
+    { note: "Dropdowns stay open when used during a drawer's entrance." },
+  "fix(dropdown): keep focus near choices removed in batches":
+    { note: "Dropdowns keep your keyboard position when several choices disappear together." },
+  "fix(popover): dismiss menus when the trigger is fully clipped":
+    { note: "Dropdowns close when their trigger disappears behind a panel edge." },
+  "fix(editor): keep dropdown focus near removed options":
+    { note: "Long editor dropdowns keep keyboard focus near removed choices." },
+  "fix(editor): keep focus when pressing dropdown notices":
+    { note: "Dropdown headings and empty messages keep the current edit open when clicked." },
+  "fix(editor): keep dropdown focus when clicking popover padding":
+    { note: "Clicking the border of an open dropdown keeps your place." },
+  "fix(editor): contain scrolling inside dropdowns and asset pickers":
+    { note: "Dropdowns and asset pickers stay open when scrolling reaches their edge." },
+  "fix(dropdown): reanchor popovers when options shrink":
+    { note: "Dropdowns return to the field when a tall choice disappears." },
+  "fix(render): dynamic resolution does not count the swapchain wait as busy time":
+    { note: "Dynamic resolution steps down on a GPU-bound native device that has no GPU timer." },
+  "perf(ecs): streamline ordered queries with one common tag":
+    { note: "Queries for a common tag rebuild faster." },
+  "perf(ecs): skip redundant script membership checks during query rebuilds":
+    { note: "ECS queries rebuild faster after component membership changes." },
+  "fix(editor): keep listbox focus near an option removed by a refresh":
+    { note: "Keep your place when an asset disappears from an open picker." },
+  "perf(editor): window large asset pickers in both views":
+    { note: "Open large asset pickers faster." },
+  "perf(editor): index changed paths for preview cache refresh":
+    { note: "Large asset changes spend less time checking which previews need a refresh." },
+  "perf(editor): reuse asset picker rows while searching":
+    { note: "Search large asset pickers with less rendering work." },
+  "fix(scene): rebuild editor child lists after attachment":
+    { note: "Hierarchy edits save the same children that the editor shows." },
+  "fix(scene): keep child order through batch delete and undo":
+    { note: "Deleting and undoing a selection preserves sibling order." },
+  "perf(outliner): project multi-entity reorder once":
+    { note: "Moving several entities in the Outliner updates the preview once." },
+  "fix(editor): retain visible collision edges across the near plane":
+    { note: "Collision outlines remain visible as the camera approaches them." },
+  "perf(editor): coalesce queued file watcher refreshes":
+    { note: "The editor groups file changes that arrive during a slow refresh." },
+  "fix(editor): keep keyboard focus on the active dialog layer":
+    { note: "Content Browser dialogs keep keyboard focus while open." },
+  "fix(menu): fit context menus in the visible window":
+    { note: "Right-click menus and submenus stay inside windows with classic scrollbars." },
+  "fix(editor): keep right-click menus clear of window scrollbars":
+    { note: "Right-click menus and submenus stay inside windows with classic scrollbars." },
+  "fix(editor): respect input method composition in dropdowns":
+    { note: "Editor dropdowns respect input method composition." },
+  "fix(editor): ship dropdown composition handling":
+    { note: "Editor dropdowns respect input method composition." },
+  "fix(inspector): keep shortcuts from opening dropdowns":
+    { note: "Editor shortcuts leave inspector dropdowns closed." },
+  "perf(editor): render mid-sized dropdowns in visible pages":
+    { note: "Editor dropdowns with hundreds of options open faster." },
+  "perf(editor): ship faster dropdown opening":
+    { note: "Editor dropdowns with hundreds of options open faster." },
+  "fix(editor): keep pointer focus in long dropdowns while scrolling":
+    { note: "Long editor dropdowns keep keyboard focus while you scroll." },
+  "fix(editor): ship long dropdown focus recovery":
+    { note: "Long editor dropdowns keep keyboard focus while you scroll." },
+  "fix(editor): resume keyboard navigation after a dropdown choice disappears":
+    { note: "Keep keyboard navigation near the last choice when a dropdown refreshes." },
+  "fix(dropdown): fit anchored panels around window scrollbars":
+    { note: "Dropdowns fit inside narrow windows with classic scrollbars." },
+  "fix(editor): keep narrow dropdowns clear of window scrollbars":
+    { note: "Dropdowns fit inside narrow windows with classic scrollbars." },
+  "fix(editor): keep dropdown shortcut guards local to their window":
+    { note: "Dropdowns only guard shortcuts in their own window." },
+  "fix(editor): preserve the entity choice when a dropdown grows":
+    { note: "Keep the highlighted entity when a dropdown switches to search." },
+  "fix(camera): allow segment clipping to the full depth range":
+    { note: "Viewport wireframes respect the camera's far plane." },
+  "fix(editor): clip collision outlines to the presented depth range":
+    { note: "Viewport wireframes respect the camera's far plane." },
+  "fix(viewport): drag flow UI in its parent layout coordinates":
+    { note: "Dragging UI in mirrored or tilted layouts picks the correct slot." },
+  "fix(editor): use the correct drop slots for transformed UI":
+    { note: "Dragging UI in mirrored or tilted layouts picks the correct slot." },
+  "fix(viewport): measure free UI drags on the rendered layout plane":
+    { note: "Dragging a widget in Select mode keeps the grabbed point under the cursor." },
+  "fix(editor): keep the grabbed point under the pointer on tilted UI":
+    { note: "Dragging a widget in Select mode keeps the grabbed point under the cursor." },
+  "fix(editor): give growing dropdowns more room in narrow panels":
+    { note: "Open dropdowns use the space above the trigger when new choices no longer fit below." },
+  "fix(editor): invalidate HLOD previews when resolved sources change":
+    { note: "HLOD previews track changes to the files their clusters use." },
+  "fix(editor): ship HLOD source refresh":
+    { note: "HLOD previews track changes to the files their clusters use." },
+  "perf(editor): reuse entity lookups and inspector labels during diagnostics":
+    { note: "Open Project Health faster in large scenes." },
+  "perf(editor): reuse the selected index in large dropdowns":
+    { note: "Large editor dropdowns do less work during keyboard navigation." },
+  "fix(editor): unify changed paths across live asset reloads":
+    { note: "Live assets and previews agree on which files changed." },
+  "fix(tooltip): refresh tips as the focused caption changes":
+    { note: "Dropdown tips follow live label changes." },
+  "fix(editor): keep dropdown tips in sync with live labels":
+    { note: "Dropdown tips follow live label changes." },
+  "perf(editor): find visible dropdown rows by position":
+    { note: "Paging through long editor dropdowns reads fewer row positions." },
+  "fix(editor): preserve menu focus during input composition":
+    { note: "Menu focus stays put during text composition." },
+  "fix(editor): project one-way collision arrows through the viewport camera":
+    { note: "One-way collision arrows follow the viewport camera." },
+  "fix(editor): honor saved sibling order when opening scenes":
+    { note: "The Outliner and preview honor the saved sibling order when opening a scene." },
+  "refactor(scene): share saved sibling ordering with the editor":
+    { note: "The Outliner and preview honor the saved sibling order when opening a scene." },
+  "perf(viewport): read the display scale once per overlay pass":
+    { note: "Dense viewport overlays spend less CPU time preparing lines." },
+  "fix(editor): page from visible options in plain dropdowns":
+    { note: "Plain editor dropdowns page from the options in view." },
+  "fix(editor): page visible dropdown options after scrolling from an endpoint":
+    { note: "Page Up and Page Down continue from the visible suggestions after scrolling." },
+  "perf(editor): draw complete perspective collision circles as ellipses":
+    { note: "Circular collision overlays draw faster in perspective views." },
+  "fix(editor): explain when authored cameras cannot draw in Play":
+    { note: "Explain missing game views in Project Health." },
+  "fix(editor): refresh prefab previews for the current design resolution":
+    { note: "Prefab previews follow the project's design resolution." },
+  "fix(editor): present prefab previews on the current canvas":
+    { note: "The prefab inspector shows the first picture after an empty preview." },
+  "fix(editor): isolate prefab previews across project switches":
+    { note: "Prefab details previews stay with their project." },
+  "fix(editor): invalidate prefab thumbnails when the design resolution changes":
+    { note: "Prefab thumbnails refresh when the project's design resolution changes." },
+  "fix(editor): wait for the full asset index after switching projects":
+    { note: "Previews and thumbnails wait for the new project's full asset index." },
+  "fix(editor): project circular collision outlines on their world plane":
+    { note: "Circular collision outlines follow the plane of the shape." },
+  "fix(editor): reserve unresolved entity references when allocating IDs":
+    { note: "New entities no longer take IDs still named by unresolved scene links." },
+  "fix(editor): save sibling order after outliner moves":
+    { note: "Keep outliner order after saving and reopening a scene." },
+  "perf(viewport): share bounds scratch across selected meshes":
+    { note: "Large mesh selections use less CPU time in the viewport." },
+  "perf(ecs): support draw offsets in batched mesh bounds reads":
+    { note: "Large mesh selections use less CPU time in the viewport." },
+  "fix(editor): share Escape handling between Settings and Quick Open":
+    { note: "Escape closes Go to Anything without losing an open Settings window." },
+  "fix(editor): share mesh reads and refresh asset summaries":
+    { note: "Mesh details, morph labels, viewport overlays, and HLOD share concurrent reads." },
+  "perf(editor): reuse scene asset references during live refresh":
+    { note: "Asset refreshes do less work in large scenes." },
+  "fix(editor): isolate asset thumbnails across project switches":
+    { note: "Switching projects clears thumbnails from the previous project." },
+  "fix(tilemap): cancel active edit gestures when a grid is replaced":
+    { note: "Tile gestures stop when their grid is replaced." },
+  "fix(editor): keep tile gestures bound to their original grid":
+    { note: "Tile gestures stop when their grid is replaced." },
+  "fix(tilemap): wait for the native grid before picking cells":
+    { note: "Tile brushes wait for the layer's grid to load." },
+  "fix(editor): avoid tile picks while a layer's grid is unavailable":
+    { note: "Tile brushes wait for the layer's grid to load." },
+  "fix(tilemap): preserve replacement history while the grid is unloaded":
+    { note: "Undo and redo preserve tile data while a grid is unloaded." },
+  "fix(editor): preserve saved tiles when undoing an unloaded replacement":
+    { note: "Undo and redo preserve tile data while a grid is unloaded." },
+  "fix(tooltip): keep editor tips inside narrow windows":
+    { note: "Dropdown captions and hover cards fit beside scrollbars." },
+  "fix(editor): keep dropdown tips clear of scrollbars":
+    { note: "Dropdown captions and hover cards fit beside scrollbars." },
+  "fix(editor): author absolute UI offsets in layout coordinates":
+    { note: "Absolute UI offsets stay correct under transformed Canvases." },
+  "fix(ui): preserve absolute offsets under transformed canvases":
+    { note: "Absolute UI offsets stay correct under transformed Canvases." },
+  "fix(ui): pick editor UI along the presented camera ray":
+    { note: "World-space UI can be selected where it is drawn in perspective views." },
+  "fix(viewport): select world UI at its drawn depth":
+    { note: "World-space UI can be selected where it is drawn in perspective views." },
+  "fix(viewport): project UI selection outlines at their drawn depth":
+    { note: "UI selection outlines and marquee selection follow the drawn perspective." },
+  "fix(viewport): keep absolute UI moves stable between layout passes":
+    { note: "Fast drags of absolute UI nodes follow the pointer without accumulating extra movement." },
+  "fix(editor): keep fast UI drags from overshooting":
+    { note: "Fast drags of absolute UI nodes follow the pointer without accumulating extra movement." },
+  "fix(viewport): project widget drops through the target Canvas":
+    { note: "Widgets and UI images land at the pointer on transformed Canvases." },
+  "fix(editor): place dropped widgets and images at the visible pointer":
+    { note: "Widgets and UI images land at the pointer on transformed Canvases." },
+  "fix(editor): serialize watched asset refreshes per project":
+    { note: "Successive file changes refresh live assets in order." },
+  "fix(editor): reconcile open documents after directory changes":
+    { note: "Open documents notice directory changes and watcher overflow." },
+  "fix(ecs): keep distant mesh picks within their side bounds":
+    { note: "Distant objects retain precise picking edges." },
+  "fix(picking): skip invalid entity bounds during ray tests":
+    { note: "Invalid bounds no longer intercept a click meant for another object." },
+  "fix(picking): reject invalid rays before testing entity bounds":
+    { note: "Invalid picking rays leave the selection empty." },
+  "fix(ecs): keep narrow gaps open during entity picking":
+    { note: "Viewport selection can reach a mesh through a narrow gap." },
+  "fix(picking): preserve shallow side crossings in transformed bounds":
+    { note: "Shallow rays can pick objects through the side of their bounds." },
+  "fix(export): detect subsystems from authored component slots":
+    { note: "Keep lean exports small when custom data uses built-in component names." },
+  "fix(export): carry solvers for physics added by prefab instances":
+    { note: "Keep prefab instance physics in exported games." },
+  "fix(export): plan SDK subsystems from staged content":
+    { note: "Keep SDK modules in sync with the exported scenes." },
+  "fix(export): choose physics modules from staged documents":
+    { note: "Keep physics working when a scene is edited during export." },
+  "fix(prefab): package extensionless instance and variant sources":
+    { note: "Exports keep extensionless prefab sources used by a scene." },
+  "fix(assets): include extensionless scene and prefab dependencies":
+    { note: "Exports retain extensionless assets referenced by scene and prefab components." },
+  "fix(editor): group HLOD draws by asset identity":
+    { note: "Far proxies group equivalent material and texture references across previews and exports." },
+  "fix(world): group far proxy draws by asset identity":
+    { note: "Far proxies group equivalent material and texture references across previews and exports." },
+  "fix(editor): show why morphing meshes stay out of HLOD":
+    { note: "Meshes with morph components stay in their near cells." },
+  "fix(world): keep morphing meshes out of static far proxies":
+    { note: "Meshes with morph components stay in their near cells." },
+  "perf(world): reuse far proxy meshes across equivalent references":
+    { note: "Far-proxy builds reuse meshes referenced by both path and UUID." },
+  "fix(app): pass over one animation frame at most while the GPU finishes the last":
+    { note: "A web or mini-game no longer waits for the GPU before starting a frame, unless the project asks." },
+  "feat(app): wait for the GPU between frames only when a project asks":
+    { note: "A web or mini-game no longer waits for the GPU before starting a frame, unless the project asks." },
+  "feat(editor): offer waiting for the GPU between frames as a project setting":
+    { note: "A web or mini-game no longer waits for the GPU before starting a frame, unless the project asks." },
+  "perf(navigation): find partial grid goals on region boundaries":
+    { note: "Agents can replan faster when a navigation grid becomes disconnected." },
+  "perf(navigation): reuse grid clearance checks for diagonal moves":
+    { note: "Groups of agents can replan faster on navigation grids." },
+  "fix(ecs): reconcile children after attachment and destruction":
+    { note: "Keep child lists accurate when an entity is destroyed." },
+  "perf(ecs): synchronize same-parent hierarchy edits once":
+    { note: "Reorder wide sibling lists faster." },
+  "fix(scene): validate omitted prefab child lists as implicit links":
+    { note: "Scene validation recognizes implicit attachments to prefab roots." },
+  "fix(assets): preserve asset identity when watcher paths are aliased":
+    { note: "Asset refresh preserves UUIDs when file events arrive through a directory alias." },
+  "perf(assets): reuse index order during incremental saves":
+    { note: "Saving an asset does less indexing work in large projects." },
+  "fix(render): reject nonfinite inline mesh positions before upload":
+    { note: "Invalid vertex positions leave the previous inline mesh intact." },
+  "fix(render): draw inline meshes with their full world rotation":
+    { note: "Inline meshes honor pitch and yaw as well as roll." },
+  "fix(render): bound inline meshes by their indexed vertices":
+    { note: "Unused inline mesh vertices no longer enlarge selection bounds." },
+  "fix(render): enforce finite inline vertex positions in the engine":
+    { note: "Direct engine uploads preserve valid inline meshes when a new vertex position is invalid." },
+  "fix(editor): keep input bindings readable in narrow docks":
+    { note: "Input binding dropdowns have more room in narrow Details docks." },
+  "fix(editor): ship narrow input binding layout":
+    { note: "Input binding dropdowns have more room in narrow Details docks." },
+  "fix(inspector): resolve entity references to authored IDs":
+    { note: "Entity reference pickers omit the prefab preview environment." },
+  "fix(inspector): reveal clipped entity reference names":
+    { note: "Narrow entity reference fields reveal the full name on hover or keyboard focus." },
+  "fix(inspector): restore focus when a dropdown trigger closes its list":
+    { note: "Closing an inspector dropdown from its own trigger puts focus back on that field." },
+  "perf(inspector): window large enum dropdowns":
+    { note: "Inspector dropdowns with many choices open faster." },
+  "fix(prefab): preserve legacy components and bindings in instance edits":
+    { note: "Older prefab edits preserve their component links when expanded or published." },
+  "fix(asset): wait for dependency updates before rebinding live resources":
+    { note: "Live fields wait for updated asset dependencies." },
+  "fix(asset): publish live replacement fields together per component":
+    { note: "Hot reload preserves other asset loads on the same component." },
+  "fix(asset): retire pending live replacements when a realm resets":
+    { note: "Late asset loads from a released realm no longer hold up live updates." },
+  "fix(asset): compose live atlas frames with the latest component UVs":
+    { note: "A loading atlas texture keeps UV edits made while it resolves." },
+  "fix(asset): keep transferred bindings out of the previous owner's rollback":
+    { note: "Scene transfers keep their updated resources during hot reload." },
+  "fix(editor): preserve dropdown focus and scroll during live updates":
+    { note: "Long dropdowns keep focus and scroll position when project choices update." },
+  "fix(render): reject invalid bounds when uploading mesh assets":
+    { note: "Mesh asset uploads reject invalid bounds." },
+  "fix(assets): validate local bounds when reading and writing mesh files":
+    { note: "Mesh tools reject invalid bounds before rendering." },
+  "fix(assets): validate triangle indices in mesh files":
+    { note: "Mesh files are checked for invalid triangle indices on read and write." },
+  "perf(assets): validate mesh indices in triangle groups":
+    { note: "Large mesh files spend less time checking triangle indices." },
+  "fix(render): preserve mesh preview proportions at non-square sizes":
+    { note: "Mesh previews preserve model proportions on wide and tall canvases." },
+  "fix(render): scale mesh preview clip planes with model bounds":
+    { note: "Small meshes stay visible in asset previews." },
+  "fix(render): give asset previews their own render origin":
+    { note: "3D assets stay framed when their vertices are far from the origin." },
+  "perf(editor): keep mesh thumbnails across unrelated file changes":
+    { note: "Changing one mesh refreshes its own thumbnail." },
+  "fix(editor): preserve edited child order for unavailable prefabs":
+    { note: "Scenes keep child order edits made while a prefab is missing." },
+  "fix(inspector): respect mixed UI positioning in Details":
+    { note: "Details shows the shared controls for UI nodes with different positioning modes." },
+  "fix(import): honor UTF-8 BOMs in asset sidecars":
+    { note: "Model imports honor settings in UTF-8 sidecars with a byte-order mark." },
+  "fix(import): keep model products clear of existing assets":
+    { note: "Model imports preserve existing assets with the same filenames." },
+  "fix(inspector): preserve individual lists when editing shared entity slots":
+    { note: "Editing a shared entity slot preserves the other entries on each selected object." },
+  "fix(build): configure native dependencies without cmake --fresh":
+    { note: "Building the Android runtime template from a fresh dependency checkout works again." },
+  "fix(native): a looping host gives frame deltas in whole display frames":
+    { note: "A packaged Android game that holds 60 fps no longer judders from an uneven `Time.delta`." },
+  "fix(native): preserve mesh skin cache settings across the registry bridge":
+    { note: "Native builds honor each mesh's Skin Cache Usage setting." },
+  "fix(ui): roll back page builds with conflicting nested IDs":
+    { note: "A nested page name conflict leaves the existing UI intact." },
+  "perf(ui): find nested deferred pages within the opened page":
+    { note: "Opening a UI page only searches its own hierarchy for nested pages." },
+  "fix(minigame): share open data validation between Play and export":
+    { note: "Open data contexts report engine imports during Play and export." },
+  "fix(minigame): remove obsolete open data bundles on re-export":
+    { note: "Re-exporting a mini-game removes deleted open data code." },
+  "perf(editor): defer component rows until entities expand":
+    { note: "Large scene hierarchies refresh faster." },
+  "fix(outliner): validate drag targets through the scene model":
+    { note: "Outliner drop indicators follow the scene hierarchy." },
+  "fix(outliner): respect input composition during keyboard navigation":
+    { note: "Input method composition preserves the Outliner selection." },
+  "fix(runtime): refresh hashless packaged scenes after content changes":
+    { note: "Packaged games load the current entry scene after a content update." },
+  "perf(world): batch origin lookups for persistent entities":
+    { note: "Streamed cells resolve persistent entity links faster in large worlds." },
+  "fix(ui): sample slider input on the rendered track plane":
+    { note: "Sliders follow the pointer along their drawn track in perspective views." },
+  "fix(ecs): compose activity switches with scene holds":
+    { note: "Play and device inspection show which entities are actually active." },
+  "fix(outliner): show effective activity in live worlds":
+    { note: "Play and device inspection show which entities are actually active." },
+  "fix(ui): expose the framebuffer-to-pointer conversion":
+    { note: "Named UI clicks in play preview follow the rendered position of perspective controls." },
+  "fix(play): click named UI at its drawn depth":
+    { note: "Named UI clicks in play preview follow the rendered position of perspective controls." },
+  "perf(editor): validate shared prefab sources once per Play snapshot":
+    { note: "Play prepares scenes with repeated prefab instances faster." },
+  "fix(viewport): drag play UI on its rendered depth plane":
+    { note: "UI stays under the pointer when dragged in the play preview." },
+  "fix(play): resolve absolute UI drag updates from one starting layout":
+    { note: "UI drags in Play Inspect follow the pointer when inputs arrive faster than layout updates." },
+  "fix(editor): prevent fast UI drags from overshooting in Play":
+    { note: "UI drags in Play Inspect follow the pointer when inputs arrive faster than layout updates." },
+  "fix(viewport): reorder play UI in its parent layout plane":
+    { note: "Dragging items to reorder them in Play follows the displayed layout." },
+  "fix(ui): resolve flow slots in parent layout coordinates":
+    { note: "Dragging items to reorder them in Play follows the displayed layout." },
+  "fix(viewport): place play UI on its parent layout plane":
+    { note: "Absolute UI stays under the pointer when dragged in Play." },
+  "fix(ui): resolve absolute insets in layout units":
+    { note: "Absolute UI stays under the pointer when dragged in Play." },
+  "perf(editor): keep plugin saves out of project asset refresh":
+    { note: "Saving editor plugin code reloads the affected plugin without rescanning project assets." },
+  "fix(ui): clip pointer rays to the rendered depth range":
+    { note: "Pointer picks respect the camera’s far clipping plane." },
+  "fix(ui): refresh cached pointer hits when the projection changes":
+    { note: "Stationary pointers update their hover target when the camera view changes." },
+  "fix(ui): restrict pointer picking to drawn viewports":
+    { note: "Pointer picking respects the active camera and screen overlay viewports." },
+  "fix(assets): resolve portable paths for mesh GI bakes":
+    { note: "Mesh lighting bakes use the same paths in the editor and packaged builds." },
+  "fix(prefab): honor removals inside deferred slots":
+    { note: "Deferred prefab pages honor scene removals." },
+  "fix(prefab): reject duplicate authored ids during assembly":
+    { note: "Prefab loading reports duplicate entity IDs in the source that declares them." },
+  "fix(prefab): persist instance child order":
+    { note: "Keep reordered children in linked prefabs." },
+  "fix(editor): describe prefab child order overrides":
+    { note: "Keep reordered children in linked prefabs." },
+  "fix(export): include post-process effects authored on prefab instances":
+    { note: "Keep prefab instance post-processing in exported builds." },
+  "fix(prefab): preserve sibling order when instantiating prefabs":
+    { note: "Instantiated prefabs keep their authored child order." },
+  "fix(prefab): apply parent overrides during direct instantiation":
+    { note: "Directly instantiated prefabs keep their authored parent overrides." },
+  "fix(scene): resolve prefab member attachments by stable address":
+    { note: "Scene objects and linked prefabs stay attached to prefab members after reopening or exporting." },
+  "fix(editor): preserve attachments to prefab members":
+    { note: "Scene objects and linked prefabs stay attached to prefab members after reopening or exporting." },
+  "fix(prefab): cancel instantiation while nested resources load":
+    { note: "Prefab instantiation stops waiting on nested assets when cancelled." },
+  "fix(world): reserve persistent IDs during cell prefab expansion":
+    { note: "Streamed prefabs leave persistent entity IDs available for cross-scene links." },
+  "fix(scene): share prefab root attachment order with the editor":
+    { note: "Scene objects attached to prefab roots keep their saved order." },
+  "fix(editor): save prefab root attachment order":
+    { note: "Scene objects attached to prefab roots keep their saved order." },
+  "fix(prefab): preserve instance roots and resolve removal aliases":
+    { note: "Prefab subtree removals preserve the scene instance root." },
+  "fix(prefab): validate source hierarchies before projecting roots":
+    { note: "Prefab source cycles are reported before scene loading or world partitioning drops the affected children." },
+  "fix(content): read prefab byte-order marks consistently":
+    { note: "Prefabs saved with a UTF-8 byte-order mark load and package correctly." },
+  "fix(camera): preview selected cameras outside gameplay selection":
+    { note: "Preview a selected camera while its Active setting is off." },
+  "fix(preview): reject invalid output sizes before rendering":
+    { note: "Preview requests with invalid output dimensions return no image." },
+  "fix(render): report failed preview submissions before readback":
+    { note: "A rejected preview request no longer returns an earlier picture." },
+  "fix(prefab): share entity reference schemas across prefab operations":
+    { note: "Prefabs preserve entity references declared by project components." },
+  "fix(editor): preserve project entity references in prefabs":
+    { note: "Prefabs preserve entity references declared by project components." },
+  "perf(editor): speed up watcher recovery with bounded file reads":
+    { note: "Large projects recover faster when the filesystem watcher loses file names." },
+  "fix(editor): recover root file changes after watcher overflow":
+    { note: "The editor recovers root file changes when file notifications lose their names." },
+  "fix(editor): coalesce watcher recovery during bursts and bulk writes":
+    { note: "Repeated watcher overflows share one recovery at a time." },
+  "fix(editor): isolate file monitoring across project switches":
+    { note: "Switching projects keeps file change notifications with the right project." },
+  "fix(viewport): keep drag and placement points within the camera ray":
+    { note: "Viewport drags and drops respect the camera’s visible depth." },
+  "fix(picking): intersect shallow planes within the requested ray range":
+    { note: "Viewport drags and drops respect the camera’s visible depth." },
+  "fix(runtime): invalidate scene preparation when its asset service is replaced":
+    { note: "A rebuilt runtime asset service refreshes preloaded scenes." },
+  "fix(render): validate preview and snapshot readback images":
+    { note: "Previews and frame snapshots skip incomplete pixel buffers." },
+  "fix(editor): preserve prefab attachment links through reorder history":
+    { note: "Dragging an entity out of a prefab leaves a valid scene." },
+  "perf(editor): reuse verified scene versions on repeat saves":
+    { note: "Repeatedly saving a large scene skips re-parsing verified disk contents." },
+  "perf(asset): reuse WebAssembly component rows during live binding scans":
+    { note: "WebAssembly asset replacements allocate less during component scans." },
+  "fix(ui): follow runtime drags at their picked depth":
+    { note: "Draggable UI and sprites follow the pointer under a perspective camera." },
+  "fix(scene): allocate safe IDs when imported scenes reach the integer limit":
+    { note: "Scenes with very large entity IDs can still add and expand prefabs." },
+  "fix(editor): share safe scene ID allocation with the runtime":
+    { note: "Scenes with very large entity IDs can still add and expand prefabs." },
+  "fix(export): respect asset folder exclusions when discovering scenes":
+    { note: "Scene discovery respects the project’s asset folder exclusions." },
+  "fix(editor): skip excluded folders when opening a fallback scene":
+    { note: "Scene discovery respects the project’s asset folder exclusions." },
+  "fix(scene): attach ancestors before descendants during load":
+    { note: "Deep hierarchies load faster and report their inherited state as they attach." },
+  "perf(scene): classify load diagnostics in a single pass":
+    { note: "Large invalid scenes fail validation faster." },
+  "fix(export): discover scenes within the project content tree":
+    { note: "Scene discovery follows the project’s content tree." },
+  "fix(editor): find fallback scenes in subdirectories":
+    { note: "Scene discovery follows the project’s content tree." },
+  "fix(scene): share scene extension recognition across editor and export":
+    { note: "Preview and export recognize the same scene file extensions." },
+  "fix(editor): recognize mixed-case scene extensions in preview and authoring":
+    { note: "Preview and export recognize the same scene file extensions." },
+  "fix(scene): clear malformed entity list slots before runtime binding":
+    { note: "Scene loading keeps malformed entity references from binding to the wrong object." },
+  "fix(scene): validate entity references in prefab scene deltas":
+    { note: "Scene and prefab validation finds more broken entity references." },
+  "fix(scene): preserve authored sibling order on load":
+    { note: "Keep the saved sibling order in scenes and linked prefabs." },
+  "fix(runtime): retry scene reads superseded by content updates":
+    { note: "Scene loads retry against the current content after a hot update." },
+  "perf(ecs): reuse decoded builtin component lists during batch inspection":
+    { note: "Large scenes with repeated component layouts save faster." },
+  "perf(scene): limit sibling order work to conflicting groups":
+    { note: "Large scene hierarchies do less work to apply saved sibling order." },
+  "perf(scene): repair authored sibling order in one projection pass":
+    { note: "Large scenes with reordered siblings load faster." },
+  "fix(scene): clear references to entities omitted from snapshots":
+    { note: "Saved scene snapshots clear references to runtime-only or despawned entities." },
+  "fix(scene): accept UTF-8 BOMs in scene delivery":
+    { note: "Scenes saved with a UTF-8 byte-order mark can be packaged and loaded." },
+  "perf(scene): reduce work in document validation":
+    { note: "Validate large scenes faster." },
+  "fix(ui): drag scroll viewports in drawn coordinates":
+    { note: "Scroll views follow the original press and the drawn viewport." },
+  "fix(geometry): exclude invalid bounds from framing and area selection":
+    { note: "An object with invalid bounds no longer spoils selection framing or previews." },
+  "fix(picking): keep shallow ray directions through box transforms":
+    { note: "Long pick rays can select rotated and sheared objects accurately." },
+  "fix(picking): preserve shallow rays against world-aligned bounds":
+    { note: "Long, shallow pick rays respect the sides of world-aligned boxes." },
+  "fix(scene): apply saved sibling order before spawning entities":
+    { note: "Packaged scenes and editor previews use the same saved sibling order." },
+  "fix(editor): share scene ordering with the SDK loader":
+    { note: "Packaged scenes and editor previews use the same saved sibling order." },
+  "fix(editor): restore Select focus when its trigger closes it":
+    { note: "Tapping an open dropdown's trigger returns focus to that trigger." },
+  "fix(editor): retain short dropdown position during refresh":
+    { note: "Short dropdowns keep the row in view during a refresh." },
+  "fix(inspector): keep six-dof joint motion controls usable in narrow panels":
+    { note: "Six-DOF joint controls fit in narrow Details panels." },
+  "fix(assets): align skeletal atlas dependencies with runtime page paths":
+    { note: "2D skeletal atlases package the image their runtime loads." },
+  "fix(inspector): preserve joint slots when rebinding a skin":
+    { note: "Rebinding a skin preserves the joint slots used by its mesh and weight view." },
+  "fix(ui): sample sliders in their drawn track coordinates":
+    { note: "Tilted and mirrored sliders follow the pointer along their drawn track." },
+  "fix(editor): preview only the cells painted by a sparse tile brush":
+    { note: "Sparse tile brush outlines match the cells that will be painted." },
+  "perf(assets): reuse parsed Spine atlas dependencies on repeat scans":
+    { note: "Projects with many Spine atlases scan faster on repeat opens and builds." },
+  "fix(navigation): make partial grid routes independent of cache state":
+    { note: "Partial grid paths stay consistent when an agent replans." },
+  "fix(streaming): keep arriving entities inactive until publication":
+    { note: "Streamed cells stay inactive until they finish loading." },
+  "fix(scene): recheck external entity handles during scene binding":
+    { note: "Streamed cell links clear targets destroyed during loading." },
+  "fix(runtime): isolate cleanup failures when discarding prepared scenes":
+    { note: "A cleanup error from stale assets no longer blocks a scene switch." },
+  "fix(world): detach orphaned prefab attachments in streamed documents":
+    { note: "Streamed cells load attachments whose prefab host was deleted." },
+  "perf(world): reuse prefab member indexes when cutting attachments":
+    { note: "Streamed scenes with repeated prefab attachments take less time to partition." },
+  "perf(world): reuse reference lists across streamed prefab instances":
+    { note: "Streamed worlds with repeated prefabs take less time to partition." },
+  "perf(streaming): budget component memory capture during cell loads":
+    { note: "Large streamed cells spread saved-component tracking over their load budget." },
+  "perf(streaming): look up remembered entities by cell":
+    { note: "Large streamed cells restore remembered state faster." },
+  "perf(streaming): compact single-component memory records":
+    { note: "Streamed cells allocate less while recording component state." },
+  "fix(world): identify entity reference slots in streamed scene diagnostics":
+    { note: "Streamed-world diagnostics show the reference slot and prefab member that need attention." },
+  "fix(runtime): refresh hashless streamed worlds after manifest updates":
+    { note: "Revisiting a streamed world loads its current cell layout." },
+  "fix(streaming): scope remembered entity references to their source scene":
+    { note: "Streamed cells restore remembered references to the intended entities." },
+  "fix(streaming): remember removed game components across cell reloads":
+    { note: "Streamed cells remember game components removed during play." },
+  "fix(streaming): retain entity origins through staggered unload":
+    { note: "Remembered entity references survive overlapping streamed-cell loads and unloads." },
+  "fix(world): preserve saved sibling order when partitioning scenes":
+    { note: "Streamed worlds keep saved sibling order in Play and exports." },
+  "fix(streaming): keep retiring entities inactive across hierarchy edits":
+    { note: "Entities stay inactive while a streamed scene unloads." },
+  "fix(terrain): traverse grid corners without sampling side cells":
+    { note: "Terrain picking crosses grid corners consistently." },
+  "perf(terrain): skip triangle tests outside a ray segment's height range":
+    { note: "Terrain raycasts spend less time crossing cells above or below the ground." },
+  "fix(terrain): preserve shallow ray hits across cell sizes":
+    { note: "Shallow rays can pick finely gridded terrain." },
+  "fix(ui): place text carets at the recorded press position":
+    { note: "Text input places the caret where the pointer was pressed." },
+  "fix(editor): retry thumbnails cancelled by a scene switch":
+    { note: "Mesh and material thumbnails recover after a scene switch." },
+  "fix(assets): keep extensionless tile images in exports":
+    { note: "Tile images without filename extensions are included in exports." },
+  "fix(editor): restore popup focus using the shared portal boundary":
+    { note: "Closing the viewport's tile-layer picker from its button returns focus to that button." },
+  "fix(tilemap): ship images of indexed external tilesets":
+    { note: "Tiled maps can export indexed external tilesets without a `.tsj` suffix." },
+  "perf(tilemap): copy native chunk snapshots in bulk":
+    { note: "Large tilemaps read back faster for collision and editor tools." },
+  "fix(tilemap): reject damaged chunk data consistently":
+    { note: "Tilemap tools reject damaged chunk data consistently." },
+  "fix(tilemap): clear layer state at entity despawn":
+    { note: "Despawning a tile layer clears its runtime state immediately." },
+  "fix(tilemap): retain lazy tilesets for disabled layers":
+    { note: "Disabled tile layers keep their pending and loaded tilesets." },
+  "fix(tilemap): restore authored layout on replacement grids":
+    { note: "Replacement tile grids keep their authored layout." },
+  "fix(tilemap): retire collision bodies when their grid is gone":
+    { note: "Removed or replaced tile grids release their old collision bodies." },
+  "fix(tilemap): sync saved grid geometry without waiting for a tileset":
+    { note: "Saved tilemaps use the correct grid before a tileset is assigned." },
+  "perf(tilemap): share stable grid layouts with collision sync":
+    { note: "Static tilemap layers reuse their layout during synchronization." },
+  "perf(tilemap): skip cleanup scans while world structure is stable":
+    { note: "Static tilemaps spend less time checking layer ownership." },
+  "fix(tilemap): reapply resolved tilesets when native grids change":
+    { note: "Rebuilt tile grids recover their tilesets automatically." },
+  "fix(tilemap): keep partial native bindings scoped to their world":
+    { note: "Tilemap operations keep editor and preview layers separate on older cores." },
+  "fix(editor): share native tileset text loading":
+    { note: "Native tilesets saved as UTF-8 with a byte-order mark open and export correctly." },
+  "fix(tilemap): load native tilesets with a UTF-8 BOM":
+    { note: "Native tilesets saved as UTF-8 with a byte-order mark open and export correctly." },
+  "fix(ui): pick tilted controls on their drawn plane":
+    { note: "Tilted UI controls can be selected and clicked where they appear." },
+  "fix(editor): restore focus when a toolbar trigger closes its menu":
+    { note: "Tapping an open toolbar menu's button returns focus to that button." },
+  "fix(animation): isolate UI tween overrides per world":
+    { note: "UI tweens release their axis correctly when multiple worlds update." },
+  "fix(ui): clear retained layout constraints when set to auto":
+    { note: "Changing a UI constraint to Auto takes effect immediately." },
+  "fix(ui): restrict flow reordering to the target siblings":
+    { note: "Reordering a UI list preserves the rest of the scene's order." },
+  "fix(ui): rebuild retained layout links safely across canvases":
+    { note: "Controls can move between canvases without interrupting layout." },
+  "perf(ui): batch layout component fields across the WASM bridge":
+    { note: "Updating many UI layout components costs less on WebAssembly." },
+  "fix(ui): preserve shallow directions in native mesh picking":
+    { note: "Shallow rays can pick meshes within the camera's depth range." },
+  "fix(ui): include shallow plane hits in native picking":
+    { note: "Native UI picking keeps shallow-angle hits within the visible depth range." },
+  "fix(ui): cancel page builds closed before publication":
+    { note: "Closing a UI page while it loads cancels the pending open." },
+  "fix(ui): resolve shallow pointer rays within camera depth":
+    { note: "UI pointer positions stay accurate at shallow viewing angles." },
+  "perf(ui): write an auto inset or size limit only over one that was set":
+    { note: "Relaying out a large UI after one field changes is faster again." },
+  "perf(ui): reuse resolved Canvas sizes during layout":
+    { note: "Auto-sized canvases reuse more of their layout between updates." },
+  "perf(ui): reuse Yoga node order between layout passes":
+    { note: "Incremental UI layout reuses the resolved Yoga node order." },
+  "perf(ui): speed up repeated drawable glyph lookups":
+    { note: "Reduce CPU time when many UI labels change." },
+  "fix(ui): preserve near-depth ordering in native world picking":
+    { note: "World-space clicks pick the closer object when hit distances are nearly equal." },
+  "fix(ui): track virtual joysticks in drawn coordinates":
+    { note: "Virtual joysticks follow their drawn surface." },
+  "fix(voxel): respect ray distance limits at solid boundaries":
+    { note: "Voxel rays can hit the surface at their exact distance limit." },
+  "perf(voxel): reuse the chunk when interpolating nearby samples":
+    { note: "Voxel raycasts and distance queries spend less time looking up chunks." },
+  "fix(editor): refresh open data on warm Play":
+    { note: "Play picks up changes to the mini-game open data context." },
+  "fix(ecs): release temporary WASM component lists after failed reads":
+    { note: "Reading built-in component lists releases temporary WASM vectors even when a read fails." },
+  "perf(scene): reduce lookups for medium-width sibling lists":
+    { note: "Scenes with groups of sibling entities validate faster." },
+  "perf(editor): render long dropdowns in visible pages":
+    { note: "Editor dropdowns with hundreds of choices open faster." },
+  "fix(editor): navigate large dropdowns from the focused option":
+    { note: "Large dropdowns follow the focused option when you switch to the keyboard." },
+  "fix(world): use current source identities for streamed exports":
+    { note: "Streamed world exports use current prefab and mesh locations." },
+  "fix(world): hide retired cells from residency reports after a reset":
+    { note: "Residency reports stop showing old cells immediately after a world reset." },
+  "perf(world): batch render membership in dense residency reports":
+    { note: "Residency reports count renderable entities faster in dense worlds." },
+  "perf(world): build streaming status in one pass":
+    { note: "Streaming diagnostics take less time on large worlds." },
 };
