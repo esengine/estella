@@ -229,21 +229,16 @@ async function* walkMeta(root: string, rel = '', exclude?: readonly string[]): A
   }
 }
 
-/**
- * Adopt orphan content files: any content file of a known asset type with no
- * `.meta` sidecar gets one minted, so it enters the index THIS scan. "I dropped
- * my asset folder into the project and opened it" is the first thing every new
- * user does — files arriving outside the import door (git, Finder, an agent's
- * bulk copy) must not stay invisible to the registry. Unknown extensions
- * (docs, source files) are left alone.
- */
-async function adoptOrphans(root: string, rel = '', adopted: string[] = [], exclude?: readonly string[]): Promise<string[]> {
+/** Find content whose sidecar might need to be minted before indexing. */
+async function* walkOrphanCandidates(
+  root: string, rel: string, exclude: readonly string[],
+): AsyncGenerator<string> {
   const abs = rel ? path.join(root, rel) : root;
   let entries;
   try {
     entries = await readdir(abs, { withFileTypes: true });
   } catch {
-    return adopted; // unreadable dir
+    return; // unreadable dir
   }
   // A regular sidecar with the exact name is already known to exist from readdir.
   // Case variants and links still go through adoptOrphan's filesystem checks.
@@ -257,16 +252,15 @@ async function adoptOrphans(root: string, rel = '', adopted: string[] = [], excl
     if (e.isDirectory()) {
       if (!isContentDir(e.name)) continue;
       if (isExcludedByProject(relPath, exclude)) continue;
-      await adoptOrphans(root, relPath, adopted, exclude);
+      yield* walkOrphanCandidates(root, relPath, exclude);
     } else if (isContentFile(e.name) && !sidecars.has(e.name + META_EXT)) {
       // The project-root thumbnail.png is the editor-managed launcher cover
       // (rewritten on every scene save), not an asset — adopting it would put
       // a churning file in the registry.
       if (relPath === 'thumbnail.png') continue;
-      if ((await adoptOrphan(path.join(abs, e.name))) === 'adopted') adopted.push(relPath);
+      yield relPath;
     }
   }
-  return adopted;
 }
 
 /**
@@ -396,6 +390,26 @@ const SIBLING_REF_TYPES = new Set(['material', 'environment', 'animatorcontrolle
 
 /** Reads in flight during the meta-walk and dependency passes. Serial reads were about five times slower on an 800-file project. */
 const SCAN_IO_CONCURRENCY = 48;
+
+/** Register content dropped into the project before scanning its metadata. */
+async function adoptOrphans(root: string, exclude: readonly string[]): Promise<string[]> {
+  const candidates: string[] = [];
+  for await (const rel of walkOrphanCandidates(root, '', exclude)) candidates.push(rel);
+  const results = await mapLimit(candidates, SCAN_IO_CONCURRENCY, async rel => {
+    try {
+      return { rel, status: await adoptOrphan(path.join(root, rel)) };
+    } catch (error) {
+      // Settle all writes before returning an error to a caller that may retry.
+      return { error };
+    }
+  });
+  const adopted: string[] = [];
+  for (const result of results) {
+    if ('error' in result) throw result.error;
+    if (result.status === 'adopted') adopted.push(result.rel);
+  }
+  return adopted;
+}
 
 /**
  * Build the dependency edges for `targets` (default: every ref-carrying entry),
@@ -708,7 +722,7 @@ export async function scanAssetDatabase(
   // Adopt-before-index: orphans minted here are picked up by the meta walk below,
   // so a single scan both registers and indexes them (no second pass needed).
   const exclude = await readAssetExcludedFolders(root);
-  const adopted = opts?.adopt === false ? [] : await adoptOrphans(root, '', [], exclude);
+  const adopted = opts?.adopt === false ? [] : await adoptOrphans(root, exclude);
   t.adopt = performance.now() - tStart;
 
   const tWalk = performance.now();
