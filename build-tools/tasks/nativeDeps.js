@@ -222,6 +222,17 @@ export async function fetchV8(platform, options = {}) {
 }
 
 /**
+ * What `cmake --fresh` does, for the CMake 3.22 the Android SDK ships, which has no such flag. These directories are
+ * cached between runs and a CMakeCache remembers the compiler by its full path: the day a build machine's toolset moved
+ * (MSVC 14.51 to 14.52), the cached one named a cl.exe that was gone and the configure failed before it looked for
+ * another. Reached only when the install is missing, so nothing is rebuilt that would have been kept.
+ */
+async function forgetConfiguration(buildDir) {
+    await rm(path.join(buildDir, 'CMakeCache.txt'), { force: true });
+    await rm(path.join(buildDir, 'CMakeFiles'), { recursive: true, force: true });
+}
+
+/**
  * Build and INSTALL SDL for a desktop target, if it is not there already.
  *
  * Installed to a prefix so the host can `find_package(SDL3)` and inherit the
@@ -242,13 +253,9 @@ export async function ensureSdlBuild(options) {
     if (existsSync(path.join(prefix, 'lib', 'cmake', 'SDL3'))) return prefix;
 
     const cmake = options.cmake || 'cmake';
+    await forgetConfiguration(buildDir);
     logger.step(`Building SDL3 for ${options.target} (once per pin)...`);
     await runCommand(cmake, [
-        // Fresh, because this directory is cached between runs and a CMakeCache remembers the compiler by its full path: the
-        // day a build machine's toolset moved (MSVC 14.51 to 14.52), the cached one named a cl.exe that was gone and the
-        // configure failed before it looked for another. Reached only when the install is missing, so nothing is rebuilt
-        // that would have been kept.
-        '--fresh',
         '-S', options.sdl, '-B', buildDir, '-G', 'Ninja',
         '-DCMAKE_BUILD_TYPE=Release',
         `-DCMAKE_INSTALL_PREFIX=${prefix}`,
@@ -340,9 +347,8 @@ export async function ensureDawnBuild(options) {
     if (existsSync(dawnLibrary(buildDir, options.target))) return buildDir;
 
     const cmake = options.cmake || 'cmake';
+    await forgetConfiguration(buildDir);
     const shared = [
-        // Fresh, for the reason SDL's is (see ensureSdlBuild): a cached CMakeCache names a compiler that may be gone.
-        '--fresh',
         '-S', options.dawn, '-B', buildDir, '-G', 'Ninja',
         '-DCMAKE_BUILD_TYPE=Release',
         ...dawnBackendFlags(target.backend),
