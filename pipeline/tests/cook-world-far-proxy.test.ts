@@ -7,13 +7,18 @@
  * pinned here is what lands in the package: the manifest's far distance and proxy paths, a proxy document of one renderer per
  * material, and mesh files that decode.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm, readFile, stat, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { builtinMeshTemplate, decodeMesh, encodeMesh, type WorldManifest, type SceneData } from 'esengine';
 import { cookWorlds, streamedScenes } from '../src/world/cookWorld';
 import { scanAssetDatabase } from '../src/assets/assetDb';
+
+vi.mock('node:fs/promises', async importOriginal => {
+    const fs = await importOriginal<typeof import('node:fs/promises')>();
+    return { ...fs, readFile: vi.fn(fs.readFile) };
+});
 
 const PREFAB = 'aaaabbbb-cccc-dddd-eeee-ffff00002222';
 const ROCK = 'aaaabbbb-cccc-dddd-eeee-ffff00003333';
@@ -201,6 +206,35 @@ describe('cooking a world with far proxies', () => {
         const root = await world({ farProxies: true, farDistance: 5000 }, ROCK.toUpperCase(), PREFAB);
         const { result } = await cook(root);
         expect(result.farProxies[0]).toMatchObject({ cells: 1, surfaces: 3 });
+    });
+
+    it('reads one physical mesh for path and UUID aliases and bakes identical proxy bytes', async () => {
+        const root = await world({ farProxies: true, farDistance: 5000 });
+        const scenePath = path.join(root, 'assets/scenes/main.esscene');
+        const meshPath = path.join(root, 'assets/models/rock.esmesh');
+        const doc = JSON.parse(await readFile(scenePath, 'utf8'));
+        for (const [i, ref] of ['assets/models/rock.esmesh', '/assets/models/rock.esmesh#preview', ROCK.toUpperCase()].entries()) {
+            doc.entities.push({
+                id: 10 + i, name: 'Rock ' + i, parent: null, children: [], visible: true,
+                components: [transform(320 + 10 * i, 320), renderer(ref)],
+            });
+        }
+        const bake = async () => {
+            await writeFile(scenePath, JSON.stringify(doc));
+            const { result, manifest } = await cook(root);
+            expect(result.farProxies[0]?.surfaces).toBe(6);
+            const proxy = JSON.parse(await readFile(path.join(root, manifest.cells[0]!.proxy!), 'utf8')) as SceneData;
+            return Promise.all(proxy.entities.map(row => {
+                const mesh = row.components.find(c => c.type === 'MeshRenderer')!.data.mesh;
+                return readFile(path.join(root, String(mesh)));
+            }));
+        };
+        vi.mocked(readFile).mockClear();
+        const aliases = await bake();
+        const sourceReads = vi.mocked(readFile).mock.calls.filter(([file]) => file === meshPath).length;
+        for (const row of doc.entities.slice(-3)) row.components[1].data.mesh = '@uuid:' + ROCK;
+        expect(await bake()).toEqual(aliases);
+        expect(sourceReads).toBe(1);
     });
 
     it.each([

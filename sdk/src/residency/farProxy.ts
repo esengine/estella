@@ -268,6 +268,8 @@ export interface FarProxyHost {
     loadPrefab: PrefabAssetResolver;
     /** The geometry a non-builtin mesh reference names, or null when it cannot be read. */
     readMesh(ref: string): Promise<MeshData | null>;
+    /** Refs with the same source key share a read and validation within one build. */
+    meshSourceKey?(ref: string): string;
     /** Simplify a merged group within the settings' error; a host without one ships the merge as it is. */
     simplify?(mesh: MeshData, ratio: number, maxWorldError: number): Promise<MeshData>;
 }
@@ -331,23 +333,34 @@ function refTable(): (value: unknown) => number {
 
 type Colour = { r: number; g: number; b: number; a: number };
 
-/** Reads a mesh reference once however many surfaces name it: built-ins here, everything else through the host. */
+/** Read each mesh source once, even if the document names it through several aliases. */
 function meshCache(host: FarProxyHost, retryRejectedReads: boolean): (reference: string) => Promise<MeshData | null> {
     const meshes = new Map<string, Promise<MeshData | null>>();
+    const sourceKeys = host.meshSourceKey ? new Map<string, string>() : undefined;
     return (reference) => {
-        let pending = meshes.get(reference);
+        const builtin = reference.startsWith('builtin:');
+        let key = reference;
+        if (!builtin && sourceKeys) {
+            const cached = sourceKeys.get(reference);
+            if (cached !== undefined) key = cached;
+            else {
+                key = host.meshSourceKey!(reference);
+                sourceKeys.set(reference, key);
+            }
+        }
+        let pending = meshes.get(key);
         if (!pending) {
-            const read = reference.startsWith('builtin:')
+            const read = builtin
                 ? Promise.resolve(builtinMeshTemplate(reference)?.build() ?? null)
                 : host.readMesh(reference);
             // Validate while the indices are still local to this mesh, once per source.
             pending = read.then(mesh => meshTriangleCount(mesh) > 0 ? mesh : null,
                 error => {
                     if (!retryRejectedReads) return null;
-                    meshes.delete(reference);
+                    meshes.delete(key);
                     throw error;
                 });
-            meshes.set(reference, pending);
+            meshes.set(key, pending);
         }
         return pending;
     };
