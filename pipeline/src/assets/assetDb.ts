@@ -507,9 +507,9 @@ async function computeDeps(
           if (dep) refs.add(dep.uuid);
         }
       } else if (skeletalAtlas) {
-        const pages = isSpineAtlas
-          ? parseSpineAtlasPages(await readTextInRoot(path.join(root, entry.path)))
-          : await candidatesOf(entry.path, entry.type, text => {
+        const pages = await candidatesOf(entry.path, entry.type, isSpineAtlas
+          ? parseSpineAtlasPages
+          : text => {
             const image = dragonBonesAtlasImagePath(JSON.parse(text));
             return image ? [image] : [];
           });

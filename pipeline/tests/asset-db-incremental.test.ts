@@ -9,11 +9,12 @@
  *        warnings and the cook can't disagree with what actually changed. Plus the
  *        explicit fallback cases (overflow / bulk / directory move → full rescan).
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, renameSync, writeFileSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { readCachedAssetIndex, scanAssetDatabase, updateAssetIndex, INCREMENTAL_PATH_LIMIT } from '../src/assets/assetDb';
+import * as projectFiles from '../src/project/readProject';
 
 let root: string;
 
@@ -89,6 +90,35 @@ async function expectIncrementalEqualsFull(prev: Awaited<ReturnType<typeof scanA
 }
 
 describe('updateAssetIndex — incremental == full rescan', () => {
+  it('reuses unchanged Spine atlas pages and detects edits with unchanged size and mtime', async () => {
+    const atlas = 'assets/spine/actor.atlas';
+    const abs = path.join(root, atlas);
+    const stamp = new Date('2025-01-02T03:04:05Z');
+    const body = (file: string) => `${file}\nsize: 32,32\nfilter: Linear,Linear\nregion\nbounds: 0,0,32,32\n`;
+    writeAsset('assets/spine/base.png', 'texture', TEX2);
+    writeAsset('assets/spine/next.png', 'texture', MAT);
+    writeAsset(atlas, 'spine', BITMAP, body('base.png'));
+    utimesSync(abs, stamp, stamp);
+    const read = vi.spyOn(projectFiles, 'readTextInRoot');
+    try {
+      const { index: previous } = await scanAssetDatabase(root, { write: false, adopt: false });
+      expect(previous.deps[BITMAP]).toEqual([TEX2]);
+      expect(read.mock.calls.filter(([file]) => file === abs)).toHaveLength(1);
+      read.mockClear();
+      expect((await scanAssetDatabase(root, { write: false, adopt: false })).index).toEqual(previous);
+      expect(read.mock.calls.filter(([file]) => file === abs)).toHaveLength(0);
+
+      const { size, mtimeMs } = statSync(abs);
+      writeFileSync(abs, body('next.png'));
+      utimesSync(abs, stamp, stamp);
+      expect(statSync(abs)).toMatchObject({ size, mtimeMs });
+      expect((await scanAssetDatabase(root, { write: false, adopt: false })).index.deps[BITMAP]).toEqual([MAT]);
+      await expectIncrementalEqualsFull(previous, [atlas]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('detects a bitmap font page change when the file size and mtime are preserved', async () => {
     const metrics = 'assets/fonts/status.fnt';
     const abs = path.join(root, metrics);
