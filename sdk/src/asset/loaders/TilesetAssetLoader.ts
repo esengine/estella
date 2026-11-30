@@ -10,7 +10,7 @@
  */
 import type { AssetLoader, LoadContext, TilesetResult, RegistryAssetLoader } from '../AssetLoader';
 import type { RegistryEra } from '../registryAssets';
-import { parseTileset } from '../../tilemap/tilesetAsset';
+import { parseTilesetText } from '../../tilemap/tilesetAsset';
 import type { PublishedTileset } from '../../tilemap/tilesetCache';
 import { log } from '../../util/logger';
 import { resolveIndexedProjectRef } from '../documentRef';
@@ -23,7 +23,7 @@ export class TilesetAssetLoader implements AssetLoader<TilesetResult> {
     readonly registry: RegistryAssetLoader<TilesetResult> = {
         prepare: async (path: string, ctx: LoadContext): Promise<RegistryEra<TilesetResult>> => {
             const text = await ctx.loadText(ctx.catalog.getBuildPath(path));
-            const asset = parseTileset(JSON.parse(text));
+            const asset = parseTilesetText(text);
 
             let textureHandle = 0;
             let textureWidth: number | undefined;

@@ -17,7 +17,7 @@ it.each([
 ])('loads the atlas %s with the tileset source address', async (texture, expected) => {
     const acquireTexture = vi.fn(async () => ({ value: { handle: 42, width: 32, height: 16 } }));
     const paths = new Set(['ground.png', 'assets/maps/ground.png', 'assets/maps/rock.png', 'assets/textures/ground.png']);
-    const loadText = vi.fn(async () => JSON.stringify({ version: '1', texture, tileWidth: 16, tileHeight: 16, columns: 2 }));
+    const loadText = vi.fn(async () => '\uFEFF' + JSON.stringify({ version: '1', texture, tileWidth: 16, tileHeight: 16, columns: 2 }));
     const ctx = {
         catalog: { getBuildPath: () => 'objects/a28.estileset' },
         sourceAddressOf: () => 'assets/maps/ground.estileset',

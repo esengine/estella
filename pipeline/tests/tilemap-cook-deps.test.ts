@@ -21,6 +21,7 @@ const PROPS_TEX = '22222222-2222-4222-8222-222222222222';
 const TILEMAP = '33333333-3333-4333-8333-333333333333';
 const SCENE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const NATIVE_TILESET = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const ROOT_ATLAS = 'aaaa1111-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const COLLECTION = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const COLLECTION_TILE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const PAINTED_ATLAS = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
@@ -58,6 +59,7 @@ const scene = JSON.stringify({
 beforeAll(() => {
   root = mkdtempSync(path.join(tmpdir(), 'estella-tmcook-'));
   writeAsset('assets/textures/tiles.png', 'texture', TILES_TEX, 'TILES');
+  writeAsset('tiles.png', 'texture', ROOT_ATLAS, 'ANOTHER ATLAS');
   writeAsset('assets/textures/props.png', 'texture', PROPS_TEX, 'PROPS');
   writeAsset('assets/parts.atlas/single.png', 'texture', COLLECTION_TILE, tilePng, { maxSize: 8, compress: 'on' });
   writeAsset('assets/parts.atlas/paint.png', 'texture', PAINTED_ATLAS, atlasPng, { maxSize: 8, compress: 'on' });
@@ -67,8 +69,9 @@ beforeAll(() => {
   }));
   writeAsset('assets/maps/level.tmj', 'tilemap', TILEMAP, tmj);
   writeAsset('assets/scenes/main.esscene', 'scene', SCENE, scene);
-  writeAsset('assets/maps/ground.estileset', 'tileset', NATIVE_TILESET, JSON.stringify({
+  writeAsset('assets/maps/ground.estileset', 'tileset', NATIVE_TILESET, '\uFEFF' + JSON.stringify({
     version: '1', texture: '../textures/tiles.png?v=2', tileWidth: 16, tileHeight: 16, columns: 2, tiles: {},
+    customProperty: { source: 'tile catalog' },
   }));
   writeAsset('assets/scenes/painted.esscene', 'scene', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', JSON.stringify({
     version: 4, name: 'Painted', entities: [{ id: 1, parent: null, children: [], components: [
@@ -234,16 +237,18 @@ describe('tilemap tileset images are cooked dependencies', () => {
     }
   });
 
-  it('keeps a relative native tileset atlas with a query suffix through content-addressed staging', async () => {
+  it('keeps the relative atlas and custom fields of a BOM-prefixed native tileset', async () => {
     const cooked = await cookAssets(root, {
       entryScenes: ['assets/scenes/painted.esscene'], outDir: 'build-native', contentAddressed: true,
     });
-    expect(cooked.ok, cooked.warnings.join('\n')).toBe(true);
+    expect(cooked.ok, cooked.failed.join('\n')).toBe(true);
     expect(cooked.included).toEqual(expect.arrayContaining([NATIVE_TILESET, TILES_TEX]));
+    expect(cooked.included).not.toContain(ROOT_ATLAS);
     const manifest = JSON.parse(readFileSync(cooked.manifestPath!, 'utf8')) as { entries: { uuid: string; path: string }[] };
     const stored = manifest.entries.find(entry => entry.uuid === NATIVE_TILESET)!;
     const tileset = JSON.parse(readFileSync(path.join(cooked.outDir, stored.path), 'utf8'));
     expect(tileset.texture).toBe('assets/textures/tiles.png');
+    expect(tileset.customProperty).toEqual({ source: 'tile catalog' });
   });
 
   it.each([true, false])('ships whole original tile images with resize and compression enabled (atlasing: %s)', async atlasTextures => {

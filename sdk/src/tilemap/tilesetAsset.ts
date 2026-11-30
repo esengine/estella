@@ -14,6 +14,7 @@
  * deliberately extensible — terrain/autotile (wang/rule) rules and physics-layer/one-way
  * flags slot onto tiles later without a version break.
  */
+import { stripUtf8Bom } from '../util/utf8';
 
 /** The current `.estileset` format version. */
 export const TILESET_FORMAT_VERSION = '1';
@@ -179,6 +180,16 @@ function normalizeCollision(raw: any): TilesetCollision | undefined {
     if (Number.isFinite(raw.friction)) out.friction = raw.friction;
     if (Number.isFinite(raw.restitution)) out.restitution = raw.restitution;
     return out;
+}
+
+/** Decode a tileset document without normalizing fields that the cooker should round-trip. */
+export function decodeTilesetJson(text: string): unknown {
+    return JSON.parse(stripUtf8Bom(text));
+}
+
+/** Read a tileset as the editor and runtime use it. */
+export function parseTilesetText(text: string): TilesetAsset {
+    return parseTileset(decodeTilesetJson(text));
 }
 
 /** Parse arbitrary JSON into a normalized {@link TilesetAsset} (tolerant of missing fields). */

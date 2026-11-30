@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { parseTiledMapDocument, parseTiledTilesetDocument } from '../../../sdk/src/tilemap/tiledData';
 import { mapTilesetImages } from '../../../sdk/src/tilemap/tiledRefs';
+import { decodeTilesetJson } from '../../../sdk/src/tilemap/tilesetAsset';
 
 export const TILED_MAP = /\.(?:tmj|tmx)$/i;
 export const TILE_DOCUMENT = /\.(?:tmj|tmx|tsj|estileset)$/i;
@@ -9,7 +10,7 @@ export const TILE_DOCUMENT = /\.(?:tmj|tmx|tsj|estileset)$/i;
 export function parseTileDocument(text: string, docPath: string): Record<string, unknown> {
   if (TILED_MAP.test(docPath)) return parseTiledMapDocument(text);
   if (/\.tsj$/i.test(docPath)) return parseTiledTilesetDocument(text);
-  return JSON.parse(text) as Record<string, unknown>;
+  return decodeTilesetJson(text) as Record<string, unknown>;
 }
 
 /** The asset index and cooker share the document fields that carry tile references. */
