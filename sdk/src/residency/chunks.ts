@@ -410,18 +410,22 @@ export function chunksOf(app: App): ProceduralChunks {
     if (!app.hasResource(ProceduralChunksRes)) {
         const chunks = new ProceduralChunks();
         chunks.sources_ = () => streamingSourcesOf(app);
-        app.insertResource(ProceduralChunksRes, chunks);
         const bakes = bakesOf(app);
         const shown = new Set<object>();
-        app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
-            // Chunks beside a source that are still to be made here are a hole the player is standing next to: the frame gives more.
-            app.measureFrameScope('chunks.step', () => bakes.urge(chunks, chunks.step(() => bakes.hasTime(chunks))));
-            const now = new Set<object>();
-            for (const p of chunks.progress_()) { bakes.mark(p.owner, p.label, p.progress); now.add(p.owner); }
-            for (const owner of shown) if (!now.has(owner)) bakes.clear(owner);
-            shown.clear();
-            for (const owner of now) shown.add(owner);
-        }, { name: 'ProceduralChunkSystem' }));
+        // A plugin of its own, so the stepping system is the App's: added inside another plugin's build it would take that
+        // plugin's activeWhen gate and stop with it, whoever else had chunks to build (issue #246).
+        app.addPlugin({ name: 'proceduralChunks', build: () => {
+            app.insertResource(ProceduralChunksRes, chunks);
+            app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
+                // Chunks beside a source that are still to be made here are a hole the player is standing next to: the frame gives more.
+                app.measureFrameScope('chunks.step', () => bakes.urge(chunks, chunks.step(() => bakes.hasTime(chunks))));
+                const now = new Set<object>();
+                for (const p of chunks.progress_()) { bakes.mark(p.owner, p.label, p.progress); now.add(p.owner); }
+                for (const owner of shown) if (!now.has(owner)) bakes.clear(owner);
+                shown.clear();
+                for (const owner of now) shown.add(owner);
+            }, { name: 'ProceduralChunkSystem' }));
+        } });
     }
     return app.getResource(ProceduralChunksRes);
 }

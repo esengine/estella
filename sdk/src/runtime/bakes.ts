@@ -326,14 +326,17 @@ export const BakesRes = defineResource<Bakes>(new Bakes(), 'Bakes');
 export function bakesOf(app: App): Bakes {
     if (!app.hasResource(BakesRes)) {
         const bakes = new Bakes();
-        app.insertResource(BakesRes, bakes);
-        // Jobs done on the main thread (no workers on this host, or they failed) wait their turn in this App's budget.
-        setMainThreadGate(bakes);
-        // Through a pause only while something holds the game for its work: a game paused at its menu bakes nothing, as before.
-        app.addSystemToSchedule(Schedule.PreUpdate, defineSystem([], () => {
-            if (app.isPaused() && !bakes.holding) return;
-            bakes.step();
-        }, { name: 'BakeSystem', runWhenPaused: true }));
+        // A plugin of its own, for the reason chunksOf has one: a gated plugin's build must not gate the App's jobs.
+        app.addPlugin({ name: 'bakes', build: () => {
+            app.insertResource(BakesRes, bakes);
+            // Jobs done on the main thread (no workers on this host, or they failed) wait their turn in this App's budget.
+            setMainThreadGate(bakes);
+            // Through a pause only while something holds the game for its work: a game paused at its menu bakes nothing, as before.
+            app.addSystemToSchedule(Schedule.PreUpdate, defineSystem([], () => {
+                if (app.isPaused() && !bakes.holding) return;
+                bakes.step();
+            }, { name: 'BakeSystem', runWhenPaused: true }));
+        } });
     }
     return app.getResource(BakesRes);
 }

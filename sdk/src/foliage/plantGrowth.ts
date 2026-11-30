@@ -318,8 +318,11 @@ export function plantGrowthOf(app: App): PlantGrowth {
     if (!app.hasResource(PlantGrowthRes)) {
         const growth = new PlantGrowth();
         growth.app_ = app;
-        app.insertResource(PlantGrowthRes, growth);
-        app.addSystemToSchedule(Schedule.Update, defineSystem([], () => { if (app.hasResource(Assets)) app.measureFrameScope('plants.grow', () => growth.step(app)); }, { name: 'PlantGrowthSystem' }));
+        // A plugin of its own, for the reason chunksOf has one: whoever asks first must not decide when it runs.
+        app.addPlugin({ name: 'plantGrowth', build: () => {
+            app.insertResource(PlantGrowthRes, growth);
+            app.addSystemToSchedule(Schedule.Update, defineSystem([], () => { if (app.hasResource(Assets)) app.measureFrameScope('plants.grow', () => growth.step(app)); }, { name: 'PlantGrowthSystem' }));
+        } });
     }
     return app.getResource(PlantGrowthRes);
 }

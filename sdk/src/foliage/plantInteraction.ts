@@ -735,9 +735,12 @@ export function plantInteractionOf(app: App): PlantInteraction {
     if (!app.hasResource(PlantInteractionRes)) {
         const interaction = new PlantInteraction();
         interaction.app_ = app;
-        app.insertResource(PlantInteractionRes, interaction);
         plantGrowthOf(app).observer_ = interaction;
-        app.addSystemToSchedule(Schedule.Update, defineSystem([Res(Time)], (time: TimeData) => { interaction.step(time.delta); }, { name: 'PlantInteractionSystem' }));
+        // A plugin of its own, for the reason chunksOf has one: whoever asks first must not decide when it runs.
+        app.addPlugin({ name: 'plantInteraction', build: () => {
+            app.insertResource(PlantInteractionRes, interaction);
+            app.addSystemToSchedule(Schedule.Update, defineSystem([Res(Time)], (time: TimeData) => { interaction.step(time.delta); }, { name: 'PlantInteractionSystem' }));
+        } });
     }
     return app.getResource(PlantInteractionRes);
 }
