@@ -294,6 +294,7 @@ const BLOCKS = [
       prewarmShaders: { ui: 'project.rendering.quality.prewarmShaders' },
       prewarmTimeoutMs: { ui: 'project.rendering.quality.prewarmTimeoutMs' },
       renderOnDemand: { ui: 'project.rendering.quality.renderOnDemand' },
+      waitForGpu: { ui: 'project.rendering.quality.waitForGpu' },
       power: { ui: 'project.rendering.quality.power' },
       renderOnDemandTail: { ui: 'project.rendering.quality.renderOnDemandTail' },
       profiles: { uiPrefix: 'project.rendering.quality.' },
