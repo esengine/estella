@@ -34,6 +34,8 @@ import { canonicalMetaType, metaTypeForExt } from '../../../tools/assetMetaTable
 import { findDocumentAsset, isFileAssetRef, matchesAssetFieldType, resolveDocumentRef } from '../../../sdk/src/asset/documentRef';
 import { bitmapFontMetricsField, type BitmapFontDocument } from '../../../sdk/src/asset/bitmapFontDocument';
 import { registeredAssetFields } from '../../../sdk/src/asset/registeredAssetFields';
+import { COMPONENT_META } from '../../../sdk/src/ecs/component.generated';
+import { visitDocumentComponents } from './documentComponents';
 import { visitAnimatorClips } from './animatorRefs';
 import { mapMaterialRefs } from './materialRefs';
 import { assetRefId, localAssetPathWithoutSuffix, UUID_REF_PREFIX, UUID_V4_REGEX as UUID_V4 } from '../../../sdk/src/asset/AssetRegistry';
@@ -352,13 +354,13 @@ function collectCandidates(value: unknown, into: Set<string>, documentType: stri
                 else if (row.data && row.type === name) takeNamedCandidate(row.data, key, name, named);
             }
         }
-        someRichTextImageRef(row, documentType, ref => { collectCandidates(ref, into, documentType, named); return false; });
+        someRichTextImageRef(row, documentType, ref => { into.add(ref); return false; });
         for (const v of Object.values(value)) collectCandidates(v, into, documentType, named);
     }
 }
 
 /** Reuse candidates while the file stamp matches, including edits that preserve mtime. */
-const CANDIDATE_CACHE_VERSION = 12;
+const CANDIDATE_CACHE_VERSION = 13;
 interface CandidateCache { version: number; files: Record<string, { size: number; mtimeMs: number; ctimeMs: number; type: string; c: RefCandidate[] }> }
 const CANDIDATE_CACHE_FILE = path.join('.esengine', 'cache', 'ref-candidates.json');
 
@@ -443,6 +445,18 @@ async function computeDeps(
     }
     const found = new Set<string>();
     const named: NamedCandidate[] = [];
+    if (type === 'scene' || type === 'prefab') {
+      visitDocumentComponents(json, (component, data) => {
+        const registered = Object.hasOwn(registeredAssetFields, component)
+          ? registeredAssetFields[component as RegisteredComponent] : undefined;
+        for (const { field } of COMPONENT_META[component]?.assetFields ?? []) {
+          // Code registrations keep their type-aware resolution in the generic walk.
+          if (field === registered?.field) continue;
+          const ref = data?.[field];
+          if (typeof ref === 'string' && ref) found.add(ref);
+        }
+      });
+    }
     if (type === 'animatorcontroller') visitAnimatorClips(json, (kind, holder) => {
       if (kind === 'sprite' || kind === 'timeline') takeNamedCandidate(holder, 'clip', kind === 'sprite' ? 'SpriteAnimator' : 'TimelinePlayer', named);
     });

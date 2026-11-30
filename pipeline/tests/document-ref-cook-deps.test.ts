@@ -59,6 +59,46 @@ const groom = JSON.stringify({ version: 1, type: 'groom', curves: 'fur.escurves'
 const CARDS_MESH = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
 const CARDS_MATERIAL = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02';
 
+it('ships extensionless assets named by typed scene and prefab fields', async () => {
+  const project = mkdtempSync(path.join(tmpdir(), 'estella-typed-refs-'));
+  const scene = 'scenes/main.esscene', prefab = 'assets/character.esprefab';
+  const sprite = 'assets/art/portrait', mesh = 'assets/models/body', badge = 'assets/art/badge';
+  const decoy = 'assets/art/unused', alternateMesh = 'assets/models/body-variant';
+  try {
+    for (const [file, type, uuid] of [
+      [sprite, 'texture', FRAME], [mesh, 'mesh', CARDS_MESH], [alternateMesh, 'mesh', CURVES],
+      [badge, 'texture', FNT_PAGE], [decoy, 'texture', OLD_FNT_PAGE],
+    ]) writeAsset(file, type, uuid, 'bytes', project);
+    writeAsset(prefab, 'prefab', CHILD_PREFAB, JSON.stringify({
+      version: '2', name: 'Character', rootEntityId: 'root', entities: [{
+        prefabEntityId: 'root', parent: null, children: [], components: [{ type: 'MeshRenderer', data: { mesh } }],
+      }],
+    }), project);
+    writeAsset(scene, 'scene', SCENE, JSON.stringify({
+      version: 4, name: 'Scene', entities: [
+        { id: 1, parent: null, children: [], name: decoy, components: [{ type: 'Sprite', data: { texture: sprite } }] },
+        { id: 2, parent: null, prefab, added: [], removed: [], overrides: [
+          { prefabEntityId: 'root', type: 'property', componentType: 'MeshRenderer', propertyName: 'mesh', value: alternateMesh },
+          { prefabEntityId: 'root', type: 'component_added',
+            componentData: { type: 'Text', data: { richText: true, content: `<img src="${badge}"/>` } } },
+        ] },
+      ],
+    }), project);
+
+    const { index } = await scanAssetDatabase(project, { write: false, adopt: false });
+    expect(index.deps[SCENE]).toEqual([FRAME, CHILD_PREFAB, FNT_PAGE, CURVES].sort());
+    expect(index.deps[CHILD_PREFAB]).toEqual([CARDS_MESH]);
+    const cooked = await cookAssets(project, { entryScenes: [scene], outDir: 'build', contentAddressed: true });
+    expect(cooked.ok, cooked.failed.join('\n')).toBe(true);
+    expect(cooked.included).toEqual(expect.arrayContaining([FRAME, CARDS_MESH, FNT_PAGE, CURVES]));
+    expect(cooked.unused).toContain(OLD_FNT_PAGE);
+    const manifest = ManifestModel.fromJson(JSON.parse(await buildAddressableManifest(cooked.outDir)));
+    expect([sprite, mesh, alternateMesh, badge].map(ref => manifest.recordForRef(ref)?.asset.type)).toEqual(['texture', 'mesh', 'mesh', 'texture']);
+  } finally {
+    rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
 function writeAsset(rel: string, type: string, uuid: string, body: string | Uint8Array = '', projectRoot = root): void {
   const abs = path.join(projectRoot, rel);
   mkdirSync(path.dirname(abs), { recursive: true });
