@@ -1,6 +1,7 @@
 // Generates the built-in UI widget prefabs from the factories (single source)
-// and verifies the captured tree. Writing the .esprefab files is the codegen;
-// the assertions are the guard that the factory still round-trips to a prefab.
+// and verifies the captured tree. The committed files must match what the
+// factories produce; `UPDATE_PREFABS=1` rewrites them. The other assertions are
+// the guard that the factory still round-trips to a prefab.
 import { describe, it, expect, afterAll } from 'vitest';
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -40,11 +41,20 @@ import { createColorPicker } from '../src/ui/widgets/color-picker';
 import { TextInput } from '../src/ui/text/text-input';
 
 const OUT_DIR = resolve(__dirname, '../src/ui/widgets/prefabs');
-/** Rewriting identical bytes still moves the mtime, and these are SOURCES: every
- *  freshness check that compares a build against them then calls a current dist
- *  stale, and release criteria that read one refuse to answer. */
-function writeIfChanged(file: string, body: string): void {
-    if (existsSync(file) && readFileSync(file, 'utf8') === body) return;
+const UPDATE = process.env.UPDATE_PREFABS === '1';
+/** A run only reads unless asked: a rewrite nobody asked for passes, and the
+ *  stale files stay committed. Identical bytes are never rewritten, because that
+ *  moves the mtime of a SOURCE and every build then looks stale against it. */
+function matchOrWrite(name: string, body: string): void {
+    const file = resolve(OUT_DIR, name);
+    const current = existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : null;
+    if (current === body) return;
+    if (!UPDATE) {
+        // Not a diff of the two bodies: generated.ts is thousands of lines.
+        throw new Error(`${name} is out of date with its widget factory. Regenerate and commit it: `
+            + 'UPDATE_PREFABS=1 pnpm --filter ./sdk exec vitest run tests/ui-widget-prefabs.gen.test.ts');
+    }
+    mkdirSync(OUT_DIR, { recursive: true });
     writeFileSync(file, body);
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -62,9 +72,8 @@ const GENERATED: Record<string, PrefabData> = {};
 
 function generate(name: string, build: (w: World) => number): PrefabData {
     const prefab = widgetToPrefab(build, name);
-    mkdirSync(OUT_DIR, { recursive: true });
-    writeIfChanged(resolve(OUT_DIR, `${name}.esprefab`), JSON.stringify(prefab, null, 2) + '\n');
     GENERATED[name] = prefab;
+    matchOrWrite(`${name}.esprefab`, JSON.stringify(prefab, null, 2) + '\n');
     return prefab;
 }
 
@@ -76,7 +85,7 @@ afterAll(() => {
         "import type { PrefabData } from '../../../prefab/types';\n\n" +
         `export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = ${JSON.stringify(GENERATED, null, 2)};\n\n` +
         `export const BUILTIN_UI_WIDGET_NAMES = ${JSON.stringify(names)} as const;\n`;
-    writeIfChanged(resolve(OUT_DIR, 'generated.ts'), body);
+    matchOrWrite('generated.ts', body);
 });
 
 describe('UI widget prefab codegen', () => {
