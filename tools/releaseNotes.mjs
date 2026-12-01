@@ -9608,4 +9608,110 @@ export const NOTED = {
     { note: "Streaming diagnostics take less time on large worlds." },
   "fix(app): a system installed on first use does not take the asking plugin's gate":
     { note: "Foliage, terrain collision and other chunked content no longer stop building when a gated plugin asks for it first." },
+  "perf(render): reuse component views during 2D collection":
+    { note: "Sprite and UI collection reuses component lookups." },
+  "feat(native): Android draws through OpenGL ES below Android 12":
+    { note: "Android games draw through OpenGL ES on phones below Android 12, where the Vulkan path cost a light game its 60 fps." },
+  "fix(render): dynamic resolution counts the driver's work in a present as the frame's":
+    { note: "Android games draw through OpenGL ES on phones below Android 12, where the Vulkan path cost a light game its 60 fps." },
+  "feat(editor): choose the graphics API an Android build draws through":
+    { note: "Android games draw through OpenGL ES on phones below Android 12, where the Vulkan path cost a light game its 60 fps." },
+  "refactor(native): name the backend's per-frame hook for what it does":
+    { note: "Android games draw through OpenGL ES on phones below Android 12, where the Vulkan path cost a light game its 60 fps." },
+  "fix(native): the Android manifest parses as strict XML and asks for OpenGL ES, not Vulkan":
+    { note: "An exported Android Studio project builds again: its manifest no longer fails Gradle's manifest merger." },
+  "fix(editor): the browser preview is the shape the editor shows, centred":
+    { note: "The browser preview shows the game the shape the editor does, centred in the window." },
+  "fix(export): a web game draws at its canvas's own box":
+    { note: "The browser preview shows the game the shape the editor does, centred in the window." },
+  "perf(render): collect wholly visible mesh placements in bulk":
+    { note: "Fully visible mesh placement groups need less CPU time to collect." },
+  "fix(diagnostics): allocator jitter is not read as a leak":
+    { note: "A resource census no longer calls allocator jitter a leak." },
+  "fix(editor): a closed document tab stays closed when the project opens again":
+    { note: "A document tab you closed no longer reopens by itself the next time the project opens." },
+  "fix(editor): note the closed tab that stays closed":
+    { note: "A document tab you closed no longer reopens by itself the next time the project opens." },
+  "perf(render): keep contiguous mesh instance records in place":
+    { note: "Large groups of mesh instances need less staging work." },
+  "perf(render): reuse clipping and sorting state while building draws":
+    { note: "Draw command construction reuses clipping and sorting-group lookups." },
+  "perf(render): use shader texture masks during draw submission":
+    { note: "Draw submission uses the shader's texture-unit mask." },
+  "perf(ecs): speed up two-component query cache rebuilds":
+    { note: "Queries for two script components rebuild faster after membership changes." },
+  "fix(assets): apply platform skin budgets to indexed meshes":
+    { note: "Mesh exports honor the platform bone limit for indexed assets without filename extensions." },
+  "fix(assets): honor cook settings for indexed extensionless PNGs":
+    { note: "Indexed PNG textures without a filename extension honor export settings." },
+  "fix(diagnostics): frame capture tells a device lost before it from one it lost":
+    { note: "A frame capture on a lost GPU device says when the device went." },
+  "fix(editor): frame captures keep the realm's reason they failed":
+    { note: "A frame capture on a lost GPU device says when the device went." },
+  "fix(render): a mesh shader with no vertex hook keeps no hook marker":
+    { note: "A mesh shader with no material vertex hook no longer carries the hook's marker into the GLSL a device compiles." },
+  "fix(native): refuse to embed an SDK bundle older than the SDK sources":
+    { note: "A mesh shader with no material vertex hook no longer carries the hook's marker into the GLSL a device compiles." },
+  "fix(editor): remeasure legacy tileset ranges on texture rebind":
+    { note: "Legacy tilesets recalculate tile IDs when their atlas is rebound." },
+  "fix(editor): ship legacy tileset range refresh":
+    { note: "Legacy tilesets recalculate tile IDs when their atlas is rebound." },
+  "fix(render): use material defaults before the first draw":
+    { note: "Material defaults apply during the first render pass." },
+  "perf(mesh): copy bind matrices and morph deltas in blocks":
+    { note: "Meshes with morph targets decode faster." },
+  "perf(render): reuse material depth variants during mesh collection":
+    { note: "Meshes reuse material depth variant lookups." },
+  "perf(render): reuse material pass decisions during mesh collection":
+    { note: "Meshes that share a material reuse its render-pass decisions." },
+  "perf(render): reuse mesh shader readiness checks during collection":
+    { note: "Scenes with many meshes spend less CPU time checking asynchronously compiled shaders." },
+  "perf(render): avoid redundant texture demand work during mesh collection":
+    { note: "Collecting meshes and placements does less per-view distance and texture work." },
+  "perf(render): keep already ordered draw commands in place":
+    { note: "Draw lists that arrive in paint order take less CPU time to prepare." },
+  "perf(physics3d): cache collider candidates for fixed steps":
+    { note: "3D physics spends less time finding standalone static colliders." },
+  "fix(editor): prefab thumbnails leave project components out of their world":
+    { note: "Prefab thumbnails no longer log \"Unknown component type\" for a project's own components." },
+  "docs(skills): say what the editor does with a project's own components":
+    { note: "Prefab thumbnails no longer log \"Unknown component type\" for a project's own components." },
+  "perf(render): retain unchanged mesh instance rows":
+    { note: "Large visible mesh instance groups spend less time staging data." },
+  "perf(render): reuse projected turns in sprite and UI batches":
+    { note: "Sprites and UI visuals need fewer rotation calculations per frame." },
+  "perf(render): reuse material program selection during mesh collection":
+    { note: "Meshes can reuse material program selection while a view is collected." },
+  "feat(editor): set_parent places an entity before or after a sibling":
+    { note: "Agents can reorder siblings, which is how screen UI changes what draws on top." },
+  "docs(ui): say that Canvas.layer culls and the hierarchy orders":
+    { note: "Agents can reorder siblings, which is how screen UI changes what draws on top." },
+  "perf(render): reuse sprite and UI texture lookups within a collect":
+    { note: "Sprite and UI batches resolve shared textures less often." },
+  "perf(render): prepare depth prepass shaders only when enabled":
+    { note: "The default renderer skips depth prepass shader preparation." },
+  "perf(render): merge draw commands directly in sorted order":
+    { note: "Draw batching copies fewer commands when the scene needs sorting." },
+  "perf(render): allocate probe slots only for lit draws":
+    { note: "Probe lighting follows the instances that use it." },
+  "perf(render): skip absent probe work during mesh collection":
+    { note: "Mesh collection skips probe work when the scene has no probes." },
+  "fix(skinning): keep the bone table for a single fitted section":
+    { note: "Skinned meshes with a large skeleton honor the bone limit even when all their triangles fit in one section." },
+  "fix(editor): suspend tile painting while atlas ranges change":
+    { note: "Tile painting waits for atlas-derived tile ranges to finish updating." },
+  "fix(editor): ship tile paint atlas refresh guard":
+    { note: "Tile painting waits for atlas-derived tile ranges to finish updating." },
+  "fix(editor): refresh tile atlas previews on asset rebind":
+    { note: "Tile atlas previews follow texture moves while the panels stay open." },
+  "fix(editor): ship live tile atlas preview rebinding":
+    { note: "Tile atlas previews follow texture moves while the panels stay open." },
+  "perf(render): reuse instance records when placement groups translate":
+    { note: "Moving a mesh placement group takes less CPU time." },
+  "perf(render): compare instance texture rows with WebAssembly SIMD":
+    { note: "SIMD-enabled Web and WeChat builds spend less CPU time checking instance textures for changes." },
+  "perf(webgpu): reuse bound pipelines and shader layouts within draws":
+    { note: "Native WebGPU reuses resolved pipeline and binding state." },
+  "fix(native): build threaded rendering with MSVC":
+    { note: "Windows native rendering builds with MSVC again." },
 };

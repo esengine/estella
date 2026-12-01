@@ -1723,6 +1723,10 @@ export const SHIPPED = {
     { notCertifiable: "Recording through MCP is an editor workflow, not a game act. desktop/tests/play-recording.test.ts holds the recording tool." },
   "Rules graphs open in a node editor.":
     { notCertifiable: "A node editor is editor UI, not a game act. pipeline/tests/proc-rules.test.ts holds wiring, order, preview and incremental runs of the graph, and desktop/tests/new-asset-types.test.ts, external-change.test.ts and document-open-race.test.ts the document the editor opens." },
+  "Android games draw through OpenGL ES on phones below Android 12":
+    { notCertifiable: "Which graphics API a phone draws through is a host choice made before any game act runs, and no CI host has an Android device. tests/input/test_packaged_config.cpp holds the packaged setting the host reads, pipeline/tests/project-packaging.test.ts and project-export-options.test.ts the project setting, desktop/tests/android-apk.test.ts and android-aab.test.ts the manifest that asks for OpenGL ES 3, and sdk/tests/quality-runtime.test.ts the present work dynamic resolution counts; both backends were run on a Pixel 5 by hand." },
+  "Agents can reorder siblings, which is how screen UI changes what draws on top.":
+    { notCertifiable: "Authoring through MCP is an editor workflow, not a game act. desktop/scripts/editor-checks/ui-sibling-reorder.mjs reorders root Canvases and UI siblings through set_parent and apply_scene_ops and reads the running game's pixels after each." },
   "An AI agent can lay out towns and cities by rules through the editor's MCP tools.":
     { notCertifiable: "Authoring through MCP is an editor workflow, not a game act. pipeline/tests/proc-rules.test.ts covers the graph (grids, picks by where and tag, building upward, components, repeat, walls with gates on the ground, refusals and the plan), and desktop/tests/rules-tools.test.ts runs the guide's worked example and pins the op list to the graph's." },
   "A rules graph can stand models made elsewhere.":
