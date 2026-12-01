@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 #include "SpritePlugin.hpp"
-#include "../store/MaterialStore.hpp"
 #include "../frame/RenderContext.hpp"
 #include "../frame/RenderFrame.hpp"
-#include "../rhi/Texture.hpp"
 #include "../../ecs/components/Transform.hpp"
 #include "../../ecs/components/Hierarchy.hpp"
 #include "../../ecs/FlatGeometry.hpp"
@@ -30,6 +28,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
     auto& draw_list = collect_ctx.draw_list;
     auto& ctx = collect_ctx.frame_context;
     auto spriteView = registry.activeView<ecs::Transform, ecs::Sprite>();
+    BatchTextures textures(ctx);
 
     u32 litProgram = 0;
     const ecs::GroupOpacityLookup groupOpacity(registry);
@@ -70,26 +69,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
             continue;
         }
 
-        u32 textureId = ctx.white_texture_id;
-        glm::vec2 texSize{0.0f};
-        bool useNineSlice = false;
-        resource::SliceBorder sliceBorder{};
-
-        if (sprite.texture.isValid()) {
-            Texture* tex = ctx.resources.getTexture(sprite.texture);
-            if (tex) {
-                textureId = tex->getId();
-                texSize = glm::vec2(
-                    static_cast<f32>(tex->getWidth()),
-                    static_cast<f32>(tex->getHeight())
-                );
-                const auto* metadata = ctx.resources.getTextureMetadata(sprite.texture);
-                if (metadata && metadata->sliceBorder.hasSlicing()) {
-                    useNineSlice = true;
-                    sliceBorder = metadata->sliceBorder;
-                }
-            }
-        }
+        const auto& texture = textures.get(sprite.texture);
 
         glm::vec2 uvOff = sprite.uvOffset;
         glm::vec2 uvSc = sprite.uvScale;
@@ -105,9 +85,8 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         const SpriteDrawChoice draw = resolveSpriteDraw(
             sprite.drawMode,
             sprite.tileSize.x > 0.0f && sprite.tileSize.y > 0.0f,
-            useNineSlice);
+            texture.slice.hasSlicing());
         const bool hasTiling = draw.tiled;
-        useNineSlice = draw.nineSlice;
 
         // Emit into the existing batch stream, then map just this sprite's new
         // vertices through its full basis. Parent matrices may contain shear;
@@ -122,7 +101,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
             .order = sprite.order,
             .shaderId = batch_shader_id_,
             .blend = BlendMode::Normal,
-            .textureId = textureId,
+            .textureId = texture.id,
             .depth = collect_ctx.sortDepth(position),
             .y = position.y,
             .entity = entity,
@@ -133,15 +112,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         // handle falls back to the default batch shader (treated as no material), so a
         // dangling reference renders plainly instead of binding a bogus program.
         if (sprite.material != 0) {
-            if (const MaterialRecord* m = ctx.materials ? ctx.materials->find(sprite.material) : nullptr) {
-                key.shaderId = (m->shader != 0) ? m->shader : batch_shader_id_;
-                key.blend = m->blend;
-                key.materialId = sprite.material;
-                key.depthTest = m->depthTest;
-                key.depthWrite = m->depthWrite;
-                key.cull = static_cast<u8>(m->cull);
-                key.depthBias = m->depthBias;
-            }
+            applyMaterial(ctx, sprite.material, key);
         } else if (sprite.lit && ctx.frame) {
             // A material owns shading fully, so it takes precedence over the toggle.
             if (litProgram == 0) litProgram = ctx.frame->batchProgram(BatchVariant::Lit);
@@ -169,11 +140,12 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
                 sprite.tileSize * glm::abs(glm::vec2(scale)),
                 sprite.tileSpacing * glm::abs(glm::vec2(scale)),
                 key);
-        } else if (useNineSlice) {
+        } else if (draw.nineSlice) {
+            const auto& slice = texture.slice;
             emitNineSlice(buffers, draw_list, clips,
                 position, finalSize, sprite.pivot,
-                drawTurn, texSize,
-                glm::vec4(sliceBorder.left, sliceBorder.right, sliceBorder.top, sliceBorder.bottom),
+                drawTurn, texture.size,
+                glm::vec4(slice.left, slice.right, slice.top, slice.bottom),
                 uvOff, uvSc, color, key);
         } else {
             emitQuad(buffers, draw_list, clips,

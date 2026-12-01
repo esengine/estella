@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 #include "UIElementPlugin.hpp"
-#include "../store/MaterialStore.hpp"
 #include "../frame/RenderContext.hpp"
 #include "../frame/RenderFrame.hpp"
-#include "../rhi/Texture.hpp"
 #include "../../ecs/components/Transform.hpp"
 #include "../../ecs/components/Hierarchy.hpp"
 #include "../../ecs/FlatGeometry.hpp"
@@ -53,6 +51,7 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
     auto& draw_list = collect_ctx.draw_list;
     auto& ctx = collect_ctx.frame_context;
     auto uiView = registry.activeView<ecs::Transform, ecs::UIVisual>();
+    BatchTextures textures(ctx);
 
     for (auto entity : uiView) {
         if (!collect_ctx.accepts(entity)) continue;
@@ -95,31 +94,11 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
 
         i32 layer = UI_BASE_LAYER + renderer.uiOrder;
 
-        u32 textureId = ctx.white_texture_id;
-        glm::vec2 texSize{0.0f};
-        bool useNineSlice = false;
-        glm::vec4 sliceBorder{0.0f};
-
-        if (renderer.texture.isValid()) {
-            Texture* tex = ctx.resources.getTexture(renderer.texture);
-            if (tex) {
-                textureId = tex->getId();
-                texSize = glm::vec2(
-                    static_cast<f32>(tex->getWidth()),
-                    static_cast<f32>(tex->getHeight())
-                );
-                const auto* metadata = ctx.resources.getTextureMetadata(renderer.texture);
-                if (metadata && metadata->sliceBorder.hasSlicing()) {
-                    useNineSlice = true;
-                    sliceBorder = glm::vec4(
-                        metadata->sliceBorder.left,
-                        metadata->sliceBorder.right,
-                        metadata->sliceBorder.top,
-                        metadata->sliceBorder.bottom
-                    );
-                }
-            }
-        }
+        const auto& texture = textures.get(renderer.texture);
+        const auto& slice = texture.slice;
+        const glm::vec2 texSize = texture.size;
+        bool useNineSlice = slice.hasSlicing();
+        glm::vec4 sliceBorder{slice.left, slice.right, slice.top, slice.bottom};
 
         if (renderer.visualType == ecs::UIVisualType::NineSlice) {
             useNineSlice = true;
@@ -223,7 +202,7 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
             .layer = layer,
             .shaderId = batch_shader_id_,
             .blend = BlendMode::Normal,
-            .textureId = textureId,
+            .textureId = texture.id,
             .depth = collect_ctx.sortDepth(position),
             .cullBit = renderer.uiCullBit,
             .entity = entity,
@@ -241,15 +220,7 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
         // Same resolution as SpritePlugin: an unregistered handle falls back to
         // the default batch shader, so a dangling material renders plainly.
         if (renderer.material != 0) {
-            if (const MaterialRecord* m = ctx.materials ? ctx.materials->find(renderer.material) : nullptr) {
-                key.shaderId = (m->shader != 0) ? m->shader : batch_shader_id_;
-                key.blend = m->blend;
-                key.materialId = renderer.material;
-                key.depthTest = m->depthTest;
-                key.depthWrite = m->depthWrite;
-                key.cull = static_cast<u8>(m->cull);
-                key.depthBias = m->depthBias;
-            }
+            applyMaterial(ctx, renderer.material, key);
         }
 
         constexpr glm::vec2 CENTERED_PIVOT{0.5f, 0.5f};

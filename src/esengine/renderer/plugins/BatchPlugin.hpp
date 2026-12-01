@@ -21,6 +21,7 @@
 #include "../RenderTypePlugin.hpp"
 #include "../draw/BatchBuilder.hpp"
 #include "../draw/BatchVertex.hpp"
+#include "../../resource/TextureMetadata.hpp"
 
 #include <glm/glm.hpp>
 #include <cmath>
@@ -33,6 +34,42 @@ public:
     void shutdown() override {}
 
 protected:
+    struct BatchTexture {
+        u32 id = 0;
+        glm::vec2 size{0.0f};
+        resource::SliceBorder slice{};
+    };
+
+    // The resolved values live only for one collect. The next pass sees resource
+    // uploads, sidecar edits and device recovery through their normal lookups.
+    class BatchTextures {
+    public:
+        explicit BatchTextures(const RenderFrameContext& ctx) : ctx_(ctx), fallback_{ctx.white_texture_id} {}
+
+        const BatchTexture& get(resource::TextureHandle handle) {
+            if (!handle.isValid()) return fallback_;
+            auto& entry = entries_[handle.index() % entries_.size()];
+            if (entry.handle != handle) {
+                entry.handle = handle;
+                entry.texture = resolve(handle);
+            }
+            return entry.texture;
+        }
+
+    private:
+        struct Entry {
+            resource::TextureHandle handle;
+            BatchTexture texture{};
+        };
+        BatchTexture resolve(resource::TextureHandle handle) const;
+
+        const RenderFrameContext& ctx_;
+        const BatchTexture fallback_;
+        std::array<Entry, MAX_CMD_TEXTURE_SLOTS> entries_{};
+    };
+
+    void applyMaterial(const RenderFrameContext& ctx, u32 material, BatchDrawKey& key) const;
+
     static bool rotatesQuad(const glm::vec2& turn) {
         // Match the quad's 0.001 radian cutoff around the identity turn.
         return turn.x < 0.0f || std::abs(turn.y) > 0.0009999998f;

@@ -990,6 +990,56 @@ TEST_CASE("camera mask: hidden text and skeletal submissions upload no geometry"
     CHECK(frame.stats().triangles == 4);
 }
 
+TEST_CASE("batch textures: shared sidecars refresh between collects and stale handles fall back") {
+    for (const bool ui : {false, true}) {
+        Harness h;
+        RenderContext context(h.device);
+        resource::ResourceManager resources;
+        resources.init(h.device);
+        const u8 pixels[16 * 16 * 4] = {};
+        const auto texture = resources.createTexture(resource::ResourceContent::Retained,
+                                                     16, 16, pixels, TextureFormat::RGBA8);
+        const auto stale = resource::TextureHandle::fromParts(texture.index(), texture.generation() + 1);
+        ecs::Registry registry;
+        for (const auto handle : {texture, stale, texture}) {
+            const auto entity = registry.create();
+            registry.emplace<ecs::Transform>(entity);
+            if (ui) {
+                registry.emplace<ecs::UINode>(entity).computed_size_ = {20, 30};
+                auto& visual = registry.emplace<ecs::UIVisual>(entity);
+                visual.visualType = ecs::UIVisualType::Image;
+                visual.texture = handle;
+            } else {
+                auto& sprite = registry.emplace<ecs::Sprite>(entity);
+                sprite.size = {20, 30};
+                sprite.texture = handle;
+            }
+        }
+        Frustum frustum;
+        frustum.extractFromMatrix(glm::ortho(-100.0f, 100.0f, -100.0f, 100.0f));
+        RenderFrameContext frameContext{context, resources};
+        RenderCollectContext collect{registry, frustum, h.clips, h.pool, h.list, frameContext, {}};
+        UIElementPlugin uiPlugin;
+        SpritePlugin spritePlugin;
+        BatchPlugin& plugin = ui ? static_cast<BatchPlugin&>(uiPlugin) : static_cast<BatchPlugin&>(spritePlugin);
+        plugin.init(frameContext);
+        const auto quads = [&] {
+            h.pool.beginFrame();
+            h.list.clear();
+            plugin.collect(collect);
+            return h.pool.vertexBytesUsed(LayoutId::Batch) / (4 * sizeof(BatchVertex));
+        };
+        CHECK(quads() == 3);
+        resource::TextureMetadata metadata;
+        metadata.sliceBorder = {2, 2, 2, 2};
+        resources.setTextureMetadata(texture, metadata);
+        CHECK(quads() == 19);
+        resources.removeTextureMetadata(texture);
+        CHECK(quads() == 3);
+        resources.shutdown();
+    }
+}
+
 TEST_CASE("sprites: affine parents preserve every draw mode and mirrored tile grid") {
     for (auto mode : {ecs::SpriteDrawMode::Simple, ecs::SpriteDrawMode::NineSlice, ecs::SpriteDrawMode::Tiled}) {
         for (bool parented : {false, true}) for (bool mirror : {false, true}) for (bool capped : {false, true}) {

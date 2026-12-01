@@ -11,11 +11,35 @@
  *            Licensed under the Apache License, Version 2.0.
  */
 #include "BatchPlugin.hpp"
+#include "../rhi/Texture.hpp"
+#include "../store/MaterialStore.hpp"
 
 #include <algorithm>
 #include <cmath>
 
 namespace esengine {
+
+BatchPlugin::BatchTexture BatchPlugin::BatchTextures::resolve(resource::TextureHandle handle) const {
+    const auto* texture = ctx_.resources.getTexture(handle);
+    if (!texture) return fallback_;
+    BatchTexture result{texture->getId(), {static_cast<f32>(texture->getWidth()), static_cast<f32>(texture->getHeight())}};
+    if (const auto* metadata = ctx_.resources.getTextureMetadata(handle); metadata && metadata->sliceBorder.hasSlicing()) {
+        result.slice = metadata->sliceBorder;
+    }
+    return result;
+}
+
+void BatchPlugin::applyMaterial(const RenderFrameContext& ctx, u32 material, BatchDrawKey& key) const {
+    const auto* record = ctx.materials ? ctx.materials->find(material) : nullptr;
+    if (!record) return;
+    key.shaderId = record->shader != 0 ? record->shader : batch_shader_id_;
+    key.blend = record->blend;
+    key.materialId = material;
+    key.depthTest = record->depthTest;
+    key.depthWrite = record->depthWrite;
+    key.cull = static_cast<u8>(record->cull);
+    key.depthBias = record->depthBias;
+}
 
 void BatchPlugin::emitQuad(
     TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
