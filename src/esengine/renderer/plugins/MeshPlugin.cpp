@@ -1389,6 +1389,30 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     // compiled variants and resolves them again on the next collect.
     struct MaterialProgram { u32 material = 0; u32 shape = 0; u32 program = 0; };
     std::array<MaterialProgram, 128> materialPrograms{};
+    // These answers depend on the material, not the mesh or its shader variant. Keep them for this walk so edits are read next time.
+    struct MaterialPasses {
+        u32 material = 0;
+        bool refracts = false;
+        bool coverage = false;
+        bool customDepth = false;
+        bool tips = false;
+    };
+    std::array<MaterialPasses, 128> materialPasses{};
+    const auto passesFor = [&](u32 materialId) -> MaterialPasses {
+        if (materialId == 0 || !ctx.materials) return {};
+        auto& passes = materialPasses[materialId % materialPasses.size()];
+        if (passes.material == materialId) return passes;
+        passes = {materialId};
+        if (shadowDepth) {
+            passes.customDepth = ctx.materials->hasVertexHook(materialId) || ctx.materials->castsCutoutShadow(materialId);
+        } else {
+            passes.refracts = ctx.materials->usesSceneColor(materialId);
+            passes.coverage = !passes.refracts && ctx.materials->alphaIsCoverage(materialId);
+            passes.customDepth = !passes.refracts && !passes.coverage && ctx.materials->hasVertexHook(materialId);
+            passes.tips = ctx.materials->hasTipPass(materialId);
+        }
+        return passes;
+    };
     const bool sceneView = ctx.purpose == RenderPurpose::Scene;
     const glm::mat4& vp = ctx.view_projection;
     // The projection's second row gives NDC per world unit, and half the view's pixels span one NDC unit.
@@ -2043,11 +2067,11 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                         }
                     }
                 }
+                const auto passes = passesFor(shadowDepth && material ? mesh.material : key.materialId);
                 // A caster whose material bends it casts the bent shape, and one whose alpha is coverage casts
                 // only where it is opaque: the depth program gets the material's hook and cutoff, and the draw
                 // keeps the material so its params are bound.
-                if (shadowDepth && material && ctx.materials
-                    && (ctx.materials->hasVertexHook(mesh.material) || ctx.materials->castsCutoutShadow(mesh.material))) {
+                if (shadowDepth && passes.customDepth) {
                     const u32 bentDepth = ctx.materials->shadowProgram(mesh.material, ctx.resources,
                                                                        resident->hasNormals, skinned, resident->hasTangents);
                     if (bentDepth != 0) {
@@ -2059,28 +2083,24 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 // and is shaded only where that depth is the nearest. Not what reads the picture behind it, and not the views that change what a
                 // surface is drawn as.
                 if (!depthPass && !motion && !previewing && ctx.purpose == RenderPurpose::Scene && mesh.opaque && key.stage == RenderStage::Opaque
-                    && key.blend == BlendMode::None && key.depthTest && key.depthWrite && shading == ShadingMode::Shaded && !heated) {
-                    const bool refracts = key.materialId != 0 && ctx.materials && ctx.materials->usesSceneColor(key.materialId);
-                    const bool cutout = key.materialId != 0 && ctx.materials && ctx.materials->alphaIsCoverage(key.materialId);
-                    if (refracts) {
-                    } else if (cutout) {
+                    && key.blend == BlendMode::None && key.depthTest && key.depthWrite && shading == ShadingMode::Shaded && !heated
+                    && !passes.refracts) {
+                    if (passes.coverage) {
                         // Its alpha is coverage: a program that writes the same coverage, under the alpha-to-coverage the colour pass draws with.
                         key.depthShaderId = ctx.materials->prepassCoverageProgram(key.materialId, ctx.resources, resident->hasNormals, skinned,
                                                                                     resident->hasTangents);
                         if (key.depthShaderId != 0) ++prepassTaken; else ++prepassCutout;
+                    } else if (passes.customDepth) {
+                        // A material that bends its vertices: the depth program carries the same bend.
+                        key.depthShaderId = ctx.materials->shadowProgram(key.materialId, ctx.resources, resident->hasNormals, skinned,
+                                                                          resident->hasTangents);
+                        if (key.depthShaderId != 0) ++prepassTaken; else ++prepassBent;
                     } else {
-                        if (key.materialId != 0 && ctx.materials && ctx.materials->hasVertexHook(key.materialId)) {
-                            // A material that bends its vertices: the depth program carries the same bend.
-                            key.depthShaderId = ctx.materials->shadowProgram(key.materialId, ctx.resources, resident->hasNormals, skinned,
-                                                                              resident->hasTangents);
-                            if (key.depthShaderId != 0) ++prepassTaken; else ++prepassBent;
-                        } else {
-                            u32 depthVariant = kept ? meshDrawFrom(ctx, entity, kept->facts, true).variant
-                                                    : meshDrawFor(ctx, registry, entity, mesh, resident, true, warned_bones_).variant;
-                            if (cached) depthVariant &= ~8u;
-                            key.depthShaderId = meshProgram(ctx, depthVariant);
-                            if (key.depthShaderId != 0) ++prepassTaken; else ++prepassNoProgram;
-                        }
+                        u32 depthVariant = kept ? meshDrawFrom(ctx, entity, kept->facts, true).variant
+                                                : meshDrawFor(ctx, registry, entity, mesh, resident, true, warned_bones_).variant;
+                        if (cached) depthVariant &= ~8u;
+                        key.depthShaderId = meshProgram(ctx, depthVariant);
+                        if (key.depthShaderId != 0) ++prepassTaken; else ++prepassNoProgram;
                     }
                 }
                 key.layoutId = LayoutId::MeshInstance;
@@ -2102,7 +2122,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                     drawn.indexBuffer = cutBuffer != BufferHandle::Invalid ? cutBuffer : geo.indexBuffer;
                     drawn.vertexLayout = geo.layout;
                     pushBatchDraw(draw_list, clips, offset, 0, firstIndex, indexCount, drawn);
-                    if (!depthPass && !wire && key.materialId != 0 && ctx.materials && ctx.materials->hasTipPass(key.materialId)) {
+                    if (passes.tips && !wire) {
                         const u32 tipProgram = ctx.materials->meshProgram(key.materialId, ctx.resources, geo.hasNormals, skinned,
                                                                           key.envTextureId != 0, geo.hasLightmapUV, false,
                                                                           geo.hasTangents, true, false);

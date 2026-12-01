@@ -176,6 +176,24 @@ void main() { fragColor = vec4(1.0); }
     drawFrame(frame, registry, vp);
     CHECK(saw(1, other) && saw(1, otherPlain) && !saw(1, normal) && !saw(1, plain),
           "a material redefined between collects uses its new shader in the next frame");
+
+    MaterialUniformLayout layout;
+    layout.blockSize = 16;
+    layout.coverageParam = "u_coverage";
+    layout.params.push_back(MaterialParamSlot{"u_coverage", 0, 1});
+    materials.registerLayout(b, layout);
+    FrameProfiler::get().setEnabled(true);
+    f32 coverage = 1.0f;
+    materials.setUniform(1, "u_coverage", &coverage, 1);
+    drawFrame(frame, registry, vp);
+    CHECK(counter("render.prepass.cutout") == 3.0 && counter("render.prepass.taken") == 1.0,
+          "coverage uses the material's own param across shapes and colliding material IDs");
+    coverage = 0.0f;
+    materials.setUniform(1, "u_coverage", &coverage, 1);
+    drawFrame(frame, registry, vp);
+    CHECK(counter("render.prepass.cutout") == 0.0 && counter("render.prepass.taken") == 4.0,
+          "turning coverage off changes the prepass on the next collect");
+    FrameProfiler::get().setEnabled(false);
 }
 
 void testMeshTextureWants() {
