@@ -237,7 +237,7 @@ protected:
     bool backendAcceptsVertexLayout(const VertexLayoutDesc& desc) override;
     void backendDeleteVertexLayout(u32) override {}
     void backendSetPipeline(u32 id, const PipelineDesc& desc) override;
-    void backendInvalidatePipelineCache() override {}
+    void backendInvalidatePipelineCache() override;
 
     bool backendCreateFramebuffer(u32 id, const FramebufferDesc& desc) override;
     void backendDeleteFramebuffer(u32) override {}
@@ -428,6 +428,10 @@ private:
         u64 group1ArrayMask = 0;
         /// Which of group1Mask's bindings are `texture_3d`.
         u64 group1VolumeMask = 0;
+        /// Borrowed from this device's layout caches for the lifetime of the program.
+        WGPUBindGroupLayout uniformLayout = nullptr;
+        WGPUBindGroupLayout textureLayout = nullptr;
+        WGPUPipelineLayout pipelineLayout = nullptr;
     };
     /// What a pass's second colour attachment means to the pipeline drawn into it: there is none, the
     /// pipeline writes it, or the pipeline leaves it alone (its target is declared with an empty write mask).
@@ -468,6 +472,7 @@ private:
     /** @brief Builds (once) and returns the WGPURenderPipeline for a handle,
      *         in the variant matching the current pass's depth-stencil shape. */
     WGPURenderPipeline ensurePipeline(u32 id);
+    bool bindPassPipeline();
 
     WGPUBuffer makeBuffer(GfxBufferUsage usage, u32 size, const void* data);
     /** @brief A texture and its views; false with @p out untouched when creation fails. */
@@ -487,9 +492,7 @@ private:
     /** @brief Returns the cached explicit pipeline layout for a program's masks.
      *         A program with group-1 bindings but an empty group 0 still gets a
      *         (zero-entry) group-0 layout, so group indices stay positional. */
-    WGPUPipelineLayout pipelineLayoutFor(u32 group0Mask, u64 group1Mask, u64 group1DepthMask = 0,
-                                        u64 group1VertexMask = 0, u64 group1ArrayMask = 0,
-                                        u64 group1VolumeMask = 0, u64 group1FragmentMask = 0);
+    WGPUPipelineLayout pipelineLayoutFor(ProgramRec& program);
     /** @brief Lazily creates the dummy backfill resources: a zeroed uniform
      *         buffer and a 1x1 white texture, standing in for declared-but-
      *         unbound bindings (GL reads an unbound block/unit without
@@ -669,6 +672,7 @@ private:
     WGPUCommandEncoder encoder_ = nullptr;
     WGPURenderPassEncoder pass_ = nullptr;
     WGPURenderPipeline pass_pipeline_ = nullptr;
+    u32 pass_pipeline_id_ = 0;  ///< Valid while pass_pipeline_ is set on the current encoder.
     void* surface_window_ = nullptr;        ///< Native window the surface was made for.
     u32 surface_depth_width_ = 0;           ///< Size the depth companion was built for.
     u32 surface_depth_height_ = 0;

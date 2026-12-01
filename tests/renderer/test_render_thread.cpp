@@ -7,6 +7,7 @@
 #include "esengine/ecs/Registry.hpp"
 #include "esengine/ecs/components/Sprite.hpp"
 #include "esengine/ecs/components/Transform.hpp"
+#include "esengine/renderer/rhi/RenderTarget.hpp"
 #include "esengine/renderer/webgpu/WebGPUDevice.hpp"
 #include <webgpu/webgpu_cpp.h>
 #include <array>
@@ -42,6 +43,56 @@ static bool checkSamplerUnits(GfxDevice& gfx) {
     return check(vertex, empty, 0) && check(texturedVertex, texturedFragment, (1u << 16) | (1u << 3));
 }
 
+static bool checkPassPipeline(GfxDevice& gfx) {
+    constexpr auto vertex = R"(
+@vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let vertices = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+    return vec4f(vertices[i], 0.0, 1.0);
+}
+)";
+    constexpr auto fragment = "@fragment fn fs_main() -> @location(0) vec4f { return vec4f(1.0); }";
+    const auto program = gfx.createProgram({GfxShaderLanguage::WGSL, vertex, fragment}, nullptr, 0, nullptr, nullptr);
+    const auto layout = gfx.createVertexLayout({});
+    if (program == ShaderHandle::Invalid || layout == VertexLayoutHandle::Invalid) return false;
+    PipelineDesc desc{};
+    desc.program = program;
+    desc.vertexLayout = layout;
+    const auto pipeline = gfx.createPipeline(desc);
+    if (pipeline == PipelineHandle::Invalid) return false;
+
+    RenderTarget color, depth;
+    color.init(gfx, 16, 16, false, false);
+    depth.init(gfx, 16, 16, true, false);
+    std::array<ReadbackHandle, 2> reads{};
+    const auto draw = [&](const RenderTarget& target, bool hasDepth, bool bindBeforePass) {
+        if (bindBeforePass) gfx.setPipeline(pipeline);
+        gfx.beginRenderPass({.target = target.getFramebuffer(), .clearColor = true, .clearDepth = hasDepth});
+        if (!bindBeforePass) gfx.setPipeline(pipeline);
+        gfx.drawArrays(0, 3);
+        gfx.setPipeline(pipeline);
+        gfx.drawArrays(0, 3);
+        gfx.endRenderPass();
+        return gfx.requestReadback(target.getFramebuffer(), 16, 16);
+    };
+    if (color.getFramebuffer() == FramebufferHandle::Default || depth.getDepthTexture() == TextureHandle::Invalid) return false;
+    reads[0] = draw(color, false, false);
+    reads[1] = draw(depth, true, true);
+    gfx.endFrame();
+    for (const auto read : reads) {
+        if (read == ReadbackHandle::Invalid) return false;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (gfx.pollReadback(read) == GfxReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::array<u8, 16 * 16 * 4> pixels{};
+        if (!gfx.takeReadback(read, pixels.data(), pixels.size()) || pixels[4 * (8 * 16 + 8)] != 255) return false;
+    }
+    gfx.invalidatePipelineCache();
+    gfx.deleteVertexLayout(layout);
+    gfx.deleteProgram(program);
+    return true;
+}
+
 static bool draw(WGPUInstance instance, WGPUAdapter adapter, WGPUDevice device) {
     EstellaContext context;
     g_activeContext = &context;
@@ -51,6 +102,7 @@ static bool draw(WGPUInstance instance, WGPUAdapter adapter, WGPUDevice device) 
     if (!thread.invoke([&] { return thread.isOwner() && std::this_thread::get_id() != caller; })) return false;
     if (!thread.invoke([&] { return context.init(makeUnique<WebGPUDevice>(device, instance, adapter)); })) return false;
     if (!thread.invoke([&] { return checkSamplerUnits(context.require<GfxDevice>()); })) return false;
+    if (!thread.invoke([&] { return checkPassPipeline(context.require<GfxDevice>()); })) return false;
     struct {
         glm::mat4 matrix{1};
         std::array<u8, 32 * 32 * 4> pixels{};

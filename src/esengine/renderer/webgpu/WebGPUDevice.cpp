@@ -1558,11 +1558,7 @@ WGPURenderPipeline WebGPUDevice::ensurePipeline(u32 id) {
     // objects flushBindGroup builds bind groups against, so declared-but-
     // unbound bindings are legal (dummy backfill) and group compatibility
     // holds by identity.
-    pd.layout = pipelineLayoutFor(progIt->second.group0Mask, progIt->second.group1Mask,
-                                  progIt->second.group1DepthMask,
-                                  progIt->second.group1VertexMask,
-                                  progIt->second.group1ArrayMask,
-                                  progIt->second.group1VolumeMask, progIt->second.group1FragmentMask);
+    pd.layout = pipelineLayoutFor(progIt->second);
     pd.vertex.module = progIt->second.vertex;
     pd.vertex.entryPoint = sv("vs_main");
     pd.vertex.bufferCount = slotCount;
@@ -1598,13 +1594,23 @@ WGPURenderPipeline WebGPUDevice::ensurePipeline(u32 id) {
 
 void WebGPUDevice::backendSetPipeline(u32 id, const PipelineDesc&) {
     bound_pipeline_ = id;
-    if (!pass_) return;
-    if (WGPURenderPipeline p = ensurePipeline(id)) {
-        if (p == pass_pipeline_) return;
-        wgpuRenderPassEncoderSetPipeline(pass_, p);
-        pass_pipeline_ = p;
-        bind_group_dirty_ = true;
-    }
+    if (pass_) bindPassPipeline();
+}
+
+void WebGPUDevice::backendInvalidatePipelineCache() {
+    pass_pipeline_ = nullptr;
+    bind_group_dirty_ = true;
+}
+
+bool WebGPUDevice::bindPassPipeline() {
+    if (pass_pipeline_ && pass_pipeline_id_ == bound_pipeline_) return true;
+    const WGPURenderPipeline pipeline = ensurePipeline(bound_pipeline_);
+    if (!pipeline) return false;
+    wgpuRenderPassEncoderSetPipeline(pass_, pipeline);
+    pass_pipeline_ = pipeline;
+    pass_pipeline_id_ = bound_pipeline_;
+    bind_group_dirty_ = true;
+    return true;
 }
 
 void WebGPUDevice::setStencilReference(i32 reference) {
@@ -2335,33 +2341,36 @@ WGPUBindGroupLayout WebGPUDevice::groupLayoutFor(u32 group, u64 mask, u64 depthM
     return layout;
 }
 
-WGPUPipelineLayout WebGPUDevice::pipelineLayoutFor(u32 group0Mask, u64 group1Mask,
-                                                   u64 group1DepthMask, u64 group1VertexMask,
-                                                   u64 group1ArrayMask, u64 group1VolumeMask, u64 group1FragmentMask) {
-    // The depth, visibility and array masks change the group-1 layout under this
-    // pipeline, so they have to reach the key here too — see groupLayoutFor.
-    const std::array<u64, 7> key{group0Mask, group1Mask, group1DepthMask, group1VertexMask, group1ArrayMask,
-                                 group1VolumeMask, group1FragmentMask};
-    auto cached = pipeline_layouts_.find(key);
-    if (cached != pipeline_layouts_.end()) return cached->second;
+WGPUPipelineLayout WebGPUDevice::pipelineLayoutFor(ProgramRec& program) {
+    if (program.pipelineLayout) return program.pipelineLayout;
     if (!device_) return nullptr;
 
     // Group indices are positional: a program with group-1 bindings always
     // carries a group-0 layout too (zero entries when the mask is empty).
     WGPUBindGroupLayout bgls[2];
     u32 count = 0;
-    if (group0Mask != 0 || group1Mask != 0) bgls[count++] = groupLayoutFor(0, group0Mask);
-    if (group1Mask != 0) {
-        bgls[count++] = groupLayoutFor(1, group1Mask, group1DepthMask, group1VertexMask, group1ArrayMask,
-                                       group1VolumeMask, group1FragmentMask);
+    if (program.group0Mask != 0 || program.group1Mask != 0) {
+        program.uniformLayout = groupLayoutFor(0, program.group0Mask);
+        bgls[count++] = program.uniformLayout;
+    }
+    if (program.group1Mask != 0) {
+        program.textureLayout = groupLayoutFor(1, program.group1Mask, program.group1DepthMask, program.group1VertexMask,
+                                                program.group1ArrayMask, program.group1VolumeMask, program.group1FragmentMask);
+        bgls[count++] = program.textureLayout;
     }
 
+    const std::array<u64, 7> key{program.group0Mask, program.group1Mask, program.group1DepthMask, program.group1VertexMask,
+                                program.group1ArrayMask, program.group1VolumeMask, program.group1FragmentMask};
+    if (const auto cached = pipeline_layouts_.find(key); cached != pipeline_layouts_.end()) {
+        program.pipelineLayout = cached->second;
+        return program.pipelineLayout;
+    }
     WGPUPipelineLayoutDescriptor pld{};
     pld.bindGroupLayoutCount = count;
     pld.bindGroupLayouts = bgls;
-    WGPUPipelineLayout layout = wgpuDeviceCreatePipelineLayout(device_, &pld);
-    pipeline_layouts_[key] = layout;
-    return layout;
+    program.pipelineLayout = wgpuDeviceCreatePipelineLayout(device_, &pld);
+    pipeline_layouts_[key] = program.pipelineLayout;
+    return program.pipelineLayout;
 }
 
 void WebGPUDevice::ensureDummies() {
@@ -2437,8 +2446,7 @@ WGPUBindGroup WebGPUDevice::cachedBindGroup(const u64* ids, u32 idCount,
 void WebGPUDevice::flushBindGroup() {
     if (!bind_group_dirty_ || !pass_ || !device_) return;
 
-    WGPURenderPipeline p = ensurePipeline(bound_pipeline_);
-    if (!p) return;
+    if (!bindPassPipeline()) return;
 
     const ProgramRec* prog = nullptr;
     if (const PipelineDesc* desc = pipelineDesc(PipelineHandle{bound_pipeline_})) {
@@ -2476,7 +2484,7 @@ void WebGPUDevice::flushBindGroup() {
         }
 
         WGPUBindGroupDescriptor bgd{};
-        bgd.layout = groupLayoutFor(0, prog->group0Mask);
+        bgd.layout = prog->uniformLayout;
         bgd.entryCount = count;
         bgd.entries = entries;
         // An offset is keyed with its top bit set, so it never equals the buffer
@@ -2552,8 +2560,7 @@ void WebGPUDevice::flushBindGroup() {
         }
 
         WGPUBindGroupDescriptor tgd{};
-        tgd.layout = groupLayoutFor(1, prog->group1Mask, prog->group1DepthMask,
-                                    prog->group1VertexMask, prog->group1ArrayMask, prog->group1VolumeMask, prog->group1FragmentMask);
+        tgd.layout = prog->textureLayout;
         tgd.entryCount = texCount;
         tgd.entries = texEntries;
         u64 tids[kTextureSlots * 2];
