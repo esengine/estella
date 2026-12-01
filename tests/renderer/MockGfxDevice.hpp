@@ -100,6 +100,7 @@ struct MockGfxDevice final : GfxDevice {
     int setPipelineCalls = 0;
     int drawElementsCalls = 0;
     std::function<void(const PipelineDesc&, u32)> observeDrawElements;
+    std::function<void(const PipelineDesc&)> observeDrawElementsInstanced;
     std::function<void(const void*, u32)> observeUpdateBuffer;
     int drawElementsInstancedCalls = 0;
     // How many times the frame was declared over. A backend that borrows the
@@ -206,6 +207,7 @@ struct MockGfxDevice final : GfxDevice {
     void drawArrays(u32, u32) override {}
     void drawElementsInstanced(u32 indexCount, GfxDataType, u32, u32 instanceCount) override {
         ++drawElementsInstancedCalls;
+        if (observeDrawElementsInstanced) observeDrawElementsInstanced(lastPipelineDesc);
         lastDrawIndexCount = indexCount;
         lastDrawInstanceCount = instanceCount;
     }

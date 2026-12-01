@@ -1393,6 +1393,21 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     // compiled variants and resolves them again on the next collect.
     struct MaterialProgram { u32 material = 0; u32 shape = 0; u32 program = 0; };
     std::array<MaterialProgram, 128> materialPrograms{};
+    // For a given material, depth variants depend on the vertex layout and the depth fragment.
+    // A zero program is also an answer for this collect.
+    std::array<MaterialProgram, 128> materialDepthPrograms{};
+    const auto materialDepthProgram = [&](u32 materialId, const Mesh& mesh, bool skinned, bool coverage) {
+        const u32 shape = u32{mesh.hasNormals} | (u32{skinned} << 1)
+            | (u32{mesh.hasTangents && mesh.hasNormals} << 2) | (u32{coverage} << 3);
+        auto& selected = materialDepthPrograms[(materialId + shape * 17u) % materialDepthPrograms.size()];
+        if (selected.material != materialId || selected.shape != shape) {
+            const u32 program = coverage
+                ? ctx.materials->prepassCoverageProgram(materialId, ctx.resources, mesh.hasNormals, skinned, mesh.hasTangents)
+                : ctx.materials->shadowProgram(materialId, ctx.resources, mesh.hasNormals, skinned, mesh.hasTangents);
+            selected = {materialId, shape, program};
+        }
+        return selected.program;
+    };
     // These answers depend on the material, not the mesh or its shader variant. Keep them for this walk so edits are read next time.
     struct MaterialPasses {
         u32 material = 0;
@@ -2075,8 +2090,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 // only where it is opaque: the depth program gets the material's hook and cutoff, and the draw
                 // keeps the material so its params are bound.
                 if (shadowDepth && passes.customDepth) {
-                    const u32 bentDepth = ctx.materials->shadowProgram(mesh.material, ctx.resources,
-                                                                       resident->hasNormals, skinned, resident->hasTangents);
+                    const u32 bentDepth = materialDepthProgram(mesh.material, *resident, skinned, false);
                     if (bentDepth != 0) {
                         key.shaderId = bentDepth;
                         key.materialId = mesh.material;
@@ -2090,13 +2104,11 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                     && !passes.refracts) {
                     if (passes.coverage) {
                         // Its alpha is coverage: a program that writes the same coverage, under the alpha-to-coverage the colour pass draws with.
-                        key.depthShaderId = ctx.materials->prepassCoverageProgram(key.materialId, ctx.resources, resident->hasNormals, skinned,
-                                                                                    resident->hasTangents);
+                        key.depthShaderId = materialDepthProgram(key.materialId, *resident, skinned, true);
                         if (key.depthShaderId != 0) ++prepassTaken; else ++prepassCutout;
                     } else if (passes.customDepth) {
                         // A material that bends its vertices: the depth program carries the same bend.
-                        key.depthShaderId = ctx.materials->shadowProgram(key.materialId, ctx.resources, resident->hasNormals, skinned,
-                                                                          resident->hasTangents);
+                        key.depthShaderId = materialDepthProgram(key.materialId, *resident, skinned, false);
                         if (key.depthShaderId != 0) ++prepassTaken; else ++prepassBent;
                     } else {
                         u32 depthVariant = kept ? meshDrawFrom(ctx, entity, kept->facts, true).variant

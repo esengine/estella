@@ -239,6 +239,41 @@ void main() { fragColor = vec4(1.0); }
     drawFrame(frame, registry, vp);
     CHECK(counter("render.prepass.cutout") == 0.0 && counter("render.prepass.taken") == 4.0,
           "turning coverage off changes the prepass on the next collect");
+
+    constexpr const char* modelSource = R"(#pragma shader "Model"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma param u_alphaCutoff float default(0.5)
+#pragma coverage u_alphaCutoff
+#pragma fragment
+out vec4 fragColor;
+void main() { fragColor = vec4(1.0); }
+#pragma end
+)";
+    const auto model = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(model, modelSource, "");
+    layout.coverageParam = "u_alphaCutoff";
+    layout.params[0].name = "u_alphaCutoff";
+    layout.params[0].defaults[0] = 0.5f;
+    materials.registerLayout(model, layout);
+    record.shaderRef = model;
+    materials.define(1, record);
+    coverage = 1.0f;
+    materials.setUniform(129, "u_coverage", &coverage, 1);
+    frame.setDepthPrepass(true);
+    const u32 normalDepth = materials.prepassCoverageProgram(1, resources, true, false, false);
+    const u32 plainDepth = materials.prepassCoverageProgram(1, resources, false, false, false);
+    bool sawNormal = false, sawPlain = false;
+    device.observeDrawElementsInstanced = [&](const PipelineDesc& desc) {
+        if (desc.colorWrite) return;
+        sawNormal |= desc.program == ShaderHandle{normalDepth};
+        sawPlain |= desc.program == ShaderHandle{plainDepth};
+    };
+    drawFrame(frame, registry, vp);
+    CHECK(counter("render.prepass.cutout") == 1.0 && counter("render.prepass.taken") == 3.0,
+          "a supported coverage depth program stays distinct from a colliding material's unsupported one");
+    CHECK(normalDepth && plainDepth && normalDepth != plainDepth && sawNormal && sawPlain,
+          "the coverage depth draws use the two geometry variants of the same material");
     FrameProfiler::get().setEnabled(false);
 }
 
