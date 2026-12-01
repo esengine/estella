@@ -19,6 +19,10 @@ UINode, placed by Transform. Do not mix the two.
 
 - UI draws in **tree order**: a later sibling draws over an earlier one, a child over its parent. A background panel is the
   parent of what sits on it (or an earlier sibling); made as a later sibling, it covers the text it was meant to sit under.
+  Root Canvases follow the same rule among themselves: a later one draws over an earlier one.
+- To change the order of what exists, move it among its siblings: `set_parent { entity, before: <sibling> }` (or `after`),
+  or `{op: "parent", entity, before}` in `apply_scene_ops`, which is the Hierarchy's drag between rows. `Canvas.layer` does
+  not order anything: it says which cameras draw that UI (`Camera.cullingMask`) and which picture a `CanvasEffect` takes.
 - Every UI node needs a `Transform` as well as its `UINode`: the layout writes its placement there, and a node made without
   one draws in the wrong place.
 

@@ -140,7 +140,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     "layer": {
       "enumSource": "sortingLayers",
       "step": 1,
-      "tooltip": "Sorting layer this UI belongs to — cameras cull by it.",
+      "tooltip": "Sorting layer this UI belongs to: cameras cull by it, and a CanvasEffect draws its layer as one picture. Draw order is the hierarchy (a later sibling on top), not this.",
     },
     "matchWidthOrHeight": {
       "max": 1,

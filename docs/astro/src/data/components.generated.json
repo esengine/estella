@@ -1257,7 +1257,7 @@
           "key": "layer",
           "type": "enum (sortingLayers)",
           "default": "0",
-          "doc": "Sorting layer this UI belongs to — cameras cull by it.",
+          "doc": "Sorting layer this UI belongs to: cameras cull by it, and a CanvasEffect draws its layer as one picture. Draw order is the hierarchy (a later sibling on top), not this.",
           "range": "step 1"
         }
       ]

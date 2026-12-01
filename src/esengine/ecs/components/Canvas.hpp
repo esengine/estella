@@ -91,7 +91,7 @@ struct Canvas {
 
     /** @brief Sorting layer this canvas' UI belongs to, for Camera.cullingMask.
      *         Membership only — UI draw order comes from the tree, not from this. */
-    ES_PROPERTY(step=1, enum_source=sortingLayers, tooltip="Sorting layer this UI belongs to — cameras cull by it.")
+    ES_PROPERTY(step=1, enum_source=sortingLayers, tooltip="Sorting layer this UI belongs to: cameras cull by it, and a CanvasEffect draws its layer as one picture. Draw order is the hierarchy (a later sibling on top), not this.")
     i32 layer{0};
 
     Canvas() = default;

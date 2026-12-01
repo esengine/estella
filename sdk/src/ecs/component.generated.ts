@@ -237,7 +237,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             pixelsPerUnit: { min: 1, tooltip: "World pixels per physics meter (Box2D + tile collider scale)." },
             scaleMode: { enum: [{ label: 'FixedWidth', value: 0 }, { label: 'FixedHeight', value: 1 }, { label: 'Expand', value: 2 }, { label: 'Shrink', value: 3 }, { label: 'Match', value: 4 }], tooltip: "How the canvas adapts the design resolution to the screen." },
             matchWidthOrHeight: { min: 0, max: 1, slider: true, tooltip: "0 matches width, 1 matches height (Match mode only)." },
-            layer: { step: 1, tooltip: "Sorting layer this UI belongs to — cameras cull by it.", enumSource: "sortingLayers" },
+            layer: { step: 1, tooltip: "Sorting layer this UI belongs to: cameras cull by it, and a CanvasEffect draws its layer as one picture. Draw order is the hierarchy (a later sibling on top), not this.", enumSource: "sortingLayers" },
         },
     },
     CapsuleCollider2D: {
