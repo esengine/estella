@@ -3148,10 +3148,11 @@ void RenderFrame::declareMaterialBakes(ecs::Registry& registry) {
                 // w: how strongly the receivers past the measured window take the procedural pattern: the material's caustic strength
                 // times the contrast the water module matched to the baked field's for these waves (u_farContrast).
                 f32 strength = 1.0f, contrast = 1.24f;
-                if (const auto* record = context_.materials().find(bake.projection)) {
+                const auto& materials = context_.materials();
+                if (const auto* record = materials.find(bake.projection)) {
                     for (usize p = 0; p < layout->params.size(); ++p) {
-                        if (layout->params[p].name == "u_causticStrength") strength = MaterialStore::paramValue(*record, *layout, static_cast<i32>(p));
-                        else if (layout->params[p].name == "u_farContrast") contrast = MaterialStore::paramValue(*record, *layout, static_cast<i32>(p));
+                        if (layout->params[p].name == "u_causticStrength") strength = materials.paramValue(*record, *layout, static_cast<i32>(p));
+                        else if (layout->params[p].name == "u_farContrast") contrast = materials.paramValue(*record, *layout, static_cast<i32>(p));
                     }
                 }
                 field.sun = {ray.x / ray.y, ray.z / ray.y, 0, strength * contrast};

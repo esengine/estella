@@ -3165,6 +3165,37 @@ TEST_CASE("finalize: draws with different depth state never coalesce") {
     CHECK(h.list.mergedDrawCallCount() == 2);
 }
 
+TEST_CASE("execute: a material's coverage default applies to the first draw") {
+    Harness h;
+    MaterialStore materials;
+    materials.setDevice(&h.device);
+    MaterialUniformLayout layout;
+    layout.blockSize = 16;
+    layout.coverageParam = "u_alphaCutoff";
+    layout.params.push_back(MaterialParamSlot{"u_alphaCutoff", 0, 1});
+    layout.params.back().defaults[0] = 0.5f;
+    MaterialRecord material;
+    material.shaderRef = resource::ShaderHandle{7};
+    materials.registerLayout(material.shaderRef, layout);
+    materials.define(11, material);
+
+    BatchVertex quad[4] = {};
+    auto key = quadKey(42);
+    key.materialId = 11;
+    key.blend = BlendMode::None;
+    appendQuad(h.pool, h.list, h.clips, quad, key);
+    key.textureId = 43;
+    appendQuad(h.pool, h.list, h.clips, quad, key);
+    h.list.finalize(h.pool);
+    REQUIRE(h.list.mergedDrawCallCount() == 2);
+
+    std::vector<bool> coverage;
+    h.device.observeDrawElements = [&](const PipelineDesc& state, u32) { coverage.push_back(state.alphaToCoverage); };
+    h.list.execute(h.device, h.pool, materials);
+    const std::vector<bool> expected{true, true};
+    CHECK(coverage == expected);
+}
+
 // A depth layer resolves its own stage and depth state from the one physical fact
 // that decides them: whether the draw reads the destination. Nobody declares this
 // per material, because getting it wrong is not a preference — a blended draw that

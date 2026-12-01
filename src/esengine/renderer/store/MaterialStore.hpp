@@ -483,11 +483,14 @@ public:
         return last_material_;
     }
 
-    /** A float param of @p m by its layout index, or 0 when there is none or it is not packed. */
-    static f32 paramValue(const MaterialRecord& m, const MaterialUniformLayout& layout, i32 index) {
+    /** A float param of @p m by its layout index, using its scaled default until the block is packed. */
+    f32 paramValue(const MaterialRecord& m, const MaterialUniformLayout& layout, i32 index) const {
         if (index < 0) return 0.0f;
         const MaterialParamSlot& slot = layout.params[static_cast<usize>(index)];
-        if (slot.offset + sizeof(f32) > m.uboBytes.size()) return 0.0f;
+        // An undersized block is rebuilt from defaults by ensureDefaults on the next write or bind.
+        if (m.uboBytes.size() < layout.blockSize || slot.offset + sizeof(f32) > m.uboBytes.size()) {
+            return slot.defaults[0] * defaultUnitScale(slot, world_unit_scale_);
+        }
         f32 value = 0.0f;
         std::memcpy(&value, m.uboBytes.data() + slot.offset, sizeof(f32));
         return value;
@@ -617,8 +620,12 @@ private:
 
     /// A slot's default at @p scale units to the reference: a length times it, a rate per length over it, any other as declared.
     static void defaultInUnits(const MaterialParamSlot& p, f32 scale, f32* out) {
-        const f32 k = p.worldUnits > 0 ? scale : p.worldUnits < 0 ? 1.0f / scale : 1.0f;
+        const f32 k = defaultUnitScale(p, scale);
         for (u32 i = 0; i < 4; ++i) out[i] = p.defaults[i] * k;
+    }
+
+    static f32 defaultUnitScale(const MaterialParamSlot& p, f32 scale) {
+        return p.worldUnits > 0 ? scale : p.worldUnits < 0 ? 1.0f / scale : 1.0f;
     }
 
     /// The project's units per metre over the reference 100: what a world-unit default is scaled by.

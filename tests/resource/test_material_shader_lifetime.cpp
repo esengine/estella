@@ -21,6 +21,53 @@ void main() { fragColor = v_color; }
 #pragma end
 )";
 int main() {
+    {
+        MockGfxDevice device;
+        MaterialStore store;
+        store.setDevice(&device);
+        const resource::ShaderHandle shader{1};
+        MaterialUniformLayout layout;
+        layout.blockSize = 16;
+        layout.coverageParam = "u_alphaCutoff";
+        layout.tipParam = "u_tip";
+        layout.hairShadowParam = "u_hairShadow";
+        layout.params = {{"u_alphaCutoff", 0, 1}, {"u_tip", 4, 1}, {"u_transmission", 8, 1}, {"u_hairShadow", 12, 1}};
+        layout.params[0].defaults[0] = 0.5f;
+        layout.params[1].defaults[0] = 0.25f;
+        layout.params[2].defaults[0] = 0.75f;
+        layout.params[3].defaults[0] = 0.5f;
+        layout.params[3].worldUnits = -1;
+        layout.textures.push_back({"u_sceneColor", 8});
+        store.registerLayout(shader, layout);
+        MaterialRecord material;
+        material.shaderRef = shader;
+        store.define(1, material);
+        store.setWorldUnitsPerMeter(200.0f);
+
+        CHECK(store.alphaIsCoverage(1) && store.castsCutoutShadow(1), "default coverage enables the first draw and its shadow path");
+        CHECK(store.hasTipPass(1) && store.usesSceneColor(1), "default tip and transmission select their passes before binding");
+        CHECK(store.hairShadowDensity(1) == 0.25f, "an unpacked default uses the current world units");
+        CHECK(store.find(1)->uboBytes.empty(), "pass selection leaves the uniform block lazy");
+        store.bindForDraw(1);
+        CHECK(store.alphaIsCoverage(1) && store.hasTipPass(1) && store.usesSceneColor(1) && store.hairShadowDensity(1) == 0.25f,
+              "packing does not change pass selection or the scaled default");
+        store.setWorldUnitsPerMeter(400.0f);
+        CHECK(store.hairShadowDensity(1) == 0.125f, "a packed default tracks later world unit changes");
+
+        const f32 zero = 0.0f;
+        store.setUniform(1, "u_alphaCutoff", &zero, 1);
+        store.setUniform(1, "u_tip", &zero, 1);
+        store.setUniform(1, "u_transmission", &zero, 1);
+        CHECK(!store.alphaIsCoverage(1) && !store.hasTipPass(1) && !store.usesSceneColor(1), "packed zero overrides positive defaults");
+
+        // A larger layout causes the next bind to rebuild the whole block.
+        layout.blockSize = 32;
+        store.registerLayout(shader, layout);
+        CHECK(store.alphaIsCoverage(1) && store.hasTipPass(1) && store.usesSceneColor(1), "a layout that will repack reads its new defaults");
+        store.bindForDraw(1);
+        CHECK(store.alphaIsCoverage(1) && store.hasTipPass(1) && store.usesSceneColor(1), "repacking preserves those decisions");
+    }
+
     // --- A material's revision moves with every change to it, and only then ---
     {
         MockGfxDevice device; resource::ResourceManager rm; rm.init(device);
