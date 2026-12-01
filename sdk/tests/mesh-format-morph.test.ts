@@ -86,6 +86,21 @@ describe('.esmesh morph targets', () => {
     expect(decodeMesh(encodeMesh(mesh({}))).morph).toBeUndefined();
   });
 
+  it('decodes floating-point sections from an offset input into independent arrays', () => {
+    const bind = Float32Array.from({ length: 16 }, (_, i) => i / 4);
+    const deltas = twoTargets();
+    const bytes = encodeMesh(mesh({ inverseBindMatrices: bind, morph: { names: ['Smile', 'Blink'], hasNormals: false, deltas } }));
+    const wrapper = new Uint8Array(bytes.length + 2);
+    wrapper.set(bytes, 1);
+    const input = wrapper.subarray(1, -1);
+    const decoded = decodeMesh(input);
+    expect(decoded.inverseBindMatrices).toEqual(bind);
+    expect(decoded.morph?.deltas).toEqual(deltas);
+    decoded.inverseBindMatrices![1] = -4;
+    decoded.morph!.deltas[1] = -6;
+    expect(input).toEqual(bytes);
+  });
+
   it('reads a file written before the morph section existed', () => {
     const bytes = encodeMesh(mesh({}));
     // The same file as a v2 writer would have produced: a 48-byte header that

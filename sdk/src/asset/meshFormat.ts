@@ -81,6 +81,19 @@ function readMeshIndices(view: DataView, at: number, count: number, width: numbe
     }
     return out;
 }
+
+/** Copy a bounded float section into storage independent of the source file. */
+function readMeshFloats(view: DataView, at: number, count: number): Float32Array {
+    if (LITTLE_ENDIAN) {
+        // A slice also aligns floats that follow an odd number of 16-bit indices.
+        const offset = view.byteOffset + at;
+        return new Float32Array(view.buffer.slice(offset, offset + count * 4));
+    }
+    const out = new Float32Array(count);
+    for (let i = 0; i < count; i++) out[i] = view.getFloat32(at + i * 4, true);
+    return out;
+}
+
 /** v1 had no joint count; a file that predates skinning reads with the shorter one. */
 const HEADER_BYTES_V1 = 44;
 /** v2 ended at the joint count; a file that predates morph targets reads with that. */
@@ -460,11 +473,7 @@ export function decodeMesh(bytes: Uint8Array): MeshData {
     const out: MeshData = { channels, vertexStride, vertexCount, vertices, indices, aabbMin, aabbMax };
     const bindBase = indexBase + indexCount * indexBytes;
     if (jointCount > 0) {
-        const matrices = new Float32Array(jointCount * 16);
-        for (let i = 0; i < matrices.length; i++) {
-            matrices[i] = view.getFloat32(bindBase + i * 4, true);
-        }
-        out.inverseBindMatrices = matrices;
+        out.inverseBindMatrices = readMeshFloats(view, bindBase, jointCount * 16);
     }
     if (morphCount > 0) {
         const nameBase = bindBase + jointCount * MATRIX_BYTES;
@@ -483,9 +492,7 @@ export function decodeMesh(bytes: Uint8Array): MeshData {
             nameAt += 2 + length;
         }
         const deltaBase = nameBase + nameBytes;
-        const deltas = new Float32Array(deltaFloats);
-        for (let i = 0; i < deltas.length; i++) deltas[i] = view.getFloat32(deltaBase + i * 4, true);
-        out.morph = { names, hasNormals: morphNormals, deltas };
+        out.morph = { names, hasNormals: morphNormals, deltas: readMeshFloats(view, deltaBase, deltaFloats) };
     }
     // Where the next optional section starts: past the clusters when there are any.
     let tailAt = expected;
