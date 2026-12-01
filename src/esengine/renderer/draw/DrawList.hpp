@@ -360,6 +360,7 @@ private:
     /// emit index), and in 2D the key holds no position, so a frame of moving sprites has the keys of the frame before it.
     std::vector<SortEntry> sort_entries_;
     std::vector<u64> sorted_keys_;
+    bool keys_in_order_ = true;
     std::vector<DrawCommand> sorted_scratch_;  // reused across frames to avoid a
                                                // per-frame heap alloc in finalize()
     std::vector<DrawCommand> stencil_commands_scratch_;

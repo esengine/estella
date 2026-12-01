@@ -124,33 +124,35 @@ void DrawList::finalize(TransientBufferPool& pool) {
     // The order the keys give is the order the last frame's identical keys gave: the sort below is a function of the key sequence alone, so a
     // frame whose keys match is not sorted again. Sprites that move rarely change their key (2D keys hold layer, shader, blend and material, not
     // where a sprite is), which makes this the common frame.
-    bool sameKeys = sorted_keys_.size() == count && sort_entries_.size() == count;
+    bool sameKeys = sorted_keys_.size() == count;
     for (u32 i = 0; sameKeys && i < count; ++i) sameKeys = sorted_keys_[i] == commands_[i].sort_key;
     ES_PROFILE_COUNTER("batch.sortReused", sameKeys ? 1 : 0);
     if (!sameKeys) {
-        sort_entries_.resize(count);
         sorted_keys_.resize(count);
         for (u32 i = 0; i < count; ++i) {
-            sort_entries_[i] = { commands_[i].sort_key, i };
             sorted_keys_[i] = commands_[i].sort_key;
         }
+        keys_in_order_ = std::is_sorted(sorted_keys_.begin(), sorted_keys_.end());
+        if (!keys_in_order_) {
+            sort_entries_.resize(count);
+            for (u32 i = 0; i < count; ++i) sort_entries_[i] = { sorted_keys_[i], i };
 
-        // Tie-break on emit index so same-key commands keep submission order: that keeps an
-        // emit-contiguous run contiguous after sorting, which is what lets the merge coalesce it
-        // (including across different textures, now that texture is out of the key).
-        std::sort(sort_entries_.begin(), sort_entries_.end(),
-                  [](const SortEntry& a, const SortEntry& b) {
-                      return a.key < b.key || (a.key == b.key && a.index < b.index);
-                  });
+            // Ties keep submission order, so adjacent geometry can still coalesce.
+            std::sort(sort_entries_.begin(), sort_entries_.end(),
+                      [](const SortEntry& a, const SortEntry& b) {
+                          return a.key < b.key || (a.key == b.key && a.index < b.index);
+                      });
+        }
     }
 
-    // Gather into a reused scratch buffer (not a fresh per-frame vector) and swap
-    // it with commands_, so the allocation is amortized across frames.
-    sorted_scratch_.resize(count);
-    for (u32 i = 0; i < count; ++i) {
-        sorted_scratch_[i] = commands_[sort_entries_[i].index];
+    // A nondecreasing key sequence already has the same order as the stable sort.
+    if (!keys_in_order_) {
+        sorted_scratch_.resize(count);
+        for (u32 i = 0; i < count; ++i) {
+            sorted_scratch_[i] = commands_[sort_entries_[i].index];
+        }
+        commands_.swap(sorted_scratch_);
     }
-    commands_.swap(sorted_scratch_);
 
     // Sorted UI order is a preorder walk. Reuse each mask's exact geometry to
     // restore its parent when the walk leaves that subtree; no new vertices,

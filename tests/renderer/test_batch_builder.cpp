@@ -2962,6 +2962,33 @@ TEST_CASE("sort order: a lower sorting layer draws first even when a higher one 
     CHECK(h.list.command(1).texture_ids[0] == 50);
 }
 
+TEST_CASE("sort order: switching between ordered and reordered frames preserves ties") {
+    Harness h;
+    const auto frame = [&](bool ordered) {
+        h.pool.beginFrame();
+        h.list.clear();
+        BatchVertex quad[4] = {};
+        BatchDrawKey a = quadKey(1, /*layer=*/3);
+        BatchDrawKey b = quadKey(2, /*layer=*/3);
+        BatchDrawKey c = quadKey(3, /*layer=*/5);
+        c.shaderId = 8;
+        a.entity = Entity(11);
+        b.entity = Entity(12);
+        c.entity = Entity(13);
+        appendQuad(h.pool, h.list, h.clips, quad, a);
+        appendQuad(h.pool, h.list, h.clips, quad, ordered ? b : c);
+        appendQuad(h.pool, h.list, h.clips, quad, ordered ? c : b);
+        h.list.finalize(h.pool);
+        REQUIRE(h.list.mergedDrawCallCount() == 2);
+        const auto first = h.list.runEntities(0);
+        REQUIRE(first.size() == 2);
+        CHECK(first[0] == a.entity);
+        CHECK(first[1] == b.entity);
+        CHECK(h.list.command(1).entity == c.entity);
+    };
+    for (const bool ordered : {true, true, false, false, true, false}) frame(ordered);
+}
+
 TEST_CASE("sort order: inside one layer, opaque draws before blended") {
     Harness h;
     BatchVertex quad[4] = {};
