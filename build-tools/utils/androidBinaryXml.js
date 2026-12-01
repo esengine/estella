@@ -37,6 +37,7 @@ export const ANDROID_ATTR_IDS = {
     versionCode: 0x0101021b,
     versionName: 0x0101021c,
     targetSdkVersion: 0x01010270,
+    glEsVersion: 0x01010281,
     required: 0x0101028e,
     extractNativeLibs: 0x010104ea,
     usesCleartextTraffic: 0x010104ec,
@@ -103,7 +104,21 @@ export function parseXml(text) {
         if (lt < 0) break;
         advance(lt);
         if (text.startsWith('<?', i)) { advance(text.indexOf('?>', i) + 2); continue; }
-        if (text.startsWith('<!--', i)) { advance(text.indexOf('-->', i) + 3); continue; }
+        if (text.startsWith('<!--', i)) {
+            // As strictly as XML has it, which is how Gradle's manifest merger reads the same file: a comment holds no
+            // "--" and does not end in "-". Read leniently here, a template could pass every APK build and still fail
+            // the Android Studio project made from it (issue #248).
+            const end = text.indexOf('-->', i + 4);
+            if (end < 0) throw new Error(`XML: a comment that never closes (line ${line})`);
+            const body = text.slice(i + 4, end);
+            const dashes = body.indexOf('--');
+            if (dashes >= 0 || body.endsWith('-')) {
+                const at = line + (body.slice(0, dashes >= 0 ? dashes : body.length).match(/\n/g)?.length ?? 0);
+                throw new Error(`XML: a comment may not contain "--" or end in "-" (line ${at}); Gradle's manifest merger refuses the file`);
+            }
+            advance(end + 3);
+            continue;
+        }
         if (text.startsWith('</', i)) {
             const end = text.indexOf('>', i);
             const name = text.slice(i + 2, end).trim();

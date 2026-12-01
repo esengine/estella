@@ -4,13 +4,17 @@
   the exported project's app.config.json: an installed app has one identity, one
   version and one orientation, and none of them can be decided here.
 
-  Everything left alone is the host itself: a NativeActivity, Vulkan 1.0.3 as a
-  hard requirement, and the config changes the host handles rather than being
-  restarted for. `hasCode` follows whether the Java shim compiled — the game is
+  Everything left alone is the host itself: a NativeActivity, OpenGL ES 3.0 as
+  the one graphics requirement (Vulkan 1.0.3 is used where it is there and is the
+  better path, and the host draws through GLES where it is not, so a store must
+  not hide the game from a phone without it), and the config changes the host
+  handles rather than being restarted for. `hasCode` follows whether the Java shim compiled — the game is
   native, and the only Java in the package is the IME's side of a text field.
 
-  minSdkVersion 29, and the NDK MUST build against the same number (`--platform`,
-  build-tools/tasks/native.js). The host calls AFontMatcher_create unguarded and
+  minSdkVersion 29, and the NDK MUST build against the same number (the platform
+  option of `cli native`, build-tools/tasks/native.js). Nothing in this comment
+  may hold two hyphens in a row: XML forbids them inside a comment, and Gradle's
+  manifest merger parses strictly and fails the build of an exported project. The host calls AFontMatcher_create unguarded and
   that is API 29, so nothing below it could ever have run; 26 promised three
   releases the code never supported. The equality is what makes the availability
   guards work: the NDK emits a weak reference only for an API newer than the
@@ -42,7 +46,8 @@
          permission, granted at install without asking. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
+    <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="false" />
     <!-- usesCleartextTraffic: a development build talks to a LAN server over plain
          http; a shipping build is held to https, as Android 9+ holds every app. -->
     <application android:label="@APP_NAME@" android:icon="@mipmap/ic_launcher"
