@@ -995,7 +995,7 @@ export async function cookAssets(
           throw new Error('video transcode failed — the original video cannot play on this target\'s WASM decoder');
         }
       }
-      if (ext.toLowerCase() === '.esmesh' && skinBudget < MESH_MAX_BONES) {
+      if (skinBudget < MESH_MAX_BONES && (entry.type === 'mesh' || ext.toLowerCase() === '.esmesh')) {
         try {
           const fitted = fitSkinToBudget(data, skinBudget);
           if (fitted) data = fitted;

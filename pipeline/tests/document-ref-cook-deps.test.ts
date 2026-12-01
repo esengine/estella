@@ -17,7 +17,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { scanAssetDatabase } from '../src/assets/assetDb';
-import { cookAssets } from '../src/assets/cookAssets';
+import { cookAssets, type CookManifest } from '../src/assets/cookAssets';
+import { decodeMesh, encodeMesh, MeshChannel, MeshChannelType, packChannels } from '../../sdk/src/asset/meshFormat';
 import { encodeRgbaPng } from '../src/assets/png';
 import { pngDimensions } from '../src/assets/textureCook';
 import { readKtx2Layout } from '../src/assets/ktx2Mips';
@@ -107,6 +108,59 @@ function writeAsset(rel: string, type: string, uuid: string, body: string | Uint
   writeFileSync(abs, body);
   writeFileSync(`${abs}.meta`, JSON.stringify({ uuid, version: '2.0', type, importer: {} }));
 }
+
+it('applies the platform skin budget to an indexed mesh without a filename suffix', async () => {
+  const project = mkdtempSync(path.join(tmpdir(), 'estella-typed-skin-'));
+  const scene = 'main.esscene';
+  const meshes = ['assets/body', 'assets/body.esmesh'];
+  const vertexCount = 15;
+  const { channels, vertexStride } = packChannels([
+    { semantic: MeshChannel.Position, components: 3, type: MeshChannelType.Float32 },
+    { semantic: MeshChannel.Joints, components: 4, type: MeshChannelType.UInt8 },
+    { semantic: MeshChannel.Weights, components: 4, type: MeshChannelType.UNorm16 },
+  ]);
+  const vertices = new Uint8Array(vertexCount * vertexStride);
+  const view = new DataView(vertices.buffer);
+  for (let vertex = 0; vertex < vertexCount; vertex++) {
+    const offset = vertex * vertexStride;
+    view.setUint8(offset + channels[1].offset, vertex);
+    view.setUint16(offset + channels[2].offset, 65535, true);
+  }
+  const source = encodeMesh({ channels, vertexStride, vertexCount, vertices,
+    indices: Uint32Array.from({ length: vertexCount }, (_, i) => i),
+    aabbMin: [0, 0, 0], aabbMax: [0, 0, 0], inverseBindMatrices: new Float32Array(vertexCount * 16),
+  });
+  try {
+    writeFileSync(path.join(project, 'project.esproject'), JSON.stringify({
+      name: 'Skin budgets', features: { rendering: { skinning: { platformMaxBones: { mobile: 12 } } } },
+    }));
+    writeAsset(meshes[0], 'mesh', CARDS_MESH, source, project);
+    writeAsset(meshes[1], 'mesh', CURVES, source, project);
+    writeAsset(scene, 'scene', SCENE, JSON.stringify({
+      version: 4, name: 'Skin budgets', entities: meshes.map((mesh, id) => ({
+        id: id + 1, parent: null, children: [], components: [{ type: 'MeshRenderer', data: { mesh } }],
+      })),
+    }), project);
+    for (const platform of ['wechat', 'web'] as const) {
+      const cooked = await cookAssets(project, { entryScenes: [scene], outDir: 'build/' + platform, platform, contentAddressed: true });
+      expect(cooked.ok, cooked.failed.join('\n')).toBe(true);
+      const manifest = JSON.parse(readFileSync(cooked.manifestPath!, 'utf8')) as CookManifest;
+      const stored = meshes.map(mesh => {
+        const entry = manifest.entries.find(candidate => candidate.sourcePath === mesh)!;
+        expect(entry.type).toBe('mesh');
+        return readFileSync(path.join(cooked.outDir, entry.path));
+      });
+      expect(stored[0].equals(stored[1]), platform).toBe(true);
+      const decoded = decodeMesh(stored[0]);
+      if (platform === 'wechat') expect([...(decoded.skinChunks?.boneCounts ?? [])]).toEqual([12, 3]);
+      else expect(stored[0]).toEqual(Buffer.from(source));
+      expect(decoded.channels.find(channel => channel.semantic === MeshChannel.Weights)?.type).toBe(MeshChannelType.UNorm16);
+    }
+    expect(readFileSync(path.join(project, meshes[0]))).toEqual(Buffer.from(source));
+  } finally {
+    rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
 
 it('packages and expands an extensionless prefab variant with an extensionless base and mount', async () => {
   const project = mkdtempSync(path.join(tmpdir(), 'estella-prefab-refs-'));
