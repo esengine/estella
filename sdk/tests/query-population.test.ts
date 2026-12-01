@@ -63,6 +63,25 @@ describe('queries over the world population', () => {
         expect(world.getEntitiesWithComponents([Selected], [], [Transform, Hidden])).toEqual([first]);
     });
 
+    it('rebuilds two-component intersections in the smaller storage order', () => {
+        const world = new World();
+        const first = world.spawn();
+        const second = world.spawn();
+        const third = world.spawn();
+        for (const entity of [first, second]) world.insert(entity, Selected);
+        for (const entity of [second, first]) world.insert(entity, Hidden);
+        const intersection = () => world.getEntitiesWithComponents([Selected, Hidden]);
+        expect(intersection()).toEqual([first, second]);
+        world.insert(third, Selected);
+        expect(intersection()).toEqual([second, first]);
+        world.insert(second, Disabled);
+        expect(intersection()).toEqual([first]);
+        world.remove(second, Disabled);
+        world.remove(first, Hidden);
+        expect(intersection()).toEqual([second]);
+        expect(world.getEntitiesWithComponents([Selected, Selected])).toEqual([first, second, third]);
+    });
+
     it('keeps filter-only results in world order across sparse and dense edits', () => {
         const world = new World();
         const entities = Array.from({ length: 64 }, () => world.spawn());

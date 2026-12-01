@@ -1980,6 +1980,17 @@ export class World {
             if (!off && !filter && !withFilters.length && !withoutFilters.length && !reqBuiltin.length) {
                 if (population && !this.reservedSpawns_?.entities.size) return this.getAllEntities();
                 if (reqScript.length === 1) return Array.from(reqScript[0].keys());
+                if (reqScript.length === 2) {
+                    // Walk the smaller storage in its existing order, favoring the first on ties.
+                    const [first, second] = reqScript;
+                    const smaller = first.size <= second.size ? first : second;
+                    const other = smaller === first ? second : first;
+                    const entities: Entity[] = [];
+                    for (const entity of smaller.keys()) {
+                        if (other.has(entity)) entities.push(entity);
+                    }
+                    return entities;
+                }
             }
 
             // The requested components determine iteration order independently of the filters.
