@@ -30,6 +30,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -987,6 +988,8 @@ protected:
     virtual i32 backendAttribLocation(u32 program, const char* name) = 0;
     virtual void backendSetUniform(i32 nativeLocation, const GfxUniformValue& value) = 0;
     virtual std::vector<GfxUniformInfo> backendActiveUniforms(u32 program) = 0;
+    /// A backend with fixed texture bindings can supply their units directly, including an empty mask.
+    virtual std::optional<u32> backendSamplerUnits(u32) { return std::nullopt; }
     virtual u32 backendUniformBlockIndex(u32 program, const char* name) = 0;
     virtual void backendUniformBlockBinding(u32 program, u32 nativeBlockIndex, u32 bindingPoint) = 0;
 

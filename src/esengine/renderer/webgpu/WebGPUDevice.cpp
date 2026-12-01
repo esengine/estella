@@ -17,6 +17,7 @@
 #include "../../core/Hash.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstring>
 #include <string>
@@ -1431,6 +1432,10 @@ bool WebGPUDevice::backendCreateProgram(u32 id, const GfxShaderSource& source,
                      scanWGSLBindingMask(source.fragmentSrc, 0);
     rec.group1Mask = scanWGSLBindingMask(source.vertexSrc, 1) |
                      scanWGSLBindingMask(source.fragmentSrc, 1);
+    for (u32 unit = 0; unit < kTextureSlots; ++unit) {
+        const u64 bindings = (u64{1} << textureBindingForUnit(unit)) | (u64{1} << samplerBindingForUnit(unit));
+        if (rec.group1Mask & bindings) rec.sampledUnits |= 1u << unit;
+    }
     rec.group1DepthMask = scanWGSLDepthTextureMask(source.vertexSrc, 1) |
                           scanWGSLDepthTextureMask(source.fragmentSrc, 1);
     rec.group1ArrayMask = scanWGSLArrayTextureMask(source.vertexSrc, 1) |
@@ -1452,6 +1457,12 @@ bool WebGPUDevice::backendCreateProgram(u32 id, const GfxShaderSource& source,
 
     programs_[id] = rec;
     return true;
+}
+
+std::optional<u32> WebGPUDevice::backendSamplerUnits(u32 program) {
+    const auto it = programs_.find(program);
+    if (it == programs_.end()) return std::nullopt;
+    return it->second.sampledUnits;
 }
 
 void WebGPUDevice::backendDeleteProgram(u32 id) {
@@ -2493,7 +2504,8 @@ void WebGPUDevice::flushBindGroup() {
 
         WGPUBindGroupEntry texEntries[kTextureSlots * 2];
         u32 texCount = 0;
-        for (u32 unit = 0; unit < kTextureSlots; ++unit) {
+        for (u32 units = prog->sampledUnits; units != 0; units &= units - 1) {
+            const u32 unit = static_cast<u32>(std::countr_zero(units));
             // A pass may not sample what it draws into: WebGPU rejects the whole
             // COMMAND BUFFER for it, not the draw. The dummy stands in — reading
             // one's own attachment is undefined under every backend anyway.

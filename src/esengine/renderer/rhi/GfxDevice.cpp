@@ -875,6 +875,10 @@ u32 GfxDevice::boundSamplerUnits() {
     auto* record = registry_.programs.find(static_cast<u32>(current_program_));
     if (!record || !record->realized) return kEveryUnit;
     if (record->samplerUnits) return *record->samplerUnits;
+    if (const auto units = backendSamplerUnits(static_cast<u32>(current_program_))) {
+        record->samplerUnits = *units;
+        return *units;
+    }
     const std::vector<GfxUniformInfo> infos = backendActiveUniforms(static_cast<u32>(current_program_));
     if (infos.empty()) return kEveryUnit;
     const auto unitSetFor = [&](const std::string& name) -> i32 {

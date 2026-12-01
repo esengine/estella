@@ -10,6 +10,7 @@
 
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <type_traits>
 
@@ -727,8 +728,9 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         // A draw that samples binds every unit its shader declares, not only the ones it reads: an untouched unit holds what the last draw
         // put there, in any pass, the prepass too (a vertex hook reads textures). The fill is a STABLE white, so unused units cost no rebind.
         if (cmd.texture_count > 0) {
-            for (u8 slot = 0; slot < MAX_CMD_TEXTURE_SLOTS; ++slot) {
-                if (!((sampled >> slot) & 1u)) continue;
+            constexpr u32 batchUnits = (1u << MAX_CMD_TEXTURE_SLOTS) - 1u;
+            for (u32 units = sampled & batchUnits; units != 0; units &= units - 1) {
+                const u32 slot = static_cast<u32>(std::countr_zero(units));
                 // The top units are the frame's screen-space light masks wherever one
                 // exists — the merge was kept off them, so what a draw holds there is
                 // the mask, or the fill where the pass drew nothing.

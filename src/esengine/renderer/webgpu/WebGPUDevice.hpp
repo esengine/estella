@@ -230,6 +230,7 @@ protected:
     i32 backendAttribLocation(u32, const char*) override { return -1; }
     void backendSetUniform(i32, const GfxUniformValue&) override {}
     std::vector<GfxUniformInfo> backendActiveUniforms(u32) override { return {}; }
+    std::optional<u32> backendSamplerUnits(u32 program) override;
     u32 backendUniformBlockIndex(u32, const char*) override { return GFX_INVALID_UNIFORM_BLOCK; }
     void backendUniformBlockBinding(u32, u32, u32) override {}
 
@@ -417,6 +418,7 @@ private:
          *         so an unused declaration is as legal as in GLSL. */
         u32 group0Mask = 0;
         u64 group1Mask = 0;
+        u32 sampledUnits = 0;
         /// Each binding is visible only to stages that declare it. Texture limits apply per stage.
         u64 group1VertexMask = 0;
         u64 group1FragmentMask = 0;

@@ -17,6 +17,31 @@
 
 using namespace esengine;
 
+static bool checkSamplerUnits(GfxDevice& gfx) {
+    constexpr auto vertex = "@vertex fn main() -> @builtin(position) vec4f { return vec4f(0.0); }";
+    constexpr auto empty = "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }";
+    constexpr auto texturedVertex = R"(
+@group(1) @binding(32) var t16: texture_2d<f32>;
+@vertex fn main() -> @builtin(position) vec4f { return textureLoad(t16, vec2i(0), 0); }
+)";
+    constexpr auto texturedFragment = R"(
+@group(1) @binding(3) var t3: texture_2d<f32>;
+@group(1) @binding(11) var s3: sampler;
+@fragment fn main() -> @location(0) vec4f { return textureSample(t3, s3, vec2f(0.0)); }
+)";
+    const auto check = [&](const char* vs, const char* fs, u32 expected) {
+        const auto program = gfx.createProgram({GfxShaderLanguage::WGSL, vs, fs}, nullptr, 0, nullptr, nullptr);
+        if (program == ShaderHandle::Invalid) return false;
+        gfx.useProgram(program);
+        const u32 got = gfx.boundSamplerUnits();
+        gfx.useProgram(ShaderHandle::Invalid);
+        gfx.deleteProgram(program);
+        if (got != expected) std::fprintf(stderr, "sampler mask 0x%x, expected 0x%x\n", got, expected);
+        return got == expected;
+    };
+    return check(vertex, empty, 0) && check(texturedVertex, texturedFragment, (1u << 16) | (1u << 3));
+}
+
 static bool draw(WGPUInstance instance, WGPUAdapter adapter, WGPUDevice device) {
     EstellaContext context;
     g_activeContext = &context;
@@ -25,6 +50,7 @@ static bool draw(WGPUInstance instance, WGPUAdapter adapter, WGPUDevice device) 
     const auto caller = std::this_thread::get_id();
     if (!thread.invoke([&] { return thread.isOwner() && std::this_thread::get_id() != caller; })) return false;
     if (!thread.invoke([&] { return context.init(makeUnique<WebGPUDevice>(device, instance, adapter)); })) return false;
+    if (!thread.invoke([&] { return checkSamplerUnits(context.require<GfxDevice>()); })) return false;
     struct {
         glm::mat4 matrix{1};
         std::array<u8, 32 * 32 * 4> pixels{};
