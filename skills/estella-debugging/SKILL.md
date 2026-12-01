@@ -34,6 +34,17 @@ does exist.
 4. UI: a screen `Canvas` draws on top of every camera; a node with no size or `display: none` draws nothing.
 5. `capture_frame` lists every draw of the frame with the entities it came from: what is not in it was not submitted.
 
+## The project's own components while editing
+
+The editor never runs project code. It reads a project component's fields from the declaration script
+(`src/components.ts`, or `scripts.register` in project.esproject), shows and saves them, and keeps them out of the
+world it draws. So in a scene or in Prefab Mode a project component is data: what its systems build or draw at run time
+appears only in Play. A prefab that looks empty while editing, but whose entities carry project components, is drawn by
+those systems; `set_play` and a screenshot show it. Author what should be visible while editing with engine components
+(Sprite, Text, UI nodes) on the entities themselves. Do not write an editor plugin that runs the declaration script to
+"register" the components: there is nothing missing to repair, and running project code in the editor is exactly what
+the editor avoids.
+
 ## Input does nothing
 
 `play_input` sends canvas-relative screen pixels, y down, and key codes as `KeyboardEvent.code` (`Space`, `KeyA`,
