@@ -83,6 +83,7 @@ struct MockGfxDevice final : GfxDevice {
     // Ordered call logs, for harnesses asserting on a SEQUENCE rather than a
     // count: which target each pass opened, and what was bound where.
     struct Viewport { i32 x, y; u32 w, h; };
+    Viewport lastTextureUpdate{};
     std::vector<RenderPassDesc> passLog;
     std::vector<std::pair<u32, TextureHandle>> bindLog;
     std::vector<Viewport> viewportLog;
@@ -309,7 +310,10 @@ protected:
     }
     void backendDeleteTexture(u32 id) override { ++deleteTextureCalls; lastDeletedTexture = TextureHandle{id}; }
     void backendMoveTexture(u32, u32) override {}
-    void backendUpdateTexture(u32, i32, i32, u32, u32, const void*, bool) override { ++updateTextureCalls; }
+    void backendUpdateTexture(u32, i32 x, i32 y, u32 width, u32 height, const void*, bool) override {
+        ++updateTextureCalls;
+        lastTextureUpdate = {x, y, width, height};
+    }
     void backendSetTextureParams(u32, const TextureDesc&) override { ++setTextureParamsCalls; }
     void backendGenerateMipmaps(u32) override { ++generateMipmapsCalls; }
 

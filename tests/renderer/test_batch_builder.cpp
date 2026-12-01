@@ -3657,6 +3657,48 @@ TEST_CASE("storage: idle streams allocate nothing and used streams survive recov
     pool.shutdown();
 }
 
+TEST_CASE("mesh instance rows upload changed bytes and resend them after recovery") {
+    MockGfxDevice device;
+    TransientBufferPool pool{device};
+    pool.init(4096, 1024);
+    constexpr u32 rowBytes = MESH_INSTANCE_TEXTURE_WIDTH * 16;
+    std::vector<u8> data(4 * rowBytes);
+    const auto upload = [&](u32 rows) {
+        pool.beginFrame();
+        pool.appendVertices(LayoutId::MeshInstance, data.data(), rows * rowBytes);
+        pool.upload();
+    };
+
+    upload(4);
+    REQUIRE(pool.instanceTexture() != TextureHandle::Invalid);
+    upload(4);
+    CHECK(device.updateTextureCalls == 0);
+
+    data[2 * rowBytes - 1] = 1;
+    data[2 * rowBytes] = 2;
+    upload(4);
+    REQUIRE(device.updateTextureCalls == 1);
+    CHECK(device.lastTextureUpdate.y == 1);
+    CHECK(device.lastTextureUpdate.h == 2);
+    upload(2);
+    CHECK(device.updateTextureCalls == 1);
+
+    data.back() = 3;
+    upload(4);
+    REQUIRE(device.updateTextureCalls == 2);
+    CHECK(device.lastTextureUpdate.y == 3);
+    CHECK(device.lastTextureUpdate.h == 1);
+
+    device.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "test");
+    REQUIRE(device.recoverDevice());
+    upload(4);
+    CHECK(device.updateTextureCalls == 3);
+    CHECK(device.lastTextureUpdate.y == 0);
+    CHECK(device.lastTextureUpdate.h == 4);
+    upload(4);
+    CHECK(device.updateTextureCalls == 3);
+}
+
 TEST_CASE("growth: a slowly rising workload reallocates a handful of times, not per frame") {
     MockGfxDevice device;
     TransientBufferPool pool{device};

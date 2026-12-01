@@ -7,6 +7,9 @@
 
 #include <cstring>
 #include <algorithm>
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#endif
 
 namespace esengine {
 
@@ -122,7 +125,26 @@ void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes)
     const u8* staged = s.vertex_staging.data();
     u8* held = s.texture_mirror.data();
     const auto differs = [&](u32 row) {
-        return row >= s.mirror_rows || std::memcmp(staged + static_cast<usize>(row) * rowBytes, held + static_cast<usize>(row) * rowBytes, rowBytes) != 0;
+        if (row >= s.mirror_rows) return true;
+        const usize offset = static_cast<usize>(row) * rowBytes;
+        const u8* a = staged + offset;
+        const u8* b = held + offset;
+#if defined(__wasm_simd128__)
+        // WebAssembly's libc memcmp searches for the first differing byte.
+        // Identical rows only need an equality check, so reduce 64 bytes at a time.
+        constexpr usize chunkBytes = 64;
+        static_assert(instanceRowBytes() % chunkBytes == 0);
+        for (usize at = 0; at < rowBytes; at += chunkBytes) {
+            const v128_t first = wasm_v128_xor(wasm_v128_load(a + at), wasm_v128_load(b + at));
+            const v128_t second = wasm_v128_xor(wasm_v128_load(a + at + 16), wasm_v128_load(b + at + 16));
+            const v128_t third = wasm_v128_xor(wasm_v128_load(a + at + 32), wasm_v128_load(b + at + 32));
+            const v128_t fourth = wasm_v128_xor(wasm_v128_load(a + at + 48), wasm_v128_load(b + at + 48));
+            if (wasm_v128_any_true(wasm_v128_or(wasm_v128_or(first, second), wasm_v128_or(third, fourth)))) return true;
+        }
+        return false;
+#else
+        return std::memcmp(a, b, rowBytes) != 0;
+#endif
     };
     u32 first = 0;
     while (first < rows && !differs(first)) ++first;
