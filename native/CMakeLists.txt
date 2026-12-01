@@ -97,7 +97,10 @@ if(NOT EXISTS "${ESTELLA_DAWN_LIB}")
     message(FATAL_ERROR "Dawn library not found: ${ESTELLA_DAWN_LIB}. Build Dawn for this platform (see native/README.md) or pass -DESTELLA_DAWN_LIB=<path>.")
 endif()
 set_target_properties(webgpu_dawn PROPERTIES IMPORTED_LOCATION "${ESTELLA_DAWN_LIB}")
-if(APPLE AND NOT ANDROID)
+if(ESTELLA_WINDOWS)
+    # Dawn uses dxguid for D3D debug names and onecore for CompareObjectHandles in shared fences.
+    target_link_libraries(webgpu_dawn INTERFACE dxguid onecore)
+elseif(APPLE AND NOT ANDROID)
     # Dawn's Metal backend pulls these in; a static Dawn does not carry them along.
     # IOKit is macOS-only — the desktop backend enumerates adapters through the IO
     # registry, which is not a thing an iOS app is allowed to do.
@@ -632,10 +635,7 @@ if(ESTELLA_QUICKJS_DIR)
         if(ESTELLA_WINDOWS)
             # Dawn's D3D12 backend, DirectWrite for the font match, WinHTTP for the
             # fetch. miniaudio reaches WASAPI through the COM headers it includes.
-            # onecore for CompareObjectHandles, which Dawn's D3D shared fences call:
-            # it lives in kernelbase, kernel32 does not re-export it, and the SDK
-            # ships no kernelbase.lib — onecore is the umbrella that has it.
-            target_link_libraries(estella_js_host d3d12 dxgi dxguid dwrite winhttp onecore ws2_32 secur32)
+            target_link_libraries(estella_js_host d3d12 dxgi dwrite winhttp ws2_32 secur32)
         elseif(ESTELLA_LINUX)
             # fontconfig for the font match; libcurl for the fetch, because Linux
             # is the one desktop with no OS-provided HTTP stack and no trust store

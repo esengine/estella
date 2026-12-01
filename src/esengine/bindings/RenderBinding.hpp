@@ -42,10 +42,10 @@ struct RenderBinding<Name, Function> {
 #endif
         if constexpr (name == "renderer_endFrame") {
 #ifdef __EMSCRIPTEN__
-            queue.finishFrame([] { Function(); });
+            queue.finishFrame(Function);
 #else
             // The native host places the frame fence after presenting its surface.
-            queue.enqueue([] { Function(); });
+            queue.enqueue(Function);
 #endif
         } else if constexpr (name == "renderer_end" || name == "renderer_flush"
                 || name == "mesh_release" || name == "environment_release"
@@ -55,7 +55,7 @@ struct RenderBinding<Name, Function> {
             // arguments in this list are handles. Shutdown drains before teardown.
             queue.enqueue([values = std::tuple<Args...>(args...)] { std::apply(Function, values); });
         } else {
-            return queue.invoke([&] { return Function(args...); });
+            return queue.invoke([values = std::tie(args...)] { return std::apply(Function, values); });
         }
     }
 };
