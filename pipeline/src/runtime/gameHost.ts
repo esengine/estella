@@ -25,6 +25,7 @@ import {
   mountVRButton,
 } from 'esengine';
 import { installDevicePreview } from './devicePreviewClient';
+import { canvasSurfaceSize, watchCanvasSurface } from './canvasSurface';
 declare const __ESTELLA_LAN_PREVIEW__: boolean;
 
 /**
@@ -101,14 +102,11 @@ async function boot(startup: GameStartup): Promise<void> {
   let workerResize: ((w: number, h: number) => void) | null = null;
   let surfaceWidth = 1, surfaceHeight = 1;
   const resize = () => {
-    const dpr = window.devicePixelRatio || 1;
-    surfaceWidth = Math.max(1, Math.floor(window.innerWidth * dpr));
-    surfaceHeight = Math.max(1, Math.floor(window.innerHeight * dpr));
+    ({ width: surfaceWidth, height: surfaceHeight } = canvasSurfaceSize(canvas));
     if (workerResize) workerResize(surfaceWidth, surfaceHeight);
     else { canvas.width = surfaceWidth; canvas.height = surfaceHeight; }
   };
-  const stopResize = () => window.removeEventListener('resize', resize);
-  window.addEventListener('resize', resize);
+  const stopResize = watchCanvasSurface(canvas, resize);
   const resizeAdopted = startup.onFailure(stopResize);
   resize();
 

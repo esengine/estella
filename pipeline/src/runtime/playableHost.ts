@@ -23,6 +23,7 @@ import type { SceneData, EmbeddedSideModuleRegistry, EmbeddedSideModuleEntry } f
 import type { ESEngineModule as EngineModule } from 'esengine/wasm';
 import type { PackagedRuntimeFields } from '../project/runtimeConfig';
 import { inflateRaw } from './inflate';
+import { canvasSurfaceSize, watchCanvasSurface } from './canvasSurface';
 import { attachSplash, showBootError } from '../export/splash';
 
 type EngineFactory = (opts?: Record<string, unknown>) => Promise<EngineModule>;
@@ -122,12 +123,11 @@ async function boot(startup: GameStartup): Promise<void> {
   await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
   const canvas = document.getElementById('canvas') as HTMLCanvasElement;
   const resize = (): void => {
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
-    canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+    const { width, height } = canvasSurfaceSize(canvas);
+    canvas.width = width;
+    canvas.height = height;
   };
-  const stopResize = () => window.removeEventListener('resize', resize);
-  window.addEventListener('resize', resize);
+  const stopResize = watchCanvasSurface(canvas, resize);
   const resizeAdopted = startup.onFailure(stopResize);
   resize();
 
