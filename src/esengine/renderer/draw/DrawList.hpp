@@ -330,9 +330,8 @@ private:
     std::vector<ProbeConstants> probes_;
     std::vector<PlanarConstants> planar_;
     std::vector<ClipConstants> clips_;
-    /// One entry per INSTANCE of every merged run, in the order the run draws
-    /// them: the merge is where an instance's probe is still known, and the
-    /// texture is packed from this afterwards.
+    /// One slot per instance in a draw with probe lighting, in draw order and
+    /// capped at what the uniform block can hold. Unlit draws own no slots.
     std::vector<u32> probe_slots_;
     /// Every merged draw's source entities, one contiguous run per draw
     /// starting at run_first_[draw]: a run only ever grows at the list's end.
@@ -355,8 +354,7 @@ private:
     static bool joinsRun(const DrawCommand& prev, const DrawCommand& next);
     /** Whether @p cmd is placed by records, and so reads an entry. */
     static bool readsRecords(const DrawCommand& cmd);
-    /** Whether any instance of @p cmd stands in a probe volume. */
-    bool probeLitAt(const DrawCommand& cmd) const;
+    void recordProbes(DrawCommand& cmd, u32 firstInstance, u32 count, u32 probe);
     /** The runs, then every record-reading draw's entry and every morphed one's shapes, into the pool's record texture. */
     void writeEntries(TransientBufferPool& pool);
     void stageBlocks(const PerDrawBlockSet& blocks, bool drawRuns);

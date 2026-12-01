@@ -205,6 +205,8 @@ struct MockGfxDevice final : GfxDevice {
         lastDrawIndexByteOffset = byteOffset;
     }
     void drawArrays(u32, u32) override {}
+    bool multiDrawSupported = false;
+    bool supportsMultiDraw() const override { return multiDrawSupported; }
     void drawElementsInstanced(u32 indexCount, GfxDataType, u32, u32 instanceCount) override {
         ++drawElementsInstancedCalls;
         if (observeDrawElementsInstanced) observeDrawElementsInstanced(lastPipelineDesc);

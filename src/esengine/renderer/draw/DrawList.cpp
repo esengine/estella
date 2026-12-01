@@ -251,12 +251,11 @@ void DrawList::finalize(TransientBufferPool& pool) {
                         ok = relocateInstance(pool, source, head.vertex_byte_offset + headBytes);
                     }
                     if (ok) {
+                        if (head.probe_base != 0 || source.probe_index != 0) {
+                            recordProbes(head, head.instance_count, source.instance_count, source.probe_index);
+                        }
                         head.instance_count += source.instance_count;
                         head.entity_count += source.entity_count;
-                        // One more instance in this run, and its own irradiance with
-                        // it: the merge is the last place an instance's probe and its
-                        // position in the run are both known.
-                        probe_slots_.insert(probe_slots_.end(), std::max(source.instance_count, 1u), source.probe_index);
                         didMerge = true;
                     } else {
                         blocker = BatchBreak::Instanced;
@@ -290,10 +289,8 @@ void DrawList::finalize(TransientBufferPool& pool) {
                 else if (writeIdx != i) output[writeIdx] = source;
                 DrawCommand& head = output[writeIdx];
                 run_first_.push_back(static_cast<u32>(run_entities_.size()));
-                if (head.instance_count != 0) {
-                    head.probe_base = static_cast<u32>(probe_slots_.size());
-                    probe_slots_.insert(probe_slots_.end(), head.instance_count, head.probe_index);
-                }
+                head.probe_base = 0;
+                if (head.probe_index != 0) recordProbes(head, 0, head.instance_count, head.probe_index);
                 head.break_reason = blocker;
                 ++breaks[static_cast<u32>(blocker)];
                 // The run head owns slot 0; staging verts already default to texIndex 0,
@@ -345,13 +342,14 @@ bool DrawList::joinsRun(const DrawCommand& p, const DrawCommand& c) {
         && p.texture_count == c.texture_count && std::equal(p.texture_ids, p.texture_ids + p.texture_count, c.texture_ids);
 }
 
-bool DrawList::probeLitAt(const DrawCommand& cmd) const {
-    const u32 n = std::min(cmd.instance_count > 0 ? cmd.instance_count : 1u, PROBE_MAX_INSTANCES);
-    for (u32 k = 0; k < n; ++k) {
-        const size_t at = static_cast<size_t>(cmd.probe_base) + k;
-        if (at < probe_slots_.size() && probe_slots_[at] != 0) return true;
+void DrawList::recordProbes(DrawCommand& cmd, u32 firstInstance, u32 count, u32 probe) {
+    if (count == 0 || firstInstance >= PROBE_MAX_INSTANCES) return;
+    if (cmd.probe_base == 0) {
+        cmd.probe_base = static_cast<u32>(probe_slots_.size()) + 1u;
+        // The first probe can arrive after unlit instances have already joined this draw.
+        probe_slots_.resize(probe_slots_.size() + firstInstance, 0u);
     }
-    return false;
+    probe_slots_.insert(probe_slots_.end(), std::min(count, PROBE_MAX_INSTANCES - firstInstance), probe);
 }
 
 void DrawList::writeEntries(TransientBufferPool& pool) {
@@ -365,7 +363,7 @@ void DrawList::writeEntries(TransientBufferPool& pool) {
         bool lit = false;
         for (u32 i = 0; i < merged_draw_calls_; ++i) {
             const DrawCommand& cmd = commands_[i];
-            const bool cmdLit = probeLitAt(cmd);
+            const bool cmdLit = cmd.probe_base != 0;
             if (i > 0 && run_length_[head] < MULTI_DRAW_MAX && joinsRun(commands_[i - 1], cmd)
                 && !((lit || cmdLit) && instances + cmd.instance_count > PROBE_MAX_INSTANCES)) {
                 ++run_length_[head];
@@ -440,18 +438,23 @@ void DrawList::stageBlocks(const PerDrawBlockSet& blocks, bool drawRuns) {
             // One probe block for the run, its draws' instances one after another as their entries count them.
             bool anyLit = false;
             u32 instances = 0;
-            for (u32 k = 0; k < length; ++k) {
-                instances += commands_[i + k].instance_count;
-                anyLit = anyLit || probeLitAt(commands_[i + k]);
+            if (blocks.probe && !probe_slots_.empty()) {
+                for (u32 k = 0; k < length; ++k) {
+                    instances += commands_[i + k].instance_count;
+                    anyLit = anyLit || commands_[i + k].probe_base != 0;
+                }
             }
-            if (anyLit && blocks.probe) {
+            if (anyLit) {
                 probe_run_.assign(static_cast<size_t>(instances) * PROBE_TEXELS, glm::vec4(0.0f));
                 u32 at = 0;
                 for (u32 k = 0; k < length; ++k) {
                     const DrawCommand& member = commands_[i + k];
+                    if (member.probe_base == 0) {
+                        at += member.instance_count;
+                        continue;
+                    }
                     for (u32 n = 0; n < member.instance_count; ++n, ++at) {
-                        const size_t slot = static_cast<size_t>(member.probe_base) + n;
-                        const u32 index = slot < probe_slots_.size() ? probe_slots_[slot] : 0u;
+                        const u32 index = probe_slots_[static_cast<size_t>(member.probe_base - 1u) + n];
                         if (index == 0) continue;
                         std::memcpy(&probe_run_[static_cast<size_t>(at) * PROBE_TEXELS], &probes_[index - 1], sizeof(ProbeConstants));
                     }
@@ -489,16 +492,14 @@ void DrawList::stageBlocks(const PerDrawBlockSet& blocks, bool drawRuns) {
         // merged draw holding objects in many places still says one thing here.
         // A run no probe lights reads the zero block, which says the same thing, rather than zeroes of its own: staging
         // them filled and uploaded up to sixteen kilobytes a draw, and gave every draw a range of its own to bind.
-        if (blocks.probe && probeLitAt(cmd)) {
+        if (blocks.probe && cmd.probe_base != 0) {
             // Every instance of this run, in the order it draws them, capped at
             // what the block holds — a longer run carries no irradiance at all,
             // so its tail reads zeroes and takes the environment.
-            const u32 runs = std::min(cmd.instance_count > 0 ? cmd.instance_count : 1u,
-                                      PROBE_MAX_INSTANCES);
+            const u32 runs = std::min(cmd.instance_count, PROBE_MAX_INSTANCES);
             probe_run_.assign(static_cast<size_t>(runs) * PROBE_TEXELS, glm::vec4(0.0f));
             for (u32 n = 0; n < runs; ++n) {
-                const size_t at = static_cast<size_t>(cmd.probe_base) + n;
-                const u32 index = at < probe_slots_.size() ? probe_slots_[at] : 0u;
+                const u32 index = probe_slots_[static_cast<size_t>(cmd.probe_base - 1u) + n];
                 if (index == 0) continue;
                 std::memcpy(&probe_run_[static_cast<size_t>(n) * PROBE_TEXELS],
                             &probes_[index - 1], sizeof(ProbeConstants));

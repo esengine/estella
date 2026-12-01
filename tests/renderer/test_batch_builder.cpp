@@ -2781,6 +2781,82 @@ void pushMeshInstances(Harness& h, BatchDrawKey key, u32 count, f32 mark, f32 de
     pushBatchDraw(h.list, h.clips, at, 0, 0, 36, key);
 }
 
+TEST_CASE("probe staging: a non-instanced draw does not inherit the first mesh's light") {
+    Harness h;
+    auto lit = meshKey(5);
+    lit.instanceStride = MESH_INSTANCE_STRIDE;
+    ProbeConstants probe{};
+    probe.irradiance[0] = {0.3f, 0.1f, 0.2f, 1.0f};
+    lit.probeIndex = h.list.addProbe(probe);
+    pushMeshInstance(h, lit, 1.0f);
+    auto plain = meshKey(6);
+    plain.instanceCount = 0;
+    pushBatchDraw(h.list, h.clips, 0, 0, 0, 36, plain);
+    h.list.finalize(h.pool);
+    PerDrawBlocks blocks;
+    blocks.init(h.device, PROBE_BLOCK_BYTES);
+    MaterialStore materials;
+    h.list.execute(h.device, h.pool, materials, 0, nullptr, {.probe = &blocks});
+    CHECK(blocks.used() == 1);
+    blocks.shutdown();
+}
+
+TEST_CASE("probe staging: a lit instance after unlit instances still bounds the merge") {
+    Harness h;
+    auto mesh = meshKey(5);
+    mesh.instanceStride = MESH_INSTANCE_STRIDE;
+    pushMeshInstances(h, mesh, 2, 1.0f, 0.0f);
+    ProbeConstants probe{};
+    probe.reflection.x = 3.0f;
+    mesh.probeIndex = h.list.addProbe(probe);
+    pushMeshInstance(h, mesh, 3.0f);
+    mesh.probeIndex = 0;
+    pushMeshInstances(h, mesh, PROBE_MAX_INSTANCES, 4.0f, 0.0f);
+    h.list.finalize(h.pool);
+    REQUIRE(h.list.commandCount() == 2);
+    CHECK(h.list.command(0).instance_count == 3);
+    CHECK(h.list.command(1).instance_count == PROBE_MAX_INSTANCES);
+    PerDrawBlocks blocks;
+    blocks.init(h.device, PROBE_BLOCK_BYTES);
+    MaterialStore materials;
+    h.list.execute(h.device, h.pool, materials, 0, nullptr, {.probe = &blocks});
+    CHECK(blocks.used() == 1);
+    REQUIRE(h.device.lastUpdateData.size() == 3 * sizeof(ProbeConstants));
+    ProbeConstants rows[3]{};
+    std::memcpy(rows, h.device.lastUpdateData.data(), sizeof(rows));
+    CHECK(rows[0].reflection.x == 0.0f);
+    CHECK(rows[1].reflection.x == 0.0f);
+    CHECK(rows[2].reflection.x == 3.0f);
+    blocks.shutdown();
+}
+
+TEST_CASE("probe staging: a multi-draw run preserves the order of lit and unlit ranges") {
+    Harness h;
+    h.device.multiDrawSupported = true;
+    auto mesh = meshKey(5);
+    mesh.instanceStride = MESH_INSTANCE_STRIDE;
+    const u32 first = h.pool.allocVertices(LayoutId::MeshInstance, MESH_INSTANCE_STRIDE);
+    pushBatchDraw(h.list, h.clips, first, 0, 0, 6, mesh);
+    ProbeConstants probe{};
+    probe.reflection.x = 5.0f;
+    mesh.probeIndex = h.list.addProbe(probe);
+    const u32 second = h.pool.allocVertices(LayoutId::MeshInstance, MESH_INSTANCE_STRIDE);
+    pushBatchDraw(h.list, h.clips, second, 0, 6, 6, mesh);
+    h.list.finalize(h.pool);
+    REQUIRE(h.list.commandCount() == 2);
+    PerDrawBlocks blocks;
+    blocks.init(h.device, PROBE_BLOCK_BYTES);
+    MaterialStore materials;
+    h.list.execute(h.device, h.pool, materials, 0, nullptr, {.probe = &blocks});
+    CHECK(blocks.used() == 1);
+    REQUIRE(h.device.lastUpdateData.size() == 2 * sizeof(ProbeConstants));
+    ProbeConstants rows[2]{};
+    std::memcpy(rows, h.device.lastUpdateData.data(), sizeof(rows));
+    CHECK(rows[0].reflection.x == (h.list.command(0).index_offset == 6 ? 5.0f : 0.0f));
+    CHECK(rows[1].reflection.x == (h.list.command(1).index_offset == 6 ? 5.0f : 0.0f));
+    blocks.shutdown();
+}
+
 TEST_CASE("finalize: contiguous mesh placements merge without copying records") {
     Harness h;
     BatchDrawKey key = meshKey(5);

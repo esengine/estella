@@ -171,9 +171,8 @@ struct DrawCommand {
     u32 planar_index = 0;
     /// The soft-edged clip a UIMask with softness puts this draw under: 1 + where its ClipConstants sit in the frame's pool, 0 for none.
     u32 clip_index = 0;
-    // Where this draw's instances start in the frame's probe texture. A merged
-    // run reads slot `probe_base + gl_InstanceID`, which is why the merge
-    // records every instance's probe in draw order rather than dropping it.
+    // One plus the first CPU probe slot for this draw's instances, or zero
+    // if the whole draw uses the shared zero block.
     u32 probe_base = 0;
 
     bool hasPersistentGeometry() const { return vertex_buffer != BufferHandle::Invalid; }
@@ -434,7 +433,7 @@ struct DrawCommand {
         if (instance_count != 0 || next.instance_count != 0) {
             // A run carrying irradiance is bounded by what one block holds; one
             // standing in no volume carries none and is not bounded.
-            if ((probe_index != 0 || next.probe_index != 0)
+            if ((probe_base != 0 || probe_index != 0 || next.probe_index != 0)
                 && instance_count + next.instance_count > PROBE_MAX_INSTANCES) {
                 return BatchBreak::Instanced;
             }
