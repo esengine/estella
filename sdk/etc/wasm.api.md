@@ -568,6 +568,7 @@ renderer_getMeshes: () => number
 renderer_getPendingProgramLabels: (() => string) | undefined
 renderer_getPendingShaders: (() => number) | undefined
 renderer_getPlanarReflectionStatus: ((view: number, entity: number) => string) | undefined
+renderer_getPresentWorkMs: (() => number) | undefined
 renderer_getPreviewHeight: () => number
 renderer_getPreviewPtr: () => number
 renderer_getPreviewSize: () => number

@@ -227,6 +227,7 @@ export interface NativeEngineApi {
     renderer_getPendingProgramLabels?(): string;
     renderer_getPendingShaders?(): number;
     renderer_getPlanarReflectionStatus?(view: number, entity: number): string;
+    renderer_getPresentWorkMs?(): number;
     renderer_getPreviewHeight?(): number;
     renderer_getPreviewSize?(): number;
     renderer_getPreviewWidth?(): number;
@@ -706,6 +707,7 @@ export function createNativeEngineApi(
     bind('renderer_getPendingProgramLabels', 'es_renderer_getPendingProgramLabels', false);
     bind('renderer_getPendingShaders', 'es_renderer_getPendingShaders', false);
     bind('renderer_getPlanarReflectionStatus', 'es_renderer_getPlanarReflectionStatus', false);
+    bind('renderer_getPresentWorkMs', 'es_renderer_getPresentWorkMs', false);
     bind('renderer_getPreviewHeight', 'es_renderer_getPreviewHeight', false);
     bind('renderer_getPreviewSize', 'es_renderer_getPreviewSize', false);
     bind('renderer_getPreviewWidth', 'es_renderer_getPreviewWidth', false);

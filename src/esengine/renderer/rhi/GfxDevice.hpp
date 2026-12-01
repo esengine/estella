@@ -773,6 +773,23 @@ public:
     virtual void endFrame() {}
 
     /**
+     * @brief Shows the ended frame on the window a native host bound.
+     * @details One call on every backend, so a host presents without knowing which one it drives: WebGPU presents its
+     *          swapchain, native GLES swaps the window surface the host gave it (GLDevice::setPresenter). A browser shows
+     *          the frame itself after the frame callback, and there this does nothing. Default: nothing to show.
+     */
+    virtual void present() {}
+
+    /**
+     * @brief The CPU time the last present() ran on the calling thread, in ms; 0 when not known.
+     * @details Not its wall time: a driver builds and flushes the GPU's commands inside the present on some devices (a
+     *          GLES swap, Adreno's Vulkan queue), and that work belongs to the frame's own run as much as any system's,
+     *          while a present that BLOCKS for the display or the GPU does not. Dynamic resolution adds this to the run so
+     *          that a frame held up by the driver's CPU is not taken for one held up by the GPU.
+     */
+    virtual f32 presentWorkMs() const { return 0.0f; }
+
+    /**
      * @brief Whether the GPU is still working on the frame last ended (see endFrame).
      * @details A frame loop that asks before starting the next keeps one frame in flight, so what is drawn shows input at
      *          most a frame late; a browser left to itself queues two or three behind a GPU-bound frame, and a camera let go

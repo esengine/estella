@@ -291,7 +291,8 @@ public:
      *         browser presenting the canvas after the frame callback; a native
      *         host must present the surface explicitly, once per frame after
      *         endRenderPass. No-op until a surface is configured. */
-    void present();
+    void present() override;
+    f32 presentWorkMs() const override { return present_work_ms_; }
 
 #endif
 
@@ -547,6 +548,8 @@ private:
     u32 surface_copy_height_ = 0;
     /** Whether the surface should present unthrottled — see setPresentUncapped. */
     bool present_uncapped_ = false;
+    /** CPU time the last native present ran on this thread (GfxDevice::presentWorkMs). */
+    f32 present_work_ms_ = 0.0f;
     /** The fastest mode this surface advertises, for setPresentUncapped. */
     WGPUPresentMode pickUncappedPresentMode() const;
     /** The pass being recorded draws to the surface, so a capture rides its encoder. */

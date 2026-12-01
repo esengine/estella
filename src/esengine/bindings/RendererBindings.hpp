@@ -377,6 +377,10 @@ f32 renderer_getGpuTimeMs();
 /** Time this frame has spent waiting for a swapchain image (`GfxDevice::surfaceWaitMs`); 0 with a render thread, whose
  *  wait is not the game thread's. */
 f32 renderer_getSurfaceWaitMs();
+/** CPU time the last present ran on the game thread (`GfxDevice::presentWorkMs`): the driver work a GLES swap or a Vulkan
+ *  present does there, outside the frame's own run. 0 when not known, and with a render thread, whose present is not the
+ *  game thread's. */
+f32 renderer_getPresentWorkMs();
 void engine_setCpuProfiling(bool on);
 /** Reseed the engine's randomness (core/RandomSource.hpp) so a run reproduces.
  *  Unset, every run differs — which is what a player wants of particles. */

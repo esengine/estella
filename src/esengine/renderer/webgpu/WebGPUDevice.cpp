@@ -14,6 +14,7 @@
 #include "WebGPUMappings.hpp"
 #include "../rhi/PixelUpload.hpp"
 #include "../../core/Log.hpp"
+#include "../../core/ThreadCpuTime.hpp"
 #include "../../core/Hash.hpp"
 
 #include <algorithm>
@@ -486,7 +487,11 @@ static bool isSrgbFormat(WGPUTextureFormat f) {
 void WebGPUDevice::present() {
     if (!surface_) return;
     presentSurfaceProxy();   // a frame the renderer never ended still reaches the swapchain the right way up
+    // Some drivers build the frame's GPU work inside the present, on this thread (Adreno's Vulkan): see presentWorkMs.
+    const f64 before = threadCpuMs();
     wgpuSurfacePresent(surface_);
+    const f64 after = threadCpuMs();
+    present_work_ms_ = before >= 0.0 && after >= before ? static_cast<f32>(after - before) : 0.0f;
     surface_wait_ms_ = 0.0f;
     // Also the frame's end, for a frame the renderer never finished (the host's
     // fallback frame, or a tick that drew nothing): a swapchain texture must

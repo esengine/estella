@@ -1448,6 +1448,12 @@ f32 renderer_getSurfaceWaitMs() {
     return device ? device->surfaceWaitMs() : 0.0f;
 }
 
+f32 renderer_getPresentWorkMs() {
+    if (ctx().renderThread().enabled()) return 0.0f;
+    auto* device = g_device;
+    return device ? device->presentWorkMs() : 0.0f;
+}
+
 void engine_setCpuProfiling(bool on) {
     FrameProfiler::get().setEnabled(on);
 }

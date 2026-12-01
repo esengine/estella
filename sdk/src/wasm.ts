@@ -801,6 +801,8 @@ export interface ESEngineModule extends TilemapBindings {
     /** Last frame's GPU time (ms) via EXT_disjoint_timer_query, or -1 if unavailable. */
     renderer_getGpuTimeMs?(): number;
     renderer_getSurfaceWaitMs?(): number;
+    /** CPU time the last present ran on the game thread (a GLES swap's driver work), or 0 when not known. */
+    renderer_getPresentWorkMs?(): number;
     /** Enable/disable per-frame CPU scope profiling (FrameProfiler). */
     engine_setCpuProfiling?(on: boolean): void;
     /** Last frame's CPU scopes as a JSON object {"render.submit": ms, …}. */

@@ -107,7 +107,10 @@ export function installQuality(app: App, config: QualityConfig, authoredMsaa: nu
     }
     // The interval is the platform clock's, edge to edge, so it holds what the display made the loop wait; the frame's
     // own run is the loop's reading of it, and the GPU's is the renderer's. A native run also holds the wait for a
-    // swapchain image, which grows with the GPU's load: left in, a GPU that is behind reads as a CPU that is.
+    // swapchain image, which grows with the GPU's load: left in, a GPU that is behind reads as a CPU that is. And it
+    // misses the driver's own CPU work in the present that follows the run (a GLES swap, Adreno's Vulkan present): left
+    // out, a frame the driver's CPU held up reads as one the GPU did, and resolution is lowered for nothing — with no GPU
+    // timer to say otherwise, which is the case on those very devices.
     const stop = app.onFrameEnd(() => {
         const now = platformNow();
         if (!hidden && !app.isPaused() && last > 0) {
@@ -116,7 +119,8 @@ export function installQuality(app: App, config: QualityConfig, authoredMsaa: nu
             const gpuMs = api?.renderer_getGpuTimeMs?.();
             // Never to zero, which a sample reads as "not known".
             const busyMs = run !== undefined && run > 0
-                ? Math.max(0.01, run - (api?.renderer_getSurfaceWaitMs?.() ?? 0)) : run;
+                ? Math.max(0.01, run - (api?.renderer_getSurfaceWaitMs?.() ?? 0)) + Math.max(0, api?.renderer_getPresentWorkMs?.() ?? 0)
+                : run;
             quality.setLimitation('gpu-timer-unavailable', quality.enabled && !(gpuMs !== undefined && gpuMs > 0));
             quality.sample({ frameMs: now - last, busyMs, gpuMs });
         }
