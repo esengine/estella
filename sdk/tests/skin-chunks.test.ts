@@ -148,6 +148,37 @@ describe('buildSkinnedMesh', () => {
         expect(skinnedCorners(fitted)).toEqual(skinnedCorners(source));
     });
 
+    it('keeps a local bone table when only one section of a large skeleton is used', () => {
+        const source = strip(4, 40);
+        const view = new DataView(source.vertices.buffer);
+        const joints = source.channels.find(c => c.semantic === MeshChannel.Joints)!;
+        for (let vertex = 0; vertex < source.vertexCount; vertex++) {
+            const at = vertex * source.vertexStride + joints.offset;
+            view.setUint16(at, 30 + vertex, true);
+            view.setUint16(at + 2, 31 + vertex, true);
+        }
+        const imported = buildSkinnedMesh(source, { highPrecisionWeights: true }).mesh;
+        const bytes = fitSkinToBudget(encodeMesh(imported), 12)!;
+        const fitted = decodeMesh(bytes);
+        expect([...(fitted.skinChunks?.boneCounts ?? [])]).toEqual([7]);
+        expect([...(fitted.skinChunks?.bones ?? [])]).toEqual([30, 31, 32, 33, 34, 35, 36]);
+        expect(skinnedCorners(fitted)).toEqual(skinnedCorners(imported));
+        expect(fitSkinToBudget(bytes, 12)).toBeNull();
+    });
+
+    it('keeps a valid local bone table for an unweighted section', () => {
+        const source = strip(1, 40);
+        const weights = source.channels.find(c => c.semantic === MeshChannel.Weights)!;
+        for (let vertex = 0; vertex < source.vertexCount; vertex++) {
+            const at = vertex * source.vertexStride + weights.offset;
+            source.vertices.fill(0, at, at + 16);
+        }
+        const { mesh } = buildSkinnedMesh(source, { maxBonesPerChunk: 12 });
+        const decoded = decodeMesh(encodeMesh(mesh));
+        expect([...(decoded.skinChunks?.boneCounts ?? [])]).toEqual([1]);
+        expect(skinnedCorners(decoded)).toEqual(skinnedCorners(source));
+    });
+
     it('a mesh that is not skinned comes back as it was', () => {
         const { channels, vertexStride } = packChannels([{ semantic: MeshChannel.Position, components: 3, type: MeshChannelType.Float32 }]);
         const plain: MeshData = { channels, vertexStride, vertexCount: 3, vertices: new Uint8Array(36), indices: Uint32Array.from([0, 1, 2]), aabbMin: [0, 0, 0], aabbMax: [1, 1, 1] };

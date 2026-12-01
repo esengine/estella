@@ -142,7 +142,7 @@ export function buildSkinnedMesh(data: MeshData, options: SkinBuildOptions = {})
     const jointsCh = data.channels.find((c) => c.semantic === MeshChannel.Joints);
     const weightsCh = data.channels.find((c) => c.semantic === MeshChannel.Weights);
     const jointCount = (data.inverseBindMatrices?.length ?? 0) / 16;
-    if (!jointsCh || !weightsCh || jointCount === 0) return { mesh: data, report };
+    if (!jointsCh || !weightsCh || jointCount === 0 || data.indices.length === 0) return { mesh: data, report };
 
     const budget = Math.max(MIN_BONES_PER_CHUNK, Math.min(MESH_MAX_BONES, options.maxBonesPerChunk || MESH_MAX_BONES));
     const limit = options.influenceLimit && options.influenceLimit > 0 ? Math.min(SKIN_INFLUENCES, options.influenceLimit) : SKIN_INFLUENCES;
@@ -152,9 +152,11 @@ export function buildSkinnedMesh(data: MeshData, options: SkinBuildOptions = {})
 
     // The chunks: runs of triangles, in index order, each closed when the next triangle's bones would not fit.
     const triangles = data.indices.length / 3;
+    // Even a single draw needs a local bone table when the full skeleton exceeds the budget.
+    const chunked = jointCount > budget;
     const chunkStarts: number[] = [];
     const chunkBones: number[][] = [];
-    if (jointCount <= budget) {
+    if (!chunked) {
         chunkStarts.push(0);
         chunkBones.push(Array.from({ length: jointCount }, (_, i) => i));
     } else {
@@ -175,9 +177,9 @@ export function buildSkinnedMesh(data: MeshData, options: SkinBuildOptions = {})
             }
             for (const b of named) bones.add(b);
         }
-        chunkBones.push([...bones]);
+        // A fully unweighted mesh still needs a valid palette entry. No vertex uses its weight.
+        chunkBones.push(bones.size > 0 ? [...bones] : [0]);
     }
-    const chunked = chunkBones.length > 1 || jointCount > MESH_MAX_BONES;
 
     // The new channel layout: every channel as it was, the skin's two narrowed.
     const weightType = options.highPrecisionWeights ? MeshChannelType.UNorm16 : MeshChannelType.UNorm8;
@@ -290,7 +292,7 @@ export function buildSkinnedMesh(data: MeshData, options: SkinBuildOptions = {})
 export function fitSkinToBudget(bytes: Uint8Array, budget: number): Uint8Array | null {
     const mesh = decodeMesh(bytes);
     const joints = (mesh.inverseBindMatrices?.length ?? 0) / 16;
-    if (joints === 0) return null;
+    if (joints === 0 || mesh.indices.length === 0) return null;
     const widest = mesh.skinChunks ? Math.max(...mesh.skinChunks.boneCounts) : joints;
     if (widest <= budget) return null;
     const weights = mesh.channels.find((c) => c.semantic === MeshChannel.Weights);
