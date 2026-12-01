@@ -11,6 +11,7 @@
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <cstring>
+#include <type_traits>
 
 namespace esengine {
 
@@ -145,14 +146,8 @@ void DrawList::finalize(TransientBufferPool& pool) {
         }
     }
 
-    // A nondecreasing key sequence already has the same order as the stable sort.
-    if (!keys_in_order_) {
-        sorted_scratch_.resize(count);
-        for (u32 i = 0; i < count; ++i) {
-            sorted_scratch_[i] = commands_[sort_entries_[i].index];
-        }
-        commands_.swap(sorted_scratch_);
-    }
+    // Consume the sort permutation directly. On a reordered frame only run heads need to be copied into the final list.
+    bool reordered = !keys_in_order_;
 
     // Sorted UI order is a preorder walk. Reuse each mask's exact geometry to
     // restore its parent when the walk leaves that subtree; no new vertices,
@@ -176,7 +171,8 @@ void DrawList::finalize(TransientBufferPool& pool) {
                 restore.depth_write = false;
             }
         };
-        for (const DrawCommand& source : commands_) {
+        for (u32 i = 0; i < count; ++i) {
+            const DrawCommand& source = commands_[reordered ? sort_entries_[i].index : i];
             const bool ui = (source.state_flags & CMD_STATE_UI_STENCIL) != 0;
             const bool mask = ui && (source.state_flags & CMD_STATE_STENCIL_WRITE);
             const bool continuation = mask && !stencil_stack_scratch_.empty()
@@ -205,104 +201,115 @@ void DrawList::finalize(TransientBufferPool& pool) {
         while (!stencil_level_first_.empty()) leaveMask();
         commands_.swap(stencil_commands_scratch_);
         count = static_cast<u32>(commands_.size());
+        reordered = false;
     }
 
     merged_draw_calls_ = 0;
     run_entities_.clear();
     run_first_.clear();
-    u32 writeIdx = 0;
-    u32 breaks[static_cast<u32>(BatchBreak::Count)] = {};
+    // Choose the walk once so already ordered lists can still compact in place without a per-command order check.
+    const auto mergeCommands = [&](auto order) {
+        constexpr bool usePermutation = decltype(order)::value;
+        auto& output = usePermutation ? sorted_scratch_ : commands_;
+        if constexpr (usePermutation) output.clear();
+        u32 writeIdx = 0;
+        u32 breaks[static_cast<u32>(BatchBreak::Count)] = {};
 
-    for (u32 i = 0; i < count; ++i) {
-        bool didMerge = false;
-        BatchBreak blocker = BatchBreak::RunStart;
-        if (writeIdx > 0) {
-            DrawCommand& head = commands_[writeIdx - 1];
-            blocker = head.mergeBlocker(commands_[i]);
-            // Reject a new sampler before moving indices: a full run cannot
-            // use that copy. Existing samplers still fit at the slot ceiling.
-            if ((blocker == BatchBreak::None || blocker == BatchBreak::IndexGap)
-                && head.layout_id == LayoutId::Batch && commands_[i].texture_count >= 1
-                && head.texture_count >= head.textureSlotBudget(mask_2d_slots_)) {
-                const auto* begin = head.texture_ids;
-                const auto* end = begin + head.texture_count;
-                if (std::find(begin, end, commands_[i].texture_ids[0]) == end) {
-                    blocker = BatchBreak::TextureSlots;
-                }
-            }
-            if (blocker == BatchBreak::IndexGap && head.layout_id == LayoutId::Batch
-                && joinBatchIndexRanges(pool, head, commands_[i])) {
-                blocker = head.mergeBlocker(commands_[i]);
-            }
-            if (blocker == BatchBreak::None && head.instance_count != 0) {
-                const u32 headBytes = head.instance_count * head.instance_stride;
-                const u32 headEnd = head.vertex_byte_offset + headBytes;
-                bool ok = commands_[i].vertex_byte_offset == headEnd;
-                if (!ok) {
-                    // Sorting can separate records of the same geometry. Append
-                    // them at the tail, moving the prefix only if it is elsewhere.
-                    if (headEnd != pool.vertexBytesUsed(LayoutId::MeshInstance)) {
-                        relocateInstance(pool, head, NO_EXPECTED_OFFSET);
-                    }
-                    ok = relocateInstance(pool, commands_[i], head.vertex_byte_offset + headBytes);
-                }
-                if (ok) {
-                    head.instance_count += commands_[i].instance_count;
-                    head.entity_count += commands_[i].entity_count;
-                    // One more instance in this run, and its own irradiance with
-                    // it: the merge is the last place an instance's probe and its
-                    // position in the run are both known.
-                    probe_slots_.insert(probe_slots_.end(), std::max(commands_[i].instance_count, 1u), commands_[i].probe_index);
-                    didMerge = true;
-                } else {
-                    blocker = BatchBreak::Instanced;
-                }
-            } else if (blocker == BatchBreak::None) {
-                if (head.layout_id == LayoutId::Batch && commands_[i].texture_count >= 1) {
-                    // Multi-texture: give this command's texture a slot in the head's set
-                    // (or bail to a new draw if all 8 slots are taken), then stamp its verts.
-                    const u8 slotBudget = head.textureSlotBudget(mask_2d_slots_);
-                    i32 slot = head.addTextureSlot(commands_[i].texture_ids[0], slotBudget);
-                    if (slot >= 0) {
-                        // Staging verts default to texIndex 0, so only a non-zero slot
-                        // needs the per-vertex rewrite; a same-texture merge reuses
-                        // slot 0 and is already correct.
-                        if (slot != 0) rewriteTexIndex(pool, commands_[i], slot);
-                        head.index_count += commands_[i].index_count;
-                        head.entity_count += commands_[i].entity_count;
-                        didMerge = true;
-                    } else {
+        for (u32 i = 0; i < count; ++i) {
+            DrawCommand& source = commands_[usePermutation ? sort_entries_[i].index : i];
+            bool didMerge = false;
+            BatchBreak blocker = BatchBreak::RunStart;
+            if (writeIdx > 0) {
+                DrawCommand& head = output[writeIdx - 1];
+                blocker = head.mergeBlocker(source);
+                // Reject a new sampler before moving indices: a full run cannot
+                // use that copy. Existing samplers still fit at the slot ceiling.
+                if ((blocker == BatchBreak::None || blocker == BatchBreak::IndexGap)
+                    && head.layout_id == LayoutId::Batch && source.texture_count >= 1
+                    && head.texture_count >= head.textureSlotBudget(mask_2d_slots_)) {
+                    const auto* begin = head.texture_ids;
+                    const auto* end = begin + head.texture_count;
+                    if (std::find(begin, end, source.texture_ids[0]) == end) {
                         blocker = BatchBreak::TextureSlots;
                     }
-                } else {
-                    head.index_count += commands_[i].index_count;
-                    head.entity_count += commands_[i].entity_count;
-                    didMerge = true;
+                }
+                if (blocker == BatchBreak::IndexGap && head.layout_id == LayoutId::Batch
+                    && joinBatchIndexRanges(pool, head, source)) {
+                    blocker = head.mergeBlocker(source);
+                }
+                if (blocker == BatchBreak::None && head.instance_count != 0) {
+                    const u32 headBytes = head.instance_count * head.instance_stride;
+                    const u32 headEnd = head.vertex_byte_offset + headBytes;
+                    bool ok = source.vertex_byte_offset == headEnd;
+                    if (!ok) {
+                        // Sorting can separate records of the same geometry. Append
+                        // them at the tail, moving the prefix only if it is elsewhere.
+                        if (headEnd != pool.vertexBytesUsed(LayoutId::MeshInstance)) {
+                            relocateInstance(pool, head, NO_EXPECTED_OFFSET);
+                        }
+                        ok = relocateInstance(pool, source, head.vertex_byte_offset + headBytes);
+                    }
+                    if (ok) {
+                        head.instance_count += source.instance_count;
+                        head.entity_count += source.entity_count;
+                        // One more instance in this run, and its own irradiance with
+                        // it: the merge is the last place an instance's probe and its
+                        // position in the run are both known.
+                        probe_slots_.insert(probe_slots_.end(), std::max(source.instance_count, 1u), source.probe_index);
+                        didMerge = true;
+                    } else {
+                        blocker = BatchBreak::Instanced;
+                    }
+                } else if (blocker == BatchBreak::None) {
+                    if (head.layout_id == LayoutId::Batch && source.texture_count >= 1) {
+                        // Multi-texture: give this command's texture a slot in the head's set
+                        // (or bail to a new draw if all 8 slots are taken), then stamp its verts.
+                        const u8 slotBudget = head.textureSlotBudget(mask_2d_slots_);
+                        i32 slot = head.addTextureSlot(source.texture_ids[0], slotBudget);
+                        if (slot >= 0) {
+                            // Staging verts default to texIndex 0, so only a non-zero slot
+                            // needs the per-vertex rewrite; a same-texture merge reuses
+                            // slot 0 and is already correct.
+                            if (slot != 0) rewriteTexIndex(pool, source, slot);
+                            head.index_count += source.index_count;
+                            head.entity_count += source.entity_count;
+                            didMerge = true;
+                        } else {
+                            blocker = BatchBreak::TextureSlots;
+                        }
+                    } else {
+                        head.index_count += source.index_count;
+                        head.entity_count += source.entity_count;
+                        didMerge = true;
+                    }
                 }
             }
-        }
-        if (!didMerge) {
-            if (writeIdx != i) {
-                commands_[writeIdx] = commands_[i];
+            if (!didMerge) {
+                if constexpr (usePermutation) output.push_back(source);
+                else if (writeIdx != i) output[writeIdx] = source;
+                DrawCommand& head = output[writeIdx];
+                run_first_.push_back(static_cast<u32>(run_entities_.size()));
+                if (head.instance_count != 0) {
+                    head.probe_base = static_cast<u32>(probe_slots_.size());
+                    probe_slots_.insert(probe_slots_.end(), head.instance_count, head.probe_index);
+                }
+                head.break_reason = blocker;
+                ++breaks[static_cast<u32>(blocker)];
+                // The run head owns slot 0; staging verts already default to texIndex 0,
+                // so it needs no rewrite (this is the common single-texture case).
+                ++writeIdx;
             }
-            run_first_.push_back(static_cast<u32>(run_entities_.size()));
-            if (commands_[writeIdx].instance_count != 0) {
-                commands_[writeIdx].probe_base = static_cast<u32>(probe_slots_.size());
-                probe_slots_.insert(probe_slots_.end(), commands_[writeIdx].instance_count, commands_[writeIdx].probe_index);
-            }
-            commands_[writeIdx].break_reason = blocker;
-            ++breaks[static_cast<u32>(blocker)];
-            // The run head owns slot 0; staging verts already default to texIndex 0,
-            // so it needs no rewrite (this is the common single-texture case).
-            ++writeIdx;
+            if (source.entity != INVALID_ENTITY) run_entities_.push_back(source.entity);
         }
-        if (commands_[i].entity != INVALID_ENTITY) run_entities_.push_back(commands_[i].entity);
-    }
-    commands_.resize(writeIdx);
-    merged_draw_calls_ = writeIdx;
+        if constexpr (usePermutation) commands_.swap(output);
+        else commands_.resize(writeIdx);
+        merged_draw_calls_ = writeIdx;
+        std::copy(std::begin(breaks), std::end(breaks), std::begin(breaks_));
+    };
+    if (reordered) mergeCommands(std::true_type{});
+    else mergeCommands(std::false_type{});
 
     merged_away_ = count - merged_draw_calls_;
-    std::copy(std::begin(breaks), std::end(breaks), std::begin(breaks_));
     // Before the pool uploads: the entries are texels of the same record texture the records are.
     writeEntries(pool);
 }
