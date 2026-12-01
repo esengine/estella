@@ -86,6 +86,19 @@ describe('the census judge', () => {
         expect(leakedKeys(series('m', 'bounded', repeating, 'bytes'))).toEqual(['m']);
     });
 
+    it('passes a byte counter whose jitter happens to lean upward', () => {
+        // An exact allocator total still wobbles by tens of bytes between cycles.
+        // Over 40 of them that can fit a slope a fraction of a byte above zero,
+        // which no allocation can produce: the smallest block is 16 bytes.
+        const jitter = Array.from({ length: 40 }, (_, i) => 13_749_600 + (i % 2) * 40 + i);
+        expect(leakedKeys(series('m', 'bounded', jitter, 'bytes'))).toEqual([]);
+    });
+
+    it('still catches the smallest block leaked every few cycles', () => {
+        const leaking = Array.from({ length: 40 }, (_, i) => 13_749_600 + Math.floor(i / 3) * 16);
+        expect(leakedKeys(series('m', 'bounded', leaking, 'bytes'))).toEqual(['m']);
+    });
+
     it('catches a heap that grows past its budget', () => {
         const MB = 1024 * 1024;
         const growing = Array.from({ length: 30 }, (_, i) => 40 * MB + i * 512 * 1024);

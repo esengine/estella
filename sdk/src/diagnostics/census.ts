@@ -199,6 +199,15 @@ const MIN_FITTED_SAMPLES = 8;
  */
 const MIN_RISING_FRACTION = 0.25;
 
+/**
+ * Bytes per cycle a `bounded` byte counter must be shown to grow before it reads
+ * as a leak. An exact allocator total still jitters by tens of bytes, and a fit
+ * over that can clear zero by a fraction of a byte. A real leak is nowhere near
+ * the floor: the smallest block is 16 bytes, and at the rarest rate the rising
+ * rule admits that is 4 bytes per cycle.
+ */
+const MIN_BOUNDED_BYTES_PER_CYCLE = 1;
+
 /** Fraction of cycle-to-cycle transitions on which `ys` increased. */
 function risingFraction(ys: readonly number[]): number {
     if (ys.length < 2) return 0;
@@ -303,8 +312,9 @@ export function analyzeCensusSeries(samples: readonly Census[], opts: CensusSeri
                       + 'while starting and ending equal — a cycle is cleaning up late, and a longer session overlaps two of them';
             }
         } else {
-            const budget = spec.tier === 'bounded' ? boundedTol
-                : spec.unit === 'bytes' ? byteBudget : boundedTol;
+            const budget = spec.unit !== 'bytes' ? boundedTol
+                : spec.tier === 'bounded' ? Math.max(boundedTol, MIN_BOUNDED_BYTES_PER_CYCLE)
+                    : byteBudget;
             rising = risingFraction(ys);
             if (spec.tier !== 'info'
                 && ys.length >= MIN_FITTED_SAMPLES
