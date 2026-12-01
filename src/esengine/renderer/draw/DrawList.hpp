@@ -300,7 +300,11 @@ public:
      *         builds a key, and by anything that must reason about that order BEFORE the
      *         keys exist — a second implementation is a second order. */
     SortIdentity sortIdentity(u32 entity, i32 ownLayer, i32 ownOrder) const {
-        if (const GroupIdentity* g = sortingGroupOf(entity)) return {g->layer, g->order};
+        return sortIdentityFromGroup(sortingGroupOf(entity), ownLayer, ownOrder);
+    }
+
+    static SortIdentity sortIdentityFromGroup(const GroupIdentity* group, i32 ownLayer, i32 ownOrder) {
+        if (group) return {group->layer, group->order};
         return {ownLayer, ownOrder};
     }
 

@@ -54,16 +54,18 @@ void pushBatchCommandImpl(TransientBufferPool& pool, DrawList& drawList, const C
 void pushBatchDraw(DrawList& drawList, const ClipState& clips,
                    u32 vertexByteOffset, u32 vertexCount, u32 indexOffset, u32 indexCount,
                    const BatchDrawKey& key) {
-    if (indexCount == 0 || clips.isEmptyScissor(key.entity)) return;
+    if (indexCount == 0) return;
+    const u32 entity = key.entity.id();
+    const auto* clip = clips.getEntry(entity);
+    if (clip && clip->hasEmptyScissor()) return;
 
     // A group takes over its members' outward identity, so EVERY layer-derived decision
     // below asks the group's layer: the culling bit, the ordering rule, the key's top field.
     // Leaving one on the member y-sorts a group through one sprite and not the next.
-    const DrawList::SortIdentity identity =
-        drawList.sortIdentity(key.entity.id(), key.layer, key.order);
+    const DrawList::GroupIdentity* group = drawList.sortingGroupOf(entity);
+    const DrawList::SortIdentity identity = DrawList::sortIdentityFromGroup(group, key.layer, key.order);
     const i32 layer = identity.layer;
     const i32 order = identity.order;
-    const DrawList::GroupIdentity* group = drawList.sortingGroupOf(key.entity.id());
 
     // The camera's culling mask, applied at the one place draws are produced, so no
     // render path can be added that forgets it.
@@ -184,9 +186,9 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
     cmd.type = key.type;
     cmd.layer = layer;
 
-    clips.applyTo(key.entity, cmd);
-    if (const auto* entry = clips.getEntry(key.entity.id()); entry && entry->soft.edge != glm::vec4(0.0f)) {
-        cmd.clip_index = drawList.addClip(entry->soft);
+    if (clip) {
+        clip->applyTo(cmd);
+        if (clip->soft.edge != glm::vec4(0.0f)) cmd.clip_index = drawList.addClip(clip->soft);
     }
     drawList.push(cmd);
 }

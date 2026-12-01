@@ -20,6 +20,17 @@ public:
         u16 stencil_depth = 0;
         /// A soft edge inside the scissor (a UIMask with softness); all-zero edges are none.
         ClipConstants soft;
+
+        bool hasEmptyScissor() const {
+            return (flags & CMD_STATE_SCISSOR) && (scissor.w <= 0 || scissor.h <= 0);
+        }
+
+        void applyTo(DrawCommand& cmd) const {
+            cmd.state_flags = flags;
+            cmd.scissor = scissor;
+            cmd.stencil_ref = stencil_ref;
+            cmd.stencil_depth = stencil_depth;
+        }
     };
 
     /// Fades @p entity's draws in from the edges of @p soft.rect, over @p soft.edge pixels, inside whatever hard clip it has.
@@ -88,13 +99,7 @@ public:
     }
 
     void applyTo(Entity entity, DrawCommand& cmd) const {
-        auto it = entries_.find(entity.id());
-        if (it != entries_.end()) {
-            cmd.state_flags = it->second.flags;
-            cmd.scissor = it->second.scissor;
-            cmd.stencil_ref = it->second.stencil_ref;
-            cmd.stencil_depth = it->second.stencil_depth;
-        }
+        if (const auto* entry = getEntry(entity.id())) entry->applyTo(cmd);
     }
 
     bool hasEntry(u32 entity) const {
@@ -102,15 +107,14 @@ public:
     }
 
     const Entry* getEntry(u32 entity) const {
+        if (entries_.empty()) return nullptr;
         auto it = entries_.find(entity);
         return it != entries_.end() ? &it->second : nullptr;
     }
 
     bool isEmptyScissor(Entity entity) const {
-        if (entries_.empty()) return false;
         const auto* entry = getEntry(entity.id());
-        return entry && (entry->flags & CMD_STATE_SCISSOR)
-            && (entry->scissor.w <= 0 || entry->scissor.h <= 0);
+        return entry && entry->hasEmptyScissor();
     }
 
     void clear() { entries_.clear(); }

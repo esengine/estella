@@ -3006,6 +3006,10 @@ TEST_CASE("clip state is stamped onto commands from every stream") {
     Harness h;
     Entity clipped{5};
     h.clips.setScissor(clipped.id(), 1, 2, 3, 4);
+    h.clips.setStencilTest(clipped.id(), 7);
+    ClipConstants soft{};
+    soft.edge = glm::vec4(1.0f);
+    h.clips.setSoftClip(clipped.id(), soft);
 
     TestShapeVertex sverts[4] = {};
     BatchDrawKey key = quadKey(0);
@@ -3016,8 +3020,16 @@ TEST_CASE("clip state is stamped onto commands from every stream") {
     REQUIRE(h.list.commandCount() == 1);
     const DrawCommand& cmd = h.list.command(0);
     CHECK((cmd.state_flags & CMD_STATE_SCISSOR) != 0);
+    CHECK((cmd.state_flags & CMD_STATE_STENCIL_TEST) != 0);
+    CHECK(cmd.stencil_ref == 7);
     CHECK(cmd.scissor.x == 1);
     CHECK(cmd.scissor.h == 4);
+    CHECK(cmd.clip_index != 0);
+
+    // The same entry still rejects the draw once the hard clip collapses.
+    h.clips.setScissor(clipped.id(), 1, 2, 0, 4);
+    pushBatchDraw(h.list, h.clips, 0, 0, 0, 6, key);
+    CHECK(h.list.commandCount() == 1);
 }
 
 TEST_CASE("execute: indexed and instanced commands dispatch through the device") {
