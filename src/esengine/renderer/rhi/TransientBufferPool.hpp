@@ -54,6 +54,10 @@ public:
     void writeIndices(LayoutId layout, u32 indexOffset, const u32* data, u32 count);
 
     u32 appendVertices(LayoutId layout, const void* data, u32 byteSize);
+    /// Mint a new identity whenever a cached block of mesh records is built or edited.
+    static u64 newMeshRecordVersion();
+    /// Append immutable records from the start of the block identified by @p version.
+    u32 appendCachedMeshRecords(const u8* data, u32 byteSize, u64 version);
     u32 appendIndices(LayoutId layout, const u32* data, u32 count);
     /** Copy a valid written range to the stream tail; false leaves the stream unchanged. */
     bool copyIndexRange(LayoutId layout, u32 offset, u32 count, u32& copiedAt);
@@ -87,6 +91,9 @@ public:
     /** Direct write-through pointer into a layout's staging, for hot paths
      *  that want to format vertices in place after `allocVertices`. */
     u8* vertexData(LayoutId layout);
+    const u8* vertexData(LayoutId layout) const;
+    /// Writable range of allocated mesh records, valid until staging grows or resets.
+    u8* meshRecordData(u32 byteOffset, u32 byteSize);
     u32 vertexBytesUsed(LayoutId layout) const;
     u32 indicesUsed(LayoutId layout) const;
     const u32* indexData(LayoutId layout) const;
@@ -97,6 +104,11 @@ public:
     TextureHandle instanceTexture() const { return stream(LayoutId::MeshInstance).texture; }
 
 private:
+    struct MeshRowKey {
+        u64 version = 0;
+        u32 sourceOffset = 0;
+        bool operator==(const MeshRowKey&) const = default;
+    };
     struct Stream {
         BufferHandle vbo = BufferHandle::Invalid;  // for ParticleInstance: the per-instance (streamed) buffer
         BufferHandle ebo = BufferHandle::Invalid;
@@ -110,6 +122,9 @@ private:
         std::vector<u8> texture_mirror;
         u32 mirror_rows = 0;
         u64 mirror_generation = 0;
+        std::vector<MeshRowKey> staged_keys;
+        std::vector<MeshRowKey> mirror_keys;
+        bool can_reuse_rows = true;
         std::vector<u8> vertex_staging;
         std::vector<u32> index_staging;  // 32-bit indices: a single Batch stream can exceed 65535 vertices
         u32 vertex_stride = 0;
@@ -122,6 +137,7 @@ private:
     void setupStream(LayoutId layout);
     void ensureStorage(LayoutId layout);
     void uploadInstanceRows(Stream& s, u32& grows, u32& writes);
+    static void invalidateMeshRows(Stream& s, u32 byteOffset, u32 byteSize);
     static constexpr u32 instanceRowBytes() { return MESH_INSTANCE_TEXTURE_WIDTH * 16; }
     void growVertexStaging(Stream& s, u32 requiredBytes);
     void growIndexStaging(Stream& s, u32 requiredCount);

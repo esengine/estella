@@ -7,6 +7,7 @@
 
 #include <cstring>
 #include <algorithm>
+#include <atomic>
 #if defined(__wasm_simd128__)
 #include <wasm_simd128.h>
 #endif
@@ -47,6 +48,9 @@ void TransientBufferPool::shutdown() {
             s.texture = TextureHandle::Invalid;
         }
         s.texture_rows = 0;
+        s.staged_keys.clear();
+        s.mirror_keys.clear();
+        s.can_reuse_rows = true;
         s.vertex_staging.clear();
         s.index_staging.clear();
         s.vertex_write_pos = 0;
@@ -58,6 +62,7 @@ void TransientBufferPool::shutdown() {
 }
 
 void TransientBufferPool::beginFrame() {
+    stream(LayoutId::MeshInstance).can_reuse_rows = true;
     for (auto& s : streams_) {
         s.vertex_write_pos = 0;
         s.index_write_pos = 0;
@@ -82,6 +87,10 @@ const TransientBufferPool::Stream& TransientBufferPool::stream(LayoutId layout) 
 void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes) {
     const u32 rowBytes = instanceRowBytes();
     const u32 rows = (s.vertex_write_pos + rowBytes - 1) / rowBytes;
+    const auto rememberKeys = [&] {
+        const usize count = std::min<usize>(rows, s.staged_keys.size());
+        s.mirror_keys.assign(s.staged_keys.begin(), s.staged_keys.begin() + count);
+    };
     if (static_cast<u64>(s.vertex_staging.size()) < static_cast<u64>(rows) * rowBytes) {
         s.vertex_staging.resize(static_cast<usize>(rows) * rowBytes);
     }
@@ -111,6 +120,7 @@ void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes)
         s.texture_mirror.assign(s.vertex_staging.begin(), s.vertex_staging.begin() + static_cast<std::ptrdiff_t>(static_cast<usize>(s.texture_rows) * rowBytes));
         s.mirror_rows = s.texture_rows;
         s.mirror_generation = device_.deviceGeneration();
+        rememberKeys();
         ++grows;
         if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.upload.recordRows", rows);
         return;
@@ -124,8 +134,13 @@ void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes)
     }
     const u8* staged = s.vertex_staging.data();
     u8* held = s.texture_mirror.data();
+    const auto knownUnchanged = [&](u32 row) {
+        return row < s.mirror_rows && row < s.staged_keys.size() && row < s.mirror_keys.size()
+            && s.staged_keys[row].version != 0 && s.staged_keys[row] == s.mirror_keys[row];
+    };
     const auto differs = [&](u32 row) {
         if (row >= s.mirror_rows) return true;
+        if (knownUnchanged(row)) return false;
         const usize offset = static_cast<usize>(row) * rowBytes;
         const u8* a = staged + offset;
         const u8* b = held + offset;
@@ -149,20 +164,45 @@ void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes)
     u32 first = 0;
     while (first < rows && !differs(first)) ++first;
     if (first == rows) {
+        rememberKeys();
         if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.upload.recordRowsKept", rows);
         return;
     }
     u32 last = rows - 1;
     while (last > first && !differs(last)) --last;
-    const u32 band = last - first + 1;
-    device_.updateTexture(s.texture, 0, static_cast<i32>(first), MESH_INSTANCE_TEXTURE_WIDTH, band,
-                          staged + static_cast<usize>(first) * rowBytes, /*flipY=*/false);
-    std::memcpy(held + static_cast<usize>(first) * rowBytes, staged + static_cast<usize>(first) * rowBytes, static_cast<usize>(band) * rowBytes);
+    u32 uploadedRows = 0;
+    const auto uploadBand = [&](u32 begin, u32 end) {
+        const u32 length = end - begin + 1;
+        const usize offset = static_cast<usize>(begin) * rowBytes;
+        device_.updateTexture(s.texture, 0, static_cast<i32>(begin), MESH_INSTANCE_TEXTURE_WIDTH, length, staged + offset, false);
+        std::memcpy(held + offset, staged + offset, static_cast<usize>(length) * rowBytes);
+        uploadedRows += length;
+        ++writes;
+    };
+    // Split only across rows whose identities prove they match the GPU. Searching
+    // the interior by comparing bytes would read back the whole gap on the CPU.
+    constexpr u32 minGapRows = 8;
+    constexpr u32 maxBands = 4;
+    u32 bandBegin = first;
+    if (!s.mirror_keys.empty() && !s.staged_keys.empty() && last - first > minGapRows) {
+        u32 previous = first;
+        u32 bands = 1;
+        for (u32 row = first + 1; row <= last && bands < maxBands; ++row) {
+            if (row != last && knownUnchanged(row)) continue;
+            if (row - previous > minGapRows) {
+                uploadBand(bandBegin, previous);
+                bandBegin = row;
+                ++bands;
+            }
+            previous = row;
+        }
+    }
+    uploadBand(bandBegin, last);
     s.mirror_rows = std::max(s.mirror_rows, last + 1);
-    ++writes;
+    rememberKeys();
     if (FrameProfiler::get().enabled()) {
-        FrameProfiler::get().add("render.upload.recordRows", band);
-        FrameProfiler::get().add("render.upload.recordRowsKept", rows - band);
+        FrameProfiler::get().add("render.upload.recordRows", uploadedRows);
+        FrameProfiler::get().add("render.upload.recordRowsKept", rows - uploadedRows);
     }
 }
 
@@ -191,7 +231,8 @@ u32 TransientBufferPool::allocIndices(LayoutId layout, u32 count) {
 }
 
 void TransientBufferPool::writeVertices(LayoutId layout, u32 byteOffset, const void* data, u32 byteSize) {
-    std::memcpy(stream(layout).vertex_staging.data() + byteOffset, data, byteSize);
+    auto* dst = layout == LayoutId::MeshInstance ? meshRecordData(byteOffset, byteSize) : vertexData(layout) + byteOffset;
+    std::memcpy(dst, data, byteSize);
 }
 
 void TransientBufferPool::writeIndices(LayoutId layout, u32 indexOffset, const u32* data, u32 count) {
@@ -201,6 +242,50 @@ void TransientBufferPool::writeIndices(LayoutId layout, u32 indexOffset, const u
 u32 TransientBufferPool::appendVertices(LayoutId layout, const void* data, u32 byteSize) {
     u32 offset = allocVertices(layout, byteSize);
     writeVertices(layout, offset, data, byteSize);
+    return offset;
+}
+
+u64 TransientBufferPool::newMeshRecordVersion() {
+    static std::atomic<u64> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+u32 TransientBufferPool::appendCachedMeshRecords(const u8* data, u32 byteSize, u64 version) {
+    const u32 offset = allocVertices(LayoutId::MeshInstance, byteSize);
+    if (byteSize == 0) return offset;
+    Stream& s = stream(LayoutId::MeshInstance);
+    const u32 rowBytes = instanceRowBytes();
+    const u32 first = (offset + rowBytes - 1) / rowBytes;
+    const u32 last = (offset + byteSize) / rowBytes;
+    if (!s.can_reuse_rows || version == 0 || first >= last) {
+        writeVertices(LayoutId::MeshInstance, offset, data, byteSize);
+        return offset;
+    }
+
+    // Only complete rows can be attributed to this block. Its edges can share
+    // rows with other geometry, so those bytes always go through ordinary staging.
+    if (s.staged_keys.size() < last) s.staged_keys.resize(last);
+    const auto copy = [&](u32 begin, u32 end) {
+        if (begin < end) std::memcpy(s.vertex_staging.data() + begin, data + (begin - offset), end - begin);
+    };
+    const u32 fullBegin = first * rowBytes;
+    const u32 fullEnd = last * rowBytes;
+    if (fullBegin != offset) invalidateMeshRows(s, offset, fullBegin - offset);
+    if (fullEnd != offset + byteSize) invalidateMeshRows(s, fullEnd, offset + byteSize - fullEnd);
+    copy(offset, fullBegin);
+    copy(fullEnd, offset + byteSize);
+    u32 pending = fullBegin;
+    for (u32 row = first; row < last; ++row) {
+        const u32 start = row * rowBytes;
+        const MeshRowKey key{version, start - offset};
+        if (s.staged_keys[row] == key) {
+            copy(pending, start);
+            pending = start + rowBytes;
+        } else {
+            s.staged_keys[row] = key;
+        }
+    }
+    copy(pending, fullEnd);
     return offset;
 }
 
@@ -291,7 +376,29 @@ VertexLayoutHandle TransientBufferPool::layoutHandle(LayoutId layout) const {
 }
 
 u8* TransientBufferPool::vertexData(LayoutId layout) {
+    Stream& s = stream(layout);
+    if (layout == LayoutId::MeshInstance) {
+        s.staged_keys.clear();
+        s.can_reuse_rows = false;
+    }
+    return s.vertex_staging.data();
+}
+
+const u8* TransientBufferPool::vertexData(LayoutId layout) const {
     return stream(layout).vertex_staging.data();
+}
+
+void TransientBufferPool::invalidateMeshRows(Stream& s, u32 byteOffset, u32 byteSize) {
+    if (!byteSize || s.staged_keys.empty()) return;
+    const usize begin = byteOffset / instanceRowBytes();
+    const usize end = std::min<usize>((byteOffset + byteSize - 1) / instanceRowBytes() + 1, s.staged_keys.size());
+    if (begin < end) std::fill(s.staged_keys.begin() + begin, s.staged_keys.begin() + end, MeshRowKey{});
+}
+
+u8* TransientBufferPool::meshRecordData(u32 byteOffset, u32 byteSize) {
+    Stream& s = stream(LayoutId::MeshInstance);
+    invalidateMeshRows(s, byteOffset, byteSize);
+    return s.vertex_staging.data() + byteOffset;
 }
 
 u32 TransientBufferPool::vertexBytesUsed(LayoutId layout) const {

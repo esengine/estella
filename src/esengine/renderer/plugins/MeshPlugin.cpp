@@ -856,6 +856,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
     const u32 count = static_cast<u32>(set->transforms.size() / 16);
     proxy.instances.resize(count);
     proxy.records.assign(static_cast<usize>(count) * MESH_INSTANCE_STRIDE, 0);
+    proxy.recordVersion = TransientBufferPool::newMeshRecordVersion();
     const f32 limit = std::numeric_limits<f32>::max();
     proxy.placementMin = glm::vec3(limit);
     proxy.placementMax = glm::vec3(-limit);
@@ -1126,7 +1127,7 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
     const auto write = [&](const std::vector<u32>& list, const Mesh& geo) {
         if (list.empty()) return;
         const u32 offset = buffers.allocVertices(LayoutId::MeshInstance, MESH_INSTANCE_STRIDE * static_cast<u32>(list.size()));
-        auto* dst = buffers.vertexData(LayoutId::MeshInstance) + offset;
+        auto* dst = buffers.meshRecordData(offset, MESH_INSTANCE_STRIDE * static_cast<u32>(list.size()));
         std::memset(dst, 0, static_cast<usize>(MESH_INSTANCE_STRIDE) * list.size());
         for (const u32 i : list) {
             const f32* r = set.transforms.data() + static_cast<usize>(i) * 16;
@@ -1211,15 +1212,16 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
     const auto write = [&](const Mesh& geo, u32 size, const std::vector<u32>& list) {
         if (size == 0) return;
         const u32 bytes = MESH_INSTANCE_STRIDE * size;
-        const u32 offset = buffers.allocVertices(LayoutId::MeshInstance, bytes);
-        auto* dst = buffers.vertexData(LayoutId::MeshInstance) + offset;
         if (copyAll) {
-            std::memcpy(dst, proxy.records.data(), bytes);
-        } else {
-            for (u32 j = 0; j < size; ++j) {
-                std::memcpy(dst, proxy.records.data() + static_cast<usize>(list[j]) * MESH_INSTANCE_STRIDE, MESH_INSTANCE_STRIDE);
-                dst += MESH_INSTANCE_STRIDE;
-            }
+            const u32 offset = buffers.appendCachedMeshRecords(proxy.records.data(), bytes, proxy.recordVersion);
+            emit(geo, offset, size);
+            return;
+        }
+        const u32 offset = buffers.allocVertices(LayoutId::MeshInstance, bytes);
+        auto* dst = buffers.meshRecordData(offset, bytes);
+        for (u32 j = 0; j < size; ++j) {
+            std::memcpy(dst, proxy.records.data() + static_cast<usize>(list[j]) * MESH_INSTANCE_STRIDE, MESH_INSTANCE_STRIDE);
+            dst += MESH_INSTANCE_STRIDE;
         }
         emit(geo, offset, size);
     };
@@ -1820,8 +1822,9 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                     unplaced.resize(static_cast<usize>(MESH_INSTANCE_STRIDE) * (1 + paletteRecords));
                     dst = unplaced.data();
                 } else {
-                    instOffset = buffers.allocVertices(LayoutId::MeshInstance, MESH_INSTANCE_STRIDE * (1 + paletteRecords));
-                    dst = buffers.vertexData(LayoutId::MeshInstance) + instOffset;
+                    const u32 bytes = MESH_INSTANCE_STRIDE * (1 + paletteRecords);
+                    instOffset = buffers.allocVertices(LayoutId::MeshInstance, bytes);
+                    dst = buffers.meshRecordData(instOffset, bytes);
                 }
                 // The record is one fixed shape, so every texel this variant
                 // does not write still has to say something. Zero is the answer
@@ -2111,10 +2114,11 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                             for (const u32 id : cut->ids) {
                                 const u32 count = hierarchy.clusters[id].indexCount;
                                 const u32 offset = buffers.allocVertices(LayoutId::MeshInstance, MESH_INSTANCE_STRIDE);
-                                auto* records = buffers.vertexData(LayoutId::MeshInstance);
-                                std::memcpy(records + offset, records + instOffset, MESH_INSTANCE_STRIDE);
+                                auto* record = buffers.meshRecordData(offset, MESH_INSTANCE_STRIDE);
+                                const auto* source = std::as_const(buffers).vertexData(LayoutId::MeshInstance) + instOffset;
+                                std::memcpy(record, source, MESH_INSTANCE_STRIDE);
                                 const glm::vec4 ink = clusterInk(id);
-                                std::memcpy(records + offset + MESH_INSTANCE_TEXEL_TINT * 16, &ink, 16);
+                                std::memcpy(record + MESH_INSTANCE_TEXEL_TINT * 16, &ink, 16);
                                 BatchDrawKey drawn = key;
                                 drawn.indexBuffer = cut->buffer;
                                 pushBatchDraw(draw_list, clips, offset, 0, first, count, drawn);
@@ -2137,16 +2141,18 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                         u32 record = instOffset;
                         if (motion) {
                             const u32 palette = (3 * chunk.boneCount + MESH_INSTANCE_TEXELS - 1) / MESH_INSTANCE_TEXELS;
-                            record = buffers.allocVertices(LayoutId::MeshInstance, MESH_INSTANCE_STRIDE * (1 + palette));
-                            u8* records = buffers.vertexData(LayoutId::MeshInstance);
-                            std::memcpy(records + record, records + instOffset, MESH_INSTANCE_STRIDE);
-                            std::memset(records + record + MESH_INSTANCE_STRIDE, 0, MESH_INSTANCE_STRIDE * palette);
+                            const u32 bytes = MESH_INSTANCE_STRIDE * (1 + palette);
+                            record = buffers.allocVertices(LayoutId::MeshInstance, bytes);
+                            auto* dstRecord = buffers.meshRecordData(record, bytes);
+                            const auto* source = std::as_const(buffers).vertexData(LayoutId::MeshInstance) + instOffset;
+                            std::memcpy(dstRecord, source, MESH_INSTANCE_STRIDE);
+                            std::memset(dstRecord + MESH_INSTANCE_STRIDE, 0, MESH_INSTANCE_STRIDE * palette);
                             const Pose& pose = *poseOf(ctx, entity, kept, false);
                             for (u32 k = 0; k < chunk.boneCount; ++k) {
                                 const glm::mat4& m = pose.bonesPrevious[resident->skinChunkBones[chunk.boneOffset + k]];
                                 for (u32 row = 0; row < 3; ++row) {
                                     const glm::vec4 r{m[0][row], m[1][row], m[2][row], m[3][row]};
-                                    std::memcpy(records + record + (MESH_INSTANCE_TEXELS + k * 3 + row) * 16, &r, 16);
+                                    std::memcpy(dstRecord + (MESH_INSTANCE_TEXELS + k * 3 + row) * 16, &r, 16);
                                 }
                             }
                         }
@@ -2162,9 +2168,10 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 if (wire && resident->hasEdges()) {
                     const u32 edgeOffset = buffers.allocVertices(LayoutId::MeshInstance,
                                                                  MESH_INSTANCE_STRIDE);
-                    auto* records = buffers.vertexData(LayoutId::MeshInstance);
-                    std::memcpy(records + edgeOffset, records + instOffset, MESH_INSTANCE_STRIDE);
-                    std::memcpy(records + edgeOffset + MESH_INSTANCE_TEXEL_TINT * 16, &kWireInk, 16);
+                    auto* edgeRecord = buffers.meshRecordData(edgeOffset, MESH_INSTANCE_STRIDE);
+                    const auto* source = std::as_const(buffers).vertexData(LayoutId::MeshInstance) + instOffset;
+                    std::memcpy(edgeRecord, source, MESH_INSTANCE_STRIDE);
+                    std::memcpy(edgeRecord + MESH_INSTANCE_TEXEL_TINT * 16, &kWireInk, 16);
                     BatchDrawKey edges = key;
                     edges.indexBuffer = resident->edgeIndexBuffer;
                     edges.topology = GfxTopology::Lines;

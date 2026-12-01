@@ -35,8 +35,9 @@ bool relocateInstance(TransientBufferPool& pool, DrawCommand& cmd, u32 expectedA
     const u32 at = pool.allocVertices(LayoutId::MeshInstance, bytes);
     if (expectedAt != NO_EXPECTED_OFFSET && at != expectedAt) return false;
     // After the alloc: growing the staging can move it.
-    u8* base = pool.vertexData(LayoutId::MeshInstance);
-    std::memmove(base + at, base + cmd.vertex_byte_offset, bytes);
+    auto* dst = pool.meshRecordData(at, bytes);
+    const auto* src = std::as_const(pool).vertexData(LayoutId::MeshInstance) + cmd.vertex_byte_offset;
+    std::memmove(dst, src, bytes);
     cmd.vertex_byte_offset = at;
     return true;
 }
@@ -382,10 +383,9 @@ void DrawList::writeEntries(TransientBufferPool& pool) {
     const u32 bytes = (entries + shapeTexels) * 16u;
     const u32 padded = (bytes + MESH_INSTANCE_STRIDE - 1) / MESH_INSTANCE_STRIDE * MESH_INSTANCE_STRIDE;
     const u32 offset = pool.allocVertices(LayoutId::MeshInstance, padded);
-    u8* base = pool.vertexData(LayoutId::MeshInstance);
-    if (!base) return;
-    std::memset(base + offset, 0, padded);
-    auto* texels = reinterpret_cast<glm::vec4*>(base + offset);
+    auto* records = pool.meshRecordData(offset, padded);
+    std::memset(records, 0, padded);
+    auto* texels = reinterpret_cast<glm::vec4*>(records);
     const u32 first = offset / 16u;
     u32 entry = 0, shapes = entries;
     for (u32 i = 0; i < merged_draw_calls_;) {
@@ -825,7 +825,7 @@ u64 DrawList::contentHashOfRecords(u64 h, TransientBufferPool& pool, bool& trust
             trusted = false;
             continue;
         }
-        words(pool.vertexData(c.layout_id) + c.vertex_byte_offset, bytes);
+        words(std::as_const(pool).vertexData(c.layout_id) + c.vertex_byte_offset, bytes);
     }
     mix(skin_matrices_.size());
     if (!skin_matrices_.empty()) words(skin_matrices_.data(), skin_matrices_.size() * sizeof(glm::mat4));

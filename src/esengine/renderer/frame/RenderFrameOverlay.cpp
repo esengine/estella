@@ -375,7 +375,7 @@ void RenderFrame::endScreenOverlay(RenderTargetManager::Handle target) {
             for (u32 l = 0; l < LAYOUT_COUNT; ++l) {
                 const auto layout = static_cast<LayoutId>(l);
                 const u32 bytes = pool_.vertexBytesUsed(layout);
-                if (bytes) content = hash::combineWords(content, pool_.vertexData(layout), bytes);
+                if (bytes) content = hash::combineWords(content, std::as_const(pool_).vertexData(layout), bytes);
                 const u32 indices = pool_.indicesUsed(layout);
                 if (indices) content = hash::combineWords(content, pool_.indexData(layout), indices * sizeof(u32));
             }
@@ -642,7 +642,7 @@ void RenderFrame::endSegmentedOverlay(RenderTargetManager::Handle target) {
             for (u32 l = 0; l < LAYOUT_COUNT; ++l) {
                 const auto layout = static_cast<LayoutId>(l);
                 const u32 bytes = pool_.vertexBytesUsed(layout);
-                if (bytes) content = hash::combineWords(content, pool_.vertexData(layout), bytes);
+                if (bytes) content = hash::combineWords(content, std::as_const(pool_).vertexData(layout), bytes);
                 const u32 indices = pool_.indicesUsed(layout);
                 if (indices) content = hash::combineWords(content, pool_.indexData(layout), indices * sizeof(u32));
             }

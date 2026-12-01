@@ -3719,6 +3719,73 @@ TEST_CASE("mesh instance rows upload changed bytes and resend them after recover
     CHECK(device.updateTextureCalls == 3);
 }
 
+TEST_CASE("mesh instance rows reuse cached records across frames without skipping edits or recovery") {
+    MockGfxDevice device;
+    TransientBufferPool pool{device};
+    pool.init(4096, 1024);
+    constexpr u32 rowBytes = MESH_INSTANCE_TEXTURE_WIDTH * 16;
+    constexpr u32 cachedRows = 16;
+    std::vector<u8> middle(cachedRows * rowBytes);
+    std::vector<u8> edge(rowBytes + MESH_INSTANCE_STRIDE);
+    for (u32 row = 0; row < cachedRows; ++row) middle[row * rowBytes] = static_cast<u8>(row + 1);
+    u64 version = pool.newMeshRecordVersion();
+    const auto stage = [&](u32 prefixBytes) {
+        pool.beginFrame();
+        pool.appendVertices(LayoutId::MeshInstance, edge.data(), prefixBytes);
+        const u32 offset = pool.appendCachedMeshRecords(middle.data(), static_cast<u32>(middle.size()), version);
+        pool.appendVertices(LayoutId::MeshInstance, edge.data(), rowBytes);
+        return offset;
+    };
+    const auto records = [&] { return std::as_const(pool).vertexData(LayoutId::MeshInstance); };
+
+    stage(rowBytes);
+    pool.upload();
+    REQUIRE(pool.instanceTexture() != TextureHandle::Invalid);
+    stage(rowBytes);
+    pool.upload();
+    CHECK(device.updateTextureCalls == 0);
+
+    edge[0] = 90;
+    stage(rowBytes);
+    pool.upload();
+    CHECK(device.updateTextureCalls == 2);
+    CHECK(device.lastTextureUpdate.y == cachedRows + 1);
+    CHECK(device.lastTextureUpdate.h == 1);
+
+    const u32 offset = stage(rowBytes);
+    *pool.meshRecordData(offset + rowBytes, 1) = 96;
+    pool.upload();
+    CHECK(device.updateTextureCalls == 3);
+    CHECK(device.lastTextureUpdate.y == 2);
+    stage(rowBytes);
+    CHECK(records()[2 * rowBytes] == 2);
+    pool.upload();
+    CHECK(device.updateTextureCalls == 4);
+
+    middle[rowBytes] = 99;
+    version = pool.newMeshRecordVersion();
+    stage(rowBytes);
+    CHECK(records()[2 * rowBytes] == 99);
+    pool.upload();
+    CHECK(device.updateTextureCalls == 5);
+    CHECK(device.lastTextureUpdate.y == 2);
+
+    const u32 shifted = stage(rowBytes + MESH_INSTANCE_STRIDE);
+    CHECK(std::memcmp(records() + shifted, middle.data(), middle.size()) == 0);
+    const auto texture = pool.instanceTexture();
+    pool.upload();
+    CHECK(pool.instanceTexture() != texture);
+
+    const int calls = device.updateTextureCalls;
+    device.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "test");
+    REQUIRE(device.recoverDevice());
+    stage(rowBytes + MESH_INSTANCE_STRIDE);
+    pool.upload();
+    CHECK(device.updateTextureCalls == calls + 1);
+    CHECK(device.lastTextureUpdate.y == 0);
+    CHECK(device.lastTextureUpdate.h == cachedRows + 3);
+}
+
 TEST_CASE("growth: a slowly rising workload reallocates a handful of times, not per frame") {
     MockGfxDevice device;
     TransientBufferPool pool{device};

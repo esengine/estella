@@ -155,6 +155,7 @@ private:
         glm::vec3 placementMax{0.0f};
         std::vector<PlacedInstance> instances;
         std::vector<u8> records;
+        u64 recordVersion = 0;
     };
     /**
      * @brief The clusters one entity's clustered mesh is drawn through: the index buffer holding them and what it was picked for.
