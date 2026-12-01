@@ -232,6 +232,31 @@ void main() { fragColor = vec4(1.0); }
     f32 coverage = 1.0f;
     materials.setUniform(1, "u_coverage", &coverage, 1);
     drawFrame(frame, registry, vp);
+    CHECK(counter("render.prepass.cutout") == 0.0 && counter("render.prepass.taken") == 0.0
+          && counter("render.prepass.draws") == 0.0,
+          "the default scene collect does not prepare depth prepass programs");
+    frame.beginFrame();
+    frame.setCollectView(&vp);
+    frame.begin(vp);
+    frame.collectAll(registry);
+    frame.end();
+    const auto replay = [&] {
+        if (!frame.beginReplay(vp, 0, {})) return false;
+        frame.collectAll(registry, true, true);
+        frame.end();
+        return true;
+    };
+    CHECK(replay(), "a second view can reuse a collect with the depth prepass off");
+    frame.setDepthPrepass(true);
+    CHECK(!replay(), "enabling the prepass requires collecting a fresh list");
+    frame.begin(vp);
+    frame.collectAll(registry);
+    frame.end();
+    CHECK(replay(), "a fresh list with the depth prepass can be replayed");
+    frame.endFrame();
+    CHECK(counter("render.prepass.draws") > 0.0, "the fresh list has depth prepass draws");
+
+    drawFrame(frame, registry, vp);
     CHECK(counter("render.prepass.cutout") == 3.0 && counter("render.prepass.taken") == 1.0,
           "coverage uses the material's own param across shapes and colliding material IDs");
     coverage = 0.0f;

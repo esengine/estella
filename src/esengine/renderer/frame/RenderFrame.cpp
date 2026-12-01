@@ -1861,6 +1861,7 @@ RenderFrameContext RenderFrame::makeContext() {
         shadow_texture_id_,
         environment_texture_id_
     };
+    ctx.depth_prepass = depth_prepass_;
     ctx.lighting_direct = lighting_direct_;
     const glm::vec4 eye = cameraFromViewProjection(view_projection_);
     ctx.has_view_eye = eye.w > 0.5f;

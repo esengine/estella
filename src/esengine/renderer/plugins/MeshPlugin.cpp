@@ -1382,6 +1382,8 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     // — what shadows and motion have in common is that neither is the surface's own look.
     const bool motion = ctx.purpose == RenderPurpose::Motion;
     const bool depthPass = shadowDepth || motion;
+    const bool sceneView = ctx.purpose == RenderPurpose::Scene;
+    const bool collectDepthPrepass = sceneView && ctx.depth_prepass;
     const auto& probes = ctx.render_context.probes();
     const auto& reflections = ctx.render_context.reflections();
     const bool sampleProbes = !depthPass && !probes.empty();
@@ -1425,14 +1427,15 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         if (shadowDepth) {
             passes.customDepth = ctx.materials->hasVertexHook(materialId) || ctx.materials->castsCutoutShadow(materialId);
         } else {
-            passes.refracts = ctx.materials->usesSceneColor(materialId);
-            passes.coverage = !passes.refracts && ctx.materials->alphaIsCoverage(materialId);
-            passes.customDepth = !passes.refracts && !passes.coverage && ctx.materials->hasVertexHook(materialId);
+            if (collectDepthPrepass) {
+                passes.refracts = ctx.materials->usesSceneColor(materialId);
+                passes.coverage = !passes.refracts && ctx.materials->alphaIsCoverage(materialId);
+                passes.customDepth = !passes.refracts && !passes.coverage && ctx.materials->hasVertexHook(materialId);
+            }
             passes.tips = ctx.materials->hasTipPass(materialId);
         }
         return passes;
     };
-    const bool sceneView = ctx.purpose == RenderPurpose::Scene;
     const glm::mat4& vp = ctx.view_projection;
     // The projection's second row gives NDC per world unit, and half the view's pixels span one NDC unit.
     const f32 scenePixelsPerUnit = sceneView
@@ -2099,7 +2102,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 // The scene's depth prepass: an opaque, unblended, depth-writing surface has its depth drawn first by a program on its own vertex stage,
                 // and is shaded only where that depth is the nearest. Not what reads the picture behind it, and not the views that change what a
                 // surface is drawn as.
-                if (!depthPass && !motion && !previewing && ctx.purpose == RenderPurpose::Scene && mesh.opaque && key.stage == RenderStage::Opaque
+                if (collectDepthPrepass && !previewing && mesh.opaque && key.stage == RenderStage::Opaque
                     && key.blend == BlendMode::None && key.depthTest && key.depthWrite && shading == ShadingMode::Shaded && !heated
                     && !passes.refracts) {
                     if (passes.coverage) {

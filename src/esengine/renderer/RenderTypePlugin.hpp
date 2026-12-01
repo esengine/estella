@@ -80,6 +80,8 @@ struct RenderFrameContext {
     /// The pass these draws execute in has a second colour attachment for the surface's material, so a
     /// shader that can write it is asked for the variant that does. False for every other collect.
     bool gbuffer = false;
+    /// This scene will draw an opaque depth prepass. Other collects prepare their own shaders.
+    bool depth_prepass = false;
     /// A temporal effect in the chain reads per-object motion, so the scene collect remembers where each mesh
     /// was, and the Motion collect has something to compare against. Per view: `motion_key` names which.
     bool track_motion = false;

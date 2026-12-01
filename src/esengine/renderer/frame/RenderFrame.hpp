@@ -147,8 +147,11 @@ public:
     void setShadow2DSoftSamples(u32 samples);
     bool setQualityValue(const std::string& name, f32 value);
     /// Draws the opaque scene twice, depth alone first (see DrawList::DrawPass). Off unless asked: where a GPU already shades each pixel once
-    /// (a tiled one), the second pass is geometry paid for twice.
-    void setDepthPrepass(bool on) { depth_prepass_ = on; }
+    /// (a tiled one), the second pass is geometry paid for twice. Enabling takes effect at the next scene collect.
+    void setDepthPrepass(bool on) {
+        if (on && !depth_prepass_) replay_ready_ = false;
+        depth_prepass_ = on;
+    }
     /** @brief Whether a mesh without lightmap UVs reads its probe volume per pixel (the grid through the frame's brick
      *         atlas) or per object (one value where it stands). Off holds no atlas at all: a weak GPU's quality level. */
     void setProbesPerPixel(bool on) { probes_per_pixel_ = on; }
