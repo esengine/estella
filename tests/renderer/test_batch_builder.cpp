@@ -2647,8 +2647,8 @@ std::vector<f32> instanceMarks(Harness& h, const DrawCommand& cmd) {
 TEST_CASE("finalize: the same mesh drawn three times is one instanced draw") {
     Harness h;
     BatchDrawKey key = meshKey(5);
-    // Written 1,2,3, drawn nearest first (z=1000,10,1): marks 2,3,1, no two records adjacent
-    // in the pool, which is why relocation is needed. A mesh's run keeps only the top of the
+    // Written 1,2,3, drawn nearest first (z=1000,10,1): marks 2,3,1. The adjacent pair 2,3
+    // can stay in place, and record 1 must move. A mesh's run keeps only the top of the
     // depth's exponent, so these sit in three different steps of it (below 2, to 512, above).
     pushMeshInstance(h, key, 1.0f, 1.0f);
     pushMeshInstance(h, key, 2.0f, 1000.0f);
@@ -2663,6 +2663,7 @@ TEST_CASE("finalize: the same mesh drawn three times is one instanced draw") {
     CHECK(cmd.entity_count == 3);
     // Every instance is present, in the order the draw will read them.
     CHECK(instanceMarks(h, cmd) == std::vector<f32>{2.0f, 3.0f, 1.0f});
+    CHECK(cmd.vertex_byte_offset == key.instanceStride);
 }
 
 /** Submits `count` instances of `key`'s mesh as ONE draw (a set of placements), the n-th record marked `mark + n`. */
@@ -2676,11 +2677,30 @@ void pushMeshInstances(Harness& h, BatchDrawKey key, u32 count, f32 mark, f32 de
     pushBatchDraw(h.list, h.clips, at, 0, 0, 36, key);
 }
 
+TEST_CASE("finalize: contiguous mesh placements merge without copying records") {
+    Harness h;
+    BatchDrawKey key = meshKey(5);
+    key.instanceStride = MESH_INSTANCE_STRIDE;
+    pushMeshInstances(h, key, 2, 10.0f, 1000.0f);
+    pushMeshInstances(h, key, 3, 20.0f, 10.0f);
+    pushMeshInstances(h, key, 2, 30.0f, 1.0f);
+    const u32 recordBytes = h.pool.vertexBytesUsed(LayoutId::MeshInstance);
+
+    h.list.finalize(h.pool);
+
+    REQUIRE(h.list.mergedDrawCallCount() == 1);
+    const DrawCommand& cmd = h.list.command(0);
+    CHECK(cmd.instance_count == 7);
+    CHECK(instanceMarks(h, cmd) == std::vector<f32>{10.0f, 11.0f, 20.0f, 21.0f, 22.0f, 30.0f, 31.0f});
+    CHECK(cmd.vertex_byte_offset == 0);
+    // The draw entry occupies one padded record after the original placements.
+    CHECK(h.pool.vertexBytesUsed(LayoutId::MeshInstance) == recordBytes + MESH_INSTANCE_STRIDE);
+}
+
 TEST_CASE("finalize: draws that each place the mesh many times merge with every record carried") {
     Harness h;
     const BatchDrawKey key = meshKey(5);
-    // Three draws of 3, 2 and 4 instances; depths reorder them so no two runs are adjacent in the pool
-    // (in three different steps of the key's coarse depth, as above).
+    // Depths put the last two groups first, leaving the first group to be appended.
     pushMeshInstances(h, key, 3, 10.0f, 1.0f);
     pushMeshInstances(h, key, 2, 20.0f, 1000.0f);
     pushMeshInstances(h, key, 4, 30.0f, 10.0f);

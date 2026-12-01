@@ -138,10 +138,6 @@ struct DrawCommand {
     RenderStage stage = RenderStage::Transparent;
     i32 layer = 0;
     u32 entity_count = 1;
-    /// This draw's instance records have been moved to the end of the stream,
-    /// where the run it heads is growing. Set by the merge, read by it alone.
-    bool instances_relocated = false;
-
     // > 0 selects an instanced draw: index_count indices drawn instance_count times,
     // with per-instance attributes based at vertex_byte_offset (see LayoutId::ParticleInstance).
     u32 instance_count = 0;
@@ -433,8 +429,8 @@ struct DrawCommand {
             }
         }
         // An instanced draw is one command per emitter, except where a second
-        // command is the same geometry again — see sameInstancedGeometry, which
-        // the merge answers by relocating the records rather than by a draw.
+        // command is the same geometry again. The merge packs their records
+        // into one contiguous range if the sort separated them.
         if (instance_count != 0 || next.instance_count != 0) {
             // A run carrying irradiance is bounded by what one block holds; one
             // standing in no volume carries none and is not bounded.

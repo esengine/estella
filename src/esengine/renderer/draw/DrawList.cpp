@@ -26,10 +26,8 @@ void rewriteTexIndex(TransientBufferPool& pool, const DrawCommand& cmd, i32 slot
 }
 
 /**
- * Move one instance record to the end of its stream, where the run being built
- * is growing — the sort reordered the draws, so a run adjacent after it is
- * almost never adjacent here. False when the allocation did not land where the
- * run needs it: the caller leaves the draws apart rather than draw stray bytes.
+ * Copy a draw's instance records to the end of the stream. When appending to
+ * a run, require the allocation to start immediately after its existing records.
  */
 bool relocateInstance(TransientBufferPool& pool, DrawCommand& cmd, u32 expectedAt) {
     // Every record of the draw: one for an entity, as many as it has instances for a set of placements.
@@ -234,17 +232,18 @@ void DrawList::finalize(TransientBufferPool& pool) {
                 blocker = head.mergeBlocker(commands_[i]);
             }
             if (blocker == BatchBreak::None && head.instance_count != 0) {
-                // One more instance of geometry already being drawn. The head's
-                // own record moves first, so the run has somewhere to grow.
-                const u32 stride = head.instance_stride;
-                bool ok = head.instances_relocated
-                       || relocateInstance(pool, head, NO_EXPECTED_OFFSET);
-                if (ok) {
-                    ok = relocateInstance(pool, commands_[i],
-                                          head.vertex_byte_offset + head.instance_count * stride);
+                const u32 headBytes = head.instance_count * head.instance_stride;
+                const u32 headEnd = head.vertex_byte_offset + headBytes;
+                bool ok = commands_[i].vertex_byte_offset == headEnd;
+                if (!ok) {
+                    // Sorting can separate records of the same geometry. Append
+                    // them at the tail, moving the prefix only if it is elsewhere.
+                    if (headEnd != pool.vertexBytesUsed(LayoutId::MeshInstance)) {
+                        relocateInstance(pool, head, NO_EXPECTED_OFFSET);
+                    }
+                    ok = relocateInstance(pool, commands_[i], head.vertex_byte_offset + headBytes);
                 }
                 if (ok) {
-                    head.instances_relocated = true;
                     head.instance_count += commands_[i].instance_count;
                     head.entity_count += commands_[i].entity_count;
                     // One more instance in this run, and its own irradiance with
