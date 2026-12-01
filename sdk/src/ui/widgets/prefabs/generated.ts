@@ -720,6 +720,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -737,6 +739,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -2058,6 +2069,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -2075,6 +2088,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -2412,6 +2434,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -2429,6 +2453,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -2766,6 +2799,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -2783,6 +2818,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -3120,6 +3164,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -3137,6 +3183,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -3899,6 +3954,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -3916,6 +3973,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -4968,6 +5034,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -4985,6 +5053,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -5676,6 +5753,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -5693,6 +5772,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -6384,6 +6472,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -6401,6 +6491,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -6721,6 +6820,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -6738,6 +6839,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -7651,6 +7761,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -7668,6 +7780,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -8079,6 +8200,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -8096,6 +8219,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -10333,6 +10465,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -10350,6 +10484,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
@@ -11047,6 +11190,8 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "lineHeight": 1.2,
               "letterSpacing": 0,
               "bold": false,
+              "fontWeight": 0,
+              "tabularNumbers": false,
               "italic": false,
               "strokeColor": {
                 "r": 0,
@@ -11064,6 +11209,15 @@ export const BUILTIN_UI_PREFABS: Record<string, PrefabData> = {
               "shadowBlur": 0,
               "shadowOffsetX": 0,
               "shadowOffsetY": 0,
+              "shadow2Color": {
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0
+              },
+              "shadow2Blur": 0,
+              "shadow2OffsetX": 0,
+              "shadow2OffsetY": 0,
               "underline": false,
               "richText": false,
               "renderMode": 0,
