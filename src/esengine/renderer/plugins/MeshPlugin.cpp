@@ -1312,6 +1312,10 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     const bool checkPrograms = !depthPass && buffers.device().skipPendingPrograms();
     struct ProgramStatus { u32 id = 0; bool ready = false; };
     std::array<ProgramStatus, 8> programStatuses{};
+    // Material selection is constant for this collect. The store still owns the
+    // compiled variants and resolves them again on the next collect.
+    struct MaterialProgram { u32 material = 0; u32 shape = 0; u32 program = 0; };
+    std::array<MaterialProgram, 128> materialPrograms{};
     ++cluster_serial_;
     if (ctx.purpose == RenderPurpose::Scene) {
         // What an error measures in this view: NDC y per world unit is the length of the view-projection's second row under
@@ -1384,6 +1388,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     const f64 walkStart = timing ? es_profile_now_ms() : 0.0;
     f64 mark = timing && phases ? walkStart : 0.0;
     u32 walked = 0, coldDecompose = 0, lodGathers = 0, programAsks = 0, instanceRecords = 0;
+    u32 materialProgramLookups = 0;
     // Where the scene's opaque meshes went in the choice of a depth prepass: taken, left out for a cut-out or a bent vertex, or no program to be had.
     u32 prepassTaken = 0, prepassCutout = 0, prepassBent = 0, prepassNoProgram = 0;
     const auto tick = [&](int slot) {
@@ -1912,13 +1917,20 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 // one compiled for THIS source; a failed variant falls back.
                 u32 materialProgram = 0;
                 if (key.materialId != 0 && ctx.materials) {
-                    materialProgram = ctx.materials->meshProgram(key.materialId, ctx.resources,
-                                                                 resident->hasNormals, skinned,
-                                                                 key.envTextureId != 0,
-                                                                 resident->hasLightmapUV,
-                                                                 ctx.gbuffer && !shadowDepth,
-                                                                 resident->hasTangents, false,
-                                                                 key.blend == BlendMode::None);
+                    const bool envMapped = key.envTextureId != 0;
+                    const bool gbuffer = ctx.gbuffer && !shadowDepth;
+                    const bool opaque = key.blend == BlendMode::None;
+                    const u32 shape = u32{resident->hasNormals} | (u32{skinned} << 1)
+                        | (u32{envMapped} << 2) | (u32{resident->hasLightmapUV} << 3)
+                        | (u32{gbuffer} << 4) | (u32{resident->hasTangents} << 5) | (u32{opaque} << 6);
+                    auto& selected = materialPrograms[(key.materialId + shape * 17u) % materialPrograms.size()];
+                    if (selected.material != key.materialId || selected.shape != shape) {
+                        ++materialProgramLookups;
+                        selected = {key.materialId, shape, ctx.materials->meshProgram(key.materialId, ctx.resources,
+                            resident->hasNormals, skinned, envMapped, resident->hasLightmapUV, gbuffer,
+                            resident->hasTangents, false, opaque)};
+                    }
+                    materialProgram = selected.program;
                     if (materialProgram == 0) {
                         if (!warned_material_) {
                             warned_material_ = true;
@@ -2202,7 +2214,8 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     ES_PROFILE_COUNTER("render.mesh.placements", instanceRecords);
     ES_PROFILE_COUNTER("render.mesh.coldDecompose", coldDecompose);
     ES_PROFILE_COUNTER("render.mesh.lodGathers", lodGathers);
-    ES_PROFILE_COUNTER("render.mesh.programAsks", programAsks);
+        ES_PROFILE_COUNTER("render.mesh.programAsks", programAsks);
+        ES_PROFILE_COUNTER("render.mesh.materialProgramLookups", materialProgramLookups);
     if (ctx.purpose == RenderPurpose::Scene) {
         // Clustered meshes the scene drew, the clusters and triangles they were drawn with, the triangles they have at
         // level 0, and how many of them had their index buffer rewritten because the pick changed.

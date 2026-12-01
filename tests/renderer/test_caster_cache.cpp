@@ -37,7 +37,7 @@ constexpr u32 kH = 64;
 
 struct Vertex { f32 x, y, z, nx, ny, nz; };
 
-resource::MeshHandle makeBox(resource::ResourceManager& resources) {
+resource::MeshHandle makeBox(resource::ResourceManager& resources, bool normals = false) {
     const Vertex verts[8] = {
         {-1, -1, -1, 0, 1, 0}, {1, -1, -1, 0, 1, 0}, {1, 1, -1, 0, 1, 0}, {-1, 1, -1, 0, 1, 0},
         {-1, -1, 1, 0, 1, 0},  {1, -1, 1, 0, 1, 0},  {1, 1, 1, 0, 1, 0},  {-1, 1, 1, 0, 1, 0},
@@ -46,7 +46,7 @@ resource::MeshHandle makeBox(resource::ResourceManager& resources) {
                              3, 2, 6, 3, 6, 7, 0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2};
     const GfxVertexAttribute channels[2] = {
         {0, 3, GfxDataType::Float, false, 0, 0},
-        {2, 3, GfxDataType::Float, false, 12, 0},
+        {static_cast<u32>(normals ? MeshChannel::Normal : MeshChannel::TexCoord0), 3, GfxDataType::Float, false, 12, 0},
     };
     return resources.createMesh(ConstSpan<u8>(reinterpret_cast<const u8*>(verts), sizeof(verts)), ConstSpan<u32>(indices, 36),
                                 ConstSpan<GfxVertexAttribute>(channels, 2), sizeof(Vertex), glm::vec3(-1.0f), glm::vec3(1.0f),
@@ -112,9 +112,76 @@ void drawFrame(RenderFrame& frame, ecs::Registry& registry, const glm::mat4& vp)
     frame.endFrame();
 }
 
+void testMaterialProgramSelection() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    ecs::Registry registry;
+    resources.init(device);
+    RenderFrame frame(device, context, resources);
+    frame.addPlugin(std::make_unique<MeshPlugin>());
+    frame.init(kW, kH);
+
+    constexpr const char* source = R"(#pragma shader "Mesh variant"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma fragment
+out vec4 fragColor;
+void main() { fragColor = vec4(1.0); }
+#pragma end
+)";
+    auto& materials = context.materials();
+    const auto a = resources.createShader("vertex", "fragment", false);
+    const auto b = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(a, source, "");
+    materials.rememberSource(b, source, "");
+    MaterialRecord record;
+    record.shaderRef = a;
+    materials.define(1, record);
+    record.shaderRef = b;
+    materials.define(129, record);
+
+    const auto box = makeBox(resources, true);
+    const auto withoutNormals = makeBox(resources);
+    const auto add = [&](resource::MeshHandle geometry, u32 material, f32 x) {
+        const Entity e = spawnMesh(registry, geometry, {x, 0.0f, -20.0f}, glm::vec3(1.0f));
+        registry.patch<ecs::MeshRenderer>(e).material = material;
+    };
+    add(box, 1, -4.0f);
+    add(withoutNormals, 1, -2.0f);
+    add(box, 129, 2.0f);
+    add(box, 1, 4.0f);
+
+    const auto vp = cameraAt({0.0f, 8.0f, 0.0f});
+    auto& capture = frame.frameCapture();
+    const auto saw = [&](u32 material, u32 program) {
+        for (u32 i = 0; i < capture.getRecordCount(); ++i) {
+            const auto& draw = capture.getRecords()[i];
+            if (draw.material_id == material && draw.shader_id == program) return true;
+        }
+        return false;
+    };
+    const u32 normal = materials.meshProgram(1, resources, true);
+    const u32 plain = materials.meshProgram(1, resources);
+    const u32 other = materials.meshProgram(129, resources, true);
+    const u32 otherPlain = materials.meshProgram(129, resources);
+    capture.requestCapture();
+    drawFrame(frame, registry, vp);
+    CHECK(normal && plain && other && normal != plain && normal != other
+          && saw(1, normal) && saw(1, plain) && saw(129, other),
+          "geometry shape and material identity select the submitted program");
+
+    materials.define(1, record);
+    capture.requestCapture();
+    drawFrame(frame, registry, vp);
+    CHECK(saw(1, other) && saw(1, otherPlain) && !saw(1, normal) && !saw(1, plain),
+          "a material redefined between collects uses its new shader in the next frame");
+}
+
 }  // namespace
 
 int main() {
+    testMaterialProgramSelection();
     MockGfxDevice device;
     RenderContext context(device);
     resource::ResourceManager resources;

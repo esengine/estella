@@ -104,13 +104,15 @@ bool declaresUvTransform(const resource::ParsedShader& material) {
 u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resources,
                                bool withNormals, bool skinned, bool envMapped,
                                bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque) const {
+    const MaterialRecord* rec = find(materialId);
+    if (!rec || !rec->shaderRef.isValid()) return 0;
+    const u32 shaderId = rec->shaderRef.id();
     // Only for a shader that has something to write: one that never mentions the feature would
     // compile the same program twice and then be declared to write an output it does not have.
     bool albedo = false;
     bool direct = false;
     if (gbuffer || lighting_direct_ || opaque) {
-        const MaterialRecord* rec = find(materialId);
-        const auto src = rec && rec->shaderRef.isValid() ? sources_.find(rec->shaderRef.id()) : sources_.end();
+        const auto src = sources_.find(shaderId);
         gbuffer = gbuffer && src != sources_.end() && src->second.mentionsGbuffer;
         albedo = gbuffer && src->second.writesAlbedo;
         direct = lighting_direct_ && src != sources_.end() && src->second.takesLight;
@@ -131,14 +133,12 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
                     | (opaque ? (1ull << 43) : 0ull);
     // A program already made for this shader and vertex shape is the answer, and almost every draw of a frame asks for one: it is looked up before
     // the feature list is built, since building it (nine strings and the vector that holds them) was most of what a cached answer cost.
-    if (const MaterialRecord* rec = find(materialId); rec && rec->shaderRef.isValid()) {
-        if (const auto bucket = mesh_programs_.find(rec->shaderRef.id()); bucket != mesh_programs_.end()) {
-            if (const auto hit = bucket->second.find(shape); hit != bucket->second.end()) {
-                const Shader* shader = resources.getShader(hit->second);
-                const u32 cached = shader ? shader->getProgramId() : 0;
-                if (gbuffer && cached != 0) markGBufferProgram(cached, albedo);
-                return cached;
-            }
+    if (const auto bucket = mesh_programs_.find(shaderId); bucket != mesh_programs_.end()) {
+        if (const auto hit = bucket->second.find(shape); hit != bucket->second.end()) {
+            const Shader* shader = resources.getShader(hit->second);
+            const u32 cached = shader ? shader->getProgramId() : 0;
+            if (gbuffer && cached != 0) markGBufferProgram(cached, albedo);
+            return cached;
         }
     }
     std::vector<std::string> features{ "MESH" };
@@ -158,7 +158,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     if (tipPass) features.push_back("ES_TIP_PASS");
     if (direct) features.push_back("ES_LIGHT_DIRECT");
     if (opaque) features.push_back("ES_OPAQUE");
-    const u32 program = variantProgram(materialId, resources, shape, features, "resident geometry");
+    const u32 program = variantForShader(shaderId, resources, shape, std::move(features), "resident geometry", 0);
     if (gbuffer && program != 0) markGBufferProgram(program, albedo);
     return program;
 }
