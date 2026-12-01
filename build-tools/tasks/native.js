@@ -164,11 +164,34 @@ async function generateNativeFunctionBindings(rootDir, genDir, python) {
 // The host evals it, then a game script drives it via ESEngine.createNativeWorld.
 // This carries the whole SDK ECS (World + createNativeRegistry + ptrAccessors),
 // so no separate marshalling file is embedded — one source, the web SDK's bytes.
+/**
+ * The most recently changed hand-written .ts under @p dir. `.generated.ts` is left out: the native build rewrites those
+ * itself after the bundle is made, so counting them would call every fresh bundle stale.
+ */
+export function newestSdkSource(dir) {
+    let newest = { file: '', mtimeMs: 0 };
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+        const full = path.join(dir, entry.name);
+        const candidate = entry.isDirectory() ? newestSdkSource(full)
+            : entry.name.endsWith('.ts') && !entry.name.endsWith('.generated.ts') ? { file: full, mtimeMs: statSync(full).mtimeMs } : null;
+        if (candidate && candidate.mtimeMs > newest.mtimeMs) newest = candidate;
+    }
+    return newest;
+}
+
 async function generateSdkBundle(rootDir, genDir) {
     const bundlePath = path.join(rootDir, 'sdk', 'dist', 'index.native.bundled.js');
     if (!existsSync(bundlePath)) {
         throw new Error(`SDK native bundle not found at ${bundlePath}. Build the SDK first `
             + '(cd sdk && pnpm run build) — it produces the QuickJS-loadable index.native.bundled.js.');
+    }
+    // The host embeds this file as it is, so a bundle older than the SDK sources ships the previous engine: a game calling
+    // what it was written against then fails on the device ("drawPolygon is not a function") with nothing pointing here.
+    const edited = newestSdkSource(path.join(rootDir, 'sdk', 'src'));
+    if (edited.mtimeMs > statSync(bundlePath).mtimeMs) {
+        throw new Error(`SDK native bundle at ${bundlePath} is older than the SDK sources (${path.relative(rootDir, edited.file)} `
+            + 'changed after it was built), so the host would embed the previous SDK. Build the SDK first (cd sdk && pnpm run build).');
     }
     const js = readFileSync(bundlePath, 'utf8');
     // The raw literal opens with a newline, so what the host compiles — and hashes
