@@ -89,6 +89,15 @@ describe('parseManifest — packaging', () => {
     expect(bad.packaging?.platforms?.android).toBeUndefined();
   });
 
+  it('keeps the graphics API an Android build draws through, and reads only the three it knows', () => {
+    for (const graphics of ['auto', 'gles', 'vulkan'] as const) {
+      expect(parseManifest({ name: 'X', packaging: { platforms: { android: { graphics } } } }).packaging?.platforms?.android)
+        .toEqual({ graphics });
+    }
+    const bad = parseManifest({ name: 'X', packaging: { platforms: { android: { graphics: 'metal' } } } });
+    expect(bad.packaging?.platforms?.android).toBeUndefined();
+  });
+
   it('keeps whether an Android package carries the emulator ABI, and reads only a boolean', () => {
     const on = parseManifest({ name: 'X', packaging: { platforms: { android: { emulatorAbi: true } } } });
     expect(on.packaging?.platforms?.android).toEqual({ emulatorAbi: true });

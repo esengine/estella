@@ -569,6 +569,8 @@ export interface ExportGameOptions {
   androidEmulatorAbi?: boolean;
   /** Android: deflate the .apk's native libraries (extracted at install). Absent ⇒ true. */
   androidCompressNativeLibs?: boolean;
+  /** Android: the graphics API the host draws through (AndroidPackaging.graphics). Absent or 'auto' ⇒ the host chooses. */
+  androidGraphics?: 'auto' | 'gles' | 'vulkan';
   /** A project-supplied mini-game export profile (`.esengine/platforms/<id>.mjs`),
    *  for a platform the editor does not ship. Present ⇒ the mini-game pipeline
    *  runs with it, whatever `platform` says. Loaded by the main process, which is
@@ -1365,6 +1367,9 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     ...(platform === 'web' && opts.webChannel === 'crazygames' && opts.leaderboardEncryptionKey
       ? { leaderboardEncryptionKey: opts.leaderboardEncryptionKey } : {}),
     ...(scriptsFile ? { scripts: scriptsFile } : {}),
+    // Read by the native host before any script runs, so it rides the packaged config rather than a script option.
+    ...(platform === 'android' && (opts.androidGraphics === 'gles' || opts.androidGraphics === 'vulkan')
+      ? { nativeGraphics: opts.androidGraphics === 'gles' ? 'gles' as const : 'webgpu' as const } : {}),
     ...packagedRuntimeFields(withAudioLoadTypes(runtime, cook.audioLoadTypes, cook.audioEncoded), platform),
     ...(hotUpdate ? { hotUpdate } : {}),
     ...(sideModuleDeclarations(projectModules, platform).length > 0

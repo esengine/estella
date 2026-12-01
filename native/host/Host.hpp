@@ -5,7 +5,7 @@
  * @brief   The host's public contract: the platform seam every OS answers, and
  *          the handful of entry points its event loop drives.
  * @details Three layers run a native Estella game, and only the first is C++:
- *          1. This host — boots Dawn, installs the es_* bindings as globals,
+ *          1. This host — boots the GPU (Dawn, or GLES through EGL: render/RenderBackend.hpp), installs the es_* bindings as globals,
  *             feeds host touch to JS, reads packaged assets, and renders.
  *          2. The SDK bundle (dist/index.native.bundled.js, embedded): the real
  *             esengine TS SDK — createNativeApp / World / Input — as `ESEngine`.
@@ -36,6 +36,7 @@
 
 #include "esengine/core/Types.hpp"
 #include "esengine/renderer/webgpu/WebGPUDevice.hpp"
+#include "render/RenderBackend.hpp"
 #include "FrameClock.hpp"
 #include "FramePacer.hpp"
 
@@ -218,6 +219,17 @@ struct Platform {
 
     /** The backend Dawn must pick: Vulkan on Android, Metal on iOS. */
     virtual WGPUBackendType backend() const = 0;
+
+    /**
+     * The graphics API this device draws through unless the project or a developer says otherwise (see
+     * chooseGraphicsApi). WebGPU (Dawn) everywhere but where a platform knows its Dawn path is the slower one: an
+     * Android below 12, whose Vulkan drivers do the frame's command work on the calling thread.
+     */
+    virtual GraphicsApi defaultGraphicsApi() const { return GraphicsApi::WebGPU; }
+
+    /** A developer's override of the graphics API ("gles", "webgpu"; empty for none) — a system property on Android —
+     *  which wins over the project's setting, for trying one build both ways. */
+    virtual std::string graphicsOverride() { return {}; }
 
     /** The live window (`ANativeWindow*` / `CAMetalLayer*`) and its pixel size. */
     virtual esengine::WebGPUDevice::NativeSurface surface() = 0;

@@ -57,9 +57,11 @@ set(ESENGINE_SOURCES
     ${ESENGINE_ROOT}/src/esengine/ui/UISystemWorlds.cpp
 )
 
-# WebGL2 (GLES3) backend — the web/WeChat platform only. A native build renders
-# through the WebGPU backend on embedded Dawn, so it drops GLDevice entirely.
-if(ES_BUILD_WEB OR ES_BUILD_WXGAME)
+# WebGL2 (GLES3) backend — the web/WeChat platform, and a native host that offers
+# GLES beside Dawn (ES_NATIVE_GLES: Android, for devices whose Vulkan driver costs
+# more frame time than it saves). Elsewhere a native build renders through the
+# WebGPU backend on embedded Dawn and drops GLDevice entirely.
+if(ES_BUILD_WEB OR ES_BUILD_WXGAME OR ES_NATIVE_GLES)
     list(APPEND ESENGINE_SOURCES ${ESENGINE_ROOT}/src/esengine/renderer/rhi/GLDevice.cpp)
 endif()
 

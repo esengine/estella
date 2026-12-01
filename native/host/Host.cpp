@@ -44,12 +44,6 @@ using namespace esengine;
 namespace eshost {
 namespace {
 
-/** Dawn returns strings as pointer+length, with WGPU_STRLEN meaning "null-terminated". */
-std::string svText(const WGPUStringView& v) {
-    return v.data ? std::string(v.data, v.length == WGPU_STRLEN ? strlen(v.data) : v.length)
-                  : std::string();
-}
-
 /** Has the SDK's render pipeline taken over the frame? It declares itself through
  *  `es_jsOwnsFrame` (see HOST_FLAGS in the SDK's nativeBindings) once installed. */
 bool jsOwnsFrame(HostState& h) {
@@ -92,131 +86,29 @@ void paintBootFrame(HostState& h) {
     h.gfx->present();
 }
 
-// Dawn may report loss or validation from inside a driver call on another
-// thread. Never wait for the render owner from that callback.
-struct DeviceMessage {
-    bool lost;
-    u32 code;
-    std::string text;
-};
-std::mutex deviceMessageMutex;
-std::vector<DeviceMessage> deviceMessages;
-
-void postDeviceMessage(bool lost, u32 code, std::string text) {
-    std::lock_guard lock(deviceMessageMutex);
-    deviceMessages.push_back({lost, code, std::move(text)});
-}
-
-void drainDeviceMessages(WebGPUDevice& device) {
-    std::vector<DeviceMessage> batch;
-    {
-        std::lock_guard lock(deviceMessageMutex);
-        batch.swap(deviceMessages);
-    }
-    for (const auto& message : batch) {
-        if (message.lost) device.notifyDeviceLost(WebGPUDevice::reasonFromWgpu(message.code),
-                                                  message.text, "Dawn device-lost callback");
-        else device.reportUncapturedError(message.code, message.text.c_str());
-    }
-}
-
-/** Ask Dawn for an adapter and a device on the platform's backend, enabling the
- *  block-compression families this adapter supports (a device rejects a format it
- *  did not opt into, even when the adapter advertises it). */
-bool createDevice(HostState& h) {
-    WGPUInstanceFeatureName feats[] = {WGPUInstanceFeatureName_TimedWaitAny,
-#ifdef ES_ENABLE_METAL_ASYNC_COMPUTE
-        WGPUInstanceFeatureName_MultipleDevicesPerAdapter,
-#endif
-    };
-    WGPUInstanceDescriptor idesc = {};
-    idesc.requiredFeatureCount = 1;
-#ifdef ES_ENABLE_METAL_ASYNC_COMPUTE
-    if (wgpuHasInstanceFeature(feats[1])) ++idesc.requiredFeatureCount;
-#endif
-    idesc.requiredFeatures = feats;
-    h.instance = wgpuCreateInstance(&idesc);
-
-    WGPURequestAdapterOptions opts = {};
-    opts.backendType = h.platform->backend();
-    auto onAdapter = [](WGPURequestAdapterStatus s, WGPUAdapter ad, WGPUStringView, void* u, void*) {
-        if (s == WGPURequestAdapterStatus_Success) *static_cast<WGPUAdapter*>(u) = ad; };
-    WGPURequestAdapterCallbackInfo aci = {};
-    aci.mode = WGPUCallbackMode_WaitAnyOnly; aci.callback = onAdapter; aci.userdata1 = &h.adapter;
-    WGPUFutureWaitInfo af = {wgpuInstanceRequestAdapter(h.instance, &opts, aci), 0};
-    wgpuInstanceWaitAny(h.instance, 1, &af, UINT64_MAX);
-    if (!h.adapter) { ESHOST_LOGE("no adapter"); return false; }
-
-    // Timestamps feed the engine's GPU frame timer (renderer_getGpuTimeMs, the
-    // profiler's GPU track); without them a device reports -1 for every frame.
-    WGPUFeatureName compFeats[6];
-    size_t compCount = 0;
-    for (WGPUFeatureName f : {WGPUFeatureName_TextureCompressionETC2,
-                              WGPUFeatureName_TextureCompressionASTC,
-                              WGPUFeatureName_TextureCompressionBC,
-                              WGPUFeatureName_TimestampQuery}) {
-        if (wgpuAdapterHasFeature(h.adapter, f)) compFeats[compCount++] = f;
-    }
-#ifdef ES_ENABLE_METAL_ASYNC_COMPUTE
-    if (idesc.requiredFeatureCount == 2 &&
-        wgpuAdapterHasFeature(h.adapter, WGPUFeatureName_SharedTextureMemoryIOSurface) &&
-        wgpuAdapterHasFeature(h.adapter, WGPUFeatureName_SharedFenceMTLSharedEvent)) {
-        compFeats[compCount++] = WGPUFeatureName_SharedTextureMemoryIOSurface;
-        compFeats[compCount++] = WGPUFeatureName_SharedFenceMTLSharedEvent;
-    }
-#endif
-    auto onDevice = [](WGPURequestDeviceStatus s, WGPUDevice d, WGPUStringView, void* u, void*) {
-        if (s == WGPURequestDeviceStatus_Success) *static_cast<WGPUDevice*>(u) = d; };
-    WGPUDeviceDescriptor dd = {};
-    dd.requiredFeatureCount = compCount;
-    dd.requiredFeatures = compCount ? compFeats : nullptr;
-    // Without this, a validation failure is silent: WebGPU does not throw, the
-    // offending call is dropped, and all that reaches anyone is a black frame.
-    dd.uncapturedErrorCallbackInfo.callback =
-        [](WGPUDevice const*, WGPUErrorType type, WGPUStringView message, void*, void*) {
-            const std::string text = svText(message);
-            ESHOST_LOGE("WebGPU: %s", text.c_str());
-            // An out-of-memory or internal error is the device telling us it is
-            // finished; the backend decides which kinds end it.
-            postDeviceMessage(false, static_cast<u32>(type), text);
-        };
-    // Device loss can only be subscribed to HERE — WebGPU takes the callback in
-    // the descriptor that creates the device, and there is no way to attach one
-    // afterwards. A device created without it loses itself in silence.
-    dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
-    dd.deviceLostCallbackInfo.callback =
-        [](WGPUDevice const*, WGPUDeviceLostReason reason, WGPUStringView message, void*, void*) {
-            const std::string text = svText(message);
-            ESHOST_LOGE("WebGPU device lost (%d): %s", (int)reason, text.c_str());
-            postDeviceMessage(true, static_cast<u32>(reason), text);
-        };
-    WGPURequestDeviceCallbackInfo dci = {};
-    dci.mode = WGPUCallbackMode_WaitAnyOnly; dci.callback = onDevice; dci.userdata1 = &h.device;
-    WGPUFutureWaitInfo df = {wgpuAdapterRequestDevice(h.adapter, &dd, dci), 0};
-    wgpuInstanceWaitAny(h.instance, 1, &df, UINT64_MAX);
-    if (!h.device) { ESHOST_LOGE("no device"); return false; }
-    return true;
-}
-
 /**
- * Record which GPU this is.
- *
- * The first question about a failure that happens on someone else's phone and
- * not on yours, and the one a log without it cannot answer. Dawn knows it as
- * soon as the adapter exists.
+ * Bring the chosen graphics API up, and the other one when this device cannot: an Android without GLES 3, a driver that
+ * refuses Dawn's Vulkan. A game that starts on the API it did not ask for is better than one that does not start, and
+ * the boot record says which it got.
  */
-void logAdapter(HostState& h) {
-    if (!h.adapter) return;
-    WGPUAdapterInfo info = {};
-    if (wgpuAdapterGetInfo(h.adapter, &info) != WGPUStatus_Success) return;
-    bootNote("gpu: %s %s (%s) — %s", svText(info.vendor).c_str(), svText(info.device).c_str(),
-             svText(info.architecture).c_str(), svText(info.description).c_str());
-    // The class, for the bench: a ceiling on what a frame spends drawing is one
-    // number on a GPU and another on a rasterizer that draws on the CPU it times.
-    benchNoteAdapter(info.adapterType == WGPUAdapterType_DiscreteGPU ? "discrete"
-                     : info.adapterType == WGPUAdapterType_IntegratedGPU ? "integrated"
-                     : info.adapterType == WGPUAdapterType_CPU ? "cpu" : "unknown");
-    wgpuAdapterInfoFreeMembers(info);
+bool createBackend(HostState& h, GraphicsApi wanted, std::string_view settings) {
+    const GraphicsApi other = wanted == GraphicsApi::GLES ? GraphicsApi::WebGPU : GraphicsApi::GLES;
+    for (const GraphicsApi api : {wanted, other}) {
+        if (!graphicsApiBuilt(api)) continue;
+#if defined(ES_NATIVE_GLES)
+        auto backend = api == GraphicsApi::GLES ? makeGlesBackend() : makeDawnBackend();
+#else
+        auto backend = makeDawnBackend();
+#endif
+        if (backend->create(*h.platform, settings)) {
+            bootNote("graphics: %s%s", backend->describe().c_str(), api == wanted ? "" : " (the API asked for could not start)");
+            ESHOST_LOGI("graphics: %s", backend->describe().c_str());
+            h.backend = std::move(backend);
+            return true;
+        }
+        ESHOST_LOGE("graphics: %s could not start on this device", graphicsApiName(api));
+    }
+    return false;
 }
 
 }  // namespace
@@ -227,18 +119,13 @@ bool bindSurface() {
     h.platform->surfaceSize(w, hh);
     h.w = (f32)w;
     h.h = (f32)hh;
-    // Before configureSurface, always: the copy usage is part of the swapchain's
-    // configuration, so asking afterwards would silently do nothing.
     const auto surface = h.platform->surface();
-    const bool readback = shotWanted(), uncapped = benchWanted();
+    // A capture and a bench are configured with the window, not after it (some APIs fix both in the swapchain).
     // A benched frame must not be quantised to the panel's refresh — see Bench.hpp.
+    const SurfaceOptions options{shotWanted(), benchWanted()};
     framePacer().setUnbounded(benchWanted());   // nor held to the pacer's floor
-    if (!h.ctx->renderThread().invoke([&] {
-        h.gfx->setSurfaceReadback(readback);
-        h.gfx->setPresentUncapped(uncapped);
-        return h.gfx->configureSurface(surface, w, hh);
-    })) {
-        ESHOST_LOGE("configureSurface failed");
+    if (!h.ctx->renderThread().invoke([&] { return h.backend->bindSurface(surface, w, hh, options); })) {
+        ESHOST_LOGE("binding the window to the %s device failed", graphicsApiName(h.backend->api()));
         return false;
     }
     h.surfaceReady = true;
@@ -247,7 +134,11 @@ bool bindSurface() {
 
 void surfaceLost() {
     if (!hostAlive()) return;
-    if (auto* ctx = host().ctx) ctx->renderThread().flush();
+    if (auto* ctx = host().ctx) {
+        ctx->renderThread().flush();
+        // Before the OS destroys the window: an EGL surface on a destroyed window is a crash waiting for the next swap.
+        if (auto* backend = host().backend.get()) ctx->renderThread().invoke([backend] { backend->releaseSurface(); });
+    }
     host().surfaceReady = false;
     // The next frame is the first of a new run of them. Without this the game is
     // handed however long the app spent backgrounded — clamped, but still a
@@ -295,11 +186,12 @@ bool boot(Platform& platform) {
     if (!bootLogPath().empty()) ESHOST_LOGI("boot record: %s", bootLogPath().c_str());
 
     const double t0 = nowMs();
-    bootPhase("gpu device");
-    if (!createDevice(h)) return false;
-    logAdapter(h);
+    const auto config = platform.readAsset("game.config.json");
+    const std::string_view settings(reinterpret_cast<const char*>(config.data()), config.size());
 
-    auto device = makeUnique<WebGPUDevice>(h.device, h.instance, h.adapter);
+    bootPhase("gpu device");
+    if (!createBackend(h, chooseGraphicsApi(platform, settings), settings)) return false;
+    auto device = h.backend->takeDevice();
     h.gfx = device.get();
 
     static EstellaContext context;
@@ -309,9 +201,14 @@ bool boot(Platform& platform) {
     // the web entry does at initRenderer. Without this they would act on the
     // fallback context and render into a different engine than the host presents.
     g_activeContext = &context;
-    const auto config = platform.readAsset("game.config.json");
-    const std::string_view settings(reinterpret_cast<const char*>(config.data()), config.size());
-    if (packagedConfigThreadedRendering(settings) && !startRenderThread(context)) return false;
+    if (packagedConfigThreadedRendering(settings)) {
+        // A GL context is current on the thread that made it, and draws there.
+        if (!h.backend->supportsRenderThread()) {
+            ESHOST_LOGI("threadedRendering: %s draws on the frame thread", graphicsApiName(h.backend->api()));
+        } else if (!startRenderThread(context)) {
+            return false;
+        }
+    }
     bootPhase("surface");
     if (!bindSurface()) return false;
     context.state().viewport_width = (i32)h.w;
@@ -325,7 +222,7 @@ bool boot(Platform& platform) {
 
     static ecs::Registry registry;
     h.registry = &registry;
-    ESHOST_LOGI("boot ms — Dawn instance/adapter/device + EstellaContext: %.0f", nowMs() - t0);
+    ESHOST_LOGI("boot ms — %s device + EstellaContext: %.0f", h.backend->describe().c_str(), nowMs() - t0);
     ESHOST_LOGI("audio: %s", h.audio.init() ? "native engine up (miniaudio)" : "no device — silent");
 
     // Paint the surface before the slow part. Until the game's first frame the
@@ -341,7 +238,7 @@ bool boot(Platform& platform) {
     if (!runPackagedGame(h)) return false;
     h.ready = true;
     bootReady(nowMs() - t0);
-    ESHOST_LOGI("real SDK up (%dx%d) — esengine World over native Dawn", (int)h.w, (int)h.h);
+    ESHOST_LOGI("real SDK up (%dx%d) — esengine World over %s", (int)h.w, (int)h.h, h.backend->describe().c_str());
     return true;
 }
 
@@ -418,7 +315,7 @@ void frame(long long vsyncNanos) {
     // Booked before the game renders, because the copy is served from inside the
     // renderer's own endFrame (see Shot.hpp).
     auto& renderer = h.ctx->renderThread();
-    renderer.enqueue([device = h.gfx] { drainDeviceMessages(*device); });
+    renderer.enqueue([backend = h.backend.get()] { backend->beginFrame(); });
     if (shotWanted()) renderer.invoke([&] { shotBeforeFrame(*h.gfx, h.frame, (u32)h.w, (u32)h.h); });
 
     benchUpdateBegin();

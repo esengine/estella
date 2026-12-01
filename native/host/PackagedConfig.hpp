@@ -30,6 +30,31 @@ inline bool packagedConfigHasValue(std::string_view json, std::string_view key, 
     return false;
 }
 
+/** A whole-number scalar of the flat config, or @p fallback when absent or not a number. */
+inline int packagedConfigInt(std::string_view json, std::string_view key, int fallback) {
+    for (size_t at = json.find(key); at != std::string_view::npos; at = json.find(key, at + key.size())) {
+        size_t next = at + key.size();
+        while (next < json.size() && std::isspace(static_cast<unsigned char>(json[next]))) ++next;
+        if (next >= json.size() || json[next] != ':') continue;
+        ++next;
+        while (next < json.size() && std::isspace(static_cast<unsigned char>(json[next]))) ++next;
+        if (next >= json.size() || !std::isdigit(static_cast<unsigned char>(json[next]))) return fallback;
+        int value = 0;
+        while (next < json.size() && std::isdigit(static_cast<unsigned char>(json[next])) && value < 100000) {
+            value = value * 10 + (json[next++] - '0');
+        }
+        return value;
+    }
+    return fallback;
+}
+
+/** The graphics API the project asks a native host for (`nativeGraphics`): "gles", "webgpu", or empty for the host's own choice. */
+inline std::string_view packagedConfigNativeGraphics(std::string_view json) {
+    if (packagedConfigHasValue(json, "\"nativeGraphics\"", "\"gles\"")) return "gles";
+    if (packagedConfigHasValue(json, "\"nativeGraphics\"", "\"webgpu\"")) return "webgpu";
+    return {};
+}
+
 inline bool packagedConfigIsLinear(std::string_view json) {
     return packagedConfigHasValue(json, "\"colorSpace\"", "\"linear\"");
 }

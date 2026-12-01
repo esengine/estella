@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "Runtime.hpp"   // ESHOST_LOGI / ESHOST_LOGE
-#include "esengine/renderer/webgpu/WebGPUDevice.hpp"
+#include "esengine/renderer/rhi/GfxDevice.hpp"
 
 namespace eshost {
 
@@ -103,7 +103,7 @@ double shotDelta(double wall) {
     return state().asked ? kShotDt : wall;
 }
 
-void shotBeforeFrame(esengine::WebGPUDevice& gfx, u64 frame, u32 w, u32 h) {
+void shotBeforeFrame(esengine::GfxDevice& gfx, u64 frame, u32 w, u32 h) {
     ShotState& s = state();
     if (!s.asked || s.started || s.done || frame < s.atFrame || w == 0 || h == 0) return;
     s.started = true;
@@ -113,12 +113,12 @@ void shotBeforeFrame(esengine::WebGPUDevice& gfx, u64 frame, u32 w, u32 h) {
     // the only point at which this frame is both finished and still ours.
     s.handle = gfx.captureNextFrame(w, h);
     if (s.handle == esengine::ReadbackHandle::Invalid) {
-        ESHOST_LOGE("shot: the swapchain cannot be captured — see the WebGPU error above");
+        ESHOST_LOGE("shot: this device cannot capture the frame — see the error above");
         s.done = true;
     }
 }
 
-bool shotAfterPresent(esengine::WebGPUDevice& gfx) {
+bool shotAfterPresent(esengine::GfxDevice& gfx) {
     ShotState& s = state();
     if (!s.started || s.done) return false;
 
@@ -136,7 +136,7 @@ bool shotAfterPresent(esengine::WebGPUDevice& gfx) {
         return s.quitAfter;
     }
 
-    logVerdict(rgba, s.width, s.height, gfx.surfaceBytesAreBGRA());
+    logVerdict(rgba, s.width, s.height, gfx.frameCaptureIsBGRA());
 
     // Raw bytes, not an image format: the verdict above is what decides anything,
     // and an encoder compiled into every shipped binary to serve a debugging aid
@@ -146,7 +146,7 @@ bool shotAfterPresent(esengine::WebGPUDevice& gfx) {
             std::fwrite(rgba.data(), 1, rgba.size(), f);
             std::fclose(f);
             ESHOST_LOGI("shot: %ux%u %s bottom-up RGBA -> %s",
-                        s.width, s.height, gfx.surfaceBytesAreBGRA() ? "BGRA" : "RGBA",
+                        s.width, s.height, gfx.frameCaptureIsBGRA() ? "BGRA" : "RGBA",
                         s.outPath.c_str());
         } else {
             ESHOST_LOGE("shot: cannot write %s", s.outPath.c_str());

@@ -17,11 +17,15 @@
 // OpenGL Headers
 // =============================================================================
 
-// Web/wasm targets OpenGL ES 3.0 (WebGL 2.0). The GL backend (GLDevice.cpp) is
-// emscripten-only; a native build has no GLES headers, so this stays a no-op there
-// and only the constant fallbacks below are provided.
-#ifdef __EMSCRIPTEN__
+// Web/wasm targets OpenGL ES 3.0 (WebGL 2.0); a native host that draws through GLES
+// (ES_NATIVE_GLES: Android, on a device whose Vulkan driver costs more than it gives)
+// compiles the same GLDevice against the platform's GLES 3 headers. Elsewhere a
+// native build has no GL at all and only the constant fallbacks below are provided.
+#if defined(__EMSCRIPTEN__)
 #include <GLES3/gl3.h>
+#elif defined(ES_NATIVE_GLES)
+#include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
 #endif
 
 // GL blend equation constants not guaranteed across all GLES3/WebGL2 headers

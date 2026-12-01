@@ -15,6 +15,7 @@
 #include "./OpenGLHeaders.hpp"
 #include "./GlslLoopFloor.hpp"
 #include "../../core/Log.hpp"
+#include "../../core/ThreadCpuTime.hpp"
 #include "../store/InstanceConstants.hpp"
 
 #ifdef __EMSCRIPTEN__
@@ -214,6 +215,46 @@ struct TightRowScope {
         if (tightened) glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     }
     ~TightRowScope() { if (tightened) glPixelStorei(GL_UNPACK_ALIGNMENT, 4); }
+};
+
+/**
+ * The rows an upload sends, bottom row first when it asks to be flipped. WebGL flips on the way in
+ * (UNPACK_FLIP_Y_WEBGL, a browser's own pixel-store state); native GL has no such switch and would upload a picture
+ * upside down, so there the rows are reversed into @p scratch first, as the WebGPU backend does. Rows are tight, the
+ * layout TightRowScope declares.
+ */
+class FlippedRows {
+public:
+    FlippedRows(bool flip, const void* pixels, GfxPixelFormat fmt, u32 width, u32 height, std::vector<u8>& scratch)
+        : pixels_(pixels) {
+        if (!flip || !pixels || height == 0) return;
+#ifdef __EMSCRIPTEN__
+        (void)fmt; (void)width; (void)scratch;
+        glPixelStorei(GL_UNPACK_FLIP_Y_WEBGL, GL_TRUE);
+        set_ = true;
+#else
+        if (height < 2) return;
+        const usize row = static_cast<usize>(width) * gfxBytesPerPixel(fmt);
+        scratch.resize(row * height);
+        const u8* from = static_cast<const u8*>(pixels);
+        for (u32 y = 0; y < height; ++y) std::memcpy(scratch.data() + row * (height - 1 - y), from + row * y, row);
+        pixels_ = scratch.data();
+#endif
+    }
+    ~FlippedRows() {
+#ifdef __EMSCRIPTEN__
+        if (set_) glPixelStorei(GL_UNPACK_FLIP_Y_WEBGL, GL_FALSE);
+#endif
+    }
+    FlippedRows(const FlippedRows&) = delete;
+    FlippedRows& operator=(const FlippedRows&) = delete;
+    const void* pixels() const { return pixels_; }
+
+private:
+    const void* pixels_;
+#ifdef __EMSCRIPTEN__
+    bool set_ = false;
+#endif
 };
 
 GLenum toGLCompressedFormat(GfxCompressedFormat fmt) {
@@ -1523,11 +1564,12 @@ bool GLDevice::backendCreateTexture(u32 id, const TextureDesc& desc, const void*
     }
     bindTextureForEdit(name);
     const TightRowScope rows(desc.format, desc.width);
-    if (pixels && desc.flipY) glPixelStorei(GL_UNPACK_FLIP_Y_WEBGL, GL_TRUE);
-    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(gl.internalFormat),
-                 static_cast<GLsizei>(desc.width), static_cast<GLsizei>(desc.height),
-                 0, gl.format, gl.type, pixels);
-    if (pixels && desc.flipY) glPixelStorei(GL_UNPACK_FLIP_Y_WEBGL, GL_FALSE);
+    {
+        const FlippedRows upload(desc.flipY, pixels, desc.format, desc.width, desc.height, upload_scratch_);
+        glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(gl.internalFormat),
+                     static_cast<GLsizei>(desc.width), static_cast<GLsizei>(desc.height),
+                     0, gl.format, gl.type, upload.pixels());
+    }
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, toGLMinFilter(desc));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, toGLFilter(desc.magFilter));
@@ -1610,11 +1652,10 @@ void GLDevice::backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
     auto gl = toGLPixelFormat(fmt);
     bindTextureForEdit(nameOf(texture_names_, id));
     const TightRowScope rows(fmt, width);
-    if (flipY) glPixelStorei(GL_UNPACK_FLIP_Y_WEBGL, GL_TRUE);
+    const FlippedRows upload(flipY, pixels, fmt, width, height, upload_scratch_);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y,
                     static_cast<GLsizei>(width), static_cast<GLsizei>(height),
-                    gl.format, gl.type, pixels);
-    if (flipY) glPixelStorei(GL_UNPACK_FLIP_Y_WEBGL, GL_FALSE);
+                    gl.format, gl.type, upload.pixels());
 }
 
 void GLDevice::backendSetTextureParams(u32 id, const TextureDesc& desc) {
@@ -1980,6 +2021,17 @@ ReadbackHandle GLDevice::captureNextFrame(u32 w, u32 h) {
     if (w == 0 || h == 0) return ReadbackHandle::Invalid;
     Readback readback;
     readback.size = static_cast<usize>(w) * h * 4;
+    if (presenter_) {
+        // The host swaps this device's frames (present()), and what a window surface holds after a swap is undefined: the
+        // frame is read at its next present, after it is drawn and before it is shown. Pending until then.
+        if (pending_capture_ != 0) return ReadbackHandle::Invalid;
+        const u32 id = next_readback_id_++;
+        readbacks_[id] = std::move(readback);
+        pending_capture_ = id;
+        pending_capture_w_ = w;
+        pending_capture_h_ = h;
+        return static_cast<ReadbackHandle>(id);
+    }
     readback.pixels.resize(readback.size);
     glBindFramebuffer(GL_FRAMEBUFFER, screen_name_);
     auto gl = toGLPixelFormat(GfxPixelFormat::RGBA8);
@@ -1989,6 +2041,30 @@ ReadbackHandle GLDevice::captureNextFrame(u32 w, u32 h) {
     return static_cast<ReadbackHandle>(id);
 }
 
+void GLDevice::setPresenter(std::function<bool()> swap) { presenter_ = std::move(swap); }
+
+void GLDevice::present() {
+    if (!presenter_ || !isDeviceUsable()) return;
+    if (pending_capture_ != 0) {
+        const auto it = readbacks_.find(pending_capture_);
+        if (it != readbacks_.end()) {
+            glBindFramebuffer(GL_FRAMEBUFFER, screen_name_);
+            readIntoBuffer(it->second, pending_capture_w_, pending_capture_h_);
+            if (current_framebuffer_ != 0) glBindFramebuffer(GL_FRAMEBUFFER, fbName(current_framebuffer_));
+        }
+        pending_capture_ = 0;
+    }
+    // The swap is where a GLES driver does most of the frame's work on this thread (it flushes and builds the GPU's
+    // commands there), so its CPU time is the part of the frame the loop's own clock does not see: see presentWorkMs.
+    const f64 before = threadCpuMs();
+    const bool shown = presenter_();
+    const f64 after = threadCpuMs();
+    present_work_ms_ = before >= 0.0 && after >= before ? static_cast<f32>(after - before) : 0.0f;
+    if (!shown) {
+        markDeviceLost(GfxDeviceLostReason::ContextLost, "the window surface refused the frame (eglSwapBuffers)", "present");
+    }
+}
+
 ReadbackHandle GLDevice::requestReadback(FramebufferHandle target, u32 w, u32 h) {
     if (!isDeviceUsable()) return ReadbackHandle::Invalid;
     if (w == 0 || h == 0) return ReadbackHandle::Invalid;
@@ -1996,9 +2072,17 @@ ReadbackHandle GLDevice::requestReadback(FramebufferHandle target, u32 w, u32 h)
     readback.size = static_cast<usize>(w) * h * 4;
     // Called outside a pass (framebuffer 0 bound); bind the source, read, restore.
     glBindFramebuffer(GL_FRAMEBUFFER, fbName(static_cast<u32>(target)));
-    auto gl = toGLPixelFormat(GfxPixelFormat::RGBA8);
-#ifdef __EMSCRIPTEN__
-    // Into a buffer, in the GPU's own time: nothing here waits for the frame to be drawn.
+    readIntoBuffer(readback, w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, screen_name_);
+    const u32 id = next_readback_id_++;
+    readbacks_[id] = std::move(readback);
+    return static_cast<ReadbackHandle>(id);
+}
+
+void GLDevice::readIntoBuffer(Readback& readback, u32 w, u32 h) {
+    // Into a buffer, in the GPU's own time: nothing here waits for the frame to be drawn. GLES 3 has pixel-pack buffers
+    // and fences wherever WebGL2 does, so a phone reads the same way a browser does, not by stalling on glReadPixels.
+    const auto gl = toGLPixelFormat(GfxPixelFormat::RGBA8);
     GLuint buffer = 0;
     glGenBuffers(1, &buffer);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
@@ -2009,15 +2093,6 @@ ReadbackHandle GLDevice::requestReadback(FramebufferHandle target, u32 w, u32 h)
     readback.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     // The fence only passes once the GPU has been handed what is before it.
     glFlush();
-#else
-    readback.pixels.resize(readback.size);
-    glReadPixels(0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h), gl.format, gl.type,
-                 readback.pixels.data());
-#endif
-    glBindFramebuffer(GL_FRAMEBUFFER, screen_name_);
-    const u32 id = next_readback_id_++;
-    readbacks_[id] = std::move(readback);
-    return static_cast<ReadbackHandle>(id);
 }
 
 bool GLDevice::copyFramebufferColor(FramebufferHandle source, TextureHandle dst) {
@@ -2036,6 +2111,8 @@ GfxReadbackStatus GLDevice::pollReadback(ReadbackHandle handle) {
     auto it = readbacks_.find(static_cast<u32>(handle));
     if (it == readbacks_.end()) return GfxReadbackStatus::Failed;
     Readback& readback = it->second;
+    // Booked for the next present and not read yet (captureNextFrame).
+    if (static_cast<u32>(handle) == pending_capture_) return GfxReadbackStatus::Pending;
     if (!readback.fence) return readback.buffer || !readback.pixels.empty() ? GfxReadbackStatus::Ready : GfxReadbackStatus::Failed;
     if (!isDeviceUsable()) return GfxReadbackStatus::Failed;
     // A timeout of 0 asks without waiting (WebGL allows no other); the answer moves on between tasks, so a caller polls across them.
@@ -2054,11 +2131,23 @@ bool GLDevice::takeReadback(ReadbackHandle handle, void* dest, usize destSize) {
     if (it->second.fence && pollReadback(handle) != GfxReadbackStatus::Ready) return false;
     Readback& readback = it->second;
     if (readback.buffer) {
-#ifdef __EMSCRIPTEN__
         glBindBuffer(GL_PIXEL_PACK_BUFFER, readback.buffer);
+#ifdef __EMSCRIPTEN__
         glGetBufferSubData(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(readback.size), dest);
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+#else
+        // GLES has no glGetBufferSubData; mapping the passed buffer is its way to the bytes, and costs no wait.
+        const void* mapped = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(readback.size), GL_MAP_READ_BIT);
+        if (mapped) {
+            std::memcpy(dest, mapped, readback.size);
+            glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+        } else {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            releaseReadback(readback, isDeviceUsable());
+            readbacks_.erase(it);
+            return false;
+        }
 #endif
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     } else {
         std::memcpy(dest, readback.pixels.data(), readback.size);
     }
@@ -2068,6 +2157,7 @@ bool GLDevice::takeReadback(ReadbackHandle handle, void* dest, usize destSize) {
 }
 
 void GLDevice::discardReadback(ReadbackHandle handle) {
+    if (static_cast<u32>(handle) == pending_capture_) pending_capture_ = 0;
     auto it = readbacks_.find(static_cast<u32>(handle));
     if (it == readbacks_.end()) return;
     releaseReadback(it->second, isDeviceUsable());

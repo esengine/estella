@@ -48,6 +48,11 @@ export interface PackagedGameConfig extends PackagedProjectSettings {
     webChannel?: 'poki' | 'crazygames' | 'youtube';
     /** Public client encryption key for invited CrazyGames leaderboards; never a server API key. */
     leaderboardEncryptionKey?: string;
+    /**
+     * The graphics API a native host draws through, read by the host before any script runs: 'gles' (OpenGL ES 3 through
+     * EGL) or 'webgpu' (Dawn on Vulkan). Absent, the host chooses: GLES on an Android below 12, Dawn elsewhere.
+     */
+    nativeGraphics?: 'gles' | 'webgpu';
     /** Project-relative path of the scene the game boots into. */
     entryScene: string;
     /** Every switchable scene (SceneManager name + cooked path); includes the entry. */

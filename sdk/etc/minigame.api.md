@@ -8017,6 +8017,7 @@ hotUpdate: { remoteRoot?: string; persistUpdateKey?: string; } | undefined
 leaderboardEncryptionKey: string | undefined
 modelBakes: { recipes: string; worker: string; } | undefined
 msaaSamples: number | undefined
+nativeGraphics: "gles" | "webgpu" | undefined
 outputTransform: "aces" | "neutral" | "none" | undefined
 physics3dBackend: Physics3DBackend | undefined
 physics3dWorld: Partial<Physics3DWorldConfig> | undefined

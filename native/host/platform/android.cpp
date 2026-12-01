@@ -27,6 +27,7 @@
 
 #include <chrono>
 #include <cstdarg>
+#include <cstdlib>
 #include <string>
 #include <thread>
 
@@ -302,6 +303,26 @@ struct AndroidPlatform final : eshost::Platform {
     }
 
     WGPUBackendType backend() const override { return WGPUBackendType_Vulkan; }
+
+    /**
+     * GLES below Android 12, Dawn's Vulkan from 12 on. The Vulkan drivers of the devices that shipped before 12 and
+     * were updated since (Adreno 5xx, older Mali) build the frame's commands on the calling thread, beside Dawn and the
+     * game: a light 2D game that holds 60 fps through GLES misses it there (issue #247). Chrome's WebGPU makes the same
+     * cut for the same reason. An update does not change a driver's generation, which is why the line is the release the
+     * device runs and not the one it could have.
+     */
+    eshost::GraphicsApi defaultGraphicsApi() const override {
+        char sdk[PROP_VALUE_MAX] = {0};
+        __system_property_get("ro.build.version.sdk", sdk);
+        return std::atoi(sdk) > 0 && std::atoi(sdk) < 31 ? eshost::GraphicsApi::GLES : eshost::GraphicsApi::WebGPU;
+    }
+
+    /** `adb shell setprop debug.estella.graphics gles` (or webgpu) before a launch tries one build both ways. */
+    std::string graphicsOverride() override {
+        char value[PROP_VALUE_MAX] = {0};
+        __system_property_get("debug.estella.graphics", value);
+        return value;
+    }
 
     WebGPUDevice::NativeSurface surface() override {
         return {WebGPUDevice::NativeWindowKind::AndroidWindow, window};

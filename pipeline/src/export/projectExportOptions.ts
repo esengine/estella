@@ -105,6 +105,7 @@ export async function projectExportOptions(
     androidAppBundle: plat?.android?.appBundle,
     androidEmulatorAbi: plat?.android?.emulatorAbi,
     androidCompressNativeLibs: plat?.android?.compressNativeLibs,
+    androidGraphics: plat?.android?.graphics,
     androidOutput: plat?.android?.output,
     ...(platform === 'android' && plat?.android?.releaseKey
       ? { androidKey: () => androidReleaseKey(root, plat.android!.releaseKey!, secrets.androidKeyPassphrase) }

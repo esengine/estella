@@ -22,6 +22,7 @@
 #include "./GfxDevice.hpp"
 #include "../../core/Hash.hpp"
 
+#include <functional>
 #include <initializer_list>
 #include <string>
 #include <unordered_map>
@@ -46,6 +47,15 @@ public:
 
     void init() override;
     void shutdown() override;
+
+    /**
+     * Native GLES: what shows a finished frame — the host's eglSwapBuffers on the window surface it bound. Answers false
+     * only when the context is lost, which then loses this device. A browser shows the frame itself and sets none.
+     */
+    void setPresenter(std::function<bool()> swap);
+    /** Shows the frame through the presenter, reading a booked capture first; a no-op without one (a browser). */
+    void present() override;
+    f32 presentWorkMs() const override { return present_work_ms_; }
 
     bool pollDeviceLost() override;
 
@@ -389,6 +399,18 @@ private:
         usize size = 0;
     };
     std::unordered_map<u32, Readback> readbacks_;
+    /** Reads the bound framebuffer into a pixel-pack buffer behind a fence, the same on WebGL2 and GLES 3. */
+    void readIntoBuffer(Readback& readback, u32 w, u32 h);
+    /** Shows the frame on native GLES; empty in a browser. See setPresenter. */
+    std::function<bool()> presenter_;
+    /** The CPU time the last present ran on this thread (see GfxDevice::presentWorkMs). */
+    f32 present_work_ms_ = 0.0f;
+    /** A capture booked for the next present (captureNextFrame with a presenter); 0 when none. */
+    u32 pending_capture_ = 0;
+    u32 pending_capture_w_ = 0;
+    u32 pending_capture_h_ = 0;
+    /** Reused for the rows of a flipped upload on native GL (FlippedRows). */
+    std::vector<u8> upload_scratch_;
     /// The GL objects a readback holds, given back (a lost context's are already gone: @p live false only forgets them).
     void releaseReadback(Readback& readback, bool live);
     u32 next_readback_id_ = 1;

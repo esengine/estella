@@ -315,6 +315,11 @@ set(ES_ENABLE_POSTPROCESS ON)
 # Spine: the runtime itself is a separate library (above); this only gates the
 # renderer's spine RenderItem plumbing inside the engine's own TUs.
 set(ES_ENABLE_SPINE ON)
+# Android draws through GLES on the devices Dawn's Vulkan path is slow on (the host
+# chooses, see host/render/RenderBackend.hpp), so its engine carries GLDevice too.
+if(ANDROID)
+    set(ES_NATIVE_GLES ON)
+endif()
 include(ESEngineSources)
 
 add_library(esengine STATIC ${ESENGINE_SOURCES})
@@ -336,6 +341,10 @@ target_compile_definitions(esengine PUBLIC   # NOT ES_PLATFORM_WEB
     ES_ENABLE_WEBGPU ES_ENABLE_BITMAP_TEXT
     ES_ENABLE_TILEMAP ES_ENABLE_PARTICLES ES_ENABLE_POSTPROCESS ES_ENABLE_SPINE)
 target_link_libraries(esengine PUBLIC glm yogacore webgpu_dawn)
+if(ES_NATIVE_GLES)
+    target_compile_definitions(esengine PUBLIC ES_NATIVE_GLES)
+    target_link_libraries(esengine PUBLIC GLESv3 EGL)
+endif()
 
 if(APPLE AND ESTELLA_DESKTOP)
     add_executable(test_metal_async_compute EXCLUDE_FROM_ALL "${REPO}/tests/renderer/test_metal_async_compute.cpp")
@@ -517,6 +526,9 @@ if(ESTELLA_QUICKJS_DIR)
     # packaged assets). See native/host/Host.hpp for the layering.
     set(HOST_SOURCES
         host/Host.cpp
+        host/render/RenderBackend.cpp
+        host/render/DawnBackend.cpp
+        $<$<BOOL:${ES_NATIVE_GLES}>:host/render/GlesBackend.cpp>
         host/Runtime.cpp
         host/BootLog.cpp
         host/Shot.cpp

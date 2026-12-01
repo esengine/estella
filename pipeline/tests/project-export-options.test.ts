@@ -36,7 +36,7 @@ const manifest = parseManifest({
             wechat: { appid: 'wx-own' },
             douyin: { appid: 'tt-own' },
             quickgame: { appid: 'qg', versionCode: 7, releaseKey: { privateKey: 'sign/key.pem', certificate: 'sign/cert.pem' } },
-            android: { versionCode: 12, appBundle: true, output: 'project' },
+            android: { versionCode: 12, appBundle: true, output: 'project', graphics: 'gles' },
             desktop: { productName: 'Star Hopper Deluxe', channel: 'steam', steam: { appId: 480 } },
             playable: { network: 'meta' },
         },
@@ -88,7 +88,7 @@ describe('the export a project describes', () => {
         const android = await projectExportOptions(root, manifest, 'android');
         expect(android.appId).toMatch(/^[a-z][\w.]*\.[a-z]\w*$/i);
         expect(android.appId).not.toBe('com.estella.game');
-        expect(android).toMatchObject({ androidVersionCode: 12, androidAppBundle: true, androidOutput: 'project' });
+        expect(android).toMatchObject({ androidVersionCode: 12, androidAppBundle: true, androidOutput: 'project', androidGraphics: 'gles' });
         expect((await projectExportOptions(root, manifest, 'web')).appId).toBeUndefined();
     });
 

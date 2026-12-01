@@ -53,10 +53,11 @@ The architecture rests on two non-negotiable principles (see `REARCHITECTURE.md`
 │  particle · tilemap · text · animation · math · platform              │
 └───────────────┬──────────────────────────────────────────────────────┘
                 │  GfxDevice — the only GPU door
-      ┌─────────┴──────────┬─────────────────────┐
-   GLDevice           WebGPUDevice          WebGPUDevice
-   (WebGL2)           (browser WebGPU)      (embedded Dawn → Metal/Vulkan)
-   └── wasm host: web · WeChat · playable ──┘   └── native host: desktop/iOS/Android
+      ┌─────────┴──────────┬─────────────────────┬──────────────────────┐
+   GLDevice           WebGPUDevice          WebGPUDevice           GLDevice
+   (WebGL2)           (browser WebGPU)      (embedded Dawn →        (GLES 3 via EGL:
+                                             Metal/Vulkan/D3D12)     Android < 12)
+   └── wasm host: web · WeChat · playable ──┘   └── native host: desktop/iOS/Android ──┘
 ```
 
 On the wasm host these are side modules — wasm of their own, fetched only by a
@@ -286,7 +287,9 @@ JavaScript (SDK)                 C++ (WASM)
   through the same logical-path resolution every other export uses.
 - **Native (`native/`)** — desktop, Android and iOS. The engine C++ is compiled
   ahead of time and renders through an embedded Dawn (Metal on iOS, Vulkan on
-  Android); the game runs on QuickJS-ng driving **the real SDK bundle**
+  Android 12 and later) or, on Android below 12, through the same GLDevice the web
+  uses, on GLES 3 via EGL (`native/host/render/RenderBackend.hpp`: one seam, the
+  frame and the capture are GfxDevice's on both); the game runs on QuickJS-ng driving **the real SDK bundle**
   (`dist/index.native.bundled.js`), so what boots is an editor export, not a
   parallel content path. One host with a platform seam (`eshost::Platform`),
   not one host per OS. Dawn and QuickJS are fetched, not vendored, and nothing

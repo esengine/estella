@@ -352,6 +352,13 @@ export interface AndroidPackaging {
    */
   compressNativeLibs?: boolean;
   /**
+   * The graphics API the game draws through on a phone. 'auto' (the default) is OpenGL ES below Android 12 and Vulkan
+   * (Dawn) from 12 on: the Vulkan drivers of phones that shipped before 12 build the frame's commands on the game's own
+   * thread, and a light game that holds 60 fps through GLES misses it there. 'gles' or 'vulkan' sets it for every
+   * phone. A developer can still try either on a device with `adb shell setprop debug.estella.graphics gles|webgpu`.
+   */
+  graphics?: 'auto' | 'gles' | 'vulkan';
+  /**
    * The release identity a shipping build is signed with: two PEM paths, relative
    * to the project or absolute. Keep the files out of the project's repository;
    * a passphrase never lives here (the editor's keychain, or
@@ -1161,6 +1168,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
         if (typeof an.appBundle === 'boolean') a.appBundle = an.appBundle;
         if (typeof an.emulatorAbi === 'boolean') a.emulatorAbi = an.emulatorAbi;
         if (typeof an.compressNativeLibs === 'boolean') a.compressNativeLibs = an.compressNativeLibs;
+        if (an.graphics === 'auto' || an.graphics === 'gles' || an.graphics === 'vulkan') a.graphics = an.graphics;
         const key = an.releaseKey as Record<string, unknown> | undefined;
         if (key && typeof key.privateKey === 'string' && typeof key.certificate === 'string') {
           a.releaseKey = { privateKey: key.privateKey, certificate: key.certificate };

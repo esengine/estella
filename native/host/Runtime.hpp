@@ -29,6 +29,7 @@
 #include "esengine/renderer/webgpu/WebGPUDevice.hpp"
 
 #include <chrono>
+#include <memory>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -52,11 +53,9 @@ struct Timer {
 struct HostState {
     Platform* platform = nullptr;
 
-    // — Graphics: Dawn, and the engine context drawing through it —
-    WGPUInstance instance = nullptr;
-    WGPUAdapter adapter = nullptr;
-    WGPUDevice device = nullptr;
-    esengine::WebGPUDevice* gfx = nullptr;
+    // — Graphics: the API the device was brought up on, and the engine context drawing through it —
+    std::unique_ptr<RenderBackend> backend;
+    esengine::GfxDevice* gfx = nullptr;
     esengine::EstellaContext* ctx = nullptr;
     esengine::ecs::Registry* registry = nullptr;
 

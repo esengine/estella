@@ -36,3 +36,23 @@ TEST_CASE("a value that is not the key's is not taken for it") {
     CHECK_FALSE(packagedConfigIsLinear(R"({"colorSpace":"gamma","mode":"linear"})"));
     CHECK(packagedConfigIsLinear(R"({"note":"colorSpace","colorSpace":"linear"})"));
 }
+
+TEST_CASE("the graphics API a project asks a native host for") {
+    using eshost::packagedConfigNativeGraphics;
+    CHECK(packagedConfigNativeGraphics(R"({"nativeGraphics":"gles"})") == "gles");
+    CHECK(packagedConfigNativeGraphics("{ \"nativeGraphics\" : \"webgpu\" }") == "webgpu");
+    // Absent, or a name no host knows: the host's own choice.
+    CHECK(packagedConfigNativeGraphics("{}").empty());
+    CHECK(packagedConfigNativeGraphics(R"({"nativeGraphics":"metal"})").empty());
+    CHECK(packagedConfigNativeGraphics(R"({"note":"nativeGraphics","mode":"gles"})").empty());
+}
+
+TEST_CASE("a whole number is read, and anything else is the fallback") {
+    using eshost::packagedConfigInt;
+    CHECK(packagedConfigInt(R"({"msaaSamples":1})", "\"msaaSamples\"", 4) == 1);
+    CHECK(packagedConfigInt("{ \"msaaSamples\" :\n 8 }", "\"msaaSamples\"", 4) == 8);
+    CHECK(packagedConfigInt("{}", "\"msaaSamples\"", 4) == 4);
+    CHECK(packagedConfigInt(R"({"msaaSamples":"two"})", "\"msaaSamples\"", 4) == 4);
+    CHECK(packagedConfigInt(R"({"msaaSamples":)", "\"msaaSamples\"", 4) == 4);
+    CHECK(packagedConfigInt(R"({"note":"msaaSamples","msaaSamples":2})", "\"msaaSamples\"", 4) == 2);
+}
