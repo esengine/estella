@@ -59,7 +59,7 @@ public:
     virtual void releaseSurface() {}
 
     /** At the start of each frame, on the drawing thread: report what the API said since the last one (a lost device). */
-    virtual void beginFrame() {}
+    virtual void pollDeviceEvents() {}
 
     /** Whether this backend can draw on a thread of its own (threadedRendering). */
     virtual bool supportsRenderThread() const = 0;

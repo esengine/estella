@@ -315,7 +315,7 @@ void frame(long long vsyncNanos) {
     // Booked before the game renders, because the copy is served from inside the
     // renderer's own endFrame (see Shot.hpp).
     auto& renderer = h.ctx->renderThread();
-    renderer.enqueue([backend = h.backend.get()] { backend->beginFrame(); });
+    renderer.enqueue([backend = h.backend.get()] { backend->pollDeviceEvents(); });
     if (shotWanted()) renderer.invoke([&] { shotBeforeFrame(*h.gfx, h.frame, (u32)h.w, (u32)h.h); });
 
     benchUpdateBegin();

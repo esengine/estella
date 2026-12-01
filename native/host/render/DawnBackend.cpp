@@ -76,7 +76,7 @@ public:
         return gfx_->configureSurface(window, width, height);
     }
 
-    void beginFrame() override {
+    void pollDeviceEvents() override {
         std::vector<DeviceMessage> batch;
         {
             std::lock_guard lock(deviceMessageMutex);
