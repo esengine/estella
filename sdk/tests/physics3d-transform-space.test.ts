@@ -83,6 +83,44 @@ describe.skipIf(!HAS_WASM)('the 3D solver answers in world space', () => {
         app.world.insert(e, BoxCollider3D, { halfExtents: { x: 0.5, y: 0.5, z: 0.5 } });
     }
 
+    it('reassigns a collider after rigid body edits and reparenting', () => {
+        const { app, world } = scene();
+        try {
+            const parent = world.spawn('parent');
+            world.insert(parent, Transform);
+            body(app, parent);
+            const child = world.spawn('child');
+            world.insert(child, Transform);
+            world.insert(child, BoxCollider3D, { halfExtents: { x: 5, y: 5, z: 5 } });
+
+            const src = poseSource();
+            const bodies = new Map<Entity, number>();
+            const step = () => stepPhysics3D(app, src.module, bodies, DEFAULT_PHYSICS3D_CONFIG);
+            step();
+            const implicit = bodies.get(child);
+            expect(implicit).toBeDefined();
+
+            world.insert(child, RigidBody3D, { bodyType: 2 });
+            step();
+            expect(bodies.get(child)).toBeGreaterThan(implicit!);
+            world.remove(child, RigidBody3D);
+            step();
+            expect(bodies.get(child)).toBeDefined();
+
+            world.setParent(child, parent);
+            step();
+            expect(bodies.has(child)).toBe(false);
+            expect(bodies.has(parent)).toBe(true);
+
+            world.remove(parent, RigidBody3D);
+            step();
+            expect(bodies.has(child)).toBe(true);
+            expect(bodies.has(parent)).toBe(true);
+        } finally {
+            world.disconnectCpp();
+        }
+    });
+
     it('a parented body: the solver pose is world, and the local input is solved for', () => {
         const { app, world } = scene();
         const parent = world.spawn('parent');

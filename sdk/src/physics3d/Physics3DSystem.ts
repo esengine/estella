@@ -12,8 +12,9 @@
  *          behaves nothing like itself when a character is 180 units tall.
  */
 import type { App } from '../app/app';
-import { Parent, Transform } from '../ecs/component';
+import { Parent, Transform, type AnyComponentDef } from '../ecs/component';
 import type { ParentData, TransformData } from '../ecs/component.generated';
+import { computeQueryCacheKey, queryDepIds } from '../ecs/world';
 import { q } from '../math/quat';
 import { v3 } from '../math/vec3';
 import type { Quat, Vec3 } from '../types';
@@ -384,8 +385,19 @@ function addConvexBody(module: Physics3DWasmModule, entity: Entity,
     }
 }
 
+const NO_FILTERS: AnyComponentDef[] = [];
+const COLLIDER_OWNERS = [RigidBody3D, CharacterController3D];
 /** The colliders that make a static body on their own, with no RigidBody3D. */
-const IMPLICIT_STATIC_COLLIDERS = [MeshCollider3D, BoxCollider3D, SphereCollider3D, CapsuleCollider3D, ConvexCollider3D, CompoundCollider3D];
+const IMPLICIT_STATIC_QUERIES = [
+    MeshCollider3D, BoxCollider3D, SphereCollider3D, CapsuleCollider3D, ConvexCollider3D, CompoundCollider3D,
+].map(collider => {
+    const required = [collider];
+    return {
+        collider, required,
+        key: computeQueryCacheKey(required, NO_FILTERS, COLLIDER_OWNERS),
+        deps: queryDepIds(required, NO_FILTERS, COLLIDER_OWNERS),
+    };
+});
 /** Per body map: which of its bodies are static for having no RigidBody3D. */
 const implicitBodies = new WeakMap<BodyMap, Set<Entity>>();
 const IMPLICIT_STATIC: RigidBody3DData = {
@@ -448,8 +460,10 @@ export function stepPhysics3D(app: App, module: Physics3DWasmModule,
     for (const entity of app.world.queryEntities([RigidBody3D])) {
         bodied.push([entity, app.world.get(entity, RigidBody3D) as RigidBody3DData]);
     }
-    for (const collider of IMPLICIT_STATIC_COLLIDERS) {
-        for (const entity of app.world.queryEntities([collider])) {
+    // Exclude entities with their own body or controller in the membership cache.
+    // Ancestor ownership can change independently, so evaluate it on the remaining candidates.
+    for (const { collider, required, key, deps } of IMPLICIT_STATIC_QUERIES) {
+        for (const entity of app.world.queryEntities(required, NO_FILTERS, COLLIDER_OWNERS, key, undefined, deps)) {
             if (!isImplicitStatic(app.world, entity)) continue;
             const layer = (app.world.get(entity, collider) as { layer?: number }).layer ?? 0;
             bodied.push([entity, { ...IMPLICIT_STATIC, layer }]);
@@ -464,31 +478,33 @@ export function stepPhysics3D(app: App, module: Physics3DWasmModule,
         live.add(entity);
         // A body that changed kind (its RigidBody3D came or went, the collider stayed) is made again as the new kind.
         const isImplicit = !app.world.has(entity, RigidBody3D);
-        if (bodies.has(entity) && isImplicit !== implicit.has(entity)) {
-            module._physics3d_removeBody(bodies.get(entity)!);
+        let id = bodies.get(entity);
+        if (id !== undefined && isImplicit !== implicit.has(entity)) {
+            module._physics3d_removeBody(id);
             bodies.delete(entity);
             poses.delete(entity);
+            id = undefined;
         }
         if (isImplicit) implicit.add(entity); else implicit.delete(entity);
-        const created = !bodies.has(entity);
+        const created = id === undefined;
         if (created) {
-            const id = createBody(app, module, entity, body, ppu);
-            if (id !== 0) bodies.set(entity, id);
+            id = createBody(app, module, entity, body, ppu) || undefined;
+            if (id !== undefined) bodies.set(entity, id);
             given.delete(entity);
         }
         // Its own mass where it says one; 0 leaves the one its shape gives. Read each step, as gravityScale is not:
         // what a thing weighs is something a game changes while it runs (a crate emptied, a barrel filled).
         const mass = body.mass ?? 0;
-        if (bodies.has(entity) && body.bodyType === MOTION.Dynamic && mass > 0 && given.get(entity) !== mass) {
-            module._physics3d_setMass?.(bodies.get(entity)!, mass);
+        if (id !== undefined && body.bodyType === MOTION.Dynamic && mass > 0 && given.get(entity) !== mass) {
+            module._physics3d_setMass?.(id, mass);
             given.set(entity, mass);
         }
-        if (body.bodyType !== MOTION.Dynamic && bodies.has(entity) && app.world.has(entity, Transform)) {
+        if (body.bodyType !== MOTION.Dynamic && id !== undefined && app.world.has(entity, Transform)) {
             const t = app.world.get(entity, Transform), p = t.worldPosition, r = t.worldRotation;
             const pose = [p.x / ppu, p.y / ppu, p.z / ppu, r.x, r.y, r.z, r.w];
             const previous = poses.get(entity);
             if (!created && (!previous || pose.some((v, i) => v !== previous[i])))
-                module._physics3d_setTransform(bodies.get(entity)!, ...pose as [number, number, number, number, number, number, number]);
+                module._physics3d_setTransform(id, ...pose as [number, number, number, number, number, number, number]);
             poses.set(entity, pose);
         }
     }
