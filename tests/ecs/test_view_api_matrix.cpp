@@ -4,10 +4,8 @@
  *
  * Registry::each/eachLive are variadic, so a member missing from one View
  * specialization is not a compile error until something instantiates that exact
- * combination. Nothing in the engine iterates multiple components through a
- * callback — every hot path uses range-for — so `eachLive<A, B>` type-checked as
- * valid for as long as no caller existed. The instantiations below ARE the guard;
- * the CHECKs then pin what each combination does.
+ * combination. The instantiations below exercise the full API, and the checks
+ * pin the behavior of each combination.
  */
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
@@ -71,6 +69,31 @@ usize instantiateGrid(Registry& registry) {
 }
 
 }  // namespace test
+
+TEST_CASE("an optional component view checks membership after an entity slot is reused") {
+    Registry registry;
+    const Entity entity = registry.create();
+    const auto absent = registry.viewIfPresent<test::A>();
+    CHECK(absent.empty());
+    CHECK_FALSE(absent.contains(entity));
+    CHECK(absent.tryGet(entity) == nullptr);
+
+    registry.emplace<test::A>(entity, test::A{12});
+    const auto view = registry.viewIfPresent<test::A>();
+    CHECK(view.contains(entity));
+    REQUIRE(view.tryGet(entity) != nullptr);
+    CHECK(view.tryGet(entity)->v == 12);
+
+    registry.destroy(entity);
+    const Entity replacement = registry.create();
+    REQUIRE(replacement.index() == entity.index());
+    registry.emplace<test::A>(replacement, test::A{34});
+    CHECK_FALSE(view.contains(entity));
+    CHECK(view.tryGet(entity) == nullptr);
+    CHECK(view.contains(replacement));
+    REQUIRE(view.tryGet(replacement) != nullptr);
+    CHECK(view.tryGet(replacement)->v == 34);
+}
 
 TEST_CASE("every arity offers the same iteration API") {
     Registry registry;

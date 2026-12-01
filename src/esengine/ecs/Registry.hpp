@@ -824,6 +824,12 @@ public:
         }
     }
 
+    /** Borrows an existing pool for optional lookups. Reacquire the view if the pool is created later. */
+    template<typename T>
+    View<T> viewIfPresent() {
+        return View<T>(getPool<T>());
+    }
+
     // =========================================================================
     // Utility
     // =========================================================================

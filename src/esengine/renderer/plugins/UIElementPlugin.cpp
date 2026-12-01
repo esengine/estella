@@ -51,6 +51,10 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
     auto& draw_list = collect_ctx.draw_list;
     auto& ctx = collect_ctx.frame_context;
     auto uiView = registry.activeView<ecs::Transform, ecs::UIVisual>();
+    const auto nodes = registry.viewIfPresent<ecs::UINode>();
+    const auto masks = registry.viewIfPresent<ecs::UIMask>();
+    const auto parents = registry.viewIfPresent<ecs::Parent>();
+    const auto collapsed = registry.viewIfPresent<ecs::FlatGeometryCollapsed>();
     BatchTextures textures(ctx);
 
     for (auto entity : uiView) {
@@ -59,9 +63,9 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
         if (!renderer.enabled || renderer.visualType == ecs::UIVisualType::None) continue;
 
         // Geometry from the UINode (CSS box) — always pivot-centered.
-        const auto* node = registry.tryGet<ecs::UINode>(entity);
+        const auto* node = nodes.tryGet(entity);
         if (!node || node->hidden_in_tree_) continue;
-        const auto* mask = registry.tryGet<ecs::UIMask>(entity);
+        const auto* mask = masks.tryGet(entity);
         const bool writesStencil = mask && mask->enabled && mask->mode == ecs::MaskMode::Stencil;
         // Stencil draws still define clipping at zero alpha; custom materials
         // may produce visible output independently of the vertex alpha.
@@ -79,8 +83,8 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
         glm::vec3 position = collect_ctx.isOverlay() ? glm::vec3(transform.worldPosition) : rebased(transform.worldPosition);
         const auto& rotation = transform.worldRotation;
         const auto& scale = transform.worldScale;
-        const bool parented = registry.has<ecs::Parent>(entity);
-        if (scale.x == 0 || scale.y == 0 || !ecs::hasFlatGeometryArea(registry, entity, transform, parented)) continue;
+        const bool parented = parents.contains(entity);
+        if (scale.x == 0 || scale.y == 0 || collapsed.contains(entity) || !ecs::hasFlatGeometryArea(transform, parented)) continue;
         const glm::vec3 basisOrigin = position;
         const auto& matrix = transform.cachedMatrix_;
         const bool mapBasis = parented && (matrix[0].y != 0 || matrix[1].x != 0

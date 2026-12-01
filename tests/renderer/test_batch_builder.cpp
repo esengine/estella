@@ -33,6 +33,7 @@
 #include "esengine/ecs/components/TilemapLayer.hpp"
 #include "esengine/ecs/components/Sprite.hpp"
 #include "esengine/ecs/components/BitmapText.hpp"
+#include "esengine/ecs/components/GroupOpacity.hpp"
 #include "esengine/ecs/components/UINode.hpp"
 #include "esengine/ecs/components/UIVisual.hpp"
 #include "esengine/ecs/components/UIMask.hpp"
@@ -1038,6 +1039,51 @@ TEST_CASE("batch textures: shared sidecars refresh between collects and stale ha
         CHECK(quads() == 3);
         resources.shutdown();
     }
+}
+
+TEST_CASE("sprites: collection observes changes to optional components and activity") {
+    Harness h;
+    RenderContext context(h.device);
+    resource::ResourceManager resources;
+    resources.init(h.device);
+    ecs::Registry registry;
+    const auto parent = registry.create(), sprite = registry.create();
+    registry.emplace<ecs::Transform>(parent);
+    registry.emplace<ecs::Transform>(sprite);
+    registry.emplace<ecs::Sprite>(sprite).size = {20, 20};
+
+    Frustum frustum;
+    frustum.extractFromMatrix(glm::ortho(-100.0f, 100.0f, -100.0f, 100.0f));
+    RenderFrameContext frameContext{context, resources};
+    RenderCollectContext collect{registry, frustum, h.clips, h.pool, h.list, frameContext, {}};
+    SpritePlugin plugin;
+    plugin.init(frameContext);
+    const auto vertices = [&] {
+        h.pool.beginFrame();
+        h.list.clear();
+        plugin.collect(collect);
+        return h.pool.vertexBytesUsed(LayoutId::Batch) / sizeof(BatchVertex);
+    };
+
+    CHECK(vertices() == 4);
+    registry.emplace<ecs::UINode>(sprite);
+    CHECK(vertices() == 0);
+    registry.remove<ecs::UINode>(sprite);
+    CHECK(vertices() == 4);
+    REQUIRE(ecs::setParent(registry, sprite, parent));
+    ecs::TransformSystem transforms;
+    transforms.ensureComposed(registry);
+    CHECK(vertices() == 4);
+    auto& opacity = registry.emplace<ecs::GroupOpacity>(parent);
+    opacity.opacity = 0.0f;
+    CHECK(vertices() == 0);
+    opacity.enabled = false;
+    CHECK(vertices() == 4);
+    registry.setEntityEnabled(parent, false);
+    CHECK(vertices() == 0);
+    registry.setEntityEnabled(parent, true);
+    CHECK(vertices() == 4);
+    resources.shutdown();
 }
 
 TEST_CASE("sprites: affine parents preserve every draw mode and mirrored tile grid") {

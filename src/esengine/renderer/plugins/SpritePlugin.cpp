@@ -28,25 +28,26 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
     auto& draw_list = collect_ctx.draw_list;
     auto& ctx = collect_ctx.frame_context;
     auto spriteView = registry.activeView<ecs::Transform, ecs::Sprite>();
+    const auto nodes = registry.viewIfPresent<ecs::UINode>();
+    const auto parents = registry.viewIfPresent<ecs::Parent>();
+    const auto collapsed = registry.viewIfPresent<ecs::FlatGeometryCollapsed>();
+    const auto masks = registry.viewIfPresent<ecs::SpriteMask>();
     BatchTextures textures(ctx);
 
     u32 litProgram = 0;
     const ecs::GroupOpacityLookup groupOpacity(registry);
 
-    for (auto entity : spriteView) {
-        if (!collect_ctx.accepts(entity)) continue;
-        const auto& sprite = spriteView.get<ecs::Sprite>(entity);
-        if (!sprite.enabled) continue;
-        if (registry.has<ecs::UINode>(entity)) continue;  // UI sprites are drawn by UIElementPlugin
+    spriteView.eachLive([&](Entity entity, ecs::Transform& transform, const ecs::Sprite& sprite) {
+        if (!collect_ctx.accepts(entity) || !sprite.enabled) return;
+        if (nodes.contains(entity)) return;  // UI sprites are drawn by UIElementPlugin
 
-        auto& transform = spriteView.get<ecs::Transform>(entity);
         glm::vec3 position = parallaxedWorldPosition(transform, sprite.parallax, collect_ctx.camera);
         const auto& rotation = transform.worldRotation;
         const auto& scale = transform.worldScale;
 
-        const bool parented = registry.has<ecs::Parent>(entity);
-        if (scale.x == 0 || scale.y == 0 || !ecs::hasFlatGeometryArea(registry, entity, transform, parented)
-            || sprite.size.x == 0.0f || sprite.size.y == 0.0f) continue;
+        const bool parented = parents.contains(entity);
+        if (scale.x == 0 || scale.y == 0 || collapsed.contains(entity) || !ecs::hasFlatGeometryArea(transform, parented)
+            || sprite.size.x == 0.0f || sprite.size.y == 0.0f) return;
 
         glm::vec2 finalSize = sprite.size * glm::vec2(scale);
         // The quad turns about `position`, so its pivot offset turns with it and its
@@ -66,7 +67,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         // front of it does not get to speak.
         if (!collect_ctx.visible(aabbCenter, halfExtents, false)) {
             ++collect_ctx.culled;
-            continue;
+            return;
         }
 
         const auto& texture = textures.get(sprite.texture);
@@ -123,7 +124,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         // with colour writes off to fill the stencil, so it needs the variant that discards
         // transparent fragments or a round mask cuts a rectangle. Same resolution as UIMask.
         if (ctx.frame) {
-            if (const auto* mask = registry.tryGet<ecs::SpriteMask>(entity);
+            if (const auto* mask = masks.tryGet(entity);
                 mask && mask->enabled && mask->alphaCutoff > 0.0f) {
                 key.shaderId = ctx.frame->batchProgram(BatchVariant::AlphaClip);
             }
@@ -131,7 +132,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
 
         glm::vec4 color = sprite.color;
         color.a *= groupOpacity.of(entity);
-        if (color.a <= 0.0f) continue;
+        if (color.a <= 0.0f) return;
 
         if (hasTiling) {
             emitTiledQuads(buffers, draw_list, clips,
@@ -193,7 +194,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
                 for (u32 i = q; i < q + step; ++i) vertices[i].sdfBias = lane;
             }
         }
-    }
+    });
 }
 
 void SpritePlugin::emitTiledQuads(

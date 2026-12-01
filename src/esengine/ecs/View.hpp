@@ -417,6 +417,13 @@ public:
      */
     Iterator end() const { return pool_ ? pool_->end() : Iterator{}; }
 
+    /** Checks membership, including the entity generation, in this view's pool. */
+    bool contains(Entity entity) const { return pool_ && pool_->contains(entity); }
+
+    /** Returns the component, or nullptr when it is absent. */
+    T* tryGet(Entity entity) { return pool_ ? pool_->tryGet(entity) : nullptr; }
+    const T* tryGet(Entity entity) const { return pool_ ? pool_->tryGet(entity) : nullptr; }
+
     /**
      * @brief Gets the component for an entity
      * @param entity The entity

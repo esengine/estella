@@ -18,10 +18,10 @@ namespace esengine::ecs {
  */
 class GroupOpacityLookup {
 public:
-    explicit GroupOpacityLookup(Registry& registry) : registry_(registry) {
-        auto groups = registry.view<GroupOpacity>();
-        active_ = groups.begin() != groups.end();
-    }
+    explicit GroupOpacityLookup(Registry& registry)
+        : groups_(registry.viewIfPresent<GroupOpacity>()),
+          parents_(registry.viewIfPresent<Parent>()),
+          active_(!groups_.empty()) {}
 
     bool active() const { return active_; }
 
@@ -30,17 +30,18 @@ public:
         if (!active_) return 1.0f;
         f32 opacity = 1.0f;
         for (Entity current = entity; current != INVALID_ENTITY;) {
-            if (const auto* group = registry_.tryGet<GroupOpacity>(current); group && group->enabled) {
+            if (const auto* group = groups_.tryGet(current); group && group->enabled) {
                 opacity *= std::clamp(group->opacity, 0.0f, 1.0f);
             }
-            const auto* parent = registry_.tryGet<Parent>(current);
+            const auto* parent = parents_.tryGet(current);
             current = parent ? parent->entity : INVALID_ENTITY;
         }
         return opacity;
     }
 
 private:
-    Registry& registry_;
+    View<GroupOpacity> groups_;
+    View<Parent> parents_;
     bool active_ = false;
 };
 
