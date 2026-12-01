@@ -36,6 +36,7 @@
 #include <glm/gtc/matrix_access.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -1308,6 +1309,9 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     // — what shadows and motion have in common is that neither is the surface's own look.
     const bool motion = ctx.purpose == RenderPurpose::Motion;
     const bool depthPass = shadowDepth || motion;
+    const bool checkPrograms = !depthPass && buffers.device().skipPendingPrograms();
+    struct ProgramStatus { u32 id = 0; bool ready = false; };
+    std::array<ProgramStatus, 8> programStatuses{};
     ++cluster_serial_;
     if (ctx.purpose == RenderPurpose::Scene) {
         // What an error measures in this view: NDC y per world unit is the length of the view-projection's second row under
@@ -1930,9 +1934,15 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 // ends. A scene opens with every shape there, lit by its bake, and each surface takes its own shading the frame its
                 // program is ready. It takes no prepass: a prepass left out while its colour draw tests depth for equality is no draw.
                 bool previewing = false;
-                if (!depthPass && !motion && key.shaderId != 0) {
+                if (checkPrograms && key.shaderId != 0) {
                     GfxDevice& device = buffers.device();
-                    if (device.skipPendingPrograms() && !device.programReady(ShaderHandle{key.shaderId})) {
+                    // Many meshes share a program. A pending one only needs another
+                    // driver poll on a later collect. Slots remember the full handle.
+                    auto& status = programStatuses[key.shaderId % programStatuses.size()];
+                    if (status.id != key.shaderId) {
+                        status = {key.shaderId, device.programReady(ShaderHandle{key.shaderId})};
+                    }
+                    if (!status.ready) {
                         const u32 preview = previewProgram(ctx, drawVariant);
                         if (preview != 0 && device.programReady(ShaderHandle{preview})) {
                             key.shaderId = preview;
