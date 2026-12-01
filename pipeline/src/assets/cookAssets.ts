@@ -913,6 +913,8 @@ export async function cookAssets(
         requireUnambiguousSceneHierarchy(scene);
       }
       let ext = path.extname(entry.path);
+      const inferredPng = !ext && entry.type === 'texture' && pngSizeFromHeader(data) !== null;
+      if (inferredPng) ext = '.png';
       let tail: StreamTail | null = null;
       let compressedFormats: string[] | undefined;
       let sourceImageSize: CookManifestEntry['sourceImageSize'];
@@ -944,7 +946,7 @@ export async function cookAssets(
       // JPEG whose Compress row reads ON leaves no other trace. Hash + name below
       // reflect the ENCODED bytes, so this composes with content-addressing.
       const fromRecipe = recipeProducts.get(entry.path);
-      if (!fromRecipe && entry.type !== 'scene' && getAssetTypeEntry(entry.path)?.contentType === 'image') {
+      if (!fromRecipe && entry.type !== 'scene' && (inferredPng || getAssetTypeEntry(entry.path)?.contentType === 'image')) {
         const t = await cookTexture({
           root, path: entry.path, data, ext, importer: entry.importer, platform,
           encoder: textureEnc ? { module: textureEnc, id: encoderId } : null,
@@ -1111,13 +1113,15 @@ export async function cookAssets(
       // Scenes keep their logical path in every layout — they are loaded by name
       // and the exporters transform them in place, addressed by it — so a scene
       // cannot travel inside a group root, and says so instead.
-      const useCA = contentAddressed && entry.type !== 'scene';
+      // A converted extensionless texture may share its stem with a named PNG.
+      const useCA = entry.type !== 'scene' && (contentAddressed || (inferredPng && ext !== '.png'));
+      const stagedExt = inferredPng && ext === '.png' ? '' : ext;
       const caBase = caBaseFor(group, delivery);
       const outRel = entry.type === 'scene'
         ? swapExt(entry.path, ext)
         : useCA
           ? `${caBase}/${hash}${ext}`
-          : underGroupRoot(swapExt(entry.path, ext), group, delivery);
+          : underGroupRoot(swapExt(entry.path, stagedExt), group, delivery);
       if (entry.type === 'scene' && groupRoot(group, delivery)) {
         warnings.push(`${entry.path}: a scene ships in the main package — group '${group}' cannot carry it`);
       }

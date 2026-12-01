@@ -498,6 +498,41 @@ describe('cookAssets (A4)', () => {
     }
   }, 30_000);
 
+  it.each([false, true])('applies PNG settings to an indexed extensionless texture (compression: %s)', async compressTextures => {
+    const r = mkdtempSync(path.join(tmpdir(), 'estella-cook-indexed-png-'));
+    try {
+      const files = ['assets/logo', 'assets/logo.png'];
+      const uuids = [USED_TEX, ORPHAN_TEX];
+      mkdirSync(path.join(r, 'assets'));
+      const source = solidPng(64, 32, [10, 200, 40, 255]);
+      for (const [i, file] of files.entries()) {
+        writeFileSync(path.join(r, file), source);
+        writeFileSync(path.join(r, file + '.meta'), JSON.stringify({
+          uuid: uuids[i], type: 'texture', importer: { maxSize: 32, compress: 'on' },
+        }));
+      }
+      writeFileSync(path.join(r, 'main.esscene'), JSON.stringify({
+        version: 4, name: 'Scene', entities: files.map((texture, i) => ({
+          id: i + 1, parent: null, children: [], components: [{ type: 'Sprite', data: { texture } }],
+        })),
+      }));
+      writeFileSync(path.join(r, 'main.esscene.meta'), JSON.stringify({ uuid: ENTRY_SCENE, type: 'scene' }));
+      const result = await cookAssets(r, { entryScenes: ['main.esscene'], outDir: 'build', resizeTextures: true, compressTextures });
+      expect(result.ok, result.failed.join('\n')).toBe(true);
+      const manifest = JSON.parse(readFileSync(result.manifestPath!, 'utf8')) as CookManifest;
+      const entries = files.map(file => manifest.entries.find(entry => entry.sourcePath === file)!);
+      expect(entries[0].path).not.toBe(entries[1].path);
+      for (const entry of entries) {
+        expect(entry.sourceImageSize).toEqual({ width: 64, height: 32 });
+        const cooked = readFileSync(path.join(result.outDir, entry.path));
+        const size = compressTextures ? readKtx2Layout(cooked) : decodePngImage(entry.path, cooked);
+        expect(size).toMatchObject({ width: 32, height: 16 });
+      }
+    } finally {
+      rmSync(r, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
+  }, 30_000);
+
   it('ships a texture that is not whole 4x4 blocks raw, and says why', async () => {
     const r = mkdtempSync(path.join(tmpdir(), 'estella-cook-block-'));
     try {
