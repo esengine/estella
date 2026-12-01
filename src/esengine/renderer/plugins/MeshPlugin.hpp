@@ -20,6 +20,7 @@ class Mesh;
 struct MaterialRecord;
 class MaterialStore;
 namespace ecs {
+struct MeshInstances;
 struct MeshRenderer;
 struct Transform;
 }  // namespace ecs
@@ -224,6 +225,10 @@ private:
                             ecs::Transform& transform, u32 now, u32 rulesChangedAt);
     void deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, Entity entity, const ecs::MeshRenderer& mesh,
                      ecs::Transform& transform, u8 present, u32 now);
+    static void resetPlacementBounds(MeshProxy& proxy, const ecs::MeshInstances& set,
+                                     glm::vec3& localCentre, glm::vec3& localHalf);
+    static void includePlacementBounds(MeshProxy& proxy, const PlacedInstance& instance);
+    static bool translatePlacements(MeshProxy& proxy, const ecs::MeshInstances& set, ecs::Transform& transform, u32 now);
     /// castInputs: the registry and tick it last looked at, and a count it moves whenever what a caster is changed since.
     u64 cast_registry_ = 0;
     u32 cast_tick_ = 0;

@@ -31,15 +31,27 @@ inline f32 stretchSquared(const f32* rows) {
     return std::max({glm::dot(a, a) + ab + ac, glm::dot(b, b) + ab + bc, glm::dot(c, c) + ac + bc});
 }
 
+inline glm::mat3 placementLinear(const glm::mat3& parent, const f32* rows) {
+    return {parent * glm::vec3(rows[0], rows[4], rows[8]),
+            parent * glm::vec3(rows[1], rows[5], rows[9]),
+            parent * glm::vec3(rows[2], rows[6], rows[10])};
+}
+
+inline glm::vec3 placementCentre(const glm::mat3& linear, const glm::vec3& origin, const glm::vec3& localCentre) {
+    return origin + linear[0] * localCentre.x + linear[1] * localCentre.y + linear[2] * localCentre.z;
+}
+
+inline glm::vec3 placementHalf(const glm::mat3& linear, const glm::vec3& localHalf) {
+    return glm::abs(linear[0]) * localHalf.x + glm::abs(linear[1]) * localHalf.y + glm::abs(linear[2]) * localHalf.z;
+}
+
 /** Transforms a local box through the complete placement and parent linear transforms. */
 inline void transformedBox(const glm::mat3& parent, const f32* rows, const glm::vec3& origin,
                            const glm::vec3& localCentre, const glm::vec3& localHalf,
                            glm::vec3& centre, glm::vec3& half) {
-    const glm::vec3 a = parent * glm::vec3(rows[0], rows[4], rows[8]);
-    const glm::vec3 b = parent * glm::vec3(rows[1], rows[5], rows[9]);
-    const glm::vec3 c = parent * glm::vec3(rows[2], rows[6], rows[10]);
-    centre = origin + a * localCentre.x + b * localCentre.y + c * localCentre.z;
-    half = glm::abs(a) * localHalf.x + glm::abs(b) * localHalf.y + glm::abs(c) * localHalf.z;
+    const glm::mat3 linear = placementLinear(parent, rows);
+    centre = placementCentre(linear, origin, localCentre);
+    half = placementHalf(linear, localHalf);
 }
 
 }  // namespace esengine::placement_bounds

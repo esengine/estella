@@ -261,6 +261,27 @@ void testPlacementCulling() {
     place(registry, placed, {{-4.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {9.0f, 0.0f, 0.0f}});
     drawFrame(frame, registry, wide);
     CHECK(frame.stats().triangles == 24, "editing placements invalidates the set's bounds");
+
+    // Audit frozen and freshly derived instance records after translating a group
+    // with a non-uniform, reflected basis and a shifted local bounding box.
+    resources.getMesh(box)->localMin.x += 0.25f;
+    resources.getMesh(box)->localMax.x += 0.25f;
+    auto& transform = registry.patch<ecs::Transform>(placed);
+    transform.scale = transform.worldScale = {-0.8f, 1.6f, 0.9f};
+    transform.rotation = transform.worldRotation = glm::angleAxis(0.26f, glm::vec3(0.0f, 0.0f, 1.0f));
+    drawFrame(frame, registry, wide);
+    registry.setChangeAudit(true);
+    FrameProfiler::get().setEnabled(true);
+    moveTo(registry, placed, {-0.65f, 0.15f, -19.5f});
+    drawFrame(frame, registry, wide);
+    drawFrame(frame, registry, wide);
+    CHECK(counter("render.mesh.proxy.kept") >= 1.0 && counter("render.mesh.proxy.stale") == 0.0,
+          "translated placement records and bounds agree with full derivation");
+    moveTo(registry, placed, {80.0f, 0.0f, -20.0f});
+    drawFrame(frame, registry, wide);
+    CHECK(frame.stats().triangles == 0, "translating the placement group out of view culls it");
+    registry.setChangeAudit(false);
+    FrameProfiler::get().setEnabled(false);
 }
 
 }  // namespace
