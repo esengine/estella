@@ -3260,6 +3260,8 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
     std::string bodyText = bodyIt->second;
     // A hand-written vertex stage says where the shared morph helpers go (see morphHelpersWGSL).
     if (stage == ShaderStage::Vertex) fillHook(bodyText, "@@ES_MORPH@@", morphHelpersWGSL());
+    // No hook still clears the marker, as on the GLSL side: what is left must be a shader with no trace of one.
+    if (stage == ShaderStage::Vertex && parsed.wgslVertexHook.empty()) fillHook(bodyText, "@@ES_VERTEX_HOOK@@", "");
     if (stage == ShaderStage::Vertex && !parsed.wgslVertexHook.empty()) {
         fillHook(bodyText, "@@ES_VERTEX_HOOK@@", parsed.wgslVertexHook);
         // A material's vertex hook may read its textures too (a height field the surface is lifted by): the ones it names are declared
@@ -4898,9 +4900,10 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     // A shader that writes its own vertex stage can take a material's hook too: it says where with a marker,
     // and the material that borrows the stage supplies the text (see MaterialStore::shadowProgram).
     std::string bodyText = stageIt->second;
-    if (stage == ShaderStage::Vertex && !parsed.vertexHook.empty()) {
-        fillHook(bodyText, "@@ES_VERTEX_HOOK@@", parsed.vertexHook);
-    }
+    // Replaced even when there is no hook: the marker sits under `#ifdef ES_MATERIAL_VERTEX`, which ANGLE skips, but a
+    // phone's GLES driver tokenizes a skipped group too and refuses its '@' ("Unknown character"), so a mesh drawn on the
+    // device's own GL (a mini-game, a native GLES host) would not compile.
+    if (stage == ShaderStage::Vertex) fillHook(bodyText, "@@ES_VERTEX_HOOK@@", parsed.vertexHook);
     // A hand-written vertex stage says where the shared morph helpers go (see morphHelpersGLSL).
     if (stage == ShaderStage::Vertex) fillHook(bodyText, "@@ES_MORPH@@", morphHelpersGLSL());
     assembled << blankUniformBlock(bodyText, "FrameConstants");

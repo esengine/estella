@@ -814,6 +814,21 @@ static void testShadowGraft() {
           "the stock depth shader's call sits under ES_MATERIAL_VERTEX");
 }
 
+// A phone's GLES driver tokenizes the groups an #ifdef skips, so a marker left under one fails the compile there
+// ("Unknown character '@'") while ANGLE, on the web, passes it. The stock mesh shader takes no hook: nothing may remain.
+static void testNoMarkerLeftWithoutHook() {
+    std::printf("\n-- no hook leaves no marker --\n");
+    const ParsedShader stock = ShaderParser::parse(esengine::ShaderEmbeds::MESH);
+    CHECK(stock.valid && stock.vertexHook.empty(), "the stock mesh shader parses, with no hook");
+    for (const std::vector<std::string>& features : std::vector<std::vector<std::string>>{
+             {}, {"SHADOW_DEPTH"}, {"MESH", "MESH_NORMALS"}, {"SKINNED"}}) {
+        const std::string glsl = ShaderParser::assembleStage(stock, ShaderStage::Vertex, "", features, ShaderTargetLanguage::GLSL_ES300);
+        CHECK(glsl.find("@@") == std::string::npos, "GLSL vertex stage: no marker left");
+        const std::string wgsl = ShaderParser::assembleStage(stock, ShaderStage::Vertex, "", features, ShaderTargetLanguage::WGSL);
+        CHECK(wgsl.find("@@") == std::string::npos, "WGSL vertex stage: no marker left");
+    }
+}
+
 static void testLightingDirect() {
     std::printf("\n-- #pragma lighting direct --\n");
     std::string plain(DIRECT_LIT);
@@ -948,6 +963,7 @@ int main() {
     testSystemValuesTrailAttributes();
     testVertexHook();
     testShadowGraft();
+    testNoMarkerLeftWithoutHook();
     testLightingDirect();
     testParamsTheEngineDeclares();
     testFeaturesRead();
