@@ -1382,6 +1382,10 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     // — what shadows and motion have in common is that neither is the surface's own look.
     const bool motion = ctx.purpose == RenderPurpose::Motion;
     const bool depthPass = shadowDepth || motion;
+    const auto& probes = ctx.render_context.probes();
+    const auto& reflections = ctx.render_context.reflections();
+    const bool sampleProbes = !depthPass && !probes.empty();
+    const bool sampleReflections = !depthPass && !reflections.empty();
     const bool checkPrograms = !depthPass && buffers.device().skipPendingPrograms();
     struct ProgramStatus { u32 id = 0; bool ready = false; };
     std::array<ProgramStatus, 8> programStatuses{};
@@ -2000,17 +2004,16 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 // A draw reading its own atlas does not ask for IRRADIANCE, and asks
                 // for its reflection either way — a lightmapped wall mirrors the room
                 // like anything else. At the ENTITY's position: bones place a skin.
-                if (!depthPass) {
+                if (sampleProbes || sampleReflections) {
                     ProbeConstants probe;
                     // Per pixel where the program can read the atlas: a mesh with lightmap UVs is compiled with
                     // the bake's sampler on that unit, so it keeps the one value its position reads.
-                    const ProbeStore& store = ctx.render_context.probes();
                     // By the mesh's world box, not its origin: an imported level's origins are wherever the file put them.
-                    const bool volume = key.lightmapTextureId == 0
-                        && store.sampleBox(aabbCenter, halfExtents, probe, !resident->hasLightmapUV);
-                    if (volume && probe.irradiance[0].w > 1.5f) key.probeGridTextureId = store.atlasTexture();
-                    if (volume) store.noteDraw(probe.irradiance[0].w > 1.5f);
-                    const u32 slot = ctx.render_context.reflections().slotForBox(aabbCenter, halfExtents);
+                    const bool volume = sampleProbes && key.lightmapTextureId == 0
+                        && probes.sampleBox(aabbCenter, halfExtents, probe, !resident->hasLightmapUV);
+                    if (volume && probe.irradiance[0].w > 1.5f) key.probeGridTextureId = probes.atlasTexture();
+                    if (volume) probes.noteDraw(probe.irradiance[0].w > 1.5f);
+                    const u32 slot = sampleReflections ? reflections.slotForBox(aabbCenter, halfExtents) : 0;
                     probe.reflection.x = static_cast<f32>(slot);
                     if (volume || slot != 0) key.probeIndex = draw_list.addProbe(probe);
                 }

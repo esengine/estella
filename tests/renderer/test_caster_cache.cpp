@@ -112,6 +112,52 @@ void drawFrame(RenderFrame& frame, ecs::Registry& registry, const glm::mat4& vp)
     frame.endFrame();
 }
 
+void testMeshProbeActivation() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    resources.init(device);
+    ecs::Registry registry;
+    const auto mesh = makeBox(resources, true);
+    spawnMesh(registry, mesh, {0.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+
+    TransientBufferPool pool(device);
+    pool.init();
+    DrawList list;
+    const ClipState clips;
+    Frustum frustum;
+    const auto projection = glm::ortho(-50.0f, 50.0f, -50.0f, 50.0f, 0.0f, 100.0f);
+    frustum.extractFromMatrix(projection);
+    RenderFrameContext frameContext{context, resources};
+    frameContext.view_projection = projection;
+    RenderCollectContext collect{registry, frustum, clips, pool, list, frameContext, {}};
+    MeshPlugin plugin;
+    plugin.init(frameContext);
+    const auto probeIndex = [&] {
+        pool.beginFrame();
+        list.clear();
+        plugin.collect(collect);
+        CHECK(list.commandCount() == 1, "the mesh remains visible as the scene's probes change");
+        return list.commandCount() == 1 ? list.command(0).probe_index : 0u;
+    };
+
+    CHECK(probeIndex() == 0, "an empty scene needs no per-mesh probe record");
+    const glm::vec3 lo{-2.0f, -2.0f, -22.0f}, hi{2.0f, 2.0f, -18.0f};
+    CHECK(context.reflections().add(lo, hi, 1, 2), "register the reflection probe");
+    CHECK(probeIndex() != 0, "a reflection alone needs a per-mesh probe record");
+    context.reflections().clear();
+    CHECK(probeIndex() == 0, "removing the reflection probe clears the draw's probe record");
+
+    ProbeVolume volume;
+    volume.resolution = {1, 1, 1};
+    volume.irradiance.assign(9, glm::vec3(1.0f));
+    context.probes().add(lo, hi, &volume);
+    CHECK(probeIndex() != 0 && context.probes().perObjectDraws() == 1,
+          "an irradiance volume alone still supplies and counts per-object lighting");
+    context.probes().clear();
+    CHECK(probeIndex() == 0, "removing the irradiance volume clears the draw's probe record");
+}
+
 void testMaterialProgramSelection() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -305,6 +351,7 @@ void testPlacementCulling() {
 }  // namespace
 
 int main() {
+    testMeshProbeActivation();
     testMaterialProgramSelection();
     testMeshTextureWants();
     testPlacementCulling();
