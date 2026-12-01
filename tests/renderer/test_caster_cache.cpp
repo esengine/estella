@@ -178,10 +178,66 @@ void main() { fragColor = vec4(1.0); }
           "a material redefined between collects uses its new shader in the next frame");
 }
 
+void testMeshTextureWants() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    ecs::Registry registry;
+    resources.init(device);
+    RenderFrame frame(device, context, resources);
+    frame.addPlugin(std::make_unique<MeshPlugin>());
+    frame.init(kW, kH);
+
+    const auto box = makeBox(resources, true);
+    const Entity single = spawnMesh(registry, box, {-4.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+    const Entity placed = spawnMesh(registry, box, {4.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+    registry.emplace<ecs::MeshInstances>(placed);
+    place(registry, placed, {{0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}});
+    const auto vp = cameraAt({0.0f, 8.0f, 0.0f});
+    drawFrame(frame, registry, vp);
+    CHECK(frame.takeTextureWants().empty(), "untextured geometry asks for no texture data");
+    CHECK(frame.stats().triangles == 36, "the mesh and its two placements draw without a distance limit");
+    registry.patch<ecs::MeshInstances>(placed).drawDistance = 1.0f;
+    drawFrame(frame, registry, vp);
+    CHECK(frame.stats().triangles == 12, "untextured placements still respect a distance limit");
+    registry.patch<ecs::MeshInstances>(placed).drawDistance = 0.0f;
+
+    MaterialRecord material;
+    material.textures.push_back({8, resource::TextureHandle(702)});
+    context.materials().define(1, material);
+    auto& singleMesh = registry.patch<ecs::MeshRenderer>(single);
+    singleMesh.texture = resource::TextureHandle(701);
+    singleMesh.material = 1;
+    registry.patch<ecs::MeshRenderer>(placed).normalMap = resource::TextureHandle(703);
+
+    // The fixture has no UV density, so textured geometry must ask for the full texture.
+    for (int i = 0; i < 2; ++i) {
+        drawFrame(frame, registry, vp);
+        const auto wants = frame.takeTextureWants();
+        CHECK(wants.find("701:1000000000") != std::string::npos
+              && wants.find("702:1000000000") != std::string::npos
+              && wants.find("703:1000000000") != std::string::npos,
+              "mesh, material, and placed normal map ask for full textures without UV density");
+    }
+
+    resources.getMesh(box)->uvDensity = 1.0f;
+    const auto meshSideAt = [&](const glm::vec3& eye) {
+        drawFrame(frame, registry, cameraAt(eye));
+        const auto wants = frame.takeTextureWants();
+        const auto at = wants.find("701:");
+        return at == std::string::npos ? 0ul : std::strtoul(wants.c_str() + at + 4, nullptr, 10);
+    };
+    const auto far = meshSideAt({0.0f, 8.0f, 10.0f});
+    const auto near = meshSideAt({0.0f, 8.0f, -8.0f});
+    CHECK(far > 0 && near > far && near < 1000000000ul,
+          "a texture with UV density requests more texels as its mesh gets closer");
+}
+
 }  // namespace
 
 int main() {
     testMaterialProgramSelection();
+    testMeshTextureWants();
     MockGfxDevice device;
     RenderContext context(device);
     resource::ResourceManager resources;

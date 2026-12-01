@@ -1033,18 +1033,14 @@ constexpr f32 kWholeTexture = 1.0e9f;
 /**
  * @brief The texels across a texture needs where a surface of `uvDensity` is seen at `sizeOverDistance`: a texel about a pixel.
  *
- * @details One sum for a single mesh and for each set of placements, so the two can never disagree about what a view needs.
- *          NDC y per world unit is the length of the view-projection's second row under both projections; half the view's
- *          pixels span one unit of NDC.
+ * @details One sum for a single mesh and for each set of placements, using the view's shared projection scale.
  */
-f32 textureSideFor(const RenderFrameContext& ctx, f32 sizeOverDistance, f32 uvDensity) {
-    if (!(sizeOverDistance > 0.0f) || !ctx.frame) return 0.0f;
+f32 textureSideFor(f32 pixelsPerUnit, f32 sizeOverDistance, f32 uvDensity) {
+    if (!(sizeOverDistance > 0.0f)) return 0.0f;
     // Drawn, but with no density to say how much of a texture it holds: it asks for the whole file. Asking for nothing left a
     // texture that started small at its start size for as long as it was on screen.
     if (!(uvDensity > 0.0f)) return kWholeTexture;
-    const glm::mat4& vp = ctx.view_projection;
-    const f32 ndcPerUnit = glm::length(glm::vec3(vp[0][1], vp[1][1], vp[2][1]));
-    return ndcPerUnit * 0.5f * ctx.frame->viewHeightPx() * sizeOverDistance / uvDensity;
+    return pixelsPerUnit * sizeOverDistance / uvDensity;
 }
 
 /** @brief Ask for a side for every texture `mesh` draws with: its own, its normal map and its material's. */
@@ -1059,7 +1055,7 @@ template <typename Emit>
 void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set,
                     const ecs::MeshRenderer& mesh, const glm::vec3& position, const glm::quat& rotation,
                     const glm::vec3& scale, const Mesh& fine, const Mesh* coarse,
-                    const glm::vec3& localCentre, const glm::vec3& localHalf, u32& records, PlacementReach& reach,
+                    const glm::vec3& localCentre, const glm::vec3& localHalf, u32& records, bool wantsTextures, PlacementReach& reach,
                     Emit&& emit) {
     static thread_local std::vector<u32> nearList, farList;
     nearList.clear();
@@ -1069,34 +1065,37 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
     const bool eyeKnown = ctx.has_view_eye;
     const u32 count = static_cast<u32>(set.transforms.size() / 16);
     u32 tooFar = 0, outside = 0;
-    // Only a scene view's pixels say how much texture is needed; a shadow map's texels are nobody's.
-    const bool measuring = eyeKnown && ctx.purpose == RenderPurpose::Scene;
-    const f32 entityGrow = std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)});
+    const bool measuring = eyeKnown && wantsTextures;
+    const bool choosesLod = eyeKnown && coarse && set.lodDistance > 0.0f;
+    const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
+    const bool readsCentreDistance = eyeKnown && (measuring || set.drawDistance > 0.0f
+        || set.minDistance > 0.0f || (shadowDepth && set.shadowDistance > 0.0f));
+    const bool needsRadius = readsCentreDistance || shadowDepth;
+    const f32 entityGrow = measuring ? std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}) : 0.0f;
     reach = {};
     for (u32 i = 0; i < count; ++i) {
         const f32* r = set.transforms.data() + static_cast<usize>(i) * 16;
         const glm::vec3 at = glm::vec3(entityModel * glm::vec4(r[3], r[7], r[11], 1.0f));
         glm::vec3 centre, half;
         placement_bounds::transformedBox(entityLinear, r, at, localCentre, localHalf, centre, half);
-        const f32 radius = glm::length(half);
-        f32 distance = 0.0f;
-        if (eyeKnown) {
-            distance = glm::distance(at, ctx.view_eye);
-            const f32 centreDistance = glm::distance(centre, ctx.view_eye);
+        const f32 radius = needsRadius ? glm::length(half) : 0.0f;
+        f32 centreDistance = 0.0f;
+        if (readsCentreDistance) {
+            centreDistance = glm::distance(centre, ctx.view_eye);
             if (set.drawDistance > 0.0f && centreDistance - radius > set.drawDistance) { ++tooFar; continue; }
             if (centreDistance + radius < set.minDistance) continue;
-            if (ctx.purpose == RenderPurpose::ShadowDepth && set.shadowDistance > 0.0f && centreDistance - radius > set.shadowDistance) continue;
+            if (shadowDepth && set.shadowDistance > 0.0f && centreDistance - radius > set.shadowDistance) continue;
         }
         if (!collect.visible(centre, half, false)) { ++outside; continue; }
-        if (ctx.purpose == RenderPurpose::ShadowDepth && !collect.castsIntoView(centre, radius)) { ++outside; continue; }
-        const bool far = coarse && eyeKnown && set.lodDistance > 0.0f && distance > set.lodDistance;
+        if (shadowDepth && !collect.castsIntoView(centre, radius)) { ++outside; continue; }
+        const bool far = choosesLod && glm::distance(at, ctx.view_eye) > set.lodDistance;
         (far ? farList : nearList).push_back(i);
         if (measuring) {
             // The placement's own scale is the longest column of its 3x3, read as the record is written below.
             const f32 placedGrow = std::sqrt(std::max({r[0] * r[0] + r[4] * r[4] + r[8] * r[8],
                                                        r[1] * r[1] + r[5] * r[5] + r[9] * r[9],
                                                        r[2] * r[2] + r[6] * r[6] + r[10] * r[10]}));
-            const f32 gap = std::max(glm::distance(centre, ctx.view_eye) - radius, 1e-3f);
+            const f32 gap = std::max(centreDistance - radius, 1e-3f);
             f32& best = far ? reach.coarse : reach.fine;
             best = std::max(best, entityGrow * placedGrow / gap);
         }
@@ -1147,32 +1146,35 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
 template <typename Instance, typename Emit>
 void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set,
                         const std::vector<Instance>& instances, const std::vector<u8>& cached, const glm::vec3& scale,
-                        const Mesh& fine, const Mesh* coarse, u32& records, PlacementReach& reach, Emit&& emit) {
+                        const Mesh& fine, const Mesh* coarse, u32& records, bool wantsTextures, PlacementReach& reach, Emit&& emit) {
     static thread_local std::vector<u32> nearList, farList;
     nearList.clear();
     farList.clear();
     const bool eyeKnown = ctx.has_view_eye;
     const u32 count = static_cast<u32>(instances.size());
     u32 tooFar = 0, outside = 0;
-    const bool measuring = eyeKnown && ctx.purpose == RenderPurpose::Scene;
-    const f32 entityGrow = std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)});
+    const bool measuring = eyeKnown && wantsTextures;
+    const bool choosesLod = eyeKnown && coarse && set.lodDistance > 0.0f;
+    const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
+    const bool readsCentreDistance = eyeKnown && (measuring || set.drawDistance > 0.0f
+        || set.minDistance > 0.0f || (shadowDepth && set.shadowDistance > 0.0f));
+    const f32 entityGrow = measuring ? std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}) : 0.0f;
     reach = {};
     for (u32 i = 0; i < count; ++i) {
         const Instance& inst = instances[i];
-        f32 distance = 0.0f;
-        if (eyeKnown) {
-            distance = glm::distance(inst.at, ctx.view_eye);
-            const f32 centreDistance = glm::distance(inst.centre, ctx.view_eye);
+        f32 centreDistance = 0.0f;
+        if (readsCentreDistance) {
+            centreDistance = glm::distance(inst.centre, ctx.view_eye);
             if (set.drawDistance > 0.0f && centreDistance - inst.radius > set.drawDistance) { ++tooFar; continue; }
             if (centreDistance + inst.radius < set.minDistance) continue;
-            if (ctx.purpose == RenderPurpose::ShadowDepth && set.shadowDistance > 0.0f && centreDistance - inst.radius > set.shadowDistance) continue;
+            if (shadowDepth && set.shadowDistance > 0.0f && centreDistance - inst.radius > set.shadowDistance) continue;
         }
         if (!collect.visible(inst.centre, inst.half, false)) { ++outside; continue; }
-        if (ctx.purpose == RenderPurpose::ShadowDepth && !collect.castsIntoView(inst.centre, inst.radius)) { ++outside; continue; }
-        const bool far = coarse && eyeKnown && set.lodDistance > 0.0f && distance > set.lodDistance;
+        if (shadowDepth && !collect.castsIntoView(inst.centre, inst.radius)) { ++outside; continue; }
+        const bool far = choosesLod && glm::distance(inst.at, ctx.view_eye) > set.lodDistance;
         (far ? farList : nearList).push_back(i);
         if (measuring) {
-            const f32 gap = std::max(glm::distance(inst.centre, ctx.view_eye) - inst.radius, 1e-3f);
+            const f32 gap = std::max(centreDistance - inst.radius, 1e-3f);
             f32& best = far ? reach.coarse : reach.fine;
             best = std::max(best, entityGrow * inst.grow / gap);
         }
@@ -1316,13 +1318,16 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     // compiled variants and resolves them again on the next collect.
     struct MaterialProgram { u32 material = 0; u32 shape = 0; u32 program = 0; };
     std::array<MaterialProgram, 128> materialPrograms{};
+    const bool sceneView = ctx.purpose == RenderPurpose::Scene;
+    const glm::mat4& vp = ctx.view_projection;
+    // The projection's second row gives NDC per world unit, and half the view's pixels span one NDC unit.
+    const f32 scenePixelsPerUnit = sceneView
+        ? glm::length(glm::vec3(vp[0][1], vp[1][1], vp[2][1])) * 0.5f * (ctx.frame ? ctx.frame->viewHeightPx() : 1080.0f)
+        : 0.0f;
     ++cluster_serial_;
-    if (ctx.purpose == RenderPurpose::Scene) {
-        // What an error measures in this view: NDC y per world unit is the length of the view-projection's second row under
-        // both projections, and half the view's pixels span one unit of NDC. An orthographic view's fourth row has no
-        // direction in it: nothing there shrinks with distance.
-        const glm::mat4& vp = ctx.view_projection;
-        cluster_scale_ = glm::length(glm::vec3(vp[0][1], vp[1][1], vp[2][1])) * 0.5f * (ctx.frame ? ctx.frame->viewHeightPx() : 1080.0f);
+    if (sceneView) {
+        cluster_scale_ = scenePixelsPerUnit;
+        // An orthographic view's fourth row has no direction: nothing shrinks with distance.
         cluster_flat_ = glm::length(glm::vec3(vp[0][3], vp[1][3], vp[2][3])) < 1e-12f;
         cluster_meshes_ = cluster_triangles_ = cluster_source_triangles_ = cluster_rebuilt_ = cluster_drawn_ = 0;
         waiting_materials_ = 0;
@@ -1627,14 +1632,16 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         // How big a texture this mesh needs here: a texel about a pixel at the nearest point of its sphere. The scene's own views
         // only — a shadow map's texels are not anyone's pixels — and only where the mesh says how much texture its surface holds.
         // Placements are measured one by one where they are walked (emitPlacements), and asked for below.
-        if (ctx.purpose == RenderPurpose::Scene && ctx.frame && resident && !placements) {
+        const bool wantsTextures = sceneView && ctx.frame && (mesh.texture.isValid() || mesh.normalMap.isValid()
+            || (material && !material->textures.empty()));
+        if (wantsTextures && resident && !placements) {
             glm::vec3 centre(0.0f);
             f32 radius = 0.0f;
             lod::boundingSphere(position, rotation, scale, resident->localMin, resident->localMax, centre, radius);
             const glm::vec4 eye = collect_ctx.camera.eye;
             const f32 distance = eye.w > 0.5f ? std::max(glm::length(glm::vec3(eye) - centre) - radius, 1e-3f) : 1.0f;
             const f32 grow = std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)});
-            wantTexturesOf(ctx, mesh, material, textureSideFor(ctx, grow / distance, resident->uvDensity));
+            wantTexturesOf(ctx, mesh, material, textureSideFor(scenePixelsPerUnit, grow / distance, resident->uvDensity));
         }
 
         u32 textureId = ctx.white_texture_id;
@@ -2045,14 +2052,16 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                     PlacementReach reach;
                     if (kept) {
                         emitKeptPlacements(ctx, collect_ctx, *placements, kept->instances, kept->records, scale, *resident,
-                                           placementCoarse, instanceRecords, reach, emit);
+                                           placementCoarse, instanceRecords, wantsTextures, reach, emit);
                     } else {
                         emitPlacements(ctx, collect_ctx, *placements, mesh, position, rotation, scale, *resident, placementCoarse,
-                                       placementCentre, placementHalf, instanceRecords, reach, emit);
+                                       placementCentre, placementHalf, instanceRecords, wantsTextures, reach, emit);
                     }
-                    const f32 fineSide = textureSideFor(ctx, reach.fine, resident->uvDensity);
-                    const f32 coarseSide = placementCoarse ? textureSideFor(ctx, reach.coarse, placementCoarse->uvDensity) : 0.0f;
-                    wantTexturesOf(ctx, mesh, material, std::max(fineSide, coarseSide));
+                    if (wantsTextures) {
+                        const f32 fineSide = textureSideFor(scenePixelsPerUnit, reach.fine, resident->uvDensity);
+                        const f32 coarseSide = placementCoarse ? textureSideFor(scenePixelsPerUnit, reach.coarse, placementCoarse->uvDensity) : 0.0f;
+                        wantTexturesOf(ctx, mesh, material, std::max(fineSide, coarseSide));
+                    }
                     continue;
                 }
                 key.vertexBuffer = cached ? cachedSkin : resident->vertexBuffer;
