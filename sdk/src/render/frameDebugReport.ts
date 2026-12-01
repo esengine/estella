@@ -14,6 +14,7 @@ import { Assets } from '../asset/AssetPlugin';
 import { Name } from '../ecs/component';
 import { captureFrame, replayDraw, type CaptureEngine, type DrawCallInfo, type FrameCaptureData, type NextFrame } from './frameCapture';
 import { engineApi } from '../ecs/bridge/engineApi';
+import { DeviceStatus, getDeviceLostReport, getDeviceStatus } from './renderer';
 
 export interface FrameDebugReport {
     passCount: number;
@@ -65,17 +66,53 @@ export function frameDebugReport(
     return { passCount: data.passCount, draws: data.drawCalls, names, materials, textures };
 }
 
+/** Whether the GPU device can draw, and the engine's one-line report when it cannot. */
+export interface DeviceHealth {
+    status(): number;
+    report(): string;
+}
+
+const engineDevice: DeviceHealth = { status: getDeviceStatus, report: getDeviceLostReport };
+
+/** The engine's loss report while the device cannot draw; null while it can. */
+function deviceLoss(device: DeviceHealth): string | null {
+    if (device.status() === DeviceStatus.Live) return null;
+    return device.report() || 'GPU device lost (the engine gave no report)';
+}
+
 /**
  * Capture @p app's next whole frame; null when it drew nothing. @p pathOf turns an
  * asset's load path into the one its reader knows it by.
+ *
+ * Throws when the GPU device is lost, and says whether it was lost before the
+ * capture began or while it ran: a capture that finds the device already gone
+ * says nothing about the frame, and one that loses it points at the frame.
  */
 export async function captureFrameReport(
     app: App, nextFrame: NextFrame, pathOf: (path: string) => string | null = (p) => p,
+    device: DeviceHealth = engineDevice,
 ): Promise<FrameDebugReport | null> {
     const m = captureEngineOf(app);
     if (!m) return null;
-    const cap = await captureFrame(m, nextFrame);
-    if (!cap) return null;
+    const lostBefore = deviceLoss(device);
+    if (lostBefore) {
+        throw new Error(`the GPU device was already lost before this capture, so nothing can be drawn until the game `
+            + `or editor restarts. The capture did not cause it: ${lostBefore}`);
+    }
+    const lostDuring = (lost: string): Error => new Error(`the GPU device was lost during this capture: ${lost}. `
+        + 'A frame the GPU takes about two seconds to draw gets the device reset by the OS; capture a lighter view to tell.');
+    let cap: FrameCaptureData | null;
+    try {
+        cap = await captureFrame(m, nextFrame);
+    } catch (e) {
+        const lost = deviceLoss(device);
+        throw lost ? lostDuring(lost) : e;
+    }
+    if (!cap) {
+        const lost = deviceLoss(device);
+        if (lost) throw lostDuring(lost);
+        return null;
+    }
     const assets = app.hasResource(Assets) ? app.getResource(Assets) : null;
     const path = (p: string | null | undefined): string | null => (p ? pathOf(p) : null);
     return frameDebugReport(cap,

@@ -341,6 +341,7 @@ export {
     captureFrameReport,
     frameDebugReport,
     replayFrameDraw,
+    type DeviceHealth,
     type FrameAssetNames,
     type FrameDebugReport,
     type FrameReplayImage,
