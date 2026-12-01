@@ -139,6 +139,16 @@ bool Frustum::intersectsAABB(const glm::vec3& center, const glm::vec3& halfExten
     return true;
 }
 
+bool Frustum::containsAABB(const glm::vec3& minimum, const glm::vec3& maximum) const {
+    for (const Plane& plane : planes) {
+        const glm::vec3 nearest(plane.normal.x < 0.0f ? maximum.x : minimum.x,
+                                plane.normal.y < 0.0f ? maximum.y : minimum.y,
+                                plane.normal.z < 0.0f ? maximum.z : minimum.z);
+        if (!(plane.signedDistance(nearest) >= 0.0f)) return false;
+    }
+    return true;
+}
+
 bool Frustum::intersectsSweptSphere(const glm::vec3& a, const glm::vec3& b, f32 radius) const {
     for (u32 i = 0; i < 6; ++i) {
         if (planes[i].signedDistance(a) < -radius && planes[i].signedDistance(b) < -radius) return false;

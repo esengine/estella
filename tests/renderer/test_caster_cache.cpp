@@ -233,11 +233,42 @@ void testMeshTextureWants() {
           "a texture with UV density requests more texels as its mesh gets closer");
 }
 
+void testPlacementCulling() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    ecs::Registry registry;
+    resources.init(device);
+    RenderFrame frame(device, context, resources);
+    frame.addPlugin(std::make_unique<MeshPlugin>());
+    frame.init(kW, kH);
+
+    const auto box = makeBox(resources, true);
+    const Entity placed = spawnMesh(registry, box, {0.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+    registry.emplace<ecs::MeshInstances>(placed);
+    place(registry, placed, {{-4.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {4.0f, 0.0f, 0.0f}});
+
+    const auto wide = glm::ortho(-7.0f, 7.0f, -4.0f, 4.0f, 1.0f, 100.0f);
+    const auto narrow = glm::ortho(-7.0f, 2.0f, -4.0f, 4.0f, 1.0f, 100.0f);
+    drawFrame(frame, registry, wide);
+    drawFrame(frame, registry, wide);
+    CHECK(frame.stats().triangles == 36, "a wholly visible placement set draws all its records");
+    drawFrame(frame, registry, narrow);
+    CHECK(frame.stats().triangles == 24, "a narrower view rejects only the placement outside it");
+    drawFrame(frame, registry, wide);
+    CHECK(frame.stats().triangles == 36, "returning to a wide view restores the full set");
+
+    place(registry, placed, {{-4.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {9.0f, 0.0f, 0.0f}});
+    drawFrame(frame, registry, wide);
+    CHECK(frame.stats().triangles == 24, "editing placements invalidates the set's bounds");
+}
+
 }  // namespace
 
 int main() {
     testMaterialProgramSelection();
     testMeshTextureWants();
+    testPlacementCulling();
     MockGfxDevice device;
     RenderContext context(device);
     resource::ResourceManager resources;

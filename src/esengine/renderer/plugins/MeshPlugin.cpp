@@ -856,11 +856,20 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
     const u32 count = static_cast<u32>(set->transforms.size() / 16);
     proxy.instances.resize(count);
     proxy.records.assign(static_cast<usize>(count) * MESH_INSTANCE_STRIDE, 0);
+    const f32 limit = std::numeric_limits<f32>::max();
+    proxy.placementMin = glm::vec3(limit);
+    proxy.placementMax = glm::vec3(-limit);
+    proxy.placementBoundsValid = count != 0;
     for (u32 i = 0; i < count; ++i) {
         const f32* r = set->transforms.data() + static_cast<usize>(i) * 16;
         PlacedInstance& inst = proxy.instances[i];
         inst.at = glm::vec3(entityModel * glm::vec4(r[3], r[7], r[11], 1.0f));
         placement_bounds::transformedBox(entityLinear, r, inst.at, localCentre, localHalf, inst.centre, inst.half);
+        const glm::vec3 minimum = inst.centre - inst.half;
+        const glm::vec3 maximum = inst.centre + inst.half;
+        proxy.placementBoundsValid = proxy.placementBoundsValid && glm::all(glm::lessThanEqual(minimum, maximum));
+        proxy.placementMin = glm::min(proxy.placementMin, minimum);
+        proxy.placementMax = glm::max(proxy.placementMax, maximum);
         inst.radius = glm::length(inst.half);
         inst.grow = std::sqrt(std::max({r[0] * r[0] + r[4] * r[4] + r[8] * r[8], r[1] * r[1] + r[5] * r[5] + r[9] * r[9],
                                         r[2] * r[2] + r[6] * r[6] + r[10] * r[10]}));
@@ -945,6 +954,8 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
                 && fresh.facts.tangents == proxy.facts.tangents && fresh.facts.opaque == proxy.facts.opaque
                 && fresh.facts.materialId == proxy.facts.materialId
                 && fresh.placed == proxy.placed && fresh.coarse == proxy.coarse && fresh.records == proxy.records
+                && fresh.placementBoundsValid == proxy.placementBoundsValid
+                && bits(fresh.placementMin, proxy.placementMin) && bits(fresh.placementMax, proxy.placementMax)
                 && fresh.instances.size() == proxy.instances.size()
                 && (fresh.instances.empty()
                     || std::memcmp(fresh.instances.data(), proxy.instances.data(), fresh.instances.size() * sizeof(PlacedInstance)) == 0);
@@ -1143,40 +1154,47 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
     if (coarse) write(farList, *coarse);
 }
 
-template <typename Instance, typename Emit>
+template <typename Proxy, typename Emit>
 void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set,
-                        const std::vector<Instance>& instances, const std::vector<u8>& cached, const glm::vec3& scale,
+                        const Proxy& proxy,
                         const Mesh& fine, const Mesh* coarse, u32& records, bool wantsTextures, PlacementReach& reach, Emit&& emit) {
     static thread_local std::vector<u32> nearList, farList;
     nearList.clear();
     farList.clear();
     const bool eyeKnown = ctx.has_view_eye;
-    const u32 count = static_cast<u32>(instances.size());
+    const u32 count = static_cast<u32>(proxy.instances.size());
     u32 tooFar = 0, outside = 0;
     const bool measuring = eyeKnown && wantsTextures;
     const bool choosesLod = eyeKnown && coarse && set.lodDistance > 0.0f;
     const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
     const bool readsCentreDistance = eyeKnown && (measuring || set.drawDistance > 0.0f
         || set.minDistance > 0.0f || (shadowDepth && set.shadowDistance > 0.0f));
-    const f32 entityGrow = measuring ? std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}) : 0.0f;
     reach = {};
-    for (u32 i = 0; i < count; ++i) {
-        const Instance& inst = instances[i];
-        f32 centreDistance = 0.0f;
-        if (readsCentreDistance) {
-            centreDistance = glm::distance(inst.centre, ctx.view_eye);
-            if (set.drawDistance > 0.0f && centreDistance - inst.radius > set.drawDistance) { ++tooFar; continue; }
-            if (centreDistance + inst.radius < set.minDistance) continue;
-            if (shadowDepth && set.shadowDistance > 0.0f && centreDistance - inst.radius > set.shadowDistance) continue;
-        }
-        if (!collect.visible(inst.centre, inst.half, false)) { ++outside; continue; }
-        if (shadowDepth && !collect.castsIntoView(inst.centre, inst.radius)) { ++outside; continue; }
-        const bool far = choosesLod && glm::distance(inst.at, ctx.view_eye) > set.lodDistance;
-        (far ? farList : nearList).push_back(i);
-        if (measuring) {
-            const f32 gap = std::max(centreDistance - inst.radius, 1e-3f);
-            f32& best = far ? reach.coarse : reach.fine;
-            best = std::max(best, entityGrow * inst.grow / gap);
+    // The union encloses the exact boxes used by the per-instance frustum tests.
+    // Group occlusion has already been tested, and individual placements only test the frustum.
+    const bool copyAll = !readsCentreDistance && !choosesLod && !shadowDepth
+        && (collect.isOverlay() || (proxy.placementBoundsValid && collect.frustum.containsAABB(proxy.placementMin, proxy.placementMax)));
+    if (!copyAll) {
+        const auto& scale = proxy.scale;
+        const f32 entityGrow = measuring ? std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}) : 0.0f;
+        for (u32 i = 0; i < count; ++i) {
+            const auto& inst = proxy.instances[i];
+            f32 centreDistance = 0.0f;
+            if (readsCentreDistance) {
+                centreDistance = glm::distance(inst.centre, ctx.view_eye);
+                if (set.drawDistance > 0.0f && centreDistance - inst.radius > set.drawDistance) { ++tooFar; continue; }
+                if (centreDistance + inst.radius < set.minDistance) continue;
+                if (shadowDepth && set.shadowDistance > 0.0f && centreDistance - inst.radius > set.shadowDistance) continue;
+            }
+            if (!collect.visible(inst.centre, inst.half, false)) { ++outside; continue; }
+            if (shadowDepth && !collect.castsIntoView(inst.centre, inst.radius)) { ++outside; continue; }
+            const bool far = choosesLod && glm::distance(inst.at, ctx.view_eye) > set.lodDistance;
+            (far ? farList : nearList).push_back(i);
+            if (measuring) {
+                const f32 gap = std::max(centreDistance - inst.radius, 1e-3f);
+                f32& best = far ? reach.coarse : reach.fine;
+                best = std::max(best, entityGrow * inst.grow / gap);
+            }
         }
     }
     ES_PROFILE_COUNTER("render.placements.seen", count);
@@ -1185,23 +1203,28 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
     ES_PROFILE_COUNTER("render.placements.coarse", farList.size());
     ES_PROFILE_COUNTER("render.placements.eye", eyeKnown ? 1 : 0);
     const u32 room = records < MESH_INSTANCE_MAX_RECORDS ? MESH_INSTANCE_MAX_RECORDS - records : 0;
-    if (nearList.size() > room) nearList.resize(room);
-    if (farList.size() > room - nearList.size()) farList.resize(room - nearList.size());
-    records += static_cast<u32>(nearList.size() + farList.size());
+    const u32 nearCount = std::min(room, copyAll ? count : static_cast<u32>(nearList.size()));
+    const u32 farCount = std::min(room - nearCount, static_cast<u32>(farList.size()));
+    records += nearCount + farCount;
 
     auto& buffers = collect.buffer_pool;
-    const auto write = [&](const std::vector<u32>& list, const Mesh& geo) {
-        if (list.empty()) return;
-        const u32 offset = buffers.allocVertices(LayoutId::MeshInstance, MESH_INSTANCE_STRIDE * static_cast<u32>(list.size()));
+    const auto write = [&](const Mesh& geo, u32 size, const std::vector<u32>& list) {
+        if (size == 0) return;
+        const u32 bytes = MESH_INSTANCE_STRIDE * size;
+        const u32 offset = buffers.allocVertices(LayoutId::MeshInstance, bytes);
         auto* dst = buffers.vertexData(LayoutId::MeshInstance) + offset;
-        for (const u32 i : list) {
-            std::memcpy(dst, cached.data() + static_cast<usize>(i) * MESH_INSTANCE_STRIDE, MESH_INSTANCE_STRIDE);
-            dst += MESH_INSTANCE_STRIDE;
+        if (copyAll) {
+            std::memcpy(dst, proxy.records.data(), bytes);
+        } else {
+            for (u32 j = 0; j < size; ++j) {
+                std::memcpy(dst, proxy.records.data() + static_cast<usize>(list[j]) * MESH_INSTANCE_STRIDE, MESH_INSTANCE_STRIDE);
+                dst += MESH_INSTANCE_STRIDE;
+            }
         }
-        emit(geo, offset, static_cast<u32>(list.size()));
+        emit(geo, offset, size);
     };
-    write(nearList, fine);
-    if (coarse) write(farList, *coarse);
+    write(fine, nearCount, nearList);
+    if (coarse) write(*coarse, farCount, farList);
 }
 }  // namespace
 
@@ -2051,7 +2074,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 if (placements) {
                     PlacementReach reach;
                     if (kept) {
-                        emitKeptPlacements(ctx, collect_ctx, *placements, kept->instances, kept->records, scale, *resident,
+                        emitKeptPlacements(ctx, collect_ctx, *placements, *kept, *resident,
                                            placementCoarse, instanceRecords, wantsTextures, reach, emit);
                     } else {
                         emitPlacements(ctx, collect_ctx, *placements, mesh, position, rotation, scale, *resident, placementCoarse,

@@ -148,8 +148,11 @@ private:
         u64 poseKey = 0;
         u32 poseGeneration = 0;
         bool placed = false;
+        bool placementBoundsValid = false;
         const Mesh* coarse = nullptr;
         u64 coarseRevision = 0;
+        glm::vec3 placementMin{0.0f};
+        glm::vec3 placementMax{0.0f};
         std::vector<PlacedInstance> instances;
         std::vector<u8> records;
     };
