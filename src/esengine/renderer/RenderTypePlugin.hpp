@@ -494,10 +494,18 @@ inline glm::vec3 parallaxedWorldPosition(ecs::Transform& transform, const glm::v
  *        about Z, which is the only part a flat quad uses.
  */
 inline glm::vec2 flatTurnZ(const glm::quat& rotation) {
-    const f32 n = rotation.w * rotation.w + rotation.z * rotation.z;
-    if (n <= 1e-12f) return {1.0f, 0.0f};
-    return {(rotation.w * rotation.w - rotation.z * rotation.z) / n,
-            2.0f * rotation.w * rotation.z / n};
+    f32 z = rotation.z, w = rotation.w;
+    if (z == 0.0f) return {1.0f, 0.0f};
+    f32 n = w * w + z * z;
+    if (n <= 1e-12f || !std::isfinite(n)) {
+        // A rotation mostly around X/Y can leave a very small Z projection.
+        // The projected turn depends on the ratio, so rescale before squaring.
+        const f32 magnitude = std::max(std::abs(w), std::abs(z));
+        w /= magnitude;
+        z /= magnitude;
+        n = w * w + z * z;
+    }
+    return {(w * w - z * z) / n, 2.0f * w * z / n};
 }
 
 /**

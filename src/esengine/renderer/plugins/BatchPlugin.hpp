@@ -23,6 +23,7 @@
 #include "../draw/BatchVertex.hpp"
 
 #include <glm/glm.hpp>
+#include <cmath>
 
 namespace esengine {
 
@@ -32,14 +33,20 @@ public:
     void shutdown() override {}
 
 protected:
+    static bool rotatesQuad(const glm::vec2& turn) {
+        // Match the quad's 0.001 radian cutoff around the identity turn.
+        return turn.x < 0.0f || std::abs(turn.y) > 0.0009999998f;
+    }
+
     /**
      * @brief Emits a single rotated/unrotated textured quad.
      * @param pivotNorm Pivot in [0,1] within the quad; (0.5,0.5) keeps it centered on @p position.
+     * @param turn The cosine and sine of the Z rotation.
      * @param key Non-geometry attributes (stage/layer/shader/blend/texture/depth/entity/type).
      */
     void emitQuad(TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
                   const glm::vec3& position, const glm::vec2& size, const glm::vec2& pivotNorm,
-                  f32 angle, const glm::vec2& uvOffset, const glm::vec2& uvScale,
+                  const glm::vec2& turn, const glm::vec2& uvOffset, const glm::vec2& uvScale,
                   const glm::vec4& color, const BatchDrawKey& key);
 
     /**
@@ -49,7 +56,7 @@ protected:
      */
     void emitNineSlice(TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
                        const glm::vec3& position, const glm::vec2& size, const glm::vec2& pivotNorm,
-                       f32 angle, const glm::vec2& texSize, const glm::vec4& border,
+                       const glm::vec2& turn, const glm::vec2& texSize, const glm::vec4& border,
                        const glm::vec2& uvOffset, const glm::vec2& uvScale,
                        const glm::vec4& color, const BatchDrawKey& key);
 
@@ -64,11 +71,11 @@ protected:
      *          batches with every other UI quad. Radial90/180/360 differ only in
      *          the caller's @p sweep (fillAmount times the mode arc); the geometry
      *          is identical.
-     * @param startAngle Sweep start in radians, box-local (before @p angle rotation).
+     * @param startAngle Sweep start in radians, box-local (before @p turn rotation).
      * @param sweep Total swept angle in radians, [0, 2π].
      */
     void emitRadialFill(TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
-                        const glm::vec3& center, const glm::vec2& size, f32 angle,
+                        const glm::vec3& center, const glm::vec2& size, const glm::vec2& turn,
                         f32 startAngle, f32 sweep,
                         const glm::vec2& uvOffset, const glm::vec2& uvScale,
                         const glm::vec4& color, const BatchDrawKey& key);

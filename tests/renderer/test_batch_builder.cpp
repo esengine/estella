@@ -1074,6 +1074,14 @@ TEST_CASE("sprites: affine parents preserve every draw mode and mirrored tile gr
     }
 }
 
+TEST_CASE("the flat turn preserves the ratio of the Z quaternion projection") {
+    const glm::vec2 turn = flatTurnZ(glm::quat(1.0e-9f, 1.0f, 0.0f, 2.0e-9f));
+    CHECK(turn.x == doctest::Approx(-0.6f));
+    CHECK(turn.y == doctest::Approx(0.8f));
+    CHECK(flatTurnZ(glm::quat(0.0f, 1.0f, 0.0f, 0.0f)) == glm::vec2(1.0f, 0.0f));
+    CHECK(flatTurnZ(glm::quat(-1.0f, 0.0f, 0.0f, 0.0f)) == glm::vec2(1.0f, 0.0f));
+}
+
 TEST_CASE("sprites: a pivot outside 0..1 puts the box where the pivot says, in every draw mode") {
     // Pivot (-0.5, -0.25) puts the origin half a width left of, and a quarter-height below, the box: the box spans
     // [-pivot*size, (1-pivot)*size] about the origin, i.e. x in [10, 30], y in [7.5, 37.5] for a 20x30 sprite.
@@ -1199,10 +1207,10 @@ TEST_CASE("radial fills: signed boxes mirror positions while retaining sampled U
         NineSlicePlugin plugin;
         const glm::vec3 center{13, 17, 0};
         plugin.emitRadialFill(original.pool, original.list, original.clips,
-                             center, {20, 30}, 0, 1.5707963f, 3.1415927f,
+                             center, {20, 30}, {1, 0}, 1.5707963f, 3.1415927f,
                              {.2f, .3f}, {.4f, .5f}, {1, 1, 1, 1}, quadKey(1));
         plugin.emitRadialFill(reflected.pool, reflected.list, reflected.clips,
-                             center, {20*x, 30*y}, 0, 1.5707963f, 3.1415927f,
+                             center, {20*x, 30*y}, {1, 0}, 1.5707963f, 3.1415927f,
                              {.2f, .3f}, {.4f, .5f}, {1, 1, 1, 1}, quadKey(1));
         REQUIRE(original.pool.vertexBytesUsed(LayoutId::Batch) > 0);
         REQUIRE(reflected.pool.vertexBytesUsed(LayoutId::Batch) == original.pool.vertexBytesUsed(LayoutId::Batch));
@@ -2219,7 +2227,7 @@ TEST_CASE("nine-slice: small boxes contain their borders and preserve source UVs
         const glm::vec3 position{13, 17, 0};
         const glm::vec2 pivot{.25f, .75f};
         plugin.emitNineSlice(h.pool, h.list, h.clips, position, size, pivot,
-                            0, {100, 100}, {8, 12, 10, 6}, {0, 0}, {1, 1}, {1, 1, 1, 1}, quadKey(1));
+                            {1, 0}, {100, 100}, {8, 12, 10, 6}, {0, 0}, {1, 1}, {1, 1, 1, 1}, quadKey(1));
         const u32 bytes = h.pool.vertexBytesUsed(LayoutId::Batch);
         if (size.x == 0 || size.y == 0) {
             CHECK(bytes == 0);
@@ -2262,7 +2270,7 @@ TEST_CASE("nine-slice: signed transforms and UV flips preserve every cell") {
     for (const glm::vec2 size : {glm::vec2{40, 30}, {10, 6}}) {
         Harness reference;
         plugin.emitNineSlice(reference.pool, reference.list, reference.clips, position, size, pivot,
-                            0, {100, 100}, {8, 12, 10, 6}, uvOffset, uvScale, {1, 1, 1, 1}, quadKey(1));
+                            {1, 0}, {100, 100}, {8, 12, 10, 6}, uvOffset, uvScale, {1, 1, 1, 1}, quadKey(1));
         const u32 bytes = reference.pool.vertexBytesUsed(LayoutId::Batch);
         const auto* original = reinterpret_cast<const BatchVertex*>(reference.pool.vertexData(LayoutId::Batch));
         for (f32 signX : {1.0f, -1.0f}) for (f32 signY : {1.0f, -1.0f}) {
@@ -2271,7 +2279,7 @@ TEST_CASE("nine-slice: signed transforms and UV flips preserve every cell") {
                     Harness h;
                     const glm::vec2 offset = uvOffset + glm::vec2(flipX < 0 ? uvScale.x : 0, flipY < 0 ? uvScale.y : 0);
                     plugin.emitNineSlice(h.pool, h.list, h.clips, position, size * glm::vec2(signX, signY), pivot,
-                                        angle, {100, 100}, {8, 12, 10, 6}, offset, uvScale * glm::vec2(flipX, flipY),
+                                        {std::cos(angle), std::sin(angle)}, {100, 100}, {8, 12, 10, 6}, offset, uvScale * glm::vec2(flipX, flipY),
                                         {1, 1, 1, 1}, quadKey(1));
                     REQUIRE(h.pool.vertexBytesUsed(LayoutId::Batch) == bytes);
                     CHECK(h.pool.indicesUsed(LayoutId::Batch) == reference.pool.indicesUsed(LayoutId::Batch));

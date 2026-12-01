@@ -71,7 +71,6 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
             && !clips.isStencilMask(entity)) continue;
         if (clips.isEmptyScissor(entity)) { ++collect_ctx.culled; continue; }
         f32 w = node->computed_size_.x, h = node->computed_size_.y;
-        f32 pivotX = 0.5f, pivotY = 0.5f;
         if (w <= 0.0f || h <= 0.0f) continue;
 
         auto& transform = uiView.get<ecs::Transform>(entity);
@@ -82,39 +81,18 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
         const auto& rotation = transform.worldRotation;
         const auto& scale = transform.worldScale;
         const bool parented = registry.has<ecs::Parent>(entity);
-        if (scale.x == 0 || scale.y == 0 || !ecs::hasFlatGeometryArea(registry, entity, transform)) continue;
+        if (scale.x == 0 || scale.y == 0 || !ecs::hasFlatGeometryArea(registry, entity, transform, parented)) continue;
         const glm::vec3 basisOrigin = position;
         const auto& matrix = transform.cachedMatrix_;
         const bool mapBasis = parented && (matrix[0].y != 0 || matrix[1].x != 0
             || matrix[0].z != 0 || matrix[1].z != 0 || matrix[0].x < 0 || matrix[1].y < 0);
 
-        // UI bakes the pivot into the world position here, so the quad is emitted centered.
-        f32 dx = (0.5f - pivotX) * w * scale.x;
-        f32 dy = (0.5f - pivotY) * h * scale.y;
-        f32 sinHalf = rotation.z;
-        if (sinHalf * sinHalf > 1e-6f) {
-            f32 cosHalf = rotation.w;
-            f32 s = 2.0f * sinHalf * cosHalf;
-            f32 c = cosHalf * cosHalf - sinHalf * sinHalf;
-            f32 rdx = dx * c - dy * s;
-            f32 rdy = dx * s + dy * c;
-            dx = rdx;
-            dy = rdy;
-        }
-        position.x += dx;
-        position.y += dy;
-
-        // `position` above already carries the turned offset, so only the extents do.
-        glm::vec3 halfExtents = flatHalfExtents(
-            flatTurnZ(rotation), glm::vec3(w * scale.x, h * scale.y, 0.0f) * 0.5f);
-        if (parented) {
-            halfExtents = glm::abs(glm::vec3(transform.cachedMatrix_[0])) * w * .5f
-                        + glm::abs(glm::vec3(transform.cachedMatrix_[1])) * h * .5f;
-        }
+        const glm::vec2 drawTurn = mapBasis ? glm::vec2(1.0f, 0.0f) : flatTurnZ(rotation);
+        const glm::vec3 halfExtents = parented
+            ? glm::abs(glm::vec3(matrix[0])) * w * 0.5f + glm::abs(glm::vec3(matrix[1])) * h * 0.5f
+            : flatHalfExtents(drawTurn, glm::vec3(w * scale.x, h * scale.y, 0.0f) * 0.5f);
         if (!collect_ctx.visible(position, halfExtents, false)) { ++collect_ctx.culled; continue; }
 
-        f32 angle = 2.0f * std::atan2(rotation.z, rotation.w);
-        if (mapBasis) angle = 0.0f;
         i32 layer = UI_BASE_LAYER + renderer.uiOrder;
 
         u32 textureId = ctx.white_texture_id;
@@ -229,10 +207,9 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
                     offY = (renderer.fillOrigin == ecs::UIFillOrigin::Top ? 0.5f : -0.5f) * removed;
                     finalSize.y *= amount;
                 }
-                if (std::abs(angle) > 0.001f) {
-                    f32 cosA = std::cos(angle), sinA = std::sin(angle);
-                    f32 rx = offX * cosA - offY * sinA;
-                    f32 ry = offX * sinA + offY * cosA;
+                if (rotatesQuad(drawTurn)) {
+                    f32 rx = offX * drawTurn.x - offY * drawTurn.y;
+                    f32 ry = offX * drawTurn.y + offY * drawTurn.x;
                     offX = rx;
                     offY = ry;
                 }
@@ -288,18 +265,18 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
             f32 sweep = std::clamp(renderer.fillAmount, 0.0f, 1.0f)
                       * radialMaxSweep(renderer.fillMethod);
             emitRadialFill(buffers, draw_list, clips,
-                position, finalSize, angle,
+                position, finalSize, drawTurn,
                 radialStartAngle(renderer.fillOrigin), sweep,
                 uvOffset, uvScale, color, key);
         } else if (useNineSlice) {
             emitNineSlice(buffers, draw_list, clips,
                 position, finalSize, CENTERED_PIVOT,
-                angle, texSize, sliceBorder,
+                drawTurn, texSize, sliceBorder,
                 uvOffset, uvScale, color, key);
         } else {
             emitQuad(buffers, draw_list, clips,
                 position, finalSize, CENTERED_PIVOT,
-                angle, uvOffset, uvScale, color, key);
+                drawTurn, uvOffset, uvScale, color, key);
         }
         if (mapBasis) {
             const glm::vec3 basisX = glm::vec3(transform.cachedMatrix_[0]) / scale.x;

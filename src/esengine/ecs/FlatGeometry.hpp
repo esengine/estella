@@ -27,6 +27,11 @@ inline bool hasFlatGeometryArea(Transform& transform, bool parented) {
         && std::isfinite(cross.x) && std::isfinite(cross.y) && std::isfinite(cross.z);
 }
 
+inline bool hasFlatGeometryArea(Registry& registry, Entity entity, Transform& transform, bool parented) {
+    return !registry.has<FlatGeometryCollapsed>(entity)
+        && hasFlatGeometryArea(transform, parented);
+}
+
 inline bool hasFlatGeometryArea(Registry& registry, Entity entity, Transform& transform) {
     return !registry.has<FlatGeometryCollapsed>(entity)
         && hasFlatGeometryArea(transform, registry.has<Parent>(entity));

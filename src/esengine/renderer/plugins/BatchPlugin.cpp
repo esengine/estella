@@ -20,7 +20,7 @@ namespace esengine {
 void BatchPlugin::emitQuad(
     TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
     const glm::vec3& position, const glm::vec2& size, const glm::vec2& pivotNorm,
-    f32 angle, const glm::vec2& uvOffset, const glm::vec2& uvScale,
+    const glm::vec2& turn, const glm::vec2& uvOffset, const glm::vec2& uvScale,
     const glm::vec4& color, const BatchDrawKey& key
 ) {
     f32 ox = 0.5f - pivotNorm.x;
@@ -28,9 +28,8 @@ void BatchPlugin::emitQuad(
     const u32 packedColor = packColor(color);  // constant across the 4 verts
 
     BatchVertex verts[4];
-    if (std::abs(angle) > 0.001f) {
-        f32 cosA = std::cos(angle);
-        f32 sinA = std::sin(angle);
+    if (rotatesQuad(turn)) {
+        const f32 cosA = turn.x, sinA = turn.y;
         for (u32 i = 0; i < 4; ++i) {
             f32 lx = (BATCH_QUAD_POSITIONS[i].x + ox) * size.x;
             f32 ly = (BATCH_QUAD_POSITIONS[i].y + oy) * size.y;
@@ -60,7 +59,7 @@ void BatchPlugin::emitQuad(
 void BatchPlugin::emitNineSlice(
     TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
     const glm::vec3& position, const glm::vec2& size, const glm::vec2& pivotNorm,
-    f32 angle, const glm::vec2& texSize, const glm::vec4& border,
+    const glm::vec2& turn, const glm::vec2& texSize, const glm::vec4& border,
     const glm::vec2& uvOffset, const glm::vec2& uvScale,
     const glm::vec4& color, const BatchDrawKey& key
 ) {
@@ -114,8 +113,7 @@ void BatchPlugin::emitNineSlice(
         v[3] = uvOffset.y + uvScale.y;
     }
 
-    f32 cosA = std::cos(angle);
-    f32 sinA = std::sin(angle);
+    const f32 cosA = turn.x, sinA = turn.y;
     const u32 pc = packColor(color);
 
     BatchVertex verts[36];
@@ -139,7 +137,7 @@ void BatchPlugin::emitNineSlice(
 
 void BatchPlugin::emitRadialFill(
     TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
-    const glm::vec3& center, const glm::vec2& size, f32 angle,
+    const glm::vec3& center, const glm::vec2& size, const glm::vec2& turn,
     f32 startAngle, f32 sweep,
     const glm::vec2& uvOffset, const glm::vec2& uvScale,
     const glm::vec4& color, const BatchDrawKey& key
@@ -175,7 +173,7 @@ void BatchPlugin::emitRadialFill(
         deltas[j + 1] = v;
     }
 
-    const f32 cosR = std::cos(angle), sinR = std::sin(angle);
+    const f32 cosR = turn.x, sinR = turn.y;
     const u32 pc = packColor(color);
 
     BatchVertex verts[7];

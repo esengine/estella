@@ -46,14 +46,14 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         const auto& scale = transform.worldScale;
 
         const bool parented = registry.has<ecs::Parent>(entity);
-        if (scale.x == 0 || scale.y == 0 || !ecs::hasFlatGeometryArea(registry, entity, transform)
+        if (scale.x == 0 || scale.y == 0 || !ecs::hasFlatGeometryArea(registry, entity, transform, parented)
             || sprite.size.x == 0.0f || sprite.size.y == 0.0f) continue;
 
         glm::vec2 finalSize = sprite.size * glm::vec2(scale);
         // The quad turns about `position`, so its pivot offset turns with it and its
         // extents grow. Bounding the unturned box instead loses a turned sprite while
         // part of it is still on screen — at 45 degrees the box is 41% short.
-        const glm::vec2 turn = flatTurnZ(rotation);
+        const glm::vec2 turn = parented ? glm::vec2(1.0f, 0.0f) : flatTurnZ(rotation);
         const glm::vec3 axisX = parented ? glm::vec3(transform.cachedMatrix_[0])
             : glm::vec3(turn.x, turn.y, 0.0f) * scale.x;
         const glm::vec3 axisY = parented ? glm::vec3(transform.cachedMatrix_[1])
@@ -69,8 +69,6 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
             ++collect_ctx.culled;
             continue;
         }
-
-        f32 angle = 2.0f * std::atan2(rotation.z, rotation.w);
 
         u32 textureId = ctx.white_texture_id;
         glm::vec2 texSize{0.0f};
@@ -115,7 +113,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         // vertices through its full basis. Parent matrices may contain shear;
         // tiled grids also need positive steps before applying signed axes.
         const bool mapBasis = parented || hasTiling;
-        if (mapBasis) angle = 0.0f;
+        const glm::vec2 drawTurn = mapBasis ? glm::vec2(1.0f, 0.0f) : turn;
         const u32 vertexStart = buffers.vertexBytesUsed(LayoutId::Batch);
 
         BatchDrawKey key{
@@ -167,20 +165,20 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         if (hasTiling) {
             emitTiledQuads(buffers, draw_list, clips,
                 position, finalSize, sprite.pivot,
-                angle, color, uvOff, uvSc,
+                color, uvOff, uvSc,
                 sprite.tileSize * glm::abs(glm::vec2(scale)),
                 sprite.tileSpacing * glm::abs(glm::vec2(scale)),
                 key);
         } else if (useNineSlice) {
             emitNineSlice(buffers, draw_list, clips,
                 position, finalSize, sprite.pivot,
-                angle, texSize,
+                drawTurn, texSize,
                 glm::vec4(sliceBorder.left, sliceBorder.right, sliceBorder.top, sliceBorder.bottom),
                 uvOff, uvSc, color, key);
         } else {
             emitQuad(buffers, draw_list, clips,
                 position, finalSize, sprite.pivot,
-                angle, uvOff, uvSc, color, key);
+                drawTurn, uvOff, uvSc, color, key);
         }
         if (mapBasis) {
             const glm::vec2 divisor = hasTiling ? glm::abs(finalSize) / sprite.size
@@ -229,7 +227,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
 void SpritePlugin::emitTiledQuads(
     TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
     const glm::vec3& position, const glm::vec2& size, const glm::vec2& pivot,
-    f32 angle, const glm::vec4& color,
+    const glm::vec4& color,
     const glm::vec2& uvOffset, const glm::vec2& uvScale,
     const glm::vec2& tileSize, const glm::vec2& tileSpacing,
     const BatchDrawKey& key
@@ -245,13 +243,6 @@ void SpritePlugin::emitTiledQuads(
     f32 baseX = position.x - absSize.x * pivot.x;
     f32 baseY = position.y - absSize.y * pivot.y;
 
-    bool hasRotation = std::abs(angle) > 0.001f;
-    f32 cosA = 1.0f, sinA = 0.0f;
-    if (hasRotation) {
-        cosA = std::cos(angle);
-        sinA = std::sin(angle);
-    }
-
     u32 pc = packColor(color);
 
     const f64 countY = std::ceil(static_cast<f64>(absSize.y) / step.y);
@@ -262,18 +253,12 @@ void SpritePlugin::emitTiledQuads(
     constexpr f64 kMaxTiledQuads = 16384;
     if (countX > kMaxTiledQuads || countY > kMaxTiledQuads
         || countX * countY > kMaxTiledQuads) {
-        BatchVertex verts[4];
-        if (hasRotation) {
-            verts[0] = { rotatePoint(position, baseX, baseY, cosA, sinA), pc, { uvOffset.x, uvOffset.y } };
-            verts[1] = { rotatePoint(position, baseX + absSize.x, baseY, cosA, sinA), pc, { uvOffset.x + uvScale.x, uvOffset.y } };
-            verts[2] = { rotatePoint(position, baseX + absSize.x, baseY + absSize.y, cosA, sinA), pc, { uvOffset.x + uvScale.x, uvOffset.y + uvScale.y } };
-            verts[3] = { rotatePoint(position, baseX, baseY + absSize.y, cosA, sinA), pc, { uvOffset.x, uvOffset.y + uvScale.y } };
-        } else {
-            verts[0] = { { baseX, baseY, position.z }, pc, { uvOffset.x, uvOffset.y } };
-            verts[1] = { { baseX + absSize.x, baseY, position.z }, pc, { uvOffset.x + uvScale.x, uvOffset.y } };
-            verts[2] = { { baseX + absSize.x, baseY + absSize.y, position.z }, pc, { uvOffset.x + uvScale.x, uvOffset.y + uvScale.y } };
-            verts[3] = { { baseX, baseY + absSize.y, position.z }, pc, { uvOffset.x, uvOffset.y + uvScale.y } };
-        }
+        const BatchVertex verts[4] = {
+            { { baseX, baseY, position.z }, pc, { uvOffset.x, uvOffset.y } },
+            { { baseX + absSize.x, baseY, position.z }, pc, { uvOffset.x + uvScale.x, uvOffset.y } },
+            { { baseX + absSize.x, baseY + absSize.y, position.z }, pc, { uvOffset.x + uvScale.x, uvOffset.y + uvScale.y } },
+            { { baseX, baseY + absSize.y, position.z }, pc, { uvOffset.x, uvOffset.y + uvScale.y } },
+        };
         appendQuad(buffers, draw_list, clips, verts, key);
         return;
     }
@@ -301,17 +286,10 @@ void SpritePlugin::emitTiledQuads(
 
             glm::vec2 tileUvScale = { uvScale.x * uFrac, uvScale.y * vFrac };
 
-            if (hasRotation) {
-                tile_scratch_.push_back({ rotatePoint(position, x0, y0, cosA, sinA), pc, { uvOffset.x,                 uvOffset.y } });
-                tile_scratch_.push_back({ rotatePoint(position, x1, y0, cosA, sinA), pc, { uvOffset.x + tileUvScale.x, uvOffset.y } });
-                tile_scratch_.push_back({ rotatePoint(position, x1, y1, cosA, sinA), pc, { uvOffset.x + tileUvScale.x, uvOffset.y + tileUvScale.y } });
-                tile_scratch_.push_back({ rotatePoint(position, x0, y1, cosA, sinA), pc, { uvOffset.x,                 uvOffset.y + tileUvScale.y } });
-            } else {
-                tile_scratch_.push_back({ { x0, y0, position.z }, pc, { uvOffset.x,                 uvOffset.y } });
-                tile_scratch_.push_back({ { x1, y0, position.z }, pc, { uvOffset.x + tileUvScale.x, uvOffset.y } });
-                tile_scratch_.push_back({ { x1, y1, position.z }, pc, { uvOffset.x + tileUvScale.x, uvOffset.y + tileUvScale.y } });
-                tile_scratch_.push_back({ { x0, y1, position.z }, pc, { uvOffset.x,                 uvOffset.y + tileUvScale.y } });
-            }
+            tile_scratch_.push_back({ { x0, y0, position.z }, pc, { uvOffset.x,                 uvOffset.y } });
+            tile_scratch_.push_back({ { x1, y0, position.z }, pc, { uvOffset.x + tileUvScale.x, uvOffset.y } });
+            tile_scratch_.push_back({ { x1, y1, position.z }, pc, { uvOffset.x + tileUvScale.x, uvOffset.y + tileUvScale.y } });
+            tile_scratch_.push_back({ { x0, y1, position.z }, pc, { uvOffset.x,                 uvOffset.y + tileUvScale.y } });
         }
     }
     appendQuads(buffers, draw_list, clips, tile_scratch_.data(), static_cast<u32>(tile_scratch_.size() / 4), key);
