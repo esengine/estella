@@ -358,7 +358,8 @@ const BufferDesc* GfxDevice::bufferDesc(BufferHandle buffer) const {
 // =============================================================================
 
 VertexLayoutHandle GfxDevice::createVertexLayout(const VertexLayoutDesc& desc) {
-    if (device_status_ == GfxDeviceStatus::Dead || !backendAcceptsVertexLayout(desc)) {
+    if (device_status_ == GfxDeviceStatus::Dead || desc.attributeCount > MAX_VERTEX_ATTRIBUTES
+        || !backendAcceptsVertexLayout(desc)) {
         return VertexLayoutHandle::Invalid;
     }
     return VertexLayoutHandle{registry_.layouts.insert(GfxLayoutRecord{desc})};
@@ -372,7 +373,7 @@ void GfxDevice::deleteVertexLayout(VertexLayoutHandle layout) {
 }
 
 const VertexLayoutDesc* GfxDevice::vertexLayoutDesc(VertexLayoutHandle layout) const {
-    const auto* record = registry_.layouts.find(static_cast<u32>(layout));
+    const auto* record = vertexLayoutRecord(layout);
     return record ? &record->desc : nullptr;
 }
 

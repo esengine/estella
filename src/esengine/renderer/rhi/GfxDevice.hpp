@@ -941,6 +941,10 @@ public:
     virtual u32 nativeTextureName(TextureHandle texture) const { (void)texture; return 0; }
 
 protected:
+    const GfxLayoutRecord* vertexLayoutRecord(VertexLayoutHandle layout) const {
+        return registry_.layouts.find(static_cast<u32>(layout));
+    }
+
     /** @brief A backend has issued one draw (see takeDraws). */
     void countDraw() { ++draws_; }
 

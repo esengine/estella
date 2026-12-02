@@ -20,6 +20,17 @@ struct Thing { int value = 0; };
 
 int main() {
     {
+        VertexLayoutDesc layout;
+        CHECK(GfxLayoutRecord{layout}.bufferSlots == 0, "no attributes means no vertex buffer slots");
+        layout.attributeCount = 1;
+        layout.attributes[0].bufferSlot = 1;
+        CHECK(GfxLayoutRecord{layout}.bufferSlots == 2, "a layout can use just the second vertex buffer");
+        layout.attributeCount = 3;
+        layout.attributes[2].bufferSlot = 1;
+        CHECK(GfxLayoutRecord{layout}.bufferSlots == 3, "repeated attributes name each of the two slots once");
+    }
+
+    {
         GfxRecordTable<Thing> table;
         const u32 a = table.insert({1});
         const u32 b = table.insert({2});

@@ -21,6 +21,20 @@ static int g_failures = 0;
     } while (0)
 
 int main() {
+    {
+        MockGfxDevice d;
+        VertexLayoutDesc desc;
+        desc.attributeCount = MAX_VERTEX_ATTRIBUTES + 1;
+        CHECK(d.createVertexLayout(desc) == VertexLayoutHandle::Invalid && d.createVertexLayoutCalls == 0,
+              "an oversized layout never reaches the backend");
+
+        desc.attributeCount = MAX_VERTEX_ATTRIBUTES;
+        desc.attributes[MAX_VERTEX_ATTRIBUTES - 1].bufferSlot = 1;
+        const auto layout = d.createVertexLayout(desc);
+        CHECK(layout != VertexLayoutHandle::Invalid && d.vertexLayoutDesc(layout)->attributes[MAX_VERTEX_ATTRIBUTES - 1].bufferSlot == 1,
+              "the last attribute in a full two-stream layout is retained");
+    }
+
     // --- VertexBuffer ---
     {
         MockGfxDevice d;

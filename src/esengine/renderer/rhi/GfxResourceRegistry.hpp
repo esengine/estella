@@ -98,7 +98,15 @@ struct GfxFramebufferRecord {
 };
 
 struct GfxLayoutRecord {
+    explicit GfxLayoutRecord(const VertexLayoutDesc& layout) : desc(layout) {
+        for (u32 i = 0; i < desc.attributeCount; ++i) {
+            const u32 slot = desc.attributes[i].bufferSlot;
+            if (slot < MAX_VERTEX_BUFFER_SLOTS) bufferSlots |= 1u << slot;
+        }
+    }
+
     VertexLayoutDesc desc;
+    u32 bufferSlots = 0;
 };
 
 struct GfxPipelineRecord {

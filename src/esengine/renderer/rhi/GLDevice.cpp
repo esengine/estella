@@ -1218,14 +1218,15 @@ void GLDevice::setIndexBuffer(BufferHandle buffer) {
 }
 
 void GLDevice::prepareVertexState() {
-    const VertexLayoutDesc* desc = vertexLayoutDesc(VertexLayoutHandle{current_layout_});
-    if (!desc) return;
+    const auto* layout = vertexLayoutRecord(VertexLayoutHandle{current_layout_});
+    if (!layout) return;
+    const VertexLayoutDesc& desc = layout->desc;
+    const u32 slots = layout->bufferSlots;
     VaoKey key;
     key.layout = current_layout_;
     key.ibo = pending_ibo_;
-    for (u32 a = 0; a < desc->attributeCount; ++a) {
-        const u32 slot = desc->attributes[a].bufferSlot;
-        if (slot < MAX_VERTEX_BUFFER_SLOTS) key.vbo[slot] = pending_vbo_[slot];
+    for (u32 slot = 0; slot < MAX_VERTEX_BUFFER_SLOTS; ++slot) {
+        if (slots & (1u << slot)) key.vbo[slot] = pending_vbo_[slot];
     }
     if (!last_vao_ || !(key == last_vao_key_)) {
         last_vao_ = &vaos_[key];
@@ -1248,19 +1249,15 @@ void GLDevice::prepareVertexState() {
     }
 
     for (u32 slot = 0; slot < MAX_VERTEX_BUFFER_SLOTS; ++slot) {
-        bool slotUsed = false;
-        for (u32 a = 0; a < desc->attributeCount; ++a) {
-            if (desc->attributes[a].bufferSlot == slot) { slotUsed = true; break; }
-        }
-        if (!slotUsed) continue;
+        if (!(slots & (1u << slot))) continue;
         if (rec.configured && rec.bakedVbo[slot] == pending_vbo_[slot]
             && rec.bakedOffset[slot] == pending_vbo_offset_[slot]) {
             continue;
         }
 
         glBindBuffer(GL_ARRAY_BUFFER, pending_vbo_[slot]);
-        for (u32 a = 0; a < desc->attributeCount; ++a) {
-            const GfxVertexAttribute& attr = desc->attributes[a];
+        for (u32 a = 0; a < desc.attributeCount; ++a) {
+            const GfxVertexAttribute& attr = desc.attributes[a];
             if (attr.bufferSlot != slot) continue;
             glEnableVertexAttribArray(attr.location);
             const void* at = reinterpret_cast<const void*>(
@@ -1271,14 +1268,14 @@ void GLDevice::prepareVertexState() {
             if (!attr.normalized && isIntegerAttribute(attr.type)) {
                 glVertexAttribIPointer(
                     attr.location, attr.components, toGLDataType(attr.type),
-                    static_cast<GLsizei>(desc->strides[slot]), at);
+                    static_cast<GLsizei>(desc.strides[slot]), at);
             } else {
                 glVertexAttribPointer(
                     attr.location, attr.components, toGLDataType(attr.type),
                     attr.normalized ? GL_TRUE : GL_FALSE,
-                    static_cast<GLsizei>(desc->strides[slot]), at);
+                    static_cast<GLsizei>(desc.strides[slot]), at);
             }
-            glVertexAttribDivisor(attr.location, desc->instanceStep[slot] ? 1 : 0);
+            glVertexAttribDivisor(attr.location, desc.instanceStep[slot] ? 1 : 0);
         }
         rec.bakedVbo[slot] = pending_vbo_[slot];
         rec.bakedOffset[slot] = pending_vbo_offset_[slot];
