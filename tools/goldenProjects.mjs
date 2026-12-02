@@ -1753,6 +1753,26 @@ export const SHIPPED = {
     { notCertifiable: "Shoulder framing, lock-on, sprint field of view, recentring and hit shake are a view over time, not a state a game act ends on. sdk/tests/camera-feel.test.ts holds them." },
   "A trailer of the real game can be filmed in one call.":
     { notCertifiable: "Filming through MCP is an editor workflow, not a game act. sdk/tests/trailer-director.test.ts holds the shots and the stand-in player, and desktop/tests/play-recording.test.ts the recording tool." },
+  "A spline ground can have a different lip on the hills, down the cliffs and under the overhangs.":
+    { notCertifiable: "Which lip a slope gets is geometry of an authored spline, not a game act. sdk/tests/terrain-band-2d.test.ts holds the angle split, the seams and the unchanged default, and desktop/scripts/editor-checks/terrain-band-angle.mjs reads the drawn pixels." },
+  "One sprite animation can play in every look a sprite library has.":
+    { notCertifiable: "Which picture a sheet clip draws is a look, not a game act. sdk/tests/sprite-animator-skin.test.ts holds the skin choice, the hold while a library loads and the fallback, and desktop/scripts/editor-checks/sprite-animator-skin.mjs plays it in the editor." },
+  "A flipbook's frames can name library pictures, so a clip of separate images plays in every look.":
+    { notCertifiable: "Which picture a frame draws is a look, not a game act. sdk/tests/sprite-animator-skin.test.ts holds the frame labels (category, size, offset, hold, fallback), and desktop/scripts/editor-checks/sprite-animator-labels.mjs plays one in the edit viewport." },
+  "Name pictures by category and label in a sprite library, and draw one with a SpriteResolver.":
+    { notCertifiable: "Which picture a label resolves to is asset data and a look, not a game act. sdk/tests/sprite-library.test.ts holds parsing, the resolver and release, pipeline/tests/sprite-library-deps.test.ts holds the cooked references, and desktop/scripts/editor-checks/sprite-library-resolver.mjs and sprite-library-inspector.mjs hold the editor side." },
+  "Choose decals and particles by surface.":
+    { notCertifiable: "Which prefab a strike or a step spawns is a look, not a game act. sdk/tests/surface-effect.test.ts holds the lookup, the turn onto the normal and the single preparation, sdk/tests/footsteps-surface.test.ts the 2D footsteps, and desktop/scripts/editor-checks/surface-footstep-effect.mjs plays it in the editor." },
+  "A ray or cast hit now says what it hit is made of, and a top-down walker follows its floor's material.":
+    { notCertifiable: "What a hit says is a query result a unit test can read exactly. sdk/tests/physics2d-surface.test.ts and sdk/tests/footsteps-surface.test.ts hold the 2D and 3D hits and the walker, and desktop/scripts/editor-checks/physical-material-surface.mjs holds the editor side." },
+  "A body can make the impact sound and effect of what it strikes, on its own.":
+    { notCertifiable: "The sound and the effect of a strike are heard and seen, not decided by a game act. sdk/tests/surface-impact.test.ts holds both directions of a contact, the minimum speed, the cooldown and the 2D hits. It was not driven through a real Play session." },
+  "Ask what a point of the world is made of, and play the sound it makes.":
+    { notCertifiable: "What a point is made of is a query a unit test reads exactly. sdk/tests/surface-effect.test.ts and sdk/tests/footsteps-surface.test.ts hold the lookup order (the hit entity, the resolvers, the sprite floors) and the sound it plays." },
+  "A quality level that draws below the screen's size can make the picture whole again with a temporal pass instead of a plain stretch.":
+    { notCertifiable: "How sharp an upscaled picture is cannot be decided by a game act. sdk/tests/quality-default.test.ts holds which pass a level puts in the chain, and the pass was compared with the plain stretch against a supersampled picture of the Terrain & Water example once, on one machine (about 0.2 closer at half the render scale); no check repeats that." },
+  "A project sets how long Auto text waits at scale 1 before it goes back from SDF to bitmap glyphs.":
+    { notCertifiable: "How long a label waits before it changes glyph kind is a timing, not a game act. sdk/tests/ui-text-auto-settle.test.ts holds the wait and the project setting, and tests/renderer/test_retained_text.cpp holds the engine's side." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */

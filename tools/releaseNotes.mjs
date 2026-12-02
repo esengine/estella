@@ -9714,4 +9714,116 @@ export const NOTED = {
     { note: "Native WebGPU reuses resolved pipeline and binding state." },
   "fix(native): build threaded rendering with MSVC":
     { note: "Windows native rendering builds with MSVC again." },
+  "perf(render): allocate writable instance records in one step":
+    { note: "Mesh instance staging allocates records and returns the writable range in one step." },
+  "fix(render): filter auto-exposure measurements by valid sample count":
+    { note: "Auto Exposure meters scenes with sparse lighting more accurately." },
+  "perf(render): batch sprite textures with built-in material shaders":
+    { note: "Sprites that share a material using the built-in shader can batch across textures." },
+  "perf(render): clip cloud shadows to their atlas tile":
+    { note: "Cloud shadows use less GPU time in scenes with other shadows." },
+  "perf(render): reuse pipeline setup across consecutive draws":
+    { note: "Consecutive draws in the same execution reuse the bound pipeline and its sampler mask." },
+  "fix(render): preserve HDR highlights through linear color grading":
+    { note: "Color Grade preserves linear HDR highlights for later effects and tone mapping." },
+  "perf(render): reuse material layout lookups during binding":
+    { note: "Material drawing reuses material and layout lookups." },
+  "perf(render): index material texture overrides by sampler unit":
+    { note: "Draw submission looks up material texture overrides by sampler unit." },
+  "perf(render): skip covered frustum planes for mesh instances":
+    { note: "Large instance groups spend less CPU time on frustum checks as the camera moves." },
+  "fix(render): preserve mesh shape while material shaders compile":
+    { note: "Terrain and cutout meshes wait for their own shaders during asynchronous compilation." },
+  "perf(render): skip inactive emissive maps on Model surfaces":
+    { note: "Model materials with no emission skip the emissive texture lookup." },
+  "perf(render): reuse quad index data across frames":
+    { note: "Sprite and UI batches reuse quad indices already in the GPU buffer." },
+  "perf(render): reuse staging after full mesh instance uploads":
+    { note: "Full mesh instance uploads reuse the upload buffer as the next comparison snapshot." },
+  "perf(render): reuse instance selection for an unchanged scene view":
+    { note: "Large mesh instance groups reuse their visibility selection when the view and its inputs stay the same." },
+  "perf(render): reuse zero blocks within draw submission":
+    { note: "Draw submission reuses zero uniform bindings for optional effects." },
+  "perf(render): reuse resolved WebGPU texture groups within a pass":
+    { note: "WebGPU reuses resolved texture bindings when a set of textures returns within the same pass." },
+  "perf(render): reuse packed rows of visible mesh instances":
+    { note: "Mesh instance batches reuse rows when the same placements remain visible." },
+  "perf(render): skip repeated WebGPU scissor commands":
+    { note: "WebGPU reuses a render pass's current scissor rectangle for consecutive draws." },
+  "perf(render): keep WebGPU texture groups across uniform changes":
+    { note: "WebGPU draw submission reuses texture bindings when only uniform buffers or ranges change." },
+  "perf(render): sample the shadow atlas at its base level":
+    { note: "WebGL and WeChat Mini Game spend less GPU time sampling 3D shadows." },
+  "perf(render): skip light reach for built-in unlit sprite materials":
+    { note: "Sprites using the built-in unlit shader skip light coverage calculations." },
+  "perf(render): accumulate soft shadow blockers without branching":
+    { note: "Soft 3D shadows take less GPU time in WebGL scenes." },
+  "perf(render): reuse unrotated soft shadow tap radii":
+    { note: "Soft 3D shadows take less GPU time to find blockers on WebGL and WeChat Mini Game." },
+  "feat(spline): a spline ground's lip can be a top, a side and an under lip by angle":
+    { note: "A spline ground can have a different lip on the hills, down the cliffs and under the overhangs." },
+  "feat(spritelib): a sheet clip plays on the sheet its entity's sprite library names":
+    { note: "One sprite animation can play in every look a sprite library has." },
+  "feat(spritelib): the flipbook names a sheet picture, and the edit viewport plays it on the animator's library":
+    { note: "One sprite animation can play in every look a sprite library has." },
+  "perf(render): reuse nine-slice corners and skip empty light tests":
+    { note: "Sprite collection does less work for nine-slice images and scenes without direct lights." },
+  "feat(spritelib): a clip's frames can name sprite library pictures one by one":
+    { note: "A flipbook's frames can name library pictures, so a clip of separate images plays in every look." },
+  "feat(spritelib): the flipbook names a library picture per frame, and the edit viewport plays them":
+    { note: "A flipbook's frames can name library pictures, so a clip of separate images plays in every look." },
+  "feat(spritelib): name pictures by category and label in a sprite library and draw them with a SpriteResolver":
+    { note: "Name pictures by category and label in a sprite library, and draw one with a SpriteResolver." },
+  "feat(spritelib): a SpriteResolver's category and label are picked from its library":
+    { note: "Name pictures by category and label in a sprite library, and draw one with a SpriteResolver." },
+  "feat(spritelib): the editor makes and edits sprite libraries, and a physical material is a New menu entry":
+    { note: "Name pictures by category and label in a sprite library, and draw one with a SpriteResolver." },
+  "feat(surface): a material names the effects a strike or a step shows, spawned on the surface that was touched":
+    { note: "Choose decals and particles by surface." },
+  "feat(surface): the physical material inspector picks the footstep and impact effects":
+    { note: "Choose decals and particles by surface." },
+  "feat(surface): a ray hit carries what it hit is made of, and Footsteps follow the floor's material":
+    { note: "A ray or cast hit now says what it hit is made of, and a top-down walker follows its floor's material." },
+  "feat(surface): the physical material inspector edits surface, sounds and trace":
+    { note: "A ray or cast hit now says what it hit is made of, and a top-down walker follows its floor's material." },
+  "feat(surface): a body with SurfaceImpact makes the sound and effect of what it strikes, off its contacts":
+    { note: "A body can make the impact sound and effect of what it strikes, on its own." },
+  "feat(surface): ask what a touched point is made of, and play the sound it makes":
+    { note: "Ask what a point of the world is made of, and play the sound it makes." },
+  "feat(postprocess): temporal upscaling for a picture drawn smaller than it is shown":
+    { note: "A quality level that draws below the screen's size can make the picture whole again with a temporal pass instead of a plain stretch." },
+  "fix(terrain): allocate page atlases without staging blank pixels":
+    { note: "Layered terrain page atlases allocate directly on startup." },
+  "perf(terrain): skip blend math for singly painted ground":
+    { note: "Ground painted with a single layer takes less GPU work to shade." },
+  "fix(example): restore clear weather visibility in Terrain and Water":
+    { note: "Clear weather in Terrain & Water keeps the distant hills visible." },
+  "feat(text): a project sets how long Auto text waits at 1:1 before going back to bitmap":
+    { note: "A project sets how long Auto text waits at scale 1 before it goes back from SDF to bitmap glyphs." },
+  "fix(text): an outlined label that comes back or scales in no longer stalls the frame":
+    { note: "A text popup with an outline no longer hitches each time it appears or scales in." },
+  "perf(render): skip scene input scans for unused shader inputs":
+    { note: "The renderer skips draw-list scans for unused scene inputs." },
+  "fix(editor): the update toast's Download asks on the launcher too":
+    { note: "Download on the \"new version available\" notice works on the project launcher." },
+  "perf(webgl): record vertex buffer slots in layouts":
+    { note: "WebGL reuses each vertex layout's buffer slots during draws." },
+  "perf(water): prepare surface textures within the frame budget":
+    { note: "Large water zones spend less time uploading their first surface." },
+  "perf(render): skip redundant WebGL blend equation updates":
+    { note: "WebGL reuses the active blend equation when switching materials." },
+  "perf(render): reuse unchanged GL scissor rectangles":
+    { note: "Clipped UI batches issue fewer WebGL state calls." },
+  "perf(render): skip redundant WebGL stencil state updates":
+    { note: "WebGL reuses stencil state between draws." },
+  "perf(render): build WebGPU uniform descriptors only on cache misses":
+    { note: "WebGPU prepares uniform descriptors only when it needs a new bind group." },
+  "perf(render): preserve compatible WebGPU bind groups across pipeline switches":
+    { note: "WebGPU keeps compatible resource bindings across pipeline switches." },
+  "perf(render): reuse WebGPU buffer bindings within a pass":
+    { note: "WebGPU reuses vertex and index buffer bindings across draws in the same render pass." },
+  "perf(worldgen): read biome fields on demand":
+    { note: "Large 3D worlds plan vegetation faster." },
+  "perf(worldgen): spread scenery chunk planning across frames":
+    { note: "Large terrain scenes stream scenery with fewer stalls." },
 };
