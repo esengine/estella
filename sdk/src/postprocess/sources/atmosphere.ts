@@ -100,20 +100,43 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
     sunTrans = st.w > 0.5 ? exp(-(BETA_R * st.x + BETA_M * haze * 1.1 * st.y + BETA_O * st.z)) : vec3(0.0);
     return (sumR * BETA_R * phaseR + sumM * BETA_M * haze * phaseM + sumG * SKY_GLOW) * SUN_I;
 }`;
-const CLOUD_FIELD_GLSL = `float cloudField(vec2 xz, float noise, float h) {
-    if (u_cloudMaskTile <= 0.0) return noise;
+const CLOUD_FIELD_GLSL = `float cloudMaskAt(vec2 xz) {
     float m = textureLod(u_cloudMask, xz / u_cloudMaskTile, 0.0).r;
     if (u_cloudMask2Tile > 0.0) m = mix(m, textureLod(u_cloudMask2, xz / u_cloudMask2Tile, 0.0).r, 0.3);
+    return m;
+}
+float maskedCloudField(float mask, float noise, float h) {
     // A mask knows nothing of height, and a column of it seen along the slab is a streak: the cloud's top stands only over the mask's core, a dome.
-    return mix(m, noise, 0.5) - 0.35 * (h - 0.35);
+    return mix(mask, noise, 0.5) - 0.35 * (h - 0.35);
+}
+float cloudField(vec2 xz, float noise, float h) {
+    if (u_cloudMaskTile <= 0.0) return noise;
+    return maskedCloudField(cloudMaskAt(xz), noise, h);
 }`;
+const FOG_CLOUD_BROAD_WEIGHT = 0.58;
+const FOG_CLOUD_DETAIL_WEIGHT = 0.28;
+const FOG_CLOUD_NOISE_OFFSET = 0.07;
 const CLOUD_DENSITY_GLSL = `float cloudDensity(vec3 p, float coverage, float base, float thick) {
     float h = clamp((p.y - base) / thick, 0.0, 1.0);
     // Fade toward the slab top on a negated height so both ramps have ascending edges.
     float shape = smoothstep(0.0, 0.14, h) * smoothstep(-1.0, -0.55, -h);
+    float threshold = 1.0 - coverage;
+    bool masked = u_cloudMaskTile > 0.0;
+    float mask = 0.0;
+    // Value noise is bounded by 1. Leave room for rounding near the density threshold.
+    const float margin = 1e-5;
+    if (masked) {
+        mask = cloudMaskAt(p.xz);
+        if (maskedCloudField(mask, ${FOG_CLOUD_BROAD_WEIGHT} + ${FOG_CLOUD_DETAIL_WEIGHT} + ${FOG_CLOUD_NOISE_OFFSET}, h) < threshold - margin) return 0.0;
+    }
     vec3 q = vec3(p.x, p.y * 1.8 + u_skyEvolve, p.z) * 0.32 * u_skyScale;
-    float n = cloudField(p.xz, vnoise(q) * 0.58 + vnoise(q * 2.13) * 0.28 + 0.07, h);
-    return smoothstep(1.0 - coverage, 1.0 - coverage + u_skySoftness, n) * shape;
+    float broad = vnoise(q) * ${FOG_CLOUD_BROAD_WEIGHT};
+    float noiseLimit = broad + (${FOG_CLOUD_DETAIL_WEIGHT} + ${FOG_CLOUD_NOISE_OFFSET});
+    float fieldLimit = masked ? maskedCloudField(mask, noiseLimit, h) : noiseLimit;
+    if (fieldLimit < threshold - margin) return 0.0;
+    float n = broad + vnoise(q * 2.13) * ${FOG_CLOUD_DETAIL_WEIGHT} + ${FOG_CLOUD_NOISE_OFFSET};
+    if (masked) n = maskedCloudField(mask, n, h);
+    return smoothstep(threshold, threshold + u_skySoftness, n) * shape;
 }`;
 const CLOUD_LIGHT_GLSL = `const int FOG_CLOUD_SAMPLES_MAX = ${qualityUniformMax('fogCloudSamples')};
 float cloudLight(vec3 world, float camY, vec3 sun, vec3 drift) {
@@ -138,6 +161,7 @@ const VOLUME_LIGHT_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fog
 vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 lightColor, ivec2 tiles, vec3 sunTint) {
     float range = min(len, u_volumeRange);
     float span = max(range - u_startDistance, 0.0);
+    if (span <= 0.0) return vec3(0.0);
     float steps = clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
     float ds = span / steps;
     float jitter = ign(gl_FragCoord.xy);
@@ -1122,7 +1146,7 @@ void main() {
     vec3 result = mix(src.rgb, colour, clamp(amount, 0.0, 1.0));
 
     // The sun's light through the haze: read from the half-size pass, walked here only where it has nothing for this pixel.
-    if (u_volumetric > 0.0 && follow) {
+    if (u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance) {
         vec3 add;
         if (!upsampledVolume(len, add)) add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
         result += add;
