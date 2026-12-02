@@ -200,6 +200,7 @@ const DISPOSITION = {
   Footsteps: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
   SpriteResolver: ['owed', 'no committed example draws a sprite from a sprite library yet; the first character with swappable outfits carries it'],
   StepSurface: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
+  SurfaceImpact: ['owed', 'no committed example gives a body one yet; the first example with bullets or thrown crates against a material carries it'],
   SurfaceMaterial: ['owed', 'no committed example gives an entity a physical material yet; the first example whose footsteps change with the ground carries it'],
   SwayPusher: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
   FogOfWar: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],

@@ -83,8 +83,10 @@ export class Physics2DAPI {
     }
 
     /** @internal */
-    static _fromModule(module: PhysicsWasmModule): Physics2DAPI {
+    static _fromModule(module: PhysicsWasmModule, app?: App): Physics2DAPI {
         const instance = Object.create(Physics2DAPI.prototype) as Physics2DAPI;
+        // With the app, a hit says what it hit is made of; without one (a bare module, a test of the units) it says nothing of the kind.
+        instance.surfaceOf_ = app ? (entity, x, y) => groundSurfaceAt(app, x, y, 0, entity) : null;
         instance.init_(module);
         return instance;
     }

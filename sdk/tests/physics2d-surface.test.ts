@@ -51,6 +51,10 @@ describe('2D hits carry what they hit is made of', () => {
         mod.HEAPU32[0] = pond as number; mod.HEAPU32[6] = rock as number;
         await preloadSurfaces(app);
         const physics = new Physics2DAPI(app);
+        // The plugin builds its resource from the module with the app, so the real thing says what it hit as well.
+        const viaPlugin = Physics2DAPI._fromModule(mod as never, app);
+        expect(viaPlugin.raycast({ x: 0, y: 0 }, { x: 1, y: 0 }, 100, 0xFFFF, 1)[0]!.surface?.material.surface).toBe('ice');
+        expect('surface' in Physics2DAPI._fromModule(mod as never).raycast({ x: 0, y: 0 }, { x: 1, y: 0 }, 100, 0xFFFF, 1)[0]!).toBe(false);
         const hits = physics.raycast({ x: 0, y: 0 }, { x: 1, y: 0 }, 100, 0xFFFF, 1);
         expect(hits[0]!.surface).toMatchObject({ ref: 'ice.esphysmat', material: { surface: 'ice' }, entity: pond });
         expect('surface' in hits[1]!).toBe(false);

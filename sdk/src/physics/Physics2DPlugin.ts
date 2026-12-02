@@ -25,8 +25,13 @@ import { Physics2DAPI, Physics2D } from './Physics2D';
 import { registerPhysics2DSystem } from './PhysicsSystem';
 import { registerCharacterController2DSystem } from './CharacterController2DSystem';
 import { registerPhysics2DEventBridge } from './PhysicsEventBridge';
+import { Schedule, defineSystem } from '../ecs/system';
+import { Res } from '../ecs/resource';
+import { playModeOnly } from '../ecs/env';
+import { playContactImpacts2D } from '../surface/surfaceImpact';
 import {
     Physics2DEvents,
+    type Physics2DEventsData,
     type Physics2DPluginConfig,
     type ResolvedPhysics2DConfig,
 } from './PhysicsTypes';
@@ -190,11 +195,19 @@ export class Physics2DPlugin implements Plugin {
                 instance.disposeSystems = registerPhysics2DSystem(app, module, this.config_);
 
                 app.getResource(Physics2DRuntime).module = module;
-                app.insertResource(Physics2D, Physics2DAPI._fromModule(module));
+                app.insertResource(Physics2D, Physics2DAPI._fromModule(module, app));
                 registerCharacterController2DSystem(app);
                 // Contacts also reach the entity event channel, so a trigger area
                 // can be wired by an authored EventBinding row like a button is.
                 registerPhysics2DEventBridge(app);
+                // A body that carries SurfaceImpact makes the sound and the effect of what it hit, on its own.
+                app.addSystemToSchedule(
+                    Schedule.Update,
+                    defineSystem([Res(Physics2DEvents)], (physics: Physics2DEventsData) => {
+                        playContactImpacts2D(app, physics.collisionHits);
+                    }, { name: 'SurfaceImpact2DSystem' }),
+                    { runIf: playModeOnly, profileDomain: 'physics' },
+                );
                 instance.disposeOverlay = setupPhysics2DDebugDraw(app, Physics2D, Physics2DEvents);
                 app.setFixedTimestep(this.config_.fixedTimestep);
                 // Module loaded, world initialized, systems registered.

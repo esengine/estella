@@ -6,6 +6,7 @@
  */
 import { bindBodyPusher, reportContact, type ContactSink } from '../breakable/breakable';
 import { groundSurfaceAt } from '../surface/surface';
+import { playContactImpacts3D } from '../surface/surfaceImpact';
 import { AnimatorController } from '../animation/Animator';
 import { installPlanetGravity } from './planetGravity';
 import { installHitboxes } from './hitboxes';
@@ -145,6 +146,8 @@ export class Physics3DPlugin implements Plugin {
                 for (const c of events.contactEnters) if (c.impulse !== undefined) contact(c.entityA, c.entityB, c.impulse, { x: c.pointX, y: c.pointY, z: c.pointZ });
                 // A character that runs into a window strikes it as a body would: a dive through it, not a lean on it.
                 for (const h of events.characterHits ?? []) contact(h.character, h.other, h.impulse, { x: h.pointX, y: h.pointY, z: h.pointZ });
+                // A body that carries SurfaceImpact makes the sound and the effect of what it hit, on its own.
+                playContactImpacts3D(app, events.contactEnters);
             }, { name: 'Physics3DStepSystem' });
             stepId = step._id;
             app.addSystemToSchedule(Schedule.FixedUpdate, step, { profileDomain: 'physics3d' });

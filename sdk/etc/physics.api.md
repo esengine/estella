@@ -393,7 +393,7 @@ setWheelJointMotorSpeed: (entity: Entity, speed: number) => void
 shapeCastBox: (center: Vec2, halfExtents: Vec2, angle: number, translation: Vec2, maskBits?: number, ppu?: number) => ShapeCastHit[]
 shapeCastCapsule: (center1: Vec2, center2: Vec2, radius: number, translation: Vec2, maskBits?: number, ppu?: number) => ShapeCastHit[]
 shapeCastCircle: (center: Vec2, radius: number, translation: Vec2, maskBits?: number, ppu?: number) => ShapeCastHit[]
-static @internal _fromModule: (module: PhysicsWasmModule) => Physics2DAPI
+static @internal _fromModule: (module: PhysicsWasmModule, app?: App) => Physics2DAPI
 static new (app: App): Physics2DAPI
 static prototype: Physics2DAPI
 static setDebugDraw: (app: App, enabled: boolean) => void

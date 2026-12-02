@@ -9334,6 +9334,47 @@
       ]
     },
     {
+      "name": "SurfaceImpact",
+      "source": "ts",
+      "fields": [
+        {
+          "key": "enabled",
+          "type": "boolean",
+          "default": "true"
+        },
+        {
+          "key": "minSpeed",
+          "type": "number",
+          "default": "150",
+          "doc": "How fast the body must be closing on what it struck to count as a strike; slower is a touch and is silent. In 2D, the physics world's own hit threshold applies as well.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "cooldown",
+          "type": "number",
+          "default": "0.12",
+          "doc": "Seconds before the same pair of bodies makes another impact, so a rattle is not a drumroll.",
+          "range": "≥ 0, step 0.01"
+        },
+        {
+          "key": "sound",
+          "type": "boolean",
+          "default": "true",
+          "doc": "Play the impact sound of the physical material that was struck."
+        },
+        {
+          "key": "effect",
+          "type": "boolean",
+          "default": "true",
+          "doc": "Spawn the impact effect (a prefab) of the physical material that was struck, turned onto the surface."
+        }
+      ],
+      "animatable": [
+        "minSpeed",
+        "cooldown"
+      ]
+    },
+    {
       "name": "SurfaceMaterial",
       "source": "ts",
       "fields": [

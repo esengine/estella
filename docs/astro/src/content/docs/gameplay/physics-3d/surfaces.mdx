@@ -102,6 +102,19 @@ if (hit) playSurfaceImpact(app, hit);   // the material's impact sound and effec
 - `playMaterialEffect` and `playSurfaceEffect` spawn one kind of effect without the sound.
 - A bullet-hole decal is a prefab with a flat textured quad: it lies on a flat surface, but it is not cut to fit a curved one.
 
+### Strikes that make their own impacts
+
+Put a `SurfaceImpact` on a body that strikes things (a bullet, a thrown crate, a hammer head) and its contacts do the above on their
+own, 3D and 2D alike. When it meets something whose material has an impact sound or effect, they play at the contact, turned onto the
+surface it hit.
+
+- `minSpeed` is how fast it must be closing on the thing (world units a second); slower is a touch and stays silent. In 2D the physics
+  world's own hit threshold applies as well.
+- A pair makes one impact per `cooldown`, so a body rattling on a floor is not a drumroll.
+- `sound` and `effect` pick which of the two the body makes.
+- What is struck needs a `SurfaceMaterial` (or to be a painted terrain); a thing that says nothing makes nothing.
+- If both bodies carry it, each strikes the other.
+
 ## Footsteps
 
 In a top-down game, `Footsteps` on a walker reads the floor under each foot. A floor whose material has a `trace` leaves that
@@ -124,4 +137,4 @@ const remove = registerSurfaceResolver(app, (x, y, z) => {
 ## Limits today
 
 - A mesh answers for the whole entity, not per triangle or per submesh.
-- A hit does not spawn its effect by itself: call `playSurfaceImpact` with it. A footstep in 3D is yours to ask for, the same way.
+- A ray hit does not spawn its effect by itself: call `playSurfaceImpact` with it. A body's contacts do, if it carries `SurfaceImpact`. A footstep in 3D is yours to ask for.
