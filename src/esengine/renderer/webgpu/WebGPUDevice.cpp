@@ -214,6 +214,7 @@ void WebGPUDevice::releaseDeviceObjects() {
     span_passes_ = 0;
 
     // bind_group_/texture_group_ point INTO the cache — release the cache, not them.
+    invalidateTextureGroups();
     for (auto& bucket : bind_group_cache_) for (auto& e : bucket.second) if (e.bg) wgpuBindGroupRelease(e.bg);
     bind_group_cache_.clear();
     bind_group_count_ = 0;
@@ -946,6 +947,7 @@ void WebGPUDevice::backendDeleteBuffer(u32 id) {
 }
 
 void WebGPUDevice::evictBindGroups(u64 id) {
+    invalidateTextureGroups();
     for (auto it = bind_group_cache_.begin(); it != bind_group_cache_.end();) {
         auto& bucket = it->second;
         for (usize i = bucket.size(); i-- > 0;) {
@@ -1199,6 +1201,7 @@ bool WebGPUDevice::backendCreateTexture(u32 id, const TextureDesc& desc, const v
     TextureRec rec;
     if (!makeTexture(desc, pixels, rec)) return false;
     textures_[id] = rec;
+    invalidateTextureGroups();
     return true;
 }
 
@@ -1265,6 +1268,7 @@ bool WebGPUDevice::backendCreateCompressedTexture(u32 id, const TextureDesc& des
                                desc.width, desc.height, wgpuFmt, desc.format,
                                packSamplerKey(desc.minFilter, desc.magFilter,
                                               desc.wrapS, desc.wrapT)};
+    invalidateTextureGroups();
     return true;
 }
 
@@ -1298,9 +1302,7 @@ void WebGPUDevice::backendMoveTexture(u32 into, u32 from) {
     if (it == textures_.end()) return;
     textures_[into] = it->second;
     textures_.erase(from);
-    for (u32 slot = 0; slot < kTextureSlots; ++slot) {
-        if (texture_slots_[slot] == into || texture_slots_[slot] == from) texture_group_dirty_ = true;
-    }
+    invalidateTextureGroups();
 }
 
 void WebGPUDevice::backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
@@ -1357,12 +1359,7 @@ void WebGPUDevice::backendSetTextureParams(u32 id, const TextureDesc& desc) {
     const u8 key = packSamplerKey(desc.minFilter, desc.magFilter, desc.wrapS, desc.wrapT);
     if (it->second.samplerKey == key) return;
     it->second.samplerKey = key;
-    for (u32 slot = 0; slot < kTextureSlots; ++slot) {
-        if (texture_slots_[slot] == id) {
-            texture_group_dirty_ = true;
-            break;
-        }
-    }
+    invalidateTextureGroups();
 }
 
 void WebGPUDevice::backendGenerateMipmaps(u32 id) {
@@ -2468,6 +2465,86 @@ WGPUBindGroup WebGPUDevice::cachedBindGroup(const u64* ids, u32 idCount,
     return bg;
 }
 
+void WebGPUDevice::invalidateTextureGroups() {
+    for (auto& entry : pass_texture_groups_) entry.group = nullptr;
+    texture_group_dirty_ = true;
+}
+
+WGPUBindGroup WebGPUDevice::resolveTextureGroup(const ProgramRec& program) {
+    // Group 1: the texture units through the unit→binding convention (engine
+    // units 0..7 at texture bindings 0..7 / samplers 8..15, material units
+    // 8..15 at 16..23 / 24..31; sampler i carries texture i's filter/wrap
+    // params via the sampler cache). Every declared binding gets an entry —
+    // the bound unit's view/sampler or the 1x1 white dummy — so the group
+    // always matches the explicit layout, textures bound or not.
+    const TextureRec* dummy = dummy_texture_.texture ? &dummy_texture_ : nullptr;
+    const TextureRec* depthDummy = dummy_depth_texture_.texture ? &dummy_depth_texture_ : nullptr;
+    const TextureRec* arrayDummy = dummy_array_texture_.texture ? &dummy_array_texture_ : nullptr;
+    const TextureRec* volumeDummy = dummy_volume_texture_.texture ? &dummy_volume_texture_ : nullptr;
+
+    WGPUBindGroupEntry texEntries[kTextureSlots * 2];
+    u32 texCount = 0;
+    for (u32 units = program.sampledUnits; units != 0; units &= units - 1) {
+        const u32 unit = static_cast<u32>(std::countr_zero(units));
+        // A pass may not sample what it draws into: WebGPU rejects the whole
+        // COMMAND BUFFER for it, not the draw. The dummy stands in — reading
+        // one's own attachment is undefined under every backend anyway.
+        const u32 bound = texture_slots_[unit];
+        const bool feedback = bound != 0 && (bound == pass_color_texture_ ||
+                                             bound == pass_depth_texture_);
+        auto it = feedback ? textures_.end() : textures_.find(bound);
+        const TextureRec* rec = (it != textures_.end()) ? &it->second : dummy;
+        if (!rec) continue;
+        const u32 tb = textureBindingForUnit(unit);
+        const u32 sb = samplerBindingForUnit(unit);
+        if (program.group1Mask & (u64{1} << tb)) {
+            // A depth declaration must be fed a depth texture even when the
+            // unit is unbound: the white dummy under `sampleType = Depth` is
+            // a validation error, not a blank sample.
+            const bool wantsDepth = (program.group1DepthMask & (u64{1} << tb)) != 0;
+            // The view's dimension must be the declaration's: an array where a
+            // 2D texture is declared, or the reverse, is the dummy of the right kind.
+            const bool wantsArray = (program.group1ArrayMask & (u64{1} << tb)) != 0;
+            const bool wantsVolume = (program.group1VolumeMask & (u64{1} << tb)) != 0;
+            const bool isArray = !rec->volume && rec->layers > 1;
+            const TextureRec* src = rec;
+            if (wantsDepth && !isDepthFormat(src->format)) src = depthDummy;
+            // And the other way: a colour declaration handed a depth texture. The scene's depth stays bound on its unit
+            // after the post chain reads it, and the next program that declares that unit as a colour texture (the
+            // sprite batch, a mesh, the sky) would take it, which WebGPU refuses with the frame's whole command buffer.
+            // GL samples it as a number and nothing reads it; here it is the dummy, as an unbound unit is.
+            else if (!wantsDepth && isDepthFormat(src->format)) src = dummy;
+            else if (wantsVolume) src = rec->volume ? rec : volumeDummy;
+            else if (wantsArray && !isArray) src = arrayDummy;
+            else if (!wantsArray && (isArray || rec->volume)) src = dummy;
+            if (!src) continue;
+            WGPUBindGroupEntry e{};
+            e.binding = tb;
+            e.textureView = src->sampleView;
+            texEntries[texCount++] = e;
+        }
+        if (program.group1Mask & (u64{1} << sb)) {
+            WGPUBindGroupEntry e{};
+            e.binding = sb;
+            e.sampler = samplerFor(rec->samplerKey);
+            texEntries[texCount++] = e;
+        }
+    }
+
+    WGPUBindGroupDescriptor tgd{};
+    tgd.layout = program.textureLayout;
+    tgd.entryCount = texCount;
+    tgd.entries = texEntries;
+    u64 tids[kTextureSlots * 2];
+    for (u32 i = 0; i < texCount; ++i) {
+        const uintptr_t p = texEntries[i].textureView
+            ? reinterpret_cast<uintptr_t>(texEntries[i].textureView)
+            : reinterpret_cast<uintptr_t>(texEntries[i].sampler);
+        tids[i] = static_cast<u64>(p);
+    }
+    return cachedBindGroup(tids, texCount, tgd);
+}
+
 void WebGPUDevice::flushBindGroup() {
     if ((!uniform_group_dirty_ && !texture_group_dirty_) || !pass_ || !device_) return;
 
@@ -2523,79 +2600,14 @@ void WebGPUDevice::flushBindGroup() {
         if (bind_group_) wgpuRenderPassEncoderSetBindGroup(pass_, 0, bind_group_, 0, nullptr);
     }
 
-    // Group 1: the texture units through the unit→binding convention (engine
-    // units 0..7 at texture bindings 0..7 / samplers 8..15, material units
-    // 8..15 at 16..23 / 24..31; sampler i carries texture i's filter/wrap
-    // params via the sampler cache). Every declared binding gets an entry —
-    // the bound unit's view/sampler or the 1x1 white dummy — so the group
-    // always matches the explicit layout, textures bound or not.
     if (texture_group_dirty_ && prog->group1Mask != 0) {
-        const TextureRec* dummy = dummy_texture_.texture ? &dummy_texture_ : nullptr;
-        const TextureRec* depthDummy = dummy_depth_texture_.texture ? &dummy_depth_texture_ : nullptr;
-        const TextureRec* arrayDummy = dummy_array_texture_.texture ? &dummy_array_texture_ : nullptr;
-        const TextureRec* volumeDummy = dummy_volume_texture_.texture ? &dummy_volume_texture_ : nullptr;
-
-        WGPUBindGroupEntry texEntries[kTextureSlots * 2];
-        u32 texCount = 0;
-        for (u32 units = prog->sampledUnits; units != 0; units &= units - 1) {
-            const u32 unit = static_cast<u32>(std::countr_zero(units));
-            // A pass may not sample what it draws into: WebGPU rejects the whole
-            // COMMAND BUFFER for it, not the draw. The dummy stands in — reading
-            // one's own attachment is undefined under every backend anyway.
-            const u32 bound = texture_slots_[unit];
-            const bool feedback = bound != 0 && (bound == pass_color_texture_ ||
-                                                 bound == pass_depth_texture_);
-            auto it = feedback ? textures_.end() : textures_.find(bound);
-            const TextureRec* rec = (it != textures_.end()) ? &it->second : dummy;
-            if (!rec) continue;
-            const u32 tb = textureBindingForUnit(unit);
-            const u32 sb = samplerBindingForUnit(unit);
-            if (prog->group1Mask & (u64{1} << tb)) {
-                // A depth declaration must be fed a depth texture even when the
-                // unit is unbound: the white dummy under `sampleType = Depth` is
-                // a validation error, not a blank sample.
-                const bool wantsDepth = (prog->group1DepthMask & (u64{1} << tb)) != 0;
-                // The view's dimension must be the declaration's: an array where a
-                // 2D texture is declared, or the reverse, is the dummy of the right kind.
-                const bool wantsArray = (prog->group1ArrayMask & (u64{1} << tb)) != 0;
-                const bool wantsVolume = (prog->group1VolumeMask & (u64{1} << tb)) != 0;
-                const bool isArray = !rec->volume && rec->layers > 1;
-                const TextureRec* src = rec;
-                if (wantsDepth && !isDepthFormat(src->format)) src = depthDummy;
-                // And the other way: a colour declaration handed a depth texture. The scene's depth stays bound on its unit
-                // after the post chain reads it, and the next program that declares that unit as a colour texture (the
-                // sprite batch, a mesh, the sky) would take it, which WebGPU refuses with the frame's whole command buffer.
-                // GL samples it as a number and nothing reads it; here it is the dummy, as an unbound unit is.
-                else if (!wantsDepth && isDepthFormat(src->format)) src = dummy;
-                else if (wantsVolume) src = rec->volume ? rec : volumeDummy;
-                else if (wantsArray && !isArray) src = arrayDummy;
-                else if (!wantsArray && (isArray || rec->volume)) src = dummy;
-                if (!src) continue;
-                WGPUBindGroupEntry e{};
-                e.binding = tb;
-                e.textureView = src->sampleView;
-                texEntries[texCount++] = e;
-            }
-            if (prog->group1Mask & (u64{1} << sb)) {
-                WGPUBindGroupEntry e{};
-                e.binding = sb;
-                e.sampler = samplerFor(rec->samplerKey);
-                texEntries[texCount++] = e;
-            }
+        u64 hash = esengine::hash::kFnv64Offset ^ reinterpret_cast<uintptr_t>(prog->textureLayout);
+        for (const u32 id : texture_slots_) hash = esengine::hash::fnv1aWord(hash, id);
+        auto& cached = pass_texture_groups_[hash % pass_texture_groups_.size()];
+        if (!cached.group || cached.layout != prog->textureLayout || cached.slots != texture_slots_) {
+            cached = {prog->textureLayout, texture_slots_, resolveTextureGroup(*prog)};
         }
-
-        WGPUBindGroupDescriptor tgd{};
-        tgd.layout = prog->textureLayout;
-        tgd.entryCount = texCount;
-        tgd.entries = texEntries;
-        u64 tids[kTextureSlots * 2];
-        for (u32 i = 0; i < texCount; ++i) {
-            const uintptr_t p = texEntries[i].textureView
-                ? reinterpret_cast<uintptr_t>(texEntries[i].textureView)
-                : reinterpret_cast<uintptr_t>(texEntries[i].sampler);
-            tids[i] = static_cast<u64>(p);
-        }
-        texture_group_ = cachedBindGroup(tids, texCount, tgd);
+        texture_group_ = cached.group;
         if (texture_group_) wgpuRenderPassEncoderSetBindGroup(pass_, 1, texture_group_, 0, nullptr);
     }
     uniform_group_dirty_ = texture_group_dirty_ = false;
@@ -2846,7 +2858,8 @@ void WebGPUDevice::beginRenderPass(const RenderPassDesc& desc) {
     pass_vertex_bindings_.fill({});
     pass_scissor_.reset();
     pass_index_buffer_ = 0;
-    uniform_group_dirty_ = texture_group_dirty_ = true;
+    uniform_group_dirty_ = true;
+    invalidateTextureGroups();
     stencil_ref_ = 0;  // a fresh pass encoder resets its stencil reference
 
     // Region-scoped clear = load + scissored clear-triangle, per the RHI

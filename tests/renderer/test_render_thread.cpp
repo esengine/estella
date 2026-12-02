@@ -43,6 +43,84 @@ static bool checkSamplerUnits(GfxDevice& gfx) {
     return check(vertex, empty, 0) && check(texturedVertex, texturedFragment, (1u << 16) | (1u << 3));
 }
 
+static bool checkTextureGroupChanges(GfxDevice& gfx) {
+    constexpr auto vertex = R"(
+@vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let vertices = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+    return vec4f(vertices[i], 0.0, 1.0);
+}
+)";
+    constexpr auto fragment = R"(
+@group(1) @binding(0) var t0: texture_2d<f32>;
+@group(1) @binding(8) var s0: sampler;
+@fragment fn fs_main() -> @location(0) vec4f {
+    return textureSample(t0, s0, vec2f(1.25, 0.5));
+}
+)";
+    const auto program = gfx.createProgram({GfxShaderLanguage::WGSL, vertex, fragment}, nullptr, 0, nullptr, nullptr);
+    const auto layout = gfx.createVertexLayout({});
+    if (program == ShaderHandle::Invalid || layout == VertexLayoutHandle::Invalid) return false;
+    PipelineDesc desc{};
+    desc.program = program;
+    desc.vertexLayout = layout;
+    const auto pipeline = gfx.createPipeline(desc);
+    const u8 redGreen[] = {255, 0, 0, 255, 0, 255, 0, 255};
+    const u8 blue[] = {0, 0, 255, 255};
+    TextureDesc texture{};
+    texture.width = 2;
+    texture.height = 1;
+    texture.minFilter = texture.magFilter = TextureFilter::Nearest;
+    texture.wrapS = TextureWrap::Repeat;
+    const auto striped = gfx.createTexture(texture, GfxContent::retained(), redGreen);
+    texture.width = 1;
+    const auto solid = gfx.createTexture(texture, GfxContent::retained(), blue);
+    RenderTarget target;
+    target.init(gfx, 20, 8, false, false);
+    if (pipeline == PipelineHandle::Invalid || striped == TextureHandle::Invalid || solid == TextureHandle::Invalid
+        || target.getFramebuffer() == FramebufferHandle::Default) return false;
+
+    gfx.beginRenderPass({.target = target.getFramebuffer(), .clearColor = true});
+    gfx.setPipeline(pipeline);
+    const auto strip = [&](i32 n, TextureHandle handle) {
+        gfx.setScissor(4 * n, 0, 4, 8);
+        gfx.bindTexture(0, handle);
+        gfx.drawArrays(0, 3);
+    };
+    strip(0, striped);
+    strip(1, solid);
+    strip(2, striped);
+    gfx.setTextureParams(striped, TextureFilter::Nearest, TextureFilter::Nearest,
+                         TextureWrap::ClampToEdge, TextureWrap::ClampToEdge);
+    strip(3, striped);
+    gfx.deleteTexture(striped);
+    strip(4, striped); // The deleted handle resolves to the white fallback.
+    gfx.endRenderPass();
+    const auto read = gfx.requestReadback(target.getFramebuffer(), 20, 8);
+    gfx.endFrame();
+    if (read == ReadbackHandle::Invalid) return false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (gfx.pollReadback(read) == GfxReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::array<u8, 20 * 8 * 4> pixels{};
+    if (!gfx.takeReadback(read, pixels.data(), pixels.size())) return false;
+    constexpr std::array expected{
+        std::array<u8, 3>{255, 0, 0}, std::array<u8, 3>{0, 0, 255}, std::array<u8, 3>{255, 0, 0},
+        std::array<u8, 3>{0, 255, 0}, std::array<u8, 3>{255, 255, 255},
+    };
+    for (usize i = 0; i < expected.size(); ++i) {
+        const auto* pixel = pixels.data() + 4 * (4 * 20 + 4 * i + 2);
+        if (std::equal(expected[i].begin(), expected[i].end(), pixel)) continue;
+        std::fprintf(stderr, "texture group strip %zu has color %u,%u,%u\n", i, pixel[0], pixel[1], pixel[2]);
+        return false;
+    }
+    gfx.deleteTexture(solid);
+    gfx.invalidatePipelineCache();
+    gfx.deleteVertexLayout(layout);
+    gfx.deleteProgram(program);
+    return true;
+}
+
 static bool checkPassPipeline(GfxDevice& gfx) {
     constexpr auto vertex = R"(
 @vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -214,6 +292,7 @@ static bool draw(WGPUInstance instance, WGPUAdapter adapter, WGPUDevice device) 
     if (!thread.invoke([&] { return thread.isOwner() && std::this_thread::get_id() != caller; })) return false;
     if (!thread.invoke([&] { return context.init(makeUnique<WebGPUDevice>(device, instance, adapter)); })) return false;
     if (!thread.invoke([&] { return checkSamplerUnits(context.require<GfxDevice>()); })) return false;
+    if (!thread.invoke([&] { return checkTextureGroupChanges(context.require<GfxDevice>()); })) return false;
     if (!thread.invoke([&] { return checkPassPipeline(context.require<GfxDevice>()); })) return false;
     if (!thread.invoke([&] { return checkPassBuffers(context.require<GfxDevice>()); })) return false;
     struct {

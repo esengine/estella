@@ -705,11 +705,22 @@ private:
     /// Engine units 0..7 (batch multi-texture) + material-param units 8..15
     /// (== webgpu::kGroup1TextureUnits, static_asserted in the .cpp).
     static constexpr u32 kTextureSlots = 17;
-    u32 texture_slots_[kTextureSlots] = {};  ///< TextureHandle id per sampler unit.
+    std::array<u32, kTextureSlots> texture_slots_{};  ///< TextureHandle id per sampler unit.
     bool uniform_group_dirty_ = true;
     bool texture_group_dirty_ = true;
     WGPUBindGroup bind_group_ = nullptr;    ///< Currently bound group 0 (points INTO the cache; not owned).
     WGPUBindGroup texture_group_ = nullptr; ///< Currently bound group 1 (points INTO the cache; not owned).
+
+    // Pass-local lookup by logical bindings. The main cache owns the groups;
+    // clearing this table also drops any aliases to resources that can change.
+    struct PassTextureGroup {
+        WGPUBindGroupLayout layout = nullptr;
+        std::array<u32, kTextureSlots> slots;
+        WGPUBindGroup group = nullptr;
+    };
+    std::array<PassTextureGroup, 32> pass_texture_groups_{};
+    void invalidateTextureGroups();
+    WGPUBindGroup resolveTextureGroup(const ProgramRec& program);
 
     // Reuse immutable bind groups only when their layout and ordered bindings match.
     // Evict before resource release: emscripten reuses WGPU handle indices immediately.
