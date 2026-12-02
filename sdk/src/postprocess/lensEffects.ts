@@ -161,6 +161,7 @@ vec3 bright(vec2 uv, vec2 spread) {
     return c;
 }
 vec3 fringed(vec2 uv, vec2 dir, vec2 spread) {
+    if (u_chromatic == 0.0) return bright(uv, spread);
     return vec3(bright(uv + dir * u_chromatic, spread).r, bright(uv, spread).g, bright(uv - dir * u_chromatic, spread).b);
 }
 
