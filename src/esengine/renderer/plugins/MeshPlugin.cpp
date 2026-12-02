@@ -769,6 +769,18 @@ bool MeshPlugin::castInputs(RenderFrameContext& ctx, ecs::Registry& registry, u6
             });
         }
     }
+    if (why & 7u) {
+        // Take the superset of possible casters. A material that makes a previously
+        // culled mesh reach the frustum must invalidate the lists as well.
+        cast_materials_.clear();
+        auto meshes = registry.view<ecs::MeshRenderer>();
+        for (Entity entity : meshes) {
+            const auto& mesh = meshes.get(entity);
+            if (mesh.castShadows && mesh.material != 0) cast_materials_.push_back(mesh.material);
+        }
+        std::sort(cast_materials_.begin(), cast_materials_.end());
+        cast_materials_.erase(std::unique(cast_materials_.begin(), cast_materials_.end()), cast_materials_.end());
+    }
     if ((why & 63u) || heldMoved) ++cast_held_serial_;
     if (!movers_.empty() && cast_look_ % 60 == 0 && dropStillMovers()) ++cast_held_serial_;
     if (registry.countOf<ecs::LODGroup>() > 0 || registry.countOf<ecs::LODMember>() > 0) why |= 128u;
@@ -784,7 +796,18 @@ bool MeshPlugin::castInputs(RenderFrameContext& ctx, ecs::Registry& registry, u6
     u64 h = hash::kFnv64Offset;
     const auto mix = [&h](u64 v) { h = hash::combine(h, v); };
     mix(registry.entitySetId());
-    mix(ctx.materials ? ctx.materials->revision() : 0);
+    if (ctx.rainCover) {
+        // Rain cover can draw transparent non-casters, subject to the material's own depth rules.
+        mix(ctx.materials ? ctx.materials->revision() : 0);
+    } else {
+        mix(cast_materials_.size());
+        if (ctx.materials) {
+            for (u32 material : cast_materials_) {
+                mix(material);
+                mix(ctx.materials->revisionOf(material));
+            }
+        }
+    }
     mix(ctx.materials ? ctx.materials->builtVariantCount() : 0);
     mix(ctx.resources.meshesRevision());
     mix(programs_built_);

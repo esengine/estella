@@ -262,6 +262,8 @@ private:
     u64 cast_held_key_ = 0;
     bool cast_held_vouched_ = false;
     u32 cast_look_ = 0;
+    /// Materials of meshes that can enter the regular shadow pass, including offscreen and not-yet-resident meshes.
+    std::vector<u32> cast_materials_;
     std::vector<u64> cast_changed_at_;
     std::vector<u32> mover_at_;
     std::vector<Entity> movers_;

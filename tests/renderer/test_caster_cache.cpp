@@ -562,6 +562,14 @@ void main() { fragColor = vec4(1.0); }
     spawnMesh(registry, box, glm::vec3(0.0f, -1.0f, -20.0f), glm::vec3(30.0f, 0.5f, 30.0f));
     const Entity still = spawnMesh(registry, box, glm::vec3(-4.0f, 1.0f, -20.0f), glm::vec3(1.0f));
     const Entity crate = spawnMesh(registry, box, glm::vec3(4.0f, 1.0f, -20.0f), glm::vec3(1.0f));
+    const Entity water = spawnMesh(registry, box, glm::vec3(0.0f, -0.9f, -19.0f), glm::vec3(0.15f));
+    auto& waterMesh = registry.patch<ecs::MeshRenderer>(water);
+    waterMesh.material = 91;
+    waterMesh.opaque = false;
+    waterMesh.castShadows = false;
+    registry.patch<ecs::MeshRenderer>(still).material = 92;
+    context.materials().define(91, MaterialRecord{});
+    context.materials().define(92, MaterialRecord{});
     const Entity plants = spawnMesh(registry, box, glm::vec3(0.0f, 0.0f, -18.0f), glm::vec3(0.3f));
     registry.emplace<ecs::MeshInstances>(plants);
     place(registry, plants, {{-2.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}});
@@ -604,6 +612,19 @@ void main() { fragColor = vec4(1.0); }
         CHECK(still6.coverDraws == settled.coverDraws && still6.coverKept >= settled.coverKept + 6,
               "and the rain cover map drawn before stands: it is not drawn again");
     }
+    MaterialRecord changed;
+    changed.depthBias = 1;
+    context.materials().define(91, changed);
+    drawFrame(frame, registry, vp);
+    const auto waterChanged = frame.casterCacheStats();
+    CHECK(waterChanged.shadowHeldBuilds == still6.shadowHeldBuilds,
+          "a material used only by a non-casting mesh does not invalidate shadow lists");
+    if (coverOn) CHECK(waterChanged.coverBuilds == still6.coverBuilds + 1,
+                       "the rain cover still sees changes to transparent non-casters");
+    context.materials().define(92, changed);
+    drawFrame(frame, registry, vp);
+    CHECK(frame.casterCacheStats().shadowHeldBuilds == waterChanged.shadowHeldBuilds + 1,
+          "a caster's material change still invalidates its list");
 
     for (int i = 0; i < 8; ++i) {
         moveTo(registry, crate, glm::vec3(4.0f - 0.1f * static_cast<f32>(i), 1.0f, -20.0f));
