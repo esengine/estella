@@ -3084,9 +3084,17 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     cloud.write = shadow_resource_;
     cloud.keep = true;
     cloud.discardDepth = true;
-    const glm::vec4 rect = shadow_atlas_.unitRect(static_cast<u32>(cloud_tile_), shadow_atlas_.occupiedSize());
+    const u32 tileIndex = static_cast<u32>(cloud_tile_);
+    const ShadowTile tile = shadow_atlas_.tile(tileIndex);
+    const glm::vec4 rect = shadow_atlas_.unitRect(tileIndex, shadow_atlas_.occupiedSize());
     const glm::mat4 inverse = glm::inverse(cloud_matrix_);
-    cloud.execute = [this, rect, inverse](const rg::PassContext& ctx) { post_process_->drawCloudShadow(inverse, rect, ctx); };
+    cloud.execute = [this, tile, rect, inverse](const rg::PassContext& ctx) {
+        // Keep atlas-wide UVs and fragment coordinates for both stock and custom skies.
+        device_.setScissor(tile.x, tile.y, tile.size, tile.size);
+        device_.setScissorTest(true);
+        post_process_->drawCloudShadow(inverse, rect, ctx);
+        device_.setScissorTest(false);
+    };
     graph_.addPass(std::move(cloud));
 #endif
 }
