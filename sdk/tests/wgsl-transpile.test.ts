@@ -115,6 +115,31 @@ void main() {
 });
 
 describe('a fullscreen pass, the engine\'s samplers and a vertex hook', () => {
+    it('keeps texture bindings and synthesized parameters distinct from GLSL names', () => {
+        const out = t('PostProcess', `in vec2 v_texCoord;
+uniform sampler2D u_texture;
+out vec4 fragColor;
+vec4 sampleInput(sampler2D map, float map_s, float gain, float gain_in, vec2 uv) {
+    float es_t0 = 0.0;
+    gain += gain_in;
+    return texture(map, uv) * (gain + map_s + es_t0);
+}
+void main() {
+    float t0 = 0.25, s0 = 0.5, u_detail_s = 0.25;
+    vec2 es_v = v_texCoord;
+    fragColor = sampleInput(u_texture, t0, s0, u_detail_s, es_v)
+        + texture(u_detail, es_v);
+}`, '#pragma param u_detail texture');
+        expect(out).toMatch(/fn sampleInput\(map : texture_2d<f32>, es_t\d+ : sampler, map_s : f32, es_t\d+ : f32, gain_in : f32/);
+        expect(out).toMatch(/var gain = es_t\d+;/);
+        expect(out).toContain('gain += gain_in;');
+        expect(out).toMatch(/textureSample\(map, es_t\d+, uv\)/);
+        expect(out).toContain('let es_user_es_t0 = 0.0;');
+        expect(out).toContain('let es_user_es_v = es_v.v_texCoord;');
+        expect(out).toContain('sampleInput(t0, s0, es_user_t0, es_user_s0, es_user_u_detail_s, es_user_es_v)');
+        expect(out).toContain('textureSample(u_detail, u_detail_s, es_user_es_v)');
+    });
+
     it('reads the pass\'s input and the scene by their units, and the scene\'s depth by texel', () => {
         const out = t('PostProcess', 'in vec2 v_texCoord;\nuniform sampler2D u_texture;\nuniform highp sampler2D u_sceneDepth;\nout vec4 fragColor;\n'
             + 'void main() { float d = texelFetch(u_sceneDepth, ivec2(0), 0).r; float e = texture(u_sceneDepth, v_texCoord).r;\n'

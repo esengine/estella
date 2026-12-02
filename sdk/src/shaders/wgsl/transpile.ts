@@ -32,17 +32,6 @@ const isVec = (t: string): boolean => VEC.test(t);
 const isMat = (t: string): boolean => MAT.test(t);
 const isSampler = (t: string): boolean => /^[iu]?sampler/.test(t);
 
-function wType(t: string, array?: number | null): string {
-    let w: string;
-    const v = VEC.exec(t), m = MAT.exec(t);
-    if (SCALARS.has(t)) w = W_SCALAR[t as Scalar];
-    else if (v) w = v[1] === 'b' ? `vec${v[2]}<bool>` : `vec${v[2]}${({ '': 'f', i: 'i', u: 'u' } as Record<string, string>)[v[1]!]}`;
-    else if (m) w = `mat${m[1]}x${m[2] ?? m[1]}f`;
-    else if (t === 'void') w = '';
-    else w = bindingName(t);
-    return array ? `array<${w}, ${array}>` : w;
-}
-
 /** WGSL's keywords and reserved words, and its builtins GLSL does not reserve: a GLSL name among them is written with a `_`. */
 const RESERVED = new Set(('alias break case const const_assert continue continuing default diagnostic discard else enable false fn for if let loop ' +
     'override requires return struct switch true var while NULL Self abstract active alignas alignof as asm asm_fragment async attribute auto await ' +
@@ -63,8 +52,9 @@ const safe = (n: string): string => (RESERVED.has(n) ? `${n}_` : n);
 /** The injected uniform blocks must stay visible when a GLSL shader uses one of their names. */
 const UNIFORM_BLOCKS = new Set(['frame', 'mc', 'lc', 'tc', 'inst', 'skin', 'es_clip', 'pc', 'planar']);
 const USER_BINDING_PREFIX = 'es_user_';
-const bindingName = (n: string): string =>
-    UNIFORM_BLOCKS.has(n) || n.startsWith(USER_BINDING_PREFIX) ? USER_BINDING_PREFIX + n : safe(n);
+const ENTRY_BINDINGS = new Set(['es_v', 'es_front', 'es_in', 'es_ff', 'es_main', 'es_FragOut', 'fs_main']);
+// Numbered texture units and temporaries have names independent of the GLSL source.
+const NUMBERED_BINDING = /^(?:t|s|es_t)\d+$/;
 
 /**
  * An engine function whose GLSL writes `out` parameters returns them in WGSL as a struct with the parameters' names: the call
@@ -184,6 +174,7 @@ class Emitter {
     private readonly consts = new Map<string, Global & { value?: number }>();
     private readonly fns = new Map<string, { ret: string; params: Node[]; node: Node; wname: string }[]>();
     private readonly outputs: Output[] = [];
+    private readonly materialBindings = new Set<string>();
     private readonly samplers = new Map<string, SamplerPair>();
     private readonly helpers = new Map<string, string>();
     private usesFront = false;
@@ -193,7 +184,34 @@ class Emitter {
 
     constructor(private readonly env: Env, private readonly items: Node[], private readonly stage: 'fragment' | 'vertex') {
         this.structs = new Map(env.structs);
+        for (const [name, type] of env.params) {
+            if (!isSampler(type)) continue;
+            const { tex, smp } = samplerOf(name, type);
+            this.materialBindings.add(tex);
+            if (smp) this.materialBindings.add(smp);
+        }
     }
+
+    private bindingName(name: string): string {
+        if (UNIFORM_BLOCKS.has(name) || ENTRY_BINDINGS.has(name) || NUMBERED_BINDING.test(name)
+            || this.materialBindings.has(name) || name.startsWith(USER_BINDING_PREFIX)) {
+            return USER_BINDING_PREFIX + name;
+        }
+        return safe(name);
+    }
+
+    private wType(t: string, array?: number | null): string {
+        let w: string;
+        const v = VEC.exec(t), m = MAT.exec(t);
+        if (SCALARS.has(t)) w = W_SCALAR[t as Scalar];
+        else if (v) w = v[1] === 'b' ? `vec${v[2]}<bool>` : `vec${v[2]}${({ '': 'f', i: 'i', u: 'u' } as Record<string, string>)[v[1]!]}`;
+        else if (m) w = `mat${m[1]}x${m[2] ?? m[1]}f`;
+        else if (t === 'void') w = '';
+        else w = this.bindingName(t);
+        return array ? `array<${w}, ${array}>` : w;
+    }
+
+    private nextTemporary(): string { return `es_t${this.tmp++}`; }
 
     private err(msg: string, line?: number): never { throw new GlslError(msg, line); }
 
@@ -208,7 +226,7 @@ class Emitter {
                 this.fns.set(it.name, list);
             }
         }
-        for (const [name, list] of this.fns) list.forEach((f, i) => { f.wname = name === 'main' ? 'es_main' : bindingName(list.length > 1 ? `${name}_${i}` : name); });
+        for (const [name, list] of this.fns) list.forEach((f, i) => { f.wname = name === 'main' ? 'es_main' : this.bindingName(list.length > 1 ? `${name}_${i}` : name); });
         if (this.stage === 'fragment' && !this.fns.has('main')) this.err('a fragment section without main()');
         if (this.stage === 'vertex') {
             // The engine's vertex stage calls the hook with pointers to the vertex and its normal and the uv by value; anything else is a
@@ -226,7 +244,7 @@ class Emitter {
                 case 'precision': case 'empty': case 'proto': break;
                 case 'struct': {
                     const fields = this.structs.get(it.name)!;
-                    out.push(`struct ${bindingName(it.name)} {\n${fields.map((f) => `    ${safe(f.name)} : ${wType(f.type, f.array)},`).join('\n')}\n};`);
+                    out.push(`struct ${this.bindingName(it.name)} {\n${fields.map((f) => `    ${safe(f.name)} : ${this.wType(f.type, f.array)},`).join('\n')}\n};`);
                     break;
                 }
                 case 'block': this.err('an interface block in a shader body is not supported', it.line); break;
@@ -245,7 +263,7 @@ class Emitter {
             if (!prior) declared.push(o);
         }
         // Declared once, at the top, whatever branch declared them: the body writes them under conditions of its own.
-        const outputs = declared.map((o) => `var<private> ${bindingName(o.name)} : ${wType(o.type)};`);
+        const outputs = declared.map((o) => `var<private> ${this.bindingName(o.name)} : ${this.wType(o.type)};`);
         return dropEmptyConditionals([...this.helpers.values(), ...outputs, ...out].join('\n'));
     }
 
@@ -301,12 +319,12 @@ class Emitter {
                 if (!d.init) this.err('a const without a value', d.line);
                 const init = this.convert(this.expr(d.init, new Scope()), type, d.line);
                 const value = d.init.k === 'num' && /^\d+$/.test(d.init.v) ? Number(d.init.v) : undefined;
-                this.consts.set(d.name, { type, array, wgsl: bindingName(d.name), value });
-                lines.push(`const ${bindingName(d.name)} : ${wType(type, array)} = ${init.code};`);
+                this.consts.set(d.name, { type, array, wgsl: this.bindingName(d.name), value });
+                lines.push(`const ${this.bindingName(d.name)} : ${this.wType(type, array)} = ${init.code};`);
             } else {
-                this.consts.set(d.name, { type, array, wgsl: bindingName(d.name) });
+                this.consts.set(d.name, { type, array, wgsl: this.bindingName(d.name) });
                 const init = d.init ? ` = ${this.convert(this.expr(d.init, new Scope()), type, d.line).code}` : '';
-                lines.push(`var<private> ${bindingName(d.name)} : ${wType(type, array)}${init};`);
+                lines.push(`var<private> ${this.bindingName(d.name)} : ${this.wType(type, array)}${init};`);
             }
         }
         return lines;
@@ -322,28 +340,30 @@ class Emitter {
         for (const p of it.params as Node[]) {
             if (!p.name) continue;
             const array = p.array ? this.constInt(p.array) : null;
-            const name = bindingName(p.name);
+            const name = this.bindingName(p.name);
             if (isSampler(p.type)) {
                 if (p.type !== 'sampler2D' && p.type !== 'sampler2DArray') this.err(`a ${p.type} parameter is not supported yet`, p.line);
-                params.push(`${name} : ${p.type === 'sampler2DArray' ? 'texture_2d_array<f32>' : 'texture_2d<f32>'}`, `${name}_s : sampler`);
-                scope.set(p.name, { type: p.type, code: name, sampler: samplerOf(name, p.type) });
+                const sampler = { ...samplerOf(name, p.type), smp: this.nextTemporary() };
+                params.push(`${name} : ${p.type === 'sampler2DArray' ? 'texture_2d_array<f32>' : 'texture_2d<f32>'}`, `${sampler.smp} : sampler`);
+                scope.set(p.name, { type: p.type, code: name, sampler });
                 continue;
             }
             if (p.quals.includes('out') || p.quals.includes('inout')) {
-                params.push(`${name} : ptr<function, ${wType(p.type, array)}>`);
+                params.push(`${name} : ptr<function, ${this.wType(p.type, array)}>`);
                 scope.set(p.name, { type: p.type, array, code: `(*${name})`, ptr: name });
                 continue;
             }
             if (this.assigned.has(p.name)) {
                 // A WGSL parameter cannot be written; the GLSL one can, so it becomes a variable of the same name.
-                params.push(`${name}_in : ${wType(p.type, array)}`);
-                prologue.push(`    var ${name} = ${name}_in;`);
-            } else params.push(`${name} : ${wType(p.type, array)}`);
+                const input = this.nextTemporary();
+                params.push(`${input} : ${this.wType(p.type, array)}`);
+                prologue.push(`    var ${name} = ${input};`);
+            } else params.push(`${name} : ${this.wType(p.type, array)}`);
             scope.set(p.name, { type: p.type, array, code: name });
         }
         this.ret = it.ret.type;
         const body = this.block(it.body.body, scope, 1);
-        const ret = it.ret.type === 'void' ? '' : ` -> ${wType(it.ret.type)}`;
+        const ret = it.ret.type === 'void' ? '' : ` -> ${this.wType(it.ret.type)}`;
         const text = `fn ${f.wname}(${params.join(', ')})${ret} {\n${[...prologue, ...body].join('\n')}\n}`;
         // A texture read in a branch is as defined as GLSL leaves it; WGSL would refuse it, so the check is off where one is.
         return DERIVATIVE.test(text) ? `@diagnostic(off, derivative_uniformity)\n${text}` : text;
@@ -395,9 +415,9 @@ class Emitter {
                     const d = s.init.decls[0];
                     const type: string = s.init.spec.type;
                     const e = this.convert(this.expr(d.init, inner), type, s.line);
-                    const name = bindingName(d.name);
+                    const name = this.bindingName(d.name);
                     inner.set(d.name, { type, code: name });
-                    init = `var ${name} : ${wType(type)} = ${e.code}`;
+                    init = `var ${name} : ${this.wType(type)} = ${e.code}`;
                 } else if (s.init) init = this.simpleStmt(s.init.e, inner, s.line);
                 const c = s.c ? strip(this.convert(this.expr(s.c, inner), 'bool', s.line).code) : '';
                 const step = s.step ? this.simpleStmt(s.step, inner, s.line) : '';
@@ -418,12 +438,12 @@ class Emitter {
         for (const d of s.decls as Node[]) {
             const array = d.array ? this.constInt(d.array) : null;
             // A name declared again in one scope can only be the other branch of an #if (GLSL allows nothing else), so it keeps its name.
-            const name = bindingName(d.name);
-            if (!d.init) out.push(`${ind}var ${name} : ${wType(type, array)};`);
+            const name = this.bindingName(d.name);
+            if (!d.init) out.push(`${ind}var ${name} : ${this.wType(type, array)};`);
             else {
                 const e = this.convert(this.expr(d.init, scope), type, d.line, array);
                 // A literal of the declared kind infers it (0.0 is f32, 0 is i32); anything else says its type.
-                const typed = e.type !== type || array ? ` : ${wType(type, array)}` : '';
+                const typed = e.type !== type || array ? ` : ${this.wType(type, array)}` : '';
                 // An array is a `var`: WGSL indexes a `let` array only by a constant, and GLSL code indexes by a loop's counter.
                 out.push(`${ind}${this.assigned.has(d.name) || array ? 'var' : 'let'} ${name}${typed} = ${strip(e.code)};`);
             }
@@ -466,7 +486,7 @@ class Emitter {
         else if (op === '*=' && !isMat(lhs.type) && !(isVec(lhs.type) && isMat(rhs.type))) rhs = this.convert(rhs, lhs.type, e.line);
         if (lhs.swizzle && lhs.swizzle.length > 1) {
             // WGSL writes one component at a time; a scalar on the right (`v.rgb *= s`) reaches each as itself.
-            const t = `es_t${this.tmp++}`;
+            const t = this.nextTemporary();
             const scalar = comps(rhs.type) === 1;
             const parts = [...lhs.swizzle].map((c, i) => `${lhs.base}.${c} ${op} ${scalar ? t : `${t}.${'xyzw'[i]}`};`);
             return [`${ind}{ let ${t} = ${strip(rhs.code)}; ${parts.join(' ')} }`];
@@ -480,7 +500,7 @@ class Emitter {
         if (e.k === 'id') {
             const v = scope.get(e.name);
             if (v) return { code: v.code, type: v.type, ptr: v.ptr, array: v.array };
-            if (this.outputs.some((x) => x.name === e.name)) return { code: bindingName(e.name), type: this.outputs.find((x) => x.name === e.name)!.type };
+            if (this.outputs.some((x) => x.name === e.name)) return { code: this.bindingName(e.name), type: this.outputs.find((x) => x.name === e.name)!.type };
             const c = this.consts.get(e.name);
             if (c) return { code: c.wgsl!, type: c.type, array: c.array };
             const g = this.env.globals.get(e.name);
@@ -543,7 +563,7 @@ class Emitter {
             case 'arrayctor': {
                 const n = e.size ? this.constInt(e.size) : e.args.length;
                 const elems = (e.args as Node[]).map((a) => strip(this.convert(this.expr(a, scope), e.type, e.line).code));
-                return { code: `array<${wType(e.type)}, ${n}>(${elems.join(', ')})`, type: e.type, array: n };
+                return { code: `array<${this.wType(e.type)}, ${n}>(${elems.join(', ')})`, type: e.type, array: n };
             }
             case 'assign': case 'preinc': case 'postinc': return this.err('an assignment or ++/-- inside an expression is not supported', e.line);
             case 'type': return this.err(`'${e.name}' used as a value`, e.line);
@@ -566,7 +586,7 @@ class Emitter {
         const varying = this.env.varyings.get(n);
         if (varying) return { code: `es_v.${n}`, type: glslOfWgsl(varying) };
         const o = this.outputs.find((x) => x.name === n);
-        if (o) return { code: bindingName(n), type: o.type };
+        if (o) return { code: this.bindingName(n), type: o.type };
         const param = this.env.params.get(n);
         if (param && !isSampler(param)) return { code: `mc.${n}`, type: param };
         if (param || this.samplers.has(n) || this.env.samplers.has(n)) this.err(`sampler '${n}' is read only by a texture function`, e.line);
@@ -656,13 +676,13 @@ class Emitter {
         }
         if (x.abstract && comps(x.type) === 1) {
             if (n === 1) return s === 'float' && scalarOf(x.type) === 'int' ? { code: `${x.code}.0`, type } : { ...x, type, abstract: true };
-            return { code: `${wType(type)}(${strip(x.code)})`, type };
+            return { code: `${this.wType(type)}(${strip(x.code)})`, type };
         }
         if (comps(x.type) === 1 && n > 1) {
             const inner = scalarOf(x.type) === s ? strip(x.code) : `${W_SCALAR[s]}(${strip(x.code)})`;
-            return { code: `${wType(type)}(${inner})`, type };
+            return { code: `${this.wType(type)}(${inner})`, type };
         }
-        if (comps(x.type) === n) return { code: `${wType(type)}(${strip(x.code)})`, type };
+        if (comps(x.type) === n) return { code: `${this.wType(type)}(${strip(x.code)})`, type };
         return this.err(`${x.type} where ${type} is wanted`, line);
     }
 
@@ -670,7 +690,7 @@ class Emitter {
     private modHelper(t: string): string {
         const name = `es_mod${comps(t)}`;
         if (!this.helpers.has(name)) {
-            const w = wType(t);
+            const w = this.wType(t);
             this.helpers.set(name, `fn ${name}(x : ${w}, y : ${w}) -> ${w} { return x - y * floor(x / y); }`);
         }
         return name;
@@ -683,7 +703,7 @@ class Emitter {
         if (this.structs.has(n) && !this.fns.has(n)) {
             const fields = this.structs.get(n)!;
             const args = (e.args as Node[]).map((a, i) => strip(this.convert(this.expr(a, scope), fields[i]?.type ?? '', e.line).code));
-            return { code: `${bindingName(n)}(${args.join(', ')})`, type: n };
+            return { code: `${this.bindingName(n)}(${args.join(', ')})`, type: n };
         }
         if (/^(texture|textureLod|texelFetch|textureSize|textureGrad)$/.test(n)) return this.texture(e, scope);
         if (this.fns.has(n)) return this.userCall(e, scope);
@@ -709,32 +729,32 @@ class Emitter {
             if (args.length === 1 && comps(first.type) > n && isVec(first.type)) {
                 // GLSL takes the first components of a longer vector; WGSL wants them named.
                 const sub = `${wrap(first.code)}.${'xyzw'.slice(0, n)}`;
-                return scalarOf(first.type) === s ? { code: sub, type: t } : { code: `${wType(t)}(${sub})`, type: t };
+                return scalarOf(first.type) === s ? { code: sub, type: t } : { code: `${this.wType(t)}(${sub})`, type: t };
             }
             if (args.length === 1 && isMat(first.type)) this.err('a vector made from a matrix is not supported', e.line);
             const parts = args.map((a) => {
                 if (scalarOf(a.type) === s || a.abstract) return strip(a.code);
-                return comps(a.type) === 1 ? `${W_SCALAR[s]}(${strip(a.code)})` : `${wType(vecOf(s, comps(a.type)))}(${strip(a.code)})`;
+                return comps(a.type) === 1 ? `${W_SCALAR[s]}(${strip(a.code)})` : `${this.wType(vecOf(s, comps(a.type)))}(${strip(a.code)})`;
             });
-            return { code: `${wType(t)}(${parts.join(', ')})`, type: t };
+            return { code: `${this.wType(t)}(${parts.join(', ')})`, type: t };
         }
         const n = Number(MAT.exec(t)![1]);
         const first = args[0]!;
         if (args.length === 1 && comps(first.type) === 1) {
             const d = strip(first.code);
             const cols = Array.from({ length: n }, (_, c) => Array.from({ length: n }, (__, r) => (r === c ? d : '0.0')).join(', '));
-            return { code: `${wType(t)}(${cols.join(', ')})`, type: t };
+            return { code: `${this.wType(t)}(${cols.join(', ')})`, type: t };
         }
         if (args.length === 1 && isMat(first.type)) {
             const k = Number(MAT.exec(first.type)![1]);
             if (k === n) return { code: strip(first.code), type: t };
             if (k > n) {
                 const src = wrap(first.code);
-                return { code: `${wType(t)}(${Array.from({ length: n }, (_, c) => `${src}[${c}].${'xyzw'.slice(0, n)}`).join(', ')})`, type: t };
+                return { code: `${this.wType(t)}(${Array.from({ length: n }, (_, c) => `${src}[${c}].${'xyzw'.slice(0, n)}`).join(', ')})`, type: t };
             }
             this.err('a larger matrix made from a smaller one is not supported', e.line);
         }
-        return { code: `${wType(t)}(${args.map((a) => strip(a.code)).join(', ')})`, type: t };
+        return { code: `${this.wType(t)}(${args.map((a) => strip(a.code)).join(', ')})`, type: t };
     }
 
     private builtin(e: Node, scope: Scope): Val {
@@ -760,7 +780,7 @@ class Emitter {
             case 'floatBitsToUint': case 'floatBitsToInt': case 'uintBitsToFloat': case 'intBitsToFloat': {
                 const to: Scalar = n === 'floatBitsToUint' ? 'uint' : n === 'floatBitsToInt' ? 'int' : 'float';
                 const t = vecOf(to, comps(first().type));
-                return { code: `bitcast<${wType(t)}>(${codes()})`, type: t };
+                return { code: `bitcast<${this.wType(t)}>(${codes()})`, type: t };
             }
             case 'isnan': return { code: `(${wrapBin(first().code)} != ${wrapBin(first().code)})`, type: bvec(comps(first().type)) };
             case 'inverse': case 'isinf': return this.err(`${n}() has no WGSL builtin and is not supported yet`, e.line);
@@ -932,7 +952,7 @@ class Emitter {
         if (!sig || sig.params.every((p) => p.qual === 'in')) return null;
         const fields = this.env.returnFields[e.name];
         const ins: string[] = [], writes: string[] = [];
-        const t = `es_t${this.tmp++}`;
+        const t = this.nextTemporary();
         sig.params.forEach((p, i) => {
             if (p.qual === 'in') {
                 if (isSampler(p.type)) ins.push(...this.samplerArgs(this.sampler(e.args[i], scope, e.line), e.line));
@@ -971,11 +991,11 @@ class Emitter {
             const setup = `    es_v = es_in;${this.usesFront ? ' es_front = es_ff;' : ''}\n${handoffs}    es_main();`;
             let fn: string;
             if (active.length === 1 && active[0]!.location === 0) {
-                fn = `@fragment fn fs_main(${params}) -> @location(0) ${wType(active[0]!.type)} {\n${setup}\n    return ${bindingName(active[0]!.name)};\n}`;
+                fn = `@fragment fn fs_main(${params}) -> @location(0) ${this.wType(active[0]!.type)} {\n${setup}\n    return ${this.bindingName(active[0]!.name)};\n}`;
             } else {
                 const sorted = [...active].sort((a, b) => a.location - b.location);
-                const struct = `struct es_FragOut {\n${sorted.map((o) => `    @location(${o.location}) ${safe(o.name)} : ${wType(o.type)},`).join('\n')}\n};`;
-                fn = `${struct}\n@fragment fn fs_main(${params}) -> es_FragOut {\n${setup}\n    return es_FragOut(${sorted.map((o) => bindingName(o.name)).join(', ')});\n}`;
+                const struct = `struct es_FragOut {\n${sorted.map((o) => `    @location(${o.location}) ${safe(o.name)} : ${this.wType(o.type)},`).join('\n')}\n};`;
+                fn = `${struct}\n@fragment fn fs_main(${params}) -> es_FragOut {\n${setup}\n    return es_FragOut(${sorted.map((o) => this.bindingName(o.name)).join(', ')});\n}`;
             }
             lines.push(...(guard ? [`#if ${guard}`, fn, '#endif'] : [fn]));
         }
