@@ -39,7 +39,7 @@ function wType(t: string, array?: number | null): string {
     else if (v) w = v[1] === 'b' ? `vec${v[2]}<bool>` : `vec${v[2]}${({ '': 'f', i: 'i', u: 'u' } as Record<string, string>)[v[1]!]}`;
     else if (m) w = `mat${m[1]}x${m[2] ?? m[1]}f`;
     else if (t === 'void') w = '';
-    else w = t;
+    else w = bindingName(t);
     return array ? `array<${w}, ${array}>` : w;
 }
 
@@ -59,6 +59,12 @@ const RESERVED = new Set(('alias break case const const_assert continue continui
     'textureNumLevels textureNumLayers arrayLength countOneBits countLeadingZeros countTrailingZeros reverseBits extractBits insertBits ' +
     'firstLeadingBit firstTrailingBit quantizeToF16 saturate vec2f vec3f vec4f vec2i vec3i vec4i vec2u vec3u vec4u mat2x2f mat3x3f mat4x4f').split(' '));
 const safe = (n: string): string => (RESERVED.has(n) ? `${n}_` : n);
+
+/** The injected uniform blocks must stay visible when a GLSL shader uses one of their names. */
+const UNIFORM_BLOCKS = new Set(['frame', 'mc', 'lc', 'tc', 'inst', 'skin', 'es_clip', 'pc', 'planar']);
+const USER_BINDING_PREFIX = 'es_user_';
+const bindingName = (n: string): string =>
+    UNIFORM_BLOCKS.has(n) || n.startsWith(USER_BINDING_PREFIX) ? USER_BINDING_PREFIX + n : safe(n);
 
 /**
  * An engine function whose GLSL writes `out` parameters returns them in WGSL as a struct with the parameters' names: the call
@@ -202,7 +208,7 @@ class Emitter {
                 this.fns.set(it.name, list);
             }
         }
-        for (const [name, list] of this.fns) list.forEach((f, i) => { f.wname = name === 'main' ? 'es_main' : safe(list.length > 1 ? `${name}_${i}` : name); });
+        for (const [name, list] of this.fns) list.forEach((f, i) => { f.wname = name === 'main' ? 'es_main' : bindingName(list.length > 1 ? `${name}_${i}` : name); });
         if (this.stage === 'fragment' && !this.fns.has('main')) this.err('a fragment section without main()');
         if (this.stage === 'vertex') {
             // The engine's vertex stage calls the hook with pointers to the vertex and its normal and the uv by value; anything else is a
@@ -220,7 +226,7 @@ class Emitter {
                 case 'precision': case 'empty': case 'proto': break;
                 case 'struct': {
                     const fields = this.structs.get(it.name)!;
-                    out.push(`struct ${it.name} {\n${fields.map((f) => `    ${safe(f.name)} : ${wType(f.type, f.array)},`).join('\n')}\n};`);
+                    out.push(`struct ${bindingName(it.name)} {\n${fields.map((f) => `    ${safe(f.name)} : ${wType(f.type, f.array)},`).join('\n')}\n};`);
                     break;
                 }
                 case 'block': this.err('an interface block in a shader body is not supported', it.line); break;
@@ -239,7 +245,7 @@ class Emitter {
             if (!prior) declared.push(o);
         }
         // Declared once, at the top, whatever branch declared them: the body writes them under conditions of its own.
-        const outputs = declared.map((o) => `var<private> ${safe(o.name)} : ${wType(o.type)};`);
+        const outputs = declared.map((o) => `var<private> ${bindingName(o.name)} : ${wType(o.type)};`);
         return dropEmptyConditionals([...this.helpers.values(), ...outputs, ...out].join('\n'));
     }
 
@@ -295,12 +301,12 @@ class Emitter {
                 if (!d.init) this.err('a const without a value', d.line);
                 const init = this.convert(this.expr(d.init, new Scope()), type, d.line);
                 const value = d.init.k === 'num' && /^\d+$/.test(d.init.v) ? Number(d.init.v) : undefined;
-                this.consts.set(d.name, { type, array, wgsl: safe(d.name), value });
-                lines.push(`const ${safe(d.name)} : ${wType(type, array)} = ${init.code};`);
+                this.consts.set(d.name, { type, array, wgsl: bindingName(d.name), value });
+                lines.push(`const ${bindingName(d.name)} : ${wType(type, array)} = ${init.code};`);
             } else {
-                this.consts.set(d.name, { type, array, wgsl: safe(d.name) });
+                this.consts.set(d.name, { type, array, wgsl: bindingName(d.name) });
                 const init = d.init ? ` = ${this.convert(this.expr(d.init, new Scope()), type, d.line).code}` : '';
-                lines.push(`var<private> ${safe(d.name)} : ${wType(type, array)}${init};`);
+                lines.push(`var<private> ${bindingName(d.name)} : ${wType(type, array)}${init};`);
             }
         }
         return lines;
@@ -316,7 +322,7 @@ class Emitter {
         for (const p of it.params as Node[]) {
             if (!p.name) continue;
             const array = p.array ? this.constInt(p.array) : null;
-            const name = safe(p.name);
+            const name = bindingName(p.name);
             if (isSampler(p.type)) {
                 if (p.type !== 'sampler2D' && p.type !== 'sampler2DArray') this.err(`a ${p.type} parameter is not supported yet`, p.line);
                 params.push(`${name} : ${p.type === 'sampler2DArray' ? 'texture_2d_array<f32>' : 'texture_2d<f32>'}`, `${name}_s : sampler`);
@@ -389,8 +395,9 @@ class Emitter {
                     const d = s.init.decls[0];
                     const type: string = s.init.spec.type;
                     const e = this.convert(this.expr(d.init, inner), type, s.line);
-                    inner.set(d.name, { type, code: safe(d.name) });
-                    init = `var ${safe(d.name)} : ${wType(type)} = ${e.code}`;
+                    const name = bindingName(d.name);
+                    inner.set(d.name, { type, code: name });
+                    init = `var ${name} : ${wType(type)} = ${e.code}`;
                 } else if (s.init) init = this.simpleStmt(s.init.e, inner, s.line);
                 const c = s.c ? strip(this.convert(this.expr(s.c, inner), 'bool', s.line).code) : '';
                 const step = s.step ? this.simpleStmt(s.step, inner, s.line) : '';
@@ -411,7 +418,7 @@ class Emitter {
         for (const d of s.decls as Node[]) {
             const array = d.array ? this.constInt(d.array) : null;
             // A name declared again in one scope can only be the other branch of an #if (GLSL allows nothing else), so it keeps its name.
-            const name = safe(d.name);
+            const name = bindingName(d.name);
             if (!d.init) out.push(`${ind}var ${name} : ${wType(type, array)};`);
             else {
                 const e = this.convert(this.expr(d.init, scope), type, d.line, array);
@@ -473,7 +480,7 @@ class Emitter {
         if (e.k === 'id') {
             const v = scope.get(e.name);
             if (v) return { code: v.code, type: v.type, ptr: v.ptr, array: v.array };
-            if (this.outputs.some((x) => x.name === e.name)) return { code: safe(e.name), type: this.outputs.find((x) => x.name === e.name)!.type };
+            if (this.outputs.some((x) => x.name === e.name)) return { code: bindingName(e.name), type: this.outputs.find((x) => x.name === e.name)!.type };
             const c = this.consts.get(e.name);
             if (c) return { code: c.wgsl!, type: c.type, array: c.array };
             const g = this.env.globals.get(e.name);
@@ -559,7 +566,7 @@ class Emitter {
         const varying = this.env.varyings.get(n);
         if (varying) return { code: `es_v.${n}`, type: glslOfWgsl(varying) };
         const o = this.outputs.find((x) => x.name === n);
-        if (o) return { code: safe(n), type: o.type };
+        if (o) return { code: bindingName(n), type: o.type };
         const param = this.env.params.get(n);
         if (param && !isSampler(param)) return { code: `mc.${n}`, type: param };
         if (param || this.samplers.has(n) || this.env.samplers.has(n)) this.err(`sampler '${n}' is read only by a texture function`, e.line);
@@ -676,7 +683,7 @@ class Emitter {
         if (this.structs.has(n) && !this.fns.has(n)) {
             const fields = this.structs.get(n)!;
             const args = (e.args as Node[]).map((a, i) => strip(this.convert(this.expr(a, scope), fields[i]?.type ?? '', e.line).code));
-            return { code: `${n}(${args.join(', ')})`, type: n };
+            return { code: `${bindingName(n)}(${args.join(', ')})`, type: n };
         }
         if (/^(texture|textureLod|texelFetch|textureSize|textureGrad)$/.test(n)) return this.texture(e, scope);
         if (this.fns.has(n)) return this.userCall(e, scope);
@@ -964,11 +971,11 @@ class Emitter {
             const setup = `    es_v = es_in;${this.usesFront ? ' es_front = es_ff;' : ''}\n${handoffs}    es_main();`;
             let fn: string;
             if (active.length === 1 && active[0]!.location === 0) {
-                fn = `@fragment fn fs_main(${params}) -> @location(0) ${wType(active[0]!.type)} {\n${setup}\n    return ${safe(active[0]!.name)};\n}`;
+                fn = `@fragment fn fs_main(${params}) -> @location(0) ${wType(active[0]!.type)} {\n${setup}\n    return ${bindingName(active[0]!.name)};\n}`;
             } else {
                 const sorted = [...active].sort((a, b) => a.location - b.location);
                 const struct = `struct es_FragOut {\n${sorted.map((o) => `    @location(${o.location}) ${safe(o.name)} : ${wType(o.type)},`).join('\n')}\n};`;
-                fn = `${struct}\n@fragment fn fs_main(${params}) -> es_FragOut {\n${setup}\n    return es_FragOut(${sorted.map((o) => safe(o.name)).join(', ')});\n}`;
+                fn = `${struct}\n@fragment fn fs_main(${params}) -> es_FragOut {\n${setup}\n    return es_FragOut(${sorted.map((o) => bindingName(o.name)).join(', ')});\n}`;
             }
             lines.push(...(guard ? [`#if ${guard}`, fn, '#endif'] : [fn]));
         }

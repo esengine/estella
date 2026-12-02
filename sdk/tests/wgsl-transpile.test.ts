@@ -55,6 +55,25 @@ describe('the WGSL a shader written in GLSL is given', () => {
         expect(out).toContain('let ref_ = 1.0;');
     });
 
+    it('keeps injected uniforms visible under GLSL bindings with the same names', () => {
+        const out = t('PostProcess', `out vec4 fragColor;
+float exposure(float mc) { return mc * u_gain; }
+void main() {
+    mat3 frame = mat3(1.0);
+    vec3 es_user_frame = u_renderOrigin.xyz;
+    for (int tc = 0; tc < 2; ++tc) {
+        frame[0] += vec3(u_time.x);
+    }
+    fragColor = vec4(frame * es_user_frame, exposure(2.0));
+}`, '#pragma param u_gain float default(1)');
+        expect(out).toContain('fn exposure(es_user_mc : f32) -> f32');
+        expect(out).toContain('es_user_mc * mc.u_gain');
+        expect(out).toContain('let es_user_es_user_frame = frame.renderOrigin.xyz;');
+        expect(out).toMatch(/for \(var es_user_tc : i32 = 0;.*es_user_tc\+\+\)/);
+        expect(out).toContain('es_user_frame[0] += vec3f(tc.u_time.x);');
+        expect(out).toContain('es_user_frame * es_user_es_user_frame');
+    });
+
     it('takes the WGSL shadeLight returns into the arguments the GLSL one adds to', () => {
         const out = t('Lit', 'in vec2 v_worldPos;\nout vec4 fragColor;\nvoid main() {\n    vec3 l = vec3(0.0), g = vec3(0.0), x = vec3(0.0);\n'
             + '    SurfaceExt ext = surfaceExtNone(vec3(0.0, 0.0, 1.0));\n'
