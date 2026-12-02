@@ -360,10 +360,10 @@ export function skyPanorama(input: SkyEnvironmentInput, width = SKY_PANORAMA_WID
     const skyAbove = [0, 0, 0];
     let through = 0, throughWeight = 0;
     const cellAngle = (2 * Math.PI / width) * (Math.PI / height);
-    for (let y = 0; y < height; y++) {
+    const belowHorizon = Math.ceil(height / 2);
+    for (let y = 0; y < belowHorizon; y++) {
         for (let x = 0; x < width; x++) {
             const dir = panoramaDirection((x + 0.5) / width, (y + 0.5) / height);
-            if (dir[1]! < 0) continue;
             const t = skyRadianceAndClouds(dir, input, c);
             const o = (y * width + x) * 3;
             rgb[o] = c[0]!; rgb[o + 1] = c[1]!; rgb[o + 2] = c[2]!;
@@ -378,13 +378,18 @@ export function skyPanorama(input: SkyEnvironmentInput, width = SKY_PANORAMA_WID
     groundIrradiance(input, skyAbove, throughWeight > 0 ? through / throughWeight : 1, ground);
     const albedo = clamp01(input.params('u_groundAlbedo'));
     const horizon = new Float64Array(3);
-    for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-            const dir = panoramaDirection((x + 0.5) / width, (y + 0.5) / height);
-            if (dir[1]! >= 0) continue;
-            const flat = Math.hypot(dir[0]!, dir[2]!) || 1;
-            skyRadianceAt([dir[0]! / flat, 0, dir[2]! / flat], input, horizon);
-            const t = smoothstep(0, -0.2, dir[1]!);
+    const groundBlend = new Float64Array(height - belowHorizon);
+    for (let y = belowHorizon; y < height; y++) {
+        groundBlend[y - belowHorizon] = smoothstep(0, -0.2, Math.cos((y + 0.5) / height * Math.PI));
+    }
+    // A panorama column has one azimuth. Its rows below the horizon blend
+    // the same horizon colour into the ground by elevation.
+    for (let x = 0; x < width; x++) {
+        const [dx, , dz] = panoramaDirection((x + 0.5) / width, 0.5);
+        const flat = Math.hypot(dx, dz) || 1;
+        skyRadianceAt([dx / flat, 0, dz / flat], input, horizon);
+        for (let y = belowHorizon; y < height; y++) {
+            const t = groundBlend[y - belowHorizon]!;
             const o = (y * width + x) * 3;
             for (let k = 0; k < 3; k++) rgb[o + k] = mix(horizon[k]!, albedo * ground[k]!, t);
         }

@@ -133,17 +133,34 @@ function radicalInverse(bits: number): number {
     return b * 2.3283064365386963e-10;
 }
 
+/** Every texel in a mip uses the same tangent-space GGX directions. */
+function prefilterTaps(roughness: number, samples: number): Float64Array {
+    const taps = new Float64Array(samples * 3);
+    const a = roughness * roughness;
+    for (let i = 0; i < samples; i++) {
+        const u1 = (i + 0.5) / samples;
+        const u2 = radicalInverse(i);
+        const phi = 2 * Math.PI * u1;
+        const cosTheta = Math.sqrt((1 - u2) / (1 + (a * a - 1) * u2));
+        const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta));
+        taps[i * 3] = sinTheta * Math.cos(phi);
+        taps[i * 3 + 1] = sinTheta * Math.sin(phi);
+        taps[i * 3 + 2] = cosTheta;
+    }
+    return taps;
+}
+
 /**
  * GGX-importance-sample the panorama around `N`, the standard prefilter with
  * V = N. That approximation drops the stretched grazing highlight, which is the
  * price every runtime prefilter pays; the split-sum term the shader applies on
  * top is derived under the same assumption, so the two agree.
  */
-function prefilterDirection(env: Panorama, roughness: number, samples: number,
+function prefilterDirection(env: Panorama, taps: Float64Array | null,
                             nx: number, ny: number, nz: number,
                             out: Float32Array, scratch: Float32Array): void {
     out[0] = 0; out[1] = 0; out[2] = 0;
-    if (roughness <= 0) {
+    if (!taps) {
         samplePanorama(env, nx, ny, nz, out);
         return;
     }
@@ -158,16 +175,9 @@ function prefilterDirection(env: Panorama, roughness: number, samples: number,
     const by = nz * tx - nx * tz;
     const bz = nx * ty - ny * tx;
 
-    const a = roughness * roughness;
     let weight = 0;
-    for (let i = 0; i < samples; i++) {
-        const u1 = (i + 0.5) / samples;
-        const u2 = radicalInverse(i);
-        const phi = 2 * Math.PI * u1;
-        const cosTheta = Math.sqrt((1 - u2) / (1 + (a * a - 1) * u2));
-        const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta));
-        const hx = sinTheta * Math.cos(phi);
-        const hy = sinTheta * Math.sin(phi);
+    for (let i = 0; i < taps.length; i += 3) {
+        const hx = taps[i]!, hy = taps[i + 1]!, cosTheta = taps[i + 2]!;
         const wx = tx * hx + bx * hy + nx * cosTheta;
         const wy = ty * hx + by * hy + ny * cosTheta;
         const wz = tz * hx + bz * hy + nz * cosTheta;
@@ -224,12 +234,13 @@ export function prefilterOctahedral(env: Panorama, faceSize: number, mipCount: n
         // Fewer texels to fill as the lobe widens, so the sample count can climb
         // without the cost doing the same.
         const samples = mip === 0 ? 1 : Math.min(256, 64 << mip);
+        const taps = roughness > 0 ? prefilterTaps(roughness, samples) : null;
         for (let y = -1; y <= size; y++) {
             for (let x = -1; x <= size; x++) {
                 const u = (x + 0.5) / size;
                 const v = (y + 0.5) / size;
                 const [dx, dy, dz] = octDecode(u, v);
-                prefilterDirection(env, roughness, samples, dx, dy, dz, colour, scratch);
+                prefilterDirection(env, taps, dx, dy, dz, colour, scratch);
                 const px = x + 1;
                 const py = offsets[mip]! + y + 1;
                 encodeRgbm(colour[0]!, colour[1]!, colour[2]!, maxRange,
