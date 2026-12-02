@@ -581,6 +581,9 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
     const bool afterPrepass = pass == DrawPass::ColorAfterPrepass;
     PipelineDesc lastDesc{};
     PipelineHandle lastHandle = PipelineHandle::Invalid;
+    PipelineHandle boundPipeline = PipelineHandle::Invalid;
+    ShaderHandle readyProgram = ShaderHandle::Invalid;
+    u32 sampled = 0;
     const std::string* lastRun = nullptr;
     skipped_for_program_ = 0;
     const bool skipUnready = device.skipPendingPrograms();
@@ -649,6 +652,8 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
             if (&run != lastRun && (!lastRun || run != *lastRun)) {
                 shader_run_sink_(run.c_str());
                 zeroBlocksBound = 0;
+                boundPipeline = PipelineHandle::Invalid;
+                readyProgram = ShaderHandle::Invalid;
             }
             lastRun = &run;
         }
@@ -670,6 +675,9 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         const bool premultiply = cmd.blend_mode == BlendMode::Multiply || cmd.blend_mode == BlendMode::Screen;
         const bool softClip = cmd.clip_index != 0 && cmd.material_id != 0;
         if (premultiply || softClip) {
+            // Resolving a variant can seed sampler uniforms as it links.
+            boundPipeline = PipelineHandle::Invalid;
+            readyProgram = ShaderHandle::Invalid;
             desc.program = ShaderHandle{materials.outputProgram(cmd.shader_id, premultiply, softClip)};
         }
         // Opaque is a blend mode, not a second switch beside one: a material that
@@ -711,20 +719,29 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         }
 
         // A program still compiling in the background: this draw waits for a later frame instead of making this one wait for it.
-        if (skipUnready && desc.program != ShaderHandle::Invalid && !device.programReady(desc.program)) {
-            ++skipped_for_program_;
-            // Its depth is not in the buffer: the colour pass must not look for it there (see prepass_skipped_).
-            if (prepass && i < prepass_skipped_.size()) prepass_skipped_[i] = 1u;
-            continue;
+        if (skipUnready && desc.program != ShaderHandle::Invalid && desc.program != readyProgram) {
+            // Successful readiness is stable here. A pending program may finish
+            // before the next draw, and finishing can run a shader-link callback.
+            boundPipeline = PipelineHandle::Invalid;
+            if (!device.programReady(desc.program)) {
+                ++skipped_for_program_;
+                // Its depth is not in the buffer: the colour pass must not look for it there (see prepass_skipped_).
+                if (prepass && i < prepass_skipped_.size()) prepass_skipped_[i] = 1u;
+                continue;
+            }
+            readyProgram = desc.program;
         }
 
         if (lastHandle == PipelineHandle::Invalid || !(desc == lastDesc)) {
             lastHandle = device.createPipeline(desc);
             lastDesc = desc;
         }
-        device.setPipeline(lastHandle);
-        // The units this program samples: nothing else is bound for it. A depth program reads none, most of all.
-        const u32 sampled = device.boundSamplerUnits();
+        if (boundPipeline == PipelineHandle::Invalid || boundPipeline != lastHandle) {
+            device.setPipeline(lastHandle);
+            // Draw resources and dynamic state below do not change the program or its sampler uniforms.
+            sampled = device.boundSamplerUnits();
+            boundPipeline = lastHandle;
+        }
 
         if (cmd.skin_count > 0 && blocks.skin) {
             blocks.skin->bind(SKIN_CONSTANTS_BINDING, staged.skin);

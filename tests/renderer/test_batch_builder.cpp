@@ -3221,6 +3221,65 @@ TEST_CASE("execute: indexed and instanced commands dispatch through the device")
     CHECK(h.device.setPipelineCalls == 2);
 }
 
+TEST_CASE("execute: a program can become ready during a run and the next execute binds again") {
+    Harness h;
+    MaterialStore materials;
+    BatchVertex quad[4] = {};
+    auto key = quadKey(42);
+    for (i32 layer = 1; layer <= 4; ++layer) {
+        key.layer = layer;
+        // Each material keeps a draw separate, while the pipeline stays the same.
+        key.materialId = static_cast<u32>(layer);
+        appendQuad(h.pool, h.list, h.clips, quad, key);
+    }
+    h.list.finalize(h.pool);
+    REQUIRE(h.list.mergedDrawCallCount() == 4);
+    h.device.setSkipPendingPrograms(true);
+    int probes = 0;
+    h.device.checkProgramReady = [&](u32 shader) {
+        CHECK(shader == key.shaderId);
+        return ++probes > 1;
+    };
+    std::vector<u32> offsets;
+    h.device.observeDrawElements = [&](const PipelineDesc& pipe, u32 offset) {
+        CHECK(pipe.program == ShaderHandle{key.shaderId});
+        offsets.push_back(offset);
+    };
+
+    h.list.execute(h.device, h.pool, materials);
+    const std::vector<u32> expected{24, 48, 72};
+    CHECK(offsets == expected);
+    CHECK(probes == 2);
+    CHECK(h.device.setPipelineCalls == 1);
+    h.device.invalidatePipelineCache();
+    offsets.clear();
+    h.list.execute(h.device, h.pool, materials);
+    const std::vector<u32> all{0, 24, 48, 72};
+    CHECK(offsets == all);
+    CHECK(probes == 3);
+    CHECK(h.device.setPipelineCalls == 2);
+
+    for (u32 id : {1u, 2u}) {
+        const auto shader = resource::ShaderHandle{id};
+        MaterialUniformLayout layout;
+        layout.name = id == 1 ? "First" : "Second";
+        materials.registerLayout(shader, std::move(layout));
+        MaterialRecord material;
+        material.shaderRef = shader;
+        materials.define(id * 2 - 1, material);
+        materials.define(id * 2, material);
+    }
+    PipelineDesc other{};
+    other.program = ShaderHandle{8};
+    const auto override = h.device.createPipeline(other);
+    h.list.setShaderRunSink([&](const char*) { h.device.setPipeline(override); });
+    offsets.clear();
+    h.list.execute(h.device, h.pool, materials);
+    CHECK(offsets == all);
+    CHECK(probes == 5);
+    CHECK(h.device.setPipelineCalls == 6);
+}
+
 // The sort key ranks layer above stage, and both of these pin that down. Swapping the
 // two fields back (stage on top, the classic 3D pipeline order) flips the first check
 // and leaves the second passing — which is exactly the failure the old layout had:

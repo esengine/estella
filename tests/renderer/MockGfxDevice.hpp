@@ -43,6 +43,7 @@ struct MockGfxDevice final : GfxDevice {
     int endRenderPassCalls = 0;
     int createProgramCalls = 0;
     bool programsReady = true;
+    std::function<bool(u32)> checkProgramReady;
     // A stand-in for a backend with (or without) a compute stage.
     bool computeSupported = false;
     bool independentCompute = false;
@@ -328,7 +329,7 @@ protected:
         if (stage) *stage = GfxShaderStage::None;
         return true;
     }
-    bool backendProgramReady(u32) override { return programsReady; }
+    bool backendProgramReady(u32 id) override { return checkProgramReady ? checkProgramReady(id) : programsReady; }
     void backendDeleteProgram(u32) override { ++deleteProgramCalls; }
     void backendUseProgram(u32 id) override { ++useProgramCalls; lastProgram = ShaderHandle{id}; }
     i32 backendUniformLocation(u32, const char* name) override {
