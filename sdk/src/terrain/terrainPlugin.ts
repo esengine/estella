@@ -912,7 +912,8 @@ export class TerrainPlugin implements Plugin {
         terrains.app_ = app;
         app.insertResource(TerrainsRes, terrains);
         // What a footstep or a ray reads on the ground is the layer painted under it: the surface module asks the terrain, not the other way.
-        registerSurfaceResolver(app, (x, _y, z) => terrains.materialAt(x, z));
+        // Only for a point nobody touched an entity at, or for the terrain itself: a crate standing on the ground is made of what the crate is.
+        registerSurfaceResolver(app, (x, _y, z, hit) => (hit === null || terrains.built_.has(hit) ? terrains.materialAt(x, z) : null));
         holdShaderWarmup(app, () => (app.hasResource(Assets) ? terrains.toPrepare : 0));
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {

@@ -17,7 +17,8 @@ or striking it sounds like.
   "restitution": 0.1,
   "surface": "stone",
   "footstep": "audio/stone-step.esaudioevent",
-  "impact": "audio/stone-hit.esaudioevent"
+  "impact": "audio/stone-hit.esaudioevent",
+  "trace": "none"
 }
 ```
 
@@ -26,6 +27,9 @@ or striking it sounds like.
 | `friction`, `restitution` | How it grips (0 and up) and bounces (0 to 1). Required. |
 | `surface` | The kind of ground, as a short lower-case name (`grass`, `metal`). Your game branches on it: which decal, which particle. Empty is unnamed. |
 | `footstep`, `impact` | [Sound events](/docs/assets/audio/sound-events/) played when something steps on it or strikes it. Empty is silent. |
+| `trace` | What a step on it leaves in a top-down game: `ripple` (a ring), `print` (a footprint), `none` (nothing, even where the walker leaves prints on bare ground). Empty leaves it to the walker. |
+
+The inspector for a physical material edits all of these: select the file in the Content Browser.
 
 A file written before `surface` existed still reads: the new fields are empty.
 
@@ -33,20 +37,33 @@ A file written before `surface` existed still reads: the new fields are empty.
 
 - **An entity.** Add `SurfaceMaterial` and pick the physical material. It works on anything a ray or a foot can touch: a collider, a
   mesh, a sprite that is a floor.
+- **A floor in a top-down game.** Put `SurfaceMaterial` on the floor's sprite. The ground the sprite covers is that material, the way
+  `StepSurface` covers it: the highest sprite layer wins, and `round` and `margin` shape the covered ground.
 - **Terrain.** A terrain layer already names a physical material; the layer painted strongest under a point answers for it.
 
-## Asking
+## What a ray hit says
 
-`groundSurfaceAt(app, x, y, z, hit)` takes where something touched and, if you know it, the entity it touched. The entity's own
-`SurfaceMaterial` answers first, then the terrain under the point, then anything registered with `registerSurfaceResolver`. It
-answers with the material and where it came from, or `null`.
+A hit from a ray or a cast carries `surface` when what it hit says what it is made of: a 3D `raycast`, `sphereCast`, `boxCast`
+and `raycastAll`, and a 2D `raycast` and shape cast. A thing that says nothing leaves no `surface` on its hit, and so does a
+material that is still loading.
 
 ```typescript
 const hit = app.getResource(Physics3D).raycast(muzzle, aim, WORLD);
-if (hit) {
-  const ground = groundSurfaceAt(app, hit.x, hit.y, hit.z, hit.entity);
-  if (ground?.material.surface === 'metal') spawnSparks(hit);
-}
+if (hit?.surface?.material.surface === 'metal') spawnSparks(hit);
+```
+
+A hit on a terrain is what is painted strongest under the point; a hit on a crate standing on the terrain is the crate's own
+material, or nothing.
+
+## Asking
+
+`groundSurfaceAt(app, x, y, z, hit)` is the same question for a point you did not cast to, such as a character's foot. It takes
+where something touched and, if you know it, the entity it touched. The entity's own `SurfaceMaterial` answers first, then
+the terrain under the point, then anything registered with `registerSurfaceResolver`, then, for a point nobody touched an entity
+at, the sprite floors. It answers with the material and where it came from, or `null`.
+
+```typescript
+const under = groundSurfaceAt(app, foot.x, foot.y, foot.z);
 ```
 
 <Aside>
@@ -64,6 +81,12 @@ for one. A material with no sound of that kind, or a point with no material, pla
 playSurfaceSound(app, 'footstep', foot.x, foot.y, foot.z, groundEntity);
 ```
 
+## Footsteps
+
+In a top-down game, `Footsteps` on a walker reads the floor under each foot. A floor whose material has a `trace` leaves that
+mark, and one whose material names a footstep sound plays it (`sound` on the walker turns that off). A floor that says nothing
+leaves the decision to `StepSurface` and the walker's `onBareGround`, as before.
+
 ## Anything else that knows the ground
 
 A game with its own idea of ground (tiles, a voxel world) registers a resolver. It is asked after the entity, in the order added,
@@ -78,6 +101,5 @@ const remove = registerSurfaceResolver(app, (x, y, z) => {
 
 ## Limits today
 
-- A ray hit does not carry its material yet; ask `groundSurfaceAt` with the hit's point and entity, as above.
 - A mesh answers for the whole entity, not per triangle or per submesh.
-- There is no panel to create or edit a physical material; write the file by hand or with an agent's `create_asset`.
+- A decal or a particle does not choose itself by surface yet; branch on `surface.material.surface` where you spawn it.

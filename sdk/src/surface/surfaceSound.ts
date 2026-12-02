@@ -8,6 +8,7 @@ import type { App } from '../app/app';
 import type { Entity } from '../types';
 import { SoundEvents, type SoundEventEmitter } from '../audio/SoundEventPlayback';
 import { groundSurfaceAt } from './surface';
+import type { PhysicalMaterialData } from './physicalMaterial';
 
 /** Which of a material's two sounds. */
 export type SurfaceSoundKind = 'footstep' | 'impact';
@@ -32,7 +33,13 @@ function emitterFor(app: App, ref: string): Promise<SoundEventEmitter | null> {
  * @experimental
  */
 export function playSurfaceSound(app: App, kind: SurfaceSoundKind, x: number, y: number, z: number, hit: Entity | null = null): boolean {
-    const ref = groundSurfaceAt(app, x, y, z, hit)?.material[kind];
+    const found = groundSurfaceAt(app, x, y, z, hit);
+    return found !== null && playMaterialSound(app, found.material, kind, x, y, z);
+}
+
+/** {@link playSurfaceSound} for a material already in hand: what a caller that has asked the ground once plays without asking again. @experimental */
+export function playMaterialSound(app: App, material: PhysicalMaterialData, kind: SurfaceSoundKind, x: number, y: number, z: number): boolean {
+    const ref = material[kind];
     if (!ref) return false;
     void emitterFor(app, ref).then(emitter => emitter && !emitter.disposed && emitter.trigger({ x, y, z }));
     return true;

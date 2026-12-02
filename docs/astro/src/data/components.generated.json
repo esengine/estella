@@ -3431,7 +3431,13 @@
           "key": "onBareGround",
           "type": "boolean",
           "default": "false",
-          "doc": "Also leave a print where there is no StepSurface."
+          "doc": "Also leave a print where there is no StepSurface or SurfaceMaterial."
+        },
+        {
+          "key": "sound",
+          "type": "boolean",
+          "default": "true",
+          "doc": "Play the footstep sound of the SurfaceMaterial ground each step lands on. What the ground leaves is its physical material's trace, or a StepSurface's kind."
         },
         {
           "key": "printTexture",
@@ -9300,7 +9306,23 @@
           "key": "enabled",
           "type": "boolean",
           "default": "true"
+        },
+        {
+          "key": "round",
+          "type": "boolean",
+          "default": "false",
+          "doc": "On a sprite that is a floor: the covered ground is the ellipse inside the sprite's rectangle and not the whole of it."
+        },
+        {
+          "key": "margin",
+          "type": "number",
+          "default": "0",
+          "doc": "On a sprite that is a floor: ground around the sprite's edge that counts as on it.",
+          "range": "≥ 0, step 1"
         }
+      ],
+      "animatable": [
+        "margin"
       ]
     },
     {

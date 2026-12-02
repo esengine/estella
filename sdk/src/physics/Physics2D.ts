@@ -16,6 +16,7 @@ import { defineResource } from '../ecs/resource';
 import { DEFAULT_PIXELS_PER_UNIT } from '../defaults';
 import type { PhysicsWasmModule } from './PhysicsModuleLoader';
 import { Physics2DRuntime } from './Physics2DRuntime';
+import { groundSurfaceAt, type GroundSurface } from '../surface/surface';
 import { Physics2DDebugDraw, type Physics2DDebugDrawConfig } from './Physics2DDebugDraw';
 import {
     CAST_HIT_STRIDE,
@@ -68,7 +69,10 @@ export class Physics2DAPI {
         return this.ppu_;
     }
 
+    private surfaceOf_: ((entity: Entity, x: number, y: number) => GroundSurface | null) | null = null;
+
     constructor(app: App) {
+        this.surfaceOf_ = (entity, x, y) => groundSurfaceAt(app, x, y, 0, entity);
         const module = app.hasResource(Physics2DRuntime)
             ? app.getResource(Physics2DRuntime).module
             : null;
@@ -197,15 +201,23 @@ export class Physics2DAPI {
         const results: RaycastHit[] = [];
         for (let i = 0; i < count; i++) {
             const base = ptr + i * CAST_HIT_STRIDE;
-            results.push({
-                entity: this.module_.HEAPU32[base] as Entity,
-                point: { x: this.module_.HEAPF32[base + 1] * ppu, y: this.module_.HEAPF32[base + 2] * ppu },
-                normal: { x: this.module_.HEAPF32[base + 3], y: this.module_.HEAPF32[base + 4] },
-                fraction: this.module_.HEAPF32[base + 5],
-            });
+            results.push(this.hitAt_(base, ppu));
         }
         results.sort((a, b) => a.fraction - b.fraction);
         return results;
+    }
+
+    /** One cast hit from the buffer, with what it hit is made of when that says. */
+    private hitAt_(base: number, ppu: number): RaycastHit {
+        const hit: RaycastHit = {
+            entity: this.module_.HEAPU32[base] as Entity,
+            point: { x: this.module_.HEAPF32[base + 1] * ppu, y: this.module_.HEAPF32[base + 2] * ppu },
+            normal: { x: this.module_.HEAPF32[base + 3], y: this.module_.HEAPF32[base + 4] },
+            fraction: this.module_.HEAPF32[base + 5],
+        };
+        const surface = this.surfaceOf_?.(hit.entity, hit.point.x, hit.point.y);
+        if (surface) hit.surface = surface;
+        return hit;
     }
 
     overlapCircle(center: Vec2, radius: number, maskBits = 0xFFFF, ppu = this.ppu_): Entity[] {
@@ -517,12 +529,7 @@ export class Physics2DAPI {
         const results: ShapeCastHit[] = [];
         for (let i = 0; i < count; i++) {
             const base = ptr + i * CAST_HIT_STRIDE;
-            results.push({
-                entity: this.module_.HEAPU32[base] as Entity,
-                point: { x: this.module_.HEAPF32[base + 1] * ppu, y: this.module_.HEAPF32[base + 2] * ppu },
-                normal: { x: this.module_.HEAPF32[base + 3], y: this.module_.HEAPF32[base + 4] },
-                fraction: this.module_.HEAPF32[base + 5],
-            });
+            results.push(this.hitAt_(base, ppu));
         }
         results.sort((a, b) => a.fraction - b.fraction);
         return results;

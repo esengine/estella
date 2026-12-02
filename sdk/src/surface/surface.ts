@@ -14,7 +14,8 @@
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';
-import { defineComponent } from '../ecs/component';
+import { defineComponent, Sprite, Transform, type SpriteData, type TransformData } from '../ecs/component';
+import { coveredGround, coversPoint } from '../render/coverFade';
 import { Assets } from '../asset/AssetPlugin';
 import { log } from '../util/logger';
 import { parsePhysicalMaterial, type PhysicalMaterialData } from './physicalMaterial';
@@ -24,6 +25,10 @@ export interface SurfaceMaterialData {
     /** The physical material (`.esphysmat`) this entity is made of. */
     material: string;
     enabled: boolean;
+    /** On a sprite that is a floor: the covered ground is the ellipse inside the sprite's rectangle, not the whole of it. */
+    round: boolean;
+    /** On a sprite that is a floor: ground around its edge that counts as on it, in world units. */
+    margin: number;
 }
 
 /**
@@ -31,10 +36,12 @@ export interface SurfaceMaterialData {
  *
  * @experimental
  */
-export const SurfaceMaterial = defineComponent<SurfaceMaterialData>('SurfaceMaterial', { material: '', enabled: true }, {
+export const SurfaceMaterial = defineComponent<SurfaceMaterialData>('SurfaceMaterial', { material: '', enabled: true, round: false, margin: 0 }, {
     assetFields: [{ field: 'material', type: 'physical-material' }],
     fields: {
         material: { tooltip: 'The physical material this is made of: its surface name, its footstep and impact sounds, and how it grips and bounces.' },
+        round: { tooltip: "On a sprite that is a floor: the covered ground is the ellipse inside the sprite's rectangle and not the whole of it." },
+        margin: { min: 0, step: 1, unit: 'wu', tooltip: "On a sprite that is a floor: ground around the sprite's edge that counts as on it." },
     },
 });
 
@@ -137,5 +144,26 @@ export function groundSurfaceAt(app: App, x: number, y: number, z: number, hit: 
         const answer = resolver(x, y, z, hit);
         if (answer) return answer;
     }
-    return null;
+    return hit === null ? spriteGroundAt(app, x, y) : null;
+}
+
+/**
+ * The floor a point of a top-down game is on: the highest sprite layer of the sprites with a {@link SurfaceMaterial} whose covered ground
+ * holds the point. A point query only; a thing that was touched is asked by its own material.
+ */
+function spriteGroundAt(app: App, x: number, y: number): GroundSurface | null {
+    const world = app.world;
+    let best: (GroundSurface & { layer: number }) | null = null;
+    for (const e of world.getEntitiesWithComponents([SurfaceMaterial, Sprite, Transform])) {
+        const entity = e as Entity;
+        const own = world.get(entity, SurfaceMaterial) as SurfaceMaterialData;
+        if (!own.enabled || !own.material) continue;
+        const sprite = world.get(entity, Sprite) as SpriteData;
+        if (best && sprite.layer < best.layer) continue;
+        const ground = coveredGround(sprite, world.get(entity, Transform) as TransformData);
+        if (!coversPoint(x, y, ground.centre, ground.half, own.margin, own.round)) continue;
+        const material = resolveMaterialRef(app, own.material);
+        if (material) best = { ref: own.material, material, entity, layer: sprite.layer };
+    }
+    return best && { ref: best.ref, material: best.material, entity: best.entity };
 }

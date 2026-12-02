@@ -10,10 +10,16 @@
 import { reportContact } from '../breakable/breakable';
 import type { Entity, Vec3 } from '../types';
 import type { Physics3DWasmModule } from './Physics3DModule';
+import type { GroundSurface } from '../surface/surface';
+
+/** What a hit at a world point is made of, or null: how the queries know a surface without knowing the app. */
+export type SurfaceOf = (entity: Entity, x: number, y: number, z: number) => GroundSurface | null;
 
 /** Where a cast met something, in world units. */
 export interface Cast3DHit {
     entity: Entity;
+    /** What the thing hit is made of, when it says (`SurfaceMaterial`, or a terrain's painted layer); absent otherwise, and while its material is still loading. */
+    surface?: GroundSurface;
     /** How far along the cast, 0..1. */
     fraction: number;
     x: number;
@@ -28,6 +34,8 @@ export interface Cast3DHit {
 /** One body on a line: where the line goes into it and comes out, as fractions of the line, and how far that is. */
 export interface RaycastAll3DHit {
     entity: Entity;
+    /** What this body is made of, when it says; absent otherwise (see {@link Cast3DHit.surface}). */
+    surface?: GroundSurface;
     /** Where the line goes in, 0 at its start and 1 at its end. */
     fraction: number;
     /** Where it comes out; 1 where the line ends inside it. */
@@ -62,7 +70,8 @@ export class Physics3DQueries {
                 private readonly characters_: ReadonlyMap<Entity, number> = new Map(),
                 private readonly bodies_: ReadonlyMap<Entity, number> = new Map(),
                 private readonly world_: { gravity: Vec3 } = { gravity: { x: 0, y: -9.81, z: 0 } },
-                private readonly onContact_: (a: Entity, b: Entity, impulse: number, point: Vec3) => void = reportContact) {}
+                private readonly onContact_: (a: Entity, b: Entity, impulse: number, point: Vec3) => void = reportContact,
+                private readonly surfaceOf_: SurfaceOf | null = null) {}
 
     // ── Pushing bodies ────────────────────────────────────────────────────────
     // Lengths and speeds are world units, as Transform's; masses kilograms; angles radians. A force is kilograms by
@@ -300,12 +309,15 @@ export class Physics3DQueries {
         const out: RaycastAll3DHit[] = [];
         for (let i = 0; i < count; i++) {
             const o = base + i * 9;
-            out.push({
+            const hit: RaycastAll3DHit = {
                 entity: f32[o] as Entity, fraction: f32[o + 1]!, exitFraction: f32[o + 2]!,
                 thickness: (f32[o + 2]! - f32[o + 1]!) * length,
                 x: f32[o + 3]! * p, y: f32[o + 4]! * p, z: f32[o + 5]! * p,
                 normalX: f32[o + 6]!, normalY: f32[o + 7]!, normalZ: f32[o + 8]!,
-            });
+            };
+            const surface = this.surfaceOf_?.(hit.entity, hit.x, hit.y, hit.z);
+            if (surface) hit.surface = surface;
+            out.push(hit);
         }
         return out;
     }
@@ -381,7 +393,7 @@ export class Physics3DQueries {
         const f32 = this.module_.HEAPF32;
         const o = this.module_._physics3d_queryResult() >> 2;
         const p = this.ppu_;
-        return {
+        const hit: Cast3DHit = {
             entity: f32[o] as Entity,
             fraction: f32[o + 1]!,
             x: f32[o + 2]! * p, y: f32[o + 3]! * p, z: f32[o + 4]! * p,
@@ -389,6 +401,9 @@ export class Physics3DQueries {
             // leave a unit vector 100 units long.
             normalX: f32[o + 5]!, normalY: f32[o + 6]!, normalZ: f32[o + 7]!,
         };
+        const surface = this.surfaceOf_?.(hit.entity, hit.x, hit.y, hit.z);
+        if (surface) hit.surface = surface;
+        return hit;
     }
 
     private readOverlaps_(count: number): Overlap3DHit[] {

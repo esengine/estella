@@ -661,6 +661,7 @@ entity: number
 fraction: number
 normal: Vec2
 point: Vec2
+surface: GroundSurface | undefined
 ```
 
 ## RigidBody2D — const @experimental

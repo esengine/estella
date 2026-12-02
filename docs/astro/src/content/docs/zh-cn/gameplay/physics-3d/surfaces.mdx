@@ -14,7 +14,8 @@ import { Aside } from '@astrojs/starlight/components';
   "restitution": 0.1,
   "surface": "stone",
   "footstep": "audio/stone-step.esaudioevent",
-  "impact": "audio/stone-hit.esaudioevent"
+  "impact": "audio/stone-hit.esaudioevent",
+  "trace": "none"
 }
 ```
 
@@ -23,25 +24,39 @@ import { Aside } from '@astrojs/starlight/components';
 | `friction`、`restitution` | 抓地（0 以上）和弹性（0 到 1）。必填。 |
 | `surface` | 地面种类，一个小写短名（`grass`、`metal`）。游戏据此分支：用哪种贴花、哪种粒子。为空表示未命名。 |
 | `footstep`、`impact` | 踩上去或打上去时播放的[音效事件](/docs/assets/audio/sound-events/)。为空表示无声。 |
+| `trace` | 俯视游戏里踩上去留下什么：`ripple`（一圈涟漪）、`print`（一个脚印）、`none`（什么也没有，连行走者在裸地上留脚印也不留）。为空则交给行走者决定。 |
+
+物理材质的检查器可以编辑以上所有字段：在内容浏览器里选中这个文件即可。
 
 在 `surface` 出现之前写的文件照常读取，新字段为空。
 
 ## 声明一个东西是什么材质
 
 - **实体**：加 `SurfaceMaterial`，选一个物理材质。射线或脚能碰到的东西都可以：碰撞体、网格、当作地板的精灵。
+- **俯视游戏的地板**：把 `SurfaceMaterial` 加在地板的精灵上。精灵覆盖的那块地就是这个材质，和 `StepSurface` 的覆盖方式一样：
+  精灵层最高的生效，`round` 和 `margin` 决定覆盖范围的形状。
 - **地形**：地形图层本来就指定一个物理材质，某个点下绘制权重最大的图层替它回答。
 
-## 询问
+## 射线命中会说什么
 
-`groundSurfaceAt(app, x, y, z, hit)` 接收碰到的位置，以及（知道的话）碰到的实体。先由实体自己的 `SurfaceMaterial` 回答，
-再由该点下的地形回答，再由 `registerSurfaceResolver` 注册的回答。返回材质和它的来源，都不知道则返回 `null`。
+被命中的东西声明了自己是什么材质时，射线或投射的命中结果会带上 `surface`：3D 的 `raycast`、`sphereCast`、`boxCast` 和
+`raycastAll`，以及 2D 的 `raycast` 和形状投射。什么也没声明的东西，它的命中结果上没有 `surface`；材质还在加载时也没有。
 
 ```typescript
 const hit = app.getResource(Physics3D).raycast(muzzle, aim, WORLD);
-if (hit) {
-  const ground = groundSurfaceAt(app, hit.x, hit.y, hit.z, hit.entity);
-  if (ground?.material.surface === 'metal') spawnSparks(hit);
-}
+if (hit?.surface?.material.surface === 'metal') spawnSparks(hit);
+```
+
+命中地形得到的是该点下绘制权重最大的图层；命中站在地形上的一个箱子，得到的是箱子自己的材质，或者什么也没有。
+
+## 询问
+
+对于没有投射过的点（比如角色的脚），用 `groundSurfaceAt(app, x, y, z, hit)` 问同一个问题。它接收碰到的位置，以及（知道的话）
+碰到的实体。先由实体自己的 `SurfaceMaterial` 回答，再由该点下的地形回答，再由 `registerSurfaceResolver` 注册的回答，
+最后（没有指定碰到的实体时）由当作地板的精灵回答。返回材质和它的来源，都不知道则返回 `null`。
+
+```typescript
+const under = groundSurfaceAt(app, foot.x, foot.y, foot.z);
 ```
 
 <Aside>
@@ -59,6 +74,11 @@ if (hit) {
 playSurfaceSound(app, 'footstep', foot.x, foot.y, foot.z, groundEntity);
 ```
 
+## 脚印
+
+俯视游戏里，行走者身上的 `Footsteps` 会读每只脚下的地板。材质有 `trace` 的地板就留下那种痕迹，材质指定了脚步声的地板
+就播放它（行走者上的 `sound` 可以关掉）。什么也没声明的地板，仍由 `StepSurface` 和行走者的 `onBareGround` 决定，和以前一样。
+
 ## 其他知道地面的东西
 
 游戏自己有地面的概念（瓦片、体素世界）时，注册一个解析器。它在实体之后、按添加顺序被询问，第一个有答案的生效。
@@ -73,6 +93,5 @@ const remove = registerSurfaceResolver(app, (x, y, z) => {
 
 ## 目前的限制
 
-- 射线命中还不会直接带出材质；按上面的写法，用命中的点和实体去问 `groundSurfaceAt`。
 - 网格按整个实体回答，不按三角形或子网格。
-- 还没有创建或编辑物理材质的面板；手写文件，或让智能体用 `create_asset` 创建。
+- 贴花和粒子还不会按表面自己选择；在生成它们的地方按 `surface.material.surface` 分支。

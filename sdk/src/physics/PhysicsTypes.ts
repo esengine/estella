@@ -9,6 +9,7 @@
  */
 
 import type { Entity, Vec2 } from '../types';
+import type { GroundSurface } from '../surface/surface';
 import { defineResource } from '../ecs/resource';
 
 // =============================================================================
@@ -102,6 +103,8 @@ export interface RaycastHit {
     point: Vec2;
     normal: Vec2;
     fraction: number;
+    /** What the thing hit is made of, when it says (`SurfaceMaterial`); absent otherwise, and while its material is still loading. */
+    surface?: GroundSurface;
 }
 
 export type ShapeCastHit = RaycastHit;

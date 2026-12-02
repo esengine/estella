@@ -19,7 +19,14 @@ export interface PhysicalMaterialData {
     footstep: string;
     /** The sound event played when something strikes it; empty is silent. */
     impact: string;
+    /** What a step on it leaves in a top-down game: `ripple` (a ring), `print` (a footprint), `none` (nothing, even on bare ground), or empty for the walker's own default. */
+    trace: SurfaceTrace;
 }
+
+/** What a step leaves behind. @experimental */
+export type SurfaceTrace = '' | 'none' | 'ripple' | 'print';
+
+const TRACES: readonly SurfaceTrace[] = ['none', 'ripple', 'print'];
 
 const NAME_LIMIT = 64;
 
@@ -40,5 +47,6 @@ export function parsePhysicalMaterial(raw: unknown): PhysicalMaterialData {
         surface: text(m.surface, NAME_LIMIT),
         footstep: text(m.footstep, 512),
         impact: text(m.impact, 512),
+        trace: TRACES.find(t => t === m.trace) ?? '',
     };
 }

@@ -5335,6 +5335,7 @@ rippleColor: { r: number; g: number; b: number; a: number; }
 rippleLife: number
 rippleSize: number
 rippleTexture: number
+sound: boolean
 stride: number
 width: number
 ```
@@ -8469,6 +8470,7 @@ friction: number
 impact: string
 restitution: number
 surface: string
+trace: SurfaceTrace
 ```
 
 ## Physics2D — const @beta
@@ -13063,7 +13065,9 @@ ComponentDef<SurfaceMaterialData>
 ## SurfaceMaterialData — interface @experimental
 ```
 enabled: boolean
+margin: number
 material: string
+round: boolean
 ```
 
 ## SurfaceResolver — type @experimental

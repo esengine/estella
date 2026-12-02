@@ -894,6 +894,24 @@ describe('3D spatial queries', () => {
         expect(hit!.entity).toBe(9);
     });
 
+    it('carries what the thing hit is made of, only when something says', () => {
+        const module = queryModule([9, 0.5, 0, 2, 0, 0, 1, 0]);
+        const material = { friction: 0.5, restitution: 0.1, surface: 'metal', footstep: '', impact: '', trace: '' as const };
+        const asked: unknown[][] = [];
+        const q = new Physics3DQueries(module, 100, undefined, undefined, undefined, undefined, (entity, x, y, z) => {
+            asked.push([entity, x, y, z]);
+            return entity === 9 ? { ref: 'steel.esphysmat', material, entity } : null;
+        });
+        const hit = q.raycast({ x: 0, y: 500, z: 0 }, { x: 0, y: -600, z: 0 });
+        expect(hit!.surface).toEqual({ ref: 'steel.esphysmat', material, entity: 9 });
+        expect(asked[0]![0]).toBe(9);
+        expect(asked[0]![2]).toBeCloseTo(200, 4);       // asked in world units, where it hit
+        // A thing that says nothing leaves no key behind, so a hit read before surfaces existed compares equal.
+        const plain = new Physics3DQueries(queryModule([4, 0.5, 0, 2, 0, 0, 1, 0]), 100, undefined, undefined, undefined, undefined, () => null);
+        expect('surface' in plain.raycast({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })!).toBe(false);
+        expect('surface' in new Physics3DQueries(queryModule([4, 0.5, 0, 2, 0, 0, 1, 0]), 100).raycast({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })!).toBe(false);
+    });
+
     it('scales a swept sphere’s radius too', () => {
         const module = queryModule([1, 0.25, 0, 0, 0, 0, 1, 0]);
         const q = new Physics3DQueries(module, 100);

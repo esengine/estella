@@ -123,6 +123,8 @@ description: 作用于精灵的俯视 2D 组件——用于屋顶与树冠的 Co
 
 表面覆盖其精灵的矩形，设置 `round` 时为内接椭圆。两个表面覆盖同一点时，以精灵层更高者为准。
 
+地板也可以改成带 `SurfaceMaterial` 的精灵：它的物理材质的 `trace`（`ripple`、`print` 或 `none`）决定每一步留下什么，`footstep` 声音在每一步播放。什么也没声明的地板，回到 `StepSurface` 和 `onBareGround` 的决定。参见[表面材质](/docs/gameplay/physics-3d/surfaces/)。
+
 | 字段 | 所在组件 | 默认值 | 说明 |
 |---|---|---|---|
 | `stride` | `Footsteps` | `28` | 两步之间的距离（世界单位）。 |
@@ -130,7 +132,8 @@ description: 作用于精灵的俯视 2D 组件——用于屋顶与树冠的 Co
 | `printSize`、`printLife`、`printColor` | `Footsteps` | `14`、`6`、黑色 α 0.4 | 脚印长度、存续秒数、颜色（alpha 为峰值）。 |
 | `rippleSize`、`rippleLife`、`rippleColor` | `Footsteps` | `64`、`1.4`、白色 α 0.7 | 涟漪完全扩散时的宽度、存续秒数、颜色。 |
 | `layer` | `Footsteps` | `1` | 痕迹所在的精灵层：在地面之上、行走者之下。 |
-| `onBareGround` | `Footsteps` | `false` | 在没有 `StepSurface` 的地方也留下脚印。 |
+| `onBareGround` | `Footsteps` | `false` | 在没有 `StepSurface` 或 `SurfaceMaterial` 的地方也留下脚印。 |
+| `sound` | `Footsteps` | `true` | 每一步落在 `SurfaceMaterial` 地板上时，播放它的脚步声。 |
 | `printTexture`、`rippleTexture` | `Footsteps` | `0` | 自定义纹理句柄；`0` 使用引擎绘制的椭圆与圆环。 |
 | `kind` | `StepSurface` | `Water` | `Water` 或 `Print`。 |
 | `round`、`margin` | `StepSurface` | `false`、`0` | 内接椭圆；边缘以外仍算作表面的地面宽度。 |

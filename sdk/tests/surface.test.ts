@@ -10,17 +10,23 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { Assets as AssetRealm } from '../src/asset/Assets';
 import { SoundEvents } from '../src/audio/SoundEventPlayback';
 import { parsePhysicalMaterial, SurfaceMaterial, groundSurfaceAt, loadPhysicalMaterial, playSurfaceSound, preloadSurfaces, registerSurfaceResolver } from '../src/surface';
+import { Sprite, Transform } from '../src/ecs/component';
 import { createMockModule } from './mocks/wasm';
 
 describe('parsePhysicalMaterial', () => {
     it('reads a file written before surfaces existed, with the new fields empty', () => {
-        expect(parsePhysicalMaterial({ friction: 0.4, restitution: 0.2 })).toEqual({ friction: 0.4, restitution: 0.2, surface: '', footstep: '', impact: '' });
+        expect(parsePhysicalMaterial({ friction: 0.4, restitution: 0.2 })).toEqual({ friction: 0.4, restitution: 0.2, surface: '', footstep: '', impact: '', trace: '' });
     });
 
     it('holds friction and restitution to their ranges and trims the names', () => {
         expect(parsePhysicalMaterial({ friction: -1, restitution: 5, surface: '  grass ', footstep: 'a.esaudioevent', impact: 4 }))
-            .toEqual({ friction: 0, restitution: 1, surface: 'grass', footstep: 'a.esaudioevent', impact: '' });
+            .toEqual({ friction: 0, restitution: 1, surface: 'grass', footstep: 'a.esaudioevent', impact: '', trace: '' });
         expect(parsePhysicalMaterial({ friction: 0, restitution: 0, surface: 'x'.repeat(200) }).surface).toHaveLength(64);
+    });
+
+    it('keeps a trace it knows and drops one it does not', () => {
+        for (const trace of ['none', 'ripple', 'print'] as const) expect(parsePhysicalMaterial({ friction: 0, restitution: 0, trace }).trace).toBe(trace);
+        for (const trace of ['smear', 3, null]) expect(parsePhysicalMaterial({ friction: 0, restitution: 0, trace }).trace).toBe('');
     });
 
     it('refuses what is no material', () => {
@@ -102,6 +108,30 @@ describe('groundSurfaceAt', () => {
         const stone = thing(app, 'stone.esphysmat');
         await preloadSurfaces(app);
         expect(groundSurfaceAt(app, 5, 0, 0, stone)?.ref).toBe('stone.esphysmat');   // the entity first
+        app.quit(); assets.releaseAll();
+    });
+
+    it('finds the floor a point is on from the sprites that are floors: the highest layer, the round and the margin counted', async () => {
+        const { app, assets } = boot();
+        const floor = (material: string, x: number, size: number, layer: number, round = false, margin = 0) => {
+            const e = app.world.spawn();
+            app.world.insert(e, Transform, { position: { x, y: 0, z: 0 }, worldPosition: { x, y: 0, z: 0 }, worldScale: { x: 1, y: 1, z: 1 } });
+            app.world.insert(e, Sprite, { size: { x: size, y: size }, pivot: { x: 0.5, y: 0.5 }, layer });
+            app.world.insert(e, SurfaceMaterial, { material, enabled: true, round, margin });
+            return e;
+        };
+        const hall = floor('stone.esphysmat', 0, 200, 0);
+        const rug = floor('wood.esphysmat', 0, 60, 3);
+        const pond = floor('wood.esphysmat', 500, 100, 0, true, 10);
+        await preloadSurfaces(app);
+        expect(groundSurfaceAt(app, 90, 0, 0)).toMatchObject({ entity: hall, material: { surface: 'stone' } });
+        expect(groundSurfaceAt(app, 10, 0, 0)).toMatchObject({ entity: rug, material: { surface: 'wood' } });   // the rug is above the hall
+        expect(groundSurfaceAt(app, 400, 0, 0)).toBeNull();
+        // Round: the corner of a 100 square is off the ellipse inside it; the margin brings the edge out by 10.
+        expect(groundSurfaceAt(app, 555, 55, 0)).toBeNull();
+        expect(groundSurfaceAt(app, 500, 58, 0)?.entity).toBe(pond);
+        // A thing that was touched is asked by its own material, not by the floor it stands on.
+        expect(groundSurfaceAt(app, 90, 0, 0, app.world.spawn())).toBeNull();
         app.quit(); assets.releaseAll();
     });
 

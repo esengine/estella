@@ -5,6 +5,7 @@
  * @brief   Loads the 3D physics module and drives one world from the ECS.
  */
 import { bindBodyPusher, reportContact, type ContactSink } from '../breakable/breakable';
+import { groundSurfaceAt } from '../surface/surface';
 import { AnimatorController } from '../animation/Animator';
 import { installPlanetGravity } from './planetGravity';
 import { installHitboxes } from './hitboxes';
@@ -113,7 +114,8 @@ export class Physics3DPlugin implements Plugin {
             // The character map, not a copy of it: characters are created lazily
             // by the step, so a snapshot taken here would never hold one.
             const contact: ContactSink = (a, b, impulse, point) => reportContact(a, b, impulse, point, app);
-            const physics = new Physics3DQueries(module, config.pixelsPerUnit, runtime.characters, runtime.bodies, config, contact);
+            const physics = new Physics3DQueries(module, config.pixelsPerUnit, runtime.characters, runtime.bodies, config, contact,
+                (entity, x, y, z) => groundSurfaceAt(app, x, y, z, entity));
             queries = physics;
             // Whatever throws things about without knowing there is a solver asks through this.
             const unbindPusher = bindBodyPusher(app, (entity, velocity) => physics.setLinearVelocity(entity, velocity));

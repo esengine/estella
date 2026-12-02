@@ -27,6 +27,8 @@ import { BlendMode } from './blend';
 import { Renderer } from './renderer';
 import { RenderTexture, type RenderTextureHandle } from './renderTexture';
 import { log } from '../util/logger';
+import { groundSurfaceAt } from '../surface/surface';
+import { playMaterialSound } from '../surface/surfaceSound';
 
 /** What a surface makes of a step. */
 export enum StepKind {
@@ -80,6 +82,8 @@ export interface FootstepsData {
     layer: number;
     /** Also leave a print where there is no surface at all. */
     onBareGround: boolean;
+    /** Play the footstep sound of the material it steps on (a `SurfaceMaterial` ground whose physical material names one). */
+    sound: boolean;
     /** Optional textures for a print and a ring (a texture handle); 0 uses the ones drawn here. */
     printTexture: number;
     rippleTexture: number;
@@ -95,7 +99,7 @@ export const Footsteps = defineComponent<FootstepsData>('Footsteps',
     {
         stride: 28, width: 10, printSize: 14, printLife: 6, printColor: { r: 0, g: 0, b: 0, a: 0.4 },
         rippleSize: 64, rippleLife: 1.4, rippleColor: { r: 1, g: 1, b: 1, a: 0.7 },
-        layer: 1, onBareGround: false, printTexture: 0, rippleTexture: 0, enabled: true,
+        layer: 1, onBareGround: false, sound: true, printTexture: 0, rippleTexture: 0, enabled: true,
     },
     {
         fields: {
@@ -106,7 +110,8 @@ export const Footsteps = defineComponent<FootstepsData>('Footsteps',
             rippleSize: { min: 1, step: 1, unit: 'wu', tooltip: "A ring's width when it has spread." },
             rippleLife: { min: 0.1, step: 0.1, unit: 's', tooltip: 'How long a ring takes to spread and fade.' },
             layer: { step: 1, tooltip: 'The sprite layer the steps are drawn on: above the ground, below whatever walks.' },
-            onBareGround: { tooltip: 'Also leave a print where there is no StepSurface.' },
+            onBareGround: { tooltip: 'Also leave a print where there is no StepSurface or SurfaceMaterial.' },
+            sound: { tooltip: "Play the footstep sound of the SurfaceMaterial ground each step lands on. What the ground leaves is its physical material's trace, or a StepSurface's kind." },
         },
     },
 );
@@ -308,7 +313,12 @@ export function installFootsteps(app: App): () => void {
                     known.carried -= step.stride;
                     known.left = !known.left;
                     const foot = footAt(here.x, here.y, heading, step.width, known.left);
-                    const kind = surfaceAt(foot.x, foot.y, covers) ?? (step.onBareGround ? StepKind.Print : null);
+                    // A SurfaceMaterial floor says what its step leaves and sounds like; with no word on it, StepSurface and the walker decide.
+                    const ground = groundSurfaceAt(app, foot.x, foot.y, 0);
+                    if (ground && step.sound) playMaterialSound(app, ground.material, 'footstep', foot.x, foot.y, 0);
+                    const trace = ground?.material.trace;
+                    const kind = trace === 'ripple' ? StepKind.Water : trace === 'print' ? StepKind.Print : trace === 'none' ? null
+                        : surfaceAt(foot.x, foot.y, covers) ?? (step.onBareGround ? StepKind.Print : null);
                     if (kind === null) continue;
                     // Spawned after the queries are done: an entity cannot be made while they are walked.
                     pending.push({ kind, foot, heading, step });

@@ -56,6 +56,7 @@ fraction: number
 normalX: number
 normalY: number
 normalZ: number
+surface: GroundSurface | undefined
 x: number
 y: number
 z: number
@@ -364,7 +365,7 @@ setGravity: (gravity: { x: number; y: number; z: number; }) => boolean
 setLinearVelocity: (entity: Entity, velocity: { x: number; y: number; z: number; }) => boolean
 sphereCast: (origin: { x: number; y: number; z: number; }, radius: number, direction: { x: number; y: number; z: number; }, layerMask?: number) => Cast3DHit | null
 teleportCharacter: (entity: Entity, position: { x: number; y: number; z: number; }) => boolean
-static new (module_: Physics3DWasmModule, ppu_: number, characters_?: ReadonlyMap<Entity, number>, bodies_?: ReadonlyMap<Entity, number>, world_?: { gravity: Vec3; }, onContact_?: (a: Entity, b: Entity, impulse: number, point: Vec3) => void): Physics3DQueries
+static new (module_: Physics3DWasmModule, ppu_: number, characters_?: ReadonlyMap<Entity, number>, bodies_?: ReadonlyMap<Entity, number>, world_?: { gravity: Vec3; }, onContact_?: (a: Entity, b: Entity, impulse: number, point: Vec3) => void, surfaceOf_?: SurfaceOf | null): Physics3DQueries
 static prototype: Physics3DQueries
 ```
 
@@ -560,6 +561,7 @@ fraction: number
 normalX: number
 normalY: number
 normalZ: number
+surface: GroundSurface | undefined
 thickness: number
 x: number
 y: number

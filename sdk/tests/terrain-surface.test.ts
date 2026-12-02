@@ -423,22 +423,26 @@ describe('collision tiles', () => {
         vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
         app.insertResource(Assets, assets);
         const paintLayers = defaultTerrainLayers.map((name, slot) => ({ name, slot, info: 'builtin:' + name, blend: 'weight', hardness: 0.5, physicalMaterial: 'ground.esphysmat' }));
-        spawn(app, { extent: TerrainExtent.Area, sizeX: 64, sizeZ: 64, resolution: 17, erosion: 0, paintLayers });
+        const terrain = spawn(app, { extent: TerrainExtent.Area, sizeX: 64, sizeZ: 64, resolution: 17, erosion: 0, paintLayers });
         mover(app, 8, 8);
         await tick(app, 12);
 
         const ground = groundSurfaceAt(app, 8, 0, 8);
         expect(ground).toMatchObject({ ref: 'ground.esphysmat', material: { surface: 'grass', footstep: 'step.esaudioevent', friction: 0.5 } });
         expect(groundSurfaceAt(app, 9999, 0, 9999)).toBeNull();
+        // A hit on the terrain itself is the ground; a hit on something standing on it is that thing, which says nothing here.
+        expect(groundSurfaceAt(app, 8, 0, 8, terrain)?.material.surface).toBe('grass');
+        const crate = app.world.spawn();
+        expect(groundSurfaceAt(app, 8, 0, 8, crate)).toBeNull();
 
         // A thing standing on the ground says what it is made of, and that wins over the ground under it.
         const plate = app.world.spawn();
         app.world.insert(plate, SurfaceMaterial, { material: 'steel.esphysmat', enabled: true });
-        expect(groundSurfaceAt(app, 8, 0, 8, plate)?.material.surface).toBe('grass');  // still loading
+        expect(groundSurfaceAt(app, 8, 0, 8, plate)).toBeNull();   // its material is still loading, and it is not the ground
         await preloadSurfaces(app);
         expect(groundSurfaceAt(app, 8, 0, 8, plate)).toMatchObject({ ref: 'steel.esphysmat', material: { surface: 'metal' }, entity: plate });
         app.world.update(plate, SurfaceMaterial, data => { data.enabled = false; });
-        expect(groundSurfaceAt(app, 8, 0, 8, plate)?.material.surface).toBe('grass');
+        expect(groundSurfaceAt(app, 8, 0, 8, plate)).toBeNull();   // switched off: it says nothing
         app.quit();
         assets.releaseAll();
     });

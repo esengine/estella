@@ -143,6 +143,10 @@ units the walker takes a step, alternating left and right of its heading.
 A surface covers its sprite's rectangle, or the inscribed ellipse with `round`. Where two surfaces cover a point, the
 one on the higher sprite layer applies.
 
+A floor can instead be a sprite with a `SurfaceMaterial`: its physical material's `trace` (`ripple`, `print` or `none`) says what the
+step leaves, and its `footstep` sound plays on each step. A floor that says nothing falls back to `StepSurface` and `onBareGround`.
+See [Surfaces](/docs/gameplay/physics-3d/surfaces/).
+
 | Field | On | Default | Description |
 |---|---|---|---|
 | `stride` | `Footsteps` | `28` | Distance between two steps, in world units. |
@@ -150,7 +154,8 @@ one on the higher sprite layer applies.
 | `printSize`, `printLife`, `printColor` | `Footsteps` | `14`, `6`, black α 0.4 | Footprint length, lifetime in seconds, colour (alpha is the peak). |
 | `rippleSize`, `rippleLife`, `rippleColor` | `Footsteps` | `64`, `1.4`, white α 0.7 | Ring width when fully spread, lifetime in seconds, colour. |
 | `layer` | `Footsteps` | `1` | Sprite layer the marks are drawn on: above the ground, below walkers. |
-| `onBareGround` | `Footsteps` | `false` | Leaves footprints where there is no `StepSurface`. |
+| `onBareGround` | `Footsteps` | `false` | Leaves footprints where there is no `StepSurface` or `SurfaceMaterial`. |
+| `sound` | `Footsteps` | `true` | Plays the footstep sound of the `SurfaceMaterial` floor each step lands on. |
 | `printTexture`, `rippleTexture` | `Footsteps` | `0` | Custom texture handles; `0` uses the engine-drawn oval and ring. |
 | `kind` | `StepSurface` | `Water` | `Water` or `Print`. |
 | `round`, `margin` | `StepSurface` | `false`, `0` | Inscribed ellipse; ground beyond the edge that counts as on the surface. |
