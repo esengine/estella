@@ -108,6 +108,7 @@ export const TEXT_BINDINGS = {
     rasterizeGlyph: 'es_rasterizeGlyph',
     submitTextBatch: 'es_renderer_submitTextBatch',
     updateTextureSubregion: 'es_rm_updateTextureSubregion',
+    updateTextureSubregionBytes: 'es_updateTextureSubregionFromBytes',
     getTextureRenderId: 'es_rm_getTextureGLId',
 } as const;
 

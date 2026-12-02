@@ -445,6 +445,22 @@ describe('createNativeResourceManager', () => {
         expect(() => rm.createTexture(1, 1, 0, 4, 1, true, TextureContent.Asset)).toThrow(/not supported/);
         expect(() => rm.registerExternalTexture(0, 1, 1, TextureContent.Asset)).toThrow(/not supported/);
     });
+
+    it('passes subregion byte views directly when supported and keeps the legacy upload otherwise', () => {
+        const direct = vi.fn<(...args: unknown[]) => void>();
+        const legacy = vi.fn();
+        const pixels = new Uint8Array(28).subarray(4, 20);
+        const scope = { es_rm_updateTextureSubregion: legacy };
+
+        createNativeResourceManager({ ...scope, es_updateTextureSubregionFromBytes: direct })
+            .updateTextureSubregionFromBytes!(7, 12, 9, 2, 2, pixels);
+        expect(direct).toHaveBeenCalledWith(7, 12, 9, 2, 2, pixels);
+        expect(direct.mock.calls[0]?.[5]).toBe(pixels);
+        expect(legacy).not.toHaveBeenCalled();
+
+        createNativeResourceManager(scope).updateTextureSubregionFromBytes!(7, 12, 9, 2, 2, pixels);
+        expect(legacy).toHaveBeenCalledWith(7, 12, 9, 2, 2, pixels, 16);
+    });
 });
 
 describe('native Assets.loadTexture', () => {

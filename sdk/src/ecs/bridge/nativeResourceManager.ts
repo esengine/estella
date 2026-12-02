@@ -90,6 +90,10 @@ export function createNativeResourceManager(
         },
 
         updateTextureSubregionFromBytes: (handle, x, y, width, height, pixels): void => {
+            if (typeof scope[TEXT_BINDINGS.updateTextureSubregionBytes] === 'function') {
+                hostCall(scope, TEXT_BINDINGS.updateTextureSubregionBytes, [handle, x, y, width, height, pixels]);
+                return;
+            }
             hostCallOpt(scope, TEXT_BINDINGS.updateTextureSubregion,
                 [handle, x, y, width, height, pixels, pixels.length]);
         },

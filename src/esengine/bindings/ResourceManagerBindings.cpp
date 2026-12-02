@@ -353,13 +353,16 @@ emscripten::val rm_measureBitmapText(resource::ResourceManager& rm, u32 fontHand
 void rm_updateTextureSubregion(resource::ResourceManager& rm, u32 handleId,
                                 u32 x, u32 y, u32 width, u32 height,
                                 uintptr_t pixelsPtr, u32 pixelsLen) {
-    auto* tex = rm.getTexture(resource::TextureHandle(handleId));
-    if (!tex) return;
-    // Sub-region pixels must already match the texture's format (RGBA8 atlas);
-    // updateSubRegion bounds-checks the rect + buffer size internally.
     const u8* pixels = boundarySpan<u8>(pixelsPtr, pixelsLen, "rm_updateTextureSubregion");
     if (!pixels) return;
-    tex->updateSubRegion(x, y, width, height, pixels, pixelsLen, /*flipY=*/false);
+    updateTextureSubregionFromPixelSpan(rm, handleId, x, y, width, height, {pixels, pixelsLen});
+}
+
+void updateTextureSubregionFromPixelSpan(resource::ResourceManager& rm, u32 handleId,
+                                       u32 x, u32 y, u32 width, u32 height, ConstSpan<u8> pixels) {
+    auto* tex = rm.getTexture(resource::TextureHandle(handleId));
+    if (!tex || pixels.empty() || pixels.size() > std::numeric_limits<u32>::max()) return;
+    tex->updateSubRegion(x, y, width, height, pixels.data(), static_cast<u32>(pixels.size()), /*flipY=*/false);
 }
 
 void rm_setTextureMetadata(resource::ResourceManager& rm, u32 handleId,
