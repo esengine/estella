@@ -37,6 +37,7 @@
 #endif
 
 #include "Runtime.hpp"   // ESHOST_LOGI
+#include "esengine/core/FrameProfiler.hpp"
 
 #if defined(__ANDROID__)
 #include <sys/system_properties.h>
@@ -83,6 +84,7 @@ struct Span {
 
 struct BenchState {
     bool asked = false;
+    bool gpuDetail = false;
     bool reported = false;
     bool quitAfter = true;
     long warmup = 120;
@@ -143,6 +145,7 @@ BenchState& state() {
         const char* frames = benchEnv("ESTELLA_BENCH_FRAMES");
         init.frames = envLong("ESTELLA_BENCH_FRAMES", 0);
         init.asked = frames != nullptr && frames[0] != '\0' && init.frames > 0;
+        init.gpuDetail = init.asked && envLong("ESTELLA_BENCH_GPU_DETAIL", 0) == 1;
         init.warmup = envLong("ESTELLA_BENCH_WARMUP", 120);
         if (const char* dt = benchEnv("ESTELLA_BENCH_DT")) {
             const double v = std::strtod(dt, nullptr);
@@ -207,11 +210,16 @@ void report() {
                 at(s.frame.ms, 0.0), at(s.frame.ms, 0.5), at(s.frame.ms, 0.9),
                 s.draws, s.sprites, s.aotCandidatesFrame, s.aotPackedFrame, share, busy,
                 s.adapter.c_str());
+    if (s.gpuDetail) {
+        const std::string scopes = esengine::FrameProfiler::get().lastGpuJson();
+        ESHOST_LOGI("bench GPU scopes: %s", scopes.c_str());
+    }
 }
 
 }  // namespace
 
 bool benchWanted() { return state().asked; }
+bool benchGpuDetailWanted() { return state().gpuDetail; }
 
 double benchDelta(double wall) {
     const BenchState& s = state();

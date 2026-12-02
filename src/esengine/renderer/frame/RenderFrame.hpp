@@ -132,6 +132,8 @@ public:
         if (on && !depth_prepass_) replay_ready_ = false;
         depth_prepass_ = on;
     }
+    /// Split scene GPU timings by shader when per-pass profiling is active.
+    void setGpuDetail(bool on) { gpu_detail_ = on; }
     /** @brief Whether a mesh without lightmap UVs reads its probe volume per pixel (the grid through the frame's brick
      *         atlas) or per object (one value where it stands). Off holds no atlas at all: a weak GPU's quality level. */
     void setProbesPerPixel(bool on) { probes_per_pixel_ = on; }
@@ -856,6 +858,7 @@ private:
     /// The frame's GPU timing is open (its first graph opened it; endFrame closes it), and whether by pass or as one span.
     bool gpu_frame_open_ = false;
     bool gpu_frame_passes_ = false;
+    bool gpu_detail_ = false;
     /// The graph's timer while it runs, so the scene's draws can be told to it a shader at a time (see drawScene).
     rg::PassTimer* running_pass_timer_ = nullptr;
     bool gpuDetailWanted() const;

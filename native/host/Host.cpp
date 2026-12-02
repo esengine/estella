@@ -28,6 +28,7 @@
 #if defined(ESTELLA_DESKTOP)
 #include "steam/SteamApi.hpp"
 #endif
+#include "esengine/core/FrameProfiler.hpp"
 #include "esengine/core/Log.hpp"
 #include "esengine/core/World.hpp"
 #include "esengine/ecs/TransformSystem.hpp"
@@ -216,7 +217,12 @@ bool boot(Platform& platform) {
     bootPhase("engine context");
     const bool initialized = context.renderThread().invoke([&] {
         resource::ShaderParser::setLinearColorSpace(packagedConfigIsLinear(settings));
-        return context.init(std::move(device));
+        if (!context.init(std::move(device))) return false;
+        if (benchGpuDetailWanted()) {
+            context.require<RenderFrame>().setGpuDetail(true);
+            FrameProfiler::get().setEnabled(true);
+        }
+        return true;
     });
     if (!initialized) { ESHOST_LOGE("context.init failed"); return false; }
 

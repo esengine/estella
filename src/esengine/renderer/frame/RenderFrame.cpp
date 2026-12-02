@@ -293,11 +293,12 @@ void RenderFrame::resize(u32 width, u32 height) {
 // The scene pass's body. The graph has bound the target and set the camera's
 // viewport; this is the draw and the constants it needs current.
 bool RenderFrame::gpuDetailWanted() const {
+    if (device_.timesPassesByArming()) return false;
 #ifdef __EMSCRIPTEN__
     // A harness's switch, read only while the profiler is on: `module.esGpuDetail = true` from the page.
-    return EM_ASM_INT({ return Module.esGpuDetail ? 1 : 0; }) != 0;
+    return gpu_detail_ || EM_ASM_INT({ return Module.esGpuDetail ? 1 : 0; }) != 0;
 #else
-    return false;
+    return gpu_detail_;
 #endif
 }
 

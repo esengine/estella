@@ -51,6 +51,8 @@
  *                                    move different distances, and have no
  *                                    differential between them.
  *          - `ESTELLA_BENCH_LABEL`   tag echoed in the result line.
+ *          - `ESTELLA_BENCH_GPU_DETAIL`  `1` to print the latest completed GPU
+ *                                      pass timings, split by shader on GLES.
  *          - `ESTELLA_BENCH_QUIT`    `0` to keep running after the report; the
  *                                    default is to exit, which is what a runner
  *                                    comparing two builds wants.
@@ -67,6 +69,7 @@ namespace eshost {
 
 /** Whether a bench was asked for. */
 bool benchWanted();
+bool benchGpuDetailWanted();
 
 /** The delta the frame should use. Returns @p wall untouched unless a bench is
  *  running, in which case every frame gets the same fixed step — see the header. */
