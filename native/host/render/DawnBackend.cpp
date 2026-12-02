@@ -141,6 +141,16 @@ private:
         WGPUDeviceDescriptor dd = {};
         dd.requiredFeatureCount = compCount;
         dd.requiredFeatures = compCount ? compFeats : nullptr;
+        // Dawn rounds timestamps before the engine can subtract them. Use the GPU's
+        // timer precision for an explicitly requested native benchmark.
+        constexpr const char* disabledToggle = "timestamp_quantization";
+        WGPUDawnTogglesDescriptor benchToggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+        const bool preciseBench = benchWanted() && wgpuAdapterHasFeature(adapter_, WGPUFeatureName_TimestampQuery);
+        if (preciseBench) {
+            benchToggles.disabledToggleCount = 1;
+            benchToggles.disabledToggles = &disabledToggle;
+            dd.nextInChain = &benchToggles.chain;
+        }
         // Without this, a validation failure is silent: WebGPU does not throw, the
         // offending call is dropped, and all that reaches anyone is a black frame.
         dd.uncapturedErrorCallbackInfo.callback =
@@ -166,6 +176,7 @@ private:
         WGPUFutureWaitInfo df = {wgpuAdapterRequestDevice(adapter_, &dd, dci), 0};
         wgpuInstanceWaitAny(instance_, 1, &df, UINT64_MAX);
         if (!device_) { ESHOST_LOGE("no device"); return false; }
+        if (preciseBench) bootNote("bench: native GPU timestamps use unquantized timing");
         return true;
     }
 
