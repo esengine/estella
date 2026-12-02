@@ -2096,7 +2096,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 // program meanwhile (texture, colour and bake, compiled in place), rather than being left out until the compile
                 // ends. A scene opens with every shape there, lit by its bake, and each surface takes its own shading the frame its
                 // program is ready. It takes no prepass: a prepass left out while its colour draw tests depth for equality is no draw.
-                bool previewing = false;
+                bool readyForPrepass = true;
                 if (checkPrograms && key.shaderId != 0) {
                     GfxDevice& device = buffers.device();
                     // Many meshes share a program. A pending one only needs another
@@ -2105,12 +2105,15 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                     if (status.id != key.shaderId) {
                         status = {key.shaderId, device.programReady(ShaderHandle{key.shaderId})};
                     }
-                    if (!status.ready) {
+                    readyForPrepass = status.ready;
+                    // The preview has neither the material's vertex hook nor its alpha coverage.
+                    // Wait for the real program when the preview would draw a different shape.
+                    if (!status.ready && (key.materialId == 0
+                        || (!ctx.materials->hasVertexHook(key.materialId) && !ctx.materials->alphaIsCoverage(key.materialId)))) {
                         const u32 preview = previewProgram(ctx, drawVariant);
                         if (preview != 0 && device.programReady(ShaderHandle{preview})) {
                             key.shaderId = preview;
                             key.materialId = 0;
-                            previewing = true;
                             ES_PROFILE_COUNTER("render.mesh.previewing", ++waiting_materials_);
                         }
                     }
@@ -2129,7 +2132,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 // The scene's depth prepass: an opaque, unblended, depth-writing surface has its depth drawn first by a program on its own vertex stage,
                 // and is shaded only where that depth is the nearest. Not what reads the picture behind it, and not the views that change what a
                 // surface is drawn as.
-                if (collectDepthPrepass && !previewing && mesh.opaque && key.stage == RenderStage::Opaque
+                if (collectDepthPrepass && readyForPrepass && mesh.opaque && key.stage == RenderStage::Opaque
                     && key.blend == BlendMode::None && key.depthTest && key.depthWrite && shading == ShadingMode::Shaded && !heated
                     && !passes.refracts) {
                     if (passes.coverage) {

@@ -220,14 +220,20 @@ async function measure(server, original, variant, browser) {
     // The world lays itself out and the plants grow on worker threads; a frame measured before they are done is a different scene.
     const settled = await page.evaluate(async () => {
       const c = window.__estellaCooked;
+      let quiet = 0;
+      let pending = 0;
+      let making = 0;
       for (let i = 0; i < 600; i++) {
         await c.step(2, 1 / 60);
-        // Also nothing waiting on a shader (the package may skip draws whose program is still compiling).
-        const waiting = c.render()['render.draws.waitingForProgram'] > 0;
-        if (c.bakes().length === 0 && i > 20 && !waiting) return i;
+        const counters = c.render();
+        pending = counters['render.programs.pending'] ?? 0;
+        making = c.bakes().length;
+        const ready = !pending && !making && !counters['render.draws.waitingForProgram'] && !counters['render.mesh.previewing'];
+        quiet = ready && i > 20 ? quiet + 1 : 0;
+        if (quiet === 3) return i;
         await new Promise((r) => setTimeout(r, 50));
       }
-      return -1;
+      throw new Error(`scene did not settle (${pending} pending shaders, ${making} scene holds)`);
     });
     const result = await page.evaluate(async ({ frames, samples, passSamples, detail }) => {
       const c = window.__estellaCooked;
@@ -246,7 +252,11 @@ async function measure(server, original, variant, browser) {
         sync();
         ms.push((performance.now() - t0) / frames);
       }
-      const bakesTimed = (c.render()['render.bakes.drawn'] ?? 0) - bakesBefore;
+      const timedCounters = c.render();
+      if (timedCounters['render.programs.pending'] || timedCounters['render.draws.waitingForProgram'] || timedCounters['render.mesh.previewing']) {
+        throw new Error('shader compilation resumed during measurement');
+      }
+      const bakesTimed = (timedCounters['render.bakes.drawn'] ?? 0) - bakesBefore;
       // After the wall-clock samples, so the pauses do not touch them: the browser delivers a timer query's answer
       // between tasks, not inside the burst that asked.
       for (let s = 0; s < passSamples; s++) {
