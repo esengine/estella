@@ -339,6 +339,10 @@ public:
     /** @brief A buffer's description as it stands, or null for a handle that names none. */
     const BufferDesc* bufferDesc(BufferHandle buffer) const;
 
+    // Compare a complete, CPU-initialized uniform buffer against its retained
+    // recovery bytes. Callers must have supplied the initial buffer contents.
+    bool retainedUniformEquals(BufferHandle buffer, const void* data, u32 sizeBytes) const;
+
     /**
      * @brief Binds a buffer to a uniform binding slot (the block index shaders are linked to).
      * @details @p sizeBytes of it from @p offsetBytes, a multiple of

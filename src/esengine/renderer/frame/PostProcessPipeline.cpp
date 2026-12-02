@@ -850,15 +850,26 @@ void PostProcessPipeline::releasePassResources(PostProcessPass& pass) {
 }
 
 BufferHandle PostProcessPipeline::takeParamUbo(u32 bytes, const void* data) {
-    for (usize i = 0; i < spare_param_ubos_.size(); ++i) {
+    const usize end = spare_param_ubos_.size();
+    usize reuse = end;
+    bool unchanged = false;
+    for (usize i = 0; i < end; ++i) {
         if (spare_param_ubos_[i].bytes != bytes) continue;
-        const BufferHandle handle = spare_param_ubos_[i].handle;
-        spare_param_ubos_[i] = spare_param_ubos_.back();
-        spare_param_ubos_.pop_back();
-        device_.updateBuffer(handle, 0, data, bytes);
-        return handle;
+        if (reuse == end) reuse = i;
+        if (device_.retainedUniformEquals(spare_param_ubos_[i].handle, data, bytes)) {
+            reuse = i;
+            unchanged = true;
+            break;
+        }
     }
-    return device_.createBuffer({GfxBufferUsage::Uniform, bytes, /*dynamic=*/true}, GfxContent::retained(), data);
+    if (reuse == end) {
+        return device_.createBuffer({GfxBufferUsage::Uniform, bytes, /*dynamic=*/true}, GfxContent::retained(), data);
+    }
+    const BufferHandle handle = spare_param_ubos_[reuse].handle;
+    spare_param_ubos_[reuse] = spare_param_ubos_.back();
+    spare_param_ubos_.pop_back();
+    if (!unchanged) device_.updateBuffer(handle, 0, data, bytes);
+    return handle;
 }
 
 void PostProcessPipeline::dropSpareParamUbos() {
@@ -1220,7 +1231,7 @@ void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContex
                 if (pass.paramUbo == BufferHandle::Invalid) {
                     pass.paramUbo = takeParamUbo(layout->blockSize, pass.paramBytes.data());
                     pass.paramUboBytes = layout->blockSize;
-                } else {
+                } else if (!device->retainedUniformEquals(pass.paramUbo, pass.paramBytes.data(), layout->blockSize)) {
                     device->updateBuffer(pass.paramUbo, 0, pass.paramBytes.data(),
                                          static_cast<u32>(pass.paramBytes.size()));
                 }
@@ -1323,7 +1334,7 @@ void PostProcessPipeline::computePass(PostProcessPass& pass, const rg::PassConte
     if (pass.paramUbo == BufferHandle::Invalid) {
         pass.paramUbo = takeParamUbo(paramBytes, values.data());
         pass.paramUboBytes = paramBytes;
-    } else {
+    } else if (!device_.retainedUniformEquals(pass.paramUbo, values.data(), paramBytes)) {
         device_.updateBuffer(pass.paramUbo, 0, values.data(), paramBytes);
     }
 

@@ -353,6 +353,14 @@ const BufferDesc* GfxDevice::bufferDesc(BufferHandle buffer) const {
     return record ? &record->desc : nullptr;
 }
 
+bool GfxDevice::retainedUniformEquals(BufferHandle buffer, const void* data, u32 sizeBytes) const {
+    const auto* record = registry_.buffers.find(static_cast<u32>(buffer));
+    return record && record->realized && !record->owed && data && sizeBytes > 0
+        && record->desc.usage == GfxBufferUsage::Uniform && record->desc.size == sizeBytes
+        && record->content.kind() == GfxContentKind::Retained && record->bytes.size() == sizeBytes
+        && std::memcmp(record->bytes.data(), data, sizeBytes) == 0;
+}
+
 // =============================================================================
 // Vertex layouts and pipelines
 // =============================================================================

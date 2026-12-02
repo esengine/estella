@@ -136,11 +136,21 @@ int main() {
         d.createBufferSucceeds = true;
         const std::vector<u8> retainedBytes(256, 7);
         const auto retained = d.createBuffer({GfxBufferUsage::Uniform, 256, false}, GfxContent::retained(), retainedBytes.data());
+        CHECK(d.retainedUniformEquals(retained, retainedBytes.data(), 256), "initialized uniform bytes match");
+        CHECK(!d.retainedUniformEquals(retained, retainedBytes.data(), 255), "a partial buffer never matches");
+        auto changedBytes = retainedBytes;
+        changedBytes.back() = 8;
+        CHECK(!d.retainedUniformEquals(retained, changedBytes.data(), 256), "a changed byte requires an upload");
+        d.updateBuffer(retained, 252, changedBytes.data() + 252, 4);
+        CHECK(d.retainedUniformEquals(retained, changedBytes.data(), 256), "partial uploads update the retained bytes");
         d.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "test");
         CHECK(d.estimatedGpuBytes() == 0, "a lost device has no live GPU storage");
+        CHECK(!d.retainedUniformEquals(retained, changedBytes.data(), 256), "unrealized storage cannot skip an upload");
         CHECK(d.recoverDevice(), "device recovery succeeds");
         CHECK(d.estimatedGpuBytes() == 256, "recovery restores storage without counting CPU retention twice");
+        CHECK(d.retainedUniformEquals(retained, changedBytes.data(), 256), "replayed storage matches the latest contents");
         d.deleteBuffer(retained);
+        CHECK(!d.retainedUniformEquals(retained, changedBytes.data(), 256), "a deleted buffer does not match");
     }
 
     if (g_failures == 0) {

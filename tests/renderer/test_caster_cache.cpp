@@ -112,6 +112,54 @@ void drawFrame(RenderFrame& frame, ecs::Registry& registry, const glm::mat4& vp)
     frame.endFrame();
 }
 
+void testPostProcessParamReuse(MockGfxDevice& device, RenderContext& context,
+                               resource::ResourceManager& resources, RenderFrame& frame,
+                               ecs::Registry& registry) {
+    auto* post = frame.postProcess();
+    CHECK(post != nullptr, "the frame has a post-processing pipeline");
+    if (!post) return;
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    MaterialUniformLayout layout;
+    layout.blockSize = 16;
+    MaterialParamSlot gain;
+    gain.name = "u_testGain";
+    layout.params.push_back(gain);
+    context.materials().registerLayout(shader, layout);
+    const auto drawPasses = [&](f32 first, f32 second) {
+        post->clearPasses();
+        post->addPass("first", shader);
+        post->addPass("second", shader);
+        post->setPassUniformFloat("first", gain.name, first);
+        post->setPassUniformFloat("second", gain.name, second);
+        drawFrame(frame, registry, glm::mat4(1.0f));
+    };
+
+    drawPasses(71.0f, 83.0f);
+    const auto firstUbo = post->getPass("first")->paramUbo;
+    const auto secondUbo = post->getPass("second")->paramUbo;
+    CHECK(firstUbo != BufferHandle::Invalid && secondUbo != BufferHandle::Invalid && firstUbo != secondUbo,
+          "two active passes keep independent parameter storage");
+
+    int paramUploads = 0;
+    device.observeUpdateBuffer = [&](const void* data, u32 size) {
+        if (size != layout.blockSize) return;
+        f32 value;
+        std::memcpy(&value, data, sizeof(value));
+        if (value == 71.0f || value == 83.0f || value == 97.0f) ++paramUploads;
+    };
+    drawPasses(83.0f, 71.0f);
+    CHECK(post->getPass("first")->paramUbo == secondUbo && post->getPass("second")->paramUbo == firstUbo,
+          "a rebuilt chain picks matching parameter bytes even when pass order changes");
+    CHECK(paramUploads == 0, "matching pass contents are bound without uploading again");
+
+    drawPasses(83.0f, 97.0f);
+    const f32 expected[4] = {97.0f, 0.0f, 0.0f, 0.0f};
+    CHECK(paramUploads == 1 && device.retainedUniformEquals(post->getPass("second")->paramUbo, expected, sizeof(expected)),
+          "a changed pass uploads exactly the new block");
+    device.observeUpdateBuffer = {};
+    post->clearPasses();
+}
+
 void testMeshProbeActivation() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -506,6 +554,7 @@ int main() {
     frame.addPlugin(std::make_unique<MeshPlugin>());
     frame.init(kW, kH);
     FrameProfiler::get().setEnabled(true);
+    testPostProcessParamReuse(device, context, resources, frame, registry);
 
     const resource::ShaderHandle rainShader(0x7a11u);
     MaterialUniformLayout rain;
