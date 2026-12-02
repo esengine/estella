@@ -408,6 +408,51 @@ void testPlacementCulling() {
     FrameProfiler::get().setEnabled(false);
 }
 
+void testLargePlacementViewSelection() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    ecs::Registry registry;
+    resources.init(device);
+    RenderFrame frame(device, context, resources);
+    frame.addPlugin(std::make_unique<MeshPlugin>());
+    frame.init(kW, kH);
+
+    const auto box = makeBox(resources, true);
+    const auto placed = spawnMesh(registry, box, {0, 0, -20}, glm::vec3(1));
+    registry.emplace<ecs::MeshInstances>(placed);
+    std::vector<glm::vec3> spots;
+    for (int i = 0; i < 80; ++i) spots.insert(spots.end(), {{-4, 0, 0}, {0, 0, 0}, {4, 0, 0}});
+    place(registry, placed, spots);
+    FrameProfiler::get().setEnabled(true);
+    const auto narrow = glm::ortho(-7.0f, 2.0f, -4.0f, 4.0f, 1.0f, 100.0f);
+    const auto left = glm::ortho(-7.0f, -2.0f, -4.0f, 4.0f, 1.0f, 100.0f);
+    drawFrame(frame, registry, narrow);
+    CHECK(frame.stats().triangles == 1920, "the narrow view takes the first two columns");
+    drawFrame(frame, registry, narrow);
+    CHECK(frame.stats().triangles == 1920, "the same view keeps both columns");
+    CHECK(FrameProfiler::get().lastJson().find("\"render.placements.selectionReused\":1") != std::string::npos,
+          "the second pass reuses the previous selection");
+    drawFrame(frame, registry, left);
+    CHECK(frame.stats().triangles == 960, "a changed frustum takes only the left column");
+    drawFrame(frame, registry, narrow);
+    CHECK(frame.stats().triangles == 1920, "switching the view back restores both columns");
+    moveTo(registry, placed, {4, 0, -20});
+    drawFrame(frame, registry, narrow);
+    CHECK(frame.stats().triangles == 960, "moving the group changes the selection in the same view");
+    registry.patch<ecs::MeshRenderer>(placed).texture = resource::TextureHandle(701);
+    const auto perspective = cameraAt({0, 8, 0});
+    drawFrame(frame, registry, perspective);
+    CHECK(frame.stats().triangles > 0, "the placements are visible in perspective");
+    const std::string wants = frame.takeTextureWants();
+    drawFrame(frame, registry, perspective);
+    CHECK(!wants.empty() && frame.takeTextureWants() == wants, "reused selection keeps the texture reach");
+    registry.patch<ecs::MeshInstances>(placed).drawDistance = 1.0f;
+    drawFrame(frame, registry, perspective);
+    CHECK(frame.stats().triangles == 0, "changing the distance limit discards the old selection");
+    FrameProfiler::get().setEnabled(false);
+}
+
 }  // namespace
 
 int main() {
@@ -415,6 +460,7 @@ int main() {
     testMaterialProgramSelection();
     testMeshTextureWants();
     testPlacementCulling();
+    testLargePlacementViewSelection();
     MockGfxDevice device;
     RenderContext context(device);
     resource::ResourceManager resources;

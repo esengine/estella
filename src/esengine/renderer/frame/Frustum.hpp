@@ -21,11 +21,13 @@ namespace esengine {
 struct Plane {
     glm::vec3 normal;
     f32 distance;
+    bool operator==(const Plane&) const = default;
     f32 signedDistance(const glm::vec3& point) const;
 };
 
 struct Frustum {
     Plane planes[6];
+    bool operator==(const Frustum&) const = default;
     void extractFromMatrix(const glm::mat4& vp);
     bool intersectsAABB(const glm::vec3& center, const glm::vec3& halfExtents) const;
     /// Whether the entire box between its minimum and maximum corners is inside the frustum.

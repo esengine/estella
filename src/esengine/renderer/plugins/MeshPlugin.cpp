@@ -1024,7 +1024,7 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
                     ES_LOG_WARN("change audit: a kept mesh draw (entity {}) is not what its components derive now - something it"
                                 " is derived from changed without a stamp or a revision", entity.index());
                 }
-                proxy = fresh;
+                proxy = std::move(fresh);
             }
         }
     }
@@ -1203,14 +1203,12 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
 
 template <typename Proxy, typename Emit>
 void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set,
-                        const Proxy& proxy,
+                        Proxy& proxy,
                         const Mesh& fine, const Mesh* coarse, u32& records, bool wantsTextures, PlacementReach& reach, Emit&& emit) {
-    static thread_local std::vector<u32> nearList, farList;
-    nearList.clear();
-    farList.clear();
+    using Selection = typename Proxy::PlacementSelection;
+    static thread_local Selection scratch;
     const bool eyeKnown = ctx.has_view_eye;
     const u32 count = static_cast<u32>(proxy.instances.size());
-    u32 tooFar = 0, outside = 0;
     const bool measuring = eyeKnown && wantsTextures;
     const bool choosesLod = eyeKnown && coarse && set.lodDistance > 0.0f;
     const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
@@ -1221,7 +1219,32 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
     // Group occlusion has already been tested, and individual placements only test the frustum.
     const bool copyAll = !readsCentreDistance && !choosesLod && !shadowDepth
         && (collect.isOverlay() || (proxy.placementBoundsValid && collect.frustum.containsAABB(proxy.placementMin, proxy.placementMax)));
-    if (!copyAll) {
+    // Scene selection uses the frustum and the eye only. Shadow casters can
+    // also depend on the receiving view and shadow ray, and are evaluated live.
+    constexpr u32 minMemoizedPlacements = 64;
+    const bool memoize = !copyAll && ctx.purpose == RenderPurpose::Scene && count >= minMemoizedPlacements;
+    if (memoize && !proxy.selection) proxy.selection = std::make_unique<Selection>();
+    Selection& selection = memoize ? *proxy.selection : scratch;
+    bool reused = false;
+    if (memoize) {
+        const typename Selection::Inputs inputs{
+            .recordVersion = proxy.recordVersion,
+            .frustum = collect.frustum,
+            .eye = eyeKnown ? ctx.view_eye : glm::vec3(0.0f),
+            .drawDistance = set.drawDistance,
+            .minDistance = set.minDistance,
+            .lodDistance = choosesLod ? set.lodDistance : 0.0f,
+            .eyeKnown = eyeKnown,
+            .measuring = measuring,
+        };
+        reused = selection.inputs == inputs;
+        if (!reused) selection.inputs = inputs;
+    }
+    if (!copyAll && !reused) {
+        selection.near.clear();
+        selection.far.clear();
+        selection.tooFar = 0;
+        selection.outside = 0;
         const auto& scale = proxy.scale;
         const f32 entityGrow = measuring ? std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}) : 0.0f;
         for (u32 i = 0; i < count; ++i) {
@@ -1229,29 +1252,35 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
             f32 centreDistance = 0.0f;
             if (readsCentreDistance) {
                 centreDistance = glm::distance(inst.centre, ctx.view_eye);
-                if (set.drawDistance > 0.0f && centreDistance - inst.radius > set.drawDistance) { ++tooFar; continue; }
+                if (set.drawDistance > 0.0f && centreDistance - inst.radius > set.drawDistance) { ++selection.tooFar; continue; }
                 if (centreDistance + inst.radius < set.minDistance) continue;
                 if (shadowDepth && set.shadowDistance > 0.0f && centreDistance - inst.radius > set.shadowDistance) continue;
             }
-            if (!collect.visible(inst.centre, inst.half, false)) { ++outside; continue; }
-            if (shadowDepth && !collect.castsIntoView(inst.centre, inst.radius)) { ++outside; continue; }
+            if (!collect.visible(inst.centre, inst.half, false)) { ++selection.outside; continue; }
+            if (shadowDepth && !collect.castsIntoView(inst.centre, inst.radius)) { ++selection.outside; continue; }
             const bool far = choosesLod && glm::distance(inst.at, ctx.view_eye) > set.lodDistance;
-            (far ? farList : nearList).push_back(i);
+            (far ? selection.far : selection.near).push_back(i);
             if (measuring) {
                 const f32 gap = std::max(centreDistance - inst.radius, 1e-3f);
                 f32& best = far ? reach.coarse : reach.fine;
                 best = std::max(best, entityGrow * inst.grow / gap);
             }
         }
+        selection.reach = {reach.fine, reach.coarse};
+    } else if (reused) {
+        reach = {selection.reach.x, selection.reach.y};
+        if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.placements.selectionReused", 1u);
     }
+    const u32 nearSize = copyAll ? count : static_cast<u32>(selection.near.size());
+    const u32 farSize = copyAll ? 0u : static_cast<u32>(selection.far.size());
     ES_PROFILE_COUNTER("render.placements.seen", count);
-    ES_PROFILE_COUNTER("render.placements.tooFar", tooFar);
-    ES_PROFILE_COUNTER("render.placements.outside", outside);
-    ES_PROFILE_COUNTER("render.placements.coarse", farList.size());
+    ES_PROFILE_COUNTER("render.placements.tooFar", copyAll ? 0u : selection.tooFar);
+    ES_PROFILE_COUNTER("render.placements.outside", copyAll ? 0u : selection.outside);
+    ES_PROFILE_COUNTER("render.placements.coarse", farSize);
     ES_PROFILE_COUNTER("render.placements.eye", eyeKnown ? 1 : 0);
     const u32 room = records < MESH_INSTANCE_MAX_RECORDS ? MESH_INSTANCE_MAX_RECORDS - records : 0;
-    const u32 nearCount = std::min(room, copyAll ? count : static_cast<u32>(nearList.size()));
-    const u32 farCount = std::min(room - nearCount, static_cast<u32>(farList.size()));
+    const u32 nearCount = std::min(room, nearSize);
+    const u32 farCount = std::min(room - nearCount, farSize);
     records += nearCount + farCount;
 
     auto& buffers = collect.buffer_pool;
@@ -1262,8 +1291,8 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
             : buffers.appendSelectedMeshRecords(proxy.records.data(), {list.data(), size}, proxy.recordVersion);
         emit(geo, offset, size);
     };
-    write(fine, nearCount, nearList);
-    if (coarse) write(*coarse, farCount, farList);
+    write(fine, nearCount, selection.near);
+    if (coarse) write(*coarse, farCount, selection.far);
 }
 }  // namespace
 

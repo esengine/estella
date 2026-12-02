@@ -11,6 +11,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -116,6 +117,25 @@ private:
         f32 grow = 0.0f;
     };
     struct MeshProxy {
+        struct PlacementSelection {
+            struct Inputs {
+                u64 recordVersion = 0;
+                Frustum frustum{};
+                glm::vec3 eye{0.0f};
+                f32 drawDistance = 0.0f;
+                f32 minDistance = 0.0f;
+                f32 lodDistance = 0.0f;
+                bool eyeKnown = false;
+                bool measuring = false;
+                bool operator==(const Inputs&) const = default;
+            };
+            Inputs inputs;
+            std::vector<u32> near;
+            std::vector<u32> far;
+            glm::vec2 reach{0.0f};
+            u32 tooFar = 0;
+            u32 outside = 0;
+        };
         Entity entity = INVALID_ENTITY;
         /// The registry tick the proxy was derived at (Registry::beginChangeRead): a stamp after it is a write it has not seen.
         u32 builtAt = 0;
@@ -157,6 +177,8 @@ private:
         std::vector<PlacedInstance> instances;
         std::vector<u8> records;
         u64 recordVersion = 0;
+        /// Only allocated for large groups that need individual selection in a scene view.
+        std::unique_ptr<PlacementSelection> selection;
     };
     /**
      * @brief The clusters one entity's clustered mesh is drawn through: the index buffer holding them and what it was picked for.
