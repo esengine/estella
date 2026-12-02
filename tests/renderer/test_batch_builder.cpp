@@ -953,6 +953,58 @@ TEST_CASE("finalize: material draws with different textures stay apart, the same
     CHECK(verts[8].texIndex == 0.0f);
 }
 
+TEST_CASE("sprites: state-only materials batch alternating textures in painter order") {
+    Harness h;
+    RenderContext context(h.device);
+    resource::ResourceManager resources;
+    resources.init(h.device);
+    const u8 pixel[] = {255, 255, 255, 255};
+    const auto first = resources.createTexture(resource::ResourceContent::Retained, 1, 1, pixel, TextureFormat::RGBA8);
+    const auto other = resources.createTexture(resource::ResourceContent::Retained, 1, 1, pixel, TextureFormat::RGBA8);
+    REQUIRE(first != other);
+    ecs::Registry registry;
+    for (auto texture : {first, other, first}) {
+        const auto entity = registry.create();
+        registry.emplace<ecs::Transform>(entity);
+        auto& sprite = registry.emplace<ecs::Sprite>(entity);
+        sprite.size = {8, 8};
+        sprite.texture = texture;
+        sprite.material = 7;
+    }
+    Frustum frustum;
+    frustum.extractFromMatrix(glm::ortho(-40.0f, 40.0f, -40.0f, 40.0f));
+    RenderFrameContext frame{context, resources};
+    frame.materials = &context.materials();
+    RenderCollectContext collect{registry, frustum, h.clips, h.pool, h.list, frame, {}};
+    SpritePlugin plugin;
+    plugin.init(frame);
+    const auto collectFrame = [&](const MaterialRecord& material) {
+        context.materials().define(7, material);
+        h.pool.beginFrame();
+        h.list.clear();
+        plugin.collect(collect);
+        h.list.finalize(h.pool);
+    };
+    MaterialRecord material;
+    material.blend = BlendMode::Additive;
+    collectFrame(material);
+    REQUIRE(h.list.mergedDrawCallCount() == 1);
+    const auto& command = h.list.command(0);
+    CHECK(command.material_id == 7);
+    CHECK(command.blend_mode == BlendMode::Additive);
+    CHECK(command.index_count == 18);
+    CHECK(command.texture_count == 2);
+    const auto* verts = reinterpret_cast<const BatchVertex*>(h.pool.vertexData(LayoutId::Batch));
+    CHECK(verts[0].texIndex == 0.0f);
+    CHECK(verts[4].texIndex == 1.0f);
+    CHECK(verts[8].texIndex == 0.0f);
+
+    material.shaderRef = resource::ShaderHandle::fromParts(4, 1);
+    collectFrame(material);
+    CHECK(h.list.mergedDrawCallCount() == 3);
+    resources.shutdown();
+}
+
 TEST_CASE("finalize: a frame with the same keys as the last takes its order, a frame with other keys is sorted again") {
     Harness h;
     BatchVertex quad[4] = {};

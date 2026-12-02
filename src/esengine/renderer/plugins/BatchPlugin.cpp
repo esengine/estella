@@ -36,6 +36,8 @@ void BatchPlugin::applyMaterial(const RenderFrameContext& ctx, u32 material, Bat
     key.shaderId = record->shader != 0 ? record->shader : batch_shader_id_;
     key.blend = record->blend;
     key.materialId = material;
+    key.batchTextureSlots = record->shader == 0 && !record->shaderRef.isValid()
+        && record->uboBytes.empty() && record->textures.empty();
     key.depthTest = record->depthTest;
     key.depthWrite = record->depthWrite;
     key.cull = static_cast<u8>(record->cull);

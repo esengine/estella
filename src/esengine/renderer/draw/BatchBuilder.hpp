@@ -111,6 +111,7 @@ struct BatchDrawKey {
     RenderType type = RenderType::Sprite;
     // Material handle + the render state resolved from it (defaults when materialId == 0).
     u32 materialId = 0;
+    bool batchTextureSlots = false; ///< A material's draw still uses the engine's texture selector.
     bool depthTest = false;
     bool depthWrite = true;
     u8 cull = 0;  ///< CullMode: 0 = none, 1 = back, 2 = front.

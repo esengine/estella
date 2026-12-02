@@ -123,6 +123,7 @@ struct DrawCommand {
     BatchBreak break_reason = BatchBreak::RunStart;  ///< Why this draw call started.
 
     u8 texture_count = 0;
+    bool batch_texture_slots = false; ///< A material's program reads per-vertex texture slots.
     u32 texture_ids[MAX_CMD_TEXTURE_SLOTS] = {};
 
     u16 state_flags = 0;
@@ -343,13 +344,12 @@ struct DrawCommand {
      *
      * The Batch stream merges draws of different textures by giving each its own
      * sampler slot and stamping the slot on its vertices — which only the engine's
-     * own batch program reads. A material's shader samples the sprite at slot 0
-     * and nothing else (`u_textures[0]` / `t0`), so a run of material draws that
-     * merged across textures drew every sprite with the first one's picture.
-     * Such a run keeps to one texture; a second one starts a new draw.
+     * own batch program reads. A material that only sets render state keeps that
+     * program. An authored shader samples the sprite at slot 0, so that run
+     * stays with one texture.
      */
     u8 textureSlotBudget(u8 reservedSlots) const {
-        if (material_id != 0) return 1;
+        if (material_id != 0 && !batch_texture_slots) return 1;
         return static_cast<u8>(MAX_CMD_TEXTURE_SLOTS - reservedSlots);
     }
 
@@ -458,7 +458,7 @@ struct DrawCommand {
             || index_buffer != next.index_buffer || vertex_layout != next.vertex_layout) return BatchBreak::Layout;
         // Same material handle => same uniforms/textures; different ones must not
         // coalesce. material_id 0 (no material) shares the path's defaults, so they still merge.
-        if (material_id != next.material_id) return BatchBreak::Material;
+        if (material_id != next.material_id || batch_texture_slots != next.batch_texture_slots) return BatchBreak::Material;
         // Depth state is checked on its own rather than trusted to follow from the
         // material. It used to: every draw resolved its depth from a material, so equal
         // material_id implied equal state, and material_id 0 meant one shared set of

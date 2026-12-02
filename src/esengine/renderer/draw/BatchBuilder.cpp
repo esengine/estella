@@ -134,6 +134,7 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
     cmd.blend_mode = key.blend;
     cmd.layout_id = key.layoutId;
     cmd.material_id = key.materialId;
+    cmd.batch_texture_slots = key.batchTextureSlots;
     cmd.depth_test = depthTest;
     cmd.depth_write = depthWrite;
     cmd.cull = key.cull;
