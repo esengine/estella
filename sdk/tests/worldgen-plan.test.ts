@@ -73,6 +73,18 @@ describe('a world plan', () => {
         }
     });
 
+    it('resumes the same placements in order even when other chunks use the plan between batches', () => {
+        const p = plan();
+        const steps = p.placementSteps(-12, -12, 16, 16);
+        let next = steps.next();
+        expect(next.done).toBe(false);
+        p.placementsIn(16, -12, 32, 16);
+        while (!next.done) next = steps.next();
+        expect(next.value).toEqual(plan().placementsIn(-12, -12, 16, 16));
+        expect(p.hasInteractive('groups')).toBe(false);
+        expect(p.hasInteractive('detail')).toBe(true);
+    });
+
     it('keeps the ids, places and choices of earlier layers when a later layer or recipe is added', () => {
         const more: WorldRules = {
             ...rules,

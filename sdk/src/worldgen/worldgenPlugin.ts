@@ -33,7 +33,7 @@ import type { Entity } from '../types';
 import { Terrains, TerrainsRes } from '../terrain/terrainPlugin';
 import { flattenModifier } from '../terrain/source';
 import { buildBillboardMesh, buildInstancedMesh, type Plant } from '../foliage/builder';
-import { chunksOf, ProceduralChunksRes, streamingSourcesOf, type ChunkLayerStatus, type ChunkSource } from '../residency/chunks';
+import { ChunkWork, chunksOf, ProceduralChunksRes, streamingSourcesOf, type ChunkLayerStatus, type ChunkSource } from '../residency/chunks';
 import { plantGrowthOf, prepareKinds, type GrownCell, type ReadyKinds } from '../foliage/plantGrowth';
 import { plantInteractionOf } from '../foliage/plantInteraction';
 import { PlanetRegistryRes, type PlanetFacts } from '../terrain/planetQuery';
@@ -842,6 +842,7 @@ export class WorldGenPlugin implements Plugin {
         const rendering = app.hasResource(Assets);
         const chunks = chunksOf(app);
         const { plan, bounds, face } = unit;
+        const discard = (value: PlacedChunk): void => { value.assets?.release(); };
         const known = (x0: number, z0: number, side: number): boolean => [[x0, z0], [x0 + side, z0], [x0, z0 + side], [x0 + side, z0 + side]].every(([x, z]) => unit.known(x!, z!));
         // Where the layer is wanted round: the world's streaming sources, put in the face's plane on a planet.
         const sourcesFor = face ? (reach: number) => (): Iterable<ChunkSource> => face.sourcesOnFace(streamingSourcesOf(app), reach) : null;
@@ -860,13 +861,18 @@ export class WorldGenPlugin implements Plugin {
                     const x0 = cx * size, z0 = cz * size;
                     // The plants' parts are read before any chunk: a chunk made without them would leave the plants out until it is made again.
                     if (rendering && built.plants && !built.plantsReady) return null;
+                    const prepare = (placed: readonly Placement[]) => this.chunk(app, built.meshData, placed, diffs, layer, x0, z0, size, rendering, built.plants, face);
                     const away = unit.away?.(layer.id, false, x0, z0, x0 + size, z0 + size);
-                    if (away) return this.ownChunk(built, () => away.then((placed) => this.chunk(app, built.meshData, null, diffs, layer, x0, z0, size, rendering, built.plants, face, false, 1, placed)));
+                    if (away) return this.ownChunk(built, () => away.then(prepare));
                     if (waiting || !known(x0, z0, size)) return null;
-                    return this.ownChunk(built, () => this.chunk(app, built.meshData, plan, diffs, layer, x0, z0, size, rendering, built.plants, face));
+                    const bounds = [x0, z0, x0 + size, z0 + size, [layer.id]] as const;
+                    // Interactive entities still stand immediately where a source is, including in games run without a renderer.
+                    if (!rendering || plan.hasInteractive(layer.id)) return this.ownChunk(built, () => prepare(plan.placementsIn(...bounds)));
+                    return this.planningChunk(built, plan.placementSteps(...bounds), prepare);
                 },
                 publish: (_cx, _cz, value) => this.place(app, gens, entity, value),
                 release: (_cx, _cz, value) => this.unplace(app, gens, value),
+                discard,
             });
             // The plants' far versions are a layer of their own, wanted as far as the furthest of them goes: they are cheap, so the whole world stands at once,
             // where the plants themselves are only grown near the eye. They are shown from past what their kinds draw as themselves.
@@ -889,15 +895,25 @@ export class WorldGenPlugin implements Plugin {
                     const x0 = cx * fsize, z0 = cz * fsize;
                     if (!built.plantsReady) return null;
                     const sparse = (layer.farSpacing ?? 1) > 1 && unit.farPlan;
+                    const prepare = (placed: readonly Placement[]) => this.chunk(app, built.meshData, placed, diffs, layer, x0, z0, fsize, rendering, built.plants, face, true, sparse ? layer.farSpacing! ** 2 : 1);
                     const away = unit.away?.(layer.id, true, x0, z0, x0 + fsize, z0 + fsize);
-                    if (away) return this.ownChunk(built, () => away.then((placed) => this.chunk(app, built.meshData, null, diffs, layer, x0, z0, fsize, rendering, built.plants, face, true, sparse ? layer.farSpacing! ** 2 : 1, placed)));
+                    if (away) return this.ownChunk(built, () => away.then(prepare));
                     if (waiting || !known(x0, z0, fsize)) return null;
-                    return this.ownChunk(built, () => this.chunk(app, built.meshData, sparse ? unit.farPlan! : plan, diffs, layer, x0, z0, fsize, rendering, built.plants, face, true, sparse ? layer.farSpacing! ** 2 : 1));
+                    const steps = (sparse || plan).placementSteps(x0, z0, x0 + fsize, z0 + fsize, [layer.id]);
+                    return this.planningChunk(built, steps, prepare);
                 },
                 publish: (_cx, _cz, value) => this.place(app, gens, entity, value),
                 release: (_cx, _cz, value) => this.unplace(app, gens, value),
+                discard,
             });
         }
+    }
+
+    private planningChunk(built: BuiltWorld, steps: Generator<void, Placement[], void>, prepare: (placed: readonly Placement[]) => PlacedChunk | Promise<PlacedChunk>): ChunkWork<PlacedChunk> {
+        const own = (placed: Placement[]) => this.ownChunk(built, () => prepare(placed));
+        return new ChunkWork((function* () {
+            return own(yield* steps);
+        })());
     }
 
     /** Pending and published chunks both borrow the generation they were built from. */
@@ -912,13 +928,12 @@ export class WorldGenPlugin implements Plugin {
     }
 
     /** What one chunk of a layer places: its decoration merged by mesh, and its interactive placements, with the changes laid over. */
-    private chunk(app: App, meshData: BuiltWorld['meshData'], plan: WorldPlan | null, diffs: PlacementDiffs, layer: PlacementLayer, x0: number, z0: number, size: number,
-                  rendering: boolean, plants: PlantSet | null, face: PlanetFace | null, far = false, thinnedBy = 1, given?: readonly Placement[]): PlacedChunk | Promise<PlacedChunk> {
+    private chunk(app: App, meshData: BuiltWorld['meshData'], plannedPlacements: readonly Placement[], diffs: PlacementDiffs, layer: PlacementLayer, x0: number, z0: number, size: number,
+                  rendering: boolean, plants: PlantSet | null, face: PlanetFace | null, far = false, thinnedBy = 1): PlacedChunk | Promise<PlacedChunk> {
         const placements: Placement[] = [];
         const stood = face?.planet()?.centre;
         const about: [number, number, number] | null = stood ? [stood[0], stood[1], stood[2]] : null;
-        // What is placed in the square: asked of the plan here, or already worked out (by a worker).
-        for (const planned of given ?? plan!.placementsIn(x0, z0, x0 + size, z0 + size, [layer.id])) {
+        for (const planned of plannedPlacements) {
             // On a planet a placement is taken from its face's plane to the planet, and named for its face: the same cell of two faces is two places.
             const p = face ? onPlanet(planned, face) : planned;
             if (diffs.isRemoved(p.id)) continue;

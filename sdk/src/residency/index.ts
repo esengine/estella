@@ -40,6 +40,6 @@ export {
     type AssembledFarProxy,
 } from './farProxy';
 export {
-    ProceduralChunks, ProceduralChunksRes, chunksOf, streamingSourcesOf,
+    ChunkWork, ProceduralChunks, ProceduralChunksRes, chunksOf, streamingSourcesOf,
     type ChunkLayer, type ChunkSource, type ChunkState, type ChunkLayerStatus,
 } from './chunks';

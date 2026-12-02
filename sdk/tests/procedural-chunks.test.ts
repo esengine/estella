@@ -5,7 +5,7 @@
  *        for inputs that are gone.
  */
 import { describe, expect, it } from 'vitest';
-import { ProceduralChunks, type ChunkLayer, type ChunkSource } from '../src/residency/chunks';
+import { ChunkWork, ProceduralChunks, type ChunkLayer, type ChunkSource } from '../src/residency/chunks';
 import { Bakes } from '../src/runtime/bakes';
 
 /** A layer that records what it was asked, and what is in the world because of it. */
@@ -69,6 +69,83 @@ describe('procedural chunks', () => {
         // Neighbours across an edge before those across a corner.
         expect(log.made.slice(1, 5).every((k) => ['1,0', '-1,0', '0,1', '0,-1'].includes(k))).toBe(true);
         expect(chunks.status('l')!.pending).toBeGreaterThan(0);
+    });
+
+    it('resumes a budgeted chunk nearest first and publishes it only when its last batch is done', () => {
+        const chunks = new ProceduralChunks();
+        chunks.sources_ = () => [{ x: 5, z: 5 }];
+        const batches: string[] = [];
+        const { layer, live } = recording({ loadRadius: 6 });
+        layer.make = (cx, cz) => new ChunkWork((function* () {
+            const key = `${cx},${cz}`;
+            batches.push(key); yield;
+            batches.push(key); yield;
+            batches.push(key);
+            return key;
+        })());
+        chunks.set('l', layer);
+        const frame = () => { let budget = 1; return chunks.step(() => budget-- > 0); };
+        expect(frame()).toBe(true);
+        expect(frame()).toBe(true);
+        expect(live.size).toBe(0);
+        expect(batches).toEqual(['0,0', '0,0']);
+        frame();
+        expect([...live.values()]).toEqual(['0,0']);
+        expect(batches).toEqual(['0,0', '0,0', '0,0']);
+        chunks.step(always);
+        expect(live.size).toBe(5);
+    });
+
+    it('stops partway through a replaced chunk and keeps its old publication until the new one finishes', () => {
+        const chunks = new ProceduralChunks();
+        let x = 5;
+        chunks.sources_ = () => [{ x, z: 5 }];
+        const { layer, live } = recording({ loadRadius: 0, unloadRadius: 20 });
+        const pending: AbortSignal[] = [];
+        chunks.set('l', layer);
+        chunks.step(always);
+        layer.make = (_cx, _cz, signal) => new ChunkWork((function* (generation) {
+            pending.push(signal);
+            yield;
+            return String(generation);
+        })(layer.generation));
+        const frame = () => { let budget = 1; chunks.step(() => budget-- > 0); };
+        layer.generation = 2;
+        frame();
+        layer.generation = 3;
+        frame();
+        expect(pending[0]!.aborted).toBe(true);
+        expect(live.get('0,0')).toBe('0,0@1');
+        frame();
+        expect(live.get('0,0')).toBe('3');
+        layer.generation = 4;
+        frame();
+        x = 15;
+        frame();
+        expect(pending[2]!.aborted).toBe(true);
+        expect(live.get('0,0')).toBe('3');
+        x = 105;
+        chunks.step(always);
+        expect(live.has('0,0')).toBe(false);
+    });
+
+    it('disposes a late answer when a budgeted maker has handed its result to an async step', async () => {
+        const chunks = new ProceduralChunks();
+        chunks.sources_ = () => [{ x: 5, z: 5 }];
+        let reply!: (value: string) => void;
+        const discarded: string[] = [];
+        const { layer, live } = recording({ discard: (v) => discarded.push(v), loadRadius: 0, unloadRadius: 0 });
+        layer.make = () => new ChunkWork((function* () {
+            yield;
+            return new Promise<string>((resolve) => { reply = resolve; });
+        })());
+        chunks.set('l', layer);
+        chunks.step(always);
+        chunks.remove('l');
+        reply('gone');
+        await Promise.resolve();
+        expect([...live.values()]).toEqual([]);
+        expect(discarded).toEqual(['gone']);
     });
 
     it('ask nothing of a layer that says it is waiting, keep its chunks wanted, and make them when it stops waiting', () => {

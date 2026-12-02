@@ -11,7 +11,7 @@
  *          and how one chunk is made, published and released; the layer never decides on its own that a chunk exists.
  *
  *            - Every frame the chunks within a layer's load radius of a source are wanted, nearest first across every layer; the
- *              ones a source stands in are made at once, the rest while the frame's budget (Bakes) lasts.
+ *              immediate chunks a source stands in are made at once, and sliced work and the rest share the frame's budget (Bakes).
  *            - A chunk past every source's unload radius is released: whatever it published (meshes, colliders, entities) goes with
  *              it, so a source walking for ever holds a bounded number of chunks.
  *            - A layer's `generation` names its inputs. When it changes every chunk is made again; until a chunk's new version is
@@ -29,6 +29,13 @@ import { EditorView, editorViewpoint } from '../camera/EditorView';
 import { WorldStreamingSource, type WorldStreamingSourceData } from './components';
 import { bakesOf } from '../runtime/bakes';
 import { log } from '../util/logger';
+
+type ChunkAnswer<T> = T | null | Promise<T | null>;
+
+/** Main-thread work that can yield between bounded pieces before it answers with a complete chunk. */
+export class ChunkWork<T> {
+    constructor(readonly steps: Generator<void, ChunkAnswer<T>, void>) {}
+}
 
 /** A place a layer is wanted round, on the layer's plane (the ground by default), in world units. */
 export interface ChunkSource { x: number; z: number; /** Its height, where a layer is not on a plane (a planet's collision reads the whole position). */ y?: number }
@@ -64,12 +71,14 @@ export interface ChunkLayer<T> {
     waiting?: boolean;
     /** True when `make` answers later, off the main thread: the layer is then asked for every chunk it wants, at once, and is not held to the frame's time. */
     async?: boolean;
-    /** Makes a chunk. Null is "not yet" (what it stands on is not ready) and is asked again later; a promise answers later. */
-    make(cx: number, cz: number, signal: AbortSignal): T | null | Promise<T | null>;
+    /** Makes a chunk. Null is "not yet" and is asked again later. A promise answers later, and a ChunkWork is stepped within the frame budget. */
+    make(cx: number, cz: number, signal: AbortSignal): ChunkAnswer<T> | ChunkWork<T>;
     /** Puts a made chunk into the world. An older version of it, if one was published, has just been released. */
     publish(cx: number, cz: number, value: T): void;
     /** Takes a published chunk out of the world: everything it put there. */
     release(cx: number, cz: number, value: T): void;
+    /** Disposes an async answer that arrived after its generation or chunk was dropped. */
+    discard?(value: T): void;
 }
 
 /** Where one chunk stands: being made, published (for the layer's generation now, or an older one), or failed. */
@@ -89,6 +98,12 @@ export interface ChunkLayerStatus {
     reason?: string;
 }
 
+interface Making<T> {
+    generation: number | string;
+    abort: AbortHandle;
+    work?: ChunkWork<T>;
+}
+
 interface Chunk<T> {
     cx: number;
     cz: number;
@@ -96,7 +111,7 @@ interface Chunk<T> {
     value: T | null;
     publishedFor: number | string | null;
     /** Being made: for which generation, and how to stop it. */
-    making: { generation: number | string; abort: AbortHandle } | null;
+    making: Making<T> | null;
     failedFor: number | string | null;
     reason?: string;
 }
@@ -208,11 +223,11 @@ export class ProceduralChunks {
 
     /**
      * One frame: releases what no source is near, then makes what is wanted, nearest first across every layer: the chunks a source
-     * stands in at once, and the rest while `hasTime` says so (an `async` layer's, all of them).
+     * stands in immediately when the maker can answer at once, and sliced work and other local chunks while `hasTime` says so.
      */
     step(hasTime: () => boolean): boolean {
         const world = this.suspended ? [] : this.sources_();
-        const wanted: { layer: Layer<unknown>; cx: number; cz: number; dist: number }[] = [];
+        const wanted: { layer: Layer<unknown>; cx: number; cz: number; dist: number; work?: Chunk<unknown> }[] = [];
         for (const layer of this.layers_.values()) {
             const d = layer.def;
             const sources = d.sources ? [...d.sources()] : d.plane === 'xy' ? world.map((s) => ({ x: s.x, z: s.y ?? 0 })) : world;
@@ -247,6 +262,11 @@ export class ProceduralChunks {
                 }
             }
             for (const [key, c] of layer.chunks) {
+                if (c.making?.work && (c.making.generation !== d.generation || !near.has(key))) {
+                    c.making.abort.abort();
+                    c.making = null;
+                    if (c.value === null) { layer.chunks.delete(key); continue; }
+                }
                 if (near.has(key) || keep.has(key)) continue;
                 this.drop(layer, c);
                 layer.chunks.delete(key);
@@ -257,9 +277,10 @@ export class ProceduralChunks {
                 const c = layer.chunks.get(key);
                 const state = c ? stateOf(c, d.generation) : null;
                 if (c?.making) unsettled = true;
-                if (state === 'ready' || state === 'failed' || c?.making) continue;
+                if (state === 'ready' || state === 'failed' || (c?.making && !c.making.work)) continue;
                 unsettled = true;
                 if (d.waiting) continue;
+                if (c?.making?.work) { wanted.push({ layer, cx: c.cx, cz: c.cz, dist, work: c }); continue; }
                 const [cx, cz] = key.split(',').map(Number) as [number, number];
                 wanted.push({ layer, cx, cz, dist });
             }
@@ -275,55 +296,97 @@ export class ProceduralChunks {
         }
         let nearLeft = false;
         let spent = false;
+        const takeTime = (): boolean => !spent && !(spent = !hasTime());
         for (const w of wanted) {
+            const near = w.dist <= Math.max(w.layer.def.sizeX, w.layer.def.sizeZ);
+            if (w.work) {
+                if (this.advance(w.layer, w.work, w.work.making!, takeTime)) {
+                    if (near) nearLeft = true;
+                } else if (!w.work.making) inFlight.set(w.layer, inFlight.get(w.layer)! - 1);
+                continue;
+            }
             // A layer whose chunks are answered later (off the main thread) takes no time from the frame: it is not held to the frame's budget.
             // Once the frame has said no it is not asked again for every chunk still wanted: there can be a thousand of them.
-            if (w.dist > 0 && !w.layer.def.async && (spent || (spent = !hasTime()))) {
-                if (w.dist <= Math.max(w.layer.def.sizeX, w.layer.def.sizeZ)) nearLeft = true;
+            if (w.dist > 0 && !w.layer.def.async && !takeTime()) {
+                if (near) nearLeft = true;
                 continue;
             }
             if ((inFlight.get(w.layer) ?? 0) >= RuntimeConfig.chunksInFlight) continue;
-            if (this.make(w.layer, w.cx, w.cz)) inFlight.set(w.layer, (inFlight.get(w.layer) ?? 0) + 1);
+            const making = this.make(w.layer, w.cx, w.cz, takeTime);
+            if (making) inFlight.set(w.layer, (inFlight.get(w.layer) ?? 0) + 1);
+            if (making?.work && near) nearLeft = true;
         }
         return nearLeft;
     }
 
-    /** Makes one chunk; true when it is now being answered later. */
-    private make(layer: Layer<unknown>, cx: number, cz: number): boolean {
+    /** Starts one chunk and returns any work still in flight. */
+    private make(layer: Layer<unknown>, cx: number, cz: number, takeTime: () => boolean): Making<unknown> | null {
         const key = keyOf(cx, cz);
         let c = layer.chunks.get(key);
         if (!c) {
             c = { cx, cz, value: null, publishedFor: null, making: null, failedFor: null };
             layer.chunks.set(key, c);
         }
-        const chunk = c;
-        const generation = layer.def.generation;
-        const abort = createAbort();
+        const making: Making<unknown> = { generation: layer.def.generation, abort: createAbort() };
         let made: unknown;
         try {
-            made = layer.def.make(cx, cz, abort.signal);
+            made = layer.def.make(cx, cz, making.abort.signal);
         } catch (e) {
-            this.fail(layer, chunk, generation, e);
+            this.fail(layer, c, making.generation, e);
+            return null;
+        }
+        if (made instanceof ChunkWork) {
+            making.work = made;
+            c.making = making;
+            this.advance(layer, c, making, takeTime);
+        } else {
+            this.answer(layer, c, making, made);
+        }
+        return c.making;
+    }
+
+    /** Runs another batch while the frame has time. True if planning needs another turn. */
+    private advance(layer: Layer<unknown>, chunk: Chunk<unknown>, making: Making<unknown>, takeTime: () => boolean): boolean {
+        try {
+            while (takeTime()) {
+                const next = making.work!.steps.next();
+                if (!next.done) continue;
+                making.work = undefined;
+                this.answer(layer, chunk, making, next.value);
+                return false;
+            }
+        } catch (e) {
+            chunk.making = null;
+            this.fail(layer, chunk, making.generation, e);
             return false;
         }
+        return true;
+    }
+
+    private answer(layer: Layer<unknown>, chunk: Chunk<unknown>, making: Making<unknown>, made: unknown): void {
+        const { generation, abort } = making;
+        const key = keyOf(chunk.cx, chunk.cz);
         if (!(made instanceof Promise)) {
+            chunk.making = null;
             if (made !== null) this.publish(layer, chunk, made, generation);
             else if (chunk.value === null) layer.chunks.delete(key);
-            return false;
+            return;
         }
-        chunk.making = { generation, abort };
+        chunk.making = making;
+        const discard = layer.def.discard;
         made.then((value) => {
             // Thrown away if the chunk was let go, made again, or the layer moved on while this was being made.
-            if (chunk.making?.abort !== abort || abort.signal.aborted) return;
-            chunk.making = null;
-            if (layer.chunks.get(key) !== chunk || generation !== layer.def.generation) return;
-            if (value !== null) this.publish(layer, chunk, value, generation);
+            const current = chunk.making === making;
+            if (current) chunk.making = null;
+            if (value === null) return;
+            if (current && !abort.signal.aborted && layer.chunks.get(key) === chunk && generation === layer.def.generation) {
+                this.publish(layer, chunk, value, generation);
+            } else discard?.(value);
         }, (e: unknown) => {
             if (chunk.making?.abort !== abort || abort.signal.aborted) return;
             chunk.making = null;
             if (generation === layer.def.generation) this.fail(layer, chunk, generation, e);
         });
-        return true;
     }
 
     private publish(layer: Layer<unknown>, c: Chunk<unknown>, value: unknown, generation: number | string): void {

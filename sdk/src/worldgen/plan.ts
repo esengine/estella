@@ -109,7 +109,7 @@ const lerp = (range: readonly [number, number] | undefined, t: number, fallback:
 export class WorldPlan {
     private readonly worldHash_: number;
     private readonly recipes_ = new Map<string, Recipe>();
-    private readonly layers_: { def: PlacementLayer; hash: number; maxRadius: number; recipes: Set<string> }[] = [];
+    private readonly layers_: { def: PlacementLayer; hash: number; maxRadius: number; recipes: Set<string>; interactive: boolean }[] = [];
     private readonly viable_ = new Map<string, Viable>();
     private readonly groups_ = new Map<string, Group | Rejection>();
 
@@ -120,8 +120,14 @@ export class WorldPlan {
             const recipes = new Set<string>();
             for (const b of rules.biomes) for (const br of b.recipes) if (br.layer === def.id) recipes.add(br.recipe);
             let maxRadius = 0;
-            for (const id of recipes) { const r = this.recipes_.get(id); if (r) maxRadius = Math.max(maxRadius, groupRadius(r)); }
-            this.layers_.push({ def, hash: hashString(def.id), maxRadius, recipes });
+            let interactive = false;
+            for (const id of recipes) {
+                const r = this.recipes_.get(id);
+                if (!r) continue;
+                maxRadius = Math.max(maxRadius, groupRadius(r));
+                interactive ||= r.anchor.interactive != null || (r.members?.some((member) => member.interactive != null) ?? false);
+            }
+            this.layers_.push({ def, hash: hashString(def.id), maxRadius, recipes, interactive });
         }
     }
 
@@ -134,6 +140,11 @@ export class WorldPlan {
     /** The layer's index by id, or -1. */
     layerIndex(id: string): number {
         return this.layers_.findIndex((l) => l.def.id === id);
+    }
+
+    /** Whether a layer can place gameplay entities. */
+    hasInteractive(layer: string): boolean {
+        return this.layers_[this.layerIndex(layer)]?.interactive ?? false;
     }
 
     /** The weight of every biome that holds at (x, z), summing to 1 (empty where none does), heaviest first. */
@@ -184,23 +195,42 @@ export class WorldPlan {
     groupsIn(layer: string, x0: number, z0: number, x1: number, z1: number): Group[] {
         const li = this.layerIndex(layer);
         if (li < 0) return [];
-        const s = this.layers_[li]!.def.spacing;
         const out: Group[] = [];
-        for (let gz = Math.floor(z0 / s); gz <= Math.floor(z1 / s); gz++) for (let gx = Math.floor(x0 / s); gx <= Math.floor(x1 / s); gx++) {
-            const g = this.group(li, gx, gz);
-            if (typeof g !== 'string' && g.x >= x0 && g.x < x1 && g.z >= z0 && g.z < z1) out.push(g);
-        }
+        this.visitGroups(li, x0, z0, x1, z1, (g) => out.push(g), Infinity).next();
         return out;
     }
 
     /** Every placement of the given layers (all, by default) whose group's anchor stands in the square. */
     placementsIn(x0: number, z0: number, x1: number, z1: number, layers?: readonly string[]): Placement[] {
+        return this.scanPlacements(x0, z0, x1, z1, layers, Infinity).next().value!;
+    }
+
+    /** Placement planning with a checkpoint after a small batch of candidate cells, including empty cells. */
+    placementSteps(x0: number, z0: number, x1: number, z1: number, layers?: readonly string[]): Generator<void, Placement[], void> {
+        return this.scanPlacements(x0, z0, x1, z1, layers, 8);
+    }
+
+    private *scanPlacements(x0: number, z0: number, x1: number, z1: number, layers: readonly string[] | undefined, cellsPerStep: number): Generator<void, Placement[], void> {
         const out: Placement[] = [];
+        const append = (g: Group): void => { out.push(g.anchor, ...g.members); };
         for (const l of this.layers_) {
             if (layers && !layers.includes(l.def.id)) continue;
-            for (const g of this.groupsIn(l.def.id, x0, z0, x1, z1)) out.push(g.anchor, ...g.members);
+            yield* this.visitGroups(this.layerIndex(l.def.id), x0, z0, x1, z1, append, cellsPerStep);
         }
         return out;
+    }
+
+    private *visitGroups(li: number, x0: number, z0: number, x1: number, z1: number, visit: (group: Group) => void, cellsPerStep: number): Generator<void, void, void> {
+        const s = this.layers_[li]!.def.spacing;
+        const gx0 = Math.floor(x0 / s), gx1 = Math.floor(x1 / s);
+        const gz0 = Math.floor(z0 / s), gz1 = Math.floor(z1 / s);
+        let cells = 0;
+        for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
+            if (cells === cellsPerStep) { cells = 0; yield; }
+            cells++;
+            const g = this.group(li, gx, gz);
+            if (typeof g !== 'string' && g.x >= x0 && g.x < x1 && g.z >= z0 && g.z < z1) visit(g);
+        }
     }
 
     /** How many candidates of a layer in the square stood, and why the rest did not. */
