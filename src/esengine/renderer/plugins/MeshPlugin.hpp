@@ -150,6 +150,7 @@ private:
         bool kept = false;
         bool depthTested = false;
         f32 bend = 0.0f;
+        u64 meshStore = 0;
         u64 meshRevision = 0;
         u64 materialStore = 0;
         u64 materialRevision = 0;

@@ -934,6 +934,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
     proxy.epoch = proxy_epoch_;
     proxy.present = present;
     proxy.resident = mesh.mesh.isValid() ? ctx.resources.getMesh(mesh.mesh) : nullptr;
+    proxy.meshStore = ctx.resources.meshesRevision();
     proxy.meshRevision = proxy.resident ? proxy.resident->revision : 0;
     proxy.materialStore = ctx.materials ? ctx.materials->revision() : 0;
     proxy.material = mesh.material != 0 && ctx.materials ? ctx.materials->find(mesh.material) : nullptr;
@@ -1001,16 +1002,21 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
     }
     MeshProxy& proxy = proxies_[slot];
 
-    const Mesh* resident = mesh.mesh.isValid() ? ctx.resources.getMesh(mesh.mesh) : nullptr;
     bool stale = proxy.entity != entity || proxy.epoch != proxy_epoch_
-              || resident != proxy.resident || (resident && resident->revision != proxy.meshRevision)
               || registry.changedSince<ecs::MeshRenderer>(entity, proxy.builtAt)
               || (proxy.placed && registry.changedSince<ecs::MeshInstances>(entity, proxy.builtAt));
-    const ecs::MeshInstances* set = nullptr;
-    if (!stale && proxy.placed) {
-        set = registry.tryGet<ecs::MeshInstances>(entity);
-        const Mesh* coarse = set ? placementCoarseMesh(ctx.resources, *resident, *set) : nullptr;
-        stale = !set || coarse != proxy.coarse || (coarse && coarse->revision != proxy.coarseRevision);
+    const ecs::MeshInstances* set = !stale && proxy.placed ? registry.tryGet<ecs::MeshInstances>(entity) : nullptr;
+    stale = stale || (proxy.placed && !set);
+    const u64 meshes = ctx.resources.meshesRevision();
+    if (!stale && meshes != proxy.meshStore) {
+        // ResourceManager stamps creation, modification and removal of meshes.
+        const Mesh* resident = mesh.mesh.isValid() ? ctx.resources.getMesh(mesh.mesh) : nullptr;
+        stale = resident != proxy.resident || (resident && resident->revision != proxy.meshRevision);
+        if (!stale && set) {
+            const Mesh* coarse = placementCoarseMesh(ctx.resources, *resident, *set);
+            stale = coarse != proxy.coarse || (coarse && coarse->revision != proxy.coarseRevision);
+        }
+        if (!stale) proxy.meshStore = meshes;
     }
     const u64 store = ctx.materials ? ctx.materials->revision() : 0;
     if (!stale && store != proxy.materialStore) {

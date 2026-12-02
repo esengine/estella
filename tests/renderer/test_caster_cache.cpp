@@ -38,7 +38,7 @@ constexpr u32 kH = 64;
 
 struct Vertex { f32 x, y, z, nx, ny, nz; };
 
-resource::MeshHandle makeBox(resource::ResourceManager& resources, bool normals = false) {
+resource::MeshHandle makeBox(resource::ResourceManager& resources, bool normals = false, u32 indexCount = 36) {
     const Vertex verts[8] = {
         {-1, -1, -1, 0, 1, 0}, {1, -1, -1, 0, 1, 0}, {1, 1, -1, 0, 1, 0}, {-1, 1, -1, 0, 1, 0},
         {-1, -1, 1, 0, 1, 0},  {1, -1, 1, 0, 1, 0},  {1, 1, 1, 0, 1, 0},  {-1, 1, 1, 0, 1, 0},
@@ -49,7 +49,7 @@ resource::MeshHandle makeBox(resource::ResourceManager& resources, bool normals 
         {0, 3, GfxDataType::Float, false, 0, 0},
         {static_cast<u32>(normals ? MeshChannel::Normal : MeshChannel::TexCoord0), 3, GfxDataType::Float, false, 12, 0},
     };
-    return resources.createMesh(ConstSpan<u8>(reinterpret_cast<const u8*>(verts), sizeof(verts)), ConstSpan<u32>(indices, 36),
+    return resources.createMesh(ConstSpan<u8>(reinterpret_cast<const u8*>(verts), sizeof(verts)), ConstSpan<u32>(indices, indexCount),
                                 ConstSpan<GfxVertexAttribute>(channels, 2), sizeof(Vertex), glm::vec3(-1.0f), glm::vec3(1.0f),
                                 MeshRecovery::HostOnly);
 }
@@ -568,6 +568,26 @@ void testLargePlacementViewSelection() {
     registry.patch<ecs::MeshInstances>(placed).drawDistance = 1.0f;
     drawFrame(frame, registry, perspective);
     CHECK(frame.stats().triangles == 0, "changing the distance limit discards the old selection");
+
+    const auto coarse = makeBox(resources, true, 3);
+    auto& instances = registry.patch<ecs::MeshInstances>(placed);
+    instances.drawDistance = 0.0f;
+    instances.lod1Mesh = coarse;
+    instances.lodDistance = 1.0f;
+    drawFrame(frame, registry, perspective);
+    const auto coarseTriangles = frame.stats().triangles;
+    CHECK(coarseTriangles > 0, "the placement set draws its coarse mesh past the LOD distance");
+    makeBox(resources, true);
+    drawFrame(frame, registry, perspective);
+    CHECK(frame.stats().triangles == coarseTriangles && counter("render.mesh.proxy.built") == 0.0,
+          "creating an unrelated mesh preserves the retained placement data");
+    resources.releaseMesh(coarse);
+    drawFrame(frame, registry, perspective);
+    CHECK(frame.stats().triangles == coarseTriangles * 12,
+          "releasing the coarse mesh falls back to the resident full mesh");
+    resources.releaseMesh(box);
+    drawFrame(frame, registry, perspective);
+    CHECK(frame.stats().triangles == 0, "releasing the resident mesh removes the retained placements");
     FrameProfiler::get().setEnabled(false);
 }
 
