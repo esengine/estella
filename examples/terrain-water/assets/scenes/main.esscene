@@ -105,6 +105,7 @@
         "enabled": true,
         "uniforms": {
          "u_bias": 0,
+         "u_speedDown": 3,
          "u_minEV": -2,
          "u_maxEV": 2
         }
