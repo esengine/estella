@@ -704,7 +704,8 @@ private:
     /// (== webgpu::kGroup1TextureUnits, static_asserted in the .cpp).
     static constexpr u32 kTextureSlots = 17;
     u32 texture_slots_[kTextureSlots] = {};  ///< TextureHandle id per sampler unit.
-    bool bind_group_dirty_ = true;
+    bool uniform_group_dirty_ = true;
+    bool texture_group_dirty_ = true;
     WGPUBindGroup bind_group_ = nullptr;    ///< Currently bound group 0 (points INTO the cache; not owned).
     WGPUBindGroup texture_group_ = nullptr; ///< Currently bound group 1 (points INTO the cache; not owned).
 

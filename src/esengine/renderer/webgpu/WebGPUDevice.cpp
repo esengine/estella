@@ -219,7 +219,7 @@ void WebGPUDevice::releaseDeviceObjects() {
     bind_group_count_ = 0;
     bind_group_ = nullptr;
     texture_group_ = nullptr;
-    bind_group_dirty_ = true;
+    uniform_group_dirty_ = texture_group_dirty_ = true;
     bound_pipeline_ = 0;
 
     for (auto& [id, rec] : buffers_) {
@@ -954,7 +954,7 @@ void WebGPUDevice::evictBindGroups(u64 id) {
             if (e.bg) wgpuBindGroupRelease(e.bg);
             bucket.erase(bucket.begin() + static_cast<std::ptrdiff_t>(i));
             --bind_group_count_;
-            bind_group_dirty_ = true;
+            uniform_group_dirty_ = texture_group_dirty_ = true;
         }
         it = bucket.empty() ? bind_group_cache_.erase(it) : std::next(it);
     }
@@ -998,7 +998,7 @@ void WebGPUDevice::backendResizeBuffer(u32 id, const BufferDesc& desc, const voi
         evictBindGroups(static_cast<u64>(reinterpret_cast<uintptr_t>(it->second.buffer)));
         wgpuBufferRelease(it->second.buffer);
     }
-    bind_group_dirty_ = true;
+    uniform_group_dirty_ = true;
     it->second.buffer = makeBuffer(desc.usage, desc.size, data);
     it->second.size = desc.size;
 }
@@ -1011,7 +1011,8 @@ void WebGPUDevice::backendSetUniformBuffer(u32 slot, BufferHandle buffer, u32 of
         uniform_slots_[slot] = id;
         uniform_offsets_[slot] = offsetBytes;
         uniform_sizes_[slot] = sizeBytes;
-        bind_group_dirty_ = true;
+        // A per-draw range change leaves every sampled view and sampler intact.
+        uniform_group_dirty_ = true;
     }
 }
 
@@ -1292,7 +1293,7 @@ void WebGPUDevice::backendMoveTexture(u32 into, u32 from) {
     textures_[into] = it->second;
     textures_.erase(from);
     for (u32 slot = 0; slot < kTextureSlots; ++slot) {
-        if (texture_slots_[slot] == into || texture_slots_[slot] == from) bind_group_dirty_ = true;
+        if (texture_slots_[slot] == into || texture_slots_[slot] == from) texture_group_dirty_ = true;
     }
 }
 
@@ -1352,7 +1353,7 @@ void WebGPUDevice::backendSetTextureParams(u32 id, const TextureDesc& desc) {
     it->second.samplerKey = key;
     for (u32 slot = 0; slot < kTextureSlots; ++slot) {
         if (texture_slots_[slot] == id) {
-            bind_group_dirty_ = true;
+            texture_group_dirty_ = true;
             break;
         }
     }
@@ -1368,7 +1369,7 @@ void WebGPUDevice::bindTexture(u32 slot, TextureHandle texture) {
     const u32 id = static_cast<u32>(texture);
     if (texture_slots_[slot] != id) {
         texture_slots_[slot] = id;
-        bind_group_dirty_ = true;
+        texture_group_dirty_ = true;
     }
 }
 
@@ -1619,7 +1620,7 @@ void WebGPUDevice::backendSetPipeline(u32 id, const PipelineDesc&) {
 
 void WebGPUDevice::backendInvalidatePipelineCache() {
     pass_pipeline_ = nullptr;
-    bind_group_dirty_ = true;
+    uniform_group_dirty_ = texture_group_dirty_ = true;
 }
 
 bool WebGPUDevice::bindPassPipeline() {
@@ -1629,7 +1630,7 @@ bool WebGPUDevice::bindPassPipeline() {
     wgpuRenderPassEncoderSetPipeline(pass_, pipeline);
     pass_pipeline_ = pipeline;
     pass_pipeline_id_ = bound_pipeline_;
-    bind_group_dirty_ = true;
+    uniform_group_dirty_ = texture_group_dirty_ = true;
     return true;
 }
 
@@ -2100,7 +2101,7 @@ void WebGPUDevice::drawInternalClear(bool color, bool depth, bool stencil,
 
     bound_pipeline_ = 0;
     pass_pipeline_ = nullptr;
-    bind_group_dirty_ = true;
+    uniform_group_dirty_ = texture_group_dirty_ = true;
 }
 
 WGPURenderPipeline WebGPUDevice::ensureFlipPipeline(WGPUTextureFormat format, bool flip) {
@@ -2464,7 +2465,7 @@ WGPUBindGroup WebGPUDevice::cachedBindGroup(const u64* ids, u32 idCount,
 }
 
 void WebGPUDevice::flushBindGroup() {
-    if (!bind_group_dirty_ || !pass_ || !device_) return;
+    if ((!uniform_group_dirty_ && !texture_group_dirty_) || !pass_ || !device_) return;
 
     if (!bindPassPipeline()) return;
 
@@ -2475,7 +2476,7 @@ void WebGPUDevice::flushBindGroup() {
     }
     if (!prog) return;
     if (prog->group0Mask == 0 && prog->group1Mask == 0) {
-        bind_group_dirty_ = false;
+        uniform_group_dirty_ = texture_group_dirty_ = false;
         return;
     }
 
@@ -2486,7 +2487,7 @@ void WebGPUDevice::flushBindGroup() {
     // Frame/Time/DrawParams on 0/3/4, Material/Light arrive per draw/frame), or
     // the zeroed dummy for a declared-but-unbound slot. A group-1-only program
     // still sets a (zero-entry) group 0, keeping indices positional.
-    {
+    if (uniform_group_dirty_) {
         WGPUBindGroupEntry entries[kUniformSlots];
         u32 count = 0;
         for (u32 slot = 0; slot < kUniformSlots; ++slot) {
@@ -2524,7 +2525,7 @@ void WebGPUDevice::flushBindGroup() {
     // params via the sampler cache). Every declared binding gets an entry —
     // the bound unit's view/sampler or the 1x1 white dummy — so the group
     // always matches the explicit layout, textures bound or not.
-    if (prog->group1Mask != 0) {
+    if (texture_group_dirty_ && prog->group1Mask != 0) {
         const TextureRec* dummy = dummy_texture_.texture ? &dummy_texture_ : nullptr;
         const TextureRec* depthDummy = dummy_depth_texture_.texture ? &dummy_depth_texture_ : nullptr;
         const TextureRec* arrayDummy = dummy_array_texture_.texture ? &dummy_array_texture_ : nullptr;
@@ -2593,7 +2594,7 @@ void WebGPUDevice::flushBindGroup() {
         texture_group_ = cachedBindGroup(tids, texCount, tgd);
         if (texture_group_) wgpuRenderPassEncoderSetBindGroup(pass_, 1, texture_group_, 0, nullptr);
     }
-    bind_group_dirty_ = false;
+    uniform_group_dirty_ = texture_group_dirty_ = false;
 }
 
 // =============================================================================
@@ -2840,7 +2841,7 @@ void WebGPUDevice::beginRenderPass(const RenderPassDesc& desc) {
     pass_pipeline_ = nullptr;
     pass_vertex_bindings_.fill({});
     pass_index_buffer_ = 0;
-    bind_group_dirty_ = true;
+    uniform_group_dirty_ = texture_group_dirty_ = true;
     stencil_ref_ = 0;  // a fresh pass encoder resets its stencil reference
 
     // Region-scoped clear = load + scissored clear-triangle, per the RHI
