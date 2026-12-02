@@ -231,6 +231,7 @@ public:
     void setPlanarTime(f32 seconds) { planar_elapsed_ = seconds; }
     /// The frame clock, in seconds: what a light's pulse is read at (LightPulse.hpp).
     void setElapsed(f32 seconds) { elapsed_ = seconds; }
+    f32 elapsed() const { return elapsed_; }
 
     /**
      * @brief Closes the FRAME, once, after every camera and every overlay.

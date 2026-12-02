@@ -81,17 +81,17 @@ describe('GlyphPreloadJob', () => {
 });
 
 describe('the page release a preload has to survive', () => {
-    function atlas() {
+    function atlas(idlePages = 0) {
         const rasterize = vi.fn((): RasterGlyph => ({
             pixels: new Uint8Array(10 * 12 * 4), width: 10, height: 12, advance: 11, bearingX: 1, bearingY: 10,
         }));
         const rasterizer = { renderSize: 48, spread: 6, rasterize } as unknown as GlyphRasterizer;
         let next = 100;
         const store = { createPage: () => next++, uploadSubRegion: () => {} } as unknown as AtlasPageStore;
-        return { atlas: new GlyphAtlas(rasterizer, store, { pageSize: 256 }), rasterize };
+        return { atlas: new GlyphAtlas(rasterizer, store, { pageSize: 256, idlePages }), rasterize };
     }
 
-    it('a page nothing pins is released, and its glyph is made again', () => {
+    it('a page nothing pins, past the idle budget, is released, and its glyph is made again', () => {
         const { atlas: a, rasterize } = atlas();
         a.getGlyph(0x4e0b, 'f');
         a.retainPages(new Set());

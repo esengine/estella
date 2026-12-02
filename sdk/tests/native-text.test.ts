@@ -230,7 +230,7 @@ describe('a frame on the native core', () => {
         const host = makeHostScope();
         const app = createNativeApp(makeBridge(host.scope), host.scope);
         await app.tick(0);
-        const renderer = new SdfTextRenderer(null, { sdf: false, pageSize: 16 });
+        const renderer = new SdfTextRenderer(null, { sdf: false, pageSize: 16, idlePages: 0 });
         const matrix = new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
         const parameters = { text: 'A', fontFamily: 'Arial', fontSizePx: 32, color: [1,1,1,1] as const };
         renderer.beginFrame();
@@ -250,6 +250,24 @@ describe('a frame on the native core', () => {
         expect(host.textures.size).toBe(0);
         renderer.drawText(parameters, matrix, 1, 0, 0);
         expect(host.textures.size).toBe(1);
+        renderer.dispose(); app.quit({keepRenderer:true});
+    });
+
+    it('keeps the last idle page for text that comes back, and draws it again with no raster', async () => {
+        const host = makeHostScope();
+        const app = createNativeApp(makeBridge(host.scope), host.scope);
+        await app.tick(0);
+        const renderer = new SdfTextRenderer(null, { sdf: false, pageSize: 16 });
+        const matrix = new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+        const parameters = { text: 'A', fontFamily: 'Arial', fontSizePx: 32, color: [1,1,1,1] as const };
+        renderer.beginFrame();
+        renderer.drawText(parameters, matrix, 1, 0, 0);
+        const requests = host.rasterizeSpy.mock.calls.length;
+        // The label is cleared for a while, then shown again: its page waited.
+        for (let i = 0; i < 4; i++) renderer.beginFrame();
+        expect(host.textures.size).toBe(1);
+        renderer.drawText(parameters, matrix, 1, 0, 0);
+        expect(host.rasterizeSpy).toHaveBeenCalledTimes(requests);
         renderer.dispose(); app.quit({keepRenderer:true});
     });
 

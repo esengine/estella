@@ -322,7 +322,7 @@ i32 renderer_retainedTextStale(ecs::Registry& registry, uintptr_t outPtr, i32 ca
             store.clear(entity.id());
             continue;
         }
-        const RetainedText& text = it->second;
+        RetainedText& text = it->second;
         const auto* node = registry.tryGet<ecs::UINode>(entity);
         const f32 width = node ? node->computed_size_.x : 0.0f;
         const f32 height = node ? node->computed_size_.y : 0.0f;
@@ -332,7 +332,7 @@ i32 renderer_retainedTextStale(ecs::Registry& registry, uintptr_t outPtr, i32 ca
             // The pipeline was chosen from the world scale: the script no longer reads the transform every frame to see whether it moved.
             if (auto* transform = registry.tryGet<ecs::Transform>(entity)) {
                 transform->ensureDecomposed();
-                stale = retainedTextAutoIsSdf(transform->worldScale.x) != text.sdf;
+                stale = retainedTextAutoKindStale(text, transform->worldScale.x, g_renderFrame->elapsed());
             }
         }
         if (stale && written < capacity) out[written++] = it->first;

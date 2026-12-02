@@ -169,6 +169,27 @@ int main(int argc, char** argv) {
         for (const auto& row : table) same = same && retainedTextAutoIsSdf(row.scale) == row.sdf;
         CHECK(same, "the automatic glyph pipeline follows the world scale as the script says");
     }
+    // A pop-in scaling 0.8 -> 1.05 -> 1: SDF as soon as it leaves 1:1, and back to bitmaps only once it has stayed there.
+    {
+        RetainedText text;
+        text.autoKind = true;
+        text.sdf = false;
+        CHECK(!retainedTextAutoKindStale(text, 1.0f, 0.0f), "a bitmap label at 1:1 stays");
+        CHECK(retainedTextAutoKindStale(text, 0.8f, 0.0f), "leaving 1:1 goes to SDF at once");
+        text.sdf = true;
+        CHECK(!retainedTextAutoKindStale(text, 1.05f, 0.1f), "an SDF label away from 1:1 stays");
+        CHECK(!retainedTextAutoKindStale(text, 1.0f, 0.2f), "passing 1:1 mid-animation does not switch");
+        CHECK(!retainedTextAutoKindStale(text, 1.03f, 0.25f), "leaving again resets the wait");
+        CHECK(!retainedTextAutoKindStale(text, 1.0f, 0.3f), "back at 1:1 starts the wait over");
+        CHECK(!retainedTextAutoKindStale(text, 1.0f, 0.3f + RETAINED_TEXT_BITMAP_SETTLE_SECONDS * 0.9f), "not yet settled");
+        CHECK(retainedTextAutoKindStale(text, 1.0f, 0.3f + RETAINED_TEXT_BITMAP_SETTLE_SECONDS), "settled: back to bitmaps");
+        RetainedText restarted;
+        restarted.autoKind = true;
+        restarted.sdf = true;
+        CHECK(!retainedTextAutoKindStale(restarted, 1.0f, 5.0f), "the wait starts");
+        CHECK(!retainedTextAutoKindStale(restarted, 1.0f, 0.1f), "a clock that went back starts it again");
+        CHECK(retainedTextAutoKindStale(restarted, 1.0f, 0.1f + RETAINED_TEXT_BITMAP_SETTLE_SECONDS), "and it settles from there");
+    }
     CHECK(cases >= 100, "the cases file has its cases");
     CHECK(none > 0 && all > 0 && subset > 0, "the cases cover nothing, all and some");
     std::printf("%d cases: %d none, %d all, %d some quads kept\n", cases, none, all, subset);

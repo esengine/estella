@@ -339,7 +339,7 @@ describe('GlyphAtlas: a page painted again is the page that was uploaded', () =>
     it('prunes unused pages without changing live UVs or their restore painter', () => {
         const { store, images, painters } = imageStore();
         const releasePage = vi.fn();
-        const atlas = new GlyphAtlas(patternRasterizer(), { ...store, releasePage }, { pageSize: PAGE, padding: 1 });
+        const atlas = new GlyphAtlas(patternRasterizer(), { ...store, releasePage }, { pageSize: PAGE, padding: 1, idlePages: 0 });
         for (let i = 0; i < 30; i++) atlas.getGlyph(0x100 + i, 'Arial');
         const retired = atlas.getGlyph(0x100, 'Arial')!;
         const kept = atlas.getGlyph(0x11d, 'Arial')!;
@@ -357,6 +357,34 @@ describe('GlyphAtlas: a page painted again is the page that was uploaded', () =>
         atlas.retainPages(new Set());
         expect(atlas.pageCount).toBe(0);
         expect(atlas.getGlyph(0x100, 'Arial')).not.toBeNull();
+    });
+
+    it('keeps the most recently used idle page for text that comes back, and releases the older ones', () => {
+        const { store } = imageStore();
+        const releasePage = vi.fn();
+        const rasterizer = patternRasterizer();
+        const rasterize = vi.spyOn(rasterizer, 'rasterize');
+        const atlas = new GlyphAtlas(rasterizer, { ...store, releasePage }, { pageSize: PAGE, padding: 1 });
+        for (let i = 0; i < 30; i++) atlas.getGlyph(0x100 + i, 'Arial');
+        const first = atlas.getGlyph(0x100, 'Arial')!;
+        const second = atlas.getGlyph(0x11d, 'Arial')!;
+        expect(first.pageId).not.toBe(second.pageId);
+        const drawn = rasterize.mock.calls.length;
+
+        // A popup is cleared: no layout refers to either page. One page waits; the one idle longest goes.
+        atlas.retainPages(new Set([second.pageId]));
+        atlas.retainPages(new Set());
+        expect(releasePage).toHaveBeenCalledWith(first.pageId);
+        expect(releasePage).not.toHaveBeenCalledWith(second.pageId);
+        expect(atlas.pageCount).toBe(1);
+
+        // Shown again: the glyph is where it was, drawn from the page that waited, with no raster.
+        expect(atlas.getGlyph(0x11d, 'Arial')).toBe(second);
+        expect(rasterize.mock.calls.length).toBe(drawn);
+        // Live again, it is not idle, and stays however many frames it is drawn.
+        for (let i = 0; i < 5; i++) atlas.retainPages(new Set([second.pageId]));
+        expect(releasePage).toHaveBeenCalledTimes(1);
+        atlas.dispose();
     });
 
     it('repaints every page byte for byte, across pages, skipping blanks', () => {

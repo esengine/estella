@@ -94,6 +94,14 @@ export interface GlyphAtlasOptions {
     sdf?: boolean;
     /** Device pixel ratio for bitmap per-size rasterization. Default 1. */
     dpr?: number;
+    /**
+     * Pages no text refers to that are kept, most recently used first, for text that comes back. Default 1.
+     *
+     * A label that is cleared and shown again, a popup that opens every round, a word that scales out of the bitmap atlas and
+     * back: each would otherwise draw every glyph again the moment it returns, which with an outline is a visible hitch. One
+     * page holds a screenful of a size, and costs a page of memory (4 MiB at the default size) while it waits.
+     */
+    idlePages?: number;
 }
 
 /** Numeric glyph/style/size suffixes leave the complete family prefix intact. */
@@ -132,7 +140,7 @@ interface GlyphIdentity {
     pixelSize: number;
 }
 
-const DILATE_LEVELS = [1, 32, 64, 96, 128, 160, 192, 224, 255];
+const DILATE_LEVELS = [255, 224, 192, 160, 128, 96, 64, 32, 1];
 
 /**
  * Grow a coverage glyph by @p radius texels: every texel takes the strongest
@@ -149,41 +157,59 @@ const DILATE_LEVELS = [1, 32, 64, 96, 128, 160, 192, 224, 255];
 export function dilateCoverage(alpha: Uint8Array, width: number, height: number, radius: number): {
     alpha: Uint8Array; width: number; height: number; margin: number;
 } {
+    // Runs inside the frame a label first shows in, so its cost is a hitch: levels go strongest first, a level no texel
+    // reaches is skipped, and a texel already solid is final. The answer is the same as one pass per level in any order.
     const r = Math.max(0, radius);
     const margin = Math.ceil(r) + 1;
     const w = width + margin * 2;
     const h = height + margin * 2;
     const out = new Uint8Array(w * h);
-    const size = w * h;
-    const nearestRow = new Int32Array(size);
-    const inkX = new Int32Array(w);
-    const inkY = new Int32Array(w);
+    // The glyph in the grown tile's frame, so the scans below never test a bound.
+    const src = new Uint8Array(w * h);
+    const seen = new Uint8Array(256);
+    for (let y = 0; y < height; y++) {
+        const from = y * width;
+        src.set(alpha.subarray(from, from + width), (y + margin) * w + margin);
+        for (let x = 0; x < width; x++) seen[alpha[from + x]] = 1;
+    }
+    // Fade by squared distance: 1 inside the radius, falling to 0 over its last texel.
+    const reach = r + 0.5;
+    const reach2 = Math.ceil(reach * reach);
+    const fade = new Float64Array(reach2 + 1);
+    for (let d2 = 0; d2 <= reach2; d2++) fade[d2] = Math.min(1, Math.max(0, reach - Math.sqrt(d2)));
+
+    const nearestRow = new Int32Array(w * h);
     const hull = new Int32Array(w);
     const hullStart = new Float64Array(w + 1);
+    const open = new Int32Array(h);   // texels per row not yet solid
+    open.fill(w);
     const none = 2 * (w + h);
+    let above = 256;
     for (const level of DILATE_LEVELS) {
+        // The same texels as the level above: the same nearest ink, the same answer.
+        let reached = false;
+        for (let v = level; v < above && !reached; v++) reached = seen[v] === 1;
+        above = level;
+        if (!reached) continue;
         for (let x = 0; x < w; x++) {
             let row = -none;
-            for (let y = 0; y < h; y++) {
-                const sx = x - margin, sy = y - margin;
-                if (sx >= 0 && sy >= 0 && sx < width && sy < height && alpha[sy * width + sx] >= level) row = y;
-                nearestRow[y * w + x] = row;
+            for (let y = 0, i = x; y < h; y++, i += w) {
+                if (src[i] >= level) row = y;
+                nearestRow[i] = row;
             }
             row = none + h;
-            for (let y = h - 1; y >= 0; y--) {
-                const sx = x - margin, sy = y - margin;
-                if (sx >= 0 && sy >= 0 && sx < width && sy < height && alpha[sy * width + sx] >= level) row = y;
-                const above = nearestRow[y * w + x];
-                if (row - y < y - above) nearestRow[y * w + x] = row;
+            for (let y = h - 1, i = (h - 1) * w + x; y >= 0; y--, i -= w) {
+                if (src[i] >= level) row = y;
+                if (row - y < y - nearestRow[i]) nearestRow[i] = row;
             }
         }
         for (let y = 0; y < h; y++) {
+            if (open[y] === 0) continue;
             const line = y * w;
             let top = -1;
             for (let x = 0; x < w; x++) {
-                const row = nearestRow[line + x];
-                const dy = y - row;
-                if (Math.abs(dy) >= none) continue;
+                const dy = y - nearestRow[line + x];
+                if (dy >= none || dy <= -none) continue;
                 const f = x * x + dy * dy;
                 let start = 0;
                 while (top >= 0) {
@@ -201,14 +227,19 @@ export function dilateCoverage(alpha: Uint8Array, width: number, height: number,
             let at = 0;
             for (let x = 0; x < w; x++) {
                 while (at < top && hullStart[at + 1] <= x) at++;
-                inkX[x] = hull[at];
-                inkY[x] = nearestRow[line + hull[at]];
-            }
-            for (let x = 0; x < w; x++) {
-                const weight = Math.min(1, Math.max(0, r + 0.5 - Math.hypot(x - inkX[x], y - inkY[x])));
+                if (out[line + x] === 255) continue;
+                const ix = hull[at];
+                const iy = nearestRow[line + ix];
+                const dx = x - ix, dy = y - iy;
+                const d2 = dx * dx + dy * dy;
+                if (d2 > reach2) continue;
+                const weight = fade[d2];
                 if (weight <= 0) continue;
-                const v = alpha[(inkY[x] - margin) * width + inkX[x] - margin] * weight + 0.5;
-                if (v > out[line + x]) out[line + x] = v;
+                const v = src[iy * w + ix] * weight + 0.5;
+                if (v > out[line + x]) {
+                    out[line + x] = v;
+                    if (out[line + x] === 255) open[y]--;
+                }
             }
         }
     }
@@ -326,7 +357,13 @@ export class GlyphAtlas {
         this.sdf = opts.sdf ?? true;
         const dpr = opts.dpr ?? 1;
         this.dpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+        const idle = opts.idlePages ?? 1;
+        this.idleBudget = Number.isFinite(idle) && idle > 0 ? Math.floor(idle) : 0;
     }
+
+    private readonly idleBudget: number;
+    /** Pages no text referred to at the last frame boundary, longest idle first. */
+    private readonly idle_: number[] = [];
 
     /** A null store keeps metrics in CPU memory without drawable atlas pages. */
     get metricsOnly(): boolean { return this.store === null; }
@@ -337,6 +374,7 @@ export class GlyphAtlas {
     /** Release all pages and cached glyphs; repeated cleanup has no effect. */
     dispose(): void {
         const pages = this.pages.splice(0);
+        this.idle_.length = 0;
         this.packers.length = 0;
         this.placements.length = 0;
         this.drawable.clear();
@@ -352,11 +390,23 @@ export class GlyphAtlas {
         if (errors.length) throw new Error(`Failed to release glyph atlas pages: ${errors.map(String).join('; ')}`);
     }
 
-    /** Release pages not referenced by retained layouts, at a submitted-frame boundary. */
+    /**
+     * At a submitted-frame boundary: keep the pages retained layouts draw from, and up to the idle budget of the others,
+     * the most recently used of them; release the rest. A page that was idle and is drawn from again is simply live again,
+     * its glyphs where they were.
+     */
     retainPages(live: ReadonlySet<number>): void {
+        for (let i = this.idle_.length - 1; i >= 0; i--) {
+            if (live.has(this.idle_[i])) this.idle_.splice(i, 1);
+        }
+        for (const page of this.pages) {
+            if (!live.has(page) && !this.idle_.includes(page)) this.idle_.push(page);
+        }
+        if (this.idle_.length <= this.idleBudget) return;
+        const retire = new Set(this.idle_.splice(0, this.idle_.length - this.idleBudget));
         const removed = new Set<number>();
         for (let i = this.pages.length - 1; i >= 0; i--) {
-            if (live.has(this.pages[i])) continue;
+            if (!retire.has(this.pages[i])) continue;
             removed.add(this.pages[i]);
             this.pages.splice(i, 1);
             this.packers.splice(i, 1);

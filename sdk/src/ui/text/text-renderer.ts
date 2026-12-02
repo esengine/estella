@@ -455,6 +455,8 @@ export interface TextRendererOptions extends CanvasGlyphRasterizerOptions {
     pageSize?: number;
     /** Device pixel ratio for bitmap-mode per-size rasterization. Default 1. */
     dpr?: number;
+    /** Atlas pages no text refers to that are kept for text that comes back ({@link GlyphAtlasOptions.idlePages}). Default 1. */
+    idlePages?: number;
 }
 
 /** One laid-out, tessellated page batch in the entity's local (untransformed) space. */
@@ -501,7 +503,7 @@ export class SdfTextRenderer {
         this.atlas = new GlyphAtlas(
             rasterizer,
             opts.metricsOnly ? null : new EngineAtlasPageStore(module),
-            { pageSize: opts.pageSize, sdf: this.sdf, dpr: opts.dpr },
+            { pageSize: opts.pageSize, sdf: this.sdf, dpr: opts.dpr, idlePages: opts.idlePages },
         );
     }
 

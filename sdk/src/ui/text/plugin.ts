@@ -644,7 +644,7 @@ export class TextPlugin implements Plugin {
                     appState.retained.delete(entity);
                     continue;
                 }
-                this.layoutRetained(app, api, entity as Entity, t, api.ui_isScreenDomain!(registry, entity));
+                this.layoutRetained(app, api, entity as Entity, t, api.ui_isScreenDomain!(registry, entity), true);
             }
             handled += stale.length;
             if (stale.length < CAPACITY) return handled;
@@ -652,10 +652,16 @@ export class TextPlugin implements Plugin {
         return handled;
     }
 
-    /** Lay one label out in @p screen's domain and give the engine its quads. */
+    /**
+     * Lay one label out in @p screen's domain and give the engine its quads.
+     *
+     * @p engineAsked: the engine reported the label stale (renderer_retainedTextStale), which for an automatic label includes its scale having
+     * settled back at 1:1 (retainedTextAutoKindStale). Only then does an SDF label go back to bitmaps; laid out again for anything else — its
+     * content, its style — while it waits, it stays SDF, or a pop-in whose text changes mid-animation would rasterize it twice.
+     */
     private layoutRetained(
         app: App, api: EngineApi,
-        entity: Entity, t: TextData, screen: boolean,
+        entity: Entity, t: TextData, screen: boolean, engineAsked = false,
     ): void {
         const appState = this.stateFor(app);
         const world = app.world;
@@ -664,9 +670,10 @@ export class TextPlugin implements Plugin {
         const state = screen ? appState.screen : appState.world;
         const tr = world.get(entity, Transform) as TransformData;
         const family = resolveTextFamily(t.font, t.fontFamily);
-        const kind = glyphKind(t, tr, family, view, dpr);
-        const renderer = this.rendererFor(app, state, kind, view.contentScale, dpr);
         const previous = appState.retained.get(entity as number);
+        let kind = glyphKind(t, tr, family, view, dpr);
+        if (!engineAsked && kind === 'bitmap' && previous?.kind === 'sdf' && chosenByScale(t, family, view)) kind = 'sdf';
+        const renderer = this.rendererFor(app, state, kind, view.contentScale, dpr);
         if (previous && previous.renderer !== renderer) previous.renderer.forget(entity as number);
 
         const frame = textFrame(world, entity, t);

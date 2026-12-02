@@ -40,7 +40,9 @@ Every glyph is rasterized once into a shared atlas and drawn as textured quads.
   would blur or shimmer.
 - **`Auto`** (default) — bitmap while the entity's own world scale is 1 (within
   ±2%; the canvas fit is already compensated in the bitmap path), SDF the moment
-  the entity scales. DOM-crisp static UI *and* zoom-stable animated text with no
+  the entity scales. It goes back to bitmap once the scale has stayed at 1 for
+  0.4 s of game time, so a pop-in that scales 0.8 → 1.05 → 1 is drawn in SDF for
+  the whole animation rather than switching as it passes 1. DOM-crisp static UI *and* zoom-stable animated text with no
   configuration. Under a perspective camera world text is always SDF: a world
   unit covers a different number of pixels at every depth, so there is no size a
   bitmap glyph could be drawn at to land 1:1.
@@ -339,7 +341,12 @@ itself (visible and greppable), and with no Localization resource the authored
 ## Best practices
 
 - **Leave `renderMode` on `Auto`** — hand-pick `Sdf` only for text that is born
-  scaled, `Bitmap` only to pin hinting on text you know never scales.
+  scaled or never stops scaling, `Bitmap` only to pin hinting on text you know
+  never scales.
+- **A label that comes back is cheap to show again.** Each glyph is rasterized
+  once; a page of glyphs no text uses waits for text that returns, so a popup
+  cleared and shown each round, or a word scaled out of the bitmap pipeline and
+  back, is not drawn again.
 - **Give UI text a `UINode` box** so wrapping and alignment have a width to work
   against; go boxless only for world-space labels anchored to an entity.
 - **`fontSize` is design px** — size text in the same units as your `px()`
