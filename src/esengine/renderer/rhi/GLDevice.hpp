@@ -22,8 +22,10 @@
 #include "./GfxDevice.hpp"
 #include "../../core/Hash.hpp"
 
+#include <array>
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -325,6 +327,7 @@ private:
     bool surface_blend_off_ = false;
     void applySurfaceBlend(bool off);
     int scissor_test_ = -1;  // tri-state: -1 unknown, 0 disabled, 1 enabled
+    std::optional<std::array<i32, 4>> scissor_rect_;
     int float_targets_ = -1;  // supportsFloatTargets(), answered once per context: -1 not asked yet
 
     struct VaoCache {

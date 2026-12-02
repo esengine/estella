@@ -346,6 +346,7 @@ void GLDevice::resetDrawStateCaches() {
     depth_mask_ = -1;
     color_mask_ = -1;
     stencil_mask_ = -1;
+    scissor_rect_.reset();
     uniform_bound_.clear();
 }
 
@@ -721,7 +722,11 @@ void GLDevice::setScissorTest(bool enabled) {
 }
 
 void GLDevice::setScissor(i32 x, i32 y, i32 w, i32 h) {
+    const std::array rect{x, y, w, h};
+    if (scissor_rect_ == rect) return;
     glScissor(x, y, w, h);
+    // Negative dimensions are rejected by GL and leave its rectangle unchanged.
+    if (w >= 0 && h >= 0) scissor_rect_ = rect;
 }
 
 // =============================================================================
