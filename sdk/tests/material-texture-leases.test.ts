@@ -63,6 +63,22 @@ describe('material-owned edited textures',()=>{
     Material.applyState(m,{uniforms:{u_albedo:Material.tex(22)}},new Map([['u_albedo',b]]));
     Material.applyState(m,{});expect(b.release).toHaveBeenCalledTimes(1);
   });
+  it('submits the replacement to inheriting instances before releasing the old texture', () => {
+    const core = { material_define: vi.fn(), material_setUniform: vi.fn(), material_setTexture: vi.fn(), material_undefine: vi.fn() };
+    initMaterialAPI(core as never);
+    const material = Material.create({ shader: 1 });
+    const old = lease(11);
+    Material.applyState(material, { uniforms: { u_tex: Material.tex(11) } }, new Map([['u_tex', old]]));
+    const child = Material.createInstance(material);
+    core.material_setTexture.mockClear();
+    Material.setUniform(material, 'u_tex', Material.tex(11));
+    expect(old.release).not.toHaveBeenCalled();
+    vi.mocked(old.release).mockImplementation(() => {
+      expect(core.material_setTexture.mock.calls).toEqual([[material, 'u_tex', 22], [child, 'u_tex', 22]]);
+    });
+    Material.setUniform(material, 'u_tex', Material.tex(22));
+    expect(old.release).toHaveBeenCalledTimes(1);
+  });
   it('cleans every material even when a release throws',()=>{
     const a=lease(11),b=lease(22),m=Material.create({shader:1}),n=Material.create({shader:1});
     Material.applyState(m,{uniforms:{u_albedo:Material.tex(11)}},new Map([['u_albedo',a]]));

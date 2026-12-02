@@ -133,12 +133,42 @@ describe('writing one uniform of a material', () => {
         expect(Material.getUniform(leaf, 'u_map')).toBeUndefined();
     });
 
-    it('still takes the whole flush for a texture', () => {
-        const m = made();
+    it('sends only the changed texture to the material and instances that inherit it', () => {
+        const m = Material.create({ shader: 1, uniforms: { u_tex: Material.tex(3), u_other: Material.tex(9), u_gain: 1 } });
+        const child = Material.createInstance(m);
+        const overriding = Material.createInstance(m);
+        Material.setUniform(overriding, 'u_tex', Material.tex(8));
         mock.material_define.mockClear();
-        Material.setUniform(m, 'u_tex', { __textureRef: true, textureId: 4 } as never);
-        expect(mock.material_define).toHaveBeenCalled();
-        expect(mock.material_setTexture).toHaveBeenCalledWith(m, 'u_tex', 4);
+        mock.material_setUniform.mockClear();
+        mock.material_setTexture.mockClear();
+        Material.setUniform(m, 'u_tex', Material.tex(4));
+        Material.setUniform(m, 'u_tex', Material.tex(4));
+        expect(mock.material_setTexture.mock.calls).toEqual([[m, 'u_tex', 4], [child, 'u_tex', 4]]);
+        expect(mock.material_define).not.toHaveBeenCalled();
+        expect(mock.material_setUniform).not.toHaveBeenCalled();
+        expect(Material.getUniform(overriding, 'u_tex')).toEqual(Material.tex(8));
+    });
+
+    it('uploads the material and its textures on the first write after reconnecting', () => {
+        const material = Material.create({ shader: 1, uniforms: { u_tex: Material.tex(3), u_other: Material.tex(9), u_gain: 1 } });
+        const replacement = createMock();
+        initMaterialAPI(replacement as unknown as ESEngineModule);
+        Material.setUniform(material, 'u_tex', Material.tex(4));
+        expect(replacement.material_define).toHaveBeenCalledTimes(1);
+        expect(replacement.material_setTexture.mock.calls).toEqual([[material, 'u_tex', 4], [material, 'u_other', 9]]);
+        expect(replacement.material_setUniform).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshes immediate draw caches when only the texture slot changes', () => {
+        const material = Material.create({ shader: 1, uniforms: { u_tex: Material.tex(3) } });
+        const child = Material.createInstance(material);
+        Material.get(material)!.dirty_ = Material.get(child)!.dirty_ = false;
+        mock.material_setTexture.mockClear();
+        Material.setUniform(material, 'u_tex', Material.tex(3, 0));
+        expect(Material.get(material)!.dirty_).toBe(true);
+        expect(Material.get(child)!.dirty_).toBe(true);
+        expect(Material.getUniform(child, 'u_tex')).toEqual(Material.tex(3, 0));
+        expect(mock.material_setTexture).not.toHaveBeenCalled();
     });
 
     it('uses the shader texture default for a saved zero override while preserving scalar zero', () => {

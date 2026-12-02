@@ -150,8 +150,7 @@ export interface MaterialData {
     dirty_: boolean;
     cachedBuffer_: Float32Array | null;
     cachedIdx_: number;
-    /** What the engine's store holds for each non-texture uniform of this material, as [arity, x, y, z, w]: what was last SENT, not what the caller's
-     *  object says now (a caller may reuse and edit one object), which is what lets a write of the number already there be a no-op. */
+    /** Values sent to the engine as [arity, x, y, z, w], or [0, texture handle, slot, has explicit slot, 0]. */
     sent_?: Map<string, number[]>;
     /** The whole material has been defined and pushed once, so the engine holds the rest of it and one changed value may go alone. */
     pushed_?: boolean;
@@ -321,13 +320,23 @@ function unregisterChild(parent: MaterialHandle, child: MaterialHandle): void {
 function pushUniform(handle: MaterialHandle, name: string, value: UniformValue, skipUnchanged = false): void {
     if (!module) return;
     const data = materials.get(handle);
+    const previous = data?.sent_?.get(name);
     if (isTextureRef(value)) {
-        data?.sent_?.delete(name);
-        module.material_setTexture(handle, name, value.textureId);
+        if (!skipUnchanged || previous?.[0] !== 0 || previous[1] !== value.textureId) {
+            module.material_setTexture(handle, name, value.textureId);
+        }
+        const slot = value.slot ?? 0;
+        const explicitSlot = value.slot === undefined ? 0 : 1;
+        if (previous?.[0] === 0) {
+            previous[1] = value.textureId;
+            previous[2] = slot;
+            previous[3] = explicitSlot;
+        } else if (data) {
+            (data.sent_ ??= new Map()).set(name, [0, value.textureId, slot, explicitSlot, 0]);
+        }
         return;
     }
     const { arity, values } = classifyUniformArity(value);
-    const previous = data?.sent_?.get(name);
     if (skipUnchanged && previous && matchesSent(previous, arity, values)) return;
     module.material_setUniform(handle, name, arity, values[0], values[1], values[2], values[3]);
     if (data) {
@@ -346,16 +355,21 @@ function matchesSent(held: readonly number[], arity: UniformArity['arity'], valu
 }
 
 /** Whether the engine already holds exactly this value for the uniform. */
-function alreadySent(handle: MaterialHandle, name: string, value: Exclude<UniformValue, TextureRef>): boolean {
+function alreadySent(handle: MaterialHandle, name: string, value: UniformValue): boolean {
     const held = materials.get(handle)?.sent_?.get(name);
     if (!held) return false;
+    if (isTextureRef(value)) {
+        // The batch layout owns its sampler units. Immediate draws also use the caller's optional slot.
+        return held[0] === 0 && held[1] === value.textureId && held[3] === (value.slot === undefined ? 0 : 1)
+            && Object.is(held[2], value.slot ?? 0);
+    }
     const { arity, values } = classifyUniformArity(value);
     return matchesSent(held, arity, values);
 }
 
 /** One changed uniform to the engine, for this material and the instances that inherit it (those that override the name keep their own). */
 function pushChanged(handle: MaterialHandle, name: string, value: UniformValue): void {
-    pushUniform(handle, name, value);
+    pushUniform(handle, name, value, isTextureRef(value));
     const data = materials.get(handle);
     if (data) data.dirty_ = true;
     const kids = childrenOf.get(handle);
@@ -690,24 +704,21 @@ export const Material = {
         if (data) {
             warnUndeclared(shaderOf(material), name);
             const previous = data.uniforms.get(name);
-            const plain = !isTextureRef(value) && !(previous !== undefined && isTextureRef(previous));
-            // A value written every frame (a time, a colour, a wave table) is mostly the number the engine already has, and the write is a string
-            // crossing into wasm; and when it does change, the engine holds the rest of the material already, so only that value goes. A texture
-            // is different (it is leased and counted), and a material not yet pushed has nothing to add to: both take the whole flush.
-            if (plain && data.pushed_ && module) {
-                // On an instance, the local uniforms map *is* the override set (presence = override).
-                data.uniforms.set(name, value);
-                if (alreadySent(material, name, value as Exclude<UniformValue, TextureRef>)) return;
-                data.dirty_ = true;  // immediate-mode mesh path re-encodes its uniform cache.
-                pushChanged(material, name, value);
-                return;
-            }
+            const texture = isTextureRef(value);
+            const sameKind = previous === undefined || isTextureRef(previous) === texture;
+            const incremental = sameKind && data.pushed_ && module;
             // On an instance, the local uniforms map *is* the override set (presence = override).
             data.uniforms.set(name, value);
-            const releasePrevious = replaceTextureOwnership(material, data.uniforms);
-            data.dirty_ = true;  // immediate-mode mesh path re-encodes its uniform cache.
-            try { flushMaterial(material); } // batch path: re-flatten + push (+ propagate to instances).
-            finally { releasePrevious(); }
+            const releasePrevious = (texture || !incremental) && ownedTextures.has(material)
+                ? replaceTextureOwnership(material, data.uniforms) : undefined;
+            try {
+                if (incremental) {
+                    if (!alreadySent(material, name, value)) pushChanged(material, name, value);
+                } else {
+                    data.dirty_ = true;
+                    flushMaterial(material);
+                }
+            } finally { releasePrevious?.(); }
         }
     },
 
