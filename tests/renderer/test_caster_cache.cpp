@@ -19,6 +19,7 @@
 #include <cstring>
 #include <string>
 #include <memory>
+#include <utility>
 #include <vector>
 
 using namespace esengine;
@@ -350,6 +351,63 @@ void main() { fragColor = vec4(1.0); }
     FrameProfiler::get().setEnabled(false);
 }
 
+void testDepthPrepassCaptureEntries() {
+    struct TwoMeshRanges final : RenderTypePlugin {
+        u32 program = 0;
+
+        void collect(RenderCollectContext& ctx) override {
+            DrawCommand draw;
+            draw.shader_id = draw.depth_shader_id = program;
+            draw.layout_id = LayoutId::MeshInstance;
+            draw.vertex_buffer = BufferHandle{23};
+            draw.index_buffer = BufferHandle{24};
+            draw.blend_mode = BlendMode::None;
+            draw.stage = RenderStage::Opaque;
+            draw.depth_test = true;
+            draw.index_count = 3;
+            draw.instance_count = 1;
+            for (u32 range = 0; range < 2; ++range) {
+                draw.index_offset = range * 3;
+                auto* record = ctx.buffer_pool.allocMeshRecords(MESH_INSTANCE_STRIDE, draw.vertex_byte_offset);
+                std::memset(record, 0, MESH_INSTANCE_STRIDE);
+                ctx.draw_list.push(draw);
+            }
+        }
+    };
+
+    MockGfxDevice device;
+    device.multiDrawSupported = true;
+    RenderContext context(device);
+    context.init();
+    resource::ResourceManager resources;
+    resources.init(device);
+    RenderFrame frame(device, context, resources);
+    auto plugin = std::make_unique<TwoMeshRanges>();
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    plugin->program = resources.getShader(shader)->getProgramId();
+    frame.addPlugin(std::move(plugin));
+    frame.init(kW, kH);
+    frame.setDepthPrepass(true);
+    FrameProfiler::get().setEnabled(true);
+
+    ecs::Registry registry;
+    const auto vp = cameraAt({0.0f, 8.0f, 0.0f});
+    drawFrame(frame, registry, vp);
+    CHECK(counter("render.multiDraw.calls") > 0, "the mesh ranges can be submitted as a multi-draw run");
+
+    std::vector<std::pair<BufferHandle, u32>> depthEntries, colorEntries;
+    device.observeDrawElementsInstanced = [&](const PipelineDesc& pipeline) {
+        auto& entries = pipeline.depthPrepass ? depthEntries : colorEntries;
+        entries.emplace_back(device.lastUniformBuffer, device.lastUniformOffset);
+    };
+    auto& capture = frame.frameCapture();
+    capture.requestCapture();
+    drawFrame(frame, registry, vp);
+    CHECK(capture.getRecordCount() == 2, "capture records each color draw once");
+    CHECK(depthEntries.size() == 2 && depthEntries[0] != depthEntries[1] && colorEntries == depthEntries,
+          "both captured draws use the same distinct instance entries in depth and color");
+}
+
 void testMeshTextureWants() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -541,6 +599,7 @@ void testPlacementPlaneMask() {
 int main() {
     testMeshProbeActivation();
     testMaterialProgramSelection();
+    testDepthPrepassCaptureEntries();
     testMeshTextureWants();
     testPlacementCulling();
     testLargePlacementViewSelection();

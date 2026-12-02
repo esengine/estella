@@ -318,8 +318,9 @@ void RenderFrame::submitColorList(DrawList& list, TransientBufferPool& buffers, 
     if (prepass) {
         ES_PROFILE_SCOPE("render.submit.prepass");
         if (detail) sinkFor("prepass:");
+        // The color pass reuses these instance entries, including the individual draws of a capture.
         list.execute(device_, buffers, context_.materials(), context_.getWhiteTextureId(),
-                     nullptr, context_.perDrawBlocks(), phase, DrawList::DrawPass::DepthPrepass);
+                     capture, context_.perDrawBlocks(), phase, DrawList::DrawPass::DepthPrepass);
         if (detail) list.setShaderRunSink(nullptr);
     }
     if (detail) sinkFor("");
