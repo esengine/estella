@@ -214,7 +214,8 @@ calm: Float32Array<ArrayBufferLike>
 causticLook: Float32Array<ArrayBufferLike>
 causticRange: number
 depth: Float32Array<ArrayBufferLike>
-encode: (r: ZoneRanges) => { heights: Uint8Array; field: Uint8Array; exposure: Uint8Array; look: Uint8Array; }
+encode: (r: ZoneRanges) => ZonePixels
+encoding: (r: ZoneRanges) => Generator<number, ZonePixels, void>
 exposure: Float32Array<ArrayBufferLike>
 flowX: Float32Array<ArrayBufferLike>
 flowZ: Float32Array<ArrayBufferLike>

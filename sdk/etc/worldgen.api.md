@@ -31,6 +31,7 @@ recipe: string
 
 ## Environment — class @experimental
 ```
+fieldReader: (x: number, z: number) => (name: string) => number | undefined
 inputs: EnvironmentInputs
 sample: (x: number, z: number) => FieldValues
 static new (inputs: EnvironmentInputs): Environment
@@ -43,6 +44,7 @@ fields: Record<string, FieldFn> | undefined
 ground: (x: number, z: number) => { y: number; up: number; normal?: [number, number, number]; } | null
 noise: Partial<Record<string, NoiseField>> | undefined
 overrides: ((x: number, z: number) => { field: string; value: number; weight: number; }[]) | undefined
+providerFields: Readonly<Record<string, (x: number, z: number) => number>> | undefined
 seed: number
 shoreDistance: ((x: number, z: number) => number | null) | undefined
 space: ((x: number, z: number) => readonly [number, number, number]) | undefined
@@ -391,9 +393,11 @@ env: Environment
 explain: (x: number, z: number) => { fields: FieldValues; biomes: { biome: string; weight: number; }[]; zones: { id: string; kind: string; weight: number; }[]; layers: { layer: string; cell: [number, number]; group: string | null; rejected: Rejection | null; detail?: string; }[]; }
 group: (li: number, gx: number, gz: number) => Group | Rejection
 groupsIn: (layer: string, x0: number, z0: number, x1: number, z1: number) => Group[]
+hasInteractive: (layer: string) => boolean
 invalidate: () => void
 layerIndex: (id: string) => number
 paint: (x: number, z: number, base: readonly number[]) => number[]
+placementSteps: (x0: number, z0: number, x1: number, z1: number, layers?: readonly string[]) => Generator<void, Placement[], void>
 placementsIn: (x0: number, z0: number, x1: number, z1: number, layers?: readonly string[]) => Placement[]
 rules: WorldRules
 seed: number

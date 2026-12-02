@@ -3054,11 +3054,12 @@ entities: number[]
 ## ChunkLayer — interface @experimental
 ```
 async: boolean | undefined
+discard: ((value: T) => void) | undefined
 extent: readonly [number, number, number, number] | null
 generation: string | number
 label: string
 loadRadius: number
-make: (cx: number, cz: number, signal: AbortSignal) => T | null | Promise<T | null>
+make: (cx: number, cz: number, signal: AbortSignal) => ChunkAnswer<T> | ChunkWork<T>
 originX: number
 originZ: number
 plane: "xy" | "xz" | undefined
@@ -15736,7 +15737,8 @@ calm: Float32Array<ArrayBufferLike>
 causticLook: Float32Array<ArrayBufferLike>
 causticRange: number
 depth: Float32Array<ArrayBufferLike>
-encode: (r: ZoneRanges) => { heights: Uint8Array; field: Uint8Array; exposure: Uint8Array; look: Uint8Array; }
+encode: (r: ZoneRanges) => ZonePixels
+encoding: (r: ZoneRanges) => Generator<number, ZonePixels, void>
 exposure: Float32Array<ArrayBufferLike>
 flowX: Float32Array<ArrayBufferLike>
 flowZ: Float32Array<ArrayBufferLike>
@@ -16405,9 +16407,11 @@ env: Environment
 explain: (x: number, z: number) => { fields: FieldValues; biomes: { biome: string; weight: number; }[]; zones: { id: string; kind: string; weight: number; }[]; layers: { layer: string; cell: [number, number]; group: string | null; rejected: Rejection | null; detail?: string; }[]; }
 group: (li: number, gx: number, gz: number) => Group | Rejection
 groupsIn: (layer: string, x0: number, z0: number, x1: number, z1: number) => Group[]
+hasInteractive: (layer: string) => boolean
 invalidate: () => void
 layerIndex: (id: string) => number
 paint: (x: number, z: number, base: readonly number[]) => number[]
+placementSteps: (x0: number, z0: number, x1: number, z1: number, layers?: readonly string[]) => Generator<void, Placement[], void>
 placementsIn: (x0: number, z0: number, x1: number, z1: number, layers?: readonly string[]) => Placement[]
 rules: WorldRules
 seed: number
