@@ -4,6 +4,7 @@
 #include "esengine/resource/ResourceManager.hpp"
 #include "esengine/renderer/store/MaterialStore.hpp"
 #include "esengine/renderer/rhi/Shader.hpp"
+#include "esengine/renderer/rhi/Texture.hpp"
 #include "esengine/resource/ShaderParser.hpp"
 #include "esengine/core/Log.hpp"
 #include <cstdio>
@@ -21,6 +22,52 @@ void main() { fragColor = v_color; }
 #pragma end
 )";
 int main() {
+    {
+        MockGfxDevice device;
+        resource::ResourceManager rm;
+        rm.init(device);
+        MaterialStore store;
+        store.setDevice(&device);
+        store.setResourceManager(&rm);
+        const auto shader = rm.createShader("vertex", "fragment", false);
+        MaterialUniformLayout layout;
+        layout.textures = {{"u_sceneColor", 8}, {"u_screenColor", 9}, {"u_sceneDepthMap", 10}, {"u_detail", 11}};
+        store.registerLayout(shader, layout);
+        MaterialRecord record;
+        record.shaderRef = shader;
+        store.define(1, record);
+        store.setBuiltinDefaults(TextureHandle{100}, {}, {}, {});
+        store.setSceneColor(TextureHandle{101});
+        store.setScreenColor(TextureHandle{102});
+        store.setSceneDepth(TextureHandle{103});
+        using Binding = std::pair<u32, TextureHandle>;
+        const auto checkBindings = [&](u32 mask, std::vector<Binding> expected, const char* message) {
+            device.bindLog.clear();
+            store.bindForDraw(1, mask);
+            CHECK(device.bindLog == expected, message);
+        };
+        checkBindings(~0u, {{8, TextureHandle{101}}, {9, TextureHandle{102}}, {10, TextureHandle{103}}, {11, TextureHandle{100}}},
+                      "the three frame textures and the declared default go to their own units");
+        const u8 white[] = {255, 255, 255, 255};
+        const auto tex = rm.createTexture(resource::ResourceContent::Retained, 1, 1, ConstSpan<u8>{white, 4}, TextureFormat::RGBA8);
+        const auto* resolved = rm.getTexture(tex);
+        CHECK(resolved != nullptr, "the material override has a live texture");
+        if (resolved) {
+            const auto handle = resolved->handle();
+            store.setTexture(1, "u_sceneColor", tex);
+            checkBindings(1u << 8, {{8, handle}}, "an explicit live texture wins and unsampled units are skipped");
+            rm.releaseTexture(tex);
+            checkBindings(1u << 8, {{8, TextureHandle{101}}}, "a retired override falls back to the current scene capture");
+        }
+        store.setSceneDepth(TextureHandle{104});
+        checkBindings(1u << 10, {{10, TextureHandle{104}}}, "the next draw reads the new scene-depth capture");
+        layout.textures[0].name = "u_detail2";
+        store.registerLayout(shader, layout);
+        checkBindings(1u << 8, {{8, TextureHandle{100}}}, "reregistering a layout updates the frame input at each unit");
+        store.undefine(1);
+        checkBindings(~0u, {}, "a retired material binds nothing");
+    }
+
     {
         MockGfxDevice device;
         MaterialStore store;

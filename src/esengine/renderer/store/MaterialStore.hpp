@@ -75,6 +75,8 @@ inline MaterialDefaultTexture materialDefaultByName(const std::string& name) {
 
 /** @brief A texture param's sampler unit (>= MATERIAL_TEXTURE_UNIT_BASE, above the batch's 0..7). */
 struct MaterialTextureSlot {
+    enum class FrameInput : u8 { None, SceneColor, SceneDepth, ScreenColor };
+
     std::string name;
     u32 unit = 0;
     /// The shader's declared `default(white|black|flatnormal)`, kept as the CHOICE
@@ -84,6 +86,8 @@ struct MaterialTextureSlot {
     /// Declared `textureArray` (a `sampler2DArray`): left unset, it binds layers of its default's colour (setBuiltinDefaultArrays),
     /// as a 2D default under an array sampler reads black on WebGL.
     bool layered = false;
+    /// A live capture can replace the declared default at bind time.
+    FrameInput frameInput = FrameInput::None;
 };
 
 /** @brief A material's bound texture at a sampler unit. */
@@ -139,13 +143,22 @@ struct MaterialUniformLayout {
             for (usize i = 0; i < params.size(); ++i) if (params[i].name == n) return static_cast<i32>(i);
             return -1;
         };
-        const auto texture = [this](const char* n) -> i32 {
-            for (usize i = 0; i < textures.size(); ++i) if (textures[i].name == n) return static_cast<i32>(i);
-            return -1;
-        };
-        named.sceneColor = texture("u_sceneColor");
-        named.sceneDepth = texture("u_sceneDepthMap");
-        named.screenColor = texture("u_screenColor");
+        named.sceneColor = named.sceneDepth = named.screenColor = -1;
+        using FrameInput = MaterialTextureSlot::FrameInput;
+        for (usize i = 0; i < textures.size(); ++i) {
+            auto& slot = textures[i];
+            slot.frameInput = FrameInput::None;
+            if (slot.name == "u_sceneColor") {
+                slot.frameInput = FrameInput::SceneColor;
+                if (named.sceneColor < 0) named.sceneColor = static_cast<i32>(i);
+            } else if (slot.name == "u_sceneDepthMap") {
+                slot.frameInput = FrameInput::SceneDepth;
+                if (named.sceneDepth < 0) named.sceneDepth = static_cast<i32>(i);
+            } else if (slot.name == "u_screenColor") {
+                slot.frameInput = FrameInput::ScreenColor;
+                if (named.screenColor < 0) named.screenColor = static_cast<i32>(i);
+            }
+        }
         named.transmission = param("u_transmission");
         named.blendDistance = param("u_blendDistance");
         named.coverage = param(coverageParam);

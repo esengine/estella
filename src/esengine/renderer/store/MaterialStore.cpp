@@ -527,12 +527,13 @@ void MaterialStore::setWorldUnitsPerMeter(f32 unitsPerMeter) {
 
 void MaterialStore::bindForDraw(u32 materialId, u32 samplerUnits) {
     if (!device_) return;
-    auto it = materials_.find(materialId);
-    if (it == materials_.end()) return;
-    MaterialRecord& rec = it->second;
+    // The coverage and pass decisions often just looked up this same record.
+    auto* material = const_cast<MaterialRecord*>(find(materialId));
+    if (!material) return;
+    MaterialRecord& rec = *material;
 
-    auto lit = layouts_.find(rec.shaderRef.id());
-    if (lit != layouts_.end()) ensureDefaults(rec, lit->second);
+    const auto* layout = layoutFor(rec.shaderRef);
+    if (layout) ensureDefaults(rec, *layout);
 
     // Per-material constants UBO (binding 1) — present only when the shader declares params.
     if (!rec.uboBytes.empty()) {
@@ -555,14 +556,18 @@ void MaterialStore::bindForDraw(u32 materialId, u32 samplerUnits) {
     // is why the draw binds its own units first. Iterate the shader's layout (not just the material's explicit bindings)
     // so an unset param binds its declared default (white/black/flatnormal) instead of sampling
     // whatever stale texture is at the unit.
-    if (lit != layouts_.end()) {
-        for (const auto& slot : lit->second.textures) {
+    if (layout) {
+        for (const auto& slot : layout->textures) {
             if (slot.unit < 32 && !((samplerUnits >> slot.unit) & 1u)) continue;
-            TextureHandle gpu = builtinDefault(slot);
-            // What stood behind this draw, where the frame took a copy of it; a material that named a texture there keeps its own.
-            if (sceneColor_ != TextureHandle::Invalid && slot.name == "u_sceneColor") gpu = sceneColor_;
-            if (sceneDepth_ != TextureHandle::Invalid && slot.name == "u_sceneDepthMap") gpu = sceneDepth_;
-            if (screenColor_ != TextureHandle::Invalid && slot.name == "u_screenColor") gpu = screenColor_;
+            TextureHandle gpu = TextureHandle::Invalid;
+            using FrameInput = MaterialTextureSlot::FrameInput;
+            switch (slot.frameInput) {
+                case FrameInput::SceneColor: gpu = sceneColor_; break;
+                case FrameInput::SceneDepth: gpu = sceneDepth_; break;
+                case FrameInput::ScreenColor: gpu = screenColor_; break;
+                case FrameInput::None: break;
+            }
+            if (gpu == TextureHandle::Invalid) gpu = builtinDefault(slot);
             for (const auto& b : rec.textures) {
                 if (b.unit != slot.unit) continue;
                 // Resolved HERE rather than cached at set time. A pool lookup is
