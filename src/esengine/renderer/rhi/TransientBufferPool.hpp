@@ -14,6 +14,9 @@ namespace esengine {
 // LayoutId / LAYOUT_COUNT now live in GfxEnums.hpp (a leaf header) so PipelineState can
 // reference LayoutId without pulling in the GfxDevice include cycle.
 
+/** Canonical two-triangle quad winding shared by batch geometry. */
+inline constexpr u32 BATCH_QUAD_INDICES[6] = {0, 1, 2, 2, 3, 0};
+
 /**
  * Per-frame vertex/index staging with one independent VBO+EBO+vertex-layout per stream.
  *
@@ -59,10 +62,12 @@ public:
     /// Append immutable records from the start of the block identified by @p version.
     u32 appendCachedMeshRecords(const u8* data, u32 byteSize, u64 version);
     u32 appendIndices(LayoutId layout, const u32* data, u32 count);
+    /** Append consecutive four-vertex quads, reusing the canonical index prefix when aligned. */
+    u32 appendQuadIndices(LayoutId layout, u32 baseVertex, u32 quadCount);
     /** Copy a valid written range to the stream tail; false leaves the stream unchanged. */
     bool copyIndexRange(LayoutId layout, u32 offset, u32 count, u32& copiedAt);
 
-    /** Upload every non-empty stream's staging to its VBO/EBO. */
+    /** Upload non-empty vertex streams and index ranges that are not yet resident. */
     void upload();
 
     /** Bind this stream's vertex + index buffers for the next draw. */
@@ -130,6 +135,9 @@ private:
         u32 vertex_stride = 0;
         u32 vertex_write_pos = 0;
         u32 index_write_pos = 0;
+        u32 quad_index_prefix = 0;      ///< Staging indices that follow the four-vertex pattern from zero.
+        u32 uploaded_index_prefix = 0;  ///< Staging indices also resident in the EBO.
+        u64 index_device_generation = 0;
         u32 vbo_capacity = 0;
         u32 ebo_capacity = 0;
     };
@@ -138,6 +146,7 @@ private:
     void ensureStorage(LayoutId layout);
     void uploadInstanceRows(Stream& s, u32& grows, u32& writes);
     static void invalidateMeshRows(Stream& s, u32 byteOffset, u32 byteSize);
+    static void invalidateIndices(Stream& s, u32 from);
     static constexpr u32 instanceRowBytes() { return MESH_INSTANCE_TEXTURE_WIDTH * 16; }
     void growVertexStaging(Stream& s, u32 requiredBytes);
     void growIndexStaging(Stream& s, u32 requiredCount);

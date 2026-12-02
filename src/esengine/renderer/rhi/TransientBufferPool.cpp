@@ -55,6 +55,9 @@ void TransientBufferPool::shutdown() {
         s.index_staging.clear();
         s.vertex_write_pos = 0;
         s.index_write_pos = 0;
+        s.quad_index_prefix = 0;
+        s.uploaded_index_prefix = 0;
+        s.index_device_generation = 0;
         s.vbo_capacity = 0;
         s.ebo_capacity = 0;
     }
@@ -236,7 +239,15 @@ void TransientBufferPool::writeVertices(LayoutId layout, u32 byteOffset, const v
 }
 
 void TransientBufferPool::writeIndices(LayoutId layout, u32 indexOffset, const u32* data, u32 count) {
-    std::memcpy(stream(layout).index_staging.data() + indexOffset, data, count * sizeof(u32));
+    if (!count) return;
+    auto& s = stream(layout);
+    invalidateIndices(s, indexOffset);
+    std::memcpy(s.index_staging.data() + indexOffset, data, count * sizeof(u32));
+}
+
+void TransientBufferPool::invalidateIndices(Stream& s, u32 from) {
+    s.quad_index_prefix = std::min(s.quad_index_prefix, from / 6 * 6);
+    s.uploaded_index_prefix = std::min(s.uploaded_index_prefix, from);
 }
 
 u32 TransientBufferPool::appendVertices(LayoutId layout, const void* data, u32 byteSize) {
@@ -295,11 +306,30 @@ u32 TransientBufferPool::appendIndices(LayoutId layout, const u32* data, u32 cou
     return offset;
 }
 
+u32 TransientBufferPool::appendQuadIndices(LayoutId layout, u32 baseVertex, u32 quadCount) {
+    const u32 offset = allocIndices(layout, quadCount * 6);
+    auto& s = stream(layout);
+    const u32 end = s.index_write_pos;
+    const bool canonical = offset <= s.quad_index_prefix && offset % 6 == 0 && baseVertex == offset / 6 * 4;
+    const u32 start = canonical ? s.quad_index_prefix : offset;
+    if (start >= end) return offset;
+
+    invalidateIndices(s, start);
+    u32 base = baseVertex + (start - offset) / 6 * 4;
+    for (u32 i = start; i < end; i += 6, base += 4) {
+        for (u32 j = 0; j < 6; ++j) s.index_staging[i + j] = base + BATCH_QUAD_INDICES[j];
+    }
+    if (canonical) s.quad_index_prefix = end;
+    return offset;
+}
+
 void TransientBufferPool::upload() {
     // What the upload was ASKED to move, beside what it cost. A spike that tracks
     // bytes is workload; a spike at unchanged bytes is the allocation or driver
     // path, and one number cannot tell those apart.
-    u32 streams = 0, vertexBytes = 0, indexBytes = 0, grows = 0, writes = 0;
+    u32 streams = 0, vertexBytes = 0, indexBytes = 0, indexBytesSent = 0, grows = 0, writes = 0;
+    const bool usable = device_.isDeviceUsable();
+    const u64 generation = device_.deviceGeneration();
     // Growth goes through resizeBuffer, which keeps the handle stable, so per-draw
     // buffer bindings and the backend's cached vertex state stay valid.
     for (auto& s : streams_) {
@@ -328,21 +358,31 @@ void TransientBufferPool::upload() {
             ++writes;
         }
 
+        if (s.index_device_generation != generation || !usable) s.uploaded_index_prefix = 0;
         u32 eboBytes = s.index_write_pos * sizeof(u32);
         u32 eboCapBytes = s.ebo_capacity * sizeof(u32);
         if (eboBytes > eboCapBytes) {
             s.ebo_capacity = static_cast<u32>(s.index_staging.size());
             device_.resizeBuffer(s.ebo, static_cast<u32>(s.ebo_capacity * sizeof(u32)),
                                  s.index_staging.data());
+            indexBytesSent += static_cast<u32>(s.ebo_capacity * sizeof(u32));
             ++grows;
-        } else if (eboBytes > 0) {
-            device_.updateBuffer(s.ebo, 0, s.index_staging.data(), eboBytes);
+        } else if (s.index_write_pos > s.uploaded_index_prefix) {
+            const u32 first = s.uploaded_index_prefix;
+            const u32 bytes = (s.index_write_pos - first) * sizeof(u32);
+            device_.updateBuffer(s.ebo, first * sizeof(u32), s.index_staging.data() + first, bytes);
+            indexBytesSent += bytes;
             ++writes;
+        }
+        if (usable && s.ebo != BufferHandle::Invalid) {
+            s.uploaded_index_prefix = std::max(s.uploaded_index_prefix, s.index_write_pos);
+            s.index_device_generation = generation;
         }
     }
     ES_PROFILE_COUNTER("render.upload.streams", streams);
     ES_PROFILE_COUNTER("render.upload.vertexBytes", vertexBytes);
     ES_PROFILE_COUNTER("render.upload.indexBytes", indexBytes);
+    ES_PROFILE_COUNTER("render.upload.indexBytesSent", indexBytesSent);
     ES_PROFILE_COUNTER("render.upload.grows", grows);
     ES_PROFILE_COUNTER("render.upload.writes", writes);
 }
@@ -418,9 +458,8 @@ bool TransientBufferPool::copyIndexRange(LayoutId layout, u32 offset, u32 count,
     if (count == 0 || offset > s.index_write_pos || count > s.index_write_pos - offset
         || count > ~u32{0} - s.index_write_pos) return false;
     copiedAt = allocIndices(layout, count);
-    // Allocation can grow the vector; resolve both addresses afterwards.
-    std::memmove(s.index_staging.data() + copiedAt, s.index_staging.data() + offset,
-                 static_cast<usize>(count) * sizeof(u32));
+    // Allocation can grow the vector, and the appended range starts past the source.
+    writeIndices(layout, copiedAt, s.index_staging.data() + offset, count);
     return true;
 }
 
@@ -439,6 +478,7 @@ u32 TransientBufferPool::vertexStride(LayoutId layout) const {
 void TransientBufferPool::ensureStorage(LayoutId layout) {
     Stream& s = stream(layout);
     if (layout == LayoutId::MeshInstance || s.vbo != BufferHandle::Invalid) return;
+    s.uploaded_index_prefix = 0;
     if (layout == LayoutId::ParticleInstance) {
         // Per-instance (per-particle) stream: dynamic, streamed each frame.
         s.vertex_staging.resize(initial_vertex_bytes_);
@@ -468,6 +508,7 @@ void TransientBufferPool::ensureStorage(LayoutId layout) {
     }
     s.vertex_staging.resize(initial_vertex_bytes_);
     s.index_staging.resize(initial_index_count_);
+    s.quad_index_prefix = std::min(s.quad_index_prefix, initial_index_count_ / 6 * 6);
     s.vbo_capacity = initial_vertex_bytes_;
     s.ebo_capacity = initial_index_count_;
 

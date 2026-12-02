@@ -137,6 +137,7 @@ struct MockGfxDevice final : GfxDevice {
     u32 lastUniformOffset = 0;
     u32 lastUniformSize = 0;
     std::vector<u8> lastUpdateData;
+    u32 lastUpdateOffset = 0;
     BufferDesc lastBufferDesc{};
     bool lastCreateBufferHadData = false;
     std::vector<u8> lastCreateBufferBytes;
@@ -280,8 +281,9 @@ protected:
         return createBufferSucceeds;
     }
     void backendDeleteBuffer(u32) override { ++deleteBufferCalls; }
-    void backendUpdateBuffer(u32, u32, const void* data, u32 sizeBytes) override {
+    void backendUpdateBuffer(u32, u32 offset, const void* data, u32 sizeBytes) override {
         ++updateBufferCalls;
+        lastUpdateOffset = offset;
         lastUpdateData.assign(static_cast<const u8*>(data), static_cast<const u8*>(data) + sizeBytes);
         if (observeUpdateBuffer) observeUpdateBuffer(data, sizeBytes);
     }

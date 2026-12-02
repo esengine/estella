@@ -4028,6 +4028,47 @@ TEST_CASE("transparent: sorted index runs preserve distinct depth keys and quant
 // A workload creeping upward each frame must not reallocate the GPU buffer every
 // frame. The staging vectors double, and the GPU capacity follows them.
 
+TEST_CASE("batch quads keep their indices through mixed geometry and device recovery") {
+    Harness h;
+    BatchVertex quads[8]{};
+    const auto key = quadKey(42);
+    const auto verifyQuads = [&](bool triangle, u32 firstUploadedIndex) {
+        h.pool.beginFrame();
+        h.list.clear();
+        appendQuad(h.pool, h.list, h.clips, quads, key);
+        const u32 indices[] = {2, 1, 0};
+        if (triangle) appendIndexedBatch(h.pool, h.list, h.clips, quads, 3, indices, 3, key);
+        appendQuads(h.pool, h.list, h.clips, quads, 2, key);
+
+        std::vector<u32> expected{0, 1, 2, 2, 3, 0};
+        if (triangle) expected.insert(expected.end(), {6, 5, 4});
+        const u32 base = triangle ? 7 : 4;
+        expected.insert(expected.end(), {base, base + 1, base + 2, base + 2, base + 3, base,
+            base + 4, base + 5, base + 6, base + 6, base + 7, base + 4});
+        const auto* data = h.pool.indexData(LayoutId::Batch);
+        REQUIRE(h.pool.indicesUsed(LayoutId::Batch) == expected.size());
+        CHECK(std::equal(expected.begin(), expected.end(), data));
+        const int updates = h.device.updateBufferCalls;
+        h.pool.upload();
+        if (firstUploadedIndex == expected.size()) {
+            CHECK(h.device.updateBufferCalls == updates + 1);   // vertices only
+        } else {
+            CHECK(h.device.updateBufferCalls == updates + 2);
+            const usize bytes = (expected.size() - firstUploadedIndex) * sizeof(u32);
+            CHECK(h.device.lastUpdateOffset == firstUploadedIndex * sizeof(u32));
+            REQUIRE(h.device.lastUpdateData.size() == bytes);
+            CHECK(std::memcmp(h.device.lastUpdateData.data(), expected.data() + firstUploadedIndex, bytes) == 0);
+        }
+    };
+    verifyQuads(false, 0);
+    verifyQuads(false, 18);
+    verifyQuads(true, 6);
+    verifyQuads(false, 6);
+    h.device.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "test");
+    REQUIRE(h.device.recoverDevice());
+    verifyQuads(false, 0);
+}
+
 TEST_CASE("storage: idle streams allocate nothing and used streams survive recovery") {
     MockGfxDevice device;
     TransientBufferPool pool{device};
