@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <functional>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -400,6 +401,7 @@ public:
         if (!shader.isValid()) return;
         layout.resolveNamed();
         layouts_[shader.id()] = std::move(layout);
+        layout_uses_.reset();
         // Every material on it now reads its params through another layout.
         reviseMaterialsOf(shader);
     }
@@ -552,6 +554,10 @@ public:
     /// The copy of the opaque scene's distances the frame took, or invalid when it took none. Bound to a material's `u_sceneDepthMap` unit.
     void setSceneDepth(TextureHandle texture) { sceneDepth_ = texture; }
 
+    /// Which scene inputs registered layouts can ask the draw list to provide.
+    enum class LayoutUse : u8 { SceneColor = 1, ScreenColor = 2, ScenePicture = 4 };
+    bool hasLayoutUse(LayoutUse use) const;
+
     /// Whether @p materialId's output alpha is coverage now: its shader names a
     /// coverage param and this material holds it above zero.
     bool alphaIsCoverage(u32 materialId) const {
@@ -646,6 +652,7 @@ private:
 
     std::unordered_map<u32, MaterialRecord> materials_;
     std::unordered_map<u32, MaterialUniformLayout> layouts_;
+    mutable std::optional<u8> layout_uses_;
     /// The blocks bindThrough writes, one per draw of a frame, and their sizes.
     std::vector<std::pair<BufferHandle, u32>> through_ubos_;
     /// The last material and layout asked for (find, layoutFor); forgotten whenever either map erases (forgetLookups).

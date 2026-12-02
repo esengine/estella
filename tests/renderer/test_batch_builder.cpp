@@ -139,6 +139,52 @@ static_assert(sizeof(TestShapeVertex) == 48, "shape record must match the Shape 
 
 }  // namespace
 
+TEST_CASE("scene input queries follow the live layouts of submitted materials") {
+    Harness h;
+    MaterialStore materials;
+    const resource::ShaderHandle shader{1};
+    const resource::ShaderHandle unused{2};
+    MaterialRecord material;
+    material.shaderRef = shader;
+    materials.define(7, material);
+    auto key = quadKey(1);
+    key.materialId = 7;
+    pushBatchDraw(h.list, h.clips, 0, 0, 0, 6, key);
+    h.list.finalize(h.pool);
+
+    const auto expectInputs = [&](bool expected) {
+        CHECK(h.list.anyNeedsScenePicture(materials) == expected);
+        CHECK(h.list.anyUsesSceneColor(materials) == expected);
+        CHECK(h.list.anyUsesScreenColor(materials) == expected);
+    };
+    expectInputs(false);
+
+    MaterialUniformLayout layout;
+    layout.textures = {{"u_sceneColor", 8}, {"u_screenColor", 9}};
+    layout.params.push_back(MaterialParamSlot{"u_blendDistance", 0, 1});
+    materials.registerLayout(unused, layout);
+    expectInputs(false);
+
+    materials.registerLayout(shader, layout);
+    expectInputs(true);
+    materials.registerLayout(shader, {});
+    expectInputs(false);
+
+    materials.forgetShader(unused);
+    materials.registerLayout(shader, layout);
+    expectInputs(true);
+    materials.forgetShader(shader);
+    expectInputs(false);
+    CHECK_FALSE(materials.hasLayoutUse(MaterialStore::LayoutUse::ScenePicture));
+    CHECK_FALSE(materials.hasLayoutUse(MaterialStore::LayoutUse::SceneColor));
+    CHECK_FALSE(materials.hasLayoutUse(MaterialStore::LayoutUse::ScreenColor));
+
+    materials.registerLayout(shader, layout);
+    expectInputs(true);
+    materials.clear();
+    expectInputs(false);
+}
+
 TEST_CASE("pool reports each stream's vertex stride (single source for baseVertex math)") {
     Harness h;
     CHECK(h.pool.vertexStride(LayoutId::Batch) == sizeof(BatchVertex));

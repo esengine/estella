@@ -517,6 +517,7 @@ void DrawList::stageBlocks(const PerDrawBlockSet& blocks, bool drawRuns) {
 }
 
 bool DrawList::anyNeedsScenePicture(const MaterialStore& materials) const {
+    if (!materials.hasLayoutUse(MaterialStore::LayoutUse::ScenePicture)) return false;
     for (usize i = 0; i < commands_.size(); ++i) {
         if (commands_[i].material_id != 0 && materials.needsScenePicture(commands_[i].material_id)) return true;
     }
@@ -524,6 +525,7 @@ bool DrawList::anyNeedsScenePicture(const MaterialStore& materials) const {
 }
 
 bool DrawList::anyUsesSceneColor(const MaterialStore& materials) const {
+    if (!materials.hasLayoutUse(MaterialStore::LayoutUse::SceneColor)) return false;
     for (u32 i = 0; i < merged_draw_calls_; ++i) {
         if (commands_[i].material_id != 0 && materials.usesSceneColor(commands_[i].material_id)) return true;
     }
@@ -531,6 +533,7 @@ bool DrawList::anyUsesSceneColor(const MaterialStore& materials) const {
 }
 
 bool DrawList::anyUsesScreenColor(const MaterialStore& materials) const {
+    if (!materials.hasLayoutUse(MaterialStore::LayoutUse::ScreenColor)) return false;
     for (u32 i = 0; i < merged_draw_calls_; ++i) {
         if (commands_[i].material_id != 0 && materials.usesScreenColor(commands_[i].material_id)) return true;
     }

@@ -38,6 +38,7 @@ void MaterialStore::forgetShader(resource::ShaderHandle shader) {
     forgetLookups();
     reviseMaterialsOf(shader);
     layouts_.erase(shader.id());
+    layout_uses_.reset();
     sources_.erase(shader.id());
     auto found = mesh_programs_.find(shader.id());
     if (found == mesh_programs_.end()) return;
@@ -66,11 +67,26 @@ void MaterialStore::clear() {
     forgetLookups();
     materials_.clear();
     layouts_.clear();
+    layout_uses_.reset();
     sources_.clear();
     auto variants = std::move(mesh_programs_);
     mesh_programs_.clear();
     variant_sources_.clear();
     for (const auto& [source, programs] : variants) releaseVariants(programs);
+}
+
+bool MaterialStore::hasLayoutUse(LayoutUse use) const {
+    if (!layout_uses_) {
+        u8 uses = 0;
+        for (const auto& entry : layouts_) {
+            const auto& named = entry.second.named;
+            if (named.sceneColor >= 0) uses |= static_cast<u8>(LayoutUse::SceneColor);
+            if (named.screenColor >= 0) uses |= static_cast<u8>(LayoutUse::ScreenColor);
+            if (named.blendDistance >= 0) uses |= static_cast<u8>(LayoutUse::ScenePicture);
+        }
+        layout_uses_ = uses;
+    }
+    return (*layout_uses_ & static_cast<u8>(use)) != 0;
 }
 
 void MaterialStore::releaseVariants(const std::unordered_map<u64, resource::ShaderHandle>& variants) {
