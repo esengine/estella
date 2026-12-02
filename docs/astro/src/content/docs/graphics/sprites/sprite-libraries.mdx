@@ -1,0 +1,70 @@
+---
+title: Sprite Libraries
+description: Name pictures by category and label in a sprite library (.esspritelib), and draw one with a SpriteResolver — the same character in another look is another library with the same names.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A **sprite library** is a file of named pictures grouped by what they are: an `Outfit` category with `Red` and `Blue`, a `Head`
+category with `Happy` and `Sad`. A **`SpriteResolver`** on a sprite names a library, a category and a label, and the sprite is drawn
+with that picture. Change the label and the picture changes. Give the sprite another library with the same names and the same character
+wears another look, with nothing else changed.
+
+```json
+{
+  "version": 1,
+  "categories": [
+    { "name": "Outfit", "labels": [
+      { "name": "Day",   "texture": "@uuid:5a1f0c9e-…" },
+      { "name": "Night", "texture": "@uuid:b2d3e4f5-…", "uvOffset": { "x": 0.5, "y": 0 }, "uvScale": { "x": 0.5, "y": 1 } }
+    ] }
+  ]
+}
+```
+
+A label names a texture. `uvOffset` and `uvScale` together say which rectangle of the texture the picture is, for a picture cut from a
+sheet; a label with only one of them uses the whole texture. Category and label names are trimmed and held to 64 characters, and where
+two share a name the first is kept.
+
+## Making one
+
+In the Content Browser choose **Add → New Sprite Library**, then select the file. The Details panel lists its categories; add a label
+and pick its texture. Saving writes the library and the sprites using it update.
+
+## Drawing with it
+
+Add `SpriteResolver` to an entity that has a `Sprite`:
+
+| Field | Meaning |
+|---|---|
+| `library` | The sprite library to draw from. |
+| `category`, `label` | The names to look up, spelt as the library spells them. |
+| `enabled` | Off leaves the sprite with the picture it last had. |
+
+```typescript
+// Put on the other outfit: same names, another library.
+world.update(hero, SpriteResolver, d => { d.library = redOutfits; });
+world.update(hero, SpriteResolver, d => { d.label = 'Night'; });
+```
+
+The resolver sets the sprite's `texture`, `uvOffset` and `uvScale` while it names a picture it can find. A name it cannot find leaves
+the sprite as it is, and the Output Log says so once. The texture is held for as long as the entity lives.
+
+<Aside type="caution">
+Do not put a `SpriteResolver` on a sprite that a `SpriteAnimator` plays: both write the sprite's texture. Animation clips do not name
+labels yet, so a flipbook cannot be re-skinned by a library today.
+</Aside>
+
+A character made of several sprites (a head, a body, a weapon) puts a `SpriteResolver` on each, with the same library and a
+different category.
+
+## In a build
+
+A library's textures travel with it: a cooked build includes every texture a label names, and rewrites a relative path to the logical
+path the build resolves. Pick textures with the asset picker, which writes a stable `@uuid` reference.
+
+## Limits today
+
+- A `SpriteAnimator` clip's frames are fixed textures; they do not take labels.
+- Parts of a `rig2d` rig cannot be swapped.
+- Category and label are typed as text on the component, not picked from the library's own names.

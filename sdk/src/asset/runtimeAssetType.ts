@@ -15,6 +15,7 @@ export const LOADER_TYPE_OF_META_TYPE: Readonly<Record<string, string>> = Object
     'terrain-tiles': 'json',
     'terrain-layer-info': 'json',
     'physical-material': 'json',
+    'sprite-library': 'json',
     // The Groom plugin fetches a groom as text. Its curves ship as bytes.
     groom: 'json',
 });

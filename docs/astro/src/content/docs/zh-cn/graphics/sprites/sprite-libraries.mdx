@@ -1,0 +1,67 @@
+---
+title: 精灵库
+description: 在精灵库（.esspritelib）里按类别和标签给图片命名，用 SpriteResolver 画出其中一张：同一个角色换一种外观，就是换一个名字相同的库。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+**精灵库**是一个按用途分组、给图片命名的文件：`Outfit` 类别下有 `Red` 和 `Blue`，`Head` 类别下有 `Happy` 和 `Sad`。精灵上的
+**`SpriteResolver`** 指定一个库、一个类别和一个标签，精灵就用那张图片来画。改标签，图片就变；把精灵换成另一个名字相同的库，
+同一个角色就换了一种外观，其他什么都不用改。
+
+```json
+{
+  "version": 1,
+  "categories": [
+    { "name": "Outfit", "labels": [
+      { "name": "Day",   "texture": "@uuid:5a1f0c9e-…" },
+      { "name": "Night", "texture": "@uuid:b2d3e4f5-…", "uvOffset": { "x": 0.5, "y": 0 }, "uvScale": { "x": 0.5, "y": 1 } }
+    ] }
+  ]
+}
+```
+
+一个标签指定一张贴图。`uvOffset` 和 `uvScale` 一起指出图片是贴图的哪一块矩形（用于从图集里切出来的图片）；只写其中一个就用整张贴图。
+类别名和标签名会去掉首尾空白并限制在 64 个字符以内，重名时保留第一个。
+
+## 创建
+
+在内容浏览器里选择 **添加 → 新建精灵库**，然后选中这个文件。细节面板会列出它的类别；添加标签并选择贴图。保存后写入库文件，
+用到它的精灵会随之更新。
+
+## 用它来画
+
+给带有 `Sprite` 的实体添加 `SpriteResolver`：
+
+| 字段 | 含义 |
+|---|---|
+| `library` | 取图片的精灵库。 |
+| `category`、`label` | 要查找的名字，拼写要和库里一致。 |
+| `enabled` | 关闭时精灵保持它最后的那张图片。 |
+
+```typescript
+// 换另一套服装：名字相同，库不同。
+world.update(hero, SpriteResolver, d => { d.library = redOutfits; });
+world.update(hero, SpriteResolver, d => { d.label = 'Night'; });
+```
+
+只要它指定的图片能找到，解析器就会设置精灵的 `texture`、`uvOffset` 和 `uvScale`。找不到的名字会让精灵保持原样，并在输出日志里
+提示一次。贴图在实体存在期间一直被持有。
+
+<Aside type="caution">
+不要把 `SpriteResolver` 放在被 `SpriteAnimator` 播放的精灵上：两者都会写精灵的贴图。动画片段目前还不能引用标签，所以现在
+还不能用精灵库给逐帧动画换外观。
+</Aside>
+
+由多个精灵组成的角色（头、身体、武器）在每个精灵上各放一个 `SpriteResolver`，库相同、类别不同。
+
+## 打包
+
+库的贴图会随它一起带上：打包时会包含每个标签指定的贴图，并把相对路径改写成构建里能解析的逻辑路径。请用资源选择器选贴图，
+它写入的是稳定的 `@uuid` 引用。
+
+## 目前的限制
+
+- `SpriteAnimator` 片段的帧是固定的贴图，不能引用标签。
+- `rig2d` 的部件还不能换图。
+- 类别和标签在组件上是文本输入，还不能从库里已有的名字里选择。

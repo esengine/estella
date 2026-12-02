@@ -438,6 +438,16 @@ export const SUBSYSTEMS = [
         entry: ['WaterBody', 'WaterZone', 'Waters'],
     },
     {
+        id: 'spritelib',
+        title: 'Sprite libraries',
+        titleZh: '精灵库',
+        source: ['spritelib'],
+        tier: 'experimental',
+        why: 'a sprite names a picture by category and label and another library re-skins it, but a sprite that a SpriteAnimator plays cannot use one yet and the animation clips do not name labels',
+        whyZh: '一个精灵可以按类别和标签指定图片，换一个库就换了外观；但被 SpriteAnimator 播放的精灵还不能用它，动画片段也还不能引用标签',
+        entry: ['SpriteResolver', 'parseSpriteLibrary'],
+    },
+    {
         id: 'surface',
         title: 'Surfaces',
         titleZh: '表面材质',

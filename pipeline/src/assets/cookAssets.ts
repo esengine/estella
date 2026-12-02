@@ -48,6 +48,7 @@ import { bitmapFontMetricsField, type BitmapFontDocument } from '../../../sdk/sr
 import { mapGroomAssetRefs } from '../../../sdk/src/groom/groomFormat';
 import { mapWorldRuleAssetRefs } from '../../../sdk/src/worldgen/rulesAsset';
 import { isSoundEventPath, mapSoundEventClipRefs } from '../../../sdk/src/audio/soundEventRefs';
+import { isSpriteLibraryPath, mapSpriteLibraryTextureRefs } from '../../../sdk/src/spritelib/spriteLibraryRefs';
 import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
 import { parseTerrainTiles, terrainTileImageRefs, terrainTileSizeError } from '../../../sdk/src/terrain/tileDocument';
 import { parseSceneJson, requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../../../sdk/src/scene/sceneFormat';
@@ -1063,6 +1064,21 @@ export async function cookAssets(
           if (changed) data = new TextEncoder().encode(JSON.stringify(event, null, 2) + '\n');
         } catch (err) {
           warnings.push(`${entry.path}: sound event ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      // Sprite libraries: the texture each label names → a logical project path, so a cooked build finds the embedded asset.
+      if (entry.type === 'sprite-library' || isSpriteLibraryPath(entry.path)) {
+        try {
+          const library: unknown = JSON.parse(Buffer.from(data).toString('utf8').replace(/^\uFEFF/, ''));
+          let changed = false;
+          mapSpriteLibraryTextureRefs(library, ref => {
+            const resolved = logicalRef(ref, entry.path, byPath, 'project');
+            changed ||= resolved !== ref;
+            return resolved;
+          });
+          if (changed) data = new TextEncoder().encode(JSON.stringify(library, null, 2) + '\n');
+        } catch (err) {
+          warnings.push(`${entry.path}: sprite library ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
       // Animator controllers: the clips their motions play → logical project paths.

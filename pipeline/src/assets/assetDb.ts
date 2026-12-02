@@ -53,6 +53,7 @@ import { isTextureRecipePath } from '../../../sdk/src/asset/textureRecipePath';
 import { parseTerrainTiles, terrainTileImageRefs } from '../../../sdk/src/terrain/tileDocument';
 import { mapGroomAssetRefs } from '../../../sdk/src/groom/groomFormat';
 import { isSoundEventPath, mapSoundEventClipRefs } from '../../../sdk/src/audio/soundEventRefs';
+import { isSpriteLibraryPath, mapSpriteLibraryTextureRefs } from '../../../sdk/src/spritelib/spriteLibraryRefs';
 
 /** Local, gitignored cache inside the project (next to workspace.json). */
 const CACHE_DIR = '.esengine/cache';
@@ -296,7 +297,7 @@ const JSON_REF_TYPES = new Set([
   'scene', 'prefab', 'material', 'tileset', 'tilemap', 'animclip', 'animation', 'statemachine', 'behaviortree',
   'scriptgraph',
   'environment', 'animatorcontroller', 'avatar',
-  'json', 'sound-event', 'world-rules', 'terrain-layer', 'terrain-layer-info', 'physical-material', 'terrain-tiles',
+  'json', 'sound-event', 'world-rules', 'terrain-layer', 'terrain-layer-info', 'physical-material', 'sprite-library', 'terrain-tiles',
   // A groom names its curves file beside it, and each group its material.
   'groom',
 ]);
@@ -436,7 +437,7 @@ async function computeDeps(
 ): Promise<{ deps: Record<string, string[]>; warnings: string[]; tilesetsByMap: Record<string, string[]>; changedTilesets: string[] }> {
   const refEntries = (targets ?? entries).filter(
     // A texture that is a recipe names what it is drawn from: the pictures it lays in, its font files, the picture it is a map of.
-    (e) => JSON_REF_TYPES.has(e.type) || e.type === BITMAP_FONT || e.type === 'mesh' || isTextureRecipe(e) || isAudioRecipe(e) || isSoundEventPath(e.path)
+    (e) => JSON_REF_TYPES.has(e.type) || e.type === BITMAP_FONT || e.type === 'mesh' || isTextureRecipe(e) || isAudioRecipe(e) || isSoundEventPath(e.path) || isSpriteLibraryPath(e.path)
       || SKELETAL_ATLAS_TYPES.has(getEditorType(e.path)),
   );
   // A content-only edit to an ordinary texture or audio file cannot introduce
@@ -520,6 +521,8 @@ async function computeDeps(
       mapGroomAssetRefs(json, ref => { found.add(ref); return ref; });
     } else if (type === 'sound-event' || isSoundEventPath(rel)) {
       mapSoundEventClipRefs(json, ref => { found.add(ref); return ref; });
+    } else if (type === 'sprite-library' || isSpriteLibraryPath(rel)) {
+      mapSpriteLibraryTextureRefs(json, ref => { found.add(ref); return ref; });
     } else {
       collectCandidates(json, found, type, named);
     }

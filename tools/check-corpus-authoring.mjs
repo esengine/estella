@@ -68,6 +68,7 @@ const NOT_INSTANCE_FORMATS = {
   '.esworld': 'world rules: biomes, recipes and layers as data; the WorldGen that names the file belongs to a scene',
   '.esterrainlayerinfo': 'named terrain weight and collision settings referenced by a Terrain',
   '.esphysmat': 'physics contact coefficients referenced by layer information',
+  '.esspritelib': 'named pictures by category and label; a SpriteResolver names one, and the library places no component',
   '.esterrainlayer': 'a terrain layer: the textures one kind of ground is drawn with; the Terrain that lists it belongs to a scene',
   '.esavatar': 'how one rig spells the joints another rig\'s clips name',
   '.esmaterial': 'a material: shader + uniform values',
@@ -197,6 +198,7 @@ const DISPOSITION = {
   //   Each reason names where the coverage belongs. —
   BlobShadow: ['owed', 'only the blob-shadow render fixture places one; an example for a phone-scale scene that wants a shadow without a shadow map is owed'],
   Footsteps: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
+  SpriteResolver: ['owed', 'no committed example draws a sprite from a sprite library yet; the first character with swappable outfits carries it'],
   StepSurface: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
   SurfaceMaterial: ['owed', 'no committed example gives an entity a physical material yet; the first example whose footsteps change with the ground carries it'],
   SwayPusher: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],

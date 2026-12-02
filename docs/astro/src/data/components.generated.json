@@ -9054,6 +9054,35 @@
       ]
     },
     {
+      "name": "SpriteResolver",
+      "source": "ts",
+      "fields": [
+        {
+          "key": "library",
+          "type": "Asset<sprite-library>",
+          "default": "none",
+          "doc": "The sprite library this draws from. Another library with the same categories and labels is another look."
+        },
+        {
+          "key": "category",
+          "type": "string",
+          "default": "empty",
+          "doc": "The category in the library, such as Outfit or Head. It must match the library's own spelling."
+        },
+        {
+          "key": "label",
+          "type": "string",
+          "default": "empty",
+          "doc": "The label in the category, such as Red or Happy. Changing it changes the sprite's picture."
+        },
+        {
+          "key": "enabled",
+          "type": "boolean",
+          "default": "true"
+        }
+      ]
+    },
+    {
       "name": "Stamina",
       "source": "ts",
       "fields": [

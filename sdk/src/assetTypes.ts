@@ -7,7 +7,7 @@ export type AddressableAssetType = string;
 export type EditorAssetType =
     | 'texture' | 'material' | 'shader' | 'spine-atlas' | 'spine-skeleton'
     | 'dragonbones-atlas' | 'dragonbones-skeleton'
-    | 'bitmap-font' | 'font' | 'prefab' | 'json' | 'audio' | 'sound-event' | 'world-rules' | 'terrain-layer' | 'terrain-layer-info' | 'physical-material' | 'terrain-tiles' | 'video' | 'scene' | 'anim-clip'
+    | 'bitmap-font' | 'font' | 'prefab' | 'json' | 'audio' | 'sound-event' | 'world-rules' | 'terrain-layer' | 'terrain-layer-info' | 'physical-material' | 'sprite-library' | 'terrain-tiles' | 'video' | 'scene' | 'anim-clip'
     | 'tilemap' | 'tileset' | 'timeline' | 'mesh'
     | 'unknown';
 
@@ -86,6 +86,8 @@ const ASSET_TYPE_REGISTRY: readonly AssetTypeEntry[] = [
     { extensions: ['esterrainlayer'], contentType: 'json', editorType: 'terrain-layer', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['esterrainlayerinfo'], contentType: 'json', editorType: 'terrain-layer-info', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['esphysmat'], contentType: 'json', editorType: 'physical-material', wechatPackInclude: true, hasTransitiveDeps: false },
+    // Sprite library (SpriteResolver): named pictures by category and label, each naming a texture.
+    { extensions: ['esspritelib'], contentType: 'json', editorType: 'sprite-library', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['esterrain'], contentType: 'json', editorType: 'terrain-tiles', wechatPackInclude: true, hasTransitiveDeps: true },
     // One locale per file. The asset registry publishes its entries into the app's catalog.
     { extensions: ['eslocale'], contentType: 'json', editorType: 'json', wechatPackInclude: true, hasTransitiveDeps: false },

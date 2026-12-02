@@ -265,7 +265,7 @@ interface GroupAssetChannel {
 }
 
 // These components read raw files or host streams themselves unless a project installs a typed loader.
-const SYSTEM_READ_SCENE_TYPES = new Set(['image', 'video', 'groom', 'terrain-tiles', 'terrain-layer-info', 'physical-material']);
+const SYSTEM_READ_SCENE_TYPES = new Set(['image', 'video', 'groom', 'terrain-tiles', 'terrain-layer-info', 'physical-material', 'sprite-library']);
 
 interface BatchAsset {
     ref: string;

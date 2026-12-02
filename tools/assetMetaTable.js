@@ -123,6 +123,7 @@ export const EXT_TO_TYPE = Object.freeze({
     '.esterrainlayer': 'terrain-layer',
     '.esterrainlayerinfo': 'terrain-layer-info',
     '.esphysmat': 'physical-material',
+    '.esspritelib': 'sprite-library',
     '.esterrain': 'terrain-tiles',
     // Hair or fur as strands: the groom a Groom component names, and the curves it names in turn.
     '.esgroom': 'groom',

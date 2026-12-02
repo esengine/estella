@@ -213,6 +213,8 @@ const DISPOSITION = {
   'PathFollower.distance': ['no-place', 'how far along the Spline the entity is, a position on a curve the Spline already draws, not a region'],
   'TerrainBand2D.depth': ['renders', 'how far down the filled body goes below the surface; the band drawn at it is the outline'],
   'TerrainBand2D.edgeWidth': ['renders', 'the thickness of the lip along the surface; the lip drawn at it is the outline'],
+  'TerrainBand2D.sideWidth': ['renders', 'the thickness of the lip down a wall; the lip drawn at it is the outline'],
+  'TerrainBand2D.underWidth': ['renders', 'the thickness of the lip under an overhang; the lip drawn at it is the outline'],
   'Sprite.size': ['renders', 'the sprite drawn at it is the outline'],
   'Sprite.tileSize': ['renders', 'the repeat of a drawn sprite'],
   'ShapeRenderer.size': ['renders', 'the shape drawn at it is the outline'],

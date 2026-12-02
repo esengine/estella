@@ -733,6 +733,15 @@ export {
 } from './animation';
 
 // =============================================================================
+// Sprite libraries: named pictures, drawn by a category and a label
+// =============================================================================
+
+export {
+    SpriteResolver, installSpriteResolver, loadSpriteLibrary, parseSpriteLibrary, spriteLibraryLabel,
+    type SpriteResolverData, type SpriteLibraryData, type SpriteLibraryCategory, type SpriteLibraryLabel,
+} from './spritelib';
+
+// =============================================================================
 // Surfaces: what a touched point is made of
 // =============================================================================
 

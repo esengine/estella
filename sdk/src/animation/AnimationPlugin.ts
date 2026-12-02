@@ -23,6 +23,7 @@ import { appRegistryAsset } from '../asset/registryLookup';
 import { playModeOnly } from '../ecs/env';
 import { installCoverFade } from '../render/coverFade';
 import { installRainShelter } from '../render/rainShelter';
+import { installSpriteResolver } from '../spritelib/spriteResolver';
 import { installSight } from '../render/sight';
 import { installFogOfWar } from '../render/fogOfWar';
 import { installSwayPush } from '../render/swayPush';
@@ -59,6 +60,7 @@ export class AnimationPlugin implements Plugin {
         // A roof or a crown with a CoverFade thins out over what stands under it; with none in the scene the system finds nothing and returns.
         cleanups.push(installCoverFade(app));
         cleanups.push(installRainShelter(app));
+        cleanups.push(installSpriteResolver(app));
         cleanups.push(installSight(app));
         // After the sight system, whose walls it casts rays against.
         cleanups.push(installFogOfWar(app));

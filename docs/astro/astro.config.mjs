@@ -297,6 +297,7 @@ export default defineConfig({
                 { label: 'Draw Order & Sorting', translations: { 'zh-CN': '绘制顺序与排序' }, slug: 'graphics/sprites/sorting' },
                 { label: 'Occlusion, Sight & Ground Effects', translations: { 'zh-CN': '遮挡、视野与地面效果' }, slug: 'graphics/sprites/visibility' },
                 { label: 'Ground Along a Spline', translations: { 'zh-CN': '沿样条的地面' }, slug: 'graphics/sprites/ground-bands' },
+                { label: 'Sprite Libraries', translations: { 'zh-CN': '精灵库' }, slug: 'graphics/sprites/sprite-libraries' },
                 { label: 'Effects & 2D Renderers', translations: { 'zh-CN': '效果与 2D 渲染组件' }, slug: 'graphics/sprites/effects' },
               ],
             },
