@@ -102,12 +102,12 @@ export function textureWrapCode(mode?: string): number {
     return WRAP_MODE_MAP[mode ?? 'clamp'] ?? 1;
 }
 
-/** Upload decoded RGBA pixels as a GL texture; returns the engine texture handle.
+/** Create a texture from RGBA pixels, or allocate storage when pixels are null.
  *  `module` is the wasm-heap marshalling vehicle; it may be null on the native
  *  (embedded-Dawn) backend, whose ResourceManager takes the bytes directly. */
 export function createTextureFromPixels(
     module: ESEngineModule | null,
-    result: { width: number; height: number; pixels: Uint8Array },
+    result: { width: number; height: number; pixels: Uint8Array | null },
     content: TextureContent,
     flipY: boolean = true,
     params?: TextureParams,
@@ -116,26 +116,30 @@ export function createTextureFromPixels(
     const rm = owner ?? requireResourceManager();
     // Format code 2 = sRGB-encoded color (linear pipeline); 1 = plain RGBA8.
     const format = samplesAsSrgb(params?.srgb) ? 2 : 1;
-    // Native path: no wasm heap — the ResourceManager uploads the bytes itself.
+    const { width, height, pixels } = result;
+    // Native path: the ResourceManager accepts bytes without a wasm offset.
     // The wasm embind object has no createTextureFromBytes, so web falls through
     // to the heap path below unchanged.
     if (rm.createTextureFromBytes) {
         const filter = params ? textureFilterCode(params) : undefined;
         const wrap = params?.wrapMode ? textureWrapCode(params.wrapMode) : undefined;
-        return rm.createTextureFromBytes(result.width, result.height, result.pixels, format, flipY, content, filter, wrap);
+        return rm.createTextureFromBytes(width, height, pixels ?? new Uint8Array(0), format, flipY, content, filter, wrap);
+    }
+    if (!pixels) {
+        return rm.createTextureEx(width, height, 0, 0, format, flipY, textureFilterCode(params ?? {}), textureWrapCode(params?.wrapMode), content);
     }
     if (!module) {
         throw new Error('createTextureFromPixels: a wasm module is required for the heap upload path');
     }
-    return withMalloc(module, result.pixels.length, ptr => {
-        module.HEAPU8.set(result.pixels, ptr);
+    return withMalloc(module, pixels.length, ptr => {
+        module.HEAPU8.set(pixels, ptr);
 
         if (params && (params.filterMode || params.wrapMode || params.mipmaps) && rm.createTextureEx) {
             const filter = textureFilterCode(params);
             const wrap = textureWrapCode(params.wrapMode);
-            return rm.createTextureEx(result.width, result.height, ptr, result.pixels.length, format, flipY, filter, wrap, content);
+            return rm.createTextureEx(width, height, ptr, pixels.length, format, flipY, filter, wrap, content);
         }
-        return rm.createTexture(result.width, result.height, ptr, result.pixels.length, format, flipY, content);
+        return rm.createTexture(width, height, ptr, pixels.length, format, flipY, content);
     });
 }
 

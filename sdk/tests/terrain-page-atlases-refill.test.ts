@@ -28,6 +28,25 @@ function engine() {
 afterEach(() => shutdownResourceManager());
 
 describe('terrain page atlases after a device loss', () => {
+    it('allocates a native paired atlas without staging zero pixels', () => {
+        const { rm, app } = engine();
+        createPageAtlases(app, 2, 2048, () => {}, true);
+        expect(rm.createTextureFromBytes.mock.calls.map(([w, h, pixels]) => [w, h, pixels.byteLength])).toEqual([
+            [2048, 2048, 0], [2048, 4096, 0],
+        ]);
+    });
+
+    it('allocates the same wasm storage without touching the JS heap bridge', () => {
+        const createTextureEx = vi.fn().mockReturnValueOnce(20).mockReturnValueOnce(21);
+        initResourceManager({ createTextureEx } as unknown as CppResourceManager);
+        const app = { wasmModule: null } as unknown as App;
+        expect(createPageAtlases(app, 2, 2048, () => {}, true)).toEqual([20, 21]);
+        expect(createTextureEx.mock.calls).toEqual([
+            [2048, 2048, 0, 0, 1, false, 1, 1, TextureContent.Composed],
+            [2048, 4096, 0, 0, 1, false, 1, 1, TextureContent.Composed],
+        ]);
+    });
+
     it('are content their creator composes, so a loss leaves them owed and their refill is asked', () => {
         const { content, app } = engine();
         const atlases = createPageAtlases(app, 3, 4, () => {});
