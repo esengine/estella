@@ -2152,7 +2152,9 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
             let d = unpackDepth(textureSampleLevel(t2, s2, at, 0.0).rgb);
             let cr = lcq + toLight * (stepBase + max(length(off), 1.0) * stepPer);
             let reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
-            if (d < reach) { sum += d; hits += 1.0; }
+            let hit = select(0.0, 1.0, d < reach);
+            sum += d * hit;
+            hits += hit;
         }
         let fewBlockers = tc.u_quality.y > 0.0 && tc.u_quality.y < 12.0;
         let disc = select(24.0, max(tc.u_quality.w, 0.5), tc.u_quality.w > 0.0);
@@ -2164,7 +2166,9 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
                 let d = unpackDepth(textureSampleLevel(t2, s2, at, 0.0).rgb);
                 let cr = lcq + toLight * (stepBase + max(length(off), 1.0) * stepPer);
                 let reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
-                if (d < reach) { sum += d; hits += 1.0; }
+                let hit = select(0.0, 1.0, d < reach);
+                sum += d * hit;
+                hits += hit;
             }
         } else {
             for (var i = 0; i < 16; i++) {
@@ -2174,7 +2178,9 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
                 let d = unpackDepth(textureSampleLevel(t2, s2, at, 0.0).rgb);
                 let cr = lcq + toLight * (stepBase + max(length(off), 1.0) * stepPer);
                 let reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
-                if (d < reach) { sum += d; hits += 1.0; }
+                let hit = select(0.0, 1.0, d < reach);
+                sum += d * hit;
+                hits += hit;
             }
         }
         if (hits < 0.5) { return 1.0; }
@@ -3829,7 +3835,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "            highp float d = unpackDepth(textureLod(u_shadowMap, at, 0.0).rgb);\n"
             "            highp vec4 cr = lcq + toLight * (stepBase + max(length(off), 1.0) * stepPer);\n"
             "            highp float reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);\n"
-            "            if (d < reach) { sum += d; hits += 1.0; }\n"
+            "            highp float hit = d < reach ? 1.0 : 0.0;\n"
+            "            sum += d * hit;\n"
+            "            hits += hit;\n"
             "        }\n"
             "        bool fewBlockers = u_quality.y > 0.0 && u_quality.y < 12.0;\n"
             "        highp float disc = u_quality.w > 0.0 ? max(u_quality.w, 0.5) : 24.0;\n"
@@ -3841,7 +3849,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "                highp float d = unpackDepth(textureLod(u_shadowMap, at, 0.0).rgb);\n"
             "                highp vec4 cr = lcq + toLight * (stepBase + max(length(off), 1.0) * stepPer);\n"
             "                highp float reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);\n"
-            "                if (d < reach) { sum += d; hits += 1.0; }\n"
+            "                highp float hit = d < reach ? 1.0 : 0.0;\n"
+            "                sum += d * hit;\n"
+            "                hits += hit;\n"
             "            }\n"
             "        } else {\n"
             "            for (int i = 0; i < 16; ++i) {\n"
@@ -3851,7 +3861,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "                highp float d = unpackDepth(textureLod(u_shadowMap, at, 0.0).rgb);\n"
             "                highp vec4 cr = lcq + toLight * (stepBase + max(length(off), 1.0) * stepPer);\n"
             "                highp float reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);\n"
-            "                if (d < reach) { sum += d; hits += 1.0; }\n"
+            "                highp float hit = d < reach ? 1.0 : 0.0;\n"
+            "                sum += d * hit;\n"
+            "                hits += hit;\n"
             "            }\n"
             "        }\n"
             "        if (hits < 0.5) return 1.0;\n"
