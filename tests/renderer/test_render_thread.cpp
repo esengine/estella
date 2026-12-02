@@ -57,13 +57,26 @@ static bool checkTextureGroupChanges(GfxDevice& gfx) {
     return textureSample(t0, s0, vec2f(1.25, 0.5));
 }
 )";
+    constexpr auto otherFragment = R"(
+@group(1) @binding(1) var t1: texture_2d<f32>;
+@group(1) @binding(9) var s1: sampler;
+@fragment fn fs_main() -> @location(0) vec4f {
+    return textureSample(t1, s1, vec2f(0.5));
+}
+)";
     const auto program = gfx.createProgram({GfxShaderLanguage::WGSL, vertex, fragment}, nullptr, 0, nullptr, nullptr);
+    const auto otherProgram = gfx.createProgram({GfxShaderLanguage::WGSL, vertex, otherFragment}, nullptr, 0, nullptr, nullptr);
     const auto layout = gfx.createVertexLayout({});
-    if (program == ShaderHandle::Invalid || layout == VertexLayoutHandle::Invalid) return false;
+    if (program == ShaderHandle::Invalid || otherProgram == ShaderHandle::Invalid ||
+        layout == VertexLayoutHandle::Invalid) return false;
     PipelineDesc desc{};
     desc.program = program;
     desc.vertexLayout = layout;
     const auto pipeline = gfx.createPipeline(desc);
+    desc.blend = BlendMode::Additive;
+    const auto compatible = gfx.createPipeline(desc);
+    desc.program = otherProgram;
+    const auto incompatible = gfx.createPipeline(desc);
     const u8 redGreen[] = {255, 0, 0, 255, 0, 255, 0, 255};
     const u8 blue[] = {0, 0, 255, 255};
     TextureDesc texture{};
@@ -75,41 +88,51 @@ static bool checkTextureGroupChanges(GfxDevice& gfx) {
     texture.width = 1;
     const auto solid = gfx.createTexture(texture, GfxContent::retained(), blue);
     RenderTarget target;
-    target.init(gfx, 20, 8, false, false);
-    if (pipeline == PipelineHandle::Invalid || striped == TextureHandle::Invalid || solid == TextureHandle::Invalid
+    constexpr u32 width = 32;
+    target.init(gfx, width, 8, false, false);
+    if (pipeline == PipelineHandle::Invalid || compatible == PipelineHandle::Invalid || incompatible == PipelineHandle::Invalid
+        || striped == TextureHandle::Invalid || solid == TextureHandle::Invalid
         || target.getFramebuffer() == FramebufferHandle::Default) return false;
 
     gfx.beginRenderPass({.target = target.getFramebuffer(), .clearColor = true});
     gfx.setPipeline(pipeline);
+    gfx.bindTexture(1, solid);
     const auto strip = [&](i32 n, TextureHandle handle) {
         gfx.setScissor(4 * n, 0, 4, 8);
         gfx.bindTexture(0, handle);
         gfx.drawArrays(0, 3);
     };
     strip(0, striped);
-    strip(1, solid);
+    gfx.setPipeline(compatible);
+    strip(1, striped);
+    gfx.setPipeline(incompatible);
     strip(2, striped);
+    gfx.setPipeline(pipeline);
+    strip(3, striped);
+    strip(4, solid);
+    strip(5, striped);
     gfx.setTextureParams(striped, TextureFilter::Nearest, TextureFilter::Nearest,
                          TextureWrap::ClampToEdge, TextureWrap::ClampToEdge);
-    strip(3, striped);
+    strip(6, striped);
     gfx.deleteTexture(striped);
-    strip(4, striped); // The deleted handle resolves to the white fallback.
+    strip(7, striped); // The deleted handle resolves to the white fallback.
     gfx.endRenderPass();
-    const auto read = gfx.requestReadback(target.getFramebuffer(), 20, 8);
+    const auto read = gfx.requestReadback(target.getFramebuffer(), width, 8);
     gfx.endFrame();
     if (read == ReadbackHandle::Invalid) return false;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (gfx.pollReadback(read) == GfxReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    std::array<u8, 20 * 8 * 4> pixels{};
+    std::array<u8, width * 8 * 4> pixels{};
     if (!gfx.takeReadback(read, pixels.data(), pixels.size())) return false;
     constexpr std::array expected{
+        std::array<u8, 3>{255, 0, 0}, std::array<u8, 3>{255, 0, 0}, std::array<u8, 3>{0, 0, 255},
         std::array<u8, 3>{255, 0, 0}, std::array<u8, 3>{0, 0, 255}, std::array<u8, 3>{255, 0, 0},
         std::array<u8, 3>{0, 255, 0}, std::array<u8, 3>{255, 255, 255},
     };
     for (usize i = 0; i < expected.size(); ++i) {
-        const auto* pixel = pixels.data() + 4 * (4 * 20 + 4 * i + 2);
+        const auto* pixel = pixels.data() + 4 * (4 * width + 4 * i + 2);
         if (std::equal(expected[i].begin(), expected[i].end(), pixel)) continue;
         std::fprintf(stderr, "texture group strip %zu has color %u,%u,%u\n", i, pixel[0], pixel[1], pixel[2]);
         return false;
@@ -118,6 +141,7 @@ static bool checkTextureGroupChanges(GfxDevice& gfx) {
     gfx.invalidatePipelineCache();
     gfx.deleteVertexLayout(layout);
     gfx.deleteProgram(program);
+    gfx.deleteProgram(otherProgram);
     return true;
 }
 

@@ -438,6 +438,8 @@ private:
     /// pipeline writes it, or the pipeline leaves it alone (its target is declared with an empty write mask).
     enum GBufferVariant : u32 { kGBufferNone = 0, kGBufferWrites = 1, kGBufferSkips = 2, kGBufferWritesAlbedo = 3, kGBufferVariantCount = 4 };
     struct PipelineRec {
+        WGPUBindGroupLayout uniformLayout = nullptr;
+        WGPUBindGroupLayout textureLayout = nullptr;
         /// Lazily built per pass shape:
         /// [((ds * kColorVariantCount + color) * kSampleVariantCount + samples) * kGBufferVariantCount + gbuffer].
         WGPURenderPipeline variants[static_cast<u32>(kDsVariantCount) * static_cast<u32>(kColorVariantCount)
@@ -472,7 +474,7 @@ private:
 
     /** @brief Builds (once) and returns the WGPURenderPipeline for a handle,
      *         in the variant matching the current pass's depth-stencil shape. */
-    WGPURenderPipeline ensurePipeline(u32 id);
+    WGPURenderPipeline ensurePipeline(const PipelineDesc& desc, PipelineRec& built);
     bool bindPassPipeline();
 
     WGPUBuffer makeBuffer(GfxBufferUsage usage, u32 size, const void* data);
@@ -676,6 +678,8 @@ private:
     WGPURenderPassEncoder pass_ = nullptr;
     WGPURenderPipeline pass_pipeline_ = nullptr;
     u32 pass_pipeline_id_ = 0;  ///< Valid while pass_pipeline_ is set on the current encoder.
+    WGPUBindGroupLayout pass_uniform_layout_ = nullptr;
+    WGPUBindGroupLayout pass_texture_layout_ = nullptr;
     void* surface_window_ = nullptr;        ///< Native window the surface was made for.
     u32 surface_depth_width_ = 0;           ///< Size the depth companion was built for.
     u32 surface_depth_height_ = 0;
@@ -708,6 +712,8 @@ private:
     std::array<u32, kTextureSlots> texture_slots_{};  ///< TextureHandle id per sampler unit.
     bool uniform_group_dirty_ = true;
     bool texture_group_dirty_ = true;
+    u32 uniform_group_sets_ = 0;
+    u32 texture_group_sets_ = 0;
     WGPUBindGroup bind_group_ = nullptr;    ///< Currently bound group 0 (points INTO the cache; not owned).
     WGPUBindGroup texture_group_ = nullptr; ///< Currently bound group 1 (points INTO the cache; not owned).
 

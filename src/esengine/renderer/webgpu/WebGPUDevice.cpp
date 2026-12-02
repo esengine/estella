@@ -14,6 +14,7 @@
 #include "WebGPUMappings.hpp"
 #include "../rhi/PixelUpload.hpp"
 #include "../../core/Log.hpp"
+#include "../../core/FrameProfiler.hpp"
 #include "../../core/ThreadCpuTime.hpp"
 #include "../../core/Hash.hpp"
 
@@ -1502,12 +1503,8 @@ void WebGPUDevice::backendDeleteProgram(u32 id) {
 // depth-stencil shape — WebGPU validates that coupling, GL never had it)
 // =============================================================================
 
-WGPURenderPipeline WebGPUDevice::ensurePipeline(u32 id) {
-    const PipelineDesc* described = pipelineDesc(PipelineHandle{id});
-    if (!described || !device_) return nullptr;
-    PipelineRec& built = pipelines_[id];
+WGPURenderPipeline WebGPUDevice::ensurePipeline(const PipelineDesc& desc, PipelineRec& built) {
     const u32 dsVariant = dsVariantOf(pass_ds_format_);
-    const PipelineDesc& desc = *described;
     const bool writesAlbedo = pass_albedo_ && desc.gbuffer && desc.albedo;
     const u32 gbufferVariant = !pass_gbuffer_ ? kGBufferNone
                               : writesAlbedo ? kGBufferWritesAlbedo
@@ -1583,6 +1580,8 @@ WGPURenderPipeline WebGPUDevice::ensurePipeline(u32 id) {
     // unbound bindings are legal (dummy backfill) and group compatibility
     // holds by identity.
     pd.layout = pipelineLayoutFor(progIt->second);
+    built.uniformLayout = progIt->second.uniformLayout;
+    built.textureLayout = progIt->second.textureLayout;
     pd.vertex.module = progIt->second.vertex;
     pd.vertex.entryPoint = sv("vs_main");
     pd.vertex.bufferCount = slotCount;
@@ -1628,12 +1627,20 @@ void WebGPUDevice::backendInvalidatePipelineCache() {
 
 bool WebGPUDevice::bindPassPipeline() {
     if (pass_pipeline_ && pass_pipeline_id_ == bound_pipeline_) return true;
-    const WGPURenderPipeline pipeline = ensurePipeline(bound_pipeline_);
+    const PipelineDesc* desc = pipelineDesc(PipelineHandle{bound_pipeline_});
+    if (!desc || !device_) return false;
+    auto& built = pipelines_[bound_pipeline_];
+    const WGPURenderPipeline pipeline = ensurePipeline(*desc, built);
     if (!pipeline) return false;
     wgpuRenderPassEncoderSetPipeline(pass_, pipeline);
+    // A pipeline switch preserves the encoder's bind groups. Keep compatible
+    // groups until their resources change or the encoder state is invalidated.
+    uniform_group_dirty_ |= !pass_pipeline_ || pass_uniform_layout_ != built.uniformLayout;
+    texture_group_dirty_ |= !pass_pipeline_ || pass_texture_layout_ != built.textureLayout;
+    pass_uniform_layout_ = built.uniformLayout;
+    pass_texture_layout_ = built.textureLayout;
     pass_pipeline_ = pipeline;
     pass_pipeline_id_ = bound_pipeline_;
-    uniform_group_dirty_ = texture_group_dirty_ = true;
     return true;
 }
 
@@ -2597,7 +2604,10 @@ void WebGPUDevice::flushBindGroup() {
             ids[i * 2 + 1] = (u64{1} << 63) | (entries[i].offset << 20) | entries[i].size;
         }
         bind_group_ = cachedBindGroup(ids, count * 2, bgd);
-        if (bind_group_) wgpuRenderPassEncoderSetBindGroup(pass_, 0, bind_group_, 0, nullptr);
+        if (bind_group_) {
+            wgpuRenderPassEncoderSetBindGroup(pass_, 0, bind_group_, 0, nullptr);
+            ++uniform_group_sets_;
+        }
     }
 
     if (texture_group_dirty_ && prog->group1Mask != 0) {
@@ -2608,7 +2618,10 @@ void WebGPUDevice::flushBindGroup() {
             cached = {prog->textureLayout, texture_slots_, resolveTextureGroup(*prog)};
         }
         texture_group_ = cached.group;
-        if (texture_group_) wgpuRenderPassEncoderSetBindGroup(pass_, 1, texture_group_, 0, nullptr);
+        if (texture_group_) {
+            wgpuRenderPassEncoderSetBindGroup(pass_, 1, texture_group_, 0, nullptr);
+            ++texture_group_sets_;
+        }
     }
     uniform_group_dirty_ = texture_group_dirty_ = false;
 }
@@ -2927,6 +2940,9 @@ bool WebGPUDevice::framePending() {
 }
 
 void WebGPUDevice::endFrame() {
+    ES_PROFILE_COUNTER("webgpu.uniformGroupSets", uniform_group_sets_);
+    ES_PROFILE_COUNTER("webgpu.textureGroupSets", texture_group_sets_);
+    uniform_group_sets_ = texture_group_sets_ = 0;
     drainCompletions();
     ++bind_group_frame_;
     presentSurfaceProxy();
