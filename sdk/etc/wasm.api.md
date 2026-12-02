@@ -491,6 +491,7 @@ postprocess_setPresentRequired: ((required: boolean) => void) | undefined
 postprocess_setScreenUniformFloat: (passName: string, uniform: string, value: number) => void
 postprocess_setScreenUniformVec4: (passName: string, uniform: string, x: number, y: number, z: number, w: number) => void
 postprocess_setUniformFloat: (passName: string, uniform: string, value: number) => void
+postprocess_setUniformFloats: ((passName: string, names: string, valuesPtr: number, count: number) => boolean) | undefined
 postprocess_setUniformVec4: (passName: string, uniform: string, x: number, y: number, z: number, w: number) => void
 postprocess_setViewExposure: ((ev: number) => void) | undefined
 postprocess_shutdown: () => void

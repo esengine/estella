@@ -310,6 +310,29 @@ describe('PostProcess API', () => {
             expect(mock.postprocess_setBypass).toHaveBeenCalledWith(true);
         });
 
+        it.each([true, false])('submits ordered float batches with scalar fallback when rejected (%s)', (accepted) => {
+            const batch = vi.fn().mockReturnValue(accepted);
+            const heap = new Float32Array(12);
+            const release = vi.fn();
+            initPostProcessAPI({
+                ...mock, HEAPF32: heap, _malloc: () => 16, _free: release, postprocess_setUniformFloats: batch,
+            } as unknown as ESEngineModule);
+            const stack = pp.createStack();
+            stack.addPass('sky', 42);
+            stack.setUniform('sky', 'u_a', 4);
+            stack.setUniform('sky', 'u_b', -0);
+            stack.setUniform('sky', 'u_c', 1 / 3);
+            stack.setUniform('sky', 'u_d', 0.5);
+            pp.bind(1 as any, stack);
+
+            pp._applyForCamera(1 as any);
+
+            expect(batch).toHaveBeenCalledWith('sky', 'u_a\nu_b\nu_c\nu_d', 16, 4);
+            expect(Array.from(heap.slice(4, 8))).toEqual([4, -0, Math.fround(1 / 3), 0.5]);
+            expect(release).toHaveBeenCalledWith(16);
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledTimes(accepted ? 0 : 4);
+        });
+
         it('should sync vec4 uniforms to WASM', () => {
             const stack = pp.createStack();
             stack.addPass('bloom', 42);

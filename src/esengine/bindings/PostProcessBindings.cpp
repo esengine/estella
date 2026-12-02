@@ -212,6 +212,13 @@ void postprocess_setUniformFloat(const std::string& passName,
     }
 }
 
+bool postprocess_setUniformFloats(const std::string& passName, const std::string& names, uintptr_t valuesPtr, u32 count) {
+    auto* pipeline = g_postProcessPipeline;
+    if (!pipeline || count == 0 || valuesPtr % alignof(f32) != 0) return false;
+    const f32* values = boundarySpan<f32>(valuesPtr, count, "postprocess_setUniformFloats.values");
+    return values && pipeline->setPassUniformFloats(passName, names, values, count);
+}
+
 void postprocess_setPassTexture(const std::string& passName,
                                 const std::string& uniform, u32 textureHandle) {
     if (!g_postProcessPipeline) return;

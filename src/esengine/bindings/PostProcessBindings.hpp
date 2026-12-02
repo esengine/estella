@@ -77,6 +77,8 @@ bool postprocess_takeSkyCapture(uintptr_t dst, u32 bytes);
 u32 postprocess_giStats(uintptr_t dst, u32 capacity);
 void postprocess_setUniformFloat(const std::string& passName,
                                   const std::string& uniform, f32 value);
+/** Sets a pass's float uniforms in order. Names are newline-separated and values are copied from the caller's heap. */
+bool postprocess_setUniformFloats(const std::string& passName, const std::string& names, uintptr_t valuesPtr, u32 count);
 void postprocess_setPassTexture(const std::string& passName,
                                 const std::string& uniform, u32 textureHandle);
 void postprocess_setUniformVec4(const std::string& passName,

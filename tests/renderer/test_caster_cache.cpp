@@ -521,7 +521,13 @@ int main() {
     PostProcessPipeline* post = frame.postProcess();
     const bool coverOn = post != nullptr && [&] {
         post->addPass("rain", rainShader);
-        post->setPassUniformFloat("rain", "u_shelterRange", 40.0f);
+        const f32 values[]{80.0f, 40.0f};
+        CHECK(post->setPassUniformFloats("rain", "u_shelterRange\nu_shelterRange", values, 2),
+              "batched float uniforms accept repeated names in order");
+        CHECK(!post->setPassUniformFloats("rain", "u_shelterRange", values, 2),
+              "a batch with mismatched names is rejected before writing");
+        CHECK(post->getPass("rain")->floatUniforms.at("u_shelterRange") == 40.0f,
+              "the latest value wins and a rejected batch preserves it");
         return post->isEngaged() && post->coverWanted();
     }();
 

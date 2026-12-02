@@ -209,6 +209,7 @@ public:
      * @brief Sets a float uniform for a pass
      */
     void setPassUniformFloat(const std::string& passName, const std::string& uniform, f32 value);
+    bool setPassUniformFloats(const std::string& passName, const std::string& names, const f32* values, u32 count);
 
     /**
      * @brief Binds a texture to a pass's sampler uniform (unit 2 upward, in

@@ -6,6 +6,7 @@ import type { EngineApi } from '../ecs/bridge/engineApi';
 import { defineResource } from '../ecs/resource';
 import { handleWasmError } from '../wasm/wasmError';
 import { WasmBridge } from '../wasm/WasmBridge';
+import { withMalloc } from '../wasm/wasmScratch';
 import { PostProcessStack, PostProcessState, type PassConfig, type SceneCameraBinding } from './PostProcessStack';
 import type { QualityProfile } from '../render/quality';
 import { qualitySettingDefaults, type QualitySettingValues } from '../render/qualitySettings/index';
@@ -33,7 +34,7 @@ type PostProcessCore = Required<Pick<NonNullable<EngineApi>,
     | 'postprocess_clearScreenPasses' | 'postprocess_setScreenUniformFloat'
     | 'postprocess_setScreenUniformVec4'>>
     & Pick<NonNullable<EngineApi>, 'postprocess_addComputePass' | 'postprocess_supportsCompute' | 'postprocess_addNativePass' | 'postprocess_setDisplayLut'
-        | 'renderer_getPendingShaders'>;
+        | 'postprocess_setUniformFloats' | 'renderer_getPendingShaders' | 'HEAPF32' | '_malloc' | '_free'>;
 
 /** Guarded view of the core: after a wasm abort a call throws instead of reaching
  *  a dead module; a native host's bindings never abort. */
@@ -162,11 +163,14 @@ function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUnif
         return;
     }
 
-    for (const [name, value] of [...pass.floatUniforms, ...levelUniforms]) {
-        try {
-            m.postprocess_setUniformFloat(pass.name, name, value);
-        } catch (e) {
-            handleWasmError(e, `PostProcess._applyForCamera:setUniform("${pass.name}", "${name}")`);
+    const floats = [...pass.floatUniforms, ...levelUniforms];
+    if (!pushFloatBatch(m, pass.name, floats)) {
+        for (const [name, value] of floats) {
+            try {
+                m.postprocess_setUniformFloat(pass.name, name, value);
+            } catch (e) {
+                handleWasmError(e, `PostProcess._applyForCamera:setUniform("${pass.name}", "${name}")`);
+            }
         }
     }
 
@@ -184,6 +188,23 @@ function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUnif
         } catch (e) {
             handleWasmError(e, `PostProcess._applyForCamera:setPassTexture("${pass.name}", "${name}")`);
         }
+    }
+}
+
+function pushFloatBatch(m: PostProcessCore, passName: string, floats: [string, number][]): boolean {
+    if (floats.length < 4 || !m.postprocess_setUniformFloats || !m.HEAPF32 || !m._malloc || !m._free
+        || floats.some(([name]) => name.includes('\n') || name.includes('\0'))) return false;
+    const names = floats.map(([name]) => name).join('\n');
+    try {
+        return withMalloc({ _malloc: m._malloc, _free: m._free }, floats.length * 4, ptr => {
+            if (!ptr) return false;
+            const heap = m.HEAPF32!;
+            for (let i = 0; i < floats.length; ++i) heap[ptr / 4 + i] = floats[i]![1];
+            return m.postprocess_setUniformFloats!(passName, names, ptr, floats.length);
+        });
+    } catch (e) {
+        handleWasmError(e, `PostProcess._applyForCamera:setUniformFloats("${passName}")`);
+        return false;
     }
 }
 

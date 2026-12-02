@@ -158,6 +158,7 @@ export interface NativeEngineApi {
     postprocess_setScreenUniformFloat?(passName: string, uniform: string, value: number): void;
     postprocess_setScreenUniformVec4?(passName: string, uniform: string, x: number, y: number, z: number, w: number): void;
     postprocess_setUniformFloat?(passName: string, uniform: string, value: number): void;
+    postprocess_setUniformFloats?(passName: string, names: string, valuesPtr: number, count: number): boolean;
     postprocess_setUniformVec4?(passName: string, uniform: string, x: number, y: number, z: number, w: number): void;
     postprocess_setViewExposure?(ev: number): void;
     postprocess_shutdown?(): void;
@@ -639,6 +640,7 @@ export function createNativeEngineApi(
     bind('postprocess_setScreenUniformFloat', 'es_postprocess_setScreenUniformFloat', false);
     bind('postprocess_setScreenUniformVec4', 'es_postprocess_setScreenUniformVec4', false);
     bind('postprocess_setUniformFloat', 'es_postprocess_setUniformFloat', false);
+    bind('postprocess_setUniformFloats', 'es_postprocess_setUniformFloats', false);
     bind('postprocess_setUniformVec4', 'es_postprocess_setUniformVec4', false);
     bind('postprocess_setViewExposure', 'es_postprocess_setViewExposure', false);
     bind('postprocess_shutdown', 'es_postprocess_shutdown', false);

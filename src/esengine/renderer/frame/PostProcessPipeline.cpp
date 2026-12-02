@@ -874,6 +874,20 @@ void PostProcessPipeline::setPassUniformFloat(const std::string& passName,
     }
 }
 
+bool PostProcessPipeline::setPassUniformFloats(const std::string& passName, const std::string& names,
+                                              const f32* values, u32 count) {
+    auto* pass = findPass(passName);
+    if (!pass || !values || count == 0 || std::count(names.begin(), names.end(), '\n') != count - 1) return false;
+    usize start = 0;
+    for (u32 i = 0; i < count; ++i) {
+        const usize end = names.find('\n', start);
+        pass->floatUniforms.insert_or_assign(names.substr(start, end - start), values[i]);
+        if (end != std::string::npos) start = end + 1;
+    }
+    pass->paramDirty = true;
+    return true;
+}
+
 void PostProcessPipeline::setPassTexture(const std::string& passName,
                                           const std::string& uniform, u32 glTextureId) {
     auto* pass = findPass(passName);

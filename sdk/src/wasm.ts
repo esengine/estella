@@ -651,6 +651,7 @@ export interface ESEngineModule extends TilemapBindings {
     postprocess_hdrFormat?(outPtr: number): number;
     postprocess_hdrFormatNames?(): string;
     postprocess_setUniformFloat(passName: string, uniform: string, value: number): void;
+    postprocess_setUniformFloats?(passName: string, names: string, valuesPtr: number, count: number): boolean;
     postprocess_setPassTexture(passName: string, uniform: string, textureHandle: number): void;
     postprocess_setUniformVec4(passName: string, uniform: string, x: number, y: number, z: number, w: number): void;
     postprocess_begin(): void;

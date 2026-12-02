@@ -727,6 +727,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("postprocess_hdrFormat", ES_RENDER_BIND(postprocess_hdrFormat));
     emscripten::function("postprocess_hdrFormatNames", ES_RENDER_BIND(postprocess_hdrFormatNames));
     emscripten::function("postprocess_setUniformFloat", ES_RENDER_BIND(postprocess_setUniformFloat));
+    emscripten::function("postprocess_setUniformFloats", ES_RENDER_BIND(postprocess_setUniformFloats));
     emscripten::function("postprocess_setUniformVec4", ES_RENDER_BIND(postprocess_setUniformVec4));
     emscripten::function("postprocess_setPassTexture", ES_RENDER_BIND(postprocess_setPassTexture));
     emscripten::function("postprocess_begin", ES_RENDER_BIND(postprocess_begin));
