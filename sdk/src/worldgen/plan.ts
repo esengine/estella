@@ -402,10 +402,10 @@ export class WorldPlan {
             sx += (fbm(x / t, z / t, k, 2) - 0.5) * 2 * t;
             sz += (fbm(x / t, z / t, k + 1, 2) - 0.5) * 2 * t;
         }
-        const f = this.env.sample(sx, sz);
+        const read = this.env.fieldReader(sx, sz);
         let w = b.weight ?? 1;
         for (const c of b.conditions) {
-            w *= bandWeight(c, f[c.field] ?? NaN);
+            w *= bandWeight(c, read(c.field) ?? NaN);
             if (w <= 0) return 0;
         }
         return w;

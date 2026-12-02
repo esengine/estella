@@ -39,6 +39,8 @@ export interface EnvironmentInputs {
     noise?: Partial<Record<string, NoiseField>>;
     /** Fields of the game's own. */
     fields?: Record<string, FieldFn>;
+    /** Provider fields that only depend on the position. A game field with the same name takes precedence. */
+    providerFields?: Readonly<Record<string, (x: number, z: number) => number>>;
     /** Fields set by hand over an area: the value, and how much of it holds at (x, z) (0 to 1). */
     overrides?(x: number, z: number): { field: string; value: number; weight: number }[];
 }
@@ -48,6 +50,7 @@ const DEFAULT_NOISE: Record<string, NoiseField> = {
     temperature: { scale: 2400, octaves: 3 },
     rock: { scale: 500, octaves: 4 },
 };
+const GROUND_FIELDS = ['height', 'up', 'slope', 'waterDepth', 'shoreDistance'] as const;
 
 /** A stable 32-bit hash of integers, as a number in [0, 1). */
 export function hash01(...v: number[]): number {
@@ -119,11 +122,55 @@ export class Environment {
         for (const name of Object.keys(this.noise_)) this.seeds_[name] = (inputs.seed * 7919) ^ hashString(name);
     }
 
+    /** Reads the fields a biome asks for without defining a property for every field at each position. */
+    fieldReader(x: number, z: number): (name: string) => number | undefined {
+        const overrides = this.inputs.overrides?.(x, z);
+        // Custom fields can inspect the whole sample. Overrides can evaluate a field before later overrides change its dependencies.
+        if (overrides?.length || Object.keys(this.inputs.fields ?? {}).length) {
+            const at = this.sampleAt(x, z, overrides);
+            return (name) => at[name];
+        }
+        const read = this.baseReader(x, z);
+        const values: Record<string, number | undefined> = Object.create(null);
+        return (name) => name in values ? values[name] : (values[name] = read(name));
+    }
+
+    private baseReader(x: number, z: number): (name: string) => number | undefined {
+        let g: ReturnType<EnvironmentInputs['ground']> | undefined;
+        const ground = (): ReturnType<EnvironmentInputs['ground']> => (g === undefined ? (g = this.inputs.ground(x, z)) : g);
+        return (name) => {
+            const provider = this.inputs.providerFields;
+            if (provider && Object.prototype.hasOwnProperty.call(provider, name)) return provider[name]!(x, z);
+            if (Object.prototype.hasOwnProperty.call(this.noise_, name)) {
+                const f = this.noise_[name]!;
+                const scale = Math.max(f.scale, 1e-6), octaves = Math.max(1, f.octaves ?? 3);
+                const p = this.inputs.space?.(x, z);
+                return p ? fbm3(p[0] / scale, p[1] / scale, p[2] / scale, this.seeds_[name]!, octaves)
+                    : fbm(x / scale, z / scale, this.seeds_[name]!, octaves);
+            }
+            switch (name) {
+                case 'height': return ground()?.y ?? NaN;
+                case 'up': return ground()?.up ?? 1;
+                case 'slope': return 1 - (ground()?.up ?? 1);
+                case 'waterDepth': {
+                    const gr = ground();
+                    return gr && this.inputs.waterDepth ? this.inputs.waterDepth(x, z, gr.y) ?? -Infinity : -Infinity;
+                }
+                case 'shoreDistance': return this.inputs.shoreDistance?.(x, z) ?? Infinity;
+                default: return undefined;
+            }
+        };
+    }
+
     /**
      * Every field at (x, z), each worked out the first time it is read and not before: a biome reads three or four of the dozen, and a candidate asks
      * of every biome, so working all of them out for each was most of what laying out a world cost.
      */
     sample(x: number, z: number): FieldValues {
+        return this.sampleAt(x, z, this.inputs.overrides?.(x, z));
+    }
+
+    private sampleAt(x: number, z: number, overrides: ReturnType<NonNullable<EnvironmentInputs['overrides']>> | undefined): FieldValues {
         const at: FieldValues = {};
         const lazy = (name: string, compute: () => number): void => {
             let done = false, value = 0;
@@ -139,21 +186,12 @@ export class Environment {
                 set: (v: number) => { value = v; done = true; },
             });
         };
-        let g: ReturnType<EnvironmentInputs['ground']> | undefined;
-        const ground = (): ReturnType<EnvironmentInputs['ground']> => (g === undefined ? (g = this.inputs.ground(x, z)) : g);
-        lazy('height', () => ground()?.y ?? NaN);
-        lazy('up', () => ground()?.up ?? 1);
-        lazy('slope', () => 1 - (ground()?.up ?? 1));
-        lazy('waterDepth', () => { const gr = ground(); return gr && this.inputs.waterDepth ? this.inputs.waterDepth(x, z, gr.y) ?? -Infinity : -Infinity; });
-        lazy('shoreDistance', () => this.inputs.shoreDistance?.(x, z) ?? Infinity);
-        for (const [name, f] of Object.entries(this.noise_)) {
-            const scale = Math.max(f.scale, 1e-6), octaves = Math.max(1, f.octaves ?? 3);
-            if (this.inputs.space) {
-                lazy(name, () => { const p = this.inputs.space!(x, z); return fbm3(p[0] / scale, p[1] / scale, p[2] / scale, this.seeds_[name]!, octaves); });
-            } else lazy(name, () => fbm(x / scale, z / scale, this.seeds_[name]!, octaves));
-        }
+        const read = this.baseReader(x, z);
+        for (const name of GROUND_FIELDS) lazy(name, () => read(name)!);
+        for (const name of Object.keys(this.noise_)) lazy(name, () => read(name)!);
+        for (const name of Object.keys(this.inputs.providerFields ?? {})) lazy(name, () => read(name)!);
         for (const [name, f] of Object.entries(this.inputs.fields ?? {})) lazy(name, () => f(x, z, at));
-        for (const o of this.inputs.overrides?.(x, z) ?? []) {
+        for (const o of overrides ?? []) {
             const base = at[o.field] ?? o.value;
             at[o.field] = base + (o.value - base) * Math.min(Math.max(o.weight, 0), 1);
         }

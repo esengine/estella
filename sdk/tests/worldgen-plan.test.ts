@@ -156,6 +156,41 @@ describe('the environment', () => {
         expect(env.sample(12, 0).shoreDistance).toBe(12);
         expect(env.sample(-5, 0).shoreDistance).toBe(Infinity);
     });
+
+    it('reads only requested provider fields and shares the ground sample', () => {
+        let groundReads = 0, paintReads = 0;
+        const env = new Environment({
+            seed: 1, ground: () => { groundReads++; return { y: 5, up: 0.75 }; },
+            waterDepth: (_x, _z, y) => 10 - y,
+            providerFields: { 'paint.grass': () => { paintReads++; return 0.5; } },
+        });
+        const read = env.fieldReader(2, 3);
+        expect(read('slope')).toBe(0.25);
+        expect(read('waterDepth')).toBe(5);
+        expect(groundReads).toBe(1);
+        expect(paintReads).toBe(0);
+        expect(read('paint.grass')).toBe(0.5);
+        expect(read('paint.grass')).toBe(0.5);
+        expect(paintReads).toBe(1);
+        expect(read('missing')).toBeUndefined();
+        expect(read('rock')).toBe(env.sample(2, 3).rock);
+    });
+
+    it('preserves ordered overrides and custom fields that read other fields', () => {
+        const env = new Environment({
+            seed: 1, ground: () => ({ y: 10, up: 1 }),
+            providerFields: { 'paint.grass': () => 0.25 },
+            fields: { growth: (_x, _z, at) => at['paint.grass']! * at.height! },
+            overrides: () => [
+                { field: 'paint.grass', value: 0.75, weight: 0.5 },
+                { field: 'growth', value: 9, weight: 0.5 },
+                { field: 'paint.grass', value: 1, weight: 1 },
+            ],
+        });
+        const read = env.fieldReader(2, 3);
+        expect(read('paint.grass')).toBe(1);
+        expect(read('growth')).toBe(7);
+    });
 });
 
 describe('plants in a plan', () => {

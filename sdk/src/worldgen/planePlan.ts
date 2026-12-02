@@ -47,7 +47,7 @@ export function makePlanePlan(i: PlanePlanInputs): { plan: WorldPlan; farPlan: W
     const paintFields: Record<string, (x: number, z: number) => number> = {};
     if (i.ground) i.layers.forEach((name, k) => { paintFields[`paint.${name}`] = (x, z) => i.ground!.paintAt(x, z)?.[k] ?? 0; });
     const env = new Environment({
-        seed: i.seed, noise: i.rules.noise, fields: { ...paintFields, ...i.rules.fields },
+        seed: i.seed, noise: i.rules.noise, providerFields: paintFields, fields: i.rules.fields,
         ground: (x, z) => {
             if (i.ground) {
                 const y = i.ground.heightAt(x, z);

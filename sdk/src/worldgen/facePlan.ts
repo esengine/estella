@@ -44,7 +44,7 @@ export function makeFacePlan(face: PlanetFace, i: FacePlanInputs): { plan: World
     i.layers.forEach((name, k) => { fields[`paint.${name}`] = (x, z) => face.paintAt(x, z)?.[k] ?? 0; });
     i.fieldNames.forEach((name, k) => { fields[name] = (x, z) => face.fieldsAt(x, z)?.[k] ?? 0; });
     const env = new Environment({
-        seed: i.seed, noise: i.rules.noise, fields: { ...fields, ...i.rules.fields },
+        seed: i.seed, noise: i.rules.noise, providerFields: fields, fields: i.rules.fields,
         ...face.environment(),
         // The sea stands at a height, so the water over a point is how far it is below it (negative on land, by how far above).
         waterDepth: (_x, _z, y) => i.seaLevel - y,
