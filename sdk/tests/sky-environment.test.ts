@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, it, expect } from 'vitest';
-import { skyRadianceAt, skyPanorama, skyForFrame, skyEnvironmentKey, skySunOf, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
+import { describe, it, expect, vi } from 'vitest';
+import { SkyEnvironment, skyRadianceAt, skyPanorama, skyForFrame, skyEnvironmentKey, skySunOf, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
 import { projectIrradianceSH } from '../src/lightmap/environmentAtlas';
 import { evalIrradianceSH } from '../src/lightmap/sh';
 import { getEffectDef } from '../src/postprocess/effects';
+import { setNativeEngineApi } from '../src/ecs/bridge/engineApi';
+import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
+import type { CppResourceManager } from '../src/wasm';
 
 const defaults = (over: Record<string, number> = {}) => (name: string): number =>
     over[name] ?? getEffectDef('skyAtmosphere')!.uniforms.find((u) => u.name === name)?.defaultValue ?? 0;
@@ -25,6 +28,43 @@ const at = (input: SkyEnvironmentInput, d: [number, number, number]): number[] =
 };
 
 describe('sky environment', () => {
+    it('uploads and releases live sky lighting through the native host without a wasm module', () => {
+        const heap = new ArrayBuffer(256);
+        const floats = new Float32Array(heap);
+        const free = vi.fn();
+        const createEnvironment = vi.fn((ptr: number) => {
+            expect(floats[ptr / 4]).toBeGreaterThan(0);
+            return 5;
+        });
+        const releaseEnvironment = vi.fn();
+        const setSky = vi.fn();
+        const createTextureFromBytes = vi.fn(() => 9);
+        const releaseTexture = vi.fn();
+        setNativeEngineApi({
+            HEAPU8: new Uint8Array(heap), HEAPF32: floats, _malloc: () => 16, _free: free,
+            environment_create: createEnvironment, environment_release: releaseEnvironment, renderer_setSkyEnvironment: setSky,
+        });
+        initResourceManager({ createTextureFromBytes, releaseTexture } as unknown as CppResourceManager);
+        try {
+            const sky = new SkyEnvironment(() => ({ faceSize: 16, cloudSteps: 4, interval: 1 }));
+            sky.update(null, clear(), 0);
+            expect(createTextureFromBytes).toHaveBeenCalledOnce();
+            expect(createEnvironment).toHaveBeenCalledWith(16, 9, 16, expect.any(Number), expect.any(Number), 1);
+            expect(free).toHaveBeenCalledWith(16);
+            expect(setSky).toHaveBeenCalledWith(5);
+            expect(sky.environment).toBe(5);
+
+            sky.release(null);
+            expect(setSky).toHaveBeenLastCalledWith(0);
+            expect(releaseEnvironment).toHaveBeenCalledWith(5);
+            expect(releaseTexture).toHaveBeenCalledWith(9);
+            expect(sky.environment).toBe(0);
+        } finally {
+            shutdownResourceManager();
+            setNativeEngineApi(null);
+        }
+    });
+
     it('is a blue sky by day, bluer overhead than at the horizon', () => {
         const zenith = at(clear(), [0, 1, 0]);
         const horizon = at(clear(), [-1, 0.05, 0]);

@@ -20,6 +20,8 @@
  */
 import { getEffectDef } from './effects';
 import type { BlendedEffect } from './volumeBlending';
+import { marshallingCore, type MarshallingCore } from '../asset/loaders/engineCore';
+import { nativeEngineApi, type EngineApi } from '../ecs/bridge/engineApi';
 import { projectIrradianceSH, prefilterOctahedral, type Panorama } from '../lightmap/environmentAtlas';
 import { panoramaDirection } from '../lightmap/panorama';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
@@ -450,17 +452,6 @@ interface BakedSky {
     texture: number;
 }
 
-interface SkyEnvironmentCore {
-    HEAPF32: Float32Array;
-    HEAPU8: Uint8Array;
-    postprocess_requestSkyCapture?(passName: string, width: number, height: number): void;
-    postprocess_pollSkyCapture?(): number;
-    postprocess_takeSkyCapture?(dst: number, bytes: number): boolean;
-    environment_create?(shPtr: number, specularHandle: number, faceSize: number, mipCount: number, maxRange: number, columns: number): number;
-    environment_release?(environmentHandle: number): void;
-    renderer_setSkyEnvironment?(environmentHandle: number): void;
-}
-
 /**
  * The sky environment the frame lights with: worked out again when the sky changes, at most once a level's `skyEnvironmentInterval` seconds, and
  * let go (the frame told it has none) when no Sky Atmosphere asks to light the scene.
@@ -485,7 +476,7 @@ export class SkyEnvironment {
     get environment(): number { return this.baked_?.environment ?? 0; }
 
     update(module: ESEngineModule | null, input: SkyEnvironmentInput | null, now: number): void {
-        const core = module as unknown as SkyEnvironmentCore | null;
+        const core = marshallingCore(module ?? nativeEngineApi());
         if (!core?.environment_create || !core.renderer_setSkyEnvironment) {
             if (input && !this.warned_) {
                 this.warned_ = true;
@@ -513,7 +504,7 @@ export class SkyEnvironment {
     }
 
     updateCaptured(module: ESEngineModule | null, type: string, now: number, still?: string): void {
-        const core = module as unknown as SkyEnvironmentCore | null;
+        const core = marshallingCore(module ?? nativeEngineApi());
         if (!core?.postprocess_requestSkyCapture || !core.postprocess_pollSkyCapture || !core.postprocess_takeSkyCapture
             || !core.environment_create || !core.renderer_setSkyEnvironment) {
             if (!this.warned_) {
@@ -528,7 +519,7 @@ export class SkyEnvironment {
             this.capturing_ = false;
             if (status !== 1) return;
             const bytes = CUSTOM_SKY_WIDTH * CUSTOM_SKY_HEIGHT * 4;
-            const pixels = withScratch(core as never, (alloc: (n: number) => number) => {
+            const pixels = withScratch(core, (alloc) => {
                 const ptr = alloc(bytes);
                 return core.postprocess_takeSkyCapture!(ptr, bytes) ? core.HEAPU8.slice(ptr, ptr + bytes) : null;
             });
@@ -549,7 +540,7 @@ export class SkyEnvironment {
         this.requestedFace_ = level.faceSize;
     }
 
-    private adopt(core: SkyEnvironmentCore, made: BakedSky, key: string, now: number): void {
+    private adopt(core: EngineApi, made: BakedSky, key: string, now: number): void {
         core.renderer_setSkyEnvironment!(made.environment);
         this.drop(core);
         this.baked_ = made;
@@ -559,14 +550,14 @@ export class SkyEnvironment {
 
     /** Lets the environment and its atlas go and tells the frame. */
     release(module: ESEngineModule | null): void {
-        const core = module as unknown as SkyEnvironmentCore | null;
+        const core = module ?? nativeEngineApi();
         if (!core) return;
         if (this.baked_) core.renderer_setSkyEnvironment?.(0);
         this.drop(core);
         this.key_ = '';
     }
 
-    private drop(core: SkyEnvironmentCore): void {
+    private drop(core: EngineApi): void {
         if (!this.baked_) return;
         core.environment_release?.(this.baked_.environment);
         getResourceManager()?.releaseTexture(this.baked_.texture);
@@ -575,14 +566,14 @@ export class SkyEnvironment {
 }
 
 /** A panorama of radiance made into an environment: its nine irradiance coefficients and its prefiltered reflection. */
-function bakePanorama(module: ESEngineModule | null, core: SkyEnvironmentCore, panorama: Panorama, faceSize: number): BakedSky | null {
+function bakePanorama(module: ESEngineModule | null, core: MarshallingCore, panorama: Panorama, faceSize: number): BakedSky | null {
     const irradiance = projectIrradianceSH(panorama);
     const atlas = prefilterOctahedral(panorama, faceSize, SKY_MIP_COUNT, SKY_MAX_RANGE);
     // flipY false: the atlas' rows are a layout (row 0 is mip 0), as the environment loader takes it.
     const texture = createTextureFromPixels(module, { width: atlas.width, height: atlas.height, pixels: atlas.rgba },
         TextureContent.Retained, false, { filterMode: 'linear', wrapMode: 'clamp', srgb: false });
     if (!texture) return null;
-    const environment = withScratch(core as never, (alloc: (bytes: number) => number) => {
+    const environment = withScratch(core, (alloc) => {
         const shPtr = alloc(27 * 4);
         core.HEAPF32.set(irradiance, shPtr >> 2);
         return core.environment_create!(shPtr, texture, faceSize, SKY_MIP_COUNT, SKY_MAX_RANGE, 1);
