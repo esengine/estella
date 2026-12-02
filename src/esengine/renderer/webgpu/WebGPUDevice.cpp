@@ -2435,19 +2435,24 @@ void WebGPUDevice::ensureDummies() {
     }
 }
 
+template <class CreateGroup>
 WGPUBindGroup WebGPUDevice::cachedBindGroup(const u64* ids, u32 idCount,
-                                            const WGPUBindGroupDescriptor& desc) {
-    u64 hash = esengine::hash::kFnv64Offset ^ reinterpret_cast<uintptr_t>(desc.layout);
+                                            WGPUBindGroupLayout layout, CreateGroup createGroup) {
+    u64 hash = esengine::hash::kFnv64Offset ^ reinterpret_cast<uintptr_t>(layout);
     for (u32 i = 0; i < idCount; ++i) hash = esengine::hash::fnv1aWord(hash, ids[i]);
     auto found = bind_group_cache_.find(hash);
     if (found != bind_group_cache_.end()) {
         for (auto& e : found->second) {
-            if (e.layout != desc.layout || e.ids.size() != idCount) continue;
+            if (e.layout != layout || e.ids.size() != idCount) continue;
             bool same = true;
             for (u32 i = 0; i < idCount; ++i) {
                 if (e.ids[i] != ids[i]) { same = false; break; }
             }
-            if (same) { e.used = bind_group_frame_; return e.bg; }  // hit — reuse, no wgpuDeviceCreateBindGroup
+            if (same) {
+                e.used = bind_group_frame_;
+                ++bind_group_cache_hits_;
+                return e.bg;
+            }
         }
     }
     // Miss. When full, only what neither this frame nor the last bound goes: emptying the cache made a view of more groups than
@@ -2464,10 +2469,11 @@ WGPUBindGroup WebGPUDevice::cachedBindGroup(const u64* ids, u32 idCount,
             it = bucket.empty() ? bind_group_cache_.erase(it) : std::next(it);
         }
     }
-    WGPUBindGroup bg = wgpuDeviceCreateBindGroup(device_, &desc);
+    WGPUBindGroup bg = createGroup();
     if (bg) {
-        bind_group_cache_[hash].push_back({desc.layout, std::vector<u64>(ids, ids + idCount), bg, bind_group_frame_});
+        bind_group_cache_[hash].push_back({layout, std::vector<u64>(ids, ids + idCount), bg, bind_group_frame_});
         ++bind_group_count_;
+        ++bind_group_creates_;
     }
     return bg;
 }
@@ -2549,7 +2555,53 @@ WGPUBindGroup WebGPUDevice::resolveTextureGroup(const ProgramRec& program) {
             : reinterpret_cast<uintptr_t>(texEntries[i].sampler);
         tids[i] = static_cast<u64>(p);
     }
-    return cachedBindGroup(tids, texCount, tgd);
+    return cachedBindGroup(tids, texCount, tgd.layout, [&] { return wgpuDeviceCreateBindGroup(device_, &tgd); });
+}
+
+WGPUBindGroup WebGPUDevice::resolveUniformGroup(const ProgramRec& program) {
+    struct Binding {
+        WGPUBuffer buffer;
+        u32 slot;
+        u32 offset;
+        u32 size;
+    };
+    Binding bindings[kUniformSlots];
+    u64 ids[kUniformSlots * 2];
+    u32 count = 0;
+    // Unbound slots need the zero buffer. A texture-only program still uses
+    // an empty group 0 so its texture group keeps index 1.
+    for (u32 slots = program.group0Mask & ((1u << kUniformSlots) - 1u); slots; slots &= slots - 1) {
+        const u32 slot = static_cast<u32>(std::countr_zero(slots));
+        const auto it = buffers_.find(uniform_slots_[slot]);
+        const bool armed = it != buffers_.end() && it->second.buffer;
+        const BufferRec& bound = armed ? it->second : dummy_ubo_;
+        if (!bound.buffer) continue;
+        const u32 offset = armed ? uniform_offsets_[slot] : 0;
+        const u32 size = armed && uniform_sizes_[slot] ? uniform_sizes_[slot] : bound.size;
+        bindings[count] = {bound.buffer, slot, offset, size};
+        ids[count * 2] = static_cast<u64>(reinterpret_cast<uintptr_t>(bound.buffer));
+        // Mark range keys so resource eviction never mistakes one for a buffer pointer.
+        ids[count * 2 + 1] = (u64{1} << 63) | (u64{offset} << 20) | size;
+        ++count;
+    }
+
+    return cachedBindGroup(ids, count * 2, program.uniformLayout, [&] {
+        WGPUBindGroupEntry entries[kUniformSlots];
+        for (u32 i = 0; i < count; ++i) {
+            const auto& binding = bindings[i];
+            WGPUBindGroupEntry entry{};
+            entry.binding = binding.slot;
+            entry.buffer = binding.buffer;
+            entry.offset = binding.offset;
+            entry.size = binding.size;
+            entries[i] = entry;
+        }
+        WGPUBindGroupDescriptor desc{};
+        desc.layout = program.uniformLayout;
+        desc.entryCount = count;
+        desc.entries = entries;
+        return wgpuDeviceCreateBindGroup(device_, &desc);
+    });
 }
 
 void WebGPUDevice::flushBindGroup() {
@@ -2570,40 +2622,8 @@ void WebGPUDevice::flushBindGroup() {
 
     ensureDummies();
 
-    // Group 0 = the engine's UBO bindings (0..4). Every mask bit gets an entry
-    // against the explicit layout: the armed slot's buffer (the engine keeps
-    // Frame/Time/DrawParams on 0/3/4, Material/Light arrive per draw/frame), or
-    // the zeroed dummy for a declared-but-unbound slot. A group-1-only program
-    // still sets a (zero-entry) group 0, keeping indices positional.
     if (uniform_group_dirty_) {
-        WGPUBindGroupEntry entries[kUniformSlots];
-        u32 count = 0;
-        for (u32 slot = 0; slot < kUniformSlots; ++slot) {
-            if ((prog->group0Mask & (1u << slot)) == 0) continue;
-            auto it = buffers_.find(uniform_slots_[slot]);
-            const bool armed = it != buffers_.end() && it->second.buffer;
-            const BufferRec& bound = armed ? it->second : dummy_ubo_;
-            if (!bound.buffer) continue;
-            WGPUBindGroupEntry e{};
-            e.binding = slot;
-            e.buffer = bound.buffer;
-            e.offset = armed ? uniform_offsets_[slot] : 0;
-            e.size = armed && uniform_sizes_[slot] ? uniform_sizes_[slot] : bound.size;
-            entries[count++] = e;
-        }
-
-        WGPUBindGroupDescriptor bgd{};
-        bgd.layout = prog->uniformLayout;
-        bgd.entryCount = count;
-        bgd.entries = entries;
-        // An offset is keyed with its top bit set, so it never equals the buffer
-        // pointer evictBindGroups looks for.
-        u64 ids[kUniformSlots * 2];
-        for (u32 i = 0; i < count; ++i) {
-            ids[i * 2] = static_cast<u64>(reinterpret_cast<uintptr_t>(entries[i].buffer));
-            ids[i * 2 + 1] = (u64{1} << 63) | (entries[i].offset << 20) | entries[i].size;
-        }
-        bind_group_ = cachedBindGroup(ids, count * 2, bgd);
+        bind_group_ = resolveUniformGroup(*prog);
         if (bind_group_) {
             wgpuRenderPassEncoderSetBindGroup(pass_, 0, bind_group_, 0, nullptr);
             ++uniform_group_sets_;
@@ -2940,6 +2960,9 @@ bool WebGPUDevice::framePending() {
 }
 
 void WebGPUDevice::endFrame() {
+    ES_PROFILE_COUNTER("webgpu.bindGroupCacheHits", bind_group_cache_hits_);
+    ES_PROFILE_COUNTER("webgpu.bindGroupCreates", bind_group_creates_);
+    bind_group_cache_hits_ = bind_group_creates_ = 0;
     ES_PROFILE_COUNTER("webgpu.uniformGroupSets", uniform_group_sets_);
     ES_PROFILE_COUNTER("webgpu.textureGroupSets", texture_group_sets_);
     uniform_group_sets_ = texture_group_sets_ = 0;

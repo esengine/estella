@@ -714,6 +714,8 @@ private:
     bool texture_group_dirty_ = true;
     u32 uniform_group_sets_ = 0;
     u32 texture_group_sets_ = 0;
+    u32 bind_group_cache_hits_ = 0;
+    u32 bind_group_creates_ = 0;
     WGPUBindGroup bind_group_ = nullptr;    ///< Currently bound group 0 (points INTO the cache; not owned).
     WGPUBindGroup texture_group_ = nullptr; ///< Currently bound group 1 (points INTO the cache; not owned).
 
@@ -726,6 +728,7 @@ private:
     };
     std::array<PassTextureGroup, 32> pass_texture_groups_{};
     void invalidateTextureGroups();
+    WGPUBindGroup resolveUniformGroup(const ProgramRec& program);
     WGPUBindGroup resolveTextureGroup(const ProgramRec& program);
 
     // Reuse immutable bind groups only when their layout and ordered bindings match.
@@ -745,8 +748,9 @@ private:
     u32 bind_group_count_ = 0;
     u64 bind_group_frame_ = 0;
     /// Reuse a cached group with these exact contents, else create + insert one.
+    template <class CreateGroup>
     WGPUBindGroup cachedBindGroup(const u64* ids, u32 idCount,
-                                  const WGPUBindGroupDescriptor& desc);
+                                  WGPUBindGroupLayout layout, CreateGroup createGroup);
     /// Drop every cached group referencing a dying resource id (see cache note).
     void evictBindGroups(u64 id);
 

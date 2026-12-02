@@ -51,10 +51,11 @@ static bool checkTextureGroupChanges(GfxDevice& gfx) {
 }
 )";
     constexpr auto fragment = R"(
+@group(0) @binding(1) var<uniform> tint: vec4f;
 @group(1) @binding(0) var t0: texture_2d<f32>;
 @group(1) @binding(8) var s0: sampler;
 @fragment fn fs_main() -> @location(0) vec4f {
-    return textureSample(t0, s0, vec2f(1.25, 0.5));
+    return textureSample(t0, s0, vec2f(1.25, 0.5)) * tint;
 }
 )";
     constexpr auto otherFragment = R"(
@@ -88,10 +89,17 @@ static bool checkTextureGroupChanges(GfxDevice& gfx) {
     texture.width = 1;
     const auto solid = gfx.createTexture(texture, GfxContent::retained(), blue);
     RenderTarget target;
-    constexpr u32 width = 32;
+    constexpr u32 width = 40;
     target.init(gfx, width, 8, false, false);
+    constexpr u32 tintOffset = GFX_UNIFORM_OFFSET_ALIGNMENT;
+    constexpr u32 tintBytes = 4 * sizeof(f32);
+    std::array<f32, (tintOffset + tintBytes) / sizeof(f32)> tints{};
+    tints.fill(1.0f);
+    tints[tintOffset / sizeof(f32)] = 0.0f;
+    const auto tintBuffer = gfx.createBuffer({GfxBufferUsage::Uniform, sizeof(tints)}, GfxContent::retained(), tints.data());
     if (pipeline == PipelineHandle::Invalid || compatible == PipelineHandle::Invalid || incompatible == PipelineHandle::Invalid
         || striped == TextureHandle::Invalid || solid == TextureHandle::Invalid
+        || tintBuffer == BufferHandle::Invalid
         || target.getFramebuffer() == FramebufferHandle::Default) return false;
 
     gfx.beginRenderPass({.target = target.getFramebuffer(), .clearColor = true});
@@ -102,12 +110,15 @@ static bool checkTextureGroupChanges(GfxDevice& gfx) {
         gfx.bindTexture(0, handle);
         gfx.drawArrays(0, 3);
     };
+    gfx.setUniformBuffer(1, tintBuffer, 0, tintBytes);
     strip(0, striped);
     gfx.setPipeline(compatible);
+    gfx.setUniformBuffer(1, tintBuffer, tintOffset, tintBytes);
     strip(1, striped);
     gfx.setPipeline(incompatible);
     strip(2, striped);
     gfx.setPipeline(pipeline);
+    gfx.setUniformBuffer(1, tintBuffer, 0, tintBytes);
     strip(3, striped);
     strip(4, solid);
     strip(5, striped);
@@ -116,6 +127,11 @@ static bool checkTextureGroupChanges(GfxDevice& gfx) {
     strip(6, striped);
     gfx.deleteTexture(striped);
     strip(7, striped); // The deleted handle resolves to the white fallback.
+    const f32 cyan[] = {0, 1, 1, 1};
+    gfx.resizeBuffer(tintBuffer, sizeof(cyan), cyan);
+    strip(8, striped); // Same bound handle, new buffer storage.
+    gfx.deleteBuffer(tintBuffer);
+    strip(9, striped); // A deleted uniform must resolve to the zero block.
     gfx.endRenderPass();
     const auto read = gfx.requestReadback(target.getFramebuffer(), width, 8);
     gfx.endFrame();
@@ -127,9 +143,10 @@ static bool checkTextureGroupChanges(GfxDevice& gfx) {
     std::array<u8, width * 8 * 4> pixels{};
     if (!gfx.takeReadback(read, pixels.data(), pixels.size())) return false;
     constexpr std::array expected{
-        std::array<u8, 3>{255, 0, 0}, std::array<u8, 3>{255, 0, 0}, std::array<u8, 3>{0, 0, 255},
+        std::array<u8, 3>{255, 0, 0}, std::array<u8, 3>{0, 0, 0}, std::array<u8, 3>{0, 0, 255},
         std::array<u8, 3>{255, 0, 0}, std::array<u8, 3>{0, 0, 255}, std::array<u8, 3>{255, 0, 0},
         std::array<u8, 3>{0, 255, 0}, std::array<u8, 3>{255, 255, 255},
+        std::array<u8, 3>{0, 255, 255}, std::array<u8, 3>{0, 0, 0},
     };
     for (usize i = 0; i < expected.size(); ++i) {
         const auto* pixel = pixels.data() + 4 * (4 * width + 4 * i + 2);
