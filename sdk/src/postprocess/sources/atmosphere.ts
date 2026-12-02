@@ -239,31 +239,39 @@ float cloudPhase(float cosS) {
     return 0.42 + 0.018 * u_cloudSilver * (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * cosS, 1.5);
 }
 
-/// How much of the sun reaches a surface at @p world through the cloud layer: 1 is all of it. The sun's ray is marched up through
-/// the slab against the same density the sky draws, so a shadow falls where the cloud above it is. Ambient light is not shadowed.
+/// How much of the sun reaches a surface at @p world through the cloud layers: 1 is all of it. Only the part of each layer above
+/// the point contributes, using the same density as the sky. Ambient light is not shadowed.
 float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overcast, vec3 drift) {
     float strength = u_cloudShadow * smoothstep(0.02, 0.14, sun.y);
     if (strength <= 0.001 || (coverage <= 0.01 && u_cloud2Coverage <= 0.01)) return 1.0;
     float k = 1.0 / max(u_unitsPerKm, 1e-3);
     float h = u_altitude + (world.y - cam.y) * k;
-    float tt = (u_cloudBase + u_cloudThickness - h) / sun.y;
-    if (tt <= 0.0) return 1.0;
-    float tb = max(u_cloudBase - h, 0.0) / sun.y;
-    float N = clamp(floor(u_cloudShadowSamples), 1.0, float(CLOUD_SHADOW_SAMPLES_MAX));
-    float ds = (tt - tb) / N;
     float sigma = 1.3 * (1.0 + overcast * 1.5);
     float tau = 0.0;
-    float jitter = ign(gl_FragCoord.xy);
-    for (int i = 0; i < CLOUD_SHADOW_SAMPLES_MAX; ++i) {
-        if (float(i) >= N) break;
-        float t = tb + (float(i) + jitter) * ds;
-        vec3 p = vec3(world.x * k + sun.x * t, h + sun.y * t, world.z * k + sun.z * t) + drift;
-        tau += cloudDensity(p, coverage, u_cloudBase, u_cloudThickness, 2) * sigma * ds;
+    float lowerTop = u_cloudBase + u_cloudThickness;
+    if (coverage > 0.01 && h < lowerTop) {
+        float tt = (lowerTop - h) / sun.y;
+        float tb = max(u_cloudBase - h, 0.0) / sun.y;
+        float N = clamp(floor(u_cloudShadowSamples), 1.0, float(CLOUD_SHADOW_SAMPLES_MAX));
+        float ds = (tt - tb) / N;
+        float jitter = ign(gl_FragCoord.xy);
+        for (int i = 0; i < CLOUD_SHADOW_SAMPLES_MAX; ++i) {
+            if (float(i) >= N) break;
+            float t = tb + (float(i) + jitter) * ds;
+            vec3 p = vec3(world.x * k + sun.x * t, h + sun.y * t, world.z * k + sun.z * t) + drift;
+            tau += cloudDensity(p, coverage, u_cloudBase, u_cloudThickness, 2) * sigma * ds;
+        }
     }
     if (u_cloud2Coverage > 0.01) {
-        float t = (u_cloud2Base + u_cloud2Thickness * 0.5 - h) / sun.y;
-        vec3 upper = vec3(u_cloud2DriftX - u_cloudDriftX, 0.0, u_cloud2DriftZ - u_cloudDriftZ);
-        if (t > 0.0) tau += cloud2Density(vec3(world.x * k + sun.x * t, h + sun.y * t, world.z * k + sun.z * t) + drift + upper) * sigma * u_cloud2Thickness / sun.y;
+        float upperTop = u_cloud2Base + u_cloud2Thickness;
+        if (h < upperTop) {
+            // Sample the middle of the remaining slab, even when the point is already inside it.
+            float start = max(u_cloud2Base, h);
+            float thickness = h <= u_cloud2Base ? u_cloud2Thickness : upperTop - h;
+            float t = (start + thickness * 0.5 - h) / sun.y;
+            vec3 upper = vec3(u_cloud2DriftX - u_cloudDriftX, 0.0, u_cloud2DriftZ - u_cloudDriftZ);
+            tau += cloud2Density(vec3(world.x * k + sun.x * t, h + sun.y * t, world.z * k + sun.z * t) + drift + upper) * sigma * thickness / sun.y;
+        }
     }
     return 1.0 - strength * 0.8 * (1.0 - exp(-tau));
 }

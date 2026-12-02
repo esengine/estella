@@ -146,16 +146,20 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ha
 /**
  * Cloud shadows on a floor. The slab stands by `u_altitude` (km) and the floor's drop below the eye: floor altitude = u_altitude - drop /
  * u_unitsPerKm. Below the floor it casts nothing; a dense one above (overcast) leaves a fifth of the SUN's light, loosely (noise makes gaps).
- * A floor nothing lights (its own colour, as an emissive surface) keeps that colour under it. Each case runs under both kinds of camera.
+ * A floor nothing lights (its own colour, as an emissive surface) keeps that colour under it. The two-layer case puts the floor between the slabs.
  */
-function cloudShadow({ id, ortho, altitude, shadowed, lit = true }) {
+function cloudShadow({ id, ortho, altitude, shadowed, lit = true, upper = false }) {
   const HEIGHT = 400, FLOOR_TOP = 5, UNITS_PER_KM = 1000, ALBEDO = 0.8;
   const aim = sunAim(40, 40);
   const doc = scene(id, () => [
     camera(ortho ? {} : { projectionType: 0, fov: 40, nearPlane: 1, farPlane: 2000 }),
     mesh('Floor', 'cube', [0, 0, 0], [1.8, 0.1, 1.8], [ALBEDO, ALBEDO, ALBEDO], { lit }),
     ...(lit ? [sun(aim, 1)] : []),
-    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 1, u_overcast: 1, u_cloudShadow: 1, u_unitsPerKm: UNITS_PER_KM, u_sunElevation: 40, u_sunAzimuth: 40, u_altitude: altitude, u_windSpeed: 0 } }]),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_clouds: 1, u_overcast: 1, u_cloudShadow: 1, u_unitsPerKm: UNITS_PER_KM, u_sunElevation: 40,
+      u_sunAzimuth: 40, u_altitude: altitude, u_windSpeed: 0,
+      ...(upper ? { u_cloud2Coverage: 1, u_cloud2Base: 8, u_cloud2Thickness: 8, u_cloud2Scale: 0.1 } : {}),
+    } }]),
   ]);
   const floorAltitude = altitude - (HEIGHT - FLOOR_TOP) / UNITS_PER_KM;
   const grid = [-60, -20, 20, 60];
@@ -169,8 +173,9 @@ function cloudShadow({ id, ortho, altitude, shadowed, lit = true }) {
       expect.push({ x: p.x, y: p.y, rgb: encodeLinear8([v, v, v]), tol: shadowed && lit ? 40 : 3 });
     }
   }
+  const placement = upper ? 'floor between two cloud layers' : `slab ${shadowed ? 'above' : 'below'} the floor`;
   return { id, doc, colorSpace: 'linear', expect, floorAltitude,
-    about: `Cloud shadow on the sun, ${ortho ? 'orthographic' : 'perspective'} camera, slab ${shadowed ? 'above' : 'below'} the floor${lit ? '' : ', a floor the sun does not light'}` };
+    about: `Cloud shadow on the sun, ${ortho ? 'orthographic' : 'perspective'} camera, ${placement}${lit ? '' : ', a floor the sun does not light'}` };
 }
 
 
@@ -227,6 +232,7 @@ export const SKY_SCENES = [
   cloudShadow({ id: 'oracle-cloud-shadow-clear-perspective', ortho: false, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-under-ortho', ortho: true, altitude: 2.2, shadowed: true }),
   cloudShadow({ id: 'oracle-cloud-shadow-under-perspective', ortho: false, altitude: 2.2, shadowed: true }),
+  cloudShadow({ id: 'oracle-cloud-shadow-between-layers', ortho: false, altitude: 5, shadowed: true, upper: true }),
   // Under the same slab, a floor nothing lights: a cloud dims the sun, not what a surface gives off.
   cloudShadow({ id: 'oracle-cloud-shadow-unlit-ortho', ortho: true, altitude: 2.2, shadowed: true, lit: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-unlit-perspective', ortho: false, altitude: 2.2, shadowed: true, lit: false }),
