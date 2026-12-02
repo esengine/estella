@@ -850,14 +850,16 @@ void main() {
     // A face turned away from the eye cannot be seen: the steep front of a breaker seen from behind is hidden by its crest, and only the
     // surface's coarseness leaves a sliver of it on screen. Shaded by its own normal it mirrors the sky whole (N.V under zero is Fresnel 1),
     // an even grey line along every breaker; shaded by the surface's own normal it is the crest in front of it.
-    if (!below) N = normalize(mix(N, Ngeo, smoothstep(0.3, -0.1, dot(N, viewDir))));
+    if (!below) N = normalize(mix(N, Ngeo, smoothstep(-0.3, 0.1, -dot(N, viewDir))));
 
     // What is behind the water: the picture and the distance, where the frame took them.
     bool haveColor = texture(u_sceneColor, vec2(0.5)).a < 0.75;
     bool haveDepth = haveColor && texture(u_sceneDepthMap, vec2(0.5)).a < 0.75;
     vec4 clip0 = u_projection * vec4(P, 1.0);
     vec2 uv0 = clip0.xy / max(clip0.w, 1e-4) * 0.5 + 0.5;
-    float behindDist = haveDepth ? sceneFar(sceneDepthAt(clamp(uv0, vec2(0.001), vec2(0.999)))) : waterDist + u_fallbackDepth;
+    vec2 straightUv = clamp(uv0, vec2(0.001), vec2(0.999));
+    vec4 straightDepth = haveDepth ? sceneDepthAt(straightUv) : vec4(0.0);
+    float behindDist = haveDepth ? sceneFar(straightDepth) : waterDist + u_fallbackDepth;
     float column0 = max(behindDist - waterDist, 0.0);
     // Past the shore only the surf's film is water: over ground no lower than the water, within its height of the rest level (further off
     // it is the mesh stretched between two waters' heights); the depth test cuts it where the ground rises above it. Asked here, before the
@@ -895,11 +897,11 @@ void main() {
     // 49 degrees off straight down, not the eye's own line to the bed. Seen low across shallow water that line is many times the depth, and an
     // offset that long threw single pixels of the shallows off the far edge of what they lie on (specks of deep water over the sand).
     float slantIn = sqrt(max(1.0 - viewDir.y * viewDir.y, 0.0)) / WATER_IOR;
-    float path = below ? column0 : column0 * abs(viewDir.y) / sqrt(max(1.0 - slantIn * slantIn, 1e-4));
+    float crossingCos = sqrt(1.0 - slantIn * slantIn);
+    float path = below ? column0 : column0 * abs(viewDir.y) / crossingCos;
     float reach = min(path, u_distortionRange) * u_refractionStrength;
     // The lateral offset arrives at the opaque receiver. Projecting that offset at the
     // interface instead magnifies it without bound as the camera approaches the water.
-    vec2 straightUv = clamp(uv0, vec2(0.001), vec2(0.999));
     vec3 farPoint = waterReceiverAt(straightUv, behindDist);
     vec4 clip1 = u_projection * vec4(farPoint + (bentWave - bentFlat) * reach, 1.0);
     vec2 uv1 = clip1.xy / max(clip1.w, 1e-4) * 0.5 + 0.5;
@@ -908,10 +910,14 @@ void main() {
     float column = column0;
     if (haveColor) {
         uv1 = clamp(uv1, vec2(0.001), vec2(0.999));
-        vec4 depthSample = sceneDepthAt(uv1);
+        vec4 depthSample = haveDepth ? sceneDepthAt(uv1) : vec4(0.0);
         float dist1 = haveDepth ? sceneFar(depthSample) : behindDist;
         // Something standing in front of the water cannot be what is seen through it: keep the straight-through lookup.
-        if (dist1 < waterDist || (haveDepth && depthSample.g > 0.5 && sceneDepthAt(straightUv).g < 0.5)) { uv1 = straightUv; dist1 = behindDist; depthSample = sceneDepthAt(uv1); }
+        if (dist1 < waterDist || (haveDepth && depthSample.g > 0.5 && straightDepth.g < 0.5)) {
+            uv1 = straightUv;
+            dist1 = behindDist;
+            depthSample = straightDepth;
+        }
         behind = texture(u_sceneColor, uv1).rgb;
         // From below, what is seen through the window is the air above, and where that is open sky the picture does not hold it yet (the sky
         // is drawn after the water): it is the sky's own light, along the ray as it left the water.
@@ -940,8 +946,7 @@ void main() {
     // The water in between takes the light out of it, red first, and gives back its own colour: more of it the deeper it goes.
     // Light bends down as it enters water and is never more than 49 degrees off straight down in it: what it crosses is the depth over that
     // slope, not the eye's own line to the bed, which seen low across the water is many times as long and would turn any sea deep.
-    float across = sqrt(max(1.0 - viewDir.y * viewDir.y, 0.0)) / 1.333;
-    float water = below ? column : column * abs(viewDir.y) / sqrt(1.0 - across * across);
+    float water = below ? column : column * abs(viewDir.y) / crossingCos;
     vec3 transmit = exp(-u_absorption.rgb * (u_density * water));
     // From below the water between the eye and the surface is the camera's own medium (the underwater effect fogs it), not a column behind the surface.
     if (below) transmit = vec3(1.0);

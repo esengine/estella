@@ -14,6 +14,10 @@ import type { MeshData } from '../src/asset/meshFormat';
 
 const params: WaveParams = { height: 0.8, length: 14, speed: 1, direction: 30 };
 
+it('uses ascending GLSL edges for the grazing normal fade', () => {
+    expect(WATER_SHADER_TEMPLATE.source).toContain('smoothstep(-0.3, 0.1, -dot(N, viewDir))');
+});
+
 function positions(mesh: MeshData): Float32Array {
     const channel = mesh.channels.find((c) => c.semantic === MeshChannel.Position)!;
     const view = new DataView(mesh.vertices.buffer, mesh.vertices.byteOffset);
