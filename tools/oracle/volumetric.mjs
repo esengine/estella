@@ -34,7 +34,7 @@ const slab = (origin, dir, box) => {
 };
 const phaseHG = (c) => { const g = 0.55; return ((1 - g * g) / Math.pow(Math.max(1 + g * g - 2 * g * c, 1e-3), 1.5)) * 0.25; };
 
-function volumetricFog({ id, ortho, shadows }) {
+function volumetricFog({ id, ortho, shadows, density = DENSITY }) {
   const aim = sunAim(45, 180); // the sun is ahead of the camera and 45 degrees up: toLight = (0, 0.707, -0.707)
   const tanHalf = Math.tan((FOV * Math.PI) / 360);
   // Where each patch stands: a column of the frame, at its own distance. A perspective camera sees a patch of width w at distance d as
@@ -52,7 +52,7 @@ function volumetricFog({ id, ortho, shadows }) {
     ...patches.map((p, i) => mesh(`Patch${i}`, 'cube', [p.x, 0, -p.d - 1], [(p.box.max[0] - p.box.min[0]) / 100, 0.4, 0.02], [PATCH, PATCH, PATCH], { lit: false })),
     ...(shadows ? [mesh('Ceiling', 'cube', [0, 52.5, -225], [4, 0.05, 1.5], [0.3, 0.3, 0.3], { lit: false })] : []),
     sun(aim, LIGHT_INTENSITY, LIGHT_COLOUR, { meshShadows: shadows, shadowExtent: shadows ? 700 : 0 }),
-    volume([{ type: 'heightFog', enabled: true, uniforms: { u_density: DENSITY, u_heightFalloff: 0, u_baseHeight: 0, u_inscatter: INSCATTER, u_volumetric: VOLUMETRIC, u_sunExponent: SUN_EXPONENT, u_followSun: 1, u_volumeRange: 3000 },
+    volume([{ type: 'heightFog', enabled: true, uniforms: { u_density: density, u_heightFalloff: 0, u_baseHeight: 0, u_inscatter: INSCATTER, u_volumetric: VOLUMETRIC, u_sunExponent: SUN_EXPONENT, u_followSun: 1, u_volumeRange: 3000 },
       colors: { u_fogColor: { r: FOG[0], g: FOG[1], b: FOG[2], a: 1 } } }]),
   ]);
   const cam = doc.entities.find((e) => e.name === 'Camera');
@@ -72,17 +72,20 @@ function volumetricFog({ id, ortho, shadows }) {
       const toP = sub(target, eye), full = Math.hypot(...toP), s = NEAR / patch.d;
       dir = toP.map((v) => v / full); entry = toP.map((v) => v * s); len = (1 - s) * full;
     }
-    const tau = DENSITY * len, amount = 1 - Math.exp(-tau);
+    const tau = density * len, amount = 1 - Math.exp(-tau);
     const glow = Math.pow(Math.max(dot(dir, aim.toLight), 0), SUN_EXPONENT), shaped = glow * (1 - VOLUMETRIC);
     const k = clamp01(shaped * INSCATTER);
     const colour = fog.map((f, c) => f + (tint[c] - f) * k);
     const base = colour.map((c) => PATCH + (c - PATCH) * clamp01(amount));
     // The scattered sun: the air's density x the light that reaches it, summed along the ray with the fog already in front of it.
     const N = 1500, ds = len / N;
-    let lit = 0;
-    for (let n = 0; n < N; n++) {
-      const sdist = (n + 0.5) * ds, p = [entry[0] + dir[0] * sdist, entry[1] + dir[1] * sdist, entry[2] + dir[2] * sdist];
-      if (visible(p)) lit += DENSITY * Math.exp(-DENSITY * sdist) * ds;
+    let lit = amount;
+    if (shadows) {
+      lit = 0;
+      for (let n = 0; n < N; n++) {
+        const sdist = (n + 0.5) * ds, p = [entry[0] + dir[0] * sdist, entry[1] + dir[1] * sdist, entry[2] + dir[2] * sdist];
+        if (visible(p)) lit += density * Math.exp(-density * sdist) * ds;
+      }
     }
     const add = tint.map((t) => t * lit * phaseHG(dot(dir, aim.toLight)) * INSCATTER * VOLUMETRIC * strength);
     const rgb = base.map((b, c) => b + add[c]);
@@ -98,6 +101,7 @@ function volumetricFog({ id, ortho, shadows }) {
 export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
+  volumetricFog({ id: 'oracle-volumetric-dense', ortho: false, shadows: false, density: 0.05 }),
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];

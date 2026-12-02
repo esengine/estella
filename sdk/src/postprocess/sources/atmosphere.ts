@@ -171,13 +171,18 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
     vec3 drift = vec3(u_skyDriftX, 0.0, u_skyDriftZ);
     float shade = 1.0;
     for (int i = 0; i < VOLUME_STEPS_MAX; ++i) {
-        if (float(i) >= steps) break;
+        // The remaining samples together cannot scatter more than the light still transmitted.
+        if (float(i) >= steps || transmit <= 1e-5) break;
         float t = u_startDistance + (float(i) + jitter) * ds;
         vec3 p = entry + dir * t;
         if (i % 3 == 0) shade = cloudLight(p + u_renderOrigin.xyz, entry.y + u_renderOrigin.y, sun, drift);
         float dens = u_density * exp(clamp(-u_heightFalloff * (fogAltitude(p) - u_baseHeight), -60.0, 60.0));
-        lit += transmit * dens * ds * sunVisibility(p, tiles.x, tiles.y) * shade;
-        transmit *= exp(-dens * ds);
+        float tau = dens * ds;
+        float stepTransmit = exp(-tau);
+        // Evaluate 1 - exp(-tau) without subtracting nearly equal numbers in thin fog.
+        float scattered = tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - stepTransmit;
+        lit += transmit * scattered * sunVisibility(p, tiles.x, tiles.y) * shade;
+        transmit *= stepTransmit;
     }
     float strength = clamp(lightColor.a, 0.0, 8.0) * 0.5;
     return sunTint * lit * phaseHG(dot(dir, sun)) * u_inscatter * u_volumetric * strength * (sky ? u_skyFog : 1.0);
