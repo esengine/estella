@@ -20,6 +20,20 @@ const ocean = (level = -5): ZoneOcean => ({ kind: 'ocean', key: 3, level, waveHe
 const grid: ZoneGrid = { minX: -80, minZ: -40, sizeX: 120, sizeZ: 80, nx: 241, nz: 161 };
 const bake = (bodies: ZoneBody[], ground?: (x: number, z: number) => number | null): WaterField => WaterField.bake(grid, bodies, ground);
 
+it('encodes the same water texture bytes across checkpoints, including the last partial batch', () => {
+    const field = WaterField.bake({ ...grid, nx: 129, nz: 65 }, [ocean(), lake(), river()], (_x, z) => z / 2);
+    const ranges = field.ranges(5);
+    const job = field.encoding(ranges);
+    const checkpoints: number[] = [];
+    let result = job.next();
+    while (!result.done) {
+        checkpoints.push(result.value);
+        result = job.next();
+    }
+    expect(checkpoints).toEqual([8192 / (129 * 65)]);
+    expect(result.value).toEqual(field.encode(ranges));
+});
+
 describe('an incoming shore break', () => {
     const beach = (spread: number) => WaterField.bake(grid, [ocean(0)], (_x, z) => -z, 10, [], spread);
 

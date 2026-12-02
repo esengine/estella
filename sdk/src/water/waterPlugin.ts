@@ -38,7 +38,7 @@ import { TextureContent } from '../wasm';
 import { TerrainsRes } from '../terrain/terrainPlugin';
 import { BlendMode } from '../render/blend';
 import { log } from '../util/logger';
-import { bakesOf, elsewhere, type WorkJob } from '../runtime/bakes';
+import { bakesOf, elsewhere, finish, type WorkJob } from '../runtime/bakes';
 import { createJobPool, type JobPool } from '../runtime/jobs';
 import { placedSpace, placementOf, type Placement } from './zonePlacement';
 import { zoneBakeJob, zoneBakeTransfer } from './zoneBake';
@@ -57,6 +57,7 @@ import { GpuRipples, type RippleCurrent } from './rippleGpu';
 import {
     WaterField, WaterZone, currentShare, inExclusion, insideBody,
     type FieldSample, type WaterFieldParts, type RiverStation, type ZoneBodyCommon, type ZoneExclusion, type WaterZoneData, type ZoneBody, type ZoneGrid, type ZoneGround,
+    type ZonePixels, type ZoneRanges,
 } from './zone';
 import { Quality } from '../render/qualityRuntime';
 import { invertMatrix4 } from '../math/mat4';
@@ -785,6 +786,41 @@ interface Surface {
     failure: string | null;
 }
 
+interface PreparedWaterTextures {
+    field: WaterField;
+    ranges: ZoneRanges;
+    pixels: ZonePixels;
+    surfaceData: Uint8Array;
+}
+
+function* prepareWaterTextures(field: WaterField, shoreReach: number): WorkJob<PreparedWaterTextures> {
+    const ranges = field.ranges(shoreReach);
+    yield 0.9;
+    const encoding = field.encoding(ranges);
+    let progress = encoding.next();
+    while (!progress.done) {
+        yield 0.9 + progress.value * 0.08;
+        progress = encoding.next();
+    }
+    const pixels = progress.value;
+    const { nx, nz } = field.grid;
+    const layer = (nx < 2 || nz < 2 ? 4 : nx * nz) * 4;
+    const surfaceData = new Uint8Array(layer * 3);
+    surfaceData.set(pixels.field, 0);
+    surfaceData.set(pixels.look, layer);
+    const count = field.causticLook.length / 2;
+    const start = layer * 2;
+    for (let k = 0; k < count; k++) {
+        if (k % 8192 === 0) yield 0.98 + 0.02 * k / count;
+        const i = start + k * 4;
+        surfaceData[i] = Math.round(field.causticLook[k * 2]! / field.causticRange * 255);
+        surfaceData[i + 1] = Math.round(field.causticLook[k * 2 + 1]! * 255);
+        surfaceData[i + 2] = field.swashGround[k] === 2 ? 255 : 0;
+        surfaceData[i + 3] = field.swashGround[k] ? 255 : 0;
+    }
+    return { field, ranges, pixels, surfaceData };
+}
+
 /** @internal Whether the current viewport can cull the mesh shared by all water views. */
 export function waterHasSingleView(app: App): boolean {
     const cameras = app.world.getEntitiesWithComponents([Camera]);
@@ -813,6 +849,8 @@ export class WaterPlugin implements Plugin {
     private baking_: { key: string; cancel: () => void } | null = null;
     /** A bake overtaken before any water was shown, let run so its water is shown until the newer one's is ready. */
     private interim_: { key: string; cancel: () => void } | null = null;
+    /** Encoded during the bake, kept until the renderer picks up this field. */
+    private prepared_: PreparedWaterTextures | null = null;
     /** The beds cut into the terrain, by river: what they were cut from, and the ids of their modifiers. */
     private beds_ = new Map<number, { signature: string; ids: string[] }>();
     /** Custom bodies' shapes, by mesh handle: read once, the geometry being asked for the first time it is named (null: it has no shape to give). */
@@ -846,6 +884,7 @@ export class WaterPlugin implements Plugin {
                 this.interim_ = null;
                 waters.baking = false;
                 waters.field_ = null;
+                this.prepared_ = null;
                 this.key_ = '';
                 this.dropRipples();
                 this.dropSurface(app);
@@ -858,10 +897,10 @@ export class WaterPlugin implements Plugin {
                 if (this.baking_ && !waters.field_ && !this.interim_) this.interim_ = this.baking_;
                 else this.baking_?.cancel();
                 const key = inputs.key;
-                const job = bakesOf(app).run('Baking the water', bakeField(inputs.grid, inputs.bodies, this.ground(app), inputs.zone.surfLength, inputs.exclusions, inputs.zone.surfSpread));
+                const job = bakesOf(app).run('Baking the water', this.bake(app, inputs, this.ground(app)));
                 this.baking_ = { key, cancel: job.cancel };
                 waters.baking = true;
-                void job.done.then((field) => {
+                void job.done.then(({ field, prepared }) => {
                     if (this.interim_?.key === key) this.interim_ = null;
                     const latest = this.baking_?.key === key;
                     if (!latest && waters.field_) return;
@@ -871,6 +910,7 @@ export class WaterPlugin implements Plugin {
                         this.key_ = key;
                     }
                     waters.field_ = field;
+                    this.prepared_ = prepared;
                     waters.revision_++;
                 }, (e) => {
                     if (this.interim_?.key === key) this.interim_ = null;
@@ -883,8 +923,23 @@ export class WaterPlugin implements Plugin {
             this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
             if (!app.hasResource(Assets)) return;
             const surface = this.surface(app, inputs.zone, inputs.bodies.some((b) => b.kind === 'ocean'));
+            if (surface.failure) this.prepared_ = null;
             if (surface.instance && surface.entity) this.update(app, surface, inputs.zone, eye ?? this.middle(inputs.grid));
         }, { name: 'WaterSystem' }));
+    }
+
+    private *bake(app: App, inputs: Inputs, ground: ZoneGround | undefined): WorkJob<{ field: WaterField; prepared: PreparedWaterTextures | null }> {
+        const { grid, bodies, zone, exclusions } = inputs;
+        const job = bakeField(grid, bodies, ground, zone.surfLength, exclusions, zone.surfSpread);
+        let step = job.next();
+        while (!step.done) {
+            // Keep the worker-pending protocol, including its negative progress marker.
+            yield step.value < 0 ? elsewhere((-1 - step.value) * 0.9) : step.value * 0.9;
+            step = job.next();
+        }
+        const field = step.value;
+        const prepared = app.hasResource(Assets) ? yield* prepareWaterTextures(field, zone.surfLength * 4) : null;
+        return { field, prepared };
     }
 
     cleanup(app?: App): void {
@@ -901,6 +956,7 @@ export class WaterPlugin implements Plugin {
         this.dropSurface(app);
         const waters = app.getResource(WatersRes);
         waters.field_ = null;
+        this.prepared_ = null;
         this.key_ = '';
         if (this.stock_) Material.release(this.stock_);
         this.stock_ = 0;
@@ -1179,8 +1235,10 @@ export class WaterPlugin implements Plugin {
     /** Puts the baked field where the shader reads it: the heights texel by texel, the rest filtered. */
     private upload(app: App, s: Surface, field: WaterField): void {
         this.dropFieldTextures(s);
-        const ranges = field.ranges(this.waters_.zone_.surfLength * 4);
-        const { heights, field: rest, exposure, look } = field.encode(ranges);
+        const prepared = this.prepared_?.field === field ? this.prepared_
+            : finish(prepareWaterTextures(field, this.waters_.zone_.surfLength * 4));
+        this.prepared_ = null;
+        const { ranges, pixels: { heights, field: rest, exposure, look }, surfaceData } = prepared;
         const { nx, nz, minX, minZ, sizeX, sizeZ } = field.grid;
         const empty = nx < 2 || nz < 2;
         const w = empty ? 2 : nx, h = empty ? 2 : nz;
@@ -1214,16 +1272,6 @@ export class WaterPlugin implements Plugin {
         s.coverage = waterCoverage(field, Math.max(this.waters_.zone_.surf * field.ranges().amp * 2, 0));
         s.visibleTiles = undefined;
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
-        const layer = w * h * 4;
-        const surfaceData = new Uint8Array(layer * 3);
-        surfaceData.set(rest, 0);
-        surfaceData.set(look, layer);
-        for (let k = 0; k < field.causticLook.length / 2; k++) {
-            surfaceData[layer * 2 + k * 4] = Math.round(field.causticLook[k * 2]! / field.causticRange * 255);
-            surfaceData[layer * 2 + k * 4 + 1] = Math.round(field.causticLook[k * 2 + 1]! * 255);
-            surfaceData[layer * 2 + k * 4 + 2] = field.swashGround[k] === 2 ? 255 : 0;
-            surfaceData[layer * 2 + k * 4 + 3] = field.swashGround[k] ? 255 : 0;
-        }
         s.surfaceData = createTextureFromPixels(app.wasmModule, { width: w, height: h * 3, pixels: surfaceData }, TextureContent.Retained, false,
             { filterMode: 'linear', wrapMode: 'clamp', srgb: false });
         const local = field.ocean?.caustics;

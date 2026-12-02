@@ -113,6 +113,8 @@ export type { ZoneGrid } from './waterQuery';
 /** What the field encodes its numbers over, which the shader decodes with: see {@link WaterField.encode}. */
 export interface ZoneRanges { heightMin: number; heightSpan: number; shore: number; amp: number; flow: number; depth: number }
 
+export interface ZonePixels { heights: Uint8Array; field: Uint8Array; exposure: Uint8Array; look: Uint8Array }
+
 /** What {@link WaterField.sample} answers about the water at a point. */
 export interface FieldSample {
     /** The body that owns the most of it. */
@@ -556,11 +558,29 @@ export class WaterField {
      * first; b the depth, as its square root (fine where the water is shallow, where the shore is drawn by it); a the swell (the body's waves' height). field (filtered): r the shore distance (0.5 at it, a signed square root); gb the current (0.5 still); a the calm.
      * exposure (filtered): r how open the water is to the wind; g the distance the surf runs in by; b how much surf a current leaves; a how steep the shore is. Each over its range in `r`.
      */
-    encode(r: ZoneRanges): { heights: Uint8Array; field: Uint8Array; exposure: Uint8Array; look: Uint8Array } {
+    encode(r: ZoneRanges): ZonePixels {
+        return this.encodeBatches(r, Infinity).next().value as ZonePixels;
+    }
+
+    /** Encodes one batch of texels between checkpoints so a large field can share the frame budget. */
+    encoding(r: ZoneRanges): Generator<number, ZonePixels, void> {
+        return this.encodeBatches(r, 8192);
+    }
+
+    private *encodeBatches(r: ZoneRanges, batchSize: number): Generator<number, ZonePixels, void> {
         const n = this.height.length;
         const heights = new Uint8Array(n * 4), field = new Uint8Array(n * 4), exposure = new Uint8Array(n * 4), look = new Uint8Array(n * 4);
+        const pixels = { heights, field, exposure, look };
+        for (let start = 0; start < n; start += batchSize) {
+            if (start > 0) yield start / n;
+            this.encodeRange(r, pixels, start, Math.min(start + batchSize, n));
+        }
+        return pixels;
+    }
+
+    private encodeRange(r: ZoneRanges, { heights, field, exposure, look }: ZonePixels, start: number, end: number): void {
         const byte = (v: number): number => Math.round(Math.min(Math.max(v, 0), 1) * 255);
-        for (let k = 0; k < n; k++) {
+        for (let k = start; k < end; k++) {
             const h = Math.round(Math.min(Math.max((this.height[k]! - r.heightMin) / r.heightSpan, 0), 1) * 65535);
             heights[k * 4] = h >> 8;
             heights[k * 4 + 1] = h & 255;
@@ -586,7 +606,6 @@ export class WaterField {
             look[k * 4 + 2] = byte(this.look[k * 3 + 2]! * share);
             look[k * 4 + 3] = byte(1 - share);
         }
-        return { heights, field, exposure, look };
     }
 }
 
