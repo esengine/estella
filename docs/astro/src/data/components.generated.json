@@ -9868,6 +9868,75 @@
           "range": "≥ 1"
         },
         {
+          "key": "edgeMode",
+          "type": "enum",
+          "default": "One lip",
+          "doc": "One lip all along the surface, or a top, a side and an under lip by how each part of the surface faces. The Edge fields above are the top lip when By angle.",
+          "values": [
+            "One lip",
+            "By angle"
+          ]
+        },
+        {
+          "key": "flatAngle",
+          "type": "number",
+          "default": "45",
+          "doc": "A part of the surface within this many degrees of facing up is a top, within it of facing down is an under; the rest is a side.",
+          "range": "1–89"
+        },
+        {
+          "key": "sideWidth",
+          "type": "number",
+          "default": "12",
+          "doc": "How wide the lip is on a wall. 0 draws none.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "sideColor",
+          "type": "Color",
+          "default": "#734d26",
+          "doc": "The wall lip's colour, multiplying its image."
+        },
+        {
+          "key": "sideTexture",
+          "type": "Asset<texture>",
+          "default": "none",
+          "doc": "An image the wall lip repeats along the surface. None draws it as a flat colour."
+        },
+        {
+          "key": "sideTile",
+          "type": "number",
+          "default": "64",
+          "doc": "The length of one repeat of the wall lip's image, in world units.",
+          "range": "≥ 1"
+        },
+        {
+          "key": "underWidth",
+          "type": "number",
+          "default": "12",
+          "doc": "How wide the lip is where the surface faces down. 0 draws none.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "underColor",
+          "type": "Color",
+          "default": "#595966",
+          "doc": "The under lip's colour, multiplying its image."
+        },
+        {
+          "key": "underTexture",
+          "type": "Asset<texture>",
+          "default": "none",
+          "doc": "An image the under lip repeats along the surface. None draws it as a flat colour."
+        },
+        {
+          "key": "underTile",
+          "type": "number",
+          "default": "64",
+          "doc": "The length of one repeat of the under lip's image, in world units.",
+          "range": "≥ 1"
+        },
+        {
           "key": "collider",
           "type": "boolean",
           "default": "false",
@@ -9884,7 +9953,23 @@
         "edgeColor.b",
         "edgeColor.a",
         "edgeTexture",
-        "edgeTile"
+        "edgeTile",
+        "edgeMode",
+        "flatAngle",
+        "sideWidth",
+        "sideColor.r",
+        "sideColor.g",
+        "sideColor.b",
+        "sideColor.a",
+        "sideTexture",
+        "sideTile",
+        "underWidth",
+        "underColor.r",
+        "underColor.g",
+        "underColor.b",
+        "underColor.a",
+        "underTexture",
+        "underTile"
       ]
     },
     {

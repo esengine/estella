@@ -1,0 +1,74 @@
+---
+title: Ground Along a Spline
+description: Draw a 2D ground, platform or island along a Spline with TerrainBand2D — a texture-filled body, a lip along its surface (one, or a top, side and under lip by angle), and a chain collider for a static body to stand on.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A **spline ground** is a `Spline` and a `TerrainBand2D` on the same entity. Draw the curve in the Scene view and the ground follows
+it: a filled body, a lip along its surface, and optionally the collider a character walks on. It is for hills, cliffs,
+floating islands and platforms that a tilemap's grid does not suit.
+
+```json
+{
+  "components": [
+    { "type": "Transform", "data": {} },
+    { "type": "Spline", "data": { "closed": false, "points": [
+      { "x": 0, "y": 0, "z": 0, "width": 1 }, { "x": 400, "y": 80, "z": 0, "width": 1 }, { "x": 800, "y": 0, "z": 0, "width": 1 } ] } },
+    { "type": "TerrainBand2D", "data": { "depth": 300, "tile": 128, "edgeWidth": 16, "collider": true } },
+    { "type": "RigidBody2D", "data": { "bodyType": 0 } }
+  ]
+}
+```
+
+The curve is read in the entity's own x and y, the way a sprite is, so moving the entity moves the ground.
+
+- **An open spline** is a ground profile. The fill reaches from the curve down to `depth` below its lowest point.
+- **A closed spline** is a shape. The fill is what it encloses.
+
+The mesh is the entity's own `MeshRenderer` geometry: it sorts, batches and saves like any other, and the renderer's texture
+and tint apply to the fill. It is built again only when the spline or the band changes.
+
+## The lip
+
+`edgeWidth` is how wide the lip along the surface is, drawn over the fill; `edgeColor` multiplies it, and `edgeTexture` repeats an
+image along the surface every `edgeTile` world units (grass, snow, a rocky rim). With no image the lip is a flat colour in the
+fill's own mesh. `edgeWidth` 0 draws none.
+
+### By angle
+
+Set `edgeMode` to **By angle** and the surface gets up to three lips, by how each part of it faces:
+
+| Lip | Where | Fields |
+|---|---|---|
+| Top | Within `flatAngle` degrees of facing up | `edgeWidth`, `edgeColor`, `edgeTexture`, `edgeTile` |
+| Side | Steeper than that: a wall | `sideWidth`, `sideColor`, `sideTexture`, `sideTile` |
+| Under | Within `flatAngle` of facing down: a ceiling | `underWidth`, `underColor`, `underTexture`, `underTile` |
+
+Grass on the hills and earth down the cliffs is a top lip with a grass image and a side lip with an earth one. A lip with width 0
+is left out. A lip with an image is its own mesh on a child entity one layer above the band, so each can have its own texture and
+colour. At a corner the strips meet at the same point on the surface, and the lips lean into the fill, so a wide lip against a
+narrow one overlaps rather than leaves a gap.
+
+<Aside>
+A point's type sets how sharp a corner is: `linear` makes a hard corner between two straight runs, and the default `curve` rounds it.
+Use `linear` for a step or a platform's edge so the top lip and the side lip meet where you drew them.
+</Aside>
+
+## Collision
+
+`collider` gives the entity a `ChainCollider2D` along the surface (a loop for a closed spline). Add a static `RigidBody2D` to make it solid.
+The collider follows the spline as you edit it.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `resolution` | `16` | How far apart, along the curve, the outline's points are: smaller is smoother and costs more triangles. |
+| `depth` | `200` | How far below its lowest point an open spline's fill reaches. |
+| `tile` | `128` | The length of one repeat of the fill's texture, in world units. |
+| `edgeMode`, `flatAngle` | One lip, `45` | One lip all along the surface, or three by angle. |
+| `collider` | `false` | Give the entity a chain collider along the surface. |
+
+## Limits today
+
+- A lip is a strip along the surface. There are no separate corner images, and a lip's image is one repeating image, not a set of variants.
+- The collider is the surface only: a closed shape's collider is its whole rim, and the fill has none of its own.

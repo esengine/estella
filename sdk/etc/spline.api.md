@@ -129,11 +129,21 @@ ComponentDef<TerrainBand2DData>
 collider: boolean
 depth: number
 edgeColor: { r: number; g: number; b: number; a: number; }
+edgeMode: number
 edgeTexture: number
 edgeTile: number
 edgeWidth: number
+flatAngle: number
 resolution: number
+sideColor: { r: number; g: number; b: number; a: number; }
+sideTexture: number
+sideTile: number
+sideWidth: number
 tile: number
+underColor: { r: number; g: number; b: number; a: number; }
+underTexture: number
+underTile: number
+underWidth: number
 ```
 
 ## TerrainBandBuild — interface @experimental
@@ -142,6 +152,8 @@ closed: boolean
 edge: MeshRendererGeometry | null
 geometry: MeshRendererGeometry
 outline: Vec2[]
+sideEdge: MeshRendererGeometry | null
+underEdge: MeshRendererGeometry | null
 ```
 
 ## buildRoadDecal — function @experimental
