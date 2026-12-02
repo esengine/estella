@@ -683,6 +683,16 @@ private:
     WGPUTextureView frame_view_ = nullptr;
     u32 bound_pipeline_ = 0;
     u32 bound_index_buffer_ = 0;
+    // Encoder bindings expire at the end of the pass and when a buffer's
+    // storage is replaced. The RHI handle itself stays the same on resize.
+    struct VertexBinding {
+        u32 id = 0;
+        u32 offset = 0;
+    };
+    std::array<VertexBinding, MAX_VERTEX_BUFFER_SLOTS> pass_vertex_bindings_{};
+    u32 pass_index_buffer_ = 0;
+    WGPUIndexFormat pass_index_format_ = WGPUIndexFormat_Undefined;
+    void forgetPassBuffer(u32 id);
     i32 stencil_ref_ = 0;  ///< Last user-set reference (re-applied after internal quads).
     /// Slots 0..9 include the per-draw planar capture. Ten is inside both
     /// WebGPU's and WebGL2's guaranteed 12 uniform buffers per stage.

@@ -917,12 +917,21 @@ void WebGPUDevice::writeBufferPadded(WGPUBuffer buffer, u32 offset, const void* 
     wgpuQueueWriteBuffer(queue_, buffer, offset, padded.data(), padded.size());
 }
 
+void WebGPUDevice::forgetPassBuffer(u32 id) {
+    if (!pass_) return;
+    for (auto& binding : pass_vertex_bindings_) {
+        if (binding.id == id) binding = {};
+    }
+    if (pass_index_buffer_ == id) pass_index_buffer_ = 0;
+}
+
 void WebGPUDevice::backendDeleteBuffer(u32 id) {
 #ifdef ES_ENABLE_METAL_ASYNC_COMPUTE
     if (metal_compute_) metal_compute_->forgetBuffer(id);
 #endif
     auto it = buffers_.find(id);
     if (it == buffers_.end()) return;
+    forgetPassBuffer(id);
     if (it->second.buffer) {
         evictBindGroups(static_cast<u64>(reinterpret_cast<uintptr_t>(it->second.buffer)));
         wgpuBufferRelease(it->second.buffer);
@@ -980,6 +989,7 @@ void WebGPUDevice::backendResizeBuffer(u32 id, const BufferDesc& desc, const voi
 #endif
     auto it = buffers_.find(id);
     if (it == buffers_.end()) return;
+    forgetPassBuffer(id);
 
     // WebGPU buffers are fixed-size, so the store is re-created behind the same id.
     // A cached bind group names the old WGPUBuffer, not the id, and would keep
@@ -1024,10 +1034,15 @@ bool WebGPUDevice::backendAcceptsVertexLayout(const VertexLayoutDesc& desc) {
 }
 
 void WebGPUDevice::setVertexBuffer(u32 slot, BufferHandle buffer, u32 offsetBytes) {
-    auto it = buffers_.find(static_cast<u32>(buffer));
-    if (!pass_ || it == buffers_.end()) return;
+    const u32 id = static_cast<u32>(buffer);
+    if (!pass_ || !id) return;
+    auto* binding = slot < pass_vertex_bindings_.size() ? &pass_vertex_bindings_[slot] : nullptr;
+    if (binding && binding->id == id && binding->offset == offsetBytes) return;
+    auto it = buffers_.find(id);
+    if (it == buffers_.end()) return;
     wgpuRenderPassEncoderSetVertexBuffer(pass_, slot, it->second.buffer, offsetBytes,
                                          it->second.size - offsetBytes);
+    if (binding) *binding = {id, offsetBytes};
 }
 
 void WebGPUDevice::setIndexBuffer(BufferHandle buffer) {
@@ -2586,15 +2601,7 @@ void WebGPUDevice::flushBindGroup() {
 // =============================================================================
 
 void WebGPUDevice::drawElements(u32 indexCount, GfxDataType indexType, u32 indexByteOffset) {
-    if (!isDeviceUsable() || !pass_) return;
-    auto it = buffers_.find(bound_index_buffer_);
-    if (it == buffers_.end()) return;
-    flushBindGroup();
-    wgpuRenderPassEncoderSetIndexBuffer(pass_, it->second.buffer, toWGPUIndexFormat(indexType),
-                                        0, it->second.size);
-    const u32 indexSize = (indexType == GfxDataType::UnsignedShort) ? 2 : 4;
-    countDraw();
-    wgpuRenderPassEncoderDrawIndexed(pass_, indexCount, 1, indexByteOffset / indexSize, 0, 0);
+    WebGPUDevice::drawElementsInstanced(indexCount, indexType, indexByteOffset, 1);
 }
 
 void WebGPUDevice::drawArrays(u32 firstVertex, u32 vertexCount) {
@@ -2606,12 +2613,16 @@ void WebGPUDevice::drawArrays(u32 firstVertex, u32 vertexCount) {
 
 void WebGPUDevice::drawElementsInstanced(u32 indexCount, GfxDataType indexType, u32 indexByteOffset,
                                          u32 instanceCount) {
-    if (!isDeviceUsable() || !pass_) return;
-    auto it = buffers_.find(bound_index_buffer_);
-    if (it == buffers_.end()) return;
+    if (!isDeviceUsable() || !pass_ || !bound_index_buffer_) return;
+    const auto format = toWGPUIndexFormat(indexType);
+    if (pass_index_buffer_ != bound_index_buffer_ || pass_index_format_ != format) {
+        auto it = buffers_.find(bound_index_buffer_);
+        if (it == buffers_.end()) return;
+        wgpuRenderPassEncoderSetIndexBuffer(pass_, it->second.buffer, format, 0, it->second.size);
+        pass_index_buffer_ = bound_index_buffer_;
+        pass_index_format_ = format;
+    }
     flushBindGroup();
-    wgpuRenderPassEncoderSetIndexBuffer(pass_, it->second.buffer, toWGPUIndexFormat(indexType),
-                                        0, it->second.size);
     const u32 indexSize = (indexType == GfxDataType::UnsignedShort) ? 2 : 4;
     countDraw();
     wgpuRenderPassEncoderDrawIndexed(pass_, indexCount, instanceCount,
@@ -2827,6 +2838,8 @@ void WebGPUDevice::beginRenderPass(const RenderPassDesc& desc) {
     }
     pass_ = wgpuCommandEncoderBeginRenderPass(encoder_, &rp);
     pass_pipeline_ = nullptr;
+    pass_vertex_bindings_.fill({});
+    pass_index_buffer_ = 0;
     bind_group_dirty_ = true;
     stencil_ref_ = 0;  // a fresh pass encoder resets its stencil reference
 

@@ -93,6 +93,99 @@ static bool checkPassPipeline(GfxDevice& gfx) {
     return true;
 }
 
+static bool checkPassBuffers(GfxDevice& gfx) {
+    constexpr auto vertex = R"(
+struct Output {
+    @builtin(position) position: vec4f,
+    @location(0) color: vec3f,
+}
+@vertex fn vs_main(@location(0) xy: vec2f, @location(1) color: vec3f) -> Output {
+    return Output(vec4f(xy, 0.0, 1.0), color);
+}
+)";
+    constexpr auto fragment = "@fragment fn fs_main(@location(0) color: vec3f) -> @location(0) vec4f { return vec4f(color, 1.0); }";
+    const auto program = gfx.createProgram({GfxShaderLanguage::WGSL, vertex, fragment}, nullptr, 0, nullptr, nullptr);
+    VertexLayoutDesc layoutDesc{};
+    layoutDesc.attributes[0] = {.location = 0, .components = 2};
+    layoutDesc.attributes[1] = {.location = 1, .components = 3, .bufferSlot = 1};
+    layoutDesc.attributeCount = 2;
+    layoutDesc.strides[0] = 2 * sizeof(f32);
+    layoutDesc.strides[1] = 3 * sizeof(f32);
+    const auto layout = gfx.createVertexLayout(layoutDesc);
+    if (program == ShaderHandle::Invalid || layout == VertexLayoutHandle::Invalid) return false;
+    PipelineDesc desc{};
+    desc.program = program;
+    desc.vertexLayout = layout;
+    const auto pipeline = gfx.createPipeline(desc);
+    if (pipeline == PipelineHandle::Invalid) return false;
+
+    const f32 positions[] = {-1, -1, 3, -1, -1, 3};
+    const f32 redGreen[] = {1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
+    const f32 blue[] = {0, 0, 1, 0, 0, 1, 0, 0, 1};
+    const u32 indexData[] = {0x10000, 2, 0, 0, 1, 2};
+    const u32 resizedIndices[] = {0, 1, 2, 0, 0, 0, 0};
+    const auto positionsBuffer = gfx.createBuffer({GfxBufferUsage::Vertex, sizeof(positions)}, GfxContent::retained(), positions);
+    const auto colorsBuffer = gfx.createBuffer({GfxBufferUsage::Vertex, sizeof(redGreen)}, GfxContent::retained(), redGreen);
+    const auto indexBuffer = gfx.createBuffer({GfxBufferUsage::Index, sizeof(indexData)}, GfxContent::retained(), indexData);
+    if (positionsBuffer == BufferHandle::Invalid || colorsBuffer == BufferHandle::Invalid ||
+        indexBuffer == BufferHandle::Invalid) return false;
+
+    RenderTarget target;
+    target.init(gfx, 16, 16, false, false);
+    if (target.getFramebuffer() == FramebufferHandle::Default) return false;
+    const auto begin = [&](bool clear) {
+        gfx.beginRenderPass({.target = target.getFramebuffer(), .clearColor = clear});
+        gfx.setPipeline(pipeline);
+        gfx.setVertexBuffer(0, positionsBuffer, 0);
+        gfx.setIndexBuffer(indexBuffer);
+    };
+    begin(true);
+    gfx.setScissor(0, 0, 4, 16);
+    gfx.setVertexBuffer(1, colorsBuffer, 0);
+    gfx.drawElements(3, GfxDataType::UnsignedShort, 0);
+    gfx.setScissor(4, 0, 4, 16);
+    gfx.setVertexBuffer(1, colorsBuffer, sizeof(blue));
+    gfx.drawElementsInstanced(3, GfxDataType::UnsignedInt, 3 * sizeof(u32), 2);
+    gfx.setScissor(8, 0, 4, 16);
+    gfx.setVertexBuffer(1, colorsBuffer, 0);
+    gfx.resizeBuffer(colorsBuffer, sizeof(blue), blue);
+    gfx.resizeBuffer(indexBuffer, sizeof(resizedIndices), resizedIndices);
+    gfx.setVertexBuffer(1, colorsBuffer, 0);
+    gfx.drawElements(3, GfxDataType::UnsignedInt, 0);
+    gfx.endRenderPass();
+
+    begin(false);
+    gfx.setScissor(12, 0, 4, 16);
+    gfx.setVertexBuffer(1, colorsBuffer, 0);
+    gfx.drawElements(3, GfxDataType::UnsignedInt, 0);
+    gfx.endRenderPass();
+    const auto read = gfx.requestReadback(target.getFramebuffer(), 16, 16);
+    gfx.endFrame();
+    if (read == ReadbackHandle::Invalid) return false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (gfx.pollReadback(read) == GfxReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::array<u8, 16 * 16 * 4> pixels{};
+    if (!gfx.takeReadback(read, pixels.data(), pixels.size())) return false;
+    const std::array<u32, 4> channels{0, 1, 2, 2};
+    for (u32 strip = 0; strip < channels.size(); ++strip) {
+        const auto* rgb = pixels.data() + 4 * (8 * 16 + 4 * strip + 2);
+        for (u32 channel = 0; channel < 3; ++channel) {
+            if (rgb[channel] == (channel == channels[strip] ? 255 : 0)) continue;
+            std::fprintf(stderr, "pass buffer strip %u has color %u,%u,%u\n", strip, rgb[0], rgb[1], rgb[2]);
+            return false;
+        }
+    }
+    gfx.deleteBuffer(indexBuffer);
+    gfx.deleteBuffer(colorsBuffer);
+    gfx.deleteBuffer(positionsBuffer);
+    gfx.invalidatePipelineCache();
+    gfx.deleteVertexLayout(layout);
+    gfx.deleteProgram(program);
+    return true;
+}
+
 static bool draw(WGPUInstance instance, WGPUAdapter adapter, WGPUDevice device) {
     EstellaContext context;
     g_activeContext = &context;
@@ -103,6 +196,7 @@ static bool draw(WGPUInstance instance, WGPUAdapter adapter, WGPUDevice device) 
     if (!thread.invoke([&] { return context.init(makeUnique<WebGPUDevice>(device, instance, adapter)); })) return false;
     if (!thread.invoke([&] { return checkSamplerUnits(context.require<GfxDevice>()); })) return false;
     if (!thread.invoke([&] { return checkPassPipeline(context.require<GfxDevice>()); })) return false;
+    if (!thread.invoke([&] { return checkPassBuffers(context.require<GfxDevice>()); })) return false;
     struct {
         glm::mat4 matrix{1};
         std::array<u8, 32 * 32 * 4> pixels{};
