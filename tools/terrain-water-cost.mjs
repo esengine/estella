@@ -259,11 +259,15 @@ async function measure(server, original, variant, browser) {
       const bakesTimed = (timedCounters['render.bakes.drawn'] ?? 0) - bakesBefore;
       // After the wall-clock samples, so the pauses do not touch them: the browser delivers a timer query's answer
       // between tasks, not inside the burst that asked.
-      for (let s = 0; s < passSamples; s++) {
+      if (passSamples > 0) c.gpu?.(detail);
+      let lastGpuRead = c.render()['render.gpuTimer.read'] ?? 0;
+      for (let attempt = 0; gpuRuns.length < passSamples && attempt < passSamples * 3; attempt++) {
         await c.step(frames, 1 / 60);
         sync();
         await new Promise((r) => setTimeout(r, 40));
-        gpuRuns.push(c.gpu?.(detail) ?? {});
+        const gpuRead = c.render()['render.gpuTimer.read'] ?? 0;
+        if (gpuRead > lastGpuRead) gpuRuns.push(c.gpu?.(detail) ?? {});
+        lastGpuRead = gpuRead;
       }
       const costs = c.costs();
       const cpu = costs.systems.reduce((a, x) => a + x.ms, 0);
@@ -280,7 +284,7 @@ async function measure(server, original, variant, browser) {
       });
       await writeFile(path.join(SHOTS, `${variant.id}-view${VIEW}.png`), png(shot.width, shot.height, Buffer.from(shot.rgba, 'base64')));
     }
-    return { ms: median(result.ms), gpu: gpuMedians(result.gpuRuns), bakesTimed: result.bakesTimed, cpu: result.cpu, systems: result.systems, native: result.native, min: Math.min(...result.ms), max: Math.max(...result.ms), settled, counters: result.counters, size: result.size, errors };
+    return { ms: median(result.ms), gpu: gpuMedians(result.gpuRuns), gpuSamples: result.gpuRuns.length, bakesTimed: result.bakesTimed, cpu: result.cpu, systems: result.systems, native: result.native, min: Math.min(...result.ms), max: Math.max(...result.ms), settled, counters: result.counters, size: result.size, errors };
   } finally {
     await context.close();
   }
@@ -346,7 +350,7 @@ try {
     if (PASSES) {
       const rows = Object.entries(r.gpu).filter(([k]) => k.startsWith('pass/')).sort((a, b) => b[1] - a[1]);
       const sum = rows.reduce((t, [, x]) => t + x, 0);
-      console.log(`  gpu per pass (${v.id}): graph ${(r.gpu.graph ?? -1).toFixed(2)} ms, passes sum ${sum.toFixed(2)} ms, ${rows.length} passes`);
+      console.log(`  gpu per pass (${v.id}): graph ${(r.gpu.graph ?? -1).toFixed(2)} ms, passes sum ${sum.toFixed(2)} ms, ${rows.length} passes, ${r.gpuSamples}/${SAMPLES} fresh samples`);
       for (const [k, x] of rows.slice(0, PASSES_TOP)) console.log(`    ${k.slice(5).padEnd(34)} ${x.toFixed(2).padStart(7)} ms  ${(100 * x / Math.max(sum, 1e-9)).toFixed(1).padStart(5)}%`);
     }
     console.log(`${v.id.padEnd(17)} ${r.ms.toFixed(2).padStart(7)} ms   [${r.min.toFixed(2)}..${r.max.toFixed(2)}]   cpu ${r.cpu.toFixed(2)}   draws ${r.counters['batch.draws'] ?? '?'}  shadow ${r.counters['render.shadow.draws'] ?? '?'}  tris ${((r.counters['render.triangles'] ?? 0) / 1e6).toFixed(2)}M  bakes timed ${r.bakesTimed ?? '?'}  prepass ${r.counters['render.prepass.draws'] ?? '?'} (meshes taken ${r.counters['render.prepass.taken'] ?? '?'}, cut-out ${r.counters['render.prepass.cutout'] ?? '?'}, bent ${r.counters['render.prepass.bent'] ?? '?'}, none ${r.counters['render.prepass.noProgram'] ?? '?'})   ${r.errors.length ? 'ERRORS ' + r.errors[0] : ''}`);
