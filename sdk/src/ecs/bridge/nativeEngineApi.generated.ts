@@ -320,6 +320,7 @@ export interface NativeEngineApi {
     renderer_setStage?(stage: number): void;
     renderer_setTargetPoolIdleBudget?(megabytes: number): void;
     renderer_setTemporalView?(view: number): void;
+    renderer_setTextBitmapSettle?(seconds: number): void;
     renderer_setTextureParams?(textureId: number, minFilter: number, magFilter: number, wrapS: number, wrapT: number): void;
     renderer_setTreeSortLayers?(mask: number): void;
     renderer_setViewId?(view: number): void;
@@ -800,6 +801,7 @@ export function createNativeEngineApi(
     bind('renderer_setStage', 'es_renderer_setStage', false);
     bind('renderer_setTargetPoolIdleBudget', 'es_renderer_setTargetPoolIdleBudget', false);
     bind('renderer_setTemporalView', 'es_renderer_setTemporalView', false);
+    bind('renderer_setTextBitmapSettle', 'es_renderer_setTextBitmapSettle', false);
     bind('renderer_setTextureParams', 'es_renderer_setTextureParams', false);
     bind('renderer_setTreeSortLayers', 'es_renderer_setTreeSortLayers', false);
     bind('renderer_setViewId', 'es_renderer_setViewId', false);

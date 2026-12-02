@@ -507,6 +507,7 @@ export interface ESEngineModule extends TilemapBindings {
     ): void;
     renderer_retainedTextClearInWorld?(registry: CppRegistry, entity: number): void;
     renderer_retainedTextStale?(registry: CppRegistry, outPtr: number, capacity: number): number;
+    renderer_setTextBitmapSettle?(seconds: number): void;
     renderer_retainedTextSubmit?(registry: CppRegistry, screen: number, projectionPtr: number): void;
     /** The engine draws the retained labels in its own collects, and renderer_retainedTextSubmit draws nothing. */
     renderer_setRetainedTextCollected?(collected: boolean): void;

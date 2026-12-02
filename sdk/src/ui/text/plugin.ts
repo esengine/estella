@@ -287,6 +287,8 @@ export class TextPlugin implements Plugin {
         collected: boolean;
         /** What the last layout pass read (layoutInputs): the same again finds every label as it was. */
         laidOut: string;
+        /** The settle wait last handed to the engine (renderer_setTextBitmapSettle); NaN before the first. */
+        settle: number;
     }>();
 
     /** Apps this plugin was built on: only those step a preload. */
@@ -307,6 +309,7 @@ export class TextPlugin implements Plugin {
                 screenInputs: null,
                 collected: false,
                 laidOut: '',
+                settle: Number.NaN,
             };
             this.states_.set(app, state);
         }
@@ -613,6 +616,11 @@ export class TextPlugin implements Plugin {
     /** Lay the labels the engine reports stale out again, in the domain they are in now; how many there were. */
     private rebuildStale(app: App, api: EngineApi, registry: CppRegistry): number {
         const appState = this.stateFor(app);
+        // Before the engine is asked which labels are stale: how long an Auto label waits at 1:1 is part of that answer.
+        if (appState.settle !== RuntimeConfig.textBitmapSettle) {
+            appState.settle = RuntimeConfig.textBitmapSettle;
+            api.renderer_setTextBitmapSettle?.(appState.settle);
+        }
         const world = app.world;
         const lifetime = world.entityLifetime;
         if (lifetime !== appState.entityLifetime) {

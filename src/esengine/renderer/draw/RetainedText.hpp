@@ -147,24 +147,25 @@ inline bool retainedTextAutoIsSdf(f32 worldScaleX) {
     return std::abs(scale - 1.0) > BITMAP_SCALE_EPSILON;
 }
 
-/// How long, on the frame clock, an automatic label's scale stays at 1:1 before its glyphs go back from SDF to hinted bitmaps.
+/// How long, on the frame clock, an automatic label's scale stays at 1:1 before its glyphs go back from SDF to hinted bitmaps, unless the
+/// project says otherwise (runtime `textBitmapSettle`, renderer_setTextBitmapSettle).
 constexpr f32 RETAINED_TEXT_BITMAP_SETTLE_SECONDS = 0.4f;
 
 /// Whether an automatic label must be laid out again for its world scale, at @p now seconds on the frame clock. Leaving 1:1 switches at once;
-/// coming back waits RETAINED_TEXT_BITMAP_SETTLE_SECONDS, or a pop-in passing 1:1 mid-animation rasterizes every glyph again on that frame.
+/// coming back waits @p settleSeconds, or a pop-in passing 1:1 mid-animation rasterizes every glyph again on that frame. 0 switches back at once.
 /// A clock that went back (a restarted scene) starts the wait again.
-inline bool retainedTextAutoKindStale(RetainedText& text, f32 worldScaleX, f32 now) {
+inline bool retainedTextAutoKindStale(RetainedText& text, f32 worldScaleX, f32 now, f32 settleSeconds = RETAINED_TEXT_BITMAP_SETTLE_SECONDS) {
     const bool sdf = retainedTextAutoIsSdf(worldScaleX);
     if (sdf == text.sdf) {
         text.settledSince = -1.0f;
         return false;
     }
-    if (sdf) return true;
+    if (sdf || settleSeconds <= 0.0f) return true;
     if (text.settledSince < 0.0f || now < text.settledSince) {
         text.settledSince = now;
         return false;
     }
-    return now - text.settledSince >= RETAINED_TEXT_BITMAP_SETTLE_SECONDS;
+    return now - text.settledSince >= settleSeconds;
 }
 
 // ---- Clipping a label's quads against a view ------------------------------------------------------------------------------------------------

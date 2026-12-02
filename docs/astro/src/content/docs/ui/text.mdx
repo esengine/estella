@@ -42,7 +42,9 @@ Every glyph is rasterized once into a shared atlas and drawn as textured quads.
   ±2%; the canvas fit is already compensated in the bitmap path), SDF the moment
   the entity scales. It goes back to bitmap once the scale has stayed at 1 for
   0.4 s of game time, so a pop-in that scales 0.8 → 1.05 → 1 is drawn in SDF for
-  the whole animation rather than switching as it passes 1. DOM-crisp static UI *and* zoom-stable animated text with no
+  the whole animation rather than switching as it passes 1. The wait is the
+  project's **Back to bitmap after** setting (Project Settings → Game → Runtime →
+  Text, `textBitmapSettle`); lengthen it for text that rests at 1 between pulses. DOM-crisp static UI *and* zoom-stable animated text with no
   configuration. Under a perspective camera world text is always SDF: a world
   unit covers a different number of pixels at every depth, so there is no size a
   bitmap glyph could be drawn at to land 1:1.

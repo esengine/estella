@@ -189,6 +189,17 @@ int main(int argc, char** argv) {
         CHECK(!retainedTextAutoKindStale(restarted, 1.0f, 5.0f), "the wait starts");
         CHECK(!retainedTextAutoKindStale(restarted, 1.0f, 0.1f), "a clock that went back starts it again");
         CHECK(retainedTextAutoKindStale(restarted, 1.0f, 0.1f + RETAINED_TEXT_BITMAP_SETTLE_SECONDS), "and it settles from there");
+        // The project's own wait: 0 is at once, a longer one holds SDF longer.
+        RetainedText now;
+        now.autoKind = true;
+        now.sdf = true;
+        CHECK(retainedTextAutoKindStale(now, 1.0f, 0.0f, 0.0f), "a wait of 0 goes back to bitmaps at once");
+        RetainedText held;
+        held.autoKind = true;
+        held.sdf = true;
+        CHECK(!retainedTextAutoKindStale(held, 1.0f, 0.0f, 1.5f), "a longer wait starts");
+        CHECK(!retainedTextAutoKindStale(held, 1.0f, 1.4f, 1.5f), "and holds past the default");
+        CHECK(retainedTextAutoKindStale(held, 1.0f, 1.5f, 1.5f), "until its own end");
     }
     CHECK(cases >= 100, "the cases file has its cases");
     CHECK(none > 0 && all > 0 && subset > 0, "the cases cover nothing, all and some");

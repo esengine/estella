@@ -167,6 +167,9 @@ void renderer_retainedTextClearInWorld(ecs::Registry& registry, u32 entity);
  * @return How many were written, at most @p capacity.
  */
 i32 renderer_retainedTextStale(ecs::Registry& registry, uintptr_t outPtr, i32 capacity);
+/// How long an automatic label's scale stays at 1:1 before it goes back from SDF to bitmaps, in seconds (0 at once, at most 10). Not finite
+/// restores the default (RETAINED_TEXT_BITMAP_SETTLE_SECONDS).
+void renderer_setTextBitmapSettle(f32 seconds);
 /// Submits every retained label of one domain into the open list: its matrix, order, opacity and cull bit read off the entity, its quads clipped
 /// against @p projectionPtr (16 floats; 0 for no clipping).
 void renderer_retainedTextSubmit(ecs::Registry& registry, i32 screen, uintptr_t projectionPtr);

@@ -141,6 +141,28 @@ describe('parseRuntimeBuildConfig', () => {
     });
 });
 
+describe('textBitmapSettle', () => {
+    it('is seconds from 0 (at once) to 10, absent at the default', () => {
+        expect(parseRuntimeBuildConfig({ textBitmapSettle: 1.5 })).toEqual({ textBitmapSettle: 1.5 });
+        expect(parseRuntimeBuildConfig({ textBitmapSettle: 0 })).toEqual({ textBitmapSettle: 0 });
+        expect(parseRuntimeBuildConfig({ textBitmapSettle: 99 })).toEqual({ textBitmapSettle: 10 });
+        expect(parseRuntimeBuildConfig({ textBitmapSettle: -1 })).toEqual({ textBitmapSettle: 0 });
+        expect(parseRuntimeBuildConfig({ textBitmapSettle: 0.4 })).toEqual({});
+    });
+
+    it("is the project's while it runs, and the default again for a project that declares none", () => {
+        const app = { setMaxDeltaTime() {}, setMaxFixedSteps() {} };
+        try {
+            applyBuildRuntimeConfig(app, { textBitmapSettle: 2 });
+            expect(RuntimeConfig.textBitmapSettle).toBe(2);
+            applyBuildRuntimeConfig(app, {});
+            expect(RuntimeConfig.textBitmapSettle).toBe(0.4);
+        } finally {
+            applyBuildRuntimeConfig(app, {});
+        }
+    });
+});
+
 describe('maxFrameRate', () => {
     it('is a whole number from 0 (follow the display) to 240', () => {
         expect(parseRuntimeBuildConfig({ maxFrameRate: 60 })).toEqual({ maxFrameRate: 60 });

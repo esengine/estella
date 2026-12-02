@@ -664,6 +664,7 @@ renderer_setSkyEnvironment: ((environmentHandle: number) => void) | undefined
 renderer_setStage: (stage: number) => void
 renderer_setTargetPoolIdleBudget: ((megabytes: number) => void) | undefined
 renderer_setTemporalView: ((view: number) => void) | undefined
+renderer_setTextBitmapSettle: ((seconds: number) => void) | undefined
 renderer_setTextureParams: (textureId: number, minFilter: number, magFilter: number, wrapS: number, wrapT: number) => void
 renderer_setTreeSortLayers: ((mask: number) => void) | undefined
 renderer_setViewId: ((view: number) => void) | undefined

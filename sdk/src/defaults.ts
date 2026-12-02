@@ -42,6 +42,8 @@ export const RuntimeConfig = {
     sceneTransitionColor: { r: 0, g: 0, b: 0, a: 1 } as { r: number; g: number; b: number; a: number },
     /** The family a Text with no `fontFamily` of its own rasterizes with. */
     defaultFontFamily: DEFAULT_FONT_FAMILY,
+    /** Seconds an Auto Text's scale stays at 1 before it goes back from SDF to bitmap glyphs (0 at once). */
+    textBitmapSettle: 0.4,
     maxDeltaTime: 0.25,
     maxFixedSteps: 8,
     /** The frame-rate cap the project declared (0 = none); the live cap is the App's, which a game or the power policy may move. */
@@ -91,6 +93,11 @@ export interface RuntimeBuildConfig {
      */
     maxFrameRate?: number;
     textCanvasSize?: number;
+    /**
+     * Seconds an Auto-mode Text's scale must stay at 1 before its glyphs go back from SDF to bitmap; 0 switches at once. Longer suits an
+     * animation that rests at 1 between pulses, which would otherwise rasterize its glyphs again every cycle.
+     */
+    textBitmapSettle?: number;
     assetLoadTimeout?: number;
     assetFailureCooldown?: number;
     textureCacheBudget?: number;
@@ -118,6 +125,7 @@ export const RUNTIME_BUILD_DEFAULTS: Readonly<Required<RuntimeBuildConfig>> = {
     maxFixedSteps: 8,
     maxFrameRate: 0,
     textCanvasSize: 512,
+    textBitmapSettle: 0.4,
     assetLoadTimeout: 30000,
     assetFailureCooldown: 5000,
     textureCacheBudget: 64 * 1024 * 1024,
@@ -133,6 +141,7 @@ const RUNTIME_BUILD_LIMITS = {
     maxFixedSteps: [1, 64, true],
     maxFrameRate: [0, 240, true],
     textCanvasSize: [64, 4096, true],
+    textBitmapSettle: [0, 10, false],
     assetLoadTimeout: [1000, 600000, true],
     assetFailureCooldown: [0, 600000, true],
     textureCacheBudget: [0, 4096 * 1024 * 1024, true],
@@ -190,6 +199,8 @@ export function applyBuildRuntimeConfig(
     if (config.textCanvasSize !== undefined) {
         RuntimeConfig.textCanvasSize = config.textCanvasSize;
     }
+    // Always written: a realm booted again must not keep the wait of the project before it.
+    RuntimeConfig.textBitmapSettle = config.textBitmapSettle ?? RUNTIME_BUILD_DEFAULTS.textBitmapSettle;
     // Written only when off, so absence is on: a realm booted again must not keep a false from before.
     RuntimeConfig.multiTouch = config.multiTouch ?? true;
     if (config.defaultFontFamily !== undefined) {

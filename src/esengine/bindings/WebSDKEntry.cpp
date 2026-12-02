@@ -631,6 +631,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_retainedTextClear", ES_RENDER_BIND(renderer_retainedTextClear));
     emscripten::function("renderer_retainedTextClearInWorld", ES_RENDER_BIND(renderer_retainedTextClearInWorld));
     emscripten::function("renderer_retainedTextStale", ES_RENDER_BIND(renderer_retainedTextStale));
+    emscripten::function("renderer_setTextBitmapSettle", ES_RENDER_BIND(renderer_setTextBitmapSettle));
     emscripten::function("renderer_retainedTextSubmit", ES_RENDER_BIND(renderer_retainedTextSubmit));
     emscripten::function("meshRenderer_setGeometry", ES_RENDER_BIND(meshRenderer_setGeometry));
     emscripten::function("meshRenderer_trySetGeometry", ES_RENDER_BIND(meshRenderer_trySetGeometry));

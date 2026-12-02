@@ -13,6 +13,7 @@ import { Transform } from '../src/ecs/component';
 import { RenderPipeline } from '../src/render/renderPipeline';
 import { Text } from '../src/ui/core/text';
 import { TextPlugin } from '../src/ui/text/plugin';
+import { RuntimeConfig } from '../src/defaults';
 import { SdfTextRenderer } from '../src/ui/text/text-renderer';
 import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
 import { createMockModule } from './mocks/wasm';
@@ -40,6 +41,7 @@ it('keeps a label that scaled into SDF there until the engine reports its scale 
             return count;
         },
         renderer_retainedTextSubmit: vi.fn(),
+        renderer_setTextBitmapSettle: vi.fn(),
         ui_isScreenDomain: () => false,
     });
     const retain = vi.spyOn(SdfTextRenderer.prototype, 'retain').mockReturnValue(12);
@@ -71,6 +73,43 @@ it('keeps a label that scaled into SDF there until the engine reports its scale 
         expect(retain).toHaveBeenCalledTimes(3);
         expect(drawnSdf()).toBe(false);
     } finally {
+        app.quit({ keepRenderer: true });
+        shutdownResourceManager();
+        retain.mockRestore();
+    }
+});
+
+it("hands the project's settle wait to the engine before asking it which labels are stale, and again only when it changes", async () => {
+    const core = createMockModule(), registry = core.getRegistry();
+    const settle = vi.fn();
+    Object.assign(core, {
+        HEAPU8: new Uint8Array(4096), _malloc: () => 8, _free: () => {},
+        renderer_retainedTextBeginInWorld: vi.fn(), renderer_retainedTextBatchInWorld: vi.fn(),
+        renderer_retainedTextClearInWorld: vi.fn(), renderer_setRetainedTextCollectedInWorld: vi.fn(),
+        renderer_retainedTextStale: () => 0, renderer_retainedTextSubmit: vi.fn(),
+        renderer_setTextBitmapSettle: settle,
+        ui_isScreenDomain: () => false,
+    });
+    const retain = vi.spyOn(SdfTextRenderer.prototype, 'retain').mockReturnValue(12);
+    const app = App.new();
+    const before = RuntimeConfig.textBitmapSettle;
+    try {
+        initResourceManager(core.getResourceManager());
+        app.connectCpp(registry, core);
+        app.setPipeline(new RenderPipeline());
+        app.addPlugin(new TextPlugin());
+        const entity = app.world.spawn();
+        app.world.insert(entity, Transform);
+        app.world.insert(entity, Text, { content: 'Ready' });
+        RuntimeConfig.textBitmapSettle = 1.5;
+        await app.tick(1 / 60);
+        await app.tick(1 / 60);
+        expect(settle.mock.calls).toEqual([[1.5]]);
+        RuntimeConfig.textBitmapSettle = 0;
+        await app.tick(1 / 60);
+        expect(settle.mock.calls).toEqual([[1.5], [0]]);
+    } finally {
+        RuntimeConfig.textBitmapSettle = before;
         app.quit({ keepRenderer: true });
         shutdownResourceManager();
         retain.mockRestore();

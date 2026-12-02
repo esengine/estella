@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include "UIBindings.hpp"
@@ -306,6 +307,14 @@ void renderer_retainedTextClearInWorld(ecs::Registry& registry, u32 entity) {
     if (g_initialized && g_renderFrame) g_renderFrame->retainedText(registry).clear(entity);
 }
 
+namespace {
+f32 g_textBitmapSettle = RETAINED_TEXT_BITMAP_SETTLE_SECONDS;
+}
+
+void renderer_setTextBitmapSettle(f32 seconds) {
+    g_textBitmapSettle = std::isfinite(seconds) ? std::clamp(seconds, 0.0f, 10.0f) : RETAINED_TEXT_BITMAP_SETTLE_SECONDS;
+}
+
 i32 renderer_retainedTextStale(ecs::Registry& registry, uintptr_t outPtr, i32 capacity) {
     if (!g_initialized || !g_renderFrame || capacity <= 0) return 0;
     auto* out = boundarySpanMut<u32>(outPtr, static_cast<u64>(capacity), "renderer_retainedTextStale.out");
@@ -332,7 +341,7 @@ i32 renderer_retainedTextStale(ecs::Registry& registry, uintptr_t outPtr, i32 ca
             // The pipeline was chosen from the world scale: the script no longer reads the transform every frame to see whether it moved.
             if (auto* transform = registry.tryGet<ecs::Transform>(entity)) {
                 transform->ensureDecomposed();
-                stale = retainedTextAutoKindStale(text, transform->worldScale.x, g_renderFrame->elapsed());
+                stale = retainedTextAutoKindStale(text, transform->worldScale.x, g_renderFrame->elapsed(), g_textBitmapSettle);
             }
         }
         if (stale && written < capacity) out[written++] = it->first;
