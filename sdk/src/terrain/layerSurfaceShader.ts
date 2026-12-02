@@ -127,6 +127,12 @@ TnTap tnHex(vec2 uv, float layer, vec2 gx, vec2 gy, float strength) {
     f.z = 1.0 - f.x - f.y;
     float s = step(0.0, -f.z), s2 = 2.0 * s - 1.0;
     vec3 w = vec3(-f.z * s2, s - f.y * s2, s - f.x * s2);
+#ifdef GL_ES
+    // Some Adreno GLES drivers return different mask values when these explicit-gradient array reads run conditionally.
+    TnHexRead c1 = tnHexMask(uv, layer, base + vec2(s, s), gx, gy);
+    TnHexRead c2 = tnHexMask(uv, layer, base + vec2(s, 1.0 - s), gx, gy);
+    TnHexRead c3 = tnHexMask(uv, layer, base + vec2(1.0 - s, s), gx, gy);
+#else
     // Packed mask heights are in [0, 1]. Use the greatest possible height multiplier here and the least for the strongest cell.
     // A cell below this bound cannot contribute enough to need a colour/normal tap, and changes a mask channel by less than 1e-5.
     float minWeight = strength <= 1.0 ? max(w.x, max(w.y, w.z)) * mix(1.0, 0.4, strength) * ${HEX_MASK_RATIO} / mix(1.0, 1.4, strength) : 0.0;
@@ -135,6 +141,7 @@ TnTap tnHex(vec2 uv, float layer, vec2 gx, vec2 gy, float strength) {
     if (w.x >= minWeight) c1 = tnHexMask(uv, layer, base + vec2(s, s), gx, gy); else w.x = 0.0;
     if (w.y >= minWeight) c2 = tnHexMask(uv, layer, base + vec2(s, 1.0 - s), gx, gy); else w.y = 0.0;
     if (w.z >= minWeight) c3 = tnHexMask(uv, layer, base + vec2(1.0 - s, s), gx, gy); else w.z = 0.0;
+#endif
     vec3 h = vec3(c1.mask.b, c2.mask.b, c3.mask.b);
     w = pow(max(w * mix(vec3(1.0), 0.4 + h, strength), vec3(1e-4)), vec3(7.0));
     w /= dot(w, vec3(1.0));

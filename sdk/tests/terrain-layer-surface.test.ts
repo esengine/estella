@@ -54,6 +54,15 @@ describe('the ground\'s layers are one piece of shader code', () => {
         expect(0.193 ** 7).toBeLessThan(1 / 65536);
     });
 
+    it('reads all three hex masks in GLES while keeping the bounded path for WebGPU', () => {
+        const fallback = LAYER_SURFACE_GLSL.match(/#ifdef GL_ES\n([\s\S]+?)#else/)?.[1];
+        expect(fallback?.match(/= tnHexMask\(/g)).toHaveLength(3);
+        expect(fallback).not.toContain('minWeight');
+        const generated = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1]!;
+        expect(generated).toMatch(/#else\s+let minWeight/);
+        expect(LAYER_SURFACE_WGSL).not.toContain('GL_ES');
+    });
+
     it('decodes a resident render page and its surface bake against the same stored height range', () => {
         const ground = TERRAIN_SHADER_TEMPLATE.source;
         const layers = TERRAIN_LAYERS_SHADER_TEMPLATE.source;
