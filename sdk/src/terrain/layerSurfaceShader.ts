@@ -18,6 +18,8 @@ export const TN_HASH2_GLSL = `vec2 tnHash2(vec2 p) {
 export const TN_HASH2_WGSL = `fn tnHash2(p : vec2f) -> vec2f {
     return fract(sin(vec2f(dot(p, vec2f(127.1, 311.7)), dot(p, vec2f(269.5, 183.3)))) * 43758.5453);
 }`;
+// At most two of the three normalized weights can fall below this threshold.
+const HEX_TAP_WEIGHT_MIN = 1 / 65536;
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
@@ -95,14 +97,25 @@ TnTap tnPlain(vec2 uv, float layer, vec2 gx, vec2 gy) {
     t.mask = textureGrad(u_maskLayers, at, gx, gy).rgb;
     return t;
 }
-// The same in one hex cell: shifted and turned by the cell's random numbers; the normal's slope turned back with it.
-TnTap tnHexTap(vec2 uv, float layer, vec2 cell, vec2 gx, vec2 gy) {
+// Read the mask first: the height sets the weight before we need the colour or the normal.
+struct TnHexRead { vec2 uv; vec2 rotation; vec3 mask; };
+mat2 tnHexTurn(vec2 r) { return mat2(r.x, -r.y, r.y, r.x); }
+TnHexRead tnHexMask(vec2 uv, float layer, vec2 cell, vec2 gx, vec2 gy) {
     vec2 r = tnHash2(cell);
     float a = r.x * 6.2831853 * u_antiTileTurn;
-    mat2 turn = mat2(cos(a), -sin(a), sin(a), cos(a));
-    TnTap t = tnPlain(turn * uv + r, layer, turn * gx, turn * gy);
-    t.slope = t.slope * turn;
-    return t;
+    vec2 rotation = vec2(cos(a), sin(a));
+    mat2 turn = tnHexTurn(rotation);
+    vec2 at = turn * uv + r;
+    return TnHexRead(at, rotation, textureGrad(u_maskLayers, vec3(at, layer), turn * gx, turn * gy).rgb);
+}
+void tnHexAccumulate(TnHexRead cell, float layer, vec2 gx, vec2 gy, float weight, inout TnTap t) {
+    mat2 turn = tnHexTurn(cell.rotation);
+    vec2 dx = turn * gx, dy = turn * gy;
+    vec3 at = vec3(cell.uv, layer);
+    vec3 colour = textureGrad(u_albedoLayers, at, dx, dy).rgb;
+    vec2 normal = textureGrad(u_normalLayers, at, dx, dy).rg * 2.0 - 1.0;
+    t.albedo += colour * weight;
+    t.slope += (normal * turn) * weight;
 }
 // A layer read without repeat (hex tiling, Mikkelsen 2022): three cells about a point blended by nearness, the higher reading winning.
 TnTap tnHex(vec2 uv, float layer, vec2 gx, vec2 gy, float strength) {
@@ -112,16 +125,19 @@ TnTap tnHex(vec2 uv, float layer, vec2 gx, vec2 gy, float strength) {
     f.z = 1.0 - f.x - f.y;
     float s = step(0.0, -f.z), s2 = 2.0 * s - 1.0;
     vec3 w = vec3(-f.z * s2, s - f.y * s2, s - f.x * s2);
-    TnTap c1 = tnHexTap(uv, layer, base + vec2(s, s), gx, gy);
-    TnTap c2 = tnHexTap(uv, layer, base + vec2(s, 1.0 - s), gx, gy);
-    TnTap c3 = tnHexTap(uv, layer, base + vec2(1.0 - s, s), gx, gy);
+    TnHexRead c1 = tnHexMask(uv, layer, base + vec2(s, s), gx, gy);
+    TnHexRead c2 = tnHexMask(uv, layer, base + vec2(s, 1.0 - s), gx, gy);
+    TnHexRead c3 = tnHexMask(uv, layer, base + vec2(1.0 - s, s), gx, gy);
     vec3 h = vec3(c1.mask.b, c2.mask.b, c3.mask.b);
     w = pow(max(w * mix(vec3(1.0), 0.4 + h, strength), vec3(1e-4)), vec3(7.0));
     w /= dot(w, vec3(1.0));
-    TnTap t;
-    t.albedo = c1.albedo * w.x + c2.albedo * w.y + c3.albedo * w.z;
-    t.slope = c1.slope * w.x + c2.slope * w.y + c3.slope * w.z;
-    t.mask = c1.mask * w.x + c2.mask * w.y + c3.mask * w.z;
+    TnTap t = TnTap(vec3(0.0), vec2(0.0), c1.mask * w.x + c2.mask * w.y + c3.mask * w.z);
+    // Keep the full mask blend. Renormalize the colour and slope weights so flat textures stay flat.
+    vec3 significant = w * step(vec3(${HEX_TAP_WEIGHT_MIN}), w);
+    significant /= dot(significant, vec3(1.0));
+    if (significant.x > 0.0) tnHexAccumulate(c1, layer, gx, gy, significant.x, t);
+    if (significant.y > 0.0) tnHexAccumulate(c2, layer, gx, gy, significant.y, t);
+    if (significant.z > 0.0) tnHexAccumulate(c3, layer, gx, gy, significant.z, t);
     return t;
 }
 // A tangent normal's slope laid on a plane whose texture runs along T and B, about the surface's normal N.
@@ -283,13 +299,24 @@ fn tnPlain(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f) -> TnTap {
     t.mask = textureSampleGrad(u_maskLayers, u_maskLayers_s, uv, layer, gx, gy).rgb;
     return t;
 }
-fn tnHexTap(uv : vec2f, layer : i32, cell : vec2f, gx : vec2f, gy : vec2f) -> TnTap {
+struct TnHexRead { uv : vec2f, rotation : vec2f, mask : vec3f };
+fn tnHexTurn(r : vec2f) -> mat2x2f { return mat2x2f(r.x, -r.y, r.y, r.x); }
+fn tnHexMask(uv : vec2f, layer : i32, cell : vec2f, gx : vec2f, gy : vec2f) -> TnHexRead {
     let r = tnHash2(cell);
     let a = r.x * 6.2831853 * mc.u_antiTileTurn;
-    let turn = mat2x2f(cos(a), -sin(a), sin(a), cos(a));
-    var t = tnPlain(turn * uv + r, layer, turn * gx, turn * gy);
-    t.slope = t.slope * turn;
-    return t;
+    let rotation = vec2f(cos(a), sin(a));
+    let turn = tnHexTurn(rotation);
+    let at = turn * uv + r;
+    return TnHexRead(at, rotation, textureSampleGrad(u_maskLayers, u_maskLayers_s, at, layer, turn * gx, turn * gy).rgb);
+}
+fn tnHexAccumulate(cell : TnHexRead, layer : i32, gx : vec2f, gy : vec2f, weight : f32, t : ptr<function, TnTap>) {
+    let turn = tnHexTurn(cell.rotation);
+    let dx = turn * gx;
+    let dy = turn * gy;
+    let colour = textureSampleGrad(u_albedoLayers, u_albedoLayers_s, cell.uv, layer, dx, dy).rgb;
+    let normal = textureSampleGrad(u_normalLayers, u_normalLayers_s, cell.uv, layer, dx, dy).rg * 2.0 - vec2f(1.0);
+    (*t).albedo += colour * weight;
+    (*t).slope += (normal * turn) * weight;
 }
 fn tnHex(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f, strength : f32) -> TnTap {
     let skewed = mat2x2f(1.0, 0.0, -0.57735027, 1.15470054) * (uv * 3.4641016);
@@ -299,16 +326,18 @@ fn tnHex(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f, strength : f32) -> TnT
     let s = step(0.0, -fz);
     let s2 = 2.0 * s - 1.0;
     var w = vec3f(-fz * s2, s - fr.y * s2, s - fr.x * s2);
-    let c1 = tnHexTap(uv, layer, base + vec2f(s, s), gx, gy);
-    let c2 = tnHexTap(uv, layer, base + vec2f(s, 1.0 - s), gx, gy);
-    let c3 = tnHexTap(uv, layer, base + vec2f(1.0 - s, s), gx, gy);
+    let c1 = tnHexMask(uv, layer, base + vec2f(s, s), gx, gy);
+    let c2 = tnHexMask(uv, layer, base + vec2f(s, 1.0 - s), gx, gy);
+    let c3 = tnHexMask(uv, layer, base + vec2f(1.0 - s, s), gx, gy);
     let h = vec3f(c1.mask.b, c2.mask.b, c3.mask.b);
     w = pow(max(w * mix(vec3f(1.0), vec3f(0.4) + h, vec3f(strength)), vec3f(1e-4)), vec3f(7.0));
     w = w / dot(w, vec3f(1.0));
-    var t : TnTap;
-    t.albedo = c1.albedo * w.x + c2.albedo * w.y + c3.albedo * w.z;
-    t.slope = c1.slope * w.x + c2.slope * w.y + c3.slope * w.z;
-    t.mask = c1.mask * w.x + c2.mask * w.y + c3.mask * w.z;
+    var t = TnTap(vec3f(0.0), vec2f(0.0), c1.mask * w.x + c2.mask * w.y + c3.mask * w.z);
+    var significant = w * step(vec3f(${HEX_TAP_WEIGHT_MIN}), w);
+    significant /= dot(significant, vec3f(1.0));
+    if (significant.x > 0.0) { tnHexAccumulate(c1, layer, gx, gy, significant.x, &t); }
+    if (significant.y > 0.0) { tnHexAccumulate(c2, layer, gx, gy, significant.y, &t); }
+    if (significant.z > 0.0) { tnHexAccumulate(c3, layer, gx, gy, significant.z, &t); }
     return t;
 }
 fn tnBend(slope : vec2f, T0 : vec3f, B0 : vec3f, N : vec3f) -> vec3f {
