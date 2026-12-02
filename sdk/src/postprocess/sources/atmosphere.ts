@@ -184,10 +184,13 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
 }`;
 const OPTICAL_DEPTH_GLSL = `float opticalDepth(float eyeY, float dirY, float len) {
     float k = u_heightFalloff;
-    float dens = u_density * exp(clamp(-k * (eyeY - u_baseHeight), -60.0, 60.0));
-    float kd = k * dirY * len;
-    float span = abs(kd) < 1e-4 ? 1.0 : (1.0 - exp(clamp(-kd, -60.0, 60.0))) / kd;
-    return dens * len * span;
+    // Factor out the density at the lower end so the exponential inside the integral only decays.
+    float rise = dirY * len;
+    float lower = eyeY + min(rise, 0.0);
+    float dens = u_density * exp(clamp(-k * (lower - u_baseHeight), -60.0, 60.0));
+    float kd = k * abs(rise);
+    float span = kd < 1e-4 ? 1.0 : (1.0 - exp(-kd)) / kd;
+    return dens * (len * span);
 }`;
 const FOG_ALTITUDE_GLSL = `float fogAltitude(vec3 p) {
     vec3 a = p + u_renderOrigin.xyz;

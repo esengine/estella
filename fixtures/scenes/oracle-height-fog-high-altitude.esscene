@@ -1,0 +1,409 @@
+{
+ "version": 4,
+ "name": "oracle-height-fog-high-altitude",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 1000,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Patch0",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -75,
+       "y": 0.5,
+       "z": -50
+      },
+      "scale": {
+       "x": 0.4,
+       "y": 0.01,
+       "z": 0.4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.1,
+       "g": 0.1,
+       "b": 0.1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Patch1",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -25,
+       "y": 2,
+       "z": -50
+      },
+      "scale": {
+       "x": 0.4,
+       "y": 0.04,
+       "z": 0.4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.1,
+       "g": 0.1,
+       "b": 0.1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Patch2",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 25,
+       "y": 4,
+       "z": -50
+      },
+      "scale": {
+       "x": 0.4,
+       "y": 0.08,
+       "z": 0.4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.1,
+       "g": 0.1,
+       "b": 0.1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Patch3",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 75,
+       "y": 6,
+       "z": -50
+      },
+      "scale": {
+       "x": 0.4,
+       "y": 0.12,
+       "z": 0.4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.1,
+       "g": 0.1,
+       "b": 0.1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Patch4",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -75,
+       "y": 10,
+       "z": 50
+      },
+      "scale": {
+       "x": 0.4,
+       "y": 0.2,
+       "z": 0.4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.1,
+       "g": 0.1,
+       "b": 0.1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Patch5",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -25,
+       "y": 15,
+       "z": 50
+      },
+      "scale": {
+       "x": 0.4,
+       "y": 0.3,
+       "z": 0.4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.1,
+       "g": 0.1,
+       "b": 0.1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "name": "Patch6",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 25,
+       "y": 22.5,
+       "z": 50
+      },
+      "scale": {
+       "x": 0.4,
+       "y": 0.45,
+       "z": 0.4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.1,
+       "g": 0.1,
+       "b": 0.1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "name": "Patch7",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 75,
+       "y": 30,
+       "z": 50
+      },
+      "scale": {
+       "x": 0.4,
+       "y": 0.6,
+       "z": 0.4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.1,
+       "g": 0.1,
+       "b": 0.1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "heightFog",
+        "enabled": true,
+        "uniforms": {
+         "u_density": 0.05,
+         "u_heightFalloff": 0.1,
+         "u_baseHeight": 0,
+         "u_inscatter": 0
+        },
+        "colors": {
+         "u_fogColor": {
+          "r": 0.55,
+          "g": 0.65,
+          "b": 0.8,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -73,12 +73,28 @@ const fogMix = (c, top, colorSpace = 'linear') => {
 // The fall-off is slow on purpose: the part of the ray between the camera plane and a start far behind it is thin air only when the
 // density has died away by then, and this one has not, so a ray that begins too far back shows as too much fog.
 const HEIGHT_FOG = { density: 0.004, falloff: 0.002, base: 0, colour: [0.55, 0.65, 0.8] };
-const heightFogMix = (c, top, colorSpace = 'linear') => {
-  const tau = (HEIGHT_FOG.density / HEIGHT_FOG.falloff) * (Math.exp(-HEIGHT_FOG.falloff * (top - HEIGHT_FOG.base)) - Math.exp(-HEIGHT_FOG.falloff * (400 - HEIGHT_FOG.base)));
+const heightFogMix = (c, top, colorSpace = 'linear', fogSettings = HEIGHT_FOG, eye = 400) => {
+  const { density, falloff, base, colour } = fogSettings;
+  const tau = (density / falloff) * (Math.exp(-falloff * (top - base)) - Math.exp(-falloff * (eye - base)));
   const amount = 1 - Math.exp(-tau);
-  const fog = authored(colorSpace, HEIGHT_FOG.colour);
+  const fog = authored(colorSpace, colour);
   return c.map((x, k) => x + (fog[k] - x) * amount);
 };
+
+function highAltitudeFog() {
+  const eye = 1000;
+  const settings = { ...HEIGHT_FOG, density: 0.05, falloff: 0.1 };
+  const tops = [1, 4, 8, 12, 20, 30, 45, 60];
+  const oracle = patches({
+    id: 'oracle-height-fog-high-altitude', colours: tops.map(() => [0.1, 0.1, 0.1]), tops, tol: 3,
+    effects: [fx('heightFog', { u_density: settings.density, u_heightFalloff: settings.falloff, u_baseHeight: settings.base, u_inscatter: 0 },
+      { u_fogColor: { r: settings.colour[0], g: settings.colour[1], b: settings.colour[2], a: 1 } })],
+    out: (c, i) => heightFogMix(c, tops[i], 'linear', settings, eye),
+    about: 'Height fog looking down from thin air: transmission depends on the patch altitude',
+  });
+  oracle.doc.entities[0].components[0].data.position.y = eye;
+  return oracle;
+}
 
 
 /**
@@ -144,6 +160,7 @@ export const POST_SCENES = [
     out: (c, i) => heightFogMix(c, FOG_TOPS[i]).map(clamp01),
     about: 'Height fog: coverage 1 - exp(-tau), tau the exponential density integrated from the eye plane to the surface',
   }),
+  highAltitudeFog(),
   // The same chain in a gamma frame: nothing is decoded and nothing encoded, so a patch, a fog colour and a grade all act on the codes.
   patches({ id: 'oracle-encode-gamma', colorSpace: 'gamma', colours: GREYS, out: perChannel(clamp01), about: 'Gamma frame: the colour is the code, clamped at 1' }),
   patches({ id: 'oracle-encode-gamma-colour', colorSpace: 'gamma', colours: COLOURS, out: perChannel(clamp01), about: 'Gamma frame: no channel is touched' }),
