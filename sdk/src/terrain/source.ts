@@ -152,7 +152,7 @@ export class FieldSource implements TerrainSource {
 
     paint(x: number, z: number, h: number, ny: number): LayerWeights {
         const u = Math.min(Math.max(x / this.data.sizeX + 0.5, 0), 1), v = Math.min(Math.max(z / this.data.sizeZ + 0.5, 0), 1);
-        let w: number[] = [...initialPaintWeights(paintWeights((h - this.minHeight) / this.span, ny, this.data), this.paintLayout)];
+        let w: number[] | undefined;
         // The splatmaps, where they say anything, say all of it: layers 1 to 4 from the first, 5 to 8 from the second.
         // Read between its pixels: a page near the eye samples the ground finer than the splatmap is, and the nearest pixel alone drew
         // every pixel of it as a flat square with an edge.
@@ -170,10 +170,20 @@ export class FieldSource implements TerrainSource {
             return out;
         };
         if (this.splat || this.splat2) {
-            const s = [...read(this.splat), ...(this.splat2 ? read(this.splat2) : [])];
-            const sum = s.reduce((a, b) => a + b, 0);
-            if (this.paintLayout?.length) w = s;
-            else if (sum > 0.001) w = s.map((c) => c / sum);
+            const painted = read(this.splat);
+            if (this.splat2) painted.push(...read(this.splat2));
+            if (this.paintLayout?.length) w = painted;
+            else {
+                const sum = painted.reduce((a, b) => a + b, 0);
+                if (sum > 0.001) {
+                    for (let i = 0; i < painted.length; i++) painted[i] = painted[i]! / sum;
+                    w = painted;
+                }
+            }
+        }
+        if (!w) {
+            const weights = paintWeights((h - this.minHeight) / this.span, ny, this.data);
+            w = this.paintLayout?.length ? [...initialPaintWeights(weights, this.paintLayout)] : weights;
         }
         if (this.flow && (!this.paintLayout?.length || this.paintLayout.some(t => t.slot === 0 && t.materialIndex >= 0 && t.blend === 'weight')
             && this.paintLayout.some(t => t.slot === 1 && t.materialIndex >= 0 && t.blend === 'weight'))) {
