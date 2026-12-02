@@ -43,19 +43,28 @@ u32 PassTimer::queryFor(u32 frame, u32 index) {
     return queries_[at];
 }
 
-bool PassTimer::poll(Frame& frame) {
-    bool all = true;
+GfxReadbackStatus PassTimer::poll(Frame& frame) {
+    auto status = GfxReadbackStatus::Ready;
     for (Slot& slot : frame.slots) {
         if (slot.done) continue;
         u64 ns = 0;
-        if (device_.getTimerQueryNs(slot.query, &ns)) {
-            slot.done = true;
-            slot.ms = static_cast<f32>(ns) / 1.0e6f;
-        } else {
-            all = false;
+        const auto sample = device_.pollPassTimer(slot.query, &ns);
+        if (sample == GfxReadbackStatus::Pending) {
+            status = GfxReadbackStatus::Pending;
+            continue;
         }
+        slot.done = true;
+        if (sample == GfxReadbackStatus::Failed) return sample;
+        slot.ms = static_cast<f32>(ns) / 1.0e6f;
     }
-    return all;
+    return status;
+}
+
+void PassTimer::discard(Frame& frame) {
+    for (const Slot& slot : frame.slots) {
+        if (!slot.done) device_.discardPassTimer(slot.query);
+    }
+    frame.inflight = false;
 }
 
 void PassTimer::beginFrame() {
@@ -63,11 +72,18 @@ void PassTimer::beginFrame() {
     if (device_.timerDisjoint()) {
         // Timing was disturbed: what is in flight is meaningless.
         ++framesDisjoint_;
-        for (Frame& f : frames_) f.inflight = false;
+        for (Frame& f : frames_) if (f.inflight) discard(f);
     }
     for (u32 i = 0; i < kFrames; ++i) {
         Frame& f = frames_[i];
-        if (!f.inflight || !poll(f)) continue;
+        if (!f.inflight) continue;
+        const auto status = poll(f);
+        if (status == GfxReadbackStatus::Pending) continue;
+        if (status == GfxReadbackStatus::Failed) {
+            discard(f);
+            ++framesDropped_;
+            continue;
+        }
         f.inflight = false;
         ++framesRead_;
         if (frameNo_[i] <= lastNo_) continue;  // an older frame finishing after a newer one: skip
@@ -94,7 +110,10 @@ void PassTimer::beginFrame() {
         ++framesSkipped_;
         return;
     }
-    if (frames_[next].inflight) ++framesDropped_;
+    if (frames_[next].inflight) {
+        discard(frames_[next]);
+        ++framesDropped_;
+    }
     cur_ = next;
     frames_[cur_].slots.clear();
     frames_[cur_].inflight = false;

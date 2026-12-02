@@ -216,7 +216,8 @@ private:
     static constexpr u32 kMaxPasses = 512;
     u32 framesRead_ = 0, framesDropped_ = 0, framesDisjoint_ = 0, framesSkipped_ = 0;
     u32 queryFor(u32 frame, u32 index);
-    bool poll(Frame& frame);
+    GfxReadbackStatus poll(Frame& frame);
+    void discard(Frame& frame);
 
     GfxDevice& device_;
     int state_ = 0;  // 0 = unprobed, 1 = available, 2 = no timer

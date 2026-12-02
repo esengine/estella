@@ -661,6 +661,64 @@ int main() {
               "the last frame read is both passes, two milliseconds each");
     }
 
+    // A failed readback drops the frame immediately, even while its other passes are pending.
+    {
+        MockGfxDevice d;
+        d.timersWork = true;
+        rg::PassTimer timer(d);
+        CHECK(timer.available(), "timer available");
+        timer.beginFrame();
+        timer.begin("good");
+        timer.endFrame();
+
+        ++d.timerFrame;
+        timer.beginFrame();
+        d.timerLatency = 6;
+        timer.begin("pending");
+        const auto pending = d.timerOpen;
+        timer.begin("failed");
+        d.failedPassTimer = d.timerOpen;
+        timer.endFrame();
+
+        ++d.timerFrame;
+        timer.beginFrame();
+        CHECK(timer.framesDropped() == 1 && timer.framesRead() == 1,
+              "failure drops the frame without waiting for the other readbacks");
+        CHECK(d.discardedPassTimers.size() == 1 && d.discardedPassTimers.front() == pending,
+              "outstanding samples are abandoned");
+        CHECK(timer.last().size() == 1 && std::string_view(timer.last().front().name) == "good",
+              "the previous complete frame remains visible");
+
+        d.timerLatency = 0;
+        d.failedPassTimer = 0;
+        timer.begin("recovered");
+        timer.endFrame();
+        ++d.timerFrame;
+        timer.beginFrame();
+        CHECK(timer.framesRead() == 2 && timer.framesSkipped() == 0,
+              "the following frame is timed normally");
+        CHECK(timer.last().size() == 1 && std::string_view(timer.last().front().name) == "recovered",
+              "only the recovered frame's samples are published");
+    }
+
+    // On a timeout free the backend's association before handing the query to another pass.
+    {
+        MockGfxDevice d;
+        d.timersWork = true;
+        d.timerLatency = 1000;
+        rg::PassTimer timer(d);
+        CHECK(timer.available(), "timer available");
+        for (u32 f = 0; f < 124; ++f) {
+            d.timerFrame = f;
+            timer.beginFrame();
+            timer.begin("pending");
+            timer.endFrame();
+        }
+        CHECK(timer.framesDropped() == 4 && d.discardedPassTimers.size() == 4,
+              "every timed-out query is discarded before reuse");
+        CHECK(timer.framesRead() == 0, "timed-out queries cannot appear as completed frames");
+    }
+
     std::printf(g_failures == 0 ? "\nALL PASS\n" : "\n%d FAILURE(S)\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -3346,15 +3346,8 @@ void WebGPUDevice::finishSpan() {
 }
 bool WebGPUDevice::timerDisjoint() { return false; }
 
-bool WebGPUDevice::getTimerQueryNs(u32 query, u64* outNs) {
+bool WebGPUDevice::getTimerQueryNs(u32, u64* outNs) {
     drainCompletions();
-    if (pass_time_tags_.count(query)) {
-        const auto it = pass_time_results_.find(query);
-        if (it == pass_time_results_.end()) return false;
-        if (outNs) *outNs = it->second;
-        pass_time_results_.erase(it);
-        return true;
-    }
     if (gpu_time_results_.empty()) return false;
     if (outNs) *outNs = gpu_time_results_.front();
     gpu_time_results_.erase(gpu_time_results_.begin());
@@ -3362,8 +3355,34 @@ bool WebGPUDevice::getTimerQueryNs(u32 query, u64* outNs) {
 }
 
 void WebGPUDevice::armPassTimer(u32 query) {
+    if (armed_pass_tag_) {
+        // A compute graph node can end without issuing a GPU pass.
+        pass_time_results_.at(armed_pass_tag_).status = GfxReadbackStatus::Failed;
+    }
     armed_pass_tag_ = timestamp_supported_ ? query : 0;
-    if (armed_pass_tag_) pass_time_tags_.insert(armed_pass_tag_);
+    if (armed_pass_tag_) pass_time_results_.try_emplace(armed_pass_tag_);
+}
+
+GfxReadbackStatus WebGPUDevice::pollPassTimer(u32 query, u64* outNs) {
+    drainCompletions();
+    const auto it = pass_time_results_.find(query);
+    if (it == pass_time_results_.end()) return GfxReadbackStatus::Failed;
+    const auto status = it->second.status;
+    if (status == GfxReadbackStatus::Pending) return status;
+    if (status == GfxReadbackStatus::Ready && outNs) *outNs = it->second.ns;
+    pass_time_results_.erase(it);
+    return status;
+}
+
+void WebGPUDevice::discardPassTimer(u32 query) {
+    if (armed_pass_tag_ == query) armed_pass_tag_ = 0;
+    const auto it = pass_time_results_.find(query);
+    if (it == pass_time_results_.end()) return;
+    if (it->second.slot != kNoPassSlot) {
+        // The buffer stays in flight until the callback, which must not answer a reused tag.
+        pass_time_pool_[it->second.slot].tag = 0;
+    }
+    pass_time_results_.erase(it);
 }
 
 u32 WebGPUDevice::takePassTimeSlot() {
@@ -3374,18 +3393,23 @@ u32 WebGPUDevice::takePassTimeSlot() {
     for (u32 i = 0; i < pass_time_pool_.size(); ++i) {
         if (!pass_time_pool_[i].pending) { slot = i; break; }
     }
-    if (slot == kNoPassSlot) {
-        if (pass_time_pool_.size() >= kPassTimePool) return kNoPassSlot;  // readbacks are not coming back: skip, don't grow
+    if (slot == kNoPassSlot && pass_time_pool_.size() < kPassTimePool) {
         WGPUBufferDescriptor bd{};
         bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
         bd.size = 16;
         PassTimeSlot fresh;
         fresh.buf = wgpuDeviceCreateBuffer(device_, &bd);
-        if (!fresh.buf) return kNoPassSlot;
-        pass_time_pool_.push_back(fresh);
-        slot = static_cast<u32>(pass_time_pool_.size() - 1);
+        if (fresh.buf) {
+            pass_time_pool_.push_back(fresh);
+            slot = static_cast<u32>(pass_time_pool_.size() - 1);
+        }
     }
-    pass_time_pool_[slot].tag = tag;
+    auto& result = pass_time_results_.at(tag);
+    if (slot == kNoPassSlot) result.status = GfxReadbackStatus::Failed;
+    else {
+        result.slot = slot;
+        pass_time_pool_[slot].tag = tag;
+    }
     return slot;
 }
 
@@ -3403,11 +3427,22 @@ void WebGPUDevice::mapPassTime(u32 slot) {
 void WebGPUDevice::onPassTimeMapped(WGPUMapAsyncStatus status, u32 slot) {
     if (slot >= pass_time_pool_.size()) return;
     PassTimeSlot& ps = pass_time_pool_[slot];
+    const auto it = pass_time_results_.find(ps.tag);
+    if (it != pass_time_results_.end()) {
+        it->second.slot = kNoPassSlot;
+        it->second.status = GfxReadbackStatus::Failed;
+    }
     if (status == WGPUMapAsyncStatus_Success && ps.buf) {
-        const auto* ts = static_cast<const u64*>(wgpuBufferGetConstMappedRange(ps.buf, 0, 16));
-        if (ts && ts[1] >= ts[0]) pass_time_results_[ps.tag] = ts[1] - ts[0];
+        if (it != pass_time_results_.end()) {
+            const auto* ts = static_cast<const u64*>(wgpuBufferGetConstMappedRange(ps.buf, 0, 16));
+            if (ts && ts[1] >= ts[0]) {
+                it->second.status = GfxReadbackStatus::Ready;
+                it->second.ns = ts[1] - ts[0];
+            }
+        }
         wgpuBufferUnmap(ps.buf);
     }
+    ps.tag = 0;
     ps.pending = false;
 }
 

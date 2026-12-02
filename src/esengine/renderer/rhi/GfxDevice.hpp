@@ -903,11 +903,19 @@ public:
     virtual bool timesPassesByArming() const { return false; }
 
     /**
-     * @brief Times the next render or compute pass into @p query (0 disarms), read back with getTimerQueryNs.
+     * @brief Times the next render or compute pass into @p query (0 disarms), read back with pollPassTimer.
      * @details Only where timesPassesByArming(). A pass that is split in two by the device (a mid-pass copy) is timed up
      *          to the split.
      */
     virtual void armPassTimer(u32 query) { (void)query; }
+
+    /** @brief Polls a pass's elapsed nanoseconds. Ready and Failed consume the result. */
+    virtual GfxReadbackStatus pollPassTimer(u32 query, u64* outNanoseconds) {
+        return getTimerQueryNs(query, outNanoseconds) ? GfxReadbackStatus::Ready : GfxReadbackStatus::Pending;
+    }
+
+    /** @brief Abandons a pass sample before the timer reuses its query. */
+    virtual void discardPassTimer(u32 query) { (void)query; }
 
     // =========================================================================
     // Debug

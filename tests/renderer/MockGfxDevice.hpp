@@ -247,6 +247,8 @@ struct MockGfxDevice final : GfxDevice {
     u32 timerLatency = 0;
     u64 timerNs = 1'000'000;
     std::vector<u32> timerEndedAt;
+    u32 failedPassTimer = 0;
+    std::vector<u32> discardedPassTimers;
     u32 timerOpen = 0;
     void beginTimerQuery(u32 query) override { timerOpen = query; }
     void endTimerQuery() override {
@@ -260,6 +262,17 @@ struct MockGfxDevice final : GfxDevice {
         }
         if (ns) *ns = timerNs;
         return true;
+    }
+    GfxReadbackStatus pollPassTimer(u32 query, u64* ns) override {
+        if (query == failedPassTimer) {
+            failedPassTimer = 0;
+            return GfxReadbackStatus::Failed;
+        }
+        return GfxDevice::pollPassTimer(query, ns);
+    }
+    void discardPassTimer(u32 query) override {
+        discardedPassTimers.push_back(query);
+        if (query < timerEndedAt.size()) timerEndedAt[query] = ~0u;
     }
 
     void setWireframe(bool) override {}
