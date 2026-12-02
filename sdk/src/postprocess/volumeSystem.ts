@@ -383,6 +383,16 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     applyFogOfWarToFog(blended);
     // A camera under water: the effect the water module says it needs.
     applyUnderwaterToEffects(blended, currentUnderwater());
+    const sky = blended.get('skyAtmosphere');
+    if (sky) {
+        const values = sky.uniforms;
+        const lowerCoverage = values.get('u_clouds');
+        // An omitted lower layer keeps the shader's visible default. Overcast can also bring that layer back.
+        const clear = lowerCoverage !== undefined && lowerCoverage <= 0
+            && (values.get('u_overcast') ?? 0) <= 0 && (values.get('u_cloud2Coverage') ?? 0) <= 0;
+        // Keep the same pass parameters as the sky passes through clear weather and back into clouds.
+        values.set('u_castCloudShadows', clear ? 0 : (values.get('u_castCloudShadows') ?? 1));
+    }
     return blended;
 }
 

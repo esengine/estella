@@ -502,4 +502,25 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
         expect([...effectsAt(volumes, 4000, 20, 4000).keys()]).toEqual(['skyAtmosphere']);
         expect([...effectsAt(volumes, 500, 0, 0).keys()].sort()).toEqual(['bloom', 'skyAtmosphere']);
     });
+
+    it('requests the built-in sky shadow tile only while a cloud layer can cast it', async () => {
+        const { effectsAt } = await import('../src/postprocess/volumeSystem');
+        const uniforms: Record<string, number> = {};
+        const data = {
+            isGlobal: true, priority: 0, weight: 1, blendDistance: 0, shape: 'box' as const, size: { x: 10, y: 10, z: 10 },
+            effects: [{ type: 'skyAtmosphere', enabled: true, uniforms }],
+        };
+        const volumes = [{ data, tx: { x: 0, y: 0, z: 0 } }];
+        const casts = () => effectsAt(volumes, 0, 0, 0).get('skyAtmosphere')?.uniforms.get('u_castCloudShadows');
+        expect(casts()).toBe(1);
+        uniforms.u_clouds = 0;
+        expect(casts()).toBe(0);
+        uniforms.u_cloud2Coverage = 0.4;
+        expect(casts()).toBe(1);
+        uniforms.u_cloud2Coverage = 0;
+        uniforms.u_overcast = 0.4;
+        expect(casts()).toBe(1);
+        uniforms.u_castCloudShadows = 0;
+        expect(casts()).toBe(0);
+    });
 });
