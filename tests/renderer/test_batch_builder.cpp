@@ -1270,6 +1270,20 @@ TEST_CASE("sprites: tiled lighting keeps the layer lane with and without loop li
     checkLanes(1, 1);
     context.lights().clear();
     checkLanes(0, 0);
+
+    frameContext.materials = &context.materials();
+    context.materials().define(7, MaterialRecord{});
+    sprite.material = 7;
+    // An explicit material takes precedence over Sprite.lit.
+    context.lights().addLight(light);
+    h.pool.beginFrame();
+    h.list.clear();
+    collect.lightsSpared = 0;
+    plugin.collect(collect);
+    REQUIRE(h.pool.vertexBytesUsed(LayoutId::Batch) == 8 * sizeof(BatchVertex));
+    const auto* vertices = reinterpret_cast<const BatchVertex*>(h.pool.vertexData(LayoutId::Batch));
+    for (u32 i = 0; i < 8; ++i) CHECK(vertices[i].sdfBias == 0.0f);
+    CHECK(collect.lightsSpared == 0);
 }
 
 TEST_CASE("sprites: affine parents preserve every draw mode and mirrored tile grid") {

@@ -116,8 +116,11 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         // Resolve the material handle to its engine-side render state. An unregistered
         // handle falls back to the default batch shader (treated as no material), so a
         // dangling reference renders plainly instead of binding a bogus program.
+        bool writeLightLane = sprite.lit;
         if (sprite.material != 0) {
-            applyMaterial(ctx, sprite.material, key);
+            // The material owns shading, including when it selects the built-in
+            // unlit program by supplying only blend or depth state.
+            writeLightLane = !applyMaterial(ctx, sprite.material, key);
         } else if (sprite.lit && ctx.frame) {
             // A material owns shading fully, so it takes precedence over the toggle.
             if (litProgram == 0) litProgram = ctx.frame->batchProgram(BatchVariant::Lit);
@@ -172,7 +175,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         }
         // A lit sprite hands its layer to the fragment stage in the batch layout's last lane (text spends it on an outline, and a sprite
         // is never SDF text), where a light's range of layers is tested against it. See SPRITE_LAYER_BIAS in LightConstants.hpp.
-        if (sprite.lit || sprite.material != 0) {
+        if (writeLightLane) {
             const u32 vertexEnd = buffers.vertexBytesUsed(LayoutId::Batch);
             auto* vertices = reinterpret_cast<BatchVertex*>(buffers.vertexData(LayoutId::Batch));
             // ...and with it, which of the frame's lights can reach each quad, so a pixel works out the lamps near it and not every

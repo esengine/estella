@@ -30,18 +30,20 @@ BatchPlugin::BatchTexture BatchPlugin::BatchTextures::resolve(resource::TextureH
     return result;
 }
 
-void BatchPlugin::applyMaterial(const RenderFrameContext& ctx, u32 material, BatchDrawKey& key) const {
+bool BatchPlugin::applyMaterial(const RenderFrameContext& ctx, u32 material, BatchDrawKey& key) const {
     const auto* record = ctx.materials ? ctx.materials->find(material) : nullptr;
-    if (!record) return;
+    if (!record) return false;
     key.shaderId = record->shader != 0 ? record->shader : batch_shader_id_;
     key.blend = record->blend;
     key.materialId = material;
-    key.batchTextureSlots = record->shader == 0 && !record->shaderRef.isValid()
+    const bool usesBuiltInUnlit = record->shader == 0 && !record->shaderRef.isValid()
         && record->uboBytes.empty() && record->textures.empty();
+    key.batchTextureSlots = usesBuiltInUnlit;
     key.depthTest = record->depthTest;
     key.depthWrite = record->depthWrite;
     key.cull = static_cast<u8>(record->cull);
     key.depthBias = record->depthBias;
+    return usesBuiltInUnlit;
 }
 
 void BatchPlugin::emitQuad(

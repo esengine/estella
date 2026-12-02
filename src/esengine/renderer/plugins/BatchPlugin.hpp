@@ -68,7 +68,8 @@ protected:
         std::array<Entry, MAX_CMD_TEXTURE_SLOTS> entries_{};
     };
 
-    void applyMaterial(const RenderFrameContext& ctx, u32 material, BatchDrawKey& key) const;
+    /// Applies render state and reports whether the material keeps the built-in unlit shader.
+    bool applyMaterial(const RenderFrameContext& ctx, u32 material, BatchDrawKey& key) const;
 
     static bool rotatesQuad(const glm::vec2& turn) {
         // Match the quad's 0.001 radian cutoff around the identity turn.
