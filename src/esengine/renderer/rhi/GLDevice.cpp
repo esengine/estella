@@ -346,6 +346,8 @@ void GLDevice::resetDrawStateCaches() {
     depth_mask_ = -1;
     color_mask_ = -1;
     stencil_mask_ = -1;
+    stencil_test_state_.reset();
+    stencil_ops_.reset();
     scissor_rect_.reset();
     uniform_bound_.clear();
 }
@@ -692,10 +694,16 @@ void GLDevice::setStencilTest(bool enabled) {
 }
 
 void GLDevice::setStencilFunc(GfxStencilFunc func, i32 ref, u32 mask) {
+    const StencilTestState state{func, ref, mask};
+    if (stencil_test_state_ == state) return;
+    stencil_test_state_ = state;
     glStencilFunc(toGLStencilFunc(func), ref, mask);
 }
 
 void GLDevice::setStencilOp(GfxStencilOp sfail, GfxStencilOp dpfail, GfxStencilOp dppass) {
+    const std::array ops{sfail, dpfail, dppass};
+    if (stencil_ops_ == ops) return;
+    stencil_ops_ = ops;
     glStencilOp(toGLStencilOp(sfail), toGLStencilOp(dpfail), toGLStencilOp(dppass));
 }
 
@@ -1404,6 +1412,8 @@ void GLDevice::setStencilReference(i32 ref) {
 void GLDevice::backendInvalidatePipelineCache() {
     current_pipeline_id_ = 0;
     current_stencil_mode_ = GfxStencilMode::Off;
+    stencil_test_state_.reset();
+    stencil_ops_.reset();
     current_program_name_ = 0;
     current_blend_ = static_cast<BlendMode>(0xFF);
 }

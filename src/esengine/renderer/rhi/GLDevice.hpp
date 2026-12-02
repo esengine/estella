@@ -288,6 +288,14 @@ private:
     i8 depth_mask_ = -1;
     i16 color_mask_ = -1;     ///< the four channels as bits
     i64 stencil_mask_ = -1;
+    struct StencilTestState {
+        GfxStencilFunc func;
+        i32 reference;
+        u32 mask;
+        bool operator==(const StencilTestState&) const = default;
+    };
+    std::optional<StencilTestState> stencil_test_state_;
+    std::optional<std::array<GfxStencilOp, 3>> stencil_ops_;
     /// The buffer, offset and size each uniform slot was last bound to. A buffer's deletion forgets the slots that held it.
     struct UniformBound { u32 name = 0; u32 offset = 0; u32 size = 0; bool known = false; };
     std::vector<UniformBound> uniform_bound_;
