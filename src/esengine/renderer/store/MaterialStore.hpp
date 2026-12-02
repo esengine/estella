@@ -31,6 +31,7 @@
 #include <glm/vec4.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <functional>
 #include <cstring>
 #include <optional>
@@ -98,6 +99,51 @@ struct MaterialTextureBinding {
     /// lets the texture behind it be re-uploaded — by a hot update, or by a device
     /// loss — without every material that references it having to be re-bound.
     resource::TextureHandle texture;
+};
+
+/// Only explicit bindings occupy storage. The sampler mask indexes the sorted
+/// entries in the range addressable by a draw's sampled-unit mask.
+class MaterialTextureBindings {
+    template<class Bindings>
+    static auto lowerBound(Bindings& bindings, u32 unit) {
+        return std::lower_bound(bindings.begin(), bindings.end(), unit,
+            [](const MaterialTextureBinding& binding, u32 value) { return binding.unit < value; });
+    }
+
+public:
+    auto begin() const { return bindings_.begin(); }
+    auto end() const { return bindings_.end(); }
+    bool empty() const { return bindings_.empty(); }
+
+    void clear() {
+        bindings_.clear();
+        units_ = 0;
+    }
+
+    const MaterialTextureBinding* find(u32 unit) const {
+        if (bindings_.empty()) return nullptr;
+        if (unit < 32) {
+            const u32 bit = 1u << unit;
+            return (units_ & bit) ? &bindings_[std::popcount(units_ & (bit - 1))] : nullptr;
+        }
+        auto it = lowerBound(bindings_, unit);
+        return it != bindings_.end() && it->unit == unit ? &*it : nullptr;
+    }
+
+    void set(u32 unit, resource::TextureHandle texture) {
+        if (bindings_.empty()) units_ = 0;
+        auto it = lowerBound(bindings_, unit);
+        if (it != bindings_.end() && it->unit == unit) {
+            it->texture = texture;
+            return;
+        }
+        bindings_.insert(it, {unit, texture});
+        if (unit < 32) units_ |= 1u << unit;
+    }
+
+private:
+    std::vector<MaterialTextureBinding> bindings_;
+    u32 units_ = 0;
 };
 
 /** @brief A shader's layout: std140 block (scalar/vector params) + texture sampler slots. */
@@ -206,7 +252,7 @@ struct MaterialRecord {
     bool uboDirty = false;
 
     /// Texture params bound to sampler units, by handle (see MaterialTextureBinding).
-    std::vector<MaterialTextureBinding> textures;
+    MaterialTextureBindings textures;
 
     /// Changes whenever anything above does, or its shader's layout: see core/Revision.hpp and MaterialStore::revisionOf.
     u64 revision = 0;
@@ -438,7 +484,7 @@ public:
         const bool shaderChanged = rec.shaderRef != record.shaderRef;
         const BufferHandle ubo = rec.ubo;
         std::vector<u8> bytes = std::move(rec.uboBytes);
-        std::vector<MaterialTextureBinding> texs = std::move(rec.textures);
+        auto texs = std::move(rec.textures);
         rec = record;        // render state
         rec.ubo = ubo;       // keep the GPU buffer
         if (shaderChanged) {
@@ -479,10 +525,7 @@ public:
         const MaterialTextureSlot* slot = lit->second.findTexture(name);
         if (!slot) return;
         it->second.revision = revise();
-        for (auto& b : it->second.textures) {
-            if (b.unit == slot->unit) { b.texture = texture; return; }
-        }
-        it->second.textures.push_back({ slot->unit, texture });
+        it->second.textures.set(slot->unit, texture);
     }
 
     void undefine(u32 materialId);

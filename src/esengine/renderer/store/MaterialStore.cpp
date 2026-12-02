@@ -575,26 +575,21 @@ void MaterialStore::bindForDraw(u32 materialId, u32 samplerUnits) {
     if (layout) {
         for (const auto& slot : layout->textures) {
             if (slot.unit < 32 && !((samplerUnits >> slot.unit) & 1u)) continue;
+            // Resolve the current GPU texture behind the material's resource handle.
+            const auto* binding = rec.textures.find(slot.unit);
+            const auto* texture = binding && resources_ ? resources_->getTexture(binding->texture) : nullptr;
             TextureHandle gpu = TextureHandle::Invalid;
-            using FrameInput = MaterialTextureSlot::FrameInput;
-            switch (slot.frameInput) {
-                case FrameInput::SceneColor: gpu = sceneColor_; break;
-                case FrameInput::SceneDepth: gpu = sceneDepth_; break;
-                case FrameInput::ScreenColor: gpu = screenColor_; break;
-                case FrameInput::None: break;
-            }
-            if (gpu == TextureHandle::Invalid) gpu = builtinDefault(slot);
-            for (const auto& b : rec.textures) {
-                if (b.unit != slot.unit) continue;
-                // Resolved HERE rather than cached at set time. A pool lookup is
-                // an array index next to the GL call it precedes, and it is what
-                // lets a texture re-uploaded behind its handle reach the material.
-                if (resources_) {
-                    if (Texture* texture = resources_->getTexture(b.texture)) {
-                        gpu = texture->handle();
-                    }
+            if (texture) {
+                gpu = texture->handle();
+            } else {
+                using FrameInput = MaterialTextureSlot::FrameInput;
+                switch (slot.frameInput) {
+                    case FrameInput::SceneColor: gpu = sceneColor_; break;
+                    case FrameInput::SceneDepth: gpu = sceneDepth_; break;
+                    case FrameInput::ScreenColor: gpu = screenColor_; break;
+                    case FrameInput::None: break;
                 }
-                break;
+                if (gpu == TextureHandle::Invalid) gpu = builtinDefault(slot);
             }
             if (gpu != TextureHandle::Invalid) device_->bindTexture(slot.unit, gpu);
         }
@@ -641,15 +636,10 @@ bool MaterialStore::bindThrough(u32 materialId, resource::ShaderHandle shader,
         device_->setUniformBuffer(MATERIAL_CONSTANTS_BINDING, ubo);
     }
     for (const auto& slot : layout.textures) {
-        TextureHandle gpu = builtinDefault(slot);
         const MaterialTextureSlot* mine = own ? own->findTexture(slot.name) : nullptr;
-        if (mine) {
-            for (const auto& b : rec.textures) {
-                if (b.unit != mine->unit) continue;
-                if (resources_) if (Texture* texture = resources_->getTexture(b.texture)) gpu = texture->handle();
-                break;
-            }
-        }
+        const auto* binding = mine ? rec.textures.find(mine->unit) : nullptr;
+        const auto* texture = binding && resources_ ? resources_->getTexture(binding->texture) : nullptr;
+        const TextureHandle gpu = texture ? texture->handle() : builtinDefault(slot);
         if (gpu != TextureHandle::Invalid) device_->bindTexture(slot.unit, gpu);
     }
     return true;

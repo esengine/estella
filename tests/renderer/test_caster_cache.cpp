@@ -327,7 +327,7 @@ void testMeshTextureWants() {
     registry.patch<ecs::MeshInstances>(placed).drawDistance = 0.0f;
 
     MaterialRecord material;
-    material.textures.push_back({8, resource::TextureHandle(702)});
+    material.textures.set(8, resource::TextureHandle(702));
     context.materials().define(1, material);
     auto& singleMesh = registry.patch<ecs::MeshRenderer>(single);
     singleMesh.texture = resource::TextureHandle(701);

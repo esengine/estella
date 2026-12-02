@@ -70,6 +70,63 @@ int main() {
 
     {
         MockGfxDevice device;
+        resource::ResourceManager rm;
+        rm.init(device);
+        MaterialStore store;
+        store.setDevice(&device);
+        store.setResourceManager(&rm);
+        const auto shader = rm.createShader("source vertex", "source fragment", false);
+        const auto through = rm.createShader("target vertex", "target fragment", false);
+        MaterialUniformLayout sourceLayout;
+        sourceLayout.textures = {{"u_first", 8}, {"u_high", 14}, {"u_overflow", 3}};
+        MaterialUniformLayout throughLayout;
+        throughLayout.textures = {{"u_overflow", 10}, {"u_high", 9}, {"u_missing", 12}};
+        store.registerLayout(shader, sourceLayout);
+        store.registerLayout(through, throughLayout);
+        MaterialRecord record;
+        record.shaderRef = shader;
+        store.define(1, record);
+        const u8 pixel[] = {255, 0, 0, 255};
+        const auto first = rm.createTexture(resource::ResourceContent::Retained, 1, 1, pixel, TextureFormat::RGBA8);
+        const auto second = rm.createTexture(resource::ResourceContent::Retained, 1, 1, pixel, TextureFormat::RGBA8);
+        const auto* firstTexture = rm.getTexture(first);
+        const auto* secondTexture = rm.getTexture(second);
+        CHECK(firstTexture && secondTexture, "both texture overrides resolve");
+        if (firstTexture && secondTexture) {
+            const auto firstGpu = firstTexture->handle();
+            const auto secondGpu = secondTexture->handle();
+            const TextureHandle fallback{100};
+            store.setBuiltinDefaults(fallback, {}, {}, {});
+            store.setTexture(1, "u_high", first);
+            store.setTexture(1, "u_overflow", first);
+            store.setTexture(1, "u_first", second);
+            store.setTexture(1, "u_high", second);
+            store.define(1, record);
+            using Binding = std::pair<u32, TextureHandle>;
+            device.bindLog.clear();
+            store.bindForDraw(1);
+            const std::vector<Binding> original{{8, secondGpu}, {14, secondGpu}, {3, firstGpu}};
+            CHECK(device.bindLog == original, "texture edits resolve by unit without changing shader declaration order");
+            device.bindLog.clear();
+            CHECK(store.bindThrough(1, through, {}, 0), "a render through another layout succeeds");
+            const std::vector<Binding> remapped{{10, firstGpu}, {9, secondGpu}, {12, fallback}};
+            CHECK(device.bindLog == remapped, "binding through a shader follows parameter names and uses defaults for missing names");
+            store.setTexture(1, "u_overflow", {});
+            device.bindLog.clear();
+            store.bindForDraw(1, 1u << 3);
+            const std::vector<Binding> cleared{{3, fallback}};
+            CHECK(device.bindLog == cleared, "clearing an overflow texture uses the current default");
+            record.shaderRef = through;
+            store.define(1, record);
+            device.bindLog.clear();
+            store.bindForDraw(1);
+            const std::vector<Binding> changed{{10, fallback}, {9, fallback}, {12, fallback}};
+            CHECK(device.bindLog == changed, "changing shaders clears the old units");
+        }
+    }
+
+    {
+        MockGfxDevice device;
         MaterialStore store;
         store.setDevice(&device);
         const resource::ShaderHandle shader{1};
