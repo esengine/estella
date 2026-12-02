@@ -852,7 +852,9 @@ void main() {
     if (u_alphaCutoff <= 0.0) alpha = 1.0;
 #endif
     if (u_subsurface > 0.0 && u_alphaCutoff <= 0.0) alpha = min(alpha, 0.996);
-    fragColor = vec4(lit + seen + u_emissive.rgb * texture(u_emissiveMap, uv).rgb, alpha);
+    vec3 emission = u_emissive.rgb;
+    if (any(notEqual(emission, vec3(0.0)))) emission *= texture(u_emissiveMap, uv).rgb;
+    fragColor = vec4(lit + seen + emission, alpha);
 #ifdef ES_GBUFFER
     // Alpha says something was drawn here (0 is "nothing wrote"), and carries the metalness above 0.75: a pixel that
     // multisampling averaged with an unwritten one falls below it, and an effect can tell such an edge from a surface.
