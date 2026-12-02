@@ -140,6 +140,7 @@ struct Output {
         gfx.setIndexBuffer(indexBuffer);
     };
     begin(true);
+    gfx.setScissor(-2, 0, 6, 16);
     gfx.setScissor(0, 0, 4, 16);
     gfx.setVertexBuffer(1, colorsBuffer, 0);
     gfx.drawElements(3, GfxDataType::UnsignedShort, 0);
@@ -155,8 +156,26 @@ struct Output {
     gfx.endRenderPass();
 
     begin(false);
+    // The same rectangle still has to be installed on a new encoder.
+    gfx.setScissor(8, 0, 4, 16);
+    gfx.setVertexBuffer(1, colorsBuffer, 0);
+    gfx.drawElements(3, GfxDataType::UnsignedInt, 0);
     gfx.setScissor(12, 0, 4, 16);
     gfx.setVertexBuffer(1, colorsBuffer, 0);
+    gfx.drawElements(3, GfxDataType::UnsignedInt, 0);
+    gfx.endRenderPass();
+
+    // A scoped clear restores the full target. Reusing its rectangle then
+    // must scissor the blue draw again, preserving the other strips.
+    gfx.beginRenderPass({
+        .target = target.getFramebuffer(), .clearColor = true,
+        .clearColorValue = {0, 0, 1, 1}, .clearX = 12, .clearW = 4, .clearH = 16,
+    });
+    gfx.setPipeline(pipeline);
+    gfx.setVertexBuffer(0, positionsBuffer, 0);
+    gfx.setVertexBuffer(1, colorsBuffer, 0);
+    gfx.setIndexBuffer(indexBuffer);
+    gfx.setScissor(12, 0, 4, 16);
     gfx.drawElements(3, GfxDataType::UnsignedInt, 0);
     gfx.endRenderPass();
     const auto read = gfx.requestReadback(target.getFramebuffer(), 16, 16);

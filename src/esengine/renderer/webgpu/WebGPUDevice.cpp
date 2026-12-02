@@ -825,7 +825,7 @@ void WebGPUDevice::clearStencil(i32 value) {
 void WebGPUDevice::setScissorTest(bool enabled) {
     // WebGPU's scissor is always on; "disabled" = the full target rectangle.
     if (pass_ && !enabled) {
-        wgpuRenderPassEncoderSetScissorRect(pass_, 0, 0, pass_width_, pass_height_);
+        setPassScissor({0, 0, pass_width_, pass_height_});
     }
 }
 
@@ -837,9 +837,15 @@ void WebGPUDevice::setScissor(i32 x, i32 y, i32 w, i32 h) {
     const i32 y0 = std::clamp(y, 0, static_cast<i32>(pass_height_));
     const i32 x1 = std::clamp(x + w, 0, static_cast<i32>(pass_width_));
     const i32 y1 = std::clamp(y + h, 0, static_cast<i32>(pass_height_));
-    wgpuRenderPassEncoderSetScissorRect(pass_, static_cast<u32>(x0), static_cast<u32>(y0),
-                                        static_cast<u32>(std::max(0, x1 - x0)),
-                                        static_cast<u32>(std::max(0, y1 - y0)));
+    setPassScissor({static_cast<u32>(x0), static_cast<u32>(y0),
+                    static_cast<u32>(std::max(0, x1 - x0)),
+                    static_cast<u32>(std::max(0, y1 - y0))});
+}
+
+void WebGPUDevice::setPassScissor(const std::array<u32, 4>& rect) {
+    if (pass_scissor_ == rect) return;
+    pass_scissor_ = rect;
+    wgpuRenderPassEncoderSetScissorRect(pass_, rect[0], rect[1], rect[2], rect[3]);
 }
 
 // =============================================================================
@@ -2092,9 +2098,7 @@ void WebGPUDevice::drawInternalClear(bool color, bool depth, bool stencil,
         wgpuRenderPassEncoderSetStencilReference(pass_, static_cast<u32>(stencilValue));
     }
     wgpuRenderPassEncoderDraw(pass_, 3, 1, 0, 0);
-    if (region) {
-        wgpuRenderPassEncoderSetScissorRect(pass_, 0, 0, pass_width_, pass_height_);
-    }
+    if (region) setScissorTest(false);
     if (stencil) {
         wgpuRenderPassEncoderSetStencilReference(pass_, static_cast<u32>(stencil_ref_));
     }
@@ -2840,6 +2844,7 @@ void WebGPUDevice::beginRenderPass(const RenderPassDesc& desc) {
     pass_ = wgpuCommandEncoderBeginRenderPass(encoder_, &rp);
     pass_pipeline_ = nullptr;
     pass_vertex_bindings_.fill({});
+    pass_scissor_.reset();
     pass_index_buffer_ = 0;
     uniform_group_dirty_ = texture_group_dirty_ = true;
     stencil_ref_ = 0;  // a fresh pass encoder resets its stencil reference

@@ -690,6 +690,8 @@ private:
         u32 offset = 0;
     };
     std::array<VertexBinding, MAX_VERTEX_BUFFER_SLOTS> pass_vertex_bindings_{};
+    std::optional<std::array<u32, 4>> pass_scissor_;
+    void setPassScissor(const std::array<u32, 4>& rect);
     u32 pass_index_buffer_ = 0;
     WGPUIndexFormat pass_index_format_ = WGPUIndexFormat_Undefined;
     void forgetPassBuffer(u32 id);
