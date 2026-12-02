@@ -837,11 +837,11 @@ registerEffect({
         // How far the centre-weighted falloff, or the spot, reaches: a share of the picture's height... of its width from the centre.
         { name: 'u_meterSize', label: 'Meter Size', min: 0.02, max: 1, step: 0.01, defaultValue: 0.35 },
     ],
-    // A few texels measure the picture, one pass keeps the settled exposure from frame to frame,
-    // and the last applies it. The first two are small; the engine keeps the second's output.
+    // A few texels measure the picture, one texel keeps the exposure from frame to frame,
+    // and the last pass applies it to the scene.
     multiPass: [
         { name: 'ae_measure', factory: () => postProcessEffects.createAutoExposureMeasure(), scale: 0.0625 },
-        { name: 'ae_adapt', factory: () => postProcessEffects.createAutoExposureAdapt(), scale: 0.01 },
+        { name: 'ae_adapt', factory: () => postProcessEffects.createAutoExposureAdapt(), scale: 0.01, uniforms: { u_feedbackWidth: 1, u_feedbackHeight: 1 } },
         { name: 'ae_apply', factory: () => postProcessEffects.createAutoExposureApply() },
     ],
 });

@@ -502,6 +502,22 @@ describe('PostProcess API', () => {
             expect(withWgslTwin(adapt)).toContain('m.b / 255.0');
         });
 
+        it('uses the same packed EV history in the adaptation and apply passes', () => {
+            postProcessEffects.createAutoExposureAdapt();
+            const adapt = lastSource();
+            expect(adapt).toContain('decodeExposureEV(texture(u_feedback, vec2(0.5)).rgb)');
+            expect(adapt).toContain('vec4(encodeExposureEV(ev), 1.0)');
+
+            postProcessEffects.createAutoExposureApply();
+            const apply = lastSource();
+            expect(apply).toContain('decodeExposureEV(texture(u_texture, vec2(0.5)).rgb)');
+            const decode = /float decodeExposureEV\(vec3 channels\) \{[^}]+\}/;
+            expect(apply.match(decode)?.[0]).toBe(adapt.match(decode)?.[0]);
+            for (const source of [adapt, apply]) {
+                expect(withWgslTwin(source)).toContain('round(channels * 255.0)');
+            }
+        });
+
         it('every effect is written in GLSL alone, is given its WGSL as it compiles, and stays fragment-only', () => {
             postProcessEffects.createLutGrade();
             postProcessEffects.createBlur();

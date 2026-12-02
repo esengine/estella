@@ -14,6 +14,22 @@ import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, ENV_GLSL } from './sh
 import { IGN_GLSL } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
+// Store one EV in three byte channels so each step survives the feedback target's rounding.
+// Recover the byte values on both UNORM8 and half-float targets before combining them.
+const AUTO_EXPOSURE_HISTORY_GLSL = `
+const float EXPOSURE_CODE_MAX = 16777215.0;
+
+vec3 encodeExposureEV(float ev) {
+    uint code = uint(round(clamp((ev + 10.0) / 20.0, 0.0, 1.0) * EXPOSURE_CODE_MAX));
+    return vec3(float(code >> 16u), float((code >> 8u) & 255u), float(code & 255u)) / 255.0;
+}
+
+float decodeExposureEV(vec3 channels) {
+    vec3 bytes = round(channels * 255.0);
+    return dot(bytes, vec3(65536.0, 256.0, 1.0)) * (20.0 / EXPOSURE_CODE_MAX) - 10.0;
+}
+`;
+
 export const lightingEffects = {
     /**
      * Temporal anti-aliasing. The engine shifts the picture by a sub-pixel amount each
@@ -1081,10 +1097,13 @@ void main() {
 
 #pragma fragment
 precision highp float;
+precision highp int;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
 out vec4 fragColor;
+
+${AUTO_EXPOSURE_HISTORY_GLSL}
 
 /// How much a place on the screen counts: everywhere equally, a soft bright-centre bias, or a disc and nothing else.
 float meterWeight(vec2 uv) {
@@ -1115,14 +1134,13 @@ void main() {
     float meanLog = weight > 1e-3 ? (sum / weight) * 20.0 - 12.0 : log2(0.18);
     // The exposure that takes the scene's mean to 18% grey, plus what the author asked for.
     float target = clamp(log2(0.18) - meanLog + u_bias, u_minEV, u_maxEV);
-    float prev = texture(u_feedback, vec2(0.5)).r * 20.0 - 10.0;
+    float prev = decodeExposureEV(texture(u_feedback, vec2(0.5)).rgb);
     float ev = target;
     if (u_historyValid > 0.5) {
         float rate = target > prev ? u_speedUp : u_speedDown;
         ev = prev + (target - prev) * (1.0 - exp(-clamp(u_time.y, 0.0, 0.25) * rate));
     }
-    float code = clamp((ev + 10.0) / 20.0, 0.0, 1.0);
-    fragColor = vec4(code, code, code, 1.0);
+    fragColor = vec4(encodeExposureEV(ev), 1.0);
 }
 #pragma end
 
@@ -1137,14 +1155,17 @@ void main() {
 
 #pragma fragment
 precision highp float;
+precision highp int;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
 uniform sampler2D u_sceneTexture;
 out vec4 fragColor;
 
+${AUTO_EXPOSURE_HISTORY_GLSL}
+
 void main() {
-    float ev = texture(u_texture, vec2(0.5)).r * 20.0 - 10.0;
+    float ev = decodeExposureEV(texture(u_texture, vec2(0.5)).rgb);
     vec4 scene = texture(u_sceneTexture, v_texCoord);
 #ifdef ES_LINEAR
     fragColor = vec4(scene.rgb * exp2(ev), scene.a);
