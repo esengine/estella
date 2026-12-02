@@ -707,6 +707,10 @@ jobs:
       if: matrix.shard == 1
       run: node tools/gen-shader-twins.mjs --check --derived fixtures/scenes examples
 
+    - name: Check generated shader API
+      if: matrix.shard == 1
+      run: node tools/gen-shader-api.mjs --check
+
     # Pipeline smoke: strip a fixture's twins into a temp copy and require the
     # vendored converters (glslang wasm + naga WASI wasm) to produce one —
     # exercises the whole GLSL→SPIR-V→WGSL chain on every CI run.

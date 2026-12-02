@@ -30,5 +30,7 @@ export interface EngineShaderApi {
     /** The fields of the struct an engine WGSL function returns, for one that returns one. A GLSL function that writes `out`
      *  parameters is called on the WGSL side as one returning them, by the same names. */
     wgslReturnFields: Record<string, string[]>;
+    /** Uniform block instances injected by the engine, whose names must stay available to the WGSL twin. */
+    wgslUniformBindings: string[];
     domains: Record<string, DomainApi>;
 }

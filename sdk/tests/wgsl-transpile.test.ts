@@ -74,6 +74,15 @@ void main() {
         expect(out).toContain('es_user_frame * es_user_es_user_frame');
     });
 
+    it('reserves a uniform block added to the engine reflection', () => {
+        const api = {
+            ...ENGINE_SHADER_API,
+            wgslUniformBindings: [...ENGINE_SHADER_API.wgslUniformBindings, 'cameraExtra'],
+        };
+        const source = shader('PostProcess', 'out vec4 fragColor;\nvoid main() { float cameraExtra = 1.0; fragColor = vec4(cameraExtra); }');
+        expect(transpileFragment(source, api)).toContain('fragColor = vec4f(es_user_cameraExtra);');
+    });
+
     it('takes the WGSL shadeLight returns into the arguments the GLSL one adds to', () => {
         const out = t('Lit', 'in vec2 v_worldPos;\nout vec4 fragColor;\nvoid main() {\n    vec3 l = vec3(0.0), g = vec3(0.0), x = vec3(0.0);\n'
             + '    SurfaceExt ext = surfaceExtNone(vec3(0.0, 0.0, 1.0));\n'

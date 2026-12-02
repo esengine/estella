@@ -49,8 +49,6 @@ const RESERVED = new Set(('alias break case const const_assert continue continui
     'firstLeadingBit firstTrailingBit quantizeToF16 saturate vec2f vec3f vec4f vec2i vec3i vec4i vec2u vec3u vec4u mat2x2f mat3x3f mat4x4f').split(' '));
 const safe = (n: string): string => (RESERVED.has(n) ? `${n}_` : n);
 
-/** The injected uniform blocks must stay visible when a GLSL shader uses one of their names. */
-const UNIFORM_BLOCKS = new Set(['frame', 'mc', 'lc', 'tc', 'inst', 'skin', 'es_clip', 'pc', 'planar']);
 const USER_BINDING_PREFIX = 'es_user_';
 const ENTRY_BINDINGS = new Set(['es_v', 'es_front', 'es_in', 'es_ff', 'es_main', 'es_FragOut', 'fs_main']);
 // Numbered texture units and temporaries have names independent of the GLSL source.
@@ -89,6 +87,7 @@ interface Env {
     structs: Map<string, Field[]>;
     fns: Map<string, FnSig>;
     globals: Map<string, Global>;
+    uniformBindings: ReadonlySet<string>;
     params: Map<string, string>;
     varyings: Map<string, string>;
     /** The engine's own samplers by GLSL name, as the twin names them (by unit). */
@@ -114,6 +113,7 @@ function envOf(api: EngineShaderApi, source: string): Env {
         fns: new Map(Object.entries(d.fns).map(([n, [ret, ps]]) => [n, { ret, params: ps.map(([type, qual, array, name]) => ({ type, qual, array, name })) }])),
         returnFields: api.wgslReturnFields,
         globals: new Map(Object.entries(d.globals).map(([n, [type, array, wgsl]]) => [n, { type, array, wgsl }])),
+        uniformBindings: new Set(api.wgslUniformBindings),
         params,
         varyings: new Map(Object.entries(d.varyings)),
         samplers: new Map(Object.entries(d.samplers).map(([n, [unit, kind]]) =>
@@ -193,7 +193,7 @@ class Emitter {
     }
 
     private bindingName(name: string): string {
-        if (UNIFORM_BLOCKS.has(name) || ENTRY_BINDINGS.has(name) || NUMBERED_BINDING.test(name)
+        if (this.env.uniformBindings.has(name) || ENTRY_BINDINGS.has(name) || NUMBERED_BINDING.test(name)
             || this.materialBindings.has(name) || name.startsWith(USER_BINDING_PREFIX)) {
             return USER_BINDING_PREFIX + name;
         }
