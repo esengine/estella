@@ -26,10 +26,15 @@ struct Plane {
 };
 
 struct Frustum {
-    Plane planes[6];
+    static constexpr u32 kPlaneCount = 6;
+    static constexpr u32 kAllPlanes = (1u << kPlaneCount) - 1u;
+    Plane planes[kPlaneCount];
     bool operator==(const Frustum&) const = default;
     void extractFromMatrix(const glm::mat4& vp);
     bool intersectsAABB(const glm::vec3& center, const glm::vec3& halfExtents) const;
+    bool intersectsAABB(const glm::vec3& center, const glm::vec3& halfExtents, u32 planesToCheck) const;
+    /// Planes still needed when testing an AABB enclosed by these bounds.
+    u32 remainingAABBPlanes(const glm::vec3& minimum, const glm::vec3& maximum) const;
     /// Whether the entire box between its minimum and maximum corners is inside the frustum.
     bool containsAABB(const glm::vec3& minimum, const glm::vec3& maximum) const;
     /// Whether the sphere of @p radius swept from @p a to @p b can touch the volume: false only when both ends stand outside the same

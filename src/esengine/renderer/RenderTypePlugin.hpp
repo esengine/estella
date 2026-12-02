@@ -377,11 +377,15 @@ struct RenderCollectContext {
      *          refuse only a draw a DEPTH TEST would have hidden anyway, since one
      *          that ignores depth paints over the wall and really is seen.
      */
-    bool visible(const glm::vec3& centre, const glm::vec3& halfExtents, bool depthTested) {
+    bool visible(const glm::vec3& centre, const glm::vec3& halfExtents, bool depthTested,
+                 u32 planesToCheck = Frustum::kAllPlanes) {
         // A screen element is on the screen by construction, with no camera to be
         // outside of — a frustum test would ask about wherever one is looking.
         if (isOverlay()) return true;
-        if (!frustum.intersectsAABB(centre, halfExtents)) return false;
+        const bool intersects = planesToCheck == Frustum::kAllPlanes
+            ? frustum.intersectsAABB(centre, halfExtents)
+            : frustum.intersectsAABB(centre, halfExtents, planesToCheck);
+        if (!intersects) return false;
         if (depthTested && occlusion && occlusion->hidden(centre, halfExtents)) {
             ++occluded;
             return false;

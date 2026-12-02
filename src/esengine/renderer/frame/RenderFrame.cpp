@@ -42,6 +42,7 @@
 #endif
 #include <cmath>
 #include <cstring>
+#include <bit>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -124,27 +125,54 @@ void Frustum::extractFromMatrix(const glm::mat4& vp) {
     }
 }
 
+namespace {
+bool outsidePlane(const Plane& plane, const glm::vec3& center, const glm::vec3& halfExtents) {
+    const f32 r = halfExtents.x * std::abs(plane.normal.x) +
+                  halfExtents.y * std::abs(plane.normal.y) +
+                  halfExtents.z * std::abs(plane.normal.z);
+    return plane.signedDistance(center) < -r;
+}
+
+glm::vec3 supportMinimum(const Plane& plane, const glm::vec3& minimum, const glm::vec3& maximum) {
+    return {plane.normal.x < 0.0f ? maximum.x : minimum.x,
+            plane.normal.y < 0.0f ? maximum.y : minimum.y,
+            plane.normal.z < 0.0f ? maximum.z : minimum.z};
+}
+}  // namespace
+
 bool Frustum::intersectsAABB(const glm::vec3& center, const glm::vec3& halfExtents) const {
-    for (u32 i = 0; i < 6; ++i) {
-        f32 r = halfExtents.x * std::abs(planes[i].normal.x) +
-                halfExtents.y * std::abs(planes[i].normal.y) +
-                halfExtents.z * std::abs(planes[i].normal.z);
-
-        f32 dist = planes[i].signedDistance(center);
-
-        if (dist < -r) {
-            return false;
-        }
+    for (const Plane& plane : planes) {
+        if (outsidePlane(plane, center, halfExtents)) return false;
     }
     return true;
 }
 
+bool Frustum::intersectsAABB(const glm::vec3& center, const glm::vec3& halfExtents, u32 planesToCheck) const {
+    planesToCheck &= kAllPlanes;
+    if (planesToCheck == kAllPlanes) return intersectsAABB(center, halfExtents);
+    for (; planesToCheck; planesToCheck &= planesToCheck - 1) {
+        if (outsidePlane(planes[std::countr_zero(planesToCheck)], center, halfExtents)) return false;
+    }
+    return true;
+}
+
+u32 Frustum::remainingAABBPlanes(const glm::vec3& minimum, const glm::vec3& maximum) const {
+    const glm::vec3 largest = glm::max(glm::abs(minimum), glm::abs(maximum));
+    u32 mask = 0;
+    for (u32 i = 0; i < kPlaneCount; ++i) {
+        const Plane& plane = planes[i];
+        const f32 magnitude = glm::dot(glm::abs(plane.normal), largest) + std::abs(plane.distance);
+        // The group and child tests use different forms of the plane equation.
+        // Keep near-boundary planes so rounding in either form cannot skip a test.
+        const f32 margin = magnitude * (16.0f * std::numeric_limits<f32>::epsilon());
+        if (!(plane.signedDistance(supportMinimum(plane, minimum, maximum)) > margin)) mask |= 1u << i;
+    }
+    return mask;
+}
+
 bool Frustum::containsAABB(const glm::vec3& minimum, const glm::vec3& maximum) const {
     for (const Plane& plane : planes) {
-        const glm::vec3 nearest(plane.normal.x < 0.0f ? maximum.x : minimum.x,
-                                plane.normal.y < 0.0f ? maximum.y : minimum.y,
-                                plane.normal.z < 0.0f ? maximum.z : minimum.z);
-        if (!(plane.signedDistance(nearest) >= 0.0f)) return false;
+        if (!(plane.signedDistance(supportMinimum(plane, minimum, maximum)) >= 0.0f)) return false;
     }
     return true;
 }

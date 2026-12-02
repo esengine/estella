@@ -453,6 +453,29 @@ void testLargePlacementViewSelection() {
     FrameProfiler::get().setEnabled(false);
 }
 
+void testPlacementPlaneMask() {
+    Frustum frustum{};
+    frustum.extractFromMatrix(glm::ortho(-10.0f, 10.0f, -5.0f, 5.0f, 1.0f, 20.0f));
+    CHECK(frustum.remainingAABBPlanes({-1, -1, -8}, {1, 1, -4}) == 0,
+          "a contained group needs no child plane tests");
+    const u32 crossing = frustum.remainingAABBPlanes({-12, -1, -8}, {-8, 1, -4});
+    CHECK(crossing == 1u, "a group crossing the left edge keeps only the left plane");
+    for (f32 x : {-11.5f, -10.5f, -10.25f, -10.0f, -8.5f}) {
+        const glm::vec3 center{x, 0, -6};
+        const glm::vec3 half{0.25f, 0.25f, 0.25f};
+        CHECK(frustum.intersectsAABB(center, half, crossing) == frustum.intersectsAABB(center, half),
+              "the mask agrees with the full test on either side and on the boundary");
+    }
+    CHECK((frustum.remainingAABBPlanes({-1, -1, -8}, {10, 1, -4}) & (1u << 1)) != 0,
+          "a tangent group leaves its boundary plane for the child test");
+
+    const f32 mapEdge = 10000000.0f;
+    Frustum large{};
+    for (auto& plane : large.planes) plane = {{1, 0, 0}, -mapEdge};
+    CHECK(large.remainingAABBPlanes({mapEdge + 2, -1, -8}, {mapEdge + 4, 1, -4}) == Frustum::kAllPlanes,
+          "large coordinates keep planes where subtraction is near its rounding error");
+}
+
 }  // namespace
 
 int main() {
@@ -461,6 +484,7 @@ int main() {
     testMeshTextureWants();
     testPlacementCulling();
     testLargePlacementViewSelection();
+    testPlacementPlaneMask();
     MockGfxDevice device;
     RenderContext context(device);
     resource::ResourceManager resources;

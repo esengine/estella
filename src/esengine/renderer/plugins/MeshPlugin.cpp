@@ -1245,6 +1245,9 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
         selection.far.clear();
         selection.tooFar = 0;
         selection.outside = 0;
+        const u32 planesToCheck = collect.isOverlay() ? 0u
+            : proxy.placementBoundsValid ? collect.frustum.remainingAABBPlanes(proxy.placementMin, proxy.placementMax)
+                                         : Frustum::kAllPlanes;
         const auto& scale = proxy.scale;
         const f32 entityGrow = measuring ? std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}) : 0.0f;
         for (u32 i = 0; i < count; ++i) {
@@ -1256,7 +1259,10 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
                 if (centreDistance + inst.radius < set.minDistance) continue;
                 if (shadowDepth && set.shadowDistance > 0.0f && centreDistance - inst.radius > set.shadowDistance) continue;
             }
-            if (!collect.visible(inst.centre, inst.half, false)) { ++selection.outside; continue; }
+            if (planesToCheck && !collect.visible(inst.centre, inst.half, false, planesToCheck)) {
+                ++selection.outside;
+                continue;
+            }
             if (shadowDepth && !collect.castsIntoView(inst.centre, inst.radius)) { ++selection.outside; continue; }
             const bool far = choosesLod && glm::distance(inst.at, ctx.view_eye) > set.lodDistance;
             (far ? selection.far : selection.near).push_back(i);
