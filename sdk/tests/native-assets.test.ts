@@ -397,6 +397,18 @@ describe('createNativeResourceManager', () => {
         expect(rm.getTextureDimensions(handle)).toBeNull();
     });
 
+    it('passes the original pixel view and sampler settings to the direct native upload', () => {
+        const direct = vi.fn<(...args: unknown[]) => number>(() => 9);
+        const { scope, createSpy } = makeTextureScope();
+        const rm = createNativeResourceManager({ ...scope, es_createTextureFromBytes: direct });
+        const pixels = new Uint8Array([0, 1, 2, 3, 4, 0]).subarray(1, 5);
+
+        expect(rm.createTextureFromBytes!(1, 1, pixels, 2, true, TextureContent.Asset, 3, 0)).toBe(9);
+        expect(direct).toHaveBeenCalledWith(1, 1, pixels, 2, true, 3, 0, TextureContent.Asset);
+        expect(direct.mock.calls[0]?.[2]).toBe(pixels);
+        expect(createSpy).not.toHaveBeenCalled();
+    });
+
     it('makes a texture array from its layers as bytes, without a wasm heap', async () => {
         const calls: unknown[][] = [];
         const rm = createNativeResourceManager({

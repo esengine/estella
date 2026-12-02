@@ -10,7 +10,8 @@
  *          embind registers on the web, so one implementation serves both platforms
  *          and both get its BoundarySpan validation.
  *
- *          Three things cannot come from there, and are here:
+ *          The host-specific calls are here:
+ *            * Pixel views — native uploads borrow the JS buffer during the call.
  *            * KTX2 transcode — native-only; the web path is WebGL2 + a wasm
  *              transcoder, so there is no shared entry point to generate from.
  *            * Glyph rasterization — the device has no 2D canvas, so the host owns
@@ -30,6 +31,7 @@
 #include "media/glyph_raster.hpp"
 #include "media/ktx2_decode.hpp"
 
+#include "esengine/bindings/ResourceManagerBindings.hpp"
 #include "esengine/ecs/components/Camera.hpp"
 #include "esengine/ecs/components/Transform.hpp"
 #include "esengine/resource/ResourceManager.hpp"
@@ -38,6 +40,25 @@ using namespace esengine;
 
 namespace eshost {
 namespace {
+
+esjs::Val js_createTextureFromBytes(const esjs::Args& a) {
+    if (a.size() < 8) return esjs::uint32(0);
+    const auto width = esjs::toUint32(a[0]);
+    const auto height = esjs::toUint32(a[1]);
+    const auto format = esjs::toInt32(a[3]);
+    const bool flipY = esjs::toBool(a[4]);
+    const auto filterMode = esjs::toInt32(a[5]);
+    const auto wrapMode = esjs::toInt32(a[6]);
+    const auto content = esjs::toUint32(a[7]);
+    esjs::Bytes pixels;
+    if (!esjs::bytesOf(a[2], &pixels)) return esjs::uint32(0);
+    // invoke waits for the upload, so the JS argument remains alive throughout the render thread call.
+    const auto handle = host().ctx->renderThread().invoke([&] {
+        return createTextureFromPixelSpan(host().ctx->require<resource::ResourceManager>(),
+            width, height, {pixels.data, pixels.size}, format, flipY, filterMode, wrapMode, content);
+    });
+    return esjs::uint32(handle);
+}
 
 // es_createTextureKTX2(ArrayBuffer|TypedArray, srgb?, mipmaps?, maxEdge?, content?)
 //   -> { id, width, height, format, blockRefused } | null.
@@ -177,6 +198,7 @@ esjs::Val js_registry_getCameraEntities(const esjs::Args& a) {
 }  // namespace
 
 void registerRenderBindings(HostState& h, esjs::Val global) {
+    bindGlobal(global, "es_createTextureFromBytes", js_createTextureFromBytes, 8);
     bindGlobal(global, "es_createTextureKTX2", js_createTextureKTX2, 5);
     bindGlobal(global, "es_getTextureDimensions", js_getTextureDimensions, 1);
     bindGlobal(global, "es_rasterizeGlyph", js_rasterizeGlyph, 1);

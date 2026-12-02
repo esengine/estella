@@ -8,6 +8,8 @@
 #include "../core/Types.hpp"
 #include "../core/Log.hpp"
 
+#include <limits>
+
 // Not under the emscripten guard below: this TU compiles for native too, and the
 // device is what `rm_supportsCompressedFormat` asks — a forward declaration
 // reaches its members on neither target.
@@ -66,6 +68,13 @@ u32 rm_createTextureEx(resource::ResourceManager& rm, u32 width, u32 height,
                         i32 filterMode, i32 wrapMode, u32 content) {
     const u8* pixels = pixelsPtr ? boundarySpan<u8>(pixelsPtr, pixelsLen, "rm_createTextureEx") : nullptr;
     if (pixelsPtr && !pixels) return 0;
+    return createTextureFromPixelSpan(rm, width, height, {pixels, pixels ? pixelsLen : 0},
+                                      format, flipY, filterMode, wrapMode, content);
+}
+
+u32 createTextureFromPixelSpan(resource::ResourceManager& rm, u32 width, u32 height,
+                               ConstSpan<u8> pixels, i32 format, bool flipY,
+                               i32 filterMode, i32 wrapMode, u32 content) {
 
     const TextureFormat texFormat = boundaryTextureFormat(format);
 
@@ -81,13 +90,19 @@ u32 rm_createTextureEx(resource::ResourceManager& rm, u32 width, u32 height,
     }
 
     auto* texture = rm.getTexture(handle);
-    if (texture && pixels) {
-        const u64 required = static_cast<u64>(width) * height * (texFormat == TextureFormat::RGB8 ? 3 : 4);
-        if (pixelsLen < required) {
+    if (texture && !pixels.empty()) {
+        const u32 channels = texFormat == TextureFormat::RGB8 ? 3 : 4;
+        const u64 texels = static_cast<u64>(width) * height;
+        if (texels > std::numeric_limits<u32>::max() / channels) {
+            ES_LOG_ERROR("rm_createTextureEx: texture {}x{} exceeds the upload size limit", width, height);
+            return handle.id();
+        }
+        const auto required = static_cast<u32>(texels) * channels;
+        if (pixels.size() < required) {
             ES_LOG_ERROR("rm_createTextureEx: pixel buffer {} < required {}; upload skipped",
-                         pixelsLen, required);
+                         pixels.size(), required);
         } else {
-            texture->setDataRaw(pixels, static_cast<u32>(required), flipY);
+            texture->setDataRaw(pixels.data(), required, flipY);
         }
     }
 

@@ -24,6 +24,10 @@ u32 rm_createTexture(resource::ResourceManager& rm, u32 width, u32 height,
 u32 rm_createTextureEx(resource::ResourceManager& rm, u32 width, u32 height,
                         uintptr_t pixelsPtr, u32 pixelsLen, i32 format, bool flipY,
                         i32 filterMode, i32 wrapMode, u32 content);
+/// Upload from bytes whose lifetime was checked by the caller. An empty span creates storage only.
+u32 createTextureFromPixelSpan(resource::ResourceManager& rm, u32 width, u32 height,
+                               ConstSpan<u8> pixels, i32 format, bool flipY,
+                               i32 filterMode, i32 wrapMode, u32 content);
 /**
  * A 2D texture array of `layers` RGBA8 layers, `pixelsLen` bytes of them back to back. `filterMode` and `wrapMode`
  * are createTextureEx's codes; there is no flipY, the layers are taken in the rows given.

@@ -8,9 +8,8 @@
 //
 // The one wasm-specific op in the texture path — marshal RGBA into the wasm heap,
 // then call embind createTexture(ptr) — becomes createTextureFromBytes here: the
-// native core has no wasm heap, so the JS-owned bytes go straight to the same
-// engine entry point (rm_createTextureEx), whose QuickJS wrapper copies them and
-// hands the binding a real pointer. This mirrors how createNativeRegistry composes
+// native host can upload directly from the JS-owned bytes through the shared
+// texture creation implementation. This mirrors how createNativeRegistry composes
 // the ECS over es_* host globals; the same single generated/marshalling
 // philosophy, one more backend. The upload helpers (runtimeAssets, TextureLoader)
 // prefer this byte method when present, so web (embind, no such method) stays
@@ -50,18 +49,23 @@ export function createNativeResourceManager(
     scope: Record<string, unknown> = globalThis as unknown as Record<string, unknown>,
 ): CppResourceManager {
     const rm: Partial<CppResourceManager> = {
-        // The module-free upload the SDK prefers on native (no wasm heap). The
-        // engine entry point is the web's `rm_createTextureEx`: it takes a byte
-        // COUNT beside the buffer, because on the web the buffer is a heap offset.
+        // Prefer the host's direct byte upload. Older hosts use the generated
+        // wrapper around the heap-based entry point.
         // Absent import settings mean the defaults the plain `rm_createTexture`
         // path applies — Linear filtering, ClampToEdge wrap (Texture::create's
         // pixel overload) — so a texture with no settings uploads identically.
         createTextureFromBytes: (
             width, height, pixels, format, flipY, content, filterMode, wrapMode,
-        ): number =>
-            hostCall(scope, RESOURCE_BINDINGS.createTexture,
-                [width, height, pixels, pixels.length, format, flipY,
-                 filterMode ?? FILTER_LINEAR, wrapMode ?? WRAP_CLAMP_TO_EDGE, content]) as number,
+        ): number => {
+            const filter = filterMode ?? FILTER_LINEAR;
+            const wrap = wrapMode ?? WRAP_CLAMP_TO_EDGE;
+            if (typeof scope[RESOURCE_BINDINGS.createTextureBytes] === 'function') {
+                return hostCall(scope, RESOURCE_BINDINGS.createTextureBytes,
+                    [width, height, pixels, format, flipY, filter, wrap, content]) as number;
+            }
+            return hostCall(scope, RESOURCE_BINDINGS.createTexture,
+                [width, height, pixels, pixels.length, format, flipY, filter, wrap, content]) as number;
+        },
 
         // A texture array from its layers back to back, as the engine's `rm_createTextureArray` takes them: the host copies the bytes, as it does
         // for `createTextureFromBytes`, so the terrain's layer arrays exist on a device with no wasm heap.
