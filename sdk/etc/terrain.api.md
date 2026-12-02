@@ -758,10 +758,9 @@ physicalMaterial: string
 slot: number
 ```
 
-## TerrainPhysicalMaterial — interface @experimental
+## TerrainPhysicalMaterial — type @experimental
 ```
-friction: number
-restitution: number
+PhysicalMaterialData
 ```
 
 ## TerrainPlugin — class @experimental
@@ -856,6 +855,7 @@ layerInfoAt: (x: number, z: number) => TerrainPaintTarget | null
 layerNames: () => string[]
 load: () => TerrainLoad
 loading: boolean
+materialAt: (x: number, z: number) => { ref: string; material: TerrainPhysicalMaterial; entity: Entity; } | null
 normalAt: (x: number, z: number) => [number, number, number] | null
 paintAt: (x: number, z: number) => readonly number[] | null
 pending: number
@@ -1148,9 +1148,9 @@ readonly ["grass", "dirt", "snow", "rock"]
 (raw: unknown): TerrainLayerInfo
 ```
 
-## parseTerrainPhysicalMaterial — function @experimental
+## parseTerrainPhysicalMaterial — const @experimental
 ```
-(raw: unknown): TerrainPhysicalMaterial
+(raw: unknown) => TerrainPhysicalMaterial
 ```
 
 ## planetPlugin — const @experimental

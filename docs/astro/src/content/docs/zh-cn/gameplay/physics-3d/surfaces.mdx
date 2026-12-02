@@ -1,0 +1,78 @@
+---
+title: 表面材质
+description: 被碰到的点是什么材质——带表面名和脚步、撞击声的物理材质文件，实体上的 SurfaceMaterial，地形图层，用 groundSurfaceAt 回答射线命中或脚步，以及 playSurfaceSound。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+脚步、弹孔、火花问的是同一件事：*这是什么材质？* **物理材质**文件（`.esphysmat`）在一个地方回答它：东西怎么抓地、怎么弹、
+是哪一种地面、踩上去或打上去是什么声音。
+
+```json
+{
+  "friction": 0.7,
+  "restitution": 0.1,
+  "surface": "stone",
+  "footstep": "audio/stone-step.esaudioevent",
+  "impact": "audio/stone-hit.esaudioevent"
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `friction`、`restitution` | 抓地（0 以上）和弹性（0 到 1）。必填。 |
+| `surface` | 地面种类，一个小写短名（`grass`、`metal`）。游戏据此分支：用哪种贴花、哪种粒子。为空表示未命名。 |
+| `footstep`、`impact` | 踩上去或打上去时播放的[音效事件](/docs/assets/audio/sound-events/)。为空表示无声。 |
+
+在 `surface` 出现之前写的文件照常读取，新字段为空。
+
+## 声明一个东西是什么材质
+
+- **实体**：加 `SurfaceMaterial`，选一个物理材质。射线或脚能碰到的东西都可以：碰撞体、网格、当作地板的精灵。
+- **地形**：地形图层本来就指定一个物理材质，某个点下绘制权重最大的图层替它回答。
+
+## 询问
+
+`groundSurfaceAt(app, x, y, z, hit)` 接收碰到的位置，以及（知道的话）碰到的实体。先由实体自己的 `SurfaceMaterial` 回答，
+再由该点下的地形回答，再由 `registerSurfaceResolver` 注册的回答。返回材质和它的来源，都不知道则返回 `null`。
+
+```typescript
+const hit = app.getResource(Physics3D).raycast(muzzle, aim, WORLD);
+if (hit) {
+  const ground = groundSurfaceAt(app, hit.x, hit.y, hit.z, hit.entity);
+  if (ground?.material.surface === 'metal') spawnSparks(hit);
+}
+```
+
+<Aside>
+材质是文件，所以第一次询问只会开始加载并返回 `null`，之后都从内存里回答。关卡加载时调用 `await preloadSurfaces(app)`，
+第一步脚步声就是对的。
+</Aside>
+
+## 播放声音
+
+`playSurfaceSound(app, 'footstep' | 'impact', x, y, z, hit)` 在该点播放材质对应的事件，并返回是否发出了请求。材质没有
+这一类声音，或该点没有材质，就什么也不播。
+
+```typescript
+// 在行走角色的名为 "footstep" 的动画事件里。
+playSurfaceSound(app, 'footstep', foot.x, foot.y, foot.z, groundEntity);
+```
+
+## 其他知道地面的东西
+
+游戏自己有地面的概念（瓦片、体素世界）时，注册一个解析器。它在实体之后、按添加顺序被询问，第一个有答案的生效。
+这个调用返回移除它的函数。
+
+```typescript
+const remove = registerSurfaceResolver(app, (x, y, z) => {
+  const tile = tileAt(x, z);
+  return tile ? { ref: tile.material, material: tile.data, entity: null } : null;
+});
+```
+
+## 目前的限制
+
+- 射线命中还不会直接带出材质；按上面的写法，用命中的点和实体去问 `groundSurfaceAt`。
+- 网格按整个实体回答，不按三角形或子网格。
+- 还没有创建或编辑物理材质的面板；手写文件，或让智能体用 `create_asset` 创建。

@@ -445,6 +445,7 @@ export default defineConfig({
                 { label: 'Melee & Hitboxes', translations: { 'zh-CN': '近战与命中盒' }, slug: 'gameplay/physics-3d/combat' },
                 { label: 'Breakables', translations: { 'zh-CN': '可破碎物体' }, slug: 'gameplay/physics-3d/breakables' },
                 { label: 'Ragdolls', translations: { 'zh-CN': '布娃娃' }, slug: 'gameplay/physics-3d/ragdolls' },
+                { label: 'Surfaces', translations: { 'zh-CN': '表面材质' }, slug: 'gameplay/physics-3d/surfaces' },
               ],
             },
             { label: 'Markers & Trigger Areas', translations: { 'zh-CN': '标记与触发区' }, slug: 'gameplay/markers' },

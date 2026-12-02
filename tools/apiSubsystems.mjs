@@ -438,6 +438,16 @@ export const SUBSYSTEMS = [
         entry: ['WaterBody', 'WaterZone', 'Waters'],
     },
     {
+        id: 'surface',
+        title: 'Surfaces',
+        titleZh: '表面材质',
+        source: ['surface'],
+        tier: 'experimental',
+        why: 'what a touched point is made of is answered one way for a terrain layer or an entity, and a footstep or impact sound follows it, but a ray hit does not carry it yet and no panel makes or edits the material file',
+        whyZh: '一个被碰到的点是什么材质，对地形图层和对实体用同一种方式回答，脚步声和撞击声也跟着它走；但射线命中还不会直接带出它，也没有面板去创建或编辑材质文件',
+        entry: ['SurfaceMaterial', 'groundSurfaceAt'],
+    },
+    {
         id: 'decal',
         title: 'Decals',
         titleZh: '贴花',

@@ -10,6 +10,7 @@ import { Assets as AssetRealm } from '../src/asset/Assets';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { Transform } from '../src/ecs/component';
+import { SurfaceMaterial, groundSurfaceAt, preloadSurfaces } from '../src/surface';
 import type { TransformData } from '../src/ecs/component.generated';
 import { createMockModule } from './mocks/wasm';
 import { Terrain, TerrainExtent, TerrainPlugin, TerrainsRes } from '../src/terrain/terrainPlugin';
@@ -401,6 +402,43 @@ describe('collision tiles', () => {
         app.world.update(terrain, Terrain, data => { data.paintLayers = []; });
         await tick(app, 4);
         expect(fetchPhysical).toHaveBeenCalledTimes(4);
+        app.quit();
+        assets.releaseAll();
+    });
+
+    it("answers what the ground is made of by the layer painted under a point, and by an entity's own material over it", async () => {
+        const app = boot();
+        const materials: Record<string, object> = {
+            'ground.esphysmat': { friction: 0.5, restitution: 0.1, surface: 'grass', footstep: 'step.esaudioevent' },
+            'steel.esphysmat': { friction: 0.2, restitution: 0.3, surface: 'metal' },
+        };
+        const assets = AssetRealm.create({ module: app.wasmModule!, backend: {
+            resolveUrl: path => path,
+            fetchBinary: async path => { throw new Error(`Unexpected binary asset: ${path}`); },
+            fetchText: async path => {
+                if (materials[path]) return JSON.stringify(materials[path]);
+                throw new Error(`Unexpected text asset: ${path}`);
+            },
+        } });
+        vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
+        app.insertResource(Assets, assets);
+        const paintLayers = defaultTerrainLayers.map((name, slot) => ({ name, slot, info: 'builtin:' + name, blend: 'weight', hardness: 0.5, physicalMaterial: 'ground.esphysmat' }));
+        spawn(app, { extent: TerrainExtent.Area, sizeX: 64, sizeZ: 64, resolution: 17, erosion: 0, paintLayers });
+        mover(app, 8, 8);
+        await tick(app, 12);
+
+        const ground = groundSurfaceAt(app, 8, 0, 8);
+        expect(ground).toMatchObject({ ref: 'ground.esphysmat', material: { surface: 'grass', footstep: 'step.esaudioevent', friction: 0.5 } });
+        expect(groundSurfaceAt(app, 9999, 0, 9999)).toBeNull();
+
+        // A thing standing on the ground says what it is made of, and that wins over the ground under it.
+        const plate = app.world.spawn();
+        app.world.insert(plate, SurfaceMaterial, { material: 'steel.esphysmat', enabled: true });
+        expect(groundSurfaceAt(app, 8, 0, 8, plate)?.material.surface).toBe('grass');  // still loading
+        await preloadSurfaces(app);
+        expect(groundSurfaceAt(app, 8, 0, 8, plate)).toMatchObject({ ref: 'steel.esphysmat', material: { surface: 'metal' }, entity: plate });
+        app.world.update(plate, SurfaceMaterial, data => { data.enabled = false; });
+        expect(groundSurfaceAt(app, 8, 0, 8, plate)?.material.surface).toBe('grass');
         app.quit();
         assets.releaseAll();
     });

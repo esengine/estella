@@ -9287,6 +9287,23 @@
       ]
     },
     {
+      "name": "SurfaceMaterial",
+      "source": "ts",
+      "fields": [
+        {
+          "key": "material",
+          "type": "Asset<physical-material>",
+          "default": "none",
+          "doc": "The physical material this is made of: its surface name, its footstep and impact sounds, and how it grips and bounces."
+        },
+        {
+          "key": "enabled",
+          "type": "boolean",
+          "default": "true"
+        }
+      ]
+    },
+    {
       "name": "SwayPusher",
       "source": "ts",
       "fields": [

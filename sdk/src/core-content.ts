@@ -733,6 +733,15 @@ export {
 } from './animation';
 
 // =============================================================================
+// Surfaces: what a touched point is made of
+// =============================================================================
+
+export {
+    SurfaceMaterial, groundSurfaceAt, loadPhysicalMaterial, preloadSurfaces, registerSurfaceResolver, resolveMaterialRef, parsePhysicalMaterial,
+    type GroundSurface, type SurfaceMaterialData, type SurfaceResolver, type PhysicalMaterialData, playSurfaceSound, type SurfaceSoundKind,
+} from './surface';
+
+// =============================================================================
 // Audio
 // =============================================================================
 

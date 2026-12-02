@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import { parsePhysicalMaterial, type PhysicalMaterialData } from '../surface/physicalMaterial';
 
 /** A reusable .esterrainlayerinfo asset. */
 export interface TerrainLayerInfo {
@@ -113,10 +114,7 @@ export function writeWeightBytes(pixels: Uint8Array, at: number, weights: readon
     }
 }
 
-export interface TerrainPhysicalMaterial { friction: number; restitution: number }
+/** What a terrain layer's physical material gives the ground's collision. The file holds more (see PhysicalMaterialData). */
+export type TerrainPhysicalMaterial = PhysicalMaterialData;
 
-export function parseTerrainPhysicalMaterial(raw: unknown): TerrainPhysicalMaterial {
-    const m = raw as Partial<TerrainPhysicalMaterial> | null;
-    if (!m || !Number.isFinite(m.friction) || !Number.isFinite(m.restitution)) throw new Error('Invalid physical material');
-    return { friction: Math.max(0, m.friction!), restitution: Math.min(1, Math.max(0, m.restitution!)) };
-}
+export const parseTerrainPhysicalMaterial: (raw: unknown) => TerrainPhysicalMaterial = parsePhysicalMaterial;

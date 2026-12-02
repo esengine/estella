@@ -1,0 +1,83 @@
+---
+title: Surfaces
+description: What a touched point is made of — physical material files with a surface name and footstep and impact sounds, SurfaceMaterial on an entity, terrain layers, groundSurfaceAt for a ray hit or a foot, and playSurfaceSound.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+This page is written for 3D, and the same calls answer for 2D: a 2D ray hit gives an entity and a point, with z as 0.
+
+A footstep, a bullet hole and a spark all ask the same thing: *what is this made of?* A **physical material** file
+(`.esphysmat`) answers it in one place — how the thing grips and bounces, what kind of ground it is, and what stepping on it
+or striking it sounds like.
+
+```json
+{
+  "friction": 0.7,
+  "restitution": 0.1,
+  "surface": "stone",
+  "footstep": "audio/stone-step.esaudioevent",
+  "impact": "audio/stone-hit.esaudioevent"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `friction`, `restitution` | How it grips (0 and up) and bounces (0 to 1). Required. |
+| `surface` | The kind of ground, as a short lower-case name (`grass`, `metal`). Your game branches on it: which decal, which particle. Empty is unnamed. |
+| `footstep`, `impact` | [Sound events](/docs/assets/audio/sound-events/) played when something steps on it or strikes it. Empty is silent. |
+
+A file written before `surface` existed still reads: the new fields are empty.
+
+## Saying what something is made of
+
+- **An entity.** Add `SurfaceMaterial` and pick the physical material. It works on anything a ray or a foot can touch: a collider, a
+  mesh, a sprite that is a floor.
+- **Terrain.** A terrain layer already names a physical material; the layer painted strongest under a point answers for it.
+
+## Asking
+
+`groundSurfaceAt(app, x, y, z, hit)` takes where something touched and, if you know it, the entity it touched. The entity's own
+`SurfaceMaterial` answers first, then the terrain under the point, then anything registered with `registerSurfaceResolver`. It
+answers with the material and where it came from, or `null`.
+
+```typescript
+const hit = app.getResource(Physics3D).raycast(muzzle, aim, WORLD);
+if (hit) {
+  const ground = groundSurfaceAt(app, hit.x, hit.y, hit.z, hit.entity);
+  if (ground?.material.surface === 'metal') spawnSparks(hit);
+}
+```
+
+<Aside>
+Materials are files, so the first ask for one starts its load and answers `null`; every later ask answers from memory. Call
+`await preloadSurfaces(app)` while the level loads and the first footstep is already right.
+</Aside>
+
+## Playing the sound
+
+`playSurfaceSound(app, 'footstep' | 'impact', x, y, z, hit)` plays the material's event at the point and returns whether it asked
+for one. A material with no sound of that kind, or a point with no material, plays nothing.
+
+```typescript
+// From an animation event named "footstep" on a walking character.
+playSurfaceSound(app, 'footstep', foot.x, foot.y, foot.z, groundEntity);
+```
+
+## Anything else that knows the ground
+
+A game with its own idea of ground (tiles, a voxel world) registers a resolver. It is asked after the entity, in the order added,
+and the first answer wins. The call returns the function that removes it.
+
+```typescript
+const remove = registerSurfaceResolver(app, (x, y, z) => {
+  const tile = tileAt(x, z);
+  return tile ? { ref: tile.material, material: tile.data, entity: null } : null;
+});
+```
+
+## Limits today
+
+- A ray hit does not carry its material yet; ask `groundSurfaceAt` with the hit's point and entity, as above.
+- A mesh answers for the whole entity, not per triangle or per submesh.
+- There is no panel to create or edit a physical material; write the file by hand or with an agent's `create_asset`.

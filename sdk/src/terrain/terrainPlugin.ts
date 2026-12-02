@@ -51,6 +51,7 @@ import { makePage, makePageJob, packPageHeightRange, pageHeightRange, pageRanges
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
 import { buildPatchMesh } from './patch';
 import { TerrainSurface, TILE_CELLS, type SurfaceTile } from './surface';
+import { registerSurfaceResolver } from '../surface/surface';
 import { groundHeightAt, groundNormalAt, groundPaintAt, type GroundData } from './groundQuery';
 import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
@@ -458,6 +459,29 @@ export class Terrains {
             if (!t) continue;
             const w = groundPaintAt(source, surface, t.worldPosition, x, z);
             if (w) return w;
+        }
+        return null;
+    }
+
+    /**
+     * The physical material of the ground at (x, z): the one the layer painted strongest there names, with its reference, or null where no terrain
+     * is, where the layer names none, or while the material is still loading (asked again later it answers). What a footstep or a ray reads.
+     */
+    materialAt(x: number, z: number): { ref: string; material: TerrainPhysicalMaterial; entity: Entity } | null {
+        const world = this.app_?.world;
+        if (!world) return null;
+        for (const [entity, built] of this.built_) {
+            const source = built.source, surface = built.surface;
+            if (!source || !surface || !built.paintTargets || !world.valid(entity)) continue;
+            const t = world.tryGet(entity, Transform) as TransformData | null;
+            if (!t) continue;
+            const weights = groundPaintAt(source, surface, t.worldPosition, x, z);
+            if (!weights) continue;
+            const slot = dominantTerrainLayer(weights);
+            const ref = slot < 0 ? undefined : built.paintTargets.find(row => row.materialIndex === slot)?.physicalMaterial;
+            if (!ref) return null;
+            const material = built.physical?.get(ref);
+            return material ? { ref, material, entity } : null;
         }
         return null;
     }
@@ -887,6 +911,8 @@ export class TerrainPlugin implements Plugin {
         const terrains = new Terrains();
         terrains.app_ = app;
         app.insertResource(TerrainsRes, terrains);
+        // What a footstep or a ray reads on the ground is the layer painted under it: the surface module asks the terrain, not the other way.
+        registerSurfaceResolver(app, (x, _y, z) => terrains.materialAt(x, z));
         holdShaderWarmup(app, () => (app.hasResource(Assets) ? terrains.toPrepare : 0));
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {

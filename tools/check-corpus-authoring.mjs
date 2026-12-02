@@ -198,6 +198,7 @@ const DISPOSITION = {
   BlobShadow: ['owed', 'only the blob-shadow render fixture places one; an example for a phone-scale scene that wants a shadow without a shadow map is owed'],
   Footsteps: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
   StepSurface: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
+  SurfaceMaterial: ['owed', 'no committed example gives an entity a physical material yet; the first example whose footsteps change with the ground carries it'],
   SwayPusher: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
   FogOfWar: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
   SightViewer: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
