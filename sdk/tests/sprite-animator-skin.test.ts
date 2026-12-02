@@ -97,6 +97,14 @@ describe('a clip on the sheet a sprite library names', () => {
         expect(parseAnimClipAsset({ sheet: { texture: 't.png', picture: { category: 'Body' } }, frames: [] }).sheet?.picture).toBeUndefined();
     });
 
+    it('keeps only a whole picture in the file, since an editor holds half of one while the other half is typed', () => {
+        const data = parseAnimClipAsset({ sheet: { texture: 't.png', cellWidth: 8, cellHeight: 8, picture: { category: 'Body', label: 'Sheet' } }, frames: [] });
+        data.sheet!.picture = { category: 'Body', label: '' };
+        expect((serializeAnimClip(data).sheet as { picture?: unknown }).picture).toBeUndefined();
+        data.sheet!.picture = { category: 'Body', label: 'Sheet' };
+        expect((serializeAnimClip(data).sheet as { picture?: unknown }).picture).toEqual({ category: 'Body', label: 'Sheet' });
+    });
+
     it('plays the same cells on the sheet each library names', () => {
         const red = play('red.esspritelib'), blue = play('blue.esspritelib');
         anim.update(world, 0.001);
@@ -134,5 +142,131 @@ describe('a clip on the sheet a sprite library names', () => {
         for (let i = 0; i < 6; i++) { anim.update(world, 0.1); frames.push({ ...sprite(e).uvOffset }); }
         expect(sprite(e).texture).toBe(101);
         expect(frames.length).toBe(6);
+    });
+});
+
+/**
+ * Frames that name a picture: each takes the texture (and cut) the entity's library has for its label, so a flipbook of separate images
+ * plays in every look the libraries have.
+ */
+describe('a clip whose frames name library pictures', () => {
+    let world: World;
+    let anim: SpriteAnimationAPI;
+    type Pic = { texture: number; width: number; height: number; uvOffset?: { x: number; y: number }; uvScale?: { x: number; y: number } };
+    const libraries: Record<string, Record<string, Pic | null>> = {
+        'red.esspritelib': { 'Walk/1': { texture: 101, width: 40, height: 60 }, 'Walk/2': { texture: 102, width: 50, height: 60 } },
+        'blue.esspritelib': {
+            'Walk/1': { texture: 201, width: 32, height: 64, uvOffset: { x: 0, y: 0 }, uvScale: { x: 0.5, y: 1 } },
+            'Walk/2': { texture: 201, width: 32, height: 64, uvOffset: { x: 0.5, y: 0 }, uvScale: { x: 0.5, y: 1 } },
+        },
+        'partial.esspritelib': { 'Walk/1': { texture: 301, width: 30, height: 30 } },
+    };
+    let loading = new Set<string>();
+
+    beforeEach(() => {
+        world = createAnimTestWorld().world;
+        anim = new SpriteAnimationAPI();
+        loading = new Set();
+        anim.useSkins((library, category, label) => {
+            if (loading.has(library)) return undefined;
+            return libraries[library]?.[`${category}/${label}`] ?? null;
+        });
+    });
+
+    const register = (clip: object) => anim.registerClip(parseAnimClipData('walk.esanim',
+        parseAnimClipAsset({ version: '1.7', type: 'animation-clip', fps: 10, loop: true, ...clip }), new Map([['fallback-1.png', 7], ['fallback-2.png', 8]])));
+    const play = (library: string | undefined) => {
+        const e = world.spawn();
+        world.insert(e, Sprite, { texture: 1, size: { x: 100, y: 100 } });
+        world.insert(e, SpriteAnimator, { clip: 'walk.esanim', ...(library !== undefined ? { library } : {}) });
+        return e;
+    };
+    const sprite = (e: Entity) => world.get(e, Sprite) as SpriteData;
+
+    it("reads a frame that names a picture, with the clip's category as its default, and keeps it through serialization", () => {
+        const data = parseAnimClipAsset({ category: ' Walk ', frames: [
+            { label: '1' }, { label: ' 2 ', category: 'Run' }, { texture: 'a.png', label: '3' }, { texture: 'b.png' }, { label: '   ' }, {},
+        ] });
+        expect(data.category).toBe('Walk');
+        expect(data.frames).toEqual([{ label: '1' }, { label: '2', category: 'Run' }, { texture: 'a.png', label: '3' }, { texture: 'b.png' }]);
+        expect(parseAnimClipAsset(serializeAnimClip(data)).frames).toEqual(data.frames);
+        expect(parseAnimClipAsset(serializeAnimClip(data)).category).toBe('Walk');
+    });
+
+    it("plays each frame on the picture its label names in the animator's library, another library another look", () => {
+        register({ category: 'Walk', frames: [{ label: '1' }, { label: '2' }] });
+        const red = play('red.esspritelib'), blue = play('blue.esspritelib');
+        anim.update(world, 0.001);
+        expect(sprite(red).texture).toBe(101);
+        expect(sprite(blue)).toMatchObject({ texture: 201, uvOffset: { x: 0, y: 0 }, uvScale: { x: 0.5, y: 1 } });
+        anim.update(world, 0.1);
+        expect(sprite(red).texture).toBe(102);
+        expect(sprite(blue)).toMatchObject({ texture: 201, uvOffset: { x: 0.5, y: 0 } });
+    });
+
+    it("gives a frame its own category over the clip's", () => {
+        libraries['red.esspritelib']!['Run/1'] = { texture: 150, width: 10, height: 10 };
+        register({ category: 'Walk', frames: [{ label: '1', category: 'Run' }] });
+        const e = play('red.esspritelib');
+        anim.update(world, 0.001);
+        expect(sprite(e).texture).toBe(150);
+        delete libraries['red.esspritelib']!['Run/1'];
+    });
+
+    it("draws the frame's own texture where there is no library or it lacks the picture, and nothing for a frame with only a label", () => {
+        register({ category: 'Walk', frames: [{ texture: 'fallback-1.png', label: '1' }, { label: '9' }] });
+        const none = play(undefined), partial = play('partial.esspritelib'), absent = play('absent.esspritelib');
+        anim.update(world, 0.001);
+        expect(sprite(none).texture).toBe(7);
+        expect(sprite(absent).texture).toBe(7);
+        expect(sprite(partial).texture).toBe(301);
+        // The second frame names a picture nobody has and has no texture: the sprite keeps what it was showing.
+        anim.update(world, 0.1);
+        expect(sprite(none).texture).toBe(7);
+        expect(sprite(partial).texture).toBe(301);
+    });
+
+    it('holds a frame back while the library loads, and then draws it', () => {
+        register({ category: 'Walk', frames: [{ label: '1' }] });
+        loading.add('red.esspritelib');
+        const e = play('red.esspritelib');
+        anim.update(world, 0.001);
+        expect(sprite(e).texture).toBe(1);
+        loading.delete('red.esspritelib');
+        anim.update(world, 0.001);
+        expect(sprite(e).texture).toBe(101);
+    });
+
+    it("draws a frame at its picture's own size when the clip owns size, and at its authored size over that", () => {
+        register({ category: 'Walk', frameSizing: 'frame', frames: [{ label: '1' }, { label: '2', size: { x: 11, y: 22 } }] });
+        const red = play('red.esspritelib'), blue = play('blue.esspritelib');
+        anim.update(world, 0.001);
+        expect(sprite(red).size).toEqual({ x: 40, y: 60 });
+        expect(sprite(blue).size).toEqual({ x: 32, y: 64 });   // the left half of a 64 square, which the picture reports already cut
+        anim.update(world, 0.1);
+        expect(sprite(red).size).toEqual({ x: 11, y: 22 });
+    });
+
+    it('leaves the size of the entity alone when the clip does not own it', () => {
+        register({ category: 'Walk', frames: [{ label: '1' }] });
+        const e = play('red.esspritelib');
+        anim.update(world, 0.001);
+        expect(sprite(e).size).toEqual({ x: 100, y: 100 });
+    });
+
+    it('shifts a frame by its offset in the units of its picture, so differently sized pictures shift by the same distance', () => {
+        register({ category: 'Walk', pivot: { x: 0.5, y: 0 }, frames: [{ label: '1', offset: { x: 10, y: 0 } }] });
+        const red = play('red.esspritelib'), blue = play('blue.esspritelib');
+        anim.update(world, 0.001);
+        expect(sprite(red).pivot.x).toBeCloseTo(0.5 - 10 / 40, 10);
+        expect(sprite(blue).pivot.x).toBeCloseTo(0.5 - 10 / 32, 10);
+        expect(sprite(red).pivot.y).toBeCloseTo(0, 10);
+    });
+
+    it('draws the same frame on the same picture again without making a new one', () => {
+        register({ category: 'Walk', frames: [{ label: '1' }, { label: '2' }] });
+        const e = play('red.esspritelib');
+        for (let i = 0; i < 8; i++) anim.update(world, 0.1);
+        expect(sprite(e).texture).toBe(101);
     });
 });

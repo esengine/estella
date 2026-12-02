@@ -32,6 +32,11 @@ export interface SpriteAnimFrame {
      * touching a pivot the entity owns.
      */
     pivot?: { x: number; y: number };
+    /** The picture a sprite library names for this frame, added in clip format 1.7; see `AnimClipFrameData.label`. */
+    picture?: { category: string; label: string };
+    /** With `picture`: the anchor this frame is shifted from, and the shift in the picture's units, folded in once the picture's size is known. */
+    basePivot?: { x: number; y: number };
+    offset?: { x: number; y: number };
     /**
      * The size this frame renders at, in world units — resolved at load time from
      * the clip's sizing mode and the frame's natural size. Absent on EVERY frame of
@@ -51,6 +56,8 @@ export type SpriteAnimEventHandler = (event: SpriteAnimEvent, entity: Entity) =>
 
 export interface SpriteAnimClip {
     name: string;
+    /** Whether the clip owns `Sprite.size`, so a frame that takes its picture from a library draws at the picture's own size. */
+    ownsSize?: boolean;
     /** The picture a sprite library names for the clip's sheet; see `AnimClipSheetData.picture`. */
     skin?: { category: string; label: string };
     frames: SpriteAnimFrame[];
@@ -85,6 +92,31 @@ export function shouldFireEvent(eventFrame: number, prevFrame: number, newFrame:
 // SpriteAnimation — per-App clip registry + frame-event listeners + system
 // =============================================================================
 
+/** What a sprite library says a picture is, as far as a frame needs it. */
+export interface SkinPicture {
+    texture: number;
+    uvOffset?: { x: number; y: number };
+    uvScale?: { x: number; y: number };
+    width?: number;
+    height?: number;
+}
+
+/** A frame that names a library picture, drawn on that picture: its texture and cut, its size where the clip owns size, its anchor. */
+function labelFrame(clip: SpriteAnimClip, frame: SpriteAnimFrame, picture: SkinPicture): SpriteAnimFrame {
+    const natural = picture.width && picture.height ? { x: picture.width, y: picture.height } : undefined;
+    const size = frame.size ?? (clip.ownsSize ? natural : undefined);
+    // An offset is a shift in the picture's units, folded into the anchor once there is a size to divide it by.
+    const shifted = frame.offset && size && size.x > 0 && size.y > 0
+        ? { x: (frame.basePivot?.x ?? 0.5) - frame.offset.x / size.x, y: (frame.basePivot?.y ?? 0.5) - frame.offset.y / size.y } : undefined;
+    const pivot = shifted ?? frame.basePivot ?? frame.pivot;
+    const { uvOffset, uvScale } = picture.uvOffset && picture.uvScale ? picture : { uvOffset: undefined, uvScale: undefined };
+    return {
+        texture: picture.texture, ...(frame.duration !== undefined ? { duration: frame.duration } : {}),
+        ...(uvOffset ? { uvOffset: { ...uvOffset }, uvScale: { ...uvScale! } } : {}),
+        ...(pivot ? { pivot: { ...pivot } } : {}), ...(size ? { size: { ...size } } : {}),
+    };
+}
+
 /**
  * Owns one App's sprite-animation clip registry and frame-event listeners,
  * advances SpriteAnimator components, and drives goto-frame/label. Published as
@@ -94,9 +126,9 @@ export function shouldFireEvent(eventFrame: number, prevFrame: number, newFrame:
 export class SpriteAnimationAPI {
     private readonly clips = new Map<string, SpriteAnimClip>();
     private assetClips_: ((ref: string, entity?: Entity) => SpriteAnimClip | undefined) | null = null;
-    private skinOf_: ((library: string, category: string, label: string) => { texture: number } | null | undefined) | null = null;
+    private skinOf_: ((library: string, category: string, label: string) => SkinPicture | null | undefined) | null = null;
     /** A frame drawn on a library's picture, by the picture, so a skinned frame is made once and not every time it is drawn. */
-    private readonly skinned_ = new WeakMap<SpriteAnimFrame, Map<number, SpriteAnimFrame>>();
+    private readonly skinned_ = new WeakMap<SpriteAnimFrame, WeakMap<object, SpriteAnimFrame>>();
     private readonly playerEntities = new WeakMap<SpriteAnimatorData, Entity>();
     private readonly entityListeners = new Map<Entity, SpriteAnimEventHandler[]>();
     private globalListeners: SpriteAnimEventHandler[] = [];
@@ -138,24 +170,29 @@ export class SpriteAnimationAPI {
     }
 
     /** @internal Where a clip's sheet picture comes from: the sprite libraries (`undefined` while one loads, `null` for a picture it lacks). */
-    useSkins(source: (library: string, category: string, label: string) => { texture: number } | null | undefined): void {
+    useSkins(source: (library: string, category: string, label: string) => SkinPicture | null | undefined): void {
         this.skinOf_ = source;
     }
 
     /**
-     * The frame to draw: the one the clip baked, or that frame on the picture the animator's library names for the clip's sheet.
-     * `null` while that library is still loading, which holds the frame back a tick and asks again.
+     * The frame to draw: the one the clip baked, or that frame on a picture the animator's library names (the clip's sheet picture, or the
+     * frame's own). `null` while that library is still loading, which holds the frame back a tick and asks again; `false` for a frame that
+     * has nothing to draw (it names a picture, has no texture of its own, and there is no library or it lacks the picture).
      */
-    private skinFrame(animator: SpriteAnimatorData, clip: SpriteAnimClip, frame: SpriteAnimFrame): SpriteAnimFrame | null {
+    private skinFrame(animator: SpriteAnimatorData, clip: SpriteAnimClip, frame: SpriteAnimFrame): SpriteAnimFrame | null | false {
+        const own = frame.picture;
+        const nothing = own !== undefined && !frame.texture;
         const library = animator.library;
-        if (!clip.skin || !library || !this.skinOf_) return frame;
-        const picture = this.skinOf_(library, clip.skin.category, clip.skin.label);
+        if (!library || !this.skinOf_ || (!own && !clip.skin)) return nothing ? false : frame;
+        const named = own ?? clip.skin!;
+        const picture = this.skinOf_(library, named.category, named.label);
         if (picture === undefined) return null;
-        if (picture === null || picture.texture === frame.texture) return frame;
-        let byTexture = this.skinned_.get(frame);
-        if (!byTexture) this.skinned_.set(frame, byTexture = new Map());
-        let skinned = byTexture.get(picture.texture);
-        if (!skinned) byTexture.set(picture.texture, skinned = { ...frame, texture: picture.texture });
+        if (picture === null) return nothing ? false : frame;
+        if (!own && picture.texture === frame.texture) return frame;
+        let byPicture = this.skinned_.get(frame);
+        if (!byPicture) this.skinned_.set(frame, byPicture = new WeakMap());
+        let skinned = byPicture.get(picture);
+        if (!skinned) byPicture.set(picture, skinned = own ? labelFrame(clip, frame, picture) : { ...frame, texture: picture.texture });
         return skinned;
     }
 
@@ -406,7 +443,7 @@ export class SpriteAnimationAPI {
                     this.pendingApplies.add(animator);
                     continue;
                 }
-                if (applyTrackedSpriteFrame(sprite, drawn, pose)) {
+                if (drawn !== false && applyTrackedSpriteFrame(sprite, drawn, pose)) {
                     if (direct) {
                         writeSprite(entity, sprite);
                         world.markChanged(entity, Sprite);

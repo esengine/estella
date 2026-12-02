@@ -63,6 +63,7 @@ different category.
 A sheet clip (`.esanim`) can name the picture its sheet takes from a library (**Library category** and **Library label** on the clip), and
 a `SpriteAnimator` names the library (`library`). The clip then plays on that library's sheet: the same cells, the same timing, another look.
 Give every outfit a library with a `Body / Sheet` picture of the same size and one walk cycle serves them all.
+A flipbook of separate images names a picture per frame instead (a **Library label** on each frame, in the clip's category).
 See [Sprite animation](/docs/animation/sprite-animation/#another-look-for-the-same-clip).
 
 Libraries in use stay in memory: the first ask for any picture loads the library file and every texture it names, so a later swap is a
@@ -75,6 +76,6 @@ path the build resolves. Pick textures with the asset picker, which writes a sta
 
 ## Limits today
 
-- A clip takes only its sheet from a library. Its frames cannot name labels one by one, and a clip of separate textures has no sheet to name.
+- A frame that is a cell of a sheet takes its look through the sheet, not on its own.
 - Parts of a `rig2d` rig cannot be swapped.
 - The clip's own **Library category** and **Library label** are typed as text: a clip names no library, so there is no list to offer.

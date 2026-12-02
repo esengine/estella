@@ -171,9 +171,20 @@ describe('SpriteResolver', () => {
         vi.spyOn(assets, 'acquireTexture').mockImplementation(async (ref: string) => ({ key: ref, generation: 1, value: { handle: handles[ref]!, width: 4, height: 4 }, release: () => {} }) as never);
         app.insertResource(Assets, assets);
         for (let i = 0; i < 50 && spriteLibraryPicture(app, 'red.esspritelib', 'Outfit', 'Day') === undefined; i++) await new Promise(r => setTimeout(r, 0));
-        expect(spriteLibraryPicture(app, 'red.esspritelib', 'Outfit', 'Day')).toEqual({ texture: 11 });
+        expect(spriteLibraryPicture(app, 'red.esspritelib', 'Outfit', 'Day')).toEqual({ texture: 11, width: 4, height: 4 });
         releaseSpriteLibraries(app);
         app.quit(); assets.releaseAll();
+    });
+
+    it('reports the size of a picture: the texture, or the cut of it a label takes, from the full size the file has', async () => {
+        const w = boot();
+        files['sheet.esspritelib'] = { categories: [{ name: 'Body', labels: [{ name: 'Whole', texture: 'red-day.png' }, { name: 'Half', texture: 'red-day.png', uvOffset: { x: 0.5, y: 0 }, uvScale: { x: 0.5, y: 1 } }] }] };
+        vi.mocked(w.app.getResource(Assets).acquireTexture).mockImplementation(async (ref: string) => ({ key: ref, generation: 1, value: { handle: 5, width: 8, height: 8, fullWidth: 64, fullHeight: 32 }, release: () => {} }) as never);
+        for (let i = 0; i < 50 && spriteLibraryPicture(w.app, 'sheet.esspritelib', 'Body', 'Whole') === undefined; i++) await new Promise(r => setTimeout(r, 0));
+        expect(spriteLibraryPicture(w.app, 'sheet.esspritelib', 'Body', 'Whole')).toMatchObject({ width: 64, height: 32 });
+        expect(spriteLibraryPicture(w.app, 'sheet.esspritelib', 'Body', 'Half')).toMatchObject({ width: 32, height: 32, uvScale: { x: 0.5, y: 1 } });
+        delete files['sheet.esspritelib'];
+        w.done();
     });
 
     it('leaves the sprite alone when the texture will not load', async () => {

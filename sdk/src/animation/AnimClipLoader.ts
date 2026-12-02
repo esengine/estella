@@ -19,7 +19,7 @@ import {
 // .esanim File Format
 // =============================================================================
 
-export const ANIM_CLIP_FORMAT_VERSION = '1.6';
+export const ANIM_CLIP_FORMAT_VERSION = '1.7';
 
 /**
  * A frame's anchor, normalized inside the frame's own rect — EXACTLY the space
@@ -69,8 +69,16 @@ export interface AnimClipSheetData extends SheetGrid {
 }
 
 export interface AnimClipFrameData {
-    /** Per-frame texture ref; absent on sheet-cell frames. */
+    /** Per-frame texture ref; absent on sheet-cell frames and on frames that only name a library picture. */
     texture?: string;
+    /**
+     * The picture a sprite library names for this frame, added in format 1.7: an entity whose `SpriteAnimator.library` has it draws the
+     * frame with that picture (a texture of its own, or a cut of a sheet) in place of `texture`, so one clip plays in every look the
+     * libraries have. The category is `category`, else the clip's. A frame with a `texture` and a `label` plays the texture where there
+     * is no library or it lacks the picture; one with only a `label` is skipped there.
+     */
+    label?: string;
+    category?: string;
     /** Sheet cell index (row-major, 0-based); requires a `sheet` section. */
     cell?: number;
     duration?: number;
@@ -128,6 +136,8 @@ export interface AnimClipAssetData {
     /** Who owns `Sprite.size` — see {@link AnimClipSizing}. Absent = `'entity'`. */
     frameSizing?: AnimClipSizing;
     sheet?: AnimClipSheetData;
+    /** The category a frame's `label` is looked up in when the frame names none. Added in format 1.7. */
+    category?: string;
     frames: AnimClipFrameData[];
     events?: AnimClipEventData[];
 }
@@ -326,8 +336,11 @@ export function parseAnimClipAsset(rawJson: unknown): AnimClipAssetData {
                 ...(frameSize ? { size: frameSize } : {}),
                 ...(frameOffset ? { offset: frameOffset } : {}),
             });
-        } else if (typeof f.texture === 'string' && f.texture) {
-            const frame: AnimClipFrameData = { texture: f.texture };
+        } else if ((typeof f.texture === 'string' && f.texture) || (typeof f.label === 'string' && f.label.trim())) {
+            const frame: AnimClipFrameData = {};
+            if (typeof f.texture === 'string' && f.texture) frame.texture = f.texture;
+            if (typeof f.label === 'string' && f.label.trim()) frame.label = f.label.trim();
+            if (typeof f.category === 'string' && f.category.trim()) frame.category = f.category.trim();
             if (duration !== undefined) frame.duration = duration;
             if (framePivot) frame.pivot = framePivot;
             if (frameSize) frame.size = frameSize;
@@ -351,6 +364,7 @@ export function parseAnimClipAsset(rawJson: unknown): AnimClipAssetData {
         }
     }
     const clipPivot = pivotOf(raw?.pivot);
+    const clipCategory = typeof raw?.category === 'string' && raw.category.trim() ? raw.category.trim() : undefined;
     const sizing: AnimClipSizing | undefined = raw?.frameSizing === 'frame' ? 'frame'
         : raw?.frameSizing === 'entity' ? 'entity' : undefined;
     return {
@@ -360,6 +374,7 @@ export function parseAnimClipAsset(rawJson: unknown): AnimClipAssetData {
         loop: typeof raw?.loop === 'boolean' ? raw.loop : true,
         ...(clipPivot ? { pivot: clipPivot } : {}),
         ...(sizing ? { frameSizing: sizing } : {}),
+        ...(clipCategory ? { category: clipCategory } : {}),
         ...(sheet ? { sheet } : {}),
         frames,
         ...(events.length ? { events } : {}),
@@ -380,7 +395,9 @@ export function serializeAnimClip(asset: AnimClipAssetData): Record<string, unkn
         loop: asset.loop ?? true,
         ...(asset.pivot ? { pivot: { ...asset.pivot } } : {}),
         ...(asset.frameSizing ? { frameSizing: asset.frameSizing } : {}),
-        ...(asset.sheet ? { sheet: { ...asset.sheet, ...(asset.sheet.picture ? { picture: { ...asset.sheet.picture } } : {}) } } : {}),
+        ...(asset.category ? { category: asset.category } : {}),
+        // Half a picture is none: an editor holds one while its other half is being typed, and the file keeps only a whole one.
+        ...(asset.sheet ? { sheet: { ...asset.sheet, picture: undefined, ...(asset.sheet.picture?.category && asset.sheet.picture.label ? { picture: { ...asset.sheet.picture } } : {}) } } : {}),
         frames: asset.frames.map(f => ({
             ...f,
             ...(f.pivot ? { pivot: { ...f.pivot } } : {}),
@@ -480,6 +497,7 @@ export function bakeAnimClip(
         fps: data.fps ?? DEFAULT_FPS,
         loop: data.loop ?? true,
         ...(sheet?.picture ? { skin: { ...sheet.picture } } : {}),
+        ...(drivesSize ? { ownsSize: true } : {}),
         ...(data.events?.length ? { events: data.events.map(e => ({ frame: e.frame, name: e.name, data: e.data })) } : {}),
         frames: data.frames.map(f => {
             // Resolved once at load: at runtime a frame either carries the size and
@@ -494,12 +512,17 @@ export function bakeAnimClip(
             if (sheet && f.cell !== undefined && f.cell >= cellCount) {
                 log.warn('asset', `${clipPath}: frame cell ${f.cell} outside the ${cellCount}-cell sheet grid; clamped`);
             }
+            const category = f.category ?? data.category;
             return {
                 texture: texture?.handle ?? 0,
                 duration: f.duration,
                 ...(pivot ? { pivot } : {}),
                 ...(size ? { size } : {}),
                 ...animClipImageUv(crop, texture?.atlas),
+                // A frame that names a library picture is finished when the entity's library is known: the picture's own size and the
+                // anchor an offset implies are not.
+                ...(f.label && category ? { picture: { category, label: f.label }, ...(f.offset ? { offset: { ...f.offset } } : {}),
+                    basePivot: f.pivot ?? defaultPivot ?? undefined } : {}),
             };
         }),
     };

@@ -21,6 +21,9 @@ export interface LibraryPicture {
     /** The rectangle of the texture, where the label is cut from a sheet; absent is the whole of it. */
     uvOffset?: { x: number; y: number };
     uvScale?: { x: number; y: number };
+    /** The picture's own size in pixels: the texture's (as the file has it), or the rectangle of it a label cuts. What a frame that owns its size draws at. */
+    width: number;
+    height: number;
 }
 
 interface State {
@@ -69,9 +72,13 @@ function load(app: App, ref: string): State {
             for (const label of category.labels) {
                 const lease = textures.get(label.texture);
                 if (!lease) continue;
+                const { handle, width, height, fullWidth, fullHeight } = lease.value;
+                const w = fullWidth ?? width, h = fullHeight ?? height;
                 state.pictures.set(keyOf(category.name, label.name), {
-                    texture: lease.value.handle,
+                    texture: handle,
                     ...(label.uvOffset && label.uvScale ? { uvOffset: { ...label.uvOffset }, uvScale: { ...label.uvScale } } : {}),
+                    width: label.uvScale ? w * label.uvScale.x : w,
+                    height: label.uvScale ? h * label.uvScale.y : h,
                 });
             }
         }

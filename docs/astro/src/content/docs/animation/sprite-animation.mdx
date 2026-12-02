@@ -70,7 +70,26 @@ the same timing, so one walk cycle serves every outfit.
 - The clip's own sheet plays where the animator has no library, or the library has no such picture.
 - The first frame is held back for the moment the library loads, so the clip never starts on the wrong look.
 - Keep a clip that names a picture out of a texture atlas: an atlased sheet is cut by its place in the atlas, which another sheet does not share.
-- A clip with no sheet (separate textures per frame) cannot name a picture.
+- A clip with no sheet (separate textures per frame) cannot name a picture for a sheet; name one for each frame instead (below).
+
+### Frames that name pictures
+
+For a flipbook of separate images, a frame can name the picture a library holds for it. Set the clip's **Frame category**, then give
+each frame a **Library label** (select the frame; or use **Add library frame** under Source to add one that names a picture and holds
+no texture). An entity whose `SpriteAnimator.library` has the picture draws the frame with it, so one clip plays in every look.
+
+```json
+{ "category": "Walk", "frameSizing": "frame",
+  "frames": [ { "label": "1" }, { "label": "2", "duration": 0.2 }, { "texture": "@uuid:…", "label": "3" } ] }
+```
+
+- The category is the clip's `category`, or a frame's own `category`.
+- A frame with a `texture` and a `label` plays the texture where there is no library or it lacks the picture. One with only a
+  `label` is skipped there, and the sprite keeps what it was showing.
+- With `frameSizing` the frame draws at its picture's own size (the cut of the sheet a label names, when it names one); an authored
+  frame `size` wins. An `offset` is in the picture's units, so differently sized pictures shift by the same distance.
+- The first frame is held back for the moment the library loads, as for a sheet.
+- A sheet frame (`cell`) cannot name a picture of its own: a sheet clip takes its look through the sheet.
 
 ## SpriteAnimation resource
 

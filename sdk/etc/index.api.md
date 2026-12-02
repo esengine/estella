@@ -20,7 +20,7 @@ readonly AnchorAxis[]
 
 ## ANIM_CLIP_FORMAT_VERSION — const @experimental
 ```
-"1.6"
+"1.7"
 ```
 
 ## ASSET_GROUP_MODES — const @experimental
@@ -381,6 +381,7 @@ v: AnchorAxis
 
 ## AnimClipAssetData — interface @experimental
 ```
+category: string | undefined
 events: AnimClipEventData[] | undefined
 fps: number | undefined
 frameSizing: AnimClipSizing | undefined
@@ -402,8 +403,10 @@ name: string
 ## AnimClipFrameData — interface @experimental
 ```
 atlasFrame: { x: number; y: number; width: number; height: number; pageWidth: number; pageHeight: number; } | undefined
+category: string | undefined
 cell: number | undefined
 duration: number | undefined
+label: string | undefined
 offset: AnimClipVec2 | undefined
 pivot: AnimClipPivotData | undefined
 size: AnimClipVec2 | undefined
@@ -6578,9 +6581,11 @@ ReadableWorld & Pick<World, 'getCppRegistry' | 'getWasmModule'>
 
 ## LibraryPicture — interface @experimental
 ```
+height: number
 texture: number
 uvOffset: { x: number; y: number; } | undefined
 uvScale: { x: number; y: number; } | undefined
+width: number
 ```
 
 ## Lifecycle — const @experimental
@@ -12298,6 +12303,7 @@ frames: SpriteAnimFrame[]
 labels: Record<string, number> | undefined
 loop: boolean
 name: string
+ownsSize: boolean | undefined
 skin: { category: string; label: string; } | undefined
 ```
 
@@ -12315,7 +12321,10 @@ name: string
 
 ## SpriteAnimFrame — interface @experimental
 ```
+basePivot: { x: number; y: number; } | undefined
 duration: number | undefined
+offset: { x: number; y: number; } | undefined
+picture: { category: string; label: string; } | undefined
 pivot: { x: number; y: number; } | undefined
 size: { x: number; y: number; } | undefined
 texture: number
@@ -12343,7 +12352,7 @@ ResourceDef<SpriteAnimationAPI>
 ## SpriteAnimationAPI — class @experimental
 ```
 @internal useAssetClips: (source: (ref: string, entity?: Entity) => SpriteAnimClip | undefined) => void
-@internal useSkins: (source: (library: string, category: string, label: string) => { texture: number; } | null | undefined) => void
+@internal useSkins: (source: (library: string, category: string, label: string) => SkinPicture | null | undefined) => void
 aliasClip: (name: string, clip: SpriteAnimClip) => void
 clearClips: () => void
 getClip: (name: string, entity?: Entity) => SpriteAnimClip | undefined
