@@ -4270,6 +4270,70 @@ TEST_CASE("mesh instance rows reuse cached records across frames without skippin
     CHECK(device.lastTextureUpdate.h == cachedRows + 3);
 }
 
+TEST_CASE("mesh instance full uploads preserve staging and detect subsequent edits") {
+    MockGfxDevice device;
+    TransientBufferPool pool{device};
+    pool.init(4096, 1024);
+    constexpr u32 rowBytes = MESH_INSTANCE_TEXTURE_WIDTH * 16;
+    std::vector<u8> records(3 * rowBytes, 1);
+    const auto stage = [&](u8 value) {
+        pool.beginFrame();
+        std::fill(records.begin(), records.end(), value);
+        pool.appendVertices(LayoutId::MeshInstance, records.data(), static_cast<u32>(records.size()));
+        pool.upload(/*meshStagingSealed=*/true);
+    };
+    stage(1);
+    stage(2);
+    const int full = device.updateTextureCalls;
+    CHECK(device.lastTextureUpdate.y == 0);
+    CHECK(device.lastTextureUpdate.h == 3);
+    const auto* staging = std::as_const(pool).vertexData(LayoutId::MeshInstance);
+    CHECK(std::memcmp(staging, records.data(), records.size()) == 0);
+    pool.upload();
+    CHECK(device.updateTextureCalls == full);
+
+    *pool.meshRecordData(rowBytes, 1) = 3;
+    pool.upload();
+    CHECK(device.updateTextureCalls == full + 1);
+    CHECK(device.lastTextureUpdate.y == 1);
+    CHECK(device.lastTextureUpdate.h == 1);
+
+    stage(4);
+    const auto* uploaded = std::as_const(pool).vertexData(LayoutId::MeshInstance);
+    stage(4);
+    CHECK(std::as_const(pool).vertexData(LayoutId::MeshInstance) != uploaded);
+    CHECK(device.updateTextureCalls == full + 2);
+    stage(5);
+    const int beforeRecovery = device.updateTextureCalls;
+    device.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "test");
+    REQUIRE(device.recoverDevice());
+    pool.upload();
+    CHECK(device.updateTextureCalls == beforeRecovery + 1);
+    CHECK(device.lastTextureUpdate.h == 3);
+
+    auto* writable = pool.meshRecordData(0, 3 * rowBytes);
+    std::memset(writable, 6, 3 * rowBytes);
+    pool.upload();
+    const int unsealed = device.updateTextureCalls;
+    writable[rowBytes] = 7;
+    pool.upload();
+    CHECK(device.updateTextureCalls == unsealed + 1);
+    CHECK(device.lastTextureUpdate.y == 1);
+    CHECK(device.lastTextureUpdate.h == 1);
+
+    pool.beginFrame();
+    std::fill(records.begin(), records.end(), 6);
+    std::fill_n(records.begin(), 2 * rowBytes, 8);
+    pool.appendVertices(LayoutId::MeshInstance, records.data(), 2 * rowBytes);
+    pool.upload(/*meshStagingSealed=*/true);
+    const int smaller = device.updateTextureCalls;
+    pool.beginFrame();
+    pool.appendVertices(LayoutId::MeshInstance, records.data(), static_cast<u32>(records.size()));
+    pool.upload(/*meshStagingSealed=*/true);
+    CHECK(device.updateTextureCalls == smaller);
+    pool.shutdown();
+}
+
 TEST_CASE("selected mesh rows follow source edits, index order, and staging writes") {
     MockGfxDevice device;
     TransientBufferPool pool{device};

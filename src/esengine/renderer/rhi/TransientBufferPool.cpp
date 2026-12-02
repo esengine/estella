@@ -48,6 +48,7 @@ void TransientBufferPool::shutdown() {
             s.texture = TextureHandle::Invalid;
         }
         s.texture_rows = 0;
+        s.mirror_in_staging = false;
         s.staged_keys.clear();
         s.mirror_keys.clear();
         s.selected_rows.clear();
@@ -67,7 +68,15 @@ void TransientBufferPool::shutdown() {
 }
 
 void TransientBufferPool::beginFrame() {
-    stream(LayoutId::MeshInstance).can_reuse_rows = true;
+    Stream& mesh = stream(LayoutId::MeshInstance);
+    if (mesh.mirror_in_staging) {
+        // The previous staging is already the GPU snapshot. Use the older
+        // allocation for new records, with the keys that describe its bytes.
+        mesh.vertex_staging.swap(mesh.texture_mirror);
+        mesh.staged_keys.swap(mesh.mirror_keys);
+        mesh.mirror_in_staging = false;
+    }
+    mesh.can_reuse_rows = true;
     for (auto& s : streams_) {
         s.vertex_write_pos = 0;
         s.index_write_pos = 0;
@@ -82,20 +91,32 @@ const TransientBufferPool::Stream& TransientBufferPool::stream(LayoutId layout) 
     return streams_[static_cast<u32>(layout)];
 }
 
-/**
- * @brief The frame's records onto the GPU, as whole rows.
- *
- * @details Whole rows because a partial one asks the upload to describe a
- *          rectangle the staging is not laid out as. The record divides the row
- *          evenly, so a row boundary never falls inside one.
- */
-void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes) {
+void TransientBufferPool::rememberInstanceKeys(Stream& s, u32 rows) {
+    const usize count = std::min<usize>(rows, s.staged_keys.size());
+    s.mirror_keys.assign(s.staged_keys.begin(), s.staged_keys.begin() + count);
+}
+
+void TransientBufferPool::preserveInstanceMirror(Stream& s) {
+    if (!s.mirror_in_staging) return;
+    const usize bytes = static_cast<usize>(s.mirror_rows) * instanceRowBytes();
+    std::memcpy(s.texture_mirror.data(), s.vertex_staging.data(), bytes);
+    rememberInstanceKeys(s, s.mirror_rows);
+    s.mirror_in_staging = false;
+}
+
+/** Upload whole rows. One record divides the row evenly, so no record straddles two rows. */
+void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes, bool meshStagingSealed) {
     const u32 rowBytes = instanceRowBytes();
     const u32 rows = (s.vertex_write_pos + rowBytes - 1) / rowBytes;
-    const auto rememberKeys = [&] {
-        const usize count = std::min<usize>(rows, s.staged_keys.size());
-        s.mirror_keys.assign(s.staged_keys.begin(), s.staged_keys.begin() + count);
-    };
+    const u64 generation = device_.deviceGeneration();
+    if (s.mirror_in_staging) {
+        if (s.mirror_generation == generation && device_.isDeviceUsable()) {
+            if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.upload.recordRowsKept", rows);
+            return;
+        }
+        s.mirror_in_staging = false;
+        s.mirror_rows = 0;
+    }
     if (static_cast<u64>(s.vertex_staging.size()) < static_cast<u64>(rows) * rowBytes) {
         s.vertex_staging.resize(static_cast<usize>(rows) * rowBytes);
     }
@@ -124,15 +145,15 @@ void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes)
         s.texture_rows = s.texture == TextureHandle::Invalid ? 0 : want;
         s.texture_mirror.assign(s.vertex_staging.begin(), s.vertex_staging.begin() + static_cast<std::ptrdiff_t>(static_cast<usize>(s.texture_rows) * rowBytes));
         s.mirror_rows = s.texture_rows;
-        s.mirror_generation = device_.deviceGeneration();
-        rememberKeys();
+        s.mirror_generation = generation;
+        rememberInstanceKeys(s, rows);
         ++grows;
         if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.upload.recordRows", rows);
         return;
     }
-    if (s.mirror_generation != device_.deviceGeneration()) {
+    if (s.mirror_generation != generation) {
         s.mirror_rows = 0;
-        s.mirror_generation = device_.deviceGeneration();
+        s.mirror_generation = generation;
     }
     if (s.texture_mirror.size() < static_cast<usize>(s.texture_rows) * rowBytes) {
         s.texture_mirror.resize(static_cast<usize>(s.texture_rows) * rowBytes);
@@ -169,18 +190,21 @@ void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes)
     u32 first = 0;
     while (first < rows && !differs(first)) ++first;
     if (first == rows) {
-        rememberKeys();
+        rememberInstanceKeys(s, rows);
         if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.upload.recordRowsKept", rows);
         return;
     }
     u32 last = rows - 1;
     while (last > first && !differs(last)) --last;
+    const u32 inactiveRows = s.mirror_rows > rows ? s.mirror_rows - rows : 0;
+    const bool reuseStaging = meshStagingSealed && first == 0 && last + 1 == rows
+        && inactiveRows < rows && device_.isDeviceUsable();
     u32 uploadedRows = 0;
     const auto uploadBand = [&](u32 begin, u32 end) {
         const u32 length = end - begin + 1;
         const usize offset = static_cast<usize>(begin) * rowBytes;
         device_.updateTexture(s.texture, 0, static_cast<i32>(begin), MESH_INSTANCE_TEXTURE_WIDTH, length, staged + offset, false);
-        std::memcpy(held + offset, staged + offset, static_cast<usize>(length) * rowBytes);
+        if (!reuseStaging) std::memcpy(held + offset, staged + offset, static_cast<usize>(length) * rowBytes);
         uploadedRows += length;
         ++writes;
     };
@@ -203,8 +227,21 @@ void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes)
         }
     }
     uploadBand(bandBegin, last);
-    s.mirror_rows = std::max(s.mirror_rows, last + 1);
-    rememberKeys();
+    if (reuseStaging) {
+        if (inactiveRows) {
+            // A later view can grow into these rows again. Carry their GPU
+            // bytes into the snapshot before exchanging the buffers.
+            const u32 offset = rows * rowBytes;
+            const u32 bytes = inactiveRows * rowBytes;
+            std::memcpy(s.vertex_staging.data() + offset, held + offset, bytes);
+            invalidateMeshRows(s, offset, bytes);
+        }
+        s.mirror_rows = std::max(s.mirror_rows, rows);
+        s.mirror_in_staging = true;
+    } else {
+        s.mirror_rows = std::max(s.mirror_rows, last + 1);
+        rememberInstanceKeys(s, rows);
+    }
     if (FrameProfiler::get().enabled()) {
         FrameProfiler::get().add("render.upload.recordRows", uploadedRows);
         FrameProfiler::get().add("render.upload.recordRowsKept", rows - uploadedRows);
@@ -213,6 +250,7 @@ void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes)
 
 u32 TransientBufferPool::allocVertices(LayoutId layout, u32 byteSize) {
     Stream& s = stream(layout);
+    if (layout == LayoutId::MeshInstance && s.mirror_in_staging) preserveInstanceMirror(s);
     if (byteSize) ensureStorage(layout);
     u32 offset = s.vertex_write_pos;
     u32 newPos = s.vertex_write_pos + byteSize;
@@ -380,7 +418,7 @@ u32 TransientBufferPool::appendQuadIndices(LayoutId layout, u32 baseVertex, u32 
     return offset;
 }
 
-void TransientBufferPool::upload() {
+void TransientBufferPool::upload(bool meshStagingSealed) {
     // What the upload was ASKED to move, beside what it cost. A spike that tracks
     // bytes is workload; a spike at unchanged bytes is the allocation or driver
     // path, and one number cannot tell those apart.
@@ -394,7 +432,7 @@ void TransientBufferPool::upload() {
             if (s.vertex_write_pos == 0) continue;
             ++streams;
             vertexBytes += s.vertex_write_pos;
-            uploadInstanceRows(s, grows, writes);
+            uploadInstanceRows(s, grows, writes, meshStagingSealed);
             continue;
         }
         if (s.vbo == BufferHandle::Invalid) continue;
@@ -475,6 +513,7 @@ VertexLayoutHandle TransientBufferPool::layoutHandle(LayoutId layout) const {
 u8* TransientBufferPool::vertexData(LayoutId layout) {
     Stream& s = stream(layout);
     if (layout == LayoutId::MeshInstance) {
+        preserveInstanceMirror(s);
         s.staged_keys.clear();
         s.can_reuse_rows = false;
     }
@@ -494,6 +533,7 @@ void TransientBufferPool::invalidateMeshRows(Stream& s, u32 byteOffset, u32 byte
 
 u8* TransientBufferPool::meshRecordData(u32 byteOffset, u32 byteSize) {
     Stream& s = stream(LayoutId::MeshInstance);
+    preserveInstanceMirror(s);
     invalidateMeshRows(s, byteOffset, byteSize);
     return s.vertex_staging.data() + byteOffset;
 }

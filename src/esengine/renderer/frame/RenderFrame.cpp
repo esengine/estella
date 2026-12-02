@@ -789,7 +789,7 @@ void RenderFrame::flush() {
         }
         {
             ES_PROFILE_SCOPE("render.finalize.upload");
-            pool_.upload();
+            pool_.upload(/*meshStagingSealed=*/true);
         }
     }
 

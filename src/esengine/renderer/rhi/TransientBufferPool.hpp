@@ -70,8 +70,11 @@ public:
     /** Copy a valid written range to the stream tail; false leaves the stream unchanged. */
     bool copyIndexRange(LayoutId layout, u32 offset, u32 count, u32& copiedAt);
 
-    /** Upload non-empty vertex streams and index ranges that are not yet resident. */
-    void upload();
+    /** Upload non-empty vertex streams and index ranges that are not yet resident.
+     *  When @p meshStagingSealed is true, no previously returned writable mesh
+     *  staging pointers may be used after this call. Read access is unchanged.
+     */
+    void upload(bool meshStagingSealed = false);
 
     /** Bind this stream's vertex + index buffers for the next draw. */
     void bindLayout(LayoutId layout);
@@ -134,6 +137,7 @@ private:
         std::vector<u8> texture_mirror;
         u32 mirror_rows = 0;
         u64 mirror_generation = 0;
+        bool mirror_in_staging = false;  ///< The uploaded active rows still live in vertex_staging.
         std::vector<MeshRowKey> staged_keys;
         std::vector<MeshRowKey> mirror_keys;
         std::vector<SelectedMeshRow> selected_rows;
@@ -153,7 +157,9 @@ private:
 
     void setupStream(LayoutId layout);
     void ensureStorage(LayoutId layout);
-    void uploadInstanceRows(Stream& s, u32& grows, u32& writes);
+    void uploadInstanceRows(Stream& s, u32& grows, u32& writes, bool meshStagingSealed);
+    static void rememberInstanceKeys(Stream& s, u32 rows);
+    static void preserveInstanceMirror(Stream& s);
     static void invalidateMeshRows(Stream& s, u32 byteOffset, u32 byteSize);
     static void invalidateIndices(Stream& s, u32 from);
     static constexpr u32 instanceRowBytes() { return MESH_INSTANCE_TEXTURE_WIDTH * 16; }
