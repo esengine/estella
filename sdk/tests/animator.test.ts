@@ -186,7 +186,7 @@ function makeWorld() {
 }
 
 function spriteData(over: Partial<SpriteAnimatorData> = {}): SpriteAnimatorData {
-    return { clip: '', speed: 1, playing: false, loop: true, enabled: true, currentFrame: 5, frameTimer: 0.3, ...over };
+    return { clip: '', speed: 1, playing: false, loop: true, enabled: true, currentFrame: 5, frameTimer: 0.3, finished: false, ...over };
 }
 
 describe('AnimatorControllerAPI.update', () => {

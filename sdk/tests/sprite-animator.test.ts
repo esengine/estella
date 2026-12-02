@@ -76,6 +76,7 @@ describe('SpriteAnimator', () => {
                 currentFrame: 0,
                 frameTimer: 0,
                 finished: false,
+                library: '',
             });
         });
 

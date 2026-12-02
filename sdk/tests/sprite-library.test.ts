@@ -99,15 +99,15 @@ describe('SpriteResolver', () => {
         w.done();
     });
 
-    it('changes the picture when the label changes, and lets go of the one it had', async () => {
+    it('changes the picture when the label changes, from the library already in memory', async () => {
         const w = boot();
         const e = w.person('red.esspritelib', 'Outfit', 'Day');
         await w.settle();
         expect(w.spriteOf(e).texture).toBe(11);
         w.app.world.update(e, SpriteResolver, d => { d.label = 'Night'; });
-        await w.settle();
+        await w.app.tick(1 / 60);                          // no load to wait for: the next frame has it
         expect(w.spriteOf(e).texture).toBe(12);
-        expect(w.released).toEqual([11]);
+        expect(w.fetched.filter(f => f === 'red.esspritelib')).toHaveLength(1);
         w.done();
     });
 
@@ -128,7 +128,6 @@ describe('SpriteResolver', () => {
         w.app.world.update(e, SpriteResolver, d => { d.label = 'Night'; });
         await w.settle();
         expect(w.spriteOf(e).texture).toBe(12);
-        expect(w.acquired).not.toContain('red-day.png');
         w.done();
     });
 
@@ -141,7 +140,7 @@ describe('SpriteResolver', () => {
         const off = w.person('red.esspritelib', 'Outfit', 'Day', false);
         await w.settle();
         for (const e of [noLabel, noCategory, broken, missing, off]) expect(w.spriteOf(e).texture).toBe(1);
-        expect(w.acquired).toEqual([]);
+        expect(w.acquired).toEqual(['red-day.png', 'red-night.png']);   // only the library that was read, and only its own textures
         // Switched on, it draws.
         w.app.world.update(off, SpriteResolver, d => { d.enabled = true; });
         await w.settle();
@@ -149,14 +148,14 @@ describe('SpriteResolver', () => {
         w.done();
     });
 
-    it('lets go of the texture when the sprite goes', async () => {
+    it('holds the library until the app is done with it, and lets every texture go then', async () => {
         const w = boot();
-        const e = w.person('red.esspritelib', 'Outfit', 'Day');
+        w.person('red.esspritelib', 'Outfit', 'Day');
         await w.settle();
-        w.app.world.despawn(e);
-        await w.settle();
-        expect(w.released).toEqual([11]);
+        expect(w.acquired.sort()).toEqual(['red-day.png', 'red-night.png']);   // the whole library, not only what was asked for
+        expect(w.released).toEqual([]);
         w.done();
+        expect(w.released.sort()).toEqual([11, 12]);
     });
 
     it('leaves the sprite alone when the texture will not load', async () => {

@@ -9007,6 +9007,12 @@
           "key": "finished",
           "type": "boolean",
           "default": "false"
+        },
+        {
+          "key": "library",
+          "type": "Asset<sprite-library>",
+          "default": "none",
+          "doc": "The sprite library a clip's sheet picture is taken from: another library with the same names plays the same animation in another look. Empty plays every clip as authored."
         }
       ],
       "animatable": [

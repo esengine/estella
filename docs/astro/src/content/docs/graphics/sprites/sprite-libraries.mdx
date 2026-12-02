@@ -48,15 +48,25 @@ world.update(hero, SpriteResolver, d => { d.label = 'Night'; });
 ```
 
 The resolver sets the sprite's `texture`, `uvOffset` and `uvScale` while it names a picture it can find. A name it cannot find leaves
-the sprite as it is, and the Output Log says so once. The texture is held for as long as the entity lives.
+the sprite as it is, and the Output Log says so once. The library, with every texture it names, is held in memory while the app runs.
 
 <Aside type="caution">
-Do not put a `SpriteResolver` on a sprite that a `SpriteAnimator` plays: both write the sprite's texture. Animation clips do not name
-labels yet, so a flipbook cannot be re-skinned by a library today.
+Do not put a `SpriteResolver` on a sprite that a `SpriteAnimator` plays: both write the sprite's texture. A clip takes its look from a
+library another way, below.
 </Aside>
 
 A character made of several sprites (a head, a body, a weapon) puts a `SpriteResolver` on each, with the same library and a
 different category.
+
+## Re-skinning an animation
+
+A sheet clip (`.esanim`) can name the picture its sheet takes from a library (**Library category** and **Library label** on the clip), and
+a `SpriteAnimator` names the library (`library`). The clip then plays on that library's sheet: the same cells, the same timing, another look.
+Give every outfit a library with a `Body / Sheet` picture of the same size and one walk cycle serves them all.
+See [Sprite animation](/docs/animation/sprite-animation/#another-look-for-the-same-clip).
+
+Libraries in use stay in memory: the first ask for any picture loads the library file and every texture it names, so a later swap is a
+lookup and never a hitch.
 
 ## In a build
 
@@ -65,6 +75,6 @@ path the build resolves. Pick textures with the asset picker, which writes a sta
 
 ## Limits today
 
-- A `SpriteAnimator` clip's frames are fixed textures; they do not take labels.
+- A clip takes only its sheet from a library. Its frames cannot name labels one by one, and a clip of separate textures has no sheet to name.
 - Parts of a `rig2d` rig cannot be swapped.
 - Category and label are typed as text on the component, not picked from the library's own names.

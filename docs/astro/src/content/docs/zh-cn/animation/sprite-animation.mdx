@@ -25,6 +25,7 @@ description: 逐帧精灵动画——在精灵动画面板中创作 .esanim 剪�
 | `playing` | boolean | `true` | 是否推进播放。 |
 | `loop` | boolean | `true` | 组件与剪辑均启用循环时重复播放，否则停在最后一帧。 |
 | `enabled` | boolean | `true` | 为 false 时冻结动画器。 |
+| `library` | asset | `''` | 剪辑的图集所取图片所在的[精灵库](/docs/graphics/sprites/sprite-libraries/)。为空则按原样播放所有剪辑。 |
 | `finished` | boolean | `false` | 只读。一次性剪辑播放完毕时锁存。对已结束的动画器重新置起 `playing` 会从第 0 帧重播。 |
 | `currentFrame` | number | `0` | 只读。当前显示的帧索引。 |
 | `frameTimer` | number | `0` | 只读。当前帧已累积的时间。 |
@@ -42,6 +43,23 @@ function startWalk(animator: SpriteAnimatorData) {
 ```
 
 在编辑器中指定的剪辑，**Clip** 保存资源引用，无需修改。
+
+## 另一种外观
+
+图集剪辑可以指定它的图集取自[精灵库](/docs/graphics/sprites/sprite-libraries/)里的哪张图片：选中剪辑，在细节面板的**动画**区域填写
+**库类别**和**库标签**（两个都要）。`SpriteAnimator.library` 指定了含该图片的库的实体，会改用库里的图集播放这个剪辑，格子和时间都不变，
+所以一个走路循环能服务所有服装。
+
+```json
+{ "sheet": { "texture": "@uuid:…", "cellWidth": 32, "cellHeight": 32, "pageWidth": 256, "pageHeight": 128,
+             "picture": { "category": "Body", "label": "Sheet" } }, "frames": [ { "cell": 0 }, { "cell": 1 } ] }
+```
+
+- 库里的图集必须和剪辑自己的图集切分方式相同：尺寸和格子一样，只换贴图。
+- 动画器没有指定库，或库里没有这张图片时，播放剪辑自己的图集。
+- 库加载的那一刻会先压住第一帧，剪辑不会先用错的外观开始。
+- 指定了图片的剪辑不要打进纹理图集：图集里的图集是按它在大图中的位置切的，别的图集没有这个位置。
+- 没有图集（每帧一张单独贴图）的剪辑无法指定图片。
 
 ## SpriteAnimation 资源
 

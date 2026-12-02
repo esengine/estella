@@ -443,8 +443,8 @@ export const SUBSYSTEMS = [
         titleZh: '精灵库',
         source: ['spritelib'],
         tier: 'experimental',
-        why: 'a sprite names a picture by category and label and another library re-skins it, but a sprite that a SpriteAnimator plays cannot use one yet and the animation clips do not name labels',
-        whyZh: '一个精灵可以按类别和标签指定图片，换一个库就换了外观；但被 SpriteAnimator 播放的精灵还不能用它，动画片段也还不能引用标签',
+        why: 'a sprite names a picture by category and label, a sheet clip names the picture of its sheet, and another library re-skins both, but a clip cannot name its frames one by one and a rig2d part cannot be swapped',
+        whyZh: '一个精灵可以按类别和标签指定图片，图集剪辑可以指定它的图集取自哪张图片，换一个库两者都换了外观；但剪辑还不能逐帧引用标签，rig2d 的部件也还不能换图',
         entry: ['SpriteResolver', 'parseSpriteLibrary'],
     },
     {

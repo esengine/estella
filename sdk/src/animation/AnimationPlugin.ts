@@ -24,6 +24,7 @@ import { playModeOnly } from '../ecs/env';
 import { installCoverFade } from '../render/coverFade';
 import { installRainShelter } from '../render/rainShelter';
 import { installSpriteResolver } from '../spritelib/spriteResolver';
+import { spriteLibraryPicture } from '../spritelib/libraryPictures';
 import { installSight } from '../render/sight';
 import { installFogOfWar } from '../render/fogOfWar';
 import { installSwayPush } from '../render/swayPush';
@@ -49,6 +50,7 @@ export class AnimationPlugin implements Plugin {
         app.insertResource(Tween, tween);
         const anim = new SpriteAnimationAPI();
         app.insertResource(SpriteAnimation, anim);
+        // A clip whose sheet names a picture plays on the picture the animator's sprite library has for it.
         const world = app.world;
 
         const cleanups: Array<() => void> = [];
@@ -61,6 +63,7 @@ export class AnimationPlugin implements Plugin {
         cleanups.push(installCoverFade(app));
         cleanups.push(installRainShelter(app));
         cleanups.push(installSpriteResolver(app));
+        anim.useSkins((library, category, label) => spriteLibraryPicture(app, library, category, label));
         cleanups.push(installSight(app));
         // After the sight system, whose walls it casts rays against.
         cleanups.push(installFogOfWar(app));

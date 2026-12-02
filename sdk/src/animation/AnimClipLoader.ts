@@ -19,7 +19,7 @@ import {
 // .esanim File Format
 // =============================================================================
 
-export const ANIM_CLIP_FORMAT_VERSION = '1.5';
+export const ANIM_CLIP_FORMAT_VERSION = '1.6';
 
 /**
  * A frame's anchor, normalized inside the frame's own rect — EXACTLY the space
@@ -60,6 +60,12 @@ export type AnimClipSizing = 'entity' | 'frame';
 /** A clip's sheet: the cutting geometry every sheet has, plus the image it cuts. */
 export interface AnimClipSheetData extends SheetGrid {
     texture: string;
+    /**
+     * The picture a sprite library names for the sheet, added in format 1.6. An entity whose `SpriteAnimator.library` has it plays the clip
+     * on that picture instead of `texture`, with the same cells: another look of the same animation. The libraries' sheets must be cut the
+     * way `texture` is (the same size and grid), and `texture` is what plays where there is no library or it has no such picture.
+     */
+    picture?: { category: string; label: string };
 }
 
 export interface AnimClipFrameData {
@@ -301,6 +307,8 @@ export function parseAnimClipAsset(rawJson: unknown): AnimClipAssetData {
             spacing: nonNeg(rs.spacing, 0),
             pageWidth: posInt(rs.pageWidth, 1),
             pageHeight: posInt(rs.pageHeight, 1),
+            ...(typeof rs.picture?.category === 'string' && rs.picture.category.trim() && typeof rs.picture?.label === 'string' && rs.picture.label.trim()
+                ? { picture: { category: rs.picture.category.trim(), label: rs.picture.label.trim() } } : {}),
         };
     }
     const frames: AnimClipFrameData[] = [];
@@ -372,7 +380,7 @@ export function serializeAnimClip(asset: AnimClipAssetData): Record<string, unkn
         loop: asset.loop ?? true,
         ...(asset.pivot ? { pivot: { ...asset.pivot } } : {}),
         ...(asset.frameSizing ? { frameSizing: asset.frameSizing } : {}),
-        ...(asset.sheet ? { sheet: { ...asset.sheet } } : {}),
+        ...(asset.sheet ? { sheet: { ...asset.sheet, ...(asset.sheet.picture ? { picture: { ...asset.sheet.picture } } : {}) } } : {}),
         frames: asset.frames.map(f => ({
             ...f,
             ...(f.pivot ? { pivot: { ...f.pivot } } : {}),
@@ -471,6 +479,7 @@ export function bakeAnimClip(
         name: clipPath,
         fps: data.fps ?? DEFAULT_FPS,
         loop: data.loop ?? true,
+        ...(sheet?.picture ? { skin: { ...sheet.picture } } : {}),
         ...(data.events?.length ? { events: data.events.map(e => ({ frame: e.frame, name: e.name, data: e.data })) } : {}),
         frames: data.frames.map(f => {
             // Resolved once at load: at runtime a frame either carries the size and
@@ -494,6 +503,9 @@ export function bakeAnimClip(
             };
         }),
     };
+    if (sheet?.picture && textureFor(sheet.texture)?.atlas) {
+        log.warn('asset', `${clipPath}: the sheet is packed into an atlas, so another library's sheet would be cut wrongly; keep a skinned sheet out of the atlas`);
+    }
     if (missingNatural > 0) {
         log.warn('asset', `${clipPath}: ${missingNatural} frame(s) own their size but no natural size was available; they draw at the entity's`);
     }

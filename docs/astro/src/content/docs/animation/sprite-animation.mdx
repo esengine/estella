@@ -35,6 +35,7 @@ Automatic atlas packing preserves each frame's size and crop. Sheet cells use th
 | `playing` | boolean | `true` | Whether playback is advancing. |
 | `loop` | boolean | `true` | Repeats when both the component and the clip enable looping; otherwise playback holds the last frame. |
 | `enabled` | boolean | `true` | When false, the animator is frozen. |
+| `library` | asset | `''` | A [sprite library](/docs/graphics/sprites/sprite-libraries/) whose picture a clip's sheet is played on. Empty plays every clip as authored. |
 | `finished` | boolean | `false` | Read-only. Latched when a one-shot clip completes. Raising `playing` on a finished animator replays from frame 0. |
 | `currentFrame` | number | `0` | Read-only. Index of the frame being shown. |
 | `frameTimer` | number | `0` | Read-only. Time accumulated on the current frame. |
@@ -52,6 +53,24 @@ function startWalk(animator: SpriteAnimatorData) {
 ```
 
 For a clip assigned in the editor, **Clip** holds the asset reference and is left unchanged.
+
+## Another look for the same clip
+
+A sheet clip can name the picture a [sprite library](/docs/graphics/sprites/sprite-libraries/) holds for its sheet: select the clip,
+and in the **Animation** section of the Details panel set **Library category** and **Library label** (both). An entity whose
+`SpriteAnimator.library` is a library with that picture plays the clip on the library's sheet instead, with the same cells and
+the same timing, so one walk cycle serves every outfit.
+
+```json
+{ "sheet": { "texture": "@uuid:…", "cellWidth": 32, "cellHeight": 32, "pageWidth": 256, "pageHeight": 128,
+             "picture": { "category": "Body", "label": "Sheet" } }, "frames": [ { "cell": 0 }, { "cell": 1 } ] }
+```
+
+- The sheet in the library must be cut the way the clip's own sheet is: the same size and grid. Only the texture changes.
+- The clip's own sheet plays where the animator has no library, or the library has no such picture.
+- The first frame is held back for the moment the library loads, so the clip never starts on the wrong look.
+- Keep a clip that names a picture out of a texture atlas: an atlased sheet is cut by its place in the atlas, which another sheet does not share.
+- A clip with no sheet (separate textures per frame) cannot name a picture.
 
 ## SpriteAnimation resource
 

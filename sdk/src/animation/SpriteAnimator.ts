@@ -51,6 +51,8 @@ export type SpriteAnimEventHandler = (event: SpriteAnimEvent, entity: Entity) =>
 
 export interface SpriteAnimClip {
     name: string;
+    /** The picture a sprite library names for the clip's sheet; see `AnimClipSheetData.picture`. */
+    skin?: { category: string; label: string };
     frames: SpriteAnimFrame[];
     fps: number;
     loop: boolean;
@@ -92,6 +94,9 @@ export function shouldFireEvent(eventFrame: number, prevFrame: number, newFrame:
 export class SpriteAnimationAPI {
     private readonly clips = new Map<string, SpriteAnimClip>();
     private assetClips_: ((ref: string, entity?: Entity) => SpriteAnimClip | undefined) | null = null;
+    private skinOf_: ((library: string, category: string, label: string) => { texture: number } | null | undefined) | null = null;
+    /** A frame drawn on a library's picture, by the picture, so a skinned frame is made once and not every time it is drawn. */
+    private readonly skinned_ = new WeakMap<SpriteAnimFrame, Map<number, SpriteAnimFrame>>();
     private readonly playerEntities = new WeakMap<SpriteAnimatorData, Entity>();
     private readonly entityListeners = new Map<Entity, SpriteAnimEventHandler[]>();
     private globalListeners: SpriteAnimEventHandler[] = [];
@@ -130,6 +135,28 @@ export class SpriteAnimationAPI {
      */
     useAssetClips(source: (ref: string, entity?: Entity) => SpriteAnimClip | undefined): void {
         this.assetClips_ = source;
+    }
+
+    /** @internal Where a clip's sheet picture comes from: the sprite libraries (`undefined` while one loads, `null` for a picture it lacks). */
+    useSkins(source: (library: string, category: string, label: string) => { texture: number } | null | undefined): void {
+        this.skinOf_ = source;
+    }
+
+    /**
+     * The frame to draw: the one the clip baked, or that frame on the picture the animator's library names for the clip's sheet.
+     * `null` while that library is still loading, which holds the frame back a tick and asks again.
+     */
+    private skinFrame(animator: SpriteAnimatorData, clip: SpriteAnimClip, frame: SpriteAnimFrame): SpriteAnimFrame | null {
+        const library = animator.library;
+        if (!clip.skin || !library || !this.skinOf_) return frame;
+        const picture = this.skinOf_(library, clip.skin.category, clip.skin.label);
+        if (picture === undefined) return null;
+        if (picture === null || picture.texture === frame.texture) return frame;
+        let byTexture = this.skinned_.get(frame);
+        if (!byTexture) this.skinned_.set(frame, byTexture = new Map());
+        let skinned = byTexture.get(picture.texture);
+        if (!skinned) byTexture.set(picture.texture, skinned = { ...frame, texture: picture.texture });
+        return skinned;
     }
 
     getClip(name: string, entity?: Entity): SpriteAnimClip | undefined {
@@ -373,7 +400,13 @@ export class SpriteAnimationAPI {
                     pose = { base: {}, projected: {} };
                     this.spritePoses.set(animator, pose);
                 }
-                if (applyTrackedSpriteFrame(sprite, frame, pose)) {
+                const drawn = this.skinFrame(animator, clip, frame);
+                if (drawn === null) {
+                    // The library is still loading: this frame is drawn when it has, not on the unskinned sheet first.
+                    this.pendingApplies.add(animator);
+                    continue;
+                }
+                if (applyTrackedSpriteFrame(sprite, drawn, pose)) {
                     if (direct) {
                         writeSprite(entity, sprite);
                         world.markChanged(entity, Sprite);
@@ -439,6 +472,8 @@ export interface SpriteAnimatorData {
      *  Raising `playing` on a finished animator replays from frame 0 — the
      *  same flag contract as TimelinePlayer. */
     finished: boolean;
+    /** The sprite library whose picture a clip with a sheet `picture` plays on; empty plays every clip as authored. */
+    library?: string;
 }
 
 /**
@@ -457,8 +492,12 @@ export const SpriteAnimator: ComponentDef<SpriteAnimatorData> = defineComponent(
     currentFrame: 0,
     frameTimer: 0,
     finished: false,
+    library: '',
 }, {
-    assetFields: [registeredAssetFields.SpriteAnimator],
+    assetFields: [registeredAssetFields.SpriteAnimator, { field: 'library', type: 'sprite-library' }],
+    fields: {
+        library: { tooltip: "The sprite library a clip's sheet picture is taken from: another library with the same names plays the same animation in another look. Empty plays every clip as authored." },
+    },
 });
 
 // Animator lives in an optional entry point. Resolving it only for an active

@@ -737,8 +737,8 @@ export {
 // =============================================================================
 
 export {
-    SpriteResolver, installSpriteResolver, loadSpriteLibrary, parseSpriteLibrary, spriteLibraryLabel,
-    type SpriteResolverData, type SpriteLibraryData, type SpriteLibraryCategory, type SpriteLibraryLabel,
+    SpriteResolver, installSpriteResolver, loadSpriteLibrary, releaseSpriteLibrary, releaseSpriteLibraries, spriteLibraryPicture, parseSpriteLibrary, spriteLibraryLabel,
+    type SpriteResolverData, type LibraryPicture, type SpriteLibraryData, type SpriteLibraryCategory, type SpriteLibraryLabel,
 } from './spritelib';
 
 // =============================================================================
