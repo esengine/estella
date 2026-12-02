@@ -124,6 +124,15 @@ describe('the fullscreen passes the effect groups compile', () => {
     }
 
     it('found them', () => expect(sources.size).toBeGreaterThan(60));
+    it('uses ascending GLSL smoothstep edges in the sky and fog shaders', () => {
+        for (const name of ['PP Sky Atmosphere', 'PP Sky Clouds', 'PP Sky Clouds Bake', 'PP Height Fog', 'PP Height Fog Volume']) {
+            const source = sources.get(name);
+            expect(source, name).toBeDefined();
+            const ramps = [...source!.matchAll(/\bsmoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g)];
+            expect(ramps.length, name).toBeGreaterThan(0);
+            for (const [call, low, high] of ramps) expect(Number(low), `${name}: ${call}`).toBeLessThan(Number(high));
+        }
+    });
     for (const [name, source] of sources) {
         it(`${name}: transpiles${name.startsWith('Sky ') ? '' : ', and carries no WGSL of its own'}`, () => {
             // A sky made with defineSkyEffect carries the WGSL its author wrote (Starfield is one): that is its API.

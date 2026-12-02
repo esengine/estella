@@ -109,7 +109,8 @@ const CLOUD_FIELD_GLSL = `float cloudField(vec2 xz, float noise, float h) {
 }`;
 const CLOUD_DENSITY_GLSL = `float cloudDensity(vec3 p, float coverage, float base, float thick) {
     float h = clamp((p.y - base) / thick, 0.0, 1.0);
-    float shape = smoothstep(0.0, 0.14, h) * smoothstep(1.0, 0.55, h);
+    // Fade toward the slab top on a negated height so both ramps have ascending edges.
+    float shape = smoothstep(0.0, 0.14, h) * smoothstep(-1.0, -0.55, -h);
     vec3 q = vec3(p.x, p.y * 1.8 + u_skyEvolve, p.z) * 0.32 * u_skyScale;
     float n = cloudField(p.xz, vnoise(q) * 0.58 + vnoise(q * 2.13) * 0.28 + 0.07, h);
     return smoothstep(1.0 - coverage, 1.0 - coverage + u_skySoftness, n) * shape;
@@ -187,7 +188,7 @@ ${CLOUD_FIELD_GLSL}
 
 float cloudDensity(vec3 p, float coverage, float base, float thick, int octaves) {
     float h = clamp((p.y - base) / thick, 0.0, 1.0);
-    float shape = smoothstep(0.0, 0.14, h) * smoothstep(1.0, 0.55, h);
+    float shape = smoothstep(0.0, 0.14, h) * smoothstep(-1.0, -0.55, -h);
     vec3 q = vec3(p.x, p.y * 1.8 + u_cloudEvolve, p.z) * 0.32 * u_cloudScale;
     float n = vnoise(q) * 0.58 + vnoise(q * 2.13) * 0.28;
     if (octaves > 2) n += vnoise(q * 4.7) * 0.14;
@@ -202,7 +203,7 @@ float cloudDensity(vec3 p, float coverage, float base, float thick, int octaves)
 /// The upper layer: its own height and grain, and thinner, so a few steps see it. No mask: that is the main layer's.
 float cloud2Density(vec3 p) {
     float h = clamp((p.y - u_cloud2Base) / u_cloud2Thickness, 0.0, 1.0);
-    float shape = smoothstep(0.0, 0.3, h) * smoothstep(1.0, 0.5, h);
+    float shape = smoothstep(0.0, 0.3, h) * smoothstep(-1.0, -0.5, -h);
     vec3 q = vec3(p.x, p.y * 3.0 + u_cloudEvolve * 1.7, p.z) * 0.32 * u_cloud2Scale;
     float n = vnoise(q) * 0.62 + vnoise(q * 2.31) * 0.38;
     return smoothstep(1.0 - u_cloud2Coverage, 1.0 - u_cloud2Coverage + 0.3, n) * shape;
@@ -520,7 +521,7 @@ void main() {
     vec3 sunTrans;
     vec3 col = scatter(sdir, sun, u_altitude, haze, sunTrans) * 0.55 * u_intensity;
     // Below the horizon there is no sky, only the dimmer light the ground sends up.
-    col *= 1.0 - 0.75 * smoothstep(0.0, -0.3, dir.y);
+    col *= 1.0 - 0.75 * smoothstep(0.0, 0.3, -dir.y);
     // What the air keeps of the night: a faint glow so the dome is not black where there is no moon.
     float night = 1.0 - smoothstep(-0.10, 0.12, se);
     col += mix(lin(vec3(0.003, 0.006, 0.02)), lin(vec3(0.016, 0.024, 0.06)), pow(1.0 - max(dir.y, 0.0), 3.0)) * night;
@@ -863,7 +864,7 @@ void main() {
     vec3 sunTrans;
     vec3 col = scatter(sdir, sun, u_altitude, haze, sunTrans) * 0.55 * u_intensity;
     // Below the horizon there is no sky, only the dimmer light the ground sends up.
-    col *= 1.0 - 0.75 * smoothstep(0.0, -0.3, dir.y);
+    col *= 1.0 - 0.75 * smoothstep(0.0, 0.3, -dir.y);
     // What the air keeps of the night: a faint glow so the dome is not black where there is no moon.
     float night = 1.0 - smoothstep(-0.10, 0.12, se);
     col += mix(lin(vec3(0.003, 0.006, 0.02)), lin(vec3(0.016, 0.024, 0.06)), pow(1.0 - max(dir.y, 0.0), 3.0)) * night;
@@ -896,10 +897,10 @@ void main() {
         float h = hash13(id);
         if (h > 0.965) {
             vec3 c = vec3(hash13(id + 7.1), hash13(id + 13.3), hash13(id + 3.7)) * 0.6 + 0.2;
-            float spot = smoothstep(0.22, 0.02, length(fr - c));
+            float spot = smoothstep(-0.22, -0.02, -length(fr - c));
             float bright = (0.4 + hash13(id + 1.7) * 1.6) * (h > 0.995 ? 3.0 : 1.0);
             vec3 tint = mix(lin(vec3(1.0, 0.85, 0.7)), lin(vec3(0.7, 0.8, 1.0)), hash13(id + 5.3));
-            float seen = night * night * smoothstep(0.05, -0.15, se) * smoothstep(0.0, 0.15, dir.y) * (1.0 - 0.9 * smoothstep(0.97, 0.999, md));
+            float seen = night * night * smoothstep(-0.05, 0.15, -se) * smoothstep(0.0, 0.15, dir.y) * (1.0 - 0.9 * smoothstep(0.97, 0.999, md));
             col += tint * (spot * bright * 2.5 * u_stars * seen);
         }
     }
