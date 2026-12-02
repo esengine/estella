@@ -614,10 +614,20 @@ void GLDevice::setBlendEnabled(bool enabled) {
 void GLDevice::setBlendMode(BlendMode mode, bool layerAlpha) {
     const bool addsOnly = layerAlpha && (mode == BlendMode::Additive || mode == BlendMode::PmaAdditive);
     if (mode == current_blend_ && addsOnly == current_blend_adds_only_) return;
+    const auto equationOf = [](BlendMode blend) -> GLenum {
+        if (blend == BlendMode::Lighten) return GL_MAX;
+        if (blend == BlendMode::Darken) return GL_MIN;
+        return GL_FUNC_ADD;
+    };
+    const GLenum equation = equationOf(mode);
+    // Most modes change only the factors. An invalidated cache must still
+    // install the equation before the first draw.
+    if (current_blend_ == static_cast<BlendMode>(0xFF) || equation != equationOf(current_blend_)) {
+        glBlendEquation(equation);
+    }
     current_blend_ = mode;
     current_blend_adds_only_ = addsOnly;
     if (addsOnly) {
-        glBlendEquation(GL_FUNC_ADD);
         glBlendFuncSeparate(mode == BlendMode::Additive ? GL_SRC_ALPHA : GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
         return;
     }
@@ -641,11 +651,7 @@ void GLDevice::setBlendMode(BlendMode mode, bool layerAlpha) {
         glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
         break;
     case BlendMode::Lighten:
-        glBlendEquation(GL_MAX);
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
-        break;
     case BlendMode::Darken:
-        glBlendEquation(GL_MIN);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
         break;
     case BlendMode::Overlay:
@@ -660,9 +666,6 @@ void GLDevice::setBlendMode(BlendMode mode, bool layerAlpha) {
         break;
     }
 
-    if (mode != BlendMode::Lighten && mode != BlendMode::Darken) {
-        glBlendEquation(GL_FUNC_ADD);
-    }
 }
 
 // =============================================================================
