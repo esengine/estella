@@ -267,6 +267,20 @@ private:
     std::vector<u64> cast_changed_at_;
     std::vector<u32> mover_at_;
     std::vector<Entity> movers_;
+    // This subset follows the active mesh view's order, including when a draw's sort key ties.
+    struct MoverViewStamp {
+        u64 registry = 0;
+        u32 activity = 0;
+        u32 hierarchy = 0;
+        u32 transformsVersion = 0;
+        u32 meshesVersion = 0;
+        usize transforms = 0;
+        usize meshes = 0;
+        bool operator==(const MoverViewStamp&) const = default;
+    };
+    MoverViewStamp mover_view_stamp_;
+    std::vector<Entity> active_movers_;
+    bool mover_view_dirty_ = true;
     bool isMover(Entity entity) const {
         const u32 index = entity.index();
         return index < mover_at_.size() && mover_at_[index] != 0 && movers_[mover_at_[index] - 1] == entity;

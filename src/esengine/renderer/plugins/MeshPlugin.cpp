@@ -700,11 +700,13 @@ void MeshPlugin::addMover(Entity entity) {
     if (index >= mover_at_.size()) mover_at_.resize(static_cast<usize>(index) + 1, 0);
     movers_.push_back(entity);
     mover_at_[index] = static_cast<u32>(movers_.size());
+    mover_view_dirty_ = true;
 }
 
 void MeshPlugin::clearMovers() {
     for (const Entity e : movers_) mover_at_[e.index()] = 0;
     movers_.clear();
+    mover_view_dirty_ = true;
 }
 
 bool MeshPlugin::dropStillMovers() {
@@ -722,6 +724,7 @@ bool MeshPlugin::dropStillMovers() {
         if (i < movers_.size()) mover_at_[movers_[i].index()] = static_cast<u32>(i + 1);
         dropped = true;
     }
+    mover_view_dirty_ |= dropped;
     return dropped;
 }
 
@@ -1591,8 +1594,31 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     // The editor's selection mask (a motion collect with a selection): the selected meshes, as they stand.
     const bool selecting = motion && collect_ctx.selection != nullptr;
     const bool checkShadowCaster = shadowDepth && !ctx.causticReceivers;
-    for (auto entity : meshView) {
-        if (split && !ctx.causticReceivers && isMover(entity) != wantMovers) continue;
+    const bool useMoverView = checkShadowCaster && wantMovers;
+    if (useMoverView) {
+        const MoverViewStamp stamp{
+            registry.entitySetId(), registry.activityEpoch(), registry.hasInactiveEntities() ? registry.childOf().epoch() : 0,
+            registry.poolVersion<ecs::Transform>(),
+            registry.poolVersion<ecs::MeshRenderer>(), registry.countOf<ecs::Transform>(), registry.countOf<ecs::MeshRenderer>(),
+        };
+        if (mover_view_dirty_ || stamp != mover_view_stamp_) {
+            active_movers_.clear();
+            if (!movers_.empty()) {
+                for (Entity entity : meshView) {
+                    if (isMover(entity)) active_movers_.push_back(entity);
+                }
+            }
+            mover_view_stamp_ = stamp;
+            mover_view_dirty_ = false;
+        }
+    }
+    auto at = useMoverView ? meshView.end() : meshView.begin();
+    const auto end = meshView.end();
+    usize nextMover = 0;
+    while (useMoverView ? nextMover < active_movers_.size() : at != end) {
+        const Entity entity = useMoverView ? active_movers_[nextMover++] : *at;
+        if (!useMoverView) ++at;
+        if (!useMoverView && split && !ctx.causticReceivers && isMover(entity) != wantMovers) continue;
         if (selecting && !collect_ctx.selection->count(entity.id())) continue;
         ++walked;
         const auto& authored = meshView.get<ecs::MeshRenderer>(entity);
