@@ -76,3 +76,19 @@ describe('the cheaper dynamic GI a level asks for', () => {
         expect(withReducedDynamicGI(asking, new Map()).size).toBe(0);
     });
 });
+
+describe('the temporal pass a level that draws smaller asks for', () => {
+    const effect = { enabled: true, uniforms: new Map(), textures: new Map(), colors: new Map() };
+    const api = (drawsBelowOutputSize: boolean) => ({ antialiasing: 'temporal', drawsBelowOutputSize }) as unknown as PostProcessAPI;
+
+    it('is the upscaling one, in the same place TAA goes, and TAA when the level draws at full size', () => {
+        const chain = new Map(['ssao', 'bloom'].map((type) => [type, effect]));
+        expect([...withTemporalAntialiasing(api(true), chain, true).keys()]).toEqual(['ssao', 'tsr', 'bloom']);
+        expect([...withTemporalAntialiasing(api(false), chain, true).keys()]).toEqual(['ssao', 'taa', 'bloom']);
+    });
+
+    it('leaves a chain that lists either one alone', () => {
+        const listed = new Map([['tsr', effect]]);
+        expect([...withTemporalAntialiasing(api(false), listed, true).keys()]).toEqual(['tsr']);
+    });
+});

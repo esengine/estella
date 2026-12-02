@@ -1077,6 +1077,23 @@ registerEffect({
 });
 
 registerEffect({
+    type: 'tsr',
+    label: 'Temporal Upscaling',
+    factory: () => postProcessEffects.createTsr(),
+    // The picture before it is drawn at the quality level's render scale; this makes it the size of the screen again, from the shift
+    // each frame was drawn with and the frames before. What comes after it runs at the screen's size. At a scale of 1 it is TAA.
+    uniforms: [
+        { name: 'u_blend', label: 'Blend', min: 0.02, max: 1, step: 0.01, defaultValue: 0.1, neutralValue: 1 },
+        // How far past the neighbourhood of the new frame the history may stand and still be believed. Wider keeps more of the
+        // detail the frame is too small to hold; narrower follows a change sooner and ghosts less.
+        { name: 'u_clip', label: 'History Range', min: 0.75, max: 3, step: 0.05, defaultValue: 1.5, neutralValue: 0.75 },
+        // How tightly the new frame's pixels are gathered around the output pixel: higher is sharper and aliases more.
+        { name: 'u_sharpness', label: 'Sharpness', min: 0.5, max: 6, step: 0.1, defaultValue: 2, neutralValue: 2 },
+        { name: 'u_objectMotion', label: 'Object Motion', min: 0, max: 1, step: 1, defaultValue: 1, neutralValue: 1 },
+    ],
+});
+
+registerEffect({
     type: 'motionBlur',
     label: 'Motion Blur',
     factory: () => lensEffects.createMotionBlur(),
@@ -1190,7 +1207,7 @@ const CATEGORIES: Record<EffectCategory, string[]> = {
     color: ['tonemap', 'agx', 'colorGrade', 'lutGrade', 'displayLut', 'autoExposure', 'grayscale'],
     light: ['ssao', 'gtao', 'ssgi', 'ssr', 'voxelGI', 'contactShadows', 'lightShafts', 'subsurface'],
     atmosphere: ['mist2d', 'rain2d', 'fog2d', 'distanceFog', 'heightFog', 'skyAtmosphere', 'starfield', 'rain', 'snowCover'],
-    aa: ['fxaa', 'taa'],
+    aa: ['fxaa', 'taa', 'tsr'],
     stylize: ['blur', 'pixelate', 'palette', 'outline', 'depthOutline', 'edgeOutline'],
 };
 for (const [category, types] of Object.entries(CATEGORIES) as [EffectCategory, string[]][]) {
@@ -1219,7 +1236,7 @@ const CHINESE_LABELS: Record<string, string> = {
     distanceFog: '距离雾', starfield: '星空', skyAtmosphere: '天空大气', voxelGI: '体素 GI', dynamicGI: '动态 GI',
     sharpen: '锐化', heightFog: '高度雾', ssgi: '屏幕空间 GI', contactShadows: '接触阴影', lightShafts: '光束',
     autoExposure: '自动曝光', depthOfField: '景深', rain: '雨', snowCover: '积雪', ssao: '环境光遮蔽',
-    subsurface: '次表面散射', gtao: '环境光遮蔽（GTAO）', ssr: '屏幕空间反射', taa: '时间性抗锯齿', motionBlur: '运动模糊',
+    subsurface: '次表面散射', gtao: '环境光遮蔽（GTAO）', ssr: '屏幕空间反射', taa: '时间性抗锯齿', tsr: '时间性放大', motionBlur: '运动模糊',
     filmGrain: '胶片颗粒', lensFlare: '镜头光晕', agx: 'AgX 色调映射', lutGrade: '调色 LUT', palette: '调色板', displayLut: '显示 LUT',
 };
 for (const [type, label] of Object.entries(CHINESE_LABELS)) {

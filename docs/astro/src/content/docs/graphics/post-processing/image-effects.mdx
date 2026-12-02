@@ -162,6 +162,22 @@ around the pixel.
 
 TAA reads scene depth, as SSAO does; on WebGPU it cannot run on a multisampled scene that has no depth resolve.
 
+### Temporal upscaling
+
+`tsr` is `taa` for a picture that is drawn smaller than it is shown (a quality level's `renderScale` below 1, fixed or found by
+dynamic resolution). The frame is drawn at the smaller size with the same sub-pixel shift as TAA, with more positions in the
+cycle; `tsr` gathers the frame's pixels around each output pixel and blends them into a history **at the output's size**, so the
+detail the shifts uncover stays. At a scale of 1 it is TAA.
+
+- **Where it runs.** Every effect before `tsr` runs at the drawn size, and so is cheaper; every effect after it (bloom, grading,
+  the output transform) runs at the output's size. Place it after the noisy lighting effects, as `taa`.
+- **Automatic.** A quality level that uses temporal anti-aliasing and may draw below the output's size puts `tsr` in the chain
+  where it would put `taa`. List `tsr` yourself to choose its place.
+- `u_blend` is how much of each frame is new; `u_clip` is how far from the new frame's neighbourhood the history is believed (wider
+  keeps more detail and ghosts more); `u_sharpness` is how tightly the new frame's pixels gather around the output pixel.
+- It needs what `taa` needs: scene depth and the motion pass. Without a history (the first frame, a cut) it shows the frame
+  gathered, which is softer than the present's own stretch.
+
 ## Stylize
 
 | Effect | Parameter | Label | Default | Description |

@@ -191,18 +191,21 @@ function effectsSignature(effects: ResolvedEffects): string {
  * for it. An author who lists `taa` on one still gets it.
  */
 export function withTemporalAntialiasing(api: PostProcessAPI, effects: ResolvedEffects, perspective: boolean): ResolvedEffects {
-    if (!perspective || api.antialiasing !== 'temporal' || effects.has('taa')) return effects;
+    if (!perspective || api.antialiasing !== 'temporal' || effects.has('taa') || effects.has('tsr')) return effects;
+    // A level that may draw the picture smaller than it shows it makes it whole again with the same pass; at full size that is TAA.
+    const upscales = api.drawsBelowOutputSize;
     const taa: BlendedEffect = { enabled: true, uniforms: new Map([['u_blend', 0.1], ['u_objectMotion', 1]]), textures: new Map(), colors: new Map() };
+    const type = upscales ? 'tsr' : 'taa';
     const out: ResolvedEffects = new Map();
     let placed = false;
-    for (const [type, data] of effects) {
-        if (!placed && AFTER_TEMPORAL.has(getEffectDef(type)?.category as EffectCategory)) {
-            out.set('taa', taa);
+    for (const [other, data] of effects) {
+        if (!placed && AFTER_TEMPORAL.has(getEffectDef(other)?.category as EffectCategory)) {
+            out.set(type, taa);
             placed = true;
         }
-        out.set(type, data);
+        out.set(other, data);
     }
-    if (!placed) out.set('taa', taa);
+    if (!placed) out.set(type, taa);
     return out;
 }
 

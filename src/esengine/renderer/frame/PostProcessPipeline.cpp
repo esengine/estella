@@ -418,6 +418,12 @@ bool PostProcessPipeline::passIsTemporal(const PostProcessPass& pass) {
     return passHasTexture(pass, "u_history");
 }
 
+bool PostProcessPipeline::passIsUpscaler(const PostProcessPass& pass) {
+    if (!passIsTemporal(pass)) return false;
+    const MaterialUniformLayout* layout = context_.materials().layoutFor(pass.shader);
+    return layout && layout->find("u_upscale");
+}
+
 u64 PostProcessPipeline::feedbackKey(const std::string& passName) const {
     return temporalKey_ * 1000003ull + std::hash<std::string>{}(passName);
 }
@@ -500,7 +506,13 @@ f32 halton(u32 index, u32 base) {
 /// Samples before the pattern repeats. Eight covers a pixel evenly enough that the
 /// accumulated image is stable, and repeats fast enough to settle in a few frames.
 constexpr u32 kJitterPhases = 8;
+/// The same, when the picture is drawn smaller than it is shown: a pixel of the output is then covered by fewer samples of each frame.
+constexpr u32 kUpscaleJitterPhases = 16;
 }  // namespace
+
+u32 PostProcessPipeline::jitterPhases() const {
+    return presentScales() && (output_vp_w_ > width_ || output_vp_h_ > height_) ? kUpscaleJitterPhases : kJitterPhases;
+}
 
 glm::vec2 PostProcessPipeline::beginTemporalView(const glm::mat4& viewProjection, u64 key) {
     TemporalState& state = temporal_[key];
@@ -513,7 +525,7 @@ glm::vec2 PostProcessPipeline::beginTemporalView(const glm::mat4& viewProjection
     // A chain that did not write last frame leaves history of a picture this one no
     // longer follows (a camera that was off, a frame the host skipped).
     if (state.writtenFrame + 1 != state.frame) state.valid = false;
-    const u32 phase = (state.frame % kJitterPhases) + 1;
+    const u32 phase = (state.frame % jitterPhases()) + 1;
     const f32 jx = halton(phase, 2) - 0.5f;
     const f32 jy = halton(phase, 3) - 0.5f;
     const f32 w = static_cast<f32>(std::max(width_, 1u));
@@ -529,12 +541,12 @@ PostProcessPipeline::TemporalView PostProcessPipeline::peekTemporalView(const gl
     TemporalView view;
     view.previous = frame > 0 ? viewProjectionFromOrigin(it->second.current, it->second.origin) : viewProjection;
     // The step beginTemporalView will take next: one frame on, the same phase of the same sequence.
-    const u32 phase = ((frame + 1) % kJitterPhases) + 1;
+    const u32 phase = ((frame + 1) % jitterPhases()) + 1;
     const f32 w = static_cast<f32>(std::max(width_, 1u));
     const f32 h = static_cast<f32>(std::max(height_, 1u));
     view.jitter = {(halton(phase, 2) - 0.5f) * 2.0f / w, (halton(phase, 3) - 0.5f) * 2.0f / h};
     if (frame > 0) {
-        const u32 before = (frame % kJitterPhases) + 1;
+        const u32 before = (frame % jitterPhases()) + 1;
         view.previousJitter = {(halton(before, 2) - 0.5f) * 2.0f / w, (halton(before, 3) - 0.5f) * 2.0f / h};
     }
     return view;
@@ -1526,6 +1538,9 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
 
     rg::ResourceId input = scene;
     rg::ResourceId effectInput = scene;
+    // A temporal upscale makes the picture the size of the output; the passes after it are that many times bigger than the chain.
+    if (&passes == &passes_) tsr_resolved_ = false;
+    f32 chainScale = 1.0f;
     // The outputs of the current effect's passes so far, by pass name: what a `u_pass_<name>` texture reads.
     std::vector<std::pair<std::string, rg::ResourceId>> effectOutputs;
     for (usize i = 0; i < passes.size(); ++i) {
@@ -1578,7 +1593,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         // The last pass feeds the blit, which copies into the output rect at the
         // chain's size — so it draws full-size whatever fraction it asked for.
         rg::TargetDesc writeDesc = (i == lastEnabled) ? blitDesc : desc;
-        if (i != lastEnabled) writeDesc.scale = pass.scale;
+        writeDesc.scale = (i != lastEnabled ? pass.scale : 1.0f) * chainScale;
         if (passIsHighPrecision(pass)) writeDesc.format = GfxPixelFormat::RGBA16F;
         if (!pass.nativeKind.empty()) {
             // A pass the engine implements itself, in compute passes of its own that it declares onto the graph.
@@ -1674,8 +1689,16 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             if (passIsTemporal(pass)) {
                 // Never begun: nothing shifted this frame's picture, and nothing is remembered.
                 if (auto it = temporal_.find(temporalKey_); it != temporal_.end() && it->second.frame > 0) {
-                    temporal = prepareHistory(it->second, width_, height_, interFormat());
+                    // An upscaling pass keeps its history at the size of the output, and what comes after it is that size too.
+                    const bool upscales = passIsUpscaler(pass) && presentScales() && output_vp_w_ > width_ && width_ > 0 && height_ > 0;
+                    temporal = upscales ? prepareHistory(it->second, output_vp_w_, output_vp_h_, interFormat())
+                                        : prepareHistory(it->second, width_, height_, interFormat());
                     pass.temporal = temporal != nullptr;
+                    if (temporal && upscales) {
+                        // Half a pixel over, so that the size the graph truncates to is the output's and not one short of it.
+                        chainScale = (static_cast<f32>(output_vp_w_) + 0.5f) / static_cast<f32>(width_);
+                        tsr_resolved_ = true;
+                    }
                 }
             } else if (passHasTexture(pass, "u_feedback")) {
                 // At the pass's own size: a measurement is a few texels, not a picture.

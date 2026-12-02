@@ -318,6 +318,12 @@ export class PostProcessAPI {
     }
 
     /** How the quality level in force smooths edges: the volume system adds the temporal pass where it says `temporal`. */
+    /** Whether the quality level in force may draw the picture smaller than the screen (a render scale below 1, fixed or found). */
+    get drawsBelowOutputSize(): boolean {
+        const level = this.qualityFilter_;
+        return level !== null && level !== undefined && Math.min(level.renderScale, level.minRenderScale) < 1;
+    }
+
     get antialiasing(): 'msaa' | 'temporal' {
         return this.qualityFilter_?.antialiasing ?? 'msaa';
     }

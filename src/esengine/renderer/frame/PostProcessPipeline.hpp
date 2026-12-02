@@ -481,9 +481,13 @@ public:
     /// A present that stretches the chain's picture over a bigger rect by a factor that is not a whole number: where a
     /// bilinear copy would blur it, and the blit resamples with a sharper filter instead.
     bool presentUpscales() const {
-        return presentScales() && width_ > 0 && height_ > 0 && !presentIsWholeMultiple()
+        return presentScales() && width_ > 0 && height_ > 0 && !presentIsWholeMultiple() && !tsr_resolved_
             && (output_vp_w_ > width_ || output_vp_h_ > height_);
     }
+
+    /// Whether the chain's temporal pass this frame already made the picture the size of the output (a temporal upscale), so the
+    /// present has nothing left to stretch.
+    bool tsr_resolved_ = false;
 
     bool presentIsWholeMultiple() const {
         if (!presentScales() || width_ == 0 || height_ == 0) return false;
@@ -815,6 +819,12 @@ private:
     std::unordered_map<u64, TemporalState> temporal_;
     u64 temporalKey_ = 0;
     bool passIsTemporal(const PostProcessPass& pass);
+    /// A temporal pass that also makes the picture bigger: its shader declares `u_upscale`. It resolves the frame drawn at the chain's size
+    /// into a history the size of the output, and every pass after it runs at that size.
+    bool passIsUpscaler(const PostProcessPass& pass);
+    /// How many shifts a pixel is walked through before the pattern repeats: more when the picture is drawn smaller than it is shown, since
+    /// each output pixel then needs more distinct samples to be covered.
+    u32 jitterPhases() const;
     bool passUsesLights(const PostProcessPass& pass);
     /// Some enabled pass of the chain reads the surface record.
     bool passesWantGBuffer();

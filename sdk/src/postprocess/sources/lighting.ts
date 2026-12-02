@@ -146,6 +146,148 @@ void main() {
         return Material.compileShader(source);
     },
     /**
+     * Temporal upscaling. The frame is drawn smaller than it is shown, shifted a sub-pixel amount each frame; this pass reads that small
+     * frame and the history, which is the size of the output, and writes the output. Where the history still matches it holds the
+     * detail that every earlier shift of the pattern uncovered, so the picture is sharper than the frame it came from. Everything the
+     * chain does after this pass runs at the output's size; what is before it runs at the frame's. At the output's own size it is TAA.
+     */
+    createTsr(): ShaderHandle {
+        const GLSL = `
+vec3 toYCoCg(vec3 c) {
+    return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
+}
+vec3 fromYCoCg(vec3 c) {
+    return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+}
+vec3 compress(vec3 c) { return c / (1.0 + max(max(c.r, c.g), c.b)); }
+vec3 expand(vec3 c) { return c / max(1.0 - max(max(c.r, c.g), c.b), 1e-4); }`;
+        const source = `#pragma shader "PP TSR"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma param u_blend float default(0.1) range(0.02,1)
+#pragma param u_clip float default(1.5) range(0.75,3)
+#pragma param u_sharpness float default(2) range(0.5,6)
+#pragma param u_objectMotion float default(1) range(0,1)
+#pragma param u_upscale float default(1) range(0,1)
+#pragma param u_historyValid float default(0) range(0,1)
+#pragma param u_jitter color default(0,0,0,0)
+#pragma param u_prevViewProjection0 color default(1,0,0,0)
+#pragma param u_prevViewProjection1 color default(0,1,0,0)
+#pragma param u_prevViewProjection2 color default(0,0,1,0)
+#pragma param u_prevViewProjection3 color default(0,0,0,1)
+#pragma param u_history texture default(black)
+#pragma param u_velocity texture default(black)
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform sampler2D u_texture;
+uniform highp sampler2D u_sceneDepth;
+out vec4 fragColor;
+
+${SSAO_GLSL}
+${GLSL}
+
+/// The history at a uv, by a Catmull-Rom fit in five taps. A bilinear fetch at a fractional offset blurs the picture a little, and every frame
+/// resamples the frame before it, so the blur accumulates: the softness of a temporal pass and the smear of a moving one.
+vec3 historyBicubic(vec2 uv) {
+    vec2 texSize = vec2(textureSize(u_history, 0));
+    vec2 samplePos = uv * texSize;
+    vec2 tc1 = floor(samplePos - 0.5) + 0.5;
+    vec2 f = samplePos - tc1;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 tc0 = (tc1 - 1.0) / texSize;
+    vec2 tc3 = (tc1 + 2.0) / texSize;
+    vec2 tc12 = (tc1 + w2 / w12) / texSize;
+    vec3 sum = texture(u_history, vec2(tc12.x, tc0.y)).rgb * (w12.x * w0.y)
+             + texture(u_history, vec2(tc0.x, tc12.y)).rgb * (w0.x * w12.y)
+             + texture(u_history, vec2(tc12.x, tc12.y)).rgb * (w12.x * w12.y)
+             + texture(u_history, vec2(tc3.x, tc12.y)).rgb * (w3.x * w12.y)
+             + texture(u_history, vec2(tc12.x, tc3.y)).rgb * (w12.x * w3.y);
+    float weight = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    // The lobes on either side of the fit are negative, so a bright texel beside a dark one overshoots: no light below black.
+    return max(sum / weight, vec3(0.0));
+}
+
+void main() {
+    ivec2 size = textureSize(u_texture, 0);
+    vec2 texel = 1.0 / vec2(size);
+    // The frame was drawn shifted by this frame's jitter: the output pixel's content is where the shifted frame has it.
+    vec2 uvNow = v_texCoord + u_jitter.xy * 0.5;
+    vec2 pos = uvNow * vec2(size) - 0.5;
+    ivec2 base = ivec2(floor(pos + 0.5));
+
+    // The frame's pixels around this output pixel, weighed by how near their centres are (in the frame's own pixels): the picture
+    // the frame alone says, and the neighbourhood the history has to look like.
+    vec3 acc = vec3(0.0);
+    float wsum = 0.0;
+    vec3 m1 = vec3(0.0);
+    vec3 m2 = vec3(0.0);
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 at = base + ivec2(x, y);
+            vec3 c = compress(texelFetch(u_texture, clamp(at, ivec2(0), size - 1), 0).rgb);
+            vec2 d = vec2(at) - pos;
+            float w = exp(-u_sharpness * dot(d, d));
+            acc += c * w;
+            wsum += w;
+            vec3 y3 = toYCoCg(c);
+            m1 += y3;
+            m2 += y3 * y3;
+        }
+    }
+    vec3 mean = m1 / 9.0;
+    vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
+    vec3 curC = acc / max(wsum, 1e-5);
+    float alpha = texelFetch(u_texture, clamp(base, ivec2(0), size - 1), 0).a;
+    vec3 curY = toYCoCg(curC);
+
+    // The nearest pixel of the frame: the surface it shows, and where that surface was a frame ago. The output pixel sits a little off
+    // its centre, and the history is read the same little off where that surface was.
+    vec2 uvC = (vec2(base) + 0.5) * texel;
+    ivec2 dsize = textureSize(u_sceneDepth, 0);
+    float d = depthAt(screenTexel(uvC, dsize), dsize);
+    vec3 world = worldFromDepth(uvC, d);
+    vec4 prev = mat4(u_prevViewProjection0, u_prevViewProjection1,
+                     u_prevViewProjection2, u_prevViewProjection3) * vec4(world, 1.0);
+    vec2 puv = prev.xy / max(prev.w, 1e-6) * 0.5 + 0.5 + (uvNow - uvC);
+    bool inFront = prev.w > 1e-6;
+    ivec2 vsize = textureSize(u_velocity, 0);
+    vec4 vel = texelFetch(u_velocity, screenTexel(uvC, vsize), 0);
+    if (u_objectMotion > 0.5 && vel.a > 0.5 && abs(vel.b - d) <= 2e-5 + (1.0 - d) * 0.02) {
+        puv = v_texCoord + vel.xy;
+        inFront = true;
+    }
+    bool seen = u_historyValid > 0.5 && inFront
+             && puv.x >= 0.0 && puv.x <= 1.0 && puv.y >= 0.0 && puv.y <= 1.0;
+    if (!seen) { fragColor = vec4(expand(curC), alpha); return; }
+
+    vec3 hist = toYCoCg(compress(historyBicubic(puv)));
+    // The frame is smaller than the output, so its neighbourhood is a coarse witness of the detail the history holds: the box is
+    // wider than TAA's, and what it still clips is what no longer matches.
+    vec3 lo = mean - sigma * u_clip;
+    vec3 hi = mean + sigma * u_clip;
+    vec3 dir = hist - mean;
+    vec3 over = max(abs(dir) / max((hi - lo) * 0.5, vec3(1e-5)), vec3(1.0));
+    hist = mean + dir / max(max(over.x, over.y), over.z);
+
+    vec2 outTexel = 1.0 / vec2(textureSize(u_history, 0));
+    float speed = length((puv - v_texCoord) / outTexel);
+    float blend = mix(u_blend, min(u_blend * 4.0, 1.0), clamp(speed, 0.0, 1.0));
+    vec3 outY = mix(hist, curY, blend);
+    fragColor = vec4(expand(fromYCoCg(outY)), alpha);
+}
+#pragma end
+
+`;
+        return Material.compileShader(source);
+    },
+    /**
      * Screen-space reflections. The surface normal is the G-buffer's (rebuilt from depth where it has none), the reflected ray
      * is clipped to what the picture shows and marched in steps even on the screen, each projected back to the world, and a
      * step that lands behind what the depth buffer shows by less than

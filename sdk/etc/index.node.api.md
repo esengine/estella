@@ -9135,6 +9135,7 @@ antialiasing: "msaa" | "temporal"
 begin: () => void
 bind: (camera: Entity, stack: PostProcessStack) => void
 createStack: () => PostProcessStack
+drawsBelowOutputSize: boolean
 dynamicGIReduced: boolean
 effectAllowed: (type: string) => boolean
 end: () => void

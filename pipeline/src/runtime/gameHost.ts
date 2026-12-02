@@ -810,6 +810,16 @@ async function boot(startup: GameStartup): Promise<void> {
        * camera. Distance and projected size change together when a driver walks,
        * and a selector that used distance would pass a test that only ever walked.
        */
+      /** Put a named entity's transform where a probe says (position, then rotation as x, y, z, w): a camera walked through a scene by a driver. */
+      setPose(name: string, position: readonly number[], rotation: readonly number[]): boolean {
+        const entity = app.world.findEntityByName(name);
+        if (entity === null || !app.world.has(entity, Transform)) return false;
+        app.world.update(entity, Transform, (t) => {
+          t.position = { x: position[0]!, y: position[1]!, z: position[2]! };
+          t.rotation = { x: rotation[0]!, y: rotation[1]!, z: rotation[2]!, w: rotation[3]! };
+        });
+        return true;
+      },
       setScale(name: string, s: number): boolean {
         const entity = app.world.findEntityByName(name);
         if (entity === null || !app.world.has(entity, Transform)) return false;
