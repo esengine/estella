@@ -6,3 +6,4 @@ export {
     type GroundSurface, type SurfaceMaterialData, type SurfaceResolver,
 } from './surface';
 export { playSurfaceSound, playMaterialSound, type SurfaceSoundKind } from './surfaceSound';
+export { playSurfaceEffect, playMaterialEffect, playSurfaceImpact, type SurfaceEffectKind, type ImpactHit } from './surfaceEffect';

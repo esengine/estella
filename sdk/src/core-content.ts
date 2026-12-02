@@ -748,6 +748,7 @@ export {
 export {
     SurfaceMaterial, groundSurfaceAt, loadPhysicalMaterial, preloadSurfaces, registerSurfaceResolver, resolveMaterialRef, parsePhysicalMaterial,
     type GroundSurface, type SurfaceMaterialData, type SurfaceResolver, type PhysicalMaterialData, playSurfaceSound, type SurfaceSoundKind,
+    playSurfaceEffect, playMaterialEffect, playSurfaceImpact, type SurfaceEffectKind, type ImpactHit,
 } from './surface';
 
 // =============================================================================

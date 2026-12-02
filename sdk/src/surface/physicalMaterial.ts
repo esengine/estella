@@ -19,6 +19,10 @@ export interface PhysicalMaterialData {
     footstep: string;
     /** The sound event played when something strikes it; empty is silent. */
     impact: string;
+    /** The prefab spawned where something steps on it (a puff of dust, a splash); empty is none. */
+    footstepEffect: string;
+    /** The prefab spawned where something strikes it (sparks, a bullet hole, debris); empty is none. */
+    impactEffect: string;
     /** What a step on it leaves in a top-down game: `ripple` (a ring), `print` (a footprint), `none` (nothing, even on bare ground), or empty for the walker's own default. */
     trace: SurfaceTrace;
 }
@@ -47,6 +51,8 @@ export function parsePhysicalMaterial(raw: unknown): PhysicalMaterialData {
         surface: text(m.surface, NAME_LIMIT),
         footstep: text(m.footstep, 512),
         impact: text(m.impact, 512),
+        footstepEffect: text(m.footstepEffect, 512),
+        impactEffect: text(m.impactEffect, 512),
         trace: TRACES.find(t => t === m.trace) ?? '',
     };
 }

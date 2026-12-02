@@ -41,10 +41,11 @@ function load(app: App, ref: string): State {
     const known = byRef.get(ref);
     if (known) return known;
     const state: State = { status: 'loading', data: null, pictures: new Map(), leases: [], ready: Promise.resolve() };
+    // A game's first frames can come before its assets do: that is "not yet", asked again later, and must not be remembered as "no".
+    if (!app.hasResource(Assets)) return state;
     byRef.set(ref, state);
-    const assets = app.hasResource(Assets) ? app.getResource(Assets) : null;
+    const assets = app.getResource(Assets);
     state.ready = (async () => {
-        if (!assets) return;
         try {
             state.data = parseSpriteLibrary(JSON.parse(await assets.fetchText(ref)));
         } catch (error) {

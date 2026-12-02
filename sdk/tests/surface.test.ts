@@ -15,12 +15,12 @@ import { createMockModule } from './mocks/wasm';
 
 describe('parsePhysicalMaterial', () => {
     it('reads a file written before surfaces existed, with the new fields empty', () => {
-        expect(parsePhysicalMaterial({ friction: 0.4, restitution: 0.2 })).toEqual({ friction: 0.4, restitution: 0.2, surface: '', footstep: '', impact: '', trace: '' });
+        expect(parsePhysicalMaterial({ friction: 0.4, restitution: 0.2 })).toEqual({ friction: 0.4, restitution: 0.2, surface: '', footstep: '', impact: '', footstepEffect: '', impactEffect: '', trace: '' });
     });
 
     it('holds friction and restitution to their ranges and trims the names', () => {
         expect(parsePhysicalMaterial({ friction: -1, restitution: 5, surface: '  grass ', footstep: 'a.esaudioevent', impact: 4 }))
-            .toEqual({ friction: 0, restitution: 1, surface: 'grass', footstep: 'a.esaudioevent', impact: '', trace: '' });
+            .toEqual({ friction: 0, restitution: 1, surface: 'grass', footstep: 'a.esaudioevent', impact: '', footstepEffect: '', impactEffect: '', trace: '' });
         expect(parsePhysicalMaterial({ friction: 0, restitution: 0, surface: 'x'.repeat(200) }).surface).toHaveLength(64);
     });
 
@@ -67,6 +67,26 @@ describe('groundSurfaceAt', () => {
         const { app, assets } = boot();
         expect(groundSurfaceAt(app, 0, 0, 0)).toBeNull();
         expect(groundSurfaceAt(app, 0, 0, 0, app.world.spawn())).toBeNull();
+        app.quit(); assets.releaseAll();
+    });
+
+    it('does not remember "no" for a question asked before the assets existed', async () => {
+        const app = App.new();
+        const core = createMockModule();
+        app.connectCpp(core.getRegistry(), core);
+        const floor = app.world.spawn();
+        app.world.insert(floor, SurfaceMaterial, { material: 'stone.esphysmat', enabled: true, round: false, margin: 0 });
+        // A game's first frames: the material cannot be read yet, and that is not an answer.
+        expect(groundSurfaceAt(app, 0, 0, 0, floor)).toBeNull();
+        expect(await loadPhysicalMaterial(app, 'stone.esphysmat')).toBeNull();
+        const assets = AssetRealm.create({ module: app.wasmModule!, backend: {
+            resolveUrl: path => path,
+            fetchBinary: async path => { throw new Error(`Unexpected binary asset: ${path}`); },
+            fetchText: async path => JSON.stringify(files[path]),
+        } });
+        app.insertResource(Assets, assets);
+        expect(await loadPhysicalMaterial(app, 'stone.esphysmat')).toMatchObject({ surface: 'stone' });
+        expect(groundSurfaceAt(app, 0, 0, 0, floor)).toMatchObject({ material: { surface: 'stone' } });
         app.quit(); assets.releaseAll();
     });
 

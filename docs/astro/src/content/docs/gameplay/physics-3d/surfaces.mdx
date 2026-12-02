@@ -18,6 +18,8 @@ or striking it sounds like.
   "surface": "stone",
   "footstep": "audio/stone-step.esaudioevent",
   "impact": "audio/stone-hit.esaudioevent",
+  "footstepEffect": "effects/dust.esprefab",
+  "impactEffect": "effects/chips.esprefab",
   "trace": "none"
 }
 ```
@@ -27,6 +29,7 @@ or striking it sounds like.
 | `friction`, `restitution` | How it grips (0 and up) and bounces (0 to 1). Required. |
 | `surface` | The kind of ground, as a short lower-case name (`grass`, `metal`). Your game branches on it: which decal, which particle. Empty is unnamed. |
 | `footstep`, `impact` | [Sound events](/docs/assets/audio/sound-events/) played when something steps on it or strikes it. Empty is silent. |
+| `footstepEffect`, `impactEffect` | A [prefab](/docs/world/prefabs/) spawned where something steps on it or strikes it: a puff of dust, sparks, a bullet hole, debris. Empty is none. |
 | `trace` | What a step on it leaves in a top-down game: `ripple` (a ring), `print` (a footprint), `none` (nothing, even where the walker leaves prints on bare ground). Empty leaves it to the walker. |
 
 The inspector for a physical material edits all of these: select the file in the Content Browser.
@@ -81,11 +84,30 @@ for one. A material with no sound of that kind, or a point with no material, pla
 playSurfaceSound(app, 'footstep', foot.x, foot.y, foot.z, groundEntity);
 ```
 
+## Effects: decals and particles by surface
+
+An effect is a prefab, so one asset can hold a particle burst, a bullet-hole quad and a light together. The material names it, and the
+surface decides which one a strike or a step shows: steel sparks, wood splinters, mud splatters.
+
+```typescript
+const hit = app.getResource(Physics3D).raycast(muzzle, aim, WORLD);
+if (hit) playSurfaceImpact(app, hit);   // the material's impact sound and effect, on the surface that was hit
+```
+
+- The effect's local **+Y axis is turned onto the surface normal**, so particles spray off the surface and a flat mesh lies on it. For a
+  top-down floor the normal is along +z, so a flat effect lies on the ground.
+- Put an `EffectLifetime` on the effect's root so it removes itself.
+- The prefab is prepared once, on the first strike that wants it, and appears on the frame it is ready; every strike after that
+  spawns on the line that asked.
+- `playMaterialEffect` and `playSurfaceEffect` spawn one kind of effect without the sound.
+- A bullet-hole decal is a prefab with a flat textured quad: it lies on a flat surface, but it is not cut to fit a curved one.
+
 ## Footsteps
 
 In a top-down game, `Footsteps` on a walker reads the floor under each foot. A floor whose material has a `trace` leaves that
 mark, and one whose material names a footstep sound plays it (`sound` on the walker turns that off). A floor that says nothing
-leaves the decision to `StepSurface` and the walker's `onBareGround`, as before.
+leaves the decision to `StepSurface` and the walker's `onBareGround`, as before. A floor whose material names a `footstepEffect` also has it
+spawned at each foot (`effect` on the walker turns that off).
 
 ## Anything else that knows the ground
 
@@ -102,4 +124,4 @@ const remove = registerSurfaceResolver(app, (x, y, z) => {
 ## Limits today
 
 - A mesh answers for the whole entity, not per triangle or per submesh.
-- A decal or a particle does not choose itself by surface yet; branch on `surface.material.surface` where you spawn it.
+- A hit does not spawn its effect by itself: call `playSurfaceImpact` with it. A footstep in 3D is yours to ask for, the same way.

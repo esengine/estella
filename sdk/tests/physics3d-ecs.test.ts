@@ -896,7 +896,7 @@ describe('3D spatial queries', () => {
 
     it('carries what the thing hit is made of, only when something says', () => {
         const module = queryModule([9, 0.5, 0, 2, 0, 0, 1, 0]);
-        const material = { friction: 0.5, restitution: 0.1, surface: 'metal', footstep: '', impact: '', trace: '' as const };
+        const material = { friction: 0.5, restitution: 0.1, surface: 'metal', footstep: '', impact: '', footstepEffect: '', impactEffect: '', trace: '' as const };
         const asked: unknown[][] = [];
         const q = new Physics3DQueries(module, 100, undefined, undefined, undefined, undefined, (entity, x, y, z) => {
             asked.push([entity, x, y, z]);

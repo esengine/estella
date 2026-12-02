@@ -15,6 +15,8 @@ import { Aside } from '@astrojs/starlight/components';
   "surface": "stone",
   "footstep": "audio/stone-step.esaudioevent",
   "impact": "audio/stone-hit.esaudioevent",
+  "footstepEffect": "effects/dust.esprefab",
+  "impactEffect": "effects/chips.esprefab",
   "trace": "none"
 }
 ```
@@ -24,6 +26,7 @@ import { Aside } from '@astrojs/starlight/components';
 | `friction`、`restitution` | 抓地（0 以上）和弹性（0 到 1）。必填。 |
 | `surface` | 地面种类，一个小写短名（`grass`、`metal`）。游戏据此分支：用哪种贴花、哪种粒子。为空表示未命名。 |
 | `footstep`、`impact` | 踩上去或打上去时播放的[音效事件](/docs/assets/audio/sound-events/)。为空表示无声。 |
+| `footstepEffect`、`impactEffect` | 踩上去或打上去的位置生成的[预制体](/docs/world/prefabs/)：一团尘土、火花、弹孔、碎屑。为空表示没有。 |
 | `trace` | 俯视游戏里踩上去留下什么：`ripple`（一圈涟漪）、`print`（一个脚印）、`none`（什么也没有，连行走者在裸地上留脚印也不留）。为空则交给行走者决定。 |
 
 物理材质的检查器可以编辑以上所有字段：在内容浏览器里选中这个文件即可。
@@ -74,10 +77,27 @@ const under = groundSurfaceAt(app, foot.x, foot.y, foot.z);
 playSurfaceSound(app, 'footstep', foot.x, foot.y, foot.z, groundEntity);
 ```
 
+## 特效：按表面选择贴花和粒子
+
+特效就是一个预制体，所以一个资产里可以同时放粒子爆发、弹孔面片和灯光。材质指定它，表面决定打击或脚步显示哪一个：
+钢板迸火花，木头飞木屑，泥地溅泥点。
+
+```typescript
+const hit = app.getResource(Physics3D).raycast(muzzle, aim, WORLD);
+if (hit) playSurfaceImpact(app, hit);   // 被命中表面的材质所指定的撞击声音和特效
+```
+
+- 特效的局部 **+Y 轴会转到与表面法线重合**，所以粒子从表面向外喷出，平的网格贴在表面上。俯视地板的法线沿 +z，平的特效就贴在地上。
+- 在特效的根上放一个 `EffectLifetime`，让它自己清理。
+- 预制体在第一次需要它的打击时准备好一次，就绪的那一帧出现；之后每次打击都在请求的那一行立刻生成。
+- `playMaterialEffect` 和 `playSurfaceEffect` 只生成某一种特效，不带声音。
+- 弹孔贴花就是带平整贴图面片的预制体：贴在平面上没问题，但不会被裁剪去贴合曲面。
+
 ## 脚印
 
 俯视游戏里，行走者身上的 `Footsteps` 会读每只脚下的地板。材质有 `trace` 的地板就留下那种痕迹，材质指定了脚步声的地板
-就播放它（行走者上的 `sound` 可以关掉）。什么也没声明的地板，仍由 `StepSurface` 和行走者的 `onBareGround` 决定，和以前一样。
+就播放它（行走者上的 `sound` 可以关掉）。什么也没声明的地板，仍由 `StepSurface` 和行走者的 `onBareGround` 决定，和以前一样。材质指定了 `footstepEffect` 的地板，也会在每只脚的位置生成它
+（行走者上的 `effect` 可以关掉）。
 
 ## 其他知道地面的东西
 
@@ -94,4 +114,4 @@ const remove = registerSurfaceResolver(app, (x, y, z) => {
 ## 目前的限制
 
 - 网格按整个实体回答，不按三角形或子网格。
-- 贴花和粒子还不会按表面自己选择；在生成它们的地方按 `surface.material.surface` 分支。
+- 命中不会自己生成特效：要用命中结果调用 `playSurfaceImpact`。3D 里的脚步也一样，由你来请求。

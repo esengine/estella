@@ -3440,6 +3440,12 @@
           "doc": "Play the footstep sound of the SurfaceMaterial ground each step lands on. What the ground leaves is its physical material's trace, or a StepSurface's kind."
         },
         {
+          "key": "effect",
+          "type": "boolean",
+          "default": "true",
+          "doc": "Spawn the footstep effect (a prefab) of the SurfaceMaterial ground each step lands on, at the foot."
+        },
+        {
           "key": "printTexture",
           "type": "number",
           "default": "0"

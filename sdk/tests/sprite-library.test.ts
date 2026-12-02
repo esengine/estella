@@ -9,7 +9,7 @@ import { App } from '../src/app/app';
 import { Assets } from '../src/asset/AssetPlugin';
 import { Assets as AssetRealm } from '../src/asset/Assets';
 import { Sprite } from '../src/ecs/component';
-import { SpriteResolver, installSpriteResolver, parseSpriteLibrary, spriteLibraryLabel } from '../src/spritelib';
+import { SpriteResolver, installSpriteResolver, parseSpriteLibrary, releaseSpriteLibraries, spriteLibraryLabel, spriteLibraryPicture } from '../src/spritelib';
 import type { Entity } from '../src/types';
 import { createMockModule } from './mocks/wasm';
 
@@ -156,6 +156,24 @@ describe('SpriteResolver', () => {
         expect(w.released).toEqual([]);
         w.done();
         expect(w.released.sort()).toEqual([11, 12]);
+    });
+
+    it('does not remember "no" for a question asked before the assets existed', async () => {
+        const app = App.new();
+        const core = createMockModule();
+        app.connectCpp(core.getRegistry(), core);
+        expect(spriteLibraryPicture(app, 'red.esspritelib', 'Outfit', 'Day')).toBeUndefined();   // not yet, and not a verdict
+        const assets = AssetRealm.create({ module: app.wasmModule!, backend: {
+            resolveUrl: path => path,
+            fetchBinary: async path => { throw new Error(`Unexpected binary asset: ${path}`); },
+            fetchText: async path => JSON.stringify(files[path]),
+        } });
+        vi.spyOn(assets, 'acquireTexture').mockImplementation(async (ref: string) => ({ key: ref, generation: 1, value: { handle: handles[ref]!, width: 4, height: 4 }, release: () => {} }) as never);
+        app.insertResource(Assets, assets);
+        for (let i = 0; i < 50 && spriteLibraryPicture(app, 'red.esspritelib', 'Outfit', 'Day') === undefined; i++) await new Promise(r => setTimeout(r, 0));
+        expect(spriteLibraryPicture(app, 'red.esspritelib', 'Outfit', 'Day')).toEqual({ texture: 11 });
+        releaseSpriteLibraries(app);
+        app.quit(); assets.releaseAll();
     });
 
     it('leaves the sprite alone when the texture will not load', async () => {

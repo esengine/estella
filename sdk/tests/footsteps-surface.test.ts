@@ -9,6 +9,7 @@ import { App } from '../src/app/app';
 import { Assets } from '../src/asset/AssetPlugin';
 import { Assets as AssetRealm } from '../src/asset/Assets';
 import { SoundEvents } from '../src/audio/SoundEventPlayback';
+import { Prefabs } from '../src/prefab/prefabServer';
 import { RuntimeOnly, Sprite, Transform } from '../src/ecs/component';
 import { Footsteps, installFootsteps } from '../src/render/footsteps';
 import { SurfaceMaterial, preloadSurfaces } from '../src/surface';
@@ -23,6 +24,7 @@ const files: Record<string, unknown> = {
     'pond.esphysmat': { friction: 0.1, restitution: 0, surface: 'water', footstep: 'splash.esaudioevent', trace: 'ripple' },
     'stone.esphysmat': { friction: 0.7, restitution: 0.1, surface: 'stone', footstep: 'tap.esaudioevent', trace: 'none' },
     'plain.esphysmat': { friction: 0.5, restitution: 0.1, surface: 'plain' },
+    'dust.esphysmat': { friction: 0.6, restitution: 0, surface: 'dust', footstepEffect: 'assets/puff.esprefab', trace: 'none' },
 };
 
 async function world() {
@@ -44,6 +46,11 @@ async function world() {
     app.insertResource(SoundEvents, {
         load: vi.fn(async (ref: string) => ({ ref, disposed: false, trigger: () => { played.push(ref); }, getVariantShares: () => [], dispose: () => {} })),
     } as never);
+    const puffs: string[] = [];
+    app.insertResource(Prefabs, { prepare: async (ref: string) => ({
+        release: () => {},
+        spawn: () => { puffs.push(ref); const root = app.world.spawn(); app.world.insert(root, Transform, {}); return { root, entities: new Map() }; },
+    }) } as never);
     const stop = installFootsteps(app);
 
     const place = (x: number, y: number) => ({ position: { x, y, z: 0 }, worldPosition: { x, y, z: 0 } });
@@ -71,7 +78,7 @@ async function world() {
     const steps = (texture: number) => app.world.getEntitiesWithComponents([RuntimeOnly, Sprite])
         .filter(e => (app.world.get(e as Entity, Sprite) as { texture: number }).texture === texture).length;
     const done = () => { stop(); app.quit(); assets.releaseAll(); };
-    return { app, floor, walker, walk, steps, played, done };
+    return { app, floor, walker, walk, steps, played, puffs, done };
 }
 
 describe('Footsteps on a SurfaceMaterial floor', () => {
@@ -116,6 +123,22 @@ describe('Footsteps on a SurfaceMaterial floor', () => {
         expect(w.steps(PRINT)).toBeGreaterThanOrEqual(4);
         expect(w.played).toEqual([]);
         w.done();
+    });
+
+    it('spawns the footstep effect of the floor at each foot, unless the walker says not to', async () => {
+        const w = await world();
+        w.floor('dust.esphysmat', 0, 400);
+        await preloadSurfaces(w.app);
+        await w.walk(w.walker(), 0, 100);
+        expect(w.puffs.length).toBeGreaterThanOrEqual(4);
+        expect(new Set(w.puffs)).toEqual(new Set(['assets/puff.esprefab']));
+        w.done();
+        const quiet = await world();
+        quiet.floor('dust.esphysmat', 0, 400);
+        await preloadSurfaces(quiet.app);
+        await quiet.walk(quiet.walker({ effect: false }), 0, 100);
+        expect(quiet.puffs).toEqual([]);
+        quiet.done();
     });
 
     it('leaves the walker to decide when the material says nothing about a trace', async () => {

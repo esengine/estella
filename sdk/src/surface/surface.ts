@@ -80,9 +80,10 @@ export function loadPhysicalMaterial(app: App, ref: string): Promise<PhysicalMat
     if (s.materials.has(ref)) return Promise.resolve(s.materials.get(ref)!);
     const pending = s.loading.get(ref);
     if (pending) return pending;
-    const assets = app.hasResource(Assets) ? app.getResource(Assets) : null;
+    // A game's first frames can come before its assets do: that is "not yet", asked again later, and must not be remembered as "no".
+    if (!app.hasResource(Assets)) return Promise.resolve(null);
+    const assets = app.getResource(Assets);
     const run = (async () => {
-        if (!assets) return null;
         try {
             return parsePhysicalMaterial(JSON.parse(await assets.fetchText(ref)));
         } catch (error) {
