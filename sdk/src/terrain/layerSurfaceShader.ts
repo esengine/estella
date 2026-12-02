@@ -149,28 +149,40 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
     vec4 wt = vec4(0.0);
     ivec4 id = ivec4(0);
     float sum = 0.0;
-    for (int i = 0; i < 8; i++) {
-        if (i >= count) break;
-        float raw = i < 4 ? paintA[i] : paintB[i - 4];
-        if (raw <= 0.0) continue;
-        float tileSize = tnTile(i);
-        float wander = tnNoise(at.xz / (tileSize * 2.3) + float(i) * 11.0 + 3.0) * 0.5
-                     + tnNoise(at.xz / (tileSize * 0.45) + float(i) * 7.0 + 17.0) * 0.3
-                     + tnNoise(at.xz / (tileSize * 0.11) + float(i) * 5.0 + 29.0) * 0.2;
-        float v = raw * mix(1.0, 0.35 + 1.3 * wander, u_blendNoise);
-        sum += v;
-        if (v > wt.w) {
-            if (v > wt.x) { wt = vec4(v, wt.xyz); id = ivec4(i, id.xyz); }
-            else if (v > wt.y) { wt = vec4(wt.x, v, wt.yz); id = ivec4(id.x, i, id.yz); }
-            else if (v > wt.z) { wt = vec4(wt.xy, v, wt.z); id = ivec4(id.xy, i, id.z); }
-            else { wt.w = v; id.w = i; }
+    vec4 activeA = max(sign(paintA), vec4(0.0)) * step(vec4(1.0, 2.0, 3.0, 4.0), vec4(float(count)));
+    vec4 activeB = max(sign(paintB), vec4(0.0)) * step(vec4(5.0, 6.0, 7.0, 8.0), vec4(float(count)));
+    // A lone painted layer stays at weight 1 after noise, sharpening and height blending.
+    // Keep faint paint on the general path, where the normalization floor can affect it.
+    bool single = dot(activeA + activeB, vec4(1.0)) == 1.0
+        && dot(activeA, paintA) + dot(activeB, paintB) >= 1e-3
+        && u_blendNoise >= 0.0 && u_blendNoise <= 1.0 && u_sharpness > 0.0;
+    if (single) {
+        id.x = int(dot(activeA, vec4(0.0, 1.0, 2.0, 3.0)) + dot(activeB, vec4(4.0, 5.0, 6.0, 7.0)));
+        wt.x = 1.0;
+    } else {
+        for (int i = 0; i < 8; i++) {
+            if (i >= count) break;
+            float raw = i < 4 ? paintA[i] : paintB[i - 4];
+            if (raw <= 0.0) continue;
+            float tileSize = tnTile(i);
+            float wander = tnNoise(at.xz / (tileSize * 2.3) + float(i) * 11.0 + 3.0) * 0.5
+                         + tnNoise(at.xz / (tileSize * 0.45) + float(i) * 7.0 + 17.0) * 0.3
+                         + tnNoise(at.xz / (tileSize * 0.11) + float(i) * 5.0 + 29.0) * 0.2;
+            float v = raw * mix(1.0, 0.35 + 1.3 * wander, u_blendNoise);
+            sum += v;
+            if (v > wt.w) {
+                if (v > wt.x) { wt = vec4(v, wt.xyz); id = ivec4(i, id.xyz); }
+                else if (v > wt.y) { wt = vec4(wt.x, v, wt.yz); id = ivec4(id.x, i, id.yz); }
+                else if (v > wt.z) { wt = vec4(wt.xy, v, wt.z); id = ivec4(id.xy, i, id.z); }
+                else { wt.w = v; id.w = i; }
+            }
         }
+        // Ground no layer here has a say in (paint that names only layers that are not packed yet, or none at all) is the first
+        // layer's: it is drawn as ground, where with no weight at all it was black.
+        if (sum <= 0.0) { wt = vec4(1.0, 0.0, 0.0, 0.0); id = ivec4(0); sum = 1.0; }
+        wt = pow(wt / max(sum, 1e-4), vec4(u_sharpness));
+        wt /= max(dot(wt, vec4(1.0)), 1e-4);
     }
-    // Ground no layer here has a say in (paint that names only layers that are not packed yet, or none at all) is the first
-    // layer's: it is drawn as ground, where with no weight at all it was black.
-    if (sum <= 0.0) { wt = vec4(1.0, 0.0, 0.0, 0.0); id = ivec4(0); sum = 1.0; }
-    wt = pow(wt / max(sum, 1e-4), vec4(u_sharpness));
-    wt /= max(dot(wt, vec4(1.0)), 1e-4);
 
     vec3 albedo[4];
     vec3 bend[4];
@@ -221,6 +233,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             bend[k] += tnBend(z.slope, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), N) * planes.z;
         }
     }
+    if (single) return TnSurface(albedo[0], bend[0], mask[0]);
     // Then by height: each layer stands as high as its mask says, and where two meet the higher one shows. How much height decides is
     // each layer's own say, weighted by how much of that layer is here, so grass into sand blends by the paint and stones standing
     // through grass by their heights, with no one number for the whole ground.
@@ -313,28 +326,38 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
     var wt = vec4f(0.0);
     var id = vec4i(0);
     var sum = 0.0;
-    for (var i = 0; i < 8; i = i + 1) {
-        if (i >= count) { break; }
-        var raw = 0.0;
-        if (i < 4) { raw = paintA[i]; } else { raw = paintB[i - 4]; }
-        if (raw <= 0.0) { continue; }
-        let tileSize = tnTile(i);
-        let wander = tnNoise(at.xz / (tileSize * 2.3) + vec2f(f32(i) * 11.0 + 3.0)) * 0.5
-                   + tnNoise(at.xz / (tileSize * 0.45) + vec2f(f32(i) * 7.0 + 17.0)) * 0.3
-                   + tnNoise(at.xz / (tileSize * 0.11) + vec2f(f32(i) * 5.0 + 29.0)) * 0.2;
-        let v = raw * mix(1.0, 0.35 + 1.3 * wander, mc.u_blendNoise);
-        sum = sum + v;
-        if (v > wt.w) {
-            if (v > wt.x) { wt = vec4f(v, wt.xyz); id = vec4i(i, id.xyz); }
-            else if (v > wt.y) { wt = vec4f(wt.x, v, wt.yz); id = vec4i(id.x, i, id.yz); }
-            else if (v > wt.z) { wt = vec4f(wt.xy, v, wt.z); id = vec4i(id.xy, i, id.z); }
-            else { wt.w = v; id.w = i; }
+    let activeA = max(sign(paintA), vec4f(0.0)) * step(vec4f(1.0, 2.0, 3.0, 4.0), vec4f(f32(count)));
+    let activeB = max(sign(paintB), vec4f(0.0)) * step(vec4f(5.0, 6.0, 7.0, 8.0), vec4f(f32(count)));
+    let single = dot(activeA + activeB, vec4f(1.0)) == 1.0
+        && dot(activeA, paintA) + dot(activeB, paintB) >= 1e-3
+        && mc.u_blendNoise >= 0.0 && mc.u_blendNoise <= 1.0 && mc.u_sharpness > 0.0;
+    if (single) {
+        id.x = i32(dot(activeA, vec4f(0.0, 1.0, 2.0, 3.0)) + dot(activeB, vec4f(4.0, 5.0, 6.0, 7.0)));
+        wt.x = 1.0;
+    } else {
+        for (var i = 0; i < 8; i = i + 1) {
+            if (i >= count) { break; }
+            var raw = 0.0;
+            if (i < 4) { raw = paintA[i]; } else { raw = paintB[i - 4]; }
+            if (raw <= 0.0) { continue; }
+            let tileSize = tnTile(i);
+            let wander = tnNoise(at.xz / (tileSize * 2.3) + vec2f(f32(i) * 11.0 + 3.0)) * 0.5
+                       + tnNoise(at.xz / (tileSize * 0.45) + vec2f(f32(i) * 7.0 + 17.0)) * 0.3
+                       + tnNoise(at.xz / (tileSize * 0.11) + vec2f(f32(i) * 5.0 + 29.0)) * 0.2;
+            let v = raw * mix(1.0, 0.35 + 1.3 * wander, mc.u_blendNoise);
+            sum = sum + v;
+            if (v > wt.w) {
+                if (v > wt.x) { wt = vec4f(v, wt.xyz); id = vec4i(i, id.xyz); }
+                else if (v > wt.y) { wt = vec4f(wt.x, v, wt.yz); id = vec4i(id.x, i, id.yz); }
+                else if (v > wt.z) { wt = vec4f(wt.xy, v, wt.z); id = vec4i(id.xy, i, id.z); }
+                else { wt.w = v; id.w = i; }
+            }
         }
+        // See the GLSL twin: ground no layer has a say in is the first layer's.
+        if (sum <= 0.0) { wt = vec4f(1.0, 0.0, 0.0, 0.0); id = vec4i(0); sum = 1.0; }
+        wt = pow(wt / max(sum, 1e-4), vec4f(mc.u_sharpness));
+        wt = wt / max(dot(wt, vec4f(1.0)), 1e-4);
     }
-    // See the GLSL twin: ground no layer has a say in is the first layer's.
-    if (sum <= 0.0) { wt = vec4f(1.0, 0.0, 0.0, 0.0); id = vec4i(0); sum = 1.0; }
-    wt = pow(wt / max(sum, 1e-4), vec4f(mc.u_sharpness));
-    wt = wt / max(dot(wt, vec4f(1.0)), 1e-4);
 
     var albedo : array<vec3f, 4>;
     var bend : array<vec3f, 4>;
@@ -387,6 +410,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             bend[k] = bend[k] + tnBend(z.slope, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), N) * planes.z;
         }
     }
+    if (single) { return TnSurface(albedo[0], bend[0], mask[0]); }
     var top = -1.0;
     for (var k = 0; k < 4; k = k + 1) { if (wt[k] > 1e-3) { top = max(top, mask[k].b + wt[k] * 1.5); } }
     var hsum = 0.0;
