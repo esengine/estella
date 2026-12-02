@@ -1870,6 +1870,7 @@ struct LightConstants {
     u_waterRect : vec4f,
     u_waterDepth : vec4f,
     u_waterSun : vec4f,
+    u_shadowProjection : array<vec4f, 16>,
 };
 @group(0) @binding(2) var<uniform> lc : LightConstants;
 struct ProbeConstants { u_probeIrradiance : array<vec4f, 1000>, u_probeTail : vec4f };
@@ -2066,9 +2067,8 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
         // One texel of this tile in WORLD units where this fragment stands: the matrix's
         // x scale is clip per world, w how far away this is (1 where the map has no eye),
         // and the rect over one atlas texel how many texels the square holds.
-        let texels = max(rect.z / max(lc.u_shadowParams.y, 1e-9), 1.0);
-        let across = length(vec3f(m[0].x, m[1].x, m[2].x));
-        let texel = 2.0 * lcp.w / max(across * texels, 1e-9);
+        let projection = lc.u_shadowProjection[t];
+        let texel = 2.0 * lcp.w / projection.x;
         // A step in world units toward the light, not a shifted answer, so one expression serves a cascade and a cone - but only as far
         // as a slope of 1.2 asks, the rest of the clearance along the normal: all of it toward the light is eleven texels on a wall the
         // sun grazes, further than a ceiling is thick where a texel is coarse, and the wall's top came out lit.
@@ -2084,7 +2084,7 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
         // How wide the source is in the unit this map measures depth in: world units
         // where its w varies with position, so it has an eye to measure them from, and
         // the tangent of the angle it subtends where its w is 1 everywhere.
-        let hasEye = length(vec3f(m[0].w, m[1].w, m[2].w)) > 0.5;
+        let hasEye = projection.z > 0.5;
         let src = select(source.y, source.x, hasEye);
 #ifndef ES_LIGHT_DIRECT
         // Hair: layers of strand cards a few millimetres apart are not a wall. The light left after a depth of them falls off with that depth, from the
@@ -2100,7 +2100,7 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
                 if (d < reachHair) { sumHair += d; hitsHair += 1.0; }
             }
             if (hitsHair < 0.5) { return 1.0; }
-            let Ah = length(vec3f(m[0].z, m[1].z, m[2].z));
+            let Ah = projection.y;
             let zbh = 2.0 * (sumHair / hitsHair) - 1.0;
             var spanHair = (proj.z - zbh) / max(Ah, 1e-9);
             if (hasEye) { spanHair = lcp.w - lcp.w * (Ah - proj.z) / max(Ah - zbh, 1e-6); }
@@ -2188,7 +2188,7 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
         // How far the receiver stands beyond what blocks it, and how far from the light
         // that blocker is. A is the length of the map's depth row, and each kind of map
         // inverts its own with it: hyperbolic where it has an eye, linear where w is 1.
-        let A = length(vec3f(m[0].z, m[1].z, m[2].z));
+        let A = projection.y;
         let zb = 2.0 * (sum / hits) - 1.0;
         var dbw = 1.0;
         var span = (proj.z - zb) / max(A, 1e-9);
@@ -3541,6 +3541,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp vec4 u_ambientGround;\n"
             "    highp mat4 u_tileView;\n"
             "    highp vec4 u_waterRect, u_waterDepth, u_waterSun;\n"
+            "    highp vec4 u_shadowProjection[16];\n"
             "};\n"
             // One run of nine per INSTANCE, not one for the draw: a merged draw
             // holds objects standing in many places. The flag in w tells "no
@@ -3751,9 +3752,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // One texel of this tile in WORLD units where this fragment stands: the
             // matrix's x scale is clip per world, w how far away this is (1 where the map
             // has no eye), and the rect over one atlas texel how many texels it holds.
-            "        highp float texels = max(rect.z / max(u_shadowParams.y, 1e-9), 1.0);\n"
-            "        highp float across = length(vec3(m[0][0], m[1][0], m[2][0]));\n"
-            "        highp float texel = 2.0 * lc.w / max(across * texels, 1e-9);\n"
+            "        highp vec4 projection = u_shadowProjection[t];\n"
+            "        highp float texel = 2.0 * lc.w / projection.x;\n"
             // Ask a step toward the light rather than shift the answer: a step in world
             // units is the same step whether a map's depth runs linearly with distance or
             // hyperbolically, which is what lets one expression serve a cascade and a cone.
@@ -3769,7 +3769,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // How wide the source is in the unit this map measures depth in: world units
             // where its w varies with position, so it has an eye to measure them from, and
             // the tangent of the angle it subtends where its w is 1 everywhere.
-            "        bool hasEye = length(vec3(m[0][3], m[1][3], m[2][3])) > 0.5;\n"
+            "        bool hasEye = projection.z > 0.5;\n"
             "        highp float src = hasEye ? source.x : source.y;\n"
             "#ifndef ES_LIGHT_DIRECT\n"
             // Hair: the light left after a depth of strand layers falls off with that depth, from the nearest card (what the map holds) to this one.
@@ -3784,7 +3784,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "                if (d < reachHair) { sumHair += d; hitsHair += 1.0; }\n"
             "            }\n"
             "            if (hitsHair < 0.5) return 1.0;\n"
-            "            highp float Ah = length(vec3(m[0][2], m[1][2], m[2][2]));\n"
+            "            highp float Ah = projection.y;\n"
             "            highp float zbh = 2.0 * (sumHair / hitsHair) - 1.0;\n"
             "            highp float spanHair = (proj.z - zbh) / max(Ah, 1e-9);\n"
             "            if (hasEye) spanHair = lc.w - lc.w * (Ah - proj.z) / max(Ah - zbh, 1e-6);\n"
@@ -3873,7 +3873,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // How far the receiver stands beyond what blocks it, and how far from the
             // light that blocker is. A is the length of the map's depth row, and each map
             // inverts its own with it: hyperbolic where it has an eye, linear where w is 1.
-            "        highp float A = length(vec3(m[0][2], m[1][2], m[2][2]));\n"
+            "        highp float A = projection.y;\n"
             "        highp float zb = 2.0 * (sum / hits) - 1.0;\n"
             "        highp float dbw = 1.0;\n"
             "        highp float span = (proj.z - zb) / max(A, 1e-9);\n"

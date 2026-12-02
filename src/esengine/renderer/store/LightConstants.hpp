@@ -148,10 +148,8 @@ struct LightConstants {
     /// World -> tile i's clip space. Identity where a tile is unclaimed; which tiles
     /// a light may read are the ones its own `shadowMap` names.
     glm::mat4 shadowMatrix[MAX_SHADOW_TILES];
-    /// Where tile i sits: xy = its low corner as a fraction of the atlas, z = its side
-    /// as one; w unused. DATA and not an expression the shader recomputes, so tiles need
-    /// not all be one size — and how big one is is what a receiver derives its own bias
-    /// from, which is why no bias is stored here.
+    /// Where tile i sits: xy = its low corner as a fraction of the atlas, z = its side,
+    /// and w is the packed receiver bias.
     glm::vec4 shadowTile[MAX_SHADOW_TILES];
     /// x = 1 when the atlas holds a map this frame — the master switch, so a zeroed
     /// tile record cannot darken anything before one exists; y = one texel of the atlas.
@@ -202,6 +200,9 @@ struct LightConstants {
     glm::vec4 waterRect{};
     glm::vec4 waterDepth{}; // surface datum, top margin, full depth span, slice spacing
     glm::vec4 waterSun{};   // mean refracted X/Z slopes, selected light slot, caustic strength x far contrast (for receivers past the window)
+    /// Per-tile projection terms shared by all shadow receivers. x is the clip x scale times tile width in texels,
+    /// y is the depth row length, and z is 1 for a perspective tile. The post-process prefix ends before this array.
+    glm::vec4 shadowProjection[MAX_SHADOW_TILES]{};
 };
 
 /**
@@ -252,7 +253,8 @@ static_assert(sizeof(LightConstants) == 16 + 96 * MAX_LIGHTS + 16
                                         + 64 * MAX_SHADOW_TILES + 16 * MAX_SHADOW_TILES
                                         + 16 + 16 * 9 + 16 + 16
                                         + 16 + 32 * MAX_REFLECTION_PROBES + 16
-                                        + 96 * MAX_TILED_LIGHTS + 16 * TILE_COLUMNS * TILE_ROWS + 16 + 16 + 64 + 48,
+                                        + 96 * MAX_TILED_LIGHTS + 16 * TILE_COLUMNS * TILE_ROWS + 16 + 16 + 64 + 48
+                                        + 16 * MAX_SHADOW_TILES,
               "LightConstants must match the std140 GLSL block layout");
 
 }  // namespace esengine

@@ -47,6 +47,23 @@ int main() {
     static u32 masks[kTiles][4];
     const glm::mat4 vp = camera();
 
+    {
+        LightStore lights;
+        glm::mat4 matrices[2]{glm::mat4(1.0f), glm::mat4(1.0f)};
+        matrices[0][0].x = 3.0f;
+        matrices[0][1].x = 4.0f;
+        matrices[0][2].z = 2.0f;
+        matrices[1][2].w = -1.0f;
+        const glm::vec4 tiles[2]{{0.0f, 0.0f, 0.25f, 0.0f}, {0.25f, 0.0f, 0.125f, 0.0f}};
+        lights.setShadowTiles(matrices, tiles, 2, {1.0f, 1.0f / 1024.0f, 0.0f, 0.0f});
+        CHECK(lights.data().shadowProjection[0] == glm::vec4(1280.0f, 2.0f, 0.0f, 0.0f),
+              "the cascade's texel scale uses its own atlas tile and matrix");
+        CHECK(lights.data().shadowProjection[1] == glm::vec4(128.0f, 1.0f, 1.0f, 0.0f),
+              "the perspective tile keeps its own depth scale and eye flag");
+        lights.setShadowTiles(nullptr, nullptr, 0, glm::vec4(0.0f));
+        CHECK(lights.data().shadowProjection[1] == glm::vec4(0.0f), "clearing tiles also clears their projection terms");
+    }
+
     // --- a small light straight ahead lights the tile at the centre, and only the tiles around it
     {
         std::memset(masks, 0, sizeof(masks));
