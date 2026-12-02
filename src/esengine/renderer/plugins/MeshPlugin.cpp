@@ -188,7 +188,6 @@ bool skinnedWorldBounds(ecs::Registry& registry, Entity entity, const Mesh& mesh
  */
 bool morphShapes(ecs::Registry& registry, Entity entity, const Mesh& mesh,
                  MorphConstants& out) {
-    if (!mesh.isMorphable()) return false;
     const auto* morph = registry.tryGet<ecs::MeshMorph>(entity);
     if (!morph) return false;
 
@@ -1184,9 +1183,10 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
     auto& buffers = collect.buffer_pool;
     const auto write = [&](const std::vector<u32>& list, const Mesh& geo) {
         if (list.empty()) return;
-        const u32 offset = buffers.allocVertices(LayoutId::MeshInstance, MESH_INSTANCE_STRIDE * static_cast<u32>(list.size()));
-        auto* dst = buffers.meshRecordData(offset, MESH_INSTANCE_STRIDE * static_cast<u32>(list.size()));
-        std::memset(dst, 0, static_cast<usize>(MESH_INSTANCE_STRIDE) * list.size());
+        const u32 bytes = MESH_INSTANCE_STRIDE * static_cast<u32>(list.size());
+        u32 offset = 0;
+        auto* dst = buffers.allocMeshRecords(bytes, offset);
+        std::memset(dst, 0, bytes);
         for (const u32 i : list) {
             const f32* r = set.transforms.data() + static_cast<usize>(i) * 16;
             const glm::vec3 translation(r[3], r[7], r[11]);
@@ -1941,8 +1941,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                     dst = unplaced.data();
                 } else {
                     const u32 bytes = MESH_INSTANCE_STRIDE * (1 + paletteRecords);
-                    instOffset = buffers.allocVertices(LayoutId::MeshInstance, bytes);
-                    dst = buffers.meshRecordData(instOffset, bytes);
+                    dst = buffers.allocMeshRecords(bytes, instOffset);
                 }
                 // The record is one fixed shape, so every texel this variant
                 // does not write still has to say something. Zero is the answer
@@ -1951,10 +1950,12 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 // The shapes, whether or not bones move it: the two deform the
                 // same vertices, and a morph target is what the mesh is BEFORE a
                 // pose is applied to it.
-                MorphConstants shapes{};
-                if (!kept && morphShapes(registry, entity, *resident, shapes)) {
-                    key.morphIndex = draw_list.addMorphShapes(shapes);
-                    key.morphTextureId = static_cast<u32>(resident->morphTexture);
+                if (!kept && resident->isMorphable()) {
+                    MorphConstants shapes{};
+                    if (morphShapes(registry, entity, *resident, shapes)) {
+                        key.morphIndex = draw_list.addMorphShapes(shapes);
+                        key.morphTextureId = static_cast<u32>(resident->morphTexture);
+                    }
                 }
                 const glm::vec4 tint{mesh.color.r, mesh.color.g, mesh.color.b, mesh.color.a * lodFade};
                 std::memcpy(dst + MESH_INSTANCE_TEXEL_TINT * 16, &tint, 16);
@@ -2223,8 +2224,8 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                             u32 first = 0;
                             for (const u32 id : cut->ids) {
                                 const u32 count = hierarchy.clusters[id].indexCount;
-                                const u32 offset = buffers.allocVertices(LayoutId::MeshInstance, MESH_INSTANCE_STRIDE);
-                                auto* record = buffers.meshRecordData(offset, MESH_INSTANCE_STRIDE);
+                                u32 offset = 0;
+                                auto* record = buffers.allocMeshRecords(MESH_INSTANCE_STRIDE, offset);
                                 const auto* source = std::as_const(buffers).vertexData(LayoutId::MeshInstance) + instOffset;
                                 std::memcpy(record, source, MESH_INSTANCE_STRIDE);
                                 const glm::vec4 ink = clusterInk(id);
@@ -2252,8 +2253,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                         if (motion) {
                             const u32 palette = (3 * chunk.boneCount + MESH_INSTANCE_TEXELS - 1) / MESH_INSTANCE_TEXELS;
                             const u32 bytes = MESH_INSTANCE_STRIDE * (1 + palette);
-                            record = buffers.allocVertices(LayoutId::MeshInstance, bytes);
-                            auto* dstRecord = buffers.meshRecordData(record, bytes);
+                            auto* dstRecord = buffers.allocMeshRecords(bytes, record);
                             const auto* source = std::as_const(buffers).vertexData(LayoutId::MeshInstance) + instOffset;
                             std::memcpy(dstRecord, source, MESH_INSTANCE_STRIDE);
                             std::memset(dstRecord + MESH_INSTANCE_STRIDE, 0, MESH_INSTANCE_STRIDE * palette);
@@ -2276,9 +2276,8 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 // The edges, as a second draw of the same instance with its own ink: same
                 // vertices, the mesh's line list, tested against the surface just drawn.
                 if (wire && resident->hasEdges()) {
-                    const u32 edgeOffset = buffers.allocVertices(LayoutId::MeshInstance,
-                                                                 MESH_INSTANCE_STRIDE);
-                    auto* edgeRecord = buffers.meshRecordData(edgeOffset, MESH_INSTANCE_STRIDE);
+                    u32 edgeOffset = 0;
+                    auto* edgeRecord = buffers.allocMeshRecords(MESH_INSTANCE_STRIDE, edgeOffset);
                     const auto* source = std::as_const(buffers).vertexData(LayoutId::MeshInstance) + instOffset;
                     std::memcpy(edgeRecord, source, MESH_INSTANCE_STRIDE);
                     std::memcpy(edgeRecord + MESH_INSTANCE_TEXEL_TINT * 16, &kWireInk, 16);

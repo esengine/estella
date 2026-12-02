@@ -252,6 +252,18 @@ u32 TransientBufferPool::allocVertices(LayoutId layout, u32 byteSize) {
     Stream& s = stream(layout);
     if (layout == LayoutId::MeshInstance && s.mirror_in_staging) preserveInstanceMirror(s);
     if (byteSize) ensureStorage(layout);
+    return reserveVertexBytes(s, byteSize);
+}
+
+u8* TransientBufferPool::allocMeshRecords(u32 byteSize, u32& byteOffset) {
+    Stream& s = stream(LayoutId::MeshInstance);
+    preserveInstanceMirror(s);
+    byteOffset = reserveVertexBytes(s, byteSize);
+    invalidateMeshRows(s, byteOffset, byteSize);
+    return s.vertex_staging.data() + byteOffset;
+}
+
+u32 TransientBufferPool::reserveVertexBytes(Stream& s, u32 byteSize) {
     u32 offset = s.vertex_write_pos;
     u32 newPos = s.vertex_write_pos + byteSize;
     if (newPos > static_cast<u32>(s.vertex_staging.size())) {

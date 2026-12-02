@@ -52,6 +52,9 @@ public:
     }
 
     u32 allocVertices(LayoutId layout, u32 byteSize);
+    /// Append a writable mesh range and return its offset in the staging stream.
+    /// The pointer is valid until staging grows or resets.
+    u8* allocMeshRecords(u32 byteSize, u32& byteOffset);
     u32 allocIndices(LayoutId layout, u32 count);
 
     void writeVertices(LayoutId layout, u32 byteOffset, const void* data, u32 byteSize);
@@ -157,6 +160,7 @@ private:
 
     void setupStream(LayoutId layout);
     void ensureStorage(LayoutId layout);
+    u32 reserveVertexBytes(Stream& s, u32 byteSize);
     void uploadInstanceRows(Stream& s, u32& grows, u32& writes, bool meshStagingSealed);
     static void rememberInstanceKeys(Stream& s, u32 rows);
     static void preserveInstanceMirror(Stream& s);

@@ -4279,7 +4279,10 @@ TEST_CASE("mesh instance full uploads preserve staging and detect subsequent edi
     const auto stage = [&](u8 value) {
         pool.beginFrame();
         std::fill(records.begin(), records.end(), value);
-        pool.appendVertices(LayoutId::MeshInstance, records.data(), static_cast<u32>(records.size()));
+        u32 offset = 42;
+        auto* dst = pool.allocMeshRecords(static_cast<u32>(records.size()), offset);
+        CHECK(offset == 0);
+        std::memcpy(dst, records.data(), records.size());
         pool.upload(/*meshStagingSealed=*/true);
     };
     stage(1);
@@ -4331,6 +4334,22 @@ TEST_CASE("mesh instance full uploads preserve staging and detect subsequent edi
     pool.appendVertices(LayoutId::MeshInstance, records.data(), static_cast<u32>(records.size()));
     pool.upload(/*meshStagingSealed=*/true);
     CHECK(device.updateTextureCalls == smaller);
+
+    pool.beginFrame();
+    const u32 prefixBytes = static_cast<u32>(records.size()) - 1;
+    u32 prefixOffset = 0;
+    auto* prefix = pool.allocMeshRecords(prefixBytes, prefixOffset);
+    std::memset(prefix, 9, prefixBytes);
+    pool.upload(/*meshStagingSealed=*/true);
+    const int beforeAppend = device.updateTextureCalls;
+    u32 tailOffset = 0;
+    auto* tail = pool.allocMeshRecords(1, tailOffset);
+    CHECK(tailOffset == prefixBytes);
+    *tail = 10;
+    pool.upload();
+    CHECK(device.updateTextureCalls == beforeAppend + 1);
+    CHECK(device.lastTextureUpdate.y == 2);
+    CHECK(device.lastTextureUpdate.h == 1);
     pool.shutdown();
 }
 

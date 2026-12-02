@@ -390,8 +390,8 @@ void DrawList::writeEntries(TransientBufferPool& pool) {
     // Whole records, so the records written after these still start on one.
     const u32 bytes = (entries + shapeTexels) * 16u;
     const u32 padded = (bytes + MESH_INSTANCE_STRIDE - 1) / MESH_INSTANCE_STRIDE * MESH_INSTANCE_STRIDE;
-    const u32 offset = pool.allocVertices(LayoutId::MeshInstance, padded);
-    auto* records = pool.meshRecordData(offset, padded);
+    u32 offset = 0;
+    auto* records = pool.allocMeshRecords(padded, offset);
     std::memset(records, 0, padded);
     auto* texels = reinterpret_cast<glm::vec4*>(records);
     const u32 first = offset / 16u;
