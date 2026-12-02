@@ -1048,8 +1048,10 @@ void main() {
             if (lum > 0.0039) { sum += log2(lum); counted += 1.0; }
         }
     }
-    float code = counted > 0.0 ? clamp((sum / counted + 12.0) / 20.0, 0.0, 1.0) : 0.0;
-    fragColor = vec4(code, counted / 16.0, 0.0, 1.0);
+    // Filter the weighted measurement and its count together. Keep the count exact on
+    // UNORM8 and split the moment across two channels for blocks with few valid taps.
+    float moment = clamp((sum + 12.0 * counted) / 20.0, 0.0, counted) * (255.0 / 16.0);
+    fragColor = vec4(floor(moment) / 255.0, counted / 255.0, fract(moment), 1.0);
 }
 #pragma end
 
@@ -1101,12 +1103,13 @@ void main() {
     for (int j = 0; j < 8; ++j) {
         for (int i = 0; i < 8; ++i) {
             vec2 at = 0.5 + ((vec2(float(i), float(j)) + 0.5) / 8.0 - 0.5) * extent;
-            vec2 m = texture(u_texture, at).rg;
+            vec3 m = texture(u_texture, at).rgb;
             float w = meterWeight(at);
-            sum += m.r * m.g * w;
+            sum += (m.r + m.b / 255.0) * w;
             weight += m.g * w;
         }
     }
+    weight *= 255.0 / 16.0;
     // Weighted by how much of each block counted; a picture with nothing to measure
     // is left at the exposure the author's compensation alone asks for.
     float meanLog = weight > 1e-3 ? (sum / weight) * 20.0 - 12.0 : log2(0.18);

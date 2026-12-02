@@ -466,6 +466,19 @@ describe('PostProcess API', () => {
             expect(withWgslTwin(linear)).toContain('max(c, vec3f(0.0))');
         });
 
+        it('filters auto-exposure moments and sample counts separately', () => {
+            postProcessEffects.createAutoExposureMeasure();
+            const measure = lastSource();
+            expect(measure).toContain('floor(moment) / 255.0, counted / 255.0, fract(moment)');
+            expect(withWgslTwin(measure)).toContain('counted / 255.0');
+
+            postProcessEffects.createAutoExposureAdapt();
+            const adapt = lastSource();
+            expect(adapt).toContain('sum += (m.r + m.b / 255.0) * w;');
+            expect(adapt).toContain('weight *= 255.0 / 16.0;');
+            expect(withWgslTwin(adapt)).toContain('m.b / 255.0');
+        });
+
         it('every effect is written in GLSL alone, is given its WGSL as it compiles, and stays fragment-only', () => {
             postProcessEffects.createLutGrade();
             postProcessEffects.createBlur();
