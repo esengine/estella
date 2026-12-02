@@ -1590,11 +1590,18 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     const bool wantMovers = collect_ctx.casters == CasterSplit::Movers;
     // The editor's selection mask (a motion collect with a selection): the selected meshes, as they stand.
     const bool selecting = motion && collect_ctx.selection != nullptr;
+    const bool checkShadowCaster = shadowDepth && !ctx.causticReceivers;
     for (auto entity : meshView) {
         if (split && !ctx.causticReceivers && isMover(entity) != wantMovers) continue;
         if (selecting && !collect_ctx.selection->count(entity.id())) continue;
         ++walked;
         const auto& authored = meshView.get<ecs::MeshRenderer>(entity);
+        if (checkShadowCaster) {
+            // Translucent surfaces may keep rain off what is under them even without a light shadow.
+            if (!authored.castShadows && !(ctx.rainCover && !authored.opaque)) continue;
+            // The rain effect reads the cover map and cannot be part of that map's draw.
+            if (ctx.rainCover && authored.material && ctx.materials && ctx.materials->depthReadsRainCover(authored.material)) continue;
+        }
         const ecs::MeshRenderer* described = &authored;
         const bool heated = !depthPass && collect_ctx.weights.entity == entity;
         if (heated) {
@@ -1660,18 +1667,11 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         // Many placements of one mesh, drawn as instances of it. What is placed does not move on its own, so the motion pass has nothing to say.
         const ecs::MeshInstances* placements = resident && (!kept || kept->placed) ? registry.tryGet<ecs::MeshInstances>(entity) : nullptr;
         if (placements && (placements->transforms.empty() || motion)) continue;
-        // What light passes through (water) stands in no light's way. Rain's way is another matter: a see-through surface
-        // set to cast no shadow (glass) still keeps rain off what is under it, so the rain's cover map takes it. What is
-        // opaque and casts no shadow (a held gun, an effect's mesh) stays out of both.
         if (ctx.causticReceivers) {
             if (!mesh.opaque || (ctx.materials && ctx.materials->usesSceneColor(mesh.material))) continue;
             const bool deforming = registry.has<ecs::MeshSkin>(entity) || registry.has<ecs::MeshMorph>(entity)
                 || (ctx.materials && ctx.materials->hasUntrackedDepthHook(mesh.material));
             if (split && (isMover(entity) || deforming) != wantMovers) continue;
-        } else if (shadowDepth) {
-            if (!mesh.castShadows && !(ctx.rainCover && !mesh.opaque)) continue;
-            // A drop ends at the captured surface. Drawing that drop into the same capture would sample its own render target.
-            if (ctx.rainCover && mesh.material && ctx.materials && ctx.materials->depthReadsRainCover(mesh.material)) continue;
         }
         // Only a surface that draws opaque and unblended has a motion worth writing: what is blended over
         // something has two, and the picture can follow one.
