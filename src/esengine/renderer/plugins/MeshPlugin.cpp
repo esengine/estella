@@ -1257,18 +1257,9 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
     auto& buffers = collect.buffer_pool;
     const auto write = [&](const Mesh& geo, u32 size, const std::vector<u32>& list) {
         if (size == 0) return;
-        const u32 bytes = MESH_INSTANCE_STRIDE * size;
-        if (copyAll) {
-            const u32 offset = buffers.appendCachedMeshRecords(proxy.records.data(), bytes, proxy.recordVersion);
-            emit(geo, offset, size);
-            return;
-        }
-        const u32 offset = buffers.allocVertices(LayoutId::MeshInstance, bytes);
-        auto* dst = buffers.meshRecordData(offset, bytes);
-        for (u32 j = 0; j < size; ++j) {
-            std::memcpy(dst, proxy.records.data() + static_cast<usize>(list[j]) * MESH_INSTANCE_STRIDE, MESH_INSTANCE_STRIDE);
-            dst += MESH_INSTANCE_STRIDE;
-        }
+        const u32 offset = copyAll
+            ? buffers.appendCachedMeshRecords(proxy.records.data(), MESH_INSTANCE_STRIDE * size, proxy.recordVersion)
+            : buffers.appendSelectedMeshRecords(proxy.records.data(), {list.data(), size}, proxy.recordVersion);
         emit(geo, offset, size);
     };
     write(fine, nearCount, nearList);

@@ -7,6 +7,7 @@
 
 #include <vector>
 #include <array>
+#include <span>
 #include <utility>
 
 namespace esengine {
@@ -61,6 +62,8 @@ public:
     static u64 newMeshRecordVersion();
     /// Append immutable records from the start of the block identified by @p version.
     u32 appendCachedMeshRecords(const u8* data, u32 byteSize, u64 version);
+    /// Pack selected records of an immutable block in index-list order.
+    u32 appendSelectedMeshRecords(const u8* data, std::span<const u32> indices, u64 version);
     u32 appendIndices(LayoutId layout, const u32* data, u32 count);
     /** Append consecutive four-vertex quads, reusing the canonical index prefix when aligned. */
     u32 appendQuadIndices(LayoutId layout, u32 baseVertex, u32 quadCount);
@@ -114,6 +117,10 @@ private:
         u32 sourceOffset = 0;
         bool operator==(const MeshRowKey&) const = default;
     };
+    struct SelectedMeshRow {
+        u64 sourceVersion = 0;
+        u64 packedVersion = 0;
+    };
     struct Stream {
         BufferHandle vbo = BufferHandle::Invalid;  // for ParticleInstance: the per-instance (streamed) buffer
         BufferHandle ebo = BufferHandle::Invalid;
@@ -129,6 +136,8 @@ private:
         u64 mirror_generation = 0;
         std::vector<MeshRowKey> staged_keys;
         std::vector<MeshRowKey> mirror_keys;
+        std::vector<SelectedMeshRow> selected_rows;
+        std::vector<u32> selected_indices;
         bool can_reuse_rows = true;
         std::vector<u8> vertex_staging;
         std::vector<u32> index_staging;  // 32-bit indices: a single Batch stream can exceed 65535 vertices

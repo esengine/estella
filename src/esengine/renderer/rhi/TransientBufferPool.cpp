@@ -50,6 +50,8 @@ void TransientBufferPool::shutdown() {
         s.texture_rows = 0;
         s.staged_keys.clear();
         s.mirror_keys.clear();
+        s.selected_rows.clear();
+        s.selected_indices.clear();
         s.can_reuse_rows = true;
         s.vertex_staging.clear();
         s.index_staging.clear();
@@ -297,6 +299,61 @@ u32 TransientBufferPool::appendCachedMeshRecords(const u8* data, u32 byteSize, u
         }
     }
     copy(pending, fullEnd);
+    return offset;
+}
+
+u32 TransientBufferPool::appendSelectedMeshRecords(const u8* data, std::span<const u32> indices, u64 version) {
+    const u32 bytes = static_cast<u32>(indices.size()) * MESH_INSTANCE_STRIDE;
+    const u32 offset = allocVertices(LayoutId::MeshInstance, bytes);
+    if (indices.empty()) return offset;
+
+    Stream& s = stream(LayoutId::MeshInstance);
+    const auto copy = [&](u32 begin, u32 end) {
+        u8* dst = s.vertex_staging.data() + begin;
+        for (u32 j = (begin - offset) / MESH_INSTANCE_STRIDE; begin < end; begin += MESH_INSTANCE_STRIDE, ++j) {
+            std::memcpy(dst, data + static_cast<usize>(indices[j]) * MESH_INSTANCE_STRIDE, MESH_INSTANCE_STRIDE);
+            dst += MESH_INSTANCE_STRIDE;
+        }
+    };
+    const u32 end = offset + bytes;
+    constexpr u32 rowBytes = instanceRowBytes();
+    constexpr u32 recordsPerRow = rowBytes / MESH_INSTANCE_STRIDE;
+    const u32 firstRow = (offset + rowBytes - 1) / rowBytes;
+    const u32 lastRow = end / rowBytes;
+    if (!s.can_reuse_rows || !version || offset % MESH_INSTANCE_STRIDE || firstRow >= lastRow) {
+        invalidateMeshRows(s, offset, bytes);
+        copy(offset, end);
+        return offset;
+    }
+
+    const u32 fullBegin = firstRow * rowBytes;
+    const u32 fullEnd = lastRow * rowBytes;
+    invalidateMeshRows(s, offset, fullBegin - offset);
+    invalidateMeshRows(s, fullEnd, end - fullEnd);
+    copy(offset, fullBegin);
+    copy(fullEnd, end);
+
+    if (s.staged_keys.size() < lastRow) s.staged_keys.resize(lastRow);
+    if (s.selected_rows.size() < lastRow) {
+        s.selected_rows.resize(lastRow);
+        s.selected_indices.resize(static_cast<usize>(lastRow) * recordsPerRow);
+    }
+    constexpr usize indexBytes = recordsPerRow * sizeof(u32);
+    for (u32 row = firstRow; row < lastRow; ++row) {
+        const u32 start = row * rowBytes;
+        const u32* picked = indices.data() + (start - offset) / MESH_INSTANCE_STRIDE;
+        u32* previous = s.selected_indices.data() + static_cast<usize>(row) * recordsPerRow;
+        auto& selected = s.selected_rows[row];
+        // The same immutable source and exact ordered selection describe identical row bytes.
+        if (selected.sourceVersion != version || std::memcmp(picked, previous, indexBytes) != 0) {
+            std::memcpy(previous, picked, indexBytes);
+            selected = {version, newMeshRecordVersion()};
+        }
+        const MeshRowKey key{selected.packedVersion, 0};
+        if (s.staged_keys[row] == key) continue;
+        copy(start, start + rowBytes);
+        s.staged_keys[row] = key;
+    }
     return offset;
 }
 
