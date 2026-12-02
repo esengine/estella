@@ -60,6 +60,25 @@ esjs::Val js_createTextureFromBytes(const esjs::Args& a) {
     return esjs::uint32(handle);
 }
 
+esjs::Val js_createTextureArrayFromBytes(const esjs::Args& a) {
+    if (a.size() < 8) return esjs::uint32(0);
+    const auto width = esjs::toUint32(a[0]);
+    const auto height = esjs::toUint32(a[1]);
+    const auto layers = esjs::toUint32(a[2]);
+    const auto format = esjs::toInt32(a[4]);
+    const auto filterMode = esjs::toInt32(a[5]);
+    const auto wrapMode = esjs::toInt32(a[6]);
+    const auto content = esjs::toUint32(a[7]);
+    esjs::Bytes pixels;
+    if (!esjs::bytesOf(a[3], &pixels)) return esjs::uint32(0);
+    // invoke waits for the upload while the JS argument is still alive.
+    const auto handle = host().ctx->renderThread().invoke([&] {
+        return createTextureArrayFromPixelSpan(host().ctx->require<resource::ResourceManager>(),
+            width, height, layers, {pixels.data, pixels.size}, format, filterMode, wrapMode, content);
+    });
+    return esjs::uint32(handle);
+}
+
 // es_createTextureKTX2(ArrayBuffer|TypedArray, srgb?, mipmaps?, maxEdge?, content?)
 //   -> { id, width, height, format, blockRefused } | null.
 // Transcodes a KTX2/Basis container to the best device-supported compressed format
@@ -199,6 +218,7 @@ esjs::Val js_registry_getCameraEntities(const esjs::Args& a) {
 
 void registerRenderBindings(HostState& h, esjs::Val global) {
     bindGlobal(global, "es_createTextureFromBytes", js_createTextureFromBytes, 8);
+    bindGlobal(global, "es_createTextureArrayFromBytes", js_createTextureArrayFromBytes, 8);
     bindGlobal(global, "es_createTextureKTX2", js_createTextureKTX2, 5);
     bindGlobal(global, "es_getTextureDimensions", js_getTextureDimensions, 1);
     bindGlobal(global, "es_rasterizeGlyph", js_rasterizeGlyph, 1);

@@ -425,6 +425,21 @@ describe('createNativeResourceManager', () => {
         expect([...bytes]).toEqual([...a, ...b]);
     });
 
+    it('passes the packed layer view directly to a host with native array uploads', () => {
+        const direct = vi.fn<(...args: unknown[]) => number>(() => 9);
+        const legacy = vi.fn();
+        const rm = createNativeResourceManager({
+            es_createTextureArrayFromBytes: direct,
+            es_rm_createTextureArray: legacy,
+        });
+        const pixels = new Uint8Array(12).subarray(2, 10);
+
+        expect(rm.createTextureArrayFromBytes!(1, 1, 2, pixels, 2, 3, 0, TextureContent.Composed)).toBe(9);
+        expect(direct).toHaveBeenCalledWith(1, 1, 2, pixels, 2, 3, 0, TextureContent.Composed);
+        expect(direct.mock.calls[0]?.[3]).toBe(pixels);
+        expect(legacy).not.toHaveBeenCalled();
+    });
+
     it('fails loud on the wasm/GL-only surface (no heap or GL on native)', () => {
         const rm = createNativeResourceManager({});
         expect(() => rm.createTexture(1, 1, 0, 4, 1, true, TextureContent.Asset)).toThrow(/not supported/);

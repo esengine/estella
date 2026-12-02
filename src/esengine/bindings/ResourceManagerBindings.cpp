@@ -114,14 +114,19 @@ u32 rm_createTextureArray(resource::ResourceManager& rm, u32 width, u32 height, 
                           i32 filterMode, i32 wrapMode, u32 content) {
     const u8* pixels = boundarySpan<u8>(pixelsPtr, pixelsLen, "rm_createTextureArray");
     if (!pixels) return 0;
+    return createTextureArrayFromPixelSpan(rm, width, height, layers, {pixels, pixelsLen},
+                                           format, filterMode, wrapMode, content);
+}
+
+u32 createTextureArrayFromPixelSpan(resource::ResourceManager& rm, u32 width, u32 height, u32 layers,
+                                    ConstSpan<u8> pixels, i32 format, i32 filterMode, i32 wrapMode, u32 content) {
     TextureSpecification spec;
     spec.width = width;
     spec.height = height;
     spec.layers = layers;
     spec.format = format == 2 ? TextureFormat::SRGB8A8 : TextureFormat::RGBA8;
     applySamplingCodes(spec, filterMode, wrapMode);
-    auto handle = rm.createTextureArray(static_cast<resource::ResourceContent>(content), spec,
-                                        ConstSpan<u8>(pixels, pixelsLen));
+    auto handle = rm.createTextureArray(static_cast<resource::ResourceContent>(content), spec, pixels);
     return handle.id();
 }
 

@@ -79,6 +79,7 @@ export const RESOURCE_BINDINGS = {
     createTexture: 'es_rm_createTextureEx',
     createTextureBytes: 'es_createTextureFromBytes',
     createTextureArray: 'es_rm_createTextureArray',
+    createTextureArrayBytes: 'es_createTextureArrayFromBytes',
     createTextureKTX2: 'es_createTextureKTX2',
     releaseTexture: 'es_rm_releaseTexture',
     registerTextureWithPath: 'es_rm_registerTextureWithPath',

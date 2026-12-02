@@ -165,7 +165,7 @@ export function createTextureArrayFromPixels(
     const filter = params ? textureFilterCode(params) : -1;
     const wrap = textureWrapCode(params?.wrapMode);
     const total = layerBytes * layers.length;
-    // Native path: no wasm heap, so the layers go over as one run of bytes and the host copies them.
+    // The native upload takes a packed byte view, with the layers in source order.
     if (rm.createTextureArrayFromBytes) {
         const bytes = new Uint8Array(total);
         layers.forEach((layer, i) => bytes.set(layer, i * layerBytes));

@@ -35,6 +35,9 @@ u32 createTextureFromPixelSpan(resource::ResourceManager& rm, u32 width, u32 hei
 u32 rm_createTextureArray(resource::ResourceManager& rm, u32 width, u32 height, u32 layers,
                           uintptr_t pixelsPtr, u32 pixelsLen, i32 format,
                           i32 filterMode, i32 wrapMode, u32 content);
+/// Upload packed layers from bytes whose lifetime was checked by the caller.
+u32 createTextureArrayFromPixelSpan(resource::ResourceManager& rm, u32 width, u32 height, u32 layers,
+                                    ConstSpan<u8> pixels, i32 format, i32 filterMode, i32 wrapMode, u32 content);
 u32 rm_createShader(resource::ResourceManager& rm,
                      const std::string& vertSrc, const std::string& fragSrc);
 /** Whether the active backend samples this compressed format. */
