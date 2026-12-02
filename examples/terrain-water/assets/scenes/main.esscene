@@ -48,7 +48,7 @@
         "enabled": true,
         "uniforms": {
          "u_intensity": 1,
-         "u_haze": 0.9,
+         "u_haze": 0.3,
          "u_sunBrightness": 40,
          "u_clouds": 0.42,
          "u_cloudBase": 1.6,
@@ -90,11 +90,11 @@
          }
         },
         "uniforms": {
-         "u_density": 0.000004,
+         "u_density": 0.0000022,
          "u_heightFalloff": 0.00003,
          "u_baseHeight": 0,
-         "u_inscatter": 1.3,
-         "u_skyFog": 0.4,
+         "u_inscatter": 0.75,
+         "u_skyFog": 0.24,
          "u_volumetric": 1,
          "u_volumeRange": 300000,
          "u_cloudShade": 0.55
