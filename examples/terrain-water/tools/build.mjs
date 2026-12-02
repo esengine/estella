@@ -478,7 +478,7 @@ function scene() {
     { type: 'autoExposure', enabled: true, uniforms: { u_bias: 0, u_minEV: -2, u_maxEV: 2 } },
     { type: 'colorGrade', enabled: true, uniforms: { u_contrast: 1.06, u_saturation: 1.1, u_temperature: 0.03 } },
     { type: 'bloom', enabled: true, uniforms: { u_threshold: 1, u_intensity: 0.3, u_radius: 1 } },
-    { type: 'lensFlare', enabled: true, uniforms: { u_intensity: 0.25, u_threshold: 1.6, u_ghosts: 4 } },
+    { type: 'lensFlare', enabled: true, uniforms: { u_intensity: 0.06, u_threshold: 2.4, u_ghosts: 2 } },
     { type: 'fxaa', enabled: true, uniforms: { u_intensity: 1 } },
     { type: 'displayLut', enabled: true, uniforms: { u_intensity: 0.9 }, textures: { u_lut: 'assets/post/warm-display.png' } },
   ].filter((e) => !(process.env.TW_NOPOST ?? '').split(',').includes(e.type));
