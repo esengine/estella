@@ -329,7 +329,7 @@ inline WGPUDepthStencilState toWGPUDepthStencil(const PipelineDesc& desc, WGPUTe
     ds.format = format;
     ds.depthWriteEnabled = (desc.depthTest && desc.depthWrite) ? WGPUOptionalBool_True
                                                                : WGPUOptionalBool_False;
-    ds.depthCompare = desc.depthTest ? (desc.depthEqual ? WGPUCompareFunction_LessEqual : WGPUCompareFunction_Less) : WGPUCompareFunction_Always;
+    ds.depthCompare = desc.depthTest ? WGPUCompareFunction_Less : WGPUCompareFunction_Always;
     ds.stencilFront = toWGPUStencilFace(desc.stencil);
     ds.stencilBack = toWGPUStencilFace(desc.stencil);
     ds.stencilReadMask = 0xFFu;
@@ -337,7 +337,7 @@ inline WGPUDepthStencilState toWGPUDepthStencil(const PipelineDesc& desc, WGPUTe
     // Both terms, for the reason GLDevice::setDepthBias gives: head-on the
     // constant separates coplanar surfaces, at a grazing angle only the
     // slope-scaled one does.
-    ds.depthBias = desc.depthBias;
+    ds.depthBias = static_cast<i32>(desc.depthBias) + static_cast<i32>(desc.depthPrepass);
     ds.depthBiasSlopeScale = static_cast<float>(desc.depthBias);
     return ds;
 }

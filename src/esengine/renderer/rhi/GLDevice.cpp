@@ -528,8 +528,9 @@ void GLDevice::resetStateCache() {
     bound_vao_ = 0;
     scissor_test_ = -1;
     current_depth_bias_ = 0;
+    current_depth_bias_units_ = 0;
     alpha_to_coverage_ = -1;
-    depth_equal_ = -1;
+    depth_func_set_ = false;
     cull_front_ = -1;
     surface_blend_off_ = false;
     current_framebuffer_ = 0;
@@ -1357,13 +1358,13 @@ void GLDevice::backendSetPipeline(u32 id, const PipelineDesc& desc) {
     setDepthWrite(desc.depthWrite);
     setCulling(desc.cullEnabled);
     if (desc.cullEnabled) setCullFace(desc.cullFront);
-    setDepthBias(desc.depthBias);
+    setDepthBias(desc.depthBias, desc.depthPrepass);
     applyStencilMode(desc.stencil);
     // After the stencil mode, which states the colour mask for its own sake: a depth-only draw takes it away whatever the stencil said.
     if (!desc.colorWrite) setColorMask(false, false, false, false);
-    if (static_cast<i8>(desc.depthEqual) != depth_equal_) {
-        glDepthFunc(desc.depthEqual ? GL_LEQUAL : GL_LESS);
-        depth_equal_ = static_cast<i8>(desc.depthEqual);
+    if (!depth_func_set_) {
+        glDepthFunc(GL_LESS);
+        depth_func_set_ = true;
     }
     if (static_cast<i8>(desc.alphaToCoverage) != alpha_to_coverage_) {
         if (desc.alphaToCoverage) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
@@ -1381,21 +1382,24 @@ void GLDevice::backendSetPipeline(u32 id, const PipelineDesc& desc) {
 }
 
 /**
- * @brief Push this surface toward the eye by @p bias units of depth resolution.
+ * @brief Set the raster depth offset for this surface.
  *
  * @details Both terms take it: the constant separates coplanar surfaces head-on,
  *          the slope-scaled one keeps them separated at a grazing angle, where a
  *          constant offset spans less depth than one pixel of the surface does.
+ *          The prepass adds one constant unit so the color draw can claim the real depth.
  */
-void GLDevice::setDepthBias(i16 bias) {
-    if (bias == current_depth_bias_) return;
-    if (bias == 0) {
+void GLDevice::setDepthBias(i16 bias, bool depthPrepass) {
+    const i32 units = static_cast<i32>(bias) + static_cast<i32>(depthPrepass);
+    if (bias == current_depth_bias_ && units == current_depth_bias_units_) return;
+    if (bias == 0 && units == 0) {
         glDisable(GL_POLYGON_OFFSET_FILL);
     } else {
         glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(static_cast<f32>(bias), static_cast<f32>(bias));
+        glPolygonOffset(static_cast<f32>(bias), static_cast<f32>(units));
     }
     current_depth_bias_ = bias;
+    current_depth_bias_units_ = units;
 }
 
 void GLDevice::setStencilReference(i32 ref) {

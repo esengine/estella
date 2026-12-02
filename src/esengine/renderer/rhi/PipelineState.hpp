@@ -85,9 +85,9 @@ struct PipelineDesc {
     bool albedo = false;
     /// False writes no colour, to either attachment: a depth-only pass, whose surfaces are then drawn again with colour.
     bool colorWrite = true;
-    /// Passes where the depth is EQUAL to what the buffer holds, not only where it is less: a surface drawn a second time, after a pass that
-    /// wrote its depth, must land on itself.
-    bool depthEqual = false;
+    /// A depth prepass writes a conservative bound one constant depth-bias unit away.
+    /// The color pass can then write the real depth with the ordinary strict test.
+    bool depthPrepass = false;
     bool layerAlpha = false;
 
     bool operator==(const PipelineDesc&) const = default;

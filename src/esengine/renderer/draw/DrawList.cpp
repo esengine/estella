@@ -601,8 +601,6 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
     const bool capturing = capture && (capture->isCapturing() || capture->isReplaying());
     const bool drawRuns = device.supportsMultiDraw() && !capturing;
     if (!afterPrepass) stageBlocks(blocks, drawRuns);
-    if (prepass) prepass_skipped_.assign(merged_draw_calls_, 0u);
-    else if (!afterPrepass) prepass_skipped_.clear();
     if (run_length_.size() != merged_draw_calls_) run_length_.assign(merged_draw_calls_, 1u);
     u32 runCalls = 0;
     // Bind each optional zero block on the first draw and whenever a populated
@@ -710,12 +708,9 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
             desc.gbuffer = false;
             desc.albedo = false;
             desc.colorWrite = false;
-        } else if (afterPrepass && takesPartInPrepass(cmd) && !(i < prepass_skipped_.size() && prepass_skipped_[i])) {
-            // Its depth is already in the buffer: it lands where it is level with it. It goes on writing depth, the value that is there
-            // already, and is not switched to testing alone: what did not take the prepass (a cut-out the prepass has no program for)
-            // is drawn in this pass too and does write depth, and on ANGLE's D3D11 backend with a multisampled target a draw that
-            // writes depth after draws that only test it is lost whole: with the prepass on, a wood of cut-out trees was not drawn.
-            desc.depthEqual = true;
+            // The first color draw at this depth claims it with its ordinary strict test.
+            // Subsequent coplanar fragments then fail as they would without the prepass.
+            desc.depthPrepass = true;
         }
 
         // A program still compiling in the background: this draw waits for a later frame instead of making this one wait for it.
@@ -725,8 +720,6 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
             boundPipeline = PipelineHandle::Invalid;
             if (!device.programReady(desc.program)) {
                 ++skipped_for_program_;
-                // Its depth is not in the buffer: the colour pass must not look for it there (see prepass_skipped_).
-                if (prepass && i < prepass_skipped_.size()) prepass_skipped_[i] = 1u;
                 continue;
             }
             readyProgram = desc.program;

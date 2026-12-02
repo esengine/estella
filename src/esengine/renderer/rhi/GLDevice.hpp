@@ -214,7 +214,7 @@ private:
     void setColorMask(bool r, bool g, bool b, bool a);
     void setCulling(bool enabled);
     void setCullFace(bool front);
-    void setDepthBias(i16 bias);
+    void setDepthBias(i16 bias, bool depthPrepass);
 
     void applyStencilMode(GfxStencilMode mode);
 
@@ -319,7 +319,8 @@ private:
     u32 active_texture_unit_ = 0;
     u32 bound_texture_[kTextureSlots] = {};
     i16 current_depth_bias_ = 0;
-    i8 depth_equal_ = -1;  ///< -1: unknown. 1 when the depth test passes on equal depth too.
+    i32 current_depth_bias_units_ = 0;
+    bool depth_func_set_ = false;
     i8 alpha_to_coverage_ = -1;  ///< -1: unknown, so the next pipeline sets it.
     i8 cull_front_ = -1;  ///< -1: unknown. 1 when the front faces are the ones culled.
     /// The framebuffer being drawn into carries a second colour attachment (and a third, the albedo, beside
