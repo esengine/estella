@@ -43,6 +43,8 @@ public:
     bool castInputs(RenderFrameContext& ctx, ecs::Registry& registry, u64& key) override;
     bool castHeldInputs(u64& key) const override;
     u32 castMoverCount() const override { return static_cast<u32>(movers_.size()); }
+    bool cachedPlacementBounds(const ecs::Registry& registry, Entity entity, const Mesh& resident,
+                               const Mesh* coarse, f32 bend, glm::vec3& lo, glm::vec3& hi) const override;
     void collect(RenderCollectContext& ctx) override;
     RenderPrewarmResult prewarm(RenderFrameContext& ctx, ecs::Registry& registry,
                                 const Entity* entities, u32 count, bool shadowPasses) override;

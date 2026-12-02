@@ -364,7 +364,9 @@ void testPlacementCulling() {
     ecs::Registry registry;
     resources.init(device);
     RenderFrame frame(device, context, resources);
-    frame.addPlugin(std::make_unique<MeshPlugin>());
+    auto plugin = std::make_unique<MeshPlugin>();
+    const MeshPlugin& meshPlugin = *plugin;
+    frame.addPlugin(std::move(plugin));
     frame.init(kW, kH);
 
     const auto box = makeBox(resources, true);
@@ -374,8 +376,15 @@ void testPlacementCulling() {
 
     const auto wide = glm::ortho(-7.0f, 7.0f, -4.0f, 4.0f, 1.0f, 100.0f);
     const auto narrow = glm::ortho(-7.0f, 2.0f, -4.0f, 4.0f, 1.0f, 100.0f);
+    glm::vec3 lo, hi;
+    const auto cached = [&] {
+        return meshPlugin.cachedPlacementBounds(registry, placed, *resources.getMesh(box), nullptr, 0.0f, lo, hi);
+    };
+    CHECK(!cached(), "a set that has not been collected has no cached bounds");
     drawFrame(frame, registry, wide);
     drawFrame(frame, registry, wide);
+    CHECK(cached() && lo == glm::vec3(-5.0f, -1.0f, -21.0f) && hi == glm::vec3(5.0f, 1.0f, -19.0f),
+          "the cached bounds cover all placements in world space");
     CHECK(frame.stats().triangles == 36, "a wholly visible placement set draws all its records");
     drawFrame(frame, registry, narrow);
     CHECK(frame.stats().triangles == 24, "a narrower view rejects only the placement outside it");
@@ -383,8 +392,10 @@ void testPlacementCulling() {
     CHECK(frame.stats().triangles == 36, "returning to a wide view restores the full set");
 
     place(registry, placed, {{-4.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {9.0f, 0.0f, 0.0f}});
+    CHECK(!cached(), "edited placement data cannot reuse the old bounds");
     drawFrame(frame, registry, wide);
     CHECK(frame.stats().triangles == 24, "editing placements invalidates the set's bounds");
+    CHECK(cached() && hi.x == 10.0f, "the updated bounds include placements outside the scene camera");
 
     // Audit frozen and freshly derived instance records after translating a group
     // with a non-uniform, reflected basis and a shifted local bounding box.
@@ -393,6 +404,7 @@ void testPlacementCulling() {
     auto& transform = registry.patch<ecs::Transform>(placed);
     transform.scale = transform.worldScale = {-0.8f, 1.6f, 0.9f};
     transform.rotation = transform.worldRotation = glm::angleAxis(0.26f, glm::vec3(0.0f, 0.0f, 1.0f));
+    CHECK(!cached(), "an edited parent transform cannot reuse the old bounds");
     drawFrame(frame, registry, wide);
     registry.setChangeAudit(true);
     FrameProfiler::get().setEnabled(true);
@@ -575,6 +587,7 @@ void main() { fragColor = vec4(1.0); }
                        "the rain cover retries its casters too");
     drawFrame(frame, registry, vp);
     CHECK(counter("render.shadow.reused") == 1.0, "the complete static shadow atlas can be reused again");
+    CHECK(counter("render.shadow.placementBoundsReused") >= 1.0, "shadow planning reuses the mesh placement bounds");
     for (int i = 0; i < 4; ++i) drawFrame(frame, registry, vp);
     const auto settled = frame.casterCacheStats();
     const int shadowDraws = device.drawElementsInstancedCalls;

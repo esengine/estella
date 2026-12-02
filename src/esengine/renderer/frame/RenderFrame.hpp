@@ -1203,9 +1203,9 @@ private:
     struct MeshBounds {
         glm::vec3 min{0.0f}, max{0.0f};
         bool valid = false;
-        void include(const glm::vec3& centre, const glm::vec3& half) {
-            min = valid ? glm::min(min, centre - half) : centre - half;
-            max = valid ? glm::max(max, centre + half) : centre + half;
+        void includeBounds(const glm::vec3& lo, const glm::vec3& hi) {
+            min = valid ? glm::min(min, lo) : lo;
+            max = valid ? glm::max(max, hi) : hi;
             valid = true;
         }
     };

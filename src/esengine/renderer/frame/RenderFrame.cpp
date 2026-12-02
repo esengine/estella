@@ -2431,6 +2431,7 @@ bool RenderFrame::collectEnvironment(const ecs::Light& light, const glm::vec3& s
 RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registry, bool includeHair) {
     auto meshes = registry.activeView<ecs::Transform, ecs::MeshRenderer>();
     ShadowBounds bounds;
+    u32 reused = 0;
     for (auto entity : meshes) {
         const auto& mesh = meshes.get<ecs::MeshRenderer>(entity);
         if (!mesh.enabled || !mesh.mesh.isValid()) continue;
@@ -2441,8 +2442,21 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
         const auto& materials = context_.materials();
         const f32 bend = materials.vertexBounds(mesh.material);
         const bool hair = includeHair && materials.hairShadowDensity(mesh.material) > 0.0f;
+        const auto include = [&](const glm::vec3& lo, const glm::vec3& hi) {
+            bounds.all.includeBounds(lo, hi);
+            if (mesh.castShadows) bounds.casters.includeBounds(lo, hi);
+            if (hair) bounds.hair.includeBounds(lo, hi);
+        };
+        const Mesh* coarse = placements ? placementCoarseMesh(resource_manager_, *resident, *placements) : nullptr;
         glm::vec3 lo, hi;
-        meshLocalBounds(*resident, placements ? placementCoarseMesh(resource_manager_, *resident, *placements) : nullptr, bend, lo, hi);
+        if (placements && std::any_of(plugins_.begin(), plugins_.end(), [&](const auto& plugin) {
+                return plugin->cachedPlacementBounds(registry, entity, *resident, coarse, bend, lo, hi);
+            })) {
+            include(lo, hi);
+            ++reused;
+            continue;
+        }
+        meshLocalBounds(*resident, coarse, bend, lo, hi);
         if (!placements) {
             const auto* group = registry.tryGet<ecs::LODGroup>(entity);
             LodLevels levels;
@@ -2454,11 +2468,6 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
         auto& transform = meshes.get<ecs::Transform>(entity);
         transform.ensureDecomposed();
         const glm::vec3 position = rebased(transform.worldPosition);
-        const auto include = [&](const glm::vec3& centre, const glm::vec3& half) {
-            bounds.all.include(centre, half);
-            if (mesh.castShadows) bounds.casters.include(centre, half);
-            if (hair) bounds.hair.include(centre, half);
-        };
         if (placements) {
             const glm::mat3 linear(glm::mat4_cast(transform.worldRotation) * glm::scale(glm::mat4(1.0f), transform.worldScale));
             const glm::vec3 localCentre = (lo + hi) * 0.5f, localHalf = (hi - lo) * 0.5f;
@@ -2467,14 +2476,15 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
                 const glm::vec3 origin = position + linear * glm::vec3(r[3], r[7], r[11]);
                 glm::vec3 centre, half;
                 placement_bounds::transformedBox(linear, r, origin, localCentre, localHalf, centre, half);
-                include(centre, half);
+                include(centre - half, centre + half);
             }
         } else {
             glm::vec3 centre, half;
             orientedWorldAabb(position, transform.worldRotation, transform.worldScale, lo, hi, centre, half);
-            include(centre, half);
+            include(centre - half, centre + half);
         }
     }
+    ES_PROFILE_COUNTER("render.shadow.placementBoundsReused", reused);
     return bounds;
 }
 

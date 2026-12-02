@@ -848,6 +848,22 @@ void MeshPlugin::includePlacementBounds(MeshProxy& proxy, const PlacedInstance& 
     proxy.placementMax = glm::max(proxy.placementMax, maximum);
 }
 
+bool MeshPlugin::cachedPlacementBounds(const ecs::Registry& registry, Entity entity, const Mesh& resident,
+                                      const Mesh* coarse, f32 bend, glm::vec3& lo, glm::vec3& hi) const {
+    const u32 index = entity.index();
+    if (registry.changeAuditEnabled() || registry.entitySetId() != proxy_registry_ || renderOrigin() != proxy_origin_
+        || index >= proxy_slot_.size() || proxy_slot_[index] == ~0u) return false;
+    const MeshProxy& proxy = proxies_[proxy_slot_[index]];
+    if (proxy.entity != entity || proxy.epoch != proxy_epoch_ || !proxy.placementBoundsValid
+        || proxy.resident != &resident || resident.revision != proxy.meshRevision
+        || proxy.coarse != coarse || (coarse && coarse->revision != proxy.coarseRevision) || proxy.bend != bend
+        || registry.changedSince<ecs::MeshInstances>(entity, proxy.builtAt)
+        || registry.changedSince<ecs::Transform>(entity, proxy.builtAt)) return false;
+    lo = proxy.placementMin;
+    hi = proxy.placementMax;
+    return true;
+}
+
 bool MeshPlugin::translatePlacements(MeshProxy& proxy, const ecs::MeshInstances& set, ecs::Transform& transform, u32 now) {
     transform.ensureDecomposed();
     if (!proxy.placementBoundsValid || proxy.instances.size() != set.transforms.size() / 16
@@ -870,14 +886,13 @@ bool MeshPlugin::translatePlacements(MeshProxy& proxy, const ecs::MeshInstances&
         const f32* r = set.transforms.data() + i * 16;
         const glm::vec3 translation(r[3], r[7], r[11]);
         PlacedInstance& inst = proxy.instances[i];
-        inst.at = glm::vec3(model * glm::vec4(translation, 1.0f));
+        inst.at = parentLinear * translation + parentOrigin;
         inst.centre = centred ? inst.at : placement_bounds::placementCentre(
             placement_bounds::placementLinear(parentLinear, r), inst.at, localCentre);
         includePlacementBounds(proxy, inst);
-        const glm::vec3 origin = parentLinear * translation + parentOrigin;
         u8* dst = proxy.records.data() + i * MESH_INSTANCE_STRIDE;
         for (u32 row = 0; row < 3; ++row) {
-            std::memcpy(dst + (MESH_INSTANCE_TEXEL_MODEL + row) * 16 + 12, &origin[row], sizeof(f32));
+            std::memcpy(dst + (MESH_INSTANCE_TEXEL_MODEL + row) * 16 + 12, &inst.at[row], sizeof(f32));
         }
     }
     return true;
@@ -934,7 +949,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
         PlacedInstance& inst = proxy.instances[i];
         const glm::vec3 translation(r[3], r[7], r[11]);
         const glm::mat3 linear = placement_bounds::placementLinear(entityLinear, r);
-        inst.at = glm::vec3(entityModel * glm::vec4(translation, 1.0f));
+        inst.at = entityLinear * translation + parentOrigin;
         inst.centre = centred ? inst.at : placement_bounds::placementCentre(linear, inst.at, localCentre);
         inst.half = placement_bounds::placementHalf(linear, localHalf);
         includePlacementBounds(proxy, inst);
@@ -943,7 +958,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
                                         r[2] * r[2] + r[6] * r[6] + r[10] * r[10]}));
         u8* dst = proxy.records.data() + static_cast<usize>(i) * MESH_INSTANCE_STRIDE;
         const glm::vec4 tint = mesh.color * glm::vec4(r[12], r[13], r[14], r[15]);
-        writePlacementRecord(dst, linear, entityLinear * translation + parentOrigin, tint, proxy.resident->hasNormals);
+        writePlacementRecord(dst, linear, inst.at, tint, proxy.resident->hasNormals);
     }
 }
 
