@@ -90,11 +90,15 @@ export function* makePageJob(source: TerrainSource, x0: number, z0: number, size
     const n = PAGE_SIDE, step = pageSampleStep(size), h = new Float32Array(n * n);
     const range = pageHeightRange(source);
     const [bx0, bz0, bx1, bz1] = source.bounds ?? [-Infinity, -Infinity, Infinity, Infinity];
-    for (let k = 0; k < h.length; k++) {
-        const i = k % n, j = Math.floor(k / n);
-        const x = Math.min(Math.max(x0 + (i - 1) * step, bx0), bx1), z = Math.min(Math.max(z0 + (j - 1) * step, bz0), bz1);
-        h[k] = source.height(x, z) ?? range[0];
-        if ((k + 1) % 32 === 0) yield 0.4 * (k + 1) / h.length;
+    for (let j = 0; j < n; j++) {
+        const row = j * n;
+        const z = Math.min(Math.max(z0 + (j - 1) * step, bz0), bz1);
+        for (let i = 0; i < n; i++) {
+            const k = row + i;
+            const x = Math.min(Math.max(x0 + (i - 1) * step, bx0), bx1);
+            h[k] = source.height(x, z) ?? range[0];
+            if ((k + 1) % 32 === 0) yield 0.4 * (k + 1) / h.length;
+        }
     }
     yield 0.4;
     return yield* encodePageJob(source, x0, z0, step, h, range, undefined, repaint);
@@ -130,34 +134,38 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
     const hasRegionPaint = !!(p1 || p2);
     const paintMask = given?.paintMask;
     const [low, span] = range;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-        const k = j * n + i;
-        const enc = Math.round(Math.min(Math.max((h[k]! - low) / span, 0), 1) * 65535);
-        const hl = h[j * n + Math.max(i - 1, 0)]!, hr = h[j * n + Math.min(i + 1, n - 1)]!;
-        const hd = h[Math.max(j - 1, 0) * n + i]!, hu = h[Math.min(j + 1, n - 1) * n + i]!;
-        const sx = (hr - hl) / (2 * step), sz = (hu - hd) / (2 * step);
-        const len = Math.hypot(sx, 1, sz);
-        const nx = -sx / len, ny = 1 / len, nz = -sz / len;
-        heights[k * 4] = enc >> 8;
-        heights[k * 4 + 1] = enc & 255;
-        heights[k * 4 + 2] = Math.round((nx * 0.5 + 0.5) * 255);
-        heights[k * 4 + 3] = Math.round((nz * 0.5 + 0.5) * 255);
-        const at = k * 4;
-        const useRegionPaint = hasRegionPaint && (!paintMask || !!paintMask[k]);
-        if (useRegionPaint && !repaint) {
-            if (p1) encodePaintBank(paint, at, p1, at);
-            if (p2) encodePaintBank(paint2, at, p2, at);
-        } else {
-            const x = Math.min(Math.max(x0 + (i - 1) * step, bx0), bx1), z = Math.min(Math.max(z0 + (j - 1) * step, bz0), bz1);
-            let w: LayerWeights = useRegionPaint
-                ? [p1?.[at] ?? 0, p1?.[at + 1] ?? 0, p1?.[at + 2] ?? 0, p1?.[at + 3] ?? 0,
-                    ...(p2 ? [p2[at]!, p2[at + 1]!, p2[at + 2]!, p2[at + 3]!] : [])]
-                : source.paint(x, z, h[k]!, ny);
-            if (repaint) w = repaint(x, z, h[k]!, ny, w);
-            encodePaintBank(paint, at, w, 0);
-            encodePaintBank(paint2, at, w, 4);
+    for (let j = 0; j < n; j++) {
+        const row = j * n, previous = Math.max(j - 1, 0) * n, next = Math.min(j + 1, n - 1) * n;
+        const z = Math.min(Math.max(z0 + (j - 1) * step, bz0), bz1);
+        for (let i = 0; i < n; i++) {
+            const k = row + i;
+            const enc = Math.round(Math.min(Math.max((h[k]! - low) / span, 0), 1) * 65535);
+            const hl = h[row + Math.max(i - 1, 0)]!, hr = h[row + Math.min(i + 1, n - 1)]!;
+            const hd = h[previous + i]!, hu = h[next + i]!;
+            const sx = (hr - hl) / (2 * step), sz = (hu - hd) / (2 * step);
+            const len = Math.hypot(sx, 1, sz);
+            const nx = -sx / len, ny = 1 / len, nz = -sz / len;
+            heights[k * 4] = enc >> 8;
+            heights[k * 4 + 1] = enc & 255;
+            heights[k * 4 + 2] = Math.round((nx * 0.5 + 0.5) * 255);
+            heights[k * 4 + 3] = Math.round((nz * 0.5 + 0.5) * 255);
+            const at = k * 4;
+            const useRegionPaint = hasRegionPaint && (!paintMask || !!paintMask[k]);
+            if (useRegionPaint && !repaint) {
+                if (p1) encodePaintBank(paint, at, p1, at);
+                if (p2) encodePaintBank(paint2, at, p2, at);
+            } else {
+                const x = Math.min(Math.max(x0 + (i - 1) * step, bx0), bx1);
+                let w: LayerWeights = useRegionPaint
+                    ? [p1?.[at] ?? 0, p1?.[at + 1] ?? 0, p1?.[at + 2] ?? 0, p1?.[at + 3] ?? 0,
+                        ...(p2 ? [p2[at]!, p2[at + 1]!, p2[at + 2]!, p2[at + 3]!] : [])]
+                    : source.paint(x, z, h[k]!, ny);
+                if (repaint) w = repaint(x, z, h[k]!, ny, w);
+                encodePaintBank(paint, at, w, 0);
+                if (w.length > 4) encodePaintBank(paint2, at, w, 4);
+            }
+            if ((k + 1) % 32 === 0) yield 0.4 + 0.6 * (k + 1) / (n * n);
         }
-        if ((k + 1) % 32 === 0) yield 0.4 + 0.6 * (k + 1) / (n * n);
     }
     return { heights, paint, paint2, min: Number.isFinite(min) ? min : source.minHeight, max: Number.isFinite(max) ? max : source.maxHeight, heightRange: range };
 }
