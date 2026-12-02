@@ -73,8 +73,9 @@ last in the chain with the output transform set to **None**. It brings its own l
 
 ### Split toning and lifted blacks
 
-Shadow Tint, Highlight Tint, S-Curve, Gain, Offset and Lift act on the picture as the display shows it. Place Color Grade
-**after `tonemap`**; before it, 0–1 is only part of the scene's range.
+In a linear HDR project, Color Grade keeps highlights above 1 for later effects and tone mapping. The S-Curve shapes
+the 0–1 range and preserves the highlights above it. Place Color Grade after an explicit `tonemap` effect when a grade
+was authored for a tone-mapped picture.
 
 - **Shadow Tint** and **Highlight Tint** multiply dark and bright tones, blended by luma between Tone Low and Tone High.
   White is no change. They are multipliers, not colour-managed, and may exceed 1: `(0.80, 1.01, 1.13)` in the shadows with

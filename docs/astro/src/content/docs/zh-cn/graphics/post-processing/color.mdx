@@ -66,7 +66,8 @@ import { Aside } from '@astrojs/starlight/components';
 
 ### 分离色调与抬高的黑位
 
-Shadow Tint、Highlight Tint、S-Curve、Gain、Offset 与 Lift 作用于显示器所显示的画面。应将调色放在 **`tonemap` 之后**；在它之前，0–1 只是场景范围的一部分。
+在线性 HDR 项目中，调色会保留大于 1 的高光，供后续效果和色调映射使用。S 曲线调整 0–1 的范围，保留超出范围的高光。
+如果调色是根据已完成色调映射的画面制作的，请将它放在显式的 `tonemap` 效果之后。
 
 - **Shadow Tint** 与 **Highlight Tint** 分别乘在暗部与亮部，按亮度在 Tone Low 与 Tone High 之间过渡。白色表示不变。它们是乘数，不做色彩管理，可以大于 1：
   阴影中 `(0.80, 1.01, 1.13)` 配合高光中 `(1.07, 1.0, 0.90)` 即为青-暖分离。

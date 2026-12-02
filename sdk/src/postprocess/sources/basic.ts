@@ -335,6 +335,10 @@ void main() {
         // a straight line through 0.18 sends what is dark to black: at 1.4 everything under 0.05, the whole of a night scene.
         const linear = linearColorSpace();
         const contrastGlsl = linear ? 'c = 0.18 * pow(max(c, vec3(1e-6)) / 0.18, vec3(u_contrast));' : 'c = (c - 0.5) * u_contrast + 0.5;';
+        const curveGlsl = linear
+            ? 'c += u_curve * (cc * cc * (3.0 - 2.0 * cc) - cc);'
+            : 'c = mix(c, cc * cc * (3.0 - 2.0 * cc), u_curve);';
+        const graded = linear ? 'max(c, vec3(0.0))' : 'clamp(c, 0.0, 1.0)';
         return {
             params: [
                 '#pragma param u_exposure float default(0) range(-3,3)',
@@ -373,7 +377,7 @@ void main() {
 
     // S-curve: the smoothstep about the picture's range, so shadows sink and highlights lift; Curve is how much of it.
     vec3 cc = clamp(c, 0.0, 1.0);
-    c = mix(c, cc * cc * (3.0 - 2.0 * cc), u_curve);
+    ${curveGlsl}
 
     // Gain and offset (a grade's slope and offset): every tone times the gain, then the offset added. An offset under zero sinks the
     // blacks, and what is darker than it is black; a contrast written as a line through 0.5 is a gain and an offset under zero.
@@ -386,7 +390,8 @@ void main() {
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(luma), c, u_saturation);
 
-    return vec4(clamp(c, 0.0, 1.0), src.a);
+    // Linear scene highlights continue to the later passes and the output transform.
+    return vec4(${graded}, src.a);
 }`,
         };
     },
