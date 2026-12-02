@@ -146,6 +146,34 @@
           }
         }
       ]
+    },
+    {
+      "id": 4,
+      "name": "Model Tinted Below Cutoff",
+      "parent": null,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": { "x": 0, "y": 180, "z": 0 },
+            "scale": { "x": 150, "y": 150, "z": 1 }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "/scenes/shadow-quad.esmesh",
+            "color": { "r": 1, "g": 1, "b": 1, "a": 1 },
+            "lit": true,
+            "opaque": true,
+            "enabled": true,
+            "material": "/scenes/mesh-shadow-cutout/tinted-off.esmaterial",
+            "texture": "@uuid:7c3e9a41-2b5d-4e8f-a1c6-9d0f4b2e7a54"
+          }
+        }
+      ]
     }
   ]
 }

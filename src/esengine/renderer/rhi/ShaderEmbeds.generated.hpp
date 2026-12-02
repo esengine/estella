@@ -803,6 +803,7 @@ inline constexpr const char* MESH = R"esshader(#pragma shader "Mesh"
 
 
 #pragma feature SHADOW_ALPHA
+#pragma feature SHADOW_TINT_ALPHA
 
 
 
@@ -1079,6 +1080,16 @@ highp vec2 coverageUv() {
 #endif
 }
 
+#if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
+highp float coverageAlpha() {
+    highp float alpha = texture(u_texture, coverageUv()).a * v_color.a;
+#if defined(PREPASS_COVERAGE) || defined(SHADOW_TINT_ALPHA)
+    alpha *= u_tint.a;
+#endif
+    return alpha;
+}
+#endif
+
 void main() {
 #ifdef ES_VELOCITY
 
@@ -1091,7 +1102,7 @@ void main() {
 #ifdef PREPASS_COVERAGE
 
 
-    highp float baseAlpha = texture(u_texture, coverageUv()).a * v_color.a * u_tint.a;
+    highp float baseAlpha = coverageAlpha();
     highp float coverage = (baseAlpha - u_alphaCutoff) / max(fwidth(baseAlpha), 1e-4) + 0.5;
     if (coverage <= 0.0) discard;
     fragColor = vec4(0.0, 0.0, 0.0, min(coverage, 1.0));
@@ -1099,7 +1110,7 @@ void main() {
 #ifdef SHADOW_ALPHA
 
 
-    if (texture(u_texture, coverageUv()).a * v_color.a < u_alphaCutoff) discard;
+    if (coverageAlpha() < u_alphaCutoff) discard;
 #endif
 
 
@@ -1305,7 +1316,8 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 
     out.v_probeSlot = f32(inst);
 #ifdef LIT
-#ifdef MESH_NORMALS
+)esshader"
+    R"esshader(#ifdef MESH_NORMALS
 #ifdef SKINNED
     out.v_worldNormal = mat3x3f(pose[0].xyz, pose[1].xyz, pose[2].xyz) * localNormal;
 #else
@@ -1313,8 +1325,7 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #endif
 #else
 
-)esshader"
-    R"esshader(    out.v_worldNormal = vec3f(0.0, 0.0, 1.0);
+    out.v_worldNormal = vec3f(0.0, 0.0, 1.0);
 #endif
     out.v_worldPos = world.xyz;
 #ifdef MESH_TANGENTS
@@ -1404,6 +1415,19 @@ fn coverageUv(uv0 : vec2f) -> vec2f {
 #endif
 }
 
+#if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
+fn coverageAlpha(v : VSOut) -> f32 {
+    let uv = coverageUv(v.v_texCoord);
+    let duvx = dpdx(uv);
+    let duvy = dpdy(uv);
+    var alpha = textureSampleGrad(t0, s0, uv, duvx, duvy).a * v.v_color.a;
+#if defined(PREPASS_COVERAGE) || defined(SHADOW_TINT_ALPHA)
+    alpha *= mc.u_tint.a;
+#endif
+    return alpha;
+}
+#endif
+
 #ifdef ES_GBUFFER
 
 struct FragOut {
@@ -1443,10 +1467,7 @@ fn packNormal(n : vec3f) -> vec2f {
 #elif defined(SHADOW_DEPTH)
 #ifdef PREPASS_COVERAGE
 
-    let cuv = coverageUv(v.v_texCoord);
-    let duvx = dpdx(cuv);
-    let duvy = dpdy(cuv);
-    let baseAlpha = textureSampleGrad(t0, s0, cuv, duvx, duvy).a * v.v_color.a * mc.u_tint.a;
+    let baseAlpha = coverageAlpha(v);
     let edge = max(fwidth(baseAlpha), 1e-4);
     let coverage = (baseAlpha - mc.u_alphaCutoff) / max(edge, 1e-4) + 0.5;
     if (coverage <= 0.0) { discard; }
@@ -1454,10 +1475,7 @@ fn packNormal(n : vec3f) -> vec2f {
 #else
 #ifdef SHADOW_ALPHA
 
-    let cuv = coverageUv(v.v_texCoord);
-    let duvx = dpdx(cuv);
-    let duvy = dpdy(cuv);
-    if (textureSampleGrad(t0, s0, cuv, duvx, duvy).a * v.v_color.a < mc.u_alphaCutoff) { discard; }
+    if (coverageAlpha(v) < mc.u_alphaCutoff) { discard; }
 #endif
 
 

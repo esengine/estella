@@ -16,6 +16,7 @@
 #include "../../core/Log.hpp"
 #include "../rhi/ShaderEmbeds.generated.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace esengine {
@@ -219,8 +220,17 @@ u32 MaterialStore::shadowProgram(u32 materialId, resource::ResourceManager& reso
     if (skinned) features.emplace_back("SKINNED");
     features.emplace_back("SHADOW_DEPTH");
     if (hooked) features.emplace_back("ES_MATERIAL_VERTEX");
-    if (cutout) features.emplace_back("SHADOW_ALPHA");
-    if (cutout && declaresUvTransform(material)) features.emplace_back("ES_UV_TRANSFORM");
+    if (cutout) {
+        features.emplace_back("SHADOW_ALPHA");
+        if (declaresUvTransform(material)) features.emplace_back("ES_UV_TRANSFORM");
+        // Model multiplies coverage by its tint; other cutout shaders can use
+        // the same depth program without making tint part of their coverage.
+        const bool modelTint = material.name == "Model" && std::ranges::any_of(material.properties, [](const auto& param) {
+            using Type = resource::ShaderPropertyType;
+            return param.fromParam && param.name == "u_tint" && (param.type == Type::Color || param.type == Type::Vec4);
+        });
+        if (modelTint) features.emplace_back("SHADOW_TINT_ALPHA");
+    }
     const auto target = resources.preferredShaderTarget();
     const std::string vert = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Vertex, "", features, target);
     const std::string frag = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Fragment, "", features, target);
