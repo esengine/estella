@@ -6,9 +6,6 @@
     "TS2322|Type '\"int\"' is not assignable to type 'AnimatorParamType | undefined'.": 1,
     "TS2345|Argument of type '\"int\"' is not assignable to parameter of type 'AnimatorParamType'.": 1
   },
-  "tests/animator.test.ts": {
-    "TS2322|Type '{ clip: string; speed: number; playing: boolean; loop: boolean; enabled: boolean; currentFrame: number; frameTimer: number; finished?: boolean | undefined; }' is not assignable to type 'SpriteAnimatorData'.": 1
-  },
   "tests/aot-app.test.ts": {
     "TS2322|Type 'Uint8Array<ArrayBufferLike>' is not assignable to type 'BufferSource'.": 12
   },

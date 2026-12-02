@@ -38,7 +38,7 @@ Add `SpriteResolver` to an entity that has a `Sprite`:
 | Field | Meaning |
 |---|---|
 | `library` | The sprite library to draw from. |
-| `category`, `label` | The names to look up, spelt as the library spells them. |
+| `category`, `label` | The names to look up. Once `library` is set the inspector offers the library's own categories, and the labels of the chosen one. |
 | `enabled` | Off leaves the sprite with the picture it last had. |
 
 ```typescript
@@ -77,4 +77,4 @@ path the build resolves. Pick textures with the asset picker, which writes a sta
 
 - A clip takes only its sheet from a library. Its frames cannot name labels one by one, and a clip of separate textures has no sheet to name.
 - Parts of a `rig2d` rig cannot be swapped.
-- Category and label are typed as text on the component, not picked from the library's own names.
+- The clip's own **Library category** and **Library label** are typed as text: a clip names no library, so there is no list to offer.

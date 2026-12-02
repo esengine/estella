@@ -9071,13 +9071,13 @@
         },
         {
           "key": "category",
-          "type": "string",
+          "type": "enum (spriteLibraryCategories)",
           "default": "empty",
           "doc": "The category in the library, such as Outfit or Head. It must match the library's own spelling."
         },
         {
           "key": "label",
-          "type": "string",
+          "type": "enum (spriteLibraryLabels)",
           "default": "empty",
           "doc": "The label in the category, such as Red or Happy. Changing it changes the sprite's picture."
         },

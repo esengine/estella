@@ -37,8 +37,8 @@ export const SpriteResolver = defineComponent<SpriteResolverData>('SpriteResolve
     assetFields: [{ field: 'library', type: 'sprite-library' }],
     fields: {
         library: { tooltip: 'The sprite library this draws from. Another library with the same categories and labels is another look.' },
-        category: { tooltip: "The category in the library, such as Outfit or Head. It must match the library's own spelling." },
-        label: { tooltip: "The label in the category, such as Red or Happy. Changing it changes the sprite's picture." },
+        category: { enumSource: 'spriteLibraryCategories', tooltip: "The category in the library, such as Outfit or Head. It must match the library's own spelling." },
+        label: { enumSource: 'spriteLibraryLabels', tooltip: "The label in the category, such as Red or Happy. Changing it changes the sprite's picture." },
     },
 });
 

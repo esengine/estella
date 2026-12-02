@@ -36,7 +36,7 @@ import { Aside } from '@astrojs/starlight/components';
 | 字段 | 含义 |
 |---|---|
 | `library` | 取图片的精灵库。 |
-| `category`、`label` | 要查找的名字，拼写要和库里一致。 |
+| `category`、`label` | 要查找的名字。设置了 `library` 后，检查器会列出该库自己的类别，以及所选类别下的标签。 |
 | `enabled` | 关闭时精灵保持它最后的那张图片。 |
 
 ```typescript
@@ -71,4 +71,4 @@ world.update(hero, SpriteResolver, d => { d.label = 'Night'; });
 
 - 剪辑只能从库里取它的图集，帧不能逐个引用标签；由单独贴图组成的剪辑没有图集可指定。
 - `rig2d` 的部件还不能换图。
-- 类别和标签在组件上是文本输入，还不能从库里已有的名字里选择。
+- 剪辑自己的**库类别**和**库标签**仍是文本输入：剪辑不指定库，没有可以列出的名字。
