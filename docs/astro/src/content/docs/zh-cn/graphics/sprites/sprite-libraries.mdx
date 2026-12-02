@@ -59,7 +59,7 @@ world.update(hero, SpriteResolver, d => { d.label = 'Night'; });
 图集剪辑（`.esanim`）可以指定它的图集取自库里的哪张图片（剪辑上的**库类别**和**库标签**），`SpriteAnimator` 指定库（`library`）。
 剪辑就会在那个库的图集上播放：格子相同、时间相同，只是外观不同。给每套服装做一个带 `Body / Sheet` 图片的库（尺寸相同），
 一个走路循环就能服务所有服装。由单独图片组成的逐帧动画则给每一帧指定图片（每帧一个**库标签**，类别用剪辑的类别）。
-参见[精灵动画](/docs/animation/sprite-animation/#另一种外观)。
+参见[精灵动画](/docs/zh-cn/animation/sprite-animation/#另一种外观)。
 
 用到的库会留在内存里：第一次请求其中任何一张图片，就会读取库文件并加载它列出的全部贴图，之后换图只是一次查找，不会卡顿。
 
