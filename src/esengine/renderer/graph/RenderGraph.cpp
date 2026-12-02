@@ -11,6 +11,76 @@
 
 #include <algorithm>
 
+namespace esengine {
+
+void GpuTimer::observeDevice(GfxDevice& device) {
+    if (generation_ == device.deviceGeneration()) return;
+    generation_ = device.deviceGeneration();
+    for (bool& pending : inflight_) pending = false;
+    read_ = write_ = 0;
+    state_ = 0;
+    active_ = false;
+    last_ms_ = -1.0f;
+}
+
+void GpuTimer::suspend() {
+    // WebGPU's whole-span replies arrive in a queue; drain the old spans when this mode returns.
+    for (bool& publish : publish_) publish = false;
+    last_ms_ = -1.0f;
+}
+
+void GpuTimer::begin(GfxDevice& device) {
+    observeDevice(device);
+    if (!device.isDeviceUsable()) return;
+    if (state_ == 0) {
+        state_ = 1;
+        for (u32& query : queries_) {
+            if (query == 0) query = device.createTimerQuery();
+            if (!device.isTimerQueryRealized(query)) {
+                state_ = 2;
+                break;
+            }
+        }
+    }
+    if (state_ != 1 || inflight_[write_]) return;
+    device.beginTimerQuery(queries_[write_]);
+    active_ = true;
+}
+
+void GpuTimer::end(GfxDevice& device) {
+    if (!active_) return;
+    active_ = false;
+    if (!device.isDeviceUsable() || generation_ != device.deviceGeneration()) return;
+    device.endTimerQuery();
+    inflight_[write_] = true;
+    publish_[write_] = true;
+    write_ = (write_ + 1) % kRing;
+}
+
+void GpuTimer::poll(GfxDevice& device) {
+    observeDevice(device);
+    if (!device.isDeviceUsable()) {
+        suspend();
+        return;
+    }
+    if (state_ != 1) return;
+    if (device.timerDisjoint()) {
+        for (bool& pending : inflight_) pending = false;
+        read_ = write_;
+        last_ms_ = -1.0f;
+        return;
+    }
+    while (inflight_[read_]) {
+        u64 ns = 0;
+        if (!device.getTimerQueryNs(queries_[read_], &ns)) break;
+        if (publish_[read_]) last_ms_ = static_cast<f32>(ns) / 1.0e6f;
+        inflight_[read_] = false;
+        read_ = (read_ + 1) % kRing;
+    }
+}
+
+} // namespace esengine
+
 namespace esengine::rg {
 
 RenderGraph::RenderGraph(GfxDevice& device, TargetPool& pool)
@@ -26,12 +96,28 @@ RenderGraph::~RenderGraph() = default;
 // =============================================================================
 
 bool PassTimer::available() {
+    if (!device_.isDeviceUsable()) {
+        suspend();
+        open_ = false;
+        return false;
+    }
+    if (generation_ != device_.deviceGeneration()) {
+        // The old backend's readbacks are gone. Keep the IDs the registry just tried to rebuild.
+        suspend();
+        generation_ = device_.deviceGeneration();
+        open_ = false;
+        state_ = 0;
+    }
     if (state_ == 0) {
-        // The device says whether it can time by whether it will make a query.
-        const u32 probe = device_.createTimerQuery();
-        state_ = probe != 0 ? 1 : 2;
+        if (queries_.empty()) {
+            const u32 probe = device_.createTimerQuery();
+            if (probe != 0) queries_.push_back(probe);  // kept: it is the first slot's query
+        }
+        const bool realized = !queries_.empty() && std::all_of(queries_.begin(), queries_.end(), [this](u32 query) {
+            return query == 0 || device_.isTimerQueryRealized(query);
+        });
+        state_ = realized ? 1 : 2;
         arming_ = device_.timesPassesByArming();
-        if (probe != 0) queries_.push_back(probe);  // kept: it is the first slot's query
     }
     return state_ == 1;
 }
@@ -67,12 +153,23 @@ void PassTimer::discard(Frame& frame) {
     frame.inflight = false;
 }
 
+void PassTimer::suspend() {
+    const bool live = generation_ == device_.deviceGeneration() && device_.isDeviceUsable();
+    for (Frame& f : frames_) {
+        if (live && f.inflight) discard(f);
+        else f.inflight = false;
+    }
+    last_.clear();
+    lastTotal_ = -1.0f;
+    timing_ = false;
+}
+
 void PassTimer::beginFrame() {
-    if (state_ != 1) return;
+    if (!available()) return;
     if (device_.timerDisjoint()) {
         // Timing was disturbed: what is in flight is meaningless.
         ++framesDisjoint_;
-        for (Frame& f : frames_) if (f.inflight) discard(f);
+        suspend();
     }
     for (u32 i = 0; i < kFrames; ++i) {
         Frame& f = frames_[i];

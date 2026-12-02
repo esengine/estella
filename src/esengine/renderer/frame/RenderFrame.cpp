@@ -51,46 +51,6 @@ namespace esengine {
 
 glm::vec3 srgbToLinearCpu(const glm::vec3& c);
 
-void GpuTimer::begin(GfxDevice& device) {
-    if (state_ == 0) {
-        // Lazy probe: the device reports timer support by whether it can create a query.
-        queries_[0] = device.createTimerQuery();
-        if (queries_[0] != 0) {
-            for (int i = 1; i < kRing; ++i) queries_[i] = device.createTimerQuery();
-            state_ = 1;
-        } else {
-            state_ = 2;
-        }
-    }
-    if (state_ != 1 || inflight_[write_]) return;
-    device.beginTimerQuery(queries_[write_]);
-    active_ = true;
-}
-
-void GpuTimer::end(GfxDevice& device) {
-    if (!active_) return;
-    device.endTimerQuery();
-    inflight_[write_] = true;
-    write_ = (write_ + 1) % kRing;
-    active_ = false;
-}
-
-void GpuTimer::poll(GfxDevice& device) {
-    if (state_ != 1) return;
-    if (device.timerDisjoint()) { // timing disturbed — drop everything in flight
-        for (int i = 0; i < kRing; ++i) inflight_[i] = false;
-        read_ = write_;
-        return;
-    }
-    while (inflight_[read_]) {
-        u64 ns = 0;
-        if (!device.getTimerQueryNs(queries_[read_], &ns)) break;
-        last_ms_ = static_cast<f32>(ns) / 1.0e6f;
-        inflight_[read_] = false;
-        read_ = (read_ + 1) % kRing;
-    }
-}
-
 f32 Plane::signedDistance(const glm::vec3& point) const {
     return glm::dot(normal, point) + distance;
 }
@@ -820,15 +780,12 @@ void RenderFrame::endFrame() {
                 pass_scope_names_.try_emplace(e.name, std::string("pass/") + e.name);
                 FrameProfiler::get().gpuScope(pass_scope_names_[e.name].c_str(), e.ms);
             }
-            if (passTimer.lastTotalMs() >= 0.0f) {
-                pass_graph_ms_ = passTimer.lastTotalMs();
-                FrameProfiler::get().gpuScope("graph", pass_graph_ms_);
-            }
+            stats_.gpu_time_ms = passTimer.lastTotalMs();
         } else if (!gpu_frame_passes_) {
             gpu_timer_.end(device_);
-            pass_graph_ms_ = -1.0f;
-            FrameProfiler::get().gpuScope("graph", gpu_timer_.lastMs());
+            stats_.gpu_time_ms = gpu_timer_.lastMs();
         }
+        if (stats_.gpu_time_ms >= 0.0f) FrameProfiler::get().gpuScope("graph", stats_.gpu_time_ms);
     }
     frame_capture_.endFrame();
     if (ui_data_) setUIRenderData(nullptr);
@@ -1195,25 +1152,30 @@ void RenderFrame::end() {
     {
         ES_PROFILE_SCOPE("render.graph");
         // With the profiler on, each pass is timed and the graph is their sum; otherwise one query spans the graph.
-        rg::PassTimer* passTimer = nullptr;
-        if (FrameProfiler::get().enabled()) {
-            if (!pass_timer_) pass_timer_ = makeUnique<rg::PassTimer>(device_);
-            if (pass_timer_->available()) passTimer = pass_timer_.get();
-        }
         // A frame runs a graph per camera and per chain, and is timed as one: opened by its first graph and closed in endFrame().
         // Timed a graph at a time, a frame of eight graphs went through a timer that keeps four in flight before the device had
         // answered for any, every one was dropped, and the times read were the first frame's for as long as the game ran.
         if (!gpu_frame_open_) {
+            bool timePasses = false;
+            if (FrameProfiler::get().enabled()) {
+                if (!pass_timer_) pass_timer_ = makeUnique<rg::PassTimer>(device_);
+                timePasses = pass_timer_->available();
+            }
+            if (timePasses != gpu_frame_passes_) {
+                if (timePasses) gpu_timer_.suspend();
+                else pass_timer_->suspend();
+            }
             gpu_frame_open_ = true;
-            gpu_frame_passes_ = passTimer != nullptr;
-            if (passTimer) {
-                passTimer->beginFrame();
+            gpu_frame_passes_ = timePasses;
+            if (gpu_frame_passes_) {
+                pass_timer_->beginFrame();
             } else {
                 gpu_timer_.poll(device_);
                 gpu_timer_.begin(device_);
             }
         }
-        if (gpu_frame_passes_ && passTimer) {
+        if (gpu_frame_passes_) {
+            auto* passTimer = pass_timer_.get();
             graph_.setPassTimer(passTimer);
             running_pass_timer_ = passTimer;
             graph_.execute();
@@ -1243,9 +1205,6 @@ void RenderFrame::end() {
             rt->unbind();
         }
     }
-
-    // The graph's own time is the whole frame's — the scene pass runs inside it.
-    stats_.gpu_time_ms = pass_graph_ms_ >= 0.0f ? pass_graph_ms_ : gpu_timer_.lastMs();
 
     // The frame's pass closes HERE, not at the next begin: a WebGPU backend
     // submits on endRenderPass, and a surface texture acquired this task must

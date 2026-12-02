@@ -243,6 +243,7 @@ struct MockGfxDevice final : GfxDevice {
     /// Timer queries, off unless a test turns them on: each span answers `timerLatency` frames (timerFrame) after it ended,
     /// with timerNs.
     bool timersWork = false;
+    bool timerDisturbed = false;
     u32 timerFrame = 0;
     u32 timerLatency = 0;
     u64 timerNs = 1'000'000;
@@ -255,7 +256,11 @@ struct MockGfxDevice final : GfxDevice {
         if (timerEndedAt.size() <= timerOpen) timerEndedAt.resize(timerOpen + 1, ~0u);
         timerEndedAt[timerOpen] = timerFrame;
     }
-    bool timerDisjoint() override { return false; }
+    bool timerDisjoint() override {
+        const bool disturbed = timerDisturbed;
+        timerDisturbed = false;
+        return disturbed;
+    }
     bool getTimerQueryNs(u32 query, u64* ns) override {
         if (query >= timerEndedAt.size() || timerEndedAt[query] == ~0u || timerFrame < timerEndedAt[query] + timerLatency) {
             return false;

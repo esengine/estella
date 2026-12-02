@@ -661,6 +661,85 @@ int main() {
               "the last frame read is both passes, two milliseconds each");
     }
 
+    {
+        MockGfxDevice d;
+        d.timersWork = true;
+        rg::PassTimer timer(d);
+        const auto frame = [&] {
+            ++d.timerFrame;
+            timer.beginFrame();
+            timer.begin("scene");
+            timer.endFrame();
+        };
+        frame();
+        frame();
+        CHECK(timer.lastTotalMs() == 1.0f, "first device has a published pass sample");
+        timer.suspend();
+        CHECK(timer.last().empty() && timer.lastTotalMs() < 0.0f, "leaving detailed timing clears the old scopes");
+        frame();
+        CHECK(timer.last().empty(), "resuming detailed timing waits for a new frame's result");
+        frame();
+        d.timerDisturbed = true;
+        frame();
+        CHECK(timer.last().empty() && timer.framesDisjoint() == 1, "a disjoint event invalidates the last pass sample");
+
+        d.markDeviceLost(GfxDeviceLostReason::ContextLost);
+        d.timersWork = false;
+        CHECK(d.recoverDevice(), "device recovers without timer support");
+        CHECK(!timer.available() && timer.last().empty(), "a new generation must realize old timer IDs before use");
+        d.timerOpen = 0;
+        frame();
+        CHECK(d.timerOpen == 0, "no missing query is submitted to the recovered device");
+        d.markDeviceLost(GfxDeviceLostReason::ContextLost);
+        d.timersWork = true;
+        CHECK(d.recoverDevice(), "a later generation restores timer support");
+        frame();
+        CHECK(timer.last().empty(), "the restored pass timer starts without old samples");
+        d.timerNs = 3'000'000;
+        frame();
+        CHECK(timer.lastTotalMs() == 3.0f, "detailed timing resumes with the restored query IDs");
+    }
+    {
+        MockGfxDevice d;
+        d.timersWork = false;
+        GpuTimer timer;
+        timer.begin(d);
+        CHECK(d.timerOpen == 0, "aggregate timing is initially unavailable");
+        d.markDeviceLost(GfxDeviceLostReason::ContextLost);
+        d.timersWork = true;
+        CHECK(d.recoverDevice(), "aggregate timing can appear after recovery");
+        timer.begin(d);
+        timer.end(d);
+        timer.poll(d);
+        CHECK(timer.lastMs() == 1.0f, "aggregate timing reprobes on the new device");
+        timer.begin(d);
+        timer.end(d);
+        timer.suspend();
+        timer.poll(d);
+        CHECK(timer.lastMs() < 0.0f, "draining old spans after a mode switch publishes no sample");
+        timer.begin(d);
+        timer.end(d);
+        timer.poll(d);
+        CHECK(timer.lastMs() == 1.0f, "fresh aggregate spans still publish after the switch");
+        d.timerLatency = 1000;
+        for (int i = 0; i < 3; ++i) {
+            timer.begin(d);
+            timer.end(d);
+        }
+        d.markDeviceLost(GfxDeviceLostReason::ContextLost);
+        CHECK(d.recoverDevice(), "device with a full aggregate ring recovers");
+        timer.poll(d);
+        CHECK(timer.lastMs() < 0.0f, "the restored device publishes no old aggregate sample");
+        d.timerLatency = 0;
+        timer.begin(d);
+        timer.end(d);
+        timer.poll(d);
+        CHECK(timer.lastMs() == 1.0f, "the old full ring does not stall the recovered timer");
+        d.timerDisturbed = true;
+        timer.poll(d);
+        CHECK(timer.lastMs() < 0.0f, "disjoint invalidates the published aggregate sample");
+    }
+
     // A failed readback drops the frame immediately, even while its other passes are pending.
     {
         MockGfxDevice d;

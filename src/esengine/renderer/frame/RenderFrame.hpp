@@ -74,26 +74,6 @@ inline constexpr u32 kShadowCascadeCells = 2;
  */
 enum class ShadowShape : u8 { Box, Cone, Cube };
 
-// GPU frame timer: a small ring of device timer queries so a frame's result is
-// read a few frames later without stalling the CPU on the GPU.
-class GpuTimer {
-public:
-    void begin(GfxDevice& device);
-    void end(GfxDevice& device);
-    void poll(GfxDevice& device);
-    f32 lastMs() const { return last_ms_; }
-
-private:
-    static constexpr int kRing = 3;
-    u32 queries_[kRing] = {0, 0, 0};
-    bool inflight_[kRing] = {false, false, false};
-    int write_ = 0;
-    int read_ = 0;
-    int state_ = 0; // 0 = uninit, 1 = available, 2 = unavailable
-    bool active_ = false;
-    f32 last_ms_ = -1.0f;
-};
-
 enum class BatchVariant : u8 { Plain, Lit, AlphaClip, PremultipliedColor, DisplayOutput, Count };
 
 class RenderFrame {
@@ -873,7 +853,6 @@ private:
     Unique<rg::PassTimer> pass_timer_;
     /// The profiler keeps a scope's name by pointer: "pass/<name>" per pass name, made once. Keyed by the timer's interned name.
     std::unordered_map<const char*, std::string> pass_scope_names_;
-    f32 pass_graph_ms_ = -1.0f;
     /// The frame's GPU timing is open (its first graph opened it; endFrame closes it), and whether by pass or as one span.
     bool gpu_frame_open_ = false;
     bool gpu_frame_passes_ = false;

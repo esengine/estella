@@ -36,6 +36,29 @@ namespace esengine {
 
 class GfxDevice;
 
+// Times a whole graph span and reads its result asynchronously.
+class GpuTimer {
+public:
+    void begin(GfxDevice& device);
+    void end(GfxDevice& device);
+    void poll(GfxDevice& device);
+    void suspend();
+    f32 lastMs() const { return last_ms_; }
+
+private:
+    void observeDevice(GfxDevice& device);
+    static constexpr int kRing = 3;
+    u32 queries_[kRing]{};
+    bool inflight_[kRing]{};
+    bool publish_[kRing]{};
+    u64 generation_ = 0;
+    int write_ = 0;
+    int read_ = 0;
+    int state_ = 0; // 0 = unprobed, 1 = available, 2 = unavailable
+    bool active_ = false;
+    f32 last_ms_ = -1.0f;
+};
+
 namespace rg {
 
 /** Index into the graph's resource table. */
@@ -170,8 +193,11 @@ public:
 
     explicit PassTimer(GfxDevice& device) : device_(device) {}
 
-    /** Whether the device can time GPU work at all; probes on first call. */
+    /** Whether the device can time GPU work at all; probes once per device generation. */
     bool available();
+
+    /** Discard pending and published samples when leaving per-pass timing. Call between frames. */
+    void suspend();
 
     /** Starts a frame: fetches what the ring has finished and claims this frame's slot. */
     void beginFrame();
@@ -220,6 +246,7 @@ private:
     void discard(Frame& frame);
 
     GfxDevice& device_;
+    u64 generation_ = 0;
     int state_ = 0;  // 0 = unprobed, 1 = available, 2 = no timer
     bool arming_ = false;
     bool open_ = false;

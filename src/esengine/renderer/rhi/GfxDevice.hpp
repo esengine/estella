@@ -876,6 +876,9 @@ public:
     /** @brief Creates a GPU elapsed-time query, or 0 when the backend cannot time GPU work. */
     u32 createTimerQuery();
 
+    /** Whether a query ID has a device object in the current generation, even if its result is still pending. */
+    bool isTimerQueryRealized(u32 query) const;
+
     /**
      * @brief Starts timing GPU work into a query; one query may be active at a time.
      * @details The same span on every backend: the GPU's time for everything issued until endTimerQuery, every pass

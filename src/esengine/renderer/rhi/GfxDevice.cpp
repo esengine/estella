@@ -996,6 +996,11 @@ u32 GfxDevice::createTimerQuery() {
     return id;
 }
 
+bool GfxDevice::isTimerQueryRealized(u32 query) const {
+    const auto* record = registry_.timerQueries.find(query);
+    return record && record->realized;
+}
+
 u64 GfxDevice::estimatedGpuBytes() const {
     if (!isDeviceUsable()) return 0;
     u64 bytes = 0;
