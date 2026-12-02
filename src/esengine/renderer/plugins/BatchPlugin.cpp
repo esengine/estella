@@ -15,6 +15,7 @@
 #include "../store/MaterialStore.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace esengine {
@@ -140,19 +141,36 @@ void BatchPlugin::emitNineSlice(
     const f32 cosA = turn.x, sinA = turn.y;
     const u32 pc = packColor(color);
 
+    u32 columns = 0, rows = 0;
+    for (u32 i = 0; i < 3; ++i) {
+        if (!((x[i + 1] - x[i]) * directionX <= 0.0f)) columns |= 1u << i;
+        if (!((y[i + 1] - y[i]) * directionY <= 0.0f)) rows |= 1u << i;
+    }
+    if (!columns || !rows) return;
+
+    // Adjacent cells share the same transformed corners. Only build corners
+    // used by a surviving cell when the borders collapse the center.
+    glm::vec3 corners[4][4];
+    const u32 columnCorners = columns | (columns << 1);
+    for (u32 ys = rows | (rows << 1); ys; ys &= ys - 1) {
+        const u32 row = static_cast<u32>(std::countr_zero(ys));
+        for (u32 xs = columnCorners; xs; xs &= xs - 1) {
+            const u32 col = static_cast<u32>(std::countr_zero(xs));
+            corners[row][col] = rotatePoint(position, x[col], y[row], cosA, sinA);
+        }
+    }
+
     BatchVertex verts[36];
     u32 quads = 0;
-    for (i32 row = 0; row < 3; ++row) {
-        for (i32 col = 0; col < 3; ++col) {
-            f32 pw = x[col + 1] - x[col];
-            f32 ph = y[row + 1] - y[row];
-            if (pw * directionX <= 0.0f || ph * directionY <= 0.0f) continue;
-
+    for (u32 ys = rows; ys; ys &= ys - 1) {
+        const u32 row = static_cast<u32>(std::countr_zero(ys));
+        for (u32 xs = columns; xs; xs &= xs - 1) {
+            const u32 col = static_cast<u32>(std::countr_zero(xs));
             BatchVertex* cell = verts + quads * 4;
-            cell[0] = { rotatePoint(position, x[col],     y[row],     cosA, sinA), pc, {u[col],     v[row]}     };
-            cell[1] = { rotatePoint(position, x[col + 1], y[row],     cosA, sinA), pc, {u[col + 1], v[row]}     };
-            cell[2] = { rotatePoint(position, x[col + 1], y[row + 1], cosA, sinA), pc, {u[col + 1], v[row + 1]} };
-            cell[3] = { rotatePoint(position, x[col],     y[row + 1], cosA, sinA), pc, {u[col],     v[row + 1]} };
+            cell[0] = {corners[row][col], pc, {u[col], v[row]}};
+            cell[1] = {corners[row][col + 1], pc, {u[col + 1], v[row]}};
+            cell[2] = {corners[row + 1][col + 1], pc, {u[col + 1], v[row + 1]}};
+            cell[3] = {corners[row + 1][col], pc, {u[col], v[row + 1]}};
             ++quads;
         }
     }

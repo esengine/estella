@@ -1177,6 +1177,49 @@ TEST_CASE("sprites: collection observes changes to optional components and activ
     resources.shutdown();
 }
 
+TEST_CASE("sprites: tiled lighting keeps the layer lane with and without loop lights") {
+    Harness h;
+    RenderContext context(h.device);
+    resource::ResourceManager resources;
+    resources.init(h.device);
+    ecs::Registry registry;
+    const auto entity = registry.create();
+    registry.emplace<ecs::Transform>(entity);
+    auto& sprite = registry.emplace<ecs::Sprite>(entity);
+    sprite.size = {20, 10};
+    sprite.tileSize = {10, 10};
+    sprite.drawMode = ecs::SpriteDrawMode::Tiled;
+    sprite.layer = 12;
+    sprite.lit = true;
+    Frustum frustum;
+    frustum.extractFromMatrix(glm::ortho(-100.0f, 100.0f, -100.0f, 100.0f));
+    RenderFrameContext frameContext{context, resources};
+    RenderCollectContext collect{registry, frustum, h.clips, h.pool, h.list, frameContext, {}};
+    SpritePlugin plugin;
+    plugin.init(frameContext);
+
+    const auto checkLanes = [&](u32 firstMask, u32 spared) {
+        h.pool.beginFrame();
+        h.list.clear();
+        collect.lightsSpared = 0;
+        plugin.collect(collect);
+        REQUIRE(h.pool.vertexBytesUsed(LayoutId::Batch) == 8 * sizeof(BatchVertex));
+        const auto* vertices = reinterpret_cast<const BatchVertex*>(h.pool.vertexData(LayoutId::Batch));
+        for (u32 i = 0; i < 8; ++i) {
+            CHECK(vertices[i].sdfBias == packSpriteLightLane(sprite.layer, i < 4 ? firstMask : 0u));
+        }
+        CHECK(collect.lightsSpared == spared);
+    };
+    checkLanes(0, 0);
+    GpuLight light;
+    light.posDir = {-8, 0, 0, 1};
+    light.color = {1, 1, 1, 1};
+    context.lights().addLight(light);
+    checkLanes(1, 1);
+    context.lights().clear();
+    checkLanes(0, 0);
+}
+
 TEST_CASE("sprites: affine parents preserve every draw mode and mirrored tile grid") {
     for (auto mode : {ecs::SpriteDrawMode::Simple, ecs::SpriteDrawMode::NineSlice, ecs::SpriteDrawMode::Tiled}) {
         for (bool parented : {false, true}) for (bool mirror : {false, true}) for (bool capped : {false, true}) {

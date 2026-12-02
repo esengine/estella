@@ -33,6 +33,10 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
     const auto collapsed = registry.viewIfPresent<ecs::FlatGeometryCollapsed>();
     const auto masks = registry.viewIfPresent<ecs::SpriteMask>();
     BatchTextures textures(ctx);
+    const auto& lights = ctx.render_context.lights();
+    const GpuLight* lightSlots = lights.data().lights;
+    const u32 lightCount = lights.count();
+    const u32 lightMaskCount = std::min(lightCount, SPRITE_LIGHT_REACH_BITS);
 
     u32 litProgram = 0;
     const ecs::GroupOpacityLookup groupOpacity(registry);
@@ -174,11 +178,13 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
             // ...and with it, which of the frame's lights can reach each quad, so a pixel works out the lamps near it and not every
             // lamp in the level (packSpriteLightLane). Quad by quad: a tiled floor is one sprite and hundreds of quads, and it is
             // the floor that is lit. The lights were collected before any plugin ran, so the slots are the ones the loop reads.
-            const LightStore& lights = ctx.render_context.lights();
-            const GpuLight* slots = lights.data().lights;
-            const u32 lightCount = lights.count();
             const u32 first = vertexStart / sizeof(BatchVertex);
             const u32 end = vertexEnd / sizeof(BatchVertex);
+            if (lightCount == 0) {
+                const f32 lane = packSpriteLightLane(sprite.layer, 0);
+                for (u32 i = first; i < end; ++i) vertices[i].sdfBias = lane;
+                return;
+            }
             const u32 step = (end - first) % 4 == 0 ? 4 : std::max(end - first, 1u);
             for (u32 q = first; q < end; q += step) {
                 glm::vec2 lo{vertices[q].position};
@@ -187,9 +193,8 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
                     lo = glm::min(lo, glm::vec2{vertices[i].position});
                     hi = glm::max(hi, glm::vec2{vertices[i].position});
                 }
-                const u32 reach = lightReachMask2D(slots, lightCount, lo, hi);
-                collect_ctx.lightsSpared += std::min(lightCount, SPRITE_LIGHT_REACH_BITS)
-                                          - static_cast<u32>(std::popcount(reach));
+                const u32 reach = lightReachMask2D(lightSlots, lightCount, lo, hi);
+                collect_ctx.lightsSpared += lightMaskCount - static_cast<u32>(std::popcount(reach));
                 const f32 lane = packSpriteLightLane(sprite.layer, reach);
                 for (u32 i = q; i < q + step; ++i) vertices[i].sdfBias = lane;
             }
