@@ -2583,7 +2583,8 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         }
     }
 #endif
-    if (shadow_casters_.empty() && cloudExtent <= 0.0f) return;
+    const bool hasMeshShadows = !shadow_casters_.empty();
+    if (!hasMeshShadows && cloudExtent <= 0.0f) return;
 
     // The cascades are cut from the view shadows are planned for: the camera's, or the one a headset's eyes share.
     const glm::mat4 invVP = glm::inverse(shadowViewProjection());
@@ -2594,8 +2595,9 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     const bool perspective = std::abs(eye.w) > 1e-6f;
 
     glm::vec3 corners[8];
-    frustumCorners(invVP, corners);
-    const ShadowBounds sceneBounds = gatherShadowBounds(registry, perspective);
+    if (hasMeshShadows || !perspective) frustumCorners(invVP, corners);
+    // A cloud-only tile is centred on the camera and sized by the sky's shadow extent.
+    const ShadowBounds sceneBounds = hasMeshShadows ? gatherShadowBounds(registry, perspective) : ShadowBounds{};
     const auto& boundsMin = sceneBounds.all.min;
     const auto& boundsMax = sceneBounds.all.max;
     const bool haveBounds = sceneBounds.all.valid;
@@ -2612,7 +2614,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     const bool haveHair = sceneBounds.hair.valid;
 
     f32 nearDist = 0.0f, farDist = 1.0f;
-    if (perspective) {
+    if (perspective && hasMeshShadows) {
         const glm::vec3 eyePos = glm::vec3(eye) / eye.w;
         nearDist = glm::length((corners[0] + corners[3]) * 0.5f - eyePos);
         farDist = glm::length((corners[4] + corners[7]) * 0.5f - eyePos);
