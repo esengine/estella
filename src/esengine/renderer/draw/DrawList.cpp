@@ -602,6 +602,20 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
     else if (!afterPrepass) prepass_skipped_.clear();
     if (run_length_.size() != merged_draw_calls_) run_length_.assign(merged_draw_calls_, 1u);
     u32 runCalls = 0;
+    // Bind each optional zero block on the first draw and whenever a populated
+    // range gives the binding back. A later execute starts with unknown bindings.
+    u32 zeroBlocksBound = 0;
+    const auto bindOptional = [&](PerDrawBlocks* pool, u32 slot, PerDrawBlocks::Range range) {
+        if (!pool) return;
+        const u32 bit = 1u << slot;
+        if (range.usesZeroBlock()) {
+            if (zeroBlocksBound & bit) return;
+            zeroBlocksBound |= bit;
+        } else {
+            zeroBlocksBound &= ~bit;
+        }
+        pool->bind(slot, range);
+    };
 
     for (u32 i = 0, next = 0; i < merged_draw_calls_; i = next) {
         // A run is taken or passed over whole: its draws agree on everything a pass or a phase asks of them. Drawn one by one, a
@@ -632,7 +646,10 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
 
         if (shader_run_sink_) {
             const std::string& run = materials.shaderLabel(cmd.material_id);
-            if (&run != lastRun && (!lastRun || run != *lastRun)) shader_run_sink_(run.c_str());
+            if (&run != lastRun && (!lastRun || run != *lastRun)) {
+                shader_run_sink_(run.c_str());
+                zeroBlocksBound = 0;
+            }
             lastRun = &run;
         }
 
@@ -712,12 +729,9 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         if (cmd.skin_count > 0 && blocks.skin) {
             blocks.skin->bind(SKIN_CONSTANTS_BINDING, staged.skin);
         }
-        if (blocks.probe) {
-            blocks.probe->bind(PROBE_CONSTANTS_BINDING, staged.probe);
-        }
-
-        if (blocks.planar) blocks.planar->bind(PLANAR_CONSTANTS_BINDING, staged.planar);
-        if (blocks.clip) blocks.clip->bind(CLIP_CONSTANTS_BINDING, staged.clip);
+        bindOptional(blocks.probe, PROBE_CONSTANTS_BINDING, staged.probe);
+        bindOptional(blocks.planar, PLANAR_CONSTANTS_BINDING, staged.planar);
+        bindOptional(blocks.clip, CLIP_CONSTANTS_BINDING, staged.clip);
 
         // Dynamic per-draw state (sorted+merged draws already group these coarsely).
         if (cmd.state_flags & CMD_STATE_SCISSOR) {

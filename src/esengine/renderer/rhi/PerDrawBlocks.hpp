@@ -32,6 +32,8 @@ public:
     struct Range {
         u32 page = NONE;
         u32 offset = 0;
+
+        bool usesZeroBlock() const { return page == NONE; }
     };
 
     /** @brief Claims the pool for blocks of @p blockSize bytes, plus the zero one. */

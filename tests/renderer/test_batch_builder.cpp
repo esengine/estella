@@ -185,6 +185,51 @@ TEST_CASE("scene input queries follow the live layouts of submitted materials") 
     expectInputs(false);
 }
 
+TEST_CASE("optional draw blocks bind zero once and restore it after a populated range") {
+    Harness h;
+    PerDrawBlocks clip, planar, probe;
+    clip.init(h.device, sizeof(ClipConstants));
+    planar.init(h.device, sizeof(PlanarConstants));
+    probe.init(h.device, PROBE_BLOCK_BYTES);
+    ClipConstants soft{};
+    soft.edge = glm::vec4(1.0f);
+    const u32 clipIndex = h.list.addClip(soft);
+    for (u32 i = 0; i < 5; ++i) {
+        DrawCommand cmd{};
+        cmd.sort_key = i;
+        cmd.shader_id = i + 1;
+        cmd.index_count = 6;
+        cmd.clip_index = i == 2 ? clipIndex : 0;
+        h.list.push(cmd);
+    }
+    h.list.finalize(h.pool);
+
+    std::vector<int> binds;
+    std::vector<u32> clipSizes;
+    h.device.observeDrawElements = [&](const PipelineDesc&, u32) {
+        binds.push_back(h.device.setUniformBufferCalls);
+        CHECK(h.device.lastUniformBufferSlot == CLIP_CONSTANTS_BINDING);
+        clipSizes.push_back(h.device.lastUniformSize);
+    };
+    const auto submit = [&] {
+        MaterialStore materials;
+        h.list.execute(h.device, h.pool, materials, 0, nullptr, {.probe = &probe, .planar = &planar, .clip = &clip});
+    };
+    submit();
+    CHECK(binds == std::vector<int>{3, 3, 4, 5, 5});
+    CHECK(clipSizes == std::vector<u32>{0, 0, sizeof(ClipConstants), 0, 0});
+
+    h.device.setUniformBuffer(CLIP_CONSTANTS_BINDING, BufferHandle{99}, 0, sizeof(ClipConstants));
+    binds.clear();
+    clipSizes.clear();
+    submit();
+    CHECK(binds == std::vector<int>{9, 9, 10, 11, 11});
+    CHECK(clipSizes == std::vector<u32>{0, 0, sizeof(ClipConstants), 0, 0});
+    clip.shutdown();
+    planar.shutdown();
+    probe.shutdown();
+}
+
 TEST_CASE("pool reports each stream's vertex stride (single source for baseVertex math)") {
     Harness h;
     CHECK(h.pool.vertexStride(LayoutId::Batch) == sizeof(BatchVertex));
