@@ -2390,6 +2390,14 @@ bool RenderFrame::collectEnvironment(const ecs::Light& light, const glm::vec3& s
 
 RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registry, bool includeHair) {
     auto meshes = registry.activeView<ecs::Transform, ecs::MeshRenderer>();
+    const auto& materials = context_.materials();
+    // Materials are stable during this walk, and many placement groups share one.
+    struct MaterialBounds {
+        u32 id = 0;
+        f32 bend = 0.0f;
+        bool hair = false;
+    };
+    std::array<MaterialBounds, 128> materialBounds{};
     ShadowBounds bounds;
     u32 reused = 0;
     for (auto entity : meshes) {
@@ -2399,13 +2407,16 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
         if (!resident) continue;
         const auto* placements = registry.tryGet<ecs::MeshInstances>(entity);
         if (placements && placements->transforms.empty()) continue;
-        const auto& materials = context_.materials();
-        const f32 bend = materials.vertexBounds(mesh.material);
-        const bool hair = includeHair && materials.hairShadowDensity(mesh.material) > 0.0f;
+        auto& material = materialBounds[mesh.material % materialBounds.size()];
+        if (material.id != mesh.material) {
+            material = {mesh.material, materials.vertexBounds(mesh.material),
+                        includeHair && materials.hairShadowDensity(mesh.material) > 0.0f};
+        }
+        const f32 bend = material.bend;
         const auto include = [&](const glm::vec3& lo, const glm::vec3& hi) {
             bounds.all.includeBounds(lo, hi);
             if (mesh.castShadows) bounds.casters.includeBounds(lo, hi);
-            if (hair) bounds.hair.includeBounds(lo, hi);
+            if (material.hair) bounds.hair.includeBounds(lo, hi);
         };
         const Mesh* coarse = placements ? placementCoarseMesh(resource_manager_, *resident, *placements) : nullptr;
         glm::vec3 lo, hi;
