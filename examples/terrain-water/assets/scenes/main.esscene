@@ -131,9 +131,9 @@
         "type": "lensFlare",
         "enabled": true,
         "uniforms": {
-         "u_intensity": 0.25,
-         "u_threshold": 1.6,
-         "u_ghosts": 4
+         "u_intensity": 0.06,
+         "u_threshold": 2.4,
+         "u_ghosts": 2
         }
        },
        {
