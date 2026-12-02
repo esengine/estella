@@ -406,6 +406,12 @@ public:
         return layout && layout->vertexHook && layout->depthInputUnit < 0;
     }
 
+    bool hasTextureDepthInput(u32 materialId) const {
+        const auto* material = find(materialId);
+        const auto* layout = material ? layoutFor(material->shaderRef) : nullptr;
+        return layout && layout->depthInputUnit >= 0;
+    }
+
     bool depthReadsRainCover(u32 materialId) const {
         const auto* material = find(materialId);
         const auto* layout = material ? layoutFor(material->shaderRef) : nullptr;

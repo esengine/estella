@@ -1480,6 +1480,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         bool refracts = false;
         bool coverage = false;
         bool customDepth = false;
+        bool textureDepth = false;
         bool tips = false;
     };
     std::array<MaterialPasses, 128> materialPasses{};
@@ -1495,6 +1496,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 passes.refracts = ctx.materials->usesSceneColor(materialId);
                 passes.coverage = !passes.refracts && ctx.materials->alphaIsCoverage(materialId);
                 passes.customDepth = !passes.refracts && !passes.coverage && ctx.materials->hasVertexHook(materialId);
+                passes.textureDepth = passes.customDepth && ctx.materials->hasTextureDepthInput(materialId);
             }
             passes.tips = ctx.materials->hasTipPass(materialId);
         }
@@ -2177,6 +2179,10 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                         // Its alpha is coverage: a program that writes the same coverage, under the alpha-to-coverage the colour pass draws with.
                         key.depthShaderId = materialDepthProgram(key.materialId, *resident, skinned, true);
                         if (key.depthShaderId != 0) ++prepassTaken; else ++prepassCutout;
+                    } else if (passes.textureDepth) {
+                        // Height pages can place neighboring terrain patches on the same samples.
+                        // Let the color draw decide visibility with its ordinary depth test.
+                        ++prepassBent;
                     } else if (passes.customDepth) {
                         // A material that bends its vertices: the depth program carries the same bend.
                         key.depthShaderId = materialDepthProgram(key.materialId, *resident, skinned, false);
