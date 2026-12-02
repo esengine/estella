@@ -20,6 +20,8 @@ export const TN_HASH2_WGSL = `fn tnHash2(p : vec2f) -> vec2f {
 }`;
 // At most two of the three normalized weights can fall below this threshold.
 const HEX_TAP_WEIGHT_MIN = 1 / 65536;
+// 0.193^7 < 1e-5, below the colour/normal cutoff even before normalizing the mask weights.
+const HEX_MASK_RATIO = 0.193;
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
@@ -125,14 +127,19 @@ TnTap tnHex(vec2 uv, float layer, vec2 gx, vec2 gy, float strength) {
     f.z = 1.0 - f.x - f.y;
     float s = step(0.0, -f.z), s2 = 2.0 * s - 1.0;
     vec3 w = vec3(-f.z * s2, s - f.y * s2, s - f.x * s2);
-    TnHexRead c1 = tnHexMask(uv, layer, base + vec2(s, s), gx, gy);
-    TnHexRead c2 = tnHexMask(uv, layer, base + vec2(s, 1.0 - s), gx, gy);
-    TnHexRead c3 = tnHexMask(uv, layer, base + vec2(1.0 - s, s), gx, gy);
+    // Packed mask heights are in [0, 1]. Use the greatest possible height multiplier here and the least for the strongest cell.
+    // A cell below this bound cannot contribute enough to need a colour/normal tap, and changes a mask channel by less than 1e-5.
+    float minWeight = strength <= 1.0 ? max(w.x, max(w.y, w.z)) * mix(1.0, 0.4, strength) * ${HEX_MASK_RATIO} / mix(1.0, 1.4, strength) : 0.0;
+    TnHexRead empty = TnHexRead(vec2(0.0), vec2(1.0, 0.0), vec3(0.0));
+    TnHexRead c1 = empty, c2 = empty, c3 = empty;
+    if (w.x >= minWeight) c1 = tnHexMask(uv, layer, base + vec2(s, s), gx, gy); else w.x = 0.0;
+    if (w.y >= minWeight) c2 = tnHexMask(uv, layer, base + vec2(s, 1.0 - s), gx, gy); else w.y = 0.0;
+    if (w.z >= minWeight) c3 = tnHexMask(uv, layer, base + vec2(1.0 - s, s), gx, gy); else w.z = 0.0;
     vec3 h = vec3(c1.mask.b, c2.mask.b, c3.mask.b);
     w = pow(max(w * mix(vec3(1.0), 0.4 + h, strength), vec3(1e-4)), vec3(7.0));
     w /= dot(w, vec3(1.0));
     TnTap t = TnTap(vec3(0.0), vec2(0.0), c1.mask * w.x + c2.mask * w.y + c3.mask * w.z);
-    // Keep the full mask blend. Renormalize the colour and slope weights so flat textures stay flat.
+    // Renormalize the colour and slope weights so flat textures stay flat.
     vec3 significant = w * step(vec3(${HEX_TAP_WEIGHT_MIN}), w);
     significant /= dot(significant, vec3(1.0));
     if (significant.x > 0.0) tnHexAccumulate(c1, layer, gx, gy, significant.x, t);
@@ -326,9 +333,18 @@ fn tnHex(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f, strength : f32) -> TnT
     let s = step(0.0, -fz);
     let s2 = 2.0 * s - 1.0;
     var w = vec3f(-fz * s2, s - fr.y * s2, s - fr.x * s2);
-    let c1 = tnHexMask(uv, layer, base + vec2f(s, s), gx, gy);
-    let c2 = tnHexMask(uv, layer, base + vec2f(s, 1.0 - s), gx, gy);
-    let c3 = tnHexMask(uv, layer, base + vec2f(1.0 - s, s), gx, gy);
+    // Same conservative bound as the GLSL twin, using the range of the packed mask heights.
+    var minWeight = 0.0;
+    if (strength <= 1.0) {
+        minWeight = max(w.x, max(w.y, w.z)) * mix(1.0, 0.4, strength) * ${HEX_MASK_RATIO} / mix(1.0, 1.4, strength);
+    }
+    let empty = TnHexRead(vec2f(0.0), vec2f(1.0, 0.0), vec3f(0.0));
+    var c1 = empty;
+    var c2 = empty;
+    var c3 = empty;
+    if (w.x >= minWeight) { c1 = tnHexMask(uv, layer, base + vec2f(s, s), gx, gy); } else { w.x = 0.0; }
+    if (w.y >= minWeight) { c2 = tnHexMask(uv, layer, base + vec2f(s, 1.0 - s), gx, gy); } else { w.y = 0.0; }
+    if (w.z >= minWeight) { c3 = tnHexMask(uv, layer, base + vec2f(1.0 - s, s), gx, gy); } else { w.z = 0.0; }
     let h = vec3f(c1.mask.b, c2.mask.b, c3.mask.b);
     w = pow(max(w * mix(vec3f(1.0), vec3f(0.4) + h, vec3f(strength)), vec3f(1e-4)), vec3f(7.0));
     w = w / dot(w, vec3f(1.0));

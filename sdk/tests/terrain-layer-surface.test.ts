@@ -42,13 +42,16 @@ describe('the ground\'s layers are one piece of shader code', () => {
         }
     });
 
-    it('can omit tiny colour and normal taps while blending all three hex masks', () => {
+    it('bounds skipped mask weights before fetching height and skips tiny colour and normal taps', () => {
         const generated = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1];
         for (const code of [LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL, generated]) {
             expect(code.replace(/[()]/g, '')).toContain('c1.mask * w.x + c2.mask * w.y + c3.mask * w.z');
             expect(code).toContain(String(1 / 65536));
+            expect(code).toContain('0.193');
+            expect(code).toMatch(/if \(+w\.x >= minWeight\)+\s*\{?\s*c1 = tnHexMask\(/);
             expect(code).toMatch(/if \(+significant\.x > 0\.0\)+\s*\{?\s*tnHexAccumulate\(c1,/);
         }
+        expect(0.193 ** 7).toBeLessThan(1 / 65536);
     });
 
     it('decodes a resident render page and its surface bake against the same stored height range', () => {
