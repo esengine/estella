@@ -780,6 +780,43 @@ int main() {
               "only the recovered frame's samples are published");
     }
 
+    // A missing query cannot turn the measured prefix of a frame into a full graph sample.
+    for (const bool exhaustSlots : {false, true}) {
+        MockGfxDevice d;
+        d.timersWork = true;
+        rg::PassTimer timer(d);
+        timer.beginFrame();
+        timer.begin("complete");
+        timer.endFrame();
+
+        ++d.timerFrame;
+        timer.beginFrame();
+        timer.begin("incomplete");
+        if (exhaustSlots) {
+            for (u32 i = 0; i < 600; ++i) timer.segment("shader");
+        } else {
+            d.timersWork = false;
+            timer.begin("unallocated");
+            d.timersWork = true;
+        }
+        timer.endFrame();
+
+        ++d.timerFrame;
+        timer.beginFrame();
+        CHECK(timer.framesDropped() == 1 && timer.framesRead() == 1, "an incomplete frame is dropped once");
+        CHECK(!d.discardedPassTimers.empty(), "queries recorded for the incomplete frame are discarded");
+        CHECK(timer.last().size() == 1 && std::string_view(timer.last().front().name) == "complete",
+              "the last complete sample remains published");
+
+        timer.begin("recovered");
+        timer.endFrame();
+        ++d.timerFrame;
+        timer.beginFrame();
+        CHECK(timer.framesRead() == 2 && timer.last().size() == 1
+                  && std::string_view(timer.last().front().name) == "recovered",
+              "the timer publishes the next complete frame");
+    }
+
     // On a timeout free the backend's association before handing the query to another pass.
     {
         MockGfxDevice d;

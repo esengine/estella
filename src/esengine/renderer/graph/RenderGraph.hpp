@@ -218,7 +218,7 @@ public:
     const std::vector<Entry>& last() const { return last_; }
     f32 lastTotalMs() const { return lastTotal_; }
 
-    /// Why last() is as old as it is: frames read back, frames dropped unanswered, and frames the device said were disturbed,
+    /// Why last() is as old as it is: frames read back, incomplete frames dropped, and frames the device said were disturbed,
     /// since the timer was made (render.gpuTimer.*).
     u32 framesRead() const { return framesRead_; }
     u32 framesDropped() const { return framesDropped_; }
@@ -242,6 +242,7 @@ private:
     static constexpr u32 kMaxPasses = 512;
     u32 framesRead_ = 0, framesDropped_ = 0, framesDisjoint_ = 0, framesSkipped_ = 0;
     u32 queryFor(u32 frame, u32 index);
+    u32 nextScopeQuery();
     GfxReadbackStatus poll(Frame& frame);
     void discard(Frame& frame);
 

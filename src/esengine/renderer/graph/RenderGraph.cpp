@@ -129,6 +129,19 @@ u32 PassTimer::queryFor(u32 frame, u32 index) {
     return queries_[at];
 }
 
+u32 PassTimer::nextScopeQuery() {
+    Frame& frame = frames_[cur_];
+    const u32 index = static_cast<u32>(frame.slots.size());
+    const u32 query = index < kMaxPasses ? queryFor(cur_, index) : 0;
+    if (query == 0) {
+        // Without every pass and segment, the frame cannot supply a valid graph total.
+        discard(frame);
+        ++framesDropped_;
+        timing_ = false;
+    }
+    return query;
+}
+
 GfxReadbackStatus PassTimer::poll(Frame& frame) {
     auto status = GfxReadbackStatus::Ready;
     for (Slot& slot : frame.slots) {
@@ -226,16 +239,13 @@ void PassTimer::endFrame() {
 
 void PassTimer::segment(const std::string& name) {
     if (state_ != 1 || !timing_ || arming_ || !open_) return;
-    const std::string label = pass_ + "/" + name;
     end();
-    Frame& f = frames_[cur_];
-    if (f.slots.size() >= kMaxPasses) return;
-    const u32 query = queryFor(cur_, static_cast<u32>(f.slots.size()));
+    const u32 query = nextScopeQuery();
     if (query == 0) return;
     Slot slot;
-    slot.name = names_.insert(label).first->c_str();
+    slot.name = names_.insert(pass_ + "/" + name).first->c_str();
     slot.query = query;
-    f.slots.push_back(slot);
+    frames_[cur_].slots.push_back(slot);
     device_.beginTimerQuery(query);
     open_ = true;
 }
@@ -244,14 +254,12 @@ void PassTimer::begin(const std::string& name) {
     if (state_ != 1 || !timing_) return;
     end();
     pass_ = name;
-    Frame& f = frames_[cur_];
-    if (f.slots.size() >= kMaxPasses) return;
-    const u32 query = queryFor(cur_, static_cast<u32>(f.slots.size()));
+    const u32 query = nextScopeQuery();
     if (query == 0) return;
     Slot slot;
     slot.name = names_.insert(name).first->c_str();
     slot.query = query;
-    f.slots.push_back(slot);
+    frames_[cur_].slots.push_back(slot);
     if (arming_) device_.armPassTimer(query);
     else device_.beginTimerQuery(query);
     open_ = true;
