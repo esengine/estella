@@ -262,6 +262,10 @@ struct MaterialRecord {
 
     /// Changes whenever anything above does, or its shader's layout: see core/Revision.hpp and MaterialStore::revisionOf.
     u64 revision = 0;
+
+    /// Whether the material's current parameters allow the standard Model program.
+    mutable u64 standardModelRevision = 0;
+    mutable bool standardModel = false;
 };
 
 /**
@@ -686,6 +690,8 @@ public:
     void clear();
 
 private:
+    bool hasStandardModelInputs(const MaterialRecord& material) const;
+
     /// Fills an unpacked block with the shader's param defaults, so a material that never
     /// sets a param still draws with the declared default(...) values (not zeros).
     void ensureDefaults(MaterialRecord& rec, const MaterialUniformLayout& layout) const {

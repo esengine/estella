@@ -247,6 +247,18 @@ void main() {
     materials.setUniform(1, "u_sheenColor", sheen, 4);
     CHECK(materials.meshProgram(1, resources, true) == general);
     CHECK(materials.builtVariantCount() == 2);
+
+    // This record has no packed values, so replacing the layout changes its effective defaults.
+    materials.define(2, record);
+    CHECK(materials.meshProgram(2, resources, true) == standard);
+    auto revised = MaterialStore::layoutOf(resource::ShaderParser::parse(source));
+    REQUIRE(revised.params.front().name == "u_ior");
+    revised.params.front().defaults[0] = 1.8f;
+    materials.registerLayout(shader, revised);
+    CHECK(materials.meshProgram(2, resources, true) == general);
+    revised.params.front().defaults[0] = 1.5f;
+    materials.registerLayout(shader, revised);
+    CHECK(materials.meshProgram(2, resources, true) == standard);
     materials.clear();
 }
 

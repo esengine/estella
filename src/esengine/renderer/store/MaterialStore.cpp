@@ -118,6 +118,28 @@ bool declaresUvTransform(const resource::ParsedShader& material) {
 }
 }  // namespace
 
+bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const {
+    if (material.standardModelRevision == material.revision) return material.standardModel;
+    material.standardModelRevision = material.revision;
+    material.standardModel = false;
+
+    const auto* layout = layoutFor(material.shaderRef);
+    if (!layout) return false;
+    const auto& extensions = layout->named.modelExtensions;
+    for (usize i = 0; i < extensions.size(); ++i) {
+        const i32 index = extensions[i];
+        if (index < 0 || layout->params[index].worldUnits != 0 ||
+            paramValue(material, *layout, index) != (i == 0 ? 1.5f : 0.0f)) return false;
+    }
+    const i32 sheen = layout->named.modelSheenColor;
+    if (sheen < 0 || layout->params[sheen].arity < 3 || layout->params[sheen].worldUnits != 0) return false;
+    for (u32 component = 0; component < 3; ++component) {
+        if (paramValue(material, *layout, sheen, component) != 0.0f) return false;
+    }
+    material.standardModel = true;
+    return true;
+}
+
 u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resources,
                                bool withNormals, bool skinned, bool envMapped,
                                bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque, bool surfaceOnly,
@@ -186,29 +208,20 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         return program;
     };
 
-    const u32 general = programForShape(shape, build);
-    if (general == 0 || !device_ || surfaceOnly || src == sources_.end() || !src->second.standardModel) return general;
-    const auto* layout = layoutFor(rec->shaderRef);
-    if (!layout) return general;
-    // Read the live material block so changing an extension picks the general program on the
-    // next draw. Only a complete set of known neutral inputs can use the standard variant.
-    const auto& extensions = layout->named.modelExtensions;
-    for (usize i = 0; i < extensions.size(); ++i) {
-        if (extensions[i] < 0 || paramValue(*rec, *layout, extensions[i]) != (i == 0 ? 1.5f : 0.0f)) return general;
+    if (!device_ || surfaceOnly || src == sources_.end() || !src->second.standardModel || !hasStandardModelInputs(*rec)) {
+        return programForShape(shape, build);
     }
-    const i32 sheen = layout->named.modelSheenColor;
-    if (sheen < 0 || layout->params[sheen].arity < 3) return general;
-    for (u32 component = 0; component < 3; ++component) {
-        if (paramValue(*rec, *layout, sheen, component) != 0.0f) return general;
-    }
-    // Keep the general program ready before starting the optional variant. It keeps drawing
-    // while the variant links and is already available for live edits that enable extensions.
     const u64 standardShape = shape | standardBit;
-    u32 standard = programForShape(standardShape, false);
-    if (standard == 0 && build && device_->programReady(ShaderHandle{general})) {
-        standard = programForShape(standardShape, true);
+    const u32 standard = programForShape(standardShape, false);
+    if (standard != 0 && device_->programReady(ShaderHandle{standard})) return standard;
+
+    // Start the optional variant only once the general program can draw while it links.
+    const u32 general = programForShape(shape, build);
+    if (standard == 0 && general != 0 && build && device_->programReady(ShaderHandle{general})) {
+        const u32 warming = programForShape(standardShape, true);
+        if (warming != 0 && device_->programReady(ShaderHandle{warming})) return warming;
     }
-    return standard != 0 && device_->programReady(ShaderHandle{standard}) ? standard : general;
+    return general;
 }
 
 u32 MaterialStore::shadowProgram(u32 materialId, resource::ResourceManager& resources,
