@@ -9,13 +9,21 @@ import {
     WAVE_FIELD_COLUMNS, WAVE_FIELD_MOST_LEVELS, WAVE_FIELD_TEXELS, waveFieldExtent, waveFieldOrigin, waveFieldPlan,
 } from '../src/water/waveField';
 import { WAVE_SET, WAVE_SET_SIZE } from '../src/water/waves';
-import { WAVE_FIELD_OVERSAMPLE } from '../src/water/waterShader';
+import { WATER_CAUSTIC_BAKE, WAVE_FIELD_OVERSAMPLE } from '../src/water/waterShader';
+import { withWgslTwin } from '../src/shaders/wgsl/twin';
 
 /** The centre of texel i of level l along one axis. */
 const centre = (origin: number, cell: number, i: number) => origin + (i + 0.5) * cell;
 
 describe('the wave field', () => {
     const MESH = 100;
+
+    it('keeps the same optical height function with either wave source', () => {
+        const fragment = withWgslTwin(WATER_CAUSTIC_BAKE).split('#pragma fragment wgsl')[1]!;
+        expect(fragment.match(/\bfn waterWaveHeight(?:_\d+)?\s*\(/g)).toEqual(['fn waterWaveHeight(']);
+        expect(fragment).toMatch(/let height\s*=.*\bwaterWaveHeight\(/);
+        expect(fragment).toMatch(/#ifdef WATER_ANALYTIC_WAVES[\s\S]*#else\s+return waveField\(p, cell\)\.r;/);
+    });
 
     it('has a first texel fine enough for the shortest wave summed, that is the mesh cell halved and oversampled', () => {
         for (const count of [1, 3, WAVE_SET_SIZE]) {

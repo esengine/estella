@@ -296,7 +296,9 @@ void main() {
 #pragma end
 `;
 
-const WAVE_HEIGHT_ANALYTIC = `float waterWaveHeight(vec2 p, float time, float cell) {
+// Select the source inside the function so the WGSL twin gives the call one name in both variants.
+const WAVE_HEIGHT = `float waterWaveHeight(vec2 p, float time, float cell) {
+#ifdef WATER_ANALYTIC_WAVES
     vec2 at = waterBend(p, u_waveLength).xy;
     ${WAVES_GLSL}
     float height = 0.0;
@@ -312,16 +314,10 @@ const WAVE_HEIGHT_ANALYTIC = `float waterWaveHeight(vec2 p, float time, float ce
         height += u_waveHeight * SET[i].z * exp(sin(k * dot(d, at) - omega * time) - 1.0) * fade;
     }
     return height;
-}`;
-
-// The height of the waves at p for a mesh of cell-sized cells: from the field, or summed here where there is none (WATER_ANALYTIC_WAVES).
-const WAVE_HEIGHT = `#ifdef WATER_ANALYTIC_WAVES
-${WAVE_HEIGHT_ANALYTIC}
 #else
-float waterWaveHeight(vec2 p, float time, float cell) {
     return waveField(p, cell).r;
-}
-#endif`;
+#endif
+}`;
 
 const SURFACE_WAVES = `float waterHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
@@ -763,8 +759,8 @@ fn waveField(p : vec2f, cell : f32) -> vec4f {
     if (f < 1e-3 || l0 >= top) { return a; }
     return mix(a, waveFieldLevel(p, l0 + 1.0), f);
 }
-#ifdef WATER_ANALYTIC_WAVES
 fn waterWaveHeight(p : vec2f, time : f32, cell : f32) -> f32 {
+#ifdef WATER_ANALYTIC_WAVES
     let at = waterBend(p, mc.u_waveLength).xy;
     ${WAVES_WGSL}
     var height = 0.0;
@@ -782,12 +778,10 @@ fn waterWaveHeight(p : vec2f, time : f32, cell : f32) -> f32 {
         height = height + mc.u_waveHeight * spec.z * exp(sin(k * dot(d, at) - omega * time) - 1.0) * fade;
     }
     return height;
-}
 #else
-fn waterWaveHeight(p : vec2f, time : f32, cell : f32) -> f32 {
     return waveField(p, cell).r;
-}
 #endif
+}
 ${WATER_ZONE_AT_WGSL}
 ${WATER_ZONE_FIELD_WGSL}
 // The distance the surf runs in by at p: the shore's with a river's water taken for land and smoothed over the surf's length, so the crests
