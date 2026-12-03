@@ -68,49 +68,66 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
     for (let j = 1; j <= n - 2; j++) for (let i = 1; i <= n - 2; i++) { const v = h[j * n + i]!; min = Math.min(min, v); max = Math.max(max, v); }
     const span = Math.max(src.maxHeight - src.minHeight, 1e-6);
     const heights = new Uint8Array(n * n * 4), paint = new Uint8Array(n * n * 4), paint2 = new Uint8Array(n * n * 4);
-    // The position of a sample, in metres from the planet's centre.
-    const at = (k: number, out: [number, number, number]): void => {
-        const r = src.radius + h[k]!;
-        out[0] = dirs[k * 3]! * r; out[1] = dirs[k * 3 + 1]! * r; out[2] = dirs[k * 3 + 2]! * r;
+    // Each sample supplies neighbors on both axes. Keep three rows of their positions,
+    // so each direction is scaled to metres once and only one more row is made per row encoded.
+    const positionRow = (j: number, out: Float64Array): void => {
+        const start = j * n;
+        for (let i = 0; i < n; i++) {
+            const k = start + i;
+            const r = src.radius + h[k]!;
+            out[i * 3] = dirs[k * 3]! * r;
+            out[i * 3 + 1] = dirs[k * 3 + 1]! * r;
+            out[i * 3 + 2] = dirs[k * 3 + 2]! * r;
+        }
     };
-    const a: [number, number, number] = [0, 0, 0], b: [number, number, number] = [0, 0, 0], c: [number, number, number] = [0, 0, 0], e: [number, number, number] = [0, 0, 0];
     const eu: [number, number, number] = [0, 0, 0], ev: [number, number, number] = [0, 0, 0];
     const dir: [number, number, number] = [0, 0, 0];
     const face = FACES[node.face]!;
     const painter = src.paint?.() ?? null;
     const lattice = painter ? yield* paintLattice(painter, dirs, given) : null;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-        const k = j * n + i;
-        const enc = Math.round(Math.min(Math.max((h[k]! - src.minHeight) / span, 0), 1) * 65535);
-        // The surface's tangents toward +u and +v from the samples either side, and the normal they make, outward.
-        at(k - (i > 0 ? 1 : 0), a); at(k + (i < n - 1 ? 1 : 0), b);
-        at(k - (j > 0 ? n : 0), c); at(k + (j < n - 1 ? n : 0), e);
-        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-        const vx = e[0] - c[0], vy = e[1] - c[1], vz = e[2] - c[2];
-        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        dir[0] = dirs[k * 3]!; dir[1] = dirs[k * 3 + 1]!; dir[2] = dirs[k * 3 + 2]!;
-        let len = Math.hypot(nx, ny, nz) || 1;
-        nx /= len; ny /= len; nz /= len;
-        if (nx * dir[0] + ny * dir[1] + nz * dir[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
-        projectTangent(face.a, dir, eu);
-        projectTangent(face.b, dir, ev);
-        const lx = nx * eu[0] + ny * eu[1] + nz * eu[2], lz = nx * ev[0] + ny * ev[1] + nz * ev[2];
-        const up = nx * dir[0] + ny * dir[1] + nz * dir[2];
-        len = Math.hypot(lx, up, lz) || 1;
-        heights[k * 4] = enc >> 8;
-        heights[k * 4 + 1] = enc & 255;
-        heights[k * 4 + 2] = Math.round((lx / len * 0.5 + 0.5) * 255);
-        heights[k * 4 + 3] = Math.round((lz / len * 0.5 + 0.5) * 255);
-        // The paint the provider gave; without it, rock where it is steep and grass elsewhere, so a planet with no paint is still readable.
-        let w0 = 0, w1 = 0, w2 = 0, w3 = 0;
-        if (lattice) { const w = lattice(i, j); w0 = w[0]!; w1 = w[1]!; w2 = w[2]!; w3 = w[3]!; }
-        else if (given) { w0 = given[k * 4]!; w1 = given[k * 4 + 1]!; w2 = given[k * 4 + 2]!; w3 = given[k * 4 + 3]!; }
-        else { const steep = Math.min(Math.max((0.9 - up / len) * 6, 0), 1); w0 = 1 - steep; w3 = steep; }
-        paint[k * 4] = Math.round(Math.min(Math.max(w0, 0), 1) * 255);
-        paint[k * 4 + 1] = Math.round(Math.min(Math.max(w1, 0), 1) * 255);
-        paint[k * 4 + 2] = Math.round(Math.min(Math.max(w2, 0), 1) * 255);
-        paint[k * 4 + 3] = Math.round(Math.min(Math.max(w3, 0), 1) * 255);
-        if (i === n - 1 && (j + 1) % 4 === 0) yield 0.25 + 0.75 * (j + 1) / n;
+    let above = new Float64Array(n * 3), row = new Float64Array(n * 3), below = new Float64Array(n * 3);
+    positionRow(0, row);
+    positionRow(1, below);
+    for (let j = 0; j < n; j++) {
+        const front = j > 0 ? above : row;
+        const back = j < n - 1 ? below : row;
+        for (let i = 0; i < n; i++) {
+            const k = j * n + i;
+            const enc = Math.round(Math.min(Math.max((h[k]! - src.minHeight) / span, 0), 1) * 65535);
+            // The surface's tangents toward +u and +v from the samples either side, and the normal they make, outward.
+            const centre = i * 3, left = i > 0 ? centre - 3 : centre, right = i < n - 1 ? centre + 3 : centre;
+            const ux = row[right]! - row[left]!, uy = row[right + 1]! - row[left + 1]!, uz = row[right + 2]! - row[left + 2]!;
+            const vx = back[centre]! - front[centre]!, vy = back[centre + 1]! - front[centre + 1]!, vz = back[centre + 2]! - front[centre + 2]!;
+            let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+            dir[0] = dirs[k * 3]!; dir[1] = dirs[k * 3 + 1]!; dir[2] = dirs[k * 3 + 2]!;
+            let len = Math.hypot(nx, ny, nz) || 1;
+            nx /= len; ny /= len; nz /= len;
+            if (nx * dir[0] + ny * dir[1] + nz * dir[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
+            projectTangent(face.a, dir, eu);
+            projectTangent(face.b, dir, ev);
+            const lx = nx * eu[0] + ny * eu[1] + nz * eu[2], lz = nx * ev[0] + ny * ev[1] + nz * ev[2];
+            const up = nx * dir[0] + ny * dir[1] + nz * dir[2];
+            len = Math.hypot(lx, up, lz) || 1;
+            heights[k * 4] = enc >> 8;
+            heights[k * 4 + 1] = enc & 255;
+            heights[k * 4 + 2] = Math.round((lx / len * 0.5 + 0.5) * 255);
+            heights[k * 4 + 3] = Math.round((lz / len * 0.5 + 0.5) * 255);
+            // The paint the provider gave; without it, rock where it is steep and grass elsewhere, so a planet with no paint is still readable.
+            let w0 = 0, w1 = 0, w2 = 0, w3 = 0;
+            if (lattice) { const w = lattice(i, j); w0 = w[0]!; w1 = w[1]!; w2 = w[2]!; w3 = w[3]!; }
+            else if (given) { w0 = given[k * 4]!; w1 = given[k * 4 + 1]!; w2 = given[k * 4 + 2]!; w3 = given[k * 4 + 3]!; }
+            else { const steep = Math.min(Math.max((0.9 - up / len) * 6, 0), 1); w0 = 1 - steep; w3 = steep; }
+            paint[k * 4] = Math.round(Math.min(Math.max(w0, 0), 1) * 255);
+            paint[k * 4 + 1] = Math.round(Math.min(Math.max(w1, 0), 1) * 255);
+            paint[k * 4 + 2] = Math.round(Math.min(Math.max(w2, 0), 1) * 255);
+            paint[k * 4 + 3] = Math.round(Math.min(Math.max(w3, 0), 1) * 255);
+        }
+        if ((j + 1) % 4 === 0) yield 0.25 + 0.75 * (j + 1) / n;
+        const previous = above;
+        above = row;
+        row = below;
+        below = previous;
+        if (j + 2 < n) positionRow(j + 2, below);
     }
     return { heights, paint, paint2, min: Number.isFinite(min) ? min : src.minHeight, max: Number.isFinite(max) ? max : src.maxHeight };
 }
