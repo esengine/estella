@@ -5,7 +5,7 @@ import { MeshRenderer, Transform } from '../src/ecs/component';
 import { readComponentProjection } from '../src/ecs/componentProjection';
 import { BakesRes } from '../src/runtime/bakes';
 import { RuntimeConfig } from '../src/defaults';
-import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, type PageCutCache, type PageImage } from '../src/terrain/pages';
+import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, resolvePageCut, type PageCutCache, type PageImage } from '../src/terrain/pages';
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
 import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
 import type { TerrainSource } from '../src/terrain/source';
@@ -150,6 +150,22 @@ describe('incremental terrain pages', () => {
         table.clear();
         expect(select().size).toBe(0);
         expect([...wanted.keys()]).toEqual(['0:0:0', '1:0:0', '0:1:0']);
+    });
+
+    it('suppresses descendants under a shared coarse fallback and keeps other branches visible', () => {
+        const table = new PageTable(PAGE_SIDE * 4);
+        const leaves = [0, 1, 2, 3, 4, 5].map(ix => ({ level: 0, ix, iz: 0, x0: ix * 64, z0: 0, size: 64 }));
+        const keyOf = (node: TerrainNode) => `${node.level}:${node.ix}:${node.iz}`;
+        const parent = (node: TerrainNode) => parentOf(node, 64);
+        for (const node of leaves.slice(1)) table.claim(keyOf(node), 0, 10);
+        table.claim('2:0:0', 0, 10);
+        table.markStale(key => key === '2:0:0');
+        const wanted = new Map<string, TerrainNode>();
+
+        const drawn = resolvePageCut(table, wanted, leaves, 4, keyOf, parent);
+
+        expect([...drawn.keys()]).toEqual(['2:0:0', '0:4:0', '0:5:0']);
+        expect([...wanted.keys()]).toEqual(['0:0:0', '1:0:0', '2:0:0']);
     });
 
     it('retains a settled quadtree cut and fits again when the eye or ground range changes', () => {

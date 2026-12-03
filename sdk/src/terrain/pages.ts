@@ -322,6 +322,7 @@ export function resolvePageCut<T extends { level: number }>(
     if (cache) cache.resident = undefined;
     const drawn = new Map<string, T>();
     let fallbacks: Set<string> | undefined;
+    let coarsestFallback = -1;
     for (const node of chosen) {
         let n = node;
         let key = keyOf(n);
@@ -334,7 +335,10 @@ export function resolvePageCut<T extends { level: number }>(
         }
         if (!page || page.stale === true) wanted.set(key, n);
         if (!page) continue;
-        if (n !== node) (fallbacks ??= new Set()).add(key);
+        if (n !== node) {
+            (fallbacks ??= new Set()).add(key);
+            coarsestFallback = Math.max(coarsestFallback, n.level);
+        }
         drawn.set(key, n);
     }
     if (!fallbacks) {
@@ -342,13 +346,19 @@ export function resolvePageCut<T extends { level: number }>(
         return drawn;
     }
 
-    for (const [key, n] of drawn) {
-        // A fallback already covers the descendants that had pages of their own.
-        for (let up = n; up.level + 1 < levels;) {
-            up = parentOf(up);
-            if (fallbacks.has(keyOf(up))) { drawn.delete(key); break; }
-        }
-    }
+    // Siblings share the same ancestors. Probe each branch only as far as a fallback can cover it.
+    const covered = new Map<string, boolean>();
+    const underFallback = (node: T): boolean => {
+        if (node.level >= coarsestFallback) return false;
+        const parent = parentOf(node);
+        const key = keyOf(parent);
+        const previous = covered.get(key);
+        if (previous !== undefined) return previous;
+        const result = fallbacks.has(key) || underFallback(parent);
+        covered.set(key, result);
+        return result;
+    };
+    for (const [key, node] of drawn) if (underFallback(node)) drawn.delete(key);
     return drawn;
 }
 
