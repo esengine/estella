@@ -24,14 +24,22 @@ the frame draw a second colour attachment beside the scene's, in the same pass a
 The attachment is RGBA8. The `a` encoding lets an effect tell a written surface from an edge that multisampling averaged
 with an unwritten pixel (at most 0.5). Effects read it at `u_gbuffer` (GLSL) or `t6` (WGSL, read with `textureLoad`).
 
-- **Cost.** One extra RGBA8 target and one extra write per pixel, only while an enabled effect declares it. A frame with no
-  such effect has no attachment and compiles no variant.
+- **Cost.** One extra RGBA8 target, and for each surface that writes it a second draw of the same geometry right after its colour
+  draw, with a small program that writes the record and nothing lit; only while an enabled effect declares it. A frame with no
+  such effect has no attachment, draws nothing twice and compiles no variant.
+- **One output per lit program.** The colour pass never writes the record: a lit program has one output on every backend, and the
+  record is written by the surface draw's program, which tests depth less-or-equal one unit toward the eye so it lands where its
+  colour draw did, writes neither colour nor depth, and keeps a cut-out's alpha-to-coverage. A lit program with more than one
+  output is compiled again at its first draw on Chrome's D3D11 backend, which took seconds a program when an effect turned on.
 - **Writers.** The built-in **Model** shader (the material an imported glTF material becomes), with roughness, metalness and
   normal map as the material defines them, and the engine's plain lit mesh, which records a rough dielectric. Sprites,
   blended surfaces, unlit meshes and custom shaders leave it at 0; an effect treats 0 as unknown and leaves the pixel alone,
   as `ssr` does.
-- **Custom shaders.** A shader is compiled with `ES_GBUFFER` defined when the pass has the attachment; it then declares a
-  second output (`layout(location = 1) out vec4`, or a struct return in WGSL) and writes the same encoding.
+- **Custom shaders.** A shader that mentions `ES_GBUFFER` gets a surface program: it is compiled with `ES_GBUFFER` and
+  `ES_SURFACE_ONLY` defined, declares a second output (`layout(location = 1) out vec4`, or a struct return in WGSL) and writes
+  the same encoding. Under `ES_SURFACE_ONLY` the engine's lighting functions (`applyLightingSurface`, `applyLightingPBR`,
+  `applyLighting2D` and the rest) return the colour unlit, so the program is small; work of the shader's own that only its colour
+  needs can be skipped there too.
 - **Multisampling.** On WebGL2 and WebGPU the attachment is multisampled and resolved with the scene. Blended draws never
   write it, and the scene's background clears it to 0.
 

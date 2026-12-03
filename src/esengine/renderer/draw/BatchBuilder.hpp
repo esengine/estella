@@ -84,6 +84,8 @@ struct BatchDrawKey {
     u32 shaderId = 0;
     // The program of the scene's depth prepass for this draw; 0 keeps it out of one. @see DrawCommand::depth_shader_id.
     u32 depthShaderId = 0;
+    // The program that writes this draw's surface into the G-buffer; 0 writes none. @see DrawCommand::surface_shader_id.
+    u32 surfaceShaderId = 0;
     BlendMode blend = BlendMode::Normal;
     u32 textureId = 0;
     // A second sampler this draw needs for itself (a mesh's normal map), bound to

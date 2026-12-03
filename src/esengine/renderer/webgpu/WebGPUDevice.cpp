@@ -1554,8 +1554,9 @@ WGPURenderPipeline WebGPUDevice::ensurePipeline(const PipelineDesc& desc, Pipeli
     WGPUColorTargetState targets[3]{};
     targets[0].format = pass_color_format_;
     targets[0].blend = desc.blendEnabled ? &blendState : nullptr;
-    targets[0].writeMask = (writesStencil(desc.stencil) || !desc.colorWrite) ? WGPUColorWriteMask_None
-                                                                              : WGPUColorWriteMask_All;
+    // The surface pass's draw writes the record and leaves the colour its colour draw wrote.
+    targets[0].writeMask = (writesStencil(desc.stencil) || !desc.colorWrite || desc.surfaceOverlay) ? WGPUColorWriteMask_None
+                                                                                                    : WGPUColorWriteMask_All;
     // The second attachment, when the pass has one: written by a shader that has the output, and
     // declared with an empty write mask by every other — WebGPU asks the pipeline to account for
     // every attachment of the pass, and a shader with one output may not be given a mask that

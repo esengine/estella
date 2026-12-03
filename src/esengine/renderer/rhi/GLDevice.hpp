@@ -220,7 +220,8 @@ private:
     void setColorMask(bool r, bool g, bool b, bool a);
     void setCulling(bool enabled);
     void setCullFace(bool front);
-    void setDepthBias(i16 bias, bool depthPrepass);
+    /// @p extraUnits: +1 for the depth prepass, -1 for the surface pass's draw (see PipelineDesc).
+    void setDepthBias(i16 bias, i32 extraUnits);
 
     void applyStencilMode(GfxStencilMode mode);
 
@@ -342,6 +343,8 @@ private:
     i16 current_depth_bias_ = 0;
     i32 current_depth_bias_units_ = 0;
     bool depth_func_set_ = false;
+    /// 0 GL_LESS, 1 GL_LEQUAL (the surface pass's draw).
+    i8 depth_func_ = 0;
     i8 alpha_to_coverage_ = -1;  ///< -1: unknown, so the next pipeline sets it.
     i8 cull_front_ = -1;  ///< -1: unknown. 1 when the front faces are the ones culled.
     /// The framebuffer being drawn into carries a second colour attachment (and a third, the albedo, beside
@@ -350,11 +353,14 @@ private:
     bool current_fbo_has_gbuffer_ = false;
     bool current_fbo_has_albedo_ = false;
     i8 draw_buffers_ = -1;
-    void applyDrawBuffers(bool gbuffer, bool albedo);
+    void applyDrawBuffers(bool gbuffer, bool albedo, bool surfaceOnly = false);
     /// OES_draw_buffers_indexed: 1 enabled, 0 absent (asked once at init).
     i8 indexed_blend_ = 0;
     /// Blending is off on the second draw buffer while the first blends (a composing draw writing the surface record).
     bool surface_blend_off_ = false;
+    /// The first draw buffer's colour mask is off (the surface pass's draw; see applyFirstMask).
+    bool first_masked_ = false;
+    void applyFirstMask(bool masked);
     void applySurfaceBlend(bool off);
     int scissor_test_ = -1;  // tri-state: -1 unknown, 0 disabled, 1 enabled
     std::optional<std::array<i32, 4>> scissor_rect_;

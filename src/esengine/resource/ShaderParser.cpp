@@ -2634,6 +2634,9 @@ fn filmFresnel(F : vec3f, cosTheta : f32, film : vec4f) -> vec3f {
 }
 fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : vec3f, V : vec3f,
                             roughness : f32, specular : f32, ao : f32, ext : SurfaceExt) -> vec3f {
+#ifdef ES_SURFACE_ONLY
+    return diffuse;
+#else
     g_probePos = worldPos;
     let a = max(roughness * roughness, 1e-3);
     let NdotV = max(dot(N, V), 1e-4);
@@ -2747,6 +2750,7 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
         extra += ext.sheen.rgb * (indirectIrradiance(N) * ao * sheenAlbedo);
     }
     return base * baseScale + extra;
+#endif
 }
 fn applyLightingSurface(albedo : vec3f, N : vec3f, worldPos : vec3f, V : vec3f, metallic : f32,
                         roughness : f32, specular : f32, ao : f32, ext : SurfaceExt) -> vec3f {
@@ -2949,6 +2953,9 @@ fn shadeLight2D(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo 
 }
 // `reach`: bit i set when loop light i can reach this quad at all (see the GLSL twin); the rest are not worked out.
 fn applyLighting2DReach(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32, reach : u32) -> vec3f {
+#ifdef ES_SURFACE_ONLY
+    return albedo;
+#else
     let P = vec3f(worldPos, 0.0);
     g_probePos = P;
     var lit = indirectIrradiance(N) * ao;
@@ -3000,6 +3007,7 @@ fn applyLighting2DReach(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32, r
     }
 #endif
     return albedo * lit;
+#endif
 }
 fn applyLighting2DAO(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32) -> vec3f {
     return applyLighting2DReach(albedo, N, worldPos, ao, 65535u);
@@ -4377,6 +4385,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "                                     in highp vec3 worldPos, in highp vec3 V,\n"
             "                                     in highp float roughness, in highp float specular,\n"
             "                                     in highp float ao, in SurfaceExt ext) {\n"
+            "#ifdef ES_SURFACE_ONLY\n"
+            "    return diffuse;\n"
+            "#else\n"
             "    g_probePos = worldPos;\n"
             // glTF's specularFactor scales the whole lobe, so 0 removes it rather than
             // leaving Schlick's grazing-angle rim behind.
@@ -4493,6 +4504,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        extra += ext.sheen.rgb * (indirectIrradiance(N) * ao * sheenAlbedo);\n"
             "    }\n"
             "    return base * baseScale + extra;\n"
+            "#endif\n"
             "}\n"
             "highp vec3 applyLightingSurface(in highp vec3 albedo, in highp vec3 N, in highp vec3 worldPos,\n"
             "                                 in highp vec3 V, in highp float metallic, in highp float roughness,\n"
@@ -4692,6 +4704,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // the rest are not worked out. All sixteen bits for a surface nobody settled it for.
             "highp vec3 applyLighting2DReach(highp vec3 albedo, highp vec3 N, highp vec2 worldPos,\n"
             "                                highp float ao, int reach) {\n"
+            "#ifdef ES_SURFACE_ONLY\n"
+            "    return albedo;\n"
+            "#else\n"
             "    highp vec3 P = vec3(worldPos, 0.0);\n"
             "    g_probePos = P;\n"
             "    highp vec3 lit = indirectIrradiance(N) * ao;\n"
@@ -4742,6 +4757,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    }\n"
             "#endif\n"
             "    return albedo * lit;\n"
+            "#endif\n"
             "}\n"
             "highp vec3 applyLighting2DAO(highp vec3 albedo, highp vec3 N, highp vec2 worldPos,\n"
             "                             highp float ao) {\n"

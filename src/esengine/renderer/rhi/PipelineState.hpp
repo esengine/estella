@@ -88,6 +88,10 @@ struct PipelineDesc {
     /// A depth prepass writes a conservative bound one constant depth-bias unit away.
     /// The color pass can then write the real depth with the ordinary strict test.
     bool depthPrepass = false;
+    /// The surface pass's draw over what the draw before it just drew: writes the G-buffer's attachments (`gbuffer`, `albedo`) and not
+    /// the colour nor the depth, and tests depth Less-or-equal one constant unit toward the eye, so it lands where its own colour draw did.
+    /// One mechanism on every backend: no colour program ever has more than one output.
+    bool surfaceOverlay = false;
     bool layerAlpha = false;
 
     bool operator==(const PipelineDesc&) const = default;

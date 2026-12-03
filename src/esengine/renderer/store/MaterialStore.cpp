@@ -120,10 +120,13 @@ bool declaresUvTransform(const resource::ParsedShader& material) {
 
 u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resources,
                                bool withNormals, bool skinned, bool envMapped,
-                               bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque, bool build) const {
+                               bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque, bool surfaceOnly,
+                               bool build) const {
     const MaterialRecord* rec = find(materialId);
     if (!rec || !rec->shaderRef.isValid()) return 0;
     const u32 shaderId = rec->shaderRef.id();
+    // The surface pass's program writes the G-buffer and nothing lit: one for a shader that writes no G-buffer would write nothing.
+    if (surfaceOnly) gbuffer = true;
     // Only for a shader that has something to write: one that never mentions the feature would
     // compile the same program twice and then be declared to write an output it does not have.
     bool albedo = false;
@@ -132,6 +135,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         const auto src = sources_.find(shaderId);
         gbuffer = gbuffer && src != sources_.end() && src->second.mentionsGbuffer;
         albedo = gbuffer && src->second.writesAlbedo;
+        if (surfaceOnly && !gbuffer) return 0;
         direct = lighting_direct_ && src != sources_.end() && src->second.takesLight;
         // An unblended draw writes its alpha straight into the frame, where the sky reads it as coverage: a shader that
         // says what an opaque surface's alpha is gets a program for it, and one that does not keeps sharing the blended one.
@@ -147,7 +151,8 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
                     | (tangents && withNormals ? (1ull << 39) : 0ull)
                     | (tipPass ? (1ull << 40) : 0ull)
                     | (direct ? (1ull << 42) : 0ull)
-                    | (opaque ? (1ull << 43) : 0ull);
+                    | (opaque ? (1ull << 43) : 0ull)
+                    | (surfaceOnly ? (1ull << 44) : 0ull);
     // A program already made for this shader and vertex shape is the answer, and almost every draw of a frame asks for one: it is looked up before
     // the feature list is built, since building it (nine strings and the vector that holds them) was most of what a cached answer cost.
     if (const auto bucket = mesh_programs_.find(shaderId); bucket != mesh_programs_.end()) {
@@ -173,6 +178,10 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     // positional light is read from where it is rather than from the plane.
     features.push_back("ES_SURFACE_3D");
     if (gbuffer) features.push_back("ES_GBUFFER");
+    // The engine's lighting entry points return the colour unlit (ShaderParser): what is left is the material's own surface, which
+    // compiles in a few hundredths of a second where the lit program takes seconds, so compiling it again on a draw (ANGLE does, for a
+    // program with more than one output) costs nothing to speak of.
+    if (surfaceOnly) features.push_back("ES_SURFACE_ONLY");
     if (tipPass) features.push_back("ES_TIP_PASS");
     if (direct) features.push_back("ES_LIGHT_DIRECT");
     if (opaque) features.push_back("ES_OPAQUE");

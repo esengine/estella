@@ -335,7 +335,8 @@ bool DrawList::joinsRun(const DrawCommand& p, const DrawCommand& c) {
     if (!runnable(p) || !runnable(c)) return false;
     // Everything the draw binds or sets, the same: the pipeline's every input, its textures, its material, its dynamic state.
     return p.vertex_buffer == c.vertex_buffer && p.index_buffer == c.index_buffer && p.vertex_layout == c.vertex_layout
-        && p.shader_id == c.shader_id && p.depth_shader_id == c.depth_shader_id && p.material_id == c.material_id
+        && p.shader_id == c.shader_id && p.depth_shader_id == c.depth_shader_id && p.surface_shader_id == c.surface_shader_id
+        && p.material_id == c.material_id
         && p.blend_mode == c.blend_mode && p.depth_test == c.depth_test && p.depth_write == c.depth_write && p.cull == c.cull
         && p.depth_bias == c.depth_bias && p.topology == c.topology && p.stage == c.stage && p.state_flags == c.state_flags
         && (!(p.state_flags & CMD_STATE_SCISSOR) || p.scissor == c.scissor) && p.stencil_ref == c.stencil_ref
@@ -713,114 +714,137 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
             desc.depthPrepass = true;
         }
 
-        // A program still compiling in the background: this draw waits for a later frame instead of making this one wait for it.
-        if (skipUnready && desc.program != ShaderHandle::Invalid && desc.program != readyProgram) {
-            // Successful readiness is stable here. A pending program may finish
-            // before the next draw, and finishing can run a shader-link callback.
-            boundPipeline = PipelineHandle::Invalid;
-            if (!device.programReady(desc.program)) {
-                ++skipped_for_program_;
-                continue;
-            }
-            readyProgram = desc.program;
-        }
-
-        if (lastHandle == PipelineHandle::Invalid || !(desc == lastDesc)) {
-            lastHandle = device.createPipeline(desc);
-            lastDesc = desc;
-        }
-        if (boundPipeline == PipelineHandle::Invalid || boundPipeline != lastHandle) {
-            device.setPipeline(lastHandle);
-            // Draw resources and dynamic state below do not change the program or its sampler uniforms.
-            sampled = device.boundSamplerUnits();
-            boundPipeline = lastHandle;
-        }
-
-        if (cmd.skin_count > 0 && blocks.skin) {
-            blocks.skin->bind(SKIN_CONSTANTS_BINDING, staged.skin);
-        }
-        bindOptional(blocks.probe, PROBE_CONSTANTS_BINDING, staged.probe);
-        bindOptional(blocks.planar, PLANAR_CONSTANTS_BINDING, staged.planar);
-        bindOptional(blocks.clip, CLIP_CONSTANTS_BINDING, staged.clip);
-
-        // Dynamic per-draw state (sorted+merged draws already group these coarsely).
-        if (cmd.state_flags & CMD_STATE_SCISSOR) {
-            device.setScissorTest(true);
-            device.setScissor(cmd.scissor.x, cmd.scissor.y, cmd.scissor.w, cmd.scissor.h);
-        } else {
-            device.setScissorTest(false);
-        }
-        if (stencil != GfxStencilMode::Off) {
-            device.setStencilReference(cmd.stencil_ref);
-        }
-        // A draw that samples binds every unit its shader declares, not only the ones it reads: an untouched unit holds what the last draw
-        // put there, in any pass, the prepass too (a vertex hook reads textures). The fill is a STABLE white, so unused units cost no rebind.
-        if (cmd.texture_count > 0) {
-            constexpr u32 batchUnits = (1u << MAX_CMD_TEXTURE_SLOTS) - 1u;
-            for (u32 units = sampled & batchUnits; units != 0; units &= units - 1) {
-                const u32 slot = static_cast<u32>(std::countr_zero(units));
-                // The top units are the frame's screen-space light masks wherever one
-                // exists — the merge was kept off them, so what a draw holds there is
-                // the mask, or the fill where the pass drew nothing.
-                const bool masked = slot >= MAX_CMD_TEXTURE_SLOTS - mask_2d_slots_;
-                u32 tex = masked ? (mask_2d_textures_[slot] != 0 ? mask_2d_textures_[slot]
-                                                                 : white_texture_id)
-                                 : ((slot < cmd.texture_count) ? cmd.texture_ids[slot]
-                                                               : white_texture_id);
-                device.bindTexture(slot, TextureHandle{tex});
-            }
-        }
-
-        // Per-material constants (binding 1) and textures: upload-if-dirty + bind this draw's material UBO. A no-op for material 0 and
-        // for materials whose shader declares no params. After the draw's own units, because a material past seven textures takes units
-        // below the base that its shader never reads from the draw (ShaderParser::materialOverflowUnits): the material's binding is the
-        // one this draw samples there.
-        if (cmd.material_id != 0) {
-            materials.bindForDraw(cmd.material_id, sampled);
-        }
-
-        if (cmd.hasPersistentGeometry()) {
-            // Geometry the GPU already holds: instanced when it is a mesh placed by records, plain when it is a run of quads a plugin keeps
-            // between frames (a tilemap's chunk strip), which has no records and draws once.
-            if (blocks.instance && cmd.instance_count != 0) {
-                blocks.instance->bind(INSTANCE_CONSTANTS_BINDING, staged.instance);
-            }
-            device.setVertexBuffer(0, cmd.vertex_buffer, 0);
-            device.setIndexBuffer(cmd.index_buffer);
-            const u32 firstIndexByte = static_cast<u32>(static_cast<uintptr_t>(cmd.index_offset) * sizeof(u32));
-            if (runLength > 1) {
-                run_counts_.resize(runLength);
-                run_offsets_.resize(runLength);
-                run_instances_.resize(runLength);
-                for (u32 k = 0; k < runLength; ++k) {
-                    const DrawCommand& member = commands_[i + k];
-                    run_counts_[k] = member.index_count;
-                    run_offsets_[k] = static_cast<u32>(static_cast<uintptr_t>(member.index_offset) * sizeof(u32));
-                    run_instances_[k] = member.instance_count;
+        // Drawn with a pipeline: readied, bound, its resources set, the draw issued. False where its program is still compiling.
+        const auto drawWith = [&](const PipelineDesc& pipe) -> bool {
+            // A program still compiling in the background: this draw waits for a later frame instead of making this one wait for it.
+            if (skipUnready && pipe.program != ShaderHandle::Invalid && pipe.program != readyProgram) {
+                // Successful readiness is stable here. A pending program may finish
+                // before the next draw, and finishing can run a shader-link callback.
+                boundPipeline = PipelineHandle::Invalid;
+                if (!device.programReady(pipe.program)) {
+                    ++skipped_for_program_;
+                    return false;
                 }
-                device.drawElementsInstancedMulti(GfxDataType::UnsignedInt, run_counts_.data(), run_offsets_.data(),
-                                                  run_instances_.data(), runLength);
-                ++runCalls;
-            } else if (cmd.instance_count != 0) {
-                device.drawElementsInstanced(cmd.index_count, GfxDataType::UnsignedInt, firstIndexByte, cmd.instance_count);
-            } else {
-                device.drawElements(cmd.index_count, GfxDataType::UnsignedInt, firstIndexByte);
+                readyProgram = pipe.program;
             }
-        } else if (cmd.instance_count > 0) {
-            // Instanced: static geometry (index_count indices from offset 0) drawn
-            // instance_count times, instance attributes rebased at vertex_byte_offset.
-            if (cmd.instance_buffer != BufferHandle::Invalid) {
-                buffers.bindInstanceBuffer(cmd.layout_id, cmd.instance_buffer);
-            } else {
-                buffers.bindInstanceLayout(cmd.layout_id, cmd.vertex_byte_offset);
+
+            if (lastHandle == PipelineHandle::Invalid || !(pipe == lastDesc)) {
+                lastHandle = device.createPipeline(pipe);
+                lastDesc = pipe;
             }
-            device.drawElementsInstanced(cmd.index_count, GfxDataType::UnsignedInt, 0, cmd.instance_count);
-        } else {
-            buffers.bindLayout(cmd.layout_id);
-            device.drawElements(
-                cmd.index_count,
-                GfxDataType::UnsignedInt,
-                static_cast<u32>(static_cast<uintptr_t>(cmd.index_offset) * sizeof(u32)));
+            if (boundPipeline == PipelineHandle::Invalid || boundPipeline != lastHandle) {
+                device.setPipeline(lastHandle);
+                // Draw resources and dynamic state below do not change the program or its sampler uniforms.
+                sampled = device.boundSamplerUnits();
+                boundPipeline = lastHandle;
+            }
+
+            if (cmd.skin_count > 0 && blocks.skin) {
+                blocks.skin->bind(SKIN_CONSTANTS_BINDING, staged.skin);
+            }
+            bindOptional(blocks.probe, PROBE_CONSTANTS_BINDING, staged.probe);
+            bindOptional(blocks.planar, PLANAR_CONSTANTS_BINDING, staged.planar);
+            bindOptional(blocks.clip, CLIP_CONSTANTS_BINDING, staged.clip);
+
+            // Dynamic per-draw state (sorted+merged draws already group these coarsely).
+            if (cmd.state_flags & CMD_STATE_SCISSOR) {
+                device.setScissorTest(true);
+                device.setScissor(cmd.scissor.x, cmd.scissor.y, cmd.scissor.w, cmd.scissor.h);
+            } else {
+                device.setScissorTest(false);
+            }
+            if (stencil != GfxStencilMode::Off) {
+                device.setStencilReference(cmd.stencil_ref);
+            }
+            // A draw that samples binds every unit its shader declares, not only the ones it reads: an untouched unit holds what the last draw
+            // put there, in any pass, the prepass too (a vertex hook reads textures). The fill is a STABLE white, so unused units cost no rebind.
+            if (cmd.texture_count > 0) {
+                constexpr u32 batchUnits = (1u << MAX_CMD_TEXTURE_SLOTS) - 1u;
+                for (u32 units = sampled & batchUnits; units != 0; units &= units - 1) {
+                    const u32 slot = static_cast<u32>(std::countr_zero(units));
+                    // The top units are the frame's screen-space light masks wherever one
+                    // exists — the merge was kept off them, so what a draw holds there is
+                    // the mask, or the fill where the pass drew nothing.
+                    const bool masked = slot >= MAX_CMD_TEXTURE_SLOTS - mask_2d_slots_;
+                    u32 tex = masked ? (mask_2d_textures_[slot] != 0 ? mask_2d_textures_[slot]
+                                                                     : white_texture_id)
+                                     : ((slot < cmd.texture_count) ? cmd.texture_ids[slot]
+                                                                   : white_texture_id);
+                    device.bindTexture(slot, TextureHandle{tex});
+                }
+            }
+
+            // Per-material constants (binding 1) and textures: upload-if-dirty + bind this draw's material UBO. A no-op for material 0 and
+            // for materials whose shader declares no params. After the draw's own units, because a material past seven textures takes units
+            // below the base that its shader never reads from the draw (ShaderParser::materialOverflowUnits): the material's binding is the
+            // one this draw samples there.
+            if (cmd.material_id != 0) {
+                materials.bindForDraw(cmd.material_id, sampled);
+            }
+
+            if (cmd.hasPersistentGeometry()) {
+                // Geometry the GPU already holds: instanced when it is a mesh placed by records, plain when it is a run of quads a plugin keeps
+                // between frames (a tilemap's chunk strip), which has no records and draws once.
+                if (blocks.instance && cmd.instance_count != 0) {
+                    blocks.instance->bind(INSTANCE_CONSTANTS_BINDING, staged.instance);
+                }
+                device.setVertexBuffer(0, cmd.vertex_buffer, 0);
+                device.setIndexBuffer(cmd.index_buffer);
+                const u32 firstIndexByte = static_cast<u32>(static_cast<uintptr_t>(cmd.index_offset) * sizeof(u32));
+                if (runLength > 1) {
+                    run_counts_.resize(runLength);
+                    run_offsets_.resize(runLength);
+                    run_instances_.resize(runLength);
+                    for (u32 k = 0; k < runLength; ++k) {
+                        const DrawCommand& member = commands_[i + k];
+                        run_counts_[k] = member.index_count;
+                        run_offsets_[k] = static_cast<u32>(static_cast<uintptr_t>(member.index_offset) * sizeof(u32));
+                        run_instances_[k] = member.instance_count;
+                    }
+                    device.drawElementsInstancedMulti(GfxDataType::UnsignedInt, run_counts_.data(), run_offsets_.data(),
+                                                      run_instances_.data(), runLength);
+                    ++runCalls;
+                } else if (cmd.instance_count != 0) {
+                    device.drawElementsInstanced(cmd.index_count, GfxDataType::UnsignedInt, firstIndexByte, cmd.instance_count);
+                } else {
+                    device.drawElements(cmd.index_count, GfxDataType::UnsignedInt, firstIndexByte);
+                }
+            } else if (cmd.instance_count > 0) {
+                // Instanced: static geometry (index_count indices from offset 0) drawn
+                // instance_count times, instance attributes rebased at vertex_byte_offset.
+                if (cmd.instance_buffer != BufferHandle::Invalid) {
+                    buffers.bindInstanceBuffer(cmd.layout_id, cmd.instance_buffer);
+                } else {
+                    buffers.bindInstanceLayout(cmd.layout_id, cmd.vertex_byte_offset);
+                }
+                device.drawElementsInstanced(cmd.index_count, GfxDataType::UnsignedInt, 0, cmd.instance_count);
+            } else {
+                buffers.bindLayout(cmd.layout_id);
+                device.drawElements(
+                    cmd.index_count,
+                    GfxDataType::UnsignedInt,
+                    static_cast<u32>(static_cast<uintptr_t>(cmd.index_offset) * sizeof(u32)));
+            }
+            return true;
+        };
+        if (!drawWith(desc)) continue;
+        // The surface pass's draw: the same geometry again with the program that writes its surface into the G-buffer and nothing lit,
+        // landing on the depth the colour draw just wrote. What the colour draw replaced records a surface (a blended normal is no one's),
+        // and so does a draw that composes the scene behind it (water, refracting glass): it IS the pixel. Not a stencilled draw.
+        if (!prepass && gbuffer_pass_ && cmd.surface_shader_id != 0 && cmd.depth_test && stencil == GfxStencilMode::Off
+            && (!desc.blendEnabled || composes)) {
+            PipelineDesc surface = desc;
+            surface.program = ShaderHandle{cmd.surface_shader_id};
+            surface.blend = BlendMode::None;
+            surface.blendEnabled = false;
+            surface.layerAlpha = false;
+            surface.depthWrite = false;
+            surface.depthPrepass = false;
+            surface.surfaceOverlay = true;
+            surface.colorWrite = true;
+            surface.gbuffer = true;
+            surface.albedo = materials.programWritesAlbedo(cmd.surface_shader_id);
+            drawWith(surface);
         }
 
         if (capture && !prepass) {

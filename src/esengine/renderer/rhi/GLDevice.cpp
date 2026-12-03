@@ -285,6 +285,16 @@ EM_JS(void, es_gl_surface_blend, (int off), {
     if (off) { ext.disableiOES(ctx.BLEND, 1); ext.disableiOES(ctx.BLEND, 2); }
     else { ext.enableiOES(ctx.BLEND, 1); ext.enableiOES(ctx.BLEND, 2); }
 });
+// The first draw buffer's colour mask alone: masked for the surface pass's draw, which keeps the colour attachment bound so a cut-out's
+// alpha-to-coverage reads its own colour output (with the slot NONE, ANGLE's D3D11 took the coverage from the surface record's alpha);
+// given back the global mask (rgba bits 1, 2, 4, 8) otherwise.
+EM_JS(void, es_gl_mask_first, (int masked, int bits), {
+    var ctx = GLctx;
+    var ext = ctx && (ctx.esIndexedBlend || (ctx.esIndexedBlend = ctx.getExtension('OES_draw_buffers_indexed')));
+    if (!ext) return;
+    if (masked) ext.colorMaskiOES(0, false, false, false, false);
+    else ext.colorMaskiOES(0, (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0);
+});
 #endif
 
 bool glExtensionPresent(const char* name) {
@@ -542,6 +552,7 @@ void GLDevice::resetStateCache() {
     depth_func_set_ = false;
     cull_front_ = -1;
     surface_blend_off_ = false;
+    first_masked_ = false;
     current_framebuffer_ = 0;
     timer_query_state_ = 0;
     resetDrawStateCaches();
@@ -739,6 +750,8 @@ void GLDevice::setColorMask(bool r, bool g, bool b, bool a) {
     color_mask_ = bits;
     glColorMask(r ? GL_TRUE : GL_FALSE, g ? GL_TRUE : GL_FALSE,
                 b ? GL_TRUE : GL_FALSE, a ? GL_TRUE : GL_FALSE);
+    // Every draw buffer's mask, the first one's too.
+    first_masked_ = false;
 }
 
 // =============================================================================
@@ -1367,21 +1380,31 @@ void GLDevice::backendSetPipeline(u32 id, const PipelineDesc& desc) {
     setDepthWrite(desc.depthWrite);
     setCulling(desc.cullEnabled);
     if (desc.cullEnabled) setCullFace(desc.cullFront);
-    setDepthBias(desc.depthBias, desc.depthPrepass);
+    setDepthBias(desc.depthBias, static_cast<i32>(desc.depthPrepass) - static_cast<i32>(desc.surfaceOverlay));
     applyStencilMode(desc.stencil);
     // After the stencil mode, which states the colour mask for its own sake: a depth-only draw takes it away whatever the stencil said.
     if (!desc.colorWrite) setColorMask(false, false, false, false);
-    if (!depth_func_set_) {
-        glDepthFunc(GL_LESS);
+    // The surface pass's draw keeps the colour attachment bound and masks it where the device can (see es_gl_mask_first); everything else
+    // gives the first buffer its mask back, as the mask is the context's, not the target's.
+    const bool maskFirst = desc.surfaceOverlay && current_fbo_has_gbuffer_ && indexed_blend_ == 1;
+    applyFirstMask(maskFirst);
+    // Less everywhere but the surface pass's draw, which lands on the depth its colour draw just wrote.
+    const i8 depthFunc = desc.surfaceOverlay ? 1 : 0;
+    if (!depth_func_set_ || depth_func_ != depthFunc) {
+        glDepthFunc(desc.surfaceOverlay ? GL_LEQUAL : GL_LESS);
         depth_func_set_ = true;
+        depth_func_ = depthFunc;
     }
-    if (static_cast<i8>(desc.alphaToCoverage) != alpha_to_coverage_) {
-        if (desc.alphaToCoverage) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    // Without the indexed mask the surface pass's draw leaves the colour slot NONE, and its coverage would come from the record's alpha:
+    // it draws without alpha-to-coverage there.
+    const bool coverage = desc.alphaToCoverage && !(desc.surfaceOverlay && !maskFirst);
+    if (static_cast<i8>(coverage) != alpha_to_coverage_) {
+        if (coverage) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
         else glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
-        alpha_to_coverage_ = static_cast<i8>(desc.alphaToCoverage);
+        alpha_to_coverage_ = static_cast<i8>(coverage);
     }
 
-    if (current_fbo_has_gbuffer_) applyDrawBuffers(desc.gbuffer, desc.albedo);
+    if (current_fbo_has_gbuffer_) applyDrawBuffers(desc.gbuffer, desc.albedo, desc.surfaceOverlay && !maskFirst);
     applySurfaceBlend(desc.blendEnabled && desc.gbuffer && current_fbo_has_gbuffer_);
 
     current_pipeline_id_ = id;
@@ -1398,8 +1421,8 @@ void GLDevice::backendSetPipeline(u32 id, const PipelineDesc& desc) {
  *          constant offset spans less depth than one pixel of the surface does.
  *          The prepass adds one constant unit so the color draw can claim the real depth.
  */
-void GLDevice::setDepthBias(i16 bias, bool depthPrepass) {
-    const i32 units = static_cast<i32>(bias) + static_cast<i32>(depthPrepass);
+void GLDevice::setDepthBias(i16 bias, i32 extraUnits) {
+    const i32 units = static_cast<i32>(bias) + extraUnits;
     if (bias == current_depth_bias_ && units == current_depth_bias_units_) return;
     if (bias == 0 && units == 0) {
         glDisable(GL_POLYGON_OFFSET_FILL);
@@ -2131,6 +2154,7 @@ void GLDevice::beginRenderPass(const RenderPassDesc& desc) {
     }
     // The first attachment takes the clear colour (the camera's background); the second records what a
     // surface is, and the background is not one, so it clears to zero — "nothing wrote here".
+    applyFirstMask(false);
     if (hasGBuffer && desc.clearColor) applyDrawBuffers(false, false);
     clear(desc.clearColor, desc.clearDepth, desc.clearStencil);
     if (hasGBuffer && desc.clearColor) {
@@ -2142,6 +2166,14 @@ void GLDevice::beginRenderPass(const RenderPassDesc& desc) {
     if (scoped) setScissorTest(false);
 }
 
+void GLDevice::applyFirstMask(bool masked) {
+    if (masked == first_masked_) return;
+#ifdef __EMSCRIPTEN__
+    es_gl_mask_first(masked ? 1 : 0, color_mask_ < 0 ? 15 : color_mask_);
+#endif
+    first_masked_ = masked;
+}
+
 void GLDevice::applySurfaceBlend(bool off) {
     if (off == surface_blend_off_ || indexed_blend_ != 1) return;
 #ifdef __EMSCRIPTEN__
@@ -2150,15 +2182,18 @@ void GLDevice::applySurfaceBlend(bool off) {
     surface_blend_off_ = off;
 }
 
-void GLDevice::applyDrawBuffers(bool gbuffer, bool albedo) {
-    const i8 want = !gbuffer ? 0 : (albedo && current_fbo_has_albedo_) ? 2 : 1;
+void GLDevice::applyDrawBuffers(bool gbuffer, bool albedo, bool surfaceOnly) {
+    const i8 written = !gbuffer ? 0 : (albedo && current_fbo_has_albedo_) ? 2 : 1;
+    const i8 want = static_cast<i8>(written + (surfaceOnly && gbuffer ? 2 : 0));
     if (draw_buffers_ == want) return;
     // A slot is NONE for a draw that does not write it, so a shader with fewer outputs does not leave an
-    // undefined value in the surface record or the albedo.
-    const GLenum sets[3][3] = {
+    // undefined value in the surface record or the albedo. The surface pass's draw writes the record and not the colour.
+    const GLenum sets[5][3] = {
         {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE},
         {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_NONE},
         {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2},
+        {GL_NONE, GL_COLOR_ATTACHMENT1, GL_NONE},
+        {GL_NONE, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2},
     };
     glDrawBuffers(current_fbo_has_albedo_ ? 3 : 2, sets[want]);
     draw_buffers_ = want;

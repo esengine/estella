@@ -147,7 +147,9 @@ static constexpr u32 MORPH_TEXTURE_WIDTH = 2048;
 /// Beyond it the geometry draws unmorphed — a texture the device refuses is a
 /// mesh that does not draw at all.
 static constexpr u32 MORPH_MAX_TEXELS = MORPH_TEXTURE_WIDTH * MORPH_TEXTURE_WIDTH;
-static constexpr u32 MESH_VARIANTS = 4096;
+static constexpr u32 MESH_VARIANTS = 8192;
+/// The mesh shader's variant bit for the surface pass's program: ES_GBUFFER with the lighting taken out (ES_SURFACE_ONLY).
+static constexpr u32 MESH_VARIANT_SURFACE = 4096;
 /**
  * @brief What a mesh vertex channel MEANS, and the attribute location it binds to.
  * @details One vocabulary for the file format, the layout and the shaders: a

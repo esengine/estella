@@ -914,6 +914,14 @@ void main() {
 #endif
         return;
     }
+#ifdef ES_SURFACE_ONLY
+    // The surface pass's program (DrawList): the record, after the discards that give the colour draw its shape, and nothing of what is
+    // seen through the water or off it, which is most of this shader. The foam's roughness is left out with the rest.
+    fragColor = vec4(0.0);
+    fragSurface = vec4(packNormal(normalize(N)), u_roughness + clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear), 0.72);
+    fragAlbedo = vec4(0.0);
+    return;
+#endif
     // Bent by the waves: the ray through the tilted surface against the ray through a flat one, over as much water as there is.
     float RATIO = below ? WATER_IOR : 1.0 / WATER_IOR;
     vec3 bentWave = refract(-viewDir, N, RATIO);

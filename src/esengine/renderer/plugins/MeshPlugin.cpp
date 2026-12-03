@@ -500,6 +500,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant) {
     const bool lightmapped = (variant & 64u) != 0, weightHeat = (variant & 128u) != 0;
     const bool gbuffer = (variant & 256u) != 0, motion = (variant & 512u) != 0;
     const bool tangents = (variant & 1024u) != 0, direct = (variant & 2048u) != 0;
+    const bool surfaceOnly = (variant & MESH_VARIANT_SURFACE) != 0;
     if (mesh_compiled_[variant]) return mesh_programs_[variant];
     mesh_compiled_[variant] = true;
     // Counted because the cost of this function is entirely the times it does
@@ -535,6 +536,8 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant) {
     // After the receiving features, not between them and the `else` they hang from: a lit draw that writes the
     // surface record still receives shadows and reflections.
     if (gbuffer) features.emplace_back("ES_GBUFFER");
+    // The surface pass's program: the G-buffer's outputs, the lighting taken out (see MaterialStore::meshProgram).
+    if (surfaceOnly) features.emplace_back("ES_SURFACE_ONLY");
     if (direct) features.emplace_back("ES_LIGHT_DIRECT");
 
     // Authored as mesh.esshader, WGSL twin included. Its vertex stage is the one
@@ -571,10 +574,10 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant) {
 }
 
 u32 MeshPlugin::previewProgram(RenderFrameContext& ctx, u32 variant) {
-    // What the vertex source and the pass's outputs need, and nothing that shades: normals (1), skinning (8), the bake (64)
-    // and the surface record (256) stay; lighting (2), normal maps (4), reflections (32), tangents (1024) and direct light
-    // (2048) go. A depth or motion variant is never previewed.
-    const u32 preview = variant & (1u | 8u | 64u | 256u);
+    // What the vertex source needs, and nothing that shades: normals (1), skinning (8) and the bake (64) stay; lighting (2),
+    // normal maps (4), reflections (32), tangents (1024) and direct light (2048) go, and so does the surface record (256): a
+    // colour program never writes it, the surface pass does. A depth or motion variant is never previewed.
+    const u32 preview = variant & (1u | 8u | 64u);
     if (mesh_compiled_[preview]) return mesh_programs_[preview];
     compile_in_place_ = true;
     const u32 program = meshProgram(ctx, preview);
@@ -854,7 +857,7 @@ void writePlacementRecord(u8* dst, const glm::mat3& linear, const glm::vec3& ori
 void MeshPlugin::resetPlacementBounds(MeshProxy& proxy, const ecs::MeshInstances& set,
                                       glm::vec3& localCentre, glm::vec3& localHalf) {
     glm::vec3 lo, hi;
-    meshLocalBounds(proxy.meshes, proxy.bend, lo, hi);
+    meshLocalBounds(*proxy.resident, proxy.coarse, proxy.bend, lo, hi);
     localCentre = (lo + hi) * 0.5f;
     localHalf = (hi - lo) * 0.5f;
     const glm::vec3 reach(placement_bounds::radius(lo, hi, 0.0f) * set.maxScale);
@@ -874,20 +877,17 @@ void MeshPlugin::includePlacementBounds(MeshProxy& proxy, const PlacedInstance& 
     proxy.placementMax = glm::max(proxy.placementMax, maximum);
 }
 
-bool MeshPlugin::cachedPlacementBounds(const ecs::Registry& registry, Entity entity,
-                                      const PlacementMeshes& meshes, f32 bend, glm::vec3& lo, glm::vec3& hi) const {
+bool MeshPlugin::cachedPlacementBounds(const ecs::Registry& registry, Entity entity, const Mesh& resident,
+                                      const Mesh* coarse, f32 bend, glm::vec3& lo, glm::vec3& hi) const {
     const u32 index = entity.index();
     if (registry.changeAuditEnabled() || registry.entitySetId() != proxy_registry_ || renderOrigin() != proxy_origin_
         || index >= proxy_slot_.size() || proxy_slot_[index] == ~0u) return false;
     const MeshProxy& proxy = proxies_[proxy_slot_[index]];
     if (proxy.entity != entity || proxy.epoch != proxy_epoch_ || !proxy.placementBoundsValid
-        || proxy.meshes != meshes || meshes.levels[0]->revision != proxy.meshRevision || proxy.bend != bend
+        || proxy.resident != &resident || resident.revision != proxy.meshRevision
+        || proxy.coarse != coarse || (coarse && coarse->revision != proxy.coarseRevision) || proxy.bend != bend
         || registry.changedSince<ecs::MeshInstances>(entity, proxy.builtAt)
         || registry.changedSince<ecs::Transform>(entity, proxy.builtAt)) return false;
-    for (u32 i = 1; i < 3; ++i) {
-        const Mesh* mesh = meshes.levels[i];
-        if (mesh && mesh->revision != proxy.standInRevisions[i - 1]) return false;
-    }
     lo = proxy.placementMin;
     hi = proxy.placementMax;
     return true;
@@ -962,10 +962,8 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
         return;
     }
     proxy.placed = true;
-    proxy.meshes = placementMeshes(ctx.resources, *proxy.resident, *set);
-    for (u32 i = 1; i < 3; ++i) {
-        if (const Mesh* mesh = proxy.meshes.levels[i]) proxy.standInRevisions[i - 1] = mesh->revision;
-    }
+    proxy.coarse = placementCoarseMesh(ctx.resources, *proxy.resident, *set);
+    proxy.coarseRevision = proxy.coarse ? proxy.coarse->revision : 0;
     const glm::mat4& entityModel = proxy.model;
     const glm::mat3 entityLinear(entityModel);
     const u32 count = static_cast<u32>(set->transforms.size() / 16);
@@ -1018,12 +1016,8 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
         const Mesh* resident = mesh.mesh.isValid() ? ctx.resources.getMesh(mesh.mesh) : nullptr;
         stale = resident != proxy.resident || (resident && resident->revision != proxy.meshRevision);
         if (!stale && set) {
-            const PlacementMeshes meshes = placementMeshes(ctx.resources, *resident, *set);
-            stale = meshes != proxy.meshes;
-            for (u32 i = 1; !stale && i < 3; ++i) {
-                const Mesh* mesh = meshes.levels[i];
-                stale = mesh && mesh->revision != proxy.standInRevisions[i - 1];
-            }
+            const Mesh* coarse = placementCoarseMesh(ctx.resources, *resident, *set);
+            stale = coarse != proxy.coarse || (coarse && coarse->revision != proxy.coarseRevision);
         }
         if (!stale) proxy.meshStore = meshes;
     }
@@ -1066,7 +1060,7 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
                 && fresh.facts.skinned == proxy.facts.skinned && fresh.facts.lightmapped == proxy.facts.lightmapped
                 && fresh.facts.tangents == proxy.facts.tangents && fresh.facts.opaque == proxy.facts.opaque
                 && fresh.facts.materialId == proxy.facts.materialId
-                && fresh.placed == proxy.placed && fresh.meshes == proxy.meshes && fresh.records == proxy.records
+                && fresh.placed == proxy.placed && fresh.coarse == proxy.coarse && fresh.records == proxy.records
                 && fresh.placementBoundsValid == proxy.placementBoundsValid
                 && bits(fresh.placementMin, proxy.placementMin) && bits(fresh.placementMax, proxy.placementMax)
                 && fresh.instances.size() == proxy.instances.size()
@@ -1144,9 +1138,12 @@ void emitImpostorCard(RenderCollectContext& collect, const RenderFrame::Impostor
  *
  * @details What the texture streamer needs to know of a set of placements is the one that asks the most texture: the
  *          largest of (how big it is) / (how far the nearest point of it is), over the placements a view drew, kept
- *          apart for each mesh since each holds its own texture density. Zero where none was drawn or no eye is known.
+ *          apart for the two meshes since each holds its own texture density. Zero where none was drawn or no eye is known.
  */
-using PlacementReach = std::array<f32, 3>;
+struct PlacementReach {
+    f32 fine = 0.0f;
+    f32 coarse = 0.0f;
+};
 
 /** @brief A side no texture reaches: what a surface asks for when it cannot say how much it needs. */
 constexpr f32 kWholeTexture = 1.0e9f;
@@ -1175,11 +1172,12 @@ void wantTexturesOf(const RenderFrameContext& ctx, const ecs::MeshRenderer& mesh
 template <typename Emit>
 void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set,
                     const ecs::MeshRenderer& mesh, const glm::vec3& position, const glm::quat& rotation,
-                    const glm::vec3& scale, const PlacementMeshes& geometry,
+                    const glm::vec3& scale, const Mesh& fine, const Mesh* coarse,
                     const glm::vec3& localCentre, const glm::vec3& localHalf, u32& records, bool wantsTextures, PlacementReach& reach,
                     Emit&& emit) {
-    static thread_local std::array<std::vector<u32>, 3> lists;
-    for (auto& list : lists) list.clear();
+    static thread_local std::vector<u32> nearList, farList;
+    nearList.clear();
+    farList.clear();
     const glm::mat4 entityModel = meshPlacementParent(position, rotation, scale);
     const glm::mat3 entityLinear(entityModel);
     const glm::vec3 parentOrigin(entityModel[3]);
@@ -1187,9 +1185,7 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
     const u32 count = static_cast<u32>(set.transforms.size() / 16);
     u32 tooFar = 0, outside = 0;
     const bool measuring = eyeKnown && wantsTextures;
-    const f32 lod1 = geometry.levels[1] && set.lodDistance > 0.0f ? set.lodDistance : INFINITY;
-    const f32 lod2 = geometry.levels[2] ? set.lod2Distance : INFINITY;
-    const bool choosesLod = eyeKnown && (std::isfinite(lod1) || std::isfinite(lod2));
+    const bool choosesLod = eyeKnown && coarse && set.lodDistance > 0.0f;
     const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
     const bool readsCentreDistance = eyeKnown && (measuring || set.drawDistance > 0.0f
         || set.minDistance > 0.0f || (shadowDepth && set.shadowDistance > 0.0f));
@@ -1211,25 +1207,29 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
         }
         if (!collect.visible(centre, half, false)) { ++outside; continue; }
         if (shadowDepth && !collect.castsIntoView(centre, radius)) { ++outside; continue; }
-        const u32 level = choosesLod ? geometry.levelAt(glm::distance(at, ctx.view_eye), lod1, lod2) : 0;
-        lists[level].push_back(i);
+        const bool far = choosesLod && glm::distance(at, ctx.view_eye) > set.lodDistance;
+        (far ? farList : nearList).push_back(i);
         if (measuring) {
             // The placement's own scale is the longest column of its 3x3, read as the record is written below.
             const f32 placedGrow = std::sqrt(std::max({r[0] * r[0] + r[4] * r[4] + r[8] * r[8],
                                                        r[1] * r[1] + r[5] * r[5] + r[9] * r[9],
                                                        r[2] * r[2] + r[6] * r[6] + r[10] * r[10]}));
             const f32 gap = std::max(centreDistance - radius, 1e-3f);
-            f32& best = reach[level];
+            f32& best = far ? reach.coarse : reach.fine;
             best = std::max(best, entityGrow * placedGrow / gap);
         }
     }
     ES_PROFILE_COUNTER("render.placements.seen", count);
     ES_PROFILE_COUNTER("render.placements.tooFar", tooFar);
     ES_PROFILE_COUNTER("render.placements.outside", outside);
-    ES_PROFILE_COUNTER("render.placements.coarse", lists[1].size());
-    ES_PROFILE_COUNTER("render.placements.lod2", lists[2].size());
+    ES_PROFILE_COUNTER("render.placements.coarse", farList.size());
     ES_PROFILE_COUNTER("render.placements.eye", eyeKnown ? 1 : 0);
     // The frame's record texture holds so many; past it the tail would draw unplaced, which is worse than not at all.
+    const u32 room = records < MESH_INSTANCE_MAX_RECORDS ? MESH_INSTANCE_MAX_RECORDS - records : 0;
+    if (nearList.size() > room) nearList.resize(room);
+    if (farList.size() > room - nearList.size()) farList.resize(room - nearList.size());
+    records += static_cast<u32>(nearList.size() + farList.size());
+
     auto& buffers = collect.buffer_pool;
     const auto write = [&](const std::vector<u32>& list, const Mesh& geo) {
         if (list.empty()) return;
@@ -1247,27 +1247,20 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
         }
         emit(geo, offset, static_cast<u32>(list.size()));
     };
-    for (u32 i = 0; i < 3; ++i) {
-        if (!geometry.levels[i] || records >= MESH_INSTANCE_MAX_RECORDS) continue;
-        auto& list = lists[i];
-        if (list.size() > MESH_INSTANCE_MAX_RECORDS - records) list.resize(MESH_INSTANCE_MAX_RECORDS - records);
-        records += static_cast<u32>(list.size());
-        write(list, *geometry.levels[i]);
-    }
+    write(nearList, fine);
+    if (coarse) write(farList, *coarse);
 }
 
 template <typename Proxy, typename Emit>
 void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set,
                         Proxy& proxy,
-                        const PlacementMeshes& geometry, u32& records, bool wantsTextures, PlacementReach& reach, Emit&& emit) {
+                        const Mesh& fine, const Mesh* coarse, u32& records, bool wantsTextures, PlacementReach& reach, Emit&& emit) {
     using Selection = typename Proxy::PlacementSelection;
     static thread_local Selection scratch;
     const bool eyeKnown = ctx.has_view_eye;
     const u32 count = static_cast<u32>(proxy.instances.size());
     const bool measuring = eyeKnown && wantsTextures;
-    const f32 lod1 = geometry.levels[1] && set.lodDistance > 0.0f ? set.lodDistance : INFINITY;
-    const f32 lod2 = geometry.levels[2] ? set.lod2Distance : INFINITY;
-    const bool choosesLod = eyeKnown && (std::isfinite(lod1) || std::isfinite(lod2));
+    const bool choosesLod = eyeKnown && coarse && set.lodDistance > 0.0f;
     const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
     const bool readsCentreDistance = eyeKnown && (measuring || set.drawDistance > 0.0f
         || set.minDistance > 0.0f || (shadowDepth && set.shadowDistance > 0.0f));
@@ -1290,8 +1283,7 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
             .eye = eyeKnown ? ctx.view_eye : glm::vec3(0.0f),
             .drawDistance = set.drawDistance,
             .minDistance = set.minDistance,
-            .lodDistance = lod1,
-            .lod2Distance = lod2,
+            .lodDistance = choosesLod ? set.lodDistance : 0.0f,
             .eyeKnown = eyeKnown,
             .measuring = measuring,
         };
@@ -1299,7 +1291,8 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
         if (!reused) selection.inputs = inputs;
     }
     if (!copyAll && !reused) {
-        for (auto& list : selection.lists) list.clear();
+        selection.near.clear();
+        selection.far.clear();
         selection.tooFar = 0;
         selection.outside = 0;
         const u32 planesToCheck = collect.isOverlay() ? 0u
@@ -1321,25 +1314,30 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
                 continue;
             }
             if (shadowDepth && !collect.castsIntoView(inst.centre, inst.radius)) { ++selection.outside; continue; }
-            const u32 level = choosesLod ? geometry.levelAt(glm::distance(inst.at, ctx.view_eye), lod1, lod2) : 0;
-            selection.lists[level].push_back(i);
+            const bool far = choosesLod && glm::distance(inst.at, ctx.view_eye) > set.lodDistance;
+            (far ? selection.far : selection.near).push_back(i);
             if (measuring) {
                 const f32 gap = std::max(centreDistance - inst.radius, 1e-3f);
-                f32& best = reach[level];
+                f32& best = far ? reach.coarse : reach.fine;
                 best = std::max(best, entityGrow * inst.grow / gap);
             }
         }
-        selection.reach = reach;
+        selection.reach = {reach.fine, reach.coarse};
     } else if (reused) {
-        reach = selection.reach;
+        reach = {selection.reach.x, selection.reach.y};
         if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.placements.selectionReused", 1u);
     }
+    const u32 nearSize = copyAll ? count : static_cast<u32>(selection.near.size());
+    const u32 farSize = copyAll ? 0u : static_cast<u32>(selection.far.size());
     ES_PROFILE_COUNTER("render.placements.seen", count);
     ES_PROFILE_COUNTER("render.placements.tooFar", copyAll ? 0u : selection.tooFar);
     ES_PROFILE_COUNTER("render.placements.outside", copyAll ? 0u : selection.outside);
-    ES_PROFILE_COUNTER("render.placements.coarse", copyAll ? 0 : selection.lists[1].size());
-    ES_PROFILE_COUNTER("render.placements.lod2", copyAll ? 0 : selection.lists[2].size());
+    ES_PROFILE_COUNTER("render.placements.coarse", farSize);
     ES_PROFILE_COUNTER("render.placements.eye", eyeKnown ? 1 : 0);
+    const u32 room = records < MESH_INSTANCE_MAX_RECORDS ? MESH_INSTANCE_MAX_RECORDS - records : 0;
+    const u32 nearCount = std::min(room, nearSize);
+    const u32 farCount = std::min(room - nearCount, farSize);
+    records += nearCount + farCount;
 
     auto& buffers = collect.buffer_pool;
     const auto write = [&](const Mesh& geo, u32 size, const std::vector<u32>& list) {
@@ -1349,14 +1347,8 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
             : buffers.appendSelectedMeshRecords(proxy.records.data(), {list.data(), size}, proxy.recordVersion);
         emit(geo, offset, size);
     };
-    for (u32 i = 0; i < 3; ++i) {
-        if (!geometry.levels[i] || records >= MESH_INSTANCE_MAX_RECORDS) continue;
-        const auto& list = selection.lists[i];
-        const u32 size = copyAll ? (i == 0 ? count : 0) : static_cast<u32>(list.size());
-        const u32 drawn = std::min(size, MESH_INSTANCE_MAX_RECORDS - records);
-        records += drawn;
-        write(*geometry.levels[i], drawn, list);
-    }
+    write(fine, nearCount, selection.near);
+    if (coarse) write(*coarse, farCount, selection.far);
 }
 }  // namespace
 
@@ -1533,7 +1525,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         // An orthographic view's fourth row has no direction: nothing shrinks with distance.
         cluster_flat_ = glm::length(glm::vec3(vp[0][3], vp[1][3], vp[2][3])) < 1e-12f;
         cluster_meshes_ = cluster_triangles_ = cluster_source_triangles_ = cluster_rebuilt_ = cluster_drawn_ = 0;
-        waiting_materials_ = gbuffer_fallbacks_ = 0;
+        waiting_materials_ = 0;
         if (cluster_serial_ % 256 == 0 && !cluster_cuts_.empty()) {
             GfxDevice& device = buffers.device();
             for (auto it = cluster_cuts_.begin(); it != cluster_cuts_.end();) {
@@ -1763,13 +1755,12 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         const f32 bend = kept ? kept->bend : material ? ctx.materials->vertexBounds(mesh.material) : 0.0f;
         const bool depthTested = kept ? kept->depthTested : mesh.opaque || (material && material->depthTest);
 
-        const PlacementMeshes placementGeometry = !placements ? PlacementMeshes{}
-            : kept ? kept->meshes : placementMeshes(ctx.resources, *resident, *placements);
+        const Mesh* placementCoarse = !placements ? nullptr : kept ? kept->coarse : placementCoarseMesh(ctx.resources, *resident, *placements);
         f32 placementRadius = 0.0f;
         glm::vec3 placementCentre(0.0f), placementHalf(0.0f);
         if (placements && !kept) {
             glm::vec3 lo, hi;
-            meshLocalBounds(placementGeometry, bend, lo, hi);
+            meshLocalBounds(*resident, placementCoarse, bend, lo, hi);
             placementRadius = placement_bounds::radius(lo, hi, 0.0f);
             placementCentre = (lo + hi) * 0.5f;
             placementHalf = (hi - lo) * 0.5f;
@@ -2004,7 +1995,8 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
             // light off the constant normal a 2D surface has.
             tick(4);
             ++programAsks;
-            const u32 residentShader = meshProgram(ctx, drawVariant);
+            // The colour program has one output: the surface record (256) is written by the surface pass's program after it.
+            const u32 residentShader = meshProgram(ctx, drawVariant & ~256u);
             tick(3);
             if (resident->isDrawable() && residentShader != 0) {
                 // The shape the mesh was REALIZED in, not a second derivation:
@@ -2153,16 +2145,15 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 u32 materialProgram = 0;
                 if (key.materialId != 0 && ctx.materials) {
                     const bool envMapped = key.envTextureId != 0;
-                    const bool gbuffer = ctx.gbuffer && !shadowDepth;
                     const bool opaque = key.blend == BlendMode::None;
                     const u32 shape = u32{resident->hasNormals} | (u32{skinned} << 1)
                         | (u32{envMapped} << 2) | (u32{resident->hasLightmapUV} << 3)
-                        | (u32{gbuffer} << 4) | (u32{resident->hasTangents} << 5) | (u32{opaque} << 6);
+                        | (u32{resident->hasTangents} << 5) | (u32{opaque} << 6);
                     auto& selected = materialPrograms[(key.materialId + shape * 17u) % materialPrograms.size()];
                     if (selected.material != key.materialId || selected.shape != shape) {
                         ++materialProgramLookups;
                         selected = {key.materialId, shape, ctx.materials->meshProgram(key.materialId, ctx.resources,
-                            resident->hasNormals, skinned, envMapped, resident->hasLightmapUV, gbuffer,
+                            resident->hasNormals, skinned, envMapped, resident->hasLightmapUV, false,
                             resident->hasTangents, false, opaque)};
                     }
                     materialProgram = selected.program;
@@ -2190,26 +2181,9 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                         status = {key.shaderId, device.programReady(ShaderHandle{key.shaderId})};
                     }
                     readyForPrepass = status.ready;
-                    bool ready = status.ready;
-                    // A material's G-buffer variant still compiling (an effect that reads the G-buffer was just turned on: rain,
-                    // whose wet-ground pass reads it, or overcast, which wets the ground a little) draws meanwhile with the variant
-                    // it had, when that one is ready: the same hook and the same coverage, so the same shape, its pixels leaving the
-                    // G-buffer unwritten (an unknown surface to what reads it) until its own program is ready. On ANGLE's D3D11 a lit
-                    // variant takes 5 to 20 seconds to compile, and the ground, the water and the plants were off the screen until
-                    // every one of theirs had.
-                    if (!ready && key.materialId != 0 && ctx.materials && ctx.gbuffer && !shadowDepth) {
-                        const u32 plain = ctx.materials->meshProgram(key.materialId, ctx.resources, resident->hasNormals, skinned,
-                            key.envTextureId != 0, resident->hasLightmapUV, false, resident->hasTangents, false,
-                            key.blend == BlendMode::None, false);
-                        if (plain != 0 && plain != key.shaderId && device.programReady(ShaderHandle{plain})) {
-                            key.shaderId = plain;
-                            ready = true;
-                            ES_PROFILE_COUNTER("render.mesh.gbufferFallback", ++gbuffer_fallbacks_);
-                        }
-                    }
                     // The preview has neither the material's vertex hook nor its alpha coverage.
                     // Wait for the real program when the preview would draw a different shape.
-                    if (!ready && (key.materialId == 0
+                    if (!status.ready && (key.materialId == 0
                         || (!ctx.materials->hasVertexHook(key.materialId) && !ctx.materials->alphaIsCoverage(key.materialId)))) {
                         const u32 preview = previewProgram(ctx, drawVariant);
                         if (preview != 0 && device.programReady(ShaderHandle{preview})) {
@@ -2217,6 +2191,27 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                             key.materialId = 0;
                             ES_PROFILE_COUNTER("render.mesh.previewing", ++waiting_materials_);
                         }
+                    }
+                }
+                // Where an effect reads the G-buffer, the surface pass's program writes this draw's surface into it, drawn right after the
+                // colour (DrawList): the material's own surface with the lighting taken out, or the mesh shader's. Not a preview's: it
+                // stands in for a shape still compiling, and the record waits for that shape's own.
+                if (ctx.gbuffer && !shadowDepth) {
+                    if (key.materialId != 0 && ctx.materials) {
+                        const bool opaque = key.blend == BlendMode::None;
+                        const u32 shape = 128u | u32{resident->hasNormals} | (u32{skinned} << 1)
+                            | (u32{key.envTextureId != 0} << 2) | (u32{resident->hasLightmapUV} << 3)
+                            | (u32{resident->hasTangents} << 5) | (u32{opaque} << 6);
+                        auto& selected = materialPrograms[(key.materialId + shape * 17u) % materialPrograms.size()];
+                        if (selected.material != key.materialId || selected.shape != shape) {
+                            ++materialProgramLookups;
+                            selected = {key.materialId, shape, ctx.materials->meshProgram(key.materialId, ctx.resources,
+                                resident->hasNormals, skinned, key.envTextureId != 0, resident->hasLightmapUV, false,
+                                resident->hasTangents, false, opaque, true)};
+                        }
+                        key.surfaceShaderId = selected.program;
+                    } else if ((drawVariant & 256u) != 0 && key.shaderId == residentShader) {
+                        key.surfaceShaderId = meshProgram(ctx, drawVariant | MESH_VARIANT_SURFACE);
                     }
                 }
                 const auto passes = passesFor(shadowDepth && material ? mesh.material : key.materialId);
@@ -2296,20 +2291,16 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 if (placements) {
                     PlacementReach reach;
                     if (kept) {
-                        emitKeptPlacements(ctx, collect_ctx, *placements, *kept, placementGeometry,
-                                            instanceRecords, wantsTextures, reach, emit);
+                        emitKeptPlacements(ctx, collect_ctx, *placements, *kept, *resident,
+                                           placementCoarse, instanceRecords, wantsTextures, reach, emit);
                     } else {
-                        emitPlacements(ctx, collect_ctx, *placements, mesh, position, rotation, scale, placementGeometry,
+                        emitPlacements(ctx, collect_ctx, *placements, mesh, position, rotation, scale, *resident, placementCoarse,
                                        placementCentre, placementHalf, instanceRecords, wantsTextures, reach, emit);
                     }
                     if (wantsTextures) {
-                        f32 side = 0.0f;
-                        for (u32 i = 0; i < 3; ++i) {
-                            if (const Mesh* geo = placementGeometry.levels[i]) {
-                                side = std::max(side, textureSideFor(scenePixelsPerUnit, reach[i], geo->uvDensity));
-                            }
-                        }
-                        wantTexturesOf(ctx, mesh, material, side);
+                        const f32 fineSide = textureSideFor(scenePixelsPerUnit, reach.fine, resident->uvDensity);
+                        const f32 coarseSide = placementCoarse ? textureSideFor(scenePixelsPerUnit, reach.coarse, placementCoarse->uvDensity) : 0.0f;
+                        wantTexturesOf(ctx, mesh, material, std::max(fineSide, coarseSide));
                     }
                     continue;
                 }

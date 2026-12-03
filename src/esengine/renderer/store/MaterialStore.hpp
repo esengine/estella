@@ -328,12 +328,14 @@ public:
 
     /// The program that draws @p materialId on resident geometry of this shape, compiled
     /// once and cached; 0 when the source was never kept or the variant fails, so the
-    /// caller falls back rather than drawing it wrong. With @p build false, only one already
-    /// made is answered (0 otherwise): a fallback that must not queue another compile.
+    /// caller falls back rather than drawing it wrong. With @p surfaceOnly, the surface pass's program: it writes the
+    /// G-buffer (ES_GBUFFER) with the lighting taken out (ES_SURFACE_ONLY); 0 for a shader that writes no G-buffer.
+    /// With @p build false, only one already made is answered (0 otherwise).
     u32 meshProgram(u32 materialId, resource::ResourceManager& resources,
                     bool withNormals = false, bool skinned = false,
                     bool envMapped = false, bool lightmapped = false, bool gbuffer = false,
-                    bool tangents = false, bool tipPass = false, bool opaque = false, bool build = true) const;
+                    bool tangents = false, bool tipPass = false, bool opaque = false, bool surfaceOnly = false,
+                    bool build = true) const;
 
     void setLightingDirect(bool on) { lighting_direct_ = on; }
     bool lightingDirect() const { return lighting_direct_; }
