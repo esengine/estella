@@ -330,6 +330,16 @@ interface Built {
      *  heights and paint made, by node, and a count bumped whenever the layers are packed again. */
     baked: SurfaceCache | null;
     surfaceOn: boolean;
+    surfacePlan?: {
+        table: PageTable;
+        pageSerial: number;
+        from: number;
+        source: string;
+        eyeX: number;
+        eyeZ: number;
+        drawn: ReadonlyMap<string, TerrainNode>;
+        requests: SurfaceRequest[];
+    };
     pageMade: Map<string, number>;
     pageSerial: number;
     surfaceGen: number;
@@ -1240,7 +1250,11 @@ export class TerrainPlugin implements Plugin {
                 if (gl && gl.getParameter(gl.MAX_TEXTURE_SIZE) < built.table.atlasSize * 2) built.table = new PageTable(1024);
             }
             [built.heights = 0, built.paint = 0, built.paint2 = 0] = createPageAtlases(app, layered && !built.pairedPaint ? 3 : 2,
-                built.table.atlasSize, () => { built.table.clear(); built.pageRanges?.clear(); }, built.pairedPaint);
+                built.table.atlasSize, () => {
+                    built.table.clear();
+                    built.pageRanges?.clear();
+                    built.surfacePlan = undefined;
+                }, built.pairedPaint);
             if (!built.mesh || !built.heights || !built.paint || !built.instance) {
                 built.failure = 'the engine refused the terrain\'s mesh, atlases or material';
                 log.warn('terrain', built.failure);
@@ -1470,6 +1484,7 @@ export class TerrainPlugin implements Plugin {
         const shader = on ? this.bakeShader(app) : 0;
         if (!on || !shader) {
             if (!on && built.baked) { bakesOf(app).clear(built.baked); built.baked.release(); built.baked = null; }
+            if (!on) built.surfacePlan = undefined;
             if (built.surfaceOn) Material.setUniform(built.instance, 'u_surfaceOn', 0);
             built.surfaceOn = false;
             return NO_SURFACES;
@@ -1495,25 +1510,45 @@ export class TerrainPlugin implements Plugin {
             set('u_surfaceOn', 1);
             built.surfaceOn = true;
         }
-        const from = Math.max(0, Math.floor(d.virtualTextureFrom));
-        const requests: SurfaceRequest[] = [];
         // What a page is made from besides its own page of heights and paint: the layers (as packed), and the maps over the whole area.
         const common = `${built.surfaceGen}:${wash}:${shade}:${d.colorMap}:${d.occlusionMap}`;
-        for (const [key, n] of drawn) {
-            if (n.level < from) continue;
-            const page = built.table.get(key);
-            if (!page) continue;
-            const [pageX, pageY] = built.table.origin(page.slot);
-            requests.push({ key, source: `${common}:${built.pageMade.get(key) ?? 0}`, x0: n.x0, z0: n.z0, size: n.size, level: n.level, pageX, pageY });
-        }
-        const far = (r: SurfaceRequest): number => Math.hypot(r.x0 + r.size / 2 - eye[0], r.z0 + r.size / 2 - eye[2]);
-        requests.sort((a, b) => far(a) - far(b));
+        const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common);
         const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame);
         // Shown with the rest of the ground's making while pages are being baked: of the nodes there are pages for, how many are drawn
         // from theirs.
         const wanted = Math.min(requests.length, cache.perRow * cache.rows);
         bakesOf(app).mark(cache, "Baking the ground's surface", wanted > 0 && !cache.failed ? ready.size / wanted : 1);
         return ready;
+    }
+
+    private surfaceRequests(built: Built, drawn: ReadonlyMap<string, TerrainNode>, eyeX: number, eyeZ: number, source: string): readonly SurfaceRequest[] {
+        const table = built.table;
+        const from = Math.max(0, Math.floor(built.data.virtualTextureFrom));
+        const previous = built.surfacePlan;
+        if (previous && previous.table === table && previous.pageSerial === built.pageSerial && previous.from === from
+            && previous.source === source && previous.eyeX === eyeX && previous.eyeZ === eyeZ && previous.drawn.size === drawn.size) {
+            // Preserve the draw order for ties in bake priority. Polling and scheduling still run each frame.
+            const oldNodes = previous.drawn.values();
+            let same = true;
+            for (const node of drawn.values()) {
+                const old = oldNodes.next().value;
+                if (old !== node && (!old || old.level !== node.level || old.ix !== node.ix || old.iz !== node.iz
+                    || old.x0 !== node.x0 || old.z0 !== node.z0 || old.size !== node.size)) { same = false; break; }
+            }
+            if (same) return previous.requests;
+        }
+        const requests: (SurfaceRequest & { distance: number })[] = [];
+        for (const [key, n] of drawn) {
+            if (n.level < from) continue;
+            const page = table.get(key);
+            if (!page) continue;
+            const [pageX, pageY] = table.origin(page.slot);
+            const distance = Math.hypot(n.x0 + n.size / 2 - eyeX, n.z0 + n.size / 2 - eyeZ);
+            requests.push({ key, source: `${source}:${built.pageMade.get(key) ?? 0}`, x0: n.x0, z0: n.z0, size: n.size, level: n.level, pageX, pageY, distance });
+        }
+        requests.sort((a, b) => a.distance - b.distance);
+        built.surfacePlan = { table, pageSerial: built.pageSerial, from, source, eyeX, eyeZ, drawn, requests };
+        return requests;
     }
 
     /** Makes the wanted pages, coarse and near first: asked of the workers where a pager can make them, else made here for as long as the frame can spare. */
@@ -1727,6 +1762,7 @@ export class TerrainPlugin implements Plugin {
         if (built.baked) bakesOf(app).clear(built.baked);
         built.baked?.release();
         built.baked = null;
+        built.surfacePlan = undefined;
         built.surfaceOn = false;
         if (built.instance) Material.release(built.instance);
         built.instance = 0;

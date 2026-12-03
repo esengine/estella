@@ -12,6 +12,32 @@ import type { TerrainSource } from '../src/terrain/source';
 import { TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
 
 describe('incremental terrain pages', () => {
+    it('keeps settled surface requests and refreshes their order and page sources as the ground changes', () => {
+        const terrain = new TerrainPlugin();
+        const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
+        const right = { ...left, ix: 1, x0: 64 };
+        const table = new PageTable(PAGE_SIDE * 2);
+        table.claim('0:0:0', 0, 10);
+        table.claim('0:1:0', 0, 10);
+        const built = { table, data: { virtualTextureFrom: 0 }, pageSerial: 1, pageMade: new Map([['0:0:0', 1]]) };
+        const selection = new Map([['0:1:0', right], ['0:0:0', left]]);
+        const requests = (eyeX: number, source = 'surface', drawn = new Map(selection)) =>
+            terrain['surfaceRequests'](built as never, drawn, eyeX, 0, source);
+
+        const initial = requests(0);
+        expect(initial.map(p => p.key)).toEqual(['0:0:0', '0:1:0']);
+        expect(requests(0)).toBe(initial);
+        expect(requests(0, 'surface', new Map([...selection].map(([key, node]) => [key, { ...node }])))).toBe(initial);
+        expect(requests(64).map(p => p.key)).toEqual(['0:1:0', '0:0:0']);
+        expect(requests(64, 'surface', new Map([...selection].reverse())).map(p => p.key)).toEqual(['0:0:0', '0:1:0']);
+
+        built.pageMade.set('0:0:0', ++built.pageSerial);
+        expect(requests(0)[0]?.source).toBe('surface:2');
+        expect(requests(0, 'new layers')[0]?.source).toBe('new layers:2');
+        built.data.virtualTextureFrom = 1;
+        expect(requests(0)).toEqual([]);
+    });
+
     it.each([
         { backend: 'native', wasmModule: undefined },
         { backend: 'WebAssembly', wasmModule: {} },
