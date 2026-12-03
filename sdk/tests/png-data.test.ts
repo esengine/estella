@@ -36,6 +36,14 @@ function png(width: number, height: number, type: 0 | 2 | 4 | 6, rows: number[][
 }
 
 describe('a PNG read as data', () => {
+    it('streams PNG bytes on a host whose Blob does not expose a stream', async () => {
+        vi.stubGlobal('Blob', class {});
+        try {
+            const result = await decodePngData(png(1, 1, 6, [[255, 32, 16, 0]]));
+            expect(result?.pixels).toEqual(Uint8Array.of(255, 32, 16, 0));
+        } finally { vi.unstubAllGlobals(); }
+    });
+
     it('reads terrain PNG samples exactly without DOM bitmap or decompression APIs', async () => {
         const bytes = png(2, 2, 0, [[0x12, 0x34, 0xff, 0xfe], [0x80, 0x01, 0, 0]], 4, 16);
         const fetchBinary = vi.fn(async () => bytes.slice().buffer);

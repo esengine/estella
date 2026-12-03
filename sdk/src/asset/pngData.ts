@@ -31,10 +31,16 @@ function header(bytes: Uint8Array): { width: number; height: number; channels: n
 }
 
 async function inflate(data: Uint8Array<ArrayBuffer>, size: number): Promise<Uint8Array> {
-    if (typeof DecompressionStream !== 'function' || typeof Blob !== 'function' || typeof Response !== 'function') {
+    if (typeof DecompressionStream !== 'function' || typeof ReadableStream !== 'function' || typeof Response !== 'function') {
         return inflateZlib(data, size);
     }
-    const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'));
+    const bytes = new ReadableStream<Uint8Array<ArrayBuffer>>({
+        start(controller) {
+            controller.enqueue(data);
+            controller.close();
+        },
+    });
+    const stream = bytes.pipeThrough(new DecompressionStream('deflate'));
     return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
