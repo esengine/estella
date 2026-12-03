@@ -282,20 +282,24 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
     // Then by height: each layer stands as high as its mask says, and where two meet the higher one shows. How much height decides is
     // each layer's own say, weighted by how much of that layer is here, so grass into sand blends by the paint and stones standing
     // through grass by their heights, with no one number for the whole ground.
-    float top = -1.0;
-    for (int k = 0; k < 4; k++) if (wt[k] > 1e-3) top = max(top, mask[k].b + wt[k] * 1.5);
-    float hsum = 0.0, byHeight = 0.0;
-    vec4 hw = vec4(0.0);
+    float byHeight = 0.0;
     for (int k = 0; k < 4; k++) {
-        if (wt[k] <= 1e-3) continue;
-        hw[k] = max(mask[k].b + wt[k] * 1.5 - (top - 0.35), 0.0);
-        hsum += hw[k];
-        byHeight += wt[k] * tnHeightBlend(id[k]);
+        if (wt[k] > 1e-3) byHeight += wt[k] * tnHeightBlend(id[k]);
+    }
+    vec4 weights = wt;
+    if (byHeight != 0.0) {
+        bvec4 painted = greaterThan(wt, vec4(1e-3));
+        vec4 heights = vec4(mask[0].b, mask[1].b, mask[2].b, mask[3].b) + wt * 1.5;
+        heights = mix(vec4(-1.0), heights, painted);
+        float top = max(max(heights.x, heights.y), max(heights.z, heights.w));
+        vec4 hw = mix(vec4(0.0), max(heights - (top - 0.35), vec4(0.0)), painted);
+        float hsum = hw.x + hw.y + hw.z + hw.w;
+        weights = mix(wt, hw / max(hsum, 1e-4), byHeight);
     }
     TnSurface s;
     s.albedo = vec3(0.0); s.slope = vec3(0.0); s.mask = vec3(0.0);
     for (int k = 0; k < 4; k++) {
-        float f = mix(wt[k], hw[k] / max(hsum, 1e-4), byHeight);
+        float f = weights[k];
         s.albedo += albedo[k] * f; s.slope += bend[k] * f; s.mask += mask[k] * f;
     }
     return s;
@@ -486,23 +490,25 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         }
         if (single) { return TnSurface(albedo[0], bend[0], mask[0]); }
     }
-    var top = -1.0;
-    for (var k = 0; k < 4; k = k + 1) { if (wt[k] > 1e-3) { top = max(top, mask[k].b + wt[k] * 1.5); } }
-    var hsum = 0.0;
     var byHeight = 0.0;
-    var hw = vec4f(0.0);
     for (var k = 0; k < 4; k = k + 1) {
-        if (wt[k] <= 1e-3) { continue; }
-        hw[k] = max(mask[k].b + wt[k] * 1.5 - (top - 0.35), 0.0);
-        hsum = hsum + hw[k];
-        byHeight = byHeight + wt[k] * tnHeightBlend(id[k]);
+        if (wt[k] > 1e-3) { byHeight = byHeight + wt[k] * tnHeightBlend(id[k]); }
+    }
+    var weights = wt;
+    if (byHeight != 0.0) {
+        let painted = wt > vec4f(1e-3);
+        let heights = select(vec4f(-1.0), vec4f(mask[0].b, mask[1].b, mask[2].b, mask[3].b) + wt * 1.5, painted);
+        let top = max(max(heights.x, heights.y), max(heights.z, heights.w));
+        let hw = select(vec4f(0.0), max(heights - (top - 0.35), vec4f(0.0)), painted);
+        let hsum = hw.x + hw.y + hw.z + hw.w;
+        weights = mix(wt, hw / max(hsum, 1e-4), vec4f(byHeight));
     }
     var s : TnSurface;
     s.albedo = vec3f(0.0);
     s.slope = vec3f(0.0);
     s.mask = vec3f(0.0);
     for (var k = 0; k < 4; k = k + 1) {
-        let f = mix(wt[k], hw[k] / max(hsum, 1e-4), byHeight);
+        let f = weights[k];
         s.albedo = s.albedo + albedo[k] * f;
         s.slope = s.slope + bend[k] * f;
         s.mask = s.mask + mask[k] * f;
