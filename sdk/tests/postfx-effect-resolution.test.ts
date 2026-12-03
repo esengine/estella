@@ -226,6 +226,23 @@ describe('what the engine is told', () => {
         check({ u_volumetric: 0.5 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
     });
 
+    it('keeps the sky composite while rebuilding the cloud pass as coverage changes', () => {
+        const check = (settings: Record<string, number>, cloudy: boolean): void => {
+            mock.postprocess_addPass.mockClear();
+            mock.postprocess_setPassContinuesEffect.mockClear();
+            frame(api, ['fxaa', 'skyAtmosphere'], { skyAtmosphere: settings });
+            expect(mock.postprocess_addPass.mock.calls.map(c => c[0])).toEqual(
+                cloudy ? ['fxaa', 'sky_clouds', 'sky_composite'] : ['fxaa', 'sky_composite'],
+            );
+            expect(mock.postprocess_setPassContinuesEffect.mock.calls.map(c => c[0])).toEqual(cloudy ? ['sky_composite'] : []);
+        };
+        check({}, true);
+        check({ u_clouds: 0.01, u_cloud2Coverage: 0.01, u_overcast: 0.01 }, false);
+        check({ u_clouds: 0.01, u_cloud2Coverage: 0.01, u_overcast: 0.02 }, true);
+        check({ u_clouds: 0, u_cloud2Coverage: 0.02 }, true);
+        check({ u_clouds: 0, u_cloud2Coverage: 0 }, false);
+    });
+
     it('tells the engine the new size on the next frame once the level changes, with the stack itself unchanged', () => {
         api.setQualityFilter(at({}));
         frame(api, ['ssao']);

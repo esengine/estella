@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, it, expect } from 'vitest';
-import { cloudPanoramaDir, cloudPanoramaUv } from '../src/postprocess/cloudBake';
+import { describe, it, expect, vi } from 'vitest';
+import { applyCloudBake, cloudPanoramaDir, cloudPanoramaUv } from '../src/postprocess/cloudBake';
 import { getEffectDef } from '../src/postprocess/effects';
+import { registerAtmosphereEffectSources } from '../src/postprocess/sources/atmosphere';
+import { Renderer } from '../src/render/renderer';
+import type { BlendedEffect } from '../src/postprocess/volumeBlending';
 
 describe('the baked cloud panorama', () => {
     it('reads a direction back from the texel that was baked for it', () => {
@@ -35,5 +38,26 @@ describe('the baked cloud panorama', () => {
         expect(when?.(new Map([['u_bakedClouds', 1]]))).toBe(false);
         expect(when?.(new Map([['u_cloudPanoramaOn', 1]]))).toBe(true);
         expect(when?.(new Map([['u_cloudPanoramaOn', 1], ['u_planetRadius', 6360000]]))).toBe(false);
+    });
+
+    it('does not allocate a panorama for a clear sky and starts again when clouds return', () => {
+        registerAtmosphereEffectSources();
+        const create = vi.spyOn(Renderer, 'createRenderTarget').mockReturnValue(0 as never);
+        const sky: BlendedEffect = {
+            enabled: true, uniforms: new Map([['u_bakedClouds', 1], ['u_clouds', 0], ['u_cloudPanoramaOn', 1]]),
+            textures: new Map([['u_cloudPanorama', 'previous']]), colors: new Map(),
+        };
+        const effects = new Map([['skyAtmosphere', sky]]);
+        try {
+            applyCloudBake(effects, { x: 0, z: 0 }, null);
+            expect(create).not.toHaveBeenCalled();
+            expect(sky.uniforms.get('u_cloudPanoramaOn')).toBe(0);
+            expect(sky.textures.has('u_cloudPanorama')).toBe(false);
+            sky.uniforms.set('u_cloud2Coverage', 0.1);
+            applyCloudBake(effects, { x: 0, z: 0 }, null);
+            expect(create).toHaveBeenCalledTimes(1);
+        } finally {
+            create.mockRestore();
+        }
     });
 });

@@ -21,6 +21,7 @@ import { getEffectDef, postProcessEffects } from './effects';
 import type { BlendedEffect } from './volumeBlending';
 import { runtimeTextureRef } from './runtimeTextures';
 import { skyParamsOf, skySunOf } from './skyEnvironment';
+import { emptyCloudCoverage } from './cloudShadowParams';
 
 /** The panorama's side, in texels. */
 export const CLOUD_PANORAMA_SIZE = 512;
@@ -114,6 +115,11 @@ function bakeStrip(b: Baker, sky: BlendedEffect, eye: { x: number; z: number }, 
 export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: number; z: number }, resolve: ((ref: string) => number) | null): void {
     const sky = effects.get('skyAtmosphere');
     if (!sky || !sky.enabled) return;
+    if (emptyCloudCoverage(sky.uniforms)) {
+        sky.uniforms.set('u_cloudPanoramaOn', 0);
+        sky.textures.delete('u_cloudPanorama');
+        return;
+    }
     const params = skyParamsOf(sky);
     const b = params('u_bakedClouds') > 0.5 && params('u_planetRadius') <= 0 ? ready() : null;
     if (!b) {
@@ -122,6 +128,8 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
         return;
     }
     if (bakedFrame !== frame) {
+        // A view can turn clear while another still needs clouds. Only a gap in baking makes the panorama stale.
+        if (bakedFrame !== frame - 1) b.filled = 0;
         bakedFrame = frame;
         bakeStrip(b, sky, eye, resolve);
     }

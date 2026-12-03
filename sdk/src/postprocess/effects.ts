@@ -5,6 +5,7 @@ import { worldUnitScale } from '../ecs/worldUnits';
 import { FOG_UNIFORMS, FOG_EXPLORED_TEXTURE, FOG_VISIBLE_TEXTURE } from './fogOfWarMask';
 import { RAIN_SHELTER_UNIFORMS, RAIN_SHELTER_MASK_TEXTURE, RAIN_SHELTER_MASK_SIZE, RAIN_SHELTER_MASK_MIN, RAIN_SHELTER_MASK_MAX } from './rainShelterMask';
 import { effectSourcesOf, computeSourceOf } from './effectSources';
+import { emptyCloudCoverage } from './cloudShadowParams';
 import type { EffectStage } from './effectStage';
 import type { QualitySettingGroup } from '../render/qualitySettings/types';
 import type { basicEffects } from './sources/basic';
@@ -511,6 +512,7 @@ registerEffect({
     multiPass: [
         {
             name: 'sky_clouds', factory: () => postProcessEffects.createSkyClouds(), scale: 0.5,
+            when: (u) => !emptyCloudCoverage(u),
             // Baked Clouds with its panorama filled (cloudBake.ts): the pass is the read alone, not the march with a branch round it.
             alternate: {
                 key: 'sky_clouds_read', factory: () => postProcessEffects.createSkyCloudsRead(),

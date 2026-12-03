@@ -7,7 +7,7 @@
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
-import { CLOUD_SHADOW_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
+import { CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
@@ -272,13 +272,13 @@ float cloudPhase(float cosS) {
 /// the point contributes, using the same density as the sky. Ambient light is not shadowed.
 float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overcast, vec3 drift) {
     float strength = u_cloudShadow * smoothstep(${CLOUD_SHADOW_MIN_SUN_HEIGHT}, 0.14, sun.y);
-    if (strength <= 0.001 || (coverage <= ${CLOUD_SHADOW_MIN_COVERAGE} && u_cloud2Coverage <= ${CLOUD_SHADOW_MIN_COVERAGE})) return 1.0;
+    if (strength <= 0.001 || (coverage <= ${CLOUD_MIN_COVERAGE} && u_cloud2Coverage <= ${CLOUD_MIN_COVERAGE})) return 1.0;
     float k = 1.0 / max(u_unitsPerKm, 1e-3);
     float h = u_altitude + (world.y - cam.y) * k;
     float sigma = 1.3 * (1.0 + overcast * 1.5);
     float tau = 0.0;
     float lowerTop = u_cloudBase + u_cloudThickness;
-    if (coverage > ${CLOUD_SHADOW_MIN_COVERAGE} && h < lowerTop) {
+    if (coverage > ${CLOUD_MIN_COVERAGE} && h < lowerTop) {
         float tt = (lowerTop - h) / sun.y;
         float tb = max(u_cloudBase - h, 0.0) / sun.y;
         float N = clamp(floor(u_cloudShadowSamples), 1.0, float(CLOUD_SHADOW_SAMPLES_MAX));
@@ -291,7 +291,7 @@ float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overca
             tau += cloudDensity(p, coverage, u_cloudBase, u_cloudThickness, 2) * sigma * ds;
         }
     }
-    if (u_cloud2Coverage > ${CLOUD_SHADOW_MIN_COVERAGE}) {
+    if (u_cloud2Coverage > ${CLOUD_MIN_COVERAGE}) {
         float upperTop = u_cloud2Base + u_cloud2Thickness;
         if (h < upperTop) {
             // Sample the middle of the remaining slab, even when the point is already inside it.
@@ -308,7 +308,7 @@ float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overca
 /// samples from frame to frame; what it walked before fills the rest in. The bake and the composite walk every step from the same place.
 float cloudStepShare = 1.0;
 float cloudJitterShift = 0.0;
-const float CLOUD_COVERAGE_MIN = 0.01;
+const float CLOUD_COVERAGE_MIN = ${CLOUD_MIN_COVERAGE};
 const float CLOUD_VIEW_MIN_Y = 0.01;
 float cloudBayer(vec2 p) {
     ivec2 q = ivec2(p) & 3;
@@ -1049,7 +1049,7 @@ void main() {
     }
 
     // Clouds: read from the half-size pass, worked out here only where it has nothing for this pixel (a gap in a skyline).
-    if ((max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}) > 0.01 || u_cloud2Coverage > 0.01) && dir.y > 0.01) {
+    if ((max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}) > CLOUD_COVERAGE_MIN || u_cloud2Coverage > CLOUD_COVERAGE_MIN) && dir.y > CLOUD_VIEW_MIN_Y) {
         vec3 L;
         float T;
         if (!upsampledClouds(L, T)) cloudLayer(dir, sun, dome, sunTrans, night, overcast, windDrift, L, T);
