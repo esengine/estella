@@ -2596,17 +2596,24 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
     // The sun through the water, once before the loop: see the GLSL twin.
 #ifdef ES_SURFACE_3D
     var waterSunAt = -1;
-    var waterSunLamp = lc.u_lights[0];
-    if (lc.u_waterRect.z > 0.0 && lc.u_waterSun.z >= 0.0 && fract(lc.u_waterSun.z) == 0.0 && i32(lc.u_waterSun.z) < lightCount) {
+    var waterSunDirection : vec4f;
+    var waterSunColor : vec4f;
+    if (lc.u_waterRect.z > 0.0 && !(lc.u_waterDepth.x - worldPos.y < -lc.u_waterDepth.y)
+        && lc.u_waterSun.z >= 0.0 && fract(lc.u_waterSun.z) == 0.0 && i32(lc.u_waterSun.z) < lightCount) {
         waterSunAt = i32(lc.u_waterSun.z);
-        waterSunLamp = waterIncidentSun(lc.u_lights[waterSunAt], worldPos);
+        let waterSunLamp = waterIncidentSun(lc.u_lights[waterSunAt], worldPos);
+        waterSunDirection = waterSunLamp.posDir;
+        waterSunColor = waterSunLamp.color;
     }
 #endif
     for (var i = 0; i < lightCount; i++) {
         if ((reach3D & (1u << u32(i))) == 0u) { continue; }
         var lamp = lc.u_lights[i];
 #ifdef ES_SURFACE_3D
-        if (i == waterSunAt) { lamp = waterSunLamp; }
+        if (i == waterSunAt) {
+            lamp.posDir = waterSunDirection;
+            lamp.color = waterSunColor;
+        }
 #endif
         let term = shadeLight(lamp.posDir, lamp.color, lamp.spot, lamp.shadow,
                               lc.u_lights[i].shadowMap, lc.u_lights[i].falloff, N, V, worldPos, a, F0, NdotV, specular, roughness, ext, true);
