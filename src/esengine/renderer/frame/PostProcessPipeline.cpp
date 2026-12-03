@@ -777,6 +777,33 @@ const PostProcessPass* PostProcessPipeline::cloudShadowCaster(f32& extentKm, f32
     return nullptr;
 }
 
+bool PostProcessPipeline::cloudShadowInputs(CloudShadowInputs& out) const {
+    f32 extentKm = 0.0f, unitsPerKm = 0.0f;
+    const PostProcessPass* caster = cloudShadowCaster(extentKm, unitsPerKm);
+    if (!caster) return false;
+    out = {};
+    // Summed per entry, so the answer does not depend on the order a map walks its entries in.
+    u64 sum = std::hash<u32>{}(static_cast<u32>(caster->shader.id()));
+    const auto add = [&sum](const std::string& name, const void* bytes, usize size) {
+        u64 h = std::hash<std::string>{}(name);
+        const auto* b = static_cast<const u8*>(bytes);
+        for (usize i = 0; i < size; ++i) h = (h ^ b[i]) * 1099511628211ull;
+        sum += h * 0x9E3779B97F4A7C15ull + (h >> 29);
+    };
+    for (const auto& [name, v] : caster->floatUniforms) {
+        if (name == "u_cloudDriftX") { out.drift.x = v; continue; }
+        if (name == "u_cloudDriftZ") { out.drift.y = v; continue; }
+        if (name == "u_cloud2DriftX") { out.drift2.x = v; continue; }
+        if (name == "u_cloud2DriftZ") { out.drift2.y = v; continue; }
+        if (name == "u_cloudEvolve") { out.evolve = v; continue; }
+        add(name, &v, sizeof(v));
+    }
+    for (const auto& [name, v] : caster->vec4Uniforms) add(name, &v, sizeof(v));
+    for (const auto& [name, id] : caster->textureUniforms) add(name, &id, sizeof(id));
+    out.params = sum;
+    return true;
+}
+
 void PostProcessPipeline::drawCloudShadow(const glm::mat4& inverse, const glm::vec4& rect, const rg::PassContext& ctx) {
     f32 extentKm = 0.0f, unitsPerKm = 0.0f;
     const PostProcessPass* caster = cloudShadowCaster(extentKm, unitsPerKm);

@@ -1256,6 +1256,38 @@ private:
     /// along the sun's rays, round the camera, as a cloud shadow map.
     i32 cloud_tile_ = -1;
     glm::mat4 cloud_matrix_{1.0f};
+    /// This frame's cloud map: how far it reaches each way (km), and the height of the eye it is drawn for (world units).
+    f32 cloud_extent_km_ = 0.0f;
+    f32 cloud_eye_y_ = 0.0f;
+    /// What the cloud map in the atlas was drawn from. Clouds drift a metre or so a frame against a texel of tens of metres, so a map is
+    /// drawn again only when something moved a quarter of a texel, the atlas around it was cleared, or it is old (decideCloudRedraw).
+    struct CloudShadowHeld {
+        bool valid = false;
+        u64 layout = 0;
+        u64 generation = 0;
+        u32 target = 0;
+        glm::vec4 rect{0.0f};
+        glm::mat4 matrix{1.0f};
+        glm::dvec3 origin{0.0};
+        glm::vec3 sun{0.0f};
+        f32 eyeY = 0.0f;
+        u64 params = 0;
+        glm::vec2 drift{0.0f};
+        glm::vec2 drift2{0.0f};
+        f32 evolve = 0.0f;
+        u32 age = 0;
+    };
+    CloudShadowHeld cloud_held_;
+    /// What this frame's map will hold once its pass has run; the pass makes it cloud_held_.
+    CloudShadowHeld cloud_pending_;
+    /// The map's reach each way in world units.
+    f32 cloud_extent_world_ = 0.0f;
+    /// Whether the cloud map must be drawn this frame. False when the atlas still holds what it would draw.
+    bool decideCloudRedraw(bool atlasCleared);
+    /// What this frame's cloud map would be drawn from (into @p now), and whether the map in the atlas is still that, the atlas left as it is.
+    bool cloudMapStands(CloudShadowHeld& now) const;
+    u64 cloud_draws_total_ = 0;
+    u64 cloud_kept_total_ = 0;
     /// The frame's render targets, borrowed by shape and given back when the
     /// frame is done with them — shared with the post chains, which is what lets
     /// the atlas be a loan rather than a framebuffer held for the whole run.

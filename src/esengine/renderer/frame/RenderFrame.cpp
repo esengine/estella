@@ -2592,6 +2592,8 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         f32 km = 0.0f, unitsPerKm = 0.0f;
         if (post_process_->cloudShadowCaster(km, unitsPerKm)) {
             cloudExtent = km * (unitsPerKm > 0.0f ? unitsPerKm : 1000.0f * world_units_per_meter_);
+            cloud_extent_km_ = km;
+            cloud_extent_world_ = cloudExtent;
         }
     }
 #endif
@@ -2733,6 +2735,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         lightProj[2][2] = -0.5f / cloudExtent;
         lightProj[3][2] = 0.0f;
         cloud_matrix_ = lightProj * lightView;
+        cloud_eye_y_ = seen.y;
         matrices[cloud_tile_] = cloud_matrix_;
         tiles[cloud_tile_] = shadow_atlas_.unitRect(static_cast<u32>(cloud_tile_), atlasSize);
         context_.lights().setLightCloudTile(static_cast<u32>(cloud_sun_slot_), static_cast<u32>(cloud_tile_));
@@ -2999,6 +3002,9 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     // the others are drawn, each in a pass that clears its own square. When every square changed, or the layout did, one pass
     // clears the atlas and draws them all.
     u32 kept = 0;
+    // A cloud map in the atlas that still stands is kept through a frame that redraws every square: each square then clears only itself.
+    CloudShadowHeld cloudProbe;
+    const bool cloudStands = cloud_tile_ >= 0 && cloudMapStands(cloudProbe);
     if (!shadow_reused_) {
         const usize viewCount = shadow_views_.size();
         shadow_view_redraw_.assign(viewCount, 1);
@@ -3020,7 +3026,7 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
             pass.clearDepth = true;
             pass.clearColor[0] = pass.clearColor[1] = pass.clearColor[2] = pass.clearColor[3] = 1.0f;
         };
-        if (kept == 0) {
+        if (kept == 0 && !cloudStands) {
             // One pass for every map, because they share an attachment: a point light's six faces are six viewports inside it
             // rather than six passes the device has to transition the atlas between.
             rg::PassDesc shadow;
@@ -3061,7 +3067,18 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     ES_PROFILE_COUNTER("render.shadow.squaresKeptTotal", shadow_squares_kept_total_);
     ES_PROFILE_COUNTER("render.shadow.squaresDrawnTotal", shadow_squares_drawn_total_);
 #ifdef ES_ENABLE_POSTPROCESS
-    if (cloud_tile_ < 0 || !post_process_) return;
+    if (cloud_tile_ < 0 || !post_process_) {
+        cloud_held_.valid = false;
+        return;
+    }
+    // A pass that clears the whole atlas takes the cloud map with it; a frame that keeps the atlas, or redraws only some squares of it,
+    // leaves the map as it was drawn.
+    const bool atlasCleared = !shadow_reused_ && kept == 0 && !cloudStands;
+    const bool redraw = decideCloudRedraw(atlasCleared);
+    ES_PROFILE_COUNTER("render.shadow.cloudKept", redraw ? 0u : 1u);
+    ES_PROFILE_COUNTER("render.shadow.cloudDrawsTotal", cloud_draws_total_);
+    ES_PROFILE_COUNTER("render.shadow.cloudKeptTotal", cloud_kept_total_);
+    if (!redraw) return;
     // The sky draws what of the sun its clouds leave into the sun's tile, before the scene reads it: white above, that in the alpha.
     rg::PassDesc cloud;
     cloud.name = "cloud-shadow";
@@ -3078,9 +3095,70 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
         device_.setScissorTest(true);
         post_process_->drawCloudShadow(inverse, rect, ctx);
         device_.setScissorTest(false);
+        // Recorded by the pass when it runs: a pass that never ran drew nothing to keep.
+        cloud_held_ = cloud_pending_;
     };
     graph_.addPass(std::move(cloud));
 #endif
+}
+
+bool RenderFrame::cloudMapStands(CloudShadowHeld& now) const {
+#ifdef ES_ENABLE_POSTPROCESS
+    PostProcessPipeline::CloudShadowInputs in;
+    if (!post_process_ || cloud_tile_ < 0 || !post_process_->cloudShadowInputs(in)) return false;
+    const u32 tileIndex = static_cast<u32>(cloud_tile_);
+    const ShadowTile tile = shadow_atlas_.tile(tileIndex);
+    now = {};
+    now.valid = true;
+    now.layout = shadow_layout_;
+    now.generation = device_.deviceGeneration();
+    now.target = shadow_target_ ? static_cast<u32>(shadow_target_->handle()) : 0u;
+    now.rect = shadow_atlas_.unitRect(tileIndex, shadow_atlas_.occupiedSize());
+    now.matrix = cloud_matrix_;
+    now.origin = renderOrigin();
+    now.sun = cloud_sun_aim_;
+    now.eyeY = cloud_eye_y_;
+    now.params = in.params;
+    now.drift = in.drift;
+    now.drift2 = in.drift2;
+    now.evolve = in.evolve;
+
+    // A quarter of a texel, in kilometres of the cloud layer (where drift and evolution are counted) and in world units (the eye's
+    // height). The sun's turn is held to the angle that moves a shadow cast from four kilometres up by as much.
+    constexpr u32 kMaxAge = 60;
+    const f32 side = static_cast<f32>(std::max(tile.size, 1u));
+    const f32 slackKm = 0.25f * 2.0f * cloud_extent_km_ / side;
+    const f32 slackWorld = 0.25f * 2.0f * cloud_extent_world_ / side;
+    const f32 turn = slackKm / 4.0f;
+    const CloudShadowHeld& held = cloud_held_;
+    const auto near2 = [slackKm](glm::vec2 a, glm::vec2 b) {
+        return std::abs(a.x - b.x) <= slackKm && std::abs(a.y - b.y) <= slackKm;
+    };
+    return held.valid && held.age < kMaxAge
+        && held.layout == now.layout && held.generation == now.generation && held.target == now.target
+        && held.rect == now.rect && held.matrix == now.matrix && held.origin == now.origin && held.params == now.params
+        && near2(held.drift, now.drift) && near2(held.drift2, now.drift2) && std::abs(held.evolve - now.evolve) <= slackKm
+        && glm::dot(held.sun, now.sun) >= 1.0f - 0.5f * turn * turn
+        && std::abs(held.eyeY - now.eyeY) <= slackWorld;
+#else
+    (void)now;
+    return false;
+#endif
+}
+
+bool RenderFrame::decideCloudRedraw(bool atlasCleared) {
+    // Worked out whatever happens to the atlas: it is what the map drawn this frame will be held as.
+    CloudShadowHeld now;
+    const bool stands = cloudMapStands(now);
+    if (!atlasCleared && stands) {
+        ++cloud_held_.age;
+        ++cloud_kept_total_;
+        return false;
+    }
+    cloud_pending_ = now;
+    cloud_held_.valid = false;
+    ++cloud_draws_total_;
+    return true;
 }
 
 u32 RenderFrame::queueMaterialBake(u32 material, u32 shader, u32 target, u32 x, u32 y, u32 w, u32 h,
