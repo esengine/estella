@@ -4460,6 +4460,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "            atten *= mix(1.0, shadowFactor3D(worldPos, N, L, vec2(sh.x, sm.z),\n"
             "                                             int(sm.x), int(mod(sm.y, 8.0))), fo.z);\n"
             "        }\n"
+            // A fully blocked light contributes no direct lobe. This branch helped ANGLE/D3D11,
+            // while the same branch in WGSL slowed the scene on Dawn/D3D12.
+            "        if (atten == 0.0) return;\n"
             "        highp float ndotl = max(dot(N, L), 0.0);\n"
             // Hair (misc.y above zero; aniso.xyz is the strand): Kajiya-Kay diffuse, which lights a strand by how far light is from along it.
             "        if (ext.misc.y > 0.0) {\n"
