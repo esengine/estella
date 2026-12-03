@@ -242,6 +242,14 @@ float pnNoise(vec3 p) {
     return mix(a, b, f.z);
 }
 
+vec3 pnPaintTint(vec4 paint) {
+    vec4 w = max(paint, vec4(0.0));
+    w /= max(dot(w, vec4(1.0)), 1e-4);
+    w = pow(w, vec4(u_sharpness));
+    w /= max(dot(w, vec4(1.0)), 1e-4);
+    return u_tint0.rgb * w.x + u_tint1.rgb * w.y + u_tint2.rgb * w.z + u_tint3.rgb * w.w;
+}
+
 void main() {
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
@@ -257,11 +265,7 @@ void main() {
     vec3 eu = normalize(a - up * dot(a, up)), ev = normalize(b - up * dot(b, up));
     vec3 N = normalize(nl.x * eu + nl.y * up + nl.z * ev);
 
-    vec4 w = max(paint, vec4(0.0));
-    w /= max(dot(w, vec4(1.0)), 1e-4);
-    w = pow(w, vec4(u_sharpness));
-    w /= max(dot(w, vec4(1.0)), 1e-4);
-    vec3 albedo = u_tint0.rgb * w.x + u_tint1.rgb * w.y + u_tint2.rgb * w.z + u_tint3.rgb * w.w;
+    vec3 albedo;
     vec3 rel = P - u_planetCenter.xyz;
     float open = 1.0;
     if (u_layerCount > 0.5) {
@@ -270,10 +274,11 @@ void main() {
         axis *= step(0.04 * dot(axis, vec3(1.0)), axis);
         axis /= max(dot(axis, vec3(1.0)), 1e-4);
         TnSurface layers = tnLayers(paint, vec4(0.0), rel, dFdx(rel), dFdy(rel), N, axis, tnNearFar(length(rel - u_terrainEye.xyz)));
-        albedo = mix(layers.albedo, layers.albedo * albedo, u_tintLayers);
+        albedo = layers.albedo;
+        if (u_tintLayers != 0.0) albedo = mix(albedo, albedo * pnPaintTint(paint), u_tintLayers);
         N = normalize(N + layers.slope);
         open = layers.mask.r;
-    }
+    } else albedo = pnPaintTint(paint);
     vec3 q = rel / u_macroScale;
     float broad = pnNoise(q) * 0.6 + pnNoise(q * 4.1 + 7.0) * 0.4;
     albedo *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
@@ -306,6 +311,14 @@ fn pnNoise(p : vec3f) -> f32 {
     let a = mix(mix(pnHash(i), pnHash(i + vec3f(1.0, 0.0, 0.0)), f.x), mix(pnHash(i + vec3f(0.0, 1.0, 0.0)), pnHash(i + vec3f(1.0, 1.0, 0.0)), f.x), f.y);
     let b = mix(mix(pnHash(i + vec3f(0.0, 0.0, 1.0)), pnHash(i + vec3f(1.0, 0.0, 1.0)), f.x), mix(pnHash(i + vec3f(0.0, 1.0, 1.0)), pnHash(i + vec3f(1.0, 1.0, 1.0)), f.x), f.y);
     return mix(a, b, f.z);
+}
+
+fn pnPaintTint(paint : vec4f) -> vec3f {
+    var w = max(paint, vec4f(0.0));
+    w = w / max(dot(w, vec4f(1.0)), 1e-4);
+    w = pow(w, vec4f(mc.u_sharpness));
+    w = w / max(dot(w, vec4f(1.0)), 1e-4);
+    return mc.u_tint0.rgb * w.x + mc.u_tint1.rgb * w.y + mc.u_tint2.rgb * w.z + mc.u_tint3.rgb * w.w;
 }
 
 #ifdef ES_GBUFFER
@@ -341,11 +354,7 @@ ${PACK_NORMAL_WGSL}
     let ev = normalize(b - up * dot(b, up));
     let N0 = normalize(nl.x * eu + nl.y * up + nl.z * ev);
 
-    var w = max(paint, vec4f(0.0));
-    w = w / max(dot(w, vec4f(1.0)), 1e-4);
-    w = pow(w, vec4f(mc.u_sharpness));
-    w = w / max(dot(w, vec4f(1.0)), 1e-4);
-    var albedo = mc.u_tint0.rgb * w.x + mc.u_tint1.rgb * w.y + mc.u_tint2.rgb * w.z + mc.u_tint3.rgb * w.w;
+    var albedo : vec3f;
     let rel = P - mc.u_planetCenter.xyz;
     var N = N0;
     var open = 1.0;
@@ -356,10 +365,11 @@ ${PACK_NORMAL_WGSL}
         axis = axis * step(vec3f(0.04 * dot(axis, vec3f(1.0))), axis);
         axis = axis / max(dot(axis, vec3f(1.0)), 1e-4);
         let layers = tnLayers(paint, vec4f(0.0), rel, dpx, dpy, N0, axis, tnNearFar(length(rel - mc.u_terrainEye.xyz)));
-        albedo = mix(layers.albedo, layers.albedo * albedo, mc.u_tintLayers);
+        albedo = layers.albedo;
+        if (mc.u_tintLayers != 0.0) { albedo = mix(albedo, albedo * pnPaintTint(paint), mc.u_tintLayers); }
         N = normalize(N0 + layers.slope);
         open = layers.mask.r;
-    }
+    } else { albedo = pnPaintTint(paint); }
     let q = rel / mc.u_macroScale;
     let broad = pnNoise(q) * 0.6 + pnNoise(q * 4.1 + vec3f(7.0)) * 0.4;
     albedo = albedo * mix(1.0, 0.7 + 0.6 * broad, mc.u_macroVariation);

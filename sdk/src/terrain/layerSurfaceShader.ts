@@ -194,11 +194,14 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             if (i >= count) break;
             float raw = i < 4 ? paintA[i] : paintB[i - 4];
             if (raw <= 0.0) continue;
-            float tileSize = tnTile(i);
-            float wander = tnNoise(at.xz / (tileSize * 2.3) + float(i) * 11.0 + 3.0) * 0.5
-                         + tnNoise(at.xz / (tileSize * 0.45) + float(i) * 7.0 + 17.0) * 0.3
-                         + tnNoise(at.xz / (tileSize * 0.11) + float(i) * 5.0 + 29.0) * 0.2;
-            float v = raw * mix(1.0, 0.35 + 1.3 * wander, u_blendNoise);
+            float v = raw;
+            if (u_blendNoise != 0.0) {
+                float tileSize = tnTile(i);
+                float wander = tnNoise(at.xz / (tileSize * 2.3) + float(i) * 11.0 + 3.0) * 0.5
+                             + tnNoise(at.xz / (tileSize * 0.45) + float(i) * 7.0 + 17.0) * 0.3
+                             + tnNoise(at.xz / (tileSize * 0.11) + float(i) * 5.0 + 29.0) * 0.2;
+                v *= mix(1.0, 0.35 + 1.3 * wander, u_blendNoise);
+            }
             sum += v;
             if (v > wt.w) {
                 if (v > wt.x) { wt = vec4(v, wt.xyz); id = ivec4(i, id.xyz); }
@@ -398,11 +401,14 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             var raw = 0.0;
             if (i < 4) { raw = paintA[i]; } else { raw = paintB[i - 4]; }
             if (raw <= 0.0) { continue; }
-            let tileSize = tnTile(i);
-            let wander = tnNoise(at.xz / (tileSize * 2.3) + vec2f(f32(i) * 11.0 + 3.0)) * 0.5
-                       + tnNoise(at.xz / (tileSize * 0.45) + vec2f(f32(i) * 7.0 + 17.0)) * 0.3
-                       + tnNoise(at.xz / (tileSize * 0.11) + vec2f(f32(i) * 5.0 + 29.0)) * 0.2;
-            let v = raw * mix(1.0, 0.35 + 1.3 * wander, mc.u_blendNoise);
+            var v = raw;
+            if (mc.u_blendNoise != 0.0) {
+                let tileSize = tnTile(i);
+                let wander = tnNoise(at.xz / (tileSize * 2.3) + vec2f(f32(i) * 11.0 + 3.0)) * 0.5
+                           + tnNoise(at.xz / (tileSize * 0.45) + vec2f(f32(i) * 7.0 + 17.0)) * 0.3
+                           + tnNoise(at.xz / (tileSize * 0.11) + vec2f(f32(i) * 5.0 + 29.0)) * 0.2;
+                v *= mix(1.0, 0.35 + 1.3 * wander, mc.u_blendNoise);
+            }
             sum = sum + v;
             if (v > wt.w) {
                 if (v > wt.x) { wt = vec4f(v, wt.xyz); id = vec4i(i, id.xyz); }
