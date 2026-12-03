@@ -18,6 +18,7 @@ import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
 import { applyCloudsToFog } from './cloudShafts';
+import { emptyCloudShadow } from './cloudShadowParams';
 import { applySkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { applyRainSheltersToRain } from '../render/rainShelter';
@@ -386,12 +387,8 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     const sky = blended.get('skyAtmosphere');
     if (sky) {
         const values = sky.uniforms;
-        const lowerCoverage = values.get('u_clouds');
-        // An omitted lower layer keeps the shader's visible default. Overcast can also bring that layer back.
-        const clear = lowerCoverage !== undefined && lowerCoverage <= 0
-            && (values.get('u_overcast') ?? 0) <= 0 && (values.get('u_cloud2Coverage') ?? 0) <= 0;
         // Keep the same pass parameters as the sky passes through clear weather and back into clouds.
-        values.set('u_castCloudShadows', clear ? 0 : (values.get('u_castCloudShadows') ?? 1));
+        values.set('u_castCloudShadows', emptyCloudShadow(values) ? 0 : (values.get('u_castCloudShadows') ?? 1));
     }
     return blended;
 }

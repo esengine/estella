@@ -7,7 +7,7 @@
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
-import { CLOUD_SHADOW_PARAMS } from '../cloudShadowParams';
+import { CLOUD_SHADOW_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
@@ -250,14 +250,14 @@ float cloudPhase(float cosS) {
 /// How much of the sun reaches a surface at @p world through the cloud layers: 1 is all of it. Only the part of each layer above
 /// the point contributes, using the same density as the sky. Ambient light is not shadowed.
 float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overcast, vec3 drift) {
-    float strength = u_cloudShadow * smoothstep(0.02, 0.14, sun.y);
-    if (strength <= 0.001 || (coverage <= 0.01 && u_cloud2Coverage <= 0.01)) return 1.0;
+    float strength = u_cloudShadow * smoothstep(${CLOUD_SHADOW_MIN_SUN_HEIGHT}, 0.14, sun.y);
+    if (strength <= 0.001 || (coverage <= ${CLOUD_SHADOW_MIN_COVERAGE} && u_cloud2Coverage <= ${CLOUD_SHADOW_MIN_COVERAGE})) return 1.0;
     float k = 1.0 / max(u_unitsPerKm, 1e-3);
     float h = u_altitude + (world.y - cam.y) * k;
     float sigma = 1.3 * (1.0 + overcast * 1.5);
     float tau = 0.0;
     float lowerTop = u_cloudBase + u_cloudThickness;
-    if (coverage > 0.01 && h < lowerTop) {
+    if (coverage > ${CLOUD_SHADOW_MIN_COVERAGE} && h < lowerTop) {
         float tt = (lowerTop - h) / sun.y;
         float tb = max(u_cloudBase - h, 0.0) / sun.y;
         float N = clamp(floor(u_cloudShadowSamples), 1.0, float(CLOUD_SHADOW_SAMPLES_MAX));
@@ -270,7 +270,7 @@ float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overca
             tau += cloudDensity(p, coverage, u_cloudBase, u_cloudThickness, 2) * sigma * ds;
         }
     }
-    if (u_cloud2Coverage > 0.01) {
+    if (u_cloud2Coverage > ${CLOUD_SHADOW_MIN_COVERAGE}) {
         float upperTop = u_cloud2Base + u_cloud2Thickness;
         if (h < upperTop) {
             // Sample the middle of the remaining slab, even when the point is already inside it.
@@ -293,7 +293,7 @@ float cloudBayer(vec2 p) {
 void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float overcast, vec3 windDrift, out vec3 L, out float T) {
     L = vec3(0.0);
     T = 1.0;
-    float coverage = max(u_clouds, overcast * 0.95);
+    float coverage = max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE});
     if (coverage > 0.01 && dir.y > 0.01) {
         float base = u_cloudBase;
         float thick = u_cloudThickness;
@@ -894,7 +894,7 @@ void main() {
         vec2 inTile = (v_texCoord - u_cloudShadowRect.xy) / u_cloudShadowRect.z;
         if (any(lessThan(inTile, vec2(0.0))) || any(greaterThan(inTile, vec2(1.0)))) discard;
         vec4 at = mat4(u_cloudShadowInv0, u_cloudShadowInv1, u_cloudShadowInv2, u_cloudShadowInv3) * vec4(inTile * 2.0 - 1.0, 0.5, 1.0);
-        float lit = cloudShadowAt(at.xyz / at.w + u_renderOrigin.xyz, rayStart(vec2(0.5)) + u_renderOrigin.xyz, sun, max(u_clouds, overcast * 0.95), overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
+        float lit = cloudShadowAt(at.xyz / at.w + u_renderOrigin.xyz, rayStart(vec2(0.5)) + u_renderOrigin.xyz, sun, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
         fragColor = vec4(1.0, 1.0, 1.0, clamp(lit, 0.0, 1.0));
         return;
     }
@@ -946,7 +946,7 @@ void main() {
     }
 
     // Clouds: read from the half-size pass, worked out here only where it has nothing for this pixel (a gap in a skyline).
-    if ((max(u_clouds, overcast * 0.95) > 0.01 || u_cloud2Coverage > 0.01) && dir.y > 0.01) {
+    if ((max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}) > 0.01 || u_cloud2Coverage > 0.01) && dir.y > 0.01) {
         vec3 L;
         float T;
         if (!upsampledClouds(L, T)) cloudLayer(dir, sun, dome, sunTrans, night, overcast, windDrift, L, T);
