@@ -857,8 +857,16 @@ void main() {
     // The scene was cleared to nothing when the background is not kept (the engine's rule, same threshold): what is left of a pixel's
     // alpha is how much the sky shows through it, and that includes a pixel whose depth says surface because one sample of it is.
     bool covered = u_panorama <= 0.001;
-    bool surfaceAround = (abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(1, 0), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(-1, 0), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(0, 1), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(0, -1), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5);
-    bool geometry = covered ? (depth < 1.0 && (src.a > 0.999 || surfaceAround)) : depth < 1.0;
+    bool geometry = depth < 1.0;
+    if (geometry && covered && !(src.a > 0.999)) {
+        ivec2 pixel = ivec2(v_texCoord * vec2(size));
+        // MSAA can resolve a partial edge as a surface. Check its neighbours before
+        // covering it completely, so a thin horizon can still show the sky.
+        geometry = abs(depthAt(pixel + ivec2(1, 0), size) - 0.5) < 0.5
+            && abs(depthAt(pixel + ivec2(-1, 0), size) - 0.5) < 0.5
+            && abs(depthAt(pixel + ivec2(0, 1), size) - 0.5) < 0.5
+            && abs(depthAt(pixel + ivec2(0, -1), size) - 0.5) < 0.5;
+    }
     // A surface is as the scene drew it: its cloud shadow is on the sun's light, which the sun's map dimmed where it was shaded.
     if (geometry && u_cloudShadowPass < 0.5) { fragColor = src; return; }
 
