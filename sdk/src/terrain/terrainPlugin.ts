@@ -1345,7 +1345,7 @@ export class TerrainPlugin implements Plugin {
         return null;
     }
 
-    /** Select and retain the quadtree cut. Page residency is still resolved on every draw. */
+    /** Select and retain the quadtree cut. */
     private cutOf(built: Built, source: TerrainSource, eye: readonly [number, number, number]) {
         const d = built.data;
         const leafSize = PATCH_CELLS * Math.max(d.cellSize, 1e-3);
@@ -1369,6 +1369,38 @@ export class TerrainPlugin implements Plugin {
         return cut;
     }
 
+    /** Resolve pages for the cut and request any missing or stale pages. */
+    private visiblePages({ table, wanted }: Built, chosen: readonly TerrainNode[], tree: QuadtreeParams): Map<string, TerrainNode> {
+        wanted.clear();
+        const drawn = new Map<string, TerrainNode>();
+        let covered: Set<string> | undefined;
+        for (const node of chosen) {
+            let n = node;
+            let key = nodeKey(n.level, n.ix, n.iz);
+            let page = table.get(key);
+            while (!page && n.level + 1 < tree.levels) {
+                wanted.set(key, n);
+                n = parentOf(n, tree.leafSize);
+                key = nodeKey(n.level, n.ix, n.iz);
+                page = table.get(key);
+            }
+            if (!page || page.stale === true) wanted.set(key, n);
+            if (!page) continue;
+            if (n !== node) (covered ??= new Set()).add(key);
+            drawn.set(key, n);
+        }
+        if (!covered) return drawn;
+
+        for (const [key, n] of drawn) {
+            // A node whose ancestor is drawn in its place is left out: the ancestor covers it.
+            for (let up = n; up.level + 1 < tree.levels;) {
+                up = parentOf(up, tree.leafSize);
+                if (covered.has(nodeKey(up.level, up.ix, up.iz))) { drawn.delete(key); break; }
+            }
+        }
+        return drawn;
+    }
+
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
     private draw(app: App, entity: Entity, built: Built): void {
         const source = built.source!;
@@ -1384,35 +1416,8 @@ export class TerrainPlugin implements Plugin {
         }
         built.fit = fitted.share;
         const tree = fitted.tree;
-        const chosen = fitted.nodes;
         table.tick();
-
-        // Each node is drawn by its own page, or by its nearest ancestor that has one; a node under an ancestor drawn instead is not.
-        built.wanted.clear();
-        const drawn = new Map<string, TerrainNode>();
-        const covered = new Set<string>();
-        for (const node of chosen) {
-            let n: TerrainNode | null = node;
-            const own = nodeKey(node.level, node.ix, node.iz);
-            if (!table.get(own) || table.isStale(own)) built.wanted.set(own, node);
-            while (n && !table.get(nodeKey(n.level, n.ix, n.iz))) {
-                n = n.level + 1 < tree.levels ? parentOf(n, tree.leafSize) : null;
-                if (n && !table.get(nodeKey(n.level, n.ix, n.iz))) built.wanted.set(nodeKey(n.level, n.ix, n.iz), n);
-            }
-            if (!n) continue;
-            const key = nodeKey(n.level, n.ix, n.iz);
-            // An ancestor drawn in place of a missing page and out of date is made again too.
-            if (n !== node && table.isStale(key)) built.wanted.set(key, n);
-            if (n !== node) covered.add(key);
-            drawn.set(key, n);
-        }
-        for (const [key, n] of drawn) {
-            // A node whose ancestor is drawn in its place is left out: the ancestor covers it.
-            for (let up = n; up.level + 1 < tree.levels;) {
-                up = parentOf(up, tree.leafSize);
-                if (covered.has(nodeKey(up.level, up.ix, up.iz))) { drawn.delete(key); break; }
-            }
-        }
+        const drawn = this.visiblePages(built, fitted.nodes, tree);
         // What is drawn this frame is in use before any page is made: a page made now takes the slot of the least recently drawn,
         // and a page chosen above and not yet marked was that one, gone by the time its node was placed.
         for (const key of drawn.keys()) table.touch(key);

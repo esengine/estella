@@ -5,10 +5,40 @@ import { BakesRes } from '../src/runtime/bakes';
 import { RuntimeConfig } from '../src/defaults';
 import { makePage, makePageJob, PageTable, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
+import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
 import type { TerrainSource } from '../src/terrain/source';
 import { TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
 
 describe('incremental terrain pages', () => {
+    it('keeps stale pages drawable and suppresses resident children under a fallback page', () => {
+        const terrain = new TerrainPlugin();
+        const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
+        const right = { ...left, ix: 1, x0: 64 };
+        const parent = parentOf(left, 64);
+        const tree = { leafSize: 64, levels: 2, range0: 64, bounds: null, minHeight: 0, maxHeight: 10 };
+        const table = new PageTable(PAGE_SIDE * 4);
+        const wanted = new Map<string, TerrainNode>();
+        const select = () => terrain['visiblePages']({ table, wanted } as never, [left, right], tree);
+
+        table.claim('0:0:0', 0, 10);
+        expect([...select()]).toEqual([['0:0:0', left]]);
+        expect([...wanted.keys()]).toEqual(['0:1:0', '1:0:0']);
+
+        table.claim('1:0:0', 0, 10);
+        table.markStale(key => key === '1:0:0');
+        expect([...select()]).toEqual([['1:0:0', parent]]);
+        expect([...wanted.keys()]).toEqual(['0:1:0', '1:0:0']);
+
+        table.claim('0:1:0', 0, 10);
+        table.markStale(key => key === '0:0:0');
+        expect([...select()]).toEqual([['0:0:0', left], ['0:1:0', right]]);
+        expect([...wanted.keys()]).toEqual(['0:0:0']);
+
+        table.clear();
+        expect(select().size).toBe(0);
+        expect([...wanted.keys()]).toEqual(['0:0:0', '1:0:0', '0:1:0']);
+    });
+
     it('retains a settled quadtree cut and fits again when the eye or ground range changes', () => {
         const terrain = new TerrainPlugin();
         const source: TerrainSource = {
