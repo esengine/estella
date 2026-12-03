@@ -287,3 +287,38 @@ export class PageTable {
         return this.pages_.size;
     }
 }
+
+/** Select resident pages and request missing pages or replacements for stale ones. */
+export function resolvePageCut<T extends { level: number }>(
+    table: PageTable, wanted: Map<string, T>, chosen: readonly T[], levels: number,
+    keyOf: (node: T) => string, parentOf: (node: T) => T,
+): Map<string, T> {
+    wanted.clear();
+    const drawn = new Map<string, T>();
+    let fallbacks: Set<string> | undefined;
+    for (const node of chosen) {
+        let n = node;
+        let key = keyOf(n);
+        let page = table.get(key);
+        while (!page && n.level + 1 < levels) {
+            wanted.set(key, n);
+            n = parentOf(n);
+            key = keyOf(n);
+            page = table.get(key);
+        }
+        if (!page || page.stale === true) wanted.set(key, n);
+        if (!page) continue;
+        if (n !== node) (fallbacks ??= new Set()).add(key);
+        drawn.set(key, n);
+    }
+    if (!fallbacks) return drawn;
+
+    for (const [key, n] of drawn) {
+        // A fallback already covers the descendants that had pages of their own.
+        for (let up = n; up.level + 1 < levels;) {
+            up = parentOf(up);
+            if (fallbacks.has(keyOf(up))) { drawn.delete(key); break; }
+        }
+    }
+    return drawn;
+}

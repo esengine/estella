@@ -30,7 +30,7 @@ import { renderOrigin } from '../render/renderOrigin';
 import { bakesOf } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
-import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
+import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, resolvePageCut, type Page, type PageImage } from './pages';
 import { buildPatchMesh } from './patch';
 import { loadLayersInto, releaseLayerArrays } from './layerArrays';
 import { createPageAtlases } from './atlases';
@@ -396,30 +396,8 @@ export class PlanetPlugin implements Plugin {
         const table = built.table;
         table.tick();
 
-        // Each node is drawn by its own page, or by its nearest ancestor that has one; a node under an ancestor drawn instead is not.
-        built.wanted.clear();
-        const drawn = new Map<string, SphereNode>();
-        const covered = new Set<string>();
-        const parent = (n: SphereNode): SphereNode => ({ face: n.face, level: n.level + 1, ix: n.ix >> 1, iz: n.iz >> 1 });
-        for (const node of chosen) {
-            let n: SphereNode | null = node;
-            const own = sphereNodeKey(node);
-            if (!table.get(own)) built.wanted.set(own, node);
-            while (n && !table.get(sphereNodeKey(n))) {
-                n = n.level + 1 < src.levels ? parent(n) : null;
-                if (n && !table.get(sphereNodeKey(n))) built.wanted.set(sphereNodeKey(n), n);
-            }
-            if (!n) continue;
-            const key = sphereNodeKey(n);
-            if (n !== node) covered.add(key);
-            drawn.set(key, n);
-        }
-        for (const [key, n] of drawn) {
-            for (let up = n; up.level + 1 < src.levels;) {
-                up = parent(up);
-                if (covered.has(sphereNodeKey(up))) { drawn.delete(key); break; }
-            }
-        }
+        const drawn = resolvePageCut(table, built.wanted, chosen, src.levels, sphereNodeKey,
+            n => ({ face: n.face, level: n.level + 1, ix: n.ix >> 1, iz: n.iz >> 1 }));
         // The atlas must keep the pages this frame will place, including ancestor fallbacks.
         for (const key of drawn.keys()) table.touch(key);
         this.makePages(app, entity, built, eye, chosen.length);
@@ -659,16 +637,19 @@ export class PlanetPlugin implements Plugin {
             }
             const [ox, oy] = built.table.origin(page.slot);
             // The tint names the page, the level and the face, and the node's place on its face (see the Planet shader's hook).
-            const color = { r: (ox + 0.5) / built.table.atlasSize, g: (oy + 0.5) / built.table.atlasSize, b: n.level + 1 + 16 * n.face, a: n.ix * 2048 + n.iz + 1 };
+            const r = (ox + 0.5) / built.table.atlasSize;
+            const g = (oy + 0.5) / built.table.atlasSize;
+            const b = n.level + 1 + 16 * n.face;
+            const a = n.ix * 2048 + n.iz + 1;
             const { position, scale } = this.pageBox(page, tree, levels, n);
             const t = world.get(e, Transform) as TransformData;
             if (t.position.x !== position.x || t.position.y !== position.y || t.position.z !== position.z || t.scale.x !== scale.x || t.scale.y !== scale.y || t.scale.z !== scale.z) {
                 world.insert(e, Transform, { ...t, position: { ...position }, scale: { ...scale } });
             }
             const mr = world.tryGet(e, MeshRenderer) as MeshRendererData | null;
-            if (!mr || !mr.enabled || mr.color.r !== color.r || mr.color.g !== color.g || mr.color.b !== color.b || mr.color.a !== color.a || mr.material !== built.instance) {
+            if (!mr || !mr.enabled || mr.color.r !== r || mr.color.g !== g || mr.color.b !== b || mr.color.a !== a || mr.material !== built.instance) {
                 world.insert(e, MeshRenderer, {
-                    ...(mr ?? {}), mesh: built.mesh, material: built.instance, lit: true, opaque: true, cullBackfaces: true, color, enabled: true,
+                    ...(mr ?? {}), mesh: built.mesh, material: built.instance, lit: true, opaque: true, cullBackfaces: true, color: { r, g, b, a }, enabled: true,
                 } as Partial<MeshRendererData>);
             }
         }

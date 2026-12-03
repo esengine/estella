@@ -45,6 +45,33 @@ describe('a planet as a cube', () => {
         expect(placed).toBe(true);
     });
 
+    it('replaces a fallback with its children only once the sibling pages are ready', () => {
+        const table = new PageTable(PAGE_SIDE * 3);
+        const root = { face: 2, level: 1, ix: 0, iz: 0 };
+        const children = [0, 1, 2, 3].map(i => ({ face: root.face, level: 0, ix: i % 2, iz: i >> 1 }));
+        const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
+        const plugin = new PlanetPlugin();
+        plugin['eye'] = () => [0, 4410, 0];
+        plugin['cutOf'] = () => ({ nodes: children, share: 1 } as ReturnType<PlanetPlugin['cutOf']>);
+        plugin['pack'] = () => {};
+        plugin['makePages'] = () => {};
+        let drawn: string[] = [];
+        plugin['place'] = (_app, _entity, _built, pages) => { drawn = [...pages.keys()]; };
+        const world = { get: () => ({ worldPosition: { x: 0, y: 0, z: 0 } }) };
+        const draw = () => plugin['draw']({ world } as never, 1 as never, built as never);
+
+        table.claim(sphereNodeKey(root), -30, 200);
+        table.claim(sphereNodeKey(children[0]!), -30, 200);
+        draw();
+        expect(drawn).toEqual([sphereNodeKey(root)]);
+        expect([...built.wanted.keys()]).toEqual(children.slice(1).map(sphereNodeKey));
+
+        for (const child of children.slice(1)) table.claim(sphereNodeKey(child), -30, 200);
+        draw();
+        expect(drawn).toEqual(children.map(sphereNodeKey));
+        expect(built.wanted.size).toBe(0);
+    });
+
     it('fits the cut and all its fallback pages without leaving gaps on any face', () => {
         const tree = { ...planet, range0: 640, leafSize: 128 };
         const levels = levelsFor(tree.radius, tree.leafSize);

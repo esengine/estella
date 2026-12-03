@@ -48,7 +48,7 @@ import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { fitRange, levelRange, nodeKey, parentOf, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
-import { makePage, makePageJob, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable,
+import { makePage, makePageJob, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage, type Repaint } from './pages';
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
 import { buildPatchMesh } from './patch';
@@ -1386,34 +1386,8 @@ export class TerrainPlugin implements Plugin {
 
     /** Resolve pages for the cut and request any missing or stale pages. */
     private visiblePages({ table, wanted }: Built, chosen: readonly TerrainNode[], tree: QuadtreeParams): Map<string, TerrainNode> {
-        wanted.clear();
-        const drawn = new Map<string, TerrainNode>();
-        let covered: Set<string> | undefined;
-        for (const node of chosen) {
-            let n = node;
-            let key = nodeKey(n.level, n.ix, n.iz);
-            let page = table.get(key);
-            while (!page && n.level + 1 < tree.levels) {
-                wanted.set(key, n);
-                n = parentOf(n, tree.leafSize);
-                key = nodeKey(n.level, n.ix, n.iz);
-                page = table.get(key);
-            }
-            if (!page || page.stale === true) wanted.set(key, n);
-            if (!page) continue;
-            if (n !== node) (covered ??= new Set()).add(key);
-            drawn.set(key, n);
-        }
-        if (!covered) return drawn;
-
-        for (const [key, n] of drawn) {
-            // A node whose ancestor is drawn in its place is left out: the ancestor covers it.
-            for (let up = n; up.level + 1 < tree.levels;) {
-                up = parentOf(up, tree.leafSize);
-                if (covered.has(nodeKey(up.level, up.ix, up.iz))) { drawn.delete(key); break; }
-            }
-        }
-        return drawn;
+        return resolvePageCut(table, wanted, chosen, tree.levels,
+            node => nodeKey(node.level, node.ix, node.iz), node => parentOf(node, tree.leafSize));
     }
 
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
