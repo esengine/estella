@@ -104,8 +104,8 @@ public:
      * @brief Says, per screen tile, which of the LOOP's sixteen lights can reach a flat lit surface there: the masks' spare fourth word.
      * @details A lit sprite or tile works out every light in the loop for every pixel, and that arithmetic is what 2D lighting costs
      *          (docs/GPU_PERFORMANCE_OPTIONS.md, section 9). With this a pixel skips the lights that cannot reach its tile, and a
-     *          tilemap's strips, which stay on the GPU, need nothing written into them when a light moves. `tileInfo.w` says the word
-     *          is there. Call once the loop's lights are all added.
+     *          tilemap's strips, which stay on the GPU, need nothing written into them when a light moves. `tileInfo.w` tells each
+     *          surface whether its half excludes any lights. Call once the loop's lights are all added.
      *
      *          A flat surface measures a light in the plane's XY alone, whatever its depth, so a tile is only a sound answer where
      *          the view keeps depth out of the picture's x and y: an orthographic camera looking down the plane's normal. Through
@@ -143,13 +143,15 @@ public:
         data_.tileView = viewProjection;
         data_.tileInfo.y = static_cast<f32>(TILE_COLUMNS);
         data_.tileInfo.z = static_cast<f32>(TILE_ROWS);
-        data_.tileInfo.w = 1.0f;
         loopTileBits_ = 0;
         loopTileBits3D_ = 0;
         for (u32 t = 0; t < TILE_COLUMNS * TILE_ROWS; ++t) {
             loopTileBits_ += static_cast<u32>(std::popcount(masks[t][3] & 0xFFFFu));
             loopTileBits3D_ += static_cast<u32>(std::popcount(masks[t][3] >> 16));
         }
+        const u32 fullReach = count_ * TILE_COLUMNS * TILE_ROWS;
+        data_.tileInfo.w = (loopTileBits_ < fullReach ? 1.0f : 0.0f)
+                        + (loopTileBits3D_ < fullReach ? 2.0f : 0.0f);
         loopMarked_ = true;
         dirty_ = true;
     }

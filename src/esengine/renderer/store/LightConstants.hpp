@@ -183,8 +183,8 @@ struct LightConstants {
     /// (LightStore::markLoopLights): bits 0-15 for a flat lit surface, measured in the plane; bits 16-31 for a 3D one, measured
     /// in space through tileView.
     glm::uvec4 tileMask[TILE_COLUMNS * TILE_ROWS]{};
-    /// x = how many tiled lights there are (0 = the loop does not run), y = tile columns, z = tile rows, w = 1 when the
-    /// fourth word is marked.
+    /// x = how many tiled lights there are (0 = the loop does not run), y = tile columns, z = tile rows.
+    /// w = flags for which halves of the fourth word can exclude a light: 1 for 2D, 2 for 3D.
     glm::vec4 tileInfo{0.0f};
     /// rgb = what the ambient term moves by between a surface facing up and one facing down: ground minus
     /// sky, so zero (no hemisphere light) leaves `ambient` as the flat term, pixel for pixel. Last, because a

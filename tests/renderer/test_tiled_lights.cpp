@@ -212,8 +212,8 @@ int main() {
         CHECK(store.data().tileInfo.w == 0.0f, "until the loop's lights are marked the block says the word is not there");
         store.markLoopLights(source);
         const LightConstants marked = store.data();
-        CHECK(marked.tileInfo.w == 1.0f && marked.tileInfo.y == static_cast<f32>(TILE_COLUMNS) && marked.tileInfo.z == static_cast<f32>(TILE_ROWS),
-              "marking says the word is there and how big the grid is, with no tiled light in the frame");
+        CHECK(marked.tileInfo.w == 3.0f && marked.tileInfo.y == static_cast<f32>(TILE_COLUMNS) && marked.tileInfo.z == static_cast<f32>(TILE_ROWS),
+              "both halves of the loop mask can exclude a light, with no tiled light in the frame");
         CHECK((marked.tileMask[2 * TILE_COLUMNS + 3].w & 1u) != 0, "the lamp is marked in the lower-left tiles it stands in");
         CHECK((marked.tileMask[8 * TILE_COLUMNS + 11].w & 1u) == 0, "and not across the picture");
         u32 lampTiles = 0;
@@ -241,6 +241,9 @@ int main() {
         bool all = true;
         for (const auto& mask : store.data().tileMask) all &= (mask.w & 3u) == 3u;
         CHECK(all && store.loopTileBits() == 2 * kTiles, "through a perspective camera every light is marked everywhere: nothing is skipped");
+        CHECK(store.data().tileInfo.w == 2.0f, "only the 3D mask is useful through a perspective view");
+        store.setTiledView(reflected);
+        CHECK(store.data().tileInfo.w == 3.0f, "the reflected flat view makes the 2D mask useful again");
 
         // The upper half is the same question for a 3D surface, which measures a light in space: a perspective view is as good as
         // any, and the view it was marked through goes with the masks.
@@ -289,6 +292,13 @@ int main() {
 
         store.clear();
         CHECK(store.data().tileInfo.w == 0.0f && store.loopTileBits() == 0, "a new frame starts unmarked");
+        store.addLight(sun);
+        store.markLoopLights(source);
+        CHECK(store.data().tileInfo.w == 0.0f && store.loopTileBits3D() == kTiles,
+              "a sun reaches every tile and needs no mask lookup");
+        store.setTiledView(reflected);
+        CHECK(store.data().tileInfo.w == 0.0f && store.data().tileView == reflected,
+              "the view can still be changed when neither half excludes a light");
     }
 
     CHECK(sizeof(LightConstants) <= 16384, "the whole block fits the 16 KB a uniform block is guaranteed");

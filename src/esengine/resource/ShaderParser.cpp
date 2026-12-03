@@ -2583,7 +2583,7 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
     // Which of them can reach this point: see the GLSL twin.
     var reach3D = 0xFFFFu;
 #ifdef ES_SURFACE_3D
-    if (lc.tileInfo.w > 0.5) {
+    if (lc.tileInfo.w >= 2.0) {
         let tileView = lc.u_tileView * vec4f(worldPos, 1.0);
         let viewNdc = tileView.xy / max(tileView.w, 1e-4);
         if (tileView.w > 1e-4 && abs(viewNdc.x) <= 1.0 && abs(viewNdc.y) <= 1.0) {
@@ -2918,14 +2918,15 @@ fn applyLighting2DReach(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32, r
     var reachBits = reach;
 #ifndef ES_LIGHT_DIRECT
     let tiledCount = i32(lc.tileInfo.x);
+    let hasLoopMask = (u32(lc.tileInfo.w) & 1u) != 0u;
     var tileBits = vec4u(0u);
-    if (tiledCount > 0 || lc.tileInfo.w > 0.5) {
+    if (tiledCount > 0 || hasLoopMask) {
         let tileClip = frame.projection * vec4f(P, 1.0);
         let tileNdc = tileClip.xy / max(tileClip.w, 1e-4);
         let tileCount = vec2i(i32(lc.tileInfo.y), i32(lc.tileInfo.z));
         let tile = clamp(vec2i(floor((tileNdc * 0.5 + 0.5) * vec2f(tileCount))), vec2i(0), tileCount - vec2i(1));
         tileBits = lc.tileMask[tile.y * tileCount.x + tile.x];
-        if (lc.tileInfo.w > 0.5) { reachBits = reachBits & tileBits.w; }
+        if (hasLoopMask) { reachBits = reachBits & tileBits.w; }
     }
 #endif
     let lightCount = i32(lc.u_ambient.a);
@@ -4282,7 +4283,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // that view does not see finds no tile, and every light is worked out.
             "    highp uint reach3D = 0xFFFFu;\n"
             "#ifdef ES_SURFACE_3D\n"
-            "    if (u_tileInfo.w > 0.5) {\n"
+            "    if (u_tileInfo.w >= 2.0) {\n"
             "        highp vec4 tileClip = u_tileView * vec4(worldPos, 1.0);\n"
             "        highp vec2 tileNdc = tileClip.xy / max(tileClip.w, 1e-4);\n"
             "        if (tileClip.w > 1e-4 && abs(tileNdc.x) <= 1.0 && abs(tileNdc.y) <= 1.0) {\n"
@@ -4611,14 +4612,15 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // fourth the loop's own sixteen (LightStore::markLoopLights), which is what spares a tilemap, whose vertices carry no reach.
             "#ifndef ES_LIGHT_DIRECT\n"
             "    int tiledCount = int(u_tileInfo.x);\n"
+            "    bool hasLoopMask = (uint(u_tileInfo.w) & 1u) != 0u;\n"
             "    highp uvec4 tileBits = uvec4(0u);\n"
-            "    if (tiledCount > 0 || u_tileInfo.w > 0.5) {\n"
+            "    if (tiledCount > 0 || hasLoopMask) {\n"
             "        highp vec4 tileClip = u_projection * vec4(P, 1.0);\n"
             "        highp vec2 tileNdc = tileClip.xy / max(tileClip.w, 1e-4);\n"
             "        ivec2 tileCount = ivec2(int(u_tileInfo.y), int(u_tileInfo.z));\n"
             "        ivec2 tile = clamp(ivec2(floor((tileNdc * 0.5 + 0.5) * vec2(tileCount))), ivec2(0), tileCount - ivec2(1));\n"
             "        tileBits = u_tileMask[tile.y * tileCount.x + tile.x];\n"
-            "        if (u_tileInfo.w > 0.5) reach = reach & int(tileBits.w);\n"
+            "        if (hasLoopMask) reach = reach & int(tileBits.w);\n"
             "    }\n"
             "#endif\n"
             "    int lightCount = int(u_ambient.a);\n"
