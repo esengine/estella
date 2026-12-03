@@ -11,6 +11,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { layerParams, LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL } from './layerSurfaceShader';
+import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL } from '../render/shaderLib';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
@@ -90,14 +91,9 @@ vec3 pnDirection(int f, float u, float v) {
 vec3 pnEu(int f, vec3 up) { vec3 a = pnA(f); return normalize(a - up * dot(a, up)); }
 vec3 pnEv(int f, vec3 up) { vec3 b = pnB(f); return normalize(b - up * dot(b, up)); }
 // The node's page: its height decoded texel by texel and blended (a filtered pair of bytes is no number).
+${PAGE_HEIGHT_GLSL}
 float pnPageHeight(vec2 texel) {
-    vec2 f = texel - 0.5;
-    ivec2 i = ivec2(floor(f));
-    vec2 t = f - vec2(i);
-    vec4 a = texelFetch(u_heightPages, i, 0), b = texelFetch(u_heightPages, i + ivec2(1, 0), 0);
-    vec4 c = texelFetch(u_heightPages, i + ivec2(0, 1), 0), d = texelFetch(u_heightPages, i + ivec2(1, 1), 0);
-    vec4 hs = vec4(a.r * 65280.0 + a.g * 255.0, b.r * 65280.0 + b.g * 255.0, c.r * 65280.0 + c.g * 255.0, d.r * 65280.0 + d.g * 255.0) / 65535.0;
-    return u_heightRange.x + mix(mix(hs.x, hs.y, t.x), mix(hs.z, hs.w, t.x), t.y) * u_heightRange.y;
+    return u_heightRange.x + samplePageHeight(texel) * u_heightRange.y;
 }
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (u_planetPages < 0.5) return;
@@ -117,14 +113,16 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 page = tint.xy * u_atlasTexels + 0.5;
     vec2 g = uv * u_patchCells;
     // Toward the end of its level's range a vertex slides onto the grid of the level above, so where two levels meet they share an edge.
-    float h0 = pnPageHeight(page + uv * u_pageTexels + 0.5);
+    vec2 originalTexel = page + uv * u_pageTexels + 0.5;
+    float h0 = pnPageHeight(originalTexel);
     vec3 p0 = pnDirection(f, u0 + uv.x * span, v0 + uv.y * span) * (u_planetRadius + h0);
     float range = u_lodRange0 * exp2(level);
     float k = clamp((distance(u_terrainEye.xyz, p0) - range * 0.7) / (range * 0.3), 0.0, 1.0);
     g -= fract(g * 0.5) * 2.0 * k;
     vec2 q = g / u_patchCells;
     vec2 texel = page + q * u_pageTexels + 0.5;
-    float h = pnPageHeight(texel);
+    float h = h0;
+    if (any(notEqual(texel, originalTexel))) h = pnPageHeight(texel);
     vec3 dir = pnDirection(f, u0 + q.x * span, v0 + q.y * span);
     vec3 P = dir * (u_planetRadius + h);
     // The model is the node's box in the world, which includes where the planet stands: the point is the planet's, so its centre is added.
@@ -155,16 +153,9 @@ fn pnDirection(f : i32, u : f32, v : f32) -> vec3f {
 }
 fn pnEu(f : i32, up : vec3f) -> vec3f { let a = pnA(f); return normalize(a - up * dot(a, up)); }
 fn pnEv(f : i32, up : vec3f) -> vec3f { let b = pnB(f); return normalize(b - up * dot(b, up)); }
+${PAGE_HEIGHT_WGSL}
 fn pnPageHeight(texel : vec2f) -> f32 {
-    let f = texel - vec2f(0.5);
-    let i = vec2i(floor(f));
-    let t = f - vec2f(i);
-    let a = textureLoad(u_heightPages, i, 0);
-    let b = textureLoad(u_heightPages, i + vec2i(1, 0), 0);
-    let c = textureLoad(u_heightPages, i + vec2i(0, 1), 0);
-    let d = textureLoad(u_heightPages, i + vec2i(1, 1), 0);
-    let hs = vec4f(a.r * 65280.0 + a.g * 255.0, b.r * 65280.0 + b.g * 255.0, c.r * 65280.0 + c.g * 255.0, d.r * 65280.0 + d.g * 255.0) / 65535.0;
-    return mc.u_heightRange.x + mix(mix(hs.x, hs.y, t.x), mix(hs.z, hs.w, t.x), t.y) * mc.u_heightRange.y;
+    return mc.u_heightRange.x + samplePageHeight(texel) * mc.u_heightRange.y;
 }
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
     if (mc.u_planetPages < 0.5) { return; }
@@ -183,14 +174,16 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let f = i32(face + 0.5);
     let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
     var g = uv * mc.u_patchCells;
-    let h0 = pnPageHeight(page + uv * mc.u_pageTexels + vec2f(0.5));
+    let originalTexel = page + uv * mc.u_pageTexels + vec2f(0.5);
+    let h0 = pnPageHeight(originalTexel);
     let p0 = pnDirection(f, u0 + uv.x * span, v0 + uv.y * span) * (mc.u_planetRadius + h0);
     let range = mc.u_lodRange0 * exp2(level);
     let k = clamp((distance(mc.u_terrainEye.xyz, p0) - range * 0.7) / (range * 0.3), 0.0, 1.0);
     g = g - fract(g * 0.5) * 2.0 * k;
     let q = g / mc.u_patchCells;
     let texel = page + q * mc.u_pageTexels + vec2f(0.5);
-    let h = pnPageHeight(texel);
+    var h = h0;
+    if (any(texel != originalTexel)) { h = pnPageHeight(texel); }
     let dir = pnDirection(f, u0 + q.x * span, v0 + q.y * span);
     let P = dir * (mc.u_planetRadius + h);
     *local = (mc.u_planetCenter.xyz + P - boxMin) / boxSize;
