@@ -15,6 +15,7 @@ enum class QualityValue : u32 {
     LoopLights,
     TiledLights,
     ShadowTiles,
+    TextureStreaming,
     Count,
 };
 
@@ -29,6 +30,7 @@ inline constexpr QualityValueSpec QUALITY_VALUE_SPECS[] = {
     {QualityValue::LoopLights, "loopLights", 16.0f, 16.0f},
     {QualityValue::TiledLights, "tiledLights", 96.0f, 96.0f},
     {QualityValue::ShadowTiles, "shadowTiles", 16.0f, 16.0f},
+    {QualityValue::TextureStreaming, "textureStreaming", 1.0f, 1.0f},
 };
 
 inline constexpr u32 QUALITY_VALUE_COUNT = static_cast<u32>(QualityValue::Count);

@@ -6,6 +6,7 @@ export const TEXTURE_SETTINGS = [
     {
         key: 'textureStreaming',
         type: 'boolean',
+        engine: 'textureStreaming',
         defaults: { low: true, medium: true, high: false },
         group: 'textures',
         preference: false,

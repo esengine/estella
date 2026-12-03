@@ -2562,7 +2562,10 @@ static_assert(qualityCap(QualityValue::TiledLights) == static_cast<f32>(MAX_TILE
 static_assert(qualityCap(QualityValue::ShadowTiles) == static_cast<f32>(MAX_SHADOW_TILES), "the tile cap is the shadow arrays");
 
 bool RenderFrame::setQualityValue(const std::string& name, f32 value) {
-    return context_.qualityValues().set(name, value);
+    auto& quality = context_.qualityValues();
+    if (!quality.set(name, value)) return false;
+    if (quality.count(QualityValue::TextureStreaming) == 0) texture_wants_.clear();
+    return true;
 }
 
 void RenderFrame::setShadow2DSoftSamples(u32 samples) {

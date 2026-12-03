@@ -552,6 +552,18 @@ void testMeshTextureWants() {
               "mesh, material, and placed normal map ask for full textures without UV density");
     }
 
+    drawFrame(frame, registry, vp);
+    CHECK(frame.setQualityValue("textureStreaming", 0.0f), "texture streaming is a renderer quality value");
+    CHECK(frame.takeTextureWants().empty(), "turning streaming off discards queued texture demand");
+    drawFrame(frame, registry, vp);
+    CHECK(frame.takeTextureWants().empty(), "disabled streaming collects no mesh or placement texture demand");
+    CHECK(frame.stats().triangles == 36, "streaming does not affect the selected draws");
+    CHECK(frame.setQualityValue("textureStreaming", 1.0f), "texture streaming can resume");
+    drawFrame(frame, registry, vp);
+    const auto resumed = frame.takeTextureWants();
+    CHECK(resumed.find("701:") != std::string::npos && resumed.find("703:") != std::string::npos,
+          "re-enabled streaming collects both regular and placement demands again");
+
     resources.getMesh(box)->uvDensity = 1.0f;
     const auto meshSideAt = [&](const glm::vec3& eye) {
         drawFrame(frame, registry, cameraAt(eye));

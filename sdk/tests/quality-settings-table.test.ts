@@ -146,10 +146,10 @@ describe('where an effect is listed among a level\'s settings', () => {
 describe('the values the engine reads by name', () => {
     const ENGINE_CAPS: Record<string, number> = { loopLights: 16, tiledLights: 96, shadowTiles: 16 };
 
-    it('are named once each, held at the engine\'s old constant at high, and never past the size the engine compiled for', () => {
+    it('have unique names and keep numeric budgets within the engine limits', () => {
         const named = settings.filter((s) => s.type !== 'enum' && s.engine !== undefined);
         expect(new Set(named.map((s) => s.engine)).size).toBe(named.length);
-        expect(Object.fromEntries(named.map((s) => [s.engine, s.defaults.high]))).toEqual(ENGINE_CAPS);
+        expect(Object.fromEntries(named.filter((s) => s.type === 'number').map((s) => [s.engine, s.defaults.high]))).toEqual(ENGINE_CAPS);
         for (const s of named) {
             if (s.type !== 'number') continue;
             expect(s.max, s.key).toBe(ENGINE_CAPS[s.engine!]);
@@ -160,8 +160,8 @@ describe('the values the engine reads by name', () => {
     });
 
     it('are the level\'s values, and the high ones with no level at all', () => {
-        expect(Object.fromEntries(qualityEngineValues(defaultQualityProfile('low')))).toEqual({ loopLights: 8, tiledLights: 32, shadowTiles: 8 });
-        expect(Object.fromEntries(qualityEngineValues(null))).toEqual(ENGINE_CAPS);
+        expect(Object.fromEntries(qualityEngineValues(defaultQualityProfile('low')))).toEqual({ loopLights: 8, tiledLights: 32, shadowTiles: 8, textureStreaming: 1 });
+        expect(Object.fromEntries(qualityEngineValues(null))).toEqual({ ...ENGINE_CAPS, textureStreaming: 0 });
     });
 
     it('marks the soft-shadow and tiled-light values as acting only with full lighting', () => {

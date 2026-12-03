@@ -1491,6 +1491,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     const bool motion = ctx.purpose == RenderPurpose::Motion;
     const bool depthPass = shadowDepth || motion;
     const bool sceneView = ctx.purpose == RenderPurpose::Scene;
+    const bool collectTextureDemand = sceneView && ctx.frame
+        && ctx.render_context.qualityValues().count(QualityValue::TextureStreaming) != 0;
     const bool collectDepthPrepass = sceneView && ctx.depth_prepass;
     const auto& probes = ctx.render_context.probes();
     const auto& reflections = ctx.render_context.reflections();
@@ -1924,7 +1926,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // How big a texture this mesh needs here: a texel about a pixel at the nearest point of its sphere. The scene's own views
         // only — a shadow map's texels are not anyone's pixels — and only where the mesh says how much texture its surface holds.
         // Placements are measured one by one where they are walked (emitPlacements), and asked for below.
-        const bool wantsTextures = sceneView && ctx.frame && (mesh.texture.isValid() || mesh.normalMap.isValid()
+        const bool wantsTextures = collectTextureDemand && (mesh.texture.isValid() || mesh.normalMap.isValid()
             || (material && !material->textures.empty()));
         if (wantsTextures && resident && !placements) {
             glm::vec3 centre(0.0f);

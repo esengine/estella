@@ -122,12 +122,12 @@ describe('quality runtime device selection', () => {
         const sent = (): Record<string, number> => Object.fromEntries(qualityValue.mock.calls.map((c) => [c[0], c[1]]));
         qualityValue.mockClear();
         installQuality(app, { mode: 'low', profiles: { low: { shadowFilterSamples: 40, shadowBlockerSamples: 16, loopLights: 0 } as never } }, 4);
-        expect(sent()).toEqual({ loopLights: 1, tiledLights: 32, shadowTiles: 8 });
+        expect(sent()).toEqual({ loopLights: 1, tiledLights: 32, shadowTiles: 8, textureStreaming: 1 });
         expect(materialConstants).toHaveBeenLastCalledWith(expect.any(Number), 16, 8, 12);
         controller!.setMode('medium'); apply!();
-        expect(sent()).toEqual({ loopLights: 12, tiledLights: 64, shadowTiles: 12 });
+        expect(sent()).toEqual({ loopLights: 12, tiledLights: 64, shadowTiles: 12, textureStreaming: 1 });
         controller!.setMode('off'); apply!();
-        expect(sent()).toEqual({ loopLights: 16, tiledLights: 96, shadowTiles: 16 });
+        expect(sent()).toEqual({ loopLights: 16, tiledLights: 96, shadowTiles: 16, textureStreaming: 0 });
     });
     it('turns the depth prepass on for a level that asks for it and off with the quality system, or for a level that does not', () => {
         let apply: (() => void) | undefined;
