@@ -120,6 +120,52 @@ export function selectWaterTiles(
     return selected;
 }
 
+/** A rectangle of the water's xz plane, [minX, minZ, maxX, maxZ] in world units. */
+export type WaterRect = readonly [number, number, number, number];
+
+/**
+ * Whether a selected tile is drawn by the distant program: all of it at least `near` from the eye (measured as {@link selectWaterTiles}
+ * measures, the box between `low` and `high`), and none of it under a rectangle whose contents only the near program draws (a ripple
+ * window). A `near` of 0 or less keeps every tile near.
+ */
+export function waterTileIsDistant(
+    layout: TileLayout, tile: WaterTile, originX: number, originZ: number, eye: Eye, low: number, high: number, near: number,
+    nearOnly: readonly WaterRect[],
+): boolean {
+    if (!(near > 0)) return false;
+    const span = 2 ** tile.level * layout.tile,
+        x = originX + tile.x * layout.tile,
+        z = originZ + tile.z * layout.tile;
+    for (const [x0, z0, x1, z1] of nearOnly) if (x < x1 && x + span > x0 && z < z1 && z + span > z0) return false;
+    const distance = Math.hypot(
+        Math.max(x - eye[0], 0, eye[0] - x - span),
+        Math.max(low - eye[1], 0, eye[1] - high),
+        Math.max(z - eye[2], 0, eye[2] - z - span),
+    );
+    return distance >= near;
+}
+
+/** Which of `tiles` holds a point of the tile grid's own space (where {@link buildWaterTiles} puts its vertices): its index, or -1. */
+export function waterTileAt(layout: TileLayout, tiles: readonly WaterTile[]): (x: number, z: number) => number {
+    const byLevel = new Map<number, Map<number, number>>();
+    tiles.forEach((t, index) => {
+        let level = byLevel.get(t.level);
+        if (!level) byLevel.set(t.level, (level = new Map()));
+        level.set(t.z * 1024 + t.x, index);
+    });
+    const levels = [...byLevel.keys()].sort((a, b) => a - b);
+    return (x, z) => {
+        const i = Math.floor(x / layout.tile),
+            j = Math.floor(z / layout.tile);
+        for (const level of levels) {
+            const step = 2 ** level;
+            const index = byLevel.get(level)!.get(Math.floor(j / step) * step * 1024 + Math.floor(i / step) * step);
+            if (index !== undefined) return index;
+        }
+        return -1;
+    };
+}
+
 /** Indexed, alternating triangle diagonals. On a mixed-density boundary the fine indices
  * use the coarser edge's actual vertices. Both faces share the same wave and morph data. */
 export function buildWaterTiles(layout: TileLayout, tiles: readonly WaterTile[], wire: boolean, apron: boolean): MeshData {

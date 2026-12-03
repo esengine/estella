@@ -100,6 +100,33 @@ export const WATER_SETTINGS = [
         },
     },
     {
+        key: 'waterNearDistance',
+        type: 'number',
+        defaults: { low: 32, medium: 64, high: 128 },
+        min: 0, max: 4000, step: 8,
+        group: 'water',
+        preference: false,
+        label: { en: 'Water near distance', zh: '水面近处距离' },
+        description: {
+            en: 'Metres from the eye within which the surface is drawn with everything it has. Past it, whole tiles are drawn by a program without the ripples and the rain\'s rings (they are only ever near) and with fewer reflection steps. 0 draws all of it as near.',
+            zh: '离视点多少米以内的水面用完整的着色。超过这个距离的整块水面改用另一个程序：不含涟漪和雨点（它们只在近处），反射步数也更少。0 表示全部按近处画。',
+        },
+    },
+    {
+        key: 'waterFarReflectionSteps',
+        type: 'number',
+        defaults: { low: 4, medium: 6, high: 8 },
+        min: 1, max: MOST_WATER_REFLECTION_STEPS, step: 1, integer: true,
+        group: 'water',
+        preference: false,
+        requires: { waterMirror: true },
+        label: { en: 'Distant water reflection steps', zh: '远处水面反射步数' },
+        description: {
+            en: 'Water reflection steps past the water near distance, at most the near ones. The ray still reaches as far, in fewer and longer steps.',
+            zh: '超过水面近处距离后的反射步数，不超过近处的步数。光线仍走到同样远，只是步数更少、每步更长。',
+        },
+    },
+    {
         key: 'waterCausticFieldSize',
         type: 'number',
         defaults: { low: 0, medium: 128, high: 256 },

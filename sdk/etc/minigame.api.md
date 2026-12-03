@@ -10193,7 +10193,9 @@ waterCausticFieldSize: number
 waterCausticLayers: number
 waterCaustics: boolean
 waterDisplacement: boolean
+waterFarReflectionSteps: number
 waterMirror: boolean
+waterNearDistance: number
 waterReflectionSteps: number
 waterRippleCells: number
 waterShaftSteps: number

@@ -46,7 +46,7 @@ import { ZONE_BAKE_WORKER_SOURCE } from './zoneBakeWorkerBundle.generated';
 import type { Entity } from '../types';
 import { breakingCrest, surfHeight, surfPhase, waveHeight, waveSlope, waterGravity, WAVE_SET_SIZE, type WaveParams } from './waves';
 import { oceanReach } from './waterMesh';
-import { waterTileLayout, waterCoverage, waterViewPlanes, selectWaterTiles, buildWaterTiles, buildWaterApron, waterMaterialMeshes, type TileLayout } from './waterTiles';
+import { waterTileLayout, waterCoverage, waterViewPlanes, selectWaterTiles, buildWaterTiles, buildWaterApron, waterMaterialMeshes, waterTileIsDistant, waterTileAt, type TileLayout, type WaterRect } from './waterTiles';
 import { worldUnitScale, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { UICameraInfo } from '../ui/core/ui-camera-info';
 import { installWaterfalls, Waterfall } from './waterfall';
@@ -325,12 +325,18 @@ export interface WaterQuality {
     reflectionSteps: number;
     causticLayers: number;
     causticFieldSize?: number;
+    /** Metres from the eye past which whole tiles are drawn by the distant program (0: none are). */
+    nearDistance: number;
+    /** Reflection steps there, at most `reflectionSteps`. */
+    farReflectionSteps: number;
 }
 
 /** Everything on: a project with no quality policy, off a minigame. */
 export const FULL_WATER: WaterQuality = {
     waves: WAVE_SET_SIZE, rippleCells: 256, displacement: true, mirror: true, caustics: true,
     reflectionSteps: MOST_WATER_REFLECTION_STEPS, causticLayers: MOST_WATER_CAUSTIC_LAYERS, causticFieldSize: 256,
+    // The distant program leaves out only what is never drawn there, and every step is kept: the same water, for less.
+    nearDistance: 128, farReflectionSteps: MOST_WATER_REFLECTION_STEPS,
 };
 
 /**
@@ -343,6 +349,7 @@ export function waterQualityOf(profile: Readonly<QualityProfile> | null, miniGam
     return {
         waves: p.waterWaves, rippleCells: p.waterRippleCells, displacement: p.waterDisplacement, mirror: p.waterMirror, caustics: p.waterCaustics,
         reflectionSteps: p.waterReflectionSteps, causticLayers: p.waterCausticLayers, causticFieldSize: p.waterCausticFieldSize,
+        nearDistance: p.waterNearDistance, farReflectionSteps: p.waterFarReflectionSteps,
     };
 }
 
@@ -778,6 +785,12 @@ interface Surface {
     meshKey: string;
     layout: TileLayout;
     groups: Map<number, { entity: Entity; instance: number; mesh: number }>;
+    /**
+     * The distant tiles of the surface (0) and of each group, by its source: an instance of the near one's instance, compiled with WATER_FAR,
+     * so the tiles past the near distance run a program without what is only ever drawn near (see {@link waterTileIsDistant}). It inherits
+     * every value the near instance is given and overrides only its reflection steps.
+     */
+    distant: Map<number, { entity: Entity; instance: number; mesh: number }>;
     visibleTiles?: string;
     coverage?: ReturnType<typeof waterCoverage>;
     instance: number;
@@ -1200,7 +1213,7 @@ export class WaterPlugin implements Plugin {
             s = null;
         }
         if (!s) {
-            s = { entity: 0 as Entity, mesh: 0, meshKey, layout, groups: new Map(), instance: 0, farEntity: 0 as Entity, farMesh: 0, farInstance: 0, material: zone.material, heights: 0, field: 0, exposure: 0, look: 0, surfaceData: 0, baked: null, ripple: 0, current: null, epoch: ++this.epoch_, pending: false, failure: null };
+            s = { entity: 0 as Entity, mesh: 0, meshKey, layout, groups: new Map(), distant: new Map(), instance: 0, farEntity: 0 as Entity, farMesh: 0, farInstance: 0, material: zone.material, heights: 0, field: 0, exposure: 0, look: 0, surfaceData: 0, baked: null, ripple: 0, current: null, epoch: ++this.epoch_, pending: false, failure: null };
             this.surface_ = s;
         }
         if (!s.entity && !s.pending && !s.failure) void this.build_(app, s, zone, far);
@@ -1268,10 +1281,11 @@ export class WaterPlugin implements Plugin {
             { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
         for (const [source, group] of s.groups) {
             if (field.materials.has(source)) continue;
-            if (app.world.valid(group.entity)) app.world.despawn(group.entity);
-            if (group.mesh) app.getResource(Assets).releaseBuiltMesh(group.mesh);
-            Material.release(group.instance);
+            releaseDrawn(app, group);
             s.groups.delete(source);
+            const distant = s.distant.get(source);
+            if (distant) releaseDrawn(app, distant);
+            s.distant.delete(source);
         }
         for (const source of field.materials) {
             if (source === s.material || s.groups.has(source)) continue;
@@ -1323,6 +1337,25 @@ export class WaterPlugin implements Plugin {
 
     private readonly opticalField = new WaterOpticalField();
 
+    /**
+     * The distant piece of the surface (source 0) or of a group: made the first time some tile of it is distant. Its instance is one of the
+     * near piece's own, so every value the plugin writes there reaches it, and it is compiled with WATER_FAR; where the shader has no such
+     * switch (a project's own water shader) it keeps the near program and still draws its tiles, with only the fewer reflection steps.
+     */
+    private distantOf(app: App, s: Surface, source: number, near: { entity: Entity; instance: number }): { entity: Entity; instance: number; mesh: number } | null {
+        const held = s.distant.get(source);
+        if (held) return held;
+        const instance = near.instance ? Material.createInstance(near.instance) : 0;
+        if (!instance) return null;
+        Material.recompile(instance, { WATER_FAR: true });
+        const entity = app.world.spawn('Water distant tiles');
+        app.world.insert(entity, Transform, { position: { x: 0, y: 0, z: 0 } });
+        app.world.insert(entity, MeshRenderer, { ...app.world.get(near.entity, MeshRenderer), mesh: 0, material: instance, enabled: false });
+        const twin = { entity, instance, mesh: 0 };
+        s.distant.set(source, twin);
+        return twin;
+    }
+
     private update(app: App, s: Surface, zone: WaterZoneData, eye: [number, number, number]): void {
         const field = this.waters_.field_!;
         if (s.baked !== field) this.upload(app, s, field);
@@ -1341,14 +1374,25 @@ export class WaterPlugin implements Plugin {
         const single = waterHasSingleView(app);
         const planes = single && camera?.valid ? waterViewPlanes(camera.viewProjection) : [];
         const tiles = selectWaterTiles(layout, ox, oz, eye, lowY, highY, s.coverage!, planes);
-        const selection = [ox, oz, Number(this.waters_.meshView > 0), ...tiles.map(t => (t.level * 1024 + t.z) * 1024 + t.x)].join(',');
+        // Whole tiles past the near distance are drawn by the distant program, never one a ripple window lies over (the windows are placed
+        // before this, each frame). A wireframe view draws every tile alike.
+        const quality = this.waters_.quality;
+        const near = this.waters_.meshView > 0 ? 0 : quality.nearDistance * worldUnitsPerMeter();
+        const nearOnly = [this.waters_.ripples_, this.waters_.rainRipples_].filter((r) => !!r)
+            .map((r): WaterRect => [r!.originX, r!.originZ, r!.originX + r!.size, r!.originZ + r!.size]);
+        const distant = tiles.map((t) => waterTileIsDistant(layout, t, ox, oz, eye, lowY, highY, near, nearOnly));
+        const selection = [ox, oz, Number(this.waters_.meshView > 0),
+            ...tiles.map((t, i) => (((t.level * 1024 + t.z) * 1024 + t.x) * 2) + Number(distant[i]))].join(',');
         if (selection !== s.visibleTiles) {
             const assets = app.getResource(Assets);
             const data = tiles.length ? buildWaterTiles(layout, tiles, this.waters_.meshView > 0, !!s.farMesh) : null;
             if (data) { data.aabbMin[1] = lowY; data.aabbMax[1] = highY; }
-            const meshes = data && s.groups.size ? waterMaterialMeshes(data, (x, z) => {
-                const source = field.materialAt(x + ox, z + oz);
-                return s.groups.has(source) ? source : 0;
+            // Each triangle goes to its material's piece, near or distant by the tile it lies in: the key is the group's source, twice, plus 1 distant.
+            const tileAt = distant.some(Boolean) ? waterTileAt(layout, tiles) : null;
+            const meshes = data && (s.groups.size || tileAt) ? waterMaterialMeshes(data, (x, z) => {
+                const source = s.groups.size ? field.materialAt(x + ox, z + oz) : 0;
+                const index = tileAt ? tileAt(x, z) : -1;
+                return (s.groups.has(source) ? source : 0) * 2 + Number(index >= 0 && distant[index]!);
             }) : new Map(data ? [[0, data]] : []);
             const pending = new Map<number,number>();
             for (const [id,piece] of meshes) {
@@ -1358,11 +1402,18 @@ export class WaterPlugin implements Plugin {
             }
             if (pending.size === meshes.size) {
                 for (const [source,group] of [[0, s] as const, ...s.groups]) {
-                    const mesh = pending.get(source) ?? 0;
+                    const mesh = pending.get(source * 2) ?? 0;
                     app.world.insert(group.entity, MeshRenderer, { ...app.world.get(group.entity, MeshRenderer), mesh, enabled: !!mesh });
                     if (group.mesh) assets.releaseBuiltMesh(group.mesh);
                     group.mesh = mesh;
                     if (source) app.world.insert(group.entity, Transform, { ...app.world.get(group.entity, Transform), position: { x: ox, y: 0, z: oz } });
+                    const farPiece = pending.get(source * 2 + 1) ?? 0;
+                    const twin = farPiece ? this.distantOf(app, s, source, group) : s.distant.get(source);
+                    if (!twin) { if (farPiece) assets.releaseBuiltMesh(farPiece); continue; }
+                    app.world.insert(twin.entity, MeshRenderer, { ...app.world.get(twin.entity, MeshRenderer), mesh: farPiece, enabled: !!farPiece });
+                    if (twin.mesh) assets.releaseBuiltMesh(twin.mesh);
+                    twin.mesh = farPiece;
+                    app.world.insert(twin.entity, Transform, { ...app.world.get(twin.entity, Transform), position: { x: ox, y: 0, z: oz } });
                 }
                 s.visibleTiles = selection;
                 this.waters_.meshStats = { tiles: tiles.length, triangles: (data?.indices.length ?? 0) / 3 };
@@ -1383,6 +1434,12 @@ export class WaterPlugin implements Plugin {
         set('u_causticOn', q.caustics ? 1 : 0);
         set('u_reflectSteps', q.reflectionSteps);
         set('u_reflectGrowth', waterReflectionGrowth(q.reflectionSteps));
+        // The distant tiles take fewer, longer steps to the same reach; everything else they inherit from their near instance.
+        const farSteps = Math.max(1, Math.min(q.farReflectionSteps, q.reflectionSteps));
+        for (const twin of s.distant.values()) {
+            Material.setUniform(twin.instance, 'u_reflectSteps', farSteps);
+            Material.setUniform(twin.instance, 'u_reflectGrowth', waterReflectionGrowth(farSteps));
+        }
         set('u_causticLayers', q.causticLayers);
         set('u_waveSpace', 1);
         set('u_origin', { x: ox, y: oz });
@@ -1627,11 +1684,8 @@ export class WaterPlugin implements Plugin {
         this.waters_.rainRipples_ = null;
         this.rippleAtlas_.release();
         this.dropFieldTextures(s);
-        for (const group of s.groups.values()) {
-            if (app.world.valid(group.entity)) app.world.despawn(group.entity);
-            if (group.mesh) app.getResource(Assets).releaseBuiltMesh(group.mesh);
-            Material.release(group.instance);
-        }
+        for (const group of [...s.groups.values(), ...s.distant.values()]) releaseDrawn(app, group);
+        s.distant.clear();
         if (s.instance) Material.release(s.instance);
         if (s.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(s.mesh);
         this.opticalField.release();
@@ -1652,7 +1706,15 @@ function farOf(zone: WaterZoneData, ocean: boolean): FarMesh | null {
 
 /** Material instances sharing world-space wave, view and optical parameters across the tiled and far surfaces. */
 function drawnWith(s: Surface): number[] {
+    // A distant instance is an instance of its near one (Surface.distant): it takes every value written here from it.
     return [s.instance, s.farInstance, ...Array.from(s.groups.values(), g => g.instance)].filter((i) => i !== 0);
+}
+
+/** Gives up an entity that draws a piece of the surface: the entity, its built mesh and its material instance. */
+function releaseDrawn(app: App, drawn: { entity: Entity; instance: number; mesh: number }): void {
+    if (app.world.valid(drawn.entity)) app.world.despawn(drawn.entity);
+    if (drawn.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(drawn.mesh);
+    if (drawn.instance) Material.release(drawn.instance);
 }
 
 /** A region from (minX, minZ), `sizeX` by `sizeZ`, with `resolution` texels along its longer side. */

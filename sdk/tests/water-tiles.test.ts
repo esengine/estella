@@ -8,6 +8,8 @@ import {
     waterCoverage,
     waterMaterialMeshes,
     waterTileLayout,
+    waterTileAt,
+    waterTileIsDistant,
     waterViewPlanes,
 } from '../src/water/waterTiles';
 
@@ -91,5 +93,53 @@ describe('water zone tiles', () => {
         const shore = selectWaterTiles(layout, 0, 0, eye, 0, 0, mask);
         expect(shore.length).toBeGreaterThan(0);
         expect(shore.every((t) => t.x < 6 && t.z < 6)).toBe(true);
+    });
+});
+
+describe('the distant tiles of the water', () => {
+    // A wider zone than the one above, so the eye has tiles near and far from it.
+    const wide = waterTileLayout({ ...settings, extentInTiles: { x: 16, y: 16 } });
+    const at: [number, number, number] = [40, 3, 40];
+    const tiles = selectWaterTiles(wide, 0, 0, at, 0, 0, wet);
+    const box = (t: (typeof tiles)[number]) => {
+        const span = 2 ** t.level * wide.tile;
+        return { x: t.x * wide.tile, z: t.z * wide.tile, span };
+    };
+    const reach = (t: (typeof tiles)[number]) => {
+        const { x, z, span } = box(t);
+        return Math.hypot(Math.max(x - at[0], 0, at[0] - x - span), at[1], Math.max(z - at[2], 0, at[2] - z - span));
+    };
+
+    it('are the tiles all of whose box is past the near distance, and none with a near distance of 0', () => {
+        const distant = tiles.map((t) => waterTileIsDistant(wide, t, 0, 0, at, 0, 0, 60, []));
+        expect(distant.some(Boolean)).toBe(true);
+        expect(distant.some((d) => !d)).toBe(true);
+        tiles.forEach((t, i) => expect(distant[i]).toBe(reach(t) >= 60));
+        expect(tiles.some((t) => waterTileIsDistant(wide, t, 0, 0, at, 0, 0, 0, []))).toBe(false);
+    });
+
+    it('never include a tile a ripple window lies over, however far it is', () => {
+        const far = tiles.find((t) => waterTileIsDistant(wide, t, 0, 0, at, 0, 0, 60, []))!;
+        const { x, z, span } = box(far);
+        // A window that only overlaps the tile's corner by a little.
+        const window = [x + span - 1, z + span - 1, x + span + 30, z + span + 30] as const;
+        expect(waterTileIsDistant(wide, far, 0, 0, at, 0, 0, 60, [window])).toBe(false);
+        // One that stops at its edge does not touch it.
+        expect(waterTileIsDistant(wide, far, 0, 0, at, 0, 0, 60, [[x + span, z + span, x + span + 30, z + span + 30]])).toBe(true);
+    });
+
+    it('split the surface by the tile each triangle lies in, every triangle drawn once', () => {
+        const mesh = buildWaterTiles(wide, tiles, false, false);
+        const distant = tiles.map((t) => waterTileIsDistant(wide, t, 0, 0, at, 0, 0, 60, []));
+        const tileAt = waterTileAt(wide, tiles);
+        const pieces = waterMaterialMeshes(mesh, (x, z) => {
+            const index = tileAt(x, z);
+            expect(index).toBeGreaterThanOrEqual(0);
+            const { x: x0, z: z0, span } = box(tiles[index]!);
+            expect(x >= x0 && x <= x0 + span && z >= z0 && z <= z0 + span).toBe(true);
+            return Number(distant[index]!);
+        });
+        expect([...pieces.keys()].sort()).toEqual([0, 1]);
+        expect(pieces.get(0)!.indices.length + pieces.get(1)!.indices.length).toBe(mesh.indices.length);
     });
 });

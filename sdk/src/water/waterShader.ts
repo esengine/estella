@@ -345,11 +345,16 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
         surfRise = (waterSurf(surfDist + surfStep * 0.5, shoreDist + surfStep * 0.5, surfH, time).x
                   - waterSurf(surfDist - surfStep * 0.5, shoreDist - surfStep * 0.5, surfH, time).x) / surfStep;
     }
+    vec2 ripSlope = vec2(0.0);
+    ripFoam = 0.0;
+    vec2 rainSlope = vec2(0.0);
+    rainNear = 0.0;
+    // The distant water's program (WATER_FAR) is drawn only past both windows below, which follow the eye (the plugin keeps them inside
+    // its near tiles): it carries none of their reads, and a phone's compiler holds no registers for code no pixel there takes.
+#ifndef WATER_FAR
     // The ripples at this pixel: their height on four sides gives the slope they add, and the foam is what they left.
     vec2 ripUv = (wp - u_rippleOrigin) / max(u_rippleSize, 1e-4);
     bool ripIn = u_rippleOn > 0.5 && u_waveSpace > 0.5 && all(greaterThanEqual(ripUv, vec2(0.0))) && all(lessThanEqual(ripUv, vec2(1.0)));
-    vec2 ripSlope = vec2(0.0);
-    ripFoam = 0.0;
     if (ripIn) {
         float ripCell = max(u_rippleSize * u_rippleTexel, 1e-5);
         float ripL = textureLod(u_rippleMap, rippleAt(ripUv - vec2(u_rippleTexel, 0.0), u_rippleRect, u_rippleTexel), 0.0).r;
@@ -366,8 +371,6 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
     // wave equation, so rings that meet add and cancel and run on through each other. Where a pixel covers more than a couple of its cells
     // the rings are finer than it can show (they would shimmer): there rainNear falls to 0 and the roughness takes the rain over.
     vec2 rainUv = (wp - u_rainRippleOrigin) / max(u_rainRippleSize, 1e-4);
-    vec2 rainSlope = vec2(0.0);
-    rainNear = 0.0;
     if (u_rainRippleOn > 0.5 && all(greaterThanEqual(rainUv, vec2(0.0))) && all(lessThanEqual(rainUv, vec2(1.0)))) {
         float rainCell = max(u_rainRippleSize * u_rainRippleTexel, 1e-5);
         float footprint = max(length(px.xy), length(px.zw));
@@ -381,6 +384,7 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
             rainSlope = vec2(rainR - rainL, rainU - rainD) / (2.0 * rainCell) * rainNear;
         }
     }
+#endif
     vec2 slope;
     if (dot(flow, flow) > 1e-6) {
         // A current: what lies on the surface rides it (the waves, the wind's ripples, the rain's rings, the detail). Two copies of it are
@@ -413,6 +417,8 @@ const WATER = `#pragma shader "Water"
 #pragma version 300 es
 #pragma domain Lit
 #pragma lighting direct
+// The distant tiles' program: the plugin turns it on for its own instance of the material, never an author (see WaterPlugin's tiers).
+#pragma switch WATER_FAR
 // The colour the water scatters back: lighter where it is shallow, darker where it is deep.
 #pragma param u_shallowColor color default(0.10,0.42,0.46,1) group(Colour)
 #pragma param u_deepColor color default(0.01,0.08,0.15,1) group(Colour)
