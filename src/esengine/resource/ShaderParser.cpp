@@ -2765,12 +2765,12 @@ fn shadeLight(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo : 
         if (col.a > 0.0 && atten > 0.0) {
             atten *= shapeFactor2D(fo.w, worldPos.xy);
         }
-        if (castShadow && col.a > 0.0 && atten > 0.0) {
+        if (castShadow && fo.z > 0.0 && col.a > 0.0 && atten > 0.0) {
             atten *= mix(1.0, shadowFactor2D(sm.w, worldPos.xy), fo.z);
         }
 #endif
-        // See the GLSL twin: a light the tiles carry has no shadow map, and says so.
-        if (shadow3D && sm.y % 8.0 > 0.0 && atten > 0.0) {
+        // A light in the tile mask has no shadow map. Zero strength also leaves surface light unshadowed.
+        if (shadow3D && fo.z > 0.0 && sm.y % 8.0 > 0.0 && atten > 0.0) {
             atten *= mix(1.0,
                          shadowFactor3D(worldPos, N, L, vec2f(sh.x, sm.z), i32(sm.x), i32(sm.y % 8.0)),
                          fo.z);
@@ -2886,7 +2886,7 @@ fn shadeLight2D(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo 
 #ifndef ES_LIGHT_DIRECT
     if (masked && col.a > 0.0 && atten > 0.0) {
         if (fo.w >= 0.0) { atten *= min(mask2DChannel(shapeMask, fo.w), 1.0); }
-        if (castShadow && sm.w >= 0.0 && atten > 0.0) {
+        if (castShadow && fo.z > 0.0 && sm.w >= 0.0 && atten > 0.0) {
             var hidden = 0.0;
             if (sm.w < 3.5) { hidden = mask2DChannel(shadowMask, sm.w); }
             else { hidden = mask2DChannel(shapeMask, sm.w - 4.0); }
@@ -2894,7 +2894,7 @@ fn shadeLight2D(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo 
         }
     }
 #endif
-    if (shadow3D && sm.y % 8.0 > 0.0 && atten > 0.0) {
+    if (shadow3D && fo.z > 0.0 && sm.y % 8.0 > 0.0 && atten > 0.0) {
         atten *= mix(1.0,
                      shadowFactor3D(worldPos, N, L, vec2f(sh.x, sm.z), i32(sm.x), i32(sm.y % 8.0)),
                      fo.z);
@@ -4464,7 +4464,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        if (col.a > 0.0 && atten > 0.0) {\n"
             "            atten *= shapeFactor2D(fo.w, worldPos.xy);\n"
             "        }\n"
-            "        if (castShadow && col.a > 0.0 && atten > 0.0) {\n"
+            "        if (castShadow && fo.z > 0.0 && col.a > 0.0 && atten > 0.0) {\n"
             "            atten *= mix(1.0, shadowFactor2D(sm.w, worldPos.xy), fo.z);\n"
             "        }\n"
             "#endif\n"
@@ -4473,7 +4473,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // seen from somewhere no light reaching it is standing.
             // A light the tiles carry has no shadow map (the sixteen are where the lights that cast are), so its call says so and the compiler
             // drops the lookup from that copy of this function: a program holds the whole shadow filter once, not twice.
-            "        if (shadow3D && mod(sm.y, 8.0) > 0.0 && atten > 0.0) {\n"
+            // At zero strength surface light does not need the lookup, even when effects still read the atlas.
+            "        if (shadow3D && fo.z > 0.0 && mod(sm.y, 8.0) > 0.0 && atten > 0.0) {\n"
             "            atten *= mix(1.0, shadowFactor3D(worldPos, N, L, vec2(sh.x, sm.z),\n"
             "                                             int(sm.x), int(mod(sm.y, 8.0))), fo.z);\n"
             "        }\n"
@@ -4589,13 +4590,13 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "#ifndef ES_LIGHT_DIRECT\n"
             "    if (masked && col.a > 0.0 && atten > 0.0) {\n"
             "        if (fo.w >= 0.0) atten *= min(mask2DChannel(shapeMask, fo.w), 1.0);\n"
-            "        if (castShadow && sm.w >= 0.0 && atten > 0.0) {\n"
+            "        if (castShadow && fo.z > 0.0 && sm.w >= 0.0 && atten > 0.0) {\n"
             "            highp float hidden = (sm.w < 3.5) ? mask2DChannel(shadowMask, sm.w) : mask2DChannel(shapeMask, sm.w - 4.0);\n"
             "            atten *= mix(1.0, 1.0 - min(hidden, 1.0), fo.z);\n"
             "        }\n"
             "    }\n"
             "#endif\n"
-            "    if (shadow3D && mod(sm.y, 8.0) > 0.0 && atten > 0.0) {\n"
+            "    if (shadow3D && fo.z > 0.0 && mod(sm.y, 8.0) > 0.0 && atten > 0.0) {\n"
             "        atten *= mix(1.0, shadowFactor3D(worldPos, N, L, vec2(sh.x, sm.z),\n"
             "                                         int(sm.x), int(mod(sm.y, 8.0))), fo.z);\n"
             "    }\n"
