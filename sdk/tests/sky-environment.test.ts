@@ -80,6 +80,20 @@ describe('sky environment', () => {
         expect(toward[0]! / toward[2]!).toBeGreaterThan(away[0]! / away[2]!);
     });
 
+    it('accounts for denser air in low sunlight when baking the sky environment', () => {
+        const elevation = 6 * Math.PI / 180;
+        const azimuth = 20 * Math.PI / 180;
+        const direction: [number, number, number] = [
+            Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth),
+        ];
+        const rgb = at(clear(4, { u_altitude: 0.1, u_haze: 2, u_intensity: 0.5 }), direction);
+        // Independent high-sample integration from tools/oracle/sky.mjs, ahead of exposure and without the sun disc.
+        const reference = [0.63713, 0.34902, 0.14337];
+        reference.forEach((expected, channel) => {
+            expect(Math.abs(rgb[channel]! / expected - 1)).toBeLessThan(0.18);
+        });
+    });
+
     it('greys and dims under an overcast', () => {
         const sky = at(clear(35), [0, 1, 0]);
         const grey = at(clear(35, { u_overcast: 1 }), [0, 1, 0]);

@@ -120,14 +120,22 @@ function lightDepth(px: number, py: number, pz: number, dx: number, dy: number, 
     }
     const discA = b * b - (pp - R_A * R_A);
     const len = discA < 0 ? 0 : -b + Math.sqrt(discA);
-    const ds = len / 4;
+    // Use the shader's high-quality spacing: the densest air is near the start of an outgoing ray.
+    // Rays that first descend keep nearly uniform spacing to sample the denser air farther along.
+    const steps = 4;
+    const focus = smoothstep(-0.02 * R_E, 0, b);
+    const stepSize = len / steps;
+    const growth = focus * stepSize / steps;
+    let ds = (1 - focus) * stepSize + growth;
+    let mid = ds * 0.5;
+    const direction2 = dx * dx + dy * dy + dz * dz;
     let r = 0, m = 0;
-    for (let j = 0; j < 4; j++) {
-        const t = ds * (j + 0.5);
-        const qx = px + dx * t, qy = py + dy * t, qz = pz + dz * t;
-        const h = Math.hypot(qx, qy, qz) - R_E;
+    for (let j = 0; j < steps; j++) {
+        const h = Math.sqrt(Math.max(pp + mid * (2 * b + mid * direction2), 0)) - R_E;
         r += Math.exp(-h / H_R) * ds;
         m += Math.exp(-h / H_M) * ds;
+        mid += ds + growth;
+        ds += 2 * growth;
     }
     return [r, m, ozoneDepth(px, py, pz, dx, dy, dz)];
 }
