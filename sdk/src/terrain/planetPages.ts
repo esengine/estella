@@ -11,7 +11,7 @@
  *          direction and the face and turns it back.
  */
 import { PAGE_SIDE, PAGE_TEXELS, type PageImage } from './pages';
-import { FACES, direction, nodeRect, type SphereNode } from './sphere';
+import { FACES, nodeDirections, type SphereNode } from './sphere';
 import type { PlanetProvider } from './planetProvider';
 import { finish, type WorkJob } from '../runtime/bakes';
 
@@ -53,15 +53,7 @@ export function makePlanetPage(src: PlanetPageSource, node: SphereNode): PageIma
 /** Providers receive a complete grid as before. The engine can encode their answer in batches. */
 export function preparePlanetPage(src: PlanetPageSource, node: SphereNode, incremental = true): WorkJob<PageImage> | Promise<PageImage> {
     const n = PAGE_SIDE;
-    const { u0, v0, span } = nodeRect(src.levels, node);
-    const step = span / PAGE_TEXELS;
-    const dirs = new Float32Array(n * n * 3);
-    const d: [number, number, number] = [0, 0, 0];
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-        direction(node.face, u0 + (i - 1) * step, v0 + (j - 1) * step, d);
-        const k = (j * n + i) * 3;
-        dirs[k] = d[0]; dirs[k + 1] = d[1]; dirs[k + 2] = d[2];
-    }
+    const dirs = nodeDirections(src.levels, node, PAGE_TEXELS, 1);
     const got = src.provider.sample({ world: src.world, seed: src.seed, version: src.version, radius: src.radius, directions: dirs, count: n * n });
     if (got instanceof Promise) return got.then(r => finish(encodePlanetPage(src, node, dirs, r.heights, r.paint)));
     // A provider may reuse its output buffers for another query before the next frame.

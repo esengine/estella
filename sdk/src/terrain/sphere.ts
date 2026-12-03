@@ -52,8 +52,10 @@ const QUARTER_PI = Math.PI / 4;
 
 /** The unit direction from the planet's centre to the point (u, v) of a face. */
 export function direction(face: number, u: number, v: number, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
-    const f = FACES[face]!;
-    const tu = Math.tan(u * QUARTER_PI), tv = Math.tan(v * QUARTER_PI);
+    return projectedDirection(FACES[face]!, Math.tan(u * QUARTER_PI), Math.tan(v * QUARTER_PI), out);
+}
+
+function projectedDirection(f: (typeof FACES)[number], tu: number, tv: number, out: [number, number, number]): [number, number, number] {
     const x = f.normal[0] + tu * f.a[0] + tv * f.b[0];
     const y = f.normal[1] + tu * f.a[1] + tv * f.b[1];
     const z = f.normal[2] + tu * f.a[2] + tv * f.b[2];
@@ -99,6 +101,29 @@ export function levelsFor(radius: number, leafSize: number): number {
 export function nodeRect(levels: number, node: SphereNode): { u0: number; v0: number; span: number } {
     const span = nodeSpan(levels, node.level);
     return { u0: -1 + node.ix * span, v0: -1 + node.iz * span, span };
+}
+
+/** The node's (cells + 1)² samples, with optional extra samples outside each edge, in row-major xyz order. */
+export function nodeDirections(levels: number, node: SphereNode, cells: number, border = 0): Float32Array {
+    const { u0, v0, span } = nodeRect(levels, node);
+    const step = span / cells, side = cells + 1 + 2 * border;
+    const u = new Float64Array(side), v = new Float64Array(side);
+    for (let i = 0; i < side; i++) {
+        const offset = (i - border) * step;
+        u[i] = Math.tan((u0 + offset) * QUARTER_PI);
+        v[i] = Math.tan((v0 + offset) * QUARTER_PI);
+    }
+    const face = FACES[node.face]!;
+    const dirs = new Float32Array(side * side * 3);
+    const d: [number, number, number] = [0, 0, 0];
+    for (let j = 0, k = 0; j < side; j++) {
+        const tv = v[j]!;
+        for (let i = 0; i < side; i++, k += 3) {
+            projectedDirection(face, u[i]!, tv, d);
+            dirs[k] = d[0]; dirs[k + 1] = d[1]; dirs[k + 2] = d[2];
+        }
+    }
+    return dirs;
 }
 
 /** The point of a node on the planet at (s, t) in 0 to 1 across it, at `height` above the radius, in the planet's space. */

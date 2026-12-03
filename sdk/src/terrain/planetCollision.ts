@@ -16,7 +16,7 @@ import type { Entity } from '../types';
 import { chunksOf } from '../residency/chunks';
 import { collisionGeometryOf } from '../runtime/collisionGeometry';
 import { movers } from './movers';
-import { direction, facePlace, nodeRect, type SphereNode } from './sphere';
+import { direction, facePlace, nodeDirections, nodeRect, type SphereNode } from './sphere';
 import type { PlanetPageSource } from './planetPages';
 import { copyCollisionPatchIndices, TERRAIN_PATCH_CELLS as TILE_CELLS } from './patchTopology';
 
@@ -37,13 +37,7 @@ interface Tile { key: string; origin: [number, number, number]; positions: Float
 export function tileOf(src: PlanetPageSource, node: SphereNode, key: string): Tile | Promise<Tile> {
     const n = TILE_CELLS + 1;
     const { u0, v0, span } = nodeRect(src.levels, node);
-    const dirs = new Float32Array(n * n * 3);
-    const d: [number, number, number] = [0, 0, 0];
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-        direction(node.face, u0 + (i / TILE_CELLS) * span, v0 + (j / TILE_CELLS) * span, d);
-        const k = (j * n + i) * 3;
-        dirs[k] = d[0]; dirs[k + 1] = d[1]; dirs[k + 2] = d[2];
-    }
+    const dirs = nodeDirections(src.levels, node, TILE_CELLS);
     const build = (h: Float32Array): Tile => {
         const mid = direction(node.face, u0 + span / 2, v0 + span / 2);
         const origin: [number, number, number] = [mid[0] * src.radius, mid[1] * src.radius, mid[2] * src.radius];

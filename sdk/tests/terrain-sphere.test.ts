@@ -3,11 +3,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RuntimeConfig } from '../src/defaults';
 import { MeshRenderer, Transform } from '../src/ecs/component';
-import { PageTable, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
+import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src/terrain/planetPages';
 import {
-    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDistance, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
+    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
 
 const planet: SphereTreeParams = { radius: 4000, minHeight: -30, maxHeight: 200, leafSize: 48, range0: 180 };
@@ -24,6 +24,29 @@ function* directions(count: number): Generator<[number, number, number]> {
 }
 
 describe('a planet as a cube', () => {
+    it('samples the same directions as point projection, including page borders and collision vertices', () => {
+        const point: [number, number, number] = [0, 0, 0];
+        for (let face = 0; face < FACES.length; face++) {
+            for (const node of [{ face, level: levels - 1, ix: 0, iz: 0 }, { face, level: 0, ix: 3, iz: 5 }]) {
+                const { u0, v0, span } = nodeRect(levels, node);
+                const step = span / PAGE_TEXELS;
+                const scalar = new Float32Array(PAGE_SIDE * PAGE_SIDE * 3);
+                for (let j = 0; j < PAGE_SIDE; j++) for (let i = 0; i < PAGE_SIDE; i++) {
+                    direction(face, u0 + (i - 1) * step, v0 + (j - 1) * step, point);
+                    scalar.set(point, (j * PAGE_SIDE + i) * 3);
+                }
+                const page = nodeDirections(levels, node, PAGE_TEXELS, 1);
+                expect(page).toEqual(scalar);
+                const shared = new Float32Array((PATCH_CELLS + 1) ** 2 * 3);
+                for (let j = 0; j <= PATCH_CELLS; j++) for (let i = 0; i <= PATCH_CELLS; i++) {
+                    const k = ((2 * j + 1) * PAGE_SIDE + 2 * i + 1) * 3;
+                    shared.set(page.subarray(k, k + 3), (j * (PATCH_CELLS + 1) + i) * 3);
+                }
+                expect(nodeDirections(levels, node, PATCH_CELLS)).toEqual(shared);
+            }
+        }
+    });
+
     it('protects the visible page before making another page in the same frame', () => {
         const plugin = new PlanetPlugin();
         const table = new PageTable(PAGE_SIDE);
