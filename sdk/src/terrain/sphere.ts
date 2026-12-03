@@ -105,8 +105,11 @@ export function nodeRect(levels: number, node: SphereNode): { u0: number; v0: nu
 export function nodePoint(p: SphereTreeParams, levels: number, node: SphereNode, s: number, t: number, height: number,
                           out: [number, number, number] = [0, 0, 0]): [number, number, number] {
     const { u0, v0, span } = nodeRect(levels, node);
-    direction(node.face, u0 + s * span, v0 + t * span, out);
-    const r = p.radius + height;
+    return shellPoint(node.face, u0 + s * span, v0 + t * span, p.radius + height, out);
+}
+
+function shellPoint(face: number, u: number, v: number, r: number, out: [number, number, number]): [number, number, number] {
+    direction(face, u, v, out);
     out[0] *= r; out[1] *= r; out[2] *= r;
     return out;
 }
@@ -129,35 +132,53 @@ export function nodeBound(p: SphereTreeParams, levels: number, node: SphereNode)
     return { x: c[0], y: c[1], z: c[2], r: Math.max(r, half) };
 }
 
+function sphereEye(p: SphereTreeParams, ex: number, ey: number, ez: number) {
+    const rho = Math.hypot(ex, ey, ez);
+    const h = Math.min(Math.max(rho - p.radius, p.minHeight), p.maxHeight);
+    const point: [number, number, number] = [0, 0, 0];
+    const centre: [number, number, number] = [0, 0, 0];
+    return { ex, ey, ez, rho, radius: p.radius + h, point, centre };
+}
+
+type SphereEye = ReturnType<typeof sphereEye>;
+
+function projectEye({ ex, ey, ez, rho }: SphereEye, f: typeof FACES[number]): { u: number; v: number } | null {
+    const n = (ex * f.normal[0] + ey * f.normal[1] + ez * f.normal[2]) / rho;
+    return n > 1e-6 ? {
+        u: Math.atan(((ex * f.a[0] + ey * f.a[1] + ez * f.a[2]) / rho) / n) / QUARTER_PI,
+        v: Math.atan(((ex * f.b[0] + ey * f.b[1] + ez * f.b[2]) / rho) / n) / QUARTER_PI,
+    } : null;
+}
+
 /**
  * How far the eye is from a node, measured on the shell of ground at the eye's own height (held to the ground's range): a node under the eye is at no
  * distance however high or low the ground there turns out to be, as a flat node's box is for an eye between its least and most height. A bound that
  * held the whole height range would be a few hundred metres across even for the finest node and split everything near it a level too far.
  */
 export function nodeDistance(p: SphereTreeParams, levels: number, node: SphereNode, ex: number, ey: number, ez: number): number {
-    const rho = Math.hypot(ex, ey, ez);
-    const h = Math.min(Math.max(rho - p.radius, p.minHeight), p.maxHeight);
-    const f = FACES[node.face]!;
-    const n = (ex * f.normal[0] + ey * f.normal[1] + ez * f.normal[2]) / rho;
-    const point: [number, number, number] = [0, 0, 0];
-    if (n > 1e-6) {
+    const eye = sphereEye(p, ex, ey, ez);
+    return distanceOnShell(eye, projectEye(eye, FACES[node.face]!), levels, node);
+}
+
+function distanceOnShell(eye: SphereEye, projected: ReturnType<typeof projectEye>, levels: number, node: SphereNode): number {
+    const { ex, ey, ez, radius, point, centre } = eye;
+    const { u0, v0, span } = nodeRect(levels, node);
+    if (projected) {
         // The eye is over this node's face: the nearest place of the node is the eye's own place on the face held to the node's square, as a flat
         // node's box is measured. Under the node it is the eye's own place and the distance is the height between them.
-        const u = Math.atan(((ex * f.a[0] + ey * f.a[1] + ez * f.a[2]) / rho) / n) / QUARTER_PI;
-        const v = Math.atan(((ex * f.b[0] + ey * f.b[1] + ez * f.b[2]) / rho) / n) / QUARTER_PI;
-        const { u0, v0, span } = nodeRect(levels, node);
-        direction(node.face, Math.min(Math.max(u, u0), u0 + span), Math.min(Math.max(v, v0), v0 + span), point);
-        const r = p.radius + h;
-        return Math.hypot(ex - point[0] * r, ey - point[1] * r, ez - point[2] * r);
+        const u = Math.min(Math.max(projected.u, u0), u0 + span);
+        const v = Math.min(Math.max(projected.v, v0), v0 + span);
+        shellPoint(node.face, u, v, radius, point);
+        return Math.hypot(ex - point[0], ey - point[1], ez - point[2]);
     }
     // Behind the face: the middle of the node and its reach, which is far enough off that the looseness does not matter.
-    const c = nodePoint(p, levels, node, 0.5, 0.5, h);
+    shellPoint(node.face, u0 + 0.5 * span, v0 + 0.5 * span, radius, centre);
     let r = 0;
-    for (const [s, t] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-        nodePoint(p, levels, node, s, t, h, point);
-        r = Math.max(r, Math.hypot(point[0] - c[0], point[1] - c[1], point[2] - c[2]));
+    for (let t = 0; t <= 1; t++) for (let s = 0; s <= 1; s++) {
+        shellPoint(node.face, u0 + s * span, v0 + t * span, radius, point);
+        r = Math.max(r, Math.hypot(point[0] - centre[0], point[1] - centre[1], point[2] - centre[2]));
     }
-    return Math.max(Math.hypot(ex - c[0], ey - c[1], ez - c[2]) - r, 0);
+    return Math.max(Math.hypot(ex - centre[0], ey - centre[1], ez - centre[2]) - r, 0);
 }
 
 /** The range of level `level`: where its nodes end and the next level's begin. */
@@ -168,26 +189,29 @@ export const sphereRange = (p: Pick<SphereTreeParams, 'range0'>, level: number):
  * nearer the eye than the level below's range is split into its four children, and the six faces' top nodes are where it begins.
  */
 export function selectSphereNodes(p: SphereTreeParams, ex: number, ey: number, ez: number, levels = levelsFor(p.radius, p.leafSize), finest = 0): SphereNode[] {
-    return selectSphereWithinBudget(p, ex, ey, ez, levels, finest, Infinity);
+    const eye = sphereEye(p, ex, ey, ez);
+    return selectSphereWithinBudget(p, eye, FACES.map(face => projectEye(eye, face)), levels, finest, Infinity);
 }
 
-function selectSphereWithinBudget(p: SphereTreeParams, ex: number, ey: number, ez: number, levels: number, finest: number, limit: number): SphereNode[] {
+function selectSphereWithinBudget(p: Pick<SphereTreeParams, 'range0'>, eye: SphereEye, projected: readonly ReturnType<typeof projectEye>[],
+    levels: number, finest: number, limit: number): SphereNode[] {
     const out: SphereNode[] = [];
     const floor = Math.min(Math.max(finest, 0), levels - 1);
     for (let face = 0; face < FACES.length && out.length <= limit; face++) {
-        visit(p, levels, floor, { face, level: levels - 1, ix: 0, iz: 0 }, ex, ey, ez, out, limit);
+        visit(p, levels, floor, { face, level: levels - 1, ix: 0, iz: 0 }, eye, projected[face]!, out, limit);
     }
     return out;
 }
 
-function visit(p: SphereTreeParams, levels: number, finest: number, node: SphereNode, ex: number, ey: number, ez: number, out: SphereNode[], limit: number): void {
+function visit(p: Pick<SphereTreeParams, 'range0'>, levels: number, finest: number, node: SphereNode, eye: SphereEye,
+    projected: ReturnType<typeof projectEye>, out: SphereNode[], limit: number): void {
     if (out.length > limit) return;
-    if (node.level <= finest || nodeDistance(p, levels, node, ex, ey, ez) > sphereRange(p, node.level - 1)) {
+    if (node.level <= finest || distanceOnShell(eye, projected, levels, node) > sphereRange(p, node.level - 1)) {
         out.push(node);
         return;
     }
     for (let dz = 0; dz < 2; dz++) for (let dx = 0; dx < 2; dx++) {
-        visit(p, levels, finest, { face: node.face, level: node.level - 1, ix: node.ix * 2 + dx, iz: node.iz * 2 + dz }, ex, ey, ez, out, limit);
+        visit(p, levels, finest, { face: node.face, level: node.level - 1, ix: node.ix * 2 + dx, iz: node.iz * 2 + dz }, eye, projected, out, limit);
     }
 }
 
@@ -195,10 +219,12 @@ function visit(p: SphereTreeParams, levels: number, finest: number, node: Sphere
 export function fitSphereRange(p: SphereTreeParams, eye: readonly [number, number, number], levels: number, finest: number, pages: number, held: number): { share: number; nodes: SphereNode[] } {
     // In a full quadtree forest with six roots and L leaves, there are (L - 6) / 3 ancestors.
     const leaves = Math.max(FACES.length, Math.floor((3 * pages + FACES.length) / 4));
+    const view = sphereEye(p, ...eye);
+    const projected = FACES.map(face => projectEye(view, face));
     const fit = fitPageRange((share, limit) =>
-        selectSphereWithinBudget({ ...p, range0: p.range0 * share }, ...eye, levels, finest, limit), leaves, held);
+        selectSphereWithinBudget({ range0: p.range0 * share }, view, projected, levels, finest, limit), leaves, held);
     if (fit.nodes.length <= leaves) return fit;
-    return { share: fit.share, nodes: selectSphereNodes(p, ...eye, levels, levels - 1) };
+    return { share: fit.share, nodes: selectSphereWithinBudget(p, view, projected, levels, levels - 1, Infinity) };
 }
 
 /** The node of `level` on `face` that holds (u, v). */

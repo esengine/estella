@@ -6,7 +6,7 @@ import { MeshRenderer, Transform } from '../src/ecs/component';
 import { PageTable, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import {
-    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
+    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDistance, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
 
 const planet: SphereTreeParams = { radius: 4000, minHeight: -30, maxHeight: 200, leafSize: 48, range0: 180 };
@@ -129,6 +129,20 @@ describe('a planet as a cube', () => {
         }
         expect(coverage).toEqual([1, 1, 1, 1, 1, 1]);
         expect(pages.size).toBeLessThanOrEqual(budget);
+    });
+
+    it('ranks each face relative to the current eye, including from the planet centre', () => {
+        const root = (face: number) => ({ face, level: levels - 1, ix: 0, iz: 0 });
+        for (const [face, { normal }] of FACES.entries()) {
+            const eye = normal.map(value => value * (planet.radius + 2)) as [number, number, number];
+            const above = nodeDistance(planet, levels, root(face), ...eye);
+            const behind = nodeDistance(planet, levels, root(face ^ 1), ...eye);
+            expect(above).toBeCloseTo(0);
+            expect(behind).toBeGreaterThan(planet.radius);
+        }
+        const fromCentre = FACES.map((_, face) => nodeDistance(planet, levels, root(face), 0, 0, 0));
+        expect(fromCentre[0]).toBeGreaterThan(0);
+        for (const distance of fromCentre) expect(distance).toBeCloseTo(fromCentre[0]!);
     });
 
     it('reuses a resident culling box until the page heights or planet geometry change', () => {
