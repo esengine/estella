@@ -79,6 +79,40 @@ describe('material-owned edited textures',()=>{
     Material.setUniform(material, 'u_tex', Material.tex(22));
     expect(old.release).toHaveBeenCalledTimes(1);
   });
+  it('releases a shared receipt only after both incremental replacements have been submitted', () => {
+    const core = { material_define: vi.fn(), material_setUniform: vi.fn(), material_setTexture: vi.fn(), material_undefine: vi.fn() };
+    initMaterialAPI(core as never);
+    const material = Material.create({ shader: 1 });
+    const shared = lease(11);
+    Material.applyState(material, { uniforms: { u_albedo: Material.tex(11), u_mask: Material.tex(11) } },
+      new Map([['u_albedo', shared], ['u_mask', shared]]));
+    core.material_setTexture.mockClear();
+    Material.setUniform(material, 'u_albedo', Material.tex(22));
+    expect(shared.release).not.toHaveBeenCalled();
+    vi.mocked(shared.release).mockImplementation(() => {
+      expect(core.material_setTexture.mock.calls).toEqual([[material, 'u_albedo', 22], [material, 'u_mask', 33]]);
+    });
+    Material.setUniform(material, 'u_mask', Material.tex(33));
+    Material.release(material);
+    expect(shared.release).toHaveBeenCalledTimes(1);
+  });
+  it('keeps a texture alive until its own edited reference is submitted', () => {
+    const core = { material_define: vi.fn(), material_setUniform: vi.fn(), material_setTexture: vi.fn(), material_undefine: vi.fn() };
+    initMaterialAPI(core as never);
+    const material = Material.create({ shader: 1 });
+    const previous = lease(11);
+    const albedo = Material.tex(11);
+    Material.applyState(material, { uniforms: { u_albedo: albedo, u_mask: Material.tex(22) } },
+      new Map([['u_albedo', previous]]));
+    core.material_setTexture.mockClear();
+    albedo.textureId = 33;
+    Material.setUniform(material, 'u_mask', Material.tex(44));
+    expect(core.material_setTexture.mock.calls).toEqual([[material, 'u_mask', 44]]);
+    expect(previous.release).not.toHaveBeenCalled();
+    Material.setUniform(material, 'u_albedo', albedo);
+    expect(core.material_setTexture).toHaveBeenLastCalledWith(material, 'u_albedo', 33);
+    expect(previous.release).toHaveBeenCalledTimes(1);
+  });
   it('cleans every material even when a release throws',()=>{
     const a=lease(11),b=lease(22),m=Material.create({shader:1}),n=Material.create({shader:1});
     Material.applyState(m,{uniforms:{u_albedo:Material.tex(11)}},new Map([['u_albedo',a]]));

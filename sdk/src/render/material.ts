@@ -187,6 +187,18 @@ function replaceTextureOwnership(handle: MaterialHandle, uniforms: ReadonlyMap<s
     const outgoing = [...old.values(), ...(incoming?.values() ?? [])].filter(lease => !keep.has(lease));
     return () => releaseReceipts(outgoing);
 }
+
+/** An incremental write updates just one binding. Keep its receipt if that binding still uses it. */
+function detachTextureReceipt(handle: MaterialHandle, name: string, value: TextureRef): TextureLease | undefined {
+    const held = ownedTextures.get(handle);
+    const receipt = held?.get(name);
+    if (!held || !receipt || receipt.value.handle === value.textureId) return;
+    held.delete(name);
+    if (!held.size) ownedTextures.delete(handle);
+    // applyState accepts the same receipt for more than one binding.
+    for (const other of held.values()) if (other === receipt) return;
+    return receipt;
+}
 // Reverse index parent -> instances, so editing a base material re-flushes its instances.
 const childrenOf = new Map<MaterialHandle, Set<MaterialHandle>>();
 // What each compiled shader DECLARES, by handle. Recorded where the source enters the
@@ -316,11 +328,8 @@ function packUniform(value: UniformValue): PackedUniform {
 }
 
 function matchesSent(previous: readonly number[] | undefined, packed: PackedUniform): boolean {
-    if (!previous || previous[0] !== packed[0]) return false;
-    if (packed[0] === 0) {
-        return previous[1] === packed[1] && Object.is(previous[2], packed[2]) && previous[3] === packed[3];
-    }
-    return Object.is(previous[1], packed[1]) && Object.is(previous[2], packed[2])
+    return !!previous && previous[0] === packed[0]
+        && Object.is(previous[1], packed[1]) && Object.is(previous[2], packed[2])
         && Object.is(previous[3], packed[3]) && Object.is(previous[4], packed[4]);
 }
 
@@ -682,17 +691,29 @@ export const Material = {
             const incremental = sameKind && data.pushed_ && module;
             // On an instance, the local uniforms map *is* the override set (presence = override).
             data.uniforms.set(name, value);
-            const releasePrevious = (texture || !incremental) && ownedTextures.has(material)
+            const detached = incremental && texture ? detachTextureReceipt(material, name, value) : undefined;
+            const releasePrevious = !incremental && ownedTextures.has(material)
                 ? replaceTextureOwnership(material, data.uniforms) : undefined;
             try {
                 if (incremental) {
-                    const packed = packUniform(value);
-                    if (!matchesSent(data.sent_?.get(name), packed)) pushChanged(material, data, name, packed);
+                    const sent = data.sent_?.get(name);
+                    if (texture) {
+                        const slot = value.slot ?? 0;
+                        const explicit = value.slot === undefined ? 0 : 1;
+                        if (sent?.[0] === 0 && sent[1] === value.textureId && Object.is(sent[2], slot) && sent[3] === explicit) return;
+                        pushChanged(material, data, name, [0, value.textureId, slot, explicit, 0]);
+                    } else {
+                        const packed = packUniformFloats(value);
+                        if (!matchesSent(sent, packed)) pushChanged(material, data, name, packed);
+                    }
                 } else {
                     data.dirty_ = true;
                     flushMaterial(material);
                 }
-            } finally { releasePrevious?.(); }
+            } finally {
+                detached?.release();
+                releasePrevious?.();
+            }
         }
     },
 
