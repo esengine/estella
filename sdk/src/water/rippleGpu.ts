@@ -417,9 +417,22 @@ export class RippleAtlas {
         return this.target?.texture ?? 0;
     }
 
-    /** Copies `grids` into their columns (made again when their sizes change); the rect of each, or null where a copy failed. */
-    update(grids: readonly GpuRipples[]): RippleRect[] | null {
-        const width = grids.reduce((sum, g) => sum + g.n, 0), height = Math.max(0, ...grids.map((g) => g.n));
+    /** What a pass draws into: the reserved columns are drawn this way (the wave field, waveField.ts). */
+    get renderTarget(): number {
+        return this.target?.target ?? 0;
+    }
+
+    /** The atlas's size in texels, 0 by 0 before any. */
+    get size(): [number, number] {
+        return [this.width, this.height];
+    }
+
+    /**
+     * Copies `grids` into their columns, after `reserved` texels of columns `reservedHeight` high kept for another writer (made again when
+     * the sizes change); the rect of each grid, or null where the atlas or a copy failed.
+     */
+    update(grids: readonly GpuRipples[], reserved = 0, reservedHeight = 0): RippleRect[] | null {
+        const width = reserved + grids.reduce((sum, g) => sum + g.n, 0), height = Math.max(reservedHeight, ...grids.map((g) => g.n));
         if (width === 0) return [];
         const generation = deviceGeneration();
         if (!this.target || this.width !== width || this.height !== height || this.generation !== generation) {
@@ -431,7 +444,7 @@ export class RippleAtlas {
         }
         if (!this.target?.target) return null;
         const rects: RippleRect[] = [];
-        let x = 0;
+        let x = reserved;
         for (const g of grids) {
             if (!g.copyInto(this.target, x)) return null;
             rects.push({ x: x / width, y: 0, z: g.n / width, w: g.n / height });

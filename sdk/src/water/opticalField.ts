@@ -38,6 +38,8 @@ export class WaterOpticalField {
     private size = 0;
     private ready = false;
     private failed = false;
+    /** The waves are summed in the bake, not read from the wave field: a device that cannot bake one (WaterPlugin). Takes effect at the next compile. */
+    analyticWaves = false;
 
     update(surface: number, size: number, eyeX: number, eyeZ: number, span: number,
            low: number, heightRange: number, level: number, depthStep: number, time: number, bodies?: CausticBodies | null, farContrast = 1.24): OpticalField | null {
@@ -50,7 +52,7 @@ export class WaterOpticalField {
         }
         if (!size || this.failed) return null;
         if (!this.source) {
-            this.bake = Material.compileShader(WATER_CAUSTIC_BAKE);
+            this.bake = Material.compileShader(WATER_CAUSTIC_BAKE, this.analyticWaves ? ['WATER_ANALYTIC_WAVES'] : []);
             this.projection = Material.compileShader(CAUSTIC_PROJECTION);
             this.source = RenderTexture.create({ width: size, height: size, depth: false, filter: 'linear', floatColor: true });
             this.target = Renderer.createRenderTarget(size * 3, size, 2 | 8);

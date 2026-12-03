@@ -46,6 +46,7 @@ import { ZONE_BAKE_WORKER_SOURCE } from './zoneBakeWorkerBundle.generated';
 import type { Entity } from '../types';
 import { breakingCrest, surfHeight, surfPhase, waveHeight, waveSlope, waterGravity, WAVE_SET_SIZE, type WaveParams } from './waves';
 import { oceanReach } from './waterMesh';
+import { WAVE_FIELD_COLUMNS, WaveField, waveFieldExtent, waveFieldPlan } from './waveField';
 import { waterTileLayout, waterCoverage, waterViewPlanes, selectWaterTiles, buildWaterTiles, buildWaterApron, waterMaterialMeshes, waterTileIsDistant, waterTileAt, type TileLayout, type WaterRect } from './waterTiles';
 import { worldUnitScale, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { UICameraInfo } from '../ui/core/ui-camera-info';
@@ -791,6 +792,9 @@ interface Surface {
      * every value the near instance is given and overrides only its reflection steps.
      */
     distant: Map<number, { entity: Entity; instance: number; mesh: number }>;
+    /** Where the mesh was last placed (u_origin): a vertex of its lattice, which the wave field is baked on. */
+    originX: number;
+    originZ: number;
     visibleTiles?: string;
     coverage?: ReturnType<typeof waterCoverage>;
     instance: number;
@@ -954,7 +958,7 @@ export class WaterPlugin implements Plugin {
             const eye = this.eye(app);
             const zoneRipples = this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
             const rainRipples = this.rainRipple(app, eye, app.getResource(Time).delta);
-            this.shareRipples(zoneRipples, rainRipples);
+            this.shareSurface(zoneRipples, rainRipples, inputs.zone, eye ?? this.middle(inputs.grid));
             if (!app.hasResource(Assets)) return;
             const surface = this.surface(app, inputs.zone, inputs.bodies.some((b) => b.kind === 'ocean'));
             if (surface.failure) this.prepared_ = null;
@@ -1213,7 +1217,7 @@ export class WaterPlugin implements Plugin {
             s = null;
         }
         if (!s) {
-            s = { entity: 0 as Entity, mesh: 0, meshKey, layout, groups: new Map(), distant: new Map(), instance: 0, farEntity: 0 as Entity, farMesh: 0, farInstance: 0, material: zone.material, heights: 0, field: 0, exposure: 0, look: 0, surfaceData: 0, baked: null, ripple: 0, current: null, epoch: ++this.epoch_, pending: false, failure: null };
+            s = { entity: 0 as Entity, mesh: 0, meshKey, layout, groups: new Map(), distant: new Map(), originX: 0, originZ: 0, instance: 0, farEntity: 0 as Entity, farMesh: 0, farInstance: 0, material: zone.material, heights: 0, field: 0, exposure: 0, look: 0, surfaceData: 0, baked: null, ripple: 0, current: null, epoch: ++this.epoch_, pending: false, failure: null };
             this.surface_ = s;
         }
         if (!s.entity && !s.pending && !s.failure) void this.build_(app, s, zone, far);
@@ -1228,7 +1232,7 @@ export class WaterPlugin implements Plugin {
             if (s.epoch !== epoch || this.surface_ !== s) return;
             const assets = app.getResource(Assets);
             // update selects the first geometry with the resolved view and the baked shoreline.
-            const instance = Material.createInstance(source);
+            const instance = this.wavesOf(Material.createInstance(source));
             if (!instance) { s.failure = 'the water material could not be instanced'; log.warn('water', s.failure); return; }
             s.instance = instance;
             this.waters_.instance_ = instance;
@@ -1289,7 +1293,7 @@ export class WaterPlugin implements Plugin {
         }
         for (const source of field.materials) {
             if (source === s.material || s.groups.has(source)) continue;
-            const instance = Material.createInstance(source);
+            const instance = this.wavesOf(Material.createInstance(source));
             if (!instance) continue;
             const entity = app.world.spawn('Water surface material');
             app.world.insert(entity, Transform, { position: { x: 0, y: 0, z: 0 } });
@@ -1347,7 +1351,7 @@ export class WaterPlugin implements Plugin {
         if (held) return held;
         const instance = near.instance ? Material.createInstance(near.instance) : 0;
         if (!instance) return null;
-        Material.recompile(instance, { WATER_FAR: true });
+        Material.recompile(instance, { WATER_FAR: true, ...(this.analyticWaves_ ? { WATER_ANALYTIC_WAVES: true } : {}) });
         const entity = app.world.spawn('Water distant tiles');
         app.world.insert(entity, Transform, { position: { x: 0, y: 0, z: 0 } });
         app.world.insert(entity, MeshRenderer, { ...app.world.get(near.entity, MeshRenderer), mesh: 0, material: instance, enabled: false });
@@ -1443,6 +1447,8 @@ export class WaterPlugin implements Plugin {
         set('u_causticLayers', q.causticLayers);
         set('u_waveSpace', 1);
         set('u_origin', { x: ox, y: oz });
+        s.originX = ox;
+        s.originZ = oz;
         set('u_cellSize', layout.tile / layout.divisions);
         set('u_tileEye', { x: eye[0] - ox, y: eye[2] - oz });
         for (const i of materials) {
@@ -1577,31 +1583,68 @@ export class WaterPlugin implements Plugin {
 
     private rainOwed_ = 0;
     private readonly rippleAtlas_ = new RippleAtlas();
+    private readonly waveField_ = new WaveField();
+    /** The device could not make the surface atlas: the Water shader sums the waves itself (WATER_ANALYTIC_WAVES). */
+    private analyticWaves_ = false;
 
     /**
-     * Copies the grids stepped this frame (the zone's ripples, the rain's) side by side into one texture, the one a Water material has
-     * room for, and tells it where each lies. Every frame: the passes end on either of a grid's targets, and a material made since (a
-     * body's own) has not been told.
+     * Keeps the surface atlas, the one texture a Water material has room for: the wave field's levels baked about the eye (waveField.ts),
+     * then the grids stepped this frame (the zone's ripples, the rain's) side by side, and tells every material where each lies. Every
+     * frame: the passes end on either of a grid's targets, and a material made since (a body's own) has not been told.
      */
-    private shareRipples(zone: boolean, rain: boolean): void {
+    private shareSurface(zone: boolean, rain: boolean, zoneData: WaterZoneData, eye: readonly [number, number, number]): void {
         const s = this.surface_;
         if (!s) return;
         const set = (name: string, value: number | { x: number; y: number; z: number; w: number }): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
+        // On the lattice of the mesh as it was last placed (its origin moves by whole tiles, so the lattice does not).
+        const plan = this.analyticWaves_ ? null : waveFieldPlan(waveParamsOf(zoneData).length, this.waters_.quality.waves,
+            s.layout.tile / s.layout.divisions, s.originX, s.originZ, eye[0], eye[2]);
+        const [fieldWidth, fieldHeight] = plan ? waveFieldExtent(plan) : [0, 0];
         const grids = [zone ? this.waters_.ripples_ : null, rain ? this.waters_.rainRipples_ : null];
-        const rects = this.rippleAtlas_.update(grids.filter((g): g is GpuRipples => !!g));
+        const rects = this.rippleAtlas_.update(grids.filter((g): g is GpuRipples => !!g), fieldWidth, fieldHeight);
         if (!rects || !this.rippleAtlas_.texture) {
             s.ripple = 0;
             set('u_rippleOn', 0);
             set('u_rainRippleOn', 0);
+            set('u_waveFieldOn', 0);
+            // No float target to bake into: the waves are summed in the shader, as they were before there was a field.
+            if (plan) this.sumWavesInShader(s);
             return;
         }
         s.ripple = this.rippleAtlas_.texture;
-        if (rects.length > 0) for (const i of drawnWith(s)) Material.setUniform(i, 'u_rippleMap', Material.tex(this.rippleAtlas_.texture));
+        if (rects.length > 0 || plan) for (const i of drawnWith(s)) Material.setUniform(i, 'u_rippleMap', Material.tex(this.rippleAtlas_.texture));
+        if (plan && s.instance) {
+            const [width, height] = this.rippleAtlas_.size;
+            const baked = this.waveField_.bake(s.instance, this.rippleAtlas_.renderTarget, plan);
+            set('u_waveField', { x: plan.texels / width, y: plan.texels / height, z: plan.levels, w: WAVE_FIELD_COLUMNS });
+            set('u_waveFieldAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.texels });
+            set('u_waveFieldPhase', { x: plan.phaseX, y: plan.phaseZ, z: 0, w: 0 });
+            set('u_waveFieldOn', baked && this.waveField_.ready ? 1 : 0);
+        }
         let at = 0;
         set('u_rippleOn', zone ? 1 : 0);
         if (zone) set('u_rippleRect', rects[at++]!);
         set('u_rainRippleOn', rain ? 1 : 0);
         if (rain) set('u_rainRippleRect', rects[at++]!);
+    }
+
+    /** Turns every Water instance of the surface, and the caustics' bake, to summing the waves themselves: once, for good, on this device. */
+    private sumWavesInShader(s: Surface): void {
+        if (this.analyticWaves_) return;
+        this.analyticWaves_ = true;
+        log.warn('water', 'no float target for the wave field: the Water shader sums its waves itself');
+        for (const i of drawnWith(s)) Material.recompile(i, { WATER_ANALYTIC_WAVES: true });
+        for (const twin of s.distant.values()) Material.recompile(twin.instance, { WATER_ANALYTIC_WAVES: true });
+        this.opticalField.analyticWaves = true;
+        // Made again at its next update, with the switch.
+        this.opticalField.release();
+        this.waters_.opticalField_ = null;
+    }
+
+    /** A Water instance made after the device was found unable to bake a wave field sums its waves too. */
+    private wavesOf(instance: number): number {
+        if (instance && this.analyticWaves_) Material.recompile(instance, { WATER_ANALYTIC_WAVES: true });
+        return instance;
     }
 
     private dropRainRipples(): void {
@@ -1683,6 +1726,7 @@ export class WaterPlugin implements Plugin {
         this.waters_.rainRipples_?.release();
         this.waters_.rainRipples_ = null;
         this.rippleAtlas_.release();
+        this.waveField_.release();
         this.dropFieldTextures(s);
         for (const group of [...s.groups.values(), ...s.distant.values()]) releaseDrawn(app, group);
         s.distant.clear();

@@ -200,7 +200,103 @@ float waterRippleHeight(vec2 p, float cell) {
     return textureLod(u_rippleMap, rippleAt(ru, u_rippleRect, u_rippleTexel), 0.0).r * smoothstep(0.0, 0.15, min(edge.x, edge.y)) * fade;
 }`;
 
-const WAVE_HEIGHT = `float waterWaveHeight(vec2 p, float time, float cell) {
+/** The mean of a peaked sine, exp(sin t - 1), over its phase (I0(1) / e): what a wave too short for a level of the field adds to its crest. */
+const PEAK_MEAN = 0.465759607;
+/**
+ * How many of a level's texels stand for one cell of what reads it: a level keeps the waves a cell of WAVE_FIELD_OVERSAMPLE of its texels
+ * can hold, so they are sampled that many times finer than they are drawn and linear filtering does not shave the crests (waveField.ts).
+ */
+export const WAVE_FIELD_OVERSAMPLE = 2;
+
+// The waves as the wave field holds them (waveField.ts): a stack of square levels about the eye, each twice the one inside it, laid as
+// tiles of the surface atlas (u_rippleMap) from its corner, u_waveField.w to a row. u_waveField: (atlas u a level is wide, atlas v a level
+// is high, levels, levels to a row); u_waveFieldAt: (the eye x and z the field was baked about, level 0's texel in world units, texels
+// along a level's side); u_waveFieldPhase.xy: a vertex of the mesh, whose lattice every level's texel centres lie on.
+const WAVE_FIELD_GLSL = `// Where level l starts (its first texel's corner): the eye snapped to the level's texels on the mesh's lattice, so they stay where they
+// are as the eye moves and a vertex finds the texel centred on it.
+vec2 waveFieldOrigin(float l) {
+    float c = u_waveFieldAt.z * exp2(l);
+    return floor((u_waveFieldAt.xy - u_waveFieldPhase.xy) / c) * c + u_waveFieldPhase.xy - (0.5 * u_waveFieldAt.w + 0.5) * c;
+}
+vec4 waveFieldLevel(vec2 p, float l) {
+    float c = u_waveFieldAt.z * exp2(l);
+    float n = u_waveFieldAt.w;
+    vec2 uv = clamp((p - waveFieldOrigin(l)) / (c * n), vec2(0.5 / n), vec2(1.0 - 0.5 / n));
+    vec2 tile = vec2(mod(l, u_waveField.w), floor(l / u_waveField.w));
+    return textureLod(u_rippleMap, (tile + uv) * u_waveField.xy, 0.0);
+}
+/// The waves at p for a mesh cell of \`cell\`, read from the level made for it (a level holds only the waves at least three of its
+/// cells long, fading in to six) or the first after it that holds p: height, the slope along x and z, how near a crest. Past the field the water is calm.
+vec4 waveField(vec2 p, float cell) {
+    if (u_waveFieldOn < 0.5) return vec4(0.0, 0.0, 0.0, ${PEAK_MEAN});
+    float top = u_waveField.z - 1.0;
+    vec2 d = abs(p - u_waveFieldAt.xy);
+    // How many levels out p lies: level l holds p while this is under l (a texel of margin each side).
+    float reach = log2(max(max(d.x, d.y) / ((0.5 * u_waveFieldAt.w - 2.0) * u_waveFieldAt.z), 1e-6));
+    float l = max(log2(max(cell, 1e-6) / (${WAVE_FIELD_OVERSAMPLE}.0 * u_waveFieldAt.z)), max(reach, -1.0) + 1.0);
+    l = max(l, 0.0);
+    if (l > top) {
+        if (reach > top) return vec4(0.0, 0.0, 0.0, ${PEAK_MEAN});
+        return waveFieldLevel(p, top);
+    }
+    float l0 = floor(l);
+    vec4 a = waveFieldLevel(p, l0);
+    float f = l - l0;
+    return f < 1e-3 || l0 >= top ? a : mix(a, waveFieldLevel(p, l0 + 1.0), f);
+}`;
+
+/**
+ * The pass that bakes one level of the wave field: u_bakeA = (level origin x, z, texel in world units, its tile's first atlas texel x),
+ * u_bakeB.x its first atlas texel y.
+ * The waves are the set Waters.sample sums (waves.ts), each faded out where it is shorter than six texels and gone under three, as the mesh
+ * fades what its cells cannot hold: what a level holds is what a footprint of its texel can show.
+ */
+export const WAVE_FIELD_SHADER = `#pragma shader "Water Wave Field"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma param u_waveLength float default(1600)
+#pragma param u_waveHeight float default(1)
+#pragma param u_waveDirection float default(0)
+#pragma param u_waveSpeed float default(1)
+#pragma param u_waveGravity float default(981)
+#pragma param u_waveCount float default(${WAVE_SET_SIZE})
+#pragma param u_bakeA vec4 default(0,0,1,0)
+#pragma param u_bakeB vec4 default(0,0,0,0)
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+${WATER_BEND_GLSL}
+void main() {
+    vec2 texel = gl_FragCoord.xy - vec2(u_bakeA.w, u_bakeB.x);
+    float cell = u_bakeA.z;
+    vec2 p = u_bakeA.xy + texel * cell;
+    vec4 bend = waterBend(p, u_waveLength);
+    float time = u_time.x;
+    ${WAVES_GLSL}
+    float base = radians(u_waveDirection);
+    float height = 0.0, crest = 0.0, weight = 0.0;
+    vec2 slope = vec2(0.0);
+    for (int i = 0; i < ${WAVE_SET_SIZE}; ++i) {
+        if (float(i) >= u_waveCount) break;
+        float length_ = u_waveLength * SET[i].y;
+        float k = 6.2831853 / length_;
+        float a = base + radians(SET[i].x);
+        vec2 d = vec2(sin(a), cos(a));
+        float theta = k * dot(d, bend.xy) - sqrt(u_waveGravity * k) * u_waveSpeed * SET[i].w * time;
+        float e = exp(sin(theta) - 1.0);
+        float fade = clamp((length_ / (${WAVE_FIELD_OVERSAMPLE}.0 * cell) - 3.0) / 3.0, 0.0, 1.0);
+        height += u_waveHeight * SET[i].z * e * fade;
+        slope += d * (u_waveHeight * SET[i].z * e * cos(theta) * k * fade);
+        crest += SET[i].z * mix(${PEAK_MEAN}, e, fade);
+        weight += SET[i].z;
+    }
+    // Read at the bent place: the slope at the true one is the chain rule through the bend (waves.ts waveBend).
+    fragColor = vec4(height, slope.x + slope.y * bend.w, slope.y + slope.x * bend.z, crest / max(weight, 1e-6));
+}
+#pragma end
+`;
+
+const WAVE_HEIGHT_ANALYTIC = `float waterWaveHeight(vec2 p, float time, float cell) {
     vec2 at = waterBend(p, u_waveLength).xy;
     ${WAVES_GLSL}
     float height = 0.0;
@@ -217,6 +313,15 @@ const WAVE_HEIGHT = `float waterWaveHeight(vec2 p, float time, float cell) {
     }
     return height;
 }`;
+
+// The height of the waves at p for a mesh of cell-sized cells: from the field, or summed here where there is none (WATER_ANALYTIC_WAVES).
+const WAVE_HEIGHT = `#ifdef WATER_ANALYTIC_WAVES
+${WAVE_HEIGHT_ANALYTIC}
+#else
+float waterWaveHeight(vec2 p, float time, float cell) {
+    return waveField(p, cell).r;
+}
+#endif`;
 
 const SURFACE_WAVES = `float waterHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
@@ -254,7 +359,9 @@ vec2 rippleSlope(vec2 p, float time, vec4 px) {
 }
 
 /// The slope of the water's surface at p (d height / d x, d height / d z) and how near the waves are to a crest, 0 to 1.
-/// The set's waves, each a peaked sine (exp(sin - 1)) whose crests are narrower than its troughs.
+/// The set's waves, each a peaked sine (exp(sin - 1)) whose crests are narrower than its troughs. Summed per pixel, not read from the wave
+/// field: a far pixel lies only in a coarse level, whose texel is many times what the pixel spans across, and the crests seen low toward
+/// the horizon would be filtered out (waveField.ts). The field holds the heights the mesh is lifted by.
 // One of them: xy its slope, without its height; z its crest.
 vec3 peakedWave(vec2 at, vec2 along, float k, float run, float far, float turnCos, float turnSin, float perLength, float perRun, float share) {
     vec2 d = vec2(along.x * turnCos + along.y * turnSin, along.y * turnCos - along.x * turnSin);
@@ -419,6 +526,8 @@ const WATER = `#pragma shader "Water"
 #pragma lighting direct
 // The distant tiles' program: the plugin turns it on for its own instance of the material, never an author (see WaterPlugin's tiers).
 #pragma switch WATER_FAR
+// The waves summed in the shader instead of read from the baked field: the plugin's, for a device that cannot bake one.
+#pragma switch WATER_ANALYTIC_WAVES
 // The colour the water scatters back: lighter where it is shallow, darker where it is deep.
 #pragma param u_shallowColor color default(0.10,0.42,0.46,1) group(Colour)
 #pragma param u_deepColor color default(0.01,0.08,0.15,1) group(Colour)
@@ -549,6 +658,11 @@ ${CAUSTIC_PARAMS}
 #pragma param u_detailFlow1 vec2 default(-0.03,0.04) group(Detail)
 #pragma param u_rippleMap texture default(white) texel(data) ui(hidden)
 #pragma param u_rippleRect vec4 default(0,0,1,1) ui(hidden)
+// The wave field the plugin bakes into the same atlas (WAVE_FIELD_GLSL): where its levels lie, about where, and whether one is baked yet.
+#pragma param u_waveField vec4 default(1,1,1,1) ui(hidden)
+#pragma param u_waveFieldAt vec4 default(0,0,1,256) ui(hidden)
+#pragma param u_waveFieldPhase vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_waveFieldOn float default(0) ui(hidden)
 #pragma param u_rippleOrigin vec2 default(0,0) ui(hidden)
 #pragma param u_rippleSize float default(64) range(0.01,100000) ui(hidden)
 #pragma param u_rippleTexel float default(0.0156) range(0,1) ui(hidden)
@@ -571,6 +685,7 @@ ${CAUSTIC_FIELD_PARAMS}
 // sine an axis: this runs for every pixel of the water, and with a term more a phone paid 11 ms a frame for it.
 ${WATER_ZONE_LAYER_GLSL}
 ${WATER_BEND_GLSL}
+${WAVE_FIELD_GLSL}
 ${WAVE_HEIGHT}
 // The zone's water at p: its surface's height, its depth and how high its waves stand, each texel decoded before the four about p are blended
 // (bytes blended are no number). Past the region: the ocean's, where there is one.
@@ -620,6 +735,35 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
 #pragma vertexoffset wgsl
 ${WATER_ZONE_LAYER_WGSL}
 ${WATER_BEND_WGSL}
+fn waveFieldOrigin(l : f32) -> vec2f {
+    let c = mc.u_waveFieldAt.z * exp2(l);
+    return floor((mc.u_waveFieldAt.xy - mc.u_waveFieldPhase.xy) / c) * c + mc.u_waveFieldPhase.xy - (0.5 * mc.u_waveFieldAt.w + 0.5) * c;
+}
+fn waveFieldLevel(p : vec2f, l : f32) -> vec4f {
+    let c = mc.u_waveFieldAt.z * exp2(l);
+    let n = mc.u_waveFieldAt.w;
+    let uv = clamp((p - waveFieldOrigin(l)) / (c * n), vec2f(0.5 / n), vec2f(1.0 - 0.5 / n));
+    let tile = vec2f(l - floor(l / mc.u_waveField.w) * mc.u_waveField.w, floor(l / mc.u_waveField.w));
+    return textureSampleLevel(u_rippleMap, u_rippleMap_s, (tile + uv) * mc.u_waveField.xy, 0.0);
+}
+// The GLSL waveField (WAVE_FIELD_GLSL), for the vertex stage.
+fn waveField(p : vec2f, cell : f32) -> vec4f {
+    if (mc.u_waveFieldOn < 0.5) { return vec4f(0.0, 0.0, 0.0, ${PEAK_MEAN}); }
+    let top = mc.u_waveField.z - 1.0;
+    let d = abs(p - mc.u_waveFieldAt.xy);
+    let reach = log2(max(max(d.x, d.y) / ((0.5 * mc.u_waveFieldAt.w - 2.0) * mc.u_waveFieldAt.z), 1e-6));
+    let l = max(max(log2(max(cell, 1e-6) / (${WAVE_FIELD_OVERSAMPLE}.0 * mc.u_waveFieldAt.z)), max(reach, -1.0) + 1.0), 0.0);
+    if (l > top) {
+        if (reach > top) { return vec4f(0.0, 0.0, 0.0, ${PEAK_MEAN}); }
+        return waveFieldLevel(p, top);
+    }
+    let l0 = floor(l);
+    let a = waveFieldLevel(p, l0);
+    let f = l - l0;
+    if (f < 1e-3 || l0 >= top) { return a; }
+    return mix(a, waveFieldLevel(p, l0 + 1.0), f);
+}
+#ifdef WATER_ANALYTIC_WAVES
 fn waterWaveHeight(p : vec2f, time : f32, cell : f32) -> f32 {
     let at = waterBend(p, mc.u_waveLength).xy;
     ${WAVES_WGSL}
@@ -639,6 +783,11 @@ fn waterWaveHeight(p : vec2f, time : f32, cell : f32) -> f32 {
     }
     return height;
 }
+#else
+fn waterWaveHeight(p : vec2f, time : f32, cell : f32) -> f32 {
+    return waveField(p, cell).r;
+}
+#endif
 ${WATER_ZONE_AT_WGSL}
 ${WATER_ZONE_FIELD_WGSL}
 // The distance the surf runs in by at p: the shore's with a river's water taken for land and smoothed over the surf's length, so the crests
@@ -1139,6 +1288,7 @@ void main() {
 export const WATER_CAUSTIC_BAKE = `#pragma shader "Water Optical Surface"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma switch WATER_ANALYTIC_WAVES
 ${WATER.split('\n').filter(line => line.startsWith('#pragma param ') && /u_(wave|ripple|gust|detail|zone|ocean|surf|geoWaves|flowCycle|rain|cellSize|metre)/.test(line) && !/u_(zoneLook|oceanLook)/.test(line)).join('\n')}
 #pragma param u_bakeA vec4 default(0,0,1,0)
 #pragma param u_bakeB vec4 default(0,1,256,0)
@@ -1148,6 +1298,7 @@ in vec2 v_texCoord;
 out vec4 fragColor;
 ${WATER_ZONE_LAYER_GLSL}
 ${WATER_BEND_GLSL}
+${WAVE_FIELD_GLSL}
 ${WAVE_HEIGHT}
 ${WATER_ZONE_AT_GLSL}
 ${WATER_ZONE_SURF_GLSL}
