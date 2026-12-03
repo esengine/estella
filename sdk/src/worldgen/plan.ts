@@ -19,7 +19,7 @@
  *            - Ids are made of the layer, the grid cell, the recipe and the member, with their versions: never a position in a list.
  */
 import { worldgenLimits } from '../worldgenLimits';
-import { Environment, fbm, hash01, hashString, type FieldValues } from './fields';
+import { Environment, fbm, hash01, hashString, type FieldValues, type PlacementRead } from './fields';
 import { bandWeight, type BiomeDef, type PlacementLayer, type Recipe, type RecipeMember, type WorldRules } from './rules';
 import type { Zones } from './zones';
 import { fitGroundFootprint, type GroundFit } from './grounding';
@@ -306,8 +306,7 @@ export class WorldPlan {
                 const angle = lerp(m.arc, h(2, k), h(2, k) * 360) * Math.PI / 180;
                 const dist = lerp(m.ring, h(3, k), 0);
                 const x = c.x + Math.cos(angle) * dist, z = c.z + Math.sin(angle) * dist;
-                const f = this.env.sample(x, z);
-                const p = this.place(groupId, layer.def, r, m, k, x, z, c.biome, f, h(4, k));
+                const p = this.place(groupId, layer.def, r, m, k, x, z, c.biome, h(4, k));
                 if (typeof p === 'string') continue;
                 if (this.zones.excluding(x, z, p.footprint, this.tagsOf(layer.def, r, m), this.seed) !== null) continue;
                 if (this.occupied(li, x, z, p.footprint) !== null) continue;
@@ -320,8 +319,9 @@ export class WorldPlan {
     }
 
     private place(group: string, layer: PlacementLayer, r: Recipe, m: RecipeMember, k: number, x: number, z: number,
-                  biome: string, f: FieldValues, turn: number): Placement | Rejection {
-        const why = this.standing(f, m);
+                  biome: string, turn: number): Placement | Rejection {
+        const { field, ground } = this.env.placementRead(x, z);
+        const why = this.standing(field, m);
         if (why) return why;
         const h = hash01(this.worldHash_, hashString(group), hashString(m.id), k, 7);
         const yaw = (turn || h) * Math.PI * 2, scale = lerp(m.scale, hash01(this.worldHash_, hashString(group), k, 11), 1);
@@ -331,13 +331,13 @@ export class WorldPlan {
             if (!result.ok) return result.reason;
             grounding = result.fit;
         }
-        const g = this.env.inputs.ground(x, z);
+        const g = ground();
         const up = g?.up ?? 1;
         const n = g?.normal ?? [0, up, Math.sqrt(Math.max(0, 1 - up * up))];
         return {
             id: `${group}/${r.id}@${r.version}/${m.id}.${k}`, group, layer: layer.id, recipe: r.id, recipeVersion: r.version, member: m.id,
             biome, zone: this.zones.at(x, z)[0]?.zone.id ?? null,
-            x, y: grounding?.y ?? f.height!, z, yaw, scale,
+            x, y: grounding?.y ?? field('height')!, z, yaw, scale,
             normal: n, attach: m.attach ?? 'upright', mesh: typeof m.mesh === 'number' ? m.mesh : 0,
             material: typeof m.material === 'number' ? m.material : 0, plant: m.plant ?? null, interactive: m.interactive ?? null,
             footprint: footprintOf(m, scale), canopy: (m.canopy ?? m.footprint) * (m.scaleFootprint ? Math.abs(scale) : 1), far: m.far ?? null,
@@ -346,10 +346,10 @@ export class WorldPlan {
     }
 
     /** Why a member cannot stand on the place whose fields are `f`, or null if it can. */
-    private standing(f: FieldValues, m: RecipeMember): Rejection | null {
-        if (!Number.isFinite(f.height!)) return 'noGround';
-        if (f.up! < (m.minUp ?? 0)) return 'slope';
-        if (f.waterDepth! > (m.waterDepth ?? 0)) return 'water';
+    private standing(field: PlacementRead['field'], m: RecipeMember): Rejection | null {
+        if (!Number.isFinite(field('height')!)) return 'noGround';
+        if (field('up')! < (m.minUp ?? 0)) return 'slope';
+        if (field('waterDepth')! > (m.waterDepth ?? 0)) return 'water';
         return null;
     }
 
@@ -395,9 +395,8 @@ export class WorldPlan {
           v -= br.density;
         }
         if (!recipe) return { ok: false, reason: 'density' };
-        const f = this.env.sample(x, z);
         const groupId = `${layer.def.id}@${layer.def.version ?? 1}:${gx},${gz}`;
-        const anchor = this.place(groupId, layer.def, recipe, recipe.anchor, 0, x, z, biome, f, 0);
+        const anchor = this.place(groupId, layer.def, recipe, recipe.anchor, 0, x, z, biome, 0);
         if (typeof anchor === 'string') return { ok: false, reason: anchor };
         const zone = this.zones.excluding(x, z, anchor.footprint, this.tagsOf(layer.def, recipe, recipe.anchor), this.seed);
         if (zone) return { ok: false, reason: 'zone', detail: zone.id };

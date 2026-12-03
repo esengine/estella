@@ -45,6 +45,13 @@ export interface EnvironmentInputs {
     overrides?(x: number, z: number): { field: string; value: number; weight: number }[];
 }
 
+type GroundReader = () => ReturnType<EnvironmentInputs['ground']>;
+
+export interface PlacementRead {
+    field(name: string): number | undefined;
+    ground: GroundReader;
+}
+
 const DEFAULT_NOISE: Record<string, NoiseField> = {
     moisture: { scale: 900, octaves: 4 },
     temperature: { scale: 2400, octaves: 3 },
@@ -124,20 +131,33 @@ export class Environment {
 
     /** Reads the fields a biome asks for without defining a property for every field at each position. */
     fieldReader(x: number, z: number): (name: string) => number | undefined {
+        return this.fieldReaderAt(x, z);
+    }
+
+    /** @internal The placement's fields and normal can use the same terrain sample. */
+    placementRead(x: number, z: number): PlacementRead {
+        const ground = this.groundReader(x, z);
+        return { field: this.fieldReaderAt(x, z, ground), ground };
+    }
+
+    private fieldReaderAt(x: number, z: number, ground?: GroundReader): (name: string) => number | undefined {
         const overrides = this.inputs.overrides?.(x, z);
         // Custom fields can inspect the whole sample. Overrides can evaluate a field before later overrides change its dependencies.
         if (overrides?.length || Object.keys(this.inputs.fields ?? {}).length) {
-            const at = this.sampleAt(x, z, overrides);
+            const at = this.sampleAt(x, z, overrides, ground);
             return (name) => at[name];
         }
-        const read = this.baseReader(x, z);
+        const read = this.baseReader(x, z, ground);
         const values: Record<string, number | undefined> = Object.create(null);
         return (name) => name in values ? values[name] : (values[name] = read(name));
     }
 
-    private baseReader(x: number, z: number): (name: string) => number | undefined {
+    private groundReader(x: number, z: number): GroundReader {
         let g: ReturnType<EnvironmentInputs['ground']> | undefined;
-        const ground = (): ReturnType<EnvironmentInputs['ground']> => (g === undefined ? (g = this.inputs.ground(x, z)) : g);
+        return () => g === undefined ? (g = this.inputs.ground(x, z)) : g;
+    }
+
+    private baseReader(x: number, z: number, ground = this.groundReader(x, z)): (name: string) => number | undefined {
         return (name) => {
             const provider = this.inputs.providerFields;
             if (provider && Object.prototype.hasOwnProperty.call(provider, name)) return provider[name]!(x, z);
@@ -170,7 +190,8 @@ export class Environment {
         return this.sampleAt(x, z, this.inputs.overrides?.(x, z));
     }
 
-    private sampleAt(x: number, z: number, overrides: ReturnType<NonNullable<EnvironmentInputs['overrides']>> | undefined): FieldValues {
+    private sampleAt(x: number, z: number, overrides: ReturnType<NonNullable<EnvironmentInputs['overrides']>> | undefined,
+                     ground?: GroundReader): FieldValues {
         const at: FieldValues = {};
         const lazy = (name: string, compute: () => number): void => {
             let done = false, value = 0;
@@ -186,7 +207,7 @@ export class Environment {
                 set: (v: number) => { value = v; done = true; },
             });
         };
-        const read = this.baseReader(x, z);
+        const read = this.baseReader(x, z, ground);
         for (const name of GROUND_FIELDS) lazy(name, () => read(name)!);
         for (const name of Object.keys(this.noise_)) lazy(name, () => read(name)!);
         for (const name of Object.keys(this.inputs.providerFields ?? {})) lazy(name, () => read(name)!);

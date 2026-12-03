@@ -203,6 +203,21 @@ describe('the environment', () => {
         expect(read('paint.grass')).toBe(1);
         expect(read('growth')).toBe(7);
     });
+
+    it('shares the original terrain sample with placement even when its fields are overridden', () => {
+        let reads = 0;
+        const env = new Environment({
+            seed: 1,
+            ground: () => { reads++; return { y: 4, up: 0.8, normal: [0.6, 0.8, 0] }; },
+            fields: { height: (_x, _z, at) => at.up! * 10 },
+            overrides: () => [{ field: 'height', value: 12, weight: 0.5 }],
+        });
+        const read = env.placementRead(2, 3);
+        expect(read.field('height')).toBe(10);
+        expect(read.field('up')).toBe(0.8);
+        expect(read.ground()).toEqual({ y: 4, up: 0.8, normal: [0.6, 0.8, 0] });
+        expect(reads).toBe(1);
+    });
 });
 
 describe('plants in a plan', () => {
@@ -219,6 +234,19 @@ describe('plants in a plan', () => {
         const placements = plan.placementsIn(0, 0, 64, 64);
         expect(placements.length).toBeGreaterThan(8);
         for (const p of placements) { expect(p.plant).toBe('grass'); expect(p.mesh).toBe(0); }
+    });
+
+    it('reads the ground once at a placed anchor or member', () => {
+        const reads = new Map<string, number>();
+        const env = new Environment({ seed: 1, ground(x, z) {
+            const key = `${x},${z}`;
+            reads.set(key, (reads.get(key) ?? 0) + 1);
+            return { y: 3, up: 1, normal: [0, 1, 0] };
+        } });
+        const plan = new WorldPlan(plantRules, env, new Zones(), 1, 'w');
+        const placements = plan.placementsIn(0, 0, 64, 64);
+        expect(placements.some(p => p.member === 'more')).toBe(true);
+        for (const p of placements) expect(reads.get(`${p.x},${p.z}`)).toBe(1);
     });
 
     it('works out a field only when a rule reads it', () => {
