@@ -2718,16 +2718,42 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         // Along the sun's rays, round the camera, snapped to the map's own texels so the shadows do not crawl as the camera moves.
         // Every point on one ray is under the same cloud, so where along it the map stands does not matter: only x and y are read.
         const ShadowTile& tile = shadow_atlas_.tile(static_cast<u32>(cloud_tile_));
-        const glm::vec3 toLight = -cloud_sun_aim_;
+        const f32 texel = (cloudExtent * 2.0f) / static_cast<f32>(tile.size);
+        const glm::dvec3 origin = renderOrigin();
+        // The rays are the ones the map was drawn along until the sun has turned by what moves a shadow cast from four kilometres up
+        // half a texel; the map's strips are drawn again with the sun they see before that (planCloudStrips).
+        const f32 worldPerKm = cloud_extent_km_ > 0.0f ? cloudExtent / cloud_extent_km_ : 1000.0f * world_units_per_meter_;
+        const f32 turn = 0.5f * texel / (4.0f * std::max(worldPerKm, 1e-6f));
+        const bool sameMap = cloud_anchor_valid_ && cloud_anchor_extent_ == cloudExtent && cloud_anchor_side_ == tile.size;
+        const bool keepAim = sameMap && glm::dot(cloud_anchor_aim_, cloud_sun_aim_) >= std::cos(turn);
+        const glm::vec3 aim = keepAim ? cloud_anchor_aim_ : cloud_sun_aim_;
+        const glm::vec3 toLight = -aim;
         const glm::vec3 up = shadowUp(toLight);
         const glm::mat4 lightRot = glm::lookAt(glm::vec3(0.0f), -toLight, up);
         const glm::mat4 lightRotInv = glm::inverse(lightRot);
         const glm::vec3 seen = perspective ? glm::vec3(eye) / eye.w : (corners[0] + corners[7]) * 0.5f;
-        const f32 texel = (cloudExtent * 2.0f) / static_cast<f32>(tile.size);
-        glm::vec3 inLight = glm::vec3(lightRot * glm::vec4(seen, 1.0f));
-        inLight.x = std::floor(inLight.x / texel) * texel;
-        inLight.y = std::floor(inLight.y / texel) * texel;
-        const glm::vec3 centre = glm::vec3(lightRotInv * glm::vec4(inLight, 1.0f));
+        // Where it stands, until the eye is an eighth of its reach away across the rays: the map still covers seven eighths of its
+        // reach on the far side, and a camera that walks redraws it every two kilometres of a default sky, not every sixty metres.
+        glm::vec3 centre(0.0f);
+        bool keepAnchor = false;
+        if (keepAim) {
+            centre = glm::vec3(cloud_anchor_ - origin);
+            const glm::vec3 offset = glm::vec3(lightRot * glm::vec4(seen - centre, 0.0f));
+            keepAnchor = std::abs(offset.x) <= cloudExtent * 0.125f && std::abs(offset.y) <= cloudExtent * 0.125f;
+        }
+        if (!keepAnchor) {
+            glm::vec3 inLight = glm::vec3(lightRot * glm::vec4(seen, 1.0f));
+            inLight.x = std::floor(inLight.x / texel) * texel;
+            inLight.y = std::floor(inLight.y / texel) * texel;
+            centre = glm::vec3(lightRotInv * glm::vec4(inLight, 1.0f));
+            cloud_anchor_ = glm::dvec3(centre) + origin;
+            cloud_anchor_aim_ = aim;
+            cloud_anchor_extent_ = cloudExtent;
+            cloud_anchor_side_ = tile.size;
+            cloud_anchor_valid_ = true;
+            ++cloud_recentres_;
+        }
+        ES_PROFILE_COUNTER("render.shadow.cloudRecentres", cloud_recentres_);
         const glm::mat4 lightView = glm::lookAt(centre + toLight * cloudExtent, centre, up);
         glm::mat4 lightProj(1.0f);
         lightProj[0][0] = 1.0f / cloudExtent;
@@ -3133,10 +3159,13 @@ bool RenderFrame::cloudInputs(CloudShadowHeld& shape, CloudStripHeld& strip) con
     const u32 tileIndex = static_cast<u32>(cloud_tile_);
     shape = {};
     shape.valid = true;
-    shape.layout = shadow_layout_;
+    const ShadowTile tile = shadow_atlas_.tile(tileIndex);
+    shape.tileX = tile.x;
+    shape.tileY = tile.y;
+    shape.tileSide = tile.size;
     shape.generation = device_.deviceGeneration();
     shape.target = shadow_target_ ? static_cast<u32>(shadow_target_->handle()) : 0u;
-    shape.rect = shadow_atlas_.unitRect(tileIndex, shadow_atlas_.occupiedSize());
+    shape.targetWidth = shadow_target_ ? shadow_target_->getWidth() : 0u;
     shape.matrix = cloud_matrix_;
     shape.origin = renderOrigin();
     shape.params = in.params;
@@ -3160,8 +3189,9 @@ u32 RenderFrame::planCloudStrips(bool atlasCleared) const {
     CloudStripHeld now;
     if (!cloudInputs(shape, now)) return kAllCloudStrips;
     const CloudShadowHeld& held = cloud_held_;
-    if (atlasCleared || !held.valid || held.layout != shape.layout || held.generation != shape.generation || held.target != shape.target
-        || held.rect != shape.rect || held.matrix != shape.matrix || held.origin != shape.origin || held.params != shape.params) {
+    if (atlasCleared || !held.valid || held.tileX != shape.tileX || held.tileY != shape.tileY || held.tileSide != shape.tileSide
+        || held.generation != shape.generation || held.target != shape.target || held.targetWidth != shape.targetWidth
+        || held.matrix != shape.matrix || held.origin != shape.origin || held.params != shape.params) {
         return kAllCloudStrips;
     }
     // How far each strip's inputs moved, as a share of what half a texel allows (the shadow of a cloud is soft, and a strip is drawn

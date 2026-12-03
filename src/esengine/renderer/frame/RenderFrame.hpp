@@ -1264,10 +1264,12 @@ private:
     /// atlas, the tile, its matrix, the sky's settings), a strip when what that strip was drawn from moved most of half a texel.
     struct CloudShadowHeld {
         bool valid = false;
-        u64 layout = 0;
+        /// The tile's texels in the atlas: the rest of the atlas may be laid out again around it (the sun's cascades follow the eye)
+        /// without touching what it holds.
+        u32 tileX = 0, tileY = 0, tileSide = 0;
         u64 generation = 0;
         u32 target = 0;
-        glm::vec4 rect{0.0f};
+        u32 targetWidth = 0;
         glm::mat4 matrix{1.0f};
         glm::dvec3 origin{0.0};
         u64 params = 0;
@@ -1292,6 +1294,15 @@ private:
     CloudStripHeld cloud_strip_pending_;
     /// The map's reach each way in world units.
     f32 cloud_extent_world_ = 0.0f;
+    /// Where the cloud map stands (in the world, not from the render origin) and along which rays: kept while the eye stays within an
+    /// eighth of the map's reach of it and the sun within the turn that moves a shadow half a texel, so a camera on the move or a sun
+    /// crossing the sky does not draw the whole map again every few metres or every frame.
+    bool cloud_anchor_valid_ = false;
+    glm::dvec3 cloud_anchor_{0.0};
+    glm::vec3 cloud_anchor_aim_{0.0f, -1.0f, 0.0f};
+    f32 cloud_anchor_extent_ = 0.0f;
+    u32 cloud_anchor_side_ = 0;
+    u64 cloud_recentres_ = 0;
     /// What this frame's map is drawn from, in @p shape and @p strip. False when no sky casts a map this frame.
     bool cloudInputs(CloudShadowHeld& shape, CloudStripHeld& strip) const;
     /// The strips to draw this frame (a bit each), the atlas kept as it is unless @p atlasCleared: all of them when the map's shape
