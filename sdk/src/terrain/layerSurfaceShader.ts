@@ -33,9 +33,14 @@ export const TN_HEX_CELLS_WGSL = `    let skewed = mat2x2f(1.0, 0.0, -0.57735027
     let s2 = 2.0 * s - 1.0;
     var w = vec3f(-fz * s2, s - fr.y * s2, s - fr.x * s2);`;
 // The original terrain weights luminance, while layer materials weight the mask height.
-export const tnHexWeightsGLSL = (samples: string): string => `    w = pow(max(w * mix(vec3(1.0), 0.4 + ${samples}, strength), vec3(1e-4)), vec3(7.0));
+// The fixed seventh power needs only multiplies.
+export const tnHexWeightsGLSL = (samples: string): string => `    vec3 hexWeight = max(w * mix(vec3(1.0), 0.4 + ${samples}, strength), vec3(1e-4));
+    vec3 hexWeight2 = hexWeight * hexWeight;
+    w = (hexWeight2 * hexWeight2) * (hexWeight2 * hexWeight);
     w /= dot(w, vec3(1.0));`;
-export const tnHexWeightsWGSL = (samples: string): string => `    w = pow(max(w * mix(vec3f(1.0), vec3f(0.4) + ${samples}, vec3f(strength)), vec3f(1e-4)), vec3f(7.0));
+export const tnHexWeightsWGSL = (samples: string): string => `    let hexWeight = max(w * mix(vec3f(1.0), vec3f(0.4) + ${samples}, vec3f(strength)), vec3f(1e-4));
+    let hexWeight2 = hexWeight * hexWeight;
+    w = (hexWeight2 * hexWeight2) * (hexWeight2 * hexWeight);
     w = w / dot(w, vec3f(1.0));`;
 // At most two of the three normalized weights can fall below this threshold.
 const HEX_TAP_WEIGHT_MIN = 1 / 65536;
