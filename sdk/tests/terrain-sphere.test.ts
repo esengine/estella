@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
+import { MeshRenderer, Transform } from '../src/ecs/component';
 import { PageTable, PAGE_SIDE } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import {
@@ -124,6 +125,42 @@ describe('a planet as a cube', () => {
         const next = table.claim(sphereNodeKey(opposite), -30, 200)!;
         expect(next.slot).toBe(page.slot);
         expect(plugin['pageBox'](next, planet, levels, opposite).position.x).toBeCloseTo(-4200);
+    });
+
+    it('keeps the stored node transform until the page bounds change', () => {
+        const table = new PageTable(PAGE_SIDE);
+        const node = { face: 0, level: levels - 1, ix: 0, iz: 0 };
+        const key = sphereNodeKey(node);
+        table.claim(key, -30, 30);
+        const plugin = new PlanetPlugin();
+        const built = { table, tree: planet, source: { levels }, nodes: new Map([[key, 2]]), instance: 1 };
+        const drawn = new Map([[key, node]]);
+        let pose = Transform._default;
+        let mesh = MeshRenderer._default;
+        let transformWrites = 0;
+        const toStored = ({ x, y, z }: typeof pose.position) => ({ x: Math.fround(x), y: Math.fround(y), z: Math.fround(z) });
+        const world = {
+            valid: () => true, get: () => pose, tryGet: () => mesh,
+            insert: (_entity: number, component: unknown, value: unknown) => {
+                if (component === Transform) {
+                    const next = value as typeof pose;
+                    pose = { ...next, position: toStored(next.position), scale: toStored(next.scale) };
+                    transformWrites++;
+                } else {
+                    mesh = value as typeof mesh;
+                }
+            },
+        };
+        const place = () => plugin['place']({ world } as never, 1 as never, built as never, drawn);
+        place();
+        place();
+        expect(transformWrites).toBe(1);
+
+        table.claim(key, -30, 200);
+        place();
+        place();
+        expect(transformWrites).toBe(2);
+        expect(pose.position.x + pose.scale.x).toBeCloseTo(4200);
     });
 
     it('has right-handed faces whose normals point out', () => {

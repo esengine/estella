@@ -1693,14 +1693,16 @@ export class TerrainPlugin implements Plugin {
             const g = (oy + 0.5) / table.atlasSize;
             const b = (n.level + 1) / 64;
             const a = surface === undefined ? 1 : 2 + surface;
-            const height = Math.max(page.max - page.min, 1e-3);
+            // Compare in the registry's float32 precision, including fractional heights and cell sizes.
+            const x = Math.fround(n.x0), y = Math.fround(page.min), z = Math.fround(n.z0);
+            const size = Math.fround(n.size), height = Math.fround(Math.max(page.max - page.min, 1e-3));
             if (pose) readProjection(world, e, Transform, pose);
             const t = pose ? pose as TransformData : world.get(e, Transform);
-            if (t.position.x !== n.x0 || t.position.y !== page.min || t.position.z !== n.z0 || t.scale.x !== n.size || t.scale.y !== height) {
+            if (t.position.x !== x || t.position.y !== y || t.position.z !== z || t.scale.x !== size || t.scale.y !== height) {
                 world.insert(e, Transform, {
                     ...(pose ? world.get(e, Transform) : t),
-                    position: { x: n.x0, y: page.min, z: n.z0 },
-                    scale: { x: n.size, y: height, z: n.size },
+                    position: { x, y, z },
+                    scale: { x: size, y: height, z: size },
                 });
             }
             const mr = world.tryGet(e, MeshRenderer);

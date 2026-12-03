@@ -603,10 +603,16 @@ export class PlanetPlugin implements Plugin {
             nodePoint(tree, levels, node, i / 4, j / 4, h, point);
             for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, point[k]!); hi[k] = Math.max(hi[k]!, point[k]!); }
         }
+        // Transform stores float32. Cache the same values the registry will read back.
+        const f32 = Math.fround;
         const box = {
             radius, levels, min, max,
-            position: { x: lo[0]!, y: lo[1]!, z: lo[2]! },
-            scale: { x: Math.max(hi[0]! - lo[0]!, 1e-3), y: Math.max(hi[1]! - lo[1]!, 1e-3), z: Math.max(hi[2]! - lo[2]!, 1e-3) },
+            position: { x: f32(lo[0]!), y: f32(lo[1]!), z: f32(lo[2]!) },
+            scale: {
+                x: f32(Math.max(hi[0]! - lo[0]!, 1e-3)),
+                y: f32(Math.max(hi[1]! - lo[1]!, 1e-3)),
+                z: f32(Math.max(hi[2]! - lo[2]!, 1e-3)),
+            },
         };
         this.pageBoxes_.set(page, box);
         return box;

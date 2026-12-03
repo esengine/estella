@@ -45,9 +45,9 @@ describe('incremental terrain pages', () => {
         const terrain = new TerrainPlugin();
         const table = new PageTable(PAGE_SIDE * 2);
         const key = '0:0:0';
-        const node = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
+        const node = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64.7 };
         const drawn = new Map([[key, node]]);
-        const pose = { ...Transform._default, position: { x: 0, y: 4, z: 0 }, scale: { x: 64, y: 5, z: 64 } };
+        const pose = { ...Transform._default, position: { x: 0, y: Math.fround(4.1), z: 0 }, scale: { x: Math.fround(node.size), y: Math.fround(4.9), z: Math.fround(node.size) } };
         const mesh = { ...MeshRenderer._default, enabled: true, material: 1, color: { r: 0, g: 0, b: 0, a: 1 } };
         const components = new Map<unknown, typeof pose | typeof mesh>([[Transform, pose], [MeshRenderer, mesh]]);
         const writes: unknown[] = [];
@@ -64,7 +64,7 @@ describe('incremental terrain pages', () => {
         };
         const built = { table, nodes: new Map([[key, 2]]), spare: [] as number[], instance: 1, mesh: 3 };
         const surfaces = new Map<string, number>();
-        table.claim(key, 4, 9);
+        table.claim(key, 4.1, 9);
         const place = (nodes = drawn) => terrain['place']({ world, wasmModule } as never, 1 as never, built as never, nodes, surfaces);
 
         place();
