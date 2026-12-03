@@ -604,13 +604,17 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 const TERRAIN_GROUND_GLSL = `struct TnGround { vec3 colour; vec3 N; float roughness; float ao; };
 TnGround tnGround(vec3 Pw, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye) {
     // How much of each plane a slope is seen from: the top alone on gentle ground, the sides too from u_triplanarFrom.
-    vec3 axis = pow(abs(N), vec3(4.0));
-    axis /= dot(axis, vec3(1.0));
     float side = smoothstep(u_triplanarFrom, u_triplanarFrom + 0.15, 1.0 - abs(N.y));
-    vec3 planes = mix(vec3(0.0, 1.0, 0.0), axis, side);
-    // A layer seen from the side is read by height: its beds, wandering by u_strataWarp.
+    vec3 planes = vec3(0.0, 1.0, 0.0);
+    if (side > 0.0) {
+        vec3 axis = pow(abs(N), vec3(4.0));
+        planes = mix(planes, axis / dot(axis, vec3(1.0)), side);
+    }
+    // Rock beds vary by height, which tnLayers reads only for sides with weight above 0.02.
     float bedY = Pw.y;
-    if (u_strataWarp > 0.0) bedY += (tnNoise(Pw.xz / u_strataSpan + 41.0) * 0.65 + tnNoise(Pw.xz / (u_strataSpan * 0.31) + 7.0) * 0.35 - 0.5) * 2.0 * u_strataWarp;
+    if (u_strataWarp > 0.0 && (planes.x > 0.02 || planes.z > 0.02)) {
+        bedY += (tnNoise(Pw.xz / u_strataSpan + 41.0) * 0.65 + tnNoise(Pw.xz / (u_strataSpan * 0.31) + 7.0) * 0.35 - 0.5) * 2.0 * u_strataWarp;
+    }
     TnSurface layers = tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z), dpx, dpy, N, planes, tnNearFar(eye));
     TnGround g;
     g.colour = layers.albedo;
