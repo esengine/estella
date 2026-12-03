@@ -1002,19 +1002,26 @@ void main() {
     col += sunTrans * disc * u_sunBrightness * above * (1.0 - overcast);
 
     // The moon stands opposite the sun and a little above where it would be, so it is up when the sun is well down.
-    float sAz = atan(sun.x, sun.z);
-    float sEl = asin(clamp(sun.y, -1.0, 1.0));
-    float mEl = -sEl * 0.85 + radians(12.0);
-    float mAz = sAz + 3.14159265;
-    vec3 moon = vec3(cos(mEl) * sin(mAz), sin(mEl), cos(mEl) * cos(mAz));
-    float md = dot(dir, moon);
-    float moonR = radians(0.26 * 2.5);
-    float moonDisc = smoothstep(cos(moonR * 1.1), cos(moonR * 0.9), md);
-    float moonGlow = pow(max(md, 0.0), 2500.0) * 0.5 + pow(max(md, 0.0), 60.0) * 0.015;
-    col += lin(vec3(0.80, 0.88, 1.0)) * ((moonDisc * 3.0 + moonGlow) * u_moon * night * smoothstep(-0.02, 0.04, dir.y));
+    bool showMoon = night > 0.0 && u_moon != 0.0;
+    bool showStars = night > 0.02 && dir.y > 0.0 && u_stars > 0.0;
+    float md = 0.0;
+    if (showMoon || showStars) {
+        float sAz = atan(sun.x, sun.z);
+        float sEl = asin(clamp(sun.y, -1.0, 1.0));
+        float mEl = -sEl * 0.85 + radians(12.0);
+        float mAz = sAz + 3.14159265;
+        vec3 moon = vec3(cos(mEl) * sin(mAz), sin(mEl), cos(mEl) * cos(mAz));
+        md = dot(dir, moon);
+    }
+    if (showMoon) {
+        float moonR = radians(0.26 * 2.5);
+        float moonDisc = smoothstep(cos(moonR * 1.1), cos(moonR * 0.9), md);
+        float moonGlow = pow(max(md, 0.0), 2500.0) * 0.5 + pow(max(md, 0.0), 60.0) * 0.015;
+        col += lin(vec3(0.80, 0.88, 1.0)) * ((moonDisc * 3.0 + moonGlow) * u_moon * night * smoothstep(-0.02, 0.04, dir.y));
+    }
 
     // Stars: a point in some of the cells of a lattice over the sphere, brighter and more coloured at random.
-    if (night > 0.02 && dir.y > 0.0 && u_stars > 0.0) {
+    if (showStars) {
         vec3 p = dir * 180.0;
         vec3 id = floor(p);
         vec3 fr = p - id;
