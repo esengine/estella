@@ -1544,8 +1544,7 @@ export class TerrainPlugin implements Plugin {
         }
         bakes.urge(built, urgent);
         const epoch = built.epoch, edits = built.edits, asked = built.asked;
-        let order: { key: string; node: TerrainNode; distance: number }[] | undefined;
-        const orderedPages = () => order ??= orderPageRequests(built.wanted, asked,
+        const orderedPages = orderPageRequests(built.wanted, asked,
             node => Math.hypot(node.x0 + node.size / 2 - eye[0], node.z0 + node.size / 2 - eye[2]));
         const store = (key: string, image: PageImage): boolean => {
             const page = built.table.claim(key, image.min, image.max);
@@ -1577,14 +1576,16 @@ export class TerrainPlugin implements Plugin {
         };
         const limit = RuntimeConfig.terrainPagesInFlight;
         const pager = built.pagerFailed ? null : terrains.pager_;
+        let refused: { key: string; node: TerrainNode } | undefined;
         // When obsolete worker requests still fill the queue, let point sources start the new page locally.
         if (pager && (built.pageRequestsInFlight < limit || built.pageRequestsInFlight === asked.size)) {
-            let refused = false;
-            for (const { key, node } of built.pageRequestsInFlight < limit ? orderedPages() : []) {
+            while (built.pageRequestsInFlight < limit) {
+                const { value: next, done } = orderedPages.next();
+                if (done) break;
+                const { key, node } = next;
                 if (asked.has(key)) continue;
-                if (built.pageRequestsInFlight >= limit) break;
                 const image = pager(node.x0, node.z0, node.size);
-                if (!image) { refused = true; break; }
+                if (!image) { refused = next; break; }
                 request(key, image, true);
             }
             if (!refused) {
@@ -1593,18 +1594,22 @@ export class TerrainPlugin implements Plugin {
                 return;
             }
         }
+        // If the worker refused a page, consider it first on the main thread.
+        const remainingPages = function* () {
+            if (refused) yield refused;
+            yield* orderedPages;
+        };
         if (built.pageWork && (built.pageWork.epoch !== built.epoch || built.pageWork.edits !== built.edits
             || !built.wanted.has(built.pageWork.key) || built.asked.has(built.pageWork.key))) built.pageWork = undefined;
         const base = source instanceof ModifiedSource ? source.base : source;
         // The built-in noise provider has ready point samples identical to its region samples. External region providers may not.
         const incremental = !source.region || (base instanceof ProviderSource && base.provider.id === NOISE_PROVIDER);
         if (incremental) {
-            let cursor = 0;
+            const pages = remainingPages();
             do {
                 if (!built.pageWork) {
-                    const pages = orderedPages();
-                    while (cursor < pages.length) {
-                        const { key, node } = pages[cursor++]!;
+                    for (let next = pages.next(); !next.done; next = pages.next()) {
+                        const { key, node } = next.value;
                         if (!built.wanted.has(key) || built.asked.has(key)) continue;
                         built.pageWork = { key, epoch, edits, job: makePageJob(source, node.x0, node.z0, node.size, repaint) };
                         break;
@@ -1624,7 +1629,7 @@ export class TerrainPlugin implements Plugin {
             bakes.mark(built, 'Building the terrain', progress());
             return;
         }
-        for (const { key, node } of built.pageRequestsInFlight < limit ? orderedPages() : []) {
+        for (const { key, node } of built.pageRequestsInFlight < limit ? remainingPages() : []) {
             if (asked.has(key)) continue;
             if (built.pageRequestsInFlight >= limit) break;
             const image = makePage(source, node.x0, node.z0, node.size, repaint);

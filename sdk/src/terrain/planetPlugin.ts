@@ -578,12 +578,12 @@ export class PlanetPlugin implements Plugin {
                 log.warn('planet', `the provider failed a page (${key})`, e);
             });
         };
-        let order: ReturnType<typeof requests> | undefined, cursor = 0;
+        let order: ReturnType<typeof requests> | undefined;
         for (;;) {
             if (!built.pageWork) {
                 if (away && asked.size >= RuntimeConfig.terrainPagesInFlight) break;
-                const next = (order ??= requests())[cursor++];
-                if (!next) break;
+                const { value: next, done } = (order ??= requests()).next();
+                if (done) break;
                 if (away) { request(next.key, this.pageOf(app, entity, src, next.node)); continue; }
                 const job = preparePlanetPage(src, next.node);
                 if (job instanceof Promise) { request(next.key, job); continue; }

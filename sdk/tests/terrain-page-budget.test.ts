@@ -12,7 +12,7 @@ import type { TerrainSource } from '../src/terrain/source';
 import { TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
 
 describe('incremental terrain pages', () => {
-    it('measures unissued requests once and preserves coarse and near priority', () => {
+    it('measures requests only when their level is needed and preserves priority', () => {
         const wanted = new Map([
             ['far', { level: 0, distance: 30 }],
             ['first', { level: 0, distance: 10 }],
@@ -25,8 +25,10 @@ describe('incremental terrain pages', () => {
             measured.push(node.distance);
             return node.distance;
         });
-        expect(measured).toEqual([30, 10, 10, 60]);
-        expect(order.map(request => request.key)).toEqual(['coarse', 'first', 'second', 'far']);
+        expect(order.next().value).toMatchObject({ key: 'coarse' });
+        expect(measured).toEqual([]);
+        expect([...order].map(request => request.key)).toEqual(['first', 'second', 'far']);
+        expect(measured).toEqual([30, 10, 10]);
     });
 
     it('keeps settled surface requests and refreshes their order and page sources as the ground changes', () => {

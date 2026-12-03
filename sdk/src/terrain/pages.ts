@@ -352,13 +352,23 @@ export function resolvePageCut<T extends { level: number }>(
     return drawn;
 }
 
-/** Queue coarser pages first, then nearer pages at the same level. */
-export function orderPageRequests<T extends { level: number }>(
+/** Queue coarser pages first. Only measure and sort a level once it is reached. */
+export function* orderPageRequests<T extends { level: number }>(
     wanted: ReadonlyMap<string, T>, asked: ReadonlySet<string>, distanceTo: (node: T) => number,
-): { key: string; node: T; distance: number }[] {
-    const requests: { key: string; node: T; distance: number }[] = [];
+): Generator<{ key: string; node: T }, void> {
+    const levels = new Map<number, { key: string; node: T; distance: number }[]>();
     for (const [key, node] of wanted) {
-        if (!asked.has(key)) requests.push({ key, node, distance: distanceTo(node) });
+        if (asked.has(key)) continue;
+        let requests = levels.get(node.level);
+        if (!requests) levels.set(node.level, requests = []);
+        requests.push({ key, node, distance: 0 });
     }
-    return requests.sort((a, b) => b.node.level - a.node.level || a.distance - b.distance);
+    for (const level of [...levels.keys()].sort((a, b) => b - a)) {
+        const requests = levels.get(level)!;
+        if (requests.length > 1) {
+            for (const request of requests) request.distance = distanceTo(request.node);
+            requests.sort((a, b) => a.distance - b.distance);
+        }
+        yield* requests;
+    }
 }

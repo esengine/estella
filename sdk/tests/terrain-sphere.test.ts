@@ -121,8 +121,12 @@ describe('a planet as a cube', () => {
         expect(requests).toEqual([]);
         asked.delete('pending:0');
         make();
-        expect(treeReads).toBe(wanted.size);
+        expect(treeReads).toBe(0);
         expect(requests).toEqual([sphereNodeKey(coarse)]);
+        asked.delete('pending:1');
+        make();
+        expect(treeReads).toBe(2);
+        expect(requests).toEqual([sphereNodeKey(coarse), sphereNodeKey(near)]);
     });
 
     it('fits the cut and all its fallback pages without leaving gaps on any face', () => {
