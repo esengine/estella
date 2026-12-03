@@ -108,9 +108,9 @@ if(ES_ENABLE_WEBGPU)
     list(APPEND ESENGINE_SOURCES ${ESENGINE_ROOT}/src/esengine/renderer/webgpu/WebGPUDevice.cpp)
 endif()
 
-# The compute kernel behind GPU particles. Only the WebGPU device computes, so a build without it (WeChat, playables)
-# carries none of it.
-if(ES_ENABLE_WEBGPU AND ES_ENABLE_PARTICLES)
+# GPU particles: the compute kernel where the device computes (WebGPU), vertex feedback on WebGL2. A build without
+# WebGPU (WeChat, quick games) carries the feedback programs and not the WGSL kernel (see GpuParticles.cpp).
+if(ES_ENABLE_PARTICLES)
     list(APPEND ESENGINE_SOURCES ${ESENGINE_ROOT}/src/esengine/renderer/frame/GpuParticles.cpp)
 endif()
 

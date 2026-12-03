@@ -95,7 +95,10 @@ constexpr u32 kJobStride = 2048;  // a uniform binding starts on a multiple of 2
 static_assert(sizeof(ParamsBlock) <= kJobStride && kJobStride % 256 == 0);
 constexpr u32 kMaxJobs = 64;
 
+// The WGSL kernels only a WebGPU device can compile: a build without WebGPU (a mini-game) runs the feedback programs and
+// carries none of this text, about 24 KB of it.
 // In pieces: MSVC refuses one string literal past 16 KB, and takes adjacent ones to 64.
+#ifdef ES_ENABLE_WEBGPU
 const char* const kKernel = R"WGSL(
 struct State { pa: vec4<f32>, vl: vec4<f32>, ms: vec4<f32> };
 struct Inst { px: f32, py: f32, pz: f32, sx: f32, sy: f32, rot: f32, align: f32, color: u32, u0: f32, v0: f32, us: f32, vs: f32, age: f32, random: f32, intensity: f32, life: f32 };
@@ -679,8 +682,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     insts[i] = Inst(worldPos.x, worldPos.y, worldPos.z, worldSize.x, worldSize.y, rotation, P.p17.z, pack4x8unorm(color), u0, v0, us, vs, extra.x, extra.y, extra.z, extra.w);
 }
 )WGSL";
+#else
+const char* const kKernel = "";
+#endif
 
 // Before an emitter's kernel: its events are this frame's. After: the ring has moved on by what its parent lit.
+#ifdef ES_ENABLE_WEBGPU
 const char* const kEventControl = R"WGSL(
 struct Control { p: vec4<u32> };
 struct Events { count: atomic<u32>, head: u32, capacity: u32, pad: u32 };
@@ -700,8 +707,12 @@ fn finish() {
     events.head = (events.head + lit) % max(C.p.z, 1u);
 }
 )WGSL";
+#else
+const char* const kEventControl = "";
+#endif
 
 // The scene's depth left where next frame's kernel can read it: no texture survives a graph, and a buffer is what the kernel already has.
+#ifdef ES_ENABLE_WEBGPU
 const char* const kDepthCopy = R"WGSL(
 struct Grid { size: vec4<u32> };
 @group(0) @binding(0) var<uniform> G: Grid;
@@ -717,6 +728,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     grid[gid.y * G.size.x + gid.x] = textureLoad(depth, texel, 0);
 }
 )WGSL";
+#else
+const char* const kDepthCopy = "";
+#endif
 
 void set4(f32 (&dst)[4], f32 a, f32 b, f32 c, f32 d) { dst[0] = a; dst[1] = b; dst[2] = c; dst[3] = d; }
 void set4(u32 (&dst)[4], u32 a, u32 b, u32 c, u32 d) { dst[0] = a; dst[1] = b; dst[2] = c; dst[3] = d; }
@@ -837,6 +851,9 @@ bool GpuParticles::ensureKernel() {
         }
         return true;
     }
+#ifndef ES_ENABLE_WEBGPU
+    return false;
+#else
     if (!device_.supportsCompute()) return false;
     std::string log;
     kernel_ = device_.createCompute(GfxComputeSource{GfxShaderLanguage::WGSL, kKernel, "main"}, &log);
@@ -846,6 +863,7 @@ bool GpuParticles::ensureKernel() {
         return false;
     }
     return true;
+#endif
 }
 
 bool GpuParticles::ensureEventKernels() {
@@ -1352,7 +1370,14 @@ void GpuParticles::runFeedback(particle::ParticleSystem& system) {
     }
 }
 
-bool GpuParticleWorlds::available() const { return device_.supportsCompute() || device_.supportsVertexFeedback(); }
+bool GpuParticleWorlds::available() const {
+    if (!device_.supportsCompute() && !device_.supportsVertexFeedback()) return false;
+    // A driver that refused the kernel (a mini-game GL without transform feedback): the emitters go back to the CPU.
+    for (const auto& [id, gpu] : worlds_) {
+        if (gpu->failed()) return false;
+    }
+    return true;
+}
 bool GpuParticleWorlds::vertexOnly() const { return !device_.supportsCompute() && device_.supportsVertexFeedback(); }
 
 void GpuParticleWorlds::beginFrame() {

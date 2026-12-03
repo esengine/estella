@@ -52,6 +52,8 @@ public:
 
     /// Whether the device can run the kernel at all.
     bool available() const;
+    /// The kernel was tried and the driver refused it.
+    bool failed() const { return failed_; }
 
     /// A new frame: the previous frame's jobs are gone, and a slot nobody asked for in a while is given back.
     void beginFrame();

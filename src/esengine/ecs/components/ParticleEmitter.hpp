@@ -102,11 +102,11 @@ struct ParticleEmitter {
     ES_PROPERTY(min=1, step=1, category=Emission)
     i32 maxParticles{1000};
 
-    // Simulated by a compute kernel (WebGPU) or by vertex feedback (WebGL2); elsewhere the emitter runs on the CPU,
+    // Simulated by a compute kernel (WebGPU) or by vertex feedback (WebGL2, mini-games); elsewhere the emitter runs on the CPU,
     // capped. Gravity, damping, noise, force fields, over-life curves, the floor plane, depth and distance-function
     // collision, sub-emitters and trails apply; on WebGL2 depth collision, collision events, sub-emitters and trails
     // keep the emitter on the CPU. A Physics2D/Physics3D scene query is CPU-only.
-    ES_PROPERTY(category=Emission, tooltip="Simulate on the GPU: a compute kernel on WebGPU, vertex feedback on WebGL2. Falls back to a capped CPU simulation where neither runs (mini-games), and on WebGL2 for sub-emitters, trails, depth collision and collision events. Physics2D and Physics3D collision is CPU-only.")
+    ES_PROPERTY(category=Emission, tooltip="Simulate on the GPU: a compute kernel on WebGPU, vertex feedback on WebGL2 and in mini-games. Falls back to a capped CPU simulation where neither runs, and on WebGL2 for sub-emitters, trails, depth collision and collision events. Physics2D and Physics3D collision is CPU-only.")
     bool gpuSimulation{false};
 
     // Lifetime

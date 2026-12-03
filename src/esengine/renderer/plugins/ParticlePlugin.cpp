@@ -73,6 +73,14 @@ void ParticlePlugin::collect(RenderCollectContext& collect_ctx) {
     auto& draw_list = collect_ctx.draw_list;
     auto& ctx = collect_ctx.frame_context;
     if (!worlds_ || particle_shader_id_ == 0 || registry.countOf<ecs::ParticleEmitter>() == 0) return;
+#ifdef ES_ENABLE_GPU_PARTICLES
+    // Asked again each frame: a driver that refuses the kernel is only found out once an emitter first asks for it.
+    if (ctx.frame && ctx.frame->gpuParticleWorlds()) {
+        const auto* gpuWorlds = ctx.frame->gpuParticleWorlds();
+        const bool available = gpuWorlds->available();
+        worlds_->setGpuAvailable(available, available && gpuWorlds->vertexOnly());
+    }
+#endif
     const auto system = worlds_->forRegistry(registry);
 
     auto emitterView = registry.activeView<ecs::Transform, ecs::ParticleEmitter>();
