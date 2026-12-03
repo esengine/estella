@@ -86,6 +86,25 @@ export function miniGameVisibilityBridge(target) {
   return api;
 }
 
+/** Deliver viewport measurements through the mini-game resize callbacks. */
+export function miniGameResizeBridge(target) {
+  const listeners = new Map();
+  return {
+    onWindowResize(callback) {
+      if (listeners.has(callback)) return;
+      const listener = () => callback({ windowWidth: target.innerWidth, windowHeight: target.innerHeight });
+      listeners.set(callback, listener);
+      target.addEventListener('resize', listener);
+    },
+    offWindowResize(callback) {
+      const listener = listeners.get(callback);
+      if (!listener) return;
+      target.removeEventListener('resize', listener);
+      listeners.delete(callback);
+    },
+  };
+}
+
 /**
  * The page source; `BASE` is substituted with the served root.
  *
@@ -124,6 +143,7 @@ export const HOST_PAGE = (entry, failSubpackage = null, { hostGlobal = null, sub
   const touchBridge = (${miniGameTouchBridge.toString()})(screenCanvas);
   const keyboardBridge = (${miniGameKeyboardBridge.toString()})(window);
   const visibilityBridge = (${miniGameVisibilityBridge.toString()})(document);
+  const resizeBridge = (${miniGameResizeBridge.toString()})(window);
   let screenTaken = false;
   const makeCanvas = () => {
     if (!screenTaken) { screenTaken = true; return screenCanvas; }
@@ -234,10 +254,10 @@ export const HOST_PAGE = (entry, failSubpackage = null, { hostGlobal = null, sub
     ...touchBridge,
     ...keyboardBridge,
     ...visibilityBridge,
+    ...resizeBridge,
     onMemoryWarning: noop, offMemoryWarning: noop,
     onError: noop, offError: noop,
     onUnhandledRejection: noop, offUnhandledRejection: noop,
-    onWindowResize: noop, offWindowResize: noop,
     loadSubpackage: (o) => {
       if (o && (o.name === ${JSON.stringify(failSubpackage)} || (subpackages.length && !subpackages.some(s => s.name === o.name)))) {
         o.fail && o.fail({ errMsg: 'loadSubpackage:fail (injected)' });
