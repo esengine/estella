@@ -30,6 +30,8 @@ import { installedTemplateDir } from '../build-tools/utils/nativeTemplate.js';
 import { requireNativeHostSuccess } from './lib/nativeHostResult.mjs';
 import { atTier, projectDir, GOLDEN, desktopPixels, desktopPixelsSkip } from './goldenProjects.mjs';
 import { ROOT } from './lib/repo.mjs';
+import { SIZE as ORACLE_SIZE } from './oracle/scene.mjs';
+import { SHADOW_SCENES } from './oracle/shadows.mjs';
 
 const HOST_OS = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux';
 
@@ -157,6 +159,32 @@ function linearColourReachesTheScreen(templateDir, work) {
     const grey = pixels[at];
     return Math.abs(grey - 124) <= 6 ? null : `a linear grey of 0.2 reached the screen as ${grey}, not 124`
         + (Math.abs(grey - 51) <= 6 ? ': that is the value with no encode, so the host ignored the colour space of the project' : '');
+}
+
+function hardShadowMatchesOracle(templateDir, work) {
+    const oracle = SHADOW_SCENES.find(({ id }) => id === 'oracle-sun-shadow');
+    const project = path.join(work, oracle.id);
+    mkdirSync(path.join(project, 'assets', 'scenes'), { recursive: true });
+    writeFileSync(path.join(project, 'project.esproject'), JSON.stringify({
+        formatVersion: '1', name: 'HardShadowOracle', version: '1.0.0', tag: '3D',
+        defaultScene: 'assets/scenes/main.esscene', spineVersion: 'none',
+        designResolution: { width: ORACLE_SIZE, height: ORACLE_SIZE },
+        // The shared oracle expects linear lighting followed by display encoding without a tone curve.
+        features: { rendering: { colorSpace: oracle.colorSpace } },
+    }));
+    writeFileSync(path.join(project, 'assets', 'scenes', 'main.esscene'), JSON.stringify(oracle.doc));
+    execFileSync(process.execPath, [path.join(ROOT, 'tools', 'asset-meta.js'), path.join(project, 'assets')], { stdio: 'pipe' });
+
+    const result = packageAndRun(project, templateDir, work);
+    const { verdict } = result;
+    if (verdict?.w !== ORACLE_SIZE || verdict?.h !== ORACLE_SIZE) {
+        throw new Error(`expected a ${ORACLE_SIZE}x${ORACLE_SIZE} capture, got ${JSON.stringify(verdict)}`);
+    }
+    const failures = probePixels(result.raw, verdict, result.output, oracle.expect).filter(({ ok }) => !ok);
+    if (failures.length) {
+        throw new Error(`${failures.length}/${oracle.expect.length} probes differed: ${failures[0].why}`);
+    }
+    return oracle.expect.length;
 }
 
 function aSaveSurvivesARelaunch(templateDir, work) {
@@ -288,6 +316,12 @@ try {
         failed += 1;
     } else {
         console.log('✓ linear colour: a linear project is encoded on the way to the screen');
+    }
+    try {
+        console.log(`✓ hard sun shadow: ${hardShadowMatchesOracle(templateDir, work)} shared pixel probes passed`);
+    } catch (err) {
+        console.error(`✗ hard sun shadow: ${err.message}`);
+        failed += 1;
     }
     let lost;
     try {
