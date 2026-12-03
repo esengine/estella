@@ -1951,7 +1951,13 @@ fn shadowSpin(worldPos : vec3f) -> f32 {
 )"
 // Split again for the same cap; the WGSL is unchanged.
 R"(// The spiral taps for 8, 16 and 32 points, as numbers (see the GLSL twin): each is turned by the pixel's own spin where it is used.
-const kSpiral8 = array<vec2f, 8>(
+// One table, as kShadowTaps in the GLSL twin: inner 5 at 0, spirals of 8, 16 and 32 at 5, 13 and 29.
+const kShadowTaps = array<vec2f, 61>(
+    vec2f(0.0, 0.0),
+    vec2f(1.5, 0.0),
+    vec2f(-1.5, 0.0),
+    vec2f(0.0, 1.5),
+    vec2f(0.0, -1.5),
     vec2f(0.2500000, 0.0000000),
     vec2f(-0.3192901, 0.2924959),
     vec2f(0.0488724, -0.5568765),
@@ -1959,10 +1965,7 @@ const kSpiral8 = array<vec2f, 8>(
     vec2f(-0.7385351, -0.1306364),
     vec2f(0.6996049, -0.4450315),
     vec2f(-0.2340040, 0.8704838),
-    vec2f(-0.4462715, -0.8592682)
-);
-const kInner5 = array<vec2f, 5>(vec2f(0.0), vec2f(1.5, 0.0), vec2f(-1.5, 0.0), vec2f(0.0, 1.5), vec2f(0.0, -1.5));
-const kSpiral16 = array<vec2f, 16>(
+    vec2f(-0.4462715, -0.8592682),
     vec2f(0.1767767, 0.0000000),
     vec2f(-0.2257722, 0.2068258),
     vec2f(0.0345580, -0.3937712),
@@ -1978,9 +1981,7 @@ const kSpiral16 = array<vec2f, 16>(
     vec2f(-0.7647461, -0.4431856),
     vec2f(0.8971339, -0.1972327),
     vec2f(-0.5475066, 0.7787725),
-    vec2f(-0.1264872, -0.9760896)
-);
-const kSpiral32 = array<vec2f, 32>(
+    vec2f(-0.1264872, -0.9760896),
     vec2f(0.1250000, 0.0000000),
     vec2f(-0.1596450, 0.1462479),
     vec2f(0.0244362, -0.2784383),
@@ -2145,9 +2146,15 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
         var sum = 0.0;
         var hits = 0.0;
         // See the GLSL twin: the fragment's own texel and the four a step and a half round it, before the sparse wide disc.
-        for (var i = 0; i < 5; i++) {
-            let p = kInner5[i];
-            let off = vec2f(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);
+        let fewBlockers = tc.u_quality.y > 0.0 && tc.u_quality.y < 12.0;
+        let disc = select(24.0, max(tc.u_quality.w, 0.5), tc.u_quality.w > 0.0);
+        let blockerTaps = select(21, 13, fewBlockers);
+        let spiralAt = select(13, 5, fewBlockers);
+        for (var n = 0; n < blockerTaps; n++) {
+            let inner = n < 5;
+            let p = kShadowTaps[select(n - 5 + spiralAt, n, inner)];
+            let scale = select(disc, 1.0, inner);
+            let off = scale * vec2f(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);
             let at = clamp(at0 + off * lc.u_shadowParams.y, lo, hi);
             let d = unpackDepth(textureSampleLevel(t2, s2, at, 0.0).rgb);
             let cr = lcq + toLight * (stepBase + max(length(off), 1.0) * stepPer);
@@ -2155,33 +2162,6 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
             let hit = select(0.0, 1.0, d < reach);
             sum += d * hit;
             hits += hit;
-        }
-        let fewBlockers = tc.u_quality.y > 0.0 && tc.u_quality.y < 12.0;
-        let disc = select(24.0, max(tc.u_quality.w, 0.5), tc.u_quality.w > 0.0);
-        if (fewBlockers) {
-            for (var i = 0; i < 8; i++) {
-                let p = kSpiral8[i];
-                let off = disc * vec2f(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);
-                let at = clamp(at0 + off * lc.u_shadowParams.y, lo, hi);
-                let d = unpackDepth(textureSampleLevel(t2, s2, at, 0.0).rgb);
-                let cr = lcq + toLight * (stepBase + max(length(off), 1.0) * stepPer);
-                let reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
-                let hit = select(0.0, 1.0, d < reach);
-                sum += d * hit;
-                hits += hit;
-            }
-        } else {
-            for (var i = 0; i < 16; i++) {
-                let p = kSpiral16[i];
-                let off = disc * vec2f(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);
-                let at = clamp(at0 + off * lc.u_shadowParams.y, lo, hi);
-                let d = unpackDepth(textureSampleLevel(t2, s2, at, 0.0).rgb);
-                let cr = lcq + toLight * (stepBase + max(length(off), 1.0) * stepPer);
-                let reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
-                let hit = select(0.0, 1.0, d < reach);
-                sum += d * hit;
-                hits += hit;
-            }
         }
         if (hits < 0.5) { return 1.0; }
         if (hits > select(20.5, 12.5, fewBlockers)) { return 0.0; }
@@ -2202,28 +2182,16 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
         let radius = clamp(src * span / max(dbw * texel, 1e-4), 0.5, disc);
         let wide = shadowDepth(m, aside + L * (biasStep * (1.0 + lean) + texel * radius * slope));
         var soft = 0.0;
-        if (radius < 1.5 || (tc.u_quality.z > 0.0 && tc.u_quality.z < 12.0)) {
-            for (var i = 0; i < 8; i++) {
-                let p = kSpiral8[i];
-                let off = radius * vec2f(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);
-                soft += shadowTap(at0 + off * lc.u_shadowParams.y, lo, hi, wide);
-            }
-            return soft * (1.0 / 8.0);
-        }
-        if (radius < 4.0 || (tc.u_quality.z > 0.0 && tc.u_quality.z < 24.0)) {
-            for (var i = 0; i < 16; i++) {
-                let p = kSpiral16[i];
-                let off = radius * vec2f(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);
-                soft += shadowTap(at0 + off * lc.u_shadowParams.y, lo, hi, wide);
-            }
-            return soft * (1.0 / 16.0);
-        }
-        for (var i = 0; i < 32; i++) {
-            let p = kSpiral32[i];
+        let few = radius < 1.5 || (tc.u_quality.z > 0.0 && tc.u_quality.z < 12.0);
+        let some = !few && (radius < 4.0 || (tc.u_quality.z > 0.0 && tc.u_quality.z < 24.0));
+        let softTaps = select(select(32, 16, some), 8, few);
+        let softAt = select(select(29, 13, some), 5, few);
+        for (var n = 0; n < softTaps; n++) {
+            let p = kShadowTaps[softAt + n];
             let off = radius * vec2f(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);
             soft += shadowTap(at0 + off * lc.u_shadowParams.y, lo, hi, wide);
         }
-        return soft * (1.0 / 32.0);
+        return soft / f32(softTaps);
 #endif
     }
     return 1.0;
@@ -2687,11 +2655,20 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
         }
     }
 #endif
+    // The sun through the water, once before the loop: see the GLSL twin.
+#ifdef ES_SURFACE_3D
+    var waterSunAt = -1;
+    var waterSunLamp = lc.u_lights[0];
+    if (lc.u_waterRect.z > 0.0 && lc.u_waterSun.z >= 0.0 && fract(lc.u_waterSun.z) == 0.0 && i32(lc.u_waterSun.z) < lightCount) {
+        waterSunAt = i32(lc.u_waterSun.z);
+        waterSunLamp = waterIncidentSun(lc.u_lights[waterSunAt], worldPos);
+    }
+#endif
     for (var i = 0; i < lightCount; i++) {
         if ((reach3D & (1u << u32(i))) == 0u) { continue; }
         var lamp = lc.u_lights[i];
 #ifdef ES_SURFACE_3D
-        if (lc.u_waterRect.z > 0.0 && f32(i) == lc.u_waterSun.z) { lamp = waterIncidentSun(lamp, worldPos); }
+        if (i == waterSunAt) { lamp = waterSunLamp; }
 #endif
         let term = shadeLight(lamp.posDir, lamp.color, lamp.spot, lamp.shadow,
                               lc.u_lights[i].shadowMap, lc.u_lights[i].falloff, N, V, worldPos, a, F0, NdotV, specular, roughness, ext, true);
@@ -2709,21 +2686,18 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
         let tileCount = vec2i(i32(lc.tileInfo.y), i32(lc.tileInfo.z));
         let tile = clamp(vec2i(floor((tileNdc * 0.5 + 0.5) * vec2f(tileCount))), vec2i(0), tileCount - vec2i(1));
         let mask = lc.tileMask[tile.y * tileCount.x + tile.x];
-        for (var w = 0; w < 3; w++) {
-            var bits = mask.x;
-            if (w == 1) { bits = mask.y; } else if (w == 2) { bits = mask.z; }
-            if (bits == 0u) { continue; }
-            for (var b = 0; b < 32; b++) {
-                if ((bits & (1u << u32(b))) == 0u) { continue; }
-                let k = w * 32 + b;
-                if (k >= tiledCount) { break; }
-                let term = shadeLight(lc.tiledLights[k].posDir, lc.tiledLights[k].color, lc.tiledLights[k].spot,
-                                      lc.tiledLights[k].shadow, lc.tiledLights[k].shadowMap, lc.tiledLights[k].falloff,
-                                      N, V, worldPos, a, F0, NdotV, specular, roughness, ext, false);
-                lit += term.lit;
-                gloss += term.gloss;
-                extra += term.extra;
-            }
+        // One loop over the lights the tile can hold: see the GLSL twin.
+        for (var k = 0; k < tiledCount; k++) {
+            var bits = mask.z;
+            if (k < 32) { bits = mask.x; } else if (k < 64) { bits = mask.y; }
+            if (bits == 0u) { k = k | 31; continue; }
+            if ((bits & (1u << u32(k & 31))) == 0u) { continue; }
+            let term = shadeLight(lc.tiledLights[k].posDir, lc.tiledLights[k].color, lc.tiledLights[k].spot,
+                                  lc.tiledLights[k].shadow, lc.tiledLights[k].shadowMap, lc.tiledLights[k].falloff,
+                                  N, V, worldPos, a, F0, NdotV, specular, roughness, ext, false);
+            lit += term.lit;
+            gloss += term.gloss;
+            extra += term.extra;
         }
     }
 #endif
@@ -3013,18 +2987,15 @@ fn applyLighting2DReach(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32, r
     }
 #ifndef ES_LIGHT_DIRECT
     if (tiledCount > 0) {
-        for (var w = 0; w < 3; w++) {
-            var bits = tileBits.x;
-            if (w == 1) { bits = tileBits.y; } else if (w == 2) { bits = tileBits.z; }
-            if (bits == 0u) { continue; }
-            for (var b = 0; b < 32; b++) {
-                if ((bits & (1u << u32(b))) == 0u) { continue; }
-                let k = w * 32 + b;
-                if (k >= tiledCount) { break; }
-                lit += shadeLight2D(lc.tiledLights[k].posDir, lc.tiledLights[k].color, lc.tiledLights[k].spot,
-                                    lc.tiledLights[k].shadow, lc.tiledLights[k].shadowMap, lc.tiledLights[k].falloff,
-                                    N, P, masked, shadowMask, shapeMask, false);
-            }
+        // One loop over the lights the tile can hold: see the GLSL twin.
+        for (var k = 0; k < tiledCount; k++) {
+            var bits = tileBits.z;
+            if (k < 32) { bits = tileBits.x; } else if (k < 64) { bits = tileBits.y; }
+            if (bits == 0u) { k = k | 31; continue; }
+            if ((bits & (1u << u32(k & 31))) == 0u) { continue; }
+            lit += shadeLight2D(lc.tiledLights[k].posDir, lc.tiledLights[k].color, lc.tiledLights[k].spot,
+                                lc.tiledLights[k].shadow, lc.tiledLights[k].shadowMap, lc.tiledLights[k].falloff,
+                                N, P, masked, shadowMask, shapeMask, false);
         }
     }
 #endif
@@ -3630,8 +3601,15 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "}\n"
             "// The spiral taps for 16 and 32 points, as numbers: the cos, the sin and the root of each tap do not change from one pixel to the next, so they are\n"
             "// not worked out in the pixel (a sin, a cos and a sqrt a tap, forty-eight taps). Each is turned by the pixel's own spin where it is used.\n"
-            "const highp vec2 kInner5[5] = vec2[5](vec2(0.0), vec2(1.5, 0.0), vec2(-1.5, 0.0), vec2(0.0, 1.5), vec2(0.0, -1.5));\n"
-            "const highp vec2 kSpiral8[8] = vec2[8](\n"
+            // One table: the five inner taps (0), and the spirals of 8 (5), 16 (13) and 32 (29) points. The soft shadow walks it with a count
+            // it works out per pixel, so no loop has a bound the HLSL compiler (ANGLE on D3D11, Dawn on D3D12) can unroll: unrolled, the
+            // 85 taps made a lit program take 21 s to compile there, one loop 7 s.
+            "const highp vec2 kShadowTaps[61] = vec2[61](\n"
+            "    vec2(0.0, 0.0),\n"
+            "    vec2(1.5, 0.0),\n"
+            "    vec2(-1.5, 0.0),\n"
+            "    vec2(0.0, 1.5),\n"
+            "    vec2(0.0, -1.5),\n"
             "    vec2(0.2500000, 0.0000000),\n"
             "    vec2(-0.3192901, 0.2924959),\n"
             "    vec2(0.0488724, -0.5568765),\n"
@@ -3639,8 +3617,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    vec2(-0.7385351, -0.1306364),\n"
             "    vec2(0.6996049, -0.4450315),\n"
             "    vec2(-0.2340040, 0.8704838),\n"
-            "    vec2(-0.4462715, -0.8592682));\n"
-            "const highp vec2 kSpiral16[16] = vec2[16](\n"
+            "    vec2(-0.4462715, -0.8592682),\n"
             "    vec2(0.1767767, 0.0000000),\n"
             "    vec2(-0.2257722, 0.2068258),\n"
             "    vec2(0.0345580, -0.3937712),\n"
@@ -3656,8 +3633,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    vec2(-0.7647461, -0.4431856),\n"
             "    vec2(0.8971339, -0.1972327),\n"
             "    vec2(-0.5475066, 0.7787725),\n"
-            "    vec2(-0.1264872, -0.9760896));\n"
-            "const highp vec2 kSpiral32[32] = vec2[32](\n"
+            "    vec2(-0.1264872, -0.9760896),\n"
             "    vec2(0.1250000, 0.0000000),\n"
             "    vec2(-0.1596450, 0.1462479),\n"
             "    vec2(0.0244362, -0.2784383),\n"
@@ -3829,43 +3805,22 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        highp float sum = 0.0;\n"
             "        highp float hits = 0.0;\n"
             // The spin changes a tap's direction, so get its radius from the spiral before rotating it.
-            "        for (int i = 0; i < 5; ++i) {\n"
-            "            highp vec2 p = kInner5[i];\n"
-            "            highp vec2 off = vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);\n"
+            "        bool fewBlockers = u_quality.y > 0.0 && u_quality.y < 12.0;\n"
+            "        highp float disc = u_quality.w > 0.0 ? max(u_quality.w, 0.5) : 24.0;\n"
+            "        int blockerTaps = fewBlockers ? 13 : 21;\n"
+            "        int spiralAt = fewBlockers ? 5 : 13;\n"
+            "        for (int n = 0; n < blockerTaps; ++n) {\n"
+            "            bool inner = n < 5;\n"
+            "            highp vec2 p = kShadowTaps[inner ? n : n - 5 + spiralAt];\n"
+            "            highp float scale = inner ? 1.0 : disc;\n"
+            "            highp vec2 off = scale * vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);\n"
             "            highp vec2 at = clamp(at0 + off * u_shadowParams.y, lo, hi);\n"
             "            highp float d = unpackDepth(textureLod(u_shadowMap, at, 0.0).rgb);\n"
-            "            highp vec4 cr = lcq + toLight * (stepBase + max(length(p), 1.0) * stepPer);\n"
+            "            highp vec4 cr = lcq + toLight * (stepBase + max(length(p) * scale, 1.0) * stepPer);\n"
             "            highp float reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);\n"
             "            highp float hit = d < reach ? 1.0 : 0.0;\n"
             "            sum += d * hit;\n"
             "            hits += hit;\n"
-            "        }\n"
-            "        bool fewBlockers = u_quality.y > 0.0 && u_quality.y < 12.0;\n"
-            "        highp float disc = u_quality.w > 0.0 ? max(u_quality.w, 0.5) : 24.0;\n"
-            "        if (fewBlockers) {\n"
-            "            for (int i = 0; i < 8; ++i) {\n"
-            "                highp vec2 p = kSpiral8[i];\n"
-            "                highp vec2 off = disc * vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);\n"
-            "                highp vec2 at = clamp(at0 + off * u_shadowParams.y, lo, hi);\n"
-            "                highp float d = unpackDepth(textureLod(u_shadowMap, at, 0.0).rgb);\n"
-            "                highp vec4 cr = lcq + toLight * (stepBase + max(length(p) * disc, 1.0) * stepPer);\n"
-            "                highp float reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);\n"
-            "                highp float hit = d < reach ? 1.0 : 0.0;\n"
-            "                sum += d * hit;\n"
-            "                hits += hit;\n"
-            "            }\n"
-            "        } else {\n"
-            "            for (int i = 0; i < 16; ++i) {\n"
-            "                highp vec2 p = kSpiral16[i];\n"
-            "                highp vec2 off = disc * vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);\n"
-            "                highp vec2 at = clamp(at0 + off * u_shadowParams.y, lo, hi);\n"
-            "                highp float d = unpackDepth(textureLod(u_shadowMap, at, 0.0).rgb);\n"
-            "                highp vec4 cr = lcq + toLight * (stepBase + max(length(p) * disc, 1.0) * stepPer);\n"
-            "                highp float reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);\n"
-            "                highp float hit = d < reach ? 1.0 : 0.0;\n"
-            "                sum += d * hit;\n"
-            "                hits += hit;\n"
-            "            }\n"
             "        }\n"
             "        if (hits < 0.5) return 1.0;\n"
             "        if (hits > (fewBlockers ? 12.5 : 20.5)) return 0.0;\n"
@@ -3888,28 +3843,16 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "                                   0.5, disc);\n"
             "        highp float wide = shadowDepth(m, aside + L * (biasStep * (1.0 + lean) + texel * radius * slope));\n"
             "        highp float soft = 0.0;\n"
-            "        if (radius < 1.5 || (u_quality.z > 0.0 && u_quality.z < 12.0)) {\n"
-            "            for (int i = 0; i < 8; ++i) {\n"
-            "                highp vec2 p = kSpiral8[i];\n"
-            "                highp vec2 off = radius * vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);\n"
-            "                soft += shadowTap(at0 + off * u_shadowParams.y, lo, hi, wide);\n"
-            "            }\n"
-            "            return soft * (1.0 / 8.0);\n"
-            "        }\n"
-            "        if (radius < 4.0 || (u_quality.z > 0.0 && u_quality.z < 24.0)) {\n"
-            "            for (int i = 0; i < 16; ++i) {\n"
-            "                highp vec2 p = kSpiral16[i];\n"
-            "                highp vec2 off = radius * vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);\n"
-            "                soft += shadowTap(at0 + off * u_shadowParams.y, lo, hi, wide);\n"
-            "            }\n"
-            "            return soft * (1.0 / 16.0);\n"
-            "        }\n"
-            "        for (int i = 0; i < 32; ++i) {\n"
-            "            highp vec2 p = kSpiral32[i];\n"
+            "        bool few = radius < 1.5 || (u_quality.z > 0.0 && u_quality.z < 12.0);\n"
+            "        bool some = !few && (radius < 4.0 || (u_quality.z > 0.0 && u_quality.z < 24.0));\n"
+            "        int softTaps = few ? 8 : (some ? 16 : 32);\n"
+            "        int softAt = few ? 5 : (some ? 13 : 29);\n"
+            "        for (int n = 0; n < softTaps; ++n) {\n"
+            "            highp vec2 p = kShadowTaps[softAt + n];\n"
             "            highp vec2 off = radius * vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);\n"
             "            soft += shadowTap(at0 + off * u_shadowParams.y, lo, hi, wide);\n"
             "        }\n"
-            "        return soft * (1.0 / 32.0);\n"
+            "        return soft / float(softTaps);\n"
 
             "#endif\n"
             "    }\n"
@@ -4463,11 +4406,23 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        }\n"
             "    }\n"
             "#endif\n"
+            // The sun as it comes through the water above this point, worked out once before the loop for the one light it changes
+            // (u_waterSun.z, a whole slot or none): called from the loop's body, it made the HLSL compiler (ANGLE on D3D11) take 17 s
+            // over the Water program instead of 7.
+            "#ifdef ES_SURFACE_3D\n"
+            "    int waterSunAt = -1;\n"
+            "    Light waterSunLamp = u_lights[0];\n"
+            "    if (u_waterRect.z > 0.0 && u_waterSun.z >= 0.0 && fract(u_waterSun.z) == 0.0 && int(u_waterSun.z) < lightCount) {\n"
+            "        waterSunAt = int(u_waterSun.z);\n"
+            "        waterSunLamp = u_lights[waterSunAt];\n"
+            "        waterIncidentSun(waterSunLamp, worldPos);\n"
+            "    }\n"
+            "#endif\n"
             "    for (int i = 0; i < lightCount; ++i) {\n"
             "        if ((reach3D & (1u << uint(i))) == 0u) continue;\n"
             "        Light lamp = u_lights[i];\n"
             "#ifdef ES_SURFACE_3D\n"
-            "        if (u_waterRect.z > 0.0 && float(i) == u_waterSun.z) waterIncidentSun(lamp, worldPos);\n"
+            "        if (i == waterSunAt) lamp = waterSunLamp;\n"
             "#endif\n"
             "        shadeLight(lamp.posDir, lamp.color, lamp.spot, lamp.shadow,\n"
             "                   u_lights[i].shadowMap, u_lights[i].falloff, N, V, worldPos, a, F0, NdotV,\n"
@@ -4483,17 +4438,14 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        ivec2 tileCount = ivec2(int(u_tileInfo.y), int(u_tileInfo.z));\n"
             "        ivec2 tile = clamp(ivec2(floor((tileNdc * 0.5 + 0.5) * vec2(tileCount))), ivec2(0), tileCount - ivec2(1));\n"
             "        highp uvec4 mask = u_tileMask[tile.y * tileCount.x + tile.x];\n"
-            "        for (int w = 0; w < 3; ++w) {\n"
-            "            highp uint bits = w == 0 ? mask.x : (w == 1 ? mask.y : mask.z);\n"
-            "            if (bits == 0u) continue;\n"
-            "            for (int b = 0; b < 32; ++b) {\n"
-            "                if ((bits & (1u << uint(b))) == 0u) continue;\n"
-            "                int k = w * 32 + b;\n"
-            "                if (k >= tiledCount) break;\n"
-            "                shadeLight(u_tiledLights[k].posDir, u_tiledLights[k].color, u_tiledLights[k].spot,\n"
-            "                           u_tiledLights[k].shadow, u_tiledLights[k].shadowMap, u_tiledLights[k].falloff,\n"
-            "                           N, V, worldPos, a, F0, NdotV, specular, roughness, ext, lit, gloss, extra, false);\n"
-            "            }\n"
+            // One loop over the lights the tile can hold, not one per word and bit: a bound the HLSL compiler cannot unroll (see kShadowTaps).
+            "        for (int k = 0; k < tiledCount; ++k) {\n"
+            "            highp uint bits = k < 32 ? mask.x : (k < 64 ? mask.y : mask.z);\n"
+            "            if (bits == 0u) { k |= 31; continue; }\n"
+            "            if ((bits & (1u << uint(k & 31))) == 0u) continue;\n"
+            "            shadeLight(u_tiledLights[k].posDir, u_tiledLights[k].color, u_tiledLights[k].spot,\n"
+            "                       u_tiledLights[k].shadow, u_tiledLights[k].shadowMap, u_tiledLights[k].falloff,\n"
+            "                       N, V, worldPos, a, F0, NdotV, specular, roughness, ext, lit, gloss, extra, false);\n"
             "        }\n"
             "    }\n"
             // The environment, which for this engine is the ambient term: the same
@@ -4778,17 +4730,14 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    }\n"
             "#ifndef ES_LIGHT_DIRECT\n"
             "    if (tiledCount > 0) {\n"
-            "        for (int w = 0; w < 3; ++w) {\n"
-            "            highp uint bits = w == 0 ? tileBits.x : (w == 1 ? tileBits.y : tileBits.z);\n"
-            "            if (bits == 0u) continue;\n"
-            "            for (int b = 0; b < 32; ++b) {\n"
-            "                if ((bits & (1u << uint(b))) == 0u) continue;\n"
-            "                int k = w * 32 + b;\n"
-            "                if (k >= tiledCount) break;\n"
-            "                shadeLight2D(u_tiledLights[k].posDir, u_tiledLights[k].color, u_tiledLights[k].spot,\n"
-            "                             u_tiledLights[k].shadow, u_tiledLights[k].shadowMap, u_tiledLights[k].falloff,\n"
-            "                             N, P, masked, shadowMask, shapeMask, lit, false);\n"
-            "            }\n"
+            // One loop over the lights the tile can hold, not one per word and bit: a bound the HLSL compiler cannot unroll (see kShadowTaps).
+            "        for (int k = 0; k < tiledCount; ++k) {\n"
+            "            highp uint bits = k < 32 ? tileBits.x : (k < 64 ? tileBits.y : tileBits.z);\n"
+            "            if (bits == 0u) { k |= 31; continue; }\n"
+            "            if ((bits & (1u << uint(k & 31))) == 0u) continue;\n"
+            "            shadeLight2D(u_tiledLights[k].posDir, u_tiledLights[k].color, u_tiledLights[k].spot,\n"
+            "                         u_tiledLights[k].shadow, u_tiledLights[k].shadowMap, u_tiledLights[k].falloff,\n"
+            "                         N, P, masked, shadowMask, shapeMask, lit, false);\n"
             "        }\n"
             "    }\n"
             "#endif\n"
