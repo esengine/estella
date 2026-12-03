@@ -173,6 +173,11 @@ float cloudLight(vec3 world, float camY, vec3 sun, vec3 drift) {
     }
     return 1.0 - u_cloudShade * (1.0 - exp(-tau));
 }`;
+const FOG_DEPTH_TEXEL_GLSL = `ivec2 fogDepthTexel(vec2 uv, ivec2 size) {
+    // Reduced-resolution pixel centers can land on full-resolution texel edges. Resolve the tie
+    // the same way for interpolated UVs in the volume pass and reconstructed UVs in the composite.
+    return clamp(ivec2((uv + vec2(2e-7)) * vec2(size)), ivec2(0), size - ivec2(1));
+}`;
 const VOLUME_LIGHT_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fogVolumeSteps')};
 /// A pass that keeps its last frame (the volume pass, see createHeightFogVolume) walks a share of the steps and moves where in each step it
 /// samples from frame to frame; what it walked before fills the rest in. Everything else walks every step from the same place.
@@ -1203,6 +1208,8 @@ ${OPTICAL_DEPTH_GLSL}
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
 ${VOLUME_LIGHT_GLSL}
 
+${FOG_DEPTH_TEXEL_GLSL}
+
 /// Keep taps on the same side of a silhouette, including edges between two surfaces.
 /// Sky rays have the same fixed length, so only surface taps need depth reconstruction.
 bool upsampledVolume(float len, bool sky, out vec3 add) {
@@ -1221,7 +1228,7 @@ bool upsampledVolume(float len, bool sky, out vec3 add) {
         float w = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
         if (!sky) {
             vec2 uv = uvOfTexel(t, hsize);
-            float dj = texelFetch(u_sceneDepth, screenTexel(uv, dsize), 0).r;
+            float dj = texelFetch(u_sceneDepth, fogDepthTexel(uv, dsize), 0).r;
             float lj = length(worldFromDepth(uv, dj) - rayStart(uv));
             float rel = abs(lj - len) / max(len, 1.0);
             // Attenuation alone cancels out on normalization when all taps are on another surface.
@@ -1392,9 +1399,11 @@ ${OPTICAL_DEPTH_GLSL}
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
 ${VOLUME_LIGHT_GLSL}
 
+${FOG_DEPTH_TEXEL_GLSL}
+
 void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
-    float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
+    float depth = texelFetch(u_sceneDepth, fogDepthTexel(v_texCoord, size), 0).r;
     bool sky = depth >= 1.0;
     // Preserve the sky marker so the composite still rejects these taps on geometry.
     if (sky && u_skyFog == 0.0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
