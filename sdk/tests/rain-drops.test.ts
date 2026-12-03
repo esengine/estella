@@ -1,10 +1,73 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, expect, it } from 'vitest';
-import { buildRainDrops, rainFall, snowFall, splashFall, RAIN_DROPS_SHADER } from '../src/postprocess/rainDrops';
+import { describe, expect, it, vi } from 'vitest';
+import { buildRainDrops, rainFall, snowFall, splashFall, RainCover, RAIN_DROPS_SHADER } from '../src/postprocess/rainDrops';
 import { MeshChannel } from '../src/asset/meshFormat';
+import { Material } from '../src/render/material';
+import { engineApi, setNativeEngineApi } from '../src/ecs/bridge/engineApi';
+import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
 
 const effect = (values: Record<string, number>) => ({ uniforms: new Map(Object.entries(values)) });
+
+describe('the 3D rain cover map', () => {
+    it.each([false, true])('reads the core heap and writes only changed cover bindings (native: %s)', (native) => {
+        const buffer = new ArrayBuffer(80);
+        const HEAPF32 = new Float32Array(buffer);
+        const HEAPU32 = new Uint32Array(buffer);
+        const resources = { wrapDeviceTexture: vi.fn((id: number) => id + 100), releaseTexture: vi.fn() };
+        let id = 3;
+        let offset = 9;
+        const core = {
+            HEAPF32, HEAPU32, _malloc: vi.fn(() => 4), _free: vi.fn(),
+            renderer_rainCover: vi.fn((matrix: number, size: number) => {
+                HEAPF32.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, offset, 0, 0, 1], matrix / 4);
+                HEAPU32[size / 4] = 1024;
+                return id;
+            }),
+        };
+        const set = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        initResourceManager(resources as never);
+        if (native) setNativeEngineApi(core);
+        const app = { wasmModule: native ? null : core } as never;
+        const cover = new RainCover();
+        try {
+            cover.update(engineApi(app));
+            let revision = cover.bind(17, -1);
+            expect(core.renderer_rainCover).toHaveBeenCalledWith(4, 68);
+            expect(core._free).not.toHaveBeenCalled();
+            expect(resources.wrapDeviceTexture).toHaveBeenCalledWith(3, 1024, 1024);
+            expect(set).toHaveBeenCalledWith(17, 'u_rainCoverOn', 1);
+            expect(set).toHaveBeenCalledWith(17, 'u_rainCover3', { x: 9, y: 0, z: 0, w: 1 });
+            set.mockClear();
+            cover.update(engineApi(app));
+            expect(cover.bind(17, revision)).toBe(revision);
+            expect(set).not.toHaveBeenCalled();
+
+            offset = 22;
+            cover.update(engineApi(app));
+            revision = cover.bind(17, revision);
+            expect(set).toHaveBeenCalledWith(17, 'u_rainCover3', { x: 22, y: 0, z: 0, w: 1 });
+            set.mockClear();
+            id = 0;
+            cover.update(engineApi(app));
+            revision = cover.bind(17, revision);
+            expect(set.mock.calls).toEqual([[17, 'u_rainCoverOn', 0]]);
+            id = 4;
+            cover.update(engineApi(app));
+            cover.bind(17, revision);
+            expect(resources.releaseTexture).toHaveBeenCalledWith(103);
+            expect(set).toHaveBeenCalledWith(17, 'u_rainCover', Material.tex(104));
+        } finally {
+            cover.dispose();
+            set.mockRestore();
+            setNativeEngineApi(null);
+            shutdownResourceManager();
+        }
+        expect(core._malloc).toHaveBeenCalledTimes(1);
+        expect(core._free.mock.calls).toEqual([[4]]);
+        expect(resources.releaseTexture.mock.calls).toEqual([[103], [104]]);
+    });
+});
 
 describe('the 3D rain\'s drops', () => {
     it('fall at a raindrop\'s terminal velocity at the effect\'s default speed, faster as the speed is raised', () => {

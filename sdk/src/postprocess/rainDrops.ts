@@ -30,8 +30,9 @@ import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../as
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { BlendMode } from '../render/blend';
 import { deviceGeneration } from '../render/renderer';
+import { engineApi, type EngineApi } from '../ecs/bridge/engineApi';
 import { getResourceManager } from '../wasm/resourceManager';
-import type { ESEngineModule } from '../wasm';
+import type { WasmAllocator } from '../wasm/wasmScratch';
 import { EditorView } from '../camera/EditorView';
 import { PostProcess } from './PostProcessAPI';
 import { resolveVolumeTexture, resolvedRain, type ViewRain } from './volumeSystem';
@@ -350,7 +351,96 @@ const wrap = (v: number, span: number): number => ((v % span) + span) % span;
 const SPLASH_REACH = 6, SPLASH_MOST_DROPLETS = 8;
 
 /** One kind of precipitation drawn: its material (an instance of the one shader) and the entity that draws the shared mesh with it. */
-interface Layer { name: string; material: MaterialHandle; entity: Entity }
+interface Layer { name: string; material: MaterialHandle; entity: Entity; coverRevision: number }
+
+/** The cover texture and transform from the last rendered view. @internal */
+export class RainCover {
+    private id = 0;
+    private side = 0;
+    private texture = 0;
+    private active = false;
+    private revision = 0;
+    private readonly matrix = new Float32Array(16);
+    private scratch: { core: WasmAllocator; ptr: number } | null = null;
+
+    update(core: EngineApi | null): void {
+        const wasActive = this.active;
+        this.active = this.read(core);
+        if (wasActive !== this.active) this.revision++;
+    }
+
+    private read(core: EngineApi | null): boolean {
+        if (!core?.renderer_rainCover || !core._malloc || !core._free || !core.HEAPF32 || !core.HEAPU32) return false;
+        if (this.scratch?.core !== core) {
+            this.freeScratch();
+            const ptr = core._malloc(68);
+            if (!ptr) return false;
+            this.scratch = { core: core as WasmAllocator, ptr };
+        }
+        const { ptr } = this.scratch;
+        const id = core.renderer_rainCover(ptr, ptr + 64);
+        if (!id) return false;
+        const offset = ptr >>> 2;
+        const side = core.HEAPU32[offset + 16]!;
+        if (id !== this.id || side !== this.side || !this.texture) {
+            this.releaseTexture();
+            this.id = id;
+            this.side = side;
+            this.texture = getResourceManager()?.wrapDeviceTexture?.(id, side, side) ?? 0;
+            this.revision++;
+        }
+        if (!this.texture) return false;
+        const heap = core.HEAPF32;
+        for (let i = 0; i < this.matrix.length; i++) {
+            const value = heap[offset + i]!;
+            if (Object.is(value, this.matrix[i])) continue;
+            this.matrix[i] = value;
+            this.revision++;
+        }
+        return true;
+    }
+
+    bind(material: MaterialHandle, previous: number): number {
+        if (previous === this.revision) return previous;
+        Material.setUniform(material, 'u_rainCoverOn', this.active ? 1 : 0);
+        if (this.active) {
+            Material.setUniform(material, 'u_rainCover', Material.tex(this.texture));
+            for (let c = 0; c < 4; c++) {
+                const i = c * 4;
+                Material.setUniform(material, `u_rainCover${c}`, {
+                    x: this.matrix[i]!, y: this.matrix[i + 1]!, z: this.matrix[i + 2]!, w: this.matrix[i + 3]!,
+                });
+            }
+        }
+        return this.revision;
+    }
+
+    /** The old device already released its textures. */
+    resetDevice(): void {
+        this.id = this.side = this.texture = 0;
+        this.active = false;
+        this.revision++;
+    }
+
+    dispose(): void {
+        try { this.releaseTexture(); }
+        finally {
+            this.resetDevice();
+            this.freeScratch();
+        }
+    }
+
+    private releaseTexture(): void {
+        if (this.texture) getResourceManager()?.releaseTexture(this.texture);
+        this.texture = 0;
+    }
+
+    private freeScratch(): void {
+        const scratch = this.scratch;
+        this.scratch = null;
+        scratch?.core._free(scratch.ptr);
+    }
+}
 
 /**
  * Draws the 3D rain's drops and its snow's flakes for the view being drawn: one entity each, made while it falls and despawned when it
@@ -358,31 +448,17 @@ interface Layer { name: string; material: MaterialHandle; entity: Entity }
  */
 export function rainDropsSystem(app: App) {
     let shader: ShaderHandle = 0, mesh = 0, generation = -1, failed = false;
-    let cover = { id: 0, texture: 0 };
-    const scratch = { matrix: 0, size: 0 };
+    const cover = new RainCover();
     const layers: Layer[] = [
-        { name: 'Rain', material: 0, entity: 0 as Entity },
-        { name: 'Snow', material: 0, entity: 0 as Entity },
-        { name: 'Rain Splashes', material: 0, entity: 0 as Entity },
+        { name: 'Rain', material: 0, entity: 0 as Entity, coverRevision: -1 },
+        { name: 'Snow', material: 0, entity: 0 as Entity, coverRevision: -1 },
+        { name: 'Rain Splashes', material: 0, entity: 0 as Entity, coverRevision: -1 },
     ];
     const letGo = (layer: Layer): void => {
         if (layer.entity && app.world.valid(layer.entity)) app.world.despawn(layer.entity);
         layer.entity = 0 as Entity;
     };
-    const coverOf = (module: ESEngineModule | null): Float32Array | null => {
-        const m = module as (ESEngineModule & { renderer_rainCover?(a: number, b: number): number; _malloc?(n: number): number }) | null;
-        if (!m?.renderer_rainCover || !m._malloc) return null;
-        if (!scratch.matrix) { scratch.matrix = m._malloc(64); scratch.size = m._malloc(4); }
-        const id = m.renderer_rainCover(scratch.matrix, scratch.size);
-        if (!id) return null;
-        if (id !== cover.id) {
-            if (cover.texture) getResourceManager()?.releaseTexture(cover.texture);
-            const side = m.HEAPU32[scratch.size >> 2]!;
-            cover = { id, texture: getResourceManager()?.wrapDeviceTexture?.(id, side, side) ?? 0 };
-        }
-        return cover.texture ? m.HEAPF32.slice(scratch.matrix >> 2, (scratch.matrix >> 2) + 16) : null;
-    };
-    return defineSystem([], () => {
+    const system = defineSystem([], () => {
         if (failed || !app.hasResource(PostProcess) || !app.hasResource(Assets)) return;
         const view = app.hasResource(EditorView) ? app.getResource(EditorView) : null;
         const rain = resolvedRain(app.getResource(PostProcess), !!view?.active);
@@ -396,12 +472,13 @@ export function rainDropsSystem(app: App) {
             ? { intensity: drops.intensity, velocity: drops.velocity, ring: precipitationRing((name) => rain!.effect.uniforms.get(name)) }
             : null);
         if (!rain || !falls.some((f) => f.share > 0)) { layers.forEach(letGo); return; }
-        if (deviceGeneration() !== generation) {
+        const currentGeneration = deviceGeneration();
+        if (currentGeneration !== generation) {
             // A lost device took the mesh and the cover's wrapper with it.
-            generation = deviceGeneration();
+            generation = currentGeneration;
             layers.forEach(letGo);
             mesh = 0;
-            cover = { id: 0, texture: 0 };
+            cover.resetDevice();
         }
         if (!shader) {
             shader = Material.compileShader(RAIN_DROPS_SHADER);
@@ -412,7 +489,7 @@ export function rainDropsSystem(app: App) {
         }
         if (!mesh) mesh = app.getResource(Assets).createMesh(buildRainDrops(RAIN_DROP_COUNT));
         if (!mesh) return;
-        const matrix = coverOf(app.wasmModule);
+        cover.update(engineApi(app));
         const half = BOX_HALF * unit, height = BOX_HEIGHT * unit;
         const t = app.getResource(Time).elapsed;
         // The splashes' lattice round the eye: SPLASH_REACH metres each way (a splash's droplets are lost past it), its cells held to
@@ -450,13 +527,14 @@ export function rainDropsSystem(app: App) {
             const sprite = resolveVolumeTexture(rain.effect.textures.get(fall.texture));
             Material.setUniform(material, 'u_rainSpriteOn', sprite ? 1 : 0);
             if (sprite) Material.setUniform(material, 'u_rainSprite', { __textureRef: true, textureId: sprite });
-            Material.setUniform(material, 'u_rainCoverOn', matrix ? 1 : 0);
-            if (matrix) {
-                Material.setUniform(material, 'u_rainCover', Material.tex(cover.texture));
-                for (let c = 0; c < 4; c++) {
-                    Material.setUniform(material, `u_rainCover${c}`, { x: matrix[c * 4]!, y: matrix[c * 4 + 1]!, z: matrix[c * 4 + 2]!, w: matrix[c * 4 + 3]! });
-                }
-            }
+            layer.coverRevision = cover.bind(material, layer.coverRevision);
         });
     }, { name: 'RainDropsSystem', runWhenPaused: true });
+    return {
+        system,
+        dispose: () => {
+            if (deviceGeneration() !== generation) cover.resetDevice();
+            cover.dispose();
+        },
+    };
 }

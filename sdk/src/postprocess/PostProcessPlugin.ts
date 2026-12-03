@@ -78,7 +78,7 @@ export class PostProcessPlugin implements Plugin {
     /** Each App's own: the plugin is one object, and an editor holds several apps (the edit world, a game playing). */
     private readonly skies_ = new WeakMap<App, SkyEnvironment>();
 
-    private readonly releaseGI_ = new WeakMap<App, () => void>();
+    private readonly releaseRuntimeEffects_ = new WeakMap<App, () => void>();
 
     build(app: App): void {
         // Per-App post-process API, injected into the render pipeline as an
@@ -101,7 +101,8 @@ export class PostProcessPlugin implements Plugin {
         app.addSystemToSchedule(Schedule.PostUpdate, postProcessVolumeSystem);
         app.addSystemToSchedule(Schedule.PostUpdate, editorViewVolumeSystem(app));
         // After the volumes: the 3D rain's drops fall in the world, as the rain they resolved says.
-        app.addSystemToSchedule(Schedule.PostUpdate, rainDropsSystem(app));
+        const rain = rainDropsSystem(app);
+        app.addSystemToSchedule(Schedule.PostUpdate, rain.system);
         // After the volumes: it lights the scene with the sky they resolved.
         const sky = new SkyEnvironment(() => ({
             interval: api.levelValues.skyEnvironmentInterval,
@@ -115,15 +116,18 @@ export class PostProcessPlugin implements Plugin {
             reflectionFace: api.levelValues.environmentMapSize,
         })));
         const gi = dynamicGISystem(app);
-        this.releaseGI_.set(app, gi.dispose);
+        this.releaseRuntimeEffects_.set(app, () => {
+            try { rain.dispose(); }
+            finally { gi.dispose(); }
+        });
         app.addSystemToSchedule(Schedule.PostUpdate, gi.system);
     }
 
     cleanup(app?: App): void {
         resetWeatherSystem();
         if (app) {
-            this.releaseGI_.get(app)?.();
-            this.releaseGI_.delete(app);
+            this.releaseRuntimeEffects_.get(app)?.();
+            this.releaseRuntimeEffects_.delete(app);
             this.skies_.get(app)?.release(app.wasmModule);
             this.skies_.delete(app);
         }
