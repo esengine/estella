@@ -98,6 +98,31 @@ describe('a terrain\'s baked surface pages', () => {
         expect(cache.update([node('b'), node('c'), node('d')], 1, 2, 4).has('d')).toBe(false);
     });
 
+    it('keeps a requested page when an earlier new request needs a slot', () => {
+        const cache = new SurfaceCache(16, 1, 2);
+        cache.update([node('kept'), node('leaving')], 1, 2, 2);
+        engine.draw();
+        expect(cache.update([node('leaving')], 1, 2, 2)).toEqual(new Map([['leaving', 1]]));
+
+        expect(cache.update([node('arriving'), node('kept')], 1, 2, 2)).toEqual(new Map([['kept', 0]]));
+        expect(engine.bakes).toHaveLength(6);
+        expect(engine.bakes.at(-1)!.y).toBe(18);
+    });
+
+    it('keeps the nearest pages when the draw list exceeds capacity', () => {
+        const cache = new SurfaceCache(16, 1, 2);
+        cache.update([node('kept'), node('far')], 1, 2, 2);
+        engine.draw();
+        expect(cache.update([node('near'), node('kept'), node('far')], 1, 2, 0))
+            .toEqual(new Map([['kept', 0], ['far', 1]]));
+        expect(cache.update([node('near'), node('kept'), node('far')], 1, 2, 2))
+            .toEqual(new Map([['kept', 0]]));
+        engine.draw();
+        expect(cache.update([node('near'), node('kept'), node('far')], 1, 2, 2))
+            .toEqual(new Map([['near', 1], ['kept', 0]]));
+        expect(engine.bakes).toHaveLength(6);
+    });
+
     it('draws every page again after the device is lost, and gives up on a bake the engine cannot draw', () => {
         const cache = new SurfaceCache(16, 2, 2);
         cache.update([node('a')], 1, 2, 4);

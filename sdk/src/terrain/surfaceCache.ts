@@ -91,7 +91,7 @@ export class SurfaceCache {
 
     /**
      * One frame: hands back the slot of each requested node whose page is ready, and asks for at most `budget` new pages to be drawn
-     * through `material` and `shader`, nearest the front of `requests` first.
+     * through `material` and `shader`. The nearest requests, at the front of the list, have priority for atlas slots.
      */
     update(requests: readonly SurfaceRequest[], material: number, shader: number, budget: number): Map<string, number> {
         const ready = new Map<string, number>();
@@ -104,16 +104,22 @@ export class SurfaceCache {
         }
         for (const page of this.pages_.values()) this.poll(page, tick);
         if (this.failed_) return ready;
-        for (const r of requests) {
-            let page = this.pages_.get(r.key);
+        const capacity = this.perRow * this.rows;
+        const admitted = Math.min(requests.length, capacity);
+        // Pin the nearest pages before a new request takes a slot. A resident page can
+        // be needed later in this list even if it was the least recently drawn.
+        for (let i = 0; i < admitted; i++) {
+            const r = requests[i]!;
+            const page = this.pages_.get(r.key);
             if (page) page.used = tick;
-            if (page && page.source === r.source) {
-                if (page.ready) ready.set(r.key, page.slot);
-                continue;
-            }
+            if (page?.ready && page.source === r.source) ready.set(r.key, page.slot);
+        }
+        for (let i = 0; ready.size < admitted && budget > 0 && i < admitted; i++) {
+            const r = requests[i]!;
+            if (ready.has(r.key)) continue;
+            let page = this.pages_.get(r.key);
             // Drawing already, from an older source: let it land, then draw again.
-            if (page?.tickets) continue;
-            if (budget <= 0) continue;
+            if (page && (page.source === r.source || page.tickets)) continue;
             if (!page) {
                 const slot = this.claim(tick);
                 if (slot < 0) continue;
@@ -122,6 +128,15 @@ export class SurfaceCache {
             }
             this.bake(page, r, material, shader, tick);
             budget--;
+        }
+        // A farther page can still be drawn if it kept its slot while a nearer bake waited.
+        for (let i = admitted; i < requests.length && ready.size < capacity; i++) {
+            const r = requests[i]!;
+            const page = this.pages_.get(r.key);
+            if (page?.ready && page.source === r.source) {
+                page.used = tick;
+                ready.set(r.key, page.slot);
+            }
         }
         return ready;
     }
