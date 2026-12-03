@@ -1456,12 +1456,17 @@ const MeshPlugin::ClusterCut* MeshPlugin::clusterCut(RenderCollectContext& colle
     return &cut;
 }
 
-void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
-    auto& registry = collect_ctx.registry;
-    auto& clips = collect_ctx.clip_state;
-    auto& buffers = collect_ctx.buffer_pool;
-    auto& draw_list = collect_ctx.draw_list;
-    auto& ctx = collect_ctx.frame_context;
+void MeshPlugin::collect(RenderCollectContext& ctx) {
+    collectMeshes(ctx, nullptr);
+}
+
+void MeshPlugin::collectCausticReceivers(RenderCollectContext& fixed, RenderCollectContext& moving) {
+    collectMeshes(fixed, &moving);
+}
+
+void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectContext* movingReceivers) {
+    auto& registry = primary.registry;
+    auto& ctx = primary.frame_context;
     auto meshView = registry.activeView<ecs::Transform, ecs::MeshRenderer>();
     // Read once: the phase is the same for every mesh this collect walks.
     const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
@@ -1475,7 +1480,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
     const auto& reflections = ctx.render_context.reflections();
     const bool sampleProbes = !depthPass && !probes.empty();
     const bool sampleReflections = !depthPass && !reflections.empty();
-    const bool checkPrograms = !depthPass && buffers.device().skipPendingPrograms();
+    const bool checkPrograms = !depthPass && primary.buffer_pool.device().skipPendingPrograms();
     struct ProgramStatus { u32 id = 0; bool ready = false; };
     std::array<ProgramStatus, 8> programStatuses{};
     // Material selection is constant for this collect. The store still owns the
@@ -1544,7 +1549,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         cluster_meshes_ = cluster_triangles_ = cluster_source_triangles_ = cluster_rebuilt_ = cluster_drawn_ = 0;
         waiting_materials_ = 0;
         if (cluster_serial_ % 256 == 0 && !cluster_cuts_.empty()) {
-            GfxDevice& device = buffers.device();
+            GfxDevice& device = primary.buffer_pool.device();
             for (auto it = cluster_cuts_.begin(); it != cluster_cuts_.end();) {
                 if (it->second.usedAt + kClusterCutIdleCollects < cluster_serial_) {
                     if (it->second.buffer != BufferHandle::Invalid) device.deleteBuffer(it->second.buffer);
@@ -1568,7 +1573,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
 
     u32 litProgram = 0;
     // The mesh as this view's mode describes it; one object reused across the walk.
-    const ShadingMode shading = depthPass ? ShadingMode::Shaded : collect_ctx.shading;
+    const ShadingMode shading = depthPass ? ShadingMode::Shaded : primary.shading;
     ecs::MeshRenderer shaded;
 
     // What is kept between walks is the look as authored, which every view of it agrees on; a view that overrides it derives
@@ -1615,10 +1620,10 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         mark = now;
     };
 
-    const bool split = collect_ctx.casters != CasterSplit::All;
-    const bool wantMovers = collect_ctx.casters == CasterSplit::Movers;
+    const bool split = primary.casters != CasterSplit::All;
+    const bool wantMovers = primary.casters == CasterSplit::Movers;
     // The editor's selection mask (a motion collect with a selection): the selected meshes, as they stand.
-    const bool selecting = motion && collect_ctx.selection != nullptr;
+    const bool selecting = motion && primary.selection != nullptr;
     const bool checkShadowCaster = shadowDepth && !ctx.causticReceivers;
     const bool useMoverView = checkShadowCaster && wantMovers;
     if (useMoverView) {
@@ -1645,7 +1650,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         const Entity entity = useMoverView ? active_movers_[nextMover++] : *at;
         if (!useMoverView) ++at;
         if (!useMoverView && split && !ctx.causticReceivers && isMover(entity) != wantMovers) continue;
-        if (selecting && !collect_ctx.selection->count(entity.id())) continue;
+        if (selecting && !primary.selection->count(entity.id())) continue;
         ++walked;
         const auto& authored = meshView.get<ecs::MeshRenderer>(entity);
         if (checkShadowCaster) {
@@ -1655,12 +1660,12 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
             if (ctx.rainCover && authored.material && ctx.materials && ctx.materials->depthReadsRainCover(authored.material)) continue;
         }
         const ecs::MeshRenderer* described = &authored;
-        const bool heated = !depthPass && collect_ctx.weights.entity == entity;
+        const bool heated = !depthPass && primary.weights.entity == entity;
         if (heated) {
             shaded = authored;
             applyShading(shaded, ShadingMode::Albedo);
             shaded.texture = {};
-            shaded.color = glm::vec4(static_cast<f32>(collect_ctx.weights.joint), 0.0f, 0.0f, 1.0f);
+            shaded.color = glm::vec4(static_cast<f32>(primary.weights.joint), 0.0f, 0.0f, 1.0f);
             described = &shaded;
         } else if (shading != ShadingMode::Shaded) {
             shaded = authored;
@@ -1671,6 +1676,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         // Empty indices no longer mean "nothing to draw": a resident mesh keeps
         // its geometry on the GPU and its inline payload deliberately empty.
         if (!mesh.enabled || (mesh.indices.empty() && !mesh.mesh.isValid())) continue;
+        auto* target = &primary;
         if (ctx.causticReceivers) {
             // Choose the receiver list before deriving bounds or resolving a retained draw.
             if (!mesh.opaque) continue;
@@ -1679,10 +1685,16 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
             if (split) {
                 const bool moving = isMover(entity) || passes.untrackedDepth || registry.has<ecs::MeshSkin>(entity)
                     || registry.has<ecs::MeshMorph>(entity);
-                if (moving != wantMovers) continue;
+                if (movingReceivers) {
+                    if (moving) target = movingReceivers;
+                } else if (moving != wantMovers) continue;
             }
         }
 
+        auto& collect_ctx = *target;
+        auto& clips = collect_ctx.clip_state;
+        auto& buffers = collect_ctx.buffer_pool;
+        auto& draw_list = collect_ctx.draw_list;
         auto& transform = meshView.get<ecs::Transform>(entity);
         // Kept from an earlier walk when nothing it was derived from has changed (MeshProxy); null derives it here.
         MeshProxy* kept = keeping && !heated ? retain(collect_ctx, entity, mesh, transform, now, rulesChangedAt) : nullptr;

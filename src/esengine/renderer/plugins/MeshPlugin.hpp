@@ -47,6 +47,7 @@ public:
     bool cachedPlacementBounds(const ecs::Registry& registry, Entity entity,
                                const PlacementMeshes& meshes, f32 bend, glm::vec3& lo, glm::vec3& hi) const override;
     void collect(RenderCollectContext& ctx) override;
+    void collectCausticReceivers(RenderCollectContext& fixed, RenderCollectContext& moving) override;
     RenderPrewarmResult prewarm(RenderFrameContext& ctx, ecs::Registry& registry,
                                 const Entity* entities, u32 count, bool shadowPasses) override;
     /** @brief Ready programs from facts already gathered — the door a PREPARED
@@ -59,6 +60,8 @@ public:
     bool clusterInspect(u32 entityId, u32& triangles, u32& clusters) const override;
 
 private:
+    void collectMeshes(RenderCollectContext& primary, RenderCollectContext* movingReceivers);
+
     /** Shader variants compiled during the current collect — see meshProgram. */
     u32 compiled_this_frame_ = 0;
     /** The last one built, so a late compile can be named rather than counted. */

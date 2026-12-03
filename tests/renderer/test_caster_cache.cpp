@@ -208,6 +208,59 @@ void testMeshProbeActivation() {
     CHECK(probeIndex() == 0, "removing the irradiance volume clears the draw's probe record");
 }
 
+void testCausticReceiverLists() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    resources.init(device);
+    ecs::Registry registry;
+    spawnMesh(registry, makeBox(resources), {-4.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+    const auto mover = spawnMesh(registry, makeBox(resources, false, 12), {4.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+    registry.patch<ecs::MeshRenderer>(mover).castShadows = false;
+    const auto glass = spawnMesh(registry, makeBox(resources), {0.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+    registry.patch<ecs::MeshRenderer>(glass).opaque = false;
+
+    RenderFrameContext frameContext{context, resources};
+    frameContext.view_projection = glm::ortho(-50.0f, 50.0f, -50.0f, 50.0f, 0.0f, 100.0f);
+    frameContext.purpose = RenderPurpose::ShadowDepth;
+    frameContext.causticReceivers = true;
+    MeshPlugin plugin;
+    plugin.init(frameContext);
+    u64 key = 0;
+    plugin.castInputs(frameContext, registry, key);
+    moveTo(registry, mover, {5.0f, 0.0f, -20.0f});
+    plugin.castInputs(frameContext, registry, key);
+    moveTo(registry, mover, {6.0f, 0.0f, -20.0f});
+    plugin.castInputs(frameContext, registry, key);
+    CHECK(plugin.castMoverCount() == 1, "the displaced receiver is tracked as moving");
+
+    TransientBufferPool fixedPool(device), movingPool(device);
+    fixedPool.init();
+    movingPool.init();
+    fixedPool.beginFrame();
+    movingPool.beginFrame();
+    DrawList fixed, moving;
+    const ClipState clips;
+    Frustum frustum;
+    frustum.extractFromMatrix(frameContext.view_projection);
+    RenderCollectContext fixedCollect{registry, frustum, clips, fixedPool, fixed, frameContext, {}};
+    RenderCollectContext movingCollect{registry, frustum, clips, movingPool, moving, frameContext, {}};
+    fixedCollect.casters = CasterSplit::Held;
+    movingCollect.casters = CasterSplit::Movers;
+    auto& profiler = FrameProfiler::get();
+    profiler.setEnabled(true);
+    profiler.commit();
+    plugin.collectCausticReceivers(fixedCollect, movingCollect);
+    profiler.commit();
+    CHECK(fixed.commandCount() == 1 && fixed.command(0).index_count == 36,
+          "the fixed receiver map contains the opaque stationary mesh");
+    CHECK(moving.commandCount() == 1 && moving.command(0).index_count == 12,
+          "a moving opaque mesh receives caustics even when it does not cast shadows");
+    CHECK(profiler.lastJson().find("\"render.collect.mesh.depth.walks\":1.0000") != std::string::npos,
+          "both caustic receiver maps are collected in one mesh walk");
+    profiler.setEnabled(false);
+}
+
 void testMaterialProgramSelection() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -619,6 +672,7 @@ void testPlacementPlaneMask() {
 
 int main() {
     testMeshProbeActivation();
+    testCausticReceiverLists();
     testMaterialProgramSelection();
     testDepthPrepassCaptureEntries();
     testMeshTextureWants();

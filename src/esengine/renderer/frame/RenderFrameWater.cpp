@@ -53,9 +53,7 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
         u64 unused = 0;
         if (plugin->castsShadows()) plugin->castInputs(frame, registry, unused);
     }
-    const u32 side = bake.w + bake.w / 4;
-    for (u32 group = 0; group < 2; ++group) {
-        const bool moving = group == 1;
+    const auto prepare = [&](u32 group) -> ReceiverCapture& {
         const usize slot = index * 2 + group;
         if (slot >= receiver_captures_.size()) receiver_captures_.resize(slot + 1);
         if (!receiver_captures_[slot]) {
@@ -67,12 +65,27 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
         capture.bakeTarget = bake.receiver;
         capture.pool.beginFrame();
         capture.draws.clear();
+        return capture;
+    };
+    std::array<ReceiverCapture*, 2> captures{&prepare(0), &prepare(1)};
+    const auto makeCollect = [&](ReceiverCapture& capture, CasterSplit split) {
         RenderCollectContext collect{registry, frustum, clip_state_, capture.pool, capture.draws, frame, computeCameraView(projection)};
         collect.screen_ui = screen_domain_;
         collect.ui_tree_layers = ui_tree_layers_;
         collect.lod = {view_id_, &lod_worlds_.collect(registry), nullptr, true};
-        collect.casters = moving ? CasterSplit::Movers : CasterSplit::Held;
-        for (auto& plugin : plugins_) if (plugin->castsShadows()) plugin->collect(collect);
+        collect.casters = split;
+        return collect;
+    };
+    auto fixedCollect = makeCollect(*captures[0], CasterSplit::Held);
+    auto movingCollect = makeCollect(*captures[1], CasterSplit::Movers);
+    for (auto& plugin : plugins_) {
+        if (plugin->castsShadows()) plugin->collectCausticReceivers(fixedCollect, movingCollect);
+    }
+
+    const u32 side = bake.w + bake.w / 4;
+    for (u32 group = 0; group < captures.size(); ++group) {
+        const bool moving = group == 1;
+        auto& capture = *captures[group];
         capture.draws.finalize(capture.pool);
         if (!capture.draws.commandCount()) { capture.valid = false; continue; }
 

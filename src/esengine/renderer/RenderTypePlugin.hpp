@@ -594,6 +594,12 @@ public:
 
     virtual void collect(RenderCollectContext& ctx) = 0;
 
+    /// Fixed and moving caustic receivers share a view, but write to different maps.
+    virtual void collectCausticReceivers(RenderCollectContext& fixed, RenderCollectContext& moving) {
+        collect(fixed);
+        collect(moving);
+    }
+
     /**
      * @brief Make ready the programs @p entities will be asked for, drawing none.
      *
