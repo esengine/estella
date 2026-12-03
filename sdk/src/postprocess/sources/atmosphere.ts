@@ -60,10 +60,14 @@ vec4 lightDepth(vec3 p, vec3 d) {
     float ds = (1.0 - focus) * stepSize + growth;
     float mid = 0.5 * ds;
     vec2 od = vec2(0.0);
+    // Only the radius of each sample is needed. Reuse the ray's dot products
+    // instead of constructing and measuring a new point at every step.
+    float twiceB = 2.0 * b;
+    float direction2 = dot(d, d);
     for (int j = 0; j < LIGHT_DEPTH_STEPS_MAX; ++j) {
         if (float(j) >= n) break;
-        vec3 q = p + d * mid;
-        od += exp(-(length(q) - R_E) / vec2(H_R, H_M)) * ds;
+        float radius = sqrt(max(radius2 + mid * (twiceB + mid * direction2), 0.0));
+        od += exp(-(radius - R_E) / vec2(H_R, H_M)) * ds;
         // The midpoint advances by half the current step plus half the next one.
         mid += ds + growth;
         ds += 2.0 * growth;
@@ -1472,7 +1476,7 @@ ${HASH21_GLSL}
 #pragma param u_flakeSize float default(0.04) range(0.005,0.5)
 #pragma param u_flakeBrightness float default(0.9) range(0,4)
 #pragma param u_splashDroplets float default(4) range(0,8)
-#pragma param u_splashSize float default(0.03) range(0,0.3)
+#pragma param u_splashSize float default(0) range(0,0.3)
 #pragma param u_splashBrightness float default(0.9) range(0,4)
 #pragma param u_splashSpeed float default(1) range(0,4)
 #pragma param u_splashLife float default(0.3) range(0.05,1.5)
