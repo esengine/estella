@@ -160,6 +160,7 @@ interface Built {
     nodes: Map<string, Entity>;
     spare: Entity[];
     wanted: Map<string, SphereNode>;
+    requestCentres?: { radius: number; levels: number; points: Map<string, [number, number, number]> };
     pageWork?: { key: string; job: WorkJob<PageImage>; image?: PageImage };
     fit: number;
     cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] } & PageCutCache<SphereNode>;
@@ -544,10 +545,38 @@ export class PlanetPlugin implements Plugin {
         });
     }
 
+    private orderPageWork(built: Built, eye: readonly [number, number, number]) {
+        let tree: SphereTreeParams | undefined;
+        let centres = built.requestCentres;
+        // The eye moves while pages wait. Their centres are fixed in planet space.
+        return orderPageRequests(built.wanted, built.asked, (node, key) => {
+            if (!tree || !centres) {
+                tree = built.tree!;
+                const levels = built.source!.levels;
+                if (!centres || centres.radius !== tree.radius || centres.levels !== levels) {
+                    built.requestCentres = centres = { radius: tree.radius, levels, points: new Map() };
+                }
+            }
+            let point = centres.points.get(key);
+            if (!point) {
+                // Limit the cache to one atlas worth of centres while travelling across the planet.
+                if (centres.points.size >= built.table.capacity) centres.points.clear();
+                point = nodePoint(tree, centres.levels, node, 0.5, 0.5, 0);
+                centres.points.set(key, point);
+            }
+            return Math.hypot(point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
+        });
+    }
+
     /** Makes the wanted pages, coarse and near first, for as long as the frame can spare. */
     private makePages(app: App, entity: Entity, built: Built, eye: [number, number, number], chosen: number): void {
         const bakes = bakesOf(app);
-        if (built.wanted.size === 0) { built.pageWork = undefined; bakes.mark(built, 'Building the planet', 1); return; }
+        if (built.wanted.size === 0) {
+            built.pageWork = undefined;
+            built.requestCentres?.points.clear();
+            bakes.mark(built, 'Building the planet', 1);
+            return;
+        }
         const src = built.source!;
         let made = 0;
         const store = (key: string, image: PageImage): boolean => {
@@ -561,13 +590,6 @@ export class PlanetPlugin implements Plugin {
         const epoch = built.epoch, draws = built.draws, painted = built.painted, asked = built.asked;
         const away = this.pagesAway(app, entity, src);
         if (away || (built.pageWork && !built.wanted.has(built.pageWork.key))) built.pageWork = undefined;
-        const requests = () => {
-            const point: [number, number, number] = [0, 0, 0];
-            return orderPageRequests(built.wanted, asked, node => {
-                nodePoint(built.tree!, src.levels, node, 0.5, 0.5, 0, point);
-                return Math.hypot(point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
-            });
-        };
         const request = (key: string, image: Promise<PageImage>): void => {
             asked.add(key);
             void image.then((img) => {
@@ -578,11 +600,11 @@ export class PlanetPlugin implements Plugin {
                 log.warn('planet', `the provider failed a page (${key})`, e);
             });
         };
-        let order: ReturnType<typeof requests> | undefined;
+        let order: ReturnType<PlanetPlugin['orderPageWork']> | undefined;
         for (;;) {
             if (!built.pageWork) {
                 if (away && asked.size >= RuntimeConfig.terrainPagesInFlight) break;
-                const { value: next, done } = (order ??= requests()).next();
+                const { value: next, done } = (order ??= this.orderPageWork(built, eye)).next();
                 if (done) break;
                 if (away) { request(next.key, this.pageOf(app, entity, src, next.node)); continue; }
                 const job = preparePlanetPage(src, next.node);

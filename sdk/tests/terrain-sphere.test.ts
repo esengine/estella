@@ -24,6 +24,32 @@ function* directions(count: number): Generator<[number, number, number]> {
 }
 
 describe('a planet as a cube', () => {
+    it('ranks waiting pages from the new eye while reusing their centres', () => {
+        const plugin = new PlanetPlugin();
+        const left = { face: 2, level: 0, ix: 2, iz: 2 };
+        const right = { ...left, ix: 3 };
+        const leftKey = sphereNodeKey(left), rightKey = sphereNodeKey(right);
+        const built = {
+            tree: planet, source: { levels }, asked: new Set<string>(), table: new PageTable(PAGE_SIDE * 2),
+            wanted: new Map([[leftKey, left], [rightKey, right]]),
+        } as Parameters<PlanetPlugin['orderPageWork']>[0];
+        const order = (eye: [number, number, number]) => [...plugin['orderPageWork'](built, eye)].map(request => request.key);
+        const nearLeft = nodePoint(planet, levels, left, 0.5, 0.5, 100);
+        const nearRight = nodePoint(planet, levels, right, 0.5, 0.5, 100);
+        expect(order(nearLeft)).toEqual([leftKey, rightKey]);
+        const saved = built.requestCentres!.points.get(leftKey);
+
+        expect(order(nearRight)).toEqual([rightKey, leftKey]);
+        expect(built.requestCentres!.points.get(leftKey)).toBe(saved);
+        built.wanted.delete(rightKey);
+        expect(order(nearRight)).toEqual([leftKey]);
+
+        built.wanted.set(rightKey, right);
+        built.tree = { ...planet, radius: planet.radius * 2 };
+        order(nearLeft);
+        expect(built.requestCentres!.points.get(leftKey)).toEqual(nodePoint(built.tree, levels, left, 0.5, 0.5, 0));
+    });
+
     it('samples the same directions as point projection, including page borders and collision vertices', () => {
         const point: [number, number, number] = [0, 0, 0];
         for (let face = 0; face < FACES.length; face++) {
@@ -125,7 +151,7 @@ describe('a planet as a cube', () => {
         expect(requests).toEqual([sphereNodeKey(coarse)]);
         asked.delete('pending:1');
         make();
-        expect(treeReads).toBe(2);
+        expect(treeReads).toBe(1);
         expect(requests).toEqual([sphereNodeKey(coarse), sphereNodeKey(near)]);
     });
 

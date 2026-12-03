@@ -384,7 +384,7 @@ export function resolvePageCut<T extends { level: number }>(
 
 /** Queue coarser pages first. Only measure and sort a level once it is reached. */
 export function* orderPageRequests<T extends { level: number }>(
-    wanted: ReadonlyMap<string, T>, asked: ReadonlySet<string>, distanceTo: (node: T) => number,
+    wanted: ReadonlyMap<string, T>, asked: ReadonlySet<string>, distanceTo: (node: T, key: string) => number,
 ): Generator<{ key: string; node: T }, void> {
     const levels = new Map<number, { key: string; node: T; distance: number }[]>();
     for (const [key, node] of wanted) {
@@ -396,7 +396,7 @@ export function* orderPageRequests<T extends { level: number }>(
     for (const level of [...levels.keys()].sort((a, b) => b - a)) {
         const requests = levels.get(level)!;
         if (requests.length > 1) {
-            for (const request of requests) request.distance = distanceTo(request.node);
+            for (const request of requests) request.distance = distanceTo(request.node, request.key);
             requests.sort((a, b) => a.distance - b.distance);
         }
         yield* requests;
