@@ -15,7 +15,7 @@
  *   node tools/terrain-water-cost.mjs --dir <package> --view 2 --w 2560 --h 1440 --out cost.json
  *   node tools/terrain-water-cost.mjs --view sun --only base,lensflare-off,bloom-off,fog-off --shots output/sun
  *
- * `--view` picks the camera. Use 0 for the scene camera, 1 to 4 for the example's viewpoints, or `sun` for the backlit horizon.
+ * `--view` picks the camera. Use 0 for the scene camera, 1 to 4 for the example's viewpoints, 5 and 6 for views that are mostly sea, or `sun` for the backlit horizon.
  * The package's `?headless` hook uses WebGL2.
  */
 import { chromium } from 'playwright';
@@ -52,6 +52,9 @@ const VIEWS = [
   { pos: [-3350, 1070, -1000], yaw: -1.5, pitch: -0.2 },
   { pos: [4200, 2600, -2500], yaw: 1.9, pitch: -0.18 },
   { pos: [-3600, 3000, -6200], yaw: -0.15, pitch: -0.12 },
+  // Mostly water, for what the sea costs: from out on it towards the island (near sea, the far shore), and out to the open horizon.
+  { pos: [0, 400, 12500], yaw: 0, pitch: -0.08 },
+  { pos: [0, 400, 12500], yaw: Math.PI, pitch: -0.08 },
 ];
 const SUN_VIEW = { pos: [-6300, 1175, 3000], yaw: 4.818006534586112, pitch: 0.05600120029316738 };
 if (VIEW !== 'sun' && !Object.hasOwn(VIEWS, VIEW)) throw new Error(`Unknown view: ${ARGS.view}`);
@@ -165,6 +168,9 @@ const VARIANTS = [
   { id: 'atlas-2048', label: 'shadow atlas 2048', config: quality('high', { shadowAtlasSize: 2048, shadowCellSize: 512 }) },
   { id: 'scale-75', label: 'render scale 0.75', config: quality('high', { renderScale: 0.75 }) },
   { id: 'waves-2', label: 'two waves per water', config: quality('high', { waterWaves: 2 }) },
+  { id: 'water-mirror-off', label: 'the water follows no reflected ray through the picture', config: quality('high', { waterMirror: false }) },
+  { id: 'water-caustics-off', label: 'no caustics through the water', config: quality('high', { waterCaustics: false }) },
+  { id: 'water-reflect-6', label: 'six steps along a reflected ray', config: quality('high', { waterReflectionSteps: 6 }) },
   { id: 'detail-50', label: 'plant detail scale 0.5', config: quality('high', { detailScale: 0.5 }) },
   // Levels as a project would ship them
   { id: 'medium', label: 'quality medium', config: quality('medium') },
