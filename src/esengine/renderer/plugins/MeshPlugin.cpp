@@ -1504,6 +1504,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         bool coverage = false;
         bool customDepth = false;
         bool textureDepth = false;
+        bool untrackedDepth = false;
         bool tips = false;
     };
     std::array<MaterialPasses, 128> materialPasses{};
@@ -1513,7 +1514,12 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         if (passes.material == materialId) return passes;
         passes = {materialId};
         if (shadowDepth) {
-            passes.customDepth = ctx.materials->hasVertexHook(materialId) || ctx.materials->castsCutoutShadow(materialId);
+            const bool vertexHook = ctx.materials->hasVertexHook(materialId);
+            passes.customDepth = vertexHook || ctx.materials->castsCutoutShadow(materialId);
+            if (ctx.causticReceivers) {
+                passes.refracts = ctx.materials->usesSceneColor(materialId);
+                passes.untrackedDepth = vertexHook && !ctx.materials->hasTextureDepthInput(materialId);
+            }
         } else {
             if (collectDepthPrepass) {
                 passes.refracts = ctx.materials->usesSceneColor(materialId);
@@ -1667,10 +1673,12 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         if (!mesh.enabled || (mesh.indices.empty() && !mesh.mesh.isValid())) continue;
         if (ctx.causticReceivers) {
             // Choose the receiver list before deriving bounds or resolving a retained draw.
-            if (!mesh.opaque || (ctx.materials && ctx.materials->usesSceneColor(mesh.material))) continue;
+            if (!mesh.opaque) continue;
+            const auto passes = passesFor(mesh.material);
+            if (passes.refracts) continue;
             if (split) {
-                const bool moving = isMover(entity) || registry.has<ecs::MeshSkin>(entity) || registry.has<ecs::MeshMorph>(entity)
-                    || (ctx.materials && ctx.materials->hasUntrackedDepthHook(mesh.material));
+                const bool moving = isMover(entity) || passes.untrackedDepth || registry.has<ecs::MeshSkin>(entity)
+                    || registry.has<ecs::MeshMorph>(entity);
                 if (moving != wantMovers) continue;
             }
         }
