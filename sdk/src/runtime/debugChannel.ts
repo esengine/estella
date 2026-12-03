@@ -263,12 +263,31 @@ export function startDebugChannel(config: DebugChannelConfig): void {
         }
     };
 
+    // Every address the editor may be reached by, dialed together: one a device
+    // cannot route to can take a TCP timeout to fail, and the first to answer wins.
+    const candidates = [...new Set([config.url, ...(config.urls ?? [])])];
+    let pending = new Set<PlatformSocket>();
+    const scheduleRetry = (): void => {
+        if (retry === null) retry = setTimeout(dial, RECONNECT_MS);
+    };
     const dial = (): void => {
         retry = null;
-        const s = platform.createSocket!({ url: config.url });
-        socket = s;
+        const attempt = new Set<PlatformSocket>();
+        pending = attempt;
+        for (const url of candidates) dialOne(url, attempt);
+    };
+    const dialOne = (url: string, attempt: Set<PlatformSocket>): void => {
+        const s = platform.createSocket!({ url });
+        attempt.add(s);
         s.on('open', () => {
-            if (!isOpen(s)) return;
+            if (socket !== null || pending !== attempt || !attempt.has(s)) {
+                s.close();
+                return;
+            }
+            socket = s;
+            attempt.delete(s);
+            for (const other of attempt) other.close();
+            attempt.clear();
             hello();
             flushBacklog();
         });
@@ -279,10 +298,15 @@ export function startDebugChannel(config: DebugChannelConfig): void {
             if (q.t === 'query') void answer(q, s);
         });
         s.on('close', () => {
-            if (socket !== s) return;
-            socket = null;
-            for (const done of bootWaiters) done();
-            if (retry === null) retry = setTimeout(dial, RECONNECT_MS);
+            if (socket === s) {
+                socket = null;
+                for (const done of bootWaiters) done();
+                scheduleRetry();
+                return;
+            }
+            // A candidate that never answered: try again once none of this round did.
+            if (!attempt.delete(s)) return;
+            if (attempt.size === 0 && socket === null && pending === attempt) scheduleRetry();
         });
         s.on('error', () => { /* a close follows, and it redials */ });
         s.connect();

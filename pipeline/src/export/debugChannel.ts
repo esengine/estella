@@ -18,5 +18,6 @@ export function packagedDebugChannel(
     throw new Error('a shipping build never carries a debug channel — export the Development config to debug on a device');
   }
   const project = opts.debugChannel.project ?? opts.title;
-  return { url: opts.debugChannel.url, ...(project ? { project } : {}) };
+  const urls = (opts.debugChannel.urls ?? []).filter((u) => u !== opts.debugChannel!.url);
+  return { url: opts.debugChannel.url, ...(urls.length ? { urls } : {}), ...(project ? { project } : {}) };
 }

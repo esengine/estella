@@ -3814,6 +3814,7 @@ Int4 = 8
 ```
 project: string | undefined
 url: string
+urls: string[] | undefined
 ```
 
 ## DebugChannelMessage — type @experimental

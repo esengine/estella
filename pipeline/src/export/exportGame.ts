@@ -271,6 +271,9 @@ export interface ExportGameResult {
   spineRuntimes?: readonly SpineRuntimeDecision[];
   /** A native target's bundle id, as the installed app is known to the OS. */
   appId?: string;
+  /** A development build's debug channel: `host:port` of each address it dials,
+   *  best first, filled by the editor that listens on them. */
+  debugHosts?: string[];
   /** Android: the generated Gradle project, for the editor to reveal. Absent
    *  unless the export asked for a project (and a template was installed). */
   androidProject?: string;
@@ -334,10 +337,11 @@ function indexHtml(
   serverUrl?: string, rotateHint = false,
 ): string {
   const server = serverUrl ? serverUrlOf(serverUrl) : undefined;
-  // The editor a development build dials is the one address beyond 'self' the
-  // page may connect to; a build without a channel lists none.
-  // Beside it, the origins the project says its game connects to (a server of its own).
-  const connect = [...new Set([...(debugChannel ? [new URL(debugChannel.url).origin] : []), ...cspConnectSources(webConnect),
+  // The addresses of the editor a development build dials are the ones beyond
+  // 'self' the page may connect to; a build without a channel lists none.
+  // Beside them, the origins the project says its game connects to (a server of its own).
+  const editor = debugChannel ? [debugChannel.url, ...(debugChannel.urls ?? [])].map((u) => new URL(u).origin) : [];
+  const connect = [...new Set([...editor, ...cspConnectSources(webConnect),
     ...(server ? [cspConnectSource(`${new URL(server).protocol}//${new URL(server).host}`)] : [])])]
     .map((origin) => ` ${origin}`).join('');
   // Every inline script on this page needs its hash listed, or the browser blocks it.

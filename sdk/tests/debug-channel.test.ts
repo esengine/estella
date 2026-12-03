@@ -14,19 +14,20 @@ import type { App } from '../src/app/app';
 function fakeSocket() {
     const handlers: { [K in keyof PlatformSocketEvents]?: Array<(...a: PlatformSocketEvents[K]) => void> } = {};
     const sent: unknown[] = [];
+    const state = { closedByChannel: false };
     const socket: PlatformSocket = {
         delivery: 'reliable-ordered',
         readyState: 'connecting',
         on(event, fn) { (handlers[event] ??= [] as never).push(fn as never); return () => {}; },
         connect() {},
         send(data) { sent.push(typeof data === 'string' ? JSON.parse(data) : data); },
-        close() {},
+        close() { state.closedByChannel = true; },
     };
     const emit = <K extends keyof PlatformSocketEvents>(event: K, ...args: PlatformSocketEvents[K]): void => {
         for (const fn of handlers[event] ?? []) (fn as (...a: PlatformSocketEvents[K]) => void)(...args);
     };
     return {
-        socket, sent,
+        socket, sent, state,
         open: () => { socket.readyState = 'open'; emit('open'); },
         disconnect: () => { socket.readyState = 'closed'; emit('close', 1000, ''); },
         receive: (m: unknown) => emit('message', JSON.stringify(m)),
@@ -126,6 +127,59 @@ describe('the debug channel', () => {
         attachDebugChannel(app);
         await flush();
         expect(s.sent.find((m) => (m as { reqId?: number }).reqId === 7)).toEqual({ t: 'reply', reqId: 7, data: { paused: true, fps: 0 } });
+    });
+});
+
+describe('an editor with several addresses', () => {
+    it('dials every address at once and keeps the first that answers', async () => {
+        vi.resetModules();
+        const base = await import('../src/platform/base');
+        const channel = await import('../src/runtime/debugChannel');
+        const virtualSwitch = fakeSocket(), lan = fakeSocket(), loopback = fakeSocket();
+        const byUrl: Record<string, ReturnType<typeof fakeSocket>> = {
+            'ws://192.168.192.1:1/?token=t': virtualSwitch,
+            'ws://192.168.3.22:1/?token=t': lan,
+            'ws://127.0.0.1:1/?token=t': loopback,
+        };
+        const dialed: string[] = [];
+        base.setPlatform({
+            name: 'native', now: () => performance.now(),
+            createSocket: ({ url }: { url: string }) => { dialed.push(url); return byUrl[url].socket; },
+        } as unknown as PlatformAdapter);
+        channel.startDebugChannel({
+            url: 'ws://192.168.192.1:1/?token=t', urls: ['ws://192.168.3.22:1/?token=t', 'ws://127.0.0.1:1/?token=t'],
+        });
+        expect(dialed).toEqual(Object.keys(byUrl));
+        lan.open();
+        expect(lan.sent[0]).toMatchObject({ t: 'hello' });
+        expect(virtualSwitch.state.closedByChannel).toBe(true);
+        expect(loopback.state.closedByChannel).toBe(true);
+        expect(virtualSwitch.sent).toEqual([]);
+    });
+
+    it('dials them all again once none of a round answered', async () => {
+        vi.resetModules();
+        const base = await import('../src/platform/base');
+        const channel = await import('../src/runtime/debugChannel');
+        const made: Array<ReturnType<typeof fakeSocket>> = [];
+        base.setPlatform({
+            name: 'native', now: () => performance.now(),
+            createSocket: () => { const s = fakeSocket(); made.push(s); return s.socket; },
+        } as unknown as PlatformAdapter);
+        vi.useFakeTimers();
+        try {
+            channel.startDebugChannel({ url: 'ws://a:1/', urls: ['ws://b:1/'] });
+            expect(made).toHaveLength(2);
+            made[0].disconnect();
+            await vi.advanceTimersByTimeAsync(3000);
+            expect(made).toHaveLength(2);
+            made[1].disconnect();
+            await vi.advanceTimersByTimeAsync(3000);
+            expect(made).toHaveLength(4);
+            made[3].open();
+            expect(made[3].sent[0]).toMatchObject({ t: 'hello' });
+            expect(made[2].state.closedByChannel).toBe(true);
+        } finally { vi.useRealTimers(); }
     });
 });
 

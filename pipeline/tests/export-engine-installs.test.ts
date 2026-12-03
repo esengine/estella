@@ -230,7 +230,7 @@ describe('the debug channel', () => {
                 minifyScripts: false,
                 root: f.root, entryScene: 'scenes/main.esscene', hostsDir: HOSTS, packagesDir: OFFICIAL_PACKAGES,
                 sdkDistDir: path.join(f.root, '_sdk'), wasmDir: path.join(f.root, '_wasm'),
-                outDir: dev.out, debugChannel: { url: 'ws://192.168.1.2:37420/?token=t' },
+                outDir: dev.out, debugChannel: { url: 'ws://192.168.1.2:37420/?token=t', urls: ['ws://127.0.0.1:37420/?token=t'] },
             });
             expect(res.errors).toEqual([]);
             const shipped = (out: string) => ({
@@ -242,6 +242,9 @@ describe('the debug channel', () => {
             expect(withChannel.page).toContain('"esengine/debug-channel":"./sdk/debug-channel/index.js"');
             expect(withChannel.game).toContain('import "esengine/debug-channel"');
             expect(withChannel.staged).toBe(true);
+            // Every address the build may dial is one the page may connect to.
+            expect(withChannel.page).toContain('ws://192.168.1.2:37420');
+            expect(withChannel.page).toContain('ws://127.0.0.1:37420');
             const without = shipped(f.out);
             expect(without.page).not.toContain('debug-channel');
             expect(without.game).not.toContain('debug-channel');

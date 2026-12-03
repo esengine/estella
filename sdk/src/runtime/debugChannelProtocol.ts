@@ -13,6 +13,11 @@ export const DEBUG_CHANNEL_PROTOCOL = 1;
 export interface DebugChannelConfig {
     /** `ws://<editor host>:<port>/?token=<token>` */
     url: string;
+    /** Further addresses the same editor may be reached by, best first: a computer
+     *  with several networks (a virtual switch, a VPN, a USB `adb reverse`) cannot
+     *  tell which one a device shares with it. The build dials all of them at once
+     *  and keeps the first that answers. */
+    urls?: string[];
     /** The project the build was made from, so the editor can tell a build of
      *  another project from one of the project it has open. */
     project?: string;
