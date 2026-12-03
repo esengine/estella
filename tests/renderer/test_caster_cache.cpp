@@ -605,6 +605,16 @@ void testPlacementCulling() {
     CHECK(frame.stats().triangles == 24, "editing placements invalidates the set's bounds");
     CHECK(cached() && hi.x == 10.0f, "the updated bounds include placements outside the scene camera");
 
+    registry.remove<ecs::MeshInstances>(placed);
+    drawFrame(frame, registry, wide);
+    CHECK(frame.stats().triangles == 12 && !cached(), "removing placements restores the single mesh");
+    registry.emplace<ecs::MeshInstances>(placed);
+    drawFrame(frame, registry, wide);
+    CHECK(frame.stats().triangles == 0, "an empty placement set suppresses the single mesh");
+    place(registry, placed, {{-4.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {9.0f, 0.0f, 0.0f}});
+    drawFrame(frame, registry, wide);
+    CHECK(frame.stats().triangles == 24 && cached(), "adding records rebuilds a visible placement group");
+
     // Audit frozen and freshly derived instance records after translating a group
     // with a non-uniform, reflected basis and a shifted local bounding box.
     resources.getMesh(box)->localMin.x += 0.25f;

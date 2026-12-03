@@ -1017,19 +1017,22 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
               || (ecs::tickAfter(read.meshChangedAt, seen) && registry.changedSince<ecs::MeshRenderer>(entity, seen))
               || (proxy.placed && ecs::tickAfter(read.placementsChangedAt, seen)
                   && registry.changedSince<ecs::MeshInstances>(entity, seen));
-    const ecs::MeshInstances* set = !stale && proxy.placed ? registry.tryGet<ecs::MeshInstances>(entity) : nullptr;
-    stale = stale || (proxy.placed && !set);
+    const ecs::MeshInstances* set = nullptr;
     const u64 meshes = ctx.resources.meshesRevision();
     if (!stale && meshes != proxy.meshStore) {
         // ResourceManager stamps creation, modification and removal of meshes.
         const Mesh* resident = mesh.mesh.isValid() ? ctx.resources.getMesh(mesh.mesh) : nullptr;
         stale = resident != proxy.resident || (resident && resident->revision != proxy.meshRevision);
-        if (!stale && set) {
-            const PlacementMeshes meshes = placementMeshes(ctx.resources, *resident, *set);
-            stale = meshes != proxy.meshes;
-            for (u32 i = 1; !stale && i < 3; ++i) {
-                const Mesh* mesh = meshes.levels[i];
-                stale = mesh && mesh->revision != proxy.standInRevisions[i - 1];
+        if (!stale && proxy.placed) {
+            set = registry.tryGet<ecs::MeshInstances>(entity);
+            stale = !set;
+            if (set) {
+                const PlacementMeshes levels = placementMeshes(ctx.resources, *resident, *set);
+                stale = levels != proxy.meshes;
+                for (u32 i = 1; !stale && i < 3; ++i) {
+                    const Mesh* mesh = levels.levels[i];
+                    stale = mesh && mesh->revision != proxy.standInRevisions[i - 1];
+                }
             }
         }
         if (!stale) proxy.meshStore = meshes;
@@ -1040,7 +1043,7 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
         stale = material != proxy.material || (material && material->revision != proxy.materialRevision);
         if (!stale) proxy.materialStore = store;
     }
-    // A component that rules keeping out was added or removed somewhere since this one looked: is it this entity's?
+    // The presence bits cover placement additions and removals too. Stable proxies do not need to look up the placement component.
     u8 present = proxy.present;
     bool looked = false;
     if (!stale && read.rulesChangedAt != 0 && ecs::tickAfter(read.rulesChangedAt, proxy.presentAt)) {
@@ -1051,6 +1054,7 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
     }
     const bool moved = !stale && ecs::tickAfter(read.transformChangedAt, seen)
         && registry.changedSince<ecs::Transform>(entity, seen);
+    if (moved && proxy.placed && !set) set = registry.tryGet<ecs::MeshInstances>(entity);
     if (moved && set && translatePlacements(proxy, *set, transform, read.now)) {
         ++proxies_built_;
     } else if (stale || moved) {
@@ -1726,11 +1730,6 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         MeshProxy* kept = keeping && !heated ? retain(collect_ctx, entity, mesh, transform, read) : nullptr;
         const bool causticCullKept = reuseCausticCull && kept && kept->causticCullView == caustic_cull_view_;
         causticCullReused += causticCullKept;
-        if (causticCullKept && !kept->causticVisible) {
-            ++collect_ctx.culled;
-            tick(2);
-            continue;
-        }
         glm::vec3 position, scale;
         glm::quat rotation;
         if (kept) {
@@ -1741,6 +1740,19 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 if (kept->placed) continue;
                 const Pose* pose = poseOf(ctx, entity, kept, false);
                 if (!mesh.opaque || !pose || pose->frame != ctx.motion_frame || pose->previous == pose->current) continue;
+            }
+            if (kept->placed && kept->instances.empty()) continue;
+            // A retained mesh already has its world bounds. Cull it before gathering its draw inputs.
+            const bool visible = causticCullKept ? kept->causticVisible
+                : collect_ctx.visible(kept->boxCentre, kept->boxHalf, kept->depthTested);
+            if (reuseCausticCull && !causticCullKept) {
+                kept->causticCullView = caustic_cull_view_;
+                kept->causticVisible = visible;
+            }
+            if (!visible) {
+                ++collect_ctx.culled;
+                tick(2);
+                continue;
             }
             position = kept->position;
             rotation = kept->rotation;
@@ -1812,60 +1824,45 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 }
             }
         }
-        // BEFORE the cull, because whether this draw depth-tests decides if an
-        // occluder may refuse it, and the material is where that is finally said.
-        // Reused by the draw key below: two lookups is how the two come to differ.
+        // A fresh mesh needs its material to decide whether it can be occluded.
+        // Keep the answer for the draw key too.
         const MaterialRecord* material = kept ? kept->material
             : (mesh.material != 0 && ctx.materials) ? ctx.materials->find(mesh.material) : nullptr;
-        // A material that bends its vertices can put them outside the mesh's own box; culling the
-        // box would drop a bent mesh that is still on screen, so it grows by what the material says.
-        const f32 bend = kept ? kept->bend : material ? ctx.materials->vertexBounds(mesh.material) : 0.0f;
-        const bool depthTested = kept ? kept->depthTested : mesh.opaque || (material && material->depthTest);
-
         const PlacementMeshes placementGeometry = !placements ? PlacementMeshes{}
             : kept ? kept->meshes : placementMeshes(ctx.resources, *resident, *placements);
-        f32 placementRadius = 0.0f;
         glm::vec3 placementCentre(0.0f), placementHalf(0.0f);
-        if (placements && !kept) {
-            glm::vec3 lo, hi;
-            meshLocalBounds(placementGeometry, bend, lo, hi);
-            placementRadius = placement_bounds::radius(lo, hi, 0.0f);
-            placementCentre = (lo + hi) * 0.5f;
-            placementHalf = (hi - lo) * 0.5f;
-        }
-        // Placements can rotate or shear independently. One origin-centred sphere includes both LODs and local deformation.
-        const glm::vec3 reach(placements ? placementRadius * placements->maxScale : 0.0f);
-        const glm::vec3 localMin = placements ? placements->originMin - reach
-                                 : group ? levels.localMin
-                                 : resident ? resident->localMin : glm::vec3(mesh.localMin, 0.0f);
-        const glm::vec3 localMax = placements ? placements->originMax + reach
-                                 : group ? levels.localMax
-                                 : resident ? resident->localMax : glm::vec3(mesh.localMax, 0.0f);
-        const glm::vec3 padding(placements ? 0.0f : bend);
-
+        glm::vec3 reach(0.0f), localMin(0.0f), localMax(0.0f);
         glm::vec3 aabbCenter(0.0f), halfExtents(0.0f);
         if (kept) {
             aabbCenter = kept->boxCentre;
             halfExtents = kept->boxHalf;
         } else {
+            // A vertex hook can put geometry outside the mesh's own box.
+            const f32 bend = material ? ctx.materials->vertexBounds(mesh.material) : 0.0f;
+            if (placements) {
+                glm::vec3 lo, hi;
+                meshLocalBounds(placementGeometry, bend, lo, hi);
+                // One origin-centred sphere encloses every LOD even when placements rotate or shear.
+                reach = glm::vec3(placement_bounds::radius(lo, hi, 0.0f) * placements->maxScale);
+                placementCentre = (lo + hi) * 0.5f;
+                placementHalf = (hi - lo) * 0.5f;
+            }
+            localMin = placements ? placements->originMin - reach : group ? levels.localMin
+                : resident ? resident->localMin : glm::vec3(mesh.localMin, 0.0f);
+            localMax = placements ? placements->originMax + reach : group ? levels.localMax
+                : resident ? resident->localMax : glm::vec3(mesh.localMax, 0.0f);
+            const glm::vec3 padding(placements ? 0.0f : bend);
             orientedWorldAabb(position, rotation, scale, localMin - padding, localMax + padding,
                               aabbCenter, halfExtents);
-        }
-        if (resident && !placements && !group && !kept) {
-            skinnedWorldBounds(registry, entity, *resident, warned_bones_, aabbCenter, halfExtents);
-        }
-        // The collect's own predicate, not a frustum test of this plugin's: it
-        // answers "outside the view" AND "behind something solid", and a mesh is
-        // what both were built for.
-        const bool visible = causticCullKept || collect_ctx.visible(aabbCenter, halfExtents, depthTested);
-        if (reuseCausticCull && kept && !causticCullKept) {
-            kept->causticCullView = caustic_cull_view_;
-            kept->causticVisible = visible;
-        }
-        if (!visible) {
-            ++collect_ctx.culled;
-            tick(2);
-            continue;
+            if (resident && !placements && !group) {
+                skinnedWorldBounds(registry, entity, *resident, warned_bones_, aabbCenter, halfExtents);
+            }
+            const bool depthTested = mesh.opaque || (material && material->depthTest);
+            if (!collect_ctx.visible(aabbCenter, halfExtents, depthTested)) {
+                ++collect_ctx.culled;
+                tick(2);
+                continue;
+            }
         }
         if (shadowDepth && !collect_ctx.castsIntoView(aabbCenter, glm::length(halfExtents))) {
             ++collect_ctx.culled;
@@ -1908,7 +1905,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // One level of a group whose levels are whole entities: drawn while its group, in this view, is at that level, and while it
         // fades from it or into it (lodFade, which the record's alpha carries: a material whose alpha is coverage dissolves with it).
         f32 lodFade = 1.0f;
-        if (const auto* member = registry.tryGet<ecs::LODMember>(entity)) {
+        if (const auto* member = kept ? nullptr : registry.tryGet<ecs::LODMember>(entity)) {
             const u8 at = memberGroupLevel(registry, collect_ctx, ctx, *member);
             const u8 mine = static_cast<u8>(member->level);
             if (collect_ctx.lod.state && !collect_ctx.lod.follow && at != lod::kCulled) {
