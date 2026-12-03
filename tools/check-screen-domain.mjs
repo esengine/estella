@@ -44,7 +44,8 @@ const DECLARED = new Map([
 // Through the shared lister: `git ls-files` answers from the INDEX, so a file
 // deleted and not yet staged is still named, and reading it throws. That is
 // already handled there — handling it again here is the second copy that drifts.
-const files = listTrackedSources(['sdk/src']).files.filter((f) => f.endsWith('.ts'));
+// A generated bundle is the minified build of sources this check already reads, and its names are not the authors'.
+const files = listTrackedSources(['sdk/src']).files.filter((f) => f.endsWith('.ts') && !f.endsWith('.generated.ts'));
 
 const found = [];
 for (const file of files) {

@@ -63,7 +63,7 @@ function installMockEcs(scope: Record<string, unknown>): void {
  *  the layout need to produce real geometry. */
 function makeHostScope() {
     const textures = new Map<number, { width: number; height: number }>();
-    const uploads: { handle: number; x: number; y: number; w: number; h: number; bytes: number }[] = [];
+    const uploads: { handle: number; x: number; y: number; w: number; h: number; bytes: number; len: number }[] = [];
     // What the host was asked to do this frame, in order.
     const calls: string[] = [];
     const beginSpy = vi.fn();
