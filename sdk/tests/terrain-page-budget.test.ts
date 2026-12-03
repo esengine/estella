@@ -9,6 +9,34 @@ import type { TerrainSource } from '../src/terrain/source';
 import { TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
 
 describe('incremental terrain pages', () => {
+    it('retains a settled quadtree cut and fits again when the eye or ground range changes', () => {
+        const terrain = new TerrainPlugin();
+        const source: TerrainSource = {
+            infinite: false, bounds: [-3072, -3072, 3072, 3072], minHeight: 0, maxHeight: 528,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0],
+        };
+        const built = { data: { cellSize: 1.5, detail: 4, drawDistance: 10000 }, table: new PageTable(4096), fit: 0.4 };
+        const select = (eye: [number, number, number]) => {
+            const cut = terrain['cutOf'](built as never, source, eye);
+            built.fit = cut.share;
+            return cut;
+        };
+        const eye: [number, number, number] = [-300, 119, -640];
+        const first = select(eye);
+        const second = select(eye);
+        expect(second.share).toBeGreaterThan(first.share);
+        for (let i = 0; i < 16 && built.fit < 1; i++) select(eye);
+        expect(built.fit).toBe(1);
+        const settled = select(eye);
+        expect(select(eye)).toBe(settled);
+        const moved = select([eye[0] + 5, eye[1], eye[2]]);
+        expect(moved).not.toBe(settled);
+        source.maxHeight += 100;
+        const edited = select([eye[0] + 5, eye[1], eye[2]]);
+        expect(edited).not.toBe(moved);
+        expect(edited.tree.maxHeight).toBe(source.maxHeight);
+    });
+
     it.each([
         { outcome: 'success', change: 'repaint' },
         { outcome: 'failure', change: 'repaint' },

@@ -299,6 +299,7 @@ interface Built {
     /** The share of its detail's range the ground is drawn at, so its nodes fit the pages there are (see fitRange). */
     fit: number;
     fitSaid?: boolean;
+    cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
     /** Pages owned by the current asynchronous requests, by key. */
     asked: Set<string>;
     /** Includes obsolete requests until their promises settle, to bound requests sent to providers. */
@@ -1344,15 +1345,28 @@ export class TerrainPlugin implements Plugin {
         return null;
     }
 
-    /** The quadtree's cut for this terrain: leaf nodes a patch of the finest cells, ranges doubling, enough levels to cover it. */
-    private treeOf(built: Built, source: TerrainSource, share = 1): QuadtreeParams {
+    /** Select and retain the quadtree cut. Page residency is still resolved on every draw. */
+    private cutOf(built: Built, source: TerrainSource, eye: readonly [number, number, number]) {
         const d = built.data;
         const leafSize = PATCH_CELLS * Math.max(d.cellSize, 1e-3);
-        const range0 = leafSize * 2.5 * Math.max(d.detail, 0.25) * this.quality_.detailScale * share;
-        const reach = source.bounds ? Math.max(source.bounds[2] - source.bounds[0], source.bounds[3] - source.bounds[1]) : Math.max(d.drawDistance, leafSize);
-        let levels = 1;
-        while (levels < 16 && (source.bounds ? leafSize * 2 ** (levels - 1) < reach : levelRange({ range0 }, levels - 1) < reach)) levels++;
-        return { leafSize, levels, range0, bounds: source.bounds, minHeight: source.minHeight, maxHeight: source.maxHeight };
+        const range = leafSize * 2.5 * Math.max(d.detail, 0.25) * this.quality_.detailScale;
+        const { bounds, minHeight, maxHeight } = source;
+        const reach = bounds ? Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) : Math.max(d.drawDistance, leafSize);
+        const budget = Math.floor(built.table.capacity * PAGE_SHARE);
+        // Keep the input share in the key. A fit can regain more range over subsequent frames at the same eye.
+        const input = [...eye, leafSize, range, reach, budget, built.fit, minHeight, maxHeight, ...(bounds ?? [])];
+        const previous = built.cut;
+        if (previous && previous.input.length === input.length && input.every((value, i) => Object.is(value, previous.input[i]))) return previous;
+        const tree = (share: number): QuadtreeParams => {
+            const range0 = range * share;
+            let levels = 1;
+            while (levels < 16 && (bounds ? leafSize * 2 ** (levels - 1) < reach : levelRange({ range0 }, levels - 1) < reach)) levels++;
+            return { leafSize, levels, range0, bounds, minHeight, maxHeight };
+        };
+        const fit = fitRange(tree, eye[0], eye[1], eye[2], budget, built.fit);
+        const cut = { input, ...fit, tree: tree(fit.share) };
+        built.cut = cut;
+        return cut;
     }
 
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
@@ -1360,16 +1374,16 @@ export class TerrainPlugin implements Plugin {
         const source = built.source!;
         const t = app.world.get(entity, Transform) as TransformData;
         const eye = this.eye(app, t);
-        const eyeAt = eye ?? [0, source.maxHeight, 0];
+        const eyeAt: [number, number, number] = eye ?? [0, source.maxHeight, 0];
         const table = built.table;
         // The pages are a budget (see fitRange): a `detail` that asks for more than the atlas holds is drawn at the share of it that fits.
-        const fitted = fitRange((share) => this.treeOf(built, source, share), eyeAt[0], eyeAt[1], eyeAt[2], Math.floor(table.capacity * PAGE_SHARE), built.fit);
+        const fitted = this.cutOf(built, source, eyeAt);
         if (fitted.share < 1 && !built.fitSaid) {
             built.fitSaid = true;
             log.warn('terrain', `detail ${built.data.detail} asks for more pages than the ${table.capacity} there are; the ground is drawn at ${(built.data.detail * fitted.share).toFixed(2)}`);
         }
         built.fit = fitted.share;
-        const tree = this.treeOf(built, source, fitted.share);
+        const tree = fitted.tree;
         const chosen = fitted.nodes;
         table.tick();
 
