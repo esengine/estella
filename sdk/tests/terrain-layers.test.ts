@@ -96,6 +96,21 @@ describe('packing layers', () => {
         // Without one, the mask as it is.
         expect(Array.from(packed.mask[2]!.slice(0, 3))).toEqual([200, 90, 60]);
     });
+
+    it('fills the complete fallback slices at the common atlas size', () => {
+        const def = parseTerrainLayer({ tint: [0.25, 0.5, 1], occlusion: 0.5, roughness: 0.4, normalStrength: 0 });
+        const packed = packLayers([
+            { def, albedo: null, normal: solid(33, [255, 32, 0, 255]), mask: null },
+            { def, albedo: null, normal: null, mask: null },
+        ]);
+        expect(packed.size).toBe(64);
+        const colour = solid(64, [Math.round(255 * 0.25 ** (1 / 2.2)), Math.round(255 * 0.5 ** (1 / 2.2)), 255, 255]).pixels;
+        const normal = solid(64, [128, 128, 255, 255]).pixels;
+        const mask = solid(64, [128, 102, 128, 255]).pixels;
+        expect(packed.albedo).toEqual([colour, colour]);
+        expect(packed.normal).toEqual([normal, normal]);
+        expect(packed.mask).toEqual([mask, mask]);
+    });
 });
 
 describe('eight layers of paint', () => {

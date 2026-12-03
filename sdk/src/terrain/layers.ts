@@ -9,8 +9,8 @@
  *            - albedo: the colour (sRGB);
  *            - normal: a tangent-space normal map, green up (the OpenGL convention);
  *            - mask: red the ambient occlusion, green the roughness, blue the height (where two layers meet, the higher shows).
- *          A texture a layer leaves out is made up: white albedo, a flat normal, and a mask of no occlusion, the layer's `roughness` and
- *          half height. The layers are packed at one size (the largest of their textures, to a power of two within `maxSize`), the tint
+ *          A texture a layer leaves out is made up: white albedo, a flat normal, and a mask from the layer's occlusion, roughness and
+ *          albedo luminance (half height without albedo). The layers are packed at one size (the largest of their textures, to a power of two within `maxSize`), the tint
  *          multiplied into the albedo and the normal's strength into its slope, so the shader reads three arrays and nothing per layer
  *          but its tile.
  */
@@ -123,6 +123,34 @@ function resample(image: LayerImage, size: number): Uint8Array {
     return out;
 }
 
+/** Copies the same opaque texel over the whole slice. */
+function solidLayer(n: number, r: number, g: number, b: number): Uint8Array {
+    const out = new Uint8Array(n * 4);
+    out[0] = r; out[1] = g; out[2] = b; out[3] = 255;
+    for (let bytes = 4; bytes < out.length; bytes *= 2) out.copyWithin(bytes, 0, bytes);
+    return out;
+}
+
+function normalSlice(image: LayerImage | null, size: number, strength: number): Uint8Array {
+    const n = size * size;
+    if (!image || strength === 0) return solidLayer(n, 128, 128, 255);
+
+    const src = resample(image, size);
+    const bend = new Uint8Array(n * 4);
+    for (let k = 0; k < n; k++) {
+        // The slope scaled by the strength, the normal made whole again.
+        const x = (src[k * 4]! / 255 * 2 - 1) * strength;
+        const y = (src[k * 4 + 1]! / 255 * 2 - 1) * strength;
+        const z = Math.sqrt(Math.max(1 - Math.min(x * x + y * y, 1), 0));
+        const len = Math.hypot(x, y, z) || 1;
+        bend[k * 4] = Math.round((x / len * 0.5 + 0.5) * 255);
+        bend[k * 4 + 1] = Math.round((y / len * 0.5 + 0.5) * 255);
+        bend[k * 4 + 2] = Math.round((z / len * 0.5 + 0.5) * 255);
+        bend[k * 4 + 3] = 255;
+    }
+    return bend;
+}
+
 /** Packs `layers` into the three arrays, at the size of their largest texture to a power of two no larger than `maxSize`. */
 export function packLayers(layers: readonly LayerSource[], maxSize = 1024): PackedLayers {
     let largest = 16;
@@ -131,33 +159,25 @@ export function packLayers(layers: readonly LayerSource[], maxSize = 1024): Pack
     const n = size * size;
     const albedo: Uint8Array[] = [], normal: Uint8Array[] = [], mask: Uint8Array[] = [];
     for (const { def, albedo: a, normal: nm, mask: m } of layers) {
-        const colour = a ? new Uint8Array(resample(a, size)) : new Uint8Array(n * 4).fill(255);
         // The tint is in linear light; the albedo bytes are sRGB, so it multiplies them through its own sRGB encoding.
         const tint = def.tint.map((c) => Math.pow(Math.min(Math.max(c, 0), 1), 1 / 2.2));
-        for (let k = 0; k < n; k++) {
-            for (let c = 0; c < 3; c++) colour[k * 4 + c] = Math.round(colour[k * 4 + c]! * tint[c]!);
-            colour[k * 4 + 3] = 255;
+        const colour = a ? new Uint8Array(resample(a, size)) : solidLayer(n,
+            Math.round(255 * tint[0]!), Math.round(255 * tint[1]!), Math.round(255 * tint[2]!));
+        if (a) {
+            for (let k = 0; k < n; k++) {
+                for (let c = 0; c < 3; c++) colour[k * 4 + c] = Math.round(colour[k * 4 + c]! * tint[c]!);
+                colour[k * 4 + 3] = 255;
+            }
         }
         albedo.push(colour);
-        const bend = new Uint8Array(n * 4);
-        const src = nm ? resample(nm, size) : null;
-        for (let k = 0; k < n; k++) {
-            // The slope scaled by the strength, the normal made whole again.
-            const x = src ? (src[k * 4]! / 255 * 2 - 1) * def.normalStrength : 0;
-            const y = src ? (src[k * 4 + 1]! / 255 * 2 - 1) * def.normalStrength : 0;
-            const z = Math.sqrt(Math.max(1 - Math.min(x * x + y * y, 1), 0));
-            const len = Math.hypot(x, y, z) || 1;
-            bend[k * 4] = Math.round((x / len * 0.5 + 0.5) * 255);
-            bend[k * 4 + 1] = Math.round((y / len * 0.5 + 0.5) * 255);
-            bend[k * 4 + 2] = Math.round((z / len * 0.5 + 0.5) * 255);
-            bend[k * 4 + 3] = 255;
-        }
-        normal.push(bend);
+        normal.push(normalSlice(nm, size, def.normalStrength));
         const open = def.occlusion ?? 1;
         if (m) {
             const read = new Uint8Array(resample(m, size));
             if (open !== 1) for (let k = 0; k < n; k++) read[k * 4] = Math.round(read[k * 4]! * open);
             mask.push(read);
+        } else if (!a) {
+            mask.push(solidLayer(n, Math.round(255 * open), Math.round(def.roughness * 255), 128));
         } else {
             // Without a mask the layer stands as high as its colour is bright, as a ground of stones between sand does.
             const made = new Uint8Array(n * 4);
@@ -165,7 +185,7 @@ export function packLayers(layers: readonly LayerSource[], maxSize = 1024): Pack
             for (let k = 0; k < n; k++) {
                 made[k * 4] = Math.round(255 * open);
                 made[k * 4 + 1] = rough;
-                made[k * 4 + 2] = a ? Math.round(colour[k * 4]! * 0.299 + colour[k * 4 + 1]! * 0.587 + colour[k * 4 + 2]! * 0.114) : 128;
+                made[k * 4 + 2] = Math.round(colour[k * 4]! * 0.299 + colour[k * 4 + 1]! * 0.587 + colour[k * 4 + 2]! * 0.114);
                 made[k * 4 + 3] = 255;
             }
             mask.push(made);
