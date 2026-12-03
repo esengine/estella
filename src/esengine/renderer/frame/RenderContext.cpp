@@ -276,12 +276,12 @@ void RenderContext::setFrameTime(f32 elapsedSec, u32 viewportW, u32 viewportH) {
     lastElapsed_ = elapsedSec;
     const f32 w = static_cast<f32>(viewportW);
     const f32 h = static_cast<f32>(viewportH);
-    TimeConstants time{
+    FrameTimeValues time{
         glm::vec4(elapsedSec, dt, viewExposure_, 0.0f),
         glm::vec4(w, h, w > 0.0f ? 1.0f / w : 0.0f, h > 0.0f ? 1.0f / h : 0.0f),
         qualityConstants_,
     };
-    device_.updateBuffer(timeUbo_, 0, &time, sizeof(TimeConstants));
+    device_.updateBuffer(timeUbo_, 0, &time, sizeof(time));
 
     // The backbuffer follows the viewport from the same size source the frame
     // clock carries: GL tracks the canvas implicitly (no-op), WebGPU

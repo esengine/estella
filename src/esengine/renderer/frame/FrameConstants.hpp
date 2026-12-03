@@ -20,10 +20,12 @@
 
 #include "../../core/Types.hpp"
 #include "../rhi/GfxEnums.hpp"
+#include "../store/ShadowFilterOffsets.hpp"
 
 #include <glm/glm.hpp>
 
 #include <cmath>
+#include <cstddef>
 
 namespace esengine {
 
@@ -86,16 +88,26 @@ inline constexpr u32 FRAME_CONSTANTS_BINDING = 0;
 inline constexpr const char* FRAME_CONSTANTS_BLOCK = "FrameConstants";
 
 /**
- * @brief CPU mirror of the injected TimeConstants block (std140).
+ * @brief Per-frame prefix of the injected TimeConstants block (std140).
  * @details u_time = (elapsed s, delta s, view exposure EV, 0); u_viewport = (w, h, 1/w, 1/h) of the
  *          canvas in pixels. Engine-owned: ShaderParser injects the block into every
  *          assembled stage — shaders never declare it.
  */
-struct TimeConstants {
+struct FrameTimeValues {
     glm::vec4 time{0.0f};
     glm::vec4 viewport{0.0f};
     glm::vec4 quality{0.0f};
 };
+
+struct TimeConstants {
+    FrameTimeValues frame;
+    // Static tail shared by lit shaders. Per-frame writes touch only the prefix.
+    std::array<glm::vec4, kShadowFilterOffsets.size()> shadowTaps = kShadowFilterOffsets;
+};
+
+static_assert(sizeof(FrameTimeValues) == 48);
+static_assert(offsetof(TimeConstants, shadowTaps) == sizeof(FrameTimeValues));
+static_assert(sizeof(TimeConstants) == 48 + 16 * kShadowFilterOffsets.size());
 
 inline constexpr u32 TIME_CONSTANTS_BINDING = 3;
 inline constexpr const char* TIME_CONSTANTS_BLOCK = "TimeConstants";
