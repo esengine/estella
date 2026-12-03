@@ -168,11 +168,13 @@ if (s && s.depth < 0) {
 **反射。** 天空、灯光和环境以菲涅耳项反射（折射率 1.333）：俯视时清澈，掠射时如镜面。若需反射场景本身，在体积中添加屏幕空间
 反射。
 
-**降雨。** `Weather` 驱动降雨时，雨滴在水面上激起圆环（`u_rain`，由区域写入）：扩散并消失的环，每个 `u_rippleLength` 内若干个，
-雨越大越多，水面略显粗糙。这些环是绘制的而非模拟的：不进入涟漪网格，不产生泡沫，并随距离淡出。
+**降雨。** 下雨时，落在相机附近的雨滴进入一张自己的涟漪网格，比区域的更细：每格 1.6 厘米，每边格数是画质档位涟漪网格的四倍，
+最多 512（高档 8 米、中档 4 米、低档 2 米）。它跟随相机移向视线与水面相交处，用与区域涟漪相同的波动方程推进，所以每滴雨激起的
+圆环按雨效果的 Ring Speed 扩散、在 Ring Life 内消失，并彼此穿过。落下的雨滴数由雨强决定。一个像素覆盖多于几格的地方（更远处或从高处看）
+圆环细于画面能显示的程度，雨改为让水面更粗糙：反射更暗、更柔。雨不进入区域的涟漪网格，也不产生泡沫。512 格时网格每帧约 0.05 毫秒（RTX 3060）。
 
 **区域写入的参数。** 以下参数由水体区域和画质系统写入，隐藏且不供编辑：`u_waveSpace`、`u_origin`、`u_waveGravity`、`u_metre`、
-`u_rain`、`u_rainRing`、`u_cellSize`；烘焙场（`u_zoneOn`、`u_zoneHeights`、`u_zoneSurfaceData`、`u_zoneExposure`、`u_zoneOrigin`、
+`u_rain`、雨的网格（`u_rainRippleOn`、`u_rainRippleMap`、`u_rainRippleOrigin`、`u_rainRippleSize`、`u_rainRippleTexel`）、`u_cellSize`；烘焙场（`u_zoneOn`、`u_zoneHeights`、`u_zoneSurfaceData`、`u_zoneExposure`、`u_zoneOrigin`、
 `u_zoneSize`、`u_zoneHeight`、`u_zoneRange`）；区域外的海洋（`u_oceanOn`、`u_oceanLevel`、`u_oceanWaves`、`u_oceanLook`）；拍岸浪
 （`u_surfHeight`、`u_surfLength`、`u_surfSpeed`）；分块网格（`u_tileMorph`、`u_tileEye`、`u_waterMeshView`、`u_farSurface`、
 `u_geoWaves`，轻量水为 0）；画质（`u_waveCount`、`u_mirror`、`u_causticOn`、`u_reflectSteps`、`u_reflectGrowth`、`u_causticLayers`）；

@@ -6,7 +6,6 @@
  *
  * The shader source lives with the module that installs it, not in the core's list of built-in shaders: a package that does not install the module carries none of it.
  */
-import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../render/precipitation';
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL } from '../render/waterCaustics';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
@@ -245,15 +244,6 @@ vec2 rippleSlope(vec2 p, float time, vec4 px) {
     return slope * (u_rippleStrength * gust);
 }
 
-/// The slope rain adds at p: the rings from where the drops of the precipitation lattice land (render/precipitation.ts), summed so
-/// that rings that meet add and cancel. The drops the rain draws in the air land on the same places at the same moments, and splash there.
-${PRECIPITATION_GLSL}
-vec2 rainRings(vec2 p, float time, float rain, float footprint) {
-    if (rain <= 0.0) return vec2(0.0);
-    // A raindrop's ring is the size it is in metres (u_metre, the project's units a metre).
-    return precipRings(p, time, precipDensity(rain), u_metre * ${PRECIPITATION_CELL_METRES}, footprint, u_rainRing);
-}
-
 /// The slope of the water's surface at p (d height / d x, d height / d z) and how near the waves are to a crest, 0 to 1.
 /// The set's waves, each a peaked sine (exp(sin - 1)) whose crests are narrower than its troughs.
 // One of them: xy its slope, without its height; z its crest.
@@ -325,7 +315,8 @@ vec3 waterFlowPhase(float time) {
     return vec3(ph0 * cycle, fract(time / cycle + 0.5) * cycle, 1.0 - abs(2.0 * ph0 - 1.0));
 }
 vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
-                  float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec2 surf, out vec2 toSea) {
+                  float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec2 surf, out vec2 toSea,
+                  out float rainNear) {
     // The surf: its height across the shore distance gives its slope along the way to the shore, and where it breaks it is white.
     float still = zoneRead ? waterZoneStill(wp) : 1.0;
     float surfH = zoneOn ? u_surfHeight * u_waveHeight * zone.z * zone.w * still : 0.0;
@@ -360,10 +351,25 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
         ripSlope = vec2(ripR - ripL, ripU - ripD) / (2.0 * ripCell) * ripFade;
         ripFoam = textureLod(u_rippleMap, ripUv, 0.0).g * ripFade;
     }
-    // Rain rings are fine: where a pixel grows past a ring's crests they would shimmer, so they fade out before it.
-    float rainFade = 1.0 - smoothstep(20.0 * u_metre, 50.0 * u_metre, waterDist);
-    // How much of the world a pixel covers here: the rings fade out where it is more than half a ripple.
-    float footprint = max(length(px.xy), length(px.zw));
+    // The rain's rings near the eye: drops that landed in a fine grid of their own (u_rainRippleMap, the rain's GpuRipples), spread by the
+    // wave equation, so rings that meet add and cancel and run on through each other. Where a pixel covers more than a couple of its cells
+    // the rings are finer than it can show (they would shimmer): there rainNear falls to 0 and the roughness takes the rain over.
+    vec2 rainUv = (wp - u_rainRippleOrigin) / max(u_rainRippleSize, 1e-4);
+    vec2 rainSlope = vec2(0.0);
+    rainNear = 0.0;
+    if (u_rainRippleOn > 0.5 && all(greaterThanEqual(rainUv, vec2(0.0))) && all(lessThanEqual(rainUv, vec2(1.0)))) {
+        float rainCell = max(u_rainRippleSize * u_rainRippleTexel, 1e-5);
+        float footprint = max(length(px.xy), length(px.zw));
+        vec2 rainEdge = min(rainUv, 1.0 - rainUv);
+        rainNear = smoothstep(0.0, 0.15, min(rainEdge.x, rainEdge.y)) * (1.0 - smoothstep(1.0, 3.0, footprint / rainCell));
+        if (rainNear > 0.0) {
+            float rainL = textureLod(u_rainRippleMap, rainUv - vec2(u_rainRippleTexel, 0.0), 0.0).r;
+            float rainR = textureLod(u_rainRippleMap, rainUv + vec2(u_rainRippleTexel, 0.0), 0.0).r;
+            float rainD = textureLod(u_rainRippleMap, rainUv - vec2(0.0, u_rainRippleTexel), 0.0).r;
+            float rainU = textureLod(u_rainRippleMap, rainUv + vec2(0.0, u_rainRippleTexel), 0.0).r;
+            rainSlope = vec2(rainR - rainL, rainU - rainD) / (2.0 * rainCell) * rainNear;
+        }
+    }
     vec2 slope;
     if (dot(flow, flow) > 1e-6) {
         // A current: what lies on the surface rides it (the waves, the wind's ripples, the rain's rings, the detail). Two copies of it are
@@ -372,14 +378,14 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
         float crest0, crest1;
         // Named copy0/copy1 because a t or s followed by a number is a texture unit's name (ShaderParser::materialOverflowUnits).
         vec2 at0 = wp - flow * phase.x, at1 = wp - flow * phase.y;
-        vec2 copy0 = waterSurface(at0, time, waterDist, px, damp, calm, crest0) + rainRings(at0, time, u_rain, footprint) * rainFade + detailSlope(at0, time) * calm;
-        vec2 copy1 = waterSurface(at1, time, waterDist, px, damp, calm, crest1) + rainRings(at1, time, u_rain, footprint) * rainFade + detailSlope(at1, time) * calm;
+        vec2 copy0 = waterSurface(at0, time, waterDist, px, damp, calm, crest0) + detailSlope(at0, time) * calm;
+        vec2 copy1 = waterSurface(at1, time, waterDist, px, damp, calm, crest1) + detailSlope(at1, time) * calm;
         slope = mix(copy1, copy0, phase.z);
         crest = mix(crest1, crest0, phase.z);
     } else {
-        slope = waterSurface(wp, time, waterDist, px, damp, calm, crest) + rainRings(wp, time, u_rain, footprint) * rainFade + detailSlope(wp, time) * calm;
+        slope = waterSurface(wp, time, waterDist, px, damp, calm, crest) + detailSlope(wp, time) * calm;
     }
-    slope += ripSlope + toSea * (surfRise * u_geoWaves);
+    slope += ripSlope + rainSlope + toSea * (surfRise * u_geoWaves);
     return slope;
 }`;
 
@@ -435,10 +441,15 @@ const WATER = `#pragma shader "Water"
 // mirrors seen straight on (water's 0.0204).
 #pragma param u_bodyShading float default(0.25) range(0,1) ui(slider) group(Colour)
 #pragma param u_reflectance float default(0.0204) range(0,0.2) ui(slider) group(Surface)
-// How hard it rains on the water (the weather writes it), and how its rings look: speed (m/s), life (s), crest width (m), strength.
-// Both come from the rain effect while it rains (render/precipitation.ts), so the water rings as the puddles do.
+// How hard it rains on the water (the weather, or the rain effect while it rains: render/precipitation.ts). Its rings near the eye are a
+// grid of their own the GPU steps (rippleGpu.ts, as the zone's ripples): red their height in world units; u_rainRippleSize the window's
+// side, u_rainRippleTexel one texel of it. Past the grid the rain only roughens the surface.
 #pragma param u_rain float default(0) range(0,4) ui(hidden)
-#pragma param u_rainRing vec4 default(0.25,0.5,0.006,1) ui(hidden)
+#pragma param u_rainRippleOn float default(0) range(0,1) ui(hidden)
+#pragma param u_rainRippleOrigin vec2 default(0,0) ui(hidden)
+#pragma param u_rainRippleSize float default(800) range(0.01,100000) ui(hidden)
+#pragma param u_rainRippleTexel float default(0.002) range(0,1) ui(hidden)
+#pragma param u_rainRippleMap texture default(white) texel(data) ui(hidden)
 #pragma param u_roughness float default(0.04) range(0,1) ui(slider) group(Surface)
 // How far what is seen through the water is shifted by its waves, and the depth of water at which that stops growing.
 #pragma param u_refractionStrength float default(1) range(0,4) ui(slider) group(Surface)
@@ -826,9 +837,9 @@ void main() {
     // Where the foam texture is read, and how fast that moves across the screen: taken here because the read itself waits until there is foam.
     vec4 px = vec4(dFdx(wp), dFdy(wp));
     float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);
-    float crest, ripFoam;
+    float crest, ripFoam, rainNear;
     vec2 surf, toSea;
-    vec2 slope = surfaceSlope(wp, time, waterDist, px, zone, zoneOn, zoneRead, shoreDist, flow, damp, calm, surfStep, crest, ripFoam, surf, toSea);
+    vec2 slope = surfaceSlope(wp, time, waterDist, px, zone, zoneOn, zoneRead, shoreDist, flow, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear);
     // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
     float swashTravel = min(0.2 * u_surfLength, 1.25 * surf.x) * (1.0 - smoothstep(0.0, max(0.65 * u_surfLength, 1e-4), shoreDist));
     vec2 foamUv = (wp + toSea * swashTravel + u_foamFlow * time) / max(u_foamTile, 1e-4);
@@ -1017,8 +1028,10 @@ void main() {
     SurfaceExt ext = surfaceExtNone(N);
     ext.misc.x = 0.0;
     vec3 albedo = mix(scatterColor * murk, u_foamColor.rgb, foam);
-    // Rain stipples the surface finer than any ring: it reflects a little less sharply.
-    float roughness = mix(u_roughness + 0.05 * clamp(u_rain, 0.0, 1.0), 0.7, foam);
+    // Rain stipples the surface: where its rings are drawn only a little (what is finer than its grid), and where they are finer than a
+    // pixel all of them, as a duller, softer reflection instead of rings that would shimmer.
+    float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
+    float roughness = mix(u_roughness + rainRough, 0.7, foam);
     // The sea is seldom in shadow and its edge is lost in the waves: the sun's shadow is read as one hard edge here, not as a penumbra.
     g_shadowHard = 1.0;
     ext.coat = vec4(1.0, roughness, max(u_reflectance, 1e-4), 0.0);
@@ -1120,10 +1133,10 @@ void main() {
     ${ZONE_SAMPLE}
     if (shoreDist < 0.0) { fragColor = vec4(0.0); return; }
     float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);
-    float crest, foam;
+    float crest, foam, rainNear;
     vec2 surf, toSea;
     vec2 slope = surfaceSlope(wp, time, 0.0, vec4(stepSize, 0.0, 0.0, stepSize), zone, zoneOn, zoneRead, shoreDist,
-                              flow, damp, calm, surfStep, crest, foam, surf, toSea);
+                              flow, damp, calm, surfStep, crest, foam, surf, toSea, rainNear);
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
     // The surface as the mesh's finest ring draws it, and Waters.sample reads it: waves it cannot hold are in the normal only.
     float height = zone.x + (waterWaveHeight(wp, time, u_cellSize) * damp + surf.x + waterRippleHeight(wp, u_cellSize)) * u_geoWaves;

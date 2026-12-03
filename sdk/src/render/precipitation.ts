@@ -10,8 +10,9 @@
  *          falls at all (its hash against the rain's density), where in the cell it lands and when are all hashes of the cell and n.
  *          Nothing is stepped or stored: a shader asks the lattice for a cell and a time and knows every drop of it, past and coming.
  *
- *          What uses it: the splashes the 3D rain throws up (postprocess/rainDrops.ts: the last fall, for a moment after it), the Water
- *          shader's rain rings and the rain effect's rings on puddles (the last fall, spreading): a splash and its ring are one landing.
+ *          What uses it: the splashes the 3D rain throws up (postprocess/rainDrops.ts: the last fall, for a moment after it) and the
+ *          rain effect's rings on puddles (the last fall, spreading): a splash and its ring are one landing. Water rings in a ripple
+ *          grid of its own instead (water/waterPlugin.ts), at the rate this lattice lets drops fall.
  *          The falling drops are a system of their own, as in any rain dense enough to be real: no eye tells which drop threw which
  *          splash. All read the same intensity, from the rain the scene resolved this frame ({@link currentPrecipitation}).
  */

@@ -195,12 +195,18 @@ is the difference between that and the water's own distance.
 **Reflection.** Sky, lights and environment reflect with a Fresnel term (IOR 1.333): clear looking down, mirror-like at
 grazing angles. Add Screen Space Reflections to the volume for reflections of the scene itself.
 
-**Rain.** When a `Weather` drives rain, drops ring on the surface (`u_rain`, written by the zone): rings that spread and
-fade, a few per `u_rippleLength`, more as rain intensifies, with the surface slightly rougher. Rings are drawn, not
-simulated: they add nothing to the ripple grid, make no foam, and fade with distance.
+**Rain.** When it rains, the drops landing near the camera go into a ripple grid of their own, finer than the zone's:
+cells of 1.6 cm, four times as many along a side as the quality level's ripple grid allows, at most 512 (8 m at High,
+4 m at Medium, 2 m at Low). It follows the camera toward where the view meets the water, and steps the same wave
+equation as the zone's ripples, so each drop opens rings that spread at the rain effect's Ring Speed, fade within its
+Ring Life, and pass through one another. As many drops land as the rain's intensity lets fall. Where a pixel covers more
+than a few of its cells (farther off, or from high up) the rings are finer than the picture can show, and the rain makes
+the surface rougher instead: a duller, softer reflection. The rain adds nothing to the zone's ripple grid and makes no
+foam. The grid costs about 0.05 ms a frame at 512 cells (RTX 3060).
 
 **Zone-written parameters.** The zone and the quality system write these; they are hidden and not authored:
-`u_waveSpace`, `u_origin`, `u_waveGravity`, `u_metre`, `u_rain`, `u_rainRing`, `u_cellSize`; the baked field
+`u_waveSpace`, `u_origin`, `u_waveGravity`, `u_metre`, `u_rain`, the rain's grid (`u_rainRippleOn`, `u_rainRippleMap`,
+`u_rainRippleOrigin`, `u_rainRippleSize`, `u_rainRippleTexel`), `u_cellSize`; the baked field
 (`u_zoneOn`, `u_zoneHeights`, `u_zoneSurfaceData`, `u_zoneExposure`, `u_zoneOrigin`, `u_zoneSize`, `u_zoneHeight`,
 `u_zoneRange`); the ocean past the region (`u_oceanOn`, `u_oceanLevel`, `u_oceanWaves`, `u_oceanLook`); surf
 (`u_surfHeight`, `u_surfLength`, `u_surfSpeed`); the tiled mesh (`u_tileMorph`, `u_tileEye`, `u_waterMeshView`,

@@ -237,8 +237,8 @@ A `rain` effect, on a volume or applied by a [Weather](/docs/graphics/weather/),
   than rain. Snow does not wet the ground or leave ripples.
 - **The effect itself** darkens wet surfaces, draws puddles, and opens ripples on the puddles.
 
-Where a drop lands is decided by one world-space lattice shared by the splashes, the ripples on puddles and the rain rings of
-the Water shader, so a drop's splash and its ring are one landing. A **splash** is a bright point and a few droplets thrown up
+Where a drop lands is decided by one world-space lattice shared by the splashes and the ripples on puddles, so a drop's
+splash and its ring are one landing. On water the drops near the camera ring in a ripple grid of their own (see Water). A **splash** is a bright point and a few droplets thrown up
 and pulled back by the project's gravity; splashes are off until **Splash Size** is above 0. **Ripples** need drops: with `u_intensity` at 0 the ground is wet and still.
 
 | Parameter | Label | Default | Description |

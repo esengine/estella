@@ -53,7 +53,7 @@ import { installWaterfalls, Waterfall } from './waterfall';
 import { type Point2 } from './shore';
 import { Spline, type SplineData } from '../spline/splinePlugin';
 import { SplineCurve } from '../spline/curve';
-import { GpuRipples, type RippleCurrent } from './rippleGpu';
+import { GpuRipples, MAX_RIPPLE_DROPS, type RippleCurrent } from './rippleGpu';
 import {
     WaterField, WaterZone, currentShare, inExclusion, insideBody,
     type FieldSample, type WaterFieldParts, type RiverStation, type ZoneBodyCommon, type ZoneExclusion, type WaterZoneData, type ZoneBody, type ZoneGrid, type ZoneGround,
@@ -61,7 +61,7 @@ import {
 } from './zone';
 import { Quality } from '../render/qualityRuntime';
 import { invertMatrix4 } from '../math/mat4';
-import { DEFAULT_PRECIPITATION_RING, currentPrecipitation } from '../render/precipitation';
+import { DEFAULT_PRECIPITATION_RING, PRECIPITATION_CELL_METRES, PRECIPITATION_LAYERS, currentPrecipitation, precipitationDensity } from '../render/precipitation';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
 import { WaterOpticalField, type OpticalField, type CausticBodies } from './opticalField';
 import { DEFAULT_CAUSTIC_STRENGTH, MAX_CAUSTIC_STRENGTH } from '../render/waterCaustics';
@@ -390,6 +390,8 @@ export class Waters {
     }
     /** The ripples the zone keeps, where it asks for them. @internal */
     ripples_: GpuRipples | null = null;
+    /** The rain's rings round the eye, on a grid of their own fine enough to hold them, while it rains. @internal */
+    rainRipples_: GpuRipples | null = null;
     /** The material instance the surface is drawn with, for what draws the same water (the underwater effect). @internal */
     instance_ = 0;
     /** Water inspection: shaded, displaced wire, or rest-height wire. @experimental */
@@ -612,12 +614,28 @@ export function waveParamsOf(zone: Pick<WaterZoneData, 'waveLength' | 'waveSpeed
 }
 
 /**
- * How hard it rains on the water: the weather's rain, which the Water shader rings out as drops on the surface (`u_rain`). Rain is
- * drawn, not simulated: it puts nothing in the ripples a zone keeps, and no foam.
+ * How hard it rains on the water: the weather's rain. Near the eye its drops land in a ripple grid of their own and spread as rings by
+ * the wave equation; past it the Water shader only roughens the surface by it (`u_rain`). It puts nothing in the ripples a zone keeps,
+ * and no foam.
  */
 export function rainOnWater(): number {
     return weatherRain();
 }
+
+/**
+ * The rain's ripple grid: a cell of 1.6 cm, so a drop's ring (a centimetre-wide crest running a quarter metre a second) is held by a
+ * few cells; four times the cells of the quality level's ripple grid, at most 512 (8 m at high, 4 m at medium, 2 m at low). Past it a
+ * ring is finer than a pixel and the shader roughens the water instead.
+ */
+const RAIN_RIPPLE_CELL_METRES = 0.016, RAIN_RIPPLE_CELLS_PER_RIPPLE_CELL = 4, RAIN_RIPPLE_MOST_CELLS = 512;
+/**
+ * A drop's dent where it lands, and the most a cell holds (five dents). A grid cell is wider than a raindrop's crater, so the dent is
+ * wider and deeper than one: 3 cm across, 20 cm deep, which opens rings as steep as a drop's on real water (a slope of about a quarter
+ * at their first crest). Times the ring's strength (the rain effect's u_ringStrength).
+ */
+const RAIN_DROP_RADIUS_METRES = 0.015, RAIN_DROP_DEPTH_METRES = 0.2, RAIN_RIPPLE_LIMIT = 5;
+/** The falls a lattice cell lets through a second, on average (precipRate in render/precipitation.ts: 0.8 to 1.3). */
+const RAIN_FALLS_PER_CELL = 1.05;
 
 type Quat = { x: number; y: number; z: number; w: number };
 
@@ -887,6 +905,7 @@ export class WaterPlugin implements Plugin {
                 this.prepared_ = null;
                 this.key_ = '';
                 this.dropRipples();
+                this.dropRainRipples();
                 this.dropSurface(app);
                 return;
             }
@@ -921,6 +940,7 @@ export class WaterPlugin implements Plugin {
             if (!waters.field_) return;
             const eye = this.eye(app);
             this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
+            this.rainRipple(app, eye, app.getResource(Time).delta);
             if (!app.hasResource(Assets)) return;
             const surface = this.surface(app, inputs.zone, inputs.bodies.some((b) => b.kind === 'ocean'));
             if (surface.failure) this.prepared_ = null;
@@ -953,6 +973,7 @@ export class WaterPlugin implements Plugin {
         this.interim_ = null;
         app.getResource(WatersRes).baking = false;
         this.dropRipples();
+        this.dropRainRipples();
         this.dropSurface(app);
         const waters = app.getResource(WatersRes);
         waters.field_ = null;
@@ -1374,8 +1395,6 @@ export class WaterPlugin implements Plugin {
         set('u_waveHeight', waves.height);
         const precipitation = currentPrecipitation();
         set('u_rain', precipitation?.intensity ?? rainOnWater());
-        const [ringSpeed, ringLife, ringWidth, ringStrength] = precipitation?.ring ?? DEFAULT_PRECIPITATION_RING;
-        set('u_rainRing', { x: ringSpeed, y: ringLife, z: ringWidth, w: ringStrength });
         set('u_waveLength', waves.length);
         set('u_waveSpeed', waves.speed);
         set('u_waveGravity', waterGravity());
@@ -1452,6 +1471,65 @@ export class WaterPlugin implements Plugin {
     }
 
     /**
+     * Keeps the rain's rings near the eye: while it rains, a fine grid of its own round where the view meets the water, the drops that
+     * land in it this frame put in as small dents (as many as the precipitation lattice lets fall there, at random places), spread by
+     * the wave equation at the ring's speed and gone in its life. Rings that meet add and cancel, and run on past each other.
+     */
+    private rainRipple(app: App, eye: [number, number, number] | null, dt: number): void {
+        const waters = this.waters_;
+        const s = this.surface_;
+        const precipitation = currentPrecipitation();
+        const intensity = precipitation?.intensity ?? rainOnWater();
+        const n = Math.min(waters.quality.rippleCells * RAIN_RIPPLE_CELLS_PER_RIPPLE_CELL, RAIN_RIPPLE_MOST_CELLS);
+        if (!(intensity > 0) || n < 8 || !eye || !s || !s.instance) { this.dropRainRipples(); return; }
+        const unit = worldUnitsPerMeter();
+        const size = n * RAIN_RIPPLE_CELL_METRES * unit;
+        if (!waters.rainRipples_ || waters.rainRipples_.n !== n || waters.rainRipples_.size !== size) {
+            this.dropRainRipples();
+            waters.rainRipples_ = new GpuRipples(n, size, false);
+            this.rainOwed_ = 0;
+        }
+        const field = waters.rainRipples_;
+        if (!field.usable) return;
+        const [cx, cz] = this.rippleCentre(app, eye, field.size);
+        field.recenter(cx, cz);
+        const [speed, life, , strength] = precipitation?.ring ?? DEFAULT_PRECIPITATION_RING;
+        const depth = RAIN_DROP_DEPTH_METRES * unit * Math.max(strength, 0);
+        field.limit = Math.max(depth * RAIN_RIPPLE_LIMIT, 1e-6);
+        // The lattice's falls over the window this frame: its cells in the window, on each layer, at the share that falls.
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        const cells = (size / (PRECIPITATION_CELL_METRES * unit)) ** 2 * PRECIPITATION_LAYERS;
+        this.rainOwed_ += precipitationDensity(intensity) * RAIN_FALLS_PER_CELL * cells * step;
+        const count = Math.min(Math.floor(this.rainOwed_), MAX_RIPPLE_DROPS);
+        this.rainOwed_ = Math.min(this.rainOwed_ - count, 1);
+        if (depth > 0) {
+            const radius = RAIN_DROP_RADIUS_METRES * unit;
+            for (let i = 0; i < count; i++) field.disturb(field.originX + Math.random() * size, field.originZ + Math.random() * size, radius, -depth);
+        }
+        // Gone in the ring's life: down to a twentieth of its height by then.
+        const damping = 3 / Math.max(life, 0.05);
+        const set = (name: string, value: number | { x: number; y: number }): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
+        if (!field.update(app.wasmModule, step, Math.max(speed, 0.01) * unit, damping, 0) || !field.texture) {
+            set('u_rainRippleOn', 0);
+            return;
+        }
+        for (const i of drawnWith(s)) Material.setUniform(i, 'u_rainRippleMap', Material.tex(field.texture));
+        set('u_rainRippleOn', 1);
+        set('u_rainRippleOrigin', { x: field.originX, y: field.originZ });
+        set('u_rainRippleSize', field.size);
+        set('u_rainRippleTexel', 1 / n);
+    }
+
+    private rainOwed_ = 0;
+
+    private dropRainRipples(): void {
+        const s = this.surface_;
+        if (s) for (const i of drawnWith(s)) Material.setUniform(i, 'u_rainRippleOn', 0);
+        this.waters_.rainRipples_?.release();
+        this.waters_.rainRipples_ = null;
+    }
+
+    /**
      * Where the ripple window is centred: from the point under the eye toward where the view looks onto the water, by at most 0.3 of
      * the window, so what is near stays in it and what the camera looks at is in it too. A camera looking at the horizon from a shore
      * would otherwise keep its ripples behind it.
@@ -1520,6 +1598,8 @@ export class WaterPlugin implements Plugin {
         if (s.farMesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(s.farMesh);
         this.waters_.ripples_?.release();
         this.waters_.ripples_ = null;
+        this.waters_.rainRipples_?.release();
+        this.waters_.rainRipples_ = null;
         this.dropFieldTextures(s);
         for (const group of s.groups.values()) {
             if (app.world.valid(group.entity)) app.world.despawn(group.entity);

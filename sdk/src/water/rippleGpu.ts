@@ -148,6 +148,8 @@ export class GpuRipples {
     readonly n: number;
     readonly size: number;
     readonly cell: number;
+    /** Whether the heights are read back for {@link heightAt}: off for a grid only drawn (the rain's), which saves the pack and the copy. */
+    readonly readable: boolean;
     originX = 0;
     originZ = 0;
     /** The most height a cell may hold either way (world units): disturbances that go on saturate here. */
@@ -173,7 +175,8 @@ export class GpuRipples {
     /** Frames stepped: which frame's state a read back holds. */
     private frame = 0;
 
-    constructor(n: number, size: number) {
+    constructor(n: number, size: number, readable = true) {
+        this.readable = readable;
         this.n = Math.max(8, Math.floor(n));
         this.size = Math.max(1e-3, size);
         this.cell = this.size / this.n;
@@ -252,7 +255,7 @@ export class GpuRipples {
         let ok = this.pass([this.shiftI, this.shiftJ, count, MODE_INJECT], b);
         this.shiftI = this.shiftJ = 0;
         for (let s = 0; ok && s < substeps; s++) ok = this.pass([0, 0, 0, MODE_STEP], b);
-        if (ok) ok = this.packAndRead(module, b);
+        if (ok && this.readable) ok = this.packAndRead(module, b);
         if (!ok) { this.failed = true; log.warn('water', 'ripples: the GPU passes could not be queued; the water keeps none'); }
         return ok;
     }
@@ -279,13 +282,13 @@ export class GpuRipples {
         this.shader = Material.compileShader(RIPPLE_SHADER);
         const make = (floatColor: boolean) => RenderTexture.create({ width: this.n, height: this.n, depth: false, filter: floatColor ? 'linear' : 'nearest', floatColor });
         this.states = [make(true), make(true)];
-        this.pack = make(false);
+        this.pack = this.readable ? make(false) : null;
         const bytes = this.dropBytes;
         this.dropTexture = createTextureFromPixels(module, { width: MAX_RIPPLE_DROPS * DROP_TEXELS, height: 1, pixels: bytes }, TextureContent.Retained, false,
             { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
         const drops = this.dropTexture;
         if (drops) provideTextureContent(drops, () => { updateTextureSubregion(module, drops, 0, 0, MAX_RIPPLE_DROPS * DROP_TEXELS, 1, bytes); return true; });
-        if (!this.shader || !this.states[0]?.texture || !this.states[1]?.texture || !this.pack?.target || !drops) {
+        if (!this.shader || !this.states[0]?.texture || !this.states[1]?.texture || (this.readable && !this.pack?.target) || !drops) {
             this.failed = true;
             log.warn('water', 'ripples: this device cannot keep them on the GPU');
             return false;
