@@ -236,8 +236,10 @@ export class PageTable {
         if (had) { had.min = min; had.max = max; had.used = this.clock_; had.stale = false; return had; }
         let slot = this.free_.pop();
         if (slot === undefined) {
-            let oldest: string | null = null, at = Infinity;
-            for (const [k, p] of this.pages_) if (p.used < this.clock_ && p.used < at) { at = p.used; oldest = k; }
+            let oldest: string | null = null, at = this.clock_;
+            this.pages_.forEach((p, key) => {
+                if (p.used < at) { at = p.used; oldest = key; }
+            });
             if (oldest === null) return null;
             slot = this.pages_.get(oldest)!.slot;
             this.pages_.delete(oldest);

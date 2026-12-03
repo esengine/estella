@@ -156,10 +156,11 @@ describe('the pages', () => {
         for (let i = 0; i < 4; i++) expect(table.claim(`p${i}`, 0, 1)).not.toBeNull();
         expect(table.claim('fresh', 0, 1)).toBeNull();
         table.tick();
-        table.touch('p1'); table.touch('p2'); table.touch('p3');
+        table.touch('p2'); table.touch('p3');
         const page = table.claim('fresh', 0, 1)!;
         expect(table.get('p0')).toBeUndefined();
-        expect(page.slot).toBeGreaterThanOrEqual(0);
+        expect(table.get('p1')).toBeDefined();
+        expect(page.slot).toBe(0);
     });
 
     it('keeps a page the ground changed under, drawn as it was, until it is made again in its own slot', () => {
