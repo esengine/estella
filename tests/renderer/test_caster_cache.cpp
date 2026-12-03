@@ -575,6 +575,34 @@ void testMeshTextureWants() {
     const auto near = meshSideAt({0.0f, 8.0f, -8.0f});
     CHECK(far > 0 && near > far && near < 1000000000ul,
           "a texture with UV density requests more texels as its mesh gets closer");
+
+    auto& set = registry.patch<ecs::MeshInstances>(placed);
+    set.transforms[16] = set.transforms[21] = set.transforms[26] = 2.0f;
+    set.transforms[19] = set.originMax.x = 3.0f;
+    set.maxScale = 2.0f;
+    const auto orthoWants = [&](f32 z, f32 size, f32 x = 0.0f, f32 aspect = 2.0f) {
+        const glm::vec3 eye(x, 0.0f, z);
+        const glm::mat4 view = glm::lookAt(eye, eye + glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        drawFrame(frame, registry, glm::ortho(-size * aspect, size * aspect, -size, size, 0.5f, 200.0f) * view);
+        const auto wants = frame.takeTextureWants();
+        const auto side = [&](const char* key) {
+            const auto at = wants.find(key);
+            return at == std::string::npos ? 0ul : std::strtoul(wants.c_str() + at + 4, nullptr, 10);
+        };
+        return std::array{side("701:"), side("703:")};
+    };
+    const std::array wide{4ul, 8ul};
+    CHECK(orthoWants(10.0f, 8.0f) == wide && orthoWants(-8.0f, 8.0f) == wide,
+          "orthographic texture demand uses object scale, not camera depth, for meshes and placements");
+    const std::array zoom{8ul, 16ul};
+    CHECK(orthoWants(10.0f, 4.0f, 0.0f, 3.0f) == zoom,
+          "orthographic zoom grows texture demand");
+    const std::array cropped{0ul, 16ul};
+    CHECK(orthoWants(10.0f, 2.0f, 2.5f, 1.0f) == cropped,
+          "orthographic placed demand uses the scale of visible placements");
+    registry.setChangeAudit(true);
+    CHECK(orthoWants(10.0f, 8.0f) == wide,
+          "uncached orthographic placement collection reports the same texture sizes");
 }
 
 void testPlacementCulling() {

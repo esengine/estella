@@ -974,6 +974,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
     const glm::mat3 entityLinear(entityModel);
     const u32 count = static_cast<u32>(set->transforms.size() / 16);
     proxy.instances.resize(count);
+    proxy.placementGrow = 0.0f;
     proxy.records.assign(static_cast<usize>(count) * MESH_INSTANCE_STRIDE, 0);
     proxy.recordVersion = TransientBufferPool::newMeshRecordVersion();
     glm::vec3 localCentre, localHalf;
@@ -992,6 +993,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
         inst.radius = glm::length(inst.half);
         inst.grow = std::sqrt(std::max({r[0] * r[0] + r[4] * r[4] + r[8] * r[8], r[1] * r[1] + r[5] * r[5] + r[9] * r[9],
                                         r[2] * r[2] + r[6] * r[6] + r[10] * r[10]}));
+        proxy.placementGrow = std::max(proxy.placementGrow, inst.grow);
         u8* dst = proxy.records.data() + static_cast<usize>(i) * MESH_INSTANCE_STRIDE;
         const glm::vec4 tint = mesh.color * glm::vec4(r[12], r[13], r[14], r[15]);
         writePlacementRecord(dst, linear, inst.at, tint, proxy.resident->hasNormals);
@@ -1168,6 +1170,7 @@ constexpr f32 kWholeTexture = 1.0e9f;
  * @brief The texels across a texture needs where a surface of `uvDensity` is seen at `sizeOverDistance`: a texel about a pixel.
  *
  * @details One sum for a single mesh and for each set of placements, using the view's shared projection scale.
+ *          Orthographic projection uses size alone, with the distance term set to one.
  */
 f32 textureSideFor(f32 pixelsPerUnit, f32 sizeOverDistance, f32 uvDensity) {
     if (!(sizeOverDistance > 0.0f)) return 0.0f;
@@ -1199,7 +1202,7 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
     const bool eyeKnown = ctx.has_view_eye;
     const u32 count = static_cast<u32>(set.transforms.size() / 16);
     u32 tooFar = 0, outside = 0;
-    const bool measuring = eyeKnown && wantsTextures;
+    const bool measuring = wantsTextures;
     const f32 lod1 = geometry.levels[1] && set.lodDistance > 0.0f ? set.lodDistance : INFINITY;
     const f32 lod2 = geometry.levels[2] ? set.lod2Distance : INFINITY;
     const bool choosesLod = eyeKnown && (std::isfinite(lod1) || std::isfinite(lod2));
@@ -1231,7 +1234,7 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
             const f32 placedGrow = std::sqrt(std::max({r[0] * r[0] + r[4] * r[4] + r[8] * r[8],
                                                        r[1] * r[1] + r[5] * r[5] + r[9] * r[9],
                                                        r[2] * r[2] + r[6] * r[6] + r[10] * r[10]}));
-            const f32 gap = std::max(centreDistance - radius, 1e-3f);
+            const f32 gap = eyeKnown ? std::max(centreDistance - radius, 1e-3f) : 1.0f;
             f32& best = reach[level];
             best = std::max(best, entityGrow * placedGrow / gap);
         }
@@ -1278,7 +1281,7 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
     static thread_local Selection scratch;
     const bool eyeKnown = ctx.has_view_eye;
     const u32 count = static_cast<u32>(proxy.instances.size());
-    const bool measuring = eyeKnown && wantsTextures;
+    const bool measuring = wantsTextures;
     const f32 lod1 = geometry.levels[1] && set.lodDistance > 0.0f ? set.lodDistance : INFINITY;
     const f32 lod2 = geometry.levels[2] ? set.lod2Distance : INFINITY;
     const bool choosesLod = eyeKnown && (std::isfinite(lod1) || std::isfinite(lod2));
@@ -1315,7 +1318,10 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
         reused = selection.inputs == inputs;
         if (!reused) selection.inputs = inputs;
     }
-    if (!copyAll && !reused) {
+    if (copyAll) {
+        // An orthographic view sees the whole set at a fixed scale. Reuse the largest placement's scale with the bulk draw.
+        if (measuring) reach[0] = std::max({std::abs(proxy.scale.x), std::abs(proxy.scale.y), std::abs(proxy.scale.z)}) * proxy.placementGrow;
+    } else if (!reused) {
         for (auto& list : selection.lists) list.clear();
         selection.tooFar = 0;
         selection.outside = 0;
@@ -1341,7 +1347,7 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
             const u32 level = choosesLod ? geometry.levelAt(glm::distance(inst.at, ctx.view_eye), lod1, lod2) : 0;
             selection.lists[level].push_back(i);
             if (measuring) {
-                const f32 gap = std::max(centreDistance - inst.radius, 1e-3f);
+                const f32 gap = eyeKnown ? std::max(centreDistance - inst.radius, 1e-3f) : 1.0f;
                 f32& best = reach[level];
                 best = std::max(best, entityGrow * inst.grow / gap);
             }

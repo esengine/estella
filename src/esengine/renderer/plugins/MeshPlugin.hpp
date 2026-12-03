@@ -182,6 +182,7 @@ private:
         std::array<u64, 2> standInRevisions{};
         glm::vec3 placementMin{0.0f};
         glm::vec3 placementMax{0.0f};
+        f32 placementGrow = 0.0f;
         std::vector<PlacedInstance> instances;
         std::vector<u8> records;
         u64 recordVersion = 0;
