@@ -69,6 +69,8 @@ export interface PlacedKind {
      * thousands, and from far enough they cover a few pixels each, which is dear for what they show; the third is a tenth.
      */
     lod2Distance?: number;
+    /** Shadow range of the near parts in world units. Zero is unlimited. Defaults to twice `lodDistance`. */
+    shadowDistance?: number;
     /** Past this the kind is not drawn as itself. */
     drawDistance: number;
     /**

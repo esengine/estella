@@ -55,12 +55,12 @@ const TINTS = {
 
 /** The kinds of plant: the prefab each is made of, how far it is drawn (metres: the cheaper mesh from `lod`, nothing past `draw`, the far version out to `far`). */
 const KINDS = {
-  oak: { prefab: 'tree-oak-dense', lod: 60, lod2: 80, draw: 380, far: 2000, tints: TINTS.oak },
-  beech: { prefab: 'tree-beech-dense', lod: 60, lod2: 80, draw: 380, far: 2000, tints: TINTS.beech },
-  birch: { prefab: 'tree-birch', lod: 60, lod2: 80, draw: 380, far: 2000, tints: TINTS.birch },
-  willow: { prefab: 'tree-willow', lod: 60, lod2: 80, draw: 380, far: 2000, tints: TINTS.willow },
-  'pine-ridge': { prefab: 'tree-pine-ridge', lod: 60, lod2: 80, draw: 380, far: 2000, tints: TINTS.conifer },
-  'pine-lakeside': { prefab: 'tree-pine-lakeside', lod: 60, lod2: 80, draw: 380, far: 2000, tints: TINTS.conifer },
+  oak: { prefab: 'tree-oak-dense', lod: 50, lod2: 80, shadow: 120, draw: 380, far: 2000, tints: TINTS.oak },
+  beech: { prefab: 'tree-beech-dense', lod: 50, lod2: 80, shadow: 120, draw: 380, far: 2000, tints: TINTS.beech },
+  birch: { prefab: 'tree-birch', lod: 50, lod2: 80, shadow: 120, draw: 380, far: 2000, tints: TINTS.birch },
+  willow: { prefab: 'tree-willow', lod: 50, lod2: 80, shadow: 120, draw: 380, far: 2000, tints: TINTS.willow },
+  'pine-ridge': { prefab: 'tree-pine-ridge', lod: 50, lod2: 80, shadow: 120, draw: 380, far: 2000, tints: TINTS.conifer },
+  'pine-lakeside': { prefab: 'tree-pine-lakeside', lod: 50, lod2: 80, shadow: 120, draw: 380, far: 2000, tints: TINTS.conifer },
   hazel: { prefab: 'shrub-hazel', lod: 40, draw: 120, tints: TINTS.shrub },
   coppice: { prefab: 'shrub-woodland-coppice', lod: 40, draw: 120, tints: TINTS.shrub },
   lowleaf: { prefab: 'woodland-lowleaf', lod: 30, draw: 100, tints: TINTS.fern },
@@ -112,6 +112,7 @@ function plants(project) {
     out[name] = {
       parts: parts.map((d, j) => asPart(d, cheaper ? near[j].mesh : '', cheaper && thirdMade ? third[j] : '')),
       lodDistance: cheaper ? k.lod * M : 0, ...(cheaper && thirdMade ? { lod2Distance: k.lod2 * M } : {}), drawDistance: k.draw * M,
+      ...(k.shadow === undefined ? {} : { shadowDistance: k.shadow * M }),
       far, farDistance: far.length ? (cover?.far ?? k.far ?? 0) * M : 0,
       ...(cover ? { farKeep: cover.keep } : {}),
       ...(k.tints ? { tints: k.tints, tintScale: 1300 } : {}),

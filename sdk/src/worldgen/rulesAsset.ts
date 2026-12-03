@@ -121,6 +121,7 @@ function plant(v: unknown, where: string): PlantKind {
         parts: (o.parts as unknown[]).map((p, i) => part(p, `${where}.parts[${i}]`)),
         lodDistance: num(o.lodDistance ?? 0, `${where}.lodDistance`, 0),
         ...(o.lod2Distance === undefined ? {} : { lod2Distance: num(o.lod2Distance, `${where}.lod2Distance`, 0) }),
+        ...(o.shadowDistance === undefined ? {} : { shadowDistance: num(o.shadowDistance, `${where}.shadowDistance`, 0) }),
         drawDistance: num(o.drawDistance, `${where}.drawDistance`, 0),
         far, farDistance: far.length > 0 ? num(o.farDistance, `${where}.farDistance`, 0) : 0,
         ...(o.farKeep === undefined ? {} : { farKeep: num(o.farKeep, `${where}.farKeep`, 1e-3) }),

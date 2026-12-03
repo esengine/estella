@@ -152,6 +152,7 @@ description: 植被参考——Foliage 散布组件及其格子、预算与区�
 | `parts` | 植物的部件：`mesh`、更省的 `lod1Mesh`、可选的更省的 `lod2Mesh`、`material`、`texture`、`tint`、`opaque`（混合部件为 false，在实体部件之后绘制）、可选的 `soft`（0–1，使法线朝上，让代表树冠的面片按圆形物体受光）和 `castShadows`（默认 true）。 |
 | `lodDistance` | 超过此距离绘制 `lod1Mesh`。 |
 | `lod2Distance` | 超过此距离绘制 `lod2Mesh`（默认 0：无）。 |
+| `shadowDistance` | 近景部件的投影距离，以世界单位计。默认是 `lodDistance` 的两倍。设为 0 时，绘制距离内的投影范围不限。 |
 | `drawDistance` | 超过此距离不再以自身绘制该种类。 |
 | `far`、`farDistance` | 远景部件（层级 LOD），从 `drawDistance` 绘制到 `farDistance`。 |
 | `farKeep` | 远景版本绘制的植物比例，大于 0 至 1（默认 1）。 |

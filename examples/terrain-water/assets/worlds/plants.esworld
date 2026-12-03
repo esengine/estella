@@ -57,9 +57,10 @@
      "opaque": true
     }
    ],
-   "lodDistance": 6000,
+   "lodDistance": 5000,
    "lod2Distance": 8000,
    "drawDistance": 38000,
+   "shadowDistance": 12000,
    "far": [
     {
      "mesh": "assets/plants/models/tree-oak-dense/far/tree-oak-dense.esmesh",
@@ -128,9 +129,10 @@
      "opaque": true
     }
    ],
-   "lodDistance": 6000,
+   "lodDistance": 5000,
    "lod2Distance": 8000,
    "drawDistance": 38000,
+   "shadowDistance": 12000,
    "far": [
     {
      "mesh": "assets/plants/models/tree-beech-dense/far/tree-beech-dense.esmesh",
@@ -199,9 +201,10 @@
      "opaque": true
     }
    ],
-   "lodDistance": 6000,
+   "lodDistance": 5000,
    "lod2Distance": 8000,
    "drawDistance": 38000,
+   "shadowDistance": 12000,
    "far": [
     {
      "mesh": "assets/plants/models/tree-birch/far/tree-birch.esmesh",
@@ -270,9 +273,10 @@
      "opaque": true
     }
    ],
-   "lodDistance": 6000,
+   "lodDistance": 5000,
    "lod2Distance": 8000,
    "drawDistance": 38000,
+   "shadowDistance": 12000,
    "far": [
     {
      "mesh": "assets/plants/models/tree-willow/far/tree-willow.esmesh",
@@ -341,9 +345,10 @@
      "opaque": true
     }
    ],
-   "lodDistance": 6000,
+   "lodDistance": 5000,
    "lod2Distance": 8000,
    "drawDistance": 38000,
+   "shadowDistance": 12000,
    "far": [
     {
      "mesh": "assets/plants/models/tree-pine-ridge/far/tree-pine-ridge.esmesh",
@@ -412,9 +417,10 @@
      "opaque": true
     }
    ],
-   "lodDistance": 6000,
+   "lodDistance": 5000,
    "lod2Distance": 8000,
    "drawDistance": 38000,
+   "shadowDistance": 12000,
    "far": [
     {
      "mesh": "assets/plants/models/tree-pine-lakeside/far/tree-pine-lakeside.esmesh",

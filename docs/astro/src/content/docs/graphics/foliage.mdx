@@ -165,6 +165,7 @@ entity: a table of `kinds` and a list of `records`.
 | `parts` | Parts of the plant: `mesh`, a cheaper `lod1Mesh`, an optional cheaper still `lod2Mesh`, `material`, `texture`, `tint`, `opaque` (false for blended parts, drawn after solid ones), optional `soft` (0–1, turns normals up so a card standing for a crown is lit as a rounded shape) and `castShadows` (default true). |
 | `lodDistance` | Distance past which `lod1Mesh` is drawn. |
 | `lod2Distance` | Distance past which `lod2Mesh` is drawn (default 0: none). |
+| `shadowDistance` | Shadow range for near parts in world units. The default is twice `lodDistance`. Set it to zero for unlimited shadow range within the draw distance. |
 | `drawDistance` | Distance past which the kind is not drawn as itself. |
 | `far`, `farDistance` | Far parts (hierarchical LOD) drawn from `drawDistance` out to `farDistance`. |
 | `farKeep` | Share of plants the far version draws, above 0 to 1 (default 1). |
