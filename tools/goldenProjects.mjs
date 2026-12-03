@@ -1773,6 +1773,8 @@ export const SHIPPED = {
     { notCertifiable: "How sharp an upscaled picture is cannot be decided by a game act. sdk/tests/quality-default.test.ts holds which pass a level puts in the chain, and the pass was compared with the plain stretch against a supersampled picture of the Terrain & Water example once, on one machine (about 0.2 closer at half the render scale); no check repeats that." },
   "A project sets how long Auto text waits at scale 1 before it goes back from SDF to bitmap glyphs.":
     { notCertifiable: "How long a label waits before it changes glyph kind is a timing, not a game act. sdk/tests/ui-text-auto-settle.test.ts holds the wait and the project setting, and tests/renderer/test_retained_text.cpp holds the engine's side." },
+  "Native benchmarks can report GPU time by render pass.":
+    { notCertifiable: "A benchmark's printout is a developer's measurement, not a game act. native/host/Bench.cpp prints the GPU scopes when ESTELLA_BENCH_GPU_DETAIL is set alongside ESTELLA_BENCH_FRAMES; no test in the repo reads that output." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */

@@ -9826,4 +9826,256 @@ export const NOTED = {
     { note: "Large 3D worlds plan vegetation faster." },
   "perf(worldgen): spread scenery chunk planning across frames":
     { note: "Large terrain scenes stream scenery with fewer stalls." },
+  "fix(profiler): enable GPU timing on Android GLES":
+    { note: "Android builds using GLES can report GPU pass timings." },
+  "fix(render): use defined falloffs in atmospheric shaders":
+    { note: "Atmospheric falloffs use defined shader interpolation." },
+  "fix(render): preserve small auto-exposure adjustments":
+    { note: "Auto Exposure follows small brightness changes smoothly." },
+  "fix(render): apply auto exposure limits on the first frame":
+    { note: "Auto Exposure respects the current volume's limits on the first frame." },
+  "perf(render): skip cloud work in clear skies":
+    { note: "Clear skies skip the cloud pass and panorama baking." },
+  "perf(render): skip the cloud shadow map under clear skies":
+    { note: "Clear skies free a tile in the shadow atlas." },
+  "perf(render): skip mesh bounds in cloud-only shadow planning":
+    { note: "Cloud shadows spend less CPU time planning when mesh shadows are disabled." },
+  "fix(render): keep scene reads out of the cloud shadow pass":
+    { note: "Cloud shadows use a dedicated shader path." },
+  "perf(render): keep the cloud shadow map in place while the camera moves":
+    { note: "A moving camera no longer redraws the whole cloud shadow map every frame." },
+  "perf(render): keep the sun's cloud shadow map until the clouds move":
+    { note: "The sun's cloud shadow map is redrawn only when the clouds have moved." },
+  "perf(render): draw a recentred cloud shadow map over four frames":
+    { note: "Recentring the cloud shadow map no longer draws all of it in one frame." },
+  "perf(render): redraw the sun's cloud shadow map a strip at a time":
+    { note: "The sun's cloud shadow map no longer costs a whole redraw at once." },
+  "fix(render): let a scene set the cloud shadow map's reach":
+    { note: "Cloud Shadow Reach (km) is a Sky Atmosphere parameter." },
+  "perf(render): lit programs give the HLSL compiler no loop to unroll":
+    { note: "Lit shaders compile about three and a half times faster on Windows Chrome's default D3D11 backend." },
+  "fix(debug-channel): a development build dials every address the editor gave it":
+    { note: "A development build finds the editor on a computer with a virtual network adapter." },
+  "fix(editor): hand development builds and phone previews the network a phone shares, not the first card":
+    { note: "A development build finds the editor on a computer with a virtual network adapter." },
+  "fix(render): preserve coplanar draw order through the depth prepass":
+    { note: "Opaque surfaces at the same depth keep their draw order when the depth prepass is on." },
+  "fix(render): keep height-page terrain in the opaque color pass":
+    { note: "Distant terrain keeps its silhouette with the depth prepass enabled." },
+  "perf(render): skip cloud shadow tiles with no attenuation":
+    { note: "Sky Atmosphere skips cloud shadow tiles that would be fully lit." },
+  "fix(render): preserve third placement LOD with the surface pass":
+    { note: "Instanced foliage keeps its third LOD alongside the surface pass." },
+  "perf(foliage): reuse plant placement records across mesh parts":
+    { note: "Streamed vegetation takes less CPU time to place." },
+  "fix(foliage): select the third mesh in the existing placement set":
+    { note: "Trees draw one mesh per part at the transition to their third detail level." },
+  "fix(render): a surface pass writes the G-buffer; lit programs have one output":
+    { note: "Turning on rain, snow cover, SSR, SSGI or an edge outline no longer freezes Chrome on Windows for seconds." },
+  "fix(render): a surface whose G-buffer variant is compiling draws with the variant it had":
+    { note: "Rain no longer takes the ground, the water and the plants off the screen while its shaders compile." },
+  "fix(profiler): recover from dropped GPU pass samples":
+    { note: "GPU pass profiling recovers after a failed or skipped readback." },
+  "fix(profiler): refresh GPU timings after device recovery":
+    { note: "GPU profiling clears stale timings when the graphics device recovers or the timing mode changes." },
+  "perf(render): skip the inactive height fog volume pass":
+    { note: "Height Fog skips the volume pass when it cannot contribute light." },
+  "perf(render): skip empty height fog samples":
+    { note: "Height Fog skips cloud noise that cannot contribute to its light shafts." },
+  "fix(render): preserve height fog gradients on steep views":
+    { note: "Height fog preserves terrain detail when viewed from high above." },
+  "perf(render): skip height fog on clear sky rays":
+    { note: "Height Fog skips sky pixels when the Sky Fog control is zero." },
+  "perf(render): reuse lens flare samples without colour fringing":
+    { note: "Lens flare uses fewer texture samples when Colour Fringe is zero." },
+  "perf(material): pack uniform values once per update":
+    { note: "Updates to shared materials spend less CPU time preparing uniforms." },
+  "fix(material): keep texture receipts until their binding changes":
+    { note: "A texture stays alive until its material binding is replaced." },
+  "perf(material): submit texture changes incrementally":
+    { note: "Animated textures update only their changed bindings." },
+  "perf(render): skip unchanged mesh lookups in retained draws":
+    { note: "Large 3D scenes spend less CPU time collecting mesh draws." },
+  "fix(input): a canvas with no window behind it has no content box":
+    { note: "UI input works again in WeChat mini games." },
+  "perf(particles): run GPU emitters in mini-games through vertex feedback":
+    { note: "GPU particles run on the GPU in mini-games." },
+  "fix(render): apply Model tint alpha to cutout shadows":
+    { note: "Cutout Model materials respect tint alpha in their shadows." },
+  "fix(profiler): preserve native GPU benchmark timestamp precision":
+    { note: "Native benchmarks resolve short GPU passes with finer timing." },
+  "feat(profiler): print native benchmark GPU scopes":
+    { note: "Native benchmarks can report GPU time by render pass." },
+  "fix(native): keep complete console and engine log lines":
+    { note: "Native diagnostic logs preserve the end of long messages." },
+  "fix(render): connect native sky lighting to the environment core":
+    { note: "Native builds can light the scene with the sky." },
+  "fix(render): upload native texture arrays directly from pixel buffers":
+    { note: "Native games can upload terrain texture arrays that exceed the shared scripting heap." },
+  "fix(render): upload native textures directly from pixel buffers":
+    { note: "Native games can upload large RGBA textures that exceed the shared scripting heap." },
+  "perf(render): update native texture regions directly from pixel buffers":
+    { note: "Native terrain and other dynamic textures can update pixels directly from their source buffer." },
+  "perf(terrain): skip procedural weights for painted samples":
+    { note: "Painted terrain pages build faster." },
+  "fix(planet): fit the terrain cut to its page atlas":
+    { note: "Planet terrain settles on small page atlases." },
+  "perf(planet): reuse surface directions for page culling bounds":
+    { note: "New planet pages spend less CPU time preparing their culling bounds." },
+  "perf(planet): reuse face projections across terrain sample grids":
+    { note: "Planet terrain sampling uses less CPU when streaming pages and collision tiles." },
+  "perf(planet): reuse camera projection during terrain LOD selection":
+    { note: "Moving around a planet takes less CPU time to select its terrain detail." },
+  "perf(planet): speed up terrain page normal encoding":
+    { note: "Planet terrain pages encode normals faster." },
+  "fix(planet): protect visible pages and reuse their culling bounds":
+    { note: "Planet terrain keeps visible pages in use while new pages stream into a full atlas." },
+  "perf(planet): spread terrain page encoding across frames":
+    { note: "Planet terrain spreads main-thread page encoding across frames." },
+  "perf(planet): reduce work inside terrain page normal encoding":
+    { note: "Planet terrain pages take less CPU time to encode." },
+  "perf(planet): reuse terrain page centres while requests wait":
+    { note: "Planet terrain does less work ordering its pending pages." },
+  "perf(planet): reuse adjacent terrain sample positions":
+    { note: "Planet terrain pages encode faster as the camera moves." },
+  "perf(terrain): share resident page selection with planets":
+    { note: "Planet terrain uses less CPU time to select pages that have finished loading." },
+  "perf(assets): stream PNG data without a Blob":
+    { note: "Terrain PNGs start decoding with less overhead." },
+  "perf(postprocess): submit camera pass floats in batches":
+    { note: "Post-processing submits scalar parameters together." },
+  "perf(postprocess): skip unchanged uniform buffer uploads":
+    { note: "Post-processing reuses uniform buffers whose parameters already match." },
+  "fix(render): keep mesh instances intact during depth-prepass captures":
+    { note: "The frame debugger preserves mesh placement when depth prepass is enabled." },
+  "fix(weather): share rain cover bindings across engine hosts":
+    { note: "Rain and snow particles respect roofs on native hosts that provide the cover map." },
+  "fix(render): rain throws no splashes unless the effect sizes them":
+    { note: "Rain on water rings near the camera, and throws no flat white splashes." },
+  "fix(water): rain rings in a ripple grid of their own near the eye, a rougher surface past it":
+    { note: "Rain on water rings near the camera, and throws no flat white splashes." },
+  "fix(water): the rain's ripples share the zone's ripple texture, so the caustics keep theirs":
+    { note: "Rain on water rings near the camera, and throws no flat white splashes." },
+  "perf(render): reject non-casters before resolving mesh proxies":
+    { note: "Scenes with decorative meshes spend less CPU time collecting shadows." },
+  "perf(render): scope shadow list invalidation to caster materials":
+    { note: "Water ripple updates leave unrelated shadow lists intact." },
+  "perf(render): reuse material settings while fitting shadow bounds":
+    { note: "Shadow planning does less CPU work when many meshes share materials." },
+  "perf(render): reuse the ordered view of moving shadow casters":
+    { note: "Moving shadow casters take less CPU time to collect in largely static scenes." },
+  "perf(render): reuse mesh placement bounds in shadow planning":
+    { note: "Shadow planning reuses bounds for mesh instances." },
+  "perf(render): precompute shadow tile projection terms":
+    { note: "Shadow receivers reuse projection calculations." },
+  "perf(render): share soft shadow taps through frame constants":
+    { note: "Soft shadows use a shared GPU sampling table." },
+  "perf(render): skip cloud depth taps on fully covered pixels":
+    { note: "Sky Atmosphere spends less time reading depth in the cloud pass." },
+  "perf(render): omit the cloud pass above visible layers":
+    { note: "High-altitude views skip unused cloud passes." },
+  "perf(render): skip cloud layers below upward sky rays":
+    { note: "Views from above the clouds render the sky with less work." },
+  "perf(render): skip unused moon calculations in daytime skies":
+    { note: "Daytime Sky Atmosphere frames skip the moon and its glow." },
+  "perf(render): reuse sky and reflection bake calculations":
+    { note: "Dynamic sky lighting takes less time to bake." },
+  "perf(render): clouds and fog shafts reuse earlier frames":
+    { note: "Clouds and fog shafts cost about a third less by reusing earlier frames." },
+  "fix(render): sample denser air along low sunlight rays":
+    { note: "Sky Atmosphere renders less washed-out horizons under low sun." },
+  "perf(render): reuse ray geometry in atmospheric light samples":
+    { note: "Sky Atmosphere takes less GPU work to sample the sun's light." },
+  "perf(render): limit sky coverage depth reads to partial surfaces":
+    { note: "Sky Atmosphere reads neighbouring depths only for partially covered surfaces." },
+  "perf(terrain): skip disabled layer shading effects":
+    { note: "Textured terrain spends less GPU time on disabled layer effects." },
+  "perf(terrain): reuse page fallback coverage across siblings":
+    { note: "Terrain and planet streaming spend less CPU time checking coverage while pages load." },
+  "perf(terrain): skip side projection math on gentle ground":
+    { note: "Gentle terrain draws with less shader work." },
+  "fix(terrain): keep hex mask reads uniform on GLES":
+    { note: "Layered terrain keeps its intended colours and material masks on Adreno GLES." },
+  "fix(tools): count fresh GPU queries in terrain benchmarks":
+    { internal: "The headless Terrain & Water benchmark counts completed GPU queries once and reports how many samples it received." },
+  "perf(terrain): skip negligible hex mask taps":
+    { note: "Terrain and planet surface shading skip negligible hex mask reads." },
+  "perf(render): skip negligible terrain hex samples":
+    { note: "Terrain Layers spends fewer texture reads on close ground." },
+  "refactor(terrain): share the hex tiling rules":
+    { internal: "The original and layered terrain shaders share their hex sampling rules and emit identical shader source." },
+  "perf(terrain): calculate layer height weights together":
+    { note: "Terrain and Planet do less work to blend painted layers." },
+  "perf(terrain): reuse fallback paths through missing pages":
+    { note: "Terrain and planet tiles share ancestor lookups during heavy streaming." },
+  "perf(terrain): reuse native transform reads during node placement":
+    { note: "Terrain spends less CPU time placing its visible nodes." },
+  "fix(terrain): remove page tracing from normal rendering":
+    { note: "Terrain rendering uses its intended paint atlas layout again." },
+  "perf(terrain): reduce allocation when recycling atlas pages":
+    { note: "Full terrain and planet atlases recycle pages with less CPU work." },
+  "perf(terrain): avoid redundant atlas page lookups":
+    { note: "Terrain spends less CPU time choosing atlas pages to draw." },
+  "perf(terrain): rank page requests one level at a time":
+    { note: "Terrain and planet streaming spend less CPU time choosing the next pages." },
+  "perf(terrain): batch terrain atlas height range uploads":
+    { note: "Terrain pages share a single atlas upload for their common height range." },
+  "fix(terrain): isolate page requests across edits and worker changes":
+    { note: "Terrain edits refresh pages while older requests finish." },
+  "perf(terrain): prioritize pending page requests without repeated distance checks":
+    { note: "Streaming planet terrain spends less CPU time prioritizing pages." },
+  "perf(terrain): reuse row calculations while building pages":
+    { note: "Terrain pages take less CPU time to build as the camera moves." },
+  "fix(terrain): avoid duplicate page work when workers fall back":
+    { note: "Terrain streaming keeps worker and main-thread page requests from duplicating work." },
+  "perf(terrain): retain the settled quadtree cut":
+    { note: "Terrain reuses its LOD selection while the view and ground bounds stay the same." },
+  "perf(terrain): reuse fully resident page cuts":
+    { note: "Flat and planet terrain reuse the visible page selection once it is fully loaded." },
+  "perf(terrain): finish single-layer sampling early on WebGPU":
+    { note: "Terrain and planet materials spend less GPU time sampling pixels painted with a single layer on WebGPU." },
+  "perf(terrain): pack constant layer textures without per-texel work":
+    { note: "Terrain materials with missing textures or flat normals pack faster." },
+  "fix(export): ship textures a component reads as numbers as data":
+    { note: "A terrain's splatmap keeps its paint in a build." },
+  "fix(terrain): keep visible surface pages in full atlases":
+    { note: "Full terrain virtual texture atlases retain the nearest baked pages as you move." },
+  "perf(terrain): reuse settled virtual texture requests":
+    { note: "Terrain virtual textures spend less CPU time planning surface bakes." },
+  "perf(terrain): avoid rewriting unchanged patch transforms":
+    { note: "Terrain and planets skip redundant patch transform writes." },
+  "fix(example): adapt exposure faster when turning toward bright fog":
+    { note: "Terrain & Water recovers sky detail faster when the camera turns toward bright fog." },
+  "fix(example): preserve softer flare when regenerating terrain":
+    { note: "Regenerating Terrain & Water preserves distant terrain visibility." },
+  "fix(example): preserve clear weather when rebuilding terrain and water":
+    { note: "Rebuilding Terrain & Water preserves its clear-weather visibility." },
+  "fix(example): keep terrain visible when facing the sun":
+    { note: "Terrain & Water keeps distant hills readable when facing the sun." },
+  "perf(terrain): skip unused normals in wide layer taps":
+    { note: "Terrain and planet layers use fewer texture reads at a distance." },
+  "fix(render): preserve shadows from the upper cloud layer":
+    { note: "High clouds cast shadows on terrain between the two cloud layers." },
+  "fix(render): keep volumetric fog on its side of the horizon":
+    { note: "Volumetric fog stays consistent along distant silhouettes." },
+  "fix(render): bound light scattering in dense volumetric fog":
+    { note: "Dense volumetric fog keeps its brightness within the light it receives." },
+  "perf(render): reuse sky classification in volumetric fog":
+    { note: "Volumetric fog reuses the sky classification from its lighting pass." },
+  "fix(render): make water refraction falloff portable":
+    { note: "Water uses a defined fade at grazing angles." },
+  "perf(particles): simulate GPU emitters on WebGL2 with transform feedback":
+    { note: "GPU particles run on the GPU in WebGL2 too." },
+  "perf(render): skip puddle sampling on surfaces that cannot pool":
+    { note: "Wet and snowy surfaces take fewer scene-depth samples." },
+  "refactor(shaders): derive WGSL uniform names from the engine headers":
+    { internal: "The WGSL translator reads injected uniform names from the generated shader API. Render CI now checks the table against the engine that built it." },
+  "fix(shaders): isolate generated WGSL texture and parameter names":
+    { note: "GLSL effects and materials keep their texture bindings on WebGPU." },
+  "fix(shaders): keep WGSL uniform blocks visible under GLSL bindings":
+    { note: "GLSL shaders keep their engine uniforms when translated to WGSL." },
+  "fix(build): reuse SDL and stage Windows native runtime libraries":
+    { note: "Repeat Windows native builds reuse SDL and leave a runnable host." },
+  "fix(docs): quote the SurfaceImpact component summary, and bring the API snapshots up to the worldgen chunk API":
+    { note: "The component and world-generation reference is up to date." },
 };

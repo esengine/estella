@@ -1,6 +1,0 @@
----
-section: Fixed
-commits:
-  - "fix(render): a surface pass writes the G-buffer; lit programs have one output"
----
-**Turning on rain, snow cover, SSR, SSGI or an edge outline no longer freezes Chrome on Windows for seconds.** These effects read the G-buffer, which the colour pass used to write: every lit material switched to a variant with three outputs, and Chrome's default D3D11 backend compiles a program with more than one output a second time, on the GPU process's own thread, at its first draw. When the Terrain & Water example turned from clear to rain, single calls blocked for 4 to 14 s and the page stuttered for about half a minute. Now the colour pass draws with the lit program it already had, one output on every backend, and each surface that writes the G-buffer is drawn once more right after with a small program that writes the record and nothing lit (compiled in hundredths of a second; the Water shader returns as soon as it has its surface). The same switch now costs one hitch of about 1.3 s, most of it making the G-buffer's targets. Shader authors: a shader that mentions `ES_GBUFFER` is compiled for that draw with `ES_SURFACE_ONLY` too, where the engine's lighting functions return the colour unlit.
