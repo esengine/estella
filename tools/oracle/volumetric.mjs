@@ -105,11 +105,17 @@ function volumetricFogHorizon() {
   const pixelWidth = 2 * HALF / SIZE;
   const pixelCentre = (x) => (x + 0.5 - SIZE / 2) * pixelWidth;
   const black = [0, 0, 0];
+  const foregroundDistance = 1000;
   const doc = scene(id, () => [
     camera({ farPlane: 200000 }),
     mesh('Hills', 'cube', [-HALF / 2, 0, -distance - 1], [HALF / 100, 0.8, 0.02], black, { lit: false }),
     ...[190, 195].map((x) => mesh(`Ridge ${x}`, 'cube', [pixelCentre(x), 0, -distance - 1],
       [pixelWidth * 0.8 / 100, 0.8, 0.02], black, { lit: false })),
+    mesh('Distant slope', 'cube', [(pixelCentre(200) + pixelCentre(219)) * 0.5, 0, -distance - 1],
+      [pixelWidth * 20 / 100, 0.8, 0.02], black, { lit: false }),
+    // The half-resolution pass samples odd columns and misses the foreground entirely here.
+    mesh('Foreground ridge', 'cube', [pixelCentre(210), 0, -foregroundDistance - 1],
+      [pixelWidth * 0.8 / 100, 0.8, 0.02], black, { lit: false }),
     sun(sunAim(0, 180), intensity, undefined, { meshShadows: false }),
     volume([{
       type: 'heightFog', enabled: true,
@@ -122,11 +128,13 @@ function volumetricFogHorizon() {
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
   });
   const lit = (1 - Math.exp(-density * distance)) * phaseHG(1) * intensity * 0.5;
+  const foregroundLit = (1 - Math.exp(-density * foregroundDistance)) * phaseHG(1) * intensity * 0.5;
   const expect = [
-    ...[100, 127, 190, 195].map((x) => ({ x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8([lit, lit, lit]), tol: 3 })),
+    ...[100, 127, 190, 195, 209, 211].map((x) => ({ x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8([lit, lit, lit]), tol: 3 })),
+    { x: 210 / (SIZE - 1), y: 0.5, rgb: encodeLinear8([foregroundLit, foregroundLit, foregroundLit]), tol: 3 },
     ...[128, 189, 194, 220].map((x) => ({ x: x / (SIZE - 1), y: 0.5, rgb: black, tol: 2 })),
   ];
-  return { id, doc, colorSpace: 'linear', expect, about: 'Sky and surface fog stay separate where their ray lengths match, including pixel-wide ridges' };
+  return { id, doc, colorSpace: 'linear', expect, about: 'Volumetric fog preserves pixel-wide ridges against sky and distant surfaces' };
 }
 
 export const VOLUMETRIC_SCENES = [

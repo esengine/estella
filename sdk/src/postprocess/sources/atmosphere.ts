@@ -1203,7 +1203,7 @@ ${OPTICAL_DEPTH_GLSL}
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
 ${VOLUME_LIGHT_GLSL}
 
-/// Filter taps on the same side of the silhouette using the sky flag from the volume pass.
+/// Keep taps on the same side of a silhouette, including edges between two surfaces.
 /// Sky rays have the same fixed length, so only surface taps need depth reconstruction.
 bool upsampledVolume(float len, bool sky, out vec3 add) {
     ivec2 dsize = textureSize(u_sceneDepth, 0);
@@ -1224,6 +1224,8 @@ bool upsampledVolume(float len, bool sky, out vec3 add) {
             float dj = texelFetch(u_sceneDepth, screenTexel(uv, dsize), 0).r;
             float lj = length(worldFromDepth(uv, dj) - rayStart(uv));
             float rel = abs(lj - len) / max(len, 1.0);
+            // Attenuation alone cancels out on normalization when all taps are on another surface.
+            if (rel > 0.25) continue;
             w /= 1.0 + 400.0 * rel * rel;
         }
         sum += tap.rgb * w;
@@ -1284,7 +1286,7 @@ void main() {
     vec3 colour = mix(fog, sunTint, clamp(shaped * u_inscatter, 0.0, 1.0));
     vec3 result = mix(src.rgb, colour, clamp(amount, 0.0, 1.0));
 
-    // Thin geometry can have no compatible ray in the half-size pass.
+    // Thin geometry can have no compatible ray in the reduced-resolution pass.
     if (u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance) {
         vec3 add;
         if (!upsampledVolume(len, sky, add)) add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
