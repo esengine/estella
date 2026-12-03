@@ -232,7 +232,8 @@ void testWorldLod(RenderFrame& frame) {
     frame.endFrame();
 }
 
-#ifdef ES_ENABLE_GPU_PARTICLES
+// The compute path: a build without WebGPU compiles no kernel, and a feedback device runs no dispatch.
+#if defined(ES_ENABLE_GPU_PARTICLES) && defined(ES_ENABLE_WEBGPU)
 void testGpuParticleReset() {
     MockGfxDevice device;
     device.computeSupported = true;
@@ -313,7 +314,7 @@ int main() {
         CHECK(b.scene.sdf.size() == 1 && b.scene.sdf.front() == 3.0f && b.stats.instances == 1,
               "a playing world keeps its own field and counters");
     }
-#ifdef ES_ENABLE_GPU_PARTICLES
+#if defined(ES_ENABLE_GPU_PARTICLES) && defined(ES_ENABLE_WEBGPU)
     testGpuParticleReset();
 #endif
     MockGfxDevice device;
