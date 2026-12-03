@@ -67,6 +67,7 @@ import {
   readKtx2Layout, wantsMipChain, halveRgba, spliceMipChain,
 } from './ktx2Mips';
 import { cookCached } from './cookCache';
+import { numberTexturesMarkedColour } from './dataTextureAudit';
 import { cookTexture, loadTextureEncoder, needsLosslessTextureCook, pngDimensions, fillClearTexels, fillsClearTexels, COMPRESSED_TARGETS, type BasisEncoderModule } from './textureCook';
 import { meshTextureRoles } from './textureUsage';
 import { wholeTileImageIds } from './tileImageUsage';
@@ -518,6 +519,23 @@ async function projectScriptDirs(root: string): Promise<string[]> {
   }
 }
 
+/** The textures the project's scenes and prefabs read as numbers while their Use is still Colour (dataTextureAudit), by path. */
+async function numbersShippedAsData(root: string, entries: readonly AssetEntry[]): Promise<Set<string>> {
+  const byUuid = new Map(entries.map((e) => [e.uuid, e]));
+  const byPath = new Map(entries.map((e) => [e.path, e]));
+  const findings = await numberTexturesMarkedColour({
+    documents: entries.filter((e) => e.type === 'scene' || e.type === 'prefab').map((e) => e.path),
+    readText: (p) => readFile(path.join(root, p), 'utf8').catch(() => null),
+    resolveRef: (ref) => {
+      const uuid = ref.startsWith('@uuid:') ? ref.slice('@uuid:'.length) : null;
+      const found = uuid !== null ? byUuid.get(uuid) : byPath.get(ref.replace(/^\//, ''));
+      return found?.path ?? null;
+    },
+    importer: (p) => byPath.get(p)?.importer,
+  }).catch(() => []);
+  return new Set(findings.map((f) => f.texture).filter((p) => byPath.get(p)?.type === 'texture'));
+}
+
 export async function cookAssets(
   root: string,
   opts: {
@@ -579,11 +597,19 @@ export async function cookAssets(
   // Second gate: nothing reaches it while the scanner drops these upstream, but
   // this is where bytes become an artifact someone else runs. Warns rather than
   // dropping silently — an asset missing from a build has to say why.
-  const shippable = index.entries.filter((e) => {
+  const inside = index.entries.filter((e) => {
     if (isInsideRoot(root, path.join(root, e.path))) return true;
     warnings.push(`${e.path}: resolves outside the project through a link — not shipped`);
     return false;
   });
+  // A texture a component reads as numbers (a Terrain's heightmap and splatmaps) ships as the numbers it holds, whatever its Use says: cooked
+  // as a picture its clear texels are filled with their neighbours' colour, and a splatmap whose fourth weight is 0 there loses its other three.
+  const numbers = await numbersShippedAsData(root, inside);
+  for (const texture of numbers) {
+    warnings.push(`${texture}: read as numbers by a component but its Use is Colour — shipped as Data; set its Use to Data in Import Settings`);
+  }
+  const shippable = numbers.size === 0 ? inside
+    : inside.map((e) => (numbers.has(e.path) ? { ...e, importer: { ...e.importer, use: 'data' } } : e));
   const byUuid = new Map(shippable.map((e) => [e.uuid, e]));
   const byPath = new Map(shippable.map((e) => [e.path, e]));
   // Asset-delivery config: which folders are remote (CDN) / subpackage groups.

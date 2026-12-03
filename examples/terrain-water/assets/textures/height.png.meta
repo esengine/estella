@@ -2,5 +2,7 @@
   "uuid": "0d7023d1-e881-442b-ad45-bd79685554c4",
   "version": "2.0",
   "type": "texture",
-  "importer": {}
+  "importer": {
+    "use": "data"
+  }
 }

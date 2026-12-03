@@ -276,7 +276,8 @@ function heightmap() {
     return [value >> 8, value & 255, 0, 255];
   });
   write('assets/textures/height.png', image);
-  meta('assets/textures/height.png', 'texture');
+  // Heights and paint weights are numbers: a picture's import would fill the splatmap's clear texels (no rock) with its neighbours' colour.
+  meta('assets/textures/height.png', 'texture', { use: 'data' });
 }
 
 /**
@@ -310,7 +311,7 @@ function splatmap() {
     return paintAt(x, z, h, slope).map((w) => 255 * w);
   });
   write('assets/textures/splat.png', image);
-  meta('assets/textures/splat.png', 'texture');
+  meta('assets/textures/splat.png', 'texture', { use: 'data' });
 }
 
 const mix = (a, b, t) => a.map((c, i) => c + (b[i] - c) * t);
