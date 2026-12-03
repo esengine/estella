@@ -178,6 +178,15 @@ const SLOPES_GLSL = WAVE_SET.map((w, i) => i === 0
     ? `    vec3 sum = peakedWave(bend.xy, along, k, run, far, ${waveArgs(w)});\n    float weightSum = ${num(w[2])};`
     : `    if (u_waveCount > ${i}.5) { sum += peakedWave(bend.xy, along, k, run, far, ${waveArgs(w)}); weightSum += ${num(w[2])}; }`).join('\n');
 
+/** Where in the ripple atlas (rippleGpu.ts RippleAtlas) a grid's uv is read: kept a texel inside its column, so a neighbour's read never
+ *  takes from the grid beside it. */
+const RIPPLE_AT_GLSL = `vec2 rippleAt(vec2 uv, vec4 rect, float texel) {
+    return rect.xy + clamp(uv, vec2(0.5 * texel), vec2(1.0 - 0.5 * texel)) * rect.zw;
+}`;
+const RIPPLE_AT_WGSL = `fn rippleAtVertex(uv : vec2f, rect : vec4f, texel : f32) -> vec2f {
+    return rect.xy + clamp(uv, vec2f(0.5 * texel), vec2f(1.0 - 0.5 * texel)) * rect.zw;
+}`;
+
 const WATER_RIPPLE_HEIGHT_GLSL = `// The height the ripples lift the surface by at p, fading out toward the edge of their window as the shading's slope does. A mesh of
 // cell-sized cells draws them as the waves are drawn (waveFade): their shortest, four grid cells, not at all below three mesh cells to it
 // and wholly from six; a coarser ring keeps them in its shading only, where a ring too coarse for them would fold into faces turned away.
@@ -188,7 +197,7 @@ float waterRippleHeight(vec2 p, float cell) {
     if (min(edge.x, edge.y) <= 0.0) return 0.0;
     float fade = cell > 0.0 ? clamp((4.0 * u_rippleSize * u_rippleTexel / cell - 3.0) / 3.0, 0.0, 1.0) : 1.0;
     if (fade <= 0.0) return 0.0;
-    return textureLod(u_rippleMap, ru, 0.0).r * smoothstep(0.0, 0.15, min(edge.x, edge.y)) * fade;
+    return textureLod(u_rippleMap, rippleAt(ru, u_rippleRect, u_rippleTexel), 0.0).r * smoothstep(0.0, 0.15, min(edge.x, edge.y)) * fade;
 }`;
 
 const WAVE_HEIGHT = `float waterWaveHeight(vec2 p, float time, float cell) {
@@ -343,15 +352,17 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
     ripFoam = 0.0;
     if (ripIn) {
         float ripCell = max(u_rippleSize * u_rippleTexel, 1e-5);
-        float ripL = textureLod(u_rippleMap, ripUv - vec2(u_rippleTexel, 0.0), 0.0).r, ripR = textureLod(u_rippleMap, ripUv + vec2(u_rippleTexel, 0.0), 0.0).r;
-        float ripD = textureLod(u_rippleMap, ripUv - vec2(0.0, u_rippleTexel), 0.0).r, ripU = textureLod(u_rippleMap, ripUv + vec2(0.0, u_rippleTexel), 0.0).r;
+        float ripL = textureLod(u_rippleMap, rippleAt(ripUv - vec2(u_rippleTexel, 0.0), u_rippleRect, u_rippleTexel), 0.0).r;
+        float ripR = textureLod(u_rippleMap, rippleAt(ripUv + vec2(u_rippleTexel, 0.0), u_rippleRect, u_rippleTexel), 0.0).r;
+        float ripD = textureLod(u_rippleMap, rippleAt(ripUv - vec2(0.0, u_rippleTexel), u_rippleRect, u_rippleTexel), 0.0).r;
+        float ripU = textureLod(u_rippleMap, rippleAt(ripUv + vec2(0.0, u_rippleTexel), u_rippleRect, u_rippleTexel), 0.0).r;
         // The window follows the camera: its edge fades out, so where it ends the ripples thin away instead of stopping on a line.
         vec2 ripEdge = min(ripUv, 1.0 - ripUv);
         float ripFade = smoothstep(0.0, 0.15, min(ripEdge.x, ripEdge.y));
         ripSlope = vec2(ripR - ripL, ripU - ripD) / (2.0 * ripCell) * ripFade;
-        ripFoam = textureLod(u_rippleMap, ripUv, 0.0).g * ripFade;
+        ripFoam = textureLod(u_rippleMap, rippleAt(ripUv, u_rippleRect, u_rippleTexel), 0.0).g * ripFade;
     }
-    // The rain's rings near the eye: drops that landed in a fine grid of their own (u_rainRippleMap, the rain's GpuRipples), spread by the
+    // The rain's rings near the eye: drops that landed in a fine grid of their own (the rain's GpuRipples, its column of u_rippleMap), spread by the
     // wave equation, so rings that meet add and cancel and run on through each other. Where a pixel covers more than a couple of its cells
     // the rings are finer than it can show (they would shimmer): there rainNear falls to 0 and the roughness takes the rain over.
     vec2 rainUv = (wp - u_rainRippleOrigin) / max(u_rainRippleSize, 1e-4);
@@ -363,10 +374,10 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
         vec2 rainEdge = min(rainUv, 1.0 - rainUv);
         rainNear = smoothstep(0.0, 0.15, min(rainEdge.x, rainEdge.y)) * (1.0 - smoothstep(1.0, 3.0, footprint / rainCell));
         if (rainNear > 0.0) {
-            float rainL = textureLod(u_rainRippleMap, rainUv - vec2(u_rainRippleTexel, 0.0), 0.0).r;
-            float rainR = textureLod(u_rainRippleMap, rainUv + vec2(u_rainRippleTexel, 0.0), 0.0).r;
-            float rainD = textureLod(u_rainRippleMap, rainUv - vec2(0.0, u_rainRippleTexel), 0.0).r;
-            float rainU = textureLod(u_rainRippleMap, rainUv + vec2(0.0, u_rainRippleTexel), 0.0).r;
+            float rainL = textureLod(u_rippleMap, rippleAt(rainUv - vec2(u_rainRippleTexel, 0.0), u_rainRippleRect, u_rainRippleTexel), 0.0).r;
+            float rainR = textureLod(u_rippleMap, rippleAt(rainUv + vec2(u_rainRippleTexel, 0.0), u_rainRippleRect, u_rainRippleTexel), 0.0).r;
+            float rainD = textureLod(u_rippleMap, rippleAt(rainUv - vec2(0.0, u_rainRippleTexel), u_rainRippleRect, u_rainRippleTexel), 0.0).r;
+            float rainU = textureLod(u_rippleMap, rippleAt(rainUv + vec2(0.0, u_rainRippleTexel), u_rainRippleRect, u_rainRippleTexel), 0.0).r;
             rainSlope = vec2(rainR - rainL, rainU - rainD) / (2.0 * rainCell) * rainNear;
         }
     }
@@ -442,14 +453,15 @@ const WATER = `#pragma shader "Water"
 #pragma param u_bodyShading float default(0.25) range(0,1) ui(slider) group(Colour)
 #pragma param u_reflectance float default(0.0204) range(0,0.2) ui(slider) group(Surface)
 // How hard it rains on the water (the weather, or the rain effect while it rains: render/precipitation.ts). Its rings near the eye are a
-// grid of their own the GPU steps (rippleGpu.ts, as the zone's ripples): red their height in world units; u_rainRippleSize the window's
-// side, u_rainRippleTexel one texel of it. Past the grid the rain only roughens the surface.
+// grid of their own the GPU steps (rippleGpu.ts, as the zone's ripples), copied beside the zone's into u_rippleMap at u_rainRippleRect: red
+// their height in world units; u_rainRippleSize the window's side, u_rainRippleTexel one texel of it. Past the grid the rain only roughens
+// the surface.
 #pragma param u_rain float default(0) range(0,4) ui(hidden)
 #pragma param u_rainRippleOn float default(0) range(0,1) ui(hidden)
 #pragma param u_rainRippleOrigin vec2 default(0,0) ui(hidden)
 #pragma param u_rainRippleSize float default(800) range(0.01,100000) ui(hidden)
 #pragma param u_rainRippleTexel float default(0.002) range(0,1) ui(hidden)
-#pragma param u_rainRippleMap texture default(white) texel(data) ui(hidden)
+#pragma param u_rainRippleRect vec4 default(0,0,1,1) ui(hidden)
 #pragma param u_roughness float default(0.04) range(0,1) ui(slider) group(Surface)
 // How far what is seen through the water is shifted by its waves, and the depth of water at which that stops growing.
 #pragma param u_refractionStrength float default(1) range(0,4) ui(slider) group(Surface)
@@ -530,6 +542,7 @@ ${CAUSTIC_PARAMS}
 #pragma param u_detailFlow0 vec2 default(0.05,0.02) group(Detail)
 #pragma param u_detailFlow1 vec2 default(-0.03,0.04) group(Detail)
 #pragma param u_rippleMap texture default(white) texel(data) ui(hidden)
+#pragma param u_rippleRect vec4 default(0,0,1,1) ui(hidden)
 #pragma param u_rippleOrigin vec2 default(0,0) ui(hidden)
 #pragma param u_rippleSize float default(64) range(0.01,100000) ui(hidden)
 #pragma param u_rippleTexel float default(0.0156) range(0,1) ui(hidden)
@@ -568,6 +581,7 @@ ${WATER_ZONE_STEEP_GLSL}
 // The surf (waves.ts surfHeight): its crests are lines of phase (the distance the surf runs in by), and it rises, breaks and runs up by
 // shore, the real distance to the shore. x its height, y how broken it is (white water on and behind a breaking crest).
 ${WATER_SURF_GLSL}
+${RIPPLE_AT_GLSL}
 ${WATER_RIPPLE_HEIGHT_GLSL}
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (u_waveSpace < 0.5) return;
@@ -629,6 +643,7 @@ ${WATER_ZONE_STILL_WGSL}
 // How steep the shore is at p: 0 a gentle beach (waves wash up it), 1 rock or a cliff (they burst white on it).
 ${WATER_ZONE_STEEP_WGSL}
 ${WATER_SURF_WGSL}
+${RIPPLE_AT_WGSL}
 fn waterRippleHeight(p : vec2f, cell : f32) -> f32 {
     if (mc.u_rippleOn < 0.5) { return 0.0; }
     let ru = (p - mc.u_rippleOrigin) / max(mc.u_rippleSize, 1e-4);
@@ -637,7 +652,7 @@ fn waterRippleHeight(p : vec2f, cell : f32) -> f32 {
     var fade = 1.0;
     if (cell > 0.0) { fade = clamp((4.0 * mc.u_rippleSize * mc.u_rippleTexel / cell - 3.0) / 3.0, 0.0, 1.0); }
     if (fade <= 0.0) { return 0.0; }
-    return textureSampleLevel(u_rippleMap, u_rippleMap_s, ru, 0.0).r * smoothstep(0.0, 0.15, min(edge.x, edge.y)) * fade;
+    return textureSampleLevel(u_rippleMap, u_rippleMap_s, rippleAtVertex(ru, mc.u_rippleRect, mc.u_rippleTexel), 0.0).r * smoothstep(0.0, 0.15, min(edge.x, edge.y)) * fade;
 }
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
     if (mc.u_waveSpace < 0.5) { return; }
@@ -725,6 +740,7 @@ ${WATER_ZONE_STEEP_GLSL}
 // The surf (waves.ts surfHeight): its crests are lines of phase (the distance the surf runs in by), and it rises, breaks and runs up by
 // shore, the real distance to the shore. x its height, y how broken it is (white water on and behind a breaking crest).
 ${WATER_SURF_GLSL}
+${RIPPLE_AT_GLSL}
 ${SURFACE_SLOPE}
 /// The first directional light that shines: xyz is where it stands in the sky, w 1 if there is one, color its colour and strength, tiles its place in the shadow atlas.
 void waterSun(out vec4 dir, out vec4 color, out ivec2 tiles) {
@@ -1124,6 +1140,7 @@ ${WATER_ZONE_SURF_GLSL}
 ${WATER_ZONE_STILL_GLSL}
 ${WATER_SURF_GLSL}
 ${SURFACE_WAVES}
+${RIPPLE_AT_GLSL}
 ${SURFACE_SLOPE}
 ${WATER_RIPPLE_HEIGHT_GLSL}
 void main() {

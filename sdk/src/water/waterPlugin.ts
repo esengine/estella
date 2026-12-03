@@ -53,7 +53,7 @@ import { installWaterfalls, Waterfall } from './waterfall';
 import { type Point2 } from './shore';
 import { Spline, type SplineData } from '../spline/splinePlugin';
 import { SplineCurve } from '../spline/curve';
-import { GpuRipples, MAX_RIPPLE_DROPS, type RippleCurrent } from './rippleGpu';
+import { GpuRipples, MAX_RIPPLE_DROPS, RippleAtlas, type RippleCurrent } from './rippleGpu';
 import {
     WaterField, WaterZone, currentShare, inExclusion, insideBody,
     type FieldSample, type WaterFieldParts, type RiverStation, type ZoneBodyCommon, type ZoneExclusion, type WaterZoneData, type ZoneBody, type ZoneGrid, type ZoneGround,
@@ -939,8 +939,9 @@ export class WaterPlugin implements Plugin {
             }
             if (!waters.field_) return;
             const eye = this.eye(app);
-            this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
-            this.rainRipple(app, eye, app.getResource(Time).delta);
+            const zoneRipples = this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
+            const rainRipples = this.rainRipple(app, eye, app.getResource(Time).delta);
+            this.shareRipples(zoneRipples, rainRipples);
             if (!app.hasResource(Assets)) return;
             const surface = this.surface(app, inputs.zone, inputs.bodies.some((b) => b.kind === 'ocean'));
             if (surface.failure) this.prepared_ = null;
@@ -1437,12 +1438,13 @@ export class WaterPlugin implements Plugin {
 
     /**
      * Keeps the zone's ripples: makes the grid when `ripples` asks for one, moves its window to the camera and queues the GPU passes that
-     * step it, then points the Water shader at the state they end on. Ripples are drawn, so a host that draws nothing keeps none.
+     * step it, then tells the Water shader where its window lies; shareRipples points it at the state they end on. Ripples are drawn, so a
+     * host that draws nothing keeps none. True where the grid was stepped this frame.
      */
-    private ripple(app: App, zone: WaterZoneData, eye: [number, number, number] | null, dt: number): void {
+    private ripple(app: App, zone: WaterZoneData, eye: [number, number, number] | null, dt: number): boolean {
         const waters = this.waters_;
         const s = this.surface_;
-        if (zone.ripples <= 0 || waters.quality.rippleCells <= 0 || !s || !s.instance || !app.hasResource(Assets)) { this.dropRipples(); return; }
+        if (zone.ripples <= 0 || waters.quality.rippleCells <= 0 || !s || !s.instance || !app.hasResource(Assets)) { this.dropRipples(); return false; }
         // The level holds the grid to its own side; a zone that asks for more gets the level's.
         const n = Math.max(8, Math.floor(Math.min(zone.ripples, waters.quality.rippleCells))), size = Math.max(zone.rippleSize, 1e-3);
         if (!waters.ripples_ || waters.ripples_.n !== n || waters.ripples_.size !== size) {
@@ -1452,22 +1454,19 @@ export class WaterPlugin implements Plugin {
             waters.ripples_.recenter(grid.minX + grid.sizeX / 2, grid.minZ + grid.sizeZ / 2);
         }
         const field = waters.ripples_;
-        if (!field.usable) return;
+        if (!field.usable) return false;
         if (eye) { const [cx, cz] = this.rippleCentre(app, eye, field.size); field.recenter(cx, cz); }
         // The most height a cell holds either way: twice the tallest waves, or a fiftieth of the window where the water is calm.
         field.limit = Math.max((waters.field_ ? waters.field_.ranges().amp : 0) * weatherWaves() * 2, zone.rippleSize * 0.02);
         const set = (name: string, value: number | { x: number; y: number }): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
         if (!field.update(app.wasmModule, Math.min(Math.max(dt, 0), 0.1), zone.rippleSpeed, zone.rippleDamping, zone.foamFade, s.current) || !field.texture) {
             set('u_rippleOn', 0);
-            return;
+            return false;
         }
-        // Every frame: the passes end on either target, and a material made since (a body's own) has not been told.
-        s.ripple = field.texture;
-        for (const i of drawnWith(s)) Material.setUniform(i, 'u_rippleMap', Material.tex(field.texture));
-        set('u_rippleOn', 1);
         set('u_rippleOrigin', { x: field.originX, y: field.originZ });
         set('u_rippleSize', field.size);
         set('u_rippleTexel', 1 / n);
+        return true;
     }
 
     /**
@@ -1475,13 +1474,13 @@ export class WaterPlugin implements Plugin {
      * land in it this frame put in as small dents (as many as the precipitation lattice lets fall there, at random places), spread by
      * the wave equation at the ring's speed and gone in its life. Rings that meet add and cancel, and run on past each other.
      */
-    private rainRipple(app: App, eye: [number, number, number] | null, dt: number): void {
+    private rainRipple(app: App, eye: [number, number, number] | null, dt: number): boolean {
         const waters = this.waters_;
         const s = this.surface_;
         const precipitation = currentPrecipitation();
         const intensity = precipitation?.intensity ?? rainOnWater();
         const n = Math.min(waters.quality.rippleCells * RAIN_RIPPLE_CELLS_PER_RIPPLE_CELL, RAIN_RIPPLE_MOST_CELLS);
-        if (!(intensity > 0) || n < 8 || !eye || !s || !s.instance) { this.dropRainRipples(); return; }
+        if (!(intensity > 0) || n < 8 || !eye || !s || !s.instance) { this.dropRainRipples(); return false; }
         const unit = worldUnitsPerMeter();
         const size = n * RAIN_RIPPLE_CELL_METRES * unit;
         if (!waters.rainRipples_ || waters.rainRipples_.n !== n || waters.rainRipples_.size !== size) {
@@ -1490,7 +1489,7 @@ export class WaterPlugin implements Plugin {
             this.rainOwed_ = 0;
         }
         const field = waters.rainRipples_;
-        if (!field.usable) return;
+        if (!field.usable) return false;
         const [cx, cz] = this.rippleCentre(app, eye, field.size);
         field.recenter(cx, cz);
         const [speed, life, , strength] = precipitation?.ring ?? DEFAULT_PRECIPITATION_RING;
@@ -1511,16 +1510,42 @@ export class WaterPlugin implements Plugin {
         const set = (name: string, value: number | { x: number; y: number }): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
         if (!field.update(app.wasmModule, step, Math.max(speed, 0.01) * unit, damping, 0) || !field.texture) {
             set('u_rainRippleOn', 0);
-            return;
+            return false;
         }
-        for (const i of drawnWith(s)) Material.setUniform(i, 'u_rainRippleMap', Material.tex(field.texture));
-        set('u_rainRippleOn', 1);
         set('u_rainRippleOrigin', { x: field.originX, y: field.originZ });
         set('u_rainRippleSize', field.size);
         set('u_rainRippleTexel', 1 / n);
+        return true;
     }
 
     private rainOwed_ = 0;
+    private readonly rippleAtlas_ = new RippleAtlas();
+
+    /**
+     * Copies the grids stepped this frame (the zone's ripples, the rain's) side by side into one texture, the one a Water material has
+     * room for, and tells it where each lies. Every frame: the passes end on either of a grid's targets, and a material made since (a
+     * body's own) has not been told.
+     */
+    private shareRipples(zone: boolean, rain: boolean): void {
+        const s = this.surface_;
+        if (!s) return;
+        const set = (name: string, value: number | { x: number; y: number; z: number; w: number }): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
+        const grids = [zone ? this.waters_.ripples_ : null, rain ? this.waters_.rainRipples_ : null];
+        const rects = this.rippleAtlas_.update(grids.filter((g): g is GpuRipples => !!g));
+        if (!rects || !this.rippleAtlas_.texture) {
+            s.ripple = 0;
+            set('u_rippleOn', 0);
+            set('u_rainRippleOn', 0);
+            return;
+        }
+        s.ripple = this.rippleAtlas_.texture;
+        if (rects.length > 0) for (const i of drawnWith(s)) Material.setUniform(i, 'u_rippleMap', Material.tex(this.rippleAtlas_.texture));
+        let at = 0;
+        set('u_rippleOn', zone ? 1 : 0);
+        if (zone) set('u_rippleRect', rects[at++]!);
+        set('u_rainRippleOn', rain ? 1 : 0);
+        if (rain) set('u_rainRippleRect', rects[at++]!);
+    }
 
     private dropRainRipples(): void {
         const s = this.surface_;
@@ -1600,6 +1625,7 @@ export class WaterPlugin implements Plugin {
         this.waters_.ripples_ = null;
         this.waters_.rainRipples_?.release();
         this.waters_.rainRipples_ = null;
+        this.rippleAtlas_.release();
         this.dropFieldTextures(s);
         for (const group of s.groups.values()) {
             if (app.world.valid(group.entity)) app.world.despawn(group.entity);

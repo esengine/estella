@@ -205,8 +205,9 @@ the surface rougher instead: a duller, softer reflection. The rain adds nothing 
 foam. The grid costs about 0.05 ms a frame at 512 cells (RTX 3060).
 
 **Zone-written parameters.** The zone and the quality system write these; they are hidden and not authored:
-`u_waveSpace`, `u_origin`, `u_waveGravity`, `u_metre`, `u_rain`, the rain's grid (`u_rainRippleOn`, `u_rainRippleMap`,
-`u_rainRippleOrigin`, `u_rainRippleSize`, `u_rainRippleTexel`), `u_cellSize`; the baked field
+`u_waveSpace`, `u_origin`, `u_waveGravity`, `u_metre`, `u_rain`, the rain's grid (`u_rainRippleOn`, `u_rainRippleRect`,
+`u_rainRippleOrigin`, `u_rainRippleSize`, `u_rainRippleTexel`; it shares `u_rippleMap` with the zone's ripples, each read
+through its rect, `u_rippleRect` for the zone's), `u_cellSize`; the baked field
 (`u_zoneOn`, `u_zoneHeights`, `u_zoneSurfaceData`, `u_zoneExposure`, `u_zoneOrigin`, `u_zoneSize`, `u_zoneHeight`,
 `u_zoneRange`); the ocean past the region (`u_oceanOn`, `u_oceanLevel`, `u_oceanWaves`, `u_oceanLook`); surf
 (`u_surfHeight`, `u_surfLength`, `u_surfSpeed`); the tiled mesh (`u_tileMorph`, `u_tileEye`, `u_waterMeshView`,

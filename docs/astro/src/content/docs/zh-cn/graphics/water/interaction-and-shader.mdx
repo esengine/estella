@@ -174,7 +174,7 @@ if (s && s.depth < 0) {
 圆环细于画面能显示的程度，雨改为让水面更粗糙：反射更暗、更柔。雨不进入区域的涟漪网格，也不产生泡沫。512 格时网格每帧约 0.05 毫秒（RTX 3060）。
 
 **区域写入的参数。** 以下参数由水体区域和画质系统写入，隐藏且不供编辑：`u_waveSpace`、`u_origin`、`u_waveGravity`、`u_metre`、
-`u_rain`、雨的网格（`u_rainRippleOn`、`u_rainRippleMap`、`u_rainRippleOrigin`、`u_rainRippleSize`、`u_rainRippleTexel`）、`u_cellSize`；烘焙场（`u_zoneOn`、`u_zoneHeights`、`u_zoneSurfaceData`、`u_zoneExposure`、`u_zoneOrigin`、
+`u_rain`、雨的网格（`u_rainRippleOn`、`u_rainRippleRect`、`u_rainRippleOrigin`、`u_rainRippleSize`、`u_rainRippleTexel`；它与区域涟漪共用 `u_rippleMap`，各按自己的矩形读取，区域的是 `u_rippleRect`）、`u_cellSize`；烘焙场（`u_zoneOn`、`u_zoneHeights`、`u_zoneSurfaceData`、`u_zoneExposure`、`u_zoneOrigin`、
 `u_zoneSize`、`u_zoneHeight`、`u_zoneRange`）；区域外的海洋（`u_oceanOn`、`u_oceanLevel`、`u_oceanWaves`、`u_oceanLook`）；拍岸浪
 （`u_surfHeight`、`u_surfLength`、`u_surfSpeed`）；分块网格（`u_tileMorph`、`u_tileEye`、`u_waterMeshView`、`u_farSurface`、
 `u_geoWaves`，轻量水为 0）；画质（`u_waveCount`、`u_mirror`、`u_causticOn`、`u_reflectSteps`、`u_reflectGrowth`、`u_causticLayers`）；

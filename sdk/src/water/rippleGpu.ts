@@ -35,7 +35,7 @@ const DROP_TEXELS = 3;
 /** Strengths are written as a share of this many times the grid's limit. */
 const STRENGTH_SPAN = 4;
 
-const MODE_STEP = 0, MODE_INJECT = 1, MODE_PACK = 2;
+const MODE_STEP = 0, MODE_INJECT = 1, MODE_PACK = 2, MODE_COPY = 3;
 
 /** The passes, one shader: u_bakeA = (shift i, shift j, drops, mode), u_bakeB = (k, keep, limit, foam keep). */
 export const RIPPLE_SHADER = `#pragma shader "Water Ripples"
@@ -78,6 +78,11 @@ void main() {
     int n = textureSize(u_rippleState, 0).x;
     ivec2 p = ivec2(gl_FragCoord.xy);
     float mode = u_bakeA.w;
+    if (mode > 2.5) {
+        // Into the grid's column of a RippleAtlas, which starts u_bakeA.x texels across.
+        fragColor = texelFetch(u_rippleState, p - ivec2(u_bakeA.xy), 0);
+        return;
+    }
     float limit = u_bakeB.z;
     if (mode > 1.5) {
         vec4 c = rippleCell(p, n);
@@ -260,6 +265,19 @@ export class GpuRipples {
         return ok;
     }
 
+    /**
+     * Queues a copy of the state the frame's passes ended on into `target`, its column starting `x` texels across (RippleAtlas).
+     * False where it could not be queued.
+     */
+    copyInto(target: RenderTextureHandle, x: number): boolean {
+        if (this.failed || !this.shader || !target.target) return false;
+        const ticket = Renderer.bakeMaterial(this.materials[this.current], this.shader, target.target, x, 0, this.n, this.n,
+            [x, 0, 0, MODE_COPY], [0, 1, this.limit, 1]);
+        if (!ticket) return false;
+        void Renderer.bakeState(ticket);
+        return true;
+    }
+
     release(): void {
         for (const s of this.states) if (s) RenderTexture.release(s);
         if (this.pack) RenderTexture.release(this.pack);
@@ -378,5 +396,53 @@ export class GpuRipples {
             this.readback = { heights, originX: drawn.originX, originZ: drawn.originZ, frame: drawn.frame };
         }, () => { this.pending = false; });
         return true;
+    }
+}
+
+/** Where a grid lies in a RippleAtlas, as the shader reads it: its uv offset (x, y) and size (z, w). */
+export interface RippleRect { x: number; y: number; z: number; w: number }
+
+/**
+ * The ripple grids a surface reads, side by side in one texture: a Water material has room for one more texture, not two, so the
+ * zone's ripples and the rain's are copied each frame into columns of this one (GpuRipples.copyInto), each read through its rect.
+ */
+export class RippleAtlas {
+    private target: RenderTextureHandle | null = null;
+    private width = 0;
+    private height = 0;
+    private generation = -1;
+
+    /** The texture the grids were last copied into, 0 before any. */
+    get texture(): number {
+        return this.target?.texture ?? 0;
+    }
+
+    /** Copies `grids` into their columns (made again when their sizes change); the rect of each, or null where a copy failed. */
+    update(grids: readonly GpuRipples[]): RippleRect[] | null {
+        const width = grids.reduce((sum, g) => sum + g.n, 0), height = Math.max(0, ...grids.map((g) => g.n));
+        if (width === 0) return [];
+        const generation = deviceGeneration();
+        if (!this.target || this.width !== width || this.height !== height || this.generation !== generation) {
+            if (this.target) RenderTexture.release(this.target);
+            this.target = RenderTexture.create({ width, height, depth: false, filter: 'linear', floatColor: true });
+            this.width = width;
+            this.height = height;
+            this.generation = generation;
+        }
+        if (!this.target?.target) return null;
+        const rects: RippleRect[] = [];
+        let x = 0;
+        for (const g of grids) {
+            if (!g.copyInto(this.target, x)) return null;
+            rects.push({ x: x / width, y: 0, z: g.n / width, w: g.n / height });
+            x += g.n;
+        }
+        return rects;
+    }
+
+    release(): void {
+        if (this.target) RenderTexture.release(this.target);
+        this.target = null;
+        this.width = this.height = 0;
     }
 }
