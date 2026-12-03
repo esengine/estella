@@ -30,9 +30,15 @@ emitter draws from a fixed seed of its own, so a scene replays the same particle
 
 ### Platform support
 
-GPU simulation requires compute shaders (WebGPU). On WebGL2 and in mini-game runtimes the same emitter runs on the CPU
-simulation, **capped at 20,000 particles**: a scene authored for a million particles still plays, with fewer particles.
-An effect intended for platforms without WebGPU should be designed to hold up at that cap.
+On WebGPU the kernel is a compute shader. On WebGL2 (a web build in a browser without WebGPU) the same simulation runs
+as two vertex stages whose outputs are kept (transform feedback): one advances each particle, the next writes what the
+draw reads. It covers shapes, noise, force fields, over-life curves, orbits, sprite sheets, and `Floor` and `Sdf`
+collision. An emitter that needs what a vertex stage cannot do (a sub-emitter, a parent of one, a trail, `Depth`
+collision or `collisionEvents`) runs on the CPU there.
+
+In mini-game runtimes, and for those WebGL2 emitters, the emitter runs on the CPU simulation, **capped at 20,000
+particles**: a scene authored for a million particles still plays, with fewer particles. An effect intended for those
+platforms should be designed to hold up at that cap.
 
 ### Limitations
 

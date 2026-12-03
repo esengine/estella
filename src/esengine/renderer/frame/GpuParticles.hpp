@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    GpuParticles.hpp
- * @brief   Particles simulated by a compute kernel, drawn from the buffer the kernel wrote (WebGPU).
+ * @brief   Particles simulated by a compute kernel, drawn from the buffer the kernel wrote (WebGPU), or by vertex
+ *          stages whose outputs are kept where a device has no compute (WebGL2, GpuParticleFeedback.hpp).
  *
  * @details An emitter that asks for it keeps its particles in a ring of GPU slots: a state buffer the kernel advances and an
  *          instance buffer it writes in the layout the particle draw already reads. The CPU decides only how many are born
@@ -19,7 +20,8 @@
  *
  *          What it is not: the particles are not sorted (an additive or cut-out look is exact, a deep alpha-blended pile
  *          draws in slot order), and a scene query is not something a kernel can ask. Where the device cannot compute,
- *          ParticleSystem simulates the same emitter on the CPU, capped.
+ *          ParticleSystem simulates the same emitter on the CPU, capped. Where it can only run vertex feedback, an emitter
+ *          that fires events, draws a trail or collides with depth is simulated on the CPU the same way.
  */
 #pragma once
 
@@ -90,6 +92,8 @@ public:
 private:
     struct Slot {
         BufferHandle state = BufferHandle::Invalid;
+        /// Vertex feedback only: the buffer the next step writes, swapped with state once it has.
+        BufferHandle stateNext = BufferHandle::Invalid;
         BufferHandle instances = BufferHandle::Invalid;
         BufferHandle events = BufferHandle::Invalid;
         BufferHandle trail = BufferHandle::Invalid;
@@ -105,6 +109,9 @@ private:
     struct Job;
 
     bool ensureKernel();
+    /// The device runs the kernel as vertex feedback, not compute.
+    bool feedback() const;
+    void runFeedback(particle::ParticleSystem& system);
     bool ensureEventKernels();
     void ensureEmpties();
     void pollReadbacks();
@@ -117,6 +124,8 @@ private:
     Weak<particle::ParticleSystem> owner_;
     u64 entity_set_id_;
     ComputeHandle kernel_ = ComputeHandle::Invalid;
+    u32 stepProgram_ = 0;
+    u32 lookProgram_ = 0;
     ComputeHandle beginEvents_ = ComputeHandle::Invalid;
     ComputeHandle finishEvents_ = ComputeHandle::Invalid;
     ComputeHandle depthCopy_ = ComputeHandle::Invalid;
@@ -159,6 +168,8 @@ class GpuParticleWorlds {
 public:
     explicit GpuParticleWorlds(GfxDevice& device) : device_(device) {}
     bool available() const;
+    /// The kernel runs as vertex feedback here (WebGL2): ParticleSystem keeps what that cannot do on the CPU.
+    bool vertexOnly() const;
     void beginFrame();
     void beginPass() { pass_.clear(); }
     void collect(u64 entitySetId);

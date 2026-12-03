@@ -154,6 +154,11 @@ public:
     /// means they run on the CPU, capped at kGpuFallbackCapacity.
     void setGpuAvailable(bool available) { gpu_available_ = available; }
     bool gpuAvailable() const { return gpu_available_; }
+    /// The device runs the GPU kernel as vertex feedback (WebGL2), which cannot fire events, keep trails or read depth:
+    /// an emitter that needs one of those, or is another's child, is simulated on the CPU there.
+    void setGpuVertexOnly(bool vertexOnly) { gpu_vertex_only_ = vertexOnly; }
+    /// Whether @p emitter gets the GPU simulation it may ask for, on this device.
+    bool gpuSimulates(Entity entity, const ecs::ParticleEmitter& emitter) const;
     static constexpr u32 kGpuMaxCapacity = 2'000'000;
     static constexpr u32 kGpuFallbackCapacity = 20'000;
 
@@ -294,6 +299,9 @@ private:
     std::unordered_map<Entity, std::vector<ScheduledBurst>> burstSchedules_;
     std::mt19937 rng_;
     bool gpu_available_ = false;
+    bool gpu_vertex_only_ = false;
+    /// The emitters some enabled emitter names as its child, as of the last update.
+    std::unordered_set<u32> gpu_children_;
     u32 particle_limit_ = 0xffffffffu;
     std::vector<u32> dead_particle_indices_;
     // Active scene force fields, rebuilt each update() and applied to world-space

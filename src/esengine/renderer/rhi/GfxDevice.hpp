@@ -607,6 +607,36 @@ public:
     bool dispatchCompute(ComputeHandle program, const GfxComputeBinding* bindings, u32 bindingCount,
                          u32 groupsX, u32 groupsY = 1, u32 groupsZ = 1);
 
+    // =========================================================================
+    // Vertex feedback (WebGL2's way to compute)
+    // =========================================================================
+
+    /**
+     * @brief Whether this device can run a vertex stage over a buffer and keep what it outputs in another (transform
+     *        feedback). WebGL2 can, where it cannot compute: a kernel that only maps one record to one record runs here.
+     */
+    virtual bool supportsVertexFeedback() const { return false; }
+
+    /**
+     * @brief Compiles a vertex program whose outputs @p varyings are captured, interleaved in that order, into the buffer a
+     *        run names. Its uniform blocks @p blocks are bound by their place in the list.
+     * @return The program, or 0 with @p outLog saying why (no feedback on this device, a GLSL error).
+     */
+    virtual u32 createFeedbackProgram(const char* vertexSrc, const char* const* varyings, u32 varyingCount,
+                                      const char* const* blocks, u32 blockCount, std::string* outLog = nullptr) {
+        (void)vertexSrc; (void)varyings; (void)varyingCount; (void)blocks; (void)blockCount;
+        if (outLog) *outLog = "this device has no vertex feedback";
+        return 0;
+    }
+    virtual void deleteFeedbackProgram(u32 program) { (void)program; }
+
+    /**
+     * @brief Runs a feedback program once per record of the input: vec4 attributes at locations 0..inputVec4s-1, read
+     *        @p inputStride apart, and what it outputs written to @p output. Outside a render pass; nothing is drawn.
+     * @return false when nothing ran (no feedback, a buffer gone, the program did not link).
+     */
+    virtual bool runFeedback(const GfxFeedbackRun& run) { (void)run; return false; }
+
     /**
      * @brief Copies bytes of a storage buffer out, to be taken with pollReadback / takeReadback.
      * @details takeReadback hands the bytes back as they are in the buffer; @p size and @p offsetBytes are

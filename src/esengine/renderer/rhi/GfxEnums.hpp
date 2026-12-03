@@ -721,6 +721,26 @@ struct GfxComputeBinding {
 };
 
 /**
+ * @brief One run of a vertex feedback program (GfxDevice::runFeedback): each record of @p input in, one record out.
+ * @details The uniform blocks are bound in the order the program named them; a size of 0 is the rest of the buffer.
+ *          The input and the output must be different buffers.
+ */
+struct GfxFeedbackRun {
+    static constexpr u32 kMaxBlocks = 4;
+    u32 program = 0;
+    struct Block { BufferHandle buffer = BufferHandle::Invalid; u32 offset = 0; u32 size = 0; };
+    Block blocks[kMaxBlocks];
+    u32 blockCount = 0;
+    BufferHandle input = BufferHandle::Invalid;
+    u32 inputStride = 0;
+    u32 inputVec4s = 0;
+    BufferHandle output = BufferHandle::Invalid;
+    u32 outputOffset = 0;
+    u32 outputBytes = 0;
+    u32 count = 0;
+};
+
+/**
  * @brief Vertex attribute location binding applied before a program is linked.
  * @note `name` is borrowed for the duration of the createProgram() call only.
  */

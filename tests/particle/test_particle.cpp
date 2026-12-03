@@ -1129,6 +1129,44 @@ TEST_CASE("gpu_emitter_hands_over_a_step_and_keeps_no_pool") {
     CHECK_EQ(system.aliveCount(e), 500u);
 }
 
+TEST_CASE("gpu_emitter_on_a_vertex_only_device_keeps_what_feedback_cannot_do_on_the_cpu") {
+    ecs::Registry registry;
+    ParticleSystem system;
+    system.setGpuAvailable(true);
+    system.setGpuVertexOnly(true);
+    const Entity plain = makeGpuEmitter(registry, [](auto& m) { m.burstCount = 5; });
+    const Entity floor = makeGpuEmitter(registry, [](auto& m) {
+        m.collisionEnabled = true;
+        m.collisionMode = static_cast<i32>(ecs::ParticleCollisionMode::Floor);
+    });
+    const Entity trail = makeGpuEmitter(registry, [](auto& m) { m.trailEnabled = true; });
+    const Entity depth = makeGpuEmitter(registry, [](auto& m) {
+        m.collisionEnabled = true;
+        m.collisionMode = static_cast<i32>(ecs::ParticleCollisionMode::Depth);
+    });
+    const Entity reports = makeGpuEmitter(registry, [](auto& m) {
+        m.collisionEnabled = true;
+        m.collisionMode = static_cast<i32>(ecs::ParticleCollisionMode::Floor);
+        m.collisionEvents = true;
+    });
+    const Entity child = makeGpuEmitter(registry, [](auto&) {});
+    const Entity parent = makeGpuEmitter(registry, [&](auto& m) { m.subEmitter = child.raw; });
+    system.update(registry, 0.01f);
+
+    GpuStep step;
+    CHECK(system.peekGpuStep(plain, step));
+    CHECK(system.peekGpuStep(floor, step));
+    for (const Entity cpu : {trail, depth, reports, child, parent}) {
+        CHECK_FALSE(system.peekGpuStep(cpu, step));
+        CHECK_GT(system.getState(cpu)->pool.capacity(), 0u);
+    }
+
+    // The same emitters on a device that computes all run there.
+    system.setGpuVertexOnly(false);
+    system.update(registry, 0.01f);
+    for (const Entity gpu : {plain, floor, trail, depth, reports, child, parent}) CHECK(system.peekGpuStep(gpu, step));
+}
+
 TEST_CASE("gpu_emitter_rate_births_are_the_smooth_ones") {
     ecs::Registry registry;
     ParticleSystem system;

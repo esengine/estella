@@ -461,6 +461,11 @@ void GLDevice::onDeviceLost() {
     for (auto& [id, cache] : vaos_) {
         if (cache.vao) glDeleteVertexArrays(1, &cache.vao);
     }
+    for (auto& [id, program] : feedback_programs_) {
+        if (program.name) glDeleteProgram(program.name);
+    }
+    if (feedback_vao_) glDeleteVertexArrays(1, &feedback_vao_);
+    if (feedback_object_) glDeleteTransformFeedbacks(1, &feedback_object_);
 #endif
 }
 
@@ -500,6 +505,10 @@ bool GLDevice::recreateDevice() {
     framebuffer_resolve_.clear();
     vaos_.clear();
     last_vao_ = nullptr;
+    // Kept with their sources: each is linked again on the new context when it is next run.
+    for (auto& [id, program] : feedback_programs_) program.name = 0;
+    feedback_vao_ = 0;
+    feedback_object_ = 0;
     readbacks_.clear();
     max_samples_ = 0;
     // A timer query in flight was begun on the old context, so the timings are
@@ -1502,6 +1511,147 @@ u32 GLDevice::textureTarget(u32 name) const {
 }
 
 // A unit holds a 2D, an array and a 3D binding side by side; the sampler type of the program decides which is read.
+// =============================================================================
+// Vertex feedback
+// =============================================================================
+
+namespace {
+// What a feedback program rasterizes is discarded, but a program still links with a fragment stage.
+constexpr const char* kFeedbackFragment = "#version 300 es\nprecision mediump float;\nout vec4 o;\nvoid main() { o = vec4(0.0); }\n";
+}  // namespace
+
+u32 GLDevice::createFeedbackProgram(const char* vertexSrc, const char* const* varyings, u32 varyingCount,
+                                    const char* const* blocks, u32 blockCount, std::string* outLog) {
+    if (!vertexSrc || varyingCount == 0 || blockCount > GfxFeedbackRun::kMaxBlocks) {
+        if (outLog) *outLog = "a feedback program needs a vertex stage and something to capture";
+        return 0;
+    }
+    FeedbackProgram program;
+    program.vertex = vertexSrc;
+    for (u32 i = 0; i < varyingCount; ++i) program.varyings.emplace_back(varyings[i]);
+    for (u32 i = 0; i < blockCount; ++i) program.blocks.emplace_back(blocks[i]);
+    if (isDeviceUsable() && !linkFeedback(program, outLog)) return 0;
+    const u32 id = next_feedback_id_++;
+    feedback_programs_.emplace(id, std::move(program));
+    return id;
+}
+
+bool GLDevice::linkFeedback(FeedbackProgram& program, std::string* outLog) {
+    const char* vertexSrc = program.vertex.c_str();
+    const GLuint vertex = glCreateShader(GL_VERTEX_SHADER);
+    glShaderSource(vertex, 1, &vertexSrc, nullptr);
+    glCompileShader(vertex);
+    GLint ok = 0;
+    glGetShaderiv(vertex, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        const std::string log = readShaderInfoLog(vertex);
+        if (outLog) *outLog = log;
+        ES_LOG_ERROR("Feedback vertex stage did not compile: {}", log);
+        glDeleteShader(vertex);
+        program.failed = true;
+        return false;
+    }
+    const GLuint fragment = glCreateShader(GL_FRAGMENT_SHADER);
+    glShaderSource(fragment, 1, &kFeedbackFragment, nullptr);
+    glCompileShader(fragment);
+    const GLuint name = glCreateProgram();
+    glAttachShader(name, vertex);
+    glAttachShader(name, fragment);
+    std::vector<const char*> captured;
+    for (const std::string& v : program.varyings) captured.push_back(v.c_str());
+    glTransformFeedbackVaryings(name, static_cast<GLsizei>(captured.size()), captured.data(), GL_INTERLEAVED_ATTRIBS);
+    glLinkProgram(name);
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+    glGetProgramiv(name, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        const std::string log = readProgramInfoLog(name);
+        if (outLog) *outLog = log;
+        ES_LOG_ERROR("Feedback program did not link: {}", log);
+        glDeleteProgram(name);
+        program.failed = true;
+        return false;
+    }
+    for (u32 i = 0; i < program.blocks.size(); ++i) {
+        const GLuint index = glGetUniformBlockIndex(name, program.blocks[i].c_str());
+        if (index != GL_INVALID_INDEX) glUniformBlockBinding(name, index, i);
+    }
+    program.name = name;
+    program.failed = false;
+    return true;
+}
+
+void GLDevice::deleteFeedbackProgram(u32 program) {
+    const auto it = feedback_programs_.find(program);
+    if (it == feedback_programs_.end()) return;
+    if (it->second.name) {
+        if (current_program_name_ == it->second.name) current_program_name_ = 0;
+        glDeleteProgram(it->second.name);
+    }
+    feedback_programs_.erase(it);
+}
+
+bool GLDevice::runFeedback(const GfxFeedbackRun& run) {
+    if (!isDeviceUsable() || run.count == 0 || run.inputVec4s == 0 || run.input == run.output) return false;
+    const auto it = feedback_programs_.find(run.program);
+    if (it == feedback_programs_.end() || it->second.failed) return false;
+    FeedbackProgram& program = it->second;
+    if (!program.name && !linkFeedback(program, nullptr)) return false;
+    const u32 input = nameOf(buffer_names_, static_cast<u32>(run.input));
+    const u32 output = nameOf(buffer_names_, static_cast<u32>(run.output));
+    if (!input || !output) return false;
+    for (u32 b = 0; b < run.blockCount; ++b) {
+        if (!nameOf(buffer_names_, static_cast<u32>(run.blocks[b].buffer))) return false;
+    }
+
+    // The state the draws keep track of is left as they know it, or forgotten where it is not: the program, the
+    // vertex array, the generic array binding and the uniform slots this run borrows.
+    glUseProgram(program.name);
+    current_program_name_ = program.name;
+    current_pipeline_id_ = 0;
+    if (!feedback_vao_) glGenVertexArrays(1, &feedback_vao_);
+    glBindVertexArray(feedback_vao_);
+    bound_vao_ = feedback_vao_;
+    glBindBuffer(GL_ARRAY_BUFFER, input);
+    for (u32 a = 0; a < run.inputVec4s; ++a) {
+        glEnableVertexAttribArray(a);
+        glVertexAttribPointer(a, 4, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(run.inputStride),
+                              reinterpret_cast<const void*>(static_cast<uintptr_t>(a * 16u)));
+        glVertexAttribDivisor(a, 0);
+    }
+    // The array is this device's own: what an earlier run with more inputs left on is all there is to turn off.
+    for (u32 a = run.inputVec4s; a < 8u; ++a) glDisableVertexAttribArray(a);
+    // A buffer bound for feedback may be bound nowhere else while it is written (WebGL refuses the draw).
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    for (u32 b = 0; b < run.blockCount; ++b) {
+        const GfxFeedbackRun::Block& block = run.blocks[b];
+        const u32 name = nameOf(buffer_names_, static_cast<u32>(block.buffer));
+        if (block.size) glBindBufferRange(GL_UNIFORM_BUFFER, b, name, static_cast<GLintptr>(block.offset), static_cast<GLsizeiptr>(block.size));
+        else glBindBufferBase(GL_UNIFORM_BUFFER, b, name);
+    }
+    if (!feedback_object_) glGenTransformFeedbacks(1, &feedback_object_);
+    glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, feedback_object_);
+    if (run.outputBytes) glBindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, output, static_cast<GLintptr>(run.outputOffset), static_cast<GLsizeiptr>(run.outputBytes));
+    else glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, output);
+    glEnable(GL_RASTERIZER_DISCARD);
+    glBeginTransformFeedback(GL_POINTS);
+    glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(run.count));
+    glEndTransformFeedback();
+    glDisable(GL_RASTERIZER_DISCARD);
+    glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
+    glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, 0);
+    glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, 0);
+    glBindVertexArray(0);
+    bound_vao_ = 0;
+
+    // The slots go back to what the renderer last set them to.
+    for (u32 b = 0; b < run.blockCount; ++b) {
+        if (b < uniform_bound_.size()) uniform_bound_[b].known = false;
+        bindUniformSlot(b, b < uniform_slots_.size() ? nameOf(buffer_names_, uniform_slots_[b]) : 0u);
+    }
+    return true;
+}
+
 void GLDevice::bindTexture(u32 slot, TextureHandle texture) {
     const u32 name = nameOf(texture_names_, static_cast<u32>(texture));
     if (slot >= kTextureSlots) {  // beyond the cache — bind directly

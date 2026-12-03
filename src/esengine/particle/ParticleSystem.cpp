@@ -120,6 +120,11 @@ void ParticleSystem::update(ecs::Registry& registry, f32 frameDt) {
     }
 
     auto view = registry.activeView<ecs::Transform, ecs::ParticleEmitter>();
+    gpu_children_.clear();
+    for (auto parentEntity : view) {
+        const auto& parent = view.get<ecs::ParticleEmitter>(parentEntity);
+        if (parent.enabled && parent.subEmitter != 0) gpu_children_.insert(parent.subEmitter);
+    }
     // A GPU parent's events feed its child in the kernel; the child cannot know how many slots that lights.
     for (auto& [stateEntity, childState] : states_) childState.gpuFed = false;
     for (auto parentEntity : view) {
@@ -156,9 +161,9 @@ void ParticleSystem::update(ecs::Registry& registry, f32 frameDt) {
 
         // A GPU emitter keeps no pool: its particles live in a GPU ring. Where the device cannot compute it
         // is an ordinary emitter, capped so a million-particle setup cannot take the CPU down with it.
-        const bool useGpu = emitter.gpuSimulation && gpu_available_;
+        const bool useGpu = gpuSimulates(entity, emitter);
         u32 capacity = static_cast<u32>(std::clamp(emitter.maxParticles, 0, 1'000'000));
-        if (emitter.gpuSimulation && !gpu_available_) capacity = std::min(capacity, kGpuFallbackCapacity);
+        if (emitter.gpuSimulation && !useGpu) capacity = std::min(capacity, kGpuFallbackCapacity);
         if (useGpu) capacity = static_cast<u32>(std::clamp(emitter.maxParticles, 0, static_cast<i32>(kGpuMaxCapacity)));
 
         auto it = states_.find(entity);
@@ -545,11 +550,22 @@ void ParticleSystem::emitInto(const ecs::ParticleEmitter& emitter, EmitterState&
     }
 }
 
+bool ParticleSystem::gpuSimulates(Entity entity, const ecs::ParticleEmitter& emitter) const {
+    if (!emitter.gpuSimulation || !gpu_available_) return false;
+    if (!gpu_vertex_only_) return true;
+    // A vertex stage writes one record per particle and reads nothing the frame drew: no events, no trail, no depth.
+    if (emitter.subEmitter != 0 || gpu_children_.count(entity.raw) != 0) return false;
+    if (emitter.trailEnabled && emitter.trailWidth > 0.0f) return false;
+    if (emitter.collisionEnabled
+        && (emitter.collisionEvents || emitter.collisionMode == static_cast<i32>(ecs::ParticleCollisionMode::Depth))) return false;
+    return true;
+}
+
 u32 ParticleSystem::emitAt(ecs::Registry& registry, Entity entity, u32 count, const glm::vec3& position,
                            const glm::vec3& normal, const glm::vec3& velocity) {
     if (count == 0 || !registry.valid(entity) || !registry.has<ecs::ParticleEmitter>(entity)) return 0;
     const auto& emitter = registry.get<ecs::ParticleEmitter>(entity);
-    if (emitter.gpuSimulation && gpu_available_) return 0;
+    if (gpuSimulates(entity, emitter)) return 0;
     auto it = states_.find(entity);
     if (it == states_.end()) {
         it = states_.emplace(entity, EmitterState(static_cast<u32>(std::clamp(emitter.maxParticles, 0, 1'000'000)))).first;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 #include "./GpuParticles.hpp"
+#include "./GpuParticleFeedback.hpp"
 #include "../rhi/GfxDevice.hpp"
 #include "../rhi/ParticleInstanceData.hpp"
 #include "../../core/Log.hpp"
@@ -749,11 +750,16 @@ GpuParticles::~GpuParticles() {
 }
 
 bool GpuParticles::available() const {
-    return !failed_ && device_.supportsCompute();
+    return !failed_ && (device_.supportsCompute() || device_.supportsVertexFeedback());
+}
+
+bool GpuParticles::feedback() const {
+    return !device_.supportsCompute() && device_.supportsVertexFeedback();
 }
 
 void GpuParticles::freeSlot(Slot& slot) {
     if (slot.state != BufferHandle::Invalid) device_.deleteBuffer(slot.state);
+    if (slot.stateNext != BufferHandle::Invalid) device_.deleteBuffer(slot.stateNext);
     if (slot.instances != BufferHandle::Invalid) device_.deleteBuffer(slot.instances);
     if (slot.events != BufferHandle::Invalid) device_.deleteBuffer(slot.events);
     if (slot.trail != BufferHandle::Invalid) device_.deleteBuffer(slot.trail);
@@ -771,6 +777,10 @@ void GpuParticles::release() {
     paramsCapacity_ = 0;
     if (kernel_ != ComputeHandle::Invalid) device_.deleteCompute(kernel_);
     kernel_ = ComputeHandle::Invalid;
+    for (u32* program : {&stepProgram_, &lookProgram_}) {
+        if (*program) device_.deleteFeedbackProgram(*program);
+        *program = 0;
+    }
     for (ComputeHandle* k : {&beginEvents_, &finishEvents_, &depthCopy_}) {
         if (*k != ComputeHandle::Invalid) device_.deleteCompute(*k);
         *k = ComputeHandle::Invalid;
@@ -807,8 +817,27 @@ void GpuParticles::beginFrame() {
 }
 
 bool GpuParticles::ensureKernel() {
-    if (kernel_ != ComputeHandle::Invalid) return true;
-    if (failed_ || !device_.supportsCompute()) return false;
+    if (kernel_ != ComputeHandle::Invalid || (stepProgram_ && lookProgram_)) return true;
+    if (failed_) return false;
+    if (feedback()) {
+        namespace fb = gpu_particle_feedback;
+        std::string log;
+        const std::string step = std::string(fb::kCommon) + fb::kStep + fb::kStepMain;
+        const std::string look = std::string(fb::kCommon) + fb::kLookMain;
+        const char* stepOut[] = {"o_pa", "o_vl", "o_ms"};
+        const char* lookOut[] = {"o_at", "o_turn", "o_color", "o_uv", "o_extra"};
+        const char* stepBlocks[] = {"Params", "Colliders"};
+        const char* lookBlocks[] = {"Params"};
+        stepProgram_ = device_.createFeedbackProgram(step.c_str(), stepOut, 3, stepBlocks, 2, &log);
+        if (stepProgram_) lookProgram_ = device_.createFeedbackProgram(look.c_str(), lookOut, 5, lookBlocks, 1, &log);
+        if (!stepProgram_ || !lookProgram_) {
+            ES_LOG_ERROR("GpuParticles: the feedback kernel did not compile: {}", log);
+            failed_ = true;
+            return false;
+        }
+        return true;
+    }
+    if (!device_.supportsCompute()) return false;
     std::string log;
     kernel_ = device_.createCompute(GfxComputeSource{GfxShaderLanguage::WGSL, kKernel, "main"}, &log);
     if (kernel_ == ComputeHandle::Invalid) {
@@ -887,7 +916,10 @@ GpuParticles::Slot* GpuParticles::ensureSlot(Entity entity, u32 capacity) {
     // Zeroed by the device: age 0 of lifetime 0 is a dead particle, and a zero instance has no size to draw.
     slot.state = device_.createBuffer({GfxBufferUsage::Storage, capacity * kStateBytes, false}, GfxContent::transient(), nullptr);
     slot.instances = device_.createBuffer({GfxBufferUsage::Storage, capacity * kInstanceBytes, false}, GfxContent::transient(), nullptr);
-    if (slot.state == BufferHandle::Invalid || slot.instances == BufferHandle::Invalid) {
+    // A vertex stage cannot write where it reads: the step goes from one state buffer to the other.
+    if (feedback()) slot.stateNext = device_.createBuffer({GfxBufferUsage::Storage, capacity * kStateBytes, false}, GfxContent::transient(), nullptr);
+    if (slot.state == BufferHandle::Invalid || slot.instances == BufferHandle::Invalid
+        || (feedback() && slot.stateNext == BufferHandle::Invalid)) {
         ES_LOG_ERROR("GpuParticles: could not allocate {} particles", capacity);
         freeSlot(slot);
         slots_.erase(entity.raw);
@@ -910,22 +942,24 @@ bool GpuParticles::submit(Entity entity, const ecs::ParticleEmitter& emitter, co
     drawn_ += step.drawCount;
     slot->collisionMode = static_cast<u32>(emitter.collisionMode);
 
+    // What a vertex stage cannot do is not asked of it; ParticleSystem keeps such an emitter on the CPU on this device.
+    const bool vertexOnly = feedback();
     const bool collides = emitter.collisionEnabled;
     const i32 mode = emitter.collisionMode;
-    const bool depthMode = collides && mode == static_cast<i32>(ecs::ParticleCollisionMode::Depth);
+    const bool depthMode = !vertexOnly && collides && mode == static_cast<i32>(ecs::ParticleCollisionMode::Depth);
     const bool sdfMode = collides && mode == static_cast<i32>(ecs::ParticleCollisionMode::Sdf);
     if (depthMode) wantsDepthNext_ = true;
 
     // What an emitter fires: its child's trigger, and what the game asks to hear.
-    const bool hasChild = emitter.subEmitter != 0;
+    const bool hasChild = !vertexOnly && emitter.subEmitter != 0;
     const i32 trigger = emitter.subEmitterTrigger;
-    const u32 report = collides && emitter.collisionEvents ? static_cast<u32>(std::clamp(emitter.collisionEventBudget, 0, 1024)) : 0u;
+    const u32 report = !vertexOnly && collides && emitter.collisionEvents ? static_cast<u32>(std::clamp(emitter.collisionEventBudget, 0, 1024)) : 0u;
     const bool emitsBirth = hasChild && trigger == static_cast<i32>(ecs::SubEmitterTrigger::Birth);
     const bool emitsDeath = hasChild && trigger == static_cast<i32>(ecs::SubEmitterTrigger::Death);
     const bool emitsHit = (hasChild && trigger == static_cast<i32>(ecs::SubEmitterTrigger::Collision)) || report > 0;
     const bool emits = emitsBirth || emitsDeath || emitsHit;
     const u32 eventCapacity = emits ? kMaxEvents : 1u;
-    if (emits || step.fed) {
+    if (emits || (step.fed && !vertexOnly)) {
         const u32 bytes = kEventHeaderBytes + eventCapacity * kEventBytes;
         if (slot->events == BufferHandle::Invalid || slot->eventBytes != bytes) {
             if (slot->events != BufferHandle::Invalid) device_.deleteBuffer(slot->events);
@@ -935,7 +969,7 @@ bool GpuParticles::submit(Entity entity, const ecs::ParticleEmitter& emitter, co
         }
     }
 
-    const bool trailOn = emitter.trailEnabled && emitter.trailWidth > 0.0f;
+    const bool trailOn = !vertexOnly && emitter.trailEnabled && emitter.trailWidth > 0.0f;
     const u32 points = static_cast<u32>(std::clamp(emitter.trailPoints, 2, particle::kMaxTrailPoints));
     if (trailOn) {
         if (slot->trail == BufferHandle::Invalid || slot->trailPoints != points) {
@@ -980,7 +1014,7 @@ bool GpuParticles::submit(Entity entity, const ecs::ParticleEmitter& emitter, co
     if (emitsBirth) flags |= kEmitBirth;
     if (emitsDeath) flags |= kEmitDeath;
     if (emitsHit) flags |= kEmitHit;
-    if (step.fed) flags |= kFed;
+    if (step.fed && !vertexOnly) flags |= kFed;
     if (trailOn) flags |= kTrail;
     const glm::vec3 orbital = glm::vec3(finite(emitter.orbitalVelocity.x), finite(emitter.orbitalVelocity.y), finite(emitter.orbitalVelocity.z));
     const f32 radial = finite(emitter.radialVelocity);
@@ -1150,7 +1184,7 @@ void GpuParticles::run() {
         jobs_.clear();
         return;
     }
-    if (jobs_.empty() || kernel_ == ComputeHandle::Invalid) return;
+    if (jobs_.empty() || (kernel_ == ComputeHandle::Invalid && !(stepProgram_ && lookProgram_))) return;
     const u32 needed = static_cast<u32>(jobs_.size()) * kJobStride;
     if (params_ == BufferHandle::Invalid || paramsCapacity_ < needed) {
         if (params_ != BufferHandle::Invalid) device_.deleteBuffer(params_);
@@ -1193,7 +1227,8 @@ void GpuParticles::run() {
 
     const std::vector<particle::SdfColliderInstance>& colliders = system->sdfColliders();
     const u32 colliderBytes = static_cast<u32>(std::min<std::size_t>(colliders.size(), kMaxColliders)) * sizeof(particle::SdfColliderInstance);
-    if (colliderBytes > 0 && (colliders_ == BufferHandle::Invalid || collidersCapacity_ < colliderBytes)) {
+    // A uniform block is bound whole whether or not it is read: the vertex stage's has room for every collider.
+    if ((colliderBytes > 0 || feedback()) && (colliders_ == BufferHandle::Invalid || collidersCapacity_ < colliderBytes)) {
         if (colliders_ != BufferHandle::Invalid) device_.deleteBuffer(colliders_);
         collidersCapacity_ = kMaxColliders * sizeof(particle::SdfColliderInstance);
         colliders_ = device_.createBuffer({GfxBufferUsage::Storage, collidersCapacity_, true}, GfxContent::transient(), nullptr);
@@ -1214,6 +1249,11 @@ void GpuParticles::run() {
         std::memcpy(staging_.data() + i * kJobStride, &job.block, sizeof(ParamsBlock));
     }
     device_.updateBuffer(params_, 0, staging_.data(), needed);
+    if (feedback()) {
+        runFeedback(*system);
+        jobs_.clear();
+        return;
+    }
 
     bool anyEvents = false;
     for (const Job& job : jobs_) anyEvents = anyEvents || job.slot->events != BufferHandle::Invalid;
@@ -1282,7 +1322,38 @@ void GpuParticles::run() {
     jobs_.clear();
 }
 
-bool GpuParticleWorlds::available() const { return device_.supportsCompute(); }
+void GpuParticles::runFeedback(particle::ParticleSystem& system) {
+    if (colliders_ == BufferHandle::Invalid) return;
+    for (std::size_t i = 0; i < jobs_.size(); ++i) {
+        Job& job = jobs_[i];
+        Slot& slot = *job.slot;
+        const GfxFeedbackRun::Block params{params_, static_cast<u32>(i) * kJobStride, sizeof(ParamsBlock)};
+        GfxFeedbackRun step;
+        step.program = stepProgram_;
+        step.blocks[0] = params;
+        step.blocks[1] = {colliders_, 0, collidersCapacity_};
+        step.blockCount = 2;
+        step.input = slot.state;
+        step.inputStride = kStateBytes;
+        step.inputVec4s = 3;
+        step.output = slot.stateNext;
+        step.count = slot.capacity;
+        if (!device_.runFeedback(step)) continue;
+        std::swap(slot.state, slot.stateNext);
+        // The look of each particle from where the step left it: the instance the draw reads.
+        GfxFeedbackRun look = step;
+        look.program = lookProgram_;
+        look.blockCount = 1;
+        look.input = slot.state;
+        look.output = slot.instances;
+        device_.runFeedback(look);
+        ++lastDispatches_;
+        system.commitGpuStep(job.entity, job.step);
+    }
+}
+
+bool GpuParticleWorlds::available() const { return device_.supportsCompute() || device_.supportsVertexFeedback(); }
+bool GpuParticleWorlds::vertexOnly() const { return !device_.supportsCompute() && device_.supportsVertexFeedback(); }
 
 void GpuParticleWorlds::beginFrame() {
     beginPass();

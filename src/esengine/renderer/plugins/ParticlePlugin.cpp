@@ -28,7 +28,10 @@ namespace esengine {
 void ParticlePlugin::init(RenderFrameContext& ctx) {
     // Whether emitters that ask to simulate on the GPU can: the device says, and the CPU sim falls back where it cannot.
 #ifdef ES_ENABLE_GPU_PARTICLES
-    if (worlds_) worlds_->setGpuAvailable(ctx.frame && ctx.frame->gpuParticleWorlds() && ctx.frame->gpuParticleWorlds()->available());
+    if (worlds_) {
+        const bool available = ctx.frame && ctx.frame->gpuParticleWorlds() && ctx.frame->gpuParticleWorlds()->available();
+        worlds_->setGpuAvailable(available, available && ctx.frame->gpuParticleWorlds()->vertexOnly());
+    }
 #endif
     // Particle instancing shader, authored as particle.esshader (single source,
     // WGSL twin included) and embedded for the web build. Attribute locations

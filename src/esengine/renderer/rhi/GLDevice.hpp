@@ -90,6 +90,12 @@ public:
     void drawArrays(u32 first, u32 vertexCount) override;
     void drawElementsInstanced(u32 indexCount, GfxDataType indexType, u32 byteOffset, u32 instanceCount) override;
     bool supportsMultiDraw() const override { return multi_draw_; }
+
+    bool supportsVertexFeedback() const override { return true; }
+    u32 createFeedbackProgram(const char* vertexSrc, const char* const* varyings, u32 varyingCount,
+                              const char* const* blocks, u32 blockCount, std::string* outLog = nullptr) override;
+    void deleteFeedbackProgram(u32 program) override;
+    bool runFeedback(const GfxFeedbackRun& run) override;
     void drawElementsInstancedMulti(GfxDataType indexType, const u32* counts, const u32* byteOffsets,
                                     const u32* instanceCounts, u32 drawCount) override;
 
@@ -273,6 +279,21 @@ private:
     /** What framebuffer 0 is drawn into: 0, the default framebuffer, or one the platform owns (an XR layer's), which is never deleted here. */
     u32 screen_name_ = 0;
     std::vector<u32> query_names_;
+    /// A vertex feedback program: its sources are kept, so one lost with the context is linked again when next run.
+    struct FeedbackProgram {
+        std::string vertex;
+        std::vector<std::string> varyings;
+        std::vector<std::string> blocks;
+        u32 name = 0;
+        bool failed = false;
+    };
+    std::unordered_map<u32, FeedbackProgram> feedback_programs_;
+    u32 next_feedback_id_ = 1;
+    /// The vertex array a feedback run reads its input through, and the feedback object it writes through.
+    u32 feedback_vao_ = 0;
+    u32 feedback_object_ = 0;
+    bool linkFeedback(FeedbackProgram& program, std::string* outLog);
+
     /** Buffer id per uniform binding slot, as the renderer set it. */
     std::vector<u32> uniform_slots_;
     /** The range of that buffer each slot reads; a size of 0 is the whole buffer. */

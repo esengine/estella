@@ -38,10 +38,15 @@ public:
         forEach([&](ParticleSystem& system) { system.reseedFrom(seed); });
     }
 
-    void setGpuAvailable(bool available) {
-        if (gpuAvailable_ == available) return;
+    /// @p vertexOnly: the device runs the kernel as vertex feedback (ParticleSystem::setGpuVertexOnly).
+    void setGpuAvailable(bool available, bool vertexOnly = false) {
+        if (gpuAvailable_ == available && gpuVertexOnly_ == vertexOnly) return;
         gpuAvailable_ = available;
-        forEach([&](ParticleSystem& system) { system.setGpuAvailable(available); });
+        gpuVertexOnly_ = vertexOnly;
+        forEach([&](ParticleSystem& system) {
+            system.setGpuAvailable(available);
+            system.setGpuVertexOnly(vertexOnly);
+        });
     }
 
     void setParticleLimit(u32 limit) {
@@ -56,12 +61,14 @@ private:
     Shared<ParticleSystem> pending_;
     RandomSource seed_;
     bool gpuAvailable_ = false;
+    bool gpuVertexOnly_ = false;
     u32 limit_ = 0xffffffffu;
 
     Shared<ParticleSystem> makeSystem() const {
         auto system = makeShared<ParticleSystem>();
         system->reseedFrom(seed_);
         system->setGpuAvailable(gpuAvailable_);
+        system->setGpuVertexOnly(gpuVertexOnly_);
         system->setParticleLimit(limit_);
         return system;
     }

@@ -1105,7 +1105,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "gpuSimulation": {
       "category": "Emission",
-      "tooltip": "Simulate on the GPU (WebGPU compute). Falls back to a capped CPU simulation elsewhere. Sub-emitters and trails run on the GPU; Physics2D and Physics3D collision is CPU-only.",
+      "tooltip": "Simulate on the GPU: a compute kernel on WebGPU, vertex feedback on WebGL2. Falls back to a capped CPU simulation where neither runs (mini-games), and on WebGL2 for sub-emitters, trails, depth collision and collision events. Physics2D and Physics3D collision is CPU-only.",
     },
     "gravity": {
       "category": "Velocity",
