@@ -100,7 +100,7 @@ export const POST_PROCESS_EFFECT_GROUP: Readonly<Record<string, Subsystem>> = {
     starfield: 'fxAtmosphere', snowCover: 'fxAtmosphere',
     voxelGI: 'fxLighting', ssgi: 'fxLighting', contactShadows: 'fxLighting', lightShafts: 'fxLighting',
     autoExposure: 'fxLighting', depthOfField: 'fxLighting', ssao: 'fxLighting', subsurface: 'fxLighting',
-    gtao: 'fxLighting', ssr: 'fxLighting', taa: 'fxLighting',
+    gtao: 'fxLighting', ssr: 'fxLighting', taa: 'fxLighting', tsr: 'fxLighting',
     underwater: 'water',
 };
 
