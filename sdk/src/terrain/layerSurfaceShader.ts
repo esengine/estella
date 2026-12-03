@@ -18,6 +18,25 @@ export const TN_HASH2_GLSL = `vec2 tnHash2(vec2 p) {
 export const TN_HASH2_WGSL = `fn tnHash2(p : vec2f) -> vec2f {
     return fract(sin(vec2f(dot(p, vec2f(127.1, 311.7)), dot(p, vec2f(269.5, 183.3)))) * 43758.5453);
 }`;
+// The three neighbouring cells and the weights from the same lattice in every hex-tiling shader.
+export const TN_HEX_CELLS_GLSL = `    vec2 skewed = mat2(1.0, 0.0, -0.57735027, 1.15470054) * (uv * 3.4641016);
+    vec2 base = floor(skewed);
+    vec3 f = vec3(fract(skewed), 0.0);
+    f.z = 1.0 - f.x - f.y;
+    float s = step(0.0, -f.z), s2 = 2.0 * s - 1.0;
+    vec3 w = vec3(-f.z * s2, s - f.y * s2, s - f.x * s2);`;
+export const TN_HEX_CELLS_WGSL = `    let skewed = mat2x2f(1.0, 0.0, -0.57735027, 1.15470054) * (uv * 3.4641016);
+    let base = floor(skewed);
+    let fr = fract(skewed);
+    let fz = 1.0 - fr.x - fr.y;
+    let s = step(0.0, -fz);
+    let s2 = 2.0 * s - 1.0;
+    var w = vec3f(-fz * s2, s - fr.y * s2, s - fr.x * s2);`;
+// The original terrain weights luminance, while layer materials weight the mask height.
+export const tnHexWeightsGLSL = (samples: string): string => `    w = pow(max(w * mix(vec3(1.0), 0.4 + ${samples}, strength), vec3(1e-4)), vec3(7.0));
+    w /= dot(w, vec3(1.0));`;
+export const tnHexWeightsWGSL = (samples: string): string => `    w = pow(max(w * mix(vec3f(1.0), vec3f(0.4) + ${samples}, vec3f(strength)), vec3f(1e-4)), vec3f(7.0));
+    w = w / dot(w, vec3f(1.0));`;
 // At most two of the three normalized weights can fall below this threshold.
 const HEX_TAP_WEIGHT_MIN = 1 / 65536;
 // 0.193^7 < 1e-5, below the colour/normal cutoff even before normalizing the mask weights.
@@ -127,12 +146,7 @@ void tnHexAccumulate(TnHexRead cell, float layer, vec2 gx, vec2 gy, float weight
 }
 // A layer read without repeat (hex tiling, Mikkelsen 2022): three cells about a point blended by nearness, the higher reading winning.
 TnTap tnHex(vec2 uv, float layer, vec2 gx, vec2 gy, float strength) {
-    vec2 skewed = mat2(1.0, 0.0, -0.57735027, 1.15470054) * (uv * 3.4641016);
-    vec2 base = floor(skewed);
-    vec3 f = vec3(fract(skewed), 0.0);
-    f.z = 1.0 - f.x - f.y;
-    float s = step(0.0, -f.z), s2 = 2.0 * s - 1.0;
-    vec3 w = vec3(-f.z * s2, s - f.y * s2, s - f.x * s2);
+${TN_HEX_CELLS_GLSL}
 #ifdef GL_ES
     // Some Adreno GLES drivers return different mask values when these explicit-gradient array reads run conditionally.
     TnHexRead c1 = tnHexMask(uv, layer, base + vec2(s, s), gx, gy);
@@ -149,8 +163,7 @@ TnTap tnHex(vec2 uv, float layer, vec2 gx, vec2 gy, float strength) {
     if (w.z >= minWeight) c3 = tnHexMask(uv, layer, base + vec2(1.0 - s, s), gx, gy); else w.z = 0.0;
 #endif
     vec3 h = vec3(c1.mask.b, c2.mask.b, c3.mask.b);
-    w = pow(max(w * mix(vec3(1.0), 0.4 + h, strength), vec3(1e-4)), vec3(7.0));
-    w /= dot(w, vec3(1.0));
+${tnHexWeightsGLSL('h')}
     TnTap t = TnTap(vec3(0.0), vec2(0.0), c1.mask * w.x + c2.mask * w.y + c3.mask * w.z);
     // Renormalize the colour and slope weights so flat textures stay flat.
     vec3 significant = w * step(vec3(${HEX_TAP_WEIGHT_MIN}), w);
@@ -357,13 +370,7 @@ fn tnHexAccumulate(cell : TnHexRead, layer : i32, gx : vec2f, gy : vec2f, weight
     (*t).slope += (normal * turn) * weight;
 }
 fn tnHex(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f, strength : f32) -> TnTap {
-    let skewed = mat2x2f(1.0, 0.0, -0.57735027, 1.15470054) * (uv * 3.4641016);
-    let base = floor(skewed);
-    let fr = fract(skewed);
-    let fz = 1.0 - fr.x - fr.y;
-    let s = step(0.0, -fz);
-    let s2 = 2.0 * s - 1.0;
-    var w = vec3f(-fz * s2, s - fr.y * s2, s - fr.x * s2);
+${TN_HEX_CELLS_WGSL}
     // Same conservative bound as the GLSL twin, using the range of the packed mask heights.
     var minWeight = 0.0;
     if (strength <= 1.0) {
@@ -377,8 +384,7 @@ fn tnHex(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f, strength : f32) -> TnT
     if (w.y >= minWeight) { c2 = tnHexMask(uv, layer, base + vec2f(s, 1.0 - s), gx, gy); } else { w.y = 0.0; }
     if (w.z >= minWeight) { c3 = tnHexMask(uv, layer, base + vec2f(1.0 - s, s), gx, gy); } else { w.z = 0.0; }
     let h = vec3f(c1.mask.b, c2.mask.b, c3.mask.b);
-    w = pow(max(w * mix(vec3f(1.0), vec3f(0.4) + h, vec3f(strength)), vec3f(1e-4)), vec3f(7.0));
-    w = w / dot(w, vec3f(1.0));
+${tnHexWeightsWGSL('h')}
     var t = TnTap(vec3f(0.0), vec2f(0.0), c1.mask * w.x + c2.mask * w.y + c3.mask * w.z);
     var significant = w * step(vec3f(${HEX_TAP_WEIGHT_MIN}), w);
     significant /= dot(significant, vec3f(1.0));

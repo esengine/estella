@@ -7,7 +7,10 @@
  * The shader source lives with the module that installs it, not in the core's list of built-in shaders: a package that does not install the module carries none of it.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
-import { layerParams, LAYER_SURFACE_GLSL, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL } from './layerSurfaceShader';
+import {
+    layerParams, LAYER_SURFACE_GLSL, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
+    TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
+} from './layerSurfaceShader';
 import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL } from '../render/shaderLib';
 import { BRUSH_PARAMS, BRUSH_GLSL, BRUSH_WGSL } from './brushPreview';
 
@@ -254,18 +257,12 @@ vec3 tnHexTap(sampler2D layer, vec2 uv, vec2 cell, vec2 gx, vec2 gy) {
 // A layer read without repeat (hex tiling, Mikkelsen 2022): the plane is cut into hexagons, each takes the layer shifted and turned
 // at random, and the three cells about a point are blended by how near it is to each, the brighter reading winning where they meet.
 vec3 tnHex(sampler2D layer, vec2 uv, vec2 gx, vec2 gy, float strength) {
-    vec2 skewed = mat2(1.0, 0.0, -0.57735027, 1.15470054) * (uv * 3.4641016);
-    vec2 base = floor(skewed);
-    vec3 f = vec3(fract(skewed), 0.0);
-    f.z = 1.0 - f.x - f.y;
-    float s = step(0.0, -f.z), s2 = 2.0 * s - 1.0;
-    vec3 w = vec3(-f.z * s2, s - f.y * s2, s - f.x * s2);
+${TN_HEX_CELLS_GLSL}
     vec3 c1 = tnHexTap(layer, uv, base + vec2(s, s), gx, gy);
     vec3 c2 = tnHexTap(layer, uv, base + vec2(s, 1.0 - s), gx, gy);
     vec3 c3 = tnHexTap(layer, uv, base + vec2(1.0 - s, s), gx, gy);
     vec3 lum = vec3(tnLuma(c1), tnLuma(c2), tnLuma(c3));
-    w = pow(max(w * mix(vec3(1.0), 0.4 + lum, strength), vec3(1e-4)), vec3(7.0));
-    w /= dot(w, vec3(1.0));
+${tnHexWeightsGLSL('lum')}
     return c1 * w.x + c2 * w.y + c3 * w.z;
 }
 vec3 tnRead(sampler2D layer, vec2 p, float tile, float t, float far, vec2 gx, vec2 gy) {
@@ -395,19 +392,12 @@ fn tnHexTap(layer : texture_2d<f32>, smp : sampler, uv : vec2f, cell : vec2f, gx
     return textureSampleGrad(layer, smp, turn * uv + r, turn * gx, turn * gy).rgb;
 }
 fn tnHex(layer : texture_2d<f32>, smp : sampler, uv : vec2f, gx : vec2f, gy : vec2f, strength : f32) -> vec3f {
-    let skewed = mat2x2f(1.0, 0.0, -0.57735027, 1.15470054) * (uv * 3.4641016);
-    let base = floor(skewed);
-    let fr = fract(skewed);
-    let fz = 1.0 - fr.x - fr.y;
-    let s = step(0.0, -fz);
-    let s2 = 2.0 * s - 1.0;
-    var w = vec3f(-fz * s2, s - fr.y * s2, s - fr.x * s2);
+${TN_HEX_CELLS_WGSL}
     let c1 = tnHexTap(layer, smp, uv, base + vec2f(s, s), gx, gy);
     let c2 = tnHexTap(layer, smp, uv, base + vec2f(s, 1.0 - s), gx, gy);
     let c3 = tnHexTap(layer, smp, uv, base + vec2f(1.0 - s, s), gx, gy);
     let lum = vec3f(tnLuma(c1), tnLuma(c2), tnLuma(c3));
-    w = pow(max(w * mix(vec3f(1.0), vec3f(0.4) + lum, vec3f(strength)), vec3f(1e-4)), vec3f(7.0));
-    w = w / dot(w, vec3f(1.0));
+${tnHexWeightsWGSL('lum')}
     return c1 * w.x + c2 * w.y + c3 * w.z;
 }
 fn tnRead(layer : texture_2d<f32>, smp : sampler, p : vec2f, tile : f32, t : f32, far : f32, gx : vec2f, gy : vec2f) -> vec3f {
