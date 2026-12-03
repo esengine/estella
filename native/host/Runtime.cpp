@@ -39,6 +39,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <string>
 
 using namespace esengine;
 
@@ -65,6 +66,12 @@ namespace eshost {
 
 namespace {
 HostState* g_host = nullptr;
+
+void hostLogLine(bool error, const char* message) {
+    if (g_host && g_host->platform) g_host->platform->log(error, message);
+    // Keep the player's boot record and the platform log on the same path.
+    bootLogLine(error, message);
+}
 }
 
 HostState& host() { return *g_host; }
@@ -82,12 +89,17 @@ void hostLog(bool error, const char* fmt, ...) {
     char buf[1024];
     va_list args;
     va_start(args, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, args);
+    va_list probe;
+    va_copy(probe, args);
+    const int length = std::vsnprintf(buf, sizeof(buf), fmt, probe);
+    va_end(probe);
+    std::string overflow;
+    if (length >= static_cast<int>(sizeof(buf))) {
+        overflow.resize(static_cast<size_t>(length) + 1);
+        std::vsnprintf(overflow.data(), overflow.size(), fmt, args);
+    }
     va_end(args);
-    if (g_host && g_host->platform) g_host->platform->log(error, buf);
-    // …and into the boot record, so what a developer reads over a cable and what
-    // a player can send are the same lines.
-    bootLogLine(error, buf);
+    if (length >= 0) hostLogLine(error, overflow.empty() ? buf : overflow.c_str());
 }
 
 double nowMs() {
@@ -184,7 +196,7 @@ esjs::Val consoleWrite(const esjs::Args& a, bool error) {
         if (!line.empty()) line += ' ';
         line += esjs::toString(a[i]);
     }
-    hostLog(error, "%s", line.c_str());
+    hostLogLine(error, line.c_str());
     return esjs::undefined();
 }
 esjs::Val js_consoleLog(const esjs::Args& a) { return consoleWrite(a, false); }
@@ -349,7 +361,7 @@ bool evalCachedScript(HostState& h, const char* src, size_t srcLen, const char* 
     return ok;
 }
 
-void engineLog(bool error, const char* message) { hostLog(error, "%s", message); }
+void engineLog(bool error, const char* message) { hostLogLine(error, message); }
 
 }  // namespace
 
