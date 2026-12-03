@@ -885,8 +885,8 @@ bool MeshPlugin::cachedPlacementBounds(const ecs::Registry& registry, Entity ent
     const MeshProxy& proxy = proxies_[proxy_slot_[index]];
     if (proxy.entity != entity || proxy.epoch != proxy_epoch_ || !proxy.placementBoundsValid
         || proxy.meshes != meshes || meshes.levels[0]->revision != proxy.meshRevision || proxy.bend != bend
-        || registry.changedSince<ecs::MeshInstances>(entity, proxy.builtAt)
-        || registry.changedSince<ecs::Transform>(entity, proxy.builtAt)) return false;
+        || registry.changedSince<ecs::MeshInstances>(entity, proxy.readAt)
+        || registry.changedSince<ecs::Transform>(entity, proxy.readAt)) return false;
     for (u32 i = 1; i < 3; ++i) {
         const Mesh* mesh = meshes.levels[i];
         if (mesh && mesh->revision != proxy.standInRevisions[i - 1]) return false;
@@ -904,7 +904,7 @@ bool MeshPlugin::translatePlacements(MeshProxy& proxy, const ecs::MeshInstances&
     const glm::mat4 model = meshPlacementParent(position, proxy.rotation, proxy.scale);
     if (std::memcmp(&model[0], &proxy.model[0], 3 * sizeof(glm::vec4)) != 0) return false;
 
-    proxy.builtAt = now;
+    proxy.readAt = now;
     if (std::memcmp(&position, &proxy.position, sizeof(position)) == 0) return true;
     proxy.position = position;
     proxy.model = model;
@@ -935,7 +935,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
     auto& ctx = collect.frame_context;
     proxy = MeshProxy{};
     proxy.entity = entity;
-    proxy.builtAt = now;
+    proxy.readAt = now;
     proxy.presentAt = now;
     proxy.epoch = proxy_epoch_;
     proxy.present = present;
@@ -998,7 +998,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
 }
 
 MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity entity, const ecs::MeshRenderer& mesh,
-                                                 ecs::Transform& transform, u32 now, u32 rulesChangedAt) {
+                                        ecs::Transform& transform, const ProxyRead& read) {
     auto& registry = collect.registry;
     auto& ctx = collect.frame_context;
     const u32 index = entity.index();
@@ -1010,9 +1010,12 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
     }
     MeshProxy& proxy = proxies_[slot];
 
+    const u32 seen = proxy.readAt;
+    // When the whole pool is as the proxy last saw it, there is no per-entity stamp to look up.
     bool stale = proxy.entity != entity || proxy.epoch != proxy_epoch_
-              || registry.changedSince<ecs::MeshRenderer>(entity, proxy.builtAt)
-              || (proxy.placed && registry.changedSince<ecs::MeshInstances>(entity, proxy.builtAt));
+              || (ecs::tickAfter(read.meshChangedAt, seen) && registry.changedSince<ecs::MeshRenderer>(entity, seen))
+              || (proxy.placed && ecs::tickAfter(read.placementsChangedAt, seen)
+                  && registry.changedSince<ecs::MeshInstances>(entity, seen));
     const ecs::MeshInstances* set = !stale && proxy.placed ? registry.tryGet<ecs::MeshInstances>(entity) : nullptr;
     stale = stale || (proxy.placed && !set);
     const u64 meshes = ctx.resources.meshesRevision();
@@ -1039,25 +1042,27 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
     // A component that rules keeping out was added or removed somewhere since this one looked: is it this entity's?
     u8 present = proxy.present;
     bool looked = false;
-    if (!stale && rulesChangedAt != 0 && ecs::tickAfter(rulesChangedAt, proxy.presentAt)) {
+    if (!stale && read.rulesChangedAt != 0 && ecs::tickAfter(read.rulesChangedAt, proxy.presentAt)) {
         present = ruledOut(registry, entity);
         looked = true;
         stale = present != proxy.present;
-        proxy.presentAt = now;
+        proxy.presentAt = read.now;
     }
-    const bool moved = !stale && registry.changedSince<ecs::Transform>(entity, proxy.builtAt);
-    if (moved && set && translatePlacements(proxy, *set, transform, now)) {
+    const bool moved = !stale && ecs::tickAfter(read.transformChangedAt, seen)
+        && registry.changedSince<ecs::Transform>(entity, seen);
+    if (moved && set && translatePlacements(proxy, *set, transform, read.now)) {
         ++proxies_built_;
     } else if (stale || moved) {
-        deriveProxy(collect, proxy, entity, mesh, transform, looked ? present : ruledOut(registry, entity), now);
+        deriveProxy(collect, proxy, entity, mesh, transform, looked ? present : ruledOut(registry, entity), read.now);
         ++proxies_built_;
     } else if (proxy.kept) {
+        proxy.readAt = read.now;
         ++proxies_kept_;
         // With the change audit on, what is kept is checked against what the components derive now: a difference is a write
         // that nothing stamped, and a draw that stands where the entity no longer does.
         if (registry.changeAuditEnabled()) {
             MeshProxy fresh;
-            deriveProxy(collect, fresh, entity, mesh, transform, ruledOut(registry, entity), now);
+            deriveProxy(collect, fresh, entity, mesh, transform, ruledOut(registry, entity), read.now);
             // By bits: a mesh scaled to nothing has a normal matrix of NaN, which equals nothing, itself included, though
             // the same inputs give the same bits.
             const auto bits = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; };
@@ -1583,7 +1588,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     // What is kept between walks is the look as authored, which every view of it agrees on; a view that overrides it derives
     // afresh. The tick is this walk's look at the change stamps: a proxy derived now has seen every write stamped up to it.
     const bool keeping = shading == ShadingMode::Shaded;
-    u32 now = 0, rulesChangedAt = 0;
+    ProxyRead read;
     proxies_kept_ = proxies_built_ = 0;
     if (keeping) {
         if (renderOrigin() != proxy_origin_ || ctx.materials != proxy_materials_ || registry.entitySetId() != proxy_registry_) {
@@ -1596,8 +1601,13 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             proxy_materials_ = ctx.materials;
             proxy_registry_ = registry.entitySetId();
         }
-        now = registry.beginChangeRead();
-        rulesChangedAt = ruledOutChangedAt(registry);
+        read = {
+            .now = registry.beginChangeRead(),
+            .meshChangedAt = registry.lastChangedTick<ecs::MeshRenderer>(),
+            .placementsChangedAt = registry.lastChangedTick<ecs::MeshInstances>(),
+            .transformChangedAt = registry.lastChangedTick<ecs::Transform>(),
+            .rulesChangedAt = ruledOutChangedAt(registry),
+        };
     }
 
     // The walk is timed whole: two clock reads a walk. A clock read is a call out to the page (performance.now), and read at
@@ -1701,7 +1711,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         auto& draw_list = collect_ctx.draw_list;
         auto& transform = meshView.get<ecs::Transform>(entity);
         // Kept from an earlier walk when nothing it was derived from has changed (MeshProxy); null derives it here.
-        MeshProxy* kept = keeping && !heated ? retain(collect_ctx, entity, mesh, transform, now, rulesChangedAt) : nullptr;
+        MeshProxy* kept = keeping && !heated ? retain(collect_ctx, entity, mesh, transform, read) : nullptr;
         glm::vec3 position, scale;
         glm::quat rotation;
         if (kept) {

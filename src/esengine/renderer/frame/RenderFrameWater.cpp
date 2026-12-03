@@ -78,8 +78,11 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
     };
     auto fixedCollect = makeCollect(*captures[0], CasterSplit::Held);
     auto movingCollect = makeCollect(*captures[1], CasterSplit::Movers);
-    for (auto& plugin : plugins_) {
-        if (plugin->castsShadows()) plugin->collectCausticReceivers(fixedCollect, movingCollect);
+    {
+        ES_PROFILE_SCOPE("render.water.receivers.collect");
+        for (auto& plugin : plugins_) {
+            if (plugin->castsShadows()) plugin->collectCausticReceivers(fixedCollect, movingCollect);
+        }
     }
 
     const u32 side = bake.w + bake.w / 4;
@@ -107,28 +110,34 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
         key = hash::combine(key, device_.geometryWrites());
         key = hash::combine(key, device_.deviceGeneration());
         key = hash::combine(key, resource_manager_.meshesRevision());
-        if (trusted) key = capture.draws.contentHashOfRecords(key, capture.pool, trusted);
+        if (trusted) {
+            ES_PROFILE_SCOPE("render.water.receivers.records");
+            key = capture.draws.contentHashOfRecords(key, capture.pool, trusted);
+        }
         const auto trackTexture = [&](TextureHandle texture) {
             const u64 revision = device_.trackedTextureRevision(texture);
             trusted &= revision != 0;
             key = hash::combine(key, revision);
         };
         const MaterialStore& materials = context_.materials();
-        for (u32 i = 0; trusted && i < capture.draws.commandCount(); ++i) {
-            const DrawCommand& draw = capture.draws.command(i);
-            if (!draw.material_id) continue;
-            const auto* material = materials.find(draw.material_id);
-            const auto* layout = material ? materials.layoutFor(material->shaderRef) : nullptr;
-            if (!layout) { trusted = false; break; }
-            key = hash::combineWords(key, material->uboBytes.data(), material->uboBytes.size());
-            if (materials.castsCutoutShadow(draw.material_id) && draw.texture_count) {
-                trackTexture(TextureHandle{draw.texture_ids[0]});
-            }
-            for (const auto& binding : material->textures) {
-                if (static_cast<i32>(binding.unit) != layout->depthInputUnit) continue;
-                const auto* texture = resource_manager_.getTexture(binding.texture);
-                if (texture) trackTexture(texture->handle());
-                else trusted = false;
+        {
+            ES_PROFILE_SCOPE("render.water.receivers.materials");
+            for (u32 i = 0; trusted && i < capture.draws.commandCount(); ++i) {
+                const DrawCommand& draw = capture.draws.command(i);
+                if (!draw.material_id) continue;
+                const auto* material = materials.find(draw.material_id);
+                const auto* layout = material ? materials.layoutFor(material->shaderRef) : nullptr;
+                if (!layout) { trusted = false; break; }
+                key = hash::combineWords(key, material->uboBytes.data(), material->uboBytes.size());
+                if (materials.castsCutoutShadow(draw.material_id) && draw.texture_count) {
+                    trackTexture(TextureHandle{draw.texture_ids[0]});
+                }
+                for (const auto& binding : material->textures) {
+                    if (static_cast<i32>(binding.unit) != layout->depthInputUnit) continue;
+                    const auto* texture = resource_manager_.getTexture(binding.texture);
+                    if (texture) trackTexture(texture->handle());
+                    else trusted = false;
+                }
             }
         }
         if (trusted && capture.valid && capture.key == key) continue;

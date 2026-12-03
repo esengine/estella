@@ -144,8 +144,8 @@ private:
             u32 outside = 0;
         };
         Entity entity = INVALID_ENTITY;
-        /// The registry tick the proxy was derived at (Registry::beginChangeRead): a stamp after it is a write it has not seen.
-        u32 builtAt = 0;
+        /// The last registry tick at which the proxy was derived or checked against its inputs.
+        u32 readAt = 0;
         /// When `present` was last confirmed against the components that rule keeping out.
         u32 presentAt = 0;
         u32 epoch = 0;
@@ -248,12 +248,19 @@ private:
     u32 proxies_kept_ = 0, proxies_built_ = 0;
     u32 proxies_stale_total_ = 0;
     bool warned_stale_ = false;
+    struct ProxyRead {
+        u32 now = 0;
+        u32 meshChangedAt = 0;
+        u32 placementsChangedAt = 0;
+        u32 transformChangedAt = 0;
+        u32 rulesChangedAt = 0;
+    };
     /**
      * @brief The proxy for @p entity, rebuilt if anything it was derived from changed since.
      * @return Null when the entity's draw is not one that is kept; it is then derived as it always was.
      */
     MeshProxy* retain(RenderCollectContext& collect, Entity entity, const ecs::MeshRenderer& mesh,
-                            ecs::Transform& transform, u32 now, u32 rulesChangedAt);
+                            ecs::Transform& transform, const ProxyRead& read);
     void deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, Entity entity, const ecs::MeshRenderer& mesh,
                      ecs::Transform& transform, u8 present, u32 now);
     static void resetPlacementBounds(MeshProxy& proxy, const ecs::MeshInstances& set,
