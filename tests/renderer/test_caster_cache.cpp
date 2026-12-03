@@ -309,6 +309,50 @@ void testCausticReceiverLists() {
     profiler.setEnabled(false);
 }
 
+void testPlainShadowTextureInputs() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    resources.init(device);
+    ecs::Registry registry;
+    const auto mesh = makeBox(resources, true);
+    const Entity a = spawnMesh(registry, mesh, {-2.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+    const Entity b = spawnMesh(registry, mesh, {2.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+    const u8 pixels[4]{128, 128, 255, 255};
+    const auto textureA = resources.createTexture(resource::ResourceContent::Retained, 1, 1, pixels, TextureFormat::RGBA8);
+    const auto textureB = resources.createTexture(resource::ResourceContent::Retained, 1, 1, pixels, TextureFormat::RGBA8);
+    registry.patch<ecs::MeshRenderer>(a).texture = textureA;
+    auto& other = registry.patch<ecs::MeshRenderer>(b);
+    other.texture = textureB;
+    other.normalMap = textureA;
+
+    TransientBufferPool pool(device);
+    pool.init();
+    DrawList list;
+    const ClipState clips;
+    const auto vp = glm::ortho(-10.0f, 10.0f, -10.0f, 10.0f, 0.5f, 100.0f);
+    Frustum frustum;
+    frustum.extractFromMatrix(vp);
+    RenderFrameContext frameContext{context, resources};
+    frameContext.view_projection = vp;
+    RenderCollectContext collect{registry, frustum, clips, pool, list, frameContext, computeCameraView(vp)};
+    MeshPlugin plugin;
+    plugin.init(frameContext);
+    const auto mergedCount = [&](RenderPurpose purpose) {
+        frameContext.purpose = purpose;
+        pool.beginFrame();
+        list.clear();
+        plugin.collect(collect);
+        CHECK(list.commandCount() == 2, "both textured meshes reach collection");
+        list.finalize(pool);
+        return list.mergedDrawCallCount();
+    };
+    CHECK(mergedCount(RenderPurpose::Scene) == 2, "different surface textures keep separate color draws");
+    CHECK(mergedCount(RenderPurpose::ShadowDepth) == 1 && list.command(0).instance_count == 2
+          && list.command(0).texture_count == 0,
+          "plain caster depth batches ignore color and normal textures");
+}
+
 void testMaterialProgramSelection() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -781,6 +825,7 @@ int main() {
     testMeshProbeActivation();
     testCausticReceiverLists();
     testMaterialProgramSelection();
+    testPlainShadowTextureInputs();
     testDepthPrepassCaptureEntries();
     testMeshTextureWants();
     testPlacementCulling();

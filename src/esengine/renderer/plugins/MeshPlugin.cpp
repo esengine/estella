@@ -327,21 +327,23 @@ u32 meshVariantFrom(const MeshProgramFacts& facts, bool envMapped, bool shadowDe
                        envMapped, facts.lightmapped, heat, gbuffer && lit, false, facts.tangents, direct && lit);
 }
 
+/** @brief The normal map's current GPU id. Kept mesh facts do not retain GPU texture ids. */
+u32 normalTextureOf(RenderFrameContext& ctx, const ecs::MeshRenderer& mesh, const MeshProgramFacts& facts) {
+    if (!mesh.normalMap.isValid() || !facts.lit || !facts.hasNormals) return 0;
+    Texture* tex = ctx.resources.getTexture(mesh.normalMap);
+    return tex ? tex->getId() : 0;
+}
+
 /** @brief The facts a LIVE entity answers with: its components and its mesh. */
 MeshProgramFacts meshFactsFromEntity(RenderFrameContext& ctx, ecs::Registry& registry,
                                      Entity entity, const ecs::MeshRenderer& mesh,
-                                     const Mesh* resident, bool& warnedBones) {
+                                     const Mesh* resident, bool& warnedBones, bool readNormal = true) {
     MeshProgramFacts facts;
     facts.hasNormals = resident && resident->hasNormals;
     facts.lit = mesh.lit;
     facts.opaque = mesh.opaque;
     facts.materialId = mesh.material;
-    // Only meaningful with normals to perturb AND a draw that takes light.
-    if (mesh.normalMap.isValid() && mesh.lit && resident && resident->hasNormals) {
-        if (Texture* tex = ctx.resources.getTexture(mesh.normalMap)) {
-            facts.normalTextureId = tex->getId();
-        }
-    }
+    if (readNormal) facts.normalTextureId = normalTextureOf(ctx, mesh, facts);
     facts.skinned = resident && skinJointCount(registry, entity, *resident, warnedBones) > 0;
     facts.lightmapped = resident && resident->hasLightmapUV;
     facts.tangents = resident && resident->hasTangents;
@@ -359,16 +361,9 @@ MeshDrawKeys meshDrawFrom(RenderFrameContext& ctx, Entity entity, const MeshProg
 
 MeshDrawKeys meshDrawFor(RenderFrameContext& ctx, ecs::Registry& registry, Entity entity,
                          const ecs::MeshRenderer& mesh, const Mesh* resident, bool shadowDepth,
-                         bool& warnedBones, bool weightHeat = false) {
-    return meshDrawFrom(ctx, entity, meshFactsFromEntity(ctx, registry, entity, mesh, resident, warnedBones), shadowDepth,
+                         bool& warnedBones, bool weightHeat = false, bool readNormal = true) {
+    return meshDrawFrom(ctx, entity, meshFactsFromEntity(ctx, registry, entity, mesh, resident, warnedBones, readNormal), shadowDepth,
                         weightHeat);
-}
-
-/** @brief The normal map's id as this frame has it, for facts kept without one: a texture's id is not kept. */
-u32 normalTextureOf(RenderFrameContext& ctx, const ecs::MeshRenderer& mesh, const MeshProgramFacts& facts) {
-    if (!mesh.normalMap.isValid() || !facts.lit || !facts.hasNormals) return 0;
-    Texture* tex = ctx.resources.getTexture(mesh.normalMap);
-    return tex ? tex->getId() : 0;
 }
 
 /** @brief The levels an LODGroup names by its screen sizes alone: one per size above zero, descending, for a group whose levels
@@ -957,8 +952,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
     proxy.depthTested = mesh.opaque || (proxy.material && proxy.material->depthTest);
     proxy.model = meshPlacementParent(proxy.position, proxy.rotation, proxy.scale);
     proxy.normalRows = glm::transpose(glm::inverse(glm::mat3(proxy.model)));
-    proxy.facts = meshFactsFromEntity(ctx, collect.registry, entity, mesh, proxy.resident, warned_bones_);
-    proxy.facts.normalTextureId = 0;
+    proxy.facts = meshFactsFromEntity(ctx, collect.registry, entity, mesh, proxy.resident, warned_bones_, false);
     if (!set) {
         const glm::vec3 padding(proxy.bend);
         orientedWorldAabb(proxy.position, proxy.rotation, proxy.scale, proxy.resident->localMin - padding,
@@ -1944,8 +1938,11 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             wantTexturesOf(ctx, mesh, material, textureSideFor(scenePixelsPerUnit, grow / distance, resident->uvDensity));
         }
 
-        u32 textureId = ctx.white_texture_id;
-        if (mesh.texture.isValid()) {
+        const auto casterPasses = shadowDepth && material ? passesFor(mesh.material) : MaterialPasses{};
+        // The built-in depth shader needs neither the albedo nor the surface maps. Keep those inputs for cut-outs and vertex hooks.
+        const bool plainShadow = shadowDepth && !casterPasses.customDepth;
+        u32 textureId = plainShadow ? 0 : ctx.white_texture_id;
+        if (!plainShadow && mesh.texture.isValid()) {
             if (Texture* tex = ctx.resources.getTexture(mesh.texture)) {
                 textureId = tex->getId();
             }
@@ -1973,10 +1970,10 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             keys = { meshVariant(facts.hasNormals, false, false, facts.skinned, false, false, false, false, false, true, facts.tangents), 0 };
         } else if (kept) {
             MeshProgramFacts facts = kept->facts;
-            facts.normalTextureId = normalTextureOf(ctx, mesh, facts);
+            if (!plainShadow) facts.normalTextureId = normalTextureOf(ctx, mesh, facts);
             keys = meshDrawFrom(ctx, entity, facts, shadowDepth);
         } else {
-            keys = meshDrawFor(ctx, registry, entity, mesh, resident, shadowDepth, warned_bones_, heated);
+            keys = meshDrawFor(ctx, registry, entity, mesh, resident, shadowDepth, warned_bones_, heated, !plainShadow);
         }
         const u32 normalTextureId = keys.normalTextureId;
 
@@ -2148,7 +2145,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         }
                     }
                 }
-                if (!skinned && lightmapped) {
+                if (!plainShadow && !skinned && lightmapped) {
                     // A zero scale where this object has no bake — the shader
                     // reads it as "none" rather than as an atlas of black, which
                     // an unlit surface would wear as darkness it never had.
@@ -2299,7 +2296,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         key.surfaceShaderId = meshProgram(ctx, drawVariant | MESH_VARIANT_SURFACE);
                     }
                 }
-                const auto passes = passesFor(shadowDepth && material ? mesh.material : key.materialId);
+                const auto passes = shadowDepth ? casterPasses : passesFor(key.materialId);
                 // A caster whose material bends it casts the bent shape, and one whose alpha is coverage casts
                 // only where it is opaque: the depth program gets the material's hook and cutoff, and the draw
                 // keeps the material so its params are bound.
@@ -2330,7 +2327,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         if (key.depthShaderId != 0) ++prepassTaken; else ++prepassBent;
                     } else {
                         u32 depthVariant = kept ? meshDrawFrom(ctx, entity, kept->facts, true).variant
-                                                : meshDrawFor(ctx, registry, entity, mesh, resident, true, warned_bones_).variant;
+                                                : meshDrawFor(ctx, registry, entity, mesh, resident, true, warned_bones_, false, false).variant;
                         if (cached) depthVariant &= ~8u;
                         key.depthShaderId = meshProgram(ctx, depthVariant);
                         if (key.depthShaderId != 0) ++prepassTaken; else ++prepassNoProgram;
