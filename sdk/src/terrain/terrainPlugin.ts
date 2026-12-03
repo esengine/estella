@@ -1491,16 +1491,23 @@ export class TerrainPlugin implements Plugin {
         // How far along: the pages there are, of those and the ones still wanted. (It was the pages made THIS frame, which read 0% for half a minute.)
         const progress = (): number => built.table.size / (built.table.size + built.wanted.size);
         // The page under the eye is the ground the player is standing on drawn too coarse: the frame gives more until it is made.
-        bakes.urge(built, [...built.wanted.values()].some((n) => n.level === 0
-            && eye[0] >= n.x0 && eye[0] < n.x0 + n.size && eye[2] >= n.z0 && eye[2] < n.z0 + n.size));
+        let urgent = false;
+        for (const n of built.wanted.values()) {
+            if (n.level === 0 && eye[0] >= n.x0 && eye[0] < n.x0 + n.size && eye[2] >= n.z0 && eye[2] < n.z0 + n.size) {
+                urgent = true;
+                break;
+            }
+        }
+        bakes.urge(built, urgent);
+        let order: { key: string; node: TerrainNode; distance: number }[] | undefined;
+        const orderedPages = () => order ??= Array.from(built.wanted, ([key, node]) => ({
+            key, node, distance: Math.hypot(node.x0 + node.size / 2 - eye[0], node.z0 + node.size / 2 - eye[2]),
+        })).sort((a, b) => b.node.level - a.node.level || a.distance - b.distance);
         const pager = built.pagerFailed ? null : terrains.pager_;
         if (pager) {
-            const sorted = [...built.wanted.values()].sort((a, b) => b.level - a.level
-                || Math.hypot(a.x0 + a.size / 2 - eye[0], a.z0 + a.size / 2 - eye[2]) - Math.hypot(b.x0 + b.size / 2 - eye[0], b.z0 + b.size / 2 - eye[2]));
             const epoch = built.epoch, edits = built.edits;
             let refused = false;
-            for (const node of sorted) {
-                const key = nodeKey(node.level, node.ix, node.iz);
+            for (const { key, node } of built.asked.size < RuntimeConfig.terrainPagesInFlight ? orderedPages() : []) {
                 if (built.asked.has(key)) continue;
                 if (built.asked.size >= RuntimeConfig.terrainPagesInFlight) break;
                 const image = pager(node.x0, node.z0, node.size);
@@ -1527,10 +1534,8 @@ export class TerrainPlugin implements Plugin {
                 return;
             }
         }
-        if (built.pageWork && (built.pageWork.epoch !== built.epoch || built.pageWork.edits !== built.edits || !built.wanted.has(built.pageWork.key))) built.pageWork = undefined;
-        const order = [...built.wanted.values()].sort((a, b) => b.level - a.level
-            || Math.hypot(a.x0 + a.size / 2 - eye[0], a.z0 + a.size / 2 - eye[2]) - Math.hypot(b.x0 + b.size / 2 - eye[0], b.z0 + b.size / 2 - eye[2]));
-        let made = 0;
+        if (built.pageWork && (built.pageWork.epoch !== built.epoch || built.pageWork.edits !== built.edits
+            || !built.wanted.has(built.pageWork.key) || built.asked.has(built.pageWork.key))) built.pageWork = undefined;
         const store = (key: string, image: PageImage): boolean => {
             const page = built.table.claim(key, image.min, image.max);
             if (!page) return false;
@@ -1543,11 +1548,17 @@ export class TerrainPlugin implements Plugin {
         // The built-in noise provider has ready point samples identical to its region samples. External region providers may not.
         const incremental = !source.region || (base instanceof ProviderSource && base.provider.id === NOISE_PROVIDER);
         if (incremental) {
+            let cursor = 0;
             do {
                 if (!built.pageWork) {
-                    const node = order.find((n) => built.wanted.has(nodeKey(n.level, n.ix, n.iz)));
-                    if (!node) break;
-                    built.pageWork = { key: nodeKey(node.level, node.ix, node.iz), epoch, edits, job: makePageJob(source, node.x0, node.z0, node.size, repaint) };
+                    const pages = orderedPages();
+                    while (cursor < pages.length) {
+                        const { key, node } = pages[cursor++]!;
+                        if (!built.wanted.has(key) || built.asked.has(key)) continue;
+                        built.pageWork = { key, epoch, edits, job: makePageJob(source, node.x0, node.z0, node.size, repaint) };
+                        break;
+                    }
+                    if (!built.pageWork) break;
                 }
                 const work = built.pageWork;
                 if (!work.image) {
@@ -1556,14 +1567,13 @@ export class TerrainPlugin implements Plugin {
                 }
                 if (work.image) {
                     if (!store(work.key, work.image)) break;
-                    built.wanted.delete(work.key); built.pageWork = undefined; made++;
+                    built.wanted.delete(work.key); built.pageWork = undefined;
                 }
             } while (bakes.hasTime(built));
             bakes.mark(built, 'Building the terrain', progress());
             return;
         }
-        for (const node of order) {
-            const key = nodeKey(node.level, node.ix, node.iz);
+        for (const { key, node } of orderedPages()) {
             if (built.asked.has(key)) continue;
             if (source.region && built.asked.size >= RuntimeConfig.terrainPagesInFlight) break;
             const image = makePage(source, node.x0, node.z0, node.size, repaint);
@@ -1581,7 +1591,6 @@ export class TerrainPlugin implements Plugin {
             }
             if (!store(key, image)) break;
             built.wanted.delete(key);
-            made++;
             // The frame's one budget, shared with the bakes and the chunks of the world; at least one page a frame.
             if (!bakes.hasTime(built)) break;
         }
