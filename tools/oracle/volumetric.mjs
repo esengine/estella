@@ -137,7 +137,37 @@ function volumetricFogHorizon() {
   return { id, doc, colorSpace: 'linear', expect, about: 'Volumetric fog preserves pixel-wide ridges against sky and distant surfaces' };
 }
 
+function volumetricFogSteepGradient() {
+  const id = 'oracle-volumetric-steep-gradient';
+  const angle = 15 * Math.PI / 180, distance = 1500, start = 12;
+  const density = 0.025, falloff = 0.09;
+  const rise = Math.sin(angle);
+  const black = [0, 0, 0];
+  const doc = scene(id, () => [
+    camera({ orthoSize: 1, farPlane: 3000 }),
+    mesh('Distant silhouette', 'cube', [0, distance * rise, -distance * Math.cos(angle) - 1],
+      [0.04, 0.04, 0.02], black, { lit: false }),
+    sun(sunAim(15, 180), 1, undefined, { meshShadows: false }),
+    volume([{
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: density, u_heightFalloff: falloff, u_startDistance: start, u_skyFog: 0,
+        u_inscatter: 1, u_volumetric: 1, u_followSun: 1, u_volumeRange: distance, u_temporal: 0 },
+      colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } },
+    }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: Math.sin(angle / 2), y: 0, z: 0, w: Math.cos(angle / 2) },
+  });
+  const k = falloff * rise;
+  const tau = density * Math.exp(-k * start) * -Math.expm1(-k * (distance - start)) / k;
+  const scattered = -Math.expm1(-tau) * phaseHG(1) * 0.5;
+  const rgb = encodeLinear8([scattered, scattered, scattered]);
+  const expect = [36, 53, 86, 112, 129, 152, 184, 219].map((x) => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 3 }));
+  return { id, doc, colorSpace: 'linear', expect, about: 'A distant silhouette through thin, steeply layered fog has stable sunlight across neighboring rays' };
+}
+
 export const VOLUMETRIC_SCENES = [
+  volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-dense', ortho: false, shadows: false, density: 0.05 }),

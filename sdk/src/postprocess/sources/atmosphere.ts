@@ -190,6 +190,10 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
     float steps = clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
     steps = max(floor(steps * volumeStepShare + 0.5), 1.0);
     float ds = span / steps;
+    bool flatTerrain = u_planetRadius <= 0.0;
+    float stepRise = dir.y * ds;
+    float firstLower = entry.y + u_renderOrigin.y + dir.y * u_startDistance + min(stepRise, 0.0);
+    float flatSpan = ds * fogMeanDensityFactor(stepRise);
     float jitter = fract(ign(gl_FragCoord.xy) + volumeJitterShift);
     float transmit = 1.0;
     float lit = 0.0;
@@ -202,8 +206,10 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
         float t = u_startDistance + (float(i) + jitter) * ds;
         vec3 p = entry + dir * t;
         if (i % 3 == 0) shade = cloudLight(p + u_renderOrigin.xyz, entry.y + u_renderOrigin.y, sun, drift);
-        float dens = u_density * exp(clamp(-u_heightFalloff * (fogAltitude(p) - u_baseHeight), -60.0, 60.0));
-        float tau = dens * ds;
+        // On flat terrain the exponential integrates over each step, regardless of where shadow visibility is sampled.
+        // On planets the altitude is curved, so retain the density sample at the ray position.
+        float tau = flatTerrain ? fogDensityAtHeight(firstLower + float(i) * stepRise) * flatSpan
+                         : fogDensityAtHeight(fogAltitude(p)) * ds;
         float stepTransmit = exp(-tau);
         // Evaluate 1 - exp(-tau) without subtracting nearly equal numbers in thin fog.
         float scattered = tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - stepTransmit;
@@ -213,15 +219,18 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
     float strength = clamp(lightColor.a, 0.0, 8.0) * 0.5;
     return sunTint * lit * phaseHG(dot(dir, sun)) * u_inscatter * u_volumetric * strength * (sky ? u_skyFog : 1.0);
 }`;
-const OPTICAL_DEPTH_GLSL = `float opticalDepth(float eyeY, float dirY, float len) {
-    float k = u_heightFalloff;
+const OPTICAL_DEPTH_GLSL = `float fogDensityAtHeight(float height) {
+    return u_density * exp(clamp(-u_heightFalloff * (height - u_baseHeight), -60.0, 60.0));
+}
+float fogMeanDensityFactor(float rise) {
+    float kd = u_heightFalloff * abs(rise);
+    return kd < 1e-3 ? 1.0 - 0.5 * kd : (1.0 - exp(-kd)) / kd;
+}
+float opticalDepth(float eyeY, float dirY, float len) {
     // Factor out the density at the lower end so the exponential inside the integral only decays.
     float rise = dirY * len;
     float lower = eyeY + min(rise, 0.0);
-    float dens = u_density * exp(clamp(-k * (lower - u_baseHeight), -60.0, 60.0));
-    float kd = k * abs(rise);
-    float span = kd < 1e-4 ? 1.0 : (1.0 - exp(-kd)) / kd;
-    return dens * (len * span);
+    return fogDensityAtHeight(lower) * (len * fogMeanDensityFactor(rise));
 }`;
 const FOG_ALTITUDE_GLSL = `float fogAltitude(vec3 p) {
     vec3 a = p + u_renderOrigin.xyz;
