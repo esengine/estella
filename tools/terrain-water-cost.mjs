@@ -13,9 +13,10 @@
  *   node tools/terrain-water-cost.mjs                       # export, then measure every variant
  *   node tools/terrain-water-cost.mjs --only base,fog-off   # a few
  *   node tools/terrain-water-cost.mjs --dir <package> --view 2 --w 2560 --h 1440 --out cost.json
+ *   node tools/terrain-water-cost.mjs --view sun --only base,lensflare-off,bloom-off,fog-off --shots output/sun
  *
- * `--view` picks the camera (0 is the scene's own; 1 to 4 are the example's viewpoints). The backend is WebGL2: the
- * package's `?headless` hook pins it.
+ * `--view` picks the camera. Use 0 for the scene camera, 1 to 4 for the example's viewpoints, or `sun` for the backlit horizon.
+ * The package's `?headless` hook uses WebGL2.
  */
 import { chromium } from 'playwright';
 import { spawnSync } from 'node:child_process';
@@ -34,7 +35,7 @@ const W = Number(ARGS.w);
 const H = Number(ARGS.h);
 const FRAMES = Number(ARGS.frames);
 const SAMPLES = Number(ARGS.samples);
-const VIEW = Number(ARGS.view);
+const VIEW = ARGS.view === 'sun' ? 'sun' : Number(ARGS.view);
 const ONLY = ARGS.only ? new Set(ARGS.only.split(',')) : null;
 const OUT = ARGS.out ?? path.join(ROOT, 'output', 'perf', 'terrain-water-cost.json');
 const NO_EXPORT = ARGS['no-export'];
@@ -51,6 +52,8 @@ const VIEWS = [
   { pos: [4200, 2600, -2500], yaw: 1.9, pitch: -0.18 },
   { pos: [-3600, 3000, -6200], yaw: -0.15, pitch: -0.12 },
 ];
+const SUN_VIEW = { pos: [-6300, 1175, 3000], yaw: 4.818006534586112, pitch: 0.05600120029316738 };
+if (VIEW !== 'sun' && !Object.hasOwn(VIEWS, VIEW)) throw new Error(`Unknown view: ${ARGS.view}`);
 const quat = (yaw, pitch) => {
   const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cp = Math.cos(pitch / 2), sp = Math.sin(pitch / 2);
   return { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp };
@@ -200,7 +203,7 @@ async function measure(server, original, variant, browser) {
   const worldDoc = JSON.parse(original.world);
   variant.world?.(worldDoc);
   await writeFile(worldFile, JSON.stringify(worldDoc));
-  const view = VIEWS[VIEW];
+  const view = VIEW === 'sun' ? SUN_VIEW : VIEWS[VIEW];
   if (view) {
     const cam = doc.entities.find((e) => e.name === 'Camera').components.find((c) => c.type === 'Transform');
     cam.data.position = { x: view.pos[0], y: view.pos[1], z: view.pos[2] };
