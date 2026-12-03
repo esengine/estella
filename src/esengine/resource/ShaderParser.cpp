@@ -4288,10 +4288,13 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // The sun as it comes through the water above this point, worked out once before the loop for the one light it changes
             // (u_waterSun.z, a whole slot or none): called from the loop's body, it made the HLSL compiler (ANGLE on D3D11) take 17 s
             // over the Water program instead of 7.
+            // The helper leaves the light alone above the wave reach. Skip that work in the
+            // GLSL path, where keeping the temporary light live costs time on dry terrain.
             "#ifdef ES_SURFACE_3D\n"
             "    int waterSunAt = -1;\n"
-            "    Light waterSunLamp = u_lights[0];\n"
-            "    if (u_waterRect.z > 0.0 && u_waterSun.z >= 0.0 && fract(u_waterSun.z) == 0.0 && int(u_waterSun.z) < lightCount) {\n"
+            "    Light waterSunLamp;\n"
+            "    if (u_waterRect.z > 0.0 && !(u_waterDepth.x - worldPos.y < -u_waterDepth.y)\n"
+            "        && u_waterSun.z >= 0.0 && fract(u_waterSun.z) == 0.0 && int(u_waterSun.z) < lightCount) {\n"
             "        waterSunAt = int(u_waterSun.z);\n"
             "        waterSunLamp = u_lights[waterSunAt];\n"
             "        waterIncidentSun(waterSunLamp, worldPos);\n"
@@ -4301,10 +4304,13 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        if ((reach3D & (1u << uint(i))) == 0u) continue;\n"
             "        Light lamp = u_lights[i];\n"
             "#ifdef ES_SURFACE_3D\n"
-            "        if (i == waterSunAt) lamp = waterSunLamp;\n"
+            "        if (i == waterSunAt) {\n"
+            "            lamp.posDir = waterSunLamp.posDir;\n"
+            "            lamp.color = waterSunLamp.color;\n"
+            "        }\n"
             "#endif\n"
             "        shadeLight(lamp.posDir, lamp.color, lamp.spot, lamp.shadow,\n"
-            "                   u_lights[i].shadowMap, u_lights[i].falloff, N, V, worldPos, a, F0, NdotV,\n"
+            "                   lamp.shadowMap, lamp.falloff, N, V, worldPos, a, F0, NdotV,\n"
             "                   specular, roughness, ext, lit, gloss, extra, true);\n"
             "    }\n"
             "#ifndef ES_LIGHT_DIRECT\n"
