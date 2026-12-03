@@ -1244,7 +1244,7 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
     ES_PROFILE_COUNTER("render.placements.eye", eyeKnown ? 1 : 0);
     // The frame's record texture holds so many; past it the tail would draw unplaced, which is worse than not at all.
     auto& buffers = collect.buffer_pool;
-    const auto write = [&](const std::vector<u32>& list, const Mesh& geo) {
+    const auto write = [&](const std::vector<u32>& list, const Mesh& geo, u32 level) {
         if (list.empty()) return;
         const u32 bytes = MESH_INSTANCE_STRIDE * static_cast<u32>(list.size());
         u32 offset = 0;
@@ -1258,14 +1258,14 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
             writePlacementRecord(dst, linear, entityLinear * translation + parentOrigin, tint, geo.hasNormals);
             dst += MESH_INSTANCE_STRIDE;
         }
-        emit(geo, offset, static_cast<u32>(list.size()));
+        emit(geo, offset, static_cast<u32>(list.size()), level);
     };
     for (u32 i = 0; i < 3; ++i) {
         if (!geometry.levels[i] || records >= MESH_INSTANCE_MAX_RECORDS) continue;
         auto& list = lists[i];
         if (list.size() > MESH_INSTANCE_MAX_RECORDS - records) list.resize(MESH_INSTANCE_MAX_RECORDS - records);
         records += static_cast<u32>(list.size());
-        write(list, *geometry.levels[i]);
+        write(list, *geometry.levels[i], i);
     }
 }
 
@@ -1374,7 +1374,7 @@ void emitKeptPlacements(TransientBufferPool& buffers, const Proxy& proxy, const 
             ? buffers.appendSelectedMeshRecords(proxy.records.data(), {selection->lists[i].data(), drawn}, proxy.recordVersion)
             : buffers.appendCachedMeshRecords(proxy.records.data(), MESH_INSTANCE_STRIDE * drawn, proxy.recordVersion);
         records += drawn;
-        emit(*geometry.levels[i], offset, drawn);
+        emit(*geometry.levels[i], offset, drawn, i);
     }
 }
 }  // namespace
@@ -1632,6 +1632,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     f64 mark = timing && phases ? walkStart : 0.0;
     u32 walked = 0, coldDecompose = 0, lodGathers = 0, programAsks = 0, instanceRecords = 0;
     u32 emptyPlacementSets = 0;
+    std::array<u64, 3> placementTriangles{};
     u32 eligibleReceivers = 0, causticCullReused = 0;
     u32 materialProgramLookups = 0;
     // Where the scene's opaque meshes went in the choice of a depth prepass: taken, left out for a cut-out or a bent vertex, or no program to be had.
@@ -2360,7 +2361,10 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         }
                     }
                 };
-                const auto emit = [&](const Mesh& geo, u32 offset, u32 count) {
+                const auto emit = [&](const Mesh& geo, u32 offset, u32 count, u32 level = 0) {
+                    if (timing && sceneView && placements) {
+                        placementTriangles[level] += static_cast<u64>(geo.indexCount / 3) * count;
+                    }
                     emitRange(geo, offset, count, cutBuffer != BufferHandle::Invalid ? 0 : geo.firstIndex,
                               cutBuffer != BufferHandle::Invalid ? cutIndexCount : geo.indexCount);
                 };
@@ -2570,6 +2574,10 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         ES_PROFILE_COUNTER("render.prepass.cutout", prepassCutout);
         ES_PROFILE_COUNTER("render.prepass.bent", prepassBent);
         ES_PROFILE_COUNTER("render.prepass.noProgram", prepassNoProgram);
+        // Count the selected meshes once. Their prepass and shadow passes do not change the scene's LOD totals.
+        ES_PROFILE_COUNTER("render.placements.lod0Triangles", placementTriangles[0]);
+        ES_PROFILE_COUNTER("render.placements.lod1Triangles", placementTriangles[1]);
+        ES_PROFILE_COUNTER("render.placements.lod2Triangles", placementTriangles[2]);
     }
     ES_PROFILE_COUNTER("render.mesh.programCompiles", compiled_this_frame_);
     // Material-owned programs built so far, CUMULATIVE. Read-only: an observer

@@ -659,6 +659,7 @@ void testLargePlacementViewSelection() {
     const auto left = glm::ortho(-7.0f, -2.0f, -4.0f, 4.0f, 1.0f, 100.0f);
     drawFrame(frame, registry, narrow);
     CHECK(frame.stats().triangles == 1920, "the narrow view takes the first two columns");
+    CHECK(counter("render.placements.lod0Triangles") == 1920.0, "the scene counts its visible base triangles");
     drawFrame(frame, registry, narrow);
     CHECK(frame.stats().triangles == 1920, "the same view keeps both columns");
     CHECK(FrameProfiler::get().lastJson().find("\"render.placements.selectionReused\":1") != std::string::npos,
@@ -689,6 +690,14 @@ void testLargePlacementViewSelection() {
     drawFrame(frame, registry, perspective);
     const auto coarseTriangles = frame.stats().triangles;
     CHECK(coarseTriangles > 0, "the placement set draws its coarse mesh past the LOD distance");
+    CHECK(counter("render.placements.lod1Triangles") == coarseTriangles,
+          "the scene counts the coarse mesh's triangles at LOD 1");
+    auto& coarseInstance = registry.patch<ecs::MeshInstances>(placed);
+    coarseInstance.lod2Mesh = coarse;
+    coarseInstance.lod2Distance = 2.0f;
+    drawFrame(frame, registry, perspective);
+    CHECK(counter("render.placements.lod1Triangles") == 0.0 && counter("render.placements.lod2Triangles") == coarseTriangles,
+          "a mesh shared by two LODs is counted at the level selected for the draw");
     makeBox(resources, true);
     drawFrame(frame, registry, perspective);
     CHECK(frame.stats().triangles == coarseTriangles && counter("render.mesh.proxy.built") == 0.0,
