@@ -120,10 +120,15 @@ export function steamRedistIn(sdkDir, platform) {
     return existsSync(file) ? file : null;
 }
 
-/** Where the Windows SDK keeps the redistributable D3D compiler, newest first. */
-function windowsSdkD3DRedist() {
-    const root = 'C:/Program Files (x86)/Windows Kits/10/Redist/D3D/x64';
-    return existsSync(path.join(root, D3D_COMPILER)) ? path.join(root, D3D_COMPILER) : null;
+/** The D3D compiler redistributable from the active Windows SDK, or its standard installation. */
+export function windowsSdkD3DRedist() {
+    const roots = [process.env.WindowsSdkDir, 'C:/Program Files (x86)/Windows Kits/10'];
+    for (const root of roots) {
+        if (!root) continue;
+        const file = path.join(root, 'Redist', 'D3D', 'x64', D3D_COMPILER);
+        if (existsSync(file)) return file;
+    }
+    return null;
 }
 
 /**

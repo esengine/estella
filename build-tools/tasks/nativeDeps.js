@@ -248,9 +248,10 @@ export async function ensureSdlBuild(options) {
     }
     const buildDir = options.buildDir || path.join(options.sdl, `out-${options.target}`);
     const prefix = path.join(buildDir, 'install');
-    // The package config, not the library: its name differs per toolchain
-    // (libSDL3.a, SDL3-static.lib) and this is what find_package looks for anyway.
-    if (existsSync(path.join(prefix, 'lib', 'cmake', 'SDL3'))) return prefix;
+    // SDL installs its CMake package directly under cmake/ with MSVC, and
+    // under lib/cmake/SDL3/ with Unix-style toolchains.
+    const packageConfigs = ['cmake/SDL3Config.cmake', 'lib/cmake/SDL3/SDL3Config.cmake'];
+    if (packageConfigs.some(file => existsSync(path.join(prefix, file)))) return prefix;
 
     const cmake = options.cmake || 'cmake';
     await forgetConfiguration(buildDir);

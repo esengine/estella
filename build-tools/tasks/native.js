@@ -22,7 +22,7 @@ import {
 } from './nativeDeps.js';
 import {
     ANDROID_ABIS, BYTECODE_FILE, findTemplate, iosTemplateSources, templateStoreDir,
-    androidPhysXLibs, packageAbis,
+    androidPhysXLibs, packageAbis, D3D_COMPILER, windowsSdkD3DRedist,
 } from '../utils/nativeTemplate.js';
 import { readAppConfig, fillTemplate, iosInterfaceOrientations } from '../utils/nativeApp.js';
 import { emitIosXcodeProject } from '../utils/iosProject.js';
@@ -499,6 +499,10 @@ async function buildDesktopHost(options) {
     await verifySpineSymbols(buildDir);
 
     const exe = path.join(buildDir, target === 'windows' ? 'estella_desktop.exe' : 'estella_desktop');
+    if (target === 'windows') {
+        const compiler = windowsSdkD3DRedist();
+        if (compiler) await cp(compiler, path.join(buildDir, D3D_COMPILER));
+    }
     logger.success(`Desktop host: ${path.relative(rootDir, exe)}`);
 
     // Same rule as the other two: the compiled half is project-independent, so it
