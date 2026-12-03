@@ -908,6 +908,7 @@ bool MeshPlugin::translatePlacements(MeshProxy& proxy, const ecs::MeshInstances&
     if (std::memcmp(&position, &proxy.position, sizeof(position)) == 0) return true;
     proxy.position = position;
     proxy.model = model;
+    proxy.causticCullView = 0;
     proxy.recordVersion = TransientBufferPool::newMeshRecordVersion();
     glm::vec3 localCentre, localHalf;
     resetPlacementBounds(proxy, set, localCentre, localHalf);
@@ -1624,6 +1625,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     const f64 walkStart = timing ? es_profile_now_ms() : 0.0;
     f64 mark = timing && phases ? walkStart : 0.0;
     u32 walked = 0, coldDecompose = 0, lodGathers = 0, programAsks = 0, instanceRecords = 0;
+    u32 eligibleReceivers = 0, causticCullReused = 0;
     u32 materialProgramLookups = 0;
     // Where the scene's opaque meshes went in the choice of a depth prepass: taken, left out for a cut-out or a bent vertex, or no program to be had.
     u32 prepassTaken = 0, prepassCutout = 0, prepassBent = 0, prepassNoProgram = 0;
@@ -1640,6 +1642,15 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     const bool selecting = motion && primary.selection != nullptr;
     const bool checkShadowCaster = shadowDepth && !ctx.causticReceivers;
     const bool useMoverView = checkShadowCaster && wantMovers;
+    // The snapped receiver frustum normally holds for many frames. Visibility in this capture
+    // depends only on that frustum and the retained bounds, provided neither occlusion test is in use.
+    const bool reuseCausticCull = shadowDepth && ctx.causticReceivers && !primary.occlusion && !primary.shadowReceivers
+        && (!movingReceivers || (!movingReceivers->occlusion && !movingReceivers->shadowReceivers
+                                 && movingReceivers->frustum == primary.frustum));
+    if (reuseCausticCull && (caustic_cull_view_ == 0 || !(caustic_frustum_ == primary.frustum))) {
+        caustic_frustum_ = primary.frustum;
+        ++caustic_cull_view_;
+    }
     if (useMoverView) {
         const MoverViewStamp stamp{
             registry.entitySetId(), registry.activityEpoch(), registry.hasInactiveEntities() ? registry.childOf().epoch() : 0,
@@ -1696,6 +1707,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             if (!mesh.opaque) continue;
             const auto passes = passesFor(mesh.material);
             if (passes.refracts) continue;
+            ++eligibleReceivers;
             if (split) {
                 const bool moving = isMover(entity) || passes.untrackedDepth || registry.has<ecs::MeshSkin>(entity)
                     || registry.has<ecs::MeshMorph>(entity);
@@ -1712,6 +1724,13 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         auto& transform = meshView.get<ecs::Transform>(entity);
         // Kept from an earlier walk when nothing it was derived from has changed (MeshProxy); null derives it here.
         MeshProxy* kept = keeping && !heated ? retain(collect_ctx, entity, mesh, transform, read) : nullptr;
+        const bool causticCullKept = reuseCausticCull && kept && kept->causticCullView == caustic_cull_view_;
+        causticCullReused += causticCullKept;
+        if (causticCullKept && !kept->causticVisible) {
+            ++collect_ctx.culled;
+            tick(2);
+            continue;
+        }
         glm::vec3 position, scale;
         glm::quat rotation;
         if (kept) {
@@ -1838,7 +1857,12 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // The collect's own predicate, not a frustum test of this plugin's: it
         // answers "outside the view" AND "behind something solid", and a mesh is
         // what both were built for.
-        if (!collect_ctx.visible(aabbCenter, halfExtents, depthTested)) {
+        const bool visible = causticCullKept || collect_ctx.visible(aabbCenter, halfExtents, depthTested);
+        if (reuseCausticCull && kept && !causticCullKept) {
+            kept->causticCullView = caustic_cull_view_;
+            kept->causticVisible = visible;
+        }
+        if (!visible) {
             ++collect_ctx.culled;
             tick(2);
             continue;
@@ -2477,6 +2501,10 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
 
     if (timing) {
         auto& profiler = FrameProfiler::get();
+        if (ctx.causticReceivers) {
+            profiler.add("render.water.receivers.eligible", static_cast<f64>(eligibleReceivers));
+            profiler.add("render.water.receivers.cullReused", static_cast<f64>(causticCullReused));
+        }
         if (phases) {
             profiler.add("render.collect.mesh.decompose", phase[0]);
             profiler.add("render.collect.mesh.lod", phase[1]);

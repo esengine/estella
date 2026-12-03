@@ -283,6 +283,8 @@ void testCausticReceiverLists() {
     };
     CHECK(selected(2.0f) == 160 && selected(2.0f) == 160, "a stable capture keeps its visible placement columns");
     CHECK(reused(), "the stable capture reuses its placement selection");
+    CHECK(profiler.lastJson().find("\"render.water.receivers.cullReused\":3.0000") != std::string::npos,
+          "a stable capture reuses coarse visibility for each retained mesh");
     CHECK(selected(-2.0f) == 80 && !reused(), "a moved caustic window selects the placements visible from the new frustum");
     CHECK(selected(2.0f) == 160, "returning the window restores its previous columns");
     moveTo(registry, plants, {4, 0, -20});
@@ -296,6 +298,14 @@ void testCausticReceiverLists() {
     CHECK(selected(2.0f) == 0, "a shorter shadow distance excludes the remaining column");
     registry.patch<ecs::MeshInstances>(plants).shadowDistance = 0.0f;
     CHECK(selected(2.0f) == 80, "lifting the distance limit restores the visible caustic receivers");
+    moveTo(registry, plants, {80, 0, -20});
+    CHECK(selected(2.0f) == 0 && selected(2.0f) == 0, "a retained group outside the window still stays out on reuse");
+    moveTo(registry, plants, {4, 0, -20});
+    CHECK(selected(2.0f) == 80, "translating back into the same window refreshes cached coarse visibility");
+    registry.patch<ecs::MeshRenderer>(plants).enabled = false;
+    CHECK(selected(2.0f) == 0, "a disabled group is excluded even with cached visibility");
+    registry.patch<ecs::MeshRenderer>(plants).enabled = true;
+    CHECK(selected(2.0f) == 80, "re-enabling a group restores its caustic receivers");
     profiler.setEnabled(false);
 }
 

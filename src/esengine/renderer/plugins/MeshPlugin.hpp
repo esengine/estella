@@ -188,6 +188,8 @@ private:
         /// Only allocated for large groups that need individual selection in a scene view.
         std::unique_ptr<PlacementSelection> selection;
         std::unique_ptr<PlacementSelection> causticSelection;
+        u64 causticCullView = 0;
+        bool causticVisible = false;
     };
     /**
      * @brief The clusters one entity's clustered mesh is drawn through: the index buffer holding them and what it was picked for.
@@ -295,6 +297,8 @@ private:
     MoverViewStamp mover_view_stamp_;
     std::vector<Entity> active_movers_;
     bool mover_view_dirty_ = true;
+    Frustum caustic_frustum_;
+    u64 caustic_cull_view_ = 0;
     bool isMover(Entity entity) const {
         const u32 index = entity.index();
         return index < mover_at_.size() && mover_at_[index] != 0 && movers_[mover_at_[index] - 1] == entity;
