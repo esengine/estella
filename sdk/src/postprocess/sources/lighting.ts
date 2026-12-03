@@ -1140,7 +1140,8 @@ void main() {
         float rate = target > prev ? u_speedUp : u_speedDown;
         ev = prev + (target - prev) * (1.0 - exp(-clamp(u_time.y, 0.0, 0.25) * rate));
     }
-    fragColor = vec4(encodeExposureEV(ev), 1.0);
+    // A moving camera can enter a volume with new bounds while retaining its exposure history.
+    fragColor = vec4(encodeExposureEV(clamp(ev, u_minEV, u_maxEV)), 1.0);
 }
 #pragma end
 

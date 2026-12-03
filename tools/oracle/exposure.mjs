@@ -85,6 +85,30 @@ function exposureUniform({ id, colour, params = {} }) {
   });
 }
 
+/** The same camera keeps its exposure history when moving between volumes. */
+function exposureTransition({ id, darkenSpeed = 1, frames, limit }) {
+  const dark = 0.04, bright = 0.16, distance = 600;
+  const doc = scene(id, () => [
+    camera(), floor([dark, dark, dark]),
+    mesh('Bright floor', 'cube', [distance, 0, 0], [4, 0.1, 4], [bright, bright, bright], { lit: false }),
+    volume([fx('autoExposure', { u_speedDown: darkenSpeed })]),
+    ...(limit === undefined ? [] : [volume([fx('autoExposure', { u_maxEV: limit })])]),
+  ]);
+  if (limit !== undefined) {
+    const [pose, post] = doc.entities.at(-1).components;
+    pose.data.position = { x: distance, y: 400, z: 0 };
+    Object.assign(post.data, { isGlobal: false, priority: 1, shape: 'sphere', size: { x: 100, y: 100, z: 100 }, blendDistance: 0 });
+  }
+  const target = settledEv(bright, { maxEV: limit });
+  const ev = target + (settledEv(dark, {}) - target) * Math.exp(-darkenSpeed * frames / 60);
+  const light = bright * 2 ** Math.min(ev, limit ?? 4);
+  const rgb = encodeLinear8([light, light, light]);
+  const tol = 4;
+  const setField = { entity: 0, component: 'Transform', key: 'position.x', value: distance, steps: frames };
+  return { id, doc, colorSpace: 'linear', setField, uniform: true, expect: [{ x: 0.5, y: 0.5, rgb, tol }],
+    count: [{ rgb, tol, atLeast: SIZE * SIZE }], about: 'Moving from a dark scene into a bright scene with retained exposure history' };
+}
+
 /**
  * A bright frame with a dark square in the middle, metered three ways. What the meter sees is worked out the way the passes do: 16x16
  * blocks of the frame each averaged in log luminance over 16 taps, then 8x8 taps over those blocks, weighted by the metering mode.
@@ -167,6 +191,9 @@ export const EXPOSURE_SCENES = [
   exposureUniform({ id: 'oracle-exposure-bias', colour: [0.5, 0.5, 0.5], params: { bias: 1 } }),
   exposureUniform({ id: 'oracle-exposure-dark-clamp', colour: [0.01, 0.01, 0.01], params: { maxEV: 2 } }),
   exposureUniform({ id: 'oracle-exposure-bright-clamp', colour: [4, 4, 4] }),
+  exposureTransition({ id: 'oracle-exposure-darken', frames: 30 }),
+  exposureTransition({ id: 'oracle-exposure-darken-fast', frames: 30, darkenSpeed: 3 }),
+  exposureTransition({ id: 'oracle-exposure-volume-bound', frames: 1, limit: 0 }),
   exposureMetered({ id: 'oracle-exposure-average', metering: 0 }),
   exposureMetered({ id: 'oracle-exposure-centre', metering: 1, meterSize: 0.3 }),
   exposureMetered({ id: 'oracle-exposure-spot', metering: 2, meterSize: 0.2 }),

@@ -506,7 +506,7 @@ describe('PostProcess API', () => {
             postProcessEffects.createAutoExposureAdapt();
             const adapt = lastSource();
             expect(adapt).toContain('decodeExposureEV(texture(u_feedback, vec2(0.5)).rgb)');
-            expect(adapt).toContain('vec4(encodeExposureEV(ev), 1.0)');
+            expect(adapt).toContain('vec4(encodeExposureEV(clamp(ev, u_minEV, u_maxEV)), 1.0)');
 
             postProcessEffects.createAutoExposureApply();
             const apply = lastSource();
