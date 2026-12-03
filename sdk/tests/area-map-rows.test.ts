@@ -41,8 +41,8 @@ describe('the rows of an image over an area', () => {
         expect(wgsl).toContain('tnLayers(paintA, paintB, vec3f(Pw.x, bedY, Pw.z)');
         expect(source).not.toContain('tnPlain(Pw.zy');
         expect(source).not.toContain('tnPlain(Pw.xy');
-        expect(source).toContain('if (u_strataWarp > 0.0) bedY +=');
-        expect(wgsl).toMatch(/if \(mc\.u_strataWarp > 0\.0\) \{\s*bedY (\+=|= bedY \+)/);
+        expect(source).toContain('if (u_strataWarp > 0.0 && (planes.x > 0.02 || planes.z > 0.02)) {');
+        expect(wgsl).toMatch(/if \(\(mc\.u_strataWarp > 0\.0\) && \(\(planes\.x > 0\.02\) \|\| \(planes\.z > 0\.02\)\)\) \{\s*bedY (\+=|= bedY \+)/);
     });
 
     it('a hex cell is turned by no more than the material says, in both shaders and both languages', () => {

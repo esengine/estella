@@ -95,6 +95,10 @@ function makeHostScope() {
                                        pixels: Uint8Array, pixelsLen: number) => {
             uploads.push({ handle, x, y, w, h, bytes: pixels.length, len: pixelsLen });
         },
+        // What a host binds now: the pixels' own view, the length theirs (nativeResourceManager prefers it to the call above).
+        es_updateTextureSubregionFromBytes: (handle: number, x: number, y: number, w: number, h: number, pixels: Uint8Array) => {
+            uploads.push({ handle, x, y, w, h, bytes: pixels.length, len: pixels.length });
+        },
         es_rasterizeGlyph: rasterizeSpy,
         es_renderer_submitTextBatch: (...args: unknown[]) => { calls.push('text'); submitSpy(...args); },
         // The frame surface: the SDK's camera plugin + pipeline drive these, and

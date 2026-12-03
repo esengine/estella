@@ -17,11 +17,13 @@ describe('the precipitation lattice', () => {
         expect(precipitationDensity(1.2)).toBeGreaterThan(precipitationDensity(1));
     });
 
-    it('is one piece of shader code, read by the splashes and the water alike, so a splash and its ring are one landing', () => {
+    it('is one piece of shader code, read by the splashes, so a splash and the ring on a puddle are one landing; water rings in a grid of its own', () => {
         expect(PRECIPITATION_GLSL).toContain('precipRings');
         expect(PRECIPITATION_GLSL).not.toContain('${');
         expect(RAIN_DROPS_SHADER).toContain(PRECIPITATION_GLSL);
-        expect(WATER_SHADER_TEMPLATE.source).toContain(PRECIPITATION_GLSL);
+        // The drops near the eye ring in the water's own ripple grid (waterPlugin's rain GpuRipples), read through its rect.
+        expect(WATER_SHADER_TEMPLATE.source).not.toContain('precipRings');
+        expect(WATER_SHADER_TEMPLATE.source).toContain('u_rainRippleRect');
     });
 
     it('rings as the rain effect says, a raindrop\'s ring for any value it leaves unset', () => {

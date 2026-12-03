@@ -3,6 +3,7 @@
 #include "esengine/renderer/frame/RenderContext.hpp"
 #include "esengine/renderer/frame/PostProcessPipeline.hpp"
 #include "esengine/renderer/plugins/MeshPlugin.hpp"
+#include "esengine/renderer/draw/MeshGeometry.hpp"
 #include "esengine/renderer/store/MaterialStore.hpp"
 #include "esengine/resource/ResourceManager.hpp"
 #include "esengine/resource/ShaderParser.hpp"
@@ -484,7 +485,7 @@ void testPlacementCulling() {
     const auto narrow = glm::ortho(-7.0f, 2.0f, -4.0f, 4.0f, 1.0f, 100.0f);
     glm::vec3 lo, hi;
     const auto cached = [&] {
-        return meshPlugin.cachedPlacementBounds(registry, placed, *resources.getMesh(box), nullptr, 0.0f, lo, hi);
+        return meshPlugin.cachedPlacementBounds(registry, placed, PlacementMeshes{{resources.getMesh(box), nullptr, nullptr}}, 0.0f, lo, hi);
     };
     CHECK(!cached(), "a set that has not been collected has no cached bounds");
     drawFrame(frame, registry, wide);

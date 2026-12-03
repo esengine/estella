@@ -51,7 +51,9 @@ function grade(c, { exposure = 0, contrast = 1, saturation = 1, temperature = 0,
   v = v.map((x) => (colorSpace === 'linear' ? 0.18 * Math.pow(Math.max(x, 1e-6) / 0.18, contrast) : (x - 0.5) * contrast + 0.5));
   const l = lum(v);
   v = v.map((x) => l + (x - l) * saturation);
-  return v.map(clamp01);
+  // A linear frame's highlights go on past 1 to the later passes and the output transform (the shader keeps max(c, 0)); a gamma frame's
+  // codes stop at 1.
+  return v.map(colorSpace === 'linear' ? (x) => Math.max(x, 0) : clamp01);
 }
 
 // Distance fog: the distance from the eye. An orthographic camera's eye is the plane it stands in (y = 400), so the distance to a patch is
