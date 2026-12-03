@@ -1259,8 +1259,9 @@ private:
     /// This frame's cloud map: how far it reaches each way (km), and the height of the eye it is drawn for (world units).
     f32 cloud_extent_km_ = 0.0f;
     f32 cloud_eye_y_ = 0.0f;
-    /// What the cloud map in the atlas was drawn from. Clouds drift a metre or so a frame against a texel of tens of metres, so a map is
-    /// drawn again only when something moved a quarter of a texel, the atlas around it was cleared, or it is old (decideCloudRedraw).
+    /// What the cloud map in the atlas was drawn from. Clouds drift a metre or so a frame against a texel of tens of metres, so the map
+    /// is kept, and drawn again a strip at a time (planCloudStrips): the whole of it when what it is drawn into or through changed (the
+    /// atlas, the tile, its matrix, the sky's settings), a strip when what that strip was drawn from moved most of half a texel.
     struct CloudShadowHeld {
         bool valid = false;
         u64 layout = 0;
@@ -1269,23 +1270,33 @@ private:
         glm::vec4 rect{0.0f};
         glm::mat4 matrix{1.0f};
         glm::dvec3 origin{0.0};
+        u64 params = 0;
+    };
+    /// What a strip of the map was drawn from: the inputs that move a little every frame.
+    struct CloudStripHeld {
+        bool valid = false;
         glm::vec3 sun{0.0f};
         f32 eyeY = 0.0f;
-        u64 params = 0;
         glm::vec2 drift{0.0f};
         glm::vec2 drift2{0.0f};
         f32 evolve = 0.0f;
         u32 age = 0;
     };
+    /// Rows of the tile drawn as one strip: a quarter of the map's cost on a frame that draws one.
+    static constexpr u32 kCloudStrips = 4;
+    static constexpr u32 kAllCloudStrips = (1u << kCloudStrips) - 1u;
     CloudShadowHeld cloud_held_;
-    /// What this frame's map will hold once its pass has run; the pass makes it cloud_held_.
+    CloudStripHeld cloud_strips_[kCloudStrips];
+    /// What this frame's strips will hold once its pass has run; the pass records them.
     CloudShadowHeld cloud_pending_;
+    CloudStripHeld cloud_strip_pending_;
     /// The map's reach each way in world units.
     f32 cloud_extent_world_ = 0.0f;
-    /// Whether the cloud map must be drawn this frame. False when the atlas still holds what it would draw.
-    bool decideCloudRedraw(bool atlasCleared);
-    /// What this frame's cloud map would be drawn from (into @p now), and whether the map in the atlas is still that, the atlas left as it is.
-    bool cloudMapStands(CloudShadowHeld& now) const;
+    /// What this frame's map is drawn from, in @p shape and @p strip. False when no sky casts a map this frame.
+    bool cloudInputs(CloudShadowHeld& shape, CloudStripHeld& strip) const;
+    /// The strips to draw this frame (a bit each), the atlas kept as it is unless @p atlasCleared: all of them when the map's shape
+    /// changed, else those whose inputs moved past what a texel allows, else the one that moved most once it is halfway there.
+    u32 planCloudStrips(bool atlasCleared) const;
     u64 cloud_draws_total_ = 0;
     u64 cloud_kept_total_ = 0;
     /// The frame's render targets, borrowed by shape and given back when the

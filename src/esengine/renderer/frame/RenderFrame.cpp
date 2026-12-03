@@ -3002,9 +3002,9 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     // the others are drawn, each in a pass that clears its own square. When every square changed, or the layout did, one pass
     // clears the atlas and draws them all.
     u32 kept = 0;
-    // A cloud map in the atlas that still stands is kept through a frame that redraws every square: each square then clears only itself.
-    CloudShadowHeld cloudProbe;
-    const bool cloudStands = cloud_tile_ >= 0 && cloudMapStands(cloudProbe);
+    // A cloud map in the atlas some of which still stands is kept through a frame that redraws every square: each square then clears
+    // only itself.
+    const bool cloudStands = cloud_tile_ >= 0 && planCloudStrips(false) != kAllCloudStrips;
     if (!shadow_reused_) {
         const usize viewCount = shadow_views_.size();
         shadow_view_redraw_.assign(viewCount, 1);
@@ -3074,11 +3074,21 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     // A pass that clears the whole atlas takes the cloud map with it; a frame that keeps the atlas, or redraws only some squares of it,
     // leaves the map as it was drawn.
     const bool atlasCleared = !shadow_reused_ && kept == 0 && !cloudStands;
-    const bool redraw = decideCloudRedraw(atlasCleared);
-    ES_PROFILE_COUNTER("render.shadow.cloudKept", redraw ? 0u : 1u);
+    const u32 strips = planCloudStrips(atlasCleared);
+    u32 drawn = 0;
+    for (u32 i = 0; i < kCloudStrips; ++i) {
+        if (strips & (1u << i)) ++drawn;
+        else ++cloud_strips_[i].age;
+    }
+    cloud_draws_total_ += drawn;
+    cloud_kept_total_ += kCloudStrips - drawn;
+    ES_PROFILE_COUNTER("render.shadow.cloudStrips", drawn);
     ES_PROFILE_COUNTER("render.shadow.cloudDrawsTotal", cloud_draws_total_);
     ES_PROFILE_COUNTER("render.shadow.cloudKeptTotal", cloud_kept_total_);
-    if (!redraw) return;
+    if (strips == 0) return;
+    const bool haveInputs = cloudInputs(cloud_pending_, cloud_strip_pending_);
+    // Until the pass has run, a map drawn whole holds nothing to keep.
+    if (strips == kAllCloudStrips || !haveInputs) cloud_held_.valid = false;
     // The sky draws what of the sun its clouds leave into the sun's tile, before the scene reads it: white above, that in the alpha.
     rg::PassDesc cloud;
     cloud.name = "cloud-shadow";
@@ -3089,76 +3099,99 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     const ShadowTile tile = shadow_atlas_.tile(tileIndex);
     const glm::vec4 rect = shadow_atlas_.unitRect(tileIndex, shadow_atlas_.occupiedSize());
     const glm::mat4 inverse = glm::inverse(cloud_matrix_);
-    cloud.execute = [this, tile, rect, inverse](const rg::PassContext& ctx) {
-        // Keep atlas-wide UVs and fragment coordinates for both stock and custom skies.
-        device_.setScissor(tile.x, tile.y, tile.size, tile.size);
+    cloud.execute = [this, tile, rect, inverse, strips, haveInputs](const rg::PassContext& ctx) {
+        // Keep atlas-wide UVs and fragment coordinates for both stock and custom skies: a strip is the tile's rows, cut by the scissor.
         device_.setScissorTest(true);
-        post_process_->drawCloudShadow(inverse, rect, ctx);
+        if (strips == kAllCloudStrips) {
+            device_.setScissor(tile.x, tile.y, tile.size, tile.size);
+            post_process_->drawCloudShadow(inverse, rect, ctx);
+        } else {
+            const u32 rows = tile.size / kCloudStrips;
+            for (u32 i = 0; i < kCloudStrips; ++i) {
+                if (!(strips & (1u << i))) continue;
+                const u32 height = i + 1 == kCloudStrips ? tile.size - rows * i : rows;
+                device_.setScissor(tile.x, tile.y + rows * i, tile.size, height);
+                post_process_->drawCloudShadow(inverse, rect, ctx);
+            }
+        }
         device_.setScissorTest(false);
         // Recorded by the pass when it runs: a pass that never ran drew nothing to keep.
-        cloud_held_ = cloud_pending_;
+        if (!haveInputs) return;
+        if (strips == kAllCloudStrips) cloud_held_ = cloud_pending_;
+        for (u32 i = 0; i < kCloudStrips; ++i) {
+            if (strips & (1u << i)) cloud_strips_[i] = cloud_strip_pending_;
+        }
     };
     graph_.addPass(std::move(cloud));
 #endif
 }
 
-bool RenderFrame::cloudMapStands(CloudShadowHeld& now) const {
+bool RenderFrame::cloudInputs(CloudShadowHeld& shape, CloudStripHeld& strip) const {
 #ifdef ES_ENABLE_POSTPROCESS
     PostProcessPipeline::CloudShadowInputs in;
     if (!post_process_ || cloud_tile_ < 0 || !post_process_->cloudShadowInputs(in)) return false;
     const u32 tileIndex = static_cast<u32>(cloud_tile_);
-    const ShadowTile tile = shadow_atlas_.tile(tileIndex);
-    now = {};
-    now.valid = true;
-    now.layout = shadow_layout_;
-    now.generation = device_.deviceGeneration();
-    now.target = shadow_target_ ? static_cast<u32>(shadow_target_->handle()) : 0u;
-    now.rect = shadow_atlas_.unitRect(tileIndex, shadow_atlas_.occupiedSize());
-    now.matrix = cloud_matrix_;
-    now.origin = renderOrigin();
-    now.sun = cloud_sun_aim_;
-    now.eyeY = cloud_eye_y_;
-    now.params = in.params;
-    now.drift = in.drift;
-    now.drift2 = in.drift2;
-    now.evolve = in.evolve;
-
-    // A quarter of a texel, in kilometres of the cloud layer (where drift and evolution are counted) and in world units (the eye's
-    // height). The sun's turn is held to the angle that moves a shadow cast from four kilometres up by as much.
-    constexpr u32 kMaxAge = 60;
-    const f32 side = static_cast<f32>(std::max(tile.size, 1u));
-    const f32 slackKm = 0.25f * 2.0f * cloud_extent_km_ / side;
-    const f32 slackWorld = 0.25f * 2.0f * cloud_extent_world_ / side;
-    const f32 turn = slackKm / 4.0f;
-    const CloudShadowHeld& held = cloud_held_;
-    const auto near2 = [slackKm](glm::vec2 a, glm::vec2 b) {
-        return std::abs(a.x - b.x) <= slackKm && std::abs(a.y - b.y) <= slackKm;
-    };
-    return held.valid && held.age < kMaxAge
-        && held.layout == now.layout && held.generation == now.generation && held.target == now.target
-        && held.rect == now.rect && held.matrix == now.matrix && held.origin == now.origin && held.params == now.params
-        && near2(held.drift, now.drift) && near2(held.drift2, now.drift2) && std::abs(held.evolve - now.evolve) <= slackKm
-        && glm::dot(held.sun, now.sun) >= 1.0f - 0.5f * turn * turn
-        && std::abs(held.eyeY - now.eyeY) <= slackWorld;
+    shape = {};
+    shape.valid = true;
+    shape.layout = shadow_layout_;
+    shape.generation = device_.deviceGeneration();
+    shape.target = shadow_target_ ? static_cast<u32>(shadow_target_->handle()) : 0u;
+    shape.rect = shadow_atlas_.unitRect(tileIndex, shadow_atlas_.occupiedSize());
+    shape.matrix = cloud_matrix_;
+    shape.origin = renderOrigin();
+    shape.params = in.params;
+    strip = {};
+    strip.valid = true;
+    strip.sun = cloud_sun_aim_;
+    strip.eyeY = cloud_eye_y_;
+    strip.drift = in.drift;
+    strip.drift2 = in.drift2;
+    strip.evolve = in.evolve;
+    return true;
 #else
-    (void)now;
+    (void)shape;
+    (void)strip;
     return false;
 #endif
 }
 
-bool RenderFrame::decideCloudRedraw(bool atlasCleared) {
-    // Worked out whatever happens to the atlas: it is what the map drawn this frame will be held as.
-    CloudShadowHeld now;
-    const bool stands = cloudMapStands(now);
-    if (!atlasCleared && stands) {
-        ++cloud_held_.age;
-        ++cloud_kept_total_;
-        return false;
+u32 RenderFrame::planCloudStrips(bool atlasCleared) const {
+    CloudShadowHeld shape;
+    CloudStripHeld now;
+    if (!cloudInputs(shape, now)) return kAllCloudStrips;
+    const CloudShadowHeld& held = cloud_held_;
+    if (atlasCleared || !held.valid || held.layout != shape.layout || held.generation != shape.generation || held.target != shape.target
+        || held.rect != shape.rect || held.matrix != shape.matrix || held.origin != shape.origin || held.params != shape.params) {
+        return kAllCloudStrips;
     }
-    cloud_pending_ = now;
-    cloud_held_.valid = false;
-    ++cloud_draws_total_;
-    return true;
+    // How far each strip's inputs moved, as a share of what half a texel allows (the shadow of a cloud is soft, and a strip is drawn
+    // again before it gets there): drift and evolution in kilometres of the cloud
+    // layer, the eye's height in world units, the sun by the angle that moves a shadow cast from four kilometres up by as much; and its
+    // age, so a map nothing moves is still drawn again now and then, a strip at a time.
+    constexpr f32 kMaxAge = 60.0f;
+    const f32 side = static_cast<f32>(std::max(shadow_atlas_.tile(static_cast<u32>(cloud_tile_)).size, 1u));
+    const f32 slackKm = std::max(0.5f * 2.0f * cloud_extent_km_ / side, 1e-6f);
+    const f32 slackWorld = std::max(0.5f * 2.0f * cloud_extent_world_ / side, 1e-6f);
+    const f32 turn = slackKm / 4.0f;
+    u32 over = 0, worstAt = 0;
+    f32 worst = 0.0f;
+    for (u32 i = 0; i < kCloudStrips; ++i) {
+        const CloudStripHeld& s = cloud_strips_[i];
+        if (!s.valid) {
+            over |= 1u << i;
+            continue;
+        }
+        const glm::vec2 drift = glm::abs(s.drift - now.drift), drift2 = glm::abs(s.drift2 - now.drift2);
+        const f32 angle = std::acos(std::clamp(glm::dot(s.sun, now.sun), -1.0f, 1.0f));
+        const f32 moved = std::max({drift.x / slackKm, drift.y / slackKm, drift2.x / slackKm, drift2.y / slackKm,
+                                    std::abs(s.evolve - now.evolve) / slackKm, angle / turn,
+                                    std::abs(s.eyeY - now.eyeY) / slackWorld, static_cast<f32>(s.age) / kMaxAge});
+        if (moved > 1.0f) over |= 1u << i;
+        else if (moved > worst) { worst = moved; worstAt = i; }
+    }
+    if (over != 0) return over;
+    // Before any strip has to be drawn, the one that moved most is, one a frame: the strips come due at different times after.
+    return worst > 0.75f ? 1u << worstAt : 0u;
 }
 
 u32 RenderFrame::queueMaterialBake(u32 material, u32 shader, u32 target, u32 x, u32 y, u32 w, u32 h,
