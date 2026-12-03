@@ -258,6 +258,44 @@ void testCausticReceiverLists() {
           "a moving opaque mesh receives caustics even when it does not cast shadows");
     CHECK(profiler.lastJson().find("\"render.collect.mesh.depth.walks\":1.0000") != std::string::npos,
           "both caustic receiver maps are collected in one mesh walk");
+
+    const auto plants = spawnMesh(registry, makeBox(resources, true), {0, 0, -20}, glm::vec3(1));
+    registry.emplace<ecs::MeshInstances>(plants);
+    std::vector<glm::vec3> spots;
+    for (int i = 0; i < 80; ++i) spots.insert(spots.end(), {{-4, 0, 0}, {0, 0, 0}, {4, 0, 0}});
+    place(registry, plants, spots);
+    const auto selected = [&](f32 right) {
+        frameContext.view_projection = glm::ortho(-7.0f, right, -4.0f, 4.0f, 1.0f, 100.0f);
+        frustum.extractFromMatrix(frameContext.view_projection);
+        fixedPool.beginFrame();
+        movingPool.beginFrame();
+        fixed.clear();
+        moving.clear();
+        plugin.collectCausticReceivers(fixedCollect, movingCollect);
+        profiler.commit();
+        for (u32 i = 0; i < fixed.commandCount(); ++i) {
+            if (fixed.command(i).instance_count > 1) return fixed.command(i).instance_count;
+        }
+        return 0u;
+    };
+    const auto reused = [&] {
+        return profiler.lastJson().find("\"render.placements.causticSelectionReused\":1.0000") != std::string::npos;
+    };
+    CHECK(selected(2.0f) == 160 && selected(2.0f) == 160, "a stable capture keeps its visible placement columns");
+    CHECK(reused(), "the stable capture reuses its placement selection");
+    CHECK(selected(-2.0f) == 80 && !reused(), "a moved caustic window selects the placements visible from the new frustum");
+    CHECK(selected(2.0f) == 160, "returning the window restores its previous columns");
+    moveTo(registry, plants, {4, 0, -20});
+    CHECK(selected(2.0f) == 80 && !reused(), "moving the placements invalidates the selection in a stable caustic window");
+    frameContext.has_view_eye = true;
+    frameContext.view_eye = {0, 0, -20};
+    CHECK(selected(2.0f) == 80, "a camera position alone leaves the capture's frustum selection intact");
+    frameContext.view_eye = {4, 0, -20};
+    CHECK(selected(2.0f) == 80 && reused(), "camera motion reuses the selection when distances are disabled");
+    registry.patch<ecs::MeshInstances>(plants).shadowDistance = 1.0f;
+    CHECK(selected(2.0f) == 0, "a shorter shadow distance excludes the remaining column");
+    registry.patch<ecs::MeshInstances>(plants).shadowDistance = 0.0f;
+    CHECK(selected(2.0f) == 80, "lifting the distance limit restores the visible caustic receivers");
     profiler.setEnabled(false);
 }
 

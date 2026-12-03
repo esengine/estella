@@ -1277,22 +1277,25 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
     reach = {};
     // The union encloses the exact boxes used by the per-instance frustum tests.
     // Group occlusion has already been tested, and individual placements only test the frustum.
-    const bool copyAll = !readsCentreDistance && !choosesLod && !shadowDepth
+    const bool copyAll = !readsCentreDistance && !choosesLod && (!shadowDepth || !collect.shadowReceivers)
         && (collect.isOverlay() || (proxy.placementBoundsValid && collect.frustum.containsAABB(proxy.placementMin, proxy.placementMax)));
-    // Scene selection uses the frustum and the eye only. Shadow casters can
-    // also depend on the receiving view and shadow ray, and are evaluated live.
+    // The caustic capture has its own projection, which stays snapped in place as the camera moves.
+    // Keep its selection apart from the scene's. Ordinary shadow casters can also depend on the receiving view and shadow ray.
+    const bool caustics = ctx.causticReceivers && !collect.shadowReceivers;
     constexpr u32 minMemoizedPlacements = 64;
-    const bool memoize = !copyAll && ctx.purpose == RenderPurpose::Scene && count >= minMemoizedPlacements;
-    if (memoize && !proxy.selection) proxy.selection = std::make_unique<Selection>();
-    Selection& selection = memoize ? *proxy.selection : scratch;
+    const bool memoize = !copyAll && (ctx.purpose == RenderPurpose::Scene || caustics) && count >= minMemoizedPlacements;
+    auto& cachedSelection = caustics ? proxy.causticSelection : proxy.selection;
+    if (memoize && !cachedSelection) cachedSelection = std::make_unique<Selection>();
+    Selection& selection = memoize ? *cachedSelection : scratch;
     bool reused = false;
     if (memoize) {
         const typename Selection::Inputs inputs{
             .recordVersion = proxy.recordVersion,
             .frustum = collect.frustum,
-            .eye = eyeKnown ? ctx.view_eye : glm::vec3(0.0f),
+            .eye = readsCentreDistance || choosesLod ? ctx.view_eye : glm::vec3(0.0f),
             .drawDistance = set.drawDistance,
             .minDistance = set.minDistance,
+            .shadowDistance = shadowDepth ? set.shadowDistance : 0.0f,
             .lodDistance = lod1,
             .lod2Distance = lod2,
             .eyeKnown = eyeKnown,
@@ -1335,7 +1338,8 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
         selection.reach = reach;
     } else if (reused) {
         reach = selection.reach;
-        if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.placements.selectionReused", 1u);
+        if (FrameProfiler::get().enabled()) FrameProfiler::get().add(
+            caustics ? "render.placements.causticSelectionReused" : "render.placements.selectionReused", 1u);
     }
     ES_PROFILE_COUNTER("render.placements.seen", count);
     ES_PROFILE_COUNTER("render.placements.tooFar", copyAll ? 0u : selection.tooFar);

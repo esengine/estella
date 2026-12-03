@@ -130,6 +130,7 @@ private:
                 glm::vec3 eye{0.0f};
                 f32 drawDistance = 0.0f;
                 f32 minDistance = 0.0f;
+                f32 shadowDistance = 0.0f;
                 f32 lodDistance = 0.0f;
                 f32 lod2Distance = 0.0f;
                 bool eyeKnown = false;
@@ -186,6 +187,7 @@ private:
         u64 recordVersion = 0;
         /// Only allocated for large groups that need individual selection in a scene view.
         std::unique_ptr<PlacementSelection> selection;
+        std::unique_ptr<PlacementSelection> causticSelection;
     };
     /**
      * @brief The clusters one entity's clustered mesh is drawn through: the index buffer holding them and what it was picked for.
