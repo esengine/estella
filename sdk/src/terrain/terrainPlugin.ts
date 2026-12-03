@@ -1243,7 +1243,7 @@ export class TerrainPlugin implements Plugin {
             const assets = app.getResource(Assets);
             built.mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS));
             built.instance = Material.createInstance(material);
-            built.pairedPaint = false && layered && Material.materialsDeclaring('u_pairedPaint').includes(built.instance); // TEMP-NOPAIR
+            built.pairedPaint = layered && Material.materialsDeclaring('u_pairedPaint').includes(built.instance);
             // A paired map is twice as tall. WebGL2 also runs on devices with a 2048 texture limit.
             if (built.pairedPaint && built.table.atlasSize > 1024) {
                 const gl = app.wasmModule?.GL?.currentContext?.GLctx;
@@ -1551,7 +1551,6 @@ export class TerrainPlugin implements Plugin {
             const page = built.table.claim(key, image.min, image.max);
             if (!page) return false;
             built.pageMade.set(key, ++built.pageSerial);
-            (globalThis as any).__tnKeys ??= []; (globalThis as any).__tnKeys.push([key, page.slot]); // TEMP-PAGE-LOG
             this.uploadPage(app, built, page.slot, image);
             return true;
         };
@@ -1643,7 +1642,6 @@ export class TerrainPlugin implements Plugin {
 
     private uploadPage(app: App, built: Built, slot: number, image: PageImage): void {
         const [x, y] = built.table.origin(slot);
-        { let g = 0, r = 0; for (let k = 0; k < image.paint.length; k += 4) { r += image.paint[k]!; g += image.paint[k + 1]!; } const n = image.paint.length / 4; (globalThis as any).__tnLog ??= []; (globalThis as any).__tnLog.push([slot, x, y, Math.round(r / n), Math.round(g / n), built.source?.constructor?.name, (built.source as any)?.base?.splat ? 1 : 0]); } // TEMP-PAGE-LOG
         const put = (handle: number, row: number, bytes: Uint8Array) =>
             updateTextureSubregion(app.wasmModule, handle, x, row, PAGE_SIDE, PAGE_SIDE, bytes);
         put(built.heights, y, image.heights);
@@ -1659,7 +1657,6 @@ export class TerrainPlugin implements Plugin {
 
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
     private place(app: App, entity: Entity, built: Built, drawn: ReadonlyMap<string, TerrainNode>, surfaces: ReadonlyMap<string, number>): void {
-        (globalThis as any).__tnDrawn = [...drawn].map(([k, n]) => [k, n.x0, n.z0, n.size, built.table.get(k)?.slot ?? -1]); // TEMP-PAGE-LOG
         const world = app.world;
         const table = built.table;
         for (const [key, e] of built.nodes) {
