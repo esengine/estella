@@ -98,10 +98,42 @@ function volumetricFog({ id, ortho, shadows, density = DENSITY }) {
     about: `Volumetric height fog, ${ortho ? 'orthographic' : 'perspective'}${shadows ? ', a ceiling shadowing part of the ray' : ''}: the sun scattered by the air, closed form` };
 }
 
+function volumetricFogHorizon() {
+  const id = 'oracle-volumetric-horizon';
+  // Match the sky ray's length so that weighting by distance alone cannot separate the two.
+  const distance = 100000, density = 0.00003, intensity = 0.35;
+  const pixelWidth = 2 * HALF / SIZE;
+  const pixelCentre = (x) => (x + 0.5 - SIZE / 2) * pixelWidth;
+  const black = [0, 0, 0];
+  const doc = scene(id, () => [
+    camera({ farPlane: 200000 }),
+    mesh('Hills', 'cube', [-HALF / 2, 0, -distance - 1], [HALF / 100, 0.8, 0.02], black, { lit: false }),
+    ...[190, 195].map((x) => mesh(`Ridge ${x}`, 'cube', [pixelCentre(x), 0, -distance - 1],
+      [pixelWidth * 0.8 / 100, 0.8, 0.02], black, { lit: false })),
+    sun(sunAim(0, 180), intensity, undefined, { meshShadows: false }),
+    volume([{
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1,
+        u_volumetric: 1, u_followSun: 1, u_volumeRange: distance },
+      colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } },
+    }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const lit = (1 - Math.exp(-density * distance)) * phaseHG(1) * intensity * 0.5;
+  const expect = [
+    ...[100, 127, 190, 195].map((x) => ({ x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8([lit, lit, lit]), tol: 3 })),
+    ...[128, 189, 194, 220].map((x) => ({ x: x / (SIZE - 1), y: 0.5, rgb: black, tol: 2 })),
+  ];
+  return { id, doc, colorSpace: 'linear', expect, about: 'Sky and surface fog stay separate where their ray lengths match, including pixel-wide ridges' };
+}
+
 export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-dense', ortho: false, shadows: false, density: 0.05 }),
+  volumetricFogHorizon(),
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];

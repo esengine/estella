@@ -1088,10 +1088,9 @@ ${OPTICAL_DEPTH_GLSL}
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
 ${VOLUME_LIGHT_GLSL}
 
-/// The volumetric light for a pixel, read from the half-size pass: the four texels it falls between, each weighted by how near its ray's length
-/// is to this pixel's, so a texel across a silhouette lends little of its light. Always an answer: a pixel that walked the air itself would
-/// hold up every pixel beside it in its warp, and a leaf's edge is such a pixel.
-bool upsampledVolume(float len, out vec3 add) {
+/// Read volumetric light from neighbors on the same side of the sky silhouette. A sky ray uses a
+/// fixed length and may have a different fog strength from a surface at that distance.
+bool upsampledVolume(float len, bool sky, out vec3 add) {
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     ivec2 hsize = textureSize(u_texture, 0);
     vec2 hf = v_texCoord * vec2(hsize) - 0.5;
@@ -1104,15 +1103,20 @@ bool upsampledVolume(float len, out vec3 add) {
         ivec2 t = clamp(base + o, ivec2(0), hsize - ivec2(1));
         vec2 uv = uvOfTexel(t, hsize);
         float dj = depthAt(screenTexel(uv, dsize), dsize);
-        float lj = dj >= 1.0 ? FAR_RAY : length(worldFromDepth(uv, dj) - rayStart(uv));
+        if ((dj >= 1.0) != sky) continue;
+        float lj = sky ? FAR_RAY : length(worldFromDepth(uv, dj) - rayStart(uv));
         float bw = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
         float rel = abs(lj - len) / max(len, 1.0);
         float w = bw / (1.0 + 400.0 * rel * rel);
         sum += texelFetch(u_texture, t, 0).rgb * w;
         wsum += w;
     }
-    add = sum / wsum;
-    return true;
+    if (wsum > 0.0) {
+        add = sum / wsum;
+        return true;
+    }
+    add = vec3(0.0);
+    return false;
 }
 
 void main() {
@@ -1161,10 +1165,10 @@ void main() {
     vec3 colour = mix(fog, sunTint, clamp(shaped * u_inscatter, 0.0, 1.0));
     vec3 result = mix(src.rgb, colour, clamp(amount, 0.0, 1.0));
 
-    // The sun's light through the haze: read from the half-size pass, walked here only where it has nothing for this pixel.
+    // Thin geometry can have no compatible ray in the half-size pass.
     if (u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance) {
         vec3 add;
-        if (!upsampledVolume(len, add)) add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
+        if (!upsampledVolume(len, sky, add)) add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
         result += add;
     }
     fragColor = vec4(result, src.a);
