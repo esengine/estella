@@ -105,6 +105,13 @@ export function nodeRect(levels: number, node: SphereNode): { u0: number; v0: nu
 
 /** The node's (cells + 1)² samples, with optional extra samples outside each edge, in row-major xyz order. */
 export function nodeDirections(levels: number, node: SphereNode, cells: number, border = 0): Float32Array {
+    const side = cells + 1 + 2 * border;
+    const dirs = new Float32Array(side * side * 3);
+    writeNodeDirections(levels, node, cells, border, dirs);
+    return dirs;
+}
+
+function writeNodeDirections(levels: number, node: SphereNode, cells: number, border: number, dirs: Float32Array | Float64Array): void {
     const { u0, v0, span } = nodeRect(levels, node);
     const step = span / cells, side = cells + 1 + 2 * border;
     const u = new Float64Array(side), v = new Float64Array(side);
@@ -114,7 +121,6 @@ export function nodeDirections(levels: number, node: SphereNode, cells: number, 
         v[i] = Math.tan((v0 + offset) * QUARTER_PI);
     }
     const face = FACES[node.face]!;
-    const dirs = new Float32Array(side * side * 3);
     const d: [number, number, number] = [0, 0, 0];
     for (let j = 0, k = 0; j < side; j++) {
         const tv = v[j]!;
@@ -123,7 +129,27 @@ export function nodeDirections(levels: number, node: SphereNode, cells: number, 
             dirs[k] = d[0]; dirs[k + 1] = d[1]; dirs[k + 2] = d[2];
         }
     }
-    return dirs;
+}
+
+/** Bounds of the page's five-by-five grid at both ends of its height range. */
+export function nodeHeightBox(radius: number, min: number, max: number, levels: number, node: SphereNode): {
+    lo: [number, number, number]; hi: [number, number, number];
+} {
+    // Store the same double-precision directions nodePoint uses before scaling to metres.
+    const dirs = new Float64Array(5 * 5 * 3);
+    writeNodeDirections(levels, node, 4, 0, dirs);
+    const lowRadius = radius + min, highRadius = radius + max;
+    const lo: [number, number, number] = [Infinity, Infinity, Infinity];
+    const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    for (let k = 0; k < dirs.length; k += 3) {
+        for (let axis = 0; axis < 3; axis++) {
+            const d = dirs[k + axis]!;
+            const a = d * lowRadius, b = d * highRadius;
+            lo[axis] = Math.min(lo[axis]!, a, b);
+            hi[axis] = Math.max(hi[axis]!, a, b);
+        }
+    }
+    return { lo, hi };
 }
 
 /** The point of a node on the planet at (s, t) in 0 to 1 across it, at `height` above the radius, in the planet's space. */

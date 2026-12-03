@@ -46,7 +46,7 @@ import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { MOST_PLANET_LEVELS } from '../render/qualitySettings/terrain';
 import { RuntimeConfig } from '../defaults';
-import { fitSphereRange, levelsFor, nodePoint, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
+import { fitSphereRange, levelsFor, nodeHeightBox, nodePoint, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
 import { PAGE_SHARE } from './pageFit';
 
 /** The fields of the `Planet` component. @experimental */
@@ -614,13 +614,7 @@ export class PlanetPlugin implements Plugin {
         const previous = this.pageBoxes_.get(page);
         if (previous && previous.radius === radius && previous.levels === levels && previous.min === min && previous.max === max) return previous;
 
-        // Sample the corners, edges and interior at the page's lowest and highest heights.
-        const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-        const point: [number, number, number] = [0, 0, 0];
-        for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) for (const h of [min, max]) {
-            nodePoint(tree, levels, node, i / 4, j / 4, h, point);
-            for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, point[k]!); hi[k] = Math.max(hi[k]!, point[k]!); }
-        }
+        const { lo, hi } = nodeHeightBox(radius, min, max, levels, node);
         // Transform stores float32. Cache the same values the registry will read back.
         const f32 = Math.fround;
         const box = {

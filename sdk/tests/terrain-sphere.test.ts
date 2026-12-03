@@ -193,6 +193,28 @@ describe('a planet as a cube', () => {
         expect(plugin['pageBox'](next, planet, levels, opposite).position.x).toBeCloseTo(-4200);
     });
 
+    it('keeps culling bounds identical to the point samples at both heights', () => {
+        const plugin = new PlanetPlugin();
+        for (const [face] of FACES.entries()) {
+            const node = { face, level: levels - 3, ix: 1, iz: 3 };
+            for (const [min, max] of [[-38.25, 173.5], [-17.75, -17.75]] as const) {
+                const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+                for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) for (const h of [min, max]) {
+                    const point = nodePoint(planet, levels, node, i / 4, j / 4, h);
+                    for (let axis = 0; axis < 3; axis++) {
+                        lo[axis] = Math.min(lo[axis]!, point[axis]!);
+                        hi[axis] = Math.max(hi[axis]!, point[axis]!);
+                    }
+                }
+                const table = new PageTable(PAGE_SIDE);
+                const page = table.claim(sphereNodeKey(node), min, max)!;
+                const box = plugin['pageBox'](page, planet, levels, node);
+                expect([box.position.x, box.position.y, box.position.z]).toEqual(lo.map(Math.fround));
+                expect([box.scale.x, box.scale.y, box.scale.z]).toEqual(hi.map((v, axis) => Math.fround(Math.max(v - lo[axis]!, 1e-3))));
+            }
+        }
+    });
+
     it('keeps the stored node transform until the page bounds change', () => {
         const table = new PageTable(PAGE_SIDE);
         const node = { face: 0, level: levels - 1, ix: 0, iz: 0 };
