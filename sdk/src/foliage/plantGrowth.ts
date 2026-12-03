@@ -25,6 +25,8 @@ import { AssetScope, ownedAssetLease, type AssetLease } from '../asset/AssetLeas
 import { Quality } from '../render/qualityRuntime';
 import type { Assets as AssetsApi } from '../asset/Assets';
 import { log } from '../util/logger';
+import { runWithConcurrency } from '../util/runWithConcurrency';
+import { RuntimeConfig } from '../defaults';
 import { bakesOf } from '../runtime/bakes';
 import type { Entity } from '../types';
 import { buildPlacements, PLACEMENT_FLOATS, softenNormals, thinPlants, type Plant } from './builder';
@@ -68,30 +70,38 @@ export interface PlacementObserver {
 export async function prepareKinds(assets: AssetsApi, kinds: readonly PlacedKind[]): Promise<ReadyKinds> {
     const owned: number[] = [];
     const scope = new AssetScope();
-    const handles = new Map<string, number>();
+    const handles = new Map<string, Promise<number>>();
     const noted = new Set<string>();
-    const load = async (type: 'mesh' | 'material' | 'texture', path: string): Promise<number> => {
-        const key = `${type}:${path}`;
+    const shared = (key: string, make: () => Promise<number>): Promise<number> => {
         const known = handles.get(key);
-        if (known !== undefined) return known;
+        if (known) return known;
+        const pending = make().catch(error => {
+            handles.delete(key);
+            throw error;
+        });
+        handles.set(key, pending);
+        return pending;
+    };
+    const load = (type: 'mesh' | 'material' | 'texture', path: string): Promise<number> => shared(`${type}:${path}`, async () => {
         const receipt = type === 'texture' ? await assets.acquireTexture(path) : await assets.acquireTyped<{ handle: number }>(type, path);
         scope.add(receipt);
-        handles.set(key, receipt.value.handle);
         return receipt.value.handle;
-    };
+    });
     const handleOf = async (path: string, soft: number): Promise<number> => {
         const loaded = await load('mesh', path);
         if (!soft) return loaded;
         const key = `soft:${soft}:${path}`;
-        const known = handles.get(key);
-        if (known !== undefined) return known;
-        const source = await assets.readMeshData(loaded);
-        const made = source ? assets.createMesh(softenNormals(source, soft)) : 0;
-        if (made === 0) return loaded;
-        owned.push(made);
-        scope.add(ownedAssetLease(key, made, made, handle => assets.releaseBuiltMesh(handle), 'mesh'));
-        handles.set(key, made);
-        return made;
+        return shared(key, async () => {
+            const source = await assets.readMeshData(loaded);
+            const made = source ? assets.createMesh(softenNormals(source, soft)) : 0;
+            if (made === 0) {
+                handles.delete(key);
+                return loaded;
+            }
+            owned.push(made);
+            scope.add(ownedAssetLease(key, made, made, handle => assets.releaseBuiltMesh(handle), 'mesh'));
+            return made;
+        });
     };
     const ready = async (part: PlacedPart, withLod: boolean): Promise<ReadyPart | null> => {
         // Drawn on meshes, though no scene names them: their textures start small and stream, as a scene's mesh textures do.
@@ -129,20 +139,21 @@ export async function prepareKinds(assets: AssetsApi, kinds: readonly PlacedKind
     const lease = ownedAssetLease('foliage-parts', 0, scope, held => {
         try { held.releaseAll(); } finally { owned.length = 0; }
     });
-    const out: ReadyKinds = { kinds: [], far: [], owned, lease };
+    const parts: (ReadyPart | null)[][] = kinds.map(kind => new Array<ReadyPart | null>(kind.parts.length));
+    const distant: (ReadyPart | null)[][] = kinds.map(kind => new Array<ReadyPart | null>(kind.far?.length ?? 0));
+    const tasks: (() => Promise<void>)[] = [];
+    kinds.forEach((kind, i) => {
+        kind.parts.forEach((part, j) => tasks.push(async () => { parts[i]![j] = await ready(part, true); }));
+        kind.far?.forEach((part, j) => tasks.push(async () => { distant[i]![j] = await ready(part, false); }));
+    });
     try {
-        for (const kind of kinds) {
-            const parts: ReadyPart[] = [], far: ReadyPart[] = [];
-            for (const part of kind.parts) { const r = await ready(part, true); if (r) parts.push(r); }
-            for (const part of kind.far ?? []) { const r = await ready(part, false); if (r) far.push(r); }
-            out.kinds.push(parts);
-            out.far.push(far);
-        }
+        await runWithConcurrency(tasks, RuntimeConfig.preloadConcurrency);
     } catch (error) {
         lease.release();
         throw error;
     }
-    return out;
+    const loadedParts = (parts: readonly (ReadyPart | null)[]) => parts.filter(part => part !== null);
+    return { kinds: parts.map(loadedParts), far: distant.map(loadedParts), owned, lease };
 }
 
 /** Retires the owner's receipt. Published cells keep this generation alive until they are replaced. */

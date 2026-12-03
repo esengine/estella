@@ -44,10 +44,11 @@ function assetFixture() {
     const calls: string[] = [];
     let barrier: Promise<void> | undefined;
     let heldType = '';
+    let heldPath = '';
     let fail = '';
     const acquire = async (type: string, path: string) => {
         calls.push(`${type}:${path}`);
-        if (barrier && (!heldType || heldType === type)) await barrier;
+        if (barrier && (!heldType || heldType === type) && (!heldPath || heldPath === path)) await barrier;
         if (type === fail) throw new Error('test failed ' + type);
         const id = next++; receipts.add(id);
         const key = `${type}:${path}`;
@@ -65,7 +66,9 @@ function assetFixture() {
         releaseBuiltMesh: (h: number) => { generated.delete(h); },
         onInvalidate: () => () => {}, onSourceChanged: () => () => {}, sourceIdentity: (path: string) => path,
     } as unknown as AssetsApi;
-    return { api, receipts, generated, calls, hold: (p: Promise<void> | undefined, type = '') => { barrier = p; heldType = type; }, fail: (type: string) => { fail = type; } };
+    return { api, receipts, generated, calls, hold: (p: Promise<void> | undefined, type = '', path = '') => {
+        barrier = p; heldType = type; heldPath = path;
+    }, fail: (type: string) => { fail = type; } };
 }
 function boot(assets: AssetsApi) {
     setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
@@ -134,6 +137,38 @@ describe('foliage resource lifetime', () => {
         const f=assetFixture(); f.fail('material');
         await expect(prepareKinds(f.api,[kind])).rejects.toThrow('test failed');
         expect(f.receipts.size).toBe(0); expect(f.generated.size).toBe(0);
+    });
+    it('starts independent foliage parts together and publishes them in authored order', async () => {
+        const f = assetFixture();
+        let resume!: () => void;
+        const first = kind.parts[0]!, second = { ...first, mesh: 'branch.mesh' };
+        f.hold(new Promise<void>(resolve => { resume = resolve; }), 'mesh', first.mesh);
+        const loading = prepareKinds(f.api, [{ ...kind, parts: [first, second] }]);
+        await vi.waitFor(() => expect(f.calls).toContain('texture:leaf.png'));
+        resume();
+        const ready = await loading;
+        expect(ready.kinds[0]!.map(({ part }) => part.mesh)).toEqual([first.mesh, second.mesh]);
+        expect(f.calls.filter(call => call === 'material:leaf.material')).toHaveLength(1);
+        releaseKinds(ready);
+        expect(f.receipts.size).toBe(0);
+    });
+    it('waits for active foliage acquisitions before rolling a failed preparation back', async () => {
+        const f = assetFixture();
+        let resume!: () => void;
+        const late = { ...kind.parts[0]!, mesh: 'branch.mesh', material: '', texture: 'branch.png' };
+        f.hold(new Promise<void>(resolve => { resume = resolve; }), 'texture');
+        f.fail('material');
+        let rejected = false;
+        const failure = expect(prepareKinds(f.api, [{ ...kind, parts: [...kind.parts, late] }]).catch(error => {
+            rejected = true;
+            throw error;
+        })).rejects.toThrow('test failed material');
+        await vi.waitFor(() => expect(f.calls).toContain('texture:branch.png'));
+        expect(rejected).toBe(false);
+        resume();
+        await failure;
+        expect(f.receipts.size).toBe(0);
+        expect(f.generated.size).toBe(0);
     });
     it('keeps a retiring generation alive for a published cell and cancels its queued growth on release', async () => {
         const f=assetFixture(),app=boot(f.api),ready=await prepareKinds(f.api,[kind]),growth=new PlantGrowth();
