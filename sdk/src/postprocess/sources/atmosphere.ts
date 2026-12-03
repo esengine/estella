@@ -1088,8 +1088,8 @@ ${OPTICAL_DEPTH_GLSL}
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
 ${VOLUME_LIGHT_GLSL}
 
-/// Read volumetric light from neighbors on the same side of the sky silhouette. A sky ray uses a
-/// fixed length and may have a different fog strength from a surface at that distance.
+/// Filter taps on the same side of the silhouette using the sky flag from the volume pass.
+/// Sky rays have the same fixed length, so only surface taps need depth reconstruction.
 bool upsampledVolume(float len, bool sky, out vec3 add) {
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     ivec2 hsize = textureSize(u_texture, 0);
@@ -1101,14 +1101,17 @@ bool upsampledVolume(float len, bool sky, out vec3 add) {
     for (int j = 0; j < 4; ++j) {
         ivec2 o = ivec2(j & 1, j >> 1);
         ivec2 t = clamp(base + o, ivec2(0), hsize - ivec2(1));
-        vec2 uv = uvOfTexel(t, hsize);
-        float dj = depthAt(screenTexel(uv, dsize), dsize);
-        if ((dj >= 1.0) != sky) continue;
-        float lj = sky ? FAR_RAY : length(worldFromDepth(uv, dj) - rayStart(uv));
-        float bw = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
-        float rel = abs(lj - len) / max(len, 1.0);
-        float w = bw / (1.0 + 400.0 * rel * rel);
-        sum += texelFetch(u_texture, t, 0).rgb * w;
+        vec4 tap = texelFetch(u_texture, t, 0);
+        if ((tap.a > 0.5) != sky) continue;
+        float w = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
+        if (!sky) {
+            vec2 uv = uvOfTexel(t, hsize);
+            float dj = texelFetch(u_sceneDepth, screenTexel(uv, dsize), 0).r;
+            float lj = length(worldFromDepth(uv, dj) - rayStart(uv));
+            float rel = abs(lj - len) / max(len, 1.0);
+            w /= 1.0 + 400.0 * rel * rel;
+        }
+        sum += tap.rgb * w;
         wsum += w;
     }
     if (wsum > 0.0) {
@@ -1178,7 +1181,7 @@ void main() {
 `;
         return Material.compileShader(source);
     },
-    /** The volumetric light of the height fog at half size: pass 1 of 2. A texel holds the light the sun sends toward the eye along its ray. */
+    /** Reduced-resolution volumetric light. RGB holds the scattered light, and alpha marks sky rays for the composite. */
     createHeightFogVolume(): ShaderHandle {
         const source = `#pragma shader "PP Height Fog Volume"
 #pragma version 300 es
@@ -1267,6 +1270,7 @@ void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
     bool sky = depth >= 1.0;
+    float skyMask = sky ? 1.0 : 0.0;
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
     vec3 entry = rayStart(v_texCoord);
@@ -1277,7 +1281,7 @@ void main() {
     
 
 
-    if (u_volumetric <= 0.0 || effective <= 0.0) { fragColor = vec4(0.0); return; }
+    if (u_volumetric <= 0.0 || effective <= 0.0) { fragColor = vec4(vec3(0.0), skyMask); return; }
 
     vec4 lightDir, lightColor;
     ivec2 tiles;
@@ -1286,7 +1290,7 @@ void main() {
     float az = radians(u_sunAzimuth);
     float el = radians(u_sunElevation);
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
-    if (!follow) { fragColor = vec4(0.0); return; }
+    if (!follow) { fragColor = vec4(vec3(0.0), skyMask); return; }
     vec3 fog = u_fogColor.rgb;
     vec3 sunTint = u_sunColor.rgb;
 #ifdef ES_LINEAR
@@ -1295,7 +1299,7 @@ void main() {
 #endif
     // The light's own colour is already in the pipeline's space; only its hue is wanted, not its strength.
     if (follow) sunTint = lightColor.rgb / max(max(lightColor.r, lightColor.g), max(lightColor.b, 1e-3));
-    fragColor = vec4(volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint), 1.0);
+    fragColor = vec4(volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint), skyMask);
 }
 #pragma end
 
