@@ -1665,6 +1665,15 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         // Empty indices no longer mean "nothing to draw": a resident mesh keeps
         // its geometry on the GPU and its inline payload deliberately empty.
         if (!mesh.enabled || (mesh.indices.empty() && !mesh.mesh.isValid())) continue;
+        if (ctx.causticReceivers) {
+            // Choose the receiver list before deriving bounds or resolving a retained draw.
+            if (!mesh.opaque || (ctx.materials && ctx.materials->usesSceneColor(mesh.material))) continue;
+            if (split) {
+                const bool moving = isMover(entity) || registry.has<ecs::MeshSkin>(entity) || registry.has<ecs::MeshMorph>(entity)
+                    || (ctx.materials && ctx.materials->hasUntrackedDepthHook(mesh.material));
+                if (moving != wantMovers) continue;
+            }
+        }
 
         auto& transform = meshView.get<ecs::Transform>(entity);
         // Kept from an earlier walk when nothing it was derived from has changed (MeshProxy); null derives it here.
@@ -1713,12 +1722,6 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         // Many placements of one mesh, drawn as instances of it. What is placed does not move on its own, so the motion pass has nothing to say.
         const ecs::MeshInstances* placements = resident && (!kept || kept->placed) ? registry.tryGet<ecs::MeshInstances>(entity) : nullptr;
         if (placements && (placements->transforms.empty() || motion)) continue;
-        if (ctx.causticReceivers) {
-            if (!mesh.opaque || (ctx.materials && ctx.materials->usesSceneColor(mesh.material))) continue;
-            const bool deforming = registry.has<ecs::MeshSkin>(entity) || registry.has<ecs::MeshMorph>(entity)
-                || (ctx.materials && ctx.materials->hasUntrackedDepthHook(mesh.material));
-            if (split && (isMover(entity) || deforming) != wantMovers) continue;
-        }
         // Only a surface that draws opaque and unblended has a motion worth writing: what is blended over
         // something has two, and the picture can follow one.
         if (motion && !selecting && !mesh.opaque) continue;
