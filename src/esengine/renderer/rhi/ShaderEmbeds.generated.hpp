@@ -863,7 +863,11 @@ layout(std140) uniform SkinConstants {
 invariant gl_Position;
 
 out vec2 v_texCoord;
+#ifdef PREPASS_COVERAGE
+out float v_coverageAlpha;
+#else
 out vec4 v_color;
+#endif
 #ifdef MESH_LIGHTMAP
 
 
@@ -883,7 +887,7 @@ out highp vec3 v_worldPos;
 out highp vec4 v_worldTangent;
 #endif
 #endif
-#ifdef SHADOW_DEPTH
+#if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
 
 
 
@@ -956,7 +960,9 @@ void main() {
     gl_Position = u_projection * world;
     v_texCoord = a_texCoord;
 
-#ifdef ES_MATERIAL_VERTEX
+#if defined(PREPASS_COVERAGE)
+    v_coverageAlpha = a_color.a * esInstanceTint().a;
+#elif defined(ES_MATERIAL_VERTEX)
     v_color = es_vertexColor * esInstanceTint();
 #else
     v_color = a_color * esInstanceTint();
@@ -975,7 +981,7 @@ void main() {
     v_lightmap = vec3(a_texCoord1 * lmRect.xy + lmRect.zw,
                       lmRect.x > 0.0 ? 1.0 : 0.0);
 #endif
-#ifdef SHADOW_DEPTH
+#if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
     v_shadowClip = gl_Position;
 #endif
 #ifdef ES_VELOCITY
@@ -999,7 +1005,9 @@ void main() {
 #endif
 
 
+#ifndef PREPASS_COVERAGE
     v_probeSlot = float(ES_INSTANCE_ID);
+#endif
 #ifdef LIT
 #if defined(MESH_NORMALS) && defined(SKINNED)
     v_worldNormal = mat3(skin) * localNormal;
@@ -1027,12 +1035,16 @@ void main() {
 precision mediump float;
 
 in vec2 v_texCoord;
+#ifdef PREPASS_COVERAGE
+in float v_coverageAlpha;
+#else
 in vec4 v_color;
+#endif
 #ifdef LIT
 in highp vec3 v_worldNormal;
 in highp vec3 v_worldPos;
 #endif
-#ifdef SHADOW_DEPTH
+#if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
 in highp vec4 v_shadowClip;
 #endif
 #ifdef ES_VELOCITY
@@ -1082,7 +1094,11 @@ highp vec2 coverageUv() {
 
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 highp float coverageAlpha() {
+#ifdef PREPASS_COVERAGE
+    highp float alpha = texture(u_texture, coverageUv()).a * v_coverageAlpha;
+#else
     highp float alpha = texture(u_texture, coverageUv()).a * v_color.a;
+#endif
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_TINT_ALPHA)
     alpha *= u_tint.a;
 #endif
@@ -1192,7 +1208,11 @@ struct VSIn {
 struct VSOut {
     @builtin(position) @invariant pos : vec4f,
     @location(0) v_texCoord : vec2f,
+#ifdef PREPASS_COVERAGE
+    @location(1) v_coverageAlpha : f32,
+#else
     @location(1) v_color : vec4f,
+#endif
 #ifdef LIT
     @location(2) v_worldNormal : vec3f,
     @location(3) v_worldPos : vec3f,
@@ -1200,7 +1220,7 @@ struct VSOut {
     @location(8) v_worldTangent : vec4f,
 #endif
 #endif
-#ifdef SHADOW_DEPTH
+#if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
 
     @location(4) v_shadowClip : vec4f,
 #endif
@@ -1213,7 +1233,9 @@ struct VSOut {
 #endif
 
 
+#ifndef PREPASS_COVERAGE
     @location(6) @interpolate(flat) v_probeSlot : f32,
+#endif
 };
 
 #ifdef ES_MATERIAL_VERTEX
@@ -1271,7 +1293,9 @@ fn esPrevBone(joint : u32) -> mat4x4f {
     var out : VSOut;
     out.pos = frame.projection * world;
     out.v_texCoord = v.a_texCoord;
-#ifdef ES_MATERIAL_VERTEX
+#if defined(PREPASS_COVERAGE)
+    out.v_coverageAlpha = v.a_color.a * esInstanceTint().a;
+#elif defined(ES_MATERIAL_VERTEX)
     out.v_color = es_vertexColor * esInstanceTint();
 #else
     out.v_color = v.a_color * esInstanceTint();
@@ -1292,8 +1316,9 @@ fn esPrevBone(joint : u32) -> mat4x4f {
     out.v_lightmap = vec3f(v.a_texCoord1 * lmRect.xy + lmRect.zw,
                            select(0.0, 1.0, lmRect.x > 0.0));
 #endif
-#ifdef SHADOW_DEPTH
-    out.v_shadowClip = out.pos;
+#if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
+)esshader"
+    R"esshader(    out.v_shadowClip = out.pos;
 #endif
 #ifdef ES_VELOCITY
     {
@@ -1314,10 +1339,11 @@ fn esPrevBone(joint : u32) -> mat4x4f {
     }
 #endif
 
+#ifndef PREPASS_COVERAGE
     out.v_probeSlot = f32(inst);
+#endif
 #ifdef LIT
-)esshader"
-    R"esshader(#ifdef MESH_NORMALS
+#ifdef MESH_NORMALS
 #ifdef SKINNED
     out.v_worldNormal = mat3x3f(pose[0].xyz, pose[1].xyz, pose[2].xyz) * localNormal;
 #else
@@ -1377,7 +1403,11 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 struct VSOut {
     @builtin(position) pos : vec4f,
     @location(0) v_texCoord : vec2f,
+#ifdef PREPASS_COVERAGE
+    @location(1) v_coverageAlpha : f32,
+#else
     @location(1) v_color : vec4f,
+#endif
 #ifdef LIT
     @location(2) v_worldNormal : vec3f,
     @location(3) v_worldPos : vec3f,
@@ -1385,7 +1415,7 @@ struct VSOut {
     @location(8) v_worldTangent : vec4f,
 #endif
 #endif
-#ifdef SHADOW_DEPTH
+#if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
     @location(4) v_shadowClip : vec4f,
 #endif
 #ifdef ES_VELOCITY
@@ -1397,7 +1427,9 @@ struct VSOut {
 #endif
 
 
+#ifndef PREPASS_COVERAGE
     @location(6) @interpolate(flat) v_probeSlot : f32,
+#endif
 };
 
 
@@ -1420,7 +1452,11 @@ fn coverageAlpha(v : VSOut) -> f32 {
     let uv = coverageUv(v.v_texCoord);
     let duvx = dpdx(uv);
     let duvy = dpdy(uv);
+#ifdef PREPASS_COVERAGE
+    var alpha = textureSampleGrad(t0, s0, uv, duvx, duvy).a * v.v_coverageAlpha;
+#else
     var alpha = textureSampleGrad(t0, s0, uv, duvx, duvy).a * v.v_color.a;
+#endif
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_TINT_ALPHA)
     alpha *= mc.u_tint.a;
 #endif
@@ -1450,7 +1486,9 @@ fn packNormal(n : vec3f) -> vec2f {
 #endif
 
 
+#ifndef PREPASS_COVERAGE
     g_probeSlot = v.v_probeSlot;
+#endif
 #ifdef MESH_LIGHTMAP
     g_lightmap = v.v_lightmap;
 #endif
