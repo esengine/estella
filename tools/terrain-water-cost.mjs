@@ -168,6 +168,8 @@ const VARIANTS = [
   { id: 'atlas-2048', label: 'shadow atlas 2048', config: quality('high', { shadowAtlasSize: 2048, shadowCellSize: 512 }) },
   { id: 'scale-75', label: 'render scale 0.75', config: quality('high', { renderScale: 0.75 }) },
   { id: 'waves-2', label: 'two waves per water', config: quality('high', { waterWaves: 2 }) },
+  // Raining, and only raining: the rain's ripple grid round the eye is stepped every frame, which a clear sky never asks for.
+  { id: 'rain', label: "steady rain (the rain's ripple grid stepped every frame)", scene: (d) => { for (const w of comp(d, 'Weather')) { w.data.preset = 3; w.data.sequence = 'rain'; } } },
   { id: 'water-mirror-off', label: 'the water follows no reflected ray through the picture', config: quality('high', { waterMirror: false }) },
   { id: 'water-caustics-off', label: 'no caustics through the water', config: quality('high', { waterCaustics: false }) },
   { id: 'water-reflect-6', label: 'six steps along a reflected ray', config: quality('high', { waterReflectionSteps: 6 }) },
