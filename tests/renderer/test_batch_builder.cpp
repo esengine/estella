@@ -21,6 +21,7 @@
 #include "esengine/renderer/frame/RenderFrame.hpp"
 #include "esengine/renderer/frame/RenderContext.hpp"
 #include "esengine/resource/ResourceManager.hpp"
+#include "esengine/resource/ShaderParser.hpp"
 #include "esengine/renderer/plugins/UIElementPlugin.hpp"
 #include "esengine/renderer/plugins/TextPlugin.hpp"
 #include "esengine/renderer/plugins/SpritePlugin.hpp"
@@ -183,6 +184,70 @@ TEST_CASE("scene input queries follow the live layouts of submitted materials") 
     expectInputs(true);
     materials.clear();
     expectInputs(false);
+}
+
+TEST_CASE("standard Model draws keep the general program ready for live material edits") {
+    MockGfxDevice device;
+    resource::ResourceManager resources;
+    resources.init(device);
+    MaterialStore materials;
+    materials.setDevice(&device);
+    materials.setResourceManager(&resources);
+    constexpr const char* source = R"(#pragma shader "Model"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma feature ES_MODEL_STANDARD
+#pragma param u_ior float default(1.5)
+#pragma param u_clearcoat float default(0)
+#pragma param u_anisotropy float default(0)
+#pragma param u_translucency float default(0)
+#pragma param u_iridescence float default(0)
+#pragma param u_transmission float default(0)
+#pragma param u_sheenColor color default(0,0,0,1)
+#pragma fragment
+out vec4 fragColor;
+void main() {
+#ifdef ES_MODEL_STANDARD
+    fragColor = vec4(0.25);
+#else
+    fragColor = vec4(1.0);
+#endif
+}
+#pragma end
+)";
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(shader, source, "");
+    materials.registerLayout(shader, MaterialStore::layoutOf(resource::ShaderParser::parse(source)));
+    MaterialRecord record;
+    record.shaderRef = shader;
+    materials.define(1, record);
+
+    device.programsReady = false;
+    const u32 general = materials.meshProgram(1, resources, true);
+    REQUIRE(general != 0);
+    CHECK(materials.builtVariantCount() == 1);
+    device.checkProgramReady = [general](u32 id) { return id == general; };
+    CHECK(materials.meshProgram(1, resources, true) == general);
+    CHECK(materials.builtVariantCount() == 2);
+    device.checkProgramReady = {};
+    device.programsReady = true;
+    const u32 standard = materials.meshProgram(1, resources, true);
+    REQUIRE(standard != 0);
+    CHECK(standard != general);
+
+    for (const char* name : {"u_clearcoat", "u_anisotropy", "u_translucency", "u_iridescence", "u_transmission", "u_ior"}) {
+        const f32 active = 0.7f;
+        materials.setUniform(1, name, &active, 1);
+        CHECK(materials.meshProgram(1, resources, true) == general);
+        const f32 neutral = std::string_view(name) == "u_ior" ? 1.5f : 0.0f;
+        materials.setUniform(1, name, &neutral, 1);
+        CHECK(materials.meshProgram(1, resources, true) == standard);
+    }
+    const f32 sheen[] = {0.0f, 0.3f, 0.0f, 1.0f};
+    materials.setUniform(1, "u_sheenColor", sheen, 4);
+    CHECK(materials.meshProgram(1, resources, true) == general);
+    CHECK(materials.builtVariantCount() == 2);
+    materials.clear();
 }
 
 TEST_CASE("optional draw blocks bind zero once and restore it after a populated range") {

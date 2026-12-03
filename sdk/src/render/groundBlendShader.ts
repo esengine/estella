@@ -94,6 +94,7 @@ function swap(source: string, from: string | RegExp, to: string): string {
 /** Ground Blend from the Model shader's source. A refraction reads the same picture, and the two would fight over it, so it is taken out. */
 export function deriveGroundBlend(model: string): string {
     let s = swap(modelWithoutDetail(model), '#pragma shader "Model"', '#pragma shader "Ground Blend"');
+    s = swap(s, '#pragma feature ES_MODEL_STANDARD\n', '');
     s = swap(s, '#pragma param u_transmission float default(0) range(0,1) ui(slider)\n', '');
     // With no such param the engine knows this always wants the copy (MaterialStore::usesSceneColor), and the branch below is never taken.
     s = s.replace(/mc\.u_transmission/g, '0.0').replace(/u_transmission/g, '0.0');

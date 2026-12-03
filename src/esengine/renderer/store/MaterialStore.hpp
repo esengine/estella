@@ -31,6 +31,7 @@
 #include <glm/vec4.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <functional>
 #include <cstring>
@@ -181,6 +182,8 @@ struct MaterialUniformLayout {
         i32 transmission = -1, blendDistance = -1;          // params
         i32 coverage = -1, tip = -1, hairShadow = -1;       // params
         bool coverageIsCutoff = false;
+        std::array<i32, 6> modelExtensions{-1, -1, -1, -1, -1, -1};
+        i32 modelSheenColor = -1;
     } named;
 
     /** Resolves {@link named} from the names; called whenever params, textures or the special names change. */
@@ -212,6 +215,9 @@ struct MaterialUniformLayout {
         named.tip = param(tipParam);
         named.hairShadow = param(hairShadowParam);
         named.coverageIsCutoff = coverageParam == "u_alphaCutoff";
+        named.modelExtensions = {param("u_ior"), param("u_clearcoat"), param("u_anisotropy"),
+                                 param("u_translucency"), param("u_iridescence"), param("u_transmission")};
+        named.modelSheenColor = param("u_sheenColor");
     }
 
     const MaterialParamSlot* find(const std::string& name) const {
@@ -322,7 +328,9 @@ public:
             const bool writesAlbedo = mentionsGbuffer && source.find("fragAlbedo") != std::string::npos;
             const bool takesLight = source.find("applyLighting") != std::string::npos;
             const bool mentionsOpaque = source.find("ES_OPAQUE") != std::string::npos;
-            sources_[shader.id()] = { std::move(source), std::move(features), mentionsGbuffer, writesAlbedo, takesLight, mentionsOpaque };
+            const bool standardModel = source.find("#pragma feature ES_MODEL_STANDARD") != std::string::npos;
+            sources_[shader.id()] = { std::move(source), std::move(features), mentionsGbuffer, writesAlbedo,
+                                     takesLight, mentionsOpaque, standardModel };
         }
     }
 
@@ -551,15 +559,17 @@ public:
     }
 
     /** A float param of @p m by its layout index, using its scaled default until the block is packed. */
-    f32 paramValue(const MaterialRecord& m, const MaterialUniformLayout& layout, i32 index) const {
+    f32 paramValue(const MaterialRecord& m, const MaterialUniformLayout& layout, i32 index, u32 component = 0) const {
         if (index < 0) return 0.0f;
         const MaterialParamSlot& slot = layout.params[static_cast<usize>(index)];
+        if (component >= slot.arity) return 0.0f;
+        const u32 offset = slot.offset + component * sizeof(f32);
         // An undersized block is rebuilt from defaults by ensureDefaults on the next write or bind.
-        if (m.uboBytes.size() < layout.blockSize || slot.offset + sizeof(f32) > m.uboBytes.size()) {
-            return slot.defaults[0] * defaultUnitScale(slot, world_unit_scale_);
+        if (m.uboBytes.size() < layout.blockSize || offset + sizeof(f32) > m.uboBytes.size()) {
+            return slot.defaults[component] * defaultUnitScale(slot, world_unit_scale_);
         }
         f32 value = 0.0f;
-        std::memcpy(&value, m.uboBytes.data() + slot.offset, sizeof(f32));
+        std::memcpy(&value, m.uboBytes.data() + offset, sizeof(f32));
         return value;
     }
 
@@ -739,6 +749,7 @@ private:
         bool takesLight = false;
         /// Whether the source has an ES_OPAQUE branch: only then is an unblended draw worth a program of its own.
         bool mentionsOpaque = false;
+        bool standardModel = false;
     };
     std::unordered_map<u32, ShaderSource> sources_;
     bool lighting_direct_ = false;

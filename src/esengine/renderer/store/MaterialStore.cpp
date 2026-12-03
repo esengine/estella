@@ -131,8 +131,8 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     // compile the same program twice and then be declared to write an output it does not have.
     bool albedo = false;
     bool direct = false;
+    const auto src = sources_.find(shaderId);
     if (gbuffer || lighting_direct_ || opaque) {
-        const auto src = sources_.find(shaderId);
         gbuffer = gbuffer && src != sources_.end() && src->second.mentionsGbuffer;
         albedo = gbuffer && src->second.writesAlbedo;
         if (surfaceOnly && !gbuffer) return 0;
@@ -153,41 +153,62 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
                     | (direct ? (1ull << 42) : 0ull)
                     | (opaque ? (1ull << 43) : 0ull)
                     | (surfaceOnly ? (1ull << 44) : 0ull);
-    // A program already made for this shader and vertex shape is the answer, and almost every draw of a frame asks for one: it is looked up before
-    // the feature list is built, since building it (nine strings and the vector that holds them) was most of what a cached answer cost.
-    if (const auto bucket = mesh_programs_.find(shaderId); bucket != mesh_programs_.end()) {
-        if (const auto hit = bucket->second.find(shape); hit != bucket->second.end()) {
-            const Shader* shader = resources.getShader(hit->second);
-            const u32 cached = shader ? shader->getProgramId() : 0;
-            if (gbuffer && cached != 0) markGBufferProgram(cached, albedo);
-            return cached;
+    constexpr u64 standardBit = 1ull << 47;
+    const auto programForShape = [&](u64 programShape, bool create) -> u32 {
+        // The feature strings are only assembled on a cache miss.
+        if (const auto bucket = mesh_programs_.find(shaderId); bucket != mesh_programs_.end()) {
+            if (const auto hit = bucket->second.find(programShape); hit != bucket->second.end()) {
+                const Shader* shader = resources.getShader(hit->second);
+                const u32 cached = shader ? shader->getProgramId() : 0;
+                if (gbuffer && cached != 0) markGBufferProgram(cached, albedo);
+                return cached;
+            }
         }
+        if (!create) return 0;
+        std::vector<std::string> features{ "MESH" };
+        if (withNormals) features.push_back("MESH_NORMALS");
+        if (skinned) features.push_back("SKINNED");
+        if (lightmapped) features.push_back("MESH_LIGHTMAP");
+        if (tangents && withNormals) features.push_back("MESH_TANGENTS");
+        // Resident meshes carry the shadow atlas and reflection on units 2 and 3.
+        // Their world position also lets the positional lights measure in space.
+        features.push_back("ES_RECEIVE_SHADOW");
+        if (envMapped) features.push_back("ES_ENV_MAP");
+        features.push_back("ES_SURFACE_3D");
+        if (gbuffer) features.push_back("ES_GBUFFER");
+        if (surfaceOnly) features.push_back("ES_SURFACE_ONLY");
+        if (tipPass) features.push_back("ES_TIP_PASS");
+        if (direct) features.push_back("ES_LIGHT_DIRECT");
+        if (opaque) features.push_back("ES_OPAQUE");
+        if (programShape & standardBit) features.push_back("ES_MODEL_STANDARD");
+        const u32 program = variantForShader(shaderId, resources, programShape, std::move(features), "resident geometry", 0);
+        if (gbuffer && program != 0) markGBufferProgram(program, albedo);
+        return program;
+    };
+
+    const u32 general = programForShape(shape, build);
+    if (general == 0 || !device_ || surfaceOnly || src == sources_.end() || !src->second.standardModel) return general;
+    const auto* layout = layoutFor(rec->shaderRef);
+    if (!layout) return general;
+    // Read the live material block so changing an extension picks the general program on the
+    // next draw. Only a complete set of known neutral inputs can use the standard variant.
+    const auto& extensions = layout->named.modelExtensions;
+    for (usize i = 0; i < extensions.size(); ++i) {
+        if (extensions[i] < 0 || paramValue(*rec, *layout, extensions[i]) != (i == 0 ? 1.5f : 0.0f)) return general;
     }
-    if (!build) return 0;
-    std::vector<std::string> features{ "MESH" };
-    if (withNormals) features.push_back("MESH_NORMALS");
-    if (skinned) features.push_back("SKINNED");
-    if (lightmapped) features.push_back("MESH_LIGHTMAP");
-    if (tangents && withNormals) features.push_back("MESH_TANGENTS");
-    // Resident geometry carries the frame's shadow map on its own slot 2 and the
-    // reflection on slot 3; the batch variant of the same material must not, which
-    // is why these ride the mesh path.
-    features.push_back("ES_RECEIVE_SHADOW");
-    if (envMapped) features.push_back("ES_ENV_MAP");
-    // As above: this vertex source gives the fragment a real world position, so a
-    // positional light is read from where it is rather than from the plane.
-    features.push_back("ES_SURFACE_3D");
-    if (gbuffer) features.push_back("ES_GBUFFER");
-    // The engine's lighting entry points return the colour unlit (ShaderParser): what is left is the material's own surface, which
-    // compiles in a few hundredths of a second where the lit program takes seconds, so compiling it again on a draw (ANGLE does, for a
-    // program with more than one output) costs nothing to speak of.
-    if (surfaceOnly) features.push_back("ES_SURFACE_ONLY");
-    if (tipPass) features.push_back("ES_TIP_PASS");
-    if (direct) features.push_back("ES_LIGHT_DIRECT");
-    if (opaque) features.push_back("ES_OPAQUE");
-    const u32 program = variantForShader(shaderId, resources, shape, std::move(features), "resident geometry", 0);
-    if (gbuffer && program != 0) markGBufferProgram(program, albedo);
-    return program;
+    const i32 sheen = layout->named.modelSheenColor;
+    if (sheen < 0 || layout->params[sheen].arity < 3) return general;
+    for (u32 component = 0; component < 3; ++component) {
+        if (paramValue(*rec, *layout, sheen, component) != 0.0f) return general;
+    }
+    // Keep the general program ready before starting the optional variant. It keeps drawing
+    // while the variant links and is already available for live edits that enable extensions.
+    const u64 standardShape = shape | standardBit;
+    u32 standard = programForShape(standardShape, false);
+    if (standard == 0 && build && device_->programReady(ShaderHandle{general})) {
+        standard = programForShape(standardShape, true);
+    }
+    return standard != 0 && device_->programReady(ShaderHandle{standard}) ? standard : general;
 }
 
 u32 MaterialStore::shadowProgram(u32 materialId, resource::ResourceManager& resources,

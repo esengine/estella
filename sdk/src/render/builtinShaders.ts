@@ -567,6 +567,7 @@ export const MODEL = `#pragma shader "Model"
 #pragma version 300 es
 #pragma domain Lit
 #pragma switch ES_SPECULAR_GLOSSINESS
+#pragma feature ES_MODEL_STANDARD
 #pragma param u_tint color default(1,1,1,1) group(Base)
 // Where every map is read: the mesh's UV scaled, then turned, then moved (glTF's KHR_texture_transform).
 #pragma param u_uvTiling vec2 default(1,1) group(UV)
@@ -778,6 +779,7 @@ void main() {
     roughness = specularAA(dndx, dndy, roughness);
 #endif
     SurfaceExt ext = surfaceExtNone(N);
+#ifndef ES_MODEL_STANDARD
     if (u_ior != 1.5) {
         float r = (u_ior - 1.0) / (u_ior + 1.0);
         ext.misc.x = r * r;
@@ -805,11 +807,13 @@ void main() {
         ext.trans = vec4(u_translucency, u_thickness, 0.0, 0.0);
     }
     if (u_iridescence > 0.0) ext.film = vec4(u_iridescence, max(u_iridescenceIor, 1.0), u_iridescenceThickness, 0.0);
+#endif
     vec3 viewDir = viewDirection(P);
     // Light that passes through: what stands behind the surface, bent by the glass and tinted by it, and less of it where the
     // surface reflects instead. The frame took a copy of the opaque scene for this draw; the ray is refracted through the
     // surface's thickness, and the copy is read where it lands, blurred by the roughness.
     vec3 seen = vec3(0.0);
+#ifndef ES_MODEL_STANDARD
     float refracted = 0.0;
     if (u_transmission > 0.0) {
         float cosV = clamp(dot(N, viewDir), 0.0, 1.0);
@@ -837,13 +841,18 @@ void main() {
             base.rgb = mix(base.rgb, base.rgb * u_attenuationColor.rgb, u_transmission);
         }
     }
+#endif
 #ifdef ES_SPECULAR_GLOSSINESS
     vec3 diffuse = base.rgb * (1.0 - max(max(specularColor.r, specularColor.g), specularColor.b));
     vec3 lit = applyLightingSurfaceBRDF(diffuse, specularColor, N, P, viewDir, roughness, 1.0, ao, ext);
 #else
     vec3 diffuse = base.rgb * (1.0 - clamp(metallic, 0.0, 1.0));
+#ifdef ES_MODEL_STANDARD
+    vec3 lit = applyLightingSurface(base.rgb, N, P, viewDir, metallic, roughness, u_specular, ao, ext);
+#else
     vec3 lit = applyLightingSurface(base.rgb * (1.0 - u_transmission * refracted), N, P, viewDir,
                                     metallic, roughness, u_specular, ao, ext);
+#endif
 #endif
 #ifdef ES_OPAQUE
     // Drawn unblended, so this alpha lands in the frame as it is, where the sky reads it as how much of the pixel is covered.
