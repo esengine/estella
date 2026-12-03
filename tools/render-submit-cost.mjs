@@ -28,6 +28,7 @@ import { serveHost } from './lib/staticServer.mjs';
 import { toolArgs } from './lib/toolArgs.mjs';
 import { ROOT } from './lib/repo.mjs';
 import { cpuSlowdown, slowCpu, slowdownLabel } from './lib/phoneCpu.mjs';
+import { gpuPassTotals } from './lib/gpuPassTotals.mjs';
 
 const ARGS = toolArgs({ scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
 const SCENE = ARGS.scene;
@@ -244,8 +245,12 @@ async function measure(browser, dir) {
         c.setPaused?.(false);
         return out;
       }, GPU_DETAIL);
-      const names = [...new Set(frames.flatMap((f) => Object.keys(f)))];
-      gpu = { frames: frames.length, mean: Object.fromEntries(names.map((k) => [k, frames.reduce((s, f) => s + (f[k] ?? 0), 0) / Math.max(frames.length, 1)])) };
+      const meanScopes = (samples) => {
+        const names = [...new Set(samples.flatMap((f) => Object.keys(f)))];
+        return Object.fromEntries(names.map((k) => [k,
+          samples.reduce((sum, frame) => sum + (frame[k] ?? 0), 0) / samples.length]));
+      };
+      gpu = { frames: frames.length, mean: meanScopes(frames), passMean: meanScopes(frames.map(gpuPassTotals)) };
     }
     let profile = null;
     if (cdp) {
@@ -329,7 +334,16 @@ try {
     table[spread] = { ms: r.ms, renderCpu, native: n, counters: c, settled: r.settled, errors: r.errors, gl: r.gl, audit: r.audit, gpu: r.gpu };
     if (r.gpu) {
       console.log(`         gpu over ${r.gpu.frames} frames (mean ms; a pass a frame did not run counts 0):`);
-      for (const [k, v] of Object.entries(r.gpu.mean).sort((a, b) => b[1] - a[1])) if (v >= 0.05) console.log(`           ${k.padEnd(36)} ${v.toFixed(2)}`);
+      const summary = [...Object.entries(r.gpu.mean).filter(([k]) => !k.startsWith('pass/')),
+        ...Object.entries(r.gpu.passMean)];
+      for (const [k, v] of summary.sort((a, b) => b[1] - a[1])) {
+        if (v >= 0.05) console.log(`           ${k.padEnd(36)} ${v.toFixed(2)}`);
+      }
+      if (GPU_DETAIL) {
+        const segments = Object.entries(r.gpu.mean).filter(([k]) => k.startsWith('pass/') && k.indexOf('/', 5) >= 0)
+          .sort((a, b) => b[1] - a[1]);
+        for (const [k, v] of segments) if (v >= 0.05) console.log(`             ${k.padEnd(36)} ${v.toFixed(2)}`);
+      }
     }
     console.log(`${spread.padEnd(8)} frame ${r.ms.toFixed(2)} ms   collect ${(n['render.collect'] ?? 0).toFixed(2)}  finalize ${(n['render.finalize'] ?? 0).toFixed(2)}  submit ${(n['render.submit'] ?? 0).toFixed(2)}  graph ${(n['render.graph'] ?? 0).toFixed(2)}  -> render CPU ${renderCpu.toFixed(2)} ms   draws ${c['batch.draws'] ?? '?'} (gpu ${c['render.gpu.draws'] ?? '?'}, merged ${c['batch.merged'] ?? '?'}, shadow ${c['render.shadow.draws'] ?? '?'})  tris ${((c['render.triangles'] ?? 0) / 1e6).toFixed(2)}M  settled ${r.settled}${r.errors.length ? '  ERRORS ' + r.errors[0] : ''}`);
     const breaks = Object.entries(c).filter(([k]) => k.startsWith('batch.break.')).map(([k, v]) => `${k.slice(12)}=${v}`).join(' ');

@@ -28,6 +28,7 @@ import { serveHost } from './lib/staticServer.mjs';
 import { toolArgs } from './lib/toolArgs.mjs';
 import { ROOT } from './lib/repo.mjs';
 import { cpuSlowdown, slowCpu, slowdownLabel } from './lib/phoneCpu.mjs';
+import { gpuPassTotals } from './lib/gpuPassTotals.mjs';
 
 const ARGS = toolArgs({ dir: null, w: '1920', h: '1080', frames: '12', samples: '7', slow: null, view: '0', only: '', out: null, 'passes-top': '24', shots: '', 'no-export': false, passes: false, detail: false, logs: false, systems: false, probe: false });
 const DIR = path.resolve(ARGS.dir ?? path.join(ROOT, 'output', 'tw-export'));
@@ -289,7 +290,10 @@ async function measure(server, original, variant, browser) {
       });
       await writeFile(path.join(SHOTS, `${variant.id}-view${VIEW}.png`), png(shot.width, shot.height, Buffer.from(shot.rgba, 'base64')));
     }
-    return { ms: median(result.ms), gpu: gpuMedians(result.gpuRuns), gpuSamples: result.gpuRuns.length, bakesTimed: result.bakesTimed, cpu: result.cpu, systems: result.systems, native: result.native, min: Math.min(...result.ms), max: Math.max(...result.ms), settled, counters: result.counters, size: result.size, errors };
+    const gpu = gpuMedians(result.gpuRuns);
+    // Sum each frame's segments before taking medians so scopes from different frames cannot inflate a pass.
+    const gpuPasses = gpuMedians(result.gpuRuns.map(gpuPassTotals));
+    return { ms: median(result.ms), gpu, gpuPasses, gpuSamples: result.gpuRuns.length, bakesTimed: result.bakesTimed, cpu: result.cpu, systems: result.systems, native: result.native, min: Math.min(...result.ms), max: Math.max(...result.ms), settled, counters: result.counters, size: result.size, errors };
   } finally {
     await context.close();
   }
@@ -353,10 +357,15 @@ try {
     if (ARGS.systems) for (const s of [...(r.systems ?? [])].sort((a, b) => b.ms - a.ms).slice(0, 10)) console.log(`    ${String(s.name).padEnd(34)} ${s.ms.toFixed(3).padStart(7)} ms`);
     if (ARGS.probe) console.log('  ' + Object.entries(r.counters).filter(([k]) => k.startsWith('probe.')).map(([k, x]) => `${k.replace('probe.', '')}=${x}`).join('  '));
     if (PASSES) {
-      const rows = Object.entries(r.gpu).filter(([k]) => k.startsWith('pass/')).sort((a, b) => b[1] - a[1]);
+      const rows = Object.entries(r.gpuPasses).sort((a, b) => b[1] - a[1]);
       const sum = rows.reduce((t, [, x]) => t + x, 0);
       console.log(`  gpu per pass (${v.id}): graph ${(r.gpu.graph ?? -1).toFixed(2)} ms, passes sum ${sum.toFixed(2)} ms, ${rows.length} passes, ${r.gpuSamples}/${SAMPLES} fresh samples`);
       for (const [k, x] of rows.slice(0, PASSES_TOP)) console.log(`    ${k.slice(5).padEnd(34)} ${x.toFixed(2).padStart(7)} ms  ${(100 * x / Math.max(sum, 1e-9)).toFixed(1).padStart(5)}%`);
+      if (ARGS.detail) {
+        const segments = Object.entries(r.gpu).filter(([k]) => k.startsWith('pass/') && k.indexOf('/', 5) >= 0)
+          .sort((a, b) => b[1] - a[1]);
+        for (const [k, x] of segments.slice(0, PASSES_TOP)) console.log(`      ${k.slice(5).padEnd(34)} ${x.toFixed(2).padStart(7)} ms`);
+      }
     }
     console.log(`${v.id.padEnd(17)} ${r.ms.toFixed(2).padStart(7)} ms   [${r.min.toFixed(2)}..${r.max.toFixed(2)}]   cpu ${r.cpu.toFixed(2)}   draws ${r.counters['batch.draws'] ?? '?'}  shadow ${r.counters['render.shadow.draws'] ?? '?'}  tris ${((r.counters['render.triangles'] ?? 0) / 1e6).toFixed(2)}M  bakes timed ${r.bakesTimed ?? '?'}  prepass ${r.counters['render.prepass.draws'] ?? '?'} (meshes taken ${r.counters['render.prepass.taken'] ?? '?'}, cut-out ${r.counters['render.prepass.cutout'] ?? '?'}, bent ${r.counters['render.prepass.bent'] ?? '?'}, none ${r.counters['render.prepass.noProgram'] ?? '?'})   ${r.errors.length ? 'ERRORS ' + r.errors[0] : ''}`);
   }
