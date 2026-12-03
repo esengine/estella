@@ -207,6 +207,7 @@ export class PageTable {
     private readonly pages_ = new Map<string, Page>();
     private readonly free_: number[] = [];
     private clock_ = 0;
+    private revision_ = 0;
 
     constructor(readonly atlasSize: number) {
         this.perRow = Math.floor(atlasSize / PAGE_SIDE);
@@ -216,6 +217,11 @@ export class PageTable {
 
     get(key: string): Page | undefined {
         return this.pages_.get(key);
+    }
+
+    /** Changes when a page arrives, leaves or needs to be rebuilt. Touching a page only updates eviction order. */
+    get revision(): number {
+        return this.revision_;
     }
 
     /** Marks pages drawn this frame, so they are the last to be given up. */
@@ -233,7 +239,11 @@ export class PageTable {
     claim(key: string, min: number, max: number): Page | null {
         // A page the ground changed under is made again in its own slot, so what is drawn there changes in place and never goes missing.
         const had = this.pages_.get(key);
-        if (had) { had.min = min; had.max = max; had.used = this.clock_; had.stale = false; return had; }
+        if (had) {
+            if (had.stale) this.revision_++;
+            had.min = min; had.max = max; had.used = this.clock_; had.stale = false;
+            return had;
+        }
         let slot = this.free_.pop();
         if (slot === undefined) {
             let oldest: string | null = null, at = this.clock_;
@@ -246,6 +256,7 @@ export class PageTable {
         }
         const page: Page = { slot, min, max, used: this.clock_ };
         this.pages_.set(key, page);
+        this.revision_++;
         return page;
     }
 
@@ -255,6 +266,7 @@ export class PageTable {
             if (!test(key)) continue;
             this.pages_.delete(key);
             this.free_.push(page.slot);
+            this.revision_++;
         }
     }
 
@@ -263,7 +275,11 @@ export class PageTable {
      * (`claim` on its key), so an edit never leaves a hole in the ground while its pages are rebuilt over the next frames.
      */
     markStale(test: (key: string) => boolean): void {
-        for (const [key, page] of this.pages_) if (test(key)) page.stale = true;
+        for (const [key, page] of this.pages_) {
+            if (!test(key) || page.stale) continue;
+            page.stale = true;
+            this.revision_++;
+        }
     }
 
     /** Whether the page under `key` is out of date. */
@@ -273,6 +289,7 @@ export class PageTable {
 
     /** Forgets every page (the device lost the atlas, or the ground changed). */
     clear(): void {
+        if (this.pages_.size > 0) this.revision_++;
         this.pages_.clear();
         this.free_.length = 0;
         for (let s = this.capacity - 1; s >= 0; s--) this.free_.push(s);
@@ -288,12 +305,21 @@ export class PageTable {
     }
 }
 
+/** Owned by a selected cut so a fully resident result can be reused while its atlas stays current. */
+export interface PageCutCache<T> {
+    resident?: { table: PageTable; revision: number; chosen: readonly T[]; levels: number; drawn: ReadonlyMap<string, T> };
+}
+
 /** Select resident pages and request missing pages or replacements for stale ones. */
 export function resolvePageCut<T extends { level: number }>(
     table: PageTable, wanted: Map<string, T>, chosen: readonly T[], levels: number,
-    keyOf: (node: T) => string, parentOf: (node: T) => T,
-): Map<string, T> {
+    keyOf: (node: T) => string, parentOf: (node: T) => T, cache?: PageCutCache<T>,
+): ReadonlyMap<string, T> {
     wanted.clear();
+    const revision = table.revision;
+    const resident = cache?.resident;
+    if (resident?.table === table && resident.revision === revision && resident.chosen === chosen && resident.levels === levels) return resident.drawn;
+    if (cache) cache.resident = undefined;
     const drawn = new Map<string, T>();
     let fallbacks: Set<string> | undefined;
     for (const node of chosen) {
@@ -311,7 +337,10 @@ export function resolvePageCut<T extends { level: number }>(
         if (n !== node) (fallbacks ??= new Set()).add(key);
         drawn.set(key, n);
     }
-    if (!fallbacks) return drawn;
+    if (!fallbacks) {
+        if (cache && wanted.size === 0) cache.resident = { table, revision, chosen, levels, drawn };
+        return drawn;
+    }
 
     for (const [key, n] of drawn) {
         // A fallback already covers the descendants that had pages of their own.

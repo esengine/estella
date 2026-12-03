@@ -49,7 +49,7 @@ import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type Terrai
 import { fitRange, levelRange, nodeKey, parentOf, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
 import { makePage, makePageJob, orderPageRequests, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
-    PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage, type Repaint } from './pages';
+    PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
 import { buildPatchMesh } from './patch';
 import { TerrainSurface, TILE_CELLS, type SurfaceTile } from './surface';
@@ -300,7 +300,7 @@ interface Built {
     /** The share of its detail's range the ground is drawn at, so its nodes fit the pages there are (see fitRange). */
     fit: number;
     fitSaid?: boolean;
-    cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
+    cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams } & PageCutCache<TerrainNode>;
     /** Pages owned by the current asynchronous requests, by key. */
     asked: Set<string>;
     /** Includes obsolete requests until their promises settle, to bound requests sent to providers. */
@@ -1243,7 +1243,7 @@ export class TerrainPlugin implements Plugin {
             const assets = app.getResource(Assets);
             built.mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS));
             built.instance = Material.createInstance(material);
-            built.pairedPaint = layered && Material.materialsDeclaring('u_pairedPaint').includes(built.instance);
+            built.pairedPaint = false && layered && Material.materialsDeclaring('u_pairedPaint').includes(built.instance); // TEMP-NOPAIR
             // A paired map is twice as tall. WebGL2 also runs on devices with a 2048 texture limit.
             if (built.pairedPaint && built.table.atlasSize > 1024) {
                 const gl = app.wasmModule?.GL?.currentContext?.GLctx;
@@ -1385,9 +1385,9 @@ export class TerrainPlugin implements Plugin {
     }
 
     /** Resolve pages for the cut and request any missing or stale pages. */
-    private visiblePages({ table, wanted }: Built, chosen: readonly TerrainNode[], tree: QuadtreeParams): Map<string, TerrainNode> {
+    private visiblePages({ table, wanted, cut }: Built, chosen: readonly TerrainNode[], tree: QuadtreeParams): ReadonlyMap<string, TerrainNode> {
         return resolvePageCut(table, wanted, chosen, tree.levels,
-            node => nodeKey(node.level, node.ix, node.iz), node => parentOf(node, tree.leafSize));
+            node => nodeKey(node.level, node.ix, node.iz), node => parentOf(node, tree.leafSize), cut);
     }
 
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
@@ -1452,7 +1452,7 @@ export class TerrainPlugin implements Plugin {
      * The baked surface (virtualTexture): asks for the pages of the nodes drawn from its first level out, nearest first, and hands back
      * the slot of each whose page is ready. Ground without layers, or with the setting off, reads none.
      */
-    private surfaces(app: App, built: Built, drawn: Map<string, TerrainNode>, eye: [number, number, number], wash: number, shade: number): ReadonlyMap<string, number> {
+    private surfaces(app: App, built: Built, drawn: ReadonlyMap<string, TerrainNode>, eye: [number, number, number], wash: number, shade: number): ReadonlyMap<string, number> {
         const d = built.data;
         const on = d.virtualTexture && (d.layers?.length ?? 0) > 0 && built.packed !== '' && !built.baked?.failed;
         const shader = on ? this.bakeShader(app) : 0;
@@ -1551,6 +1551,7 @@ export class TerrainPlugin implements Plugin {
             const page = built.table.claim(key, image.min, image.max);
             if (!page) return false;
             built.pageMade.set(key, ++built.pageSerial);
+            (globalThis as any).__tnKeys ??= []; (globalThis as any).__tnKeys.push([key, page.slot]); // TEMP-PAGE-LOG
             this.uploadPage(app, built, page.slot, image);
             return true;
         };
@@ -1642,6 +1643,7 @@ export class TerrainPlugin implements Plugin {
 
     private uploadPage(app: App, built: Built, slot: number, image: PageImage): void {
         const [x, y] = built.table.origin(slot);
+        { let g = 0, r = 0; for (let k = 0; k < image.paint.length; k += 4) { r += image.paint[k]!; g += image.paint[k + 1]!; } const n = image.paint.length / 4; (globalThis as any).__tnLog ??= []; (globalThis as any).__tnLog.push([slot, x, y, Math.round(r / n), Math.round(g / n), built.source?.constructor?.name, (built.source as any)?.base?.splat ? 1 : 0]); } // TEMP-PAGE-LOG
         const put = (handle: number, row: number, bytes: Uint8Array) =>
             updateTextureSubregion(app.wasmModule, handle, x, row, PAGE_SIDE, PAGE_SIDE, bytes);
         put(built.heights, y, image.heights);
@@ -1656,7 +1658,8 @@ export class TerrainPlugin implements Plugin {
     }
 
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
-    private place(app: App, entity: Entity, built: Built, drawn: Map<string, TerrainNode>, surfaces: ReadonlyMap<string, number>): void {
+    private place(app: App, entity: Entity, built: Built, drawn: ReadonlyMap<string, TerrainNode>, surfaces: ReadonlyMap<string, number>): void {
+        (globalThis as any).__tnDrawn = [...drawn].map(([k, n]) => [k, n.x0, n.z0, n.size, built.table.get(k)?.slot ?? -1]); // TEMP-PAGE-LOG
         const world = app.world;
         const table = built.table;
         for (const [key, e] of built.nodes) {

@@ -5,7 +5,7 @@ import { MeshRenderer, Transform } from '../src/ecs/component';
 import { readComponentProjection } from '../src/ecs/componentProjection';
 import { BakesRes } from '../src/runtime/bakes';
 import { RuntimeConfig } from '../src/defaults';
-import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
+import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, type PageCutCache, type PageImage } from '../src/terrain/pages';
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
 import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
 import type { TerrainSource } from '../src/terrain/source';
@@ -112,7 +112,9 @@ describe('incremental terrain pages', () => {
         const tree = { leafSize: 64, levels: 2, range0: 64, bounds: null, minHeight: 0, maxHeight: 10 };
         const table = new PageTable(PAGE_SIDE * 4);
         const wanted = new Map<string, TerrainNode>();
-        const select = () => terrain['visiblePages']({ table, wanted } as never, [left, right], tree);
+        const cut: PageCutCache<TerrainNode> = {};
+        const chosen = [left, right];
+        const select = () => terrain['visiblePages']({ table, wanted, cut } as never, chosen, tree);
 
         table.claim('0:0:0', 0, 10);
         expect([...select()]).toEqual([['0:0:0', left]]);
@@ -127,6 +129,21 @@ describe('incremental terrain pages', () => {
         table.markStale(key => key === '0:0:0');
         expect([...select()]).toEqual([['0:0:0', left], ['0:1:0', right]]);
         expect([...wanted.keys()]).toEqual(['0:0:0']);
+
+        table.claim('0:0:0', 0, 10);
+        table.claim('1:0:0', 0, 10);
+        const resident = select();
+        expect(wanted.size).toBe(0);
+        table.tick();
+        table.touch('0:0:0');
+        expect(select()).toBe(resident);
+        table.markStale(key => key === '0:1:0');
+        expect([...select()]).toEqual([...resident]);
+        expect([...wanted.keys()]).toEqual(['0:1:0']);
+        table.claim('0:1:0', 0, 10);
+        expect(select()).not.toBe(resident);
+        table.forget(key => key === '0:0:0');
+        expect([...select()]).toEqual([['1:0:0', parent]]);
 
         table.clear();
         expect(select().size).toBe(0);

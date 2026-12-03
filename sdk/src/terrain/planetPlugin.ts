@@ -30,7 +30,7 @@ import { renderOrigin } from '../render/renderOrigin';
 import { bakesOf, type WorkJob } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
-import { orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, resolvePageCut, type Page, type PageImage } from './pages';
+import { orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, resolvePageCut, type Page, type PageCutCache, type PageImage } from './pages';
 import { buildPatchMesh } from './patch';
 import { loadLayersInto, releaseLayerArrays } from './layerArrays';
 import { createPageAtlases } from './atlases';
@@ -162,7 +162,7 @@ interface Built {
     wanted: Map<string, SphereNode>;
     pageWork?: { key: string; job: WorkJob<PageImage>; image?: PageImage };
     fit: number;
-    cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] };
+    cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] } & PageCutCache<SphereNode>;
     asked: Set<string>;
     pending: boolean;
     failure: string | null;
@@ -377,7 +377,7 @@ export class PlanetPlugin implements Plugin {
         return null;
     }
 
-    private cutOf(built: Built, eye: readonly [number, number, number]) {
+    private cutOf(built: Built, eye: readonly [number, number, number]): NonNullable<Built['cut']> {
         const tree = built.tree!;
         const levels = built.source!.levels;
         const finest = Math.max(0, levels - this.quality_.planetDrawLevels);
@@ -397,12 +397,13 @@ export class PlanetPlugin implements Plugin {
         const tree = built.tree!, src = built.source!;
         const t = app.world.get(entity, Transform) as TransformData;
         const eye = this.eye(app, t) ?? [0, tree.radius + tree.maxHeight * 2, 0];
-        const { nodes: chosen, share } = this.cutOf(built, eye);
+        const cut = this.cutOf(built, eye);
+        const { nodes: chosen, share } = cut;
         const table = built.table;
         table.tick();
 
         const drawn = resolvePageCut(table, built.wanted, chosen, src.levels, sphereNodeKey,
-            n => ({ face: n.face, level: n.level + 1, ix: n.ix >> 1, iz: n.iz >> 1 }));
+            n => ({ face: n.face, level: n.level + 1, ix: n.ix >> 1, iz: n.iz >> 1 }), cut);
         // The atlas must keep the pages this frame will place, including ancestor fallbacks.
         for (const key of drawn.keys()) table.touch(key);
         this.makePages(app, entity, built, eye, chosen.length);
@@ -636,7 +637,7 @@ export class PlanetPlugin implements Plugin {
     }
 
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
-    private place(app: App, entity: Entity, built: Built, drawn: Map<string, SphereNode>): void {
+    private place(app: App, entity: Entity, built: Built, drawn: ReadonlyMap<string, SphereNode>): void {
         const world = app.world, tree = built.tree!, levels = built.source!.levels;
         for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;
