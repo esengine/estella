@@ -249,6 +249,18 @@ describe('plants in a plan', () => {
         for (const p of placements) expect(reads.get(`${p.x},${p.z}`)).toBe(1);
     });
 
+    it('keeps cell results distinct across the packed cache key boundaries', () => {
+        const recipe = plantRules.recipes[0]!;
+        const pointRules = { ...plantRules, recipes: [{ ...recipe, anchor: { ...recipe.anchor, footprint: 0 }, members: [] }] };
+        const plan = new WorldPlan(pointRules, flat, new Zones(), 1, 'w');
+        const cells = [[-513, 0], [-512, 0], [511, 0], [512, 0], [0, -513], [0, -512], [0, 511], [0, 512]] as const;
+        const groups = cells.map(([x, z]) => plan.group(0, x, z));
+        for (const [i, [x, z]] of cells.entries()) {
+            expect(groups[i]).toMatchObject({ id: `cover@1:${x},${z}` });
+            expect(plan.group(0, x, z)).toBe(groups[i]);
+        }
+    });
+
     it('works out a field only when a rule reads it', () => {
         let read = 0;
         const env = new Environment({

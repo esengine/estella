@@ -105,13 +105,24 @@ function footprintOf(m: RecipeMember, scale: number): number {
 const lerp = (range: readonly [number, number] | undefined, t: number, fallback: number): number =>
     range ? range[0] + (range[1] - range[0]) * t : fallback;
 
+/** Pack common cells into a small integer. Outside that range the key carries the full coordinates. */
+function cellCacheKey(layer: number, gx: number, gz: number): number | string {
+    const half = 512;
+    if (layer >= 0 && layer < 1024 && Number.isInteger(layer)
+        && gx >= -half && gx < half && Number.isInteger(gx)
+        && gz >= -half && gz < half && Number.isInteger(gz)) {
+        return (layer << 20) | ((gx + half) << 10) | (gz + half);
+    }
+    return `${layer}:${gx},${gz}`;
+}
+
 /** One world's plan. */
 export class WorldPlan {
     private readonly worldHash_: number;
     private readonly recipes_ = new Map<string, Recipe>();
     private readonly layers_: { def: PlacementLayer; hash: number; maxRadius: number; recipes: Set<string>; interactive: boolean }[] = [];
-    private readonly viable_ = new Map<string, Viable>();
-    private readonly groups_ = new Map<string, Group | Rejection>();
+    private readonly viable_ = new Map<number | string, Viable>();
+    private readonly groups_ = new Map<number | string, Group | Rejection>();
 
     constructor(readonly rules: WorldRules, readonly env: Environment, readonly zones: Zones, readonly seed: number, readonly world: string) {
         this.worldHash_ = hashString(world) ^ seed;
@@ -268,7 +279,7 @@ export class WorldPlan {
 
     /** The group of layer `li` in grid cell (gx, gz), or why there is none. */
     group(li: number, gx: number, gz: number): Group | Rejection {
-        const key = `${li}:${gx},${gz}`;
+        const key = cellCacheKey(li, gx, gz);
         const had = this.groups_.get(key);
         if (had !== undefined) return had;
         if (this.groups_.size > worldgenLimits().cacheLimit) this.groups_.clear();
@@ -359,7 +370,7 @@ export class WorldPlan {
 
     /** The candidate of layer `li` in cell (gx, gz) if it may stand before its own layer's overlaps are settled, or why not. */
     private viable(li: number, gx: number, gz: number): Viable {
-        const key = `${li}:${gx},${gz}`;
+        const key = cellCacheKey(li, gx, gz);
         const had = this.viable_.get(key);
         if (had) return had;
         if (this.viable_.size > worldgenLimits().cacheLimit) this.viable_.clear();
