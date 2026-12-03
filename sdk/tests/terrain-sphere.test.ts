@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PageTable, PAGE_SIDE } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import {
-    FACES, direction, faceOf, levelsFor, nodeAt, nodeBound, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
+    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
 
 const planet: SphereTreeParams = { radius: 4000, minHeight: -30, maxHeight: 200, leafSize: 48, range0: 180 };
@@ -31,6 +31,7 @@ describe('a planet as a cube', () => {
         table.claim(first, -30, 200);
         const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
         plugin['eye'] = () => eye;
+        plugin['cutOf'] = () => ({ nodes: chosen, share: 1 } as ReturnType<PlanetPlugin['cutOf']>);
         plugin['pack'] = () => {};
         let placed = false;
         plugin['makePages'] = () => expect(table.claim(sphereNodeKey(chosen[1]!), -30, 200)).toBeNull();
@@ -42,6 +43,36 @@ describe('a planet as a cube', () => {
         const world = { get: () => ({ worldPosition: { x: 0, y: 0, z: 0 } }) };
         plugin['draw']({ world } as never, 1 as never, built as never);
         expect(placed).toBe(true);
+    });
+
+    it('fits the cut and all its fallback pages without leaving gaps on any face', () => {
+        const tree = { ...planet, range0: 640, leafSize: 128 };
+        const levels = levelsFor(tree.radius, tree.leafSize);
+        const eye = [0, 4810, 0] as const;
+        const preferred = selectSphereNodes(tree, ...eye, levels, 0);
+        expect(fitSphereRange(tree, eye, levels, 0, 4096, 1)).toEqual({ share: 1, nodes: preferred });
+
+        const budget = 166;
+        const fit = fitSphereRange(tree, eye, levels, 0, budget, 1);
+        expect(fit.share).toBeGreaterThan(0);
+        expect(fit.share).toBeLessThan(1);
+        const pages = new Set<string>();
+        const coverage = FACES.map(() => 0);
+        for (const node of fit.nodes) {
+            coverage[node.face]! += 4 ** (node.level - (levels - 1));
+            let parent = node;
+            while (parent.level < levels - 1) {
+                parent = { ...parent, level: parent.level + 1, ix: parent.ix >> 1, iz: parent.iz >> 1 };
+                pages.add(sphereNodeKey(parent));
+            }
+        }
+        for (const node of fit.nodes) {
+            const key = sphereNodeKey(node);
+            expect(pages.has(key)).toBe(false);
+            pages.add(key);
+        }
+        expect(coverage).toEqual([1, 1, 1, 1, 1, 1]);
+        expect(pages.size).toBeLessThanOrEqual(budget);
     });
 
     it('reuses a resident culling box until the page heights or planet geometry change', () => {

@@ -11,6 +11,8 @@
  *          same line: no crack, no skirt, and nothing pops as the eye moves.
  */
 
+import { fitPageRange } from './pageFit';
+
 /** One square of ground to draw: its level (0 the finest), its place in that level's grid, and its extent in the terrain's space. */
 export interface TerrainNode {
     level: number;
@@ -104,10 +106,6 @@ export function nodeKey(level: number, ix: number, iz: number): string {
     return `${level}:${ix}:${iz}`;
 }
 
-/** How much a fit that is over its budget gives up at a time, and how far under the budget the next step up has to be before it is taken back. */
-const FIT_STEP = 0.9;
-const FIT_ROOM = 0.85;
-const MIN_SHARE = 0.01;
 
 /**
  * The share of its `range0` a tree (`tree(share)`) can keep and still draw the eye's ground in `most` nodes: a node is a page, and a tree
@@ -116,19 +114,5 @@ const MIN_SHARE = 0.01;
  * room to spare, so an eye moving along the edge of the budget does not change the ground every frame.
  */
 export function fitRange(tree: (share: number) => QuadtreeParams, ex: number, ey: number, ez: number, most: number, held = 1): { share: number; nodes: TerrainNode[] } {
-    // The final selection must remain whole even if nothing fits at the minimum range.
-    const select = (share: number) => selectWithinBudget(tree(share), ex, ey, ez, share > MIN_SHARE ? most : Infinity);
-    let share = Math.min(Math.max(held, MIN_SHARE), 1);
-    let nodes = select(share);
-    while (nodes.length > most && share > MIN_SHARE) {
-        share *= FIT_STEP;
-        nodes = select(share);
-    }
-    if (share < 1 && nodes.length <= most) {
-        const up = Math.min(share / FIT_STEP, 1);
-        const room = most * FIT_ROOM;
-        const more = selectWithinBudget(tree(up), ex, ey, ez, room);
-        if (more.length <= room) return { share: up, nodes: more };
-    }
-    return { share, nodes };
+    return fitPageRange((share, limit) => selectWithinBudget(tree(share), ex, ey, ez, limit), most, held);
 }

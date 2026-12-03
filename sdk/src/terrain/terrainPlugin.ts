@@ -47,6 +47,7 @@ import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parse
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { fitRange, levelRange, nodeKey, parentOf, type QuadtreeParams, type TerrainNode } from './quadtree';
+import { PAGE_SHARE } from './pageFit';
 import { makePage, makePageJob, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage, type Repaint } from './pages';
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
@@ -247,7 +248,6 @@ export const Terrain: ComponentDef<TerrainData> = /* @__PURE__ */ defineComponen
 });
 
 /** The share of the atlas the nodes drawn may fill: the rest is for the coarser pages that stand in while a finer one is made. */
-const PAGE_SHARE = 0.85;
 /** The most layers a terrain draws: two paint atlases of four weights. */
 const MAX_LAYERS = 8;
 /** The chunk layer a terrain's collision is, and the key of one tile's piece of collision geometry. */

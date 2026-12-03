@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+
+/** Leave room for new pages before retiring the ones drawn this frame. */
+export const PAGE_SHARE = 0.85;
+
+const FIT_STEP = 0.9;
+const MIN_SHARE = 0.01;
+
+/** Fit a complete quadtree cut to the atlas. Only regain range when there is room to spare. */
+export function fitPageRange<T>(
+    select: (share: number, limit: number) => T[], most: number, held: number,
+): { share: number; nodes: T[] } {
+    const tryShare = (share: number) => select(share, share > MIN_SHARE ? most : Infinity);
+    let share = Math.min(Math.max(held, MIN_SHARE), 1);
+    let nodes = tryShare(share);
+    while (nodes.length > most && share > MIN_SHARE) {
+        share *= FIT_STEP;
+        nodes = tryShare(share);
+    }
+    if (share < 1 && nodes.length <= most) {
+        const up = Math.min(share / FIT_STEP, 1);
+        const room = most * PAGE_SHARE;
+        const more = select(up, room);
+        if (more.length <= room) return { share: up, nodes: more };
+    }
+    return { share, nodes };
+}

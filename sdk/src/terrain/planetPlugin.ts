@@ -46,7 +46,8 @@ import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { MOST_PLANET_LEVELS } from '../render/qualitySettings/terrain';
 import { RuntimeConfig } from '../defaults';
-import { levelsFor, nodePoint, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
+import { fitSphereRange, levelsFor, nodePoint, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
+import { PAGE_SHARE } from './pageFit';
 
 /** The fields of the `Planet` component. @experimental */
 export interface PlanetData {
@@ -159,6 +160,8 @@ interface Built {
     nodes: Map<string, Entity>;
     spare: Entity[];
     wanted: Map<string, SphereNode>;
+    fit: number;
+    cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] };
     asked: Set<string>;
     pending: boolean;
     failure: string | null;
@@ -242,7 +245,6 @@ export class PlanetPlugin implements Plugin {
                 const range0 = built.tree.leafSize * 2.5 * Math.max(data.detail, 0.25) * this.quality_.detailScale;
                 if (range0 !== built.tree.range0) {
                     built.tree = { ...built.tree, range0 };
-                    if (built.instance) Material.setUniform(built.instance, 'u_lodRange0', range0);
                 }
                 const at = (app.world.get(entity, Transform) as TransformData).worldPosition;
                 const source = built.source;
@@ -285,7 +287,7 @@ export class PlanetPlugin implements Plugin {
     private make(signature: string, data: PlanetData, epoch: number): Built {
         const built: Built = {
             signature, data: { ...data }, provider: null, source: null, tree: null, epoch, draws: 0, table: new PageTable(this.quality_.terrainAtlasSize),
-            heights: 0, paint: 0, mesh: 0, instance: 0, nodes: new Map(), spare: [], wanted: new Map(), asked: new Set(), pending: false, failure: null, arrays: [], packed: '', packing: false,
+            heights: 0, paint: 0, mesh: 0, instance: 0, nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pending: false, failure: null, arrays: [], packed: '', packing: false,
             providers: planetProvidersRevision(), painted: 0, sea: null,
         };
         const provider = planetProvider(data.provider);
@@ -370,12 +372,27 @@ export class PlanetPlugin implements Plugin {
         return null;
     }
 
+    private cutOf(built: Built, eye: readonly [number, number, number]) {
+        const tree = built.tree!;
+        const levels = built.source!.levels;
+        const finest = Math.max(0, levels - this.quality_.planetDrawLevels);
+        const budget = Math.floor(built.table.capacity * PAGE_SHARE);
+        const previous = built.cut;
+        if (previous && previous.tree === tree && previous.budget === budget && previous.finest === finest && previous.held === built.fit
+            && previous.eye[0] === eye[0] && previous.eye[1] === eye[1] && previous.eye[2] === eye[2]) return previous;
+        const fit = fitSphereRange(tree, eye, levels, finest, budget, built.fit);
+        const cut = { tree, eye, budget, finest, held: built.fit, ...fit };
+        built.fit = cut.share;
+        built.cut = cut;
+        return cut;
+    }
+
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
     private draw(app: App, entity: Entity, built: Built): void {
         const tree = built.tree!, src = built.source!;
         const t = app.world.get(entity, Transform) as TransformData;
         const eye = this.eye(app, t) ?? [0, tree.radius + tree.maxHeight * 2, 0];
-        const chosen = selectSphereNodes(tree, eye[0], eye[1], eye[2], src.levels, Math.max(0, src.levels - this.quality_.planetDrawLevels));
+        const { nodes: chosen, share } = this.cutOf(built, eye);
         const table = built.table;
         table.tick();
 
@@ -412,6 +429,7 @@ export class PlanetPlugin implements Plugin {
         // From the render origin, as the nodes' boxes are: the vertex stage puts its points in them.
         const o = renderOrigin();
         set('u_planetCenter', { x: t.worldPosition.x - o.x, y: t.worldPosition.y - o.y, z: t.worldPosition.z - o.z, w: 0 });
+        set('u_lodRange0', tree.range0 * share);
         // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
         set('u_terrainEye', { x: eye[0], y: eye[1], z: eye[2], w: 1 });
         const d = built.data;

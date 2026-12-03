@@ -15,6 +15,8 @@
  *          Nothing here touches a renderer or a terrain: positions are in the planet's own space, its centre the origin and its radius `radius`.
  */
 
+import { fitPageRange } from './pageFit';
+
 /** The six faces of the cube: the outward normal, and the directions u and v grow along. Each is a right-handed frame (a x b = normal). */
 export const FACES: readonly { normal: readonly [number, number, number]; a: readonly [number, number, number]; b: readonly [number, number, number] }[] = [
     { normal: [1, 0, 0], a: [0, 0, -1], b: [0, 1, 0] },
@@ -166,20 +168,37 @@ export const sphereRange = (p: Pick<SphereTreeParams, 'range0'>, level: number):
  * nearer the eye than the level below's range is split into its four children, and the six faces' top nodes are where it begins.
  */
 export function selectSphereNodes(p: SphereTreeParams, ex: number, ey: number, ez: number, levels = levelsFor(p.radius, p.leafSize), finest = 0): SphereNode[] {
+    return selectSphereWithinBudget(p, ex, ey, ez, levels, finest, Infinity);
+}
+
+function selectSphereWithinBudget(p: SphereTreeParams, ex: number, ey: number, ez: number, levels: number, finest: number, limit: number): SphereNode[] {
     const out: SphereNode[] = [];
     const floor = Math.min(Math.max(finest, 0), levels - 1);
-    for (let face = 0; face < 6; face++) visit(p, levels, floor, { face, level: levels - 1, ix: 0, iz: 0 }, ex, ey, ez, out);
+    for (let face = 0; face < FACES.length && out.length <= limit; face++) {
+        visit(p, levels, floor, { face, level: levels - 1, ix: 0, iz: 0 }, ex, ey, ez, out, limit);
+    }
     return out;
 }
 
-function visit(p: SphereTreeParams, levels: number, finest: number, node: SphereNode, ex: number, ey: number, ez: number, out: SphereNode[]): void {
+function visit(p: SphereTreeParams, levels: number, finest: number, node: SphereNode, ex: number, ey: number, ez: number, out: SphereNode[], limit: number): void {
+    if (out.length > limit) return;
     if (node.level <= finest || nodeDistance(p, levels, node, ex, ey, ez) > sphereRange(p, node.level - 1)) {
         out.push(node);
         return;
     }
     for (let dz = 0; dz < 2; dz++) for (let dx = 0; dx < 2; dx++) {
-        visit(p, levels, finest, { face: node.face, level: node.level - 1, ix: node.ix * 2 + dx, iz: node.iz * 2 + dz }, ex, ey, ez, out);
+        visit(p, levels, finest, { face: node.face, level: node.level - 1, ix: node.ix * 2 + dx, iz: node.iz * 2 + dz }, ex, ey, ez, out, limit);
     }
+}
+
+/** Fit the planet's draw range and reserve slots for ancestor pages while the leaves stream in. */
+export function fitSphereRange(p: SphereTreeParams, eye: readonly [number, number, number], levels: number, finest: number, pages: number, held: number): { share: number; nodes: SphereNode[] } {
+    // In a full quadtree forest with six roots and L leaves, there are (L - 6) / 3 ancestors.
+    const leaves = Math.max(FACES.length, Math.floor((3 * pages + FACES.length) / 4));
+    const fit = fitPageRange((share, limit) =>
+        selectSphereWithinBudget({ ...p, range0: p.range0 * share }, ...eye, levels, finest, limit), leaves, held);
+    if (fit.nodes.length <= leaves) return fit;
+    return { share: fit.share, nodes: selectSphereNodes(p, ...eye, levels, levels - 1) };
 }
 
 /** The node of `level` on `face` that holds (u, v). */
