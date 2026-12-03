@@ -169,6 +169,10 @@ void RenderContext::initFrameUbo() {
     device_.setUniformBuffer(FRAME_CONSTANTS_BINDING, frameUbo_);
 
     TimeConstants time{};
+    // The third component is the unscaled distance used by the blocker search.
+    for (auto& tap : time.shadowTaps) {
+        tap.z = glm::length(glm::vec2(tap));
+    }
     timeUbo_ = device_.createBuffer(
         {GfxBufferUsage::Uniform, static_cast<u32>(sizeof(TimeConstants)), /*dynamic=*/true},
         GfxContent::retained(), &time);
