@@ -46,32 +46,24 @@ export function isTextureRef(v: UniformValue): v is TextureRef {
  * file) and the per-draw uniform path in draw.ts, which previously had
  * their own parallel branches that drifted in subtle ways.
  *
- * The two serializers apply different *type codes* on top of the arity —
- * material.ts uses 0..3 (float, vec2, vec3, vec4), while draw.ts uses
- * 1..4 plus 10 for texture refs. Those layouts match two distinct WASM
- * APIs (material-reflection vs per-draw uniform binding), so the code
- * offsets stay at each call site; only the arity-and-extract step is
- * centralized here.
+ * Each serializer adds its own texture tag. Both use arities 1 to 4 for
+ * numeric values, with unused components padded to zero.
  */
-export interface UniformArity {
-    readonly arity: 1 | 2 | 3 | 4;
-    readonly values: readonly [number, number, number, number];
-}
+type PackedFloats = readonly [1 | 2 | 3 | 4, number, number, number, number];
+// Textures store their id, slot and whether that slot was explicit after the texture tag.
+type PackedUniform = PackedFloats | readonly [0, number, number, number, 0];
 
-export function classifyUniformArity(value: Exclude<UniformValue, TextureRef>): UniformArity {
+export function packUniformFloats(value: Exclude<UniformValue, TextureRef>): PackedFloats {
     if (typeof value === 'number') {
-        return { arity: 1, values: [value, 0, 0, 0] };
+        return [1, value, 0, 0, 0];
     }
     if (Array.isArray(value)) {
         const arity = Math.max(1, Math.min(value.length, 4)) as 1 | 2 | 3 | 4;
-        return {
-            arity,
-            values: [value[0] ?? 0, value[1] ?? 0, value[2] ?? 0, value[3] ?? 0],
-        };
+        return [arity, value[0] ?? 0, value[1] ?? 0, value[2] ?? 0, value[3] ?? 0];
     }
-    if ('w' in value) return { arity: 4, values: [value.x, value.y, value.z, value.w] };
-    if ('z' in value) return { arity: 3, values: [value.x, value.y, value.z, 0] };
-    return { arity: 2, values: [value.x, value.y, 0, 0] };
+    if ('w' in value) return [4, value.x, value.y, value.z, value.w];
+    if ('z' in value) return [3, value.x, value.y, value.z, 0];
+    return [2, value.x, value.y, 0, 0];
 }
 
 /** Triangle culling mode; mirrors the engine's CullMode. */
@@ -317,66 +309,47 @@ function unregisterChild(parent: MaterialHandle, child: MaterialHandle): void {
 // Push one param value into the engine material store: texture refs bind to a sampler unit,
 // scalar/vector values pack into the std140 MaterialConstants UBO (both by the offset/unit the
 // shader's #pragma param reflection assigns). A no-op engine-side for unknown params.
-function pushUniform(handle: MaterialHandle, name: string, value: UniformValue, skipUnchanged = false): void {
+function packUniform(value: UniformValue): PackedUniform {
+    return isTextureRef(value)
+        ? [0, value.textureId, value.slot ?? 0, value.slot === undefined ? 0 : 1, 0]
+        : packUniformFloats(value);
+}
+
+function matchesSent(previous: readonly number[] | undefined, packed: PackedUniform): boolean {
+    if (!previous || previous[0] !== packed[0]) return false;
+    if (packed[0] === 0) {
+        return previous[1] === packed[1] && Object.is(previous[2], packed[2]) && previous[3] === packed[3];
+    }
+    return Object.is(previous[1], packed[1]) && Object.is(previous[2], packed[2])
+        && Object.is(previous[3], packed[3]) && Object.is(previous[4], packed[4]);
+}
+
+function pushUniform(handle: MaterialHandle, data: MaterialData, name: string, packed: PackedUniform, skipUnchanged: boolean): void {
     if (!module) return;
-    const data = materials.get(handle);
-    const previous = data?.sent_?.get(name);
-    if (isTextureRef(value)) {
-        if (!skipUnchanged || previous?.[0] !== 0 || previous[1] !== value.textureId) {
-            module.material_setTexture(handle, name, value.textureId);
-        }
-        const slot = value.slot ?? 0;
-        const explicitSlot = value.slot === undefined ? 0 : 1;
-        if (previous?.[0] === 0) {
-            previous[1] = value.textureId;
-            previous[2] = slot;
-            previous[3] = explicitSlot;
-        } else if (data) {
-            (data.sent_ ??= new Map()).set(name, [0, value.textureId, slot, explicitSlot, 0]);
-        }
-        return;
+    const arity = packed[0], x = packed[1], y = packed[2], z = packed[3], w = packed[4];
+    const previous = data.sent_?.get(name);
+    if (arity === 0) {
+        if (!skipUnchanged || previous?.[0] !== 0 || previous[1] !== x) module.material_setTexture(handle, name, x);
+    } else {
+        if (skipUnchanged && matchesSent(previous, packed)) return;
+        module.material_setUniform(handle, name, arity, x, y, z, w);
     }
-    const { arity, values } = classifyUniformArity(value);
-    if (skipUnchanged && previous && matchesSent(previous, arity, values)) return;
-    module.material_setUniform(handle, name, arity, values[0], values[1], values[2], values[3]);
-    if (data) {
-        let sent = data.sent_;
-        if (!sent) { sent = new Map(); data.sent_ = sent; }
-        if (previous) {
-            previous[0] = arity; previous[1] = values[0]; previous[2] = values[1]; previous[3] = values[2]; previous[4] = values[3];
-        }
-        else sent.set(name, [arity, values[0], values[1], values[2], values[3]]);
+    if (previous) {
+        previous[0] = arity; previous[1] = x; previous[2] = y; previous[3] = z; previous[4] = w;
+    } else {
+        (data.sent_ ??= new Map()).set(name, [arity, x, y, z, w]);
     }
 }
 
-function matchesSent(held: readonly number[], arity: UniformArity['arity'], values: UniformArity['values']): boolean {
-    return held[0] === arity && Object.is(held[1], values[0]) && Object.is(held[2], values[1])
-        && Object.is(held[3], values[2]) && Object.is(held[4], values[3]);
-}
-
-/** Whether the engine already holds exactly this value for the uniform. */
-function alreadySent(handle: MaterialHandle, name: string, value: UniformValue): boolean {
-    const held = materials.get(handle)?.sent_?.get(name);
-    if (!held) return false;
-    if (isTextureRef(value)) {
-        // The batch layout owns its sampler units. Immediate draws also use the caller's optional slot.
-        return held[0] === 0 && held[1] === value.textureId && held[3] === (value.slot === undefined ? 0 : 1)
-            && Object.is(held[2], value.slot ?? 0);
-    }
-    const { arity, values } = classifyUniformArity(value);
-    return matchesSent(held, arity, values);
-}
-
-/** One changed uniform to the engine, for this material and the instances that inherit it (those that override the name keep their own). */
-function pushChanged(handle: MaterialHandle, name: string, value: UniformValue): void {
-    pushUniform(handle, name, value, isTextureRef(value));
-    const data = materials.get(handle);
-    if (data) data.dirty_ = true;
+/** Share one packed snapshot down the branches that inherit the parameter. */
+function pushChanged(handle: MaterialHandle, data: MaterialData, name: string, packed: PackedUniform): void {
+    pushUniform(handle, data, name, packed, packed[0] === 0);
+    data.dirty_ = true;
     const kids = childrenOf.get(handle);
     if (!kids) return;
     for (const child of kids) {
-        if (materials.get(child)?.uniforms.has(name)) continue;
-        pushChanged(child, name, value);
+        const childData = materials.get(child);
+        if (childData && !childData.uniforms.has(name)) pushChanged(child, childData, name, packed);
     }
 }
 
@@ -443,7 +416,7 @@ function walkResolvedMaterials(handle: MaterialHandle, visit: (handle: MaterialH
 function flushMaterial(handle: MaterialHandle, previous?: ReadonlyMap<MaterialHandle, ResolvedMaterial>): void {
     walkResolvedMaterials(handle, (id, resolved) => {
         const data = materials.get(id);
-        if (module) {
+        if (module && data) {
             // define preserves bindings, so a deleted value needs to return to its shader default.
             const old = previous?.get(id);
             const removed = old && [...old.uniforms.keys()].some(name => !resolved.uniforms.has(name));
@@ -461,7 +434,7 @@ function flushMaterial(handle: MaterialHandle, previous?: ReadonlyMap<MaterialHa
                     materialFlags(resolved.depthTest, resolved.depthWrite, resolved.cull),
                     resolved.depthBias);
             }
-            for (const [name, value] of resolved.uniforms) pushUniform(id, name, value, skipUnchanged);
+            for (const [name, value] of resolved.uniforms) pushUniform(id, data, name, packUniform(value), skipUnchanged);
             if (data) data.pushed_ = true;
         }
         if (data) data.dirty_ = true;
@@ -713,7 +686,8 @@ export const Material = {
                 ? replaceTextureOwnership(material, data.uniforms) : undefined;
             try {
                 if (incremental) {
-                    if (!alreadySent(material, name, value)) pushChanged(material, name, value);
+                    const packed = packUniform(value);
+                    if (!matchesSent(data.sent_?.get(name), packed)) pushChanged(material, data, name, packed);
                 } else {
                     data.dirty_ = true;
                     flushMaterial(material);

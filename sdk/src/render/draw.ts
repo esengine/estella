@@ -11,7 +11,7 @@ import type { ESEngineModule } from '../wasm';
 import type { Vec2, Vec3, Color } from '../types';
 import type { GeometryHandle } from './geometry';
 import type { ShaderHandle, MaterialHandle } from './material';
-import { Material, isTextureRef, classifyUniformArity, type UniformValue, type TextureRef } from './material';
+import { Material, isTextureRef, packUniformFloats } from './material';
 import { BlendMode } from './blend';
 import { CoreApiBridge } from '../wasm/CoreApiBridge';
 import { handleWasmError } from '../wasm/wasmError';
@@ -771,13 +771,12 @@ export const Draw: DrawAPI = {
                     } else {
                         // Scalar/vec uniforms: type code in this layout is
                         // one-indexed arity (1=float, 2=vec2, 3=vec3, 4=vec4).
-                        const { arity, values } = classifyUniformArity(
-                            value as Exclude<UniformValue, TextureRef>,
-                        );
+                        const packed = packUniformFloats(value);
+                        const arity = packed[0];
                         uniformBuffer[idx++] = arity;
                         uniformBuffer[idx++] = nameId;
-                        for (let i = 0; i < arity; i++) {
-                            uniformBuffer[idx++] = values[i];
+                        for (let i = 1; i <= arity; i++) {
+                            uniformBuffer[idx++] = packed[i]!;
                         }
                     }
 
