@@ -33,12 +33,15 @@ export interface PlanetPageSource {
 /** The frame at a unit direction on a face: the face's u and v directions made perpendicular to it. */
 export function tangentFrame(face: number, d: readonly [number, number, number], eu: [number, number, number], ev: [number, number, number]): void {
     const f = FACES[face]!;
-    for (const [axis, out] of [[f.a, eu], [f.b, ev]] as const) {
-        const k = axis[0] * d[0] + axis[1] * d[1] + axis[2] * d[2];
-        const x = axis[0] - d[0] * k, y = axis[1] - d[1] * k, z = axis[2] - d[2] * k;
-        const len = Math.hypot(x, y, z) || 1;
-        out[0] = x / len; out[1] = y / len; out[2] = z / len;
-    }
+    projectTangent(f.a, d, eu);
+    projectTangent(f.b, d, ev);
+}
+
+function projectTangent(axis: readonly [number, number, number], d: readonly [number, number, number], out: [number, number, number]): void {
+    const k = axis[0] * d[0] + axis[1] * d[1] + axis[2] * d[2];
+    const x = axis[0] - d[0] * k, y = axis[1] - d[1] * k, z = axis[2] - d[2] * k;
+    const len = Math.hypot(x, y, z) || 1;
+    out[0] = x / len; out[1] = y / len; out[2] = z / len;
 }
 
 /** Samples a node's page: the grid's directions go to the provider, and what comes back is encoded. May answer later, as the provider may. */
@@ -74,26 +77,31 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
     const span = Math.max(src.maxHeight - src.minHeight, 1e-6);
     const heights = new Uint8Array(n * n * 4), paint = new Uint8Array(n * n * 4), paint2 = new Uint8Array(n * n * 4);
     // The position of a sample, in metres from the planet's centre.
-    const at = (i: number, j: number, out: [number, number, number]): void => {
-        const ci = Math.min(Math.max(i, 0), n - 1), cj = Math.min(Math.max(j, 0), n - 1), k = cj * n + ci, r = src.radius + h[k]!;
+    const at = (k: number, out: [number, number, number]): void => {
+        const r = src.radius + h[k]!;
         out[0] = dirs[k * 3]! * r; out[1] = dirs[k * 3 + 1]! * r; out[2] = dirs[k * 3 + 2]! * r;
     };
     const a: [number, number, number] = [0, 0, 0], b: [number, number, number] = [0, 0, 0], c: [number, number, number] = [0, 0, 0], e: [number, number, number] = [0, 0, 0];
     const eu: [number, number, number] = [0, 0, 0], ev: [number, number, number] = [0, 0, 0];
+    const dir: [number, number, number] = [0, 0, 0];
+    const face = FACES[node.face]!;
     const painter = src.paint?.() ?? null;
     const lattice = painter ? yield* paintLattice(painter, dirs, given) : null;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         const k = j * n + i;
         const enc = Math.round(Math.min(Math.max((h[k]! - src.minHeight) / span, 0), 1) * 65535);
         // The surface's tangents toward +u and +v from the samples either side, and the normal they make, outward.
-        at(i - 1, j, a); at(i + 1, j, b); at(i, j - 1, c); at(i, j + 1, e);
-        const tu = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], tv = [e[0] - c[0], e[1] - c[1], e[2] - c[2]];
-        let nx = tu[1]! * tv[2]! - tu[2]! * tv[1]!, ny = tu[2]! * tv[0]! - tu[0]! * tv[2]!, nz = tu[0]! * tv[1]! - tu[1]! * tv[0]!;
-        const dir: [number, number, number] = [dirs[k * 3]!, dirs[k * 3 + 1]!, dirs[k * 3 + 2]!];
+        at(k - (i > 0 ? 1 : 0), a); at(k + (i < n - 1 ? 1 : 0), b);
+        at(k - (j > 0 ? n : 0), c); at(k + (j < n - 1 ? n : 0), e);
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = e[0] - c[0], vy = e[1] - c[1], vz = e[2] - c[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        dir[0] = dirs[k * 3]!; dir[1] = dirs[k * 3 + 1]!; dir[2] = dirs[k * 3 + 2]!;
         let len = Math.hypot(nx, ny, nz) || 1;
         nx /= len; ny /= len; nz /= len;
         if (nx * dir[0] + ny * dir[1] + nz * dir[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
-        tangentFrame(node.face, dir, eu, ev);
+        projectTangent(face.a, dir, eu);
+        projectTangent(face.b, dir, ev);
         const lx = nx * eu[0] + ny * eu[1] + nz * eu[2], lz = nx * ev[0] + ny * ev[1] + nz * ev[2];
         const up = nx * dir[0] + ny * dir[1] + nz * dir[2];
         len = Math.hypot(lx, up, lz) || 1;
@@ -133,12 +141,12 @@ function* paintLattice(painter: import('./planetQuery').PlanetPainter, dirs: Flo
         grid[b * cells + a] = [got[0] ?? 0, got[1] ?? 0, got[2] ?? 0, got[3] ?? 0];
         if (a === cells - 1) yield 0.25 * (b + 1) / cells;
     }
+    const out = [0, 0, 0, 0];
     return (i, j) => {
         const fa = Math.min(Math.max((i - 1) / PAINT_STRIDE, 0), cells - 1), fb = Math.min(Math.max((j - 1) / PAINT_STRIDE, 0), cells - 1);
         const a0 = Math.min(Math.floor(fa), cells - 2), b0 = Math.min(Math.floor(fb), cells - 2);
         const ta = fa - a0, tb = fb - b0;
         const p00 = grid[b0 * cells + a0]!, p10 = grid[b0 * cells + a0 + 1]!, p01 = grid[(b0 + 1) * cells + a0]!, p11 = grid[(b0 + 1) * cells + a0 + 1]!;
-        const out = [0, 0, 0, 0];
         for (let c = 0; c < 4; c++) out[c] = (p00[c]! * (1 - ta) + p10[c]! * ta) * (1 - tb) + (p01[c]! * (1 - ta) + p11[c]! * ta) * tb;
         return out;
     };
