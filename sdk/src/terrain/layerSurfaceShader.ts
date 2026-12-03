@@ -262,8 +262,14 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             albedo[k] += z.albedo * planes.z; mask[k] += z.mask * planes.z;
             bend[k] += tnBend(z.slope, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), N) * planes.z;
         }
+#ifndef GL_ES
+        if (single) return TnSurface(albedo[0], bend[0], mask[0]);
+#endif
     }
+    // An early return inside the sampling loop was slower on the WebGL/GLES path.
+#ifdef GL_ES
     if (single) return TnSurface(albedo[0], bend[0], mask[0]);
+#endif
     // Then by height: each layer stands as high as its mask says, and where two meet the higher one shows. How much height decides is
     // each layer's own say, weighted by how much of that layer is here, so grass into sand blends by the paint and stones standing
     // through grass by their heights, with no one number for the whole ground.
@@ -461,8 +467,8 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             mask[k] = mask[k] + z.mask * planes.z;
             bend[k] = bend[k] + tnBend(z.slope, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), N) * planes.z;
         }
+        if (single) { return TnSurface(albedo[0], bend[0], mask[0]); }
     }
-    if (single) { return TnSurface(albedo[0], bend[0], mask[0]); }
     var top = -1.0;
     for (var k = 0; k < 4; k = k + 1) { if (wt[k] > 1e-3) { top = max(top, mask[k].b + wt[k] * 1.5); } }
     var hsum = 0.0;
