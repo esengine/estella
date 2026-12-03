@@ -1211,6 +1211,7 @@ void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
     bool sky = depth >= 1.0;
+    if (sky && u_skyFog == 0.0) { fragColor = src; return; }
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
     vec3 entry = rayStart(v_texCoord);
@@ -1362,6 +1363,8 @@ void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
     bool sky = depth >= 1.0;
+    // Preserve the sky marker so the composite still rejects these taps on geometry.
+    if (sky && u_skyFog == 0.0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
     float skyMask = sky ? 1.0 : 0.0;
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
