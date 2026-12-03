@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
 import { fitRange, levelRange, parentOf, selectNodes, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
-import { makePage, packPageHeightRange, pageRangesFit, PageTable, PAGE_SIDE } from '../src/terrain/pages';
+import { makePage, packPageHeightRange, PageRangeRow, pageRangesFit, PageTable, PAGE_SIDE } from '../src/terrain/pages';
 import { NoiseSource, noised, type TerrainSource } from '../src/terrain/source';
 
 const area: QuadtreeParams = { leafSize: 32, levels: 5, range0: 80, bounds: [-256, -256, 256, 256], minHeight: 0, maxHeight: 50 };
@@ -117,6 +117,37 @@ describe('the pages', () => {
             expect(Math.abs(actual - 20)).toBeLessThan(span / 65535);
         }
         for (const atlasSize of [512, 1024, 2048]) expect(pageRangesFit(new PageTable(atlasSize))).toBe(true);
+    });
+
+    it('uploads shared height ranges once and refills them after atlas storage is lost', () => {
+        const ranges = new PageRangeRow(4);
+        const row = new Uint8Array(32);
+        const writes: [number, number][] = [];
+        const put = (x: number, width: number, bytes: Uint8Array) => {
+            writes.push([x, width]);
+            row.set(bytes, x * 4);
+        };
+        const common = [-20, 80] as const;
+        const changed = [-40, 200] as const;
+        const packed = (slot: number) => row.slice(slot * 8, slot * 8 + 8);
+        ranges.write(2, common, put);
+        ranges.write(1, common, put);
+        expect(writes).toEqual([[0, 8]]);
+        for (let slot = 0; slot < 4; slot++) expect(packed(slot)).toEqual(packPageHeightRange(common));
+
+        ranges.write(1, changed, put);
+        ranges.write(1, changed, put);
+        expect(packed(1)).toEqual(packPageHeightRange(changed));
+        expect(packed(2)).toEqual(packPageHeightRange(common));
+        ranges.write(1, common, put);
+        expect(packed(1)).toEqual(packPageHeightRange(common));
+        expect(writes).toEqual([[0, 8], [2, 2], [2, 2]]);
+
+        ranges.clear();
+        row.fill(0);
+        ranges.write(3, common, put);
+        expect(writes.at(-1)).toEqual([0, 8]);
+        expect(packed(3)).toEqual(packPageHeightRange(common));
     });
 
     it('give a full atlas\'s oldest page up for a new one, but not one drawn this frame', () => {

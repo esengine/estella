@@ -69,6 +69,36 @@ export function packPageHeightRange([min, span]: readonly [number, number]): Uin
     return bytes;
 }
 
+/** The source usually gives every page the same encoding range. Fill the row once, then upload any exceptions. */
+export class PageRangeRow {
+    private common?: readonly [number, number];
+    private readonly overrides = new Map<number, readonly [number, number]>();
+
+    constructor(private readonly capacity: number) {}
+
+    clear(): void {
+        this.common = undefined;
+        this.overrides.clear();
+    }
+
+    write(slot: number, range: readonly [number, number], put: (x: number, width: number, bytes: Uint8Array) => void): void {
+        const [min, span] = range;
+        if (!this.common) {
+            const packed = packPageHeightRange(range);
+            const row = new Uint8Array(packed.length * this.capacity);
+            for (let offset = 0; offset < row.length; offset += packed.length) row.set(packed, offset);
+            put(0, this.capacity * 2, row);
+            this.common = [min, span];
+            return;
+        }
+        const [oldMin, oldSpan] = this.overrides.get(slot) ?? this.common;
+        if (Object.is(min, oldMin) && Object.is(span, oldSpan)) return;
+        put(slot * 2, 2, packPageHeightRange(range));
+        if (Object.is(min, this.common[0]) && Object.is(span, this.common[1])) this.overrides.delete(slot);
+        else this.overrides.set(slot, [min, span]);
+    }
+}
+
 /**
  * Samples a node's page from `source`: square (x0, z0) to (x0 + size, z0 + size) in the terrain's space. Heights are encoded over
  * the source's range. Off an area's edge the ground is its nearest edge's, so the pages there are whole. A source that samples regions

@@ -46,7 +46,7 @@ import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parse
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { fitRange, levelRange, nodeKey, parentOf, type QuadtreeParams, type TerrainNode } from './quadtree';
-import { makePage, makePageJob, packPageHeightRange, pageHeightRange, pageRangesFit, pageSampleStep, PageTable,
+import { makePage, makePageJob, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage, type Repaint } from './pages';
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
 import { buildPatchMesh } from './patch';
@@ -315,7 +315,7 @@ interface Built {
     /** The atlas of layers 5 to 8's paint, with layers. */
     paint2: number;
     pairedPaint: boolean;
-    pageRanges?: boolean;
+    pageRanges?: PageRangeRow;
     /** The layers packed (albedo, normal and mask arrays), what they were packed from, and whether a packing is in hand. */
     arrays: number[];
     packed: string;
@@ -1238,7 +1238,7 @@ export class TerrainPlugin implements Plugin {
                 if (gl && gl.getParameter(gl.MAX_TEXTURE_SIZE) < built.table.atlasSize * 2) built.table = new PageTable(1024);
             }
             [built.heights = 0, built.paint = 0, built.paint2 = 0] = createPageAtlases(app, layered && !built.pairedPaint ? 3 : 2,
-                built.table.atlasSize, () => built.table.clear(), built.pairedPaint);
+                built.table.atlasSize, () => { built.table.clear(); built.pageRanges?.clear(); }, built.pairedPaint);
             if (!built.mesh || !built.heights || !built.paint || !built.instance) {
                 built.failure = 'the engine refused the terrain\'s mesh, atlases or material';
                 log.warn('terrain', built.failure);
@@ -1246,8 +1246,10 @@ export class TerrainPlugin implements Plugin {
             }
             const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
             set('u_heightPages', Material.tex(built.heights));
-            built.pageRanges = pageRangesFit(built.table) && Material.materialsDeclaring('u_terrainPageRanges').includes(built.instance);
-            if (built.pageRanges) set('u_terrainPageRanges', 1);
+            if (pageRangesFit(built.table) && Material.materialsDeclaring('u_terrainPageRanges').includes(built.instance)) {
+                built.pageRanges = new PageRangeRow(built.table.capacity);
+                set('u_terrainPageRanges', 1);
+            }
             set('u_paintPages', Material.tex(built.paint));
             if (layered) {
                 if (built.pairedPaint) set('u_pairedPaint', 1);
@@ -1617,7 +1619,8 @@ export class TerrainPlugin implements Plugin {
         put(built.heights, y, image.heights);
         if (built.pageRanges) {
             const range = image.heightRange ?? pageHeightRange(built.source!);
-            updateTextureSubregion(app.wasmModule, built.heights, slot * 2, built.table.atlasSize - 1, 2, 1, packPageHeightRange(range));
+            built.pageRanges.write(slot, range, (x, width, bytes) =>
+                updateTextureSubregion(app.wasmModule, built.heights, x, built.table.atlasSize - 1, width, 1, bytes));
         }
         put(built.paint, y, image.paint);
         if (built.pairedPaint) put(built.paint, y + built.table.atlasSize, image.paint2);
@@ -1685,6 +1688,7 @@ export class TerrainPlugin implements Plugin {
             rm?.releaseTexture(handle);
         }
         built.heights = built.paint = built.paint2 = 0;
+        built.pageRanges = undefined;
         releaseLayerArrays(built.arrays);
         built.arrays = [];
         built.packed = '';
