@@ -34,9 +34,32 @@ vi.mock('../src/wasm/resourceManager', () => ({
     getResourceManager: () => ({ wrapDeviceTexture: () => 700, releaseTexture: () => {} }),
 }));
 
-import { SurfaceCache, type SurfaceRequest } from '../src/terrain/surfaceCache';
+import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from '../src/terrain/surfaceCache';
+import { selectNodes, type QuadtreeParams } from '../src/terrain/quadtree';
 
 const node = (key: string, source = 's'): SurfaceRequest => ({ key, source, x0: 0, z0: 0, size: 32, level: 1, pageX: 4, pageY: 5 });
+
+describe('terrain surface atlas layout', () => {
+    const terrain: QuadtreeParams = { leafSize: 32, levels: 3, range0: 80, bounds: [-17, -11, 58, 29], minHeight: 0, maxHeight: 8 };
+
+    it('fits an offset bounded terrain without depending on where its eye moves', () => {
+        const layout = surfaceAtlasLayout(256, terrain, 0, 4096)!;
+        expect(layout.perRow * layout.rows).toBe(6);
+        for (const x of [-200, -17, 0, 58, 200]) for (const z of [-200, -11, 0, 29, 200]) {
+            expect(selectNodes(terrain, x, 4, z).length).toBeLessThanOrEqual(layout.perRow * layout.rows);
+        }
+        const distant = surfaceAtlasLayout(256, terrain, 1, 4096)!;
+        expect(distant.perRow * distant.rows).toBe(4);
+        expect(surfaceAtlasLayout(256, terrain, 3, 4096)).toBeNull();
+    });
+
+    it('caps the atlas to the device limit while keeping the full layout on larger devices', () => {
+        const infinite = { ...terrain, bounds: null };
+        expect(surfaceAtlasLayout(256, infinite, 0, 4096)).toEqual({ perRow: 7, rows: 9 });
+        expect(surfaceAtlasLayout(256, infinite, 0, 2048)).toEqual({ perRow: 3, rows: 7 });
+        expect(surfaceAtlasLayout(256, infinite, 0, 500)).toBeNull();
+    });
+});
 
 describe('a terrain\'s baked surface pages', () => {
     beforeEach(() => {

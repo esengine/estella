@@ -26,6 +26,7 @@ import {
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { Material, MATERIAL_FORMAT_VERSION } from '../render/material';
+import { deviceGeneration } from '../render/renderer';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { createTextureFromPixels, createTextureArrayFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
@@ -59,7 +60,7 @@ import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionG
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
 import { ImageRevisions, imagePixelsAt, loadLayersInto, releaseLayerArrays } from './layerArrays';
-import { SurfaceCache, type SurfaceRequest } from './surfaceCache';
+import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
 import { isMiniGame } from '../platform';
 import { Quality, qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
@@ -260,8 +261,6 @@ const tileKey = (entity: Entity, tx: number, tz: number): string => `terrain:${e
  */
 export type TerrainPager = (x0: number, z0: number, size: number) => Promise<PageImage> | null;
 
-const SURFACE_PER_ROW = 7;
-const SURFACE_ROWS = 9;
 const NO_SURFACES: ReadonlyMap<string, number> = new Map();
 
 function surfaceTexelsOf(app: App): number {
@@ -927,6 +926,7 @@ async function windowOf(provider: TerrainProvider, data: TerrainData, cx: number
 }
 
 export class TerrainPlugin implements Plugin {
+    private surfaceTextureLimit_: { generation: number; size: number } | undefined;
     private readonly splineMeshes = new LandscapeRenderer();
     name = 'terrain';
     /** No terrain, no work; the frame after the last one goes still runs its sweep. */
@@ -1449,7 +1449,7 @@ export class TerrainPlugin implements Plugin {
             const d = built.data;
             for (const [i, c] of [d.layerColor0, d.layerColor1, d.layerColor2, d.layerColor3].entries()) set(`u_tint${i}`, { x: c.r, y: c.g, z: c.b, w: c.a });
         }
-        this.place(app, entity, built, drawn, this.surfaces(app, built, drawn, eyeAt, wash, shade));
+        this.place(app, entity, built, drawn, this.surfaces(app, built, drawn, tree, eyeAt, wash, shade));
     }
 
     /** The Terrain Surface Bake shader's handle, once it is compiled; 0 until then. */
@@ -1466,26 +1466,29 @@ export class TerrainPlugin implements Plugin {
      * The baked surface (virtualTexture): asks for the pages of the nodes drawn from its first level out, nearest first, and hands back
      * the slot of each whose page is ready. Ground without layers, or with the setting off, reads none.
      */
-    private surfaces(app: App, built: Built, drawn: ReadonlyMap<string, TerrainNode>, eye: [number, number, number], wash: number, shade: number): ReadonlyMap<string, number> {
+    private surfaces(app: App, built: Built, drawn: ReadonlyMap<string, TerrainNode>, tree: QuadtreeParams,
+                     eye: [number, number, number], wash: number, shade: number): ReadonlyMap<string, number> {
         const d = built.data;
         const on = d.virtualTexture && (d.layers?.length ?? 0) > 0 && built.packed !== '' && !built.baked?.failed;
-        const shader = on ? this.bakeShader(app) : 0;
-        if (!on || !shader) {
-            if (!on && built.baked) { bakesOf(app).clear(built.baked); built.baked.release(); built.baked = null; }
-            if (!on) built.surfacePlan = undefined;
+        const texels = on ? surfaceTexelsOf(app) : 0;
+        const layout = on ? surfaceAtlasLayout(texels, tree, Math.max(0, Math.floor(d.virtualTextureFrom)), this.surfaceTextureLimit(app)) : null;
+        const shader = layout ? this.bakeShader(app) : 0;
+        if (!layout || !shader) {
+            if (!layout && built.baked) { bakesOf(app).clear(built.baked); built.baked.release(); built.baked = null; }
+            if (!layout) built.surfacePlan = undefined;
             if (built.surfaceOn) Material.setUniform(built.instance, 'u_surfaceOn', 0);
             built.surfaceOn = false;
             return NO_SURFACES;
         }
-        const texels = surfaceTexelsOf(app);
-        if (built.baked && built.baked.texels !== texels) {
+        if (built.baked && (built.baked.texels !== texels || built.baked.perRow !== layout.perRow || built.baked.rows !== layout.rows)) {
             bakesOf(app).clear(built.baked);
             built.baked.release();
             built.baked = null;
             if (built.surfaceOn) Material.setUniform(built.instance, 'u_surfaceOn', 0);
             built.surfaceOn = false;
         }
-        if (!built.baked) built.baked = new SurfaceCache(texels, SURFACE_PER_ROW, SURFACE_ROWS);
+        if (!drawn.size) return NO_SURFACES;
+        if (!built.baked) built.baked = new SurfaceCache(texels, layout.perRow, layout.rows);
         const cache = built.baked;
         const texture = cache.texture();
         if (!texture) return NO_SURFACES;
@@ -1507,6 +1510,15 @@ export class TerrainPlugin implements Plugin {
         const wanted = Math.min(requests.length, cache.perRow * cache.rows);
         bakesOf(app).mark(cache, "Baking the ground's surface", wanted > 0 && !cache.failed ? ready.size / wanted : 1);
         return ready;
+    }
+
+    private surfaceTextureLimit(app: App): number {
+        const generation = deviceGeneration();
+        if (this.surfaceTextureLimit_?.generation !== generation) {
+            const gl = app.wasmModule?.GL?.currentContext?.GLctx;
+            this.surfaceTextureLimit_ = { generation, size: gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : Infinity };
+        }
+        return this.surfaceTextureLimit_.size;
     }
 
     private surfaceRequests(built: Built, drawn: ReadonlyMap<string, TerrainNode>, eyeX: number, eyeZ: number, source: string): readonly SurfaceRequest[] {

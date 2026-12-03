@@ -16,9 +16,44 @@
 import { Renderer, deviceGeneration } from '../render/renderer';
 import { getResourceManager } from '../wasm/resourceManager';
 import { log } from '../util/logger';
+import type { QuadtreeParams } from './quadtree';
 
 /** Render target flags: linear filtering (2). */
 const TARGET_FLAGS = 2;
+const MAX_COLUMNS = 7;
+const MAX_ROWS = 9;
+
+/** Reserve enough slots for any cut of a bounded terrain, even as the eye moves. */
+export function surfaceAtlasLayout(texels: number, tree: Pick<QuadtreeParams, 'leafSize' | 'levels' | 'bounds'>,
+                                   from: number, textureLimit: number): { perRow: number; rows: number } | null {
+    if (from >= tree.levels) return null;
+    const side = texels + 2;
+    const columns = Math.min(MAX_COLUMNS, Math.floor(textureLimit / (side * 2)));
+    const rows = Math.min(MAX_ROWS, Math.floor(textureLimit / side));
+    let pages = columns * rows;
+    if (tree.bounds) {
+        const [minX, minZ, maxX, maxZ] = tree.bounds;
+        const span = tree.leafSize * 2 ** from;
+        // A coarser page covers one or more of these cells, and the draw cut has no overlapping pages.
+        const x = Math.ceil(maxX / span) - Math.floor(minX / span);
+        const z = Math.ceil(maxZ / span) - Math.floor(minZ / span);
+        pages = Math.min(pages, x * z);
+    }
+    if (!(pages > 0)) return null;
+
+    let best = { perRow: columns, rows };
+    if (pages === columns * rows) return best;
+    for (let perRow = 1; perRow <= columns && perRow <= pages; perRow++) {
+        const neededRows = Math.ceil(pages / perRow);
+        if (neededRows > rows) continue;
+        const cells = perRow * neededRows;
+        const bestCells = best.perRow * best.rows;
+        if (cells < bestCells || (cells === bestCells && Math.max(perRow * 2, neededRows) < Math.max(best.perRow * 2, best.rows))) {
+            best = { perRow, rows: neededRows };
+        }
+    }
+    return best;
+}
 
 /** What a page is drawn from: the node's corner, size and level, its page of heights and paint, and what it was all made from. */
 export interface SurfaceRequest {
