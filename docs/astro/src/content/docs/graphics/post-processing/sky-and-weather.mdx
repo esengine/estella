@@ -112,7 +112,7 @@ The two produce matching skies on both backends (render checks `sky-clouds-march
 With **Cloud Shadows** (`u_cloudShadow`) above 0, the sky draws a cloud shadow map before the scene: over a square of 16 km
 each way around the camera, the share of sunlight left after its ray crosses the cloud layer, against the same density the sky
 draws. The first directional light reads it when shading each surface, so the ground is darker and patchy under clouds and lit
-where the sky is open.
+where the sky is open. **Cloud Shadow Reach (km)** (`u_cloudShadowExtentKm`, 16 by default) sets how far the square reaches.
 
 - Only the sun's direct light is reduced. Sky light (ambient and reflections), other lights and emission are not, so a shaded
   field keeps its sky colour and unlit or emissive objects are unchanged.
@@ -120,10 +120,14 @@ where the sky is open.
   it works.
 - The sky is measured in kilometres and the scene in its own units. **World Units per km** (`u_unitsPerKm`) sets the
   conversion; left unset it follows the project's Units per Metre (100 000 in a centimetre project, 1000 in a metre project).
+- The map is 512 texels across, so its reach sets how sharp the shadows are: a texel is 62 m at 16 km and 8 m at 2 km. Set
+  the reach a little past the camera's far plane (a quarter more, as the map moves only when the camera has gone an eighth of
+  its reach); a scene seen to a kilometre or two wastes most of a 16 km map. A finer map is redrawn more often as the wind
+  moves the clouds, a strip a frame.
 - The map is one tile of the sun's shadow atlas. When the atlas is full (the High quality level's four cascades fill it), the
   sun gives up its farthest cascade for it.
 - The stored value is the light left at the camera's height on each ray: exact below the cloud layer, an estimate for a camera
-  inside it. Beyond 16 km, and where no sky casts clouds, the sun is not dimmed.
+  inside it. Beyond its reach, and where no sky casts clouds, the sun is not dimmed.
 
 At 0 (the default) no shadow map is drawn.
 

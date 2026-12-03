@@ -54,6 +54,7 @@
          "u_cloudBase": 1.6,
          "u_cloudThickness": 0.7,
          "u_cloudShadow": 0.45,
+         "u_cloudShadowExtentKm": 2,
          "u_unitsPerKm": 100000,
          "u_windSpeed": 0.03,
          "u_cloudMaskTile": 6,

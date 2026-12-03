@@ -559,6 +559,9 @@ registerEffect({
         { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 35 },
         // How much of the sun the clouds keep off the scene's surfaces. Above 0 the clouds are fixed to the world, not carried along with the camera.
         { name: 'u_cloudShadow', label: 'Cloud Shadows', min: 0, max: 1, step: 0.01, defaultValue: 0, neutralValue: 0 },
+        // How far the cloud shadow map reaches each way from the camera, in km. Beyond it the sun is not dimmed; nearer, a texel is finer.
+        // Set it a little past the camera's far plane: the map is 512 texels across, so 16 km is a 62 m texel.
+        { name: 'u_cloudShadowExtentKm', label: 'Cloud Shadow Reach (km)', min: 1, max: 200, step: 0.5, defaultValue: 16 },
         // How many world units are a kilometre: the sky is in kilometres, the scene in its own units.
         { name: 'u_unitsPerKm', label: 'World Units per km', min: 100, max: 10000000, step: 100, defaultValue: 100000, worldUnits: 1 },
         // With a Cloud Mask, how many kilometres of the cloud layer one repeat of it covers (0 leaves the clouds to the noise): the mask gives the clouds

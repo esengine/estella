@@ -3300,7 +3300,11 @@ u32 RenderFrame::planCloudStrips(bool atlasCleared) const {
             over |= 1u << i;
             continue;
         }
-        const glm::vec2 drift = glm::abs(s.drift - now.drift), drift2 = glm::abs(s.drift2 - now.drift2);
+        // The upper layer casts nothing while it has no cover (the sky's own cut-off, CLOUD_SHADOW_MIN_COVERAGE), so its wind,
+        // faster than the main layer's, does not age a strip then.
+        const bool upperCasts = std::max(s.weather.z, now.weather.z) > 0.01f;
+        const glm::vec2 drift = glm::abs(s.drift - now.drift);
+        const glm::vec2 drift2 = upperCasts ? glm::abs(s.drift2 - now.drift2) : glm::vec2(0.0f);
         const f32 angle = std::acos(std::clamp(glm::dot(s.sun, now.sun), -1.0f, 1.0f));
         // Weather by a hundredth of its range: a soft edge moves less than a texel for it.
         const glm::vec3 weather = glm::abs(s.weather - now.weather) / 0.01f;
