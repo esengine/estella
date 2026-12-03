@@ -153,8 +153,16 @@ describe('a flat world planned in a worker', () => {
     const planeSpec: PlaneSpec = { plane: true, rules: flatRules, seed: 9, world: 'w', ground, flatY: 0, water, layers: ['grass', 'dirt', 'snow', 'rock'], zones: [] };
 
     it('places exactly what the main thread places from the same ground and water', async () => {
+        const query = new GroundQuery(ground);
         const { plan, farPlan } = makePlanePlan({
-            rules: flatRules, farRules: farRulesOf(flatRules), seed: 9, world: 'w', zones: new Zones(), ground: new GroundQuery(ground), flatY: 0,
+            rules: flatRules, farRules: farRulesOf(flatRules), seed: 9, world: 'w', zones: new Zones(), flatY: 0,
+            ground: {
+                sampleAt(x, z) {
+                    const height = query.heightAt(x, z);
+                    return height === null ? null : { height, normal: query.normalAt(x, z) ?? [0, 1, 0] };
+                },
+                paintAt: (x, z) => query.paintAt(x, z),
+            },
             water: new WaterQuery(water), layers: planeSpec.layers,
         });
         for (const far of [false, true]) {

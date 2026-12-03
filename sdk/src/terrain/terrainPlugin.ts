@@ -54,7 +54,7 @@ import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevisio
 import { buildPatchMesh } from './patch';
 import { TerrainSurface, TILE_CELLS, type SurfaceTile } from './surface';
 import { registerSurfaceResolver } from '../surface/surface';
-import { groundHeightAt, groundNormalAt, groundPaintAt, type GroundData } from './groundQuery';
+import { groundHeightAt, groundNormalAt, groundPaintAt, groundSampleAt, type GroundData, type GroundSample } from './groundQuery';
 import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
@@ -436,6 +436,20 @@ export class Terrains {
             if (!t) continue;
             const h = groundHeightAt(built.surface, t.worldPosition, x, z);
             if (h !== null) return h;
+        }
+        return null;
+    }
+
+    /** @internal Reads the height and normal of the first available terrain triangle at a world position. */
+    sampleAt(x: number, z: number): GroundSample | null {
+        const world = this.app_?.world;
+        if (!world) return null;
+        for (const [entity, built] of this.built_) {
+            if (!built.surface || !world.valid(entity)) continue;
+            const t = world.tryGet(entity, Transform) as TransformData | null;
+            if (!t) continue;
+            const sample = groundSampleAt(built.surface, t.worldPosition, x, z);
+            if (sample) return sample;
         }
         return null;
     }

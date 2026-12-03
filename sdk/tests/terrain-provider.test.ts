@@ -169,6 +169,7 @@ describe('a Terrain with no renderer (a server)', () => {
             for (let z = -600; z <= 600; z += 41) {
                 const want = terrains.heightAt(x, z);
                 expect(sample(x, z)).toBe(want);
+                expect(terrains.sampleAt(x, z)).toEqual(want === null ? null : { height: want, normal: terrains.normalAt(x, z) });
                 if (want === null) misses++; else hits++;
             }
         }

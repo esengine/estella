@@ -535,8 +535,8 @@ export class WorldGenPlugin implements Plugin {
             // A terrain can finish loading after the plan was created. Read its current
             // availability rather than capturing a flat fallback for the plan's lifetime.
             ground: terrains ? {
-                heightAt: (x, z) => terrains.built_.size > 0 || terrains.loading ? terrains.heightAt(x, z) : flatY,
-                normalAt: (x, z) => terrains.normalAt(x, z),
+                sampleAt: (x, z) => terrains.built_.size > 0 || terrains.loading
+                    ? terrains.sampleAt(x, z) : { height: flatY, normal: [0, 1, 0] },
                 paintAt: (x, z) => terrains.paintAt(x, z),
             } : null,
             flatY,

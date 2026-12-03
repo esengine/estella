@@ -15,6 +15,15 @@ import { TerrainSurface } from './surface';
 /** Where a terrain stands, in the world. */
 export interface GroundOrigin { x: number; y: number; z: number }
 
+export interface GroundSample { height: number; normal: [number, number, number] }
+
+/** The world height and normal of one triangle, or null where it is not available. */
+export function groundSampleAt(surface: TerrainSurface, origin: GroundOrigin, x: number, z: number): GroundSample | null {
+    const sample = surface.sample(x - origin.x, z - origin.z);
+    if (sample) sample.height = origin.y + sample.height;
+    return sample;
+}
+
 /** The world height of the ground at (x, z) on a surface standing at `origin`, or null off it. */
 export function groundHeightAt(surface: TerrainSurface, origin: GroundOrigin, x: number, z: number): number | null {
     const h = surface.height(x - origin.x, z - origin.z);
@@ -85,5 +94,6 @@ export class GroundQuery {
 
     heightAt(x: number, z: number): number | null { return groundHeightAt(this.surface_, this.origin_, x, z); }
     normalAt(x: number, z: number): [number, number, number] | null { return groundNormalAt(this.surface_, this.origin_, x, z); }
+    sampleAt(x: number, z: number): GroundSample | null { return groundSampleAt(this.surface_, this.origin_, x, z); }
     paintAt(x: number, z: number): readonly number[] | null { return groundPaintAt(this.source_, this.surface_, this.origin_, x, z); }
 }

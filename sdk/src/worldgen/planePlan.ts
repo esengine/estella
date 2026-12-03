@@ -9,14 +9,14 @@
  *          from the data they were sent: one function makes the plan, and where it is made is not part of what it places.
  */
 import { Environment } from './fields';
+import type { GroundSample } from '../terrain/groundQuery';
 import { WorldPlan } from './plan';
 import type { WorldRules } from './rules';
 import type { Zones } from './zones';
 
 /** What the plan asks of the ground. */
 export interface GroundLike {
-    heightAt(x: number, z: number): number | null;
-    normalAt(x: number, z: number): [number, number, number] | null;
+    sampleAt(x: number, z: number): GroundSample | null;
     paintAt(x: number, z: number): readonly number[] | null;
 }
 
@@ -50,10 +50,8 @@ export function makePlanePlan(i: PlanePlanInputs): { plan: WorldPlan; farPlan: W
         seed: i.seed, noise: i.rules.noise, providerFields: paintFields, fields: i.rules.fields,
         ground: (x, z) => {
             if (i.ground) {
-                const y = i.ground.heightAt(x, z);
-                if (y === null) return null;
-                const n = i.ground.normalAt(x, z) ?? [0, 1, 0];
-                return { y, up: n[1], normal: n };
+                const sample = i.ground.sampleAt(x, z);
+                return sample && { y: sample.height, up: sample.normal[1], normal: sample.normal };
             }
             // No terrain: the world is flat at the WorldGen's own height.
             return { y: i.flatY, up: 1, normal: [0, 1, 0] };
