@@ -661,13 +661,15 @@ public:
      *          that writes the shadow atlas before the scene, so the atlas is not bound for reading while it is drawn.
      */
     void drawCloudShadow(const glm::mat4& inverse, const glm::vec4& rect, const rg::PassContext& ctx);
-    /// What the caster's cloud shadow is drawn from: the clouds' drift (both layers) and evolution, which move a little every frame,
+    /// What the caster's cloud shadow is drawn from: the clouds' drift (both layers), evolution and weather, which move a little every frame,
     /// apart, and everything else it is set to as one hash, so a map drawn earlier can be told to still be what it would draw.
     struct CloudShadowInputs {
         u64 params = 0;
         glm::vec2 drift{0.0f};
         glm::vec2 drift2{0.0f};
         f32 evolve = 0.0f;
+        /// Overcast and the two layers' coverage: what weather eases between values, a little every frame.
+        glm::vec3 weather{0.0f};
     };
     /// False when no pass casts this frame.
     bool cloudShadowInputs(CloudShadowInputs& out) const;

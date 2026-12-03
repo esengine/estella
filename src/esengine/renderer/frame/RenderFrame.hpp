@@ -1282,6 +1282,7 @@ private:
         glm::vec2 drift{0.0f};
         glm::vec2 drift2{0.0f};
         f32 evolve = 0.0f;
+        glm::vec3 weather{0.0f};
         u32 age = 0;
     };
     /// Rows of the tile drawn as one strip: a quarter of the map's cost on a frame that draws one.
@@ -1303,6 +1304,21 @@ private:
     f32 cloud_anchor_extent_ = 0.0f;
     u32 cloud_anchor_side_ = 0;
     u64 cloud_recentres_ = 0;
+    /// A map recentred (or turned to a new sun) while the one in the atlas still serves is drawn here a strip a frame, the old one read
+    /// meanwhile, then copied into the tile whole on the frame that takes its anchor: no frame pays for the whole map at once.
+    Unique<Framebuffer> cloud_stage_;
+    struct CloudNext {
+        bool active = false;
+        /// Strips drawn into the stage so far, in order.
+        u32 staged = 0;
+        glm::dvec3 anchor{0.0};
+        glm::vec3 aim{0.0f, -1.0f, 0.0f};
+        glm::mat4 matrix{1.0f};
+        CloudStripHeld strips[kCloudStrips];
+    };
+    CloudNext cloud_next_;
+    /// This frame takes the staged map: its anchor is the map's, and the stage is copied into the tile before the scene reads it.
+    bool cloud_swap_ = false;
     /// What this frame's map is drawn from, in @p shape and @p strip. False when no sky casts a map this frame.
     bool cloudInputs(CloudShadowHeld& shape, CloudStripHeld& strip) const;
     /// The strips to draw this frame (a bit each), the atlas kept as it is unless @p atlasCleared: all of them when the map's shape

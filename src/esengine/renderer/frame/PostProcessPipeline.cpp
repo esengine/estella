@@ -796,6 +796,10 @@ bool PostProcessPipeline::cloudShadowInputs(CloudShadowInputs& out) const {
         if (name == "u_cloud2DriftX") { out.drift2.x = v; continue; }
         if (name == "u_cloud2DriftZ") { out.drift2.y = v; continue; }
         if (name == "u_cloudEvolve") { out.evolve = v; continue; }
+        // What weather eases from one value to the next, a little every frame.
+        if (name == "u_overcast") { out.weather.x = v; continue; }
+        if (name == "u_clouds") { out.weather.y = v; continue; }
+        if (name == "u_cloud2Coverage") { out.weather.z = v; continue; }
         add(name, &v, sizeof(v));
     }
     for (const auto& [name, v] : caster->vec4Uniforms) add(name, &v, sizeof(v));

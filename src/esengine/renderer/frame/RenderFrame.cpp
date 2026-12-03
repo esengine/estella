@@ -2725,42 +2725,66 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         const f32 worldPerKm = cloud_extent_km_ > 0.0f ? cloudExtent / cloud_extent_km_ : 1000.0f * world_units_per_meter_;
         const f32 turn = 0.5f * texel / (4.0f * std::max(worldPerKm, 1e-6f));
         const bool sameMap = cloud_anchor_valid_ && cloud_anchor_extent_ == cloudExtent && cloud_anchor_side_ == tile.size;
-        const bool keepAim = sameMap && glm::dot(cloud_anchor_aim_, cloud_sun_aim_) >= std::cos(turn);
-        const glm::vec3 aim = keepAim ? cloud_anchor_aim_ : cloud_sun_aim_;
-        const glm::vec3 toLight = -aim;
-        const glm::vec3 up = shadowUp(toLight);
-        const glm::mat4 lightRot = glm::lookAt(glm::vec3(0.0f), -toLight, up);
-        const glm::mat4 lightRotInv = glm::inverse(lightRot);
         const glm::vec3 seen = perspective ? glm::vec3(eye) / eye.w : (corners[0] + corners[7]) * 0.5f;
-        // Where it stands, until the eye is an eighth of its reach away across the rays: the map still covers seven eighths of its
-        // reach on the far side, and a camera that walks redraws it every two kilometres of a default sky, not every sixty metres.
-        glm::vec3 centre(0.0f);
-        bool keepAnchor = false;
-        if (keepAim) {
-            centre = glm::vec3(cloud_anchor_ - origin);
-            const glm::vec3 offset = glm::vec3(lightRot * glm::vec4(seen - centre, 0.0f));
-            keepAnchor = std::abs(offset.x) <= cloudExtent * 0.125f && std::abs(offset.y) <= cloudExtent * 0.125f;
-        }
-        if (!keepAnchor) {
-            glm::vec3 inLight = glm::vec3(lightRot * glm::vec4(seen, 1.0f));
-            inLight.x = std::floor(inLight.x / texel) * texel;
-            inLight.y = std::floor(inLight.y / texel) * texel;
-            centre = glm::vec3(lightRotInv * glm::vec4(inLight, 1.0f));
-            cloud_anchor_ = glm::dvec3(centre) + origin;
+        const auto raysOf = [](const glm::vec3& aim) { return glm::lookAt(glm::vec3(0.0f), aim, shadowUp(-aim)); };
+        const auto matrixOf = [&](const glm::vec3& centre, const glm::vec3& aim) {
+            const glm::vec3 toLight = -aim;
+            const glm::mat4 lightView = glm::lookAt(centre + toLight * cloudExtent, centre, shadowUp(toLight));
+            glm::mat4 lightProj(1.0f);
+            lightProj[0][0] = 1.0f / cloudExtent;
+            lightProj[1][1] = 1.0f / cloudExtent;
+            lightProj[2][2] = -0.5f / cloudExtent;
+            lightProj[3][2] = 0.0f;
+            return lightProj * lightView;
+        };
+        // How far the eye is from where the map stands, across its rays.
+        const auto across = [&](const glm::dvec3& anchor, const glm::vec3& aim) {
+            const glm::vec3 offset = glm::vec3(raysOf(aim) * glm::vec4(seen - glm::vec3(anchor - origin), 0.0f));
+            return std::max(std::abs(offset.x), std::abs(offset.y));
+        };
+        const auto adopt = [&](const glm::dvec3& anchor, const glm::vec3& aim) {
+            cloud_anchor_ = anchor;
             cloud_anchor_aim_ = aim;
             cloud_anchor_extent_ = cloudExtent;
             cloud_anchor_side_ = tile.size;
             cloud_anchor_valid_ = true;
             ++cloud_recentres_;
+        };
+        // Where it stands, until the eye is an eighth of its reach away across the rays: the map still covers seven eighths of its
+        // reach on the far side, and a camera that walks redraws it every two kilometres of a default sky, not every sixty metres.
+        // A map that has to move is drawn into the stage a strip a frame while the one in the atlas is read, and taken (copied into
+        // the tile) once it is whole; a map that cannot wait (none yet, the atlas or the sky changed, the eye a quarter of the reach
+        // away) is drawn whole at once.
+        cloud_swap_ = false;
+        const bool keepAim = sameMap && glm::dot(cloud_anchor_aim_, cloud_sun_aim_) >= std::cos(turn);
+        const f32 away = sameMap ? across(cloud_anchor_, cloud_anchor_aim_) : 0.0f;
+        const bool serves = sameMap && cloud_held_.valid && away <= cloudExtent * 0.25f;
+        if (cloud_next_.active && !serves) cloud_next_.active = false;
+        if (cloud_next_.active && cloud_next_.staged >= kCloudStrips) {
+            adopt(cloud_next_.anchor, cloud_next_.aim);
+            cloud_next_.active = false;
+            cloud_swap_ = true;
+        } else if (!cloud_next_.active && !(keepAim && away <= cloudExtent * 0.125f)) {
+            const glm::vec3 aim = keepAim ? cloud_anchor_aim_ : cloud_sun_aim_;
+            const glm::mat4 rays = raysOf(aim);
+            glm::vec3 inLight = glm::vec3(rays * glm::vec4(seen, 1.0f));
+            inLight.x = std::floor(inLight.x / texel) * texel;
+            inLight.y = std::floor(inLight.y / texel) * texel;
+            const glm::dvec3 anchor = glm::dvec3(glm::vec3(glm::inverse(rays) * glm::vec4(inLight, 1.0f))) + origin;
+            if (serves) {
+                cloud_next_ = {};
+                cloud_next_.active = true;
+                cloud_next_.anchor = anchor;
+                cloud_next_.aim = aim;
+            } else {
+                adopt(anchor, aim);
+            }
         }
         ES_PROFILE_COUNTER("render.shadow.cloudRecentres", cloud_recentres_);
-        const glm::mat4 lightView = glm::lookAt(centre + toLight * cloudExtent, centre, up);
-        glm::mat4 lightProj(1.0f);
-        lightProj[0][0] = 1.0f / cloudExtent;
-        lightProj[1][1] = 1.0f / cloudExtent;
-        lightProj[2][2] = -0.5f / cloudExtent;
-        lightProj[3][2] = 0.0f;
-        cloud_matrix_ = lightProj * lightView;
+        ES_PROFILE_COUNTER("render.shadow.cloudStaging", cloud_next_.active ? cloud_next_.staged + 1u : 0u);
+        // Both from the render origin of this frame: a rebased origin moves them together.
+        cloud_matrix_ = matrixOf(glm::vec3(cloud_anchor_ - origin), cloud_anchor_aim_);
+        if (cloud_next_.active) cloud_next_.matrix = matrixOf(glm::vec3(cloud_next_.anchor - origin), cloud_next_.aim);
         cloud_eye_y_ = seen.y;
         matrices[cloud_tile_] = cloud_matrix_;
         tiles[cloud_tile_] = shadow_atlas_.unitRect(static_cast<u32>(cloud_tile_), atlasSize);
@@ -3030,7 +3054,7 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     u32 kept = 0;
     // A cloud map in the atlas some of which still stands is kept through a frame that redraws every square: each square then clears
     // only itself.
-    const bool cloudStands = cloud_tile_ >= 0 && planCloudStrips(false) != kAllCloudStrips;
+    const bool cloudStands = cloud_tile_ >= 0 && (cloud_swap_ || planCloudStrips(false) != kAllCloudStrips);
     if (!shadow_reused_) {
         const usize viewCount = shadow_views_.size();
         shadow_view_redraw_.assign(viewCount, 1);
@@ -3099,6 +3123,37 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     }
     // A pass that clears the whole atlas takes the cloud map with it; a frame that keeps the atlas, or redraws only some squares of it,
     // leaves the map as it was drawn.
+    const u32 tileIndex = static_cast<u32>(cloud_tile_);
+    const ShadowTile tile = shadow_atlas_.tile(tileIndex);
+    const glm::vec4 rect = shadow_atlas_.unitRect(tileIndex, shadow_atlas_.occupiedSize());
+    if (cloud_swap_) {
+        // The staged map is the map from this frame: copied into the tile whole (whatever the atlas around it did) before the scene
+        // reads it, through the matrix it was drawn with.
+        CloudShadowHeld shape;
+        CloudStripHeld unused;
+        const bool haveInputs = cloudInputs(shape, unused);
+        cloud_held_.valid = false;
+        rg::PassDesc swap;
+        swap.name = "cloud-swap";
+        swap.write = shadow_resource_;
+        swap.keep = true;
+        swap.discardDepth = true;
+        swap.execute = [this, tile, shape, haveInputs](const rg::PassContext&) {
+            if (!cloud_stage_) return;
+            device_.setViewport(tile.x, tile.y, tile.size, tile.size);
+            device_.setScissor(tile.x, tile.y, tile.size, tile.size);
+            device_.setScissorTest(true);
+            device_.bindTexture(0, cloud_stage_->getColorAttachment());
+            post_process_->grabScene(false);
+            device_.setScissorTest(false);
+            if (!haveInputs) return;
+            cloud_held_ = shape;
+            for (u32 i = 0; i < kCloudStrips; ++i) cloud_strips_[i] = cloud_next_.strips[i];
+        };
+        graph_.addPass(std::move(swap));
+        ES_PROFILE_COUNTER("render.shadow.cloudStrips", 0u);
+        return;
+    }
     const bool atlasCleared = !shadow_reused_ && kept == 0 && !cloudStands;
     const u32 strips = planCloudStrips(atlasCleared);
     u32 drawn = 0;
@@ -3111,7 +3166,7 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     ES_PROFILE_COUNTER("render.shadow.cloudStrips", drawn);
     ES_PROFILE_COUNTER("render.shadow.cloudDrawsTotal", cloud_draws_total_);
     ES_PROFILE_COUNTER("render.shadow.cloudKeptTotal", cloud_kept_total_);
-    if (strips == 0) return;
+    if (strips != 0) {
     const bool haveInputs = cloudInputs(cloud_pending_, cloud_strip_pending_);
     // Until the pass has run, a map drawn whole holds nothing to keep.
     if (strips == kAllCloudStrips || !haveInputs) cloud_held_.valid = false;
@@ -3121,9 +3176,6 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     cloud.write = shadow_resource_;
     cloud.keep = true;
     cloud.discardDepth = true;
-    const u32 tileIndex = static_cast<u32>(cloud_tile_);
-    const ShadowTile tile = shadow_atlas_.tile(tileIndex);
-    const glm::vec4 rect = shadow_atlas_.unitRect(tileIndex, shadow_atlas_.occupiedSize());
     const glm::mat4 inverse = glm::inverse(cloud_matrix_);
     cloud.execute = [this, tile, rect, inverse, strips, haveInputs](const rg::PassContext& ctx) {
         // Keep atlas-wide UVs and fragment coordinates for both stock and custom skies: a strip is the tile's rows, cut by the scissor.
@@ -3149,6 +3201,42 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
         }
     };
     graph_.addPass(std::move(cloud));
+    }
+    // A map that has to move is drawn into the stage a strip a frame, through its own matrix, while the one in the atlas is read.
+    if (cloud_next_.active && cloud_next_.staged < kCloudStrips) {
+        if (!cloud_stage_ || cloud_stage_->getWidth() != tile.size) {
+            FramebufferSpec spec;
+            spec.width = tile.size;
+            spec.height = tile.size;
+            spec.depthStencil = false;
+            spec.linearFilter = false;
+            spec.colorFormat = GfxPixelFormat::RGBA8;
+            cloud_stage_ = Framebuffer::create(device_, spec);
+        }
+        CloudShadowHeld unused;
+        CloudStripHeld now;
+        if (cloud_stage_ && cloudInputs(unused, now)) {
+            rg::PassDesc stage;
+            stage.name = "cloud-stage";
+            stage.write = graph_.importTarget(cloud_stage_->handle(), tile.size, tile.size, /*output=*/false, cloud_stage_->getColorAttachment());
+            stage.keep = true;
+            const u32 strip = cloud_next_.staged, side = tile.size;
+            const glm::mat4 inverse = glm::inverse(cloud_next_.matrix);
+            stage.execute = [this, strip, side, inverse, now](const rg::PassContext& ctx) {
+                const u32 rows = side / kCloudStrips;
+                const u32 height = strip + 1 == kCloudStrips ? side - rows * strip : rows;
+                device_.setScissor(0, rows * strip, side, height);
+                device_.setScissorTest(true);
+                post_process_->drawCloudShadow(inverse, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f), ctx);
+                device_.setScissorTest(false);
+                // Recorded by the pass when it runs, and only for the map it was drawn for.
+                if (!cloud_next_.active || cloud_next_.staged != strip) return;
+                cloud_next_.strips[strip] = now;
+                ++cloud_next_.staged;
+            };
+            graph_.addPass(std::move(stage));
+        }
+    }
 #endif
 }
 
@@ -3176,6 +3264,7 @@ bool RenderFrame::cloudInputs(CloudShadowHeld& shape, CloudStripHeld& strip) con
     strip.drift = in.drift;
     strip.drift2 = in.drift2;
     strip.evolve = in.evolve;
+    strip.weather = in.weather;
     return true;
 #else
     (void)shape;
@@ -3213,9 +3302,12 @@ u32 RenderFrame::planCloudStrips(bool atlasCleared) const {
         }
         const glm::vec2 drift = glm::abs(s.drift - now.drift), drift2 = glm::abs(s.drift2 - now.drift2);
         const f32 angle = std::acos(std::clamp(glm::dot(s.sun, now.sun), -1.0f, 1.0f));
+        // Weather by a hundredth of its range: a soft edge moves less than a texel for it.
+        const glm::vec3 weather = glm::abs(s.weather - now.weather) / 0.01f;
         const f32 moved = std::max({drift.x / slackKm, drift.y / slackKm, drift2.x / slackKm, drift2.y / slackKm,
                                     std::abs(s.evolve - now.evolve) / slackKm, angle / turn,
-                                    std::abs(s.eyeY - now.eyeY) / slackWorld, static_cast<f32>(s.age) / kMaxAge});
+                                    std::abs(s.eyeY - now.eyeY) / slackWorld, static_cast<f32>(s.age) / kMaxAge,
+                                    weather.x, weather.y, weather.z});
         if (moved > 1.0f) over |= 1u << i;
         else if (moved > worst) { worst = moved; worstAt = i; }
     }
