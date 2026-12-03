@@ -7845,6 +7845,7 @@ isStale: (key: string) => boolean
 markStale: (test: (key: string) => boolean) => void
 origin: (slot: number) => [number, number]
 perRow: number
+revision: number
 size: number
 tick: () => void
 touch: (key: string) => void
