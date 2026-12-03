@@ -1528,62 +1528,67 @@ ${PRECIPITATION_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
+    if (u_wetness <= 0.0) { fragColor = src; return; }
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 c = screenTexel(v_texCoord, size);
     float d = depthAt(c, size);
-    vec3 entry = rayStart(v_texCoord);
-    // How far the surface here is, from where the view ray starts.
-    float dist = d >= 1.0 ? 1e9 : length(worldFromDepth(uvOfTexel(c, size), d) - entry);
-
-    vec3 tint = u_streakColor.rgb;
-#ifdef ES_LINEAR
-    tint = srgbToLinear(tint);
-#endif
-    vec3 col = src.rgb;
+    if (d >= 1.0) { fragColor = src; return; }
 
     // Water is the surface here, not the ground the depth found under it: the water takes the rain in its own ripples, and a wet
     // floor and its puddles drawn over it were the bed of the lake showing through.
     Surface surface = readSurface(c);
-    if (d < 1.0 && u_wetness > 0.0 && !surface.water) {
-        vec3 P = worldFromDepth(uvOfTexel(c, size), d);
+    if (surface.water) { fragColor = src; return; }
+
+    vec3 P = worldFromDepth(uvOfTexel(c, size), d);
+    // A sealed surface can pool water. Porous surfaces only darken.
+    float soaks = surface.known ? smoothstep(0.82, 0.95, surface.roughness) : 0.0;
+    bool poolable = u_puddles > 0.0 && soaks < 1.0;
+    vec3 Ns = surface.normal;
+    vec3 ax = vec3(0.0);
+    float up = 0.0;
+    if (poolable || !surface.known) {
         float dl = depthAt(c + ivec2(-1, 0), size);
         float dr = depthAt(c + ivec2( 1, 0), size);
         float dd = depthAt(c + ivec2(0, -1), size);
         float du = depthAt(c + ivec2(0,  1), size);
-        vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P
-                                            : P - worldAt(c + ivec2(-1, 0), size);
+        ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P
+                                        : P - worldAt(c + ivec2(-1, 0), size);
         vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P
                                             : P - worldAt(c + ivec2(0, -1), size);
         vec3 N = normalize(cross(ax, ay));
         if (dot(N, viewDirection(P)) < 0.0) N = -N;
-        float up = smoothstep(0.86, 0.95, N.y);
-        // A wet surface is darker, standing water darker still. What stands over it keeps it dry: rain does not reach
-        // ground under an awning, and the awning, open to the sky, is wet in its turn.
-        float shelter = shelteredAt(P + vec3(0.0, 1.0, 0.0));
-        float wet = u_wetness * (1.0 - 0.9 * shelter);
-        // Standing water on what is sealed (a street, a flagstone); ground as rough as soil or grass soaks it up, and is only darker.
-        float soaks = surface.known ? smoothstep(0.82, 0.95, surface.roughness) : 0.0;
-        float puddle = puddleMask(P.xz, basinCoverage(c, size, P, u_puddles, u_puddleScale), u_puddleScale) * up * wet * (1.0 - soaks);
-        // Rain darkens a slope and a leaf as it does the flat, a little less where it faces away from the sky: darkening only what
-        // faced straight up cut a hillside into pale wedges at one slope and left every plant light on dark ground. The surface's
-        // own normal where it wrote one (a leaf's), the depth's elsewhere.
-        vec3 Ns = surface.known ? surface.normal : N;
-        if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;
-        float exposed = mix(0.6, 1.0, smoothstep(0.0, 0.9, Ns.y));
-        col *= 1.0 - 0.32 * wet * exposed;
-        col *= 1.0 - 0.35 * puddle;
-        // Drops landing need drops falling: wet ground under no rain is still.
-        float falling = clamp(u_intensity, 0.0, 1.0) * (1.0 - shelter);
-        float near = 1.0 - smoothstep(1200.0, 3500.0, dist);
-        // Rings only where water stands: a drop opens a ring on a puddle, never on a street that is merely wet. They are the rings the
-        // water draws, where the drops land (render/precipitation.ts), summed so that rings that meet add and cancel; their slope is
-        // what catches the light. Off the puddles a drop splashes, and the splash is thrown up in the world (rainDrops.ts).
-        float pool = smoothstep(0.15, 0.6, puddle);
-        vec2 rings = precipRings(P.xz, u_time.x, precipDensity(u_intensity), u_metre * ${PRECIPITATION_CELL_METRES}, length(ax),
-            vec4(u_ringSpeed, u_ringLife, u_ringWidth, u_ringStrength));
-        col += tint * clamp(length(rings) * 3.0, 0.0, 1.0) * 0.9 * pool * u_wetness * up * near * falling;
+        up = smoothstep(0.86, 0.95, N.y);
+        if (!surface.known) Ns = N;
     }
 
+    float shelter = shelteredAt(P + vec3(0.0, 1.0, 0.0));
+    float wet = u_wetness * (1.0 - 0.9 * shelter);
+    float puddle = 0.0;
+    if (poolable && up > 0.0) {
+        puddle = puddleMask(P.xz, basinCoverage(c, size, P, u_puddles, u_puddleScale), u_puddleScale) * up * wet * (1.0 - soaks);
+    }
+    // Wetness darkens slopes and leaves too. Use their own normal where available.
+    if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;
+    float exposed = mix(0.6, 1.0, smoothstep(0.0, 0.9, Ns.y));
+    vec3 col = src.rgb * (1.0 - 0.32 * wet * exposed);
+    col *= 1.0 - 0.35 * puddle;
+
+    // The same ring lattice as water, visible only where rain lands on a nearby pool.
+    float pool = smoothstep(0.15, 0.6, puddle);
+    float falling = clamp(u_intensity, 0.0, 1.0) * (1.0 - shelter);
+    if (pool > 0.0 && falling > 0.0 && u_ringStrength > 0.0) {
+        float dist = length(P - rayStart(v_texCoord));
+        float near = 1.0 - smoothstep(1200.0, 3500.0, dist);
+        if (near > 0.0) {
+            vec3 tint = u_streakColor.rgb;
+#ifdef ES_LINEAR
+            tint = srgbToLinear(tint);
+#endif
+            vec2 rings = precipRings(P.xz, u_time.x, precipDensity(u_intensity), u_metre * ${PRECIPITATION_CELL_METRES}, length(ax),
+                vec4(u_ringSpeed, u_ringLife, u_ringWidth, u_ringStrength));
+            col += tint * clamp(length(rings) * 3.0, 0.0, 1.0) * 0.9 * pool * u_wetness * up * near * falling;
+        }
+    }
     // Neither the falling drops nor the snow's flakes are drawn here: they fall in the world (rainDrops.ts), as this effect's values say.
     fragColor = vec4(col, src.a);
 }
@@ -1640,23 +1645,26 @@ ${SHELTERED_AT_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
+    if (u_amount <= 0.0) { fragColor = src; return; }
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 c = screenTexel(v_texCoord, size);
     float d = depthAt(c, size);
+    if (d >= 1.0) { fragColor = src; return; }
     vec3 col = src.rgb;
     Surface surface = readSurface(c);
-    if (d < 1.0 && u_amount > 0.0 && !surface.water) {
+    if (!surface.water) {
         vec3 P = worldFromDepth(uvOfTexel(c, size), d);
-        float dl = depthAt(c + ivec2(-1, 0), size);
-        float dr = depthAt(c + ivec2( 1, 0), size);
-        float dd = depthAt(c + ivec2(0, -1), size);
-        float du = depthAt(c + ivec2(0,  1), size);
-        vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
-        vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
-        vec3 N = normalize(cross(ax, ay));
-        if (dot(N, viewDirection(P)) < 0.0) N = -N;
-        // The surface's own normal where it wrote one, so a rock's bumps hold snow on their tops and shed it from their sides.
-        vec3 Ns = surface.known ? surface.normal : N;
+        // The surface normal carries the details that hold or shed snow.
+        vec3 Ns = surface.normal;
+        if (!surface.known) {
+            float dl = depthAt(c + ivec2(-1, 0), size);
+            float dr = depthAt(c + ivec2( 1, 0), size);
+            float dd = depthAt(c + ivec2(0, -1), size);
+            float du = depthAt(c + ivec2(0,  1), size);
+            vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
+            vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
+            Ns = normalize(cross(ax, ay));
+        }
         if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;
         float grain = snowNoise(P.xz / u_grainScale) * 0.6 + snowNoise(P.xz / (u_grainScale * 0.43) + 3.7) * 0.28 + snowNoise(P.xz / (u_grainScale * 0.19) + 9.1) * 0.12;
         float faces = smoothstep(u_slopeLimit - 0.12, u_slopeLimit + 0.12, Ns.y + (grain - 0.5) * 0.25);

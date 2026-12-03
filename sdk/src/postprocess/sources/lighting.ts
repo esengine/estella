@@ -381,34 +381,21 @@ float coveredAt(vec3 W) {
 
 void main() {
     vec4 scene = texture(u_texture, v_texCoord);
+    if (u_intensity <= 0.0) { fragColor = scene; return; }
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 c = screenTexel(v_texCoord, size);
     float d = depthAt(c, size);
-    if (d >= 1.0 || u_intensity <= 0.0) { fragColor = scene; return; }
-
-    vec2 cuv = uvOfTexel(c, size);
-    vec3 P = worldFromDepth(cuv, d);
-
-    // The nearer neighbour on each axis, as SSAO takes it: across a silhouette the far
-    // side is another surface and a centred derivative would average the two.
-    float dl = depthAt(c + ivec2(-1, 0), size);
-    float dr = depthAt(c + ivec2( 1, 0), size);
-    float dd = depthAt(c + ivec2(0, -1), size);
-    float du = depthAt(c + ivec2(0,  1), size);
-    vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P
-                                        : P - worldAt(c + ivec2(-1, 0), size);
-    vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P
-                                        : P - worldAt(c + ivec2(0, -1), size);
-    vec3 N = normalize(cross(ax, ay));
-    vec3 V = viewDirection(P);
-    if (dot(N, V) < 0.0) N = -N;
+    if (d >= 1.0) { fragColor = scene; return; }
 
     // What the surface is, as the scene wrote it: its own normal (a normal map's detail, which depth
     // cannot see), how rough it is and whether it is metal. Where nothing wrote — a sprite, a draw whose
     // shader has no record to give — nothing is known of it, and a reflection of a guess is worse than none.
     Surface sf = readSurface(c);
     if (!sf.known) { fragColor = scene; return; }
-    N = sf.normal;
+    vec2 cuv = uvOfTexel(c, size);
+    vec3 P = worldFromDepth(cuv, d);
+    vec3 V = viewDirection(P);
+    vec3 N = sf.normal;
     if (dot(N, V) < 0.0) N = -N;
     float rough = sf.roughness;
     float metal = sf.metallic;
@@ -420,7 +407,9 @@ void main() {
     float wetUp = (u_puddles > 0.0 || u_wetness > 0.0) ? flatUp * (1.0 - coveredAt(P)) : 0.0;
     float puddle = 0.0;
     if (u_puddles > 0.0) {
-        puddle = puddleMask(P.xz, basinCoverage(c, size, P, u_puddles, u_puddleScale), u_puddleScale) * wetUp;
+        if (wetUp > 0.0) {
+            puddle = puddleMask(P.xz, basinCoverage(c, size, P, u_puddles, u_puddleScale), u_puddleScale) * wetUp;
+        }
         N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddle));
     }
     // Wet ground is smoother than dry: a film of water fills the pores a rough surface scatters from.

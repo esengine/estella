@@ -81,9 +81,10 @@ float basinCoverage(ivec2 c, ivec2 size, vec3 P, float coverage, float scale) {
         float rk = r * float(k) / 3.0;
         for (int i = 0; i < 8; ++i) {
             float a = (float(i) + 0.5 * float(k)) * 0.7853982;
-            ivec2 t = c + ivec2(floor(vec2(cos(a), sin(a)) * rk + 0.5));
-            if (depthAt(t, size) >= 1.0) continue;
-            float rise = worldAt(t, size).y - P.y;
+            ivec2 t = clamp(c + ivec2(floor(vec2(cos(a), sin(a)) * rk + 0.5)), ivec2(0), size - ivec2(1));
+            float depth = texelFetch(u_sceneDepth, t, 0).r;
+            if (depth >= 1.0) continue;
+            float rise = worldFromDepth(uvOfTexel(t, size), depth).y - P.y;
             sum += clamp(rise, -rim, rim) * step(abs(rise), reach);
         }
     }
