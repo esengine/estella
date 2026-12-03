@@ -18,6 +18,7 @@
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource } from '../ecs/resource';
+import { readProjection } from '../ecs/componentProjection';
 import {
     defineComponent, Camera, MeshRenderer, Transform,
     type ComponentDef, type CameraData, type MeshRendererData, type TransformData,
@@ -1649,6 +1650,7 @@ export class TerrainPlugin implements Plugin {
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
     private place(app: App, entity: Entity, built: Built, drawn: Map<string, TerrainNode>, surfaces: ReadonlyMap<string, number>): void {
         const world = app.world;
+        const table = built.table;
         for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;
             built.nodes.delete(key);
@@ -1657,9 +1659,13 @@ export class TerrainPlugin implements Plugin {
             if (mr.enabled) world.insert(e, MeshRenderer, { ...mr, enabled: false });
             built.spare.push(e);
         }
+        if (drawn.size === 0) return;
+        // Native can copy a row into a reusable buffer without building a new Transform.
+        // On Wasm the ordinary read already uses the heap, and a second read on writes costs more.
+        const pose: Partial<TransformData> | undefined = app.wasmModule ? undefined : {};
         for (const [key, n] of drawn) {
-            const page = built.table.get(key)!;
-            built.table.touch(key);
+            // Draw already marked this page in use before it made any pages.
+            const page = table.get(key)!;
             let e = built.nodes.get(key);
             if (e === undefined || !world.valid(e)) {
                 e = built.spare.pop();
@@ -1670,21 +1676,28 @@ export class TerrainPlugin implements Plugin {
                 }
                 built.nodes.set(key, e);
             }
-            const [ox, oy] = built.table.origin(page.slot);
+            const [ox, oy] = table.origin(page.slot);
             // The tint names the page and the level (see the Terrain shader's hook), and the baked surface's page (2 + its slot; 1 none): every
             // channel above zero, as the hook divides by it.
             const surface = surfaces.get(key);
-            const color = { r: (ox + 0.5) / built.table.atlasSize, g: (oy + 0.5) / built.table.atlasSize, b: (n.level + 1) / 64, a: surface === undefined ? 1 : 2 + surface };
-            const position = { x: n.x0, y: page.min, z: n.z0 };
-            const scale = { x: n.size, y: Math.max(page.max - page.min, 1e-3), z: n.size };
-            const t = world.get(e, Transform) as TransformData;
-            if (t.position.x !== position.x || t.position.y !== position.y || t.position.z !== position.z || t.scale.x !== scale.x || t.scale.y !== scale.y) {
-                world.insert(e, Transform, { ...t, position, scale });
+            const r = (ox + 0.5) / table.atlasSize;
+            const g = (oy + 0.5) / table.atlasSize;
+            const b = (n.level + 1) / 64;
+            const a = surface === undefined ? 1 : 2 + surface;
+            const height = Math.max(page.max - page.min, 1e-3);
+            if (pose) readProjection(world, e, Transform, pose);
+            const t = pose ? pose as TransformData : world.get(e, Transform);
+            if (t.position.x !== n.x0 || t.position.y !== page.min || t.position.z !== n.z0 || t.scale.x !== n.size || t.scale.y !== height) {
+                world.insert(e, Transform, {
+                    ...(pose ? world.get(e, Transform) : t),
+                    position: { x: n.x0, y: page.min, z: n.z0 },
+                    scale: { x: n.size, y: height, z: n.size },
+                });
             }
-            const mr = world.tryGet(e, MeshRenderer) as MeshRendererData | null;
-            if (!mr || !mr.enabled || mr.color.r !== color.r || mr.color.g !== color.g || mr.color.b !== color.b || mr.color.a !== color.a || mr.material !== built.instance) {
+            const mr = world.tryGet(e, MeshRenderer);
+            if (!mr || !mr.enabled || mr.color.r !== r || mr.color.g !== g || mr.color.b !== b || mr.color.a !== a || mr.material !== built.instance) {
                 world.insert(e, MeshRenderer, {
-                    ...(mr ?? {}), mesh: built.mesh, material: built.instance, lit: true, opaque: true, cullBackfaces: true, color, enabled: true,
+                    ...(mr ?? {}), mesh: built.mesh, material: built.instance, lit: true, opaque: true, cullBackfaces: true, color: { r, g, b, a }, enabled: true,
                 } as Partial<MeshRendererData>);
             }
         }

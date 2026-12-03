@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 import type { App } from '../src/app/app';
+import { MeshRenderer, Transform } from '../src/ecs/component';
+import { readComponentProjection } from '../src/ecs/componentProjection';
 import { BakesRes } from '../src/runtime/bakes';
 import { RuntimeConfig } from '../src/defaults';
 import { makePage, makePageJob, PageTable, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
@@ -10,6 +12,55 @@ import type { TerrainSource } from '../src/terrain/source';
 import { TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
 
 describe('incremental terrain pages', () => {
+    it.each([
+        { backend: 'native', wasmModule: undefined },
+        { backend: 'WebAssembly', wasmModule: {} },
+    ])('updates reused terrain nodes only when placement or surface slots change ($backend)', ({ wasmModule }) => {
+        const terrain = new TerrainPlugin();
+        const table = new PageTable(PAGE_SIDE * 2);
+        const key = '0:0:0';
+        const node = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
+        const drawn = new Map([[key, node]]);
+        const pose = { ...Transform._default, position: { x: 0, y: 4, z: 0 }, scale: { x: 64, y: 5, z: 64 } };
+        const mesh = { ...MeshRenderer._default, enabled: true, material: 1, color: { r: 0, g: 0, b: 0, a: 1 } };
+        const components = new Map<unknown, typeof pose | typeof mesh>([[Transform, pose], [MeshRenderer, mesh]]);
+        const writes: unknown[] = [];
+        const world = {
+            valid: () => true,
+            get: (_entity: number, component: unknown) => components.get(component),
+            tryGet: (_entity: number, component: unknown) => components.get(component) ?? null,
+            [readComponentProjection]: (_entity: number, component: unknown, into: Record<string, unknown>) =>
+                Object.assign(into, components.get(component)),
+            insert: (_entity: number, component: unknown, data: typeof pose | typeof mesh) => {
+                writes.push(component);
+                components.set(component, data);
+            },
+        };
+        const built = { table, nodes: new Map([[key, 2]]), spare: [] as number[], instance: 1, mesh: 3 };
+        const surfaces = new Map<string, number>();
+        table.claim(key, 4, 9);
+        const place = (nodes = drawn) => terrain['place']({ world, wasmModule } as never, 1 as never, built as never, nodes, surfaces);
+
+        place();
+        expect(writes.splice(0)).toEqual([MeshRenderer]);
+        place();
+        expect(writes).toEqual([]);
+
+        table.claim(key, 6, 12);
+        surfaces.set(key, 7);
+        place();
+        expect(writes.splice(0)).toEqual([Transform, MeshRenderer]);
+        expect(components.get(Transform)).toMatchObject({ rotation: pose.rotation, position: { y: 6 }, scale: { y: 6 } });
+        expect(components.get(MeshRenderer)).toMatchObject({ color: { a: 9 } });
+
+        place(new Map());
+        expect(built.spare).toEqual([2]);
+        expect(components.get(MeshRenderer)).toMatchObject({ enabled: false });
+        place();
+        expect(built.nodes.get(key)).toBe(2);
+        expect(components.get(MeshRenderer)).toMatchObject({ enabled: true });
+    });
+
     it('keeps stale pages drawable and suppresses resident children under a fallback page', () => {
         const terrain = new TerrainPlugin();
         const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
