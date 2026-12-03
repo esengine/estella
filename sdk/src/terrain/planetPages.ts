@@ -40,7 +40,8 @@ export function tangentFrame(face: number, d: readonly [number, number, number],
 function projectTangent(axis: readonly [number, number, number], d: readonly [number, number, number], out: [number, number, number]): void {
     const k = axis[0] * d[0] + axis[1] * d[1] + axis[2] * d[2];
     const x = axis[0] - d[0] * k, y = axis[1] - d[1] * k, z = axis[2] - d[2] * k;
-    const len = Math.hypot(x, y, z) || 1;
+    // A unit face axis projected against a unit direction has bounded components.
+    const len = Math.sqrt(x * x + y * y + z * z) || 1;
     out[0] = x / len; out[1] = y / len; out[2] = z / len;
 }
 
@@ -100,14 +101,17 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
             const vx = back[centre]! - front[centre]!, vy = back[centre + 1]! - front[centre + 1]!, vz = back[centre + 2]! - front[centre + 2]!;
             let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
             dir[0] = dirs[k * 3]!; dir[1] = dirs[k * 3 + 1]!; dir[2] = dirs[k * 3 + 2]!;
-            let len = Math.hypot(nx, ny, nz) || 1;
+            // The cross product is in world units. Keep the scaled norm if its square overflows or becomes subnormal.
+            const lengthSquared = nx * nx + ny * ny + nz * nz;
+            let len = lengthSquared >= 2 ** -1022 && Number.isFinite(lengthSquared)
+                ? Math.sqrt(lengthSquared) : Math.hypot(nx, ny, nz) || 1;
             nx /= len; ny /= len; nz /= len;
             if (nx * dir[0] + ny * dir[1] + nz * dir[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
             projectTangent(face.a, dir, eu);
             projectTangent(face.b, dir, ev);
             const lx = nx * eu[0] + ny * eu[1] + nz * eu[2], lz = nx * ev[0] + ny * ev[1] + nz * ev[2];
             const up = nx * dir[0] + ny * dir[1] + nz * dir[2];
-            len = Math.hypot(lx, up, lz) || 1;
+            len = Math.sqrt(lx * lx + up * up + lz * lz) || 1;
             heights[k * 4] = enc >> 8;
             heights[k * 4 + 1] = enc & 255;
             heights[k * 4 + 2] = Math.round((lx / len * 0.5 + 0.5) * 255);

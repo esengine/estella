@@ -466,4 +466,13 @@ describe('a planet node\'s page', () => {
             expect(Math.hypot(leanX, leanZ)).toBeGreaterThan(2);
         }
     });
+
+    it('keeps radial normals when squaring the cross product would underflow or overflow', async () => {
+        const node = { face: 2, level: levels - 1, ix: 0, iz: 0 };
+        const source = src(() => 0);
+        const expected = await makePlanetPage(source, node);
+        for (const radius of [1e-90, 1e90]) {
+            expect(await makePlanetPage({ ...source, radius }, node)).toEqual(expected);
+        }
+    });
 });
