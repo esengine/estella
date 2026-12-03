@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { timeOfDayAt, sunPosition, applyTimeToEffects, TimeDrive, timeScaleOfLight } from '../src/postprocess/timeOfDay';
-import { blendWeather, WEATHER_RAIN, WEATHER_CLEAR } from '../src/postprocess/weather';
+import {
+    applyWeatherToEffects, blendWeather, WeatherDrive,
+    WEATHER_CLEAR, WEATHER_MIST, WEATHER_NONE, WEATHER_OVERCAST, WEATHER_RAIN,
+} from '../src/postprocess/weather';
 import type { BlendedEffect } from '../src/postprocess/volumeBlending';
-import '../src/postprocess/effects';
+import { getEffectDef } from '../src/postprocess/effects';
 
 const effect = (uniforms: Record<string, number> = {}, colors: Record<string, { r: number; g: number; b: number; a: number }> = {}): BlendedEffect => ({
     enabled: true, uniforms: new Map(Object.entries(uniforms)), textures: new Map(), colors: new Map(Object.entries(colors)),
@@ -122,6 +125,17 @@ describe('applyTimeToEffects', () => {
 });
 
 describe('the weather and the sky', () => {
+    it.each([WEATHER_CLEAR, WEATHER_MIST, WEATHER_OVERCAST, WEATHER_RAIN])('scales height fog sunlight once in weather %i', (preset) => {
+        const state = blendWeather(preset, WEATHER_NONE, 0);
+        const fog = effect({ u_inscatter: 0.75, u_volumetric: 0.8 });
+        applyWeatherToEffects(new Map([['heightFog', fog]]), state, WeatherDrive.Fog);
+
+        expect(fog.uniforms.get('u_inscatter')).toBeCloseTo(0.75 * state.fogGlow);
+        expect(fog.uniforms.get('u_volumetric')).toBe(0.8);
+        const volume = getEffectDef('heightFog')!.multiPass!.find((pass) => pass.name === 'fog_volume')!;
+        expect(volume.when!(fog.uniforms)).toBe(state.fogGlow > 0);
+    });
+
     it('is overcast under rain and clear under a clear sky', () => {
         expect(blendWeather(WEATHER_RAIN, -1, 0).overcast).toBeGreaterThan(0.8);
         expect(blendWeather(WEATHER_CLEAR, -1, 0).overcast).toBe(0);

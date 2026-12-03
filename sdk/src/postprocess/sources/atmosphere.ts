@@ -1294,7 +1294,7 @@ void main() {
     vec3 result = mix(src.rgb, colour, clamp(amount, 0.0, 1.0));
 
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
-    if (u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance) {
+    if (u_volumetric > 0.0 && u_inscatter != 0.0 && follow && u_volumeRange > u_startDistance) {
         vec3 add;
         if (!upsampledVolume(len, sky, add)) add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
         result += add;
@@ -1421,7 +1421,7 @@ void main() {
     // The alpha says which side of the silhouette the texel is on (the composite's test is above or below a half), and for a surface how far
     // its ray reached, so the next frame can tell its own surface from one that has since moved in front.
     float mark = sky ? 1.0 : 0.5 * len / (len + u_volumeRange);
-    if (u_volumetric <= 0.0 || effective <= 0.0) { fragColor = vec4(vec3(0.0), mark); return; }
+    if (u_volumetric <= 0.0 || u_inscatter == 0.0 || effective <= 0.0) { fragColor = vec4(vec3(0.0), mark); return; }
 
     vec4 lightDir, lightColor;
     ivec2 tiles;

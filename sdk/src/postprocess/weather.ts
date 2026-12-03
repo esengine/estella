@@ -248,8 +248,8 @@ export function applyWeatherToEffects(effects: Map<string, BlendedEffect>, state
         const fog = effects.get('heightFog');
         if (fog && fog.enabled) {
             fog.uniforms.set('u_density', value(fog, 'heightFog', 'u_density') * state.fogDensity);
+            // Sun Glow scales both lighting paths. Volumetric Light is the blend between them.
             fog.uniforms.set('u_inscatter', value(fog, 'heightFog', 'u_inscatter') * state.fogGlow);
-            fog.uniforms.set('u_volumetric', value(fog, 'heightFog', 'u_volumetric') * state.fogGlow);
             fog.uniforms.set('u_skyFog', Math.min(value(fog, 'heightFog', 'u_skyFog') * state.skyFog, 1));
             const colour = fog.colors.get('u_fogColor')
                 ?? getEffectDef('heightFog')?.colors?.find((c) => c.name === 'u_fogColor')?.defaultValue;
