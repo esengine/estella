@@ -2,12 +2,79 @@
 import { describe, expect, it } from 'vitest';
 import type { App } from '../src/app/app';
 import { BakesRes } from '../src/runtime/bakes';
+import { RuntimeConfig } from '../src/defaults';
 import { makePage, makePageJob, PageTable, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
 import type { TerrainSource } from '../src/terrain/source';
 import { TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
 
 describe('incremental terrain pages', () => {
+    it.each([
+        { outcome: 'success', change: 'repaint' },
+        { outcome: 'failure', change: 'repaint' },
+        { outcome: 'failure', change: 'replace worker' },
+    ])('ignores a stale worker $outcome after $change while keeping the current request', async ({ outcome, change }) => {
+        const terrains = new Terrains();
+        const pending: { resolve: (page: PageImage) => void; reject: (error: Error) => void }[] = [];
+        const pager = () => new Promise<PageImage>((resolve, reject) => pending.push({ resolve, reject }));
+        terrains.setPager(pager);
+        const bakes = { mark: () => {}, urge: () => {}, hasTime: () => false };
+        const app = { hasResource: () => true, getResource: (resource: unknown) => resource === BakesRes ? bakes : terrains } as unknown as App;
+        const key = '0:0:0';
+        const table = new PageTable(PAGE_SIDE * 2);
+        table.claim(key, 1, 1);
+        const built = {
+            epoch: 1, edits: 0, heights: 1, asked: new Set<string>(), pageRequestsInFlight: 0, table,
+            pageSerial: 0, pageMade: new Map<string, number>(), pagerFailed: false,
+            wanted: new Map([[key, { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 }]]),
+        };
+        terrains.built_.set(1 as never, built as never);
+        const source: TerrainSource = { infinite: true, bounds: null, minHeight: 0, maxHeight: 10,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0] };
+        const image = makePage(source, 0, 0, 64) as PageImage;
+        const plugin = new TerrainPlugin();
+        const uploads: number[] = [];
+        plugin['uploadPage'] = (_app, _built, _slot, page) => { uploads.push(page.min); };
+        const schedule = () => plugin['makePages'](app, built as never, source, [0, 0, 0], { x: 0, y: 0, z: 0 });
+        schedule();
+        if (change === 'repaint') terrains.repaint();
+        else terrains.setPager(() => pager());
+        schedule();
+        expect(pending).toHaveLength(2);
+        expect(table.get(key)?.min).toBe(1);
+        if (outcome === 'success') pending[0]!.resolve({ ...image, min: 2 });
+        else pending[0]!.reject(new Error('old worker stopped'));
+        await Promise.resolve();
+        expect([...built.asked]).toEqual([key]);
+        expect(built.pagerFailed).toBe(false);
+        expect(uploads).toEqual([]);
+        pending[1]!.resolve(image);
+        await Promise.resolve();
+        expect(uploads).toEqual([5]);
+        expect(table.get(key)).toMatchObject({ min: 5, stale: false });
+        expect(built.pageRequestsInFlight).toBe(0);
+    });
+
+    it('uses the local page budget when obsolete requests fill the worker queue', () => {
+        const terrains = new Terrains();
+        const bakes = { mark: () => {}, urge: () => {}, hasTime: () => false };
+        const app = { hasResource: () => true, getResource: (resource: unknown) => resource === BakesRes ? bakes : terrains } as unknown as App;
+        let requests = 0, samples = 0;
+        terrains.setPager(() => { requests++; return new Promise<PageImage>(() => {}); });
+        const key = '0:0:0';
+        const built = {
+            epoch: 1, edits: 1, asked: new Set<string>(), pageRequestsInFlight: RuntimeConfig.terrainPagesInFlight, table: new PageTable(PAGE_SIDE * 2),
+            wanted: new Map([[key, { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 }]]),
+            pageWork: undefined as { key: string } | undefined,
+        };
+        const source: TerrainSource = { infinite: true, bounds: null, minHeight: 0, maxHeight: 10,
+            height: () => { samples++; return 5; }, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0] };
+        new TerrainPlugin()['makePages'](app, built as never, source, [0, 0, 0], { x: 0, y: 0, z: 0 });
+        expect(requests).toBe(0);
+        expect(built.pageWork?.key).toBe(key);
+        expect(samples).toBe(32);
+    });
+
     it('starts the refused page on the main thread and leaves the accepted page to the worker', () => {
         const terrains = new Terrains();
         const waiting = new Promise<PageImage>(() => {});
@@ -16,7 +83,7 @@ describe('incremental terrain pages', () => {
         const bakes = { mark: () => {}, urge: () => {}, hasTime: () => false };
         const app = { hasResource: () => true, getResource: (resource: unknown) => resource === BakesRes ? bakes : terrains } as unknown as App;
         const built = {
-            epoch: 1, edits: 0, asked: new Set<string>(), table: new PageTable(PAGE_SIDE * 2),
+            epoch: 1, edits: 0, asked: new Set<string>(), pageRequestsInFlight: 0, table: new PageTable(PAGE_SIDE * 2),
             wanted: new Map([
                 ['0:0:0', { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 }],
                 ['0:1:0', { level: 0, ix: 1, iz: 0, x0: 64, z0: 0, size: 64 }],

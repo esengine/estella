@@ -299,8 +299,10 @@ interface Built {
     /** The share of its detail's range the ground is drawn at, so its nodes fit the pages there are (see fitRange). */
     fit: number;
     fitSaid?: boolean;
-    /** Pages asked of a provider that answers later, by key: the frame's budget is not spent waiting for them. */
+    /** Pages owned by the current asynchronous requests, by key. */
     asked: Set<string>;
+    /** Includes obsolete requests until their promises settle, to bound requests sent to providers. */
+    pageRequestsInFlight: number;
     /** The workers failed one of this terrain's pages: it makes its own. */
     pagerFailed?: boolean;
     /** A synchronous source's page paused inside sampling/painting, rather than blocking a whole frame. */
@@ -329,6 +331,12 @@ interface Built {
     pageMade: Map<string, number>;
     pageSerial: number;
     surfaceGen: number;
+}
+
+function invalidatePageWork(built: Built): void {
+    built.edits++;
+    if (built.asked.size > 0) built.asked = new Set();
+    built.pageWork = undefined;
 }
 
 /** Where a terrain's ground stands: still being made, ready, or failed (with why). */
@@ -742,7 +750,7 @@ export class Terrains {
                 });
             }
             built.range = range;
-            built.edits++;
+            invalidatePageWork(built);
             // A changed vertex can also move the triangles of the neighboring chunk that shares it.
             chunks?.invalidate(collisionLayerOf(entity), b[0] - cell, b[1] - cell, b[2] + cell, b[3] + cell);
         }
@@ -771,14 +779,18 @@ export class Terrains {
      * The pager answers null for a page it cannot make (its plan is no longer the ground's), and the terrain makes that one itself.
      */
     setPager(pager: TerrainPager | null): void {
+        if (this.pager_ === pager) return;
         this.pager_ = pager;
+        for (const built of this.built_.values()) {
+            if (built.asked.size > 0) built.asked = new Set();
+            built.pagerFailed = false;
+        }
     }
 
     /** Makes every page again, for a paint that changed what it answers. */
     repaint(): void {
         for (const built of this.built_.values()) {
-            built.edits++;
-            built.pageWork = undefined;
+            invalidatePageWork(built);
             built.table.markStale(() => true);
         }
     }
@@ -938,7 +950,7 @@ export class TerrainPlugin implements Plugin {
                     built = {
                         signature, data: { ...data }, source: null, surface: null, epoch: (built?.epoch ?? 0) + 1, loading: true, cancel: null,
                         table: new PageTable(this.quality_.terrainAtlasSize), heights: 0, paint: 0, mesh: 0, instance: 0,
-                        nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pending: false, failure: null, edits: 0,
+                        nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
                         paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, shaded: false,
                         baked: null, surfaceOn: false, pageMade: new Map(), pageSerial: 0, surfaceGen: 0,
                     };
@@ -1090,7 +1102,8 @@ export class TerrainPlugin implements Plugin {
         const apply = (rows: TerrainPaintTarget[] | undefined) => {
             base.paintLayout = rows;
             built.paintTargets = rows;
-            built.edits++; built.surfaceGen++; built.pageWork = undefined;
+            invalidatePageWork(built);
+            built.surfaceGen++;
             built.table.markStale(() => true);
             app.getResource(TerrainsRes).revision_++;
         };
@@ -1503,30 +1516,46 @@ export class TerrainPlugin implements Plugin {
         const orderedPages = () => order ??= Array.from(built.wanted, ([key, node]) => ({
             key, node, distance: Math.hypot(node.x0 + node.size / 2 - eye[0], node.z0 + node.size / 2 - eye[2]),
         })).sort((a, b) => b.node.level - a.node.level || a.distance - b.distance);
+        const epoch = built.epoch, edits = built.edits, asked = built.asked;
+        const store = (key: string, image: PageImage): boolean => {
+            const page = built.table.claim(key, image.min, image.max);
+            if (!page) return false;
+            built.pageMade.set(key, ++built.pageSerial);
+            this.uploadPage(app, built, page.slot, image);
+            return true;
+        };
+        const request = (key: string, image: Promise<PageImage>, worker: boolean): void => {
+            asked.add(key);
+            built.pageRequestsInFlight++;
+            const settle = (): boolean => {
+                built.pageRequestsInFlight--;
+                // A newer request for the same page key belongs to a different set.
+                asked.delete(key);
+                return built.asked === asked && built.epoch === epoch && built.edits === edits && !!built.heights;
+            };
+            void image.then((page) => {
+                if (settle()) store(key, page);
+            }, (error: unknown) => {
+                if (!settle()) return;
+                if (worker) {
+                    if (!built.pagerFailed) log.warn('terrain', 'the workers failed a page; the terrain makes its pages on the main thread from here', error);
+                    built.pagerFailed = true;
+                } else {
+                    log.warn('terrain', `the provider failed a page (${key})`, error);
+                }
+            });
+        };
+        const limit = RuntimeConfig.terrainPagesInFlight;
         const pager = built.pagerFailed ? null : terrains.pager_;
-        if (pager) {
-            const epoch = built.epoch, edits = built.edits;
+        // When obsolete worker requests still fill the queue, let point sources start the new page locally.
+        if (pager && (built.pageRequestsInFlight < limit || built.pageRequestsInFlight === asked.size)) {
             let refused = false;
-            for (const { key, node } of built.asked.size < RuntimeConfig.terrainPagesInFlight ? orderedPages() : []) {
-                if (built.asked.has(key)) continue;
-                if (built.asked.size >= RuntimeConfig.terrainPagesInFlight) break;
+            for (const { key, node } of built.pageRequestsInFlight < limit ? orderedPages() : []) {
+                if (asked.has(key)) continue;
+                if (built.pageRequestsInFlight >= limit) break;
                 const image = pager(node.x0, node.z0, node.size);
                 if (!image) { refused = true; break; }
-                built.asked.add(key);
-                void image.then((img) => {
-                    built.asked.delete(key);
-                    // Thrown away if the ground or its paint changed while it was being made: the page is wanted again, and asked again.
-                    if (built.epoch !== epoch || built.edits !== edits || !built.heights) return;
-                    const page = built.table.claim(key, img.min, img.max);
-                    if (!page) return;
-                    built.pageMade.set(key, ++built.pageSerial);
-                    this.uploadPage(app, built, page.slot, img);
-                }, (e) => {
-                    built.asked.delete(key);
-                    // A worker that cannot make this ground's pages will not make the next one either: the terrain makes its own from here.
-                    if (!built.pagerFailed) log.warn('terrain', 'the workers failed a page; the terrain makes its pages on the main thread from here', e);
-                    built.pagerFailed = true;
-                });
+                request(key, image, true);
             }
             if (!refused) {
                 built.pageWork = undefined;
@@ -1536,14 +1565,6 @@ export class TerrainPlugin implements Plugin {
         }
         if (built.pageWork && (built.pageWork.epoch !== built.epoch || built.pageWork.edits !== built.edits
             || !built.wanted.has(built.pageWork.key) || built.asked.has(built.pageWork.key))) built.pageWork = undefined;
-        const store = (key: string, image: PageImage): boolean => {
-            const page = built.table.claim(key, image.min, image.max);
-            if (!page) return false;
-            built.pageMade.set(key, ++built.pageSerial);
-            this.uploadPage(app, built, page.slot, image);
-            return true;
-        };
-        const epoch = built.epoch, edits = built.edits;
         const base = source instanceof ModifiedSource ? source.base : source;
         // The built-in noise provider has ready point samples identical to its region samples. External region providers may not.
         const incremental = !source.region || (base instanceof ProviderSource && base.provider.id === NOISE_PROVIDER);
@@ -1573,20 +1594,12 @@ export class TerrainPlugin implements Plugin {
             bakes.mark(built, 'Building the terrain', progress());
             return;
         }
-        for (const { key, node } of orderedPages()) {
-            if (built.asked.has(key)) continue;
-            if (source.region && built.asked.size >= RuntimeConfig.terrainPagesInFlight) break;
+        for (const { key, node } of built.pageRequestsInFlight < limit ? orderedPages() : []) {
+            if (asked.has(key)) continue;
+            if (built.pageRequestsInFlight >= limit) break;
             const image = makePage(source, node.x0, node.z0, node.size, repaint);
             if (image instanceof Promise) {
-                // A provider answering later: its page is stored when it lands, if the terrain is still the one that asked.
-                built.asked.add(key);
-                void image.then((img) => {
-                    built.asked.delete(key);
-                    if (built.epoch === epoch && built.edits === edits && built.heights) store(key, img);
-                }, (e) => {
-                    built.asked.delete(key);
-                    log.warn('terrain', `the provider failed a page (${key})`, e);
-                });
+                request(key, image, false);
                 continue;
             }
             if (!store(key, image)) break;
