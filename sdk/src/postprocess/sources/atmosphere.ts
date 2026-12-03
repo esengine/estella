@@ -916,7 +916,33 @@ bool upsampledClouds(out vec3 L, out float T) {
     return true;
 }
 
+vec3 compositeSun() {
+    vec4 lightDir, lightColor;
+    ivec2 tiles;
+    findSun(lightDir, lightColor, tiles);
+    bool follow = u_followSun > 0.5 && lightDir.w > 0.5;
+    float az = radians(u_sunAzimuth);
+    float el = radians(u_sunElevation);
+    return follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
+}
+
 void main() {
+    if (u_cloudShadowPass > 0.5) {
+        // The atlas pass has no scene colour or depth. Reconstruct only the point on the sun's ray through this texel.
+        vec2 inTile = (v_texCoord - u_cloudShadowRect.xy) / u_cloudShadowRect.z;
+        if (any(lessThan(inTile, vec2(0.0))) || any(greaterThan(inTile, vec2(1.0)))) discard;
+        vec4 at = mat4(u_cloudShadowInv0, u_cloudShadowInv1, u_cloudShadowInv2, u_cloudShadowInv3) * vec4(inTile * 2.0 - 1.0, 0.5, 1.0);
+        vec3 sun = compositeSun();
+        if (u_planetRadius > 0.0) {
+            vec3 entry = rayStart(v_texCoord);
+            sun = upFrame(normalize(entry + u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ))) * sun;
+        }
+        float overcast = clamp(u_overcast, 0.0, 1.0);
+        float lit = cloudShadowAt(at.xyz / at.w + u_renderOrigin.xyz, rayStart(vec2(0.5)) + u_renderOrigin.xyz, sun, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
+        fragColor = vec4(1.0, 1.0, 1.0, clamp(lit, 0.0, 1.0));
+        return;
+    }
+
     vec4 src = texture(u_sceneTexture, v_texCoord);
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
@@ -939,13 +965,7 @@ void main() {
     vec3 entry = rayStart(v_texCoord);
     vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
 
-    vec4 lightDir, lightColor;
-    ivec2 tiles;
-    findSun(lightDir, lightColor, tiles);
-    bool follow = u_followSun > 0.5 && lightDir.w > 0.5;
-    float az = radians(u_sunAzimuth);
-    float el = radians(u_sunElevation);
-    vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
+    vec3 sun = compositeSun();
     if (u_planetRadius > 0.0) {
         // Up is away from the planet's centre where the camera is: the direction and the sun are turned into the frame where that is +Y.
         mat3 frame = upFrame(normalize(entry + u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ)));
@@ -962,16 +982,6 @@ void main() {
     vec3 entryWorld = entry + u_renderOrigin.xyz;
     vec3 anchor = shadowed ? vec3(entryWorld.x, 0.0, entryWorld.z) / max(u_unitsPerKm, 1e-3) : vec3(0.0);
     vec3 windDrift = vec3(u_cloudDriftX, 0.0, u_cloudDriftZ) + anchor;
-    if (u_cloudShadowPass > 0.5) {
-        // A texel of the sun's cloud shadow map: a point on the ray through it, back in the world, and what of the sun is left there.
-        // The pass covers the target, and this texel is found in the tile by the coordinates the sun's lookup reads it by.
-        vec2 inTile = (v_texCoord - u_cloudShadowRect.xy) / u_cloudShadowRect.z;
-        if (any(lessThan(inTile, vec2(0.0))) || any(greaterThan(inTile, vec2(1.0)))) discard;
-        vec4 at = mat4(u_cloudShadowInv0, u_cloudShadowInv1, u_cloudShadowInv2, u_cloudShadowInv3) * vec4(inTile * 2.0 - 1.0, 0.5, 1.0);
-        float lit = cloudShadowAt(at.xyz / at.w + u_renderOrigin.xyz, rayStart(vec2(0.5)) + u_renderOrigin.xyz, sun, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
-        fragColor = vec4(1.0, 1.0, 1.0, clamp(lit, 0.0, 1.0));
-        return;
-    }
 
     // The dome. Below the horizon there is no sky: the ray is flattened onto it so a camera that looks down sees the haze there.
     vec3 sdir = normalize(vec3(dir.x, max(dir.y, 0.015), dir.z));
