@@ -2339,21 +2339,29 @@ fn probeGridIrradiance(N : vec3f, P : vec3f) -> vec4f {
 // See the GLSL twin: how much of the sky a probe sees toward d, 1 where nothing was baked of it.
 fn skyOcclusion(d : vec3f) -> f32 {
     let base = clamp(i32(g_probeSlot), 0, 99) * 10;
-    var v = pc.u_probeIrradiance[base + 9].y * 0.282095
-        + pc.u_probeIrradiance[base + 1].w * (0.488603 * d.y)
-        + pc.u_probeIrradiance[base + 2].w * (0.488603 * d.z)
-        + pc.u_probeIrradiance[base + 3].w * (0.488603 * d.x)
-        + pc.u_probeIrradiance[base + 4].w * (1.092548 * d.x * d.y)
-        + pc.u_probeIrradiance[base + 5].w * (1.092548 * d.y * d.z)
-        + pc.u_probeIrradiance[base + 6].w * (0.315392 * (3.0 * d.z * d.z - 1.0))
-        + pc.u_probeIrradiance[base + 7].w * (1.092548 * d.x * d.z)
-        + pc.u_probeIrradiance[base + 8].w * (0.546274 * (d.x * d.x - d.y * d.y));
+    let sky = pc.u_probeIrradiance[base + 9];
+    var v = 1.0;
+    if (sky.z >= 0.5) {
 #ifdef ES_SURFACE_3D
 #ifndef MESH_LIGHTMAP
-    if (pc.u_probeIrradiance[base].w > 1.5) { v = probeGridIrradiance(d, g_probePos).a; }
+        if (pc.u_probeIrradiance[base].w > 1.5) {
+            v = probeGridIrradiance(d, g_probePos).a;
+        } else
 #endif
 #endif
-    return mix(1.0, clamp(v, 0.0, 1.0), step(0.5, pc.u_probeIrradiance[base + 9].z));
+        {
+            v = sky.y * 0.282095
+                + pc.u_probeIrradiance[base + 1].w * (0.488603 * d.y)
+                + pc.u_probeIrradiance[base + 2].w * (0.488603 * d.z)
+                + pc.u_probeIrradiance[base + 3].w * (0.488603 * d.x)
+                + pc.u_probeIrradiance[base + 4].w * (1.092548 * d.x * d.y)
+                + pc.u_probeIrradiance[base + 5].w * (1.092548 * d.y * d.z)
+                + pc.u_probeIrradiance[base + 6].w * (0.315392 * (3.0 * d.z * d.z - 1.0))
+                + pc.u_probeIrradiance[base + 7].w * (1.092548 * d.x * d.z)
+                + pc.u_probeIrradiance[base + 8].w * (0.546274 * (d.x * d.x - d.y * d.y));
+        }
+    }
+    return clamp(v, 0.0, 1.0);
 }
 // See the GLSL twin: one exit, for the shape the two share.
 )"
@@ -3971,21 +3979,29 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // [1..8], the y of [9]; [9].z says there are any). 1 where none were baked: the sky is open.
             "highp float skyOcclusion(in highp vec3 d) {\n"
             "    highp int base = probeRun();\n"
-            "    highp float v = u_probeIrradiance[base + 9].y * 0.282095\n"
-            "        + u_probeIrradiance[base + 1].w * (0.488603 * d.y)\n"
-            "        + u_probeIrradiance[base + 2].w * (0.488603 * d.z)\n"
-            "        + u_probeIrradiance[base + 3].w * (0.488603 * d.x)\n"
-            "        + u_probeIrradiance[base + 4].w * (1.092548 * d.x * d.y)\n"
-            "        + u_probeIrradiance[base + 5].w * (1.092548 * d.y * d.z)\n"
-            "        + u_probeIrradiance[base + 6].w * (0.315392 * (3.0 * d.z * d.z - 1.0))\n"
-            "        + u_probeIrradiance[base + 7].w * (1.092548 * d.x * d.z)\n"
-            "        + u_probeIrradiance[base + 8].w * (0.546274 * (d.x * d.x - d.y * d.y));\n"
+            "    highp vec4 sky = u_probeIrradiance[base + 9];\n"
+            "    highp float v = 1.0;\n"
+            "    if (sky.z >= 0.5) {\n"
             "#ifdef ES_SURFACE_3D\n"
             "#ifndef MESH_LIGHTMAP\n"
-            "    if (u_probeIrradiance[base].w > 1.5) v = probeGridIrradiance(d, g_probePos).a;\n"
+            "        if (u_probeIrradiance[base].w > 1.5) {\n"
+            "            v = probeGridIrradiance(d, g_probePos).a;\n"
+            "        } else\n"
             "#endif\n"
             "#endif\n"
-            "    return mix(1.0, clamp(v, 0.0, 1.0), step(0.5, u_probeIrradiance[base + 9].z));\n"
+            "        {\n"
+            "            v = sky.y * 0.282095\n"
+            "                + u_probeIrradiance[base + 1].w * (0.488603 * d.y)\n"
+            "                + u_probeIrradiance[base + 2].w * (0.488603 * d.z)\n"
+            "                + u_probeIrradiance[base + 3].w * (0.488603 * d.x)\n"
+            "                + u_probeIrradiance[base + 4].w * (1.092548 * d.x * d.y)\n"
+            "                + u_probeIrradiance[base + 5].w * (1.092548 * d.y * d.z)\n"
+            "                + u_probeIrradiance[base + 6].w * (0.315392 * (3.0 * d.z * d.z - 1.0))\n"
+            "                + u_probeIrradiance[base + 7].w * (1.092548 * d.x * d.z)\n"
+            "                + u_probeIrradiance[base + 8].w * (0.546274 * (d.x * d.x - d.y * d.y));\n"
+            "        }\n"
+            "    }\n"
+            "    return clamp(v, 0.0, 1.0);\n"
             "}\n"
             // A grid baked with sky occlusion holds the lights and their bounces WITHOUT the sky; the sky is
             // the frame's own (an environment, a live Sky Atmosphere) seen through what the probe sees of it,
