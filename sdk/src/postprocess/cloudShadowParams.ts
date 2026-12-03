@@ -13,22 +13,42 @@
 export const CLOUD_MIN_COVERAGE = 0.01;
 export const CLOUD_SHADOW_MIN_SUN_HEIGHT = 0.02;
 export const OVERCAST_CLOUD_COVERAGE = 0.95;
+export const CLOUD_VERTICAL_DEFAULTS = {
+    altitude: 0.1, base: 1.5, thickness: 2.5, upperBase: 6, upperThickness: 0.6,
+} as const;
 
 const minCoverage = Math.fround(CLOUD_MIN_COVERAGE);
 const overcastCoverageFactor = Math.fround(OVERCAST_CLOUD_COVERAGE);
 // Leave room for GPU rounding when converting the authored elevation to a direction.
 const zeroShadowElevation = Math.asin(CLOUD_SHADOW_MIN_SUN_HEIGHT - 1e-5) * 180 / Math.PI;
 
-/** True when neither cloud layer can shade the sky or the sun. */
-export function emptyCloudCoverage(uniforms: ReadonlyMap<string, number>): boolean {
+function emptyLowerCloudCoverage(uniforms: ReadonlyMap<string, number>): boolean {
     const lower = uniforms.get('u_clouds');
     // Match the shader's float uniforms and overcast multiplier at the cutoff.
-    if (lower !== undefined && Math.fround(lower) <= minCoverage
-        && Math.fround(uniforms.get('u_cloud2Coverage') ?? 0) <= minCoverage) {
+    if (lower !== undefined && Math.fround(lower) <= minCoverage) {
         const overcast = Math.min(Math.max(Math.fround(uniforms.get('u_overcast') ?? 0), 0), 1);
         return Math.fround(overcast * overcastCoverageFactor) <= minCoverage;
     }
     return false;
+}
+
+/** True when neither cloud layer can shade the sky or the sun. */
+export function emptyCloudCoverage(uniforms: ReadonlyMap<string, number>): boolean {
+    return Math.fround(uniforms.get('u_cloud2Coverage') ?? 0) <= minCoverage && emptyLowerCloudCoverage(uniforms);
+}
+
+function cloudTop(base: number, thickness: number): number {
+    return Math.fround(Math.fround(base) + Math.fround(thickness));
+}
+
+/** True when neither slab can be seen on an upward ray. Cloud shadows have a separate test. */
+export function emptyCloudView(uniforms: ReadonlyMap<string, number>): boolean {
+    const defaults = CLOUD_VERTICAL_DEFAULTS;
+    const altitude = Math.fround(uniforms.get('u_altitude') ?? defaults.altitude);
+    const lowerHidden = emptyLowerCloudCoverage(uniforms) || altitude >= cloudTop(
+        uniforms.get('u_cloudBase') ?? defaults.base, uniforms.get('u_cloudThickness') ?? defaults.thickness);
+    return lowerHidden && (Math.fround(uniforms.get('u_cloud2Coverage') ?? 0) <= minCoverage || altitude >= cloudTop(
+        uniforms.get('u_cloud2Base') ?? defaults.upperBase, uniforms.get('u_cloud2Thickness') ?? defaults.upperThickness));
 }
 
 /** True when the stock sky would write a fully lit cloud shadow tile. */

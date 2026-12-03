@@ -40,7 +40,7 @@ describe('the baked cloud panorama', () => {
         expect(when?.(new Map([['u_cloudPanoramaOn', 1], ['u_planetRadius', 6360000]]))).toBe(false);
     });
 
-    it('does not allocate a panorama for a clear sky and starts again when clouds return', () => {
+    it('allocates a panorama only when the sky can see clouds', () => {
         registerAtmosphereEffectSources();
         const create = vi.spyOn(Renderer, 'createRenderTarget').mockReturnValue(0 as never);
         const sky: BlendedEffect = {
@@ -53,7 +53,12 @@ describe('the baked cloud panorama', () => {
             expect(create).not.toHaveBeenCalled();
             expect(sky.uniforms.get('u_cloudPanoramaOn')).toBe(0);
             expect(sky.textures.has('u_cloudPanorama')).toBe(false);
+            sky.uniforms.set('u_clouds', 0.8);
             sky.uniforms.set('u_cloud2Coverage', 0.1);
+            sky.uniforms.set('u_altitude', 9);
+            applyCloudBake(effects, { x: 0, z: 0 }, null);
+            expect(create).not.toHaveBeenCalled();
+            sky.uniforms.set('u_altitude', 5);
             applyCloudBake(effects, { x: 0, z: 0 }, null);
             expect(create).toHaveBeenCalledTimes(1);
         } finally {

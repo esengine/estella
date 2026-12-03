@@ -226,7 +226,7 @@ describe('what the engine is told', () => {
         check({ u_volumetric: 0.5 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
     });
 
-    it('keeps the sky composite while rebuilding the cloud pass as coverage changes', () => {
+    it('keeps the sky composite while rebuilding the cloud pass as visible clouds change', () => {
         const check = (settings: Record<string, number>, cloudy: boolean): void => {
             mock.postprocess_addPass.mockClear();
             mock.postprocess_setPassContinuesEffect.mockClear();
@@ -241,6 +241,10 @@ describe('what the engine is told', () => {
         check({ u_clouds: 0.01, u_cloud2Coverage: 0.01, u_overcast: 0.02 }, true);
         check({ u_clouds: 0, u_cloud2Coverage: 0.02 }, true);
         check({ u_clouds: 0, u_cloud2Coverage: 0 }, false);
+        check({ u_altitude: 4 }, false);
+        check({ u_altitude: 4, u_cloud2Coverage: 0.5 }, true);
+        check({ u_altitude: 6.6, u_cloud2Coverage: 0.5 }, false);
+        check({ u_altitude: 6.59, u_cloud2Coverage: 0.5 }, true);
     });
 
     it('tells the engine the new size on the next frame once the level changes, with the stack itself unchanged', () => {

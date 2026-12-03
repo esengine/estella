@@ -5,7 +5,7 @@ import { worldUnitScale } from '../ecs/worldUnits';
 import { FOG_UNIFORMS, FOG_EXPLORED_TEXTURE, FOG_VISIBLE_TEXTURE } from './fogOfWarMask';
 import { RAIN_SHELTER_UNIFORMS, RAIN_SHELTER_MASK_TEXTURE, RAIN_SHELTER_MASK_SIZE, RAIN_SHELTER_MASK_MIN, RAIN_SHELTER_MASK_MAX } from './rainShelterMask';
 import { effectSourcesOf, computeSourceOf } from './effectSources';
-import { emptyCloudCoverage } from './cloudShadowParams';
+import { CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
 import type { EffectStage } from './effectStage';
 import type { QualitySettingGroup } from '../render/qualitySettings/types';
 import type { basicEffects } from './sources/basic';
@@ -512,7 +512,7 @@ registerEffect({
     multiPass: [
         {
             name: 'sky_clouds', factory: () => postProcessEffects.createSkyClouds(), scale: 0.5,
-            when: (u) => !emptyCloudCoverage(u),
+            when: (u) => !emptyCloudView(u),
             // Baked Clouds with its panorama filled (cloudBake.ts): the pass is the read alone, not the march with a branch round it.
             alternate: {
                 key: 'sky_clouds_read', factory: () => postProcessEffects.createSkyCloudsRead(),
@@ -543,7 +543,7 @@ registerEffect({
         // How much haze (Mie scattering) the air holds: more is a whiter, glarier sky and a redder sunset.
         { name: 'u_haze', label: 'Haze', min: 0, max: 8, step: 0.05, defaultValue: 1 },
         // The camera's height above the ground the sky is seen from, in kilometres.
-        { name: 'u_altitude', label: 'Altitude', min: 0, max: 20, step: 0.1, defaultValue: 0.1 },
+        { name: 'u_altitude', label: 'Altitude', min: 0, max: 20, step: 0.1, defaultValue: CLOUD_VERTICAL_DEFAULTS.altitude },
         { name: 'u_sunSize', label: 'Sun Size', min: 0.2, max: 8, step: 0.1, defaultValue: 1 },
         { name: 'u_sunBrightness', label: 'Sun Brightness', min: 0, max: 400, step: 1, defaultValue: 40 },
         { name: 'u_moon', label: 'Moon', min: 0, max: 4, step: 0.05, defaultValue: 1 },
@@ -551,8 +551,8 @@ registerEffect({
         // How much of the sky the clouds cover, 0 to 1. A weather raises it.
         { name: 'u_clouds', label: 'Cloud Coverage', min: 0, max: 1, step: 0.01, defaultValue: 0.45, neutralValue: 0 },
         // Where the cloud layer starts and how deep it is, in kilometres above the ground.
-        { name: 'u_cloudBase', label: 'Cloud Base', min: 0.2, max: 10, step: 0.1, defaultValue: 1.5 },
-        { name: 'u_cloudThickness', label: 'Cloud Thickness', min: 0.2, max: 8, step: 0.1, defaultValue: 2.5 },
+        { name: 'u_cloudBase', label: 'Cloud Base', min: 0.2, max: 10, step: 0.1, defaultValue: CLOUD_VERTICAL_DEFAULTS.base },
+        { name: 'u_cloudThickness', label: 'Cloud Thickness', min: 0.2, max: 8, step: 0.1, defaultValue: CLOUD_VERTICAL_DEFAULTS.thickness },
         { name: 'u_cloudBrightness', label: 'Cloud Brightness', min: 0, max: 4, step: 0.05, defaultValue: 1 },
         // How fast the clouds drift (kilometres a second) and which way (degrees from +Z toward +X).
         { name: 'u_windSpeed', label: 'Wind Speed', min: 0, max: 2, step: 0.01, defaultValue: 0.05 },
@@ -581,8 +581,8 @@ registerEffect({
         { name: 'u_cloudSilver', label: 'Silver Lining', min: 0, max: 2, step: 0.01, defaultValue: 0.6 },
         // A second layer with a height, a grain and a wind of its own: high thin cloud over the main layer, or a low one under it. 0 costs nothing.
         { name: 'u_cloud2Coverage', label: 'Upper Layer Coverage', min: 0, max: 1, step: 0.01, defaultValue: 0, neutralValue: 0 },
-        { name: 'u_cloud2Base', label: 'Upper Layer Base', min: 0.2, max: 20, step: 0.1, defaultValue: 6 },
-        { name: 'u_cloud2Thickness', label: 'Upper Layer Thickness', min: 0.05, max: 8, step: 0.05, defaultValue: 0.6 },
+        { name: 'u_cloud2Base', label: 'Upper Layer Base', min: 0.2, max: 20, step: 0.1, defaultValue: CLOUD_VERTICAL_DEFAULTS.upperBase },
+        { name: 'u_cloud2Thickness', label: 'Upper Layer Thickness', min: 0.05, max: 8, step: 0.05, defaultValue: CLOUD_VERTICAL_DEFAULTS.upperThickness },
         { name: 'u_cloud2Scale', label: 'Upper Layer Scale', min: 0.1, max: 8, step: 0.05, defaultValue: 1.8 },
         // × the wind up there: it usually blows harder.
         { name: 'u_cloud2Wind', label: 'Upper Layer Wind', min: 0, max: 8, step: 0.05, defaultValue: 1.6 },

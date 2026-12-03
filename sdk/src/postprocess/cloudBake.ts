@@ -21,7 +21,7 @@ import { getEffectDef, postProcessEffects } from './effects';
 import type { BlendedEffect } from './volumeBlending';
 import { runtimeTextureRef } from './runtimeTextures';
 import { skyParamsOf, skySunOf } from './skyEnvironment';
-import { emptyCloudCoverage } from './cloudShadowParams';
+import { emptyCloudView } from './cloudShadowParams';
 
 /** The panorama's side, in texels. */
 export const CLOUD_PANORAMA_SIZE = 512;
@@ -115,7 +115,7 @@ function bakeStrip(b: Baker, sky: BlendedEffect, eye: { x: number; z: number }, 
 export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: number; z: number }, resolve: ((ref: string) => number) | null): void {
     const sky = effects.get('skyAtmosphere');
     if (!sky || !sky.enabled) return;
-    if (emptyCloudCoverage(sky.uniforms)) {
+    if (emptyCloudView(sky.uniforms)) {
         sky.uniforms.set('u_cloudPanoramaOn', 0);
         sky.textures.delete('u_cloudPanorama');
         return;
