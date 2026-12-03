@@ -19,6 +19,10 @@
  *          without bound (a hitch every few frames took one past 1e29 in twelve seconds).
  */
 
+import { RIPPLE_KERNEL_RADIUS, kernelIndex, rippleCoefficients, rippleKernel, rippleSponge, rippleSubstep } from './rippleKernel';
+import { waterGravity } from './waves';
+import { worldUnitsPerMeter } from '../ecs/worldUnits';
+
 /** A ripple grid over a square window of a body's own xz plane. */
 export class RippleField {
     /** Cells along a side. */
@@ -35,6 +39,8 @@ export class RippleField {
     private height: Float32Array;
     private previous: Float32Array;
     private next: Float32Array;
+    /** What each substep convolves: the gravity and surface tension terms of the heights (see step). */
+    private drive: Float32Array;
     private foam: Float32Array;
     /** Time stepped by no substep yet: the part of a frame shorter than one. */
     private carry = 0;
@@ -47,6 +53,7 @@ export class RippleField {
         this.height = new Float32Array(cells);
         this.previous = new Float32Array(cells);
         this.next = new Float32Array(cells);
+        this.drive = new Float32Array(cells);
         this.foam = new Float32Array(cells);
     }
 
@@ -113,30 +120,50 @@ export class RippleField {
     }
 
     /**
-     * Steps the grid `dt` seconds on: waves travelling at `speed` (world units a second), losing `damping` of their height a second, and the foam fading by `foamFade` a second.
-     * The window's edge lets waves out (the heights there are held at rest) rather than reflecting them.
+     * Steps the grid `dt` seconds on: ripples whose crests a wave eight cells long carries at `speed` (world units a second), every other
+     * length at the speed water gives it (gravity and surface tension: rippleKernel.ts), losing `damping` of their height a second, and
+     * the foam fading by `foamFade` a second. Each substep is the leapfrog h' = 2h - h_ - G * (a h + b L h), G the kernel whose spectrum is
+     * |k| and L the five-point Laplacian (so G * L h is |k|^3 h): omega^2 = g k + (sigma / rho) k^3. A band of cells along the window's edge
+     * damps what reaches it, so waves leave rather than reflect.
      */
     step(dt: number, speed: number, damping: number, foamFade: number): void {
         if (!(dt > 0)) return;
         const n = this.n;
-        const h = Math.min((0.5 * this.cell) / Math.max(speed, 1e-6), 1 / 60);
+        const { g, tension } = rippleCoefficients(this.cell, speed, waterGravity(), worldUnitsPerMeter());
+        const h = rippleSubstep(this.cell, g, tension, RIPPLE_KERNEL_RADIUS);
         this.carry += dt;
         // A frame longer than a quarter second steps a quarter second: the rest is dropped rather than paid for in one frame.
         const substeps = Math.min(Math.floor(this.carry / h), Math.ceil(0.25 / h));
         this.carry = Math.min(this.carry - substeps * h, h);
-        const k = (speed * h / this.cell) ** 2;
+        const ga = (g * h * h) / this.cell, tb = (tension * h * h) / this.cell ** 3;
         const keep = Math.max(1 - damping * h, 0);
+        const kernel = rippleKernel(RIPPLE_KERNEL_RADIUS, 1);
+        const r = kernel.radius;
+        const cellOf = (field: Float32Array, i: number, j: number): number => (i < 0 || j < 0 || i >= n || j >= n ? 0 : field[j * n + i]!);
         for (let s = 0; s < substeps; s++) {
-            const a = this.height, b = this.previous, out = this.next;
-            for (let j = 1; j < n - 1; j++) {
-                for (let i = 1; i < n - 1; i++) {
-                    const at = j * n + i;
-                    const around = a[at - 1]! + a[at + 1]! + a[at - n]! + a[at + n]! - 4 * a[at]!;
-                    out[at] = (2 * a[at]! - b[at]! + k * around) * keep;
+            const a = this.height, b = this.previous, out = this.next, q = this.drive;
+            for (let j = 0; j < n; j++) {
+                for (let i = 0; i < n; i++) {
+                    const c = a[j * n + i]!;
+                    const laplace = 4 * c - cellOf(a, i - 1, j) - cellOf(a, i + 1, j) - cellOf(a, i, j - 1) - cellOf(a, i, j + 1);
+                    q[j * n + i] = ga * c + tb * laplace;
                 }
             }
-            // The edge is held at rest: the water beyond it is still water.
-            for (let i = 0; i < n; i++) { out[i] = 0; out[(n - 1) * n + i] = 0; out[i * n] = 0; out[i * n + n - 1] = 0; }
+            for (let j = 0; j < n; j++) {
+                for (let i = 0; i < n; i++) {
+                    const at = j * n + i;
+                    const sponge = rippleSponge(i, j, n);
+                    if (sponge <= 0) { out[at] = 0; continue; }
+                    let conv = 0;
+                    for (let dj = -r; dj <= r; dj++) {
+                        for (let di = -r; di <= r; di++) {
+                            const w = kernel.weights[kernelIndex(di, dj)]!;
+                            if (w) conv += w * cellOf(q, i + di, j + dj);
+                        }
+                    }
+                    out[at] = (2 * a[at]! - b[at]! - conv) * keep * sponge;
+                }
+            }
             this.previous = this.height;
             this.height = out;
             this.next = b;

@@ -76,8 +76,12 @@ from hull shape, and a fully submerged body is pushed only by the current.
 ## Ripples
 
 When the zone's `ripples` is above 0, the zone keeps a grid of disturbances: a square window of the surface `rippleSize`
-world units wide with `ripples` cells per side, stepped with the wave equation. A bump spreads as a ring at
-`rippleSpeed`, loses `rippleDamping` of its height per second, and fades. The grid also holds **foam**: a disturbance
+world units wide with `ripples` cells per side, stepped on the GPU with water's dispersion: each length runs at the
+speed gravity and surface tension give it on water (omega² = g·k + σ/ρ·k³), so a bump spreads as a train of rings with
+the short ones out in front, and rings pass through one another. `rippleSpeed` sets the pace: the speed of a wave eight
+cells long, every other length scaled with it. Waves lose `rippleDamping` of their height per second, and a band along
+the window's edge lets them out rather than reflecting them. Lengths from about 8 to 16 cells run within 10% of water's
+speed; longer ones run slow (about 0.8 at 24 cells). The grid also holds **foam**: a disturbance
 feeds it and it fades at `foamFade` per second, so a splash leaves lingering white water.
 
 | Field | Description |
@@ -197,12 +201,12 @@ grazing angles. Add Screen Space Reflections to the volume for reflections of th
 
 **Rain.** When it rains, the drops landing near the camera go into a ripple grid of their own, finer than the zone's:
 cells of 1.6 cm, four times as many along a side as the quality level's ripple grid allows, at most 512 (8 m at High,
-4 m at Medium, 2 m at Low). It follows the camera toward where the view meets the water, and steps the same wave
-equation as the zone's ripples, so each drop opens rings that spread at the rain effect's Ring Speed, fade within its
+4 m at Medium, 2 m at Low). It follows the camera toward where the view meets the water, and is stepped as the zone's
+ripples are, so each drop opens a train of rings paced by the rain effect's Ring Speed that fade within its
 Ring Life, and pass through one another. As many drops land as the rain's intensity lets fall. Where a pixel covers more
 than a few of its cells (farther off, or from high up) the rings are finer than the picture can show, and the rain makes
 the surface rougher instead: a duller, softer reflection. The rain adds nothing to the zone's ripple grid and makes no
-foam. The grid costs about 0.05 ms a frame at 512 cells (RTX 3060).
+foam. At 512 cells the rain adds 0.15 to 0.4 ms a frame to the water's GPU bakes (RTX 3060, two runs).
 
 **Zone-written parameters.** The zone and the quality system write these; they are hidden and not authored:
 `u_waveSpace`, `u_origin`, `u_waveGravity`, `u_metre`, `u_rain`, the rain's grid (`u_rainRippleOn`, `u_rainRippleRect`,

@@ -27,6 +27,9 @@ import { getResourceManager, provideTextureContent, withdrawTextureContent } fro
 import { TextureContent, type ESEngineModule } from '../wasm';
 import { log } from '../util/logger';
 import { WATER_ZONE_LAYER_GLSL } from '../render/waterCaustics';
+import { RIPPLE_KERNEL_RADIUS, kernelIndex, rippleCoefficients, rippleKernel, rippleSubstep } from './rippleKernel';
+import { waterGravity } from './waves';
+import { worldUnitsPerMeter } from '../ecs/worldUnits';
 
 /** The most disturbances one frame puts in; past it the weakest are left out. */
 export const MAX_RIPPLE_DROPS = 128;
@@ -35,9 +38,48 @@ const DROP_TEXELS = 3;
 /** Strengths are written as a share of this many times the grid's limit. */
 const STRENGTH_SPAN = 4;
 
-const MODE_STEP = 0, MODE_INJECT = 1, MODE_PACK = 2, MODE_COPY = 3;
+const MODE_STEP = 0, MODE_INJECT = 1, MODE_PACK = 2, MODE_COPY = 3, MODE_DRIVE = 4;
 
-/** The passes, one shader: u_bakeA = (shift i, shift j, drops, mode), u_bakeB = (k, keep, limit, foam keep). */
+/**
+ * The |k| kernel's convolution of the drive (alpha) about p, written out from its weights (rippleKernel.ts): each weight once, times the
+ * sum of the cells it stands for.
+ */
+function rippleConvolutionGlsl(): string {
+    const kernel = rippleKernel(RIPPLE_KERNEL_RADIUS, 1);
+    const terms: string[] = [];
+    for (let j = 0; j <= kernel.radius; j++) {
+        for (let i = 0; i <= j; i++) {
+            const w = kernel.weights[kernelIndex(i, j)]!;
+            if (Math.abs(w) < 1e-9) continue;
+            const offsets = new Set<string>();
+            for (const [a, b] of [[i, j], [j, i]] as const) for (const sa of [1, -1]) for (const sb of [1, -1]) offsets.add(`${a * sa},${b * sb}`);
+            const reads = [...offsets].map((o) => `rippleDrive(p + ivec2(${o}), n)`).join(' + ');
+            terms.push(`    s += ${w.toExponential(9)} * (${reads});`);
+        }
+    }
+    return `float rippleDrive(ivec2 q, int n) {
+    return (q.x < 0 || q.y < 0 || q.x >= n || q.y >= n) ? 0.0 : texelFetch(u_rippleState, q, 0).a;
+}
+float rippleConvolve(ivec2 p, int n) {
+    float s = 0.0;
+${terms.join(String.fromCharCode(10))}
+    return s;
+}
+// rippleKernel.ts rippleSponge: what a cell keeps for being near the window's edge.
+float rippleSponge(ivec2 p, int n) {
+    int d = min(min(p.x, p.y), min(n - 1 - p.x, n - 1 - p.y));
+    if (d <= 0) return 0.0;
+    float band = float(max(min(8, n / 8), 1));
+    float ramp = clamp((band - float(d)) / band, 0.0, 1.0);
+    return 1.0 - 0.25 * ramp * ramp;
+}`;
+}
+
+/**
+ * The passes, one shader: u_bakeA = (shift i, shift j, drops, mode), u_bakeB = (k, keep, limit, foam keep). A substep is two passes: DRIVE
+ * puts a h + b L h in alpha (a in u_bakeB.x, b in u_bakeA.x; L the five-point Laplacian), carried by the current first where there is one;
+ * STEP takes h' = (2h - h_ - G * drive) keep, G the |k| kernel, damped toward the window's edge (RippleField.step is the same on the CPU).
+ */
 export const RIPPLE_SHADER = `#pragma shader "Water Ripples"
 #pragma version 300 es
 #pragma domain PostProcess
@@ -74,10 +116,29 @@ vec4 rippleCell(ivec2 q, int n) {
     return (q.x < 0 || q.y < 0 || q.x >= n || q.y >= n) ? vec4(0.0) : texelFetch(u_rippleState, q, 0);
 }
 float rippleWord(vec2 bytes) { return (floor(bytes.x * 255.0 + 0.5) * 256.0 + floor(bytes.y * 255.0 + 0.5)) / 65535.0; }
+${rippleConvolutionGlsl()}
 void main() {
     int n = textureSize(u_rippleState, 0).x;
     ivec2 p = ivec2(gl_FragCoord.xy);
     float mode = u_bakeA.w;
+    if (mode > 3.5) {
+        // A substep's first pass: the drive the kernel spreads, a h + b L h, from the grid as the current carried it (so the rings spread
+        // about a moving centre).
+        vec2 drift = rippleDrift(p);
+        vec4 c;
+        float around;
+        if (dot(drift, drift) > 1e-8) {
+            c = rippleCarried(p, drift, n);
+            around = rippleCarried(p - ivec2(1, 0), drift, n).r + rippleCarried(p + ivec2(1, 0), drift, n).r
+                   + rippleCarried(p - ivec2(0, 1), drift, n).r + rippleCarried(p + ivec2(0, 1), drift, n).r;
+        } else {
+            c = rippleCell(p, n);
+            around = rippleCell(p - ivec2(1, 0), n).r + rippleCell(p + ivec2(1, 0), n).r
+                   + rippleCell(p - ivec2(0, 1), n).r + rippleCell(p + ivec2(0, 1), n).r;
+        }
+        fragColor = vec4(c.rgb, u_bakeB.x * c.r + u_bakeA.x * (4.0 * c.r - around));
+        return;
+    }
     if (mode > 2.5) {
         // Into the grid's column of a RippleAtlas, which starts u_bakeA.x texels across.
         fragColor = texelFetch(u_rippleState, p - ivec2(u_bakeA.xy), 0);
@@ -115,23 +176,12 @@ void main() {
         fragColor = vec4(clamp(c.r + add, -limit, limit), min(c.g + foam, 1.0) * u_bakeB.w, clamp(c.b + add, -limit, limit), 1.0);
         return;
     }
-    // A step of the wave equation: pulled toward the mean of four neighbours, carrying the velocity it had, a little damped. The edge is
-    // held at rest, which lets waves out of the window rather than reflecting them.
-    vec2 drift = rippleDrift(p);
-    if (dot(drift, drift) > 1e-8) {
-        // Carried first, then stepped: the stencil reads the grid as the current left it, so the rings spread about a moving centre.
-        vec4 c = rippleCarried(p, drift, n);
-        if (p.x == 0 || p.y == 0 || p.x == n - 1 || p.y == n - 1) { fragColor = vec4(0.0, c.g, c.r, 1.0); return; }
-        float around = rippleCarried(p - ivec2(1, 0), drift, n).r + rippleCarried(p + ivec2(1, 0), drift, n).r
-                     + rippleCarried(p - ivec2(0, 1), drift, n).r + rippleCarried(p + ivec2(0, 1), drift, n).r - 4.0 * c.r;
-        fragColor = vec4((2.0 * c.r - c.b + u_bakeB.x * around) * u_bakeB.y, c.g, c.r, 1.0);
-        return;
-    }
+    // A substep's second pass: the leapfrog of water's dispersion, h' = (2h - h_ - G * drive) keep. The band along the edge damps what
+    // reaches it, so waves leave the window rather than reflect.
     vec4 c = rippleCell(p, n);
-    if (p.x == 0 || p.y == 0 || p.x == n - 1 || p.y == n - 1) { fragColor = vec4(0.0, c.g, c.r, 1.0); return; }
-    float around = rippleCell(p - ivec2(1, 0), n).r + rippleCell(p + ivec2(1, 0), n).r
-                 + rippleCell(p - ivec2(0, 1), n).r + rippleCell(p + ivec2(0, 1), n).r - 4.0 * c.r;
-    fragColor = vec4((2.0 * c.r - c.b + u_bakeB.x * around) * u_bakeB.y, c.g, c.r, 1.0);
+    float sponge = rippleSponge(p, n);
+    if (sponge <= 0.0) { fragColor = vec4(0.0, c.g, c.r, 0.0); return; }
+    fragColor = vec4((2.0 * c.r - c.b - rippleConvolve(p, n)) * u_bakeB.y * sponge, c.g, c.r, 0.0);
 }
 #pragma end
 `;
@@ -246,20 +296,25 @@ export class GpuRipples {
     update(module: ESEngineModule | null, dt: number, speed: number, damping: number, foamFade: number, current: RippleCurrent | null = null): boolean {
         if (this.failed) return false;
         if (!this.ensure(module)) return false;
-        const h = Math.min((0.5 * this.cell) / Math.max(speed, 1e-6), 1 / 60);
+        // Water's dispersion at the pace `speed` sets (rippleKernel.ts), in substeps as long as the scheme stays stable at.
+        const { g, tension } = rippleCoefficients(this.cell, speed, waterGravity(), worldUnitsPerMeter());
+        const h = rippleSubstep(this.cell, g, tension, RIPPLE_KERNEL_RADIUS);
         this.carry_(current, h);
         this.carry += Math.max(dt, 0);
         const substeps = Math.min(Math.floor(this.carry / h), Math.ceil(0.25 / h));
         this.carry = Math.min(this.carry - substeps * h, h);
-        const k = (speed * h / this.cell) ** 2;
+        const gravityTerm = (g * h * h) / this.cell, tensionTerm = (tension * h * h) / this.cell ** 3;
         const keep = Math.max(1 - damping * h, 0);
         const foamKeep = Math.exp(-Math.max(foamFade, 0) * Math.max(dt, 0));
         this.frame++;
         const count = this.writeDrops(module);
-        const b: [number, number, number, number] = [k, keep, this.limit, foamKeep];
+        const b: [number, number, number, number] = [gravityTerm, keep, this.limit, foamKeep];
         let ok = this.pass([this.shiftI, this.shiftJ, count, MODE_INJECT], b);
         this.shiftI = this.shiftJ = 0;
-        for (let s = 0; ok && s < substeps; s++) ok = this.pass([0, 0, 0, MODE_STEP], b);
+        for (let s = 0; ok && s < substeps; s++) {
+            ok = this.pass([tensionTerm, 0, 0, MODE_DRIVE], b);
+            if (ok) ok = this.pass([0, 0, 0, MODE_STEP], b);
+        }
         if (ok && this.readable) ok = this.packAndRead(module, b);
         if (!ok) { this.failed = true; log.warn('water', 'ripples: the GPU passes could not be queued; the water keeps none'); }
         return ok;
