@@ -48,7 +48,7 @@ import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { fitRange, levelRange, nodeKey, parentOf, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
-import { makePage, makePageJob, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
+import { makePage, makePageJob, orderPageRequests, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage, type Repaint } from './pages';
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
 import { buildPatchMesh } from './patch';
@@ -1543,11 +1543,10 @@ export class TerrainPlugin implements Plugin {
             }
         }
         bakes.urge(built, urgent);
-        let order: { key: string; node: TerrainNode; distance: number }[] | undefined;
-        const orderedPages = () => order ??= Array.from(built.wanted, ([key, node]) => ({
-            key, node, distance: Math.hypot(node.x0 + node.size / 2 - eye[0], node.z0 + node.size / 2 - eye[2]),
-        })).sort((a, b) => b.node.level - a.node.level || a.distance - b.distance);
         const epoch = built.epoch, edits = built.edits, asked = built.asked;
+        let order: { key: string; node: TerrainNode; distance: number }[] | undefined;
+        const orderedPages = () => order ??= orderPageRequests(built.wanted, asked,
+            node => Math.hypot(node.x0 + node.size / 2 - eye[0], node.z0 + node.size / 2 - eye[2]));
         const store = (key: string, image: PageImage): boolean => {
             const page = built.table.claim(key, image.min, image.max);
             if (!page) return false;

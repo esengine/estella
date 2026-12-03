@@ -5,13 +5,30 @@ import { MeshRenderer, Transform } from '../src/ecs/component';
 import { readComponentProjection } from '../src/ecs/componentProjection';
 import { BakesRes } from '../src/runtime/bakes';
 import { RuntimeConfig } from '../src/defaults';
-import { makePage, makePageJob, PageTable, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
+import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
 import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
 import type { TerrainSource } from '../src/terrain/source';
 import { TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
 
 describe('incremental terrain pages', () => {
+    it('measures unissued requests once and preserves coarse and near priority', () => {
+        const wanted = new Map([
+            ['far', { level: 0, distance: 30 }],
+            ['first', { level: 0, distance: 10 }],
+            ['already asked', { level: 2, distance: 2 }],
+            ['second', { level: 0, distance: 10 }],
+            ['coarse', { level: 1, distance: 60 }],
+        ]);
+        const measured: number[] = [];
+        const order = orderPageRequests(wanted, new Set(['already asked']), node => {
+            measured.push(node.distance);
+            return node.distance;
+        });
+        expect(measured).toEqual([30, 10, 10, 60]);
+        expect(order.map(request => request.key)).toEqual(['coarse', 'first', 'second', 'far']);
+    });
+
     it('keeps settled surface requests and refreshes their order and page sources as the ground changes', () => {
         const terrain = new TerrainPlugin();
         const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };

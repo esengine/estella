@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
+import { RuntimeConfig } from '../src/defaults';
 import { MeshRenderer, Transform } from '../src/ecs/component';
-import { PageTable, PAGE_SIDE } from '../src/terrain/pages';
+import { PageTable, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import {
     FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
@@ -71,6 +72,33 @@ describe('a planet as a cube', () => {
         draw();
         expect(drawn).toEqual(children.map(sphereNodeKey));
         expect(built.wanted.size).toBe(0);
+    });
+
+    it('waits for a worker slot before measuring the next page requests', () => {
+        const plugin = new PlanetPlugin();
+        plugin['pagesAway'] = () => true;
+        const far = { face: 3, level: 0, ix: 0, iz: 0 };
+        const near = { ...far, face: 2, ix: 15, iz: 15 };
+        const coarse = { ...far, level: 1 };
+        const wanted = new Map([far, near, coarse].map(node => [sphereNodeKey(node), node]));
+        const asked = new Set(Array.from({ length: RuntimeConfig.terrainPagesInFlight }, (_, i) => `pending:${i}`));
+        let treeReads = 0;
+        const built = { wanted, asked, table: new PageTable(PAGE_SIDE), source: { levels }, get tree() { treeReads++; return planet; } };
+        const requests: string[] = [];
+        plugin['pageOf'] = (_app, _entity, _src, node) => {
+            requests.push(sphereNodeKey(node));
+            return new Promise<PageImage>(() => {});
+        };
+        const app = { hasResource: () => true, getResource: () => ({ mark: () => {} }) };
+        const make = () => plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], wanted.size);
+
+        make();
+        expect(treeReads).toBe(0);
+        expect(requests).toEqual([]);
+        asked.delete('pending:0');
+        make();
+        expect(treeReads).toBe(wanted.size);
+        expect(requests).toEqual([sphereNodeKey(coarse)]);
     });
 
     it('fits the cut and all its fallback pages without leaving gaps on any face', () => {

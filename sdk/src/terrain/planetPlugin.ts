@@ -30,7 +30,7 @@ import { renderOrigin } from '../render/renderOrigin';
 import { bakesOf } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
-import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, resolvePageCut, type Page, type PageImage } from './pages';
+import { orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, resolvePageCut, type Page, type PageImage } from './pages';
 import { buildPatchMesh } from './patch';
 import { loadLayersInto, releaseLayerArrays } from './layerArrays';
 import { createPageAtlases } from './atlases';
@@ -544,11 +544,6 @@ export class PlanetPlugin implements Plugin {
         const bakes = bakesOf(app);
         if (built.wanted.size === 0) { bakes.mark(built, 'Building the planet', 1); return; }
         const src = built.source!;
-        const centre = (n: SphereNode): number => {
-            const p = nodePoint(built.tree!, src.levels, n, 0.5, 0.5, 0);
-            return Math.hypot(p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]);
-        };
-        const order = [...built.wanted.values()].sort((a, b) => b.level - a.level || centre(a) - centre(b));
         let made = 0;
         const store = (key: string, image: PageImage): boolean => {
             const page = built.table.claim(key, image.min, image.max);
@@ -560,8 +555,13 @@ export class PlanetPlugin implements Plugin {
         };
         const epoch = built.epoch, draws = built.draws;
         const away = this.pagesAway(app, entity, src);
-        for (const node of order) {
-            const key = sphereNodeKey(node);
+        const point: [number, number, number] = [0, 0, 0];
+        const order = away && built.asked.size >= RuntimeConfig.terrainPagesInFlight ? []
+            : orderPageRequests(built.wanted, built.asked, node => {
+                nodePoint(built.tree!, src.levels, node, 0.5, 0.5, 0, point);
+                return Math.hypot(point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
+            });
+        for (const { key, node } of order) {
             if (built.asked.has(key)) continue;
             // Before the page is asked for, not after: asked first, a page was worked out and thrown away every frame the workers were full, which
             // is every frame the ground is behind, and that kept them full.
