@@ -158,13 +158,18 @@ float cloudLight(vec3 world, float camY, vec3 sun, vec3 drift) {
     return 1.0 - u_cloudShade * (1.0 - exp(-tau));
 }`;
 const VOLUME_LIGHT_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fogVolumeSteps')};
+/// A pass that keeps its last frame (the volume pass, see createHeightFogVolume) walks a share of the steps and moves where in each step it
+/// samples from frame to frame; what it walked before fills the rest in. Everything else walks every step from the same place.
+float volumeStepShare = 1.0;
+float volumeJitterShift = 0.0;
 vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 lightColor, ivec2 tiles, vec3 sunTint) {
     float range = min(len, u_volumeRange);
     float span = max(range - u_startDistance, 0.0);
     if (span <= 0.0) return vec3(0.0);
     float steps = clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
+    steps = max(floor(steps * volumeStepShare + 0.5), 1.0);
     float ds = span / steps;
-    float jitter = ign(gl_FragCoord.xy);
+    float jitter = fract(ign(gl_FragCoord.xy) + volumeJitterShift);
     float transmit = 1.0;
     float lit = 0.0;
     // The clouds are as the sky draws them, fixed in the world and drifting; their light changes slowly along the ray, so every third step asks.
@@ -283,6 +288,10 @@ float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overca
     }
     return 1.0 - strength * 0.8 * (1.0 - exp(-tau));
 }
+/// A pass that keeps its last frame (the cloud pass, see skyCloudsSource) walks a share of the slab's steps and moves where in each step it
+/// samples from frame to frame; what it walked before fills the rest in. The bake and the composite walk every step from the same place.
+float cloudStepShare = 1.0;
+float cloudJitterShift = 0.0;
 float cloudBayer(vec2 p) {
     ivec2 q = ivec2(p) & 3;
     int b = ((q.x ^ q.y) & 1) * 8 + (q.y & 1) * 4 + (((q.x ^ q.y) >> 1) & 1) * 2 + ((q.y >> 1) & 1);
@@ -300,8 +309,9 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
         float tb = max(base - u_altitude, 0.0) / dir.y;
         float tt = min((base + thick - u_altitude) / dir.y, tb + thick * 6.0);
         float steps = clamp(floor(u_cloudSteps), 1.0, float(CLOUD_STEPS_MAX));
+        steps = max(floor(steps * cloudStepShare + 0.5), 1.0);
         float ds = (tt - tb) / steps;
-        float jitter = cloudBayer(gl_FragCoord.xy);
+        float jitter = fract(cloudBayer(gl_FragCoord.xy) + cloudJitterShift);
         float sigma = 1.3 * (1.0 + overcast * 1.5);
         vec3 drift = windDrift;
         float cosS = dot(dir, sun);
@@ -467,6 +477,14 @@ function skyCloudsSource(): string {
 #pragma param u_cloud2DriftX float default(0) range(-100000000,100000000)
 #pragma param u_cloud2DriftZ float default(0) range(-100000000,100000000)
 #pragma param u_cloudEvolve float default(0) range(0,100000000)
+#pragma param u_temporal float default(1) range(0,1)
+// What the engine hands a pass that keeps its last frame (u_feedback): that frame, whether there is one, and the camera that saw it.
+#pragma param u_feedback texture default(black)
+#pragma param u_historyValid float default(0) range(0,1)
+#pragma param u_prevViewProjection0 color default(1,0,0,0)
+#pragma param u_prevViewProjection1 color default(0,1,0,0)
+#pragma param u_prevViewProjection2 color default(0,0,1,0)
+#pragma param u_prevViewProjection3 color default(0,0,0,1)
 ${SKY_LEVEL_PARAMS}
 #pragma lights
 #pragma highprecision
@@ -532,6 +550,33 @@ void main() {
     vec3 entry = rayStart(v_texCoord);
     vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
 
+    // Where this direction was on the screen a frame ago, and the slab worked out there then: the four texels around it, all of them sky.
+    // Then half the slab's steps are walked, from a place in each step that moves every frame, and the frames average out into the full
+    // walk; a direction with no such past (the first frame, a cut, sky just uncovered by a moving edge) walks every step.
+    vec4 past = vec4(0.0);
+    bool reused = false;
+    if (u_temporal > 0.5 && u_historyValid > 0.5) {
+        vec4 prev = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3) * vec4(dir, 0.0);
+        if (prev.w > 1e-6) {
+            ivec2 hsize = textureSize(u_feedback, 0);
+            vec2 hf = (prev.xy / prev.w * 0.5 + 0.5) * vec2(hsize) - 0.5;
+            ivec2 base = ivec2(floor(hf));
+            vec2 fr = hf - vec2(base);
+            if (all(greaterThanEqual(base, ivec2(0))) && all(lessThan(base + ivec2(1), hsize))) {
+                vec4 a = texelFetch(u_feedback, base, 0);
+                vec4 b = texelFetch(u_feedback, base + ivec2(1, 0), 0);
+                vec4 c = texelFetch(u_feedback, base + ivec2(0, 1), 0);
+                vec4 d = texelFetch(u_feedback, base + ivec2(1, 1), 0);
+                reused = min(min(a.a, b.a), min(c.a, d.a)) >= 0.0;
+                past = mix(mix(a, b, fr.x), mix(c, d, fr.x), fr.y);
+            }
+        }
+    }
+    if (reused) {
+        cloudStepShare = 0.5;
+        cloudJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
+    }
+
     vec4 lightDir, lightColor;
     ivec2 tiles;
     findSun(lightDir, lightColor, tiles);
@@ -569,7 +614,7 @@ void main() {
     vec3 L;
     float T;
     cloudLayer(dir, sun, dome, sunTrans, night, overcast, windDrift, L, T);
-    fragColor = vec4(L, T);
+    fragColor = reused ? mix(past, vec4(L, T), 0.2) : vec4(L, T);
 }
 #pragma end
 
@@ -1229,6 +1274,14 @@ void main() {
 #pragma param u_cloudMaskTile float default(0) range(0,100)
 #pragma param u_cloudMask2 texture default(black)
 #pragma param u_cloudMask2Tile float default(0) range(0,100)
+#pragma param u_temporal float default(1) range(0,1)
+// What the engine hands a pass that keeps its last frame (u_feedback): that frame, whether there is one, and the camera that saw it.
+#pragma param u_feedback texture default(black)
+#pragma param u_historyValid float default(0) range(0,1)
+#pragma param u_prevViewProjection0 color default(1,0,0,0)
+#pragma param u_prevViewProjection1 color default(0,1,0,0)
+#pragma param u_prevViewProjection2 color default(0,0,1,0)
+#pragma param u_prevViewProjection3 color default(0,0,0,1)
 ${FOG_LEVEL_PARAMS}
 #pragma lights
 #pragma highprecision
@@ -1289,7 +1342,10 @@ void main() {
     
 
 
-    if (u_volumetric <= 0.0 || effective <= 0.0) { fragColor = vec4(vec3(0.0), skyMask); return; }
+    // The alpha says which side of the silhouette the texel is on (the composite's test is above or below a half), and for a surface how far
+    // its ray reached, so the next frame can tell its own surface from one that has since moved in front.
+    float mark = sky ? 1.0 : 0.5 * len / (len + u_volumeRange);
+    if (u_volumetric <= 0.0 || effective <= 0.0) { fragColor = vec4(vec3(0.0), mark); return; }
 
     vec4 lightDir, lightColor;
     ivec2 tiles;
@@ -1298,7 +1354,7 @@ void main() {
     float az = radians(u_sunAzimuth);
     float el = radians(u_sunElevation);
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
-    if (!follow) { fragColor = vec4(vec3(0.0), skyMask); return; }
+    if (!follow) { fragColor = vec4(vec3(0.0), mark); return; }
     vec3 fog = u_fogColor.rgb;
     vec3 sunTint = u_sunColor.rgb;
 #ifdef ES_LINEAR
@@ -1307,7 +1363,37 @@ void main() {
 #endif
     // The light's own colour is already in the pipeline's space; only its hue is wanted, not its strength.
     if (follow) sunTint = lightColor.rgb / max(max(lightColor.r, lightColor.g), max(lightColor.b, 1e-3));
-    fragColor = vec4(volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint), skyMask);
+
+    // Where this texel's ray ended a frame ago, and what was walked there then: the same surface (or the same patch of sky) at a ray length
+    // within a tenth of this one's. Then half the steps are walked, from a place in each step that moves every frame, and the frames
+    // average out into the full walk; a texel with no such past (the first frame, a cut, an edge uncovered) walks every step.
+    vec3 past = vec3(0.0);
+    bool reused = false;
+    if (u_temporal > 0.5 && u_historyValid > 0.5) {
+        mat4 prevVP = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
+        vec4 prev = sky ? prevVP * vec4(dir, 0.0) : prevVP * vec4(target, 1.0);
+        if (prev.w > 1e-6) {
+            vec2 uv = prev.xy / prev.w * 0.5 + 0.5;
+            if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
+                // No derivatives inside a branch that differs from pixel to pixel (WebGPU refuses an implicit one there).
+                vec4 h = textureLod(u_feedback, uv, 0.0);
+                if (sky) {
+                    reused = h.a > 0.75;
+                } else if (h.a < 0.5) {
+                    float x = clamp(h.a * 2.0, 0.0, 0.999);
+                    float before = u_volumeRange * x / (1.0 - x);
+                    reused = abs(before - len) <= 0.1 * len;
+                }
+                past = h.rgb;
+            }
+        }
+    }
+    if (reused) {
+        volumeStepShare = 0.5;
+        volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
+    }
+    vec3 lit = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
+    fragColor = vec4(reused ? mix(past, lit, 0.2) : lit, mark);
 }
 #pragma end
 

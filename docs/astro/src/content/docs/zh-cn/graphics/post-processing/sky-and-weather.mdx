@@ -68,6 +68,14 @@ import { Aside } from '@astrojs/starlight/components';
 由遮罩塑形的同一批云投射云影并点亮雾中的光束，雾从天空读取遮罩。遮罩应作为数据导入：不使用 sRGB，不压缩。遮罩不含高度信息，因此应将 `u_cloudThickness` 保持在约一千米
 以下；从低角度看，厚的遮罩云层会沿视线被拉成条纹。
 
+### 复用之前的帧
+
+步进的云和雾的体积光会复用之前的帧：每帧只走一半的步数，每一步内的采样位置逐帧变化，再与之前帧在同一方向（云）或同一表面（雾）上算出的结果混合，
+平均下来相当于完整步进，开销减半。没有可用历史的像素会走全部步数：第一帧、镜头切换，以及被移动的边缘刚露出来的天空或地面。
+在 Terrain & Water 示例（1920 × 1080，WebGL2，RTX 3060）上，云 pass 从 1.47 ms 降到 1.00 ms，雾的体积 pass 从 0.94 ms 降到 0.52 ms。
+在一帧内发生的变化（例如太阳突然跳到另一个位置）需要几帧才能稳定下来。在 `skyAtmosphere` 或 `heightFog` 上设置 `u_temporal: 0`（**Reuse Previous Frames**），
+该效果就会每帧独立走完全部步数。
+
 ### 烘焙云
 
 **Baked Clouds**（`u_bakedClouds: 1`）是面向手机和小游戏的低开销档位。云不再为每个像素步进，而是步进到一张 512 × 512 的天穹全景图中，每帧绘制其十六分之一，
@@ -142,6 +150,7 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 | `u_volumetric` | Volumetric Light | 0 | 依据阴影贴图计算的内散射阳光比例。 |
 | `u_volumeRange` | Volumetric Range | 3000 | 空气步进覆盖的、距相机的世界距离。 |
 | `u_cloudShade` | Cloud Shafts | 0 | 天空云层对光束的切割程度。 |
+| `u_temporal` | Reuse Previous Frames | 1 | 体积光每帧走一半步数，并与之前的帧混合（见[复用之前的帧](#复用之前的帧)）。0 表示每帧走全部步数。 |
 | `u_fogColor`、`u_sunColor` | Colour / Sun Colour | — | 颜色参数：雾的颜色与朝向太阳的雾霾颜色。 |
 | `u_planetRadius` | Planet Radius | 0 | 大于 0 时，高度以行星球面之上测量，而非世界 Y。 |
 

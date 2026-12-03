@@ -588,6 +588,10 @@ registerEffect({
         // 1: the clouds are drawn into a panorama of the dome a sixteenth a frame and each sky pixel looks itself up in it, instead of every
         // pixel marching the layer, for a phone or a mini-game: the dome is new every sixteen frames (cloudBake.ts, which has the cost measured).
         { name: 'u_bakedClouds', label: 'Baked Clouds', min: 0, max: 1, step: 1, defaultValue: 0, neutralValue: 0 },
+        // The marched clouds walk half the slab's steps each frame, from a place that moves frame to frame, and are averaged with what
+        // the frames before walked in the same direction: the full walk for half its cost. Sky just uncovered by a moving edge walks
+        // every step. Off, each frame walks every step on its own. Baked Clouds, when its panorama is whole, marches nothing here.
+        { name: 'u_temporal', label: 'Reuse Previous Frames', min: 0, max: 1, step: 1, defaultValue: 1, neutralValue: 1 },
         // Set each frame by cloudBake.ts: 1 once the panorama has been filled.
         { name: 'u_cloudPanoramaOn', label: 'Cloud Panorama Ready', min: 0, max: 1, step: 1, defaultValue: 0, internal: true },
     ],
@@ -727,6 +731,10 @@ registerEffect({
         { name: 'u_volumetric', label: 'Volumetric Light', min: 0, max: 1, step: 0.01, defaultValue: 0, neutralValue: 0 },
         // How far from the camera the air is walked: past it the fog still dims, but takes no shafts.
         { name: 'u_volumeRange', label: 'Volumetric Range', min: 100, max: 1000000, step: 100, defaultValue: 3000, worldUnits: 1 },
+        // The shafts are walked with half the steps each frame, from a place that moves frame to frame, and averaged with what the
+        // frames before walked where the camera saw the same surface: the full walk's light for half its cost. A texel with no such
+        // past (a cut, an edge just uncovered) walks every step. Off, each frame walks every step on its own.
+        { name: 'u_temporal', label: 'Reuse Previous Frames', min: 0, max: 1, step: 1, defaultValue: 1, neutralValue: 1 },
         // How much the sky's clouds cut the beams: a gap in them is a shaft, and what they cover is dark air. It follows the clouds
         // of a skyAtmosphere that has Cloud Shadows above 0 (the clouds are then fixed to the world, so the shafts stand where they do).
         { name: 'u_cloudShade', label: 'Cloud Shafts', min: 0, max: 1, step: 0.01, defaultValue: 0, neutralValue: 0 },

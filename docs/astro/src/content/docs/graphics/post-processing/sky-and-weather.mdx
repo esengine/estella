@@ -78,6 +78,16 @@ The same mask-shaped clouds cast the cloud shadow and light the fog's beams, whi
 as data: no sRGB, no compression. A mask carries no height, so keep `u_cloudThickness` below about a kilometre; seen at a low
 angle, a thick masked layer smears into streaks along the line of sight.
 
+### Reusing earlier frames
+
+The marched clouds and the fog's volumetric light reuse the frames before. Each frame walks half the steps, from a point in each
+step that moves from frame to frame, and blends with what earlier frames walked in the same direction (the clouds) or at the
+same surface (the fog). The average comes out as the full walk at half the cost. A pixel with no such history walks every step:
+the first frame, a camera cut, and sky or ground just uncovered by a moving edge. On the Terrain & Water example at 1920 × 1080
+(WebGL2, RTX 3060) the cloud pass went from 1.47 to 1.00 ms and the fog's volume pass from 0.94 to 0.52 ms. A change that
+happens in one frame, such as a sun that jumps, takes a few frames to settle. `u_temporal: 0` on `skyAtmosphere` or
+`heightFog` (**Reuse Previous Frames**) makes that effect walk every step each frame on its own.
+
 ### Baked clouds
 
 **Baked Clouds** (`u_bakedClouds: 1`) is the low-cost tier for phones and mini-games. Instead of marching the clouds for every
@@ -169,6 +179,7 @@ long ray; Sky Haze sets how much of that haze the sky keeps. Looking toward the 
 | `u_volumetric` | Volumetric Light | 0 | Share of in-scattered sunlight computed against the shadow map. |
 | `u_volumeRange` | Volumetric Range | 3000 | World distance from the camera over which the air is marched. |
 | `u_cloudShade` | Cloud Shafts | 0 | How much the sky's clouds cut the beams. |
+| `u_temporal` | Reuse Previous Frames | 1 | The volumetric light walks half its steps a frame and blends with earlier frames ([Reusing earlier frames](#reusing-earlier-frames)). 0 walks every step each frame. |
 | `u_fogColor`, `u_sunColor` | Colour / Sun Colour | — | Colour parameters: fog colour and haze colour toward the sun. |
 | `u_planetRadius` | Planet Radius | 0 | Above 0, height is measured above a planet's sphere instead of world Y. |
 

@@ -99,6 +99,8 @@ const VARIANTS = [
   { id: 'stars-0', label: 'sky without stars and moon', scene: (d) => { const u = effect(d, 'skyAtmosphere').uniforms; u.u_stars = 0; u.u_moon = 0; } },
   { id: 'shade-0', label: 'fog on, cloud shafts 0', scene: (d) => { effect(d, 'heightFog').uniforms.u_cloudShade = 0; } },
   { id: 'vol-0-shade-0', label: 'fog without volumetric light or cloud shafts', scene: (d) => { const u = effect(d, 'heightFog').uniforms; u.u_volumetric = 0; u.u_cloudShade = 0; } },
+  // The fog's shafts and the sky's clouds walking every step each frame, as they did before they reused the frames before.
+  { id: 'temporal-off', label: 'fog shafts and clouds without reusing earlier frames', scene: (d) => { effect(d, 'heightFog').uniforms.u_temporal = 0; effect(d, 'skyAtmosphere').uniforms.u_temporal = 0; } },
   // Temporal anti-aliasing in place of multisampling: after the lighting effects and the fog, before exposure, bloom and grading.
   ...[[1, 0.1], [1, 0.2], [2, 0.1]].map(([samples, blend]) => ({
     id: `taa-msaa${samples}-b${String(blend).replace('.', '')}`,
