@@ -166,7 +166,30 @@ function volumetricFogSteepGradient() {
   return { id, doc, colorSpace: 'linear', expect, about: 'A distant silhouette through thin, steeply layered fog has stable sunlight across neighboring rays' };
 }
 
+function volumetricFogWithoutSceneSun() {
+  const id = 'oracle-volumetric-no-scene-sun';
+  const distance = 100, density = 0.01;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Silhouette', 'cube', [0, 0, -distance - 1], [2, 2, 0.02], [0, 0, 0], { lit: false }),
+    volume([{
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0,
+        u_followSun: 1, u_sunAzimuth: 180, u_sunElevation: 0, u_inscatter: 1, u_volumetric: 1 },
+      colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 }, u_sunColor: { r: 1, g: 1, b: 1, a: 1 } },
+    }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const amount = -Math.expm1(-density * distance);
+  const rgb = encodeLinear8([amount, amount, amount]);
+  return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 3 }],
+    about: 'The authored sun still lights height fog when a scene has no directional light to march' };
+}
+
 export const VOLUMETRIC_SCENES = [
+  volumetricFogWithoutSceneSun(),
   volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),

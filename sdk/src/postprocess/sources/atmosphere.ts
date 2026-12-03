@@ -1298,12 +1298,14 @@ void main() {
 #endif
     // The light's own colour is already in the pipeline's space; only its hue is wanted, not its strength.
     if (follow) sunTint = lightColor.rgb / max(max(lightColor.r, lightColor.g), max(lightColor.b, 1e-3));
-    float shaped = u_volumetric > 0.0 ? glow * (1.0 - u_volumetric) : glow;
+    // Only reduce the glow when the volume pass can replace it with scattered scene sunlight.
+    bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance;
+    float shaped = useVolume ? glow * (1.0 - u_volumetric) : glow;
     vec3 colour = mix(fog, sunTint, clamp(shaped * u_inscatter, 0.0, 1.0));
     vec3 result = mix(src.rgb, colour, clamp(amount, 0.0, 1.0));
 
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
-    if (u_volumetric > 0.0 && u_inscatter != 0.0 && follow && u_volumeRange > u_startDistance) {
+    if (useVolume && u_inscatter != 0.0) {
         vec3 add;
         if (!upsampledVolume(len, sky, add)) add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
         result += add;
