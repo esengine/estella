@@ -80,12 +80,19 @@ export function renderSurfaceContentRect(app: App): DOMRectReadOnly | undefined 
     const canvas = surface?.canvas;
     if (!surface || !canvas || !('localName' in canvas) || canvas.localName !== 'canvas') return undefined;
     const element = canvas as PlatformCanvas & HTMLCanvasElement;
-    const owner = element.ownerDocument.defaultView;
-    if (surface.layout?.owner === owner) return surface.layout.rect;
+    // A mini-game canvas can call itself a canvas and carry an ownerDocument with no window behind it (WeChat's wx.createCanvas): no
+    // owner, no box to watch, and the caller measures by the device pixel ratio. Asked before the cache, where an absent layout's owner
+    // and an absent window were equal and the box of no layout was read, every frame (esengine/estella#251).
+    const owner = element.ownerDocument?.defaultView;
+    if (!owner) {
+        surface.layout?.observer?.disconnect();
+        surface.layout = undefined;
+        return undefined;
+    }
+    if (surface.layout && surface.layout.owner === owner) return surface.layout.rect;
 
     surface.layout?.observer?.disconnect();
     surface.layout = undefined;
-    if (!owner) return undefined;
     const layout: NonNullable<AppSurface['layout']> = { owner };
     surface.layout = layout;
     if (owner.ResizeObserver) {
