@@ -5066,6 +5066,18 @@
           "type": "number",
           "default": "0",
           "doc": "Distance (metres) past which an instance casts no shadow. 0 = as far as it is drawn."
+        },
+        {
+          "key": "lod2Mesh",
+          "type": "Asset<mesh>",
+          "default": "none",
+          "doc": "The mesh used past the second LOD distance. Needs the same channels as the mesh."
+        },
+        {
+          "key": "lod2Distance",
+          "type": "number",
+          "default": "0",
+          "doc": "Distance (metres) past which the third mesh is used. 0 = never."
         }
       ]
     },

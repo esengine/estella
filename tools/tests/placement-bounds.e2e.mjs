@@ -85,6 +85,8 @@ try {
         }
         for (const test of [
             { name: 'coarse-bounds', reference: 3, placed: 4, record: [1, 0, 0, 350, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1] },
+            { name: 'lod2-bounds', reference: 3, placed: 7, lod2: 1,
+                record: [1, 0, 0, 350, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1] },
             { name: 'rotated-bounds', reference: 5, placed: 6, record: [0, -1, 0, 0, 1, 0, 0, 350, 0, 0, 1, 0, 1, 1, 1, 1] },
             { name: 'tight-bounds', reference: 5, placed: 6, outside: 1,
                 record: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1,
@@ -92,12 +94,12 @@ try {
         ]) {
             await page.evaluate(async test => {
                 const { api } = window.__estellaHeadless;
-                await api.setField(0, 'Camera', 'projectionType', '', test.name === 'coarse-bounds' ? 0 : 1);
+                await api.setField(0, 'Camera', 'projectionType', '', test.reference === 3 ? 0 : 1);
                 if (test.name === 'tight-bounds') {
                     await api.setField(5, 'Transform', 'position', '', { x: 0, y: 0, z: 0 });
                     await api.setField(5, 'Transform', 'rotation', '', { x: 0, y: 0, z: 0, w: 1 });
                 }
-                for (let id = 1; id <= 6; id++) await api.setField(id, 'MeshRenderer', 'enabled', '', id === test.reference);
+                for (let id = 1; id <= 7; id++) await api.setField(id, 'MeshRenderer', 'enabled', '', id === test.reference);
                 api.setMeshPlacements(test.placed, test.record);
             }, test);
             const individual = await capture(`${test.name}-individual`);
@@ -115,6 +117,7 @@ try {
             report.checks.push({ backend, name: test.name, individualGreen: individual.green,
                 instancesGreen: placements.green, changed, counters: placements.counters,
                 correctCull: placements.counters['render.placements.outside'] === (test.outside ?? 0) });
+            assert.equal(placements.counters['render.placements.lod2'], test.lod2 ?? 0);
         }
         assert.deepEqual(errors, []);
         await page.close();

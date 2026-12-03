@@ -36,6 +36,7 @@
 namespace esengine {
 
 class RenderContext;
+struct PlacementMeshes;
 class MaterialStore;
 class RenderFrame;
 class SkinCache;
@@ -576,7 +577,7 @@ public:
     virtual bool castHeldInputs(u64& /*key*/) const { return false; }
     virtual u32 castMoverCount() const { return 0; }
     /// World-space bounds already derived for this placement set. False asks the caller to derive them directly.
-    virtual bool cachedPlacementBounds(const ecs::Registry&, Entity, const Mesh&, const Mesh*, f32,
+    virtual bool cachedPlacementBounds(const ecs::Registry&, Entity, const PlacementMeshes&, f32,
                                        glm::vec3&, glm::vec3&) const { return false; }
     /// Whether the Motion collect asks this plugin: what it draws can move by itself, and the picture
     /// after it needs to know by how much.

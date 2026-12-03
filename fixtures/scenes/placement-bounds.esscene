@@ -229,6 +229,46 @@
           "data": {}
         }
       ]
+    },
+    {
+      "id": 7,
+      "name": "Third-level placements",
+      "parent": null,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "/scenes/placement-bounds/fine.esmesh",
+            "material": "/scenes/placement-bounds/plain.esmaterial",
+            "opaque": true,
+            "lit": false,
+            "castShadows": false,
+            "cullBackfaces": false,
+            "enabled": false
+          }
+        },
+        {
+          "type": "MeshInstances",
+          "data": {
+            "lod1Mesh": "/scenes/placement-bounds/fine.esmesh",
+            "lodDistance": 1,
+            "lod2Mesh": "/scenes/placement-bounds/coarse.esmesh",
+            "lod2Distance": 2
+          }
+        }
+      ]
     }
   ]
 }

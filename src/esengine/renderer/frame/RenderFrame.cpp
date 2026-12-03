@@ -2419,16 +2419,17 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
             if (mesh.castShadows) bounds.casters.includeBounds(lo, hi);
             if (material.hair) bounds.hair.includeBounds(lo, hi);
         };
-        const Mesh* coarse = placements ? placementCoarseMesh(resource_manager_, *resident, *placements) : nullptr;
+        const PlacementMeshes geometry = placements ? placementMeshes(resource_manager_, *resident, *placements)
+                                                    : PlacementMeshes{{resident}};
         glm::vec3 lo, hi;
         if (placements && std::any_of(plugins_.begin(), plugins_.end(), [&](const auto& plugin) {
-                return plugin->cachedPlacementBounds(registry, entity, *resident, coarse, bend, lo, hi);
+                return plugin->cachedPlacementBounds(registry, entity, geometry, bend, lo, hi);
             })) {
             include(lo, hi);
             ++reused;
             continue;
         }
-        meshLocalBounds(*resident, coarse, bend, lo, hi);
+        meshLocalBounds(geometry, bend, lo, hi);
         if (!placements) {
             const auto* group = registry.tryGet<ecs::LODGroup>(entity);
             LodLevels levels;

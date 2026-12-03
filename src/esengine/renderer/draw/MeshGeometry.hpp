@@ -62,20 +62,43 @@ inline bool gatherLodLevels(resource::ResourceManager& resources, const ecs::LOD
     return out.set.count > 0 || (out.set.cull > 0.0f && !out.skinMismatch);
 }
 
-/** A placement's coarse mesh shares the base draw layout; an incompatible mesh cannot affect its bounds. */
-inline const Mesh* placementCoarseMesh(resource::ResourceManager& resources, const Mesh& base,
+/** Placement geometry uses one model matrix and draw layout at every distance. */
+struct PlacementMeshes {
+    const Mesh* levels[3]{};
+
+    bool operator==(const PlacementMeshes&) const = default;
+
+    u32 levelAt(f32 distance, f32 lod1Distance, f32 lod2Distance) const {
+        if (levels[2] && distance > lod2Distance) return 2;
+        if (levels[1] && distance > lod1Distance) return 1;
+        return 0;
+    }
+};
+
+inline PlacementMeshes placementMeshes(resource::ResourceManager& resources, const Mesh& base,
                                        const ecs::MeshInstances& placements) {
-    const Mesh* coarse = placements.lod1Mesh.isValid() ? resources.getMesh(placements.lod1Mesh) : nullptr;
-    return coarse && coarse->isDrawable() && coarse->hasNormals == base.hasNormals
-        && coarse->hasTangents == base.hasTangents && coarse->hasLightmapUV == base.hasLightmapUV ? coarse : nullptr;
+    const auto standIn = [&](resource::MeshHandle handle) -> const Mesh* {
+        const Mesh* mesh = handle.isValid() ? resources.getMesh(handle) : nullptr;
+        return mesh && mesh->isDrawable() && mesh->hasNormals == base.hasNormals
+            && mesh->hasTangents == base.hasTangents && mesh->hasLightmapUV == base.hasLightmapUV ? mesh : nullptr;
+    };
+    return {{&base, standIn(placements.lod1Mesh),
+        placements.lod2Distance > 0.0f ? standIn(placements.lod2Mesh) : nullptr}};
 }
 
-/** Displacement is local to the geometry and must be included before any placement or parent transform. */
-inline void meshLocalBounds(const Mesh& base, const Mesh* coarse, f32 displacement,
-                             glm::vec3& lo, glm::vec3& hi) {
+/** Include every usable LOD and any local vertex displacement before transforming placements. */
+inline void meshLocalBounds(const PlacementMeshes& meshes, f32 displacement, glm::vec3& lo, glm::vec3& hi) {
+    lo = meshes.levels[0]->localMin;
+    hi = meshes.levels[0]->localMax;
+    for (u32 i = 1; i < 3; ++i) {
+        if (const Mesh* mesh = meshes.levels[i]) {
+            lo = glm::min(lo, mesh->localMin);
+            hi = glm::max(hi, mesh->localMax);
+        }
+    }
     const glm::vec3 padding(std::max(displacement, 0.0f));
-    lo = (coarse ? glm::min(base.localMin, coarse->localMin) : base.localMin) - padding;
-    hi = (coarse ? glm::max(base.localMax, coarse->localMax) : base.localMax) + padding;
+    lo -= padding;
+    hi += padding;
 }
 
 }  // namespace esengine

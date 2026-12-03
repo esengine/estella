@@ -854,7 +854,7 @@ void writePlacementRecord(u8* dst, const glm::mat3& linear, const glm::vec3& ori
 void MeshPlugin::resetPlacementBounds(MeshProxy& proxy, const ecs::MeshInstances& set,
                                       glm::vec3& localCentre, glm::vec3& localHalf) {
     glm::vec3 lo, hi;
-    meshLocalBounds(*proxy.resident, proxy.coarse, proxy.bend, lo, hi);
+    meshLocalBounds(proxy.meshes, proxy.bend, lo, hi);
     localCentre = (lo + hi) * 0.5f;
     localHalf = (hi - lo) * 0.5f;
     const glm::vec3 reach(placement_bounds::radius(lo, hi, 0.0f) * set.maxScale);
@@ -874,17 +874,20 @@ void MeshPlugin::includePlacementBounds(MeshProxy& proxy, const PlacedInstance& 
     proxy.placementMax = glm::max(proxy.placementMax, maximum);
 }
 
-bool MeshPlugin::cachedPlacementBounds(const ecs::Registry& registry, Entity entity, const Mesh& resident,
-                                      const Mesh* coarse, f32 bend, glm::vec3& lo, glm::vec3& hi) const {
+bool MeshPlugin::cachedPlacementBounds(const ecs::Registry& registry, Entity entity,
+                                      const PlacementMeshes& meshes, f32 bend, glm::vec3& lo, glm::vec3& hi) const {
     const u32 index = entity.index();
     if (registry.changeAuditEnabled() || registry.entitySetId() != proxy_registry_ || renderOrigin() != proxy_origin_
         || index >= proxy_slot_.size() || proxy_slot_[index] == ~0u) return false;
     const MeshProxy& proxy = proxies_[proxy_slot_[index]];
     if (proxy.entity != entity || proxy.epoch != proxy_epoch_ || !proxy.placementBoundsValid
-        || proxy.resident != &resident || resident.revision != proxy.meshRevision
-        || proxy.coarse != coarse || (coarse && coarse->revision != proxy.coarseRevision) || proxy.bend != bend
+        || proxy.meshes != meshes || meshes.levels[0]->revision != proxy.meshRevision || proxy.bend != bend
         || registry.changedSince<ecs::MeshInstances>(entity, proxy.builtAt)
         || registry.changedSince<ecs::Transform>(entity, proxy.builtAt)) return false;
+    for (u32 i = 1; i < 3; ++i) {
+        const Mesh* mesh = meshes.levels[i];
+        if (mesh && mesh->revision != proxy.standInRevisions[i - 1]) return false;
+    }
     lo = proxy.placementMin;
     hi = proxy.placementMax;
     return true;
@@ -959,8 +962,10 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
         return;
     }
     proxy.placed = true;
-    proxy.coarse = placementCoarseMesh(ctx.resources, *proxy.resident, *set);
-    proxy.coarseRevision = proxy.coarse ? proxy.coarse->revision : 0;
+    proxy.meshes = placementMeshes(ctx.resources, *proxy.resident, *set);
+    for (u32 i = 1; i < 3; ++i) {
+        if (const Mesh* mesh = proxy.meshes.levels[i]) proxy.standInRevisions[i - 1] = mesh->revision;
+    }
     const glm::mat4& entityModel = proxy.model;
     const glm::mat3 entityLinear(entityModel);
     const u32 count = static_cast<u32>(set->transforms.size() / 16);
@@ -1013,8 +1018,12 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
         const Mesh* resident = mesh.mesh.isValid() ? ctx.resources.getMesh(mesh.mesh) : nullptr;
         stale = resident != proxy.resident || (resident && resident->revision != proxy.meshRevision);
         if (!stale && set) {
-            const Mesh* coarse = placementCoarseMesh(ctx.resources, *resident, *set);
-            stale = coarse != proxy.coarse || (coarse && coarse->revision != proxy.coarseRevision);
+            const PlacementMeshes meshes = placementMeshes(ctx.resources, *resident, *set);
+            stale = meshes != proxy.meshes;
+            for (u32 i = 1; !stale && i < 3; ++i) {
+                const Mesh* mesh = meshes.levels[i];
+                stale = mesh && mesh->revision != proxy.standInRevisions[i - 1];
+            }
         }
         if (!stale) proxy.meshStore = meshes;
     }
@@ -1057,7 +1066,7 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
                 && fresh.facts.skinned == proxy.facts.skinned && fresh.facts.lightmapped == proxy.facts.lightmapped
                 && fresh.facts.tangents == proxy.facts.tangents && fresh.facts.opaque == proxy.facts.opaque
                 && fresh.facts.materialId == proxy.facts.materialId
-                && fresh.placed == proxy.placed && fresh.coarse == proxy.coarse && fresh.records == proxy.records
+                && fresh.placed == proxy.placed && fresh.meshes == proxy.meshes && fresh.records == proxy.records
                 && fresh.placementBoundsValid == proxy.placementBoundsValid
                 && bits(fresh.placementMin, proxy.placementMin) && bits(fresh.placementMax, proxy.placementMax)
                 && fresh.instances.size() == proxy.instances.size()
@@ -1135,12 +1144,9 @@ void emitImpostorCard(RenderCollectContext& collect, const RenderFrame::Impostor
  *
  * @details What the texture streamer needs to know of a set of placements is the one that asks the most texture: the
  *          largest of (how big it is) / (how far the nearest point of it is), over the placements a view drew, kept
- *          apart for the two meshes since each holds its own texture density. Zero where none was drawn or no eye is known.
+ *          apart for each mesh since each holds its own texture density. Zero where none was drawn or no eye is known.
  */
-struct PlacementReach {
-    f32 fine = 0.0f;
-    f32 coarse = 0.0f;
-};
+using PlacementReach = std::array<f32, 3>;
 
 /** @brief A side no texture reaches: what a surface asks for when it cannot say how much it needs. */
 constexpr f32 kWholeTexture = 1.0e9f;
@@ -1169,12 +1175,11 @@ void wantTexturesOf(const RenderFrameContext& ctx, const ecs::MeshRenderer& mesh
 template <typename Emit>
 void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set,
                     const ecs::MeshRenderer& mesh, const glm::vec3& position, const glm::quat& rotation,
-                    const glm::vec3& scale, const Mesh& fine, const Mesh* coarse,
+                    const glm::vec3& scale, const PlacementMeshes& geometry,
                     const glm::vec3& localCentre, const glm::vec3& localHalf, u32& records, bool wantsTextures, PlacementReach& reach,
                     Emit&& emit) {
-    static thread_local std::vector<u32> nearList, farList;
-    nearList.clear();
-    farList.clear();
+    static thread_local std::array<std::vector<u32>, 3> lists;
+    for (auto& list : lists) list.clear();
     const glm::mat4 entityModel = meshPlacementParent(position, rotation, scale);
     const glm::mat3 entityLinear(entityModel);
     const glm::vec3 parentOrigin(entityModel[3]);
@@ -1182,7 +1187,9 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
     const u32 count = static_cast<u32>(set.transforms.size() / 16);
     u32 tooFar = 0, outside = 0;
     const bool measuring = eyeKnown && wantsTextures;
-    const bool choosesLod = eyeKnown && coarse && set.lodDistance > 0.0f;
+    const f32 lod1 = geometry.levels[1] && set.lodDistance > 0.0f ? set.lodDistance : INFINITY;
+    const f32 lod2 = geometry.levels[2] ? set.lod2Distance : INFINITY;
+    const bool choosesLod = eyeKnown && (std::isfinite(lod1) || std::isfinite(lod2));
     const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
     const bool readsCentreDistance = eyeKnown && (measuring || set.drawDistance > 0.0f
         || set.minDistance > 0.0f || (shadowDepth && set.shadowDistance > 0.0f));
@@ -1204,29 +1211,25 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
         }
         if (!collect.visible(centre, half, false)) { ++outside; continue; }
         if (shadowDepth && !collect.castsIntoView(centre, radius)) { ++outside; continue; }
-        const bool far = choosesLod && glm::distance(at, ctx.view_eye) > set.lodDistance;
-        (far ? farList : nearList).push_back(i);
+        const u32 level = choosesLod ? geometry.levelAt(glm::distance(at, ctx.view_eye), lod1, lod2) : 0;
+        lists[level].push_back(i);
         if (measuring) {
             // The placement's own scale is the longest column of its 3x3, read as the record is written below.
             const f32 placedGrow = std::sqrt(std::max({r[0] * r[0] + r[4] * r[4] + r[8] * r[8],
                                                        r[1] * r[1] + r[5] * r[5] + r[9] * r[9],
                                                        r[2] * r[2] + r[6] * r[6] + r[10] * r[10]}));
             const f32 gap = std::max(centreDistance - radius, 1e-3f);
-            f32& best = far ? reach.coarse : reach.fine;
+            f32& best = reach[level];
             best = std::max(best, entityGrow * placedGrow / gap);
         }
     }
     ES_PROFILE_COUNTER("render.placements.seen", count);
     ES_PROFILE_COUNTER("render.placements.tooFar", tooFar);
     ES_PROFILE_COUNTER("render.placements.outside", outside);
-    ES_PROFILE_COUNTER("render.placements.coarse", farList.size());
+    ES_PROFILE_COUNTER("render.placements.coarse", lists[1].size());
+    ES_PROFILE_COUNTER("render.placements.lod2", lists[2].size());
     ES_PROFILE_COUNTER("render.placements.eye", eyeKnown ? 1 : 0);
     // The frame's record texture holds so many; past it the tail would draw unplaced, which is worse than not at all.
-    const u32 room = records < MESH_INSTANCE_MAX_RECORDS ? MESH_INSTANCE_MAX_RECORDS - records : 0;
-    if (nearList.size() > room) nearList.resize(room);
-    if (farList.size() > room - nearList.size()) farList.resize(room - nearList.size());
-    records += static_cast<u32>(nearList.size() + farList.size());
-
     auto& buffers = collect.buffer_pool;
     const auto write = [&](const std::vector<u32>& list, const Mesh& geo) {
         if (list.empty()) return;
@@ -1244,20 +1247,27 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
         }
         emit(geo, offset, static_cast<u32>(list.size()));
     };
-    write(nearList, fine);
-    if (coarse) write(farList, *coarse);
+    for (u32 i = 0; i < 3; ++i) {
+        if (!geometry.levels[i] || records >= MESH_INSTANCE_MAX_RECORDS) continue;
+        auto& list = lists[i];
+        if (list.size() > MESH_INSTANCE_MAX_RECORDS - records) list.resize(MESH_INSTANCE_MAX_RECORDS - records);
+        records += static_cast<u32>(list.size());
+        write(list, *geometry.levels[i]);
+    }
 }
 
 template <typename Proxy, typename Emit>
 void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set,
                         Proxy& proxy,
-                        const Mesh& fine, const Mesh* coarse, u32& records, bool wantsTextures, PlacementReach& reach, Emit&& emit) {
+                        const PlacementMeshes& geometry, u32& records, bool wantsTextures, PlacementReach& reach, Emit&& emit) {
     using Selection = typename Proxy::PlacementSelection;
     static thread_local Selection scratch;
     const bool eyeKnown = ctx.has_view_eye;
     const u32 count = static_cast<u32>(proxy.instances.size());
     const bool measuring = eyeKnown && wantsTextures;
-    const bool choosesLod = eyeKnown && coarse && set.lodDistance > 0.0f;
+    const f32 lod1 = geometry.levels[1] && set.lodDistance > 0.0f ? set.lodDistance : INFINITY;
+    const f32 lod2 = geometry.levels[2] ? set.lod2Distance : INFINITY;
+    const bool choosesLod = eyeKnown && (std::isfinite(lod1) || std::isfinite(lod2));
     const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
     const bool readsCentreDistance = eyeKnown && (measuring || set.drawDistance > 0.0f
         || set.minDistance > 0.0f || (shadowDepth && set.shadowDistance > 0.0f));
@@ -1280,7 +1290,8 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
             .eye = eyeKnown ? ctx.view_eye : glm::vec3(0.0f),
             .drawDistance = set.drawDistance,
             .minDistance = set.minDistance,
-            .lodDistance = choosesLod ? set.lodDistance : 0.0f,
+            .lodDistance = lod1,
+            .lod2Distance = lod2,
             .eyeKnown = eyeKnown,
             .measuring = measuring,
         };
@@ -1288,8 +1299,7 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
         if (!reused) selection.inputs = inputs;
     }
     if (!copyAll && !reused) {
-        selection.near.clear();
-        selection.far.clear();
+        for (auto& list : selection.lists) list.clear();
         selection.tooFar = 0;
         selection.outside = 0;
         const u32 planesToCheck = collect.isOverlay() ? 0u
@@ -1311,30 +1321,25 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
                 continue;
             }
             if (shadowDepth && !collect.castsIntoView(inst.centre, inst.radius)) { ++selection.outside; continue; }
-            const bool far = choosesLod && glm::distance(inst.at, ctx.view_eye) > set.lodDistance;
-            (far ? selection.far : selection.near).push_back(i);
+            const u32 level = choosesLod ? geometry.levelAt(glm::distance(inst.at, ctx.view_eye), lod1, lod2) : 0;
+            selection.lists[level].push_back(i);
             if (measuring) {
                 const f32 gap = std::max(centreDistance - inst.radius, 1e-3f);
-                f32& best = far ? reach.coarse : reach.fine;
+                f32& best = reach[level];
                 best = std::max(best, entityGrow * inst.grow / gap);
             }
         }
-        selection.reach = {reach.fine, reach.coarse};
+        selection.reach = reach;
     } else if (reused) {
-        reach = {selection.reach.x, selection.reach.y};
+        reach = selection.reach;
         if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.placements.selectionReused", 1u);
     }
-    const u32 nearSize = copyAll ? count : static_cast<u32>(selection.near.size());
-    const u32 farSize = copyAll ? 0u : static_cast<u32>(selection.far.size());
     ES_PROFILE_COUNTER("render.placements.seen", count);
     ES_PROFILE_COUNTER("render.placements.tooFar", copyAll ? 0u : selection.tooFar);
     ES_PROFILE_COUNTER("render.placements.outside", copyAll ? 0u : selection.outside);
-    ES_PROFILE_COUNTER("render.placements.coarse", farSize);
+    ES_PROFILE_COUNTER("render.placements.coarse", copyAll ? 0 : selection.lists[1].size());
+    ES_PROFILE_COUNTER("render.placements.lod2", copyAll ? 0 : selection.lists[2].size());
     ES_PROFILE_COUNTER("render.placements.eye", eyeKnown ? 1 : 0);
-    const u32 room = records < MESH_INSTANCE_MAX_RECORDS ? MESH_INSTANCE_MAX_RECORDS - records : 0;
-    const u32 nearCount = std::min(room, nearSize);
-    const u32 farCount = std::min(room - nearCount, farSize);
-    records += nearCount + farCount;
 
     auto& buffers = collect.buffer_pool;
     const auto write = [&](const Mesh& geo, u32 size, const std::vector<u32>& list) {
@@ -1344,8 +1349,14 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
             : buffers.appendSelectedMeshRecords(proxy.records.data(), {list.data(), size}, proxy.recordVersion);
         emit(geo, offset, size);
     };
-    write(fine, nearCount, selection.near);
-    if (coarse) write(*coarse, farCount, selection.far);
+    for (u32 i = 0; i < 3; ++i) {
+        if (!geometry.levels[i] || records >= MESH_INSTANCE_MAX_RECORDS) continue;
+        const auto& list = selection.lists[i];
+        const u32 size = copyAll ? (i == 0 ? count : 0) : static_cast<u32>(list.size());
+        const u32 drawn = std::min(size, MESH_INSTANCE_MAX_RECORDS - records);
+        records += drawn;
+        write(*geometry.levels[i], drawn, list);
+    }
 }
 }  // namespace
 
@@ -1752,12 +1763,13 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         const f32 bend = kept ? kept->bend : material ? ctx.materials->vertexBounds(mesh.material) : 0.0f;
         const bool depthTested = kept ? kept->depthTested : mesh.opaque || (material && material->depthTest);
 
-        const Mesh* placementCoarse = !placements ? nullptr : kept ? kept->coarse : placementCoarseMesh(ctx.resources, *resident, *placements);
+        const PlacementMeshes placementGeometry = !placements ? PlacementMeshes{}
+            : kept ? kept->meshes : placementMeshes(ctx.resources, *resident, *placements);
         f32 placementRadius = 0.0f;
         glm::vec3 placementCentre(0.0f), placementHalf(0.0f);
         if (placements && !kept) {
             glm::vec3 lo, hi;
-            meshLocalBounds(*resident, placementCoarse, bend, lo, hi);
+            meshLocalBounds(placementGeometry, bend, lo, hi);
             placementRadius = placement_bounds::radius(lo, hi, 0.0f);
             placementCentre = (lo + hi) * 0.5f;
             placementHalf = (hi - lo) * 0.5f;
@@ -2284,16 +2296,20 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                 if (placements) {
                     PlacementReach reach;
                     if (kept) {
-                        emitKeptPlacements(ctx, collect_ctx, *placements, *kept, *resident,
-                                           placementCoarse, instanceRecords, wantsTextures, reach, emit);
+                        emitKeptPlacements(ctx, collect_ctx, *placements, *kept, placementGeometry,
+                                            instanceRecords, wantsTextures, reach, emit);
                     } else {
-                        emitPlacements(ctx, collect_ctx, *placements, mesh, position, rotation, scale, *resident, placementCoarse,
+                        emitPlacements(ctx, collect_ctx, *placements, mesh, position, rotation, scale, placementGeometry,
                                        placementCentre, placementHalf, instanceRecords, wantsTextures, reach, emit);
                     }
                     if (wantsTextures) {
-                        const f32 fineSide = textureSideFor(scenePixelsPerUnit, reach.fine, resident->uvDensity);
-                        const f32 coarseSide = placementCoarse ? textureSideFor(scenePixelsPerUnit, reach.coarse, placementCoarse->uvDensity) : 0.0f;
-                        wantTexturesOf(ctx, mesh, material, std::max(fineSide, coarseSide));
+                        f32 side = 0.0f;
+                        for (u32 i = 0; i < 3; ++i) {
+                            if (const Mesh* geo = placementGeometry.levels[i]) {
+                                side = std::max(side, textureSideFor(scenePixelsPerUnit, reach[i], geo->uvDensity));
+                            }
+                        }
+                        wantTexturesOf(ctx, mesh, material, side);
                     }
                     continue;
                 }

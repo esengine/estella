@@ -169,24 +169,28 @@ export class PlantGrowth {
      * Makes one entity under `parent` for an instance set that draws `part`'s mesh. `from` and `to` are the distances
      * from the eye between which a plant is drawn (0 for no limit); `lod` is the distance past which the part's cheaper mesh stands in, and `shadow` the one past which it casts no shadow. All of them are scaled by the quality level's `detailScale`.
      */
-    private place(app: App, parent: Entity, name: string, part: ReadyPart, lod: number, from: number, to: number, shadow = 0, far = false, mesh = part.mesh, lod1 = part.lod1): Entity {
+    private place(app: App, parent: Entity, name: string, part: ReadyPart, lod: number, from: number, to: number, shadow = 0, far = false, lod2 = 0): Entity {
         const world = app.world;
         // The quality level's share of the kind's distances: a weaker device changes to the cheaper mesh sooner and draws less far.
         const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
         const detail = quality && quality.enabled ? quality.profile.detailScale : 1;
-        lod *= detail; from *= detail; shadow *= detail;
+        lod *= detail; lod2 *= detail; from *= detail; shadow *= detail;
         // The far version costs the same at any distance, so only where it begins moves, not where it ends.
         if (to > 0 && !far) to *= detail;
         const e = world.spawn(name);
         world.insert(e, RuntimeOnly);
         world.insert(e, Transform, {});
         world.insert(e, MeshRenderer, {
-            mesh, material: part.material, texture: part.texture, lit: true, opaque: part.part.opaque !== false, cullBackfaces: false,
+            mesh: part.mesh, material: part.material, texture: part.texture, lit: true, opaque: part.part.opaque !== false, cullBackfaces: false,
             castShadows: part.part.castShadows !== false,
             color: { r: part.part.tint[0], g: part.part.tint[1], b: part.part.tint[2], a: part.part.tint[3] },
         } as Partial<MeshRendererData>);
         const placements = getComponent('MeshInstances');
-        if (placements) world.insert(e, placements, { lod1Mesh: lod1, lodDistance: lod1 ? lod : 0, minDistance: from, drawDistance: to, shadowDistance: shadow });
+        if (placements) world.insert(e, placements, {
+            lod1Mesh: part.lod1, lodDistance: part.lod1 ? lod : 0,
+            lod2Mesh: part.lod2 ?? 0, lod2Distance: part.lod2 ? lod2 : 0,
+            minDistance: from, drawDistance: to, shadowDistance: shadow,
+        });
         world.setParent(e, parent);
         return e;
     }
@@ -257,10 +261,9 @@ export class PlantGrowth {
                     if (!world.valid(entity)) return;
                     try {
                         const shadow = kind.lodDistance > 0 ? kind.lodDistance * 2 : 0;
-                        // A third mesh takes over where the kind's `lod2Distance` is: two sets, each drawn between its own distances.
-                        const third = r.lod2 && (kind.lod2Distance ?? 0) > 0 ? kind.lod2Distance! : 0;
-                        this.track(app, cell, this.place(app, entity, `${kindIndex}:${j}`, r, kind.lodDistance, 0, third || kind.drawDistance, shadow), kindIndex, plants, false, packed);
-                        if (third) this.track(app, cell, this.place(app, entity, `${kindIndex}:${j}:lod2`, r, 0, third, kind.drawDistance, shadow, false, r.lod2, 0), kindIndex, plants, false, packed);
+                        const mesh = this.place(app, entity, `${kindIndex}:${j}`, r, kind.lodDistance, 0,
+                            kind.drawDistance, shadow, false, kind.lod2Distance ?? 0);
+                        this.track(app, cell, mesh, kindIndex, plants, false, packed);
                     } catch (error) {
                         log.error('foliage', 'growing a piece of a cell of plants failed', error);
                     }

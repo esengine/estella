@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
-import { Transform } from '../src/ecs/component';
+import { ensureBuiltinComponentsRegistered, getComponent, Transform } from '../src/ecs/component';
 import { Assets } from '../src/asset/AssetPlugin';
 import type { Assets as AssetsApi } from '../src/asset/Assets';
 import { ownedAssetLease } from '../src/asset/AssetLease';
@@ -85,7 +85,8 @@ describe('owned asset receipts', () => {
     });
 });
 describe('foliage resource lifetime', () => {
-    it('uploads the final placements once per mesh and LOD, including plants filtered as the cell grows', async () => {
+    it('uploads one set of filtered placements for all LODs of a mesh part', async () => {
+        ensureBuiltinComponentsRegistered();
         const fixture = assetFixture();
         const app = boot(fixture.api);
         const tree = { ...kind, lod2Distance: 25, parts: [{ ...kind.parts[0]!, lod2Mesh: 'leaf-low.mesh' }] };
@@ -108,7 +109,9 @@ describe('foliage resource lifetime', () => {
         growth.observer_ = { placementsOf: () => plants.slice(1), removeCell: () => {} };
         growth.growCell(app, cell, [tree], ready, new Map([[0, plants]]));
         growth.step(app);
-        expect(cell.sets).toHaveLength(2);
+        expect(cell.sets).toHaveLength(1);
+        const placement = app.world.get(cell.sets![0]!.entity, getComponent('MeshInstances')!);
+        expect(placement).toMatchObject({ lod2Mesh: ready.kinds[0]![0]!.lod2, lod2Distance: 25, drawDistance: 30 });
         expect(uploads).toEqual(cell.sets!.map(({ entity }) => ({ entity, data: buildPlacements(plants.slice(1)) })));
         growth.release(app, cell);
         releaseKinds(ready);

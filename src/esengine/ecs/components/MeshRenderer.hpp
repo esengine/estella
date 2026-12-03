@@ -230,6 +230,14 @@ struct MeshInstances {
     ES_PROPERTY(tooltip="Distance (metres) past which an instance casts no shadow. 0 = as far as it is drawn.")
     f32 shadowDistance{0.0f};
 
+    /** @brief Optional third mesh, sharing the same placement records and vertex layout. */
+    ES_PROPERTY(asset = mesh, tooltip="The mesh used past the second LOD distance. Needs the same channels as the mesh.")
+    resource::MeshHandle lod2Mesh;
+
+    /** @brief Distance from the placement origin at which the third mesh takes over. 0 = never. */
+    ES_PROPERTY(tooltip="Distance (metres) past which the third mesh is used. 0 = never.")
+    f32 lod2Distance{0.0f};
+
     /** @brief Sixteen floats an instance: the model's three rows (translation in .w) then its tint RGBA, which is
      *         multiplied into the renderer's colour. Set by meshInstances_set, not by reflection. */
     std::vector<f32> transforms;

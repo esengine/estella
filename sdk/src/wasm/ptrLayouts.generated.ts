@@ -335,6 +335,8 @@ export const PTR_LAYOUTS: Record<string, PtrLayout> = {
             { name: 'minDistance', type: 'f32', offset: 8 },
             { name: 'drawDistance', type: 'f32', offset: 12 },
             { name: 'shadowDistance', type: 'f32', offset: 16 },
+            { name: 'lod2Mesh', type: 'u32', offset: 20 },
+            { name: 'lod2Distance', type: 'f32', offset: 24 },
         ],
     },
     MeshLightmap: {

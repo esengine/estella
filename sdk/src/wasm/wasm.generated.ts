@@ -771,6 +771,8 @@ export interface MeshInstances {
     minDistance: number;
     drawDistance: number;
     shadowDistance: number;
+    lod2Mesh: number;
+    lod2Distance: number;
 }
 
 export interface MeshLightmap {

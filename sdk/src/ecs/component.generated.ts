@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = 'fd76cc8941885de8';
+export const ABI_LAYOUT_HASH = 'dcc12aa456b60f10';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -672,8 +672,10 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             minDistance: 0,
             drawDistance: 0,
             shadowDistance: 0,
+            lod2Mesh: 0,
+            lod2Distance: 0,
         },
-        assetFields: [{ field: 'lod1Mesh', type: 'mesh' as AssetFieldType }],
+        assetFields: [{ field: 'lod1Mesh', type: 'mesh' as AssetFieldType }, { field: 'lod2Mesh', type: 'mesh' as AssetFieldType }],
         entityFields: [],
         colorFields: [],
         animatableFields: [],
@@ -683,6 +685,8 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             minDistance: { tooltip: "Distance (metres) nearer than which an instance is not drawn. 0 = from the eye." },
             drawDistance: { tooltip: "Distance (metres) past which an instance is not drawn. 0 = unlimited." },
             shadowDistance: { tooltip: "Distance (metres) past which an instance casts no shadow. 0 = as far as it is drawn." },
+            lod2Mesh: { tooltip: "The mesh used past the second LOD distance. Needs the same channels as the mesh." },
+            lod2Distance: { tooltip: "Distance (metres) past which the third mesh is used. 0 = never." },
         },
     },
     MeshLightmap: {
@@ -1861,6 +1865,8 @@ export interface MeshInstancesData {
     minDistance: number;
     drawDistance: number;
     shadowDistance: number;
+    lod2Mesh: number;
+    lod2Distance: number;
 }
 
 export interface MeshLightmapData {
