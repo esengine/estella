@@ -328,11 +328,12 @@ public:
 
     /// The program that draws @p materialId on resident geometry of this shape, compiled
     /// once and cached; 0 when the source was never kept or the variant fails, so the
-    /// caller falls back rather than drawing it wrong.
+    /// caller falls back rather than drawing it wrong. With @p build false, only one already
+    /// made is answered (0 otherwise): a fallback that must not queue another compile.
     u32 meshProgram(u32 materialId, resource::ResourceManager& resources,
                     bool withNormals = false, bool skinned = false,
                     bool envMapped = false, bool lightmapped = false, bool gbuffer = false,
-                    bool tangents = false, bool tipPass = false, bool opaque = false) const;
+                    bool tangents = false, bool tipPass = false, bool opaque = false, bool build = true) const;
 
     void setLightingDirect(bool on) { lighting_direct_ = on; }
     bool lightingDirect() const { return lighting_direct_; }

@@ -1522,7 +1522,7 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
         // An orthographic view's fourth row has no direction: nothing shrinks with distance.
         cluster_flat_ = glm::length(glm::vec3(vp[0][3], vp[1][3], vp[2][3])) < 1e-12f;
         cluster_meshes_ = cluster_triangles_ = cluster_source_triangles_ = cluster_rebuilt_ = cluster_drawn_ = 0;
-        waiting_materials_ = 0;
+        waiting_materials_ = gbuffer_fallbacks_ = 0;
         if (cluster_serial_ % 256 == 0 && !cluster_cuts_.empty()) {
             GfxDevice& device = buffers.device();
             for (auto it = cluster_cuts_.begin(); it != cluster_cuts_.end();) {
@@ -2178,9 +2178,26 @@ void MeshPlugin::collect(RenderCollectContext& collect_ctx) {
                         status = {key.shaderId, device.programReady(ShaderHandle{key.shaderId})};
                     }
                     readyForPrepass = status.ready;
+                    bool ready = status.ready;
+                    // A material's G-buffer variant still compiling (an effect that reads the G-buffer was just turned on: rain,
+                    // whose wet-ground pass reads it, or overcast, which wets the ground a little) draws meanwhile with the variant
+                    // it had, when that one is ready: the same hook and the same coverage, so the same shape, its pixels leaving the
+                    // G-buffer unwritten (an unknown surface to what reads it) until its own program is ready. On ANGLE's D3D11 a lit
+                    // variant takes 5 to 20 seconds to compile, and the ground, the water and the plants were off the screen until
+                    // every one of theirs had.
+                    if (!ready && key.materialId != 0 && ctx.materials && ctx.gbuffer && !shadowDepth) {
+                        const u32 plain = ctx.materials->meshProgram(key.materialId, ctx.resources, resident->hasNormals, skinned,
+                            key.envTextureId != 0, resident->hasLightmapUV, false, resident->hasTangents, false,
+                            key.blend == BlendMode::None, false);
+                        if (plain != 0 && plain != key.shaderId && device.programReady(ShaderHandle{plain})) {
+                            key.shaderId = plain;
+                            ready = true;
+                            ES_PROFILE_COUNTER("render.mesh.gbufferFallback", ++gbuffer_fallbacks_);
+                        }
+                    }
                     // The preview has neither the material's vertex hook nor its alpha coverage.
                     // Wait for the real program when the preview would draw a different shape.
-                    if (!status.ready && (key.materialId == 0
+                    if (!ready && (key.materialId == 0
                         || (!ctx.materials->hasVertexHook(key.materialId) && !ctx.materials->alphaIsCoverage(key.materialId)))) {
                         const u32 preview = previewProgram(ctx, drawVariant);
                         if (preview != 0 && device.programReady(ShaderHandle{preview})) {

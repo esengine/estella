@@ -120,7 +120,7 @@ bool declaresUvTransform(const resource::ParsedShader& material) {
 
 u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resources,
                                bool withNormals, bool skinned, bool envMapped,
-                               bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque) const {
+                               bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque, bool build) const {
     const MaterialRecord* rec = find(materialId);
     if (!rec || !rec->shaderRef.isValid()) return 0;
     const u32 shaderId = rec->shaderRef.id();
@@ -158,6 +158,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
             return cached;
         }
     }
+    if (!build) return 0;
     std::vector<std::string> features{ "MESH" };
     if (withNormals) features.push_back("MESH_NORMALS");
     if (skinned) features.push_back("SKINNED");

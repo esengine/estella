@@ -217,6 +217,8 @@ private:
     u32 cluster_meshes_ = 0, cluster_triangles_ = 0, cluster_source_triangles_ = 0, cluster_rebuilt_ = 0, cluster_drawn_ = 0;
     /// Draws this collect gave the preview program because their own was still compiling.
     u32 waiting_materials_ = 0;
+    /// Draws this collect gave the variant without ES_GBUFFER because their G-buffer variant was still compiling.
+    u32 gbuffer_fallbacks_ = 0;
     /// Set while previewProgram builds a variant: its link is not deferred, whatever the device does for others.
     bool compile_in_place_ = false;
     /**
