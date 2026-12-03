@@ -91,6 +91,12 @@ float tnHeightBlend(int i) { float b = i < 4 ? u_heightBlends0[i] : u_heightBlen
 
 // One layer read at uv (in repeats) on one plane: its albedo, its tangent normal's slope (x, y) and its mask, from the gradients given.
 struct TnTap { vec3 albedo; vec2 slope; vec3 mask; };
+struct TnWideTap { vec3 albedo; vec3 mask; };
+TnWideTap tnWide(vec2 uv, float layer, vec2 gx, vec2 gy) {
+    vec3 at = vec3(uv, layer);
+    return TnWideTap(textureGrad(u_albedoLayers, at, gx, gy).rgb,
+                     textureGrad(u_maskLayers, at, gx, gy).rgb);
+}
 TnTap tnPlain(vec2 uv, float layer, vec2 gx, vec2 gy) {
     vec3 at = vec3(uv, layer);
     TnTap t;
@@ -232,7 +238,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             else top = tnPlain(at.xz / tile, layer, dpx.xz / tile, dpy.xz / tile);
             if (nearFar.y > 0.01) {
                 float big = tile * u_farScale;
-                TnTap wide = tnPlain(at.xz / big + 0.21, layer, dpx.xz / big, dpy.xz / big);
+                TnWideTap wide = tnWide(at.xz / big + 0.21, layer, dpx.xz / big, dpy.xz / big);
                 top.albedo = mix(top.albedo, wide.albedo, nearFar.y);
                 top.mask = mix(top.mask, wide.mask, nearFar.y);
             }
@@ -248,7 +254,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         if (planes.x > 0.02) {
             TnTap x = tnPlain(at.zy / tile, layer, dpx.zy / tile, dpy.zy / tile);
             if (wallWide > 0.01) {
-                TnTap wide = tnPlain(at.zy / wallTile + 0.37, layer, dpx.zy / wallTile, dpy.zy / wallTile);
+                TnWideTap wide = tnWide(at.zy / wallTile + 0.37, layer, dpx.zy / wallTile, dpy.zy / wallTile);
                 x.albedo = mix(x.albedo, wide.albedo, wallWide);
                 x.mask = mix(x.mask, wide.mask, wallWide);
             }
@@ -258,7 +264,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         if (planes.z > 0.02) {
             TnTap z = tnPlain(at.xy / tile, layer, dpx.xy / tile, dpy.xy / tile);
             if (wallWide > 0.01) {
-                TnTap wide = tnPlain(at.xy / wallTile + 0.61, layer, dpx.xy / wallTile, dpy.xy / wallTile);
+                TnWideTap wide = tnWide(at.xy / wallTile + 0.61, layer, dpx.xy / wallTile, dpy.xy / wallTile);
                 z.albedo = mix(z.albedo, wide.albedo, wallWide);
                 z.mask = mix(z.mask, wide.mask, wallWide);
             }
@@ -315,6 +321,11 @@ fn tnHeightBlend(i : i32) -> f32 {
     return b;
 }
 struct TnTap { albedo : vec3f, slope : vec2f, mask : vec3f };
+struct TnWideTap { albedo : vec3f, mask : vec3f };
+fn tnWide(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f) -> TnWideTap {
+    return TnWideTap(textureSampleGrad(u_albedoLayers, u_albedoLayers_s, uv, layer, gx, gy).rgb,
+                     textureSampleGrad(u_maskLayers, u_maskLayers_s, uv, layer, gx, gy).rgb);
+}
 fn tnPlain(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f) -> TnTap {
     var t : TnTap;
     t.albedo = textureSampleGrad(u_albedoLayers, u_albedoLayers_s, uv, layer, gx, gy).rgb;
@@ -439,7 +450,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             else { top = tnPlain(at.xz / tile, i, dpx.xz / tile, dpy.xz / tile); }
             if (nearFar.y > 0.01) {
                 let big = tile * mc.u_farScale;
-                let wide = tnPlain(at.xz / big + vec2f(0.21), i, dpx.xz / big, dpy.xz / big);
+                let wide = tnWide(at.xz / big + vec2f(0.21), i, dpx.xz / big, dpy.xz / big);
                 top.albedo = mix(top.albedo, wide.albedo, vec3f(nearFar.y));
                 top.mask = mix(top.mask, wide.mask, vec3f(nearFar.y));
             }
@@ -454,7 +465,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         if (planes.x > 0.02) {
             var x = tnPlain(at.zy / tile, i, dpx.zy / tile, dpy.zy / tile);
             if (wallWide > 0.01) {
-                let wide = tnPlain(at.zy / wallTile + vec2f(0.37), i, dpx.zy / wallTile, dpy.zy / wallTile);
+                let wide = tnWide(at.zy / wallTile + vec2f(0.37), i, dpx.zy / wallTile, dpy.zy / wallTile);
                 x.albedo = mix(x.albedo, wide.albedo, vec3f(wallWide));
                 x.mask = mix(x.mask, wide.mask, vec3f(wallWide));
             }
@@ -465,7 +476,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         if (planes.z > 0.02) {
             var z = tnPlain(at.xy / tile, i, dpx.xy / tile, dpy.xy / tile);
             if (wallWide > 0.01) {
-                let wide = tnPlain(at.xy / wallTile + vec2f(0.61), i, dpx.xy / wallTile, dpy.xy / wallTile);
+                let wide = tnWide(at.xy / wallTile + vec2f(0.61), i, dpx.xy / wallTile, dpy.xy / wallTile);
                 z.albedo = mix(z.albedo, wide.albedo, vec3f(wallWide));
                 z.mask = mix(z.mask, wide.mask, vec3f(wallWide));
             }
