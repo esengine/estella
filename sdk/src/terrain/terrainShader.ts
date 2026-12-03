@@ -689,16 +689,9 @@ void main() {
 #endif
     // Where the ground is in the world, for what is laid on it by position (the layers' tiles, the noise, the bounds): the draw's own P is from the render origin.
     highp vec3 Pw = P + u_renderOrigin.xyz;
-    vec4 paintA = v_color, paintB = vec4(0.0);
     if (u_terrainPages > 0.5) {
         vec2 lp = Pw.xz - u_terrainOrigin.xz;
         if (lp.x < u_terrainBounds.x || lp.y < u_terrainBounds.y || lp.x > u_terrainBounds.z || lp.y > u_terrainBounds.w) discard;
-        vec2 paintUV = v_color.xy;
-        if (u_pairedPaint > 0.5) {
-            paintUV.y *= 0.5;
-            paintB = textureLod(u_paintPages, paintUV + vec2(0.0, 0.5), 0.0);
-        }
-        paintA = textureLod(u_paintPages, paintUV, 0.0);
         vec2 nxz = texture(u_heightPages, v_color.xy).ba * 2.0 - 1.0;
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
@@ -715,6 +708,16 @@ void main() {
         g.N = tnOctDecode(b.xy);
         g.ao = b.z;
     } else {
+        // The baked page already includes the paint; only the live layers need its weights.
+        vec4 paintA = v_color, paintB = vec4(0.0);
+        if (u_terrainPages > 0.5) {
+            vec2 paintUV = v_color.xy;
+            if (u_pairedPaint > 0.5) {
+                paintUV.y *= 0.5;
+                paintB = textureLod(u_paintPages, paintUV + vec2(0.0, 0.5), 0.0);
+            }
+            paintA = textureLod(u_paintPages, paintUV, 0.0);
+        }
         g = tnGround(Pw, N, paintA, paintB, dpx, dpy, u_camera.w > 0.5 ? length(P - u_camera.xyz) : 0.0);
     }
     SurfaceExt ext = surfaceExtNone(g.N);

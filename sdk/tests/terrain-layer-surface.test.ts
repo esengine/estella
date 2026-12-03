@@ -108,4 +108,17 @@ describe('the ground\'s layers are one piece of shader code', () => {
         expect(lit.split('tnOctDecode(b.xy)').length).toBe(2);
         expect(withWgslTwin(lit).split('tnOctDecode(b.xy)').length).toBe(3);
     });
+
+    it('reads the paint weights only on the live layers path', () => {
+        const source = TERRAIN_LAYERS_SHADER_TEMPLATE.source;
+        const fragment = source.split('#pragma fragment\n')[1]!;
+        const wgsl = withWgslTwin(source).split('#pragma fragment wgsl')[1]!;
+        for (const code of [fragment, wgsl]) {
+            const [cached, live] = code.split(/g\.ao = b\.z;\s*\}\s*else\s*\{/);
+            expect(cached).toBeDefined();
+            expect(live).toBeDefined();
+            expect(cached).not.toMatch(/texture\w*\(\s*u_paintPages\b/);
+            expect(live!.match(/texture\w*\(\s*u_paintPages\b/g)).toHaveLength(2);
+        }
+    });
 });
