@@ -310,6 +310,15 @@ float cloudStepShare = 1.0;
 float cloudJitterShift = 0.0;
 const float CLOUD_COVERAGE_MIN = ${CLOUD_MIN_COVERAGE};
 const float CLOUD_VIEW_MIN_Y = 0.01;
+// The cloud colour pass follows upward rays. A slab below the eye can still shadow the ground.
+bool cloudSlabAbove(float coverage, float base, float thick) {
+    return coverage > CLOUD_COVERAGE_MIN && u_altitude < base + thick;
+}
+bool cloudsOnRay(vec3 dir, float overcast) {
+    return dir.y > CLOUD_VIEW_MIN_Y && (
+        cloudSlabAbove(max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), u_cloudBase, u_cloudThickness)
+        || cloudSlabAbove(u_cloud2Coverage, u_cloud2Base, u_cloud2Thickness));
+}
 float cloudBayer(vec2 p) {
     ivec2 q = ivec2(p) & 3;
     int b = ((q.x ^ q.y) & 1) * 8 + (q.y & 1) * 4 + (((q.x ^ q.y) >> 1) & 1) * 2 + ((q.y >> 1) & 1);
@@ -321,7 +330,7 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
     L = vec3(0.0);
     T = 1.0;
     float coverage = max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE});
-    if (coverage > CLOUD_COVERAGE_MIN && dir.y > CLOUD_VIEW_MIN_Y) {
+    if (cloudSlabAbove(coverage, u_cloudBase, u_cloudThickness)) {
         float base = u_cloudBase;
         float thick = u_cloudThickness;
         float tb = max(base - u_altitude, 0.0) / dir.y;
@@ -364,7 +373,7 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
         T = mix(1.0, trans, fade);
         L = lit * fade;
     }
-    if (u_cloud2Coverage > CLOUD_COVERAGE_MIN && dir.y > CLOUD_VIEW_MIN_Y) {
+    if (cloudSlabAbove(u_cloud2Coverage, u_cloud2Base, u_cloud2Thickness)) {
         float tb = max(u_cloud2Base - u_altitude, 0.0) / dir.y;
         float tt = max(u_cloud2Base + u_cloud2Thickness - u_altitude, 0.0) / dir.y;
         float steps = clamp(floor(u_cloud2Steps), 1.0, float(CLOUD2_STEPS_MAX));
@@ -627,8 +636,7 @@ void main() {
     float se = sun.y;
 
     float overcast = clamp(u_overcast, 0.0, 1.0);
-    bool clouds = max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}) > CLOUD_COVERAGE_MIN || u_cloud2Coverage > CLOUD_COVERAGE_MIN;
-    if (!clouds || !(dir.y > CLOUD_VIEW_MIN_Y)) {
+    if (!cloudsOnRay(dir, overcast)) {
         // Neither slab contributes on this ray. Preserve the cloud pass's history blend when clouds have just cleared.
         vec4 clearAir = vec4(0.0, 0.0, 0.0, 1.0);
         fragColor = reused ? mix(past, clearAir, 0.2) : clearAir;
@@ -775,6 +783,10 @@ void main() {
     vec3 dir = vec3(2.0 * p.x, 1.0 - r2, 2.0 * p.y) / (1.0 + r2);
     vec3 sun = normalize(u_bakeA.xyz);
     float overcast = clamp(u_overcast, 0.0, 1.0);
+    if (!cloudsOnRay(dir, overcast)) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
     float haze = u_haze * (1.0 + overcast * 2.0);
     vec3 sdir = normalize(vec3(dir.x, max(dir.y, 0.015), dir.z));
     vec3 sunTrans;
@@ -1049,7 +1061,7 @@ void main() {
     }
 
     // Clouds: read from the half-size pass, worked out here only where it has nothing for this pixel (a gap in a skyline).
-    if ((max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}) > CLOUD_COVERAGE_MIN || u_cloud2Coverage > CLOUD_COVERAGE_MIN) && dir.y > CLOUD_VIEW_MIN_Y) {
+    if (cloudsOnRay(dir, overcast)) {
         vec3 L;
         float T;
         if (!upsampledClouds(L, T)) cloudLayer(dir, sun, dome, sunTrans, night, overcast, windDrift, L, T);

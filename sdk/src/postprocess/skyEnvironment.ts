@@ -31,6 +31,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
+import { CLOUD_MIN_COVERAGE, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -223,7 +224,7 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
     const cosS = dir[0]! * sun[0]! + dir[1]! * sun[1]! + dir[2]! * sun[2]!;
     const amb = [dome[0]! * 0.7 + nightGlow[0]!, dome[1]! * 0.7 + nightGlow[1]!, dome[2]! * 0.7 + nightGlow[2]!];
     const sunL = [sunTrans[0]! * 1.2 * p.brightness, sunTrans[1]! * 1.2 * p.brightness, sunTrans[2]! * 1.2 * p.brightness];
-    if (p.coverage > 0.01 && dir[1]! > 0.01) {
+    if (p.coverage > CLOUD_MIN_COVERAGE) {
         const tb = Math.max(p.base - p.alt, 0) / dir[1]!;
         const tt = Math.min((p.base + p.thick - p.alt) / dir[1]!, tb + p.thick * 6);
         const STEPS = p.steps;
@@ -254,7 +255,7 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
         L[0] = lr * fade; L[1] = lg * fade; L[2] = lb * fade;
     }
     const c2 = p.c2;
-    if (c2.coverage > 0.01 && dir[1]! > 0.01) {
+    if (c2.coverage > CLOUD_MIN_COVERAGE) {
         const tb = Math.max(c2.base - p.alt, 0) / dir[1]!;
         const tt = Math.max(c2.base + c2.thick - p.alt, 0) / dir[1]!;
         const STEPS = Math.max(2, Math.round(p.steps * 6 / SKY_CLOUD_STEPS));
@@ -306,7 +307,8 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     const sdir = [dir[0]! / n, dy / n, dir[2]! / n];
     const dome = new Float64Array(3);
     const sunTrans = new Float64Array(3);
-    scatter(sdir, sun, P('u_altitude'), haze, dome, sunTrans);
+    const altitude = P('u_altitude');
+    scatter(sdir, sun, altitude, haze, dome, sunTrans);
     const below = 1 - 0.75 * smoothstep(0, -0.3, dir[1]!);
     const k = 0.55 * P('u_intensity') * below;
     dome[0]! *= k; dome[1]! *= k; dome[2]! *= k;
@@ -317,19 +319,27 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     for (let c = 0; c < 3; c++) dome[c]! += glow[c]!;
     out[0] = dome[0]!; out[1] = dome[1]!; out[2] = dome[2]!;
 
-    const coverage = Math.max(P('u_clouds'), overcast * 0.95);
-    if ((coverage > 0.01 || P('u_cloud2Coverage') > 0.01) && dir[1]! > 0.01) {
-        const cloudNight = [lin(0.55) * 0.015 * night, lin(0.65) * 0.015 * night, lin(0.9) * 0.015 * night];
-        const L = new Float64Array(3);
-        const T = cloudLayer(dir, sun, dome, sunTrans, cloudNight, overcast, {
-            coverage, base: P('u_cloudBase'), thick: P('u_cloudThickness'), alt: P('u_altitude'), scale: P('u_cloudScale'),
-            softness: P('u_cloudSoftness'), evolve: P('u_cloudEvolve'), silver: P('u_cloudSilver'), brightness: P('u_cloudBrightness'),
-            driftX: P('u_cloudDriftX'), driftZ: P('u_cloudDriftZ'), steps: Math.max(1, Math.round(input.cloudSteps ?? SKY_CLOUD_STEPS)),
-            c2: { coverage: P('u_cloud2Coverage'), base: P('u_cloud2Base'), thick: P('u_cloud2Thickness'), scale: P('u_cloud2Scale'),
-                  driftX: P('u_cloud2DriftX') - P('u_cloudDriftX'), driftZ: P('u_cloud2DriftZ') - P('u_cloudDriftZ') },
-        }, L);
-        for (let c = 0; c < 3; c++) out[c] = out[c]! * T + L[c]!;
-        through = T;
+    const coverage = Math.max(P('u_clouds'), overcast * OVERCAST_CLOUD_COVERAGE);
+    const upperCoverage = P('u_cloud2Coverage');
+    if ((coverage > CLOUD_MIN_COVERAGE || upperCoverage > CLOUD_MIN_COVERAGE) && dir[1]! > 0.01) {
+        const base = P('u_cloudBase'), thick = P('u_cloudThickness');
+        const upperBase = P('u_cloud2Base'), upperThick = P('u_cloud2Thickness');
+        // Only slabs an upward ray can reach contribute to the environment.
+        const lower = altitude < base + thick ? coverage : 0;
+        const upper = altitude < upperBase + upperThick ? upperCoverage : 0;
+        if (lower > CLOUD_MIN_COVERAGE || upper > CLOUD_MIN_COVERAGE) {
+            const cloudNight = [lin(0.55) * 0.015 * night, lin(0.65) * 0.015 * night, lin(0.9) * 0.015 * night];
+            const L = new Float64Array(3);
+            const T = cloudLayer(dir, sun, dome, sunTrans, cloudNight, overcast, {
+                coverage: lower, base, thick, alt: altitude, scale: P('u_cloudScale'),
+                softness: P('u_cloudSoftness'), evolve: P('u_cloudEvolve'), silver: P('u_cloudSilver'), brightness: P('u_cloudBrightness'),
+                driftX: P('u_cloudDriftX'), driftZ: P('u_cloudDriftZ'), steps: Math.max(1, Math.round(input.cloudSteps ?? SKY_CLOUD_STEPS)),
+                c2: { coverage: upper, base: upperBase, thick: upperThick, scale: P('u_cloud2Scale'),
+                      driftX: P('u_cloud2DriftX') - P('u_cloudDriftX'), driftZ: P('u_cloud2DriftZ') - P('u_cloudDriftZ') },
+            }, L);
+            for (let c = 0; c < 3; c++) out[c] = out[c]! * T + L[c]!;
+            through = T;
+        }
     }
     const luma = 0.2126 * out[0]! + 0.7152 * out[1]! + 0.0722 * out[2]!;
     for (let c = 0; c < 3; c++) out[c] = mix(out[c]!, luma, overcast * 0.5);

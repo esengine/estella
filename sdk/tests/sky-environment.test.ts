@@ -119,6 +119,23 @@ describe('sky environment', () => {
         expect(up.every((v) => Number.isFinite(v) && v > 0)).toBe(true);
     });
 
+    it('includes only cloud slabs above the eye in upward sky radiance', () => {
+        const settings = { u_cloudBase: 1.5, u_cloudThickness: 2.5, u_cloud2Base: 7, u_cloud2Thickness: 1 };
+        const directions: [number, number, number][] = [[0, 1, 0], [1, 0.25, 0.5], [-1, 0.08, 0.2]];
+        const high = { ...settings, u_altitude: 9 };
+        const scene = clear(15, { ...high, u_clouds: 1, u_cloud2Coverage: 1 });
+        const params = vi.fn(scene.params);
+        for (const direction of directions) {
+            expect(at({ ...scene, params }, direction))
+                .toEqual(at(clear(15, high), direction));
+            const between = { ...settings, u_altitude: 5, u_cloud2Coverage: 1 };
+            expect(at(clear(15, { ...between, u_clouds: 1 }), direction))
+                .toEqual(at(clear(15, between), direction));
+        }
+        expect(params).not.toHaveBeenCalledWith('u_cloudScale');
+        expect(params).not.toHaveBeenCalledWith('u_cloud2Scale');
+    });
+
     it('keeps its key while nothing visible changes, and changes it when the sun moves', () => {
         const a = clear(35);
         expect(skyEnvironmentKey(a)).toBe(skyEnvironmentKey({ ...a, sun: sunAt(35.01) }));
