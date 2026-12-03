@@ -1269,10 +1269,11 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
     }
 }
 
-template <typename Proxy, typename Emit>
-void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set,
-                        Proxy& proxy,
-                        const PlacementMeshes& geometry, u32& records, bool wantsTextures, PlacementReach& reach, Emit&& emit) {
+/// Null denotes an entirely visible set whose records can be copied in bulk.
+template <typename Proxy>
+const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect,
+                        const ecs::MeshInstances& set, Proxy& proxy,
+                        const PlacementMeshes& geometry, bool wantsTextures, PlacementReach& reach) {
     using Selection = typename Proxy::PlacementSelection;
     static thread_local Selection scratch;
     const bool eyeKnown = ctx.has_view_eye;
@@ -1357,22 +1358,23 @@ void emitKeptPlacements(const RenderFrameContext& ctx, RenderCollectContext& col
     ES_PROFILE_COUNTER("render.placements.coarse", copyAll ? 0 : selection.lists[1].size());
     ES_PROFILE_COUNTER("render.placements.lod2", copyAll ? 0 : selection.lists[2].size());
     ES_PROFILE_COUNTER("render.placements.eye", eyeKnown ? 1 : 0);
+    return copyAll ? nullptr : &selection;
+}
 
-    auto& buffers = collect.buffer_pool;
-    const auto write = [&](const Mesh& geo, u32 size, const std::vector<u32>& list) {
-        if (size == 0) return;
-        const u32 offset = copyAll
-            ? buffers.appendCachedMeshRecords(proxy.records.data(), MESH_INSTANCE_STRIDE * size, proxy.recordVersion)
-            : buffers.appendSelectedMeshRecords(proxy.records.data(), {list.data(), size}, proxy.recordVersion);
-        emit(geo, offset, size);
-    };
-    for (u32 i = 0; i < 3; ++i) {
+template <typename Proxy, typename Emit>
+void emitKeptPlacements(TransientBufferPool& buffers, const Proxy& proxy, const PlacementMeshes& geometry,
+                        const typename Proxy::PlacementSelection* selection, u32& records, Emit&& emit) {
+    const u32 levels = selection ? 3 : 1;
+    for (u32 i = 0; i < levels; ++i) {
         if (!geometry.levels[i] || records >= MESH_INSTANCE_MAX_RECORDS) continue;
-        const auto& list = selection.lists[i];
-        const u32 size = copyAll ? (i == 0 ? count : 0) : static_cast<u32>(list.size());
+        const u32 size = static_cast<u32>(selection ? selection->lists[i].size() : proxy.instances.size());
         const u32 drawn = std::min(size, MESH_INSTANCE_MAX_RECORDS - records);
+        if (drawn == 0) continue;
+        const u32 offset = selection
+            ? buffers.appendSelectedMeshRecords(proxy.records.data(), {selection->lists[i].data(), drawn}, proxy.recordVersion)
+            : buffers.appendCachedMeshRecords(proxy.records.data(), MESH_INSTANCE_STRIDE * drawn, proxy.recordVersion);
         records += drawn;
-        write(*geometry.levels[i], drawn, list);
+        emit(*geometry.levels[i], offset, drawn);
     }
 }
 }  // namespace
@@ -1629,6 +1631,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     const f64 walkStart = timing ? es_profile_now_ms() : 0.0;
     f64 mark = timing && phases ? walkStart : 0.0;
     u32 walked = 0, coldDecompose = 0, lodGathers = 0, programAsks = 0, instanceRecords = 0;
+    u32 emptyPlacementSets = 0;
     u32 eligibleReceivers = 0, causticCullReused = 0;
     u32 materialProgramLookups = 0;
     // Where the scene's opaque meshes went in the choice of a depth prepass: taken, left out for a cut-out or a bent vertex, or no program to be had.
@@ -2069,6 +2072,15 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             const u32 residentShader = meshProgram(ctx, drawVariant & ~256u);
             tick(3);
             if (resident->isDrawable() && residentShader != 0) {
+                PlacementReach placementReach{};
+                const auto* placementSelection = kept && placements
+                    ? selectKeptPlacements(ctx, collect_ctx, *placements, *kept, placementGeometry, wantsTextures, placementReach)
+                    : nullptr;
+                if (placementSelection && std::ranges::all_of(placementSelection->lists, [](const auto& list) { return list.empty(); })) {
+                    ++emptyPlacementSets;
+                    tick(4);
+                    continue;
+                }
                 // The shape the mesh was REALIZED in, not a second derivation:
                 // the record is read through that layout, so the fact that built
                 // it must pack it. (It already excludes a skinned mesh.)
@@ -2079,20 +2091,16 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 const bool chunked = skinned && resident->isChunked();
                 const u32 paletteRecords = motion && skinned && !chunked
                     ? (3 * poseSize + MESH_INSTANCE_TEXELS - 1) / MESH_INSTANCE_TEXELS : 0;
-                static thread_local std::vector<u8> unplaced;
                 u32 instOffset = 0;
-                u8* dst = nullptr;
-                if (placements) {
-                    unplaced.resize(static_cast<usize>(MESH_INSTANCE_STRIDE) * (1 + paletteRecords));
-                    dst = unplaced.data();
-                } else {
-                    const u32 bytes = MESH_INSTANCE_STRIDE * (1 + paletteRecords);
-                    dst = buffers.allocMeshRecords(bytes, instOffset);
+                // A placement set emits its own records below. Its parent's record is never drawn.
+                const u32 bytes = MESH_INSTANCE_STRIDE * (1 + paletteRecords);
+                u8* dst = placements ? nullptr : buffers.allocMeshRecords(bytes, instOffset);
+                if (dst) {
+                    // Every texel the variant does not write reads as absent.
+                    std::memset(dst, 0, bytes);
+                    const glm::vec4 tint{mesh.color.r, mesh.color.g, mesh.color.b, mesh.color.a * lodFade};
+                    std::memcpy(dst + MESH_INSTANCE_TEXEL_TINT * 16, &tint, 16);
                 }
-                // The record is one fixed shape, so every texel this variant
-                // does not write still has to say something. Zero is the answer
-                // each of them reads as absent.
-                std::memset(dst, 0, MESH_INSTANCE_STRIDE * (1 + paletteRecords));
                 // The shapes, whether or not bones move it: the two deform the
                 // same vertices, and a morph target is what the mesh is BEFORE a
                 // pose is applied to it.
@@ -2103,36 +2111,35 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         key.morphTextureId = static_cast<u32>(resident->morphTexture);
                     }
                 }
-                const glm::vec4 tint{mesh.color.r, mesh.color.g, mesh.color.b, mesh.color.a * lodFade};
-                std::memcpy(dst + MESH_INSTANCE_TEXEL_TINT * 16, &tint, 16);
                 if (skinned) {
                     // A chunked skin uploads each chunk's bones with the chunk's draw instead (below).
                     if (!chunked) {
                         key.skinOffset = draw_list.addSkinMatrices(pose_scratch_.data(), poseSize);
                         key.skinCount = poseSize;
                     }
-                } else {
-                const glm::mat4 model = cached ? glm::mat4(1.0f)
-                                      : kept ? kept->model
-                                      : glm::translate(glm::mat4(1.0f), position)
-                                      * glm::mat4_cast(rotation)
-                                      * glm::scale(glm::mat4(1.0f), scale);
-                // Three rows, not four columns: the row the shader rebuilds is
-                // the one an affine transform never varies.
-                for (u32 row = 0; row < 3; ++row) {
-                    const glm::vec4 r{model[0][row], model[1][row], model[2][row], model[3][row]};
-                    std::memcpy(dst + (MESH_INSTANCE_TEXEL_MODEL + row) * 16, &r, 16);
-                }
-                if (resident->hasNormals) {
-                    // Written per object rather than derived per vertex: this is
-                    // the transform a normal takes under a non-uniform scale.
-                    const glm::mat3 nrm = cached ? glm::mat3(1.0f)
-                                        : kept ? kept->normalRows : glm::transpose(glm::inverse(glm::mat3(model)));
+                } else if (dst) {
+                    const glm::mat4 model = cached ? glm::mat4(1.0f)
+                                          : kept ? kept->model
+                                          : glm::translate(glm::mat4(1.0f), position)
+                                          * glm::mat4_cast(rotation)
+                                          * glm::scale(glm::mat4(1.0f), scale);
+                    // Three rows, not four columns: the row the shader rebuilds is
+                    // the one an affine transform never varies.
                     for (u32 row = 0; row < 3; ++row) {
-                        std::memcpy(dst + (MESH_INSTANCE_TEXEL_NORMAL + row) * 16, &nrm[row][0], 12);
+                        const glm::vec4 r{model[0][row], model[1][row], model[2][row], model[3][row]};
+                        std::memcpy(dst + (MESH_INSTANCE_TEXEL_MODEL + row) * 16, &r, 16);
+                    }
+                    if (resident->hasNormals) {
+                        // Written per object rather than derived per vertex: this is
+                        // the transform a normal takes under a non-uniform scale.
+                        const glm::mat3 nrm = cached ? glm::mat3(1.0f)
+                                            : kept ? kept->normalRows : glm::transpose(glm::inverse(glm::mat3(model)));
+                        for (u32 row = 0; row < 3; ++row) {
+                            std::memcpy(dst + (MESH_INSTANCE_TEXEL_NORMAL + row) * 16, &nrm[row][0], 12);
+                        }
                     }
                 }
-                if (lightmapped) {
+                if (!skinned && lightmapped) {
                     // A zero scale where this object has no bake — the shader
                     // reads it as "none" rather than as an atlas of black, which
                     // an unlit surface would wear as darkness it never had.
@@ -2143,10 +2150,9 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                             key.lightmapTextureId = atlas->getId();
                         }
                     }
-                    std::memcpy(dst + MESH_INSTANCE_TEXEL_LIGHTMAP * 16, &rect, 16);
+                    if (dst) std::memcpy(dst + MESH_INSTANCE_TEXEL_LIGHTMAP * 16, &rect, 16);
                 }
-                }
-                if (selecting) {
+                if (selecting && dst) {
                     // No movement: "last frame" is this frame's camera times where the mesh stands now, so the program
                     // writes zero motion, the depth, and full coverage.
                     const glm::vec4 still{0.0f};
@@ -2158,7 +2164,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         const glm::vec4 r{now[0][row], now[1][row], now[2][row], now[3][row]};
                         std::memcpy(dst + (MESH_INSTANCE_TEXEL_NORMAL + row) * 16, &r, 16);
                     }
-                } else if (motion) {
+                } else if (motion && dst) {
                     // This record is the motion pass's own, so the texels a lit draw keeps its tint, normal
                     // matrix and bake in are free: last frame's shift in the tint's, and last frame's
                     // view-projection times last frame's model — as rows, so the shader dots them with the local position.
@@ -2182,7 +2188,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                             }
                         }
                     }
-                } else if (ctx.track_motion && !shadowDepth) {
+                } else if (!selecting && !motion && ctx.track_motion && !shadowDepth) {
                     trackPose(*poseOf(ctx, entity, kept, true), ctx,
                               poseSize > 0 ? glm::mat4(1.0f)
                               : kept  ? kept->model
@@ -2359,19 +2365,17 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                               cutBuffer != BufferHandle::Invalid ? cutIndexCount : geo.indexCount);
                 };
                 if (placements) {
-                    PlacementReach reach;
                     if (kept) {
-                        emitKeptPlacements(ctx, collect_ctx, *placements, *kept, placementGeometry,
-                                            instanceRecords, wantsTextures, reach, emit);
+                        emitKeptPlacements(buffers, *kept, placementGeometry, placementSelection, instanceRecords, emit);
                     } else {
                         emitPlacements(ctx, collect_ctx, *placements, mesh, position, rotation, scale, placementGeometry,
-                                       placementCentre, placementHalf, instanceRecords, wantsTextures, reach, emit);
+                                       placementCentre, placementHalf, instanceRecords, wantsTextures, placementReach, emit);
                     }
                     if (wantsTextures) {
                         f32 side = 0.0f;
                         for (u32 i = 0; i < 3; ++i) {
                             if (const Mesh* geo = placementGeometry.levels[i]) {
-                                side = std::max(side, textureSideFor(scenePixelsPerUnit, reach[i], geo->uvDensity));
+                                side = std::max(side, textureSideFor(scenePixelsPerUnit, placementReach[i], geo->uvDensity));
                             }
                         }
                         wantTexturesOf(ctx, mesh, material, side);
@@ -2541,6 +2545,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     // apart. `coldDecompose` is the one that only a first look can be high.
     ES_PROFILE_COUNTER("render.mesh.walked", walked);
     ES_PROFILE_COUNTER("render.mesh.placements", instanceRecords);
+    ES_PROFILE_COUNTER("render.mesh.emptyPlacementSets", emptyPlacementSets);
     ES_PROFILE_COUNTER("render.mesh.coldDecompose", coldDecompose);
     ES_PROFILE_COUNTER("render.mesh.lodGathers", lodGathers);
         ES_PROFILE_COUNTER("render.mesh.programAsks", programAsks);
