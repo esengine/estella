@@ -141,8 +141,11 @@ function shapeSignature(effects: ResolvedEffects): string {
         for (const [k, ref] of data.textures) sig += k + '=' + ref + ';';
         sig += '|';
         for (const k of data.colors.keys()) sig += k + ',';
-        // Which shader each pass draws with is part of the shape: a pass that turns to its alternate is built again.
-        for (const pass of getEffectDef(type)?.multiPass ?? []) if (pass.alternate) sig += pass.alternate.when(data.uniforms) ? '+' : '-';
+        // Pass presence and shader choice are both part of the stack's shape.
+        for (const pass of getEffectDef(type)?.multiPass ?? []) {
+            if (pass.when && !pass.when(data.uniforms)) sig += '0';
+            else sig += pass.alternate?.when(data.uniforms) ? '2' : '1';
+        }
         sig += '#';
     }
     return sig;
@@ -164,7 +167,8 @@ function writeValues(stack: ReturnType<PostProcessAPI['createStack']>, effects: 
     for (const [effectType, effectData] of effects) {
         const def = getEffectDef(effectType);
         if (!effectData.enabled || !def || def.stage) continue;
-        for (const pass of def.multiPass ?? [{ name: effectType, uniforms: undefined }]) {
+        for (const pass of def.multiPass ?? [{ name: effectType, uniforms: undefined, when: undefined }]) {
+            if (pass.when && !pass.when(effectData.uniforms)) continue;
             writePassFloats(stack, pass.name, effectData.uniforms, pass.uniforms);
             applyColors(stack, pass.name, effectData.colors);
         }
@@ -309,10 +313,13 @@ function applyBlendedEffects(
         if (def.stage) continue;
 
         if (def.multiPass) {
-            for (const [index, subPass] of def.multiPass.entries()) {
+            let continuesEffect = false;
+            for (const subPass of def.multiPass) {
+                if (subPass.when && !subPass.when(effectData.uniforms)) continue;
                 const alt = subPass.alternate?.when(effectData.uniforms) ? subPass.alternate : null;
                 const shader = alt ? getOrCreateShader(api, alt.key, alt.factory) : getOrCreateShader(api, subPass.name, subPass.factory);
-                stack.addPass(subPass.name, shader, subPass.scale ?? 1, index > 0, subPass.minScale);
+                stack.addPass(subPass.name, shader, subPass.scale ?? 1, continuesEffect, subPass.minScale);
+                continuesEffect = true;
                 writePassFloats(stack, subPass.name, effectData.uniforms, subPass.uniforms);
                 applyTextures(stack, subPass.name, effectData.textures);
                 applyColors(stack, subPass.name, effectData.colors);

@@ -48,8 +48,8 @@ function core() {
     };
 }
 
-function frame(api: PostProcessAPI, types: string[]): void {
-    const volume = [1, { isGlobal: true, priority: 0, weight: 1, effects: types.map((type) => ({ type, enabled: true, uniforms: {} })) },
+function frame(api: PostProcessAPI, types: string[], uniforms: Record<string, Record<string, number>> = {}): void {
+    const volume = [1, { isGlobal: true, priority: 0, weight: 1, effects: types.map((type) => ({ type, enabled: true, uniforms: uniforms[type] ?? {} })) },
         { position: { x: 0, y: 0, z: 0 } }];
     const camera = [CAMERA, { isActive: true, clearFlags: 3, projectionType: 0 }, { position: { x: 0, y: 0, z: 0 }, worldPosition: { x: 0, y: 0, z: 0 } }];
     (postProcessVolumeSystem as unknown as { _fn: (...a: unknown[]) => void })._fn(api, [volume], [camera]);
@@ -197,7 +197,7 @@ describe('what the engine is told', () => {
 
     it('draws each effect at its own setting and the full-screen passes at full size', () => {
         api.setQualityFilter(at({ aoResolution: 0.5, fogResolution: 0.25, lensFlareResolution: 1 }));
-        frame(api, ['ssao', 'heightFog', 'lensFlare', 'bloom', 'fxaa']);
+        frame(api, ['ssao', 'heightFog', 'lensFlare', 'bloom', 'fxaa'], { heightFog: { u_volumetric: 0.5 } });
         const s = scales();
         expect(s.ssao_ao).toBe(0.25);
         expect(s.ssao_blur_y).toBe(0.25);
@@ -209,6 +209,21 @@ describe('what the engine is told', () => {
         expect(s.ssao_composite).toBeUndefined();
         expect(s.fog_composite).toBeUndefined();
         expect(s.fxaa).toBeUndefined();
+    });
+
+    it('keeps analytic fog when its volume pass is skipped and restores the pass when shafts return', () => {
+        const check = (settings: Record<string, number>, passes: string[], continuation: string[]): void => {
+            mock.postprocess_addPass.mockClear();
+            mock.postprocess_setPassContinuesEffect.mockClear();
+            frame(api, ['fxaa', 'heightFog'], { heightFog: settings });
+            expect(mock.postprocess_addPass.mock.calls.map(c => c[0])).toEqual(['fxaa', ...passes]);
+            expect(mock.postprocess_setPassContinuesEffect.mock.calls.map(c => c[0])).toEqual(continuation);
+        };
+        check({ u_volumetric: 0 }, ['fog_composite'], []);
+        check({ u_volumetric: 0.5 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
+        check({ u_volumetric: 0.5, u_followSun: 0 }, ['fog_composite'], []);
+        check({ u_volumetric: 0.5, u_startDistance: 200, u_volumeRange: 100 }, ['fog_composite'], []);
+        check({ u_volumetric: 0.5 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
     });
 
     it('tells the engine the new size on the next frame once the level changes, with the stack itself unchanged', () => {

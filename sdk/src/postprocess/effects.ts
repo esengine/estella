@@ -108,6 +108,8 @@ export interface EffectSubPass {
     levelStep?: { key: string; atLeast: number };
     /** Uniforms this pass always carries, whatever the volume says: constants of its design (the voxel atlas's size). */
     uniforms?: Record<string, number>;
+    /** @internal Whether this pass participates in the effect for the resolved volume. */
+    when?: (uniforms: ReadonlyMap<string, number>) => boolean;
     /**
      * A cheaper shader the pass draws with while `when` holds of the effect's values (the sky's clouds once their panorama is baked). A change
      * of choice builds the stack again, so `when` should turn seldom; `key` names the shader in the cache.
@@ -700,7 +702,12 @@ registerEffect({
     // The sun's light through the haze (the shadow map, the clouds' shafts) is the dear part and smooth: it is walked at half size and
     // read back by how near each texel's ray is to the pixel's. The haze itself is analytic and stays full size.
     multiPass: [
-        { name: 'fog_volume', factory: () => postProcessEffects.createHeightFogVolume(), scale: 0.5, minScale: 0.125 },
+        {
+            name: 'fog_volume', factory: () => postProcessEffects.createHeightFogVolume(), scale: 0.5, minScale: 0.125,
+            // The composite only reads the volume when scene sunlight can contribute along the ray.
+            when: (u) => (u.get('u_volumetric') ?? 0) > 0 && (u.get('u_followSun') ?? 1) > 0.5
+                && (u.get('u_volumeRange') ?? 3000) > (u.get('u_startDistance') ?? 0),
+        },
         { name: 'fog_composite', factory: () => postProcessEffects.createHeightFog() },
     ],
     uniforms: [
