@@ -166,10 +166,10 @@ export class PlantGrowth {
     spentMs = 0;
 
     /**
-     * Makes one entity under `parent` that draws `part`'s mesh at every place in `plants`, relative to `parent`. `from` and `to` are the distances
+     * Makes one entity under `parent` for an instance set that draws `part`'s mesh. `from` and `to` are the distances
      * from the eye between which a plant is drawn (0 for no limit); `lod` is the distance past which the part's cheaper mesh stands in, and `shadow` the one past which it casts no shadow. All of them are scaled by the quality level's `detailScale`.
      */
-    private place(app: App, parent: Entity, name: string, part: ReadyPart, plants: readonly Plant[], lod: number, from: number, to: number, shadow = 0, far = false, mesh = part.mesh, lod1 = part.lod1): Entity {
+    private place(app: App, parent: Entity, name: string, part: ReadyPart, lod: number, from: number, to: number, shadow = 0, far = false, mesh = part.mesh, lod1 = part.lod1): Entity {
         const world = app.world;
         // The quality level's share of the kind's distances: a weaker device changes to the cheaper mesh sooner and draws less far.
         const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
@@ -188,18 +188,16 @@ export class PlantGrowth {
         const placements = getComponent('MeshInstances');
         if (placements) world.insert(e, placements, { lod1Mesh: lod1, lodDistance: lod1 ? lod : 0, minDistance: from, drawDistance: to, shadowDistance: shadow });
         world.setParent(e, parent);
-        if (plants.length > 0) this.writePlacements(app, e, plants);
         return e;
     }
 
     /** Tells the engine where a set's plants stand. An empty list clears it. */
-    private writePlacements(app: App, entity: Entity, plants: readonly Plant[]): void {
+    private writePlacements(app: App, entity: Entity, data: Float32Array): void {
         const api = engineApi(app);
         const set = api?.meshInstances_set;
         if (!set || !api._malloc || !api._free || !api.HEAPU8) return;
         const registry = app.world.getCppRegistry() as CppRegistry;
-        if (plants.length === 0) { set(registry, entity, 0, 0); return; }
-        const data = buildPlacements(plants);
+        if (data.length === 0) { set(registry, entity, 0, 0); return; }
         withScratch({ _malloc: api._malloc, _free: api._free }, (alloc) => {
             const ptr = alloc(data.byteLength);
             // Read after the allocation: it may have grown the memory, which replaces the buffer.
@@ -211,15 +209,21 @@ export class PlantGrowth {
     /** @internal Writes a set as its observer says it should be now. */
     writeSet(app: App, cell: GrownCell, set: PlacementSet): void {
         if (!app.world.valid(set.entity)) return;
-        this.writePlacements(app, set.entity, this.observer_ ? this.observer_.placementsOf(cell, set) : set.plants);
+        const plants = this.observer_ ? this.observer_.placementsOf(cell, set) : set.plants;
+        this.writePlacements(app, set.entity, buildPlacements(plants));
     }
 
     /** Places a set, remembering it where the cell's plants can change, and shows it as it should be now. */
-    private track(app: App, cell: GrownCell, entity: Entity, kind: number, plants: readonly Plant[], turned = false): void {
-        if (!cell.sets) return;
-        const set: PlacementSet = { entity, kind, plants, turned };
-        cell.sets.push(set);
-        if (this.observer_) this.writeSet(app, cell, set);
+    private track(app: App, cell: GrownCell, entity: Entity, kind: number, plants: readonly Plant[], turned: boolean, records?: () => Float32Array): void {
+        if (cell.sets) {
+            const set: PlacementSet = { entity, kind, plants, turned };
+            cell.sets.push(set);
+            if (this.observer_) {
+                this.writeSet(app, cell, set);
+                return;
+            }
+        }
+        if (plants.length > 0) this.writePlacements(app, entity, records ? records() : buildPlacements(plants));
     }
 
     /** @internal The sets that show plants that have turned into `kindIndex`, made at once: there are few, and a stump must stand when its tree starts down. */
@@ -228,7 +232,7 @@ export class PlantGrowth {
         if (!kind || !parts || parent === null || !app.world.valid(parent)) return;
         parts.forEach((r, j) => {
             const shadow = kind.lodDistance > 0 ? kind.lodDistance * 2 : 0;
-            const e = this.place(app, parent, `turned ${kindIndex}:${j}`, r, [], kind.lodDistance, 0, kind.drawDistance, shadow);
+            const e = this.place(app, parent, `turned ${kindIndex}:${j}`, r, kind.lodDistance, 0, kind.drawDistance, shadow);
             this.track(app, cell, e, kindIndex, [], true);
         });
     }
@@ -245,6 +249,9 @@ export class PlantGrowth {
         for (const [kindIndex, plants] of byKind) {
             const kind = kinds[kindIndex], parts = ready.kinds[kindIndex];
             if (!kind || !parts) continue;
+            // Every mesh part and LOD in this kind receives the same transforms.
+            let records: Float32Array | undefined;
+            const packed = () => records ??= buildPlacements(plants);
             parts.forEach((r, j) => {
                 this.queue.push({ cell, run: () => {
                     if (!world.valid(entity)) return;
@@ -252,8 +259,8 @@ export class PlantGrowth {
                         const shadow = kind.lodDistance > 0 ? kind.lodDistance * 2 : 0;
                         // A third mesh takes over where the kind's `lod2Distance` is: two sets, each drawn between its own distances.
                         const third = r.lod2 && (kind.lod2Distance ?? 0) > 0 ? kind.lod2Distance! : 0;
-                        this.track(app, cell, this.place(app, entity, `${kindIndex}:${j}`, r, plants, kind.lodDistance, 0, third || kind.drawDistance, shadow), kindIndex, plants);
-                        if (third) this.track(app, cell, this.place(app, entity, `${kindIndex}:${j}:lod2`, r, plants, 0, third, kind.drawDistance, shadow, false, r.lod2, 0), kindIndex, plants);
+                        this.track(app, cell, this.place(app, entity, `${kindIndex}:${j}`, r, kind.lodDistance, 0, third || kind.drawDistance, shadow), kindIndex, plants, false, packed);
+                        if (third) this.track(app, cell, this.place(app, entity, `${kindIndex}:${j}:lod2`, r, 0, third, kind.drawDistance, shadow, false, r.lod2, 0), kindIndex, plants, false, packed);
                     } catch (error) {
                         log.error('foliage', 'growing a piece of a cell of plants failed', error);
                     }
@@ -276,7 +283,9 @@ export class PlantGrowth {
             const parts = ready.far[kindIndex], kind = kinds[kindIndex];
             if (!kind || !parts || parts.length === 0) continue;
             const kept = thinPlants(plants, kind.farKeep ?? 1, thinnedBy);
-            for (const r of parts) this.track(app, cell, this.place(app, entity, `far ${kindIndex}`, r, kept, 0, kind.drawDistance, kind.farDistance, 0, true), kindIndex, kept);
+            let records: Float32Array | undefined;
+            const packed = () => records ??= buildPlacements(kept);
+            for (const r of parts) this.track(app, cell, this.place(app, entity, `far ${kindIndex}`, r, 0, kind.drawDistance, kind.farDistance, 0, true), kindIndex, kept, false, packed);
         }
     }
 

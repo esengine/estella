@@ -10,6 +10,7 @@ import type { Assets as AssetsApi } from '../src/asset/Assets';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../src/asset/meshFormat';
 import { PlacedFoliage, PlacedFoliagePlugin } from '../src/foliage/placedFoliage';
+import { buildPlacements, PLACEMENT_FLOATS, type Plant } from '../src/foliage/builder';
 import { prepareKinds, releaseKinds, PlantGrowth, type GrownCell } from '../src/foliage/plantGrowth';
 import type { PlacedKind } from '../src/foliage/plantKind';
 import { WorldGen, WorldGenPlugin, WorldGenRes } from '../src/worldgen/worldgenPlugin';
@@ -84,6 +85,34 @@ describe('owned asset receipts', () => {
     });
 });
 describe('foliage resource lifetime', () => {
+    it('uploads the final placements once per mesh and LOD, including plants filtered as the cell grows', async () => {
+        const fixture = assetFixture();
+        const app = boot(fixture.api);
+        const tree = { ...kind, lod2Distance: 25, parts: [{ ...kind.parts[0]!, lod2Mesh: 'leaf-low.mesh' }] };
+        const ready = await prepareKinds(fixture.api, [tree]);
+        const growth = new PlantGrowth();
+        const parent = app.world.spawn();
+        app.world.insert(parent, Transform, {});
+        const cell: GrownCell = { entity: parent, handles: [], dead: false, sets: [] };
+        const plants: Plant[] = [
+            { x: 3, y: 2, z: 1, yaw: 0.2, scale: 0.8, phase: 0, shade: 1 },
+            { x: 8, y: 7, z: 6, yaw: 0.4, scale: 1, phase: 0, shade: 1, up: [0.3, 0.9, 0.1] },
+        ];
+        const heap = new Uint8Array(256);
+        const uploads: { entity: number; data: Float32Array }[] = [];
+        Object.assign(app.wasmModule!, { HEAPU8: heap, _malloc: () => 16, _free: () => {},
+            meshInstances_set: (_registry: unknown, entity: number, ptr: number, count: number) => {
+                uploads.push({ entity, data: new Float32Array(heap.buffer, ptr, count * PLACEMENT_FLOATS).slice() });
+            },
+        });
+        growth.observer_ = { placementsOf: () => plants.slice(1), removeCell: () => {} };
+        growth.growCell(app, cell, [tree], ready, new Map([[0, plants]]));
+        growth.step(app);
+        expect(cell.sets).toHaveLength(2);
+        expect(uploads).toEqual(cell.sets!.map(({ entity }) => ({ entity, data: buildPlacements(plants.slice(1)) })));
+        growth.release(app, cell);
+        releaseKinds(ready);
+    });
     it('shares assets and softened geometry across tint variants, then returns every acquisition', async () => {
         const f=assetFixture(), ready=await prepareKinds(f.api,[kind,kind]);
         expect(f.calls).toEqual(['surface:leaf.material|leaf.png','mesh:leaf.mesh','material:leaf.material','texture:leaf.png']);
