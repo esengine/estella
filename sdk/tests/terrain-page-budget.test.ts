@@ -157,7 +157,7 @@ describe('incremental terrain pages', () => {
         const leaves = [0, 1, 2, 3, 4, 5].map(ix => ({ level: 0, ix, iz: 0, x0: ix * 64, z0: 0, size: 64 }));
         const keyOf = (node: TerrainNode) => `${node.level}:${node.ix}:${node.iz}`;
         const parent = (node: TerrainNode) => parentOf(node, 64);
-        for (const node of leaves.slice(1)) table.claim(keyOf(node), 0, 10);
+        for (const node of leaves.slice(2)) table.claim(keyOf(node), 0, 10);
         table.claim('2:0:0', 0, 10);
         table.markStale(key => key === '2:0:0');
         const wanted = new Map<string, TerrainNode>();
@@ -165,7 +165,14 @@ describe('incremental terrain pages', () => {
         const drawn = resolvePageCut(table, wanted, leaves, 4, keyOf, parent);
 
         expect([...drawn.keys()]).toEqual(['2:0:0', '0:4:0', '0:5:0']);
-        expect([...wanted.keys()]).toEqual(['0:0:0', '1:0:0', '2:0:0']);
+        expect([...wanted.keys()]).toEqual(['0:0:0', '1:0:0', '2:0:0', '0:1:0']);
+
+        table.clear();
+        expect(resolvePageCut(table, wanted, leaves, 4, keyOf, parent).size).toBe(0);
+        expect([...wanted.keys()]).toEqual([
+            '0:0:0', '1:0:0', '2:0:0', '3:0:0', '0:1:0', '0:2:0',
+            '1:1:0', '0:3:0', '0:4:0', '1:2:0', '2:1:0', '0:5:0',
+        ]);
     });
 
     it('retains a settled quadtree cut and fits again when the eye or ground range changes', () => {

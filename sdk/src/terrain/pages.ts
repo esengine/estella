@@ -323,15 +323,35 @@ export function resolvePageCut<T extends { level: number }>(
     const drawn = new Map<string, T>();
     let fallbacks: Set<string> | undefined;
     let coarsestFallback = -1;
+    type Fallback = { key: string; node: T; page: Page };
+    let routes: Map<string, Fallback | null> | undefined;
+    // A ready parent is the common case. Cache only the longer walks through missing pages.
+    const findFallback = (node: T, key: string): Fallback | null => {
+        const known = routes?.get(key);
+        if (known !== undefined) return known;
+        wanted.set(key, node);
+        if (node.level + 1 >= levels) return null;
+        const parent = parentOf(node);
+        const parentKey = keyOf(parent);
+        const page = table.get(parentKey);
+        const result = page ? { key: parentKey, node: parent, page } : findFallback(parent, parentKey);
+        (routes ??= new Map()).set(key, result);
+        return result;
+    };
     for (const node of chosen) {
         let n = node;
         let key = keyOf(n);
         let page = table.get(key);
-        while (!page && n.level + 1 < levels) {
+        if (!page && n.level + 1 < levels) {
             wanted.set(key, n);
             n = parentOf(n);
             key = keyOf(n);
             page = table.get(key);
+            if (!page && n.level + 1 < levels) {
+                const fallback = findFallback(n, key);
+                if (!fallback) continue;
+                ({ key, node: n, page } = fallback);
+            }
         }
         if (!page || page.stale === true) wanted.set(key, n);
         if (!page) continue;
