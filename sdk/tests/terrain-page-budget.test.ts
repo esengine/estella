@@ -38,7 +38,7 @@ describe('incremental terrain pages', () => {
         const table = new PageTable(PAGE_SIDE * 2);
         table.claim('0:0:0', 0, 10);
         table.claim('0:1:0', 0, 10);
-        const built = { table, data: { virtualTextureFrom: 0 }, pageSerial: 1, pageMade: new Map([['0:0:0', 1]]) };
+        const built = { table, data: { virtualTextureFrom: 0 } };
         const selection = new Map([['0:1:0', right], ['0:0:0', left]]);
         const requests = (eyeX: number, source = 'surface', drawn = new Map(selection)) =>
             terrain['surfaceRequests'](built as never, drawn, eyeX, 0, source);
@@ -50,9 +50,9 @@ describe('incremental terrain pages', () => {
         expect(requests(64).map(p => p.key)).toEqual(['0:1:0', '0:0:0']);
         expect(requests(64, 'surface', new Map([...selection].reverse())).map(p => p.key)).toEqual(['0:0:0', '0:1:0']);
 
-        built.pageMade.set('0:0:0', ++built.pageSerial);
-        expect(requests(0)[0]?.source).toBe('surface:2');
-        expect(requests(0, 'new layers')[0]?.source).toBe('new layers:2');
+        table.claim('0:0:0', 0, 10);
+        expect(requests(0)[0]?.source).toBe('surface:3');
+        expect(requests(0, 'new layers')[0]?.source).toBe('new layers:3');
         built.data.virtualTextureFrom = 1;
         expect(requests(0)).toEqual([]);
     });
@@ -219,7 +219,7 @@ describe('incremental terrain pages', () => {
         table.claim(key, 1, 1);
         const built = {
             epoch: 1, edits: 0, heights: 1, asked: new Set<string>(), pageRequestsInFlight: 0, table,
-            pageSerial: 0, pageMade: new Map<string, number>(), pagerFailed: false,
+            pagerFailed: false,
             wanted: new Map([[key, { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 }]]),
         };
         terrains.built_.set(1 as never, built as never);
@@ -267,6 +267,50 @@ describe('incremental terrain pages', () => {
         expect(requests).toBe(0);
         expect(built.pageWork?.key).toBe(key);
         expect(samples).toBe(32);
+    });
+
+    it('skips worker uploads for abandoned cuts and accepts a pending page after the eye returns', async () => {
+        const plugin = new TerrainPlugin();
+        const terrains = new Terrains();
+        const pending: ((page: PageImage) => void)[] = [];
+        terrains.setPager(() => new Promise<PageImage>(resolve => pending.push(resolve)));
+        const bakes = { mark: () => {}, urge: () => {}, hasTime: () => false };
+        const app = { hasResource: () => true, getResource: (resource: unknown) => resource === BakesRes ? bakes : terrains } as unknown as App;
+        const table = new PageTable(PAGE_SIDE);
+        table.claim('0:-1:0', 1, 1);
+        table.tick();
+        const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
+        const right = { ...left, ix: 1, x0: 64 };
+        const built = { epoch: 1, edits: 0, heights: 1, asked: new Set<string>(), pageRequestsInFlight: 0, table,
+            wanted: new Map<string, TerrainNode>() };
+        const source: TerrainSource = { infinite: true, bounds: null, minHeight: 0, maxHeight: 10,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0] };
+        const image = makePage(source, 0, 0, 64) as PageImage;
+        const uploads: number[] = [];
+        plugin['uploadPage'] = (_app, _built, _slot, page) => { uploads.push(page.min); };
+        const look = (node: TerrainNode) => {
+            built.wanted = new Map([['0:' + node.ix + ':0', node]]);
+            plugin['makePages'](app, built as never, source, [node.x0, 0, node.z0], { x: 0, y: 0, z: 0 });
+        };
+
+        look(left);
+        look(right);
+        pending[0]!({ ...image, min: 2 });
+        await Promise.resolve();
+        expect(uploads).toEqual([]);
+        expect(table.get('0:-1:0')?.min).toBe(1);
+
+        look(left);
+        expect(pending).toHaveLength(3);
+        look(right);
+        look(left);
+        expect(pending).toHaveLength(3);
+        pending[1]!({ ...image, min: 3 });
+        pending[2]!(image);
+        await Promise.resolve();
+        expect(uploads).toEqual([5]);
+        expect(table.get('0:0:0')?.min).toBe(5);
+        expect(built.pageRequestsInFlight).toBe(0);
     });
 
     it('starts the refused page on the main thread and leaves the accepted page to the worker', () => {

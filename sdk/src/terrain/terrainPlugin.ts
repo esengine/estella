@@ -49,7 +49,7 @@ import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { fitRange, levelRange, nodeKey, parentOf, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
-import { makePage, makePageJob, orderPageRequests, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
+import { makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
 import { buildPatchMesh } from './patch';
@@ -325,13 +325,12 @@ interface Built {
     washed: boolean;
     /** The same of the occlusion map. */
     shaded: boolean;
-    /** The baked surface (virtualTexture), whether the material reads it, and what makes its pages stale: a serial for each page of
-     *  heights and paint made, by node, and a count bumped whenever the layers are packed again. */
+    /** The baked surface (virtualTexture) and whether the material reads it. Heights and paint versions live in the page table. */
     baked: SurfaceCache | null;
     surfaceOn: boolean;
     surfacePlan?: {
         table: PageTable;
-        pageSerial: number;
+        revision: number;
         from: number;
         source: string;
         eyeX: number;
@@ -339,8 +338,7 @@ interface Built {
         drawn: ReadonlyMap<string, TerrainNode>;
         requests: SurfaceRequest[];
     };
-    pageMade: Map<string, number>;
-    pageSerial: number;
+    /** Changes when the surface layers are packed again. */
     surfaceGen: number;
 }
 
@@ -978,7 +976,7 @@ export class TerrainPlugin implements Plugin {
                         table: new PageTable(this.quality_.terrainAtlasSize), heights: 0, paint: 0, mesh: 0, instance: 0,
                         nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
                         paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, shaded: false,
-                        baked: null, surfaceOn: false, pageMade: new Map(), pageSerial: 0, surfaceGen: 0,
+                        baked: null, surfaceOn: false, surfaceGen: 0,
                     };
                     terrains.built_.set(entity, built);
                     if (keepSource) {
@@ -1525,7 +1523,7 @@ export class TerrainPlugin implements Plugin {
         const table = built.table;
         const from = Math.max(0, Math.floor(built.data.virtualTextureFrom));
         const previous = built.surfacePlan;
-        if (previous && previous.table === table && previous.pageSerial === built.pageSerial && previous.from === from
+        if (previous && previous.table === table && previous.revision === table.revision && previous.from === from
             && previous.source === source && previous.eyeX === eyeX && previous.eyeZ === eyeZ && previous.drawn.size === drawn.size) {
             // Preserve the draw order for ties in bake priority. Polling and scheduling still run each frame.
             const oldNodes = previous.drawn.values();
@@ -1544,10 +1542,10 @@ export class TerrainPlugin implements Plugin {
             if (!page) continue;
             const [pageX, pageY] = table.origin(page.slot);
             const distance = Math.hypot(n.x0 + n.size / 2 - eyeX, n.z0 + n.size / 2 - eyeZ);
-            requests.push({ key, source: `${source}:${built.pageMade.get(key) ?? 0}`, x0: n.x0, z0: n.z0, size: n.size, level: n.level, pageX, pageY, distance });
+            requests.push({ key, source: `${source}:${pageContentVersion(page)}`, x0: n.x0, z0: n.z0, size: n.size, level: n.level, pageX, pageY, distance });
         }
         requests.sort((a, b) => a.distance - b.distance);
-        built.surfacePlan = { table, pageSerial: built.pageSerial, from, source, eyeX, eyeZ, drawn, requests };
+        built.surfacePlan = { table, revision: table.revision, from, source, eyeX, eyeZ, drawn, requests };
         return requests;
     }
 
@@ -1575,7 +1573,6 @@ export class TerrainPlugin implements Plugin {
         const store = (key: string, image: PageImage): boolean => {
             const page = built.table.claim(key, image.min, image.max);
             if (!page) return false;
-            built.pageMade.set(key, ++built.pageSerial);
             this.uploadPage(app, built, page.slot, image);
             return true;
         };
@@ -1589,7 +1586,8 @@ export class TerrainPlugin implements Plugin {
                 return built.asked === asked && built.epoch === epoch && built.edits === edits && !!built.heights;
             };
             void image.then((page) => {
-                if (settle()) store(key, page);
+                // A move may have replaced the cut while this worker was sampling. Only the current cut may take an atlas slot.
+                if (settle() && built.wanted.has(key)) store(key, page);
             }, (error: unknown) => {
                 if (!settle()) return;
                 if (worker) {

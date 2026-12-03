@@ -38,6 +38,14 @@ export interface Page {
     stale?: boolean;
 }
 
+const PAGE_CONTENT_VERSION = Symbol('pageContentVersion');
+type ResidentPage = Page & { [PAGE_CONTENT_VERSION]: number };
+
+/** Identifies the height and paint currently in a resident page. */
+export function pageContentVersion(page: Page): number {
+    return (page as ResidentPage)[PAGE_CONTENT_VERSION];
+}
+
 /** The pixels of one page. */
 export interface PageImage {
     heights: Uint8Array;
@@ -204,7 +212,7 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
 export class PageTable {
     readonly perRow: number;
     readonly capacity: number;
-    private readonly pages_ = new Map<string, Page>();
+    private readonly pages_ = new Map<string, ResidentPage>();
     private readonly free_: number[] = [];
     private clock_ = 0;
     private revision_ = 0;
@@ -219,7 +227,7 @@ export class PageTable {
         return this.pages_.get(key);
     }
 
-    /** Changes when a page arrives, leaves or needs to be rebuilt. Touching a page only updates eviction order. */
+    /** Changes when a page arrives, leaves, is replaced or needs to be rebuilt. Touching only updates eviction order. */
     get revision(): number {
         return this.revision_;
     }
@@ -240,8 +248,8 @@ export class PageTable {
         // A page the ground changed under is made again in its own slot, so what is drawn there changes in place and never goes missing.
         const had = this.pages_.get(key);
         if (had) {
-            if (had.stale) this.revision_++;
             had.min = min; had.max = max; had.used = this.clock_; had.stale = false;
+            had[PAGE_CONTENT_VERSION] = ++this.revision_;
             return had;
         }
         let slot = this.free_.pop();
@@ -254,9 +262,8 @@ export class PageTable {
             slot = this.pages_.get(oldest)!.slot;
             this.pages_.delete(oldest);
         }
-        const page: Page = { slot, min, max, used: this.clock_ };
+        const page: ResidentPage = { slot, min, max, used: this.clock_, [PAGE_CONTENT_VERSION]: ++this.revision_ };
         this.pages_.set(key, page);
-        this.revision_++;
         return page;
     }
 
