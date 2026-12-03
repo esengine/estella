@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
+import { PageTable, PAGE_SIDE } from '../src/terrain/pages';
+import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import {
     FACES, direction, faceOf, levelsFor, nodeAt, nodeBound, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
@@ -19,6 +21,53 @@ function* directions(count: number): Generator<[number, number, number]> {
 }
 
 describe('a planet as a cube', () => {
+    it('protects the visible page before making another page in the same frame', () => {
+        const plugin = new PlanetPlugin();
+        const table = new PageTable(PAGE_SIDE);
+        const eye: [number, number, number] = [0, 4410, 0];
+        const chosen = selectSphereNodes(planet, ...eye, 2, 0);
+        expect(chosen.length).toBeGreaterThan(1);
+        const first = sphereNodeKey(chosen[0]!);
+        table.claim(first, -30, 200);
+        const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
+        plugin['eye'] = () => eye;
+        plugin['pack'] = () => {};
+        let placed = false;
+        plugin['makePages'] = () => expect(table.claim(sphereNodeKey(chosen[1]!), -30, 200)).toBeNull();
+        plugin['place'] = (_app, _entity, _built, drawn) => {
+            expect([...drawn.keys()]).toEqual([first]);
+            expect(table.get(first)).toBeDefined();
+            placed = true;
+        };
+        const world = { get: () => ({ worldPosition: { x: 0, y: 0, z: 0 } }) };
+        plugin['draw']({ world } as never, 1 as never, built as never);
+        expect(placed).toBe(true);
+    });
+
+    it('reuses a resident culling box until the page heights or planet geometry change', () => {
+        const plugin = new PlanetPlugin();
+        const table = new PageTable(PAGE_SIDE);
+        const face = { face: 0, level: levels - 1, ix: 0, iz: 0 };
+        const key = sphereNodeKey(face);
+        const page = table.claim(key, -30, 30)!;
+        const first = plugin['pageBox'](page, planet, levels, face);
+        expect(first.position.x + first.scale.x).toBeCloseTo(4030);
+        expect(plugin['pageBox'](page, { ...planet, range0: 256 }, levels, { ...face })).toBe(first);
+
+        expect(table.claim(key, -30, 200)).toBe(page);
+        const taller = plugin['pageBox'](page, planet, levels, face);
+        expect(taller).not.toBe(first);
+        expect(taller.position.x + taller.scale.x).toBeCloseTo(4200);
+        expect(plugin['pageBox'](page, { ...planet, radius: 8000 }, levels, face)).not.toBe(taller);
+        expect(plugin['pageBox'](page, planet, levels + 1, face).scale.z).not.toBe(taller.scale.z);
+
+        const opposite = { ...face, face: 1 };
+        table.tick();
+        const next = table.claim(sphereNodeKey(opposite), -30, 200)!;
+        expect(next.slot).toBe(page.slot);
+        expect(plugin['pageBox'](next, planet, levels, opposite).position.x).toBeCloseTo(-4200);
+    });
+
     it('has right-handed faces whose normals point out', () => {
         for (const f of FACES) {
             const cross = [f.a[1] * f.b[2] - f.a[2] * f.b[1], f.a[2] * f.b[0] - f.a[0] * f.b[2], f.a[0] * f.b[1] - f.a[1] * f.b[0]];

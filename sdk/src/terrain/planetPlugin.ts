@@ -30,7 +30,7 @@ import { renderOrigin } from '../render/renderOrigin';
 import { bakesOf } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
-import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from './pages';
+import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
 import { buildPatchMesh } from './patch';
 import { loadLayersInto, releaseLayerArrays } from './layerArrays';
 import { createPageAtlases } from './atlases';
@@ -174,6 +174,15 @@ interface Built {
     sea: { entity: Entity; mesh: number; material: number; base: number } | null;
 }
 
+interface PlanetPageBox {
+    radius: number;
+    levels: number;
+    min: number;
+    max: number;
+    position: TransformData['position'];
+    scale: TransformData['scale'];
+}
+
 /** Where a planet stands: still being made, ready, or failed (with why). */
 export interface PlanetStatus { state: 'loading' | 'ready' | 'failed'; reason?: string }
 
@@ -197,6 +206,7 @@ export class PlanetPlugin implements Plugin {
     private stock_ = 0;
     private planets_: Planets | null = null;
     private quality_: Readonly<QualityProfile> = defaultQualityProfile('high');
+    private readonly pageBoxes_ = new WeakMap<Page, PlanetPageBox>();
 
     build(app: App): void {
         const planets = new Planets();
@@ -393,6 +403,8 @@ export class PlanetPlugin implements Plugin {
                 if (covered.has(sphereNodeKey(up))) { drawn.delete(key); break; }
             }
         }
+        // The atlas must keep the pages this frame will place, including ancestor fallbacks.
+        for (const key of drawn.keys()) table.touch(key);
         this.makePages(app, entity, built, eye, chosen.length);
         this.pack(app, built);
 
@@ -581,6 +593,29 @@ export class PlanetPlugin implements Plugin {
         bakes.mark(built, 'Building the planet', away ? chosen / (chosen + wanting || 1) : made === 0 ? 0 : 1 - built.wanted.size / (built.wanted.size + made));
     }
 
+    /** A resident page belongs to one node. Repainting can update its height range in place. */
+    private pageBox(page: Page, tree: SphereTreeParams, levels: number, node: SphereNode): PlanetPageBox {
+        const { min, max } = page;
+        const { radius } = tree;
+        const previous = this.pageBoxes_.get(page);
+        if (previous && previous.radius === radius && previous.levels === levels && previous.min === min && previous.max === max) return previous;
+
+        // Sample the corners, edges and interior at the page's lowest and highest heights.
+        const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+        const point: [number, number, number] = [0, 0, 0];
+        for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) for (const h of [min, max]) {
+            nodePoint(tree, levels, node, i / 4, j / 4, h, point);
+            for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, point[k]!); hi[k] = Math.max(hi[k]!, point[k]!); }
+        }
+        const box = {
+            radius, levels, min, max,
+            position: { x: lo[0]!, y: lo[1]!, z: lo[2]! },
+            scale: { x: Math.max(hi[0]! - lo[0]!, 1e-3), y: Math.max(hi[1]! - lo[1]!, 1e-3), z: Math.max(hi[2]! - lo[2]!, 1e-3) },
+        };
+        this.pageBoxes_.set(page, box);
+        return box;
+    }
+
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
     private place(app: App, entity: Entity, built: Built, drawn: Map<string, SphereNode>): void {
         const world = app.world, tree = built.tree!, levels = built.source!.levels;
@@ -592,10 +627,8 @@ export class PlanetPlugin implements Plugin {
             if (mr.enabled) world.insert(e, MeshRenderer, { ...mr, enabled: false });
             built.spare.push(e);
         }
-        const p: [number, number, number] = [0, 0, 0];
         for (const [key, n] of drawn) {
             const page = built.table.get(key)!;
-            built.table.touch(key);
             let e = built.nodes.get(key);
             if (e === undefined || !world.valid(e)) {
                 e = built.spare.pop();
@@ -609,17 +642,10 @@ export class PlanetPlugin implements Plugin {
             const [ox, oy] = built.table.origin(page.slot);
             // The tint names the page, the level and the face, and the node's place on its face (see the Planet shader's hook).
             const color = { r: (ox + 0.5) / built.table.atlasSize, g: (oy + 0.5) / built.table.atlasSize, b: n.level + 1 + 16 * n.face, a: n.ix * 2048 + n.iz + 1 };
-            // The node's box in the planet's space, which is all culling reads: the corners, the edges' middles and the middle, at its least and most height.
-            const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-            for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) for (const h of [page.min, page.max]) {
-                nodePoint(tree, levels, n, i / 4, j / 4, h, p);
-                for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, p[k]!); hi[k] = Math.max(hi[k]!, p[k]!); }
-            }
-            const position = { x: lo[0]!, y: lo[1]!, z: lo[2]! };
-            const scale = { x: Math.max(hi[0]! - lo[0]!, 1e-3), y: Math.max(hi[1]! - lo[1]!, 1e-3), z: Math.max(hi[2]! - lo[2]!, 1e-3) };
+            const { position, scale } = this.pageBox(page, tree, levels, n);
             const t = world.get(e, Transform) as TransformData;
             if (t.position.x !== position.x || t.position.y !== position.y || t.position.z !== position.z || t.scale.x !== scale.x || t.scale.y !== scale.y || t.scale.z !== scale.z) {
-                world.insert(e, Transform, { ...t, position, scale });
+                world.insert(e, Transform, { ...t, position: { ...position }, scale: { ...scale } });
             }
             const mr = world.tryGet(e, MeshRenderer) as MeshRendererData | null;
             if (!mr || !mr.enabled || mr.color.r !== color.r || mr.color.g !== color.g || mr.color.b !== color.b || mr.color.a !== color.a || mr.material !== built.instance) {
