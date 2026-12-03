@@ -1103,7 +1103,7 @@ void main() {
 
 
     highp float baseAlpha = coverageAlpha();
-    highp float coverage = (baseAlpha - u_alphaCutoff) / max(fwidth(baseAlpha), 1e-4) + 0.5;
+    highp float coverage = cutoutCoverage(baseAlpha, u_alphaCutoff, fwidth(baseAlpha));
     if (coverage <= 0.0) discard;
     fragColor = vec4(0.0, 0.0, 0.0, min(coverage, 1.0));
 #else
@@ -1468,8 +1468,7 @@ fn packNormal(n : vec3f) -> vec2f {
 #ifdef PREPASS_COVERAGE
 
     let baseAlpha = coverageAlpha(v);
-    let edge = max(fwidth(baseAlpha), 1e-4);
-    let coverage = (baseAlpha - mc.u_alphaCutoff) / max(edge, 1e-4) + 0.5;
+    let coverage = cutoutCoverage(baseAlpha, mc.u_alphaCutoff, fwidth(baseAlpha));
     if (coverage <= 0.0) { discard; }
     return vec4f(0.0, 0.0, 0.0, min(coverage, 1.0));
 #else

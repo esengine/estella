@@ -346,7 +346,7 @@ void main() {
     // The colour pass's own: base alpha is the texture's times the draw's colour times the material's tint, in that order, and the cut is sharpened to
     // about a pixel. The derivative is taken before the discard, where every fragment of the quad still runs. Nothing is written but the coverage.
     highp float baseAlpha = coverageAlpha();
-    highp float coverage = (baseAlpha - u_alphaCutoff) / max(fwidth(baseAlpha), 1e-4) + 0.5;
+    highp float coverage = cutoutCoverage(baseAlpha, u_alphaCutoff, fwidth(baseAlpha));
     if (coverage <= 0.0) discard;
     fragColor = vec4(0.0, 0.0, 0.0, min(coverage, 1.0));
 #else
@@ -708,10 +708,9 @@ fn packNormal(n : vec3f) -> vec2f {
     return vec4f((was - now) * 0.5, v.pos.z, select(0.0, 1.0, v.v_velPrev.w > 1e-6));
 #elif defined(SHADOW_DEPTH)
 #ifdef PREPASS_COVERAGE
-    // See the GLSL twin: the colour pass's coverage, by its expression on its inputs.
+    // See the GLSL twin: use the colour pass's coverage rule.
     let baseAlpha = coverageAlpha(v);
-    let edge = max(fwidth(baseAlpha), 1e-4);
-    let coverage = (baseAlpha - mc.u_alphaCutoff) / max(edge, 1e-4) + 0.5;
+    let coverage = cutoutCoverage(baseAlpha, mc.u_alphaCutoff, fwidth(baseAlpha));
     if (coverage <= 0.0) { discard; }
     return vec4f(0.0, 0.0, 0.0, min(coverage, 1.0));
 #else
