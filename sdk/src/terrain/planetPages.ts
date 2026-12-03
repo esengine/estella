@@ -13,6 +13,7 @@
 import { PAGE_SIDE, PAGE_TEXELS, type PageImage } from './pages';
 import { FACES, direction, nodeRect, type SphereNode } from './sphere';
 import type { PlanetProvider } from './planetProvider';
+import { finish, type WorkJob } from '../runtime/bakes';
 
 /** What a planet page is made against. */
 export interface PlanetPageSource {
@@ -42,6 +43,12 @@ export function tangentFrame(face: number, d: readonly [number, number, number],
 
 /** Samples a node's page: the grid's directions go to the provider, and what comes back is encoded. May answer later, as the provider may. */
 export function makePlanetPage(src: PlanetPageSource, node: SphereNode): PageImage | Promise<PageImage> {
+    const job = preparePlanetPage(src, node, false);
+    return job instanceof Promise ? job : finish(job);
+}
+
+/** Providers receive a complete grid as before. The engine can encode their answer in batches. */
+export function preparePlanetPage(src: PlanetPageSource, node: SphereNode, incremental = true): WorkJob<PageImage> | Promise<PageImage> {
     const n = PAGE_SIDE;
     const { u0, v0, span } = nodeRect(src.levels, node);
     const step = span / PAGE_TEXELS;
@@ -53,10 +60,14 @@ export function makePlanetPage(src: PlanetPageSource, node: SphereNode): PageIma
         dirs[k] = d[0]; dirs[k + 1] = d[1]; dirs[k + 2] = d[2];
     }
     const got = src.provider.sample({ world: src.world, seed: src.seed, version: src.version, radius: src.radius, directions: dirs, count: n * n });
-    return got instanceof Promise ? got.then((r) => encodePlanetPage(src, node, dirs, r.heights, r.paint)) : encodePlanetPage(src, node, dirs, got.heights, got.paint);
+    if (got instanceof Promise) return got.then(r => finish(encodePlanetPage(src, node, dirs, r.heights, r.paint)));
+    // A provider may reuse its output buffers for another query before the next frame.
+    const heights = incremental ? got.heights.slice() : got.heights;
+    const paint = incremental ? got.paint?.slice() : got.paint;
+    return encodePlanetPage(src, node, dirs, heights, paint);
 }
 
-function encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float32Array, h: Float32Array, given?: Float32Array): PageImage {
+function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float32Array, h: Float32Array, given?: Float32Array): WorkJob<PageImage> {
     const n = PAGE_SIDE;
     let min = Infinity, max = -Infinity;
     for (let j = 1; j <= n - 2; j++) for (let i = 1; i <= n - 2; i++) { const v = h[j * n + i]!; min = Math.min(min, v); max = Math.max(max, v); }
@@ -70,7 +81,7 @@ function encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float32
     const a: [number, number, number] = [0, 0, 0], b: [number, number, number] = [0, 0, 0], c: [number, number, number] = [0, 0, 0], e: [number, number, number] = [0, 0, 0];
     const eu: [number, number, number] = [0, 0, 0], ev: [number, number, number] = [0, 0, 0];
     const painter = src.paint?.() ?? null;
-    const lattice = painter ? paintLattice(painter, dirs, given) : null;
+    const lattice = painter ? yield* paintLattice(painter, dirs, given) : null;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         const k = j * n + i;
         const enc = Math.round(Math.min(Math.max((h[k]! - src.minHeight) / span, 0), 1) * 65535);
@@ -99,6 +110,7 @@ function encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float32
         paint[k * 4 + 1] = Math.round(Math.min(Math.max(w1, 0), 1) * 255);
         paint[k * 4 + 2] = Math.round(Math.min(Math.max(w2, 0), 1) * 255);
         paint[k * 4 + 3] = Math.round(Math.min(Math.max(w3, 0), 1) * 255);
+        if (i === n - 1 && (j + 1) % 4 === 0) yield 0.25 + 0.75 * (j + 1) / n;
     }
     return { heights, paint, paint2, min: Number.isFinite(min) ? min : src.minHeight, max: Number.isFinite(max) ? max : src.maxHeight };
 }
@@ -110,7 +122,7 @@ const PAINT_STRIDE = 8;
  * The page's paint from a painter asked every PAINT_STRIDE samples (from the first sample inside the page, so two pages that share an edge ask the same
  * places there and agree on it), filtered between. A sample outside the lattice takes the nearest.
  */
-function paintLattice(painter: import('./planetQuery').PlanetPainter, dirs: Float32Array, given: Float32Array | undefined): (i: number, j: number) => number[] {
+function* paintLattice(painter: import('./planetQuery').PlanetPainter, dirs: Float32Array, given: Float32Array | undefined): WorkJob<(i: number, j: number) => number[]> {
     const n = PAGE_SIDE;
     const cells = Math.floor((n - 3) / PAINT_STRIDE) + 1;
     const grid: number[][] = new Array(cells * cells);
@@ -119,6 +131,7 @@ function paintLattice(painter: import('./planetQuery').PlanetPainter, dirs: Floa
         const base = given ? [given[k * 4]!, given[k * 4 + 1]!, given[k * 4 + 2]!, given[k * 4 + 3]!] : [1, 0, 0, 0];
         const got = painter(dirs[k * 3]!, dirs[k * 3 + 1]!, dirs[k * 3 + 2]!, base);
         grid[b * cells + a] = [got[0] ?? 0, got[1] ?? 0, got[2] ?? 0, got[3] ?? 0];
+        if (a === cells - 1) yield 0.25 * (b + 1) / cells;
     }
     return (i, j) => {
         const fa = Math.min(Math.max((i - 1) / PAINT_STRIDE, 0), cells - 1), fb = Math.min(Math.max((j - 1) / PAINT_STRIDE, 0), cells - 1);

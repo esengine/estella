@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RuntimeConfig } from '../src/defaults';
 import { MeshRenderer, Transform } from '../src/ecs/component';
 import { PageTable, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
+import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src/terrain/planetPages';
 import {
     FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDistance, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
@@ -316,9 +317,87 @@ describe('a planet node\'s page', () => {
     });
     const decode = (page: { heights: Uint8Array }, k: number) => (page.heights[k * 4]! * 256 + page.heights[k * 4 + 1]!) / 65535 * 300 - 50;
 
+    it('encodes the same painted page in batches and with an asynchronous provider', async () => {
+        const source: PlanetPageSource = {
+            ...src(d => 30 * Math.sin(d[0] * 11)),
+            paint: () => (x, y, z) => [x * x, y * y, z * z, 0.2],
+        };
+        const node = { face: 2, level: 3, ix: 3, iz: 4 };
+        const expected = await makePlanetPage(source, node);
+        const samples = source.provider.sample;
+        const reusable = { ...source, provider: { ...source.provider, sample: vi.fn(samples) } };
+        const work = preparePlanetPage(reusable, node);
+        if (work instanceof Promise) throw new Error('Expected a synchronous provider');
+        const returned = reusable.provider.sample.mock.results[0]!.value;
+        if (returned instanceof Promise) throw new Error('Expected synchronous samples');
+        returned.heights.fill(250);
+        let previous = 0, batches = 0;
+        let step = work.next();
+        while (!step.done) {
+            expect(step.value).toBeGreaterThan(previous);
+            previous = step.value as number;
+            batches++;
+            step = work.next();
+        }
+        expect(batches).toBeGreaterThan(1);
+        expect(step.value).toEqual(expected);
+        const provider = { ...source.provider, sample: async (request: Parameters<typeof source.provider.sample>[0]) => source.provider.sample(request) };
+        expect(await makePlanetPage({ ...source, provider }, node)).toEqual(expected);
+    });
+
+    it('defers upload until a page is complete and drops unfinished work outside the cut', () => {
+        const plugin = new PlanetPlugin();
+        plugin['pagesAway'] = () => false;
+        const a = { face: 2, level: 3, ix: 3, iz: 4 }, b = { ...a, ix: 4 };
+        const aKey = sphereNodeKey(a), bKey = sphereNodeKey(b);
+        const wanted = new Map([[aKey, a]]);
+        const source = src(() => 40);
+        const sample = vi.spyOn(source.provider, 'sample');
+        const table = new PageTable(PAGE_SIDE);
+        const claim = vi.spyOn(table, 'claim').mockReturnValue(null);
+        const built = { table, tree: planet, source, wanted, asked: new Set(), pageWork: undefined as { key: string; image?: PageImage } | undefined };
+        const app = { hasResource: () => true, getResource: () => ({ mark: () => {}, hasTime: () => false }) };
+        const make = () => plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], 0);
+        make();
+        expect(built.pageWork?.key).toBe(aKey);
+        make();
+        expect(sample).toHaveBeenCalledTimes(1);
+        expect(claim).not.toHaveBeenCalled();
+
+        wanted.delete(aKey);
+        wanted.set(bKey, b);
+        make();
+        expect(built.pageWork?.key).toBe(bKey);
+        for (let i = 0; i < PAGE_SIDE && !built.pageWork?.image; i++) make();
+        expect(built.pageWork?.image).toBeDefined();
+        expect(claim).toHaveBeenCalledTimes(1);
+        expect(claim).toHaveBeenCalledWith(bKey, 40, 40);
+        make();
+        expect(sample).toHaveBeenCalledTimes(2);
+        expect(claim).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops an in-flight worker page when the planet is repainted', async () => {
+        const plugin = new PlanetPlugin();
+        plugin['pagesAway'] = () => true;
+        const node = { face: 2, level: 3, ix: 3, iz: 4 };
+        const key = sphereNodeKey(node);
+        const source = src(() => 40);
+        const image = await makePlanetPage(source, node);
+        const pending = Promise.resolve(image);
+        plugin['pageOf'] = () => pending;
+        const table = new PageTable(PAGE_SIDE);
+        const built = { table, tree: planet, source, wanted: new Map([[key, node]]), asked: new Set(), painted: 1, heights: 1 };
+        const app = { hasResource: () => true, getResource: () => ({ mark: () => {} }) };
+        plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], 0);
+        expect(built.asked.has(key)).toBe(true);
+        built.painted++;
+        await pending;
+        expect(table.get(key)).toBeUndefined();
+        expect(built.asked.size).toBe(0);
+    });
+
     it('holds the height the provider gave, over the range, and says up is up on level ground', async () => {
-        const { makePlanetPage } = await import('../src/terrain/planetPages');
-        const { PAGE_SIDE } = await import('../src/terrain/pages');
         const page = await makePlanetPage(src(() => 40), { face: 2, level: 3, ix: 5, iz: 9 });
         const k = Math.floor(PAGE_SIDE / 2) * PAGE_SIDE + Math.floor(PAGE_SIDE / 2);
         expect(decode(page, k)).toBeCloseTo(40, 2);
@@ -330,8 +409,6 @@ describe('a planet node\'s page', () => {
     });
 
     it('leans the normal away from a rising slope, whichever face the node is on', async () => {
-        const { makePlanetPage } = await import('../src/terrain/planetPages');
-        const { PAGE_SIDE } = await import('../src/terrain/pages');
         for (const face of [2, 4, 5]) {
             // Ground that rises with the direction's x, steeply: on these faces x runs along u, so the normal leans in the frame's x.
             const page = await makePlanetPage(src((d) => 2000 * d[0]), { face, level: 4, ix: 3, iz: 4 });

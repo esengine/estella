@@ -27,7 +27,7 @@ import { getResourceManager, withdrawTextureContent } from '../wasm/resourceMana
 import { EditorView, editorViewpoint } from '../camera/EditorView';
 import { log } from '../util/logger';
 import { renderOrigin } from '../render/renderOrigin';
-import { bakesOf } from '../runtime/bakes';
+import { bakesOf, type WorkJob } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
 import { orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, resolvePageCut, type Page, type PageImage } from './pages';
@@ -38,7 +38,7 @@ import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
 import { buildSphereMesh } from './planetSea';
 import { removePlanetCollision, updatePlanetCollision } from './planetCollision';
 import { planetProvider, planetProvidersRevision, type PlanetProvider } from './planetProvider';
-import { makePlanetPage, type PlanetPageSource } from './planetPages';
+import { preparePlanetPage, type PlanetPageSource } from './planetPages';
 import { firstSend, forgetSent, planPool } from '../runtime/planPool';
 import type { PageRequest } from '../worldgen/planWorker';
 import type { PlanetSamples } from './planetProvider';
@@ -160,6 +160,7 @@ interface Built {
     nodes: Map<string, Entity>;
     spare: Entity[];
     wanted: Map<string, SphereNode>;
+    pageWork?: { key: string; job: WorkJob<PageImage>; image?: PageImage };
     fit: number;
     cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] };
     asked: Set<string>;
@@ -250,7 +251,11 @@ export class PlanetPlugin implements Plugin {
                 const source = built.source;
                 source.paint = () => registry.paintOf(entity);
                 // A painter set, changed or taken away paints every page again.
-                if (built.painted !== registry.paintRevision) { built.painted = registry.paintRevision; built.table.clear(); }
+                if (built.painted !== registry.paintRevision) {
+                    built.painted = registry.paintRevision;
+                    built.pageWork = undefined;
+                    built.table.clear();
+                }
                 registry.planets.set(entity, {
                     centre: [at.x, at.y, at.z], radius: built.data.radius, gravity: built.data.gravity,
                     height: (dx, dy, dz) => sampleAt(source, dx, dy, dz)?.heights[0] ?? null,
@@ -519,8 +524,7 @@ export class PlanetPlugin implements Plugin {
     }
 
     /** One node's page: made by a worker when the planet's provider can be loaded in one, here when it cannot. */
-    private pageOf(app: App, entity: Entity, src: PlanetPageSource, node: SphereNode): PageImage | Promise<PageImage> {
-        if (!this.pagesAway(app, entity, src)) return makePlanetPage(src, node);
+    private pageOf(app: App, entity: Entity, src: PlanetPageSource, node: SphereNode): Promise<PageImage> {
         const pool = planPool()!;
         const provider = src.provider;
         const remote = (app.hasResource(PlanetRegistryRes) ? app.getResource(PlanetRegistryRes) : null)?.remotePaintOf(entity) ?? null;
@@ -542,7 +546,7 @@ export class PlanetPlugin implements Plugin {
     /** Makes the wanted pages, coarse and near first, for as long as the frame can spare. */
     private makePages(app: App, entity: Entity, built: Built, eye: [number, number, number], chosen: number): void {
         const bakes = bakesOf(app);
-        if (built.wanted.size === 0) { bakes.mark(built, 'Building the planet', 1); return; }
+        if (built.wanted.size === 0) { built.pageWork = undefined; bakes.mark(built, 'Building the planet', 1); return; }
         const src = built.source!;
         let made = 0;
         const store = (key: string, image: PageImage): boolean => {
@@ -553,35 +557,48 @@ export class PlanetPlugin implements Plugin {
             updateTextureSubregion(app.wasmModule, built.paint, ox, oy, PAGE_SIDE, PAGE_SIDE, image.paint);
             return true;
         };
-        const epoch = built.epoch, draws = built.draws;
+        const epoch = built.epoch, draws = built.draws, painted = built.painted, asked = built.asked;
         const away = this.pagesAway(app, entity, src);
-        const point: [number, number, number] = [0, 0, 0];
-        const order = away && built.asked.size >= RuntimeConfig.terrainPagesInFlight ? []
-            : orderPageRequests(built.wanted, built.asked, node => {
+        if (away || (built.pageWork && !built.wanted.has(built.pageWork.key))) built.pageWork = undefined;
+        const requests = () => {
+            const point: [number, number, number] = [0, 0, 0];
+            return orderPageRequests(built.wanted, asked, node => {
                 nodePoint(built.tree!, src.levels, node, 0.5, 0.5, 0, point);
                 return Math.hypot(point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
             });
-        for (const { key, node } of order) {
-            if (built.asked.has(key)) continue;
-            // Before the page is asked for, not after: asked first, a page was worked out and thrown away every frame the workers were full, which
-            // is every frame the ground is behind, and that kept them full.
-            if (away && built.asked.size >= RuntimeConfig.terrainPagesInFlight) break;
-            const image = this.pageOf(app, entity, src, node);
-            if (image instanceof Promise) {
-                built.asked.add(key);
-                void image.then((img) => {
-                    built.asked.delete(key);
-                    if (built.epoch === epoch && built.draws === draws && built.heights) store(key, img);
-                }, (e) => {
-                    built.asked.delete(key);
-                    log.warn('planet', `the provider failed a page (${key})`, e);
-                });
-                continue;
+        };
+        const request = (key: string, image: Promise<PageImage>): void => {
+            asked.add(key);
+            void image.then((img) => {
+                asked.delete(key);
+                if (built.epoch === epoch && built.draws === draws && built.painted === painted && built.heights) store(key, img);
+            }, (e) => {
+                asked.delete(key);
+                log.warn('planet', `the provider failed a page (${key})`, e);
+            });
+        };
+        let order: ReturnType<typeof requests> | undefined, cursor = 0;
+        for (;;) {
+            if (!built.pageWork) {
+                if (away && asked.size >= RuntimeConfig.terrainPagesInFlight) break;
+                const next = (order ??= requests())[cursor++];
+                if (!next) break;
+                if (away) { request(next.key, this.pageOf(app, entity, src, next.node)); continue; }
+                const job = preparePlanetPage(src, next.node);
+                if (job instanceof Promise) { request(next.key, job); continue; }
+                built.pageWork = { key: next.key, job };
             }
-            if (!store(key, image)) break;
-            built.wanted.delete(key);
-            made++;
-            // The frame's one budget, shared with the bakes and the chunks of the world; at least one page a frame.
+            const work = built.pageWork;
+            if (!work.image) {
+                const progress = work.job.next();
+                if (progress.done) work.image = progress.value;
+            }
+            if (work.image) {
+                if (!store(work.key, work.image)) break;
+                built.wanted.delete(work.key);
+                built.pageWork = undefined;
+                made++;
+            }
             if (!bakes.hasTime(built)) break;
         }
         // How much of what the eye wants is there. Pages made by a worker land between frames, so the ones made in this frame say nothing of it.
@@ -669,13 +686,14 @@ export class PlanetPlugin implements Plugin {
 
     private releaseDraw(app: App, built: Built): void {
         built.draws++;
-        built.asked.clear();
+        built.asked = new Set();
         bakesOf(app).clear(built);
         const world = app.world;
         for (const e of [...built.nodes.values(), ...built.spare]) if (world.valid(e)) world.despawn(e);
         built.nodes.clear();
         built.spare.length = 0;
         built.wanted.clear();
+        built.pageWork = undefined;
         const rm = getResourceManager();
         for (const handle of [built.heights, built.paint]) {
             if (!handle) continue;
