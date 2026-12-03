@@ -5,6 +5,7 @@
 #include <array>
 #include "../RenderTypePlugin.hpp"
 #include "../draw/BatchVertex.hpp"
+#include "../draw/MeshGeometry.hpp"
 #include "../../resource/Handle.hpp"
 #include "../lod/ClusterSelection.hpp"
 
@@ -43,8 +44,8 @@ public:
     bool castInputs(RenderFrameContext& ctx, ecs::Registry& registry, u64& key) override;
     bool castHeldInputs(u64& key) const override;
     u32 castMoverCount() const override { return static_cast<u32>(movers_.size()); }
-    bool cachedPlacementBounds(const ecs::Registry& registry, Entity entity, const Mesh& resident,
-                               const Mesh* coarse, f32 bend, glm::vec3& lo, glm::vec3& hi) const override;
+    bool cachedPlacementBounds(const ecs::Registry& registry, Entity entity,
+                               const PlacementMeshes& meshes, f32 bend, glm::vec3& lo, glm::vec3& hi) const override;
     void collect(RenderCollectContext& ctx) override;
     RenderPrewarmResult prewarm(RenderFrameContext& ctx, ecs::Registry& registry,
                                 const Entity* entities, u32 count, bool shadowPasses) override;
@@ -127,14 +128,14 @@ private:
                 f32 drawDistance = 0.0f;
                 f32 minDistance = 0.0f;
                 f32 lodDistance = 0.0f;
+                f32 lod2Distance = 0.0f;
                 bool eyeKnown = false;
                 bool measuring = false;
                 bool operator==(const Inputs&) const = default;
             };
             Inputs inputs;
-            std::vector<u32> near;
-            std::vector<u32> far;
-            glm::vec2 reach{0.0f};
+            std::array<std::vector<u32>, 3> lists;
+            std::array<f32, 3> reach{};
             u32 tooFar = 0;
             u32 outside = 0;
         };
@@ -173,8 +174,8 @@ private:
         u32 poseGeneration = 0;
         bool placed = false;
         bool placementBoundsValid = false;
-        const Mesh* coarse = nullptr;
-        u64 coarseRevision = 0;
+        PlacementMeshes meshes;
+        std::array<u64, 2> standInRevisions{};
         glm::vec3 placementMin{0.0f};
         glm::vec3 placementMax{0.0f};
         std::vector<PlacedInstance> instances;
