@@ -45,16 +45,28 @@ float ozoneDepth(vec3 p, vec3 d) {
     return above / max(sqrt(max(1.0 - s * s, 0.0)), 0.03);
 }
 vec4 lightDepth(vec3 p, vec3 d) {
-    vec2 ground = sphereHit(p, d, R_E);
-    if (ground.y > 0.0 && ground.x > 0.0) return vec4(0.0);
-    float len = sphereHit(p, d, R_A).y;
+    float b = dot(p, d);
+    float b2 = b * b;
+    float radius2 = dot(p, p);
+    float aboveGround = radius2 - R_E * R_E;
+    // Both ground intersections lie ahead when the ray points inward, starts outside, and its discriminant is nonnegative.
+    if (b < 0.0 && aboveGround > 0.0 && b2 >= aboveGround) return vec4(0.0);
+    float len = -b + sqrt(max(0.0, b2 - (radius2 - R_A * R_A)));
     float n = clamp(floor(u_lightDepthSteps), 1.0, float(LIGHT_DEPTH_STEPS_MAX));
-    float ds = len / n;
+    // Outgoing rays start in their densest air. Bias samples toward that end and fade to uniform spacing for rays that initially descend.
+    float focus = smoothstep(-0.02 * R_E, 0.0, b);
+    float stepSize = len / n;
+    float growth = focus * stepSize / n;
+    float ds = (1.0 - focus) * stepSize + growth;
+    float mid = 0.5 * ds;
     vec2 od = vec2(0.0);
     for (int j = 0; j < LIGHT_DEPTH_STEPS_MAX; ++j) {
         if (float(j) >= n) break;
-        vec3 q = p + d * (ds * (float(j) + 0.5));
+        vec3 q = p + d * mid;
         od += exp(-(length(q) - R_E) / vec2(H_R, H_M)) * ds;
+        // The midpoint advances by half the current step plus half the next one.
+        mid += ds + growth;
+        ds += 2.0 * growth;
     }
     return vec4(od, ozoneDepth(p, d), 1.0);
 }`;
@@ -292,6 +304,8 @@ float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overca
 /// samples from frame to frame; what it walked before fills the rest in. The bake and the composite walk every step from the same place.
 float cloudStepShare = 1.0;
 float cloudJitterShift = 0.0;
+const float CLOUD_COVERAGE_MIN = 0.01;
+const float CLOUD_VIEW_MIN_Y = 0.01;
 float cloudBayer(vec2 p) {
     ivec2 q = ivec2(p) & 3;
     int b = ((q.x ^ q.y) & 1) * 8 + (q.y & 1) * 4 + (((q.x ^ q.y) >> 1) & 1) * 2 + ((q.y >> 1) & 1);
@@ -303,7 +317,7 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
     L = vec3(0.0);
     T = 1.0;
     float coverage = max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE});
-    if (coverage > 0.01 && dir.y > 0.01) {
+    if (coverage > CLOUD_COVERAGE_MIN && dir.y > CLOUD_VIEW_MIN_Y) {
         float base = u_cloudBase;
         float thick = u_cloudThickness;
         float tb = max(base - u_altitude, 0.0) / dir.y;
@@ -342,11 +356,11 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
             lit += trans * (1.0 - tr) * S;
             trans *= tr;
         }
-        float fade = smoothstep(0.01, 0.14, dir.y);
+        float fade = smoothstep(CLOUD_VIEW_MIN_Y, 0.14, dir.y);
         T = mix(1.0, trans, fade);
         L = lit * fade;
     }
-    if (u_cloud2Coverage > 0.01 && dir.y > 0.01) {
+    if (u_cloud2Coverage > CLOUD_COVERAGE_MIN && dir.y > CLOUD_VIEW_MIN_Y) {
         float tb = max(u_cloud2Base - u_altitude, 0.0) / dir.y;
         float tt = max(u_cloud2Base + u_cloud2Thickness - u_altitude, 0.0) / dir.y;
         float steps = clamp(floor(u_cloud2Steps), 1.0, float(CLOUD2_STEPS_MAX));
@@ -371,7 +385,7 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
             lit += trans * (1.0 - tr) * S;
             trans *= tr;
         }
-        float fade = smoothstep(0.01, 0.14, dir.y);
+        float fade = smoothstep(CLOUD_VIEW_MIN_Y, 0.14, dir.y);
         trans = mix(1.0, trans, fade);
         lit *= fade;
         // Colour * T + L for the nearer of the two, over the farther: seen from below, the lower is the nearer.
@@ -593,6 +607,13 @@ void main() {
     float se = sun.y;
 
     float overcast = clamp(u_overcast, 0.0, 1.0);
+    bool clouds = max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}) > CLOUD_COVERAGE_MIN || u_cloud2Coverage > CLOUD_COVERAGE_MIN;
+    if (!clouds || !(dir.y > CLOUD_VIEW_MIN_Y)) {
+        // Neither slab contributes on this ray. Preserve the cloud pass's history blend when clouds have just cleared.
+        vec4 clearAir = vec4(0.0, 0.0, 0.0, 1.0);
+        fragColor = reused ? mix(past, clearAir, 0.2) : clearAir;
+        return;
+    }
     float haze = u_haze * (1.0 + overcast * 2.0);
 
     // Clouds that cast shadows are in the world, not on the camera: the pattern is anchored to where the camera stands.

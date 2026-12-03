@@ -97,14 +97,6 @@ const sunVector = (elevation, azimuth) => {
   return [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
 };
 
-/**
- * HORIZON_GAP: the shader walks a view ray in 16 equal steps. A ray near the horizon crosses a thousand kilometres of air, almost all of it
- * density in the first few hundred, so equal steps of tens of kilometres miss it: measured against the converged integral, the blue at
- * the horizon is a third of what it should be (a yellow band where the sky should pale to white), and from 10 to 25 degrees up the
- * dome is 5 to 15 percent dark. Probes below 10 degrees are left out of the strict scenes; the gap stays open and is recorded here, not asserted away.
- */
-const minElevationSine = Math.sin((10 * Math.PI) / 180);
-
 /** The sun's light by the time it reaches the viewer (the disc's colour): the transmittance along the sun's own ray. */
 function sunTransmittance(sun, alt, haze) {
   const od = lightDepth([0, R_E + alt, 0], sun, 256);
@@ -112,23 +104,33 @@ function sunTransmittance(sun, alt, haze) {
   return BETA_R.map((b, k) => Math.exp(-(b * od[0] + BETA_M * haze * 1.1 * od[1] + BETA_O[k] * od[2])));
 }
 
-function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, haze = 1, intensity = 0.5, tol = 18, grid = 5, glow = false, sunBrightness = 40, disc = glow }) {
+function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, haze = 1, intensity = 0.5, tol = 18, grid = 5,
+  glow = false, sunBrightness = 40, disc = glow, minElevation = 10, maxElevation = 90, twilight = false }) {
   const sun = sunVector(elevation, azimuth);
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: FOV, nearPlane: 1, farPlane: 2000 }),
-    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: azimuth, u_haze: haze, u_intensity: intensity, u_altitude: 0.1, u_sunBrightness: sunBrightness } }]),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: azimuth, u_haze: haze, u_intensity: intensity, u_altitude: 0.1, u_sunBrightness: sunBrightness,
+      ...(twilight ? { u_moon: 0, u_stars: 0 } : {}) } }]),
   ]);
   const cam = doc.entities.find((e) => e.name === 'Camera');
   cam.components[0].data.position = { x: 0, y: 0, z: 0 };
   cam.components[0].data.rotation = cameraQuat(pitch, yaw);
+  const low = Math.sin(minElevation * Math.PI / 180), high = Math.sin(maxElevation * Math.PI / 180);
   const expect = [];
   for (let a = 0; a < grid; a++) {
     for (let b = 0; b < grid; b++) {
       const i = Math.round(((a + 0.5) / grid) * (SIZE - 1)), j = Math.round(((b + 0.5) / grid) * (SIZE - 1));
       const dir = pixelDir(i, j, pitch, yaw);
       if (dot(dir, sun) > Math.cos(((glow ? 1.5 : 12) * Math.PI) / 180)) continue; // the sun's disc, and its glow unless this scene is about it
-      if (dir[1] < minElevationSine) continue; // see HORIZON_GAP
+      if (dir[1] < low || dir[1] > high) continue;
       const col = domeRef(dir, sun, { altitude: 0.1, haze, intensity });
+      if (twilight) {
+        const night = 1 - smoothstep(-0.10, 0.12, sun[1]);
+        const nearHorizon = (1 - Math.max(dir[1], 0)) ** 3;
+        const zenith = [0.003, 0.006, 0.02].map(srgbDecode);
+        const horizon = [0.016, 0.024, 0.06].map(srgbDecode);
+        for (let k = 0; k < 3; k++) col[k] += night * (zenith[k] * (1 - nearHorizon) + horizon[k] * nearHorizon);
+      }
       expect.push({ x: i / (SIZE - 1), y: j / (SIZE - 1), rgb: encodeLinear8(col.map(clamp01)), tol, dir });
     }
   }
@@ -222,6 +224,10 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-low-sun-gamma', colorSpace: 'gamma', elevation: 8, azimuth: 40, pitch: 25, yaw: 215 }),
   skyDome({ id: 'oracle-sky-afternoon', elevation: 35, azimuth: 40, pitch: 30, yaw: 140 }),
   skyDome({ id: 'oracle-sky-low-sun', elevation: 8, azimuth: 40, pitch: 25, yaw: 215 }),
+  // Near the horizon and outside the sun glow, a long light ray must count the dense air near its start.
+  skyDome({ id: 'oracle-sky-horizon-low-sun', elevation: 4, azimuth: 40, pitch: 1.5, yaw: 180, haze: 2, grid: 7, minElevation: 0, maxElevation: 10, tol: 15 }),
+  // With the sun below the horizon, only the portions of the view ray that can still see it receive scattered sunlight.
+  skyDome({ id: 'oracle-sky-horizon-twilight', elevation: -5, azimuth: 40, pitch: 6, yaw: 180, grid: 7, minElevation: 0, maxElevation: 19, tol: 12, twilight: true }),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.
