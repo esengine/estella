@@ -212,7 +212,7 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 | `u_shelterRange` | Shelter Range | 3000 | 遮蔽图在相机周围每个方向覆盖的世界距离。 |
 | `u_streakWidth`、`u_streakBrightness` | Streak Width / Brightness | 0.012 / 0.35 | 雨滴外观；宽度单位为米。 |
 | `u_flakeSize`、`u_flakeBrightness` | Flake Size / Brightness | 0.04 / 0.9 | 雪花外观；大小单位为米。 |
-| `u_splashDroplets`、`u_splashSize`、`u_splashBrightness`、`u_splashSpeed`、`u_splashLife` | Splash … | 4 / 0.03 / 0.9 / 1 / 0.3 | 每个水花的水珠数、大小（米）、亮度、抛出速度（1 为雨滴速度）、寿命（秒）。水珠数为 0 时只保留亮点。 |
+| `u_splashDroplets`、`u_splashSize`、`u_splashBrightness`、`u_splashSpeed`、`u_splashLife` | Splash … | 4 / 0 / 0.9 / 1 / 0.3 | 每个水花的水珠数、大小（米；默认 0，即不产生水花）、亮度、抛出速度（1 为雨滴速度）、寿命（秒）。水珠数为 0 时只保留亮点。 |
 | `u_ringSpeed`、`u_ringLife`、`u_ringWidth`、`u_ringStrength` | Ring … | 0.25 / 0.5 / 0.006 / 1 | 涟漪速度（米/秒）、寿命（秒）、波峰宽度（米）与强度。 |
 | `u_streakTexture`、`u_flakeTexture`、`u_splashTexture` | Streak / Flake / Splash Texture | — | 替换内置柔和雨丝与圆点的纹理参数：alpha 为形状，颜色为着色。雨丝纹理从尾（v 0）到头（v 1）。 |
 | `u_streakColor`、`u_flakeColor`、`u_splashColor` | Streak / Flake / Splash Colour | (0.78, 0.82, 0.9) | 颜色参数。 |

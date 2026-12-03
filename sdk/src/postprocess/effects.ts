@@ -923,7 +923,8 @@ registerEffect({
         // A splash: the droplets it throws, how big and bright they are, how fast they are thrown, and how long it lasts. 0 droplets
         // leaves only the bright point where the drop landed.
         { name: 'u_splashDroplets', label: 'Splash Droplets', min: 0, max: 8, step: 1, defaultValue: 4 },
-        { name: 'u_splashSize', label: 'Splash Size', min: 0, max: 0.3, step: 0.001, defaultValue: 0.03, neutralValue: 0 },
+        // 0 by default: a flat bright point and a few dots read as specks laid on water, not as drops landing on it. A size turns them on.
+        { name: 'u_splashSize', label: 'Splash Size', min: 0, max: 0.3, step: 0.001, defaultValue: 0, neutralValue: 0 },
         { name: 'u_splashBrightness', label: 'Splash Brightness', min: 0, max: 4, step: 0.01, defaultValue: 0.9 },
         { name: 'u_splashSpeed', label: 'Splash Speed', min: 0, max: 4, step: 0.01, defaultValue: 1 },
         { name: 'u_splashLife', label: 'Splash Life', min: 0.05, max: 1.5, step: 0.01, defaultValue: 0.3 },

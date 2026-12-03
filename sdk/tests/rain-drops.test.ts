@@ -67,6 +67,8 @@ describe('the 3D rain\'s drops', () => {
         expect([splash.color, splash.texture]).toEqual(['u_splashColor', 'u_splashTexture']);
         expect(splashFall(effect({ u_splashDroplets: 40 }), drops, 100).splash.droplets).toBe(8);
         expect(splashFall(effect({ u_splashSize: 0 }), drops, 100).share).toBe(0);
+        // Off unless the effect sizes them.
+        expect(splashFall(effect({}), drops, 100).share).toBe(0);
     });
 
     it('are drawn with the author\'s texture where one is given: its alpha the shape, its colour a tint', () => {

@@ -239,7 +239,7 @@ A `rain` effect, on a volume or applied by a [Weather](/docs/graphics/weather/),
 
 Where a drop lands is decided by one world-space lattice shared by the splashes, the ripples on puddles and the rain rings of
 the Water shader, so a drop's splash and its ring are one landing. A **splash** is a bright point and a few droplets thrown up
-and pulled back by the project's gravity. **Ripples** need drops: with `u_intensity` at 0 the ground is wet and still.
+and pulled back by the project's gravity; splashes are off until **Splash Size** is above 0. **Ripples** need drops: with `u_intensity` at 0 the ground is wet and still.
 
 | Parameter | Label | Default | Description |
 |---|---|---|---|
@@ -253,7 +253,7 @@ and pulled back by the project's gravity. **Ripples** need drops: with `u_intens
 | `u_shelterRange` | Shelter Range | 3000 | World distance each way around the camera covered by the shelter map. |
 | `u_streakWidth`, `u_streakBrightness` | Streak Width / Brightness | 0.012 / 0.35 | Raindrop look; widths in metres. |
 | `u_flakeSize`, `u_flakeBrightness` | Flake Size / Brightness | 0.04 / 0.9 | Snowflake look; size in metres. |
-| `u_splashDroplets`, `u_splashSize`, `u_splashBrightness`, `u_splashSpeed`, `u_splashLife` | Splash … | 4 / 0.03 / 0.9 / 1 / 0.3 | Droplets per splash, size (metres), brightness, throw speed (1 is a raindrop's), lifetime (seconds). 0 droplets leaves only the bright point. |
+| `u_splashDroplets`, `u_splashSize`, `u_splashBrightness`, `u_splashSpeed`, `u_splashLife` | Splash … | 4 / 0 / 0.9 / 1 / 0.3 | Droplets per splash, size (metres; 0, the default, throws none), brightness, throw speed (1 is a raindrop's), lifetime (seconds). 0 droplets leaves only the bright point. |
 | `u_ringSpeed`, `u_ringLife`, `u_ringWidth`, `u_ringStrength` | Ring … | 0.25 / 0.5 / 0.006 / 1 | Ripple speed (m/s), lifetime (s), crest width (m) and strength. |
 | `u_streakTexture`, `u_flakeTexture`, `u_splashTexture` | Streak / Flake / Splash Texture | — | Texture parameters replacing the built-in soft streak and dot: alpha is the shape, colour tints it. A streak texture runs tail (v 0) to head (v 1). |
 | `u_streakColor`, `u_flakeColor`, `u_splashColor` | Streak / Flake / Splash Colour | (0.78, 0.82, 0.9) | Colour parameters. |

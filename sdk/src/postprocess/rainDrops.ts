@@ -324,7 +324,8 @@ export interface Splash { droplets: number; speed: number; life: number }
 /** The splashes rain throws up: drawn where the lattice lands while `drops` fall, sized and lit by the effect's splash values. */
 export function splashFall(effect: Pick<ViewRain['effect'], 'uniforms'>, drops: RainFall, unitsPerMetre: number): RainFall & { splash: Splash } {
     const get = (name: string, fallback: number): number => effect.uniforms.get(name) ?? fallback;
-    const width = Math.max(get('u_splashSize', 0.03), 0) * unitsPerMetre;
+    // None unless the effect sizes them: off by default (effects.ts).
+    const width = Math.max(get('u_splashSize', 0), 0) * unitsPerMetre;
     return {
         ...drops,
         mode: 2,
