@@ -136,24 +136,32 @@ function wgslBlock(name) {
     }).filter(Boolean);
 }
 
-/** C++: `struct Name { glm::vec4 a{...}; GpuLight b[16]; };` — comments and all. */
+/** C++ fields in layout order, including the contiguous per-frame prefix of TimeConstants. */
 function cppBlock(name, file) {
     const source = readFileSync(path.join(ROOT, file), 'utf8');
     const m = new RegExp(`struct\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\};`, 'm').exec(source);
     if (!m) return null;
     const body = m[1].replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
-    return [...body.matchAll(/^\s*(?:glm::)?\w+\s+(\w+)\s*(?:\[([^\]]+)\])?\s*(?:\{[^}]*\})?\s*;/gm)]
-        .map((f) => `${bare(f[1])}${f[2] ? `[${f[2]}]` : ''}`);
+    return [...body.matchAll(/^\s*([\w:]+)(?:<[^,>]+,\s*([^>]+)>)?\s+(\w+)\s*(?:\[([^\]]+)\])?\s*(?:\{[^}]*\}|=[^;]+)?\s*;/gm)]
+        .flatMap(([, type, templateLength, field, nativeLength]) => {
+            if (type === 'FrameTimeValues') return cppBlock(type, file) ?? [field];
+            const length = templateLength ?? nativeLength;
+            return [`${bare(field)}${length ? `[${length}]` : ''}`];
+        });
 }
 
 /** `MAX_LIGHTS` and friends, so a C++ array length compares as a number. */
 function constants() {
     const out = new Map();
     // The tile grid's size is TiledLights.hpp's, which the lighting block's array bounds are written in.
-    for (const file of new Set([...Object.values(BLOCKS), 'src/esengine/renderer/store/TiledLights.hpp'])) {
+    for (const file of new Set([...Object.values(BLOCKS), 'src/esengine/renderer/store/TiledLights.hpp',
+        'src/esengine/renderer/store/ShadowFilterOffsets.hpp'])) {
         const source = readFileSync(path.join(ROOT, file), 'utf8');
         for (const [, k, v] of source.matchAll(/constexpr\s+\w+\s+(\w+)\s*=\s*(\d+)/g)) {
             out.set(k, v);
+        }
+        for (const [, size, name] of source.matchAll(/constexpr\s+std::array<[^,>]+,\s*(\d+)>\s+(\w+)/g)) {
+            out.set(`${name}.size()`, size);
         }
     }
     return out;
