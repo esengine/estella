@@ -142,6 +142,45 @@ function volumetricFogHorizon(opacity = 1) {
   };
 }
 
+function volumetricLowRoof(underwater = false) {
+  const id = underwater ? 'oracle-underwater-low-roof' : 'oracle-volumetric-low-roof';
+  const black = [0, 0, 0];
+  const density = 0.004, start = 150, distance = 600;
+  const aim = sunAim(20, 180);
+  const effect = underwater ? {
+    type: 'underwater', enabled: true,
+    uniforms: { u_planeD: 10, u_density: 0.002, u_shaftStrength: 1, u_shaftRange: distance,
+      u_causticStrength: 0, u_causticSpeed: 0 },
+    colors: { u_scatterColor: { r: 0, g: 0, b: 0, a: 1 } },
+  } : {
+    type: 'heightFog', enabled: true,
+    uniforms: { u_density: density, u_heightFalloff: 0, u_startDistance: start,
+      u_skyFog: 0, u_inscatter: 1, u_volumetric: 1, u_temporal: 0, u_volumeRange: distance },
+    colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } },
+  };
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Backdrop', 'cube', [0, 0, -distance - 1], [2, 0.8, 0.02],
+      black, { lit: false, castShadows: false }),
+    mesh('Low roof', 'cube', [-50, 2.5, underwater ? -350 : -435],
+      [1, 0.01, underwater ? 7.3 : 6.5], black, { lit: false }),
+    sun(aim, 1, undefined, { meshShadows: true, shadowExtent: 1800 }),
+    volume([effect]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const exposed = -Math.expm1(-density * (distance - start)) * phaseHG(dot([0, 0, -1], aim.toLight)) * 0.5;
+  // The exposed underwater sample includes the procedural wave pattern. Its
+  // reference is the open ray from before the shadow fix with the waves static.
+  const exposedRgb = underwater ? [88, 88, 88] : encodeLinear8([exposed, exposed, exposed]);
+  return { id, doc, colorSpace: 'linear', expect: [
+    { x: 0.25, y: 0.5, rgb: black, tol: 2 },
+    { x: 0.75, y: 0.5, rgb: exposedRgb, tol: 3 },
+  ], about: underwater ? 'A low roof blocks underwater shafts when the light uses a large shadow map extent'
+    : 'A low roof still blocks sunlight in fog when the light uses a large shadow map extent' };
+}
+
 const FOG_CUT_DISTANCE = 600, FOG_CUT_DENSITY = 0.004;
 const FOG_CUT_SUN = sunAim(0, 180);
 
@@ -556,6 +595,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-dense', ortho: false, shadows: false, density: 0.05 }),
   volumetricFogHorizon(),
   volumetricFogHorizon(0.25),
+  volumetricLowRoof(),
+  volumetricLowRoof(true),
   volumetricFogSunCut(),
   volumetricFogSunCut('intensity'),
   volumetricFogSunCut('colour'),

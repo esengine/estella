@@ -1826,7 +1826,7 @@ fn findSun() -> Sun {
     }
     return s;
 }
-fn sunVisibility(worldPos : vec3f, first : i32, count : i32) -> f32 {
+fn sunVisibilityWithBias(worldPos : vec3f, first : i32, count : i32, bias : f32) -> f32 {
     if (lc.u_shadowParams.x < 0.5 || count <= 0) { return 1.0; }
     for (var k = 0; k < 16; k++) {
         if (k >= count) { break; }
@@ -1842,9 +1842,15 @@ fn sunVisibility(worldPos : vec3f, first : i32, count : i32) -> f32 {
         let lo = rect.xy + lc.u_shadowParams.y * 0.5;
         let hi = rect.xy + rect.z - lc.u_shadowParams.y * 0.5;
         let d = unpackDepth(textureSampleLevel(t2, s2, clamp(at, lo, hi), 0.0).rgb);
-        return select(1.0, 0.0, d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - 0.0025);
+        return select(1.0, 0.0, d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - bias);
     }
     return 1.0;
+}
+fn sunVisibility(worldPos : vec3f, first : i32, count : i32) -> f32 {
+    return sunVisibilityWithBias(worldPos, first, count, 0.0025);
+}
+fn sunVisibilityInMedium(worldPos : vec3f, first : i32, count : i32) -> f32 {
+    return sunVisibilityWithBias(worldPos, first, count, 2.0 / 16581375.0);
 }
 )";
 
@@ -4744,8 +4750,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        tiles = ivec2(int(l.shadowMap.x), int(mod(l.shadowMap.y, 8.0)));\n"
             "    }\n"
             "}\n"
-            // One tap, no filtering: a sample of air is not a surface.
-            "highp float sunVisibility(in highp vec3 worldPos, in int first, in int count) {\n"
+            // Post effects query the same shadow atlas for surfaces and media.
+            "highp float sunVisibilityWithBias(in highp vec3 worldPos, in int first, in int count, in highp float bias) {\n"
             "    if (u_shadowParams.x < 0.5 || count <= 0) return 1.0;\n"
             "    for (int k = 0; k < 16; ++k) {\n"
             "        if (k >= count) break;\n"
@@ -4761,9 +4767,17 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        highp vec2 lo = rect.xy + u_shadowParams.y * 0.5;\n"
             "        highp vec2 hi = rect.xy + rect.z - u_shadowParams.y * 0.5;\n"
             "        highp float d = unpackDepth(textureLod(u_shadowMap, clamp(at, lo, hi), 0.0).rgb);\n"
-            "        return d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - 0.0025 ? 0.0 : 1.0;\n"
+            "        return d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - bias ? 0.0 : 1.0;\n"
             "    }\n"
             "    return 1.0;\n"
+            "}\n"
+            "highp float sunVisibility(in highp vec3 worldPos, in int first, in int count) {\n"
+            "    return sunVisibilityWithBias(worldPos, first, count, 0.0025);\n"
+            "}\n"
+            // Air and water have no surface to self-shadow. Allow only the
+            // precision error of the three-channel packed depth.
+            "highp float sunVisibilityInMedium(in highp vec3 worldPos, in int first, in int count) {\n"
+            "    return sunVisibilityWithBias(worldPos, first, count, 2.0 / 16581375.0);\n"
             "}\n";
         assembled << kPostLightHeader;
         headerLines += countNewlines(kPostLightHeader);

@@ -328,7 +328,7 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, mat3 cloudFrame
         float stepTransmit = exp(-tau);
         // Evaluate 1 - exp(-tau) without subtracting nearly equal numbers in thin fog.
         float scattered = tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - stepTransmit;
-        float lit = transmit * scattered * sunVisibility(p, tiles.x, tiles.y);
+        float lit = transmit * scattered * sunVisibilityInMedium(p, tiles.x, tiles.y);
         scatter += vec2(lit, lit * cloudTransmission);
         transmit *= stepTransmit;
     }

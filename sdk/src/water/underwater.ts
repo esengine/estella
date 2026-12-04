@@ -171,7 +171,7 @@ void main() {
                 float travel, focus;
                 bool visible = waterSunBundle(absolute, below, lightUp, sunWater, u_time.x, false, beam, travel, focus);
                 float shaft = 0.3 + min(focus, 3.0) * 0.7;
-                if (visible) lit += through * ds * sunVisibility(p, tiles.x, tiles.y) * exp(-extinction * travel)
+                if (visible) lit += through * ds * sunVisibilityInMedium(p, tiles.x, tiles.y) * exp(-extinction * travel)
                      * shaft * phaseHG(dot(dir, beam));
             }
             through *= exp(-extinction * ds);
