@@ -54,6 +54,7 @@ import { makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeigh
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
 import { buildPatchMesh } from './patch';
 import { TerrainSurface, TILE_CELLS, type SurfaceTile } from './surface';
+import { TiledTerrainSurface } from './tiledSurface';
 import { registerSurfaceResolver } from '../surface/surface';
 import { groundHeightAt, groundNormalAt, groundPaintAt, groundSampleAt, type GroundData, type GroundSample } from './groundQuery';
 import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionGeometry';
@@ -927,7 +928,8 @@ async function tiledSourceOf(app: App, data: TerrainData, doc: TerrainTilesDocum
 
 function terrainSurfaceOf(source: TerrainSource, cell: number): TerrainSurface {
     const base = source instanceof ModifiedSource ? source.base : source;
-    return new TerrainSurface(source, cell, base instanceof TiledSource ? (x, z) => base.hasHeightSampleAt(x, z) : undefined);
+    return base instanceof TiledSource && base.doc.tiles.length < base.doc.tilesX * base.doc.tilesZ
+        ? new TiledTerrainSurface(source, cell, base) : new TerrainSurface(source, cell);
 }
 
 /** The provider a terrain names, or why it cannot have it. */

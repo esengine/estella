@@ -13851,10 +13851,11 @@ title: number
 @internal dirtyTiles: () => string[]
 @internal documentDirty: boolean
 @internal ensureTileSplats: (tile: Tile, tx: number, tz: number, second: boolean) => void
-@internal hasHeightSampleAt: (x: number, z: number) => boolean
 @internal hasLocalEdits: boolean
 @internal hasTile: (tx: number, tz: number) => boolean
 @internal hasTileAt: (x: number, z: number) => boolean
+@internal heightTileAt: (x: number, z: number) => TerrainTileEntry | undefined
+@internal heightTilesOver: (x0: number, z0: number, x1: number, z1: number) => Iterable<TerrainTileEntry>
 @internal holdForEdit: (keys: Set<string>) => Promise<() => void>
 @internal markDirty: (tx: number, tz: number) => void
 @internal markOverviewDirty: () => void

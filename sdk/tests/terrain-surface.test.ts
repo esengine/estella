@@ -812,7 +812,7 @@ describe('collision tiles', () => {
         }
     });
 
-    it('builds collision on the authored side of a chunk that also spans a hole', async () => {
+    it.each([64, 63])('builds collision up to a %i-unit sparse terrain edge inside a chunk', async size => {
         const app = boot();
         const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAF0lEQVR4AWNsYGD4zwAFTAxIgIkBCQAANnkBhdw8mdEAAAAASUVORK5CYII=', 'base64'));
         const detail = reservePromise<ArrayBuffer>();
@@ -825,7 +825,7 @@ describe('collision tiles', () => {
         vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
         app.insertResource(Assets, assets);
         try {
-            spawn(app, { extent: TerrainExtent.Area, sizeX: 64, sizeZ: 64, height: 8, cellSize: 1, tiles: 'sparse.esterrain' });
+            spawn(app, { extent: TerrainExtent.Area, sizeX: size, sizeZ: size, height: 8, cellSize: 1, tiles: 'sparse.esterrain' });
             mover(app, 8, 8);
             const terrains = app.getResource(TerrainsRes);
             const collision = (x: number, z: number) => pieces(app).map(([, piece]) => onPiece(piece, x, z)).find(value => value !== null);
@@ -849,6 +849,12 @@ describe('collision tiles', () => {
             const hit = terrains.raycast({ x: 24, y: 5, z: 8 }, { x: -1, y: -0.1, z: 0 }, 30);
             expect(hit?.point.y).toBeCloseTo(height, 5);
             expect(hit?.point.x).toBeCloseTo(24 - (5 - height) / 0.1, 5);
+            const inside = size / 4 - 0.125, outside = size / 4 + 0.125;
+            expect(terrains.heightAt(inside, 8)).toBeCloseTo(height, 5);
+            expect(collision(inside, 8)).toBeCloseTo(height, 5);
+            expect(terrains.raycast({ x: inside, y: 8, z: 8 }, { x: 0, y: -1, z: 0 }, 8)?.point.y).toBeCloseTo(height, 5);
+            expect(terrains.heightAt(outside, 8)).toBeNull();
+            expect(collision(outside, 8)).toBeUndefined();
         } finally {
             detail.resolve(png.buffer);
             app.quit();

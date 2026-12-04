@@ -386,15 +386,36 @@ export class TiledSource implements TerrainSource {
         return this.containsPoint(x, z) && this.entries_.has(this.locate(x, z).key);
     }
 
-    /** @internal Whether this sample is named, including shared samples and the clamped outer apron. */
-    hasHeightSampleAt(x: number, z: number): boolean {
+    /** @internal The authored tile covering a point, including a neighbour's shared edge. */
+    heightTileAt(x: number, z: number): TerrainTileEntry | undefined {
+        if (!this.containsPoint(x, z)) return undefined;
         const at = this.locate(x, z);
-        if (this.entries_.has(at.key)) return true;
+        const primary = this.entries_.get(at.key);
+        if (primary) return primary;
         const n = this.doc.tileSamples - 1;
         const dx = sharedTileOffset(at.lx, n), dz = sharedTileOffset(at.lz, n);
-        return (dx !== 0 && this.hasTile(at.tx + dx, at.tz))
-            || (dz !== 0 && this.hasTile(at.tx, at.tz + dz))
-            || (dx !== 0 && dz !== 0 && this.hasTile(at.tx + dx, at.tz + dz));
+        return (dx ? this.entries_.get(`${at.tx + dx}:${at.tz}`) : undefined)
+            ?? (dz ? this.entries_.get(`${at.tx}:${at.tz + dz}`) : undefined)
+            ?? (dx && dz ? this.entries_.get(`${at.tx + dx}:${at.tz + dz}`) : undefined);
+    }
+
+    /** @internal Authored tiles in a closed rectangle, including its shared edges. */
+    *heightTilesOver(x0: number, z0: number, x1: number, z1: number): Iterable<TerrainTileEntry> {
+        const a = this.locate(x0, z0), b = this.locate(x1, z1);
+        const x = Math.max(a.tx + Math.min(sharedTileOffset(a.lx, this.doc.tileSamples - 1), 0), 0);
+        const z = Math.max(a.tz + Math.min(sharedTileOffset(a.lz, this.doc.tileSamples - 1), 0), 0);
+        const right = Math.min(b.tx + Math.max(sharedTileOffset(b.lx, this.doc.tileSamples - 1), 0), this.doc.tilesX - 1);
+        const front = Math.min(b.tz + Math.max(sharedTileOffset(b.lz, this.doc.tileSamples - 1), 0), this.doc.tilesZ - 1);
+        if ((right - x + 1) * (front - z + 1) > this.entries_.size) {
+            for (const tile of this.entries_.values()) {
+                if (tile.x >= x && tile.x <= right && tile.z >= z && tile.z <= front) yield tile;
+            }
+            return;
+        }
+        for (let tz = z; tz <= front; tz++) for (let tx = x; tx <= right; tx++) {
+            const tile = this.entries_.get(`${tx}:${tz}`);
+            if (tile) yield tile;
+        }
     }
 
     /** @internal Keeps a changed tile in memory until {@link markSaved}: a tile let go with changes in it would lose them. */
