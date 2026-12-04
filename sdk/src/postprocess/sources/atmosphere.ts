@@ -1238,6 +1238,7 @@ bool upsampledVolume(float len, bool sky, out vec3 add) {
         if (!sky) {
             vec2 uv = uvOfTexel(t, hsize);
             float dj = texelFetch(u_sceneDepth, fogDepthTexel(uv, dsize), 0).r;
+            if (dj <= rayStartDepth()) continue;
             float lj = length(worldFromDepth(uv, dj) - rayStart(uv));
             float rel = abs(lj - len) / max(len, 1.0);
             // Attenuation alone cancels out on normalization when all taps are on another surface.
@@ -1260,7 +1261,7 @@ void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
     bool sky = depth >= 1.0;
-    if (sky && u_skyFog == 0.0) { fragColor = src; return; }
+    if (depth <= rayStartDepth() || (sky && u_skyFog == 0.0)) { fragColor = src; return; }
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
     vec3 entry = rayStart(v_texCoord);
@@ -1416,6 +1417,8 @@ void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, fogDepthTexel(v_texCoord, size), 0).r;
     bool sky = depth >= 1.0;
+    // Orthographic cameras can draw behind their view origin, where the fog ray has no length.
+    if (depth <= rayStartDepth()) { fragColor = vec4(0.0); return; }
     // Preserve the sky marker so the composite still rejects these taps on geometry.
     if (sky && u_skyFog == 0.0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
     float skyMask = sky ? 1.0 : 0.0;
@@ -1802,17 +1805,15 @@ uniform sampler2D u_texture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
+${RAY_START_GLSL}
+
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
     float depth = texelFetch(u_sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
-    if (depth >= 1.0) { fragColor = src; return; }
+    if (depth >= 1.0 || depth <= rayStartDepth()) { fragColor = src; return; }
 
-    // Un-projected twice, at the sample and at the start of the ray: the near plane of a perspective eye. An orthographic eye has no point to
-    // measure from, and its depth range runs from far BEHIND the camera to far ahead of it (the projection is built with near = -far, so 2D
-    // content behind the camera plane still draws): depth 0 is that far-behind plane, which put every surface past the fog's end. Mid-depth
-    // is the plane the camera stands in, and the distance a person means.
     vec3 world = worldFromDepth(v_texCoord, depth);
-    vec3 entry = worldFromDepth(v_texCoord, u_camera.w > 0.5 ? 0.0 : 0.5);
+    vec3 entry = rayStart(v_texCoord);
     float dist = length(world - entry);
     float t = clamp((dist - u_fogNear) / max(u_fogFar - u_fogNear, 1e-4), 0.0, 1.0);
     // Authored as sRGB, like every colour: a linear frame takes it as light, not as a code.

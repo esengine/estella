@@ -189,6 +189,8 @@ function volumetricFogWithoutSceneSun() {
 }
 
 export const VOLUMETRIC_SCENES = [
+  fogCameraPlane(true),
+  fogCameraPlane(false),
   volumetricFogWithoutSceneSun(),
   volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
@@ -198,3 +200,36 @@ export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];
+
+function fogCameraPlane(volumetric) {
+  const id = volumetric ? 'oracle-volumetric-camera-plane' : 'oracle-distance-fog-camera-plane';
+  const distance = 100, density = 0.01, intensity = 0.35;
+  const black = [0, 0, 0];
+  const fog = { r: 0.4, g: 0.4, b: 0.4, a: 1 };
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Behind the camera plane', 'cube', [-50, 0, distance - 1], [1, 0.8, 0.02], black, { lit: false }),
+    mesh('In front of the camera plane', 'cube', [50, 0, -distance - 1], [1, 0.8, 0.02], black, { lit: false }),
+    sun(sunAim(0, 180), intensity, undefined, { meshShadows: false }),
+    volume([volumetric ? {
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1,
+        u_volumetric: 1, u_followSun: 1, u_temporal: 0 },
+      colors: { u_fogColor: fog },
+    } : {
+      type: 'distanceFog', enabled: true, uniforms: { u_fogNear: 0, u_fogFar: 200 }, colors: { u_fogColor: fog },
+    }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const forward = volumetric
+    ? -Math.expm1(-density * distance) * (srgbDecode(fog.r) + phaseHG(1) * intensity * 0.5)
+    : srgbDecode(fog.r) * 0.5;
+  const expect = [
+    { x: 0.25, y: 0.5, rgb: black, tol: 2 },
+    { x: 128 / (SIZE - 1), y: 0.5, rgb: encodeLinear8([forward, forward, forward]), tol: 3 },
+    { x: 0.75, y: 0.5, rgb: encodeLinear8([forward, forward, forward]), tol: 3 },
+  ];
+  return { id, doc, colorSpace: 'linear', expect, about: 'Fog starts at the orthographic camera plane' };
+}
