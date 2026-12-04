@@ -1172,7 +1172,12 @@ void RenderFrame::end() {
     if (usePostProcess) {
 #ifdef ES_ENABLE_POSTPROCESS
         post_process_->setShadowAtlas(shadow_texture_id_, shadow_resource_);
-        post_process_->declareChain();
+        // A multisampled cut-out uses alpha both for the sample mask and as a
+        // stored value. A sky may trust alpha as coverage when no draw does that.
+        const bool sceneAlphaIsCoverage = post_process_->sceneCoverageWanted()
+            && scene_clears_depth_
+            && (post_process_->sceneSamples() == 1 || !draw_list_.anyAlphaToCoverage(context_.materials()));
+        post_process_->declareChain(sceneAlphaIsCoverage);
 #endif
     }
 

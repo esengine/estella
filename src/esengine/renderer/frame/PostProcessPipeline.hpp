@@ -257,7 +257,7 @@ public:
     void drawSelectionGround(TextureHandle depth);
 
     /** Declares this camera's chain onto the frame's graph. The frame runs it. */
-    void declareChain();
+    void declareChain(bool sceneAlphaIsCoverage);
     /** Closes the capture once the graph has run it. */
     void chainDone();
 
@@ -729,7 +729,7 @@ private:
     BufferHandle compute_view_ubo_ = BufferHandle::Invalid;
     /// Declares one chain onto an already-begun graph and runs it, ending in the
     /// output target. @p scene is the resource the first effect reads.
-    void runChain(std::vector<PostProcessPass>& passes, rg::ResourceId scene);
+    void runChain(std::vector<PostProcessPass>& passes, rg::ResourceId scene, bool sceneAlphaIsCoverage = false);
     /// The chain's last pass: the output transform, then the copy into the
     /// output target's viewport.
     void blitPass();

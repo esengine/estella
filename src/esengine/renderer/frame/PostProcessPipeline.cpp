@@ -1164,7 +1164,7 @@ SceneDistanceFog PostProcessPipeline::sceneDistanceFog() const {
     return fog;
 }
 
-void PostProcessPipeline::declareChain() {
+void PostProcessPipeline::declareChain(bool sceneAlphaIsCoverage) {
     // Gated on inFrame_ alone, not on isEngaged(): whatever begin() opened has
     // to be resolved even if the answer changed underneath in between.
     if (!initialized_ || !inFrame_) return;
@@ -1176,7 +1176,7 @@ void PostProcessPipeline::declareChain() {
     // encoder has to be closed before the graph opens the first one of its own.
     device_.endRenderPass();
 
-    runChain(passes_, sceneResource_);
+    runChain(passes_, sceneResource_, sceneAlphaIsCoverage);
 }
 
 void PostProcessPipeline::chainDone() {
@@ -1645,7 +1645,7 @@ void PostProcessPipeline::bindBlitInputs(const resource::ShaderHandle& handle) {
     }
 }
 
-void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::ResourceId scene) {
+void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::ResourceId scene, bool sceneAlphaIsCoverage) {
     if (!graph_ || scene == rg::kNoResource) return;
 
     // The surface has to be declared big enough to hold the rect the blit writes,
@@ -1704,6 +1704,14 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         node.name = pass.name;
         pass.earlierInputs.clear();
         if (const MaterialUniformLayout* layout = context_.materials().layoutFor(pass.shader)) {
+            if (layout->find("u_sceneAlphaIsCoverage")) {
+                const f32 coverage = sceneAlphaIsCoverage ? 1.0f : 0.0f;
+                const auto [held, added] = pass.floatUniforms.try_emplace("u_sceneAlphaIsCoverage", coverage);
+                if (added || held->second != coverage) {
+                    held->second = coverage;
+                    pass.paramDirty = true;
+                }
+            }
             for (const auto& slot : layout->textures) {
                 if (slot.name == "u_sceneColor") {
                     pass.earlierInputs.emplace_back(slot.name, scene);

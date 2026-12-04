@@ -568,6 +568,17 @@ u32 DrawList::depthPrepassDraws() const {
     return n;
 }
 
+static bool usesAlphaToCoverage(const DrawCommand& cmd, const MaterialStore& materials) {
+    return cmd.blend_mode == BlendMode::None && materials.alphaIsCoverage(cmd.material_id);
+}
+
+bool DrawList::anyAlphaToCoverage(const MaterialStore& materials) const {
+    for (u32 i = 0; i < merged_draw_calls_; ++i) {
+        if (usesAlphaToCoverage(commands_[i], materials)) return true;
+    }
+    return false;
+}
+
 bool DrawList::anyUsesSceneDepth(const MaterialStore& materials) const {
     for (u32 i = 0; i < merged_draw_calls_; ++i) {
         if (commands_[i].material_id != 0 && materials.usesSceneDepth(commands_[i].material_id)) return true;
@@ -710,7 +721,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         desc.cullFront = cmd.cull == 2;
         desc.depthBias = cmd.depth_bias;
         desc.topology = cmd.topology;
-        desc.alphaToCoverage = !desc.blendEnabled && materials.alphaIsCoverage(cmd.material_id);
+        desc.alphaToCoverage = usesAlphaToCoverage(cmd, materials);
         // Only what replaces what was behind it records a surface (a blended normal is no one's), except a
         // draw that composes the scene behind it (water, refracting glass): it IS the pixel, so it owns its
         // record, written unblended where the device can say so per target.

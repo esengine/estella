@@ -13,7 +13,7 @@ import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
-import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, RAY_START_GLSL, VIEW_RAY_DIRECTION_GLSL } from './shared';
+import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL, VIEW_RAY_DIRECTION_GLSL } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
@@ -541,20 +541,6 @@ void cloudLayer(vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D,
 }
 `;
 
-const SKY_SURFACE_GLSL = `
-bool skySurface(vec2 uv, float alpha, float depth, ivec2 size, bool covered) {
-    if (!(depth < 1.0)) return false;
-    if (!covered || alpha >= ${SCENE_FULL_COVERAGE_ALPHA}) return true;
-
-    // MSAA can resolve a partial edge as a surface. Check its neighbours so a thin horizon can still show the sky.
-    ivec2 pixel = ivec2(uv * vec2(size));
-    return abs(depthAt(pixel + ivec2(1, 0), size) - 0.5) < 0.5
-        && abs(depthAt(pixel + ivec2(-1, 0), size) - 0.5) < 0.5
-        && abs(depthAt(pixel + ivec2(0, 1), size) - 0.5) < 0.5
-        && abs(depthAt(pixel + ivec2(0, -1), size) - 0.5) < 0.5;
-}
-`;
-
 /** Reads the direct scattering and transmittance of a sky direction from the panorama. */
 const SKY_CLOUD_PANORAMA_READ_GLSL = `vec4 readCloudPanorama(vec3 dir) {
     if (dir.y <= 0.01) return vec4(0.0, 0.0, 0.0, 1.0);
@@ -577,6 +563,7 @@ function skyCloudsSource(panorama = false): string {
 // A marker the engine reads, not a setting: with it declared (and the background not kept) the scene is cleared to nothing, so its alpha
 // is how much of each pixel geometry covers and the sky is laid under it. See PostProcessPipeline::sceneCoverageWanted.
 #pragma param u_sceneCoverage float default(1) range(0,1)
+#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)
 #pragma param u_overcast float default(0) range(0,1)
 #pragma param u_haze float default(1) range(0,8)
 #pragma param u_altitude float default(${CLOUD_VERTICAL_DEFAULTS.altitude}) range(0,20)
@@ -642,7 +629,6 @@ out vec4 fragColor;
 
 ${RAY_START_GLSL}
 ${VIEW_RAY_DIRECTION_GLSL}
-${SSAO_GLSL}
 ${SKY_SURFACE_GLSL}
 
 ${HASH13_GLSL}
@@ -660,7 +646,7 @@ void main() {
     // The scene was cleared to nothing when the background is not kept (the engine's rule, same threshold): what is left of a pixel's
     // alpha is how much the sky shows through it, and that includes a pixel whose depth says surface because one sample of it is.
     bool covered = u_panorama <= 0.001;
-    bool geometry = skySurface(v_texCoord, src.a, depth, size, covered);
+    bool geometry = skySurface(ivec2(v_texCoord * vec2(size)), size, src.a, depth, covered);
     // A sky texel carries direct scattering in red and transmittance in alpha. A surface has a negative alpha marker.
     if (geometry) { fragColor = vec4(1.0, 0.0, 0.0, -1.0); return; }
 
@@ -853,6 +839,7 @@ export const atmosphereEffects = {
 // A marker the engine reads, not a setting: with it declared (and the background not kept) the scene is cleared to nothing, so its alpha
 // is how much of each pixel geometry covers and the sky is laid under it. See PostProcessPipeline::sceneCoverageWanted.
 #pragma param u_sceneCoverage float default(1) range(0,1)
+#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)
 #pragma param u_overcast float default(0) range(0,1)
 #pragma param u_haze float default(1) range(0,8)
 #pragma param u_altitude float default(${CLOUD_VERTICAL_DEFAULTS.altitude}) range(0,20)
@@ -945,8 +932,7 @@ ${LIGHT_DEPTH_GLSL}
 /// light by the time it reaches the viewer.
 ${SCATTER_GLSL}
 
-${CLOUD_GLSL}${SSAO_GLSL}
-${SKY_SURFACE_GLSL}
+${CLOUD_GLSL}${SKY_SURFACE_GLSL}
 
 const float UP_MIN_WEIGHT = 0.15;
 
@@ -1029,7 +1015,7 @@ void main() {
     // The scene was cleared to nothing when the background is not kept (the engine's rule, same threshold): what is left of a pixel's
     // alpha is how much the sky shows through it, and that includes a pixel whose depth says surface because one sample of it is.
     bool covered = u_panorama <= 0.001;
-    bool geometry = skySurface(v_texCoord, src.a, depth, size, covered);
+    bool geometry = skySurface(ivec2(v_texCoord * vec2(size)), size, src.a, depth, covered);
     // A surface is as the scene drew it: its cloud shadow is on the sun's light, which the sun's map dimmed where it was shaded.
     if (geometry && u_cloudShadowPass < 0.5) { fragColor = src; return; }
 

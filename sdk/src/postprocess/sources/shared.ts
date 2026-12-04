@@ -5,6 +5,8 @@
  * @brief   The GLSL/WGSL fragments more than one post-process effect's shader is built from.
  */
 
+import { SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
+
 /**
  * Depth-reading helpers the three SSAO passes share, in both languages. One
  * definition each: a fix that reached only the first of three copies compiled
@@ -169,6 +171,41 @@ vec3 envSky(vec3 R, float roughness) {
 export const RAY_START_GLSL = `float rayStartDepth() { return u_camera.w > 0.5 ? 0.0 : 0.5; }
 vec3 rayStart(vec2 uv) { return worldFromDepth(uv, rayStartDepth()); }
 vec3 viewRayOrigin(vec2 uv) { return u_camera.w > 0.5 ? u_camera.xyz : rayStart(uv); }`;
+
+/**
+ * Sky Atmosphere and custom skies share the coverage rule. Hardware
+ * alpha-to-coverage can store its input alpha in samples that already survived
+ * the mask. In that case keep the depth-neighbour guard against foliage halos.
+ */
+export const SKY_SURFACE_GLSL = `
+bool skyDepthCovers(ivec2 t, ivec2 size) {
+    float d = texelFetch(u_sceneDepth, clamp(t, ivec2(0), size - ivec2(1)), 0).r;
+    return d > 0.0 && d < 1.0;
+}
+bool skySurface(ivec2 pixel, ivec2 size, float alpha, float depth, bool covered) {
+    if (!(depth < 1.0)) return false;
+    if (!covered || alpha >= ${SCENE_FULL_COVERAGE_ALPHA}) return true;
+    if (u_sceneAlphaIsCoverage > 0.5) return false;
+    return skyDepthCovers(pixel + ivec2(1, 0), size)
+        && skyDepthCovers(pixel + ivec2(-1, 0), size)
+        && skyDepthCovers(pixel + ivec2(0, 1), size)
+        && skyDepthCovers(pixel + ivec2(0, -1), size);
+}`;
+
+export const SKY_SURFACE_WGSL = `
+fn skyDepthCovers(t : vec2i, size : vec2i) -> bool {
+    let d = textureLoad(t7, clamp(t, vec2i(0), size - vec2i(1)), 0);
+    return d > 0.0 && d < 1.0;
+}
+fn skySurface(pixel : vec2i, size : vec2i, alpha : f32, depth : f32, covered : bool) -> bool {
+    if (!(depth < 1.0)) { return false; }
+    if (!covered || alpha >= ${SCENE_FULL_COVERAGE_ALPHA}) { return true; }
+    if (mc.u_sceneAlphaIsCoverage > 0.5) { return false; }
+    return skyDepthCovers(pixel + vec2i(1, 0), size)
+        && skyDepthCovers(pixel + vec2i(-1, 0), size)
+        && skyDepthCovers(pixel + vec2i(0, 1), size)
+        && skyDepthCovers(pixel + vec2i(0, -1), size);
+}`;
 
 /** The direction from the eye through the pixel, even when the far point is at infinity. */
 export const VIEW_RAY_DIRECTION_GLSL = `vec3 esViewRayDirection(vec2 uv) {

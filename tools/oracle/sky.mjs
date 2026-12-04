@@ -337,8 +337,40 @@ function distanceFogWithAlphaCoverage() {
   return {
     id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
     // The depth writer leaves half alpha in each covered sample.
-    expect: [probe(63, 0), probe(64, 0.25)],
-    webglExpect: [probe(65, 0.5)],
+    expect: [probe(63, 0), probe(64, 0.25), probe(65, 0.5), probe(80, 0.5)],
+  };
+}
+
+function skyBehindCutoutAndBackdrop() {
+  const id = 'oracle-sky-cutout-backdrop';
+  const material = `${id}.esmaterial`;
+  const { doc } = distanceFogOnPartialDepth();
+  doc.name = id;
+  doc.entities[3].components[1].data.effects = [{ type: 'verifySky', enabled: true, uniforms: {} }];
+  const panel = doc.entities[1].components[1].data;
+  panel.material = `/scenes/${material}`;
+  panel.lit = true;
+  panel.color = { r: 1, g: 1, b: 1, a: 1 };
+  // The cut-out covers half the samples from its own alpha. The red backdrop
+  // fills the rest, so no amount of blue sky should appear at the overlap.
+  const backing = structuredClone(doc.entities[2]);
+  backing.id = doc.entities.length;
+  backing.name = 'Red backdrop';
+  const cameraRotation = doc.entities[0].components[0].data.rotation;
+  const [x, y, z] = rotate(cameraRotation, [-24.6, -20, -100250]);
+  Object.assign(backing.components[0].data, { position: { x, y, z }, scale: { x: 0.55, y: 0.44, z: 0.02 } });
+  backing.components[1].data.color = { r: 1, g: 0, b: 0, a: 1 };
+  doc.entities.push(backing);
+  return {
+    id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_alphaCutoff: 0.5, u_tint: { r: 0, g: 0, b: 0, a: 0.5 }, u_roughness: 1 },
+    } },
+    expect: [[62, [1, 0, 0]], [80, [0.5, 0, 0]], [126, [0.5, 0, 0]]].map(([pixel, rgb]) => ({
+      x: pixel / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3,
+    })),
   };
 }
 
@@ -833,6 +865,7 @@ export const SKY_SCENES = [
   distanceFogOnPartialDepth(true),
   distanceFogBehindTransparency(),
   distanceFogWithAlphaCoverage(),
+  skyBehindCutoutAndBackdrop(),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),

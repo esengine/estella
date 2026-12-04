@@ -24,10 +24,9 @@
 
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
-import { SCENE_FULL_COVERAGE_ALPHA } from '../render/shaderLib';
 import { registerEffect, type EffectColorDef, type EffectUniformDef } from './effects';
 import { CLOUD_SHADOW_PARAMS } from './cloudShadowParams';
-import { VIEW_RAY_DIRECTION_GLSL, VIEW_RAY_DIRECTION_WGSL } from './sources/shared';
+import { SKY_SURFACE_GLSL, SKY_SURFACE_WGSL, VIEW_RAY_DIRECTION_GLSL, VIEW_RAY_DIRECTION_WGSL } from './sources/shared';
 import type { BuiltinTexture } from './effects';
 
 export interface SkyEffectSource {
@@ -199,6 +198,7 @@ export function skyEffectSource(src: SkyEffectSource): string {
         ...(src.groundShadow ? CLOUD_SHADOW_PARAMS : []),
         // A marker the engine reads (see Sky Atmosphere): the scene is cleared to nothing, so its alpha is its coverage.
         '#pragma param u_sceneCoverage float default(1) range(0,1)',
+        '#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)',
         ...(src.uniforms ?? []).map(pragmaLine),
         ...(src.colors ?? []).map(colorPragma),
         ...Object.keys(src.textures ?? {}).map((name) => `#pragma param ${name} texture default(black)`),
@@ -228,6 +228,7 @@ float esSkyPixel;
 ${src.glsl}
 
 ${VIEW_RAY_DIRECTION_GLSL}
+${SKY_SURFACE_GLSL}
 
 vec3 esSkyPanoramaDir(vec2 uv) {
     float phi = (uv.x - 0.5) * 6.28318531;
@@ -263,8 +264,7 @@ ${src.groundShadow ? `    if (u_cloudShadowPass > 0.5) {
     vec4 src = texture(u_sceneTexture, v_texCoord);
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
-    bool surfaceAround = abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(1, 0), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(-1, 0), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(0, 1), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(0, -1), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5;
-    if (depth < 1.0 && (src.a >= ${SCENE_FULL_COVERAGE_ALPHA} || surfaceAround)) { fragColor = src; return; }
+    if (skySurface(ivec2(v_texCoord * vec2(size)), size, src.a, depth, true)) { fragColor = src; return; }
     vec3 dir = esViewRayDirection(v_texCoord);
     vec2 beside = v_texCoord + vec2(1.0 / float(size.x), 0.0);
     esSkyPixel = length(esViewRayDirection(beside) - dir);
@@ -280,6 +280,7 @@ var<private> esSkyPixel : f32;
 ${src.wgsl}
 
 ${VIEW_RAY_DIRECTION_WGSL}
+${SKY_SURFACE_WGSL}
 
 fn esSkyPanoramaDir(uv : vec2f) -> vec3f {
     let phi = (uv.x - 0.5) * 6.28318531;
@@ -311,8 +312,7 @@ ${src.groundShadow ? `    if (mc.u_cloudShadowPass > 0.5) {
     let src = textureSampleLevel(t1, s1, v.v_texCoord, 0.0);
     let size = vec2i(textureDimensions(t7, 0));
     let depth = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)), vec2i(0), size - vec2i(1)), 0);
-    let surfaceAround = abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(1, 0), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5 && abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(-1, 0), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5 && abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(0, 1), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5 && abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(0, -1), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5;
-    if (depth < 1.0 && (src.a >= ${SCENE_FULL_COVERAGE_ALPHA} || surfaceAround)) { return src; }
+    if (skySurface(vec2i(v.v_texCoord * vec2f(size)), size, src.a, depth, true)) { return src; }
     let dir = esViewRayDirection(v.v_texCoord);
     let beside = v.v_texCoord + vec2f(1.0 / f32(size.x), 0.0);
     esSkyPixel = length(esViewRayDirection(beside) - dir);
