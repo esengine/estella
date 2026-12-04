@@ -398,6 +398,7 @@ void GLDevice::init() {
         const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = emscripten_webgl_get_current_context();
         multi_draw_ = ctx != 0 && emscripten_webgl_enable_WEBGL_multi_draw(ctx);
         glslMultiDraw() = multi_draw_;
+        sample_variables_ = ctx != 0 && emscripten_webgl_enable_extension(ctx, "OES_sample_variables");
     }
 #endif
     ES_LOG_DEBUG("GLDevice initialized");

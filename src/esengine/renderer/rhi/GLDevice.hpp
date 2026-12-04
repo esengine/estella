@@ -75,6 +75,7 @@ public:
     bool supportsFloatTargets() override;
     bool supportsUnblendedSurfaceTarget() const override { return indexed_blend_ == 1; }
     u32 maxSamples() override;
+    bool supportsProgrammableSampleMask() const override { return sample_variables_; }
     /** A GL blit resolves depth as well as colour. */
     bool resolvesDepth() const override { return true; }
 
@@ -404,6 +405,7 @@ private:
     u32 bound_vao_ = 0;
     /// WEBGL_multi_draw is enabled: a run of mesh draws is one call, and mesh programs read their entry by gl_DrawID.
     bool multi_draw_ = false;
+    bool sample_variables_ = false;
     bool loop_floor_ = false;
     std::vector<i32> multi_counts_, multi_instances_;
     std::vector<const void*> multi_offsets_;

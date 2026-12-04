@@ -361,8 +361,11 @@ function skyBehindCutoutAndBackdrop() {
   Object.assign(backing.components[0].data, { position: { x, y, z }, scale: { x: 0.55, y: 0.44, z: 0.02 } });
   backing.components[1].data.color = { r: 1, g: 0, b: 0, a: 1 };
   doc.entities.push(backing);
+  // A different depth writer retains intentional alpha. It still sees the sky
+  // in a view which also contains the cut-out.
+  doc.entities[2].components[1].data.color.a = 0.5;
   return {
-    id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    id, doc, colorSpace: 'linear', msaa: 4, prepass: true, warm: true, steps: 8,
     files: { [material]: {
       version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0,
       depthTest: true, depthWrite: true, cull: 0,
@@ -371,6 +374,8 @@ function skyBehindCutoutAndBackdrop() {
     expect: [[62, [1, 0, 0]], [80, [0.5, 0, 0]], [126, [0.5, 0, 0]]].map(([pixel, rgb]) => ({
       x: pixel / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3,
     })),
+    // WebGL devices without programmable sample masks keep the legacy cut-out path.
+    webgpuExpect: [{ x: 190 / (SIZE - 1), y: 0.6, rgb: encodeLinear8([0.05, 0.1, 0.45]), tol: 3 }],
   };
 }
 

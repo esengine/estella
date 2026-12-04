@@ -69,6 +69,7 @@ bool joinBatchIndexRanges(TransientBufferPool& pool, DrawCommand& head, DrawComm
 }  // namespace
 
 void DrawList::clear() {
+    explicit_sample_coverage_ = false;
     commands_.clear();
     entity_counts_.fill(0);
     skin_matrices_.clear();
@@ -572,11 +573,31 @@ static bool usesAlphaToCoverage(const DrawCommand& cmd, const MaterialStore& mat
     return cmd.blend_mode == BlendMode::None && materials.alphaIsCoverage(cmd.material_id);
 }
 
-bool DrawList::anyAlphaToCoverage(const MaterialStore& materials) const {
+bool DrawList::prepareSampleCoverage(GfxDevice& device, const MaterialStore& materials, bool allowMask, bool surfacePass) {
+    explicit_sample_coverage_ = false;
+    const bool available = allowMask && device.supportsProgrammableSampleMask();
+    const auto ready = [&](u32 program) {
+        const u32 masked = materials.sampleCoverageProgram(program);
+        return masked != program && device.programReady(ShaderHandle{masked});
+    };
+    bool needsMask = false;
+    bool allReady = true;
     for (u32 i = 0; i < merged_draw_calls_; ++i) {
-        if (usesAlphaToCoverage(commands_[i], materials)) return true;
+        const auto& cmd = commands_[i];
+        if (!usesAlphaToCoverage(cmd, materials)) continue;
+        if (!available || cmd.clip_index != 0) return false;
+        needsMask = true;
+        // Match the same surviving samples in both depth and colour. While a
+        // variant compiles, the entire view still uses the hardware masks.
+        allReady = ready(cmd.shader_id) && allReady;
+        if (takesPartInPrepass(cmd)) allReady = ready(cmd.depth_shader_id) && allReady;
+        if (surfacePass && cmd.surface_shader_id != 0 && cmd.depth_test
+            && stencilModeOf(cmd.state_flags) == GfxStencilMode::Off) {
+            allReady = ready(cmd.surface_shader_id) && allReady;
+        }
     }
-    return false;
+    explicit_sample_coverage_ = needsMask && allReady;
+    return allReady;
 }
 
 bool DrawList::anyUsesSceneDepth(const MaterialStore& materials) const {
@@ -626,7 +647,8 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
 
     // The colour pass after a prepass is the same list the prepass staged the per-draw blocks for. Runs where the device draws them
     // as one call, and not while a capture records or replays draw by draw.
-    const bool capturing = capture && (capture->isCapturing() || capture->isReplaying());
+    const bool replaying = capture && capture->isReplaying();
+    const bool capturing = capture && (capture->isCapturing() || replaying);
     const bool drawRuns = device.supportsMultiDraw() && !capturing;
     if (!afterPrepass) stageBlocks(blocks, drawRuns);
     if (run_length_.size() != merged_draw_calls_) run_length_.assign(merged_draw_calls_, 1u);
@@ -721,7 +743,9 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         desc.cullFront = cmd.cull == 2;
         desc.depthBias = cmd.depth_bias;
         desc.topology = cmd.topology;
-        desc.alphaToCoverage = usesAlphaToCoverage(cmd, materials);
+        const bool coverageSource = usesAlphaToCoverage(cmd, materials);
+        const bool explicitCoverage = coverageSource && explicit_sample_coverage_ && !replaying;
+        desc.alphaToCoverage = coverageSource && !explicitCoverage;
         // Only what replaces what was behind it records a surface (a blended normal is no one's), except a
         // draw that composes the scene behind it (water, refracting glass): it IS the pixel, so it owns its
         // record, written unblended where the device can say so per target.
@@ -739,6 +763,9 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
             // The first color draw at this depth claims it with its ordinary strict test.
             // Subsequent coplanar fragments then fail as they would without the prepass.
             desc.depthPrepass = true;
+        }
+        if (explicitCoverage) {
+            desc.program = ShaderHandle{materials.sampleCoverageProgram(static_cast<u32>(desc.program))};
         }
 
         // Drawn with a pipeline: readied, bound, its resources set, the draw issued. False where its program is still compiling.
@@ -869,7 +896,8 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         if (!prepass && gbuffer_pass_ && cmd.surface_shader_id != 0 && cmd.depth_test && stencil == GfxStencilMode::Off
             && (!desc.blendEnabled || composes)) {
             PipelineDesc surface = desc;
-            surface.program = ShaderHandle{cmd.surface_shader_id};
+            surface.program = ShaderHandle{explicitCoverage
+                ? materials.sampleCoverageProgram(cmd.surface_shader_id) : cmd.surface_shader_id};
             surface.blend = BlendMode::None;
             surface.blendEnabled = false;
             surface.layerAlpha = false;

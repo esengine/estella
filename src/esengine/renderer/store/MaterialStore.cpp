@@ -312,13 +312,17 @@ u32 MaterialStore::prepassCoverageProgram(u32 materialId, resource::ResourceMana
     if (!rec || !rec->shaderRef.isValid()) return 0;
     const u64 shape = (1ull << 41) | (withNormals ? (1ull << 32) : 0ull) | (skinned ? (1ull << 33) : 0ull)
                     | (tangents && withNormals ? (1ull << 39) : 0ull);
-    auto& variants = mesh_programs_[rec->shaderRef.id()];
+    return prepassCoverageVariant(rec->shaderRef.id(), resources, shape, false);
+}
+
+u32 MaterialStore::prepassCoverageVariant(u32 shaderId, resource::ResourceManager& resources, u64 shape, bool sampleMask) const {
+    auto& variants = mesh_programs_[shaderId];
     auto cached = variants.find(shape);
     if (cached != variants.end()) {
         const Shader* shader = resources.getShader(cached->second);
         return shader ? shader->getProgramId() : 0;
     }
-    auto src = sources_.find(rec->shaderRef.id());
+    auto src = sources_.find(shaderId);
     if (src == sources_.end()) {
         variants[shape] = {};
         return 0;
@@ -334,16 +338,19 @@ u32 MaterialStore::prepassCoverageProgram(u32 materialId, resource::ResourceMana
     depth.materialBlockSize = material.materialBlockSize;
 
     std::vector<std::string> features;
-    if (withNormals) features.emplace_back("MESH_NORMALS");
-    if (skinned) features.emplace_back("SKINNED");
+    if (shape & (1ull << 32)) features.emplace_back("MESH_NORMALS");
+    if (shape & (1ull << 33)) features.emplace_back("SKINNED");
     features.emplace_back("SHADOW_DEPTH");
     features.emplace_back("PREPASS_COVERAGE");
     if (declaresUvTransform(material)) features.emplace_back("ES_UV_TRANSFORM");
     const auto target = resources.preferredShaderTarget();
     const std::string vert = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Vertex, "", features, target);
-    const std::string frag = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Fragment, "", features, target);
+    std::string frag = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Fragment, "", features, target);
+    if (sampleMask && !frag.empty()) {
+        frag = resource::ShaderParser::wrapFragmentOutput(frag, target, false, false, device_->maxSamples());
+    }
     if (vert.empty() || frag.empty()) {
-        ES_LOG_WARN("MaterialStore: no prepass program for material {} (stage assembly failed)", materialId);
+        ES_LOG_WARN("MaterialStore: no prepass program for shader {} (stage assembly failed)", shaderId);
         variants[shape] = {};
         return 0;
     }
@@ -356,6 +363,7 @@ u32 MaterialStore::prepassCoverageProgram(u32 materialId, resource::ResourceMana
     }
     const u32 program = shader->getProgramId();
     variants[shape] = handle;
+    if (!sampleMask) program_origins_[program] = ProgramOrigin{shaderId, shape, {}};
     return program;
 }
 
@@ -373,7 +381,7 @@ u32 MaterialStore::variantProgram(u32 materialId, resource::ResourceManager& res
 
 u32 MaterialStore::wrappedMaterialProgram(u32 programId, u32 wrap) const {
     if (programId == 0 || !resources_ || wrap == 0) return programId;
-    const u64 key = (static_cast<u64>(programId) << 2) | wrap;
+    const u64 key = (static_cast<u64>(programId) << 3) | wrap;
     if (const auto hit = wrapped_programs_.find(key); hit != wrapped_programs_.end()) return hit->second;
     // Which material shader it is: a variant this store made, or a shader's own program.
     ProgramOrigin origin{ 0, 0, {} };
@@ -388,9 +396,13 @@ u32 MaterialStore::wrappedMaterialProgram(u32 programId, u32 wrap) const {
     u32 out = programId;
     if (origin.shaderId != 0) {
         // Each wrap a shape of its own, so the twins are cached apart from the program they wrap and from each other.
-        const u64 shape = origin.shape | (static_cast<u64>(wrap) << 45);
-        const u32 twin = variantForShader(origin.shaderId, *resources_, shape, origin.extra,
-                                          wrap & WRAP_SOFT_CLIP ? "soft-clipped" : "premultiplied", wrap);
+        // The standard model already uses bit 47 next to the two output flags.
+        const bool sampleMask = (wrap & WRAP_SAMPLE_COVERAGE) != 0;
+        const u64 shape = origin.shape | (static_cast<u64>(wrap & 3u) << 45) | (sampleMask ? 1ull << 48 : 0);
+        const u32 twin = sampleMask && (origin.shape & (1ull << 41))
+            ? prepassCoverageVariant(origin.shaderId, *resources_, shape, true)
+            : variantForShader(origin.shaderId, *resources_, shape, origin.extra,
+                               sampleMask ? "sample coverage" : wrap & WRAP_SOFT_CLIP ? "soft-clipped" : "premultiplied", wrap);
         if (twin != 0) out = twin;
     }
     wrapped_programs_[key] = out;
@@ -437,12 +449,14 @@ u32 MaterialStore::variantForShader(u32 shaderId, resource::ResourceManager& res
     std::string frag = resource::ShaderParser::assembleStage(
         parsed, resource::ShaderStage::Fragment, "", features, target);
     if (wrap != 0 && !frag.empty()) {
-        frag = resource::ShaderParser::wrapFragmentOutput(frag, target, (wrap & WRAP_PREMULTIPLY) != 0, (wrap & WRAP_SOFT_CLIP) != 0);
+        const u32 coverageSamples = (wrap & WRAP_SAMPLE_COVERAGE) ? device_->maxSamples() : 0;
+        frag = resource::ShaderParser::wrapFragmentOutput(
+            frag, target, (wrap & WRAP_PREMULTIPLY) != 0, (wrap & WRAP_SOFT_CLIP) != 0, coverageSamples);
         if (frag.empty()) {
             if (wrap & WRAP_SOFT_CLIP) {
                 ES_LOG_WARN("MaterialStore: shader {} has no fragment entry and colour output to wrap; under a soft UI mask it is cut "
                             "at the mask's box, not faded", shaderId);
-            } else {
+            } else if (coverageSamples == 0) {
                 ES_LOG_WARN("MaterialStore: shader {} has no fragment entry and colour output to premultiply; drawn under Multiply or "
                             "Screen it must put out rgb * a itself", shaderId);
             }

@@ -886,6 +886,9 @@ void RenderFrame::end() {
     }
 
     const bool usePostProcess = postEngaged();
+#ifdef ES_ENABLE_POSTPROCESS
+    bool sceneAlphaIsCoverage = false;
+#endif
 
     // Everything this camera draws, declared in one place and run once. The
     // scene is a pass like the effects that read it: the graph binds its target,
@@ -948,6 +951,11 @@ void RenderFrame::end() {
         depthFade = usePostProcess && !glass && draw_list_.anyUsesSceneDepth(context_.materials()) && post_process_->canGrabDepth();
 #endif
 #ifdef ES_ENABLE_POSTPROCESS
+        if (usePostProcess && scene_clears_depth_ && post_process_->sceneCoverageWanted()) {
+            sceneAlphaIsCoverage = post_process_->sceneSamples() == 1
+                || draw_list_.prepareSampleCoverage(device_, context_.materials(),
+                    !glass && !screen && !depthFade, post_process_->sceneHasGBuffer());
+        }
         if (usePostProcess && scene_clears_depth_ && !glass && !screen && !depthFade) {
             SceneDistanceFog fog = post_process_->sceneDistanceFog();
             if (fog.range.z > 0.0f && draw_list_.supportsSceneDistanceFog(device_)) {
@@ -1172,11 +1180,6 @@ void RenderFrame::end() {
     if (usePostProcess) {
 #ifdef ES_ENABLE_POSTPROCESS
         post_process_->setShadowAtlas(shadow_texture_id_, shadow_resource_);
-        // A multisampled cut-out uses alpha both for the sample mask and as a
-        // stored value. A sky may trust alpha as coverage when no draw does that.
-        const bool sceneAlphaIsCoverage = post_process_->sceneCoverageWanted()
-            && scene_clears_depth_
-            && (post_process_->sceneSamples() == 1 || !draw_list_.anyAlphaToCoverage(context_.materials()));
         post_process_->declareChain(sceneAlphaIsCoverage);
 #endif
     }

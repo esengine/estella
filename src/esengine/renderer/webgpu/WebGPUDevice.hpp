@@ -136,6 +136,7 @@ public:
     /** The surface record's target carries no blend state of its own (see createPipeline). */
     bool supportsUnblendedSurfaceTarget() const override { return true; }
     u32 maxSamples() override;
+    bool supportsProgrammableSampleMask() const override { return true; }
     /** Colour resolves in the pass; depth is resolved by a pass of our own
      *  ({@link resolveDepthAttachment}), since WebGPU's depth attachment has no
      *  resolve target. Either way nothing above the RHI knows. */

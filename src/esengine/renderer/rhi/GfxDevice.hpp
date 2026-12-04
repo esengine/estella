@@ -487,6 +487,7 @@ public:
      *          give, and a target that asks anyway would resolve from nothing.
      */
     virtual u32 maxSamples() = 0;
+    virtual bool supportsProgrammableSampleMask() const { return false; }
 
     /**
      * @brief Whether this backend can resolve a multisampled DEPTH attachment.

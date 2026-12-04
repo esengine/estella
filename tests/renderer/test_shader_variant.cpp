@@ -974,6 +974,22 @@ void main() { gl_FragDepth = 0.5; color = vec4(1.0); }
     CHECK(depth.find("u_esFogDepthWriter") == std::string::npos, "authored depth keeps the post-process path");
 }
 
+static void testSampleCoverageWrapper() {
+    const std::string source = "#version 300 es\n"
+        "out vec4 fragColor;\nvoid main() { fragColor = vec4(0.5); }\n";
+    const std::string glsl = ShaderParser::wrapFragmentOutput(source, ShaderTargetLanguage::GLSL_ES300, false, false, 4);
+    CHECK(glsl.starts_with("#version 300 es\n#extension GL_OES_sample_variables : require"), "GLSL sample mask enables its extension before declarations");
+    CHECK(glsl.find("gl_SampleMask[0] = int(rotated & valid)") < glsl.find("fragColor.a = 1.0"),
+          "GLSL computes the mask from the material alpha before normalizing it");
+
+    const std::string wgsl = "struct Result { @location(0) color : vec4f, @location(1) record : vec4f, };\n"
+        "@fragment fn fs_main(@builtin(position) pos : vec4f) -> Result { return Result(vec4f(0.5), vec4f(0.0)); }\n";
+    const std::string masked = ShaderParser::wrapFragmentOutput(wgsl, ShaderTargetLanguage::WGSL, false, false, 4);
+    CHECK(masked.find("@builtin(sample_mask) mask : u32") != std::string::npos &&
+          masked.find("return EsCoverageOutput(o.color, o.record, mask)") != std::string::npos,
+          "WGSL adds a sample mask and preserves the colour and surface outputs");
+}
+
 int main() {
     ParsedShader p = ShaderParser::parse(SRC);
     CHECK(p.valid, "shader parses");
@@ -1006,6 +1022,7 @@ int main() {
     testFeaturesRead();
     testSoftClipWrap();
     testSceneDistanceFogOutput();
+    testSampleCoverageWrapper();
 
     if (g_failures == 0) {
         std::printf("\nALL SHADER-VARIANT TESTS PASSED\n");

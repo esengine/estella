@@ -1404,9 +1404,12 @@ std::string positionFieldOf(const std::string& fragment, const std::string& type
 
 }  // namespace
 
-std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, ShaderTargetLanguage target, bool premultiply, bool softClip) {
+std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, ShaderTargetLanguage target,
+                                             bool premultiply, bool softClip, u32 coverageSamples) {
     static const char* kAuthor = "es_author_fragment";
-    if (!premultiply && !softClip) return fragment;
+    if (!premultiply && !softClip && coverageSamples == 0) return fragment;
+    // Shift counts must fit one mask word. The WebGPU backend always uses four samples.
+    if (coverageSamples > 32 || coverageSamples == 1) return "";
     if (target != ShaderTargetLanguage::WGSL) {
         const std::string out = glslColourOutput(fragment);
         const usize fogEntry = fragment.find("#undef main\nuniform highp float u_esFogDepthWriter;");
@@ -1419,7 +1422,34 @@ std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, Shader
         }
         if (out.empty() || at == std::string::npos) return "";
         std::string src = fragment;
+        std::string coverage;
+        if (coverageSamples != 0) {
+            if (findWord(fragment, "gl_SampleMask") != std::string::npos) return "";
+            coverage = "    gl_SampleMask[0] = -1;\n"
+                "    if (gl_NumSamples > 1) {\n"
+                "        highp uint samples = uint(gl_NumSamples);\n"
+                "        highp uint count = uint(clamp(" + out + ".a, 0.0, 1.0) * float(samples) + 0.5);\n"
+                "        if (count < samples) {\n"
+                "            highp uint bits = (1u << count) - 1u;\n"
+                "            highp uint rotation = (uint(gl_FragCoord.x) + 2u * uint(gl_FragCoord.y)) % samples;\n"
+                "            highp uint valid = 0xffffffffu >> (32u - samples);\n"
+                "            highp uint rotated = rotation == 0u ? bits : (bits << rotation) | (bits >> (samples - rotation));\n"
+                "            gl_SampleMask[0] = int(rotated & valid);\n"
+                "        }\n"
+                "        " + out + ".a = 1.0;\n"
+                "    }\n";
+            // Apply fog to the samples that survive, after alpha has become their coverage.
+            if (fogEntry != std::string::npos && !premultiply && !softClip) {
+                constexpr std::string_view entry = "    es_sceneMaterialFragment();\n";
+                const auto body = src.find(entry, at);
+                if (body == std::string::npos) return "";
+                src.insert(body + entry.size(), coverage);
+                src.insert(src.find('\n') + 1, "#extension GL_OES_sample_variables : require\n");
+                return src;
+            }
+        }
         src.replace(at, 4, kAuthor);
+        if (coverageSamples != 0) src.insert(src.find('\n') + 1, "#extension GL_OES_sample_variables : require\n");
         if (softClip) src += std::string("\n") + kSoftClipGlsl;
         src += "\nvoid main() {\n    " + std::string(kAuthor) + "();\n";
         if (premultiply) src += "    " + out + ".rgb *= " + out + ".a;\n";
@@ -1428,7 +1458,7 @@ std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, Shader
             src += premultiply ? "    " + out + " *= es_softClip(gl_FragCoord.xy);\n"
                                : "    " + out + ".a *= es_softClip(gl_FragCoord.xy);\n";
         }
-        src += "}\n";
+        src += coverage + "}\n";
         return src;
     }
     // WGSL: `@fragment fn NAME(PARAMS) -> RET {`.
@@ -1482,7 +1512,7 @@ std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, Shader
     for (usize i = 0; i < args.size(); ++i) call += (i ? ", " : "") + args[i];
     call += ")";
     std::string wrapperParams = params;
-    if (softClip && position.empty()) {
+    if ((softClip || coverageSamples != 0) && position.empty()) {
         // No parameter of the author's carries the position: the wrapper takes it for itself.
         wrapperParams = trimmed(params).empty() ? "@builtin(position) es_frag_pos : vec4f"
                                                 : params + ", @builtin(position) es_frag_pos : vec4f";
@@ -1501,9 +1531,28 @@ std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, Shader
     // What it returns: a colour at location 0, or a struct with one there.
     std::string returnType = ret;
     if (const usize space = ret.rfind(' '); space != std::string::npos && ret[0] == '@') returnType = trimmed(ret.substr(space));
+    const auto maskCode = [&](const std::string& colour) {
+        if (coverageSamples == 0) return std::string{};
+        return "    let samples = " + std::to_string(coverageSamples) + "u;\n"
+            "    let count = u32(clamp(" + colour + ".a, 0.0, 1.0) * f32(samples) + 0.5);\n"
+            "    let valid = 0xffffffffu >> (32u - samples);\n"
+            "    var mask = valid;\n"
+            "    if (count < samples) {\n"
+            "        let bits = (1u << count) - 1u;\n"
+            "        let rotation = (u32(" + position + ".x) + 2u * u32(" + position + ".y)) % samples;\n"
+            "        mask = bits;\n"
+            "        if (rotation != 0u) { mask = ((bits << rotation) | (bits >> (samples - rotation))) & valid; }\n"
+            "    }\n"
+            "    " + colour + " = vec4f(" + colour + ".rgb, 1.0);\n";
+    };
     std::string tail;
+    std::string resultDecl;
     if (returnType == "vec4f" || returnType == "vec4<f32>") {
-        tail = "    var c = " + call + ";\n" + finish("c") + "    return c;\n";
+        tail = "    var c = " + call + ";\n" + finish("c");
+        if (coverageSamples != 0) {
+            resultDecl = "@location(0) color : vec4f,";
+            tail += maskCode("c") + "    return EsCoverageOutput(c, mask);\n";
+        } else tail += "    return c;\n";
     } else {
         const usize decl = fragment.find("struct " + returnType);
         const usize open2 = decl == std::string::npos ? std::string::npos : fragment.find('{', decl);
@@ -1513,7 +1562,19 @@ std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, Shader
         const usize colon = fragment.find(':', loc);
         const std::string field = trimmed(fragment.substr(loc + 12, colon - loc - 12));
         if (field.empty()) return "";
-        tail = "    var o = " + call + ";\n" + finish("o." + field) + "    return o;\n";
+        tail = "    var o = " + call + ";\n" + finish("o." + field);
+        if (coverageSamples != 0) {
+            resultDecl = trimmed(fragment.substr(open2 + 1, close2 - open2 - 1));
+            if (resultDecl.find("@builtin(sample_mask)") != std::string::npos) return "";
+            if (resultDecl.back() != ',') resultDecl += ',';
+            tail += maskCode("o." + field) + "    return EsCoverageOutput(";
+            for (const auto& member : splitFeatures(withoutAttributes(resultDecl))) {
+                const auto end = member.find(':');
+                if (end == std::string::npos) return "";
+                tail += "o." + trimmed(member.substr(0, end)) + ", ";
+            }
+            tail += "mask);\n";
+        } else tail += "    return o;\n";
     }
     std::string src = fragment;
     // The author's entry, renamed and no longer the stage's: an ordinary function, so its parameters and its result lose the
@@ -1521,7 +1582,9 @@ std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, Shader
     src.replace(attr, body - attr, "fn " + std::string(kAuthor) + "(" + withoutAttributes(params) + ") -> " +
                                        trimmed(withoutAttributes(ret)) + " ");
     if (softClip) src += std::string("\n") + kSoftClipWgsl;
-    src += "\n@fragment fn " + name + "(" + wrapperParams + ") -> " + ret + " {\n" + tail + "}\n";
+    if (!resultDecl.empty()) src += "\nstruct EsCoverageOutput { " + resultDecl + " @builtin(sample_mask) mask : u32 };\n";
+    src += "\n@fragment fn " + name + "(" + wrapperParams + ") -> "
+        + (resultDecl.empty() ? ret : "EsCoverageOutput") + " {\n" + tail + "}\n";
     return src;
 }
 

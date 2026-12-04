@@ -390,7 +390,8 @@ public:
         return wrapped != programId ? wrapped : (premultiply ? premultipliedOutputProgram(programId) : programId);
     }
     /// What a wrapped twin does to the author's colour: premultiply it, fade it by the draw's soft clip, or both.
-    static constexpr u32 WRAP_PREMULTIPLY = 1, WRAP_SOFT_CLIP = 2;
+    static constexpr u32 WRAP_PREMULTIPLY = 1, WRAP_SOFT_CLIP = 2, WRAP_SAMPLE_COVERAGE = 4;
+    u32 sampleCoverageProgram(u32 programId) const { return wrappedMaterialProgram(programId, WRAP_SAMPLE_COVERAGE); }
     /// A material program's twin with its fragment entry wrapped (ShaderParser::wrapFragmentOutput): the same source and features.
     /// @p programId itself when it is no material's program or the wrap cannot be made.
     u32 wrappedMaterialProgram(u32 programId, u32 wrap) const;
@@ -802,6 +803,7 @@ private:
     /// Where each variant program came from: its shader, its shape and the features added to the shader's own.
     struct ProgramOrigin { u32 shaderId; u64 shape; std::vector<std::string> extra; };
     mutable std::unordered_map<u32, ProgramOrigin> program_origins_;
+    u32 prepassCoverageVariant(u32 shaderId, resource::ResourceManager& resources, u64 shape, bool sampleMask) const;
     /// Wrapped twins by (program << 2 | wrap).
     mutable std::unordered_map<u64, u32> wrapped_programs_;
     GfxDevice* device_ = nullptr;

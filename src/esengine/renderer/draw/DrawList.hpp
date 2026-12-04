@@ -130,7 +130,7 @@ public:
     bool anyBlendedWithoutSceneColor(const MaterialStore& materials) const;
     /// Whether any merged draw reads the distance to the opaque scene behind it.
     bool anyUsesSceneDepth(const MaterialStore& materials) const;
-    bool anyAlphaToCoverage(const MaterialStore& materials) const;
+    bool prepareSampleCoverage(GfxDevice& device, const MaterialStore& materials, bool allowMask, bool surfacePass);
 
     /** Append one draw's bone matrices; returns where they start. Frame-scoped,
      *  like the vertex pool: a command references an offset, not a copy. */
@@ -317,6 +317,7 @@ private:
     bool defer_screen_color_ = false;
     bool layer_alpha_ = false;
     bool scene_distance_fog_ = false;
+    bool explicit_sample_coverage_ = false;
     bool layerless_visible_ = true;
     struct SortEntry {
         u64 key;
