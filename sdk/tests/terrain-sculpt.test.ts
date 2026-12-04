@@ -237,6 +237,31 @@ describe('Terrains.load', () => {
 });
 
 describe('GroundEdit', () => {
+    it('paints mismatched splatmaps at their own resolutions and undoes both maps', () => {
+        const a = { width: 9, height: 5, pixels: Uint8Array.from({ length: 9 * 5 * 4 }, (_, i) => i % 4 === 0 ? 255 : 0) };
+        const b = { width: 33, height: 33, pixels: Uint8Array.from({ length: 33 * 33 * 4 }, (_, i) => i % 8 === 5 ? 200 : 0) };
+        const source = new FieldSource(flat(65), data, a, null, undefined, b);
+        const modified = new ModifiedSource(source, () => [], { x: 0, y: 0, z: 0 }, 1);
+        const edit = new GroundEdit({ remake: () => {} }, source, modified, 100, 100);
+        const beforeA = a.pixels.slice(), beforeB = b.pixels.slice();
+        edit.begin();
+        edit.paint(1, 0, 0, 1, 0, 1, false, undefined, { weighted: 3 });
+        edit.paint(4, 100 / 32, 0, 1, 0, 1, false, undefined, { weighted: 3 });
+        const patch = edit.end()!;
+        expect(edit.splatmapPixels()).toMatchObject({ a: { width: 9, height: 5 }, b: { width: 33, height: 33 } });
+        expect([...a.pixels.subarray(88, 92)]).toEqual([0, 255, 0, 0]);
+        expect(b.pixels[(16 * 33 + 17) * 4]).toBe(255);
+        expect(b.pixels[(16 * 33 + 17) * 4 + 1]).toBe(200);
+        expect(b.pixels[(16 * 33 + 16) * 4]).toBe(0);
+        const afterA = a.pixels.slice(), afterB = b.pixels.slice();
+        edit.apply(patch, 'before');
+        expect(a.pixels).toEqual(beforeA);
+        expect(b.pixels).toEqual(beforeB);
+        edit.apply(patch, 'after');
+        expect(a.pixels).toEqual(afterA);
+        expect(b.pixels).toEqual(afterB);
+    });
+
     const make = (): { edit: GroundEdit; field: Heightfield; remade: number[][] } => {
         const field = flat(65);
         const source = new FieldSource(field, data, null, null);

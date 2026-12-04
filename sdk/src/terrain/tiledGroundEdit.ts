@@ -15,6 +15,7 @@ import { BeforeTiles, clearChannel, usedChannels, put, type Piece } from './grou
 import type { ModifiedSource, Splat } from './source';
 import { paintKernel, type TerrainPaintSettings } from './weightBrush';
 import { sampleSplat } from './paint';
+import { filteredSamples, gridFootprint, gridFraction, projectPaintChange } from './paintProjection';
 import { HeightmapFormat, heightfieldFromPixels, type Heightfield } from './heightfield';
 import type { Tile, TiledSource, TerrainTilesDocument } from './tiles';
 import type { GroundHost } from './groundEdit';
@@ -456,30 +457,9 @@ export class TiledGroundEdit {
     private projectPaint(win: Window, hit: Dirty, next: ArrayLike<number>, previous: Uint8Array,
                          splat: Splat, bank: PaintBank, tx: number, tz: number): Dirty | null {
         const n = this.source.doc.tileSamples - 1, ox = tx * n - win.i0, oz = tz * n - win.j0;
-        const x = filteredSamples(hit.i0 - ox, hit.i1 - ox, splat.width, n + 1);
-        const z = filteredSamples(hit.j0 - oz, hit.j1 - oz, splat.height, n + 1);
-        if (!x || !z) return null;
-        const local = { i0: x[0], i1: x[1], j0: z[0], j1: z[1] };
-        let changed = false;
-        for (let j = local.j0; j <= local.j1; j++) for (let i = local.i0; i <= local.i1; i++) {
-            const px = ox + gridFraction(i, splat.width) * n, pz = oz + gridFraction(j, splat.height) * n;
-            if (px < 0 || px > win.w - 1 || pz < 0 || pz > win.h - 1) continue;
-            const i0 = Math.floor(px), j0 = Math.floor(pz), fx = px - i0, fz = pz - j0;
-            const i1 = Math.min(i0 + 1, win.w - 1), j1 = Math.min(j0 + 1, win.h - 1);
-            const left = (j0 * win.w + i0) * 4, right = (j0 * win.w + i1) * 4;
-            const back = (j1 * win.w + i0) * 4, front = (j1 * win.w + i1) * 4;
-            const to = (j * splat.width + i) * 4;
-            for (let c = 0; c < 4; c++) {
-                const top = (next[left + c]! - previous[left + c]!) * (1 - fx) + (next[right + c]! - previous[right + c]!) * fx;
-                const bottom = (next[back + c]! - previous[back + c]!) * (1 - fx) + (next[front + c]! - previous[front + c]!) * fx;
-                const value = Math.min(255, Math.max(0, Math.round(splat.pixels[to + c]! + top * (1 - fz) + bottom * fz)));
-                if (value === splat.pixels[to + c]) continue;
-                if (!changed) this.keepPaint(splat, bank, local, tx, tz);
-                changed = true;
-                splat.pixels[to + c] = value;
-            }
-        }
-        if (!changed) return null;
+        const local = projectPaintChange(splat, { width: win.w, height: win.h, previous, next, hit },
+            { x: ox, z: oz, cellsX: n, cellsZ: n }, span => this.keepPaint(splat, bank, span, tx, tz));
+        if (!local) return null;
         this.source.markDirty(tx, tz);
         // Each changed texel affects its neighbors' full filter footprint on the fine grid.
         return {
@@ -576,19 +556,6 @@ export class TiledGroundEdit {
 interface Window { i0: number; j0: number; i1: number; j1: number; w: number; h: number; tiles: Array<{ tile: Tile; tx: number; tz: number }> }
 
 const onTileGrid = (splat: Splat, side: number): boolean => splat.width === side && splat.height === side;
-const gridFraction = (i: number, count: number): number => count === 1 ? 0.5 : i / (count - 1);
-const gridFootprint = (i: number, count: number): number => Math.min(1, Math.max(0, i / Math.max(count - 1, 1)));
-
-/** The output samples whose linear filter can read a changed fine sample. */
-function filteredSamples(first: number, last: number, count: number, samples: number): [number, number] | null {
-    if (count === 1) {
-        const centre = (samples - 1) / 2;
-        return centre >= first - 1 && centre <= last + 1 ? [0, 0] : null;
-    }
-    const lo = Math.max(Math.ceil((first - 1) * (count - 1) / (samples - 1)), 0);
-    const hi = Math.min(Math.floor((last + 1) * (count - 1) / (samples - 1)), count - 1);
-    return lo <= hi ? [lo, hi] : null;
-}
 
 function finish(k: Kept, heights: Float32Array, splat: Uint8Array | undefined, splat2: Uint8Array | undefined): Arrays {
     return {

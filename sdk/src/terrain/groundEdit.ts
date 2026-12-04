@@ -10,11 +10,13 @@
  *          {@link GroundEdit.apply} lays down either way, which is what an editor's undo is made of. Nothing here writes a file: the
  *          arrays are what {@link GroundEdit.heightmapPixels} and {@link GroundEdit.splatmapPixels} hand over to be saved.
  */
-import type { TerrainPaintSettings } from './weightBrush';
+import { paintKernel, type TerrainPaintSettings } from './weightBrush';
 import type { Heightfield } from './heightfield';
 import type { FieldSource, Splat } from './source';
 import type { ModifiedSource } from './source';
-import { encodeHeightmap, paintSplat, reach, sculptField, SculptMode, unionDirty, type BrushProfile, type Dirty } from './sculpt';
+import { encodeHeightmap, paintSplat, reach, sculptField, SculptMode, unionDirty, type BrushProfile, type Dirty, type PaintDab } from './sculpt';
+import { sampleSplat } from './paint';
+import { gridFootprint, projectPaintChange } from './paintProjection';
 
 type Texels = Float32Array | Uint8Array;
 
@@ -148,15 +150,58 @@ export class GroundEdit {
         const o = this.modified.origin;
         const { a, b } = this.source.ensureSplats(layer > 3 || (settings?.weighted ?? 0) > 15);
         const brush = { ...profile, x: x - o.x, z: z - o.z, radius, falloff };
+        const dab = { layer, brush, strength, erase, settings, worldCenter: { x, z } };
+        if (a.width === 1 || a.height === 1 || (b && (b.width !== a.width || b.height !== a.height))) {
+            this.paintOnMixedGrids(a, b, dab);
+            return;
+        }
         const span = reach(a.width, a.height, this.sizeX, this.sizeZ, brush);
         if (this.open_ && span) {
             (this.open_.splat ??= new BeforeTiles(a.width, a.height, 4)).keep(a.pixels, span);
             if (b) (this.open_.splat2 ??= new BeforeTiles(b.width, b.height, 4)).keep(b.pixels, span);
         }
-        const hit = paintSplat(a, b, this.sizeX, this.sizeZ, { layer, brush, strength, erase, settings, worldCenter: { x, z } });
+        const hit = paintSplat(a, b, this.sizeX, this.sizeZ, dab);
         if (!hit) return;
         if (this.open_) { this.open_.s = unionDirty(this.open_.s, hit); if (b) this.open_.s2 = unionDirty(this.open_.s2, hit); }
         this.remake(x, z, radius, a);
+    }
+
+    private paintOnMixedGrids(a: Splat, b: Splat | null, dab: PaintDab): void {
+        const width = Math.max(a.width === 1 ? 3 : a.width, b?.width ?? 0);
+        const height = Math.max(a.height === 1 ? 3 : a.height, b?.height ?? 0);
+        const span = reach(width, height, this.sizeX, this.sizeZ, dab.brush);
+        if (!span) return;
+        const halo = paintKernel(dab.settings);
+        const i0 = Math.max(span.i0 - halo, 0), i1 = Math.min(span.i1 + halo, width - 1);
+        const j0 = Math.max(span.j0 - halo, 0), j1 = Math.min(span.j1 + halo, height - 1);
+        const w = i1 - i0 + 1, h = j1 - j0 + 1;
+        const sample = (splat: Splat): Splat => {
+            const pixels = new Uint8Array(w * h * 4), weights = [0, 0, 0, 0];
+            for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+                sampleSplat(weights, 0, splat, (i + i0) / (width - 1), (j + j0) / (height - 1));
+                for (let c = 0; c < 4; c++) pixels[(j * w + i) * 4 + c] = Math.round(weights[c]! * 255);
+            }
+            return { width: w, height: h, pixels };
+        };
+        const first = sample(a), second = b && sample(b);
+        const beforeA = first.pixels.slice(), beforeB = second?.pixels.slice();
+        const dx = this.sizeX / (width - 1), dz = this.sizeZ / (height - 1);
+        const centerX = (i0 + i1) * dx / 2 - this.sizeX / 2, centerZ = (j0 + j1) * dz / 2 - this.sizeZ / 2;
+        const brush = { ...dab.brush, x: dab.brush.x - centerX, z: dab.brush.z - centerZ };
+        const hit = paintSplat(first, second, (w - 1) * dx, (h - 1) * dz, { ...dab, brush });
+        if (!hit) return;
+        const placement = { x: -i0, z: -j0, cellsX: width - 1, cellsZ: height - 1 };
+        const write = (target: Splat, previous: Uint8Array, next: Uint8Array, bank: 'splat' | 'splat2') => {
+            const dirty = projectPaintChange(target, { width: w, height: h, previous, next, hit }, placement, (rect) => {
+                if (!this.open_) return;
+                (this.open_[bank] ??= new BeforeTiles(target.width, target.height, 4)).keep(target.pixels, rect);
+                if (bank === 'splat') this.open_.s = unionDirty(this.open_.s, rect);
+                else this.open_.s2 = unionDirty(this.open_.s2, rect);
+            });
+            if (dirty) this.remakeGrid(target, dirty);
+        };
+        write(a, beforeA, first.pixels, 'splat');
+        if (b && second && beforeB) write(b, beforeB, second.pixels, 'splat2');
     }
 
     usedPaintSlots(): number {
@@ -194,9 +239,7 @@ export class GroundEdit {
         const restore = <T extends Texels>(piece: Piece<T> | null, pixels: T, grid: { width: number; height: number }, stride: number) => {
             if (!piece) return;
             put(pixels, piece, side, stride);
-            const r = piece.rect, dx = this.sizeX / Math.max(1, grid.width - 1), dz = this.sizeZ / Math.max(1, grid.height - 1);
-            const x = this.origin.x - this.sizeX / 2, z = this.origin.z - this.sizeZ / 2;
-            this.host.remake([x + (r.i0 - 1) * dx, z + (r.j0 - 1) * dz, x + (r.i1 + 1) * dx, z + (r.j1 + 1) * dz]);
+            this.remakeGrid(grid, piece.rect);
         };
         restore(patch.heights, this.field.data, this.field, 1);
         if (a) restore(patch.splat, a.pixels, a, 4);
@@ -211,6 +254,14 @@ export class GroundEdit {
     /** The splatmaps as `RGBA` images to save, null where the ground has none. */
     splatmapPixels(): { a: Splat | null; b: Splat | null } {
         return this.source.splats();
+    }
+
+    private remakeGrid(grid: { width: number; height: number }, dirty: Dirty): void {
+        const x = this.origin.x - this.sizeX / 2, z = this.origin.z - this.sizeZ / 2;
+        this.host.remake([
+            x + gridFootprint(dirty.i0 - 1, grid.width) * this.sizeX, z + gridFootprint(dirty.j0 - 1, grid.height) * this.sizeZ,
+            x + gridFootprint(dirty.i1 + 1, grid.width) * this.sizeX, z + gridFootprint(dirty.j1 + 1, grid.height) * this.sizeZ,
+        ]);
     }
 
     private remake(x: number, z: number, radius: number, grid: { width: number }): void {
