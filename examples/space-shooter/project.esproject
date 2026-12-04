@@ -11,6 +11,7 @@
   },
   "spineVersion": "none",
   "packaging": {
-    "atlasTextures": true
+    "atlasTextures": true,
+    "engineSubpackage": true
   }
 }
