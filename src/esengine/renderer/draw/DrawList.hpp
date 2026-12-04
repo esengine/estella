@@ -121,6 +121,8 @@ public:
     bool anyUsesScreenColor(const MaterialStore& materials) const;
     void setDeferScreenColor(bool defer) { defer_screen_color_ = defer; }
     void setLayerAlpha(bool layer) { layer_alpha_ = layer; }
+    void setSceneDistanceFog(bool enabled) { scene_distance_fog_ = enabled; }
+    bool supportsSceneDistanceFog(GfxDevice& device) const;
     void setLayerlessVisible(bool visible) { layerless_visible_ = visible; }
     /** @brief Whether a draw is of a material that does not work without a picture of the scene (MaterialStore::needsScenePicture). */
     bool anyNeedsScenePicture(const MaterialStore& materials) const;
@@ -313,6 +315,7 @@ private:
     u32 skipped_for_program_ = 0;
     bool defer_screen_color_ = false;
     bool layer_alpha_ = false;
+    bool scene_distance_fog_ = false;
     bool layerless_visible_ = true;
     struct SortEntry {
         u64 key;

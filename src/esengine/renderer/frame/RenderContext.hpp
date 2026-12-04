@@ -28,6 +28,7 @@
 #include "../rhi/PerDrawBlocks.hpp"
 #include "../store/MaterialStore.hpp"
 #include "../rhi/Shader.hpp"
+#include "./FrameConstants.hpp"
 #include "./QualityValues.hpp"
 #include "./DynamicGIState.hpp"
 
@@ -165,7 +166,8 @@ public:
      * @details Only the UPLOADED matrix moves. The engine's own copy, which culling
      *          and the camera position are read from, is the unshifted one.
      */
-    void updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec2& raster = glm::vec2(0.0f));
+    void updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec2& raster = glm::vec2(0.0f),
+                               const SceneDistanceFog& distanceFog = {});
 
     /**
      * @brief Point the frame at a pass whose projection already suits the device.
@@ -244,7 +246,8 @@ private:
     TextureHandle makeRipplesTexture();
     void initFrameUbo();
 
-    void uploadFrameConstants(const glm::mat4& upload, const glm::mat4& engine, const glm::vec2& raster = glm::vec2(0.0f));
+    void uploadFrameConstants(const glm::mat4& upload, const glm::mat4& engine, const glm::vec2& raster = glm::vec2(0.0f),
+                              const SceneDistanceFog& distanceFog = {});
 
     glm::mat4 viewProjection_{1.0f};
     u64 program_epoch_ = 0;

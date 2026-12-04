@@ -358,7 +358,7 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
     scene_raster_ = {singleSample ? 1.0f : 0.0f,
                      sharpened ? -context_.qualityValues().get(QualityValue::CutoutMipSharpen) : 0.0f};
 #endif
-    context_.updateCameraConstants(view_projection_, jitter, scene_raster_);
+    context_.updateCameraConstants(view_projection_, jitter, scene_raster_, scene_distance_fog_);
     // Where THIS camera's pixels sit inside the 2D shadow mask. Per camera because the
     // mask is screen space: two cameras drew into two parts of one target, and a
     // fragment has to read the part its own camera filled.
@@ -399,8 +399,10 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
         draw_list_.setGBufferPass(post_process_ && post_process_->sceneHasGBuffer());
 #endif
         draw_list_.setLayerAlpha(true);
+        draw_list_.setSceneDistanceFog(scene_distance_fog_.range.z > 0.0f);
         submitColorList(draw_list_, pool_, &frame_capture_, phase, "render.prepass.draws");
         draw_list_.setLayerAlpha(false);
+        draw_list_.setSceneDistanceFog(false);
         draw_list_.setGBufferPass(false);
         if (device_.skipPendingPrograms()) {
             ES_PROFILE_COUNTER("render.draws.waitingForProgram", draw_list_.skippedForProgram());
@@ -603,6 +605,8 @@ void RenderFrame::openView(const glm::mat4& view_projection, RenderTargetManager
     // means the whole target, as it does to a pass. Read off the device at flush it is
     // whatever the collect between left there, and one camera covered the other.
     scene_viewport_ = {clear.x, clear.y, clear.w, clear.h};
+    scene_distance_fog_ = {};
+    scene_clears_depth_ = clear.depth;
 
     // What the scene pass writes. With a chain engaged the capture is already a
     // graph resource (the pipeline declared it when it opened); without one the
@@ -942,6 +946,21 @@ void RenderFrame::end() {
         bool depthFade = false;
 #ifdef ES_ENABLE_POSTPROCESS
         depthFade = usePostProcess && !glass && draw_list_.anyUsesSceneDepth(context_.materials()) && post_process_->canGrabDepth();
+#endif
+#ifdef ES_ENABLE_POSTPROCESS
+        if (usePostProcess && scene_clears_depth_ && !glass && !screen && !depthFade) {
+            SceneDistanceFog fog = post_process_->sceneDistanceFog();
+            if (fog.range.z > 0.0f && draw_list_.supportsSceneDistanceFog(device_)) {
+                const auto width = scene_viewport_.w > 0 ? scene_viewport_.w : width_;
+                const auto height = scene_viewport_.h > 0 ? scene_viewport_.h : height_;
+                if (width > 0 && height > 0) {
+                    fog.rasterRect = {static_cast<f32>(scene.viewportX), static_cast<f32>(scene.viewportY),
+                                      1.0f / static_cast<f32>(width), 1.0f / static_cast<f32>(height)};
+                    scene_distance_fog_ = fog;
+                    post_process_->setSceneDistanceFogApplied(true);
+                }
+            }
+        }
 #endif
         rg::PassDesc glassPass;
         rg::PassDesc blendedPass, overPass;

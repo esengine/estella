@@ -18,6 +18,7 @@
 #include "../rhi/Framebuffer.hpp"
 #include "../graph/RenderGraph.hpp"
 #include "../store/HdrFormat.hpp"
+#include "./FrameConstants.hpp"
 
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -379,6 +380,9 @@ public:
      *          scene's own shaders write beside the colour. A frame with no such effect makes none, so
      *          the cost is paid only by the project that asked for it.
      */
+    SceneDistanceFog sceneDistanceFog() const;
+    void setSceneDistanceFogApplied(bool applied) { scene_distance_fog_applied_ = applied; }
+
     bool sceneHasGBuffer() const { return inFrame_ && scene_gbuffer_; }
 
     /**
@@ -787,6 +791,7 @@ private:
     u32 height_ = 0;
     bool initialized_ = false;
     bool inFrame_ = false;
+    bool scene_distance_fog_applied_ = false;
     bool bypass_ = false;
     bool linear_output_ = false;
     /// The format this frame committed to; see commitFormat().

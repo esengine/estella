@@ -29,8 +29,8 @@ const expectedPixels = (points) => JSON.stringify([
 /** The renderScenes.mjs entry for one oracle scene. */
 export const oracleEntry = (o) => ({
   id: o.id, tier: 'pr',
-  webgpu: o.webgpuExpect ? {
-    ESTELLA_VERIFY_EXPECT: expectedPixels([...(o.expect ?? []), ...o.webgpuExpect]),
+  webgpu: o.webgpuExpect || o.webglExpect ? {
+    ESTELLA_VERIFY_EXPECT: expectedPixels([...(o.expect ?? []), ...(o.webgpuExpect ?? [])]),
   } : true,
   env: {
     ESTELLA_VERIFY_SCENE: `/scenes/${o.id}.esscene`,
@@ -41,7 +41,9 @@ export const oracleEntry = (o) => ({
     ...(o.msaa ? { ESTELLA_VERIFY_MSAA: String(o.msaa) } : {}),
     ...(o.runtimeTextures ? { ESTELLA_VERIFY_TEXTURES: 'runtime' } : {}),
     ...(o.setField ? { ESTELLA_VERIFY_SET_FIELD: JSON.stringify(o.setField), ESTELLA_VERIFY_SET_FIELD_FRAME: '1' } : {}),
-    ...(o.expect || process.env.ORACLE_PROBES ? { ESTELLA_VERIFY_EXPECT: expectedPixels(o.expect ?? []) } : {}),
+    ...(o.expect || o.webglExpect || process.env.ORACLE_PROBES ? {
+      ESTELLA_VERIFY_EXPECT: expectedPixels([...(o.expect ?? []), ...(o.webglExpect ?? [])]),
+    } : {}),
     // ORACLE_DUMP=1 adds a count that cannot hold, so the run fails and prints what every count measured (and every probe read).
     ...(o.count || process.env.ORACLE_DUMP ? { ESTELLA_VERIFY_COUNT: JSON.stringify([...(o.count ?? []), ...(process.env.ORACLE_DUMP ? [{ rgb: [1, 2, 3], tol: 0, atLeast: SIZE * SIZE + 1 }] : [])]) } : {}),
     ...(o.uniform ? { ESTELLA_VERIFY_UNIFORM: '1' } : {}),

@@ -575,6 +575,22 @@ bool DrawList::anyUsesSceneDepth(const MaterialStore& materials) const {
     return false;
 }
 
+bool DrawList::supportsSceneDistanceFog(GfxDevice& device) const {
+    bool hasDepthWriter = false;
+    for (u32 i = 0; i < merged_draw_calls_; ++i) {
+        const DrawCommand& cmd = commands_[i];
+        if (!cmd.depth_test) continue;
+        if (!cmd.depth_write && cmd.blend_mode != BlendMode::None) continue;
+        // The early fog path shades the surface owning both colour and depth.
+        if (!cmd.depth_write || cmd.blend_mode != BlendMode::None || cmd.clip_index != 0
+            || stencilModeOf(cmd.state_flags) != GfxStencilMode::Off) return false;
+        const ShaderHandle program{cmd.shader_id};
+        if (!device.programReady(program) || device.getUniformLocation(program, "u_esFogDepthWriter") < 0) return false;
+        hasDepthWriter = true;
+    }
+    return hasDepthWriter;
+}
+
 void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
                        MaterialStore& materials, u32 white_texture_id,
                        FrameCapture* capture, const PerDrawBlockSet& blocks, Phase phase, DrawPass pass) {
@@ -734,6 +750,14 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
             }
             if (boundPipeline == PipelineHandle::Invalid || boundPipeline != lastHandle) {
                 device.setPipeline(lastHandle);
+                if (scene_distance_fog_ && pipe.colorWrite && !pipe.surfaceOverlay) {
+                    const i32 slot = device.getUniformLocation(pipe.program, "u_esFogDepthWriter");
+                    if (slot >= 0) {
+                        const bool depthWriter = pipe.depthTest && pipe.depthWrite && !pipe.blendEnabled
+                            && pipe.stencil != GfxStencilMode::Write;
+                        device.setUniform1f(slot, depthWriter ? 1.0f : 0.0f);
+                    }
+                }
                 // Draw resources and dynamic state below do not change the program or its sampler uniforms.
                 sampled = device.boundSamplerUnits();
                 boundPipeline = lastHandle;

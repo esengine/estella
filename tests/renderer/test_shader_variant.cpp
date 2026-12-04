@@ -937,6 +937,43 @@ static void testSoftClipWrap() {
           "WGSL: an entry with no position is given one by its wrapper");
 }
 
+static void testSceneDistanceFogOutput() {
+    const auto material = ShaderParser::parse(R"shader(#pragma shader "Depth fog material"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma fragment
+#if defined(ES_GBUFFER)
+layout(location = 1) out vec4 surface;
+layout(location = 0) out vec4 color;
+#else
+out vec4 color;
+#endif
+void main() { color = vec4(1.0); }
+#pragma end
+)shader");
+    const auto fragment = ShaderParser::assembleStage(material, ShaderStage::Fragment, "", {"ES_GBUFFER"});
+    const auto fog = fragment.find("color.rgb = mix(color.rgb, fog * coverage, factor);");
+    CHECK(fog != std::string::npos && fragment.find("surface.rgb = mix") == std::string::npos,
+          "distance fog wraps the scene colour output");
+    const auto soft = ShaderParser::wrapFragmentOutput(fragment, ShaderTargetLanguage::GLSL_ES300, false, true);
+    CHECK(soft.find("void main() { color = vec4(1.0); }") < soft.find("#undef main")
+          && soft.find("#undef main") < soft.find("void es_author_fragment()"),
+          "soft clipping wraps the outer entry point after distance fog");
+
+    const auto shadows = ShaderParser::assembleStage(material, ShaderStage::Fragment, "", {"SHADOW_DEPTH"});
+    CHECK(shadows.find("u_esFogDepthWriter") == std::string::npos, "shadow programs omit the colour epilogue");
+    const auto custom = ShaderParser::parse(R"shader(#pragma shader "Depth override"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma fragment
+out vec4 color;
+void main() { gl_FragDepth = 0.5; color = vec4(1.0); }
+#pragma end
+)shader");
+    const auto depth = ShaderParser::assembleStage(custom, ShaderStage::Fragment);
+    CHECK(depth.find("u_esFogDepthWriter") == std::string::npos, "authored depth keeps the post-process path");
+}
+
 int main() {
     ParsedShader p = ShaderParser::parse(SRC);
     CHECK(p.valid, "shader parses");
@@ -968,6 +1005,7 @@ int main() {
     testParamsTheEngineDeclares();
     testFeaturesRead();
     testSoftClipWrap();
+    testSceneDistanceFogOutput();
 
     if (g_failures == 0) {
         std::printf("\nALL SHADER-VARIANT TESTS PASSED\n");

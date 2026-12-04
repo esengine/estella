@@ -36,6 +36,15 @@ namespace esengine {
  *          same order. camera: w = 1 means xyz is the eye's world position
  *          (perspective), w = 0 that xyz points at the viewer.
  */
+struct SceneDistanceFog {
+    // Near distance, far distance and intensity. Zero intensity keeps the
+    // scene shader inert in passes that never apply camera fog.
+    glm::vec4 range{0.0f};
+    glm::vec4 color{0.0f};
+    // Viewport origin followed by its reciprocal extent.
+    glm::vec4 rasterRect{0.0f};
+};
+
 struct FrameConstants {
     glm::mat4 viewProjection{1.0f};
     glm::vec4 camera{0.0f, 0.0f, 1.0f, 0.0f};
@@ -49,6 +58,7 @@ struct FrameConstants {
     /// The render origin (RenderOrigin.hpp): a world position is the one the shader holds plus this, for what depends on the world's own coordinates.
     glm::vec4 renderOrigin{0.0f};
     glm::vec4 raster{0.0f};
+    SceneDistanceFog distanceFog;
 };
 
 /**

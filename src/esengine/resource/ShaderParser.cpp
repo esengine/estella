@@ -1409,7 +1409,8 @@ std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, Shader
     if (!premultiply && !softClip) return fragment;
     if (target != ShaderTargetLanguage::WGSL) {
         const std::string out = glslColourOutput(fragment);
-        usize at = findWord(fragment, "main");
+        const usize fogEntry = fragment.find("#undef main\nuniform highp float u_esFogDepthWriter;");
+        usize at = findWord(fragment, "main", fogEntry == std::string::npos ? 0 : fogEntry + sizeof("#undef main"));
         // The definition, not a mention: `void main` followed by its parameter list.
         while (at != std::string::npos) {
             const usize before = fragment.find_last_not_of(" \t\r\n", at == 0 ? 0 : at - 1);
@@ -3390,6 +3391,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "    highp mat4 u_inverseViewProjection;\n"
         "    highp vec4 u_renderOrigin;\n"  // xyz: what a position here is taken from, to be the world's own
         "    highp vec4 u_raster;\n"
+        "    highp vec4 u_sceneDistanceFogRange;\n"
+        "    highp vec4 u_sceneDistanceFogColor;\n"
+        "    highp vec4 u_sceneDistanceFogRect;\n"
         "};\n"
         "highp vec3 viewDirection(in highp vec3 worldPos) {\n"
         "    return u_camera.w > 0.5 ? normalize(u_camera.xyz - worldPos) : u_camera.xyz;\n"
@@ -4855,7 +4859,50 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     if (stage == ShaderStage::Vertex) fillHook(bodyText, "@@ES_VERTEX_HOOK@@", parsed.vertexHook);
     // A hand-written vertex stage says where the shared morph helpers go (see morphHelpersGLSL).
     if (stage == ShaderStage::Vertex) fillHook(bodyText, "@@ES_MORPH@@", morphHelpersGLSL());
+    // GL can resolve multisampled colour, but it cannot read the depth of a
+    // covered sample after the resolve. Allow camera distance fog to shade a
+    // colour output while the depth test still owns the original coverage.
+    std::string fogOutput;
+    if (stage == ShaderStage::Fragment && target == ShaderTargetLanguage::GLSL_ES300
+        && (parsed.domain == "Lit" || parsed.domain == "Unlit")
+        && !has(features, "SHADOW_DEPTH") && !has(features, "ES_VELOCITY")
+        && !has(features, "ES_SURFACE_ONLY")) {
+        const auto visibleBody = preprocessConditionals(bodyText, features);
+        if (findWord(visibleBody, "gl_FragDepth") == std::string::npos) {
+            fogOutput = glslColourOutput(visibleBody);
+            if (!std::all_of(fogOutput.begin(), fogOutput.end(), isIdent)) fogOutput.clear();
+        }
+    }
+    if (!fogOutput.empty()) {
+        assembled << "#define main es_sceneMaterialFragment\n";
+        ++headerLines;
+    }
     assembled << blankUniformBlock(bodyText, "FrameConstants");
+    if (!fogOutput.empty()) {
+        assembled << R"glsl(
+#undef main
+uniform highp float u_esFogDepthWriter;
+void main() {
+    es_sceneMaterialFragment();
+    if (u_sceneDistanceFogRange.z <= 0.0 || u_esFogDepthWriter < 0.5) return;
+    highp float startDepth = u_camera.w > 0.5 ? 0.0 : 0.5;
+    if (gl_FragCoord.z <= startDepth || gl_FragCoord.z >= 1.0) return;
+    highp vec2 uv = (gl_FragCoord.xy - u_sceneDistanceFogRect.xy) * u_sceneDistanceFogRect.zw;
+    highp vec3 eye = u_camera.w > 0.5 ? u_camera.xyz : worldFromDepth(uv, startDepth);
+    highp float dist = length(worldFromDepth(uv, gl_FragCoord.z) - eye);
+    highp float factor = clamp((dist - u_sceneDistanceFogRange.x)
+        / max(u_sceneDistanceFogRange.y - u_sceneDistanceFogRange.x, 1e-4), 0.0, 1.0)
+        * u_sceneDistanceFogRange.z;
+    highp vec3 fog = u_sceneDistanceFogColor.rgb;
+#ifdef ES_LINEAR
+    fog = srgbToLinear(fog);
+#endif
+)glsl";
+        // The colour target's alpha is how much sky is left. Preserve the
+        // contribution at an alpha-to-coverage edge and the opaque marker.
+        assembled << "    highp float coverage = " << fogOutput << ".a < 0.995 ? " << fogOutput << ".a : 1.0;\n";
+        assembled << "    " << fogOutput << ".rgb = mix(" << fogOutput << ".rgb, fog * coverage, factor);\n}\n";
+    }
     if (stage == ShaderStage::Vertex && namesRecords(stageIt->second)) {
         assembled << instanceRecordGLSLBodies();
     }

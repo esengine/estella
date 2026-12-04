@@ -314,13 +314,50 @@ function distanceFogOnPartialDepth(overlapping = false) {
     left = { ...left, rgb: [255, 0, 0] };
     right = { ...right, rgb: [0, 0, 0] };
   }
+  const probe = (rgb) => ({ x: 64 / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3 });
   return {
     id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
-    expect: [left, right],
-    webgpuExpect: [{ x: 64 / (SIZE - 1), y: 0.6, rgb: encodeLinear8(edge), tol: 3 }],
+    expect: overlapping ? [left, right] : [left, right, probe(edge)],
+    ...(overlapping ? { webglExpect: [probe([0.5, 0, 0])], webgpuExpect: [probe(edge)] } : {}),
   };
 }
 
+
+function distanceFogWithAlphaCoverage() {
+  const id = 'oracle-distance-fog-alpha-coverage';
+  const { doc } = distanceFogOnPartialDepth();
+  doc.name = id;
+  doc.entities[1].components[1].data.color.a = 0.5;
+  const sky = [0.1, 0.2, 0.9];
+  const fog = [1, 0, 0];
+  const probe = (x, coverage) => ({
+    x: x / (SIZE - 1), y: 0.6,
+    rgb: encodeLinear8(sky.map((value, i) => value * (1 - coverage) + fog[i] * coverage)), tol: 3,
+  });
+  return {
+    id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    // The depth writer leaves half alpha in each covered sample.
+    expect: [probe(63, 0), probe(64, 0.25)],
+    webglExpect: [probe(65, 0.5)],
+  };
+}
+
+function distanceFogBehindTransparency() {
+  const id = 'oracle-distance-fog-behind-transparency';
+  const { doc } = distanceFogOnPartialDepth(true);
+  doc.name = id;
+  const foreground = doc.entities[1].components[1].data;
+  foreground.opaque = false;
+  foreground.color = { r: 0, g: 1, b: 0, a: 0.5 };
+  return {
+    id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    expect: [{ x: 63 / (SIZE - 1), y: 0.6, rgb: [255, 0, 0], tol: 3 }],
+    // The foreground covers two of the four samples at 64 and all four at 65.
+    webglExpect: [[64, [0.75, 0.25, 0]], [65, [0.5, 0.5, 0]]].map(([x, rgb]) => ({
+      x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3,
+    })),
+  };
+}
 
 /**
  * Cloud shadows on a floor. The slab stands by `u_altitude` (km) and the floor's drop below the eye: floor altitude = u_altitude - drop /
@@ -794,6 +831,8 @@ export const SKY_SCENES = [
   distanceFogSkyEdge(false),
   distanceFogOnPartialDepth(),
   distanceFogOnPartialDepth(true),
+  distanceFogBehindTransparency(),
+  distanceFogWithAlphaCoverage(),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),

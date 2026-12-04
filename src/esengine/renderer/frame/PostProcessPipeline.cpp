@@ -1126,6 +1126,44 @@ void PostProcessPipeline::begin(const f32* clearColor) {
     inFrame_ = true;
 }
 
+SceneDistanceFog PostProcessPipeline::sceneDistanceFog() const {
+    if (!inFrame_ || bypass_ || !scene_needs_depth_ || scene_samples_ <= 1
+        || background_sky_ || screenCaptureActive_
+        || device_.clipDepthRange() != ClipDepthRange::MinusOneToOne) return {};
+
+    const auto first = std::find_if(passes_.begin(), passes_.end(),
+                                   [this](const PostProcessPass& pass) { return runnable(pass); });
+    if (first == passes_.end() || first->name != "distanceFog" || programPending(*first)) return {};
+
+    // This texture names the scene before any colour effects. Keep it raw for
+    // passes that read through to it behind their regular chain input.
+    for (auto next = first + 1; next != passes_.end(); ++next) {
+        if (!runnable(*next)) continue;
+        const auto* consumerLayout = context_.materials().layoutFor(next->shader);
+        if (consumerLayout && consumerLayout->findTexture("u_sceneColor")) return {};
+    }
+
+    // The coverage flag identifies the volume path that shades the scene before
+    // laying sky under it. A colour effect ahead of fog keeps the fullscreen path.
+    const auto* layout = context_.materials().layoutFor(first->shader);
+    if (!layout || !layout->find("u_fogCoverage")) return {};
+    const auto value = [&](const char* name) {
+        const auto it = first->floatUniforms.find(name);
+        if (it != first->floatUniforms.end()) return it->second;
+        const auto* param = layout->find(name);
+        return param ? param->defaults[0] : 0.0f;
+    };
+    if (value("u_fogCoverage") < 0.5f) return {};
+    SceneDistanceFog fog;
+    fog.range = {value("u_fogNear"), value("u_fogFar"), value("u_intensity"), 0.0f};
+    if (const auto it = first->vec4Uniforms.find("u_fogColor"); it != first->vec4Uniforms.end()) {
+        fog.color = it->second;
+    } else if (const auto* param = layout->find("u_fogColor")) {
+        fog.color = glm::vec4(param->defaults[0], param->defaults[1], param->defaults[2], param->defaults[3]);
+    }
+    return fog;
+}
+
 void PostProcessPipeline::declareChain() {
     // Gated on inFrame_ alone, not on isEngaged(): whatever begin() opened has
     // to be resolved even if the answer changed underneath in between.
@@ -1145,6 +1183,7 @@ void PostProcessPipeline::chainDone() {
     velocity_active_ = false;
     cover_active_ = false;
     background_sky_ = false;
+    scene_distance_fog_applied_ = false;
     if (!initialized_ || !inFrame_) return;
     device_.invalidatePipelineCache();
     inFrame_ = false;
@@ -1630,6 +1669,14 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             for (usize k = begin; k < end && ready; ++k) ready = !live[k] || !programPending(passes[k]);
             if (!ready) std::fill(live.begin() + static_cast<std::ptrdiff_t>(begin), live.begin() + static_cast<std::ptrdiff_t>(end), 0);
             begin = end;
+        }
+    }
+
+    if (&passes == &passes_ && scene_distance_fog_applied_) {
+        const auto first = std::find_if(passes.begin(), passes.end(),
+                                       [this](const PostProcessPass& pass) { return runnable(pass); });
+        if (first != passes.end() && first->name == "distanceFog") {
+            live[static_cast<usize>(first - passes.begin())] = 0;
         }
     }
 
