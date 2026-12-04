@@ -137,6 +137,8 @@ public:
     bool supportsUnblendedSurfaceTarget() const override { return true; }
     u32 maxSamples() override;
     bool supportsProgrammableSampleMask() const override { return true; }
+    bool supportsColorSampleCopy() const override { return true; }
+    bool copyColorSamples(FramebufferHandle source, FramebufferHandle destination) override;
     /** Colour resolves in the pass; depth is resolved by a pass of our own
      *  ({@link resolveDepthAttachment}), since WebGPU's depth attachment has no
      *  resolve target. Either way nothing above the RHI knows. */
@@ -517,8 +519,9 @@ private:
     /** @brief Draws the internal clear triangle mid-pass. Restores scissor (when
      *         @p region is given), the user's stencil reference, and forces
      *         pipeline + bind groups to re-establish on the next user draw. */
+    void beginRenderPassImpl(const RenderPassDesc& desc, bool firstColorOnly);
     bool copyFramebufferColor(FramebufferHandle source, TextureHandle dst) override;
-    WGPURenderPipeline ensureFlipPipeline(WGPUTextureFormat format, bool flip = true);
+    WGPURenderPipeline ensureFlipPipeline(WGPUTextureFormat format, bool flip = true, u32 samples = 1);
     bool surfaceAllowsCopy() const;
     void drawInternalClear(bool color, bool depth, bool stencil,
                            const f32 rgba[4], i32 stencilValue, const RenderPassDesc* region);

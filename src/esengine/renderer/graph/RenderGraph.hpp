@@ -163,6 +163,8 @@ struct PassDesc {
     /// The compute callback only accesses the graph resources it declares and private uniforms.
     bool asyncCompute = false;
     AsyncComputePriority computePriority = AsyncComputePriority::Default;
+    /// Colour attachment read by a per-sample copy, leaving the destination's other attachments intact.
+    ResourceId copyColorSamplesFrom = kNoResource;
 };
 
 /**

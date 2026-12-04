@@ -351,6 +351,7 @@ std::pair<u32, u32> RenderGraph::extentOf(ResourceId id) const {
 }
 
 void RenderGraph::addPass(PassDesc pass) {
+    if (pass.copyColorSamplesFrom != kNoResource) pass.dependencies.push_back(pass.copyColorSamplesFrom);
     passes_.push_back(std::move(pass));
 }
 
@@ -513,6 +514,19 @@ void RenderGraph::execute() {
                         for (ResourceId id : inFlight) inFlightTextures.push_back(textureOf(id));
                     }
                 }
+            }
+            ++executed_;
+            if (timer_) timer_->end();
+            for (auto& res : resources_) {
+                if (res.kind == Kind::Transient && res.lastRead == static_cast<i32>(i)) release(res);
+            }
+            continue;
+        }
+
+        if (pass.copyColorSamplesFrom != kNoResource) {
+            device_.endRenderPass();
+            if (!device_.copyColorSamples(framebufferOf(pass.copyColorSamplesFrom), fbo)) {
+                ES_LOG_ERROR("RenderGraph: pass '{}' could not copy colour samples", pass.name);
             }
             ++executed_;
             if (timer_) timer_->end();

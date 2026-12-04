@@ -951,13 +951,19 @@ void RenderFrame::end() {
         depthFade = usePostProcess && !glass && draw_list_.anyUsesSceneDepth(context_.materials()) && post_process_->canGrabDepth();
 #endif
 #ifdef ES_ENABLE_POSTPROCESS
+        rg::ResourceId opaqueSamples = rg::kNoResource;
+        if (layered && post_process_->sceneSamples() > 1 && device_.supportsColorSampleCopy()) {
+            auto desc = post_process_->grabTarget();
+            desc.samples = post_process_->sceneSamples();
+            opaqueSamples = graph_.createExternalTarget(desc);
+        }
         // The grab passes sample a resolve but leave the original attachments
-        // intact. Only layered refraction writes that resolve back to the scene,
-        // losing the association between its original colour and depth samples.
+        // intact. Restoring a resolved image for layered refraction loses the
+        // association between its original colour and depth samples.
         if (usePostProcess && scene_clears_depth_ && post_process_->sceneCoverageWanted()) {
             sceneAlphaIsCoverage = post_process_->sceneSamples() == 1
                 || draw_list_.prepareSampleCoverage(device_, context_.materials(),
-                    !layered, post_process_->sceneHasGBuffer());
+                    !layered || opaqueSamples != rg::kNoResource, post_process_->sceneHasGBuffer());
         }
         if (usePostProcess && scene_clears_depth_ && !glass && !screen && !depthFade) {
             SceneDistanceFog fog = post_process_->sceneDistanceFog();
@@ -995,7 +1001,9 @@ void RenderFrame::end() {
         if (glass) {
 #ifdef ES_ENABLE_POSTPROCESS
             grab = graph_.createTarget(post_process_->grabTarget());
-            if (layered) grabOpaque = graph_.createTarget(post_process_->grabTarget());
+            if (layered) {
+                grabOpaque = opaqueSamples != rg::kNoResource ? opaqueSamples : graph_.createTarget(post_process_->grabTarget());
+            }
             // The distance to what stands behind, for a surface that measures the water in front of it: only when one asks, and
             // only where a float target can hold distances.
             if (draw_list_.anyUsesSceneDepth(context_.materials()) && post_process_->canGrabDepth()) {
@@ -1062,10 +1070,14 @@ void RenderFrame::end() {
 #ifdef ES_ENABLE_POSTPROCESS
             rg::PassDesc copy;
             copy.name = "scene-grab";
-            copy.reads = {scene_resource_};
             copy.write = layered ? grabOpaque : grab;
-            // Layered, this copy is only ever put back (scene-restore): kept exact, alpha and all. Otherwise the water reads it, marked.
-            copy.execute = [this, layered](const rg::PassContext&) { post_process_->grabScene(/*marked=*/!layered); };
+            if (opaqueSamples != rg::kNoResource) {
+                copy.copyColorSamplesFrom = scene_resource_;
+            } else {
+                copy.reads = {scene_resource_};
+                // The layered path saves the original alpha for scene-restore. Otherwise water reads the marked grab.
+                copy.execute = [this, layered](const rg::PassContext&) { post_process_->grabScene(/*marked=*/!layered); };
+            }
             graph_.addPass(std::move(copy));
             if (grabDepth != rg::kNoResource) {
                 rg::PassDesc copyDepth;
@@ -1086,11 +1098,14 @@ void RenderFrame::end() {
                 // The opaque scene put back: what the blended draws left in the pixels is theirs to leave again, in the pass after the water.
                 rg::PassDesc restore;
                 restore.name = "scene-restore";
-                restore.reads = {grabOpaque};
                 restore.write = scene_resource_;
-                // Exact: the scene's alpha is how much of each pixel geometry covers, which the sky reads. Restored through the marked
-                // copy, every pixel came back half covered and the sky showed through every wall, wherever water and a pane were both in view.
-                restore.execute = [this](const rg::PassContext&) { post_process_->grabScene(/*marked=*/false); };
+                if (opaqueSamples != rg::kNoResource) {
+                    restore.copyColorSamplesFrom = grabOpaque;
+                } else {
+                    restore.reads = {grabOpaque};
+                    // Restoring through the marked copy would make every pixel appear half covered to the sky.
+                    restore.execute = [this](const rg::PassContext&) { post_process_->grabScene(/*marked=*/false); };
+                }
                 graph_.addPass(std::move(restore));
             }
 #endif

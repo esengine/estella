@@ -152,6 +152,10 @@ public:
      */
     virtual ClipDepthRange clipDepthRange() const = 0;
 
+    /// Copies colour without resolving, leaving the destination's depth and stencil intact.
+    virtual bool supportsColorSampleCopy() const { return false; }
+    virtual bool copyColorSamples(FramebufferHandle, FramebufferHandle) { return false; }
+
     virtual bool copyFramebufferColor(FramebufferHandle source, TextureHandle dst) { (void)source; (void)dst; return false; }
 
     /**

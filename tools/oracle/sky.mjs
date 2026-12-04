@@ -393,6 +393,56 @@ function skyBehindCutoutAndBackdrop(refraction = false) {
   };
 }
 
+function skyBehindLayeredRefraction() {
+  const id = 'oracle-sky-layered-refraction-coverage';
+  const { doc } = distanceFogOnPartialDepth();
+  doc.name = id;
+  doc.entities[3].components[1].data.effects = [{ type: 'verifySky', enabled: true, uniforms: {} }];
+  const orientation = doc.entities[0].components[0].data.rotation;
+  const put = (entity, position) => {
+    const [x, y, z] = rotate(orientation, position);
+    entity.components[0].data.position = { x, y, z };
+  };
+  put(doc.entities[1], [-24.6, -20, -10000]);
+  doc.entities[1].components[1].data.color = { r: 1, g: 0, b: 0, a: 1 };
+
+  const pane = structuredClone(doc.entities[2]);
+  pane.id = doc.entities.length;
+  pane.name = 'Green panel behind the silhouette';
+  put(pane, [-29, -20, -11000]);
+  pane.components[0].data.scale = { x: 0.65, y: 0.32, z: 0.01 };
+  Object.assign(pane.components[1].data, {
+    color: { r: 0, g: 1, b: 0, a: 0.5 },
+    opaque: false,
+    material: '/scenes/refraction-coverage-pane.esmaterial',
+  });
+  doc.entities.push(pane);
+
+  // This glass triggers layered drawing but sits far from the probes.
+  const glass = structuredClone(doc.entities[2]);
+  glass.id = doc.entities.length;
+  glass.name = 'Glass away from the two panels';
+  put(glass, [25, 24, -500]);
+  glass.components[0].data.scale = { x: 0.08, y: 0.08, z: 0.01 };
+  Object.assign(glass.components[1].data, {
+    material: '/scenes/sky-restore-glass_m0.esmaterial', lit: true, opaque: false,
+  });
+  doc.entities.push(glass);
+
+  const pixel = (x, rgb) => ({ x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3 });
+  return {
+    id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    files: { 'refraction-coverage-pane.esmaterial': {
+      version: '1.0', type: 'material', shader: 'refraction-coverage-pane.esshader',
+      blendMode: 0, depthTest: true, depthWrite: false, cull: 1, properties: {},
+    } },
+    expect: [pixel(63, [0.05, 0.6, 0.45]), pixel(65, [1, 0, 0])],
+    // Two samples are red. The others have half green over half sky.
+    // A backend that can copy colour samples keeps those samples separate through the restore.
+    webgpuExpect: [pixel(64, [0.525, 0.3, 0.225])],
+  };
+}
+
 function distanceFogBehindTransparency() {
   const id = 'oracle-distance-fog-behind-transparency';
   const { doc } = distanceFogOnPartialDepth(true);
@@ -886,6 +936,7 @@ export const SKY_SCENES = [
   distanceFogWithAlphaCoverage(),
   skyBehindCutoutAndBackdrop(),
   skyBehindCutoutAndBackdrop(true),
+  skyBehindLayeredRefraction(),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),

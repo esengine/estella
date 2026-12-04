@@ -1106,13 +1106,10 @@ bool WebGPUDevice::makeTexture(const TextureDesc& desc, const void* pixels, Text
                          (td.format == WGPUTextureFormat_RGBA8Unorm || td.format == WGPUTextureFormat_RGBA16Float ||
                           td.format == WGPUTextureFormat_RGBA32Float);
     if (storage) td.usage |= WGPUTextureUsage_StorageBinding;
-    // No copies: invalid on a multisampled texture. Depth keeps TextureBinding
-    // because resolveDepthAttachment samples it; colour is read through the
-    // single-sample twin the pass resolves into.
+    // WebGPU transfer commands require single-sample textures. The resolve
+    // and the colour sample copy instead read multisampled attachments in a shader.
     if (td.sampleCount > 1) {
-        td.usage = isDepthFormat(td.format)
-                       ? (WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding)
-                       : WGPUTextureUsage_RenderAttachment;
+        td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
     }
 
     WGPUTexture texture = wgpuDeviceCreateTexture(device_, &td);
@@ -2121,8 +2118,9 @@ void WebGPUDevice::drawInternalClear(bool color, bool depth, bool stencil,
     uniform_group_dirty_ = texture_group_dirty_ = true;
 }
 
-WGPURenderPipeline WebGPUDevice::ensureFlipPipeline(WGPUTextureFormat format, bool flip) {
-    const u32 key = static_cast<u32>(format) | (flip ? 0u : 0x80000000u);
+WGPURenderPipeline WebGPUDevice::ensureFlipPipeline(WGPUTextureFormat format, bool flip, u32 samples) {
+    const bool multisampled = samples > 1;
+    const u32 key = static_cast<u32>(format) | (flip ? 0u : 0x80000000u) | (multisampled ? samples << 24 : 0u);
     if (auto it = flip_pipelines_.find(key); it != flip_pipelines_.end()) return it->second;
     static const char* kFlipVS = R"(
 @vertex fn vs_main(@builtin(vertex_index) i : u32) -> @builtin(position) vec4f {
@@ -2143,6 +2141,12 @@ WGPURenderPipeline WebGPUDevice::ensureFlipPipeline(WGPUTextureFormat format, bo
     return textureLoad(source, vec2i(i32(at.x), i32(at.y)), 0);
 }
 )";
+    static const char* kSampleCopyFS = R"(
+@group(0) @binding(0) var source : texture_multisampled_2d<f32>;
+@fragment fn fs_main(@builtin(position) at : vec4f, @builtin(sample_index) sample : u32) -> @location(0) vec4f {
+    return textureLoad(source, vec2i(at.xy), i32(sample));
+}
+)";
     auto makeModule = [&](const char* code) {
         WGPUShaderSourceWGSL wgsl{};
         wgsl.chain.sType = WGPUSType_ShaderSourceWGSL;
@@ -2151,7 +2155,7 @@ WGPURenderPipeline WebGPUDevice::ensureFlipPipeline(WGPUTextureFormat format, bo
         md.nextInChain = &wgsl.chain;
         return wgpuDeviceCreateShaderModule(device_, &md);
     };
-    if (!flip_bgl_) {
+    if (!multisampled && !flip_bgl_) {
         WGPUBindGroupLayoutEntry entry{};
         entry.binding = 0;
         entry.visibility = WGPUShaderStage_Fragment;
@@ -2167,7 +2171,7 @@ WGPURenderPipeline WebGPUDevice::ensureFlipPipeline(WGPUTextureFormat format, bo
         flip_layout_ = wgpuDeviceCreatePipelineLayout(device_, &pld);
     }
     WGPUShaderModule vs = makeModule(kFlipVS);
-    WGPUShaderModule fs = makeModule(flip ? kFlipFS : kCopyFS);
+    WGPUShaderModule fs = makeModule(multisampled ? kSampleCopyFS : flip ? kFlipFS : kCopyFS);
     WGPUColorTargetState target{};
     target.format = format;
     target.writeMask = WGPUColorWriteMask_All;
@@ -2177,13 +2181,13 @@ WGPURenderPipeline WebGPUDevice::ensureFlipPipeline(WGPUTextureFormat format, bo
     fragment.targetCount = 1;
     fragment.targets = &target;
     WGPURenderPipelineDescriptor pd{};
-    pd.layout = flip_layout_;
+    pd.layout = multisampled ? nullptr : flip_layout_;
     pd.vertex.module = vs;
     pd.vertex.entryPoint = sv("vs_main");
     pd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
     pd.primitive.frontFace = WGPUFrontFace_CCW;
     pd.primitive.cullMode = WGPUCullMode_None;
-    pd.multisample.count = 1;
+    pd.multisample.count = samples;
     pd.multisample.mask = 0xFFFFFFFFu;
     pd.fragment = &fragment;
     WGPURenderPipeline pipeline = wgpuDeviceCreateRenderPipeline(device_, &pd);
@@ -2191,6 +2195,48 @@ WGPURenderPipeline WebGPUDevice::ensureFlipPipeline(WGPUTextureFormat format, bo
     wgpuShaderModuleRelease(fs);
     flip_pipelines_[key] = pipeline;
     return pipeline;
+}
+
+bool WebGPUDevice::copyColorSamples(FramebufferHandle source, FramebufferHandle destination) {
+    if (!isDeviceUsable() || !device_) return false;
+    const auto* sourceDesc = framebufferDesc(source);
+    const auto* destinationDesc = framebufferDesc(destination);
+    if (!sourceDesc || !destinationDesc || sourceDesc->color0 == destinationDesc->color0) return false;
+
+    const auto src = textures_.find(static_cast<u32>(sourceDesc->color0));
+    const auto dst = textures_.find(static_cast<u32>(destinationDesc->color0));
+    if (src == textures_.end() || dst == textures_.end() || src->second.samples <= 1 ||
+        src->second.samples != dst->second.samples || src->second.format != dst->second.format ||
+        src->second.width != dst->second.width || src->second.height != dst->second.height) return false;
+
+    WGPURenderPipeline pipeline = ensureFlipPipeline(dst->second.format, false, dst->second.samples);
+    if (!pipeline) return false;
+    WGPUBindGroupLayout layout = wgpuRenderPipelineGetBindGroupLayout(pipeline, 0);
+    if (!layout) return false;
+    WGPUBindGroupEntry entry{};
+    entry.binding = 0;
+    entry.textureView = src->second.sampleView;
+    WGPUBindGroupDescriptor bindings{};
+    bindings.layout = layout;
+    bindings.entryCount = 1;
+    bindings.entries = &entry;
+    WGPUBindGroup group = wgpuDeviceCreateBindGroup(device_, &bindings);
+    wgpuBindGroupLayoutRelease(layout);
+    if (!group) return false;
+
+    RenderPassDesc target{};
+    target.target = destination;
+    target.clearColor = true;
+    beginRenderPassImpl(target, /*firstColorOnly=*/true);
+    const bool started = pass_ != nullptr;
+    if (started) {
+        wgpuRenderPassEncoderSetPipeline(pass_, pipeline);
+        wgpuRenderPassEncoderSetBindGroup(pass_, 0, group, 0, nullptr);
+        wgpuRenderPassEncoderDraw(pass_, 3, 1, 0, 0);
+        endRenderPass();
+    }
+    wgpuBindGroupRelease(group);
+    return started;
 }
 
 bool WebGPUDevice::surfaceAllowsCopy() const {
@@ -2698,6 +2744,10 @@ bool WebGPUDevice::backendCreateFramebuffer(u32, const FramebufferDesc& desc) {
 }
 
 void WebGPUDevice::beginRenderPass(const RenderPassDesc& desc) {
+    beginRenderPassImpl(desc, /*firstColorOnly=*/false);
+}
+
+void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstColorOnly) {
     if (computeJobOpen()) {
         ES_LOG_ERROR("WebGPUDevice::beginRenderPass: a compute job is open");
         return;
@@ -2742,9 +2792,8 @@ void WebGPUDevice::beginRenderPass(const RenderPassDesc& desc) {
         pass_samples_ = texIt->second.samples;
         pass_width_ = texIt->second.width;
         pass_height_ = texIt->second.height;
-        // A multisampled attachment is written, never read: the frame's readback
-        // and everything that samples the scene take the single-sample twin the
-        // pass resolves into, so that is the texture this pass ANSWERS with.
+        // Readback and ordinary post effects read the resolve. A sample copy
+        // addresses the multisampled colour attachment directly instead.
         if (pass_samples_ > 1) {
             const u32 resolve = static_cast<u32>(fb->resolveColor0);
             auto resolveIt = textures_.find(resolve);
@@ -2755,7 +2804,7 @@ void WebGPUDevice::beginRenderPass(const RenderPassDesc& desc) {
             resolveView = resolveIt->second.view;
             pass_color_texture_ = resolve;
         }
-        if (fb->color1 != TextureHandle::Invalid) {
+        if (!firstColorOnly && fb->color1 != TextureHandle::Invalid) {
             auto gIt = textures_.find(static_cast<u32>(fb->color1));
             if (gIt != textures_.end()) {
                 gbufferView = gIt->second.view;
@@ -2785,7 +2834,7 @@ void WebGPUDevice::beginRenderPass(const RenderPassDesc& desc) {
                 }
             }
         }
-        if (depthStencil != 0) {
+        if (!firstColorOnly && depthStencil != 0) {
             auto dsIt = textures_.find(depthStencil);
             if (dsIt != textures_.end()) {
                 dsView = dsIt->second.view;
