@@ -8,6 +8,8 @@ import { RUNTIME_BUILD_DEFAULTS, RuntimeConfig, applyBuildRuntimeConfig, parseRu
 import { packagedRuntimeInit } from '../src/runtime/packagedRuntime';
 import { initRuntime } from '../src/runtime/runtimeLoader';
 import { EmbeddedBackend } from '../src/asset/Backend';
+import { Assets, installAssets } from '../src/asset/AssetPlugin';
+import { Assets as AssetsClass } from '../src/asset/Assets';
 import { App } from '../src/app/app';
 import { setAppSurfaceSize } from '../src/app/surface';
 import { Camera } from '../src/ecs/component';
@@ -59,6 +61,40 @@ describe('packagedRuntimeInit', () => {
         expect(options).not.toHaveProperty('entryScene');
         expect(options).not.toHaveProperty('uiThemeColors');
     });
+});
+
+it('gives project plugins the packaged asset realm during build', async () => {
+    const app = App.new();
+    const bootstrap = AssetsClass.create({ backend: new EmbeddedBackend({}) });
+    installAssets(app, bootstrap);
+    const path = 'assets/game.config';
+    const backend = new EmbeddedBackend({ [path]: 'enabled' });
+    const manifest = { version: '2.0' as const, revision: 'packaged', groups: {} };
+    let captured: AssetsClass | undefined;
+    try {
+        await initRuntime({
+            app, module: null, firstScene: '', scenes: [], manifest,
+            source: { backend, decodePixels: async () => { throw new Error('unexpected image'); } },
+            projectPlugin: {
+                name: 'asset consumer',
+                build(runtime) {
+                    captured = runtime.getResource(Assets);
+                    expect(captured.getManifest()?.revision()).toBe('packaged');
+                    captured.register({
+                        type: 'game-config', extensions: ['.config'],
+                        load: (ref, context) => context.loadText(ref),
+                    });
+                },
+            },
+        });
+        expect(captured).toBe(app.getResource(Assets));
+        const lease = await app.getResource(Assets).acquireTyped('game-config', path);
+        try { expect(lease.value).toBe('enabled'); }
+        finally { lease.release(); }
+    } finally {
+        app.quit({ keepRenderer: true });
+        bootstrap.releaseAll();
+    }
 });
 
 describe('the packaged game camera at startup', () => {

@@ -1340,6 +1340,17 @@ export async function initRuntime(config: RuntimeInitConfig): Promise<void> {
         ? resolveThemeTokens(config.uiTheme ?? 'dark', config.uiThemeOverrides)
         : getTheme(app.world);
     switchTheme(app.world, theme);
+
+    // Project plugins can capture Assets or register a loader while building.
+    // Give them the same packaged asset realm and manifest that scenes will use.
+    const assets = ensureRuntimeAssets(app, config.module, config.source, config.catalog);
+    if (config.manifest) assets.setManifest(config.manifest);
+    const shippedManifest = config.manifest ? assets.getManifest() : null;
+    if (config.remoteRoot) assets.setRemoteRoot(config.remoteRoot);
+    const shippedRemoteRoot = assets.remoteRoot;
+    // A persisted update supersedes the shipped manifest and root on startup.
+    if (config.persistUpdateKey) assets.restorePersistedUpdate(config.persistUpdateKey);
+
     if (config.projectPlugin) app.addPlugin(config.projectPlugin);
     else flushPendingRegistrations(app);
 
@@ -1354,7 +1365,7 @@ export async function initRuntime(config: RuntimeInitConfig): Promise<void> {
     // in it rather than holding a frame for as long as it takes.
     bakesOf(app);
 
-    // First: the asset timeouts and cache budgets are read by the very first load below.
+    // Apply the asset timeouts and cache budgets before loading the first scene.
     if (config.runtime) applyBuildRuntimeConfig(app, config.runtime);
 
     // After the project's components are registered (the manifest names them)
@@ -1371,18 +1382,6 @@ export async function initRuntime(config: RuntimeInitConfig): Promise<void> {
 
     if (config.debugChannel) startDebugChannel(config.debugChannel);
 
-    // Install the per-App runtime Assets up front (scene loads reuse it) and
-    // hand it the manifest so on-demand loadGroup works from the first frame.
-    // The catalog rides the same first-creation moment (later ensure calls
-    // return the existing instance).
-    const assets = ensureRuntimeAssets(app, config.module, config.source, config.catalog);
-    if (config.manifest) assets.setManifest(config.manifest);
-    const shippedManifest = config.manifest ? assets.getManifest() : null;
-    if (config.remoteRoot) assets.setRemoteRoot(config.remoteRoot);
-    const shippedRemoteRoot = assets.remoteRoot;
-    // A persisted update (from a prior applyUpdate) supersedes the shipped manifest
-    // + root, so a returning player boots straight onto the already-updated content.
-    if (config.persistUpdateKey) assets.restorePersistedUpdate(config.persistUpdateKey);
     // Once the content it runs is known, so the editor is told which revision it is.
     attachDebugChannel(app);
     // Built-in rebinder: on a hot update, swap the changed texture into live
