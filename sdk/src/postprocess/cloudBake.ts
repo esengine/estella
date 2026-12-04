@@ -21,7 +21,7 @@ import { getEffectDef, postProcessEffects } from './effects';
 import type { BlendedEffect } from './volumeBlending';
 import { runtimeTextureRef } from './runtimeTextures';
 import { skyParamsOf, skySunOf } from './skyEnvironment';
-import { CLOUD_MASKS, emptyCloudView } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_SUN_HISTORY_COSINE, emptyCloudView } from './cloudShadowParams';
 
 /** The panorama's side, in texels. */
 export const CLOUD_PANORAMA_SIZE = 512;
@@ -58,6 +58,7 @@ interface Baker {
     anchorX: number;
     anchorZ: number;
     maskKey: string;
+    sun: [number, number, number];
 }
 
 let baker: Baker | null = null;
@@ -86,13 +87,12 @@ function ready(): Baker | null {
     }
     baker = {
         target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader,
-        next: 0, filled: 0, last: 0, failed: false, anchorX: 0, anchorZ: 0, maskKey: '',
+        next: 0, filled: 0, last: 0, failed: false, anchorX: 0, anchorZ: 0, maskKey: '', sun: [0, 1, 0],
     };
     return baker;
 }
 
-function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number],
-    light: [number, number, number] | null): void {
+function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number]): void {
     if (b.last && Renderer.bakeState(b.last) < 0) { b.failed = true; return; }
     const def = getEffectDef('skyAtmosphere');
     const params = skyParamsOf(sky);
@@ -100,10 +100,9 @@ function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number
     for (const [index, [name]] of CLOUD_MASKS.entries()) {
         Material.setUniform(b.material, name, { __textureRef: true, textureId: masks[index]! });
     }
-    const sun = skySunOf(params, light);
     const h = CLOUD_PANORAMA_SIZE / CLOUD_PANORAMA_STRIPS;
     b.last = Renderer.bakeMaterial(b.material, b.shader, b.target, 0, b.next * h, CLOUD_PANORAMA_SIZE, h,
-        [sun[0], sun[1], sun[2], 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, b.anchorX, b.anchorZ]);
+        [...b.sun, 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, b.anchorX, b.anchorZ]);
     if (!b.last) { b.failed = true; return; }
     b.next = (b.next + 1) % CLOUD_PANORAMA_STRIPS;
     b.filled = Math.min(b.filled + 1, CLOUD_PANORAMA_STRIPS + 1);
@@ -140,7 +139,9 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
     const anchorZ = anchored ? eye.z / km : 0;
     const cut = Math.hypot(anchorX - b.anchorX, anchorZ - b.anchorZ) > CLOUD_PANORAMA_MAX_ANCHOR_SHIFT_KM;
     const maskKey = `${masks[0]}:${params('u_cloudMaskTile')}:${masks[1]}:${params('u_cloudMask2Tile')}`;
-    const stale = cut || maskKey !== b.maskKey;
+    const direction = skySunOf(params, sun === undefined ? lightSun : sun);
+    const sunDot = direction[0] * b.sun[0] + direction[1] * b.sun[1] + direction[2] * b.sun[2];
+    const stale = cut || maskKey !== b.maskKey || sunDot < CLOUD_SUN_HISTORY_COSINE;
     const ownsUpdate = bakedFrame !== frame;
     if (ownsUpdate) {
         // The current view marches until all old strips have been replaced.
@@ -151,8 +152,9 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
         b.anchorX = anchorX;
         b.anchorZ = anchorZ;
         b.maskKey = maskKey;
+        b.sun = direction;
         bakedFrame = frame;
-        bakeStrip(b, sky, masks, sun === undefined ? lightSun : sun);
+        bakeStrip(b, sky, masks);
     }
     // A strip asked for this frame is drawn before the next one's scene: the panorama is whole the frame after its last strip.
     const whole = !b.failed && b.filled > CLOUD_PANORAMA_STRIPS && (ownsUpdate || !stale);

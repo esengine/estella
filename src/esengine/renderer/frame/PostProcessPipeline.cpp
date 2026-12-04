@@ -1215,7 +1215,25 @@ void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContex
         pass.vec4Uniforms["u_jitter"] = glm::vec4(temporal->jitter, 0.0f, 0.0f);
         pass.paramDirty = true;
     } else if (temporal) {
-        pass.floatUniforms["u_historyValid"] = temporal->valid ? 1.0f : 0.0f;
+        bool historyValid = temporal->valid;
+        if (const auto* continuity = layout ? layout->find("u_sunHistoryCosine") : nullptr) {
+            const auto setting = [&](const char* name) {
+                const auto it = pass.floatUniforms.find(name);
+                if (it != pass.floatUniforms.end()) return it->second;
+                const auto* slot = layout->find(name);
+                return slot ? slot->defaults[0] : 0.0f;
+            };
+            glm::vec4 sun = setting("u_followSun") > 0.5f ? context_.lights().primarySun() : glm::vec4(0.0f);
+            if (sun.w < 0.5f) {
+                const f32 az = glm::radians(setting("u_sunAzimuth"));
+                const f32 el = glm::radians(setting("u_sunElevation"));
+                sun = glm::vec4(std::cos(el) * std::sin(az), std::sin(el), std::cos(el) * std::cos(az), 0.0f);
+            }
+            historyValid = historyValid && temporal->sun.w == sun.w
+                && glm::dot(glm::vec3(temporal->sun), glm::vec3(sun)) >= continuity->defaults[0];
+            temporal->sun = sun;
+        }
+        pass.floatUniforms["u_historyValid"] = historyValid ? 1.0f : 0.0f;
         pass.paramDirty = true;
     }
     // An effect that wants only where the camera WAS (motion blur): no history, so no `temporal` above, but the

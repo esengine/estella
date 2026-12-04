@@ -12,6 +12,9 @@
  */
 export const CLOUD_MIN_COVERAGE = 0.01;
 export const CLOUD_SHADOW_MIN_SUN_HEIGHT = 0.02;
+/** Angular changes beyond five degrees can move the bright lobe across cloud and fog history. */
+export const CLOUD_SUN_HISTORY_COSINE = Math.cos(5 * Math.PI / 180);
+export const CLOUD_SUN_HISTORY_PARAM = `#pragma param u_sunHistoryCosine float default(${CLOUD_SUN_HISTORY_COSINE}) range(0,1)`;
 export const OVERCAST_CLOUD_COVERAGE = 0.95;
 export const CLOUD_UNITS_PER_KM = 100000;
 export const CLOUD_MASKS = [

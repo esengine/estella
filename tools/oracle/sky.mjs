@@ -351,6 +351,21 @@ function bakedCloudMaskRemoval(filled) {
     : 'Removing a cloud mask falls back immediately to the same coverage as a sky with no mask' };
 }
 
+function cloudSunCut(baked) {
+  const id = baked ? 'oracle-sky-baked-sun-cut' : 'oracle-sky-live-sun-cut';
+  const { doc } = bakedUpperCloudAnchor();
+  doc.name = id;
+  const sky = doc.entities[1].components[1].data.effects[0];
+  sky.uniforms.u_bakedClouds = baked ? 1 : 0;
+  const edit = { entity: doc.entities[1].id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
+  const setField = [
+    { ...edit, value: { ...sky.uniforms }, steps: 24 },
+    { ...edit, value: { ...sky.uniforms, u_sunElevation: -30 }, steps: 1 },
+  ];
+  const expect = [0.2, 0.4, 0.65, 0.8].map(x => ({ x, y: 0.15, rgb: [13, 18, 29], tol: 6 }));
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'An authored sunset uses night clouds on the first frame after a sun cut' };
+}
+
 
 /**
  * A custom sky is the user's own radiance function of the view direction, laid under the scene the way the built-in dome is. The host's
@@ -409,6 +424,8 @@ export const SKY_SCENES = [
   bakedUpperCloudAnchor(true),
   bakedCloudMaskRemoval(false),
   bakedCloudMaskRemoval(true),
+  cloudSunCut(false),
+  cloudSunCut(true),
   skyAmbient('flat'),
   skyAmbient('south'),
   skyAmbient('side'),

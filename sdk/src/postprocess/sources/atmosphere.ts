@@ -7,7 +7,7 @@
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
-import { CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
+import { CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
@@ -640,6 +640,7 @@ ${CLOUD_UNITS_PARAM}
 #pragma param u_cloudEvolve float default(0) range(0,100000000)
 #pragma param u_temporal float default(1) range(0,1)
 #pragma param u_cloudHistoryReset float default(0) range(0,1)
+${CLOUD_SUN_HISTORY_PARAM}
 // What the engine hands a pass that keeps its last frame (u_feedback): that frame, whether there is one, and the camera that saw it.
 #pragma param u_feedback texture default(black)
 #pragma param u_historyValid float default(0) range(0,1)
@@ -1484,6 +1485,7 @@ ${FOG_UPPER_CLOUD_PARAMS}
 #pragma param u_cloudMask2Tile float default(0) range(0,100)
 #pragma param u_temporal float default(1) range(0,1)
 #pragma param u_cloudHistoryReset float default(0) range(0,1)
+${CLOUD_SUN_HISTORY_PARAM}
 // What the engine hands a pass that keeps its last frame (u_feedback): that frame, whether there is one, and the camera that saw it.
 #pragma param u_feedback texture default(black)
 #pragma param u_historyValid float default(0) range(0,1)

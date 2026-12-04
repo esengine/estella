@@ -142,6 +142,29 @@ function volumetricFogHorizon(opacity = 1) {
   };
 }
 
+function volumetricFogSunCut() {
+  const id = 'oracle-volumetric-sun-cut';
+  const distance = 600, density = 0.004;
+  const before = sunAim(0, 180), after = sunAim(0, 0);
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Black backdrop', 'cube', [0, 0, -distance - 1], [2.1, 2.1, 0.02], [0, 0, 0], { lit: false }),
+    sun(before, 1, undefined, { meshShadows: false }),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1, u_followSun: 1,
+    }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const lit = -Math.expm1(-density * distance) * phaseHG(-1) * 0.5;
+  const rgb = encodeLinear8([lit, lit, lit]);
+  const expect = [0.3, 0.5, 0.7].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
+  const edit = { entity: doc.entities[2].id, component: 'Transform', key: 'rotation' };
+  const setField = [{ ...edit, value: before.rotation, steps: 16 }, { ...edit, value: after.rotation, steps: 1 }];
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'Volumetric fog rejects history when the submitted scene light turns away' };
+}
+
 function volumetricFogStartEdge() {
   const id = 'oracle-volumetric-start-edge';
   const near = 490, far = 550, start = 500, density = 0.02, intensity = 0.35;
@@ -350,6 +373,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-dense', ortho: false, shadows: false, density: 0.05 }),
   volumetricFogHorizon(),
   volumetricFogHorizon(0.25),
+  volumetricFogSunCut(),
   volumetricFogStartEdge(),
   volumetricFogStartHistory(),
   planetFogTangent(),
