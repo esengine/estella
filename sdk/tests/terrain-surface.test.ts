@@ -796,6 +796,10 @@ describe('collision tiles', () => {
             expect(fetchBinary).toHaveBeenCalledWith('held.png');
 
             corner.resolve(nextPng.buffer);
+            // Let the asset transaction finish while the chunk scheduler is between frames.
+            await vi.waitFor(() => expect(terrains.heightAt(-8, -8)).toBeCloseTo(after, 5));
+            expect(collision()).toBeCloseTo(before, 5);
+            expect(terrains.collisionReadyAt(-8, -8)).toBe(true);
             await tick(app, 12);
             for (const [x, z] of [[-8, -8], [8, -8], [-8, 8], [8, 8]] as const) {
                 expect(terrains.heightAt(x, z)).toBeCloseTo(after, 5);

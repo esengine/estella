@@ -7,6 +7,7 @@ import { terrainPaintTargets } from '../src/terrain/paintLayers';
 import { makePage, PAGE_SIDE, PAGE_TEXELS } from '../src/terrain/pages';
 import { FieldSource, ModifiedSource } from '../src/terrain/source';
 import { TerrainSurface, TILE_CELLS } from '../src/terrain/surface';
+import { coversTerrainTiles } from '../src/terrain/tileDocument';
 
 const T = 9, TILES = 4, N = TILES * (T - 1) + 1, SIZE = 640, HEIGHT = 100;
 const ground = (u: number, v: number): number => 0.5 + 0.4 * Math.sin(u * 7) * Math.cos(v * 5);
@@ -179,6 +180,9 @@ describe('ground kept as tiles', () => {
         const next = new TiledSource(doc, params, previous.overview, null, null, read);
         await next.warmResidentTiles(previous, () => true);
         expect(read.mock.calls.map(([path]) => path)).toEqual(['tile-0.png', 'tile-1.png']);
+        const resident = { ...previous.doc, tiles: previous.doc.tiles.filter(tile => tile.x === 1 && tile.z === 1) };
+        expect(coversTerrainTiles(resident, { ...doc, tiles: tiles.slice(0, 2) })).toBe(true);
+        expect(coversTerrainTiles(resident, { ...doc, tiles: tiles.slice(1, 3) })).toBe(false);
     });
 
     it('answers point queries on the boundary but leaves ground beyond it to other terrains', async () => {

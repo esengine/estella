@@ -67,7 +67,7 @@ import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
 import { createPageAtlases } from './atlases';
 import { parseTerrainTiles, readTileOverview, TiledSource } from './tiles';
-import { terrainTileDocumentKey, terrainTileImageRefs, type TerrainTilesDocument } from './tileDocument';
+import { coversTerrainTiles, terrainTileDocumentKey, terrainTileImageRefs, type TerrainTilesDocument } from './tileDocument';
 import { TiledGroundEdit } from './tiledGroundEdit';
 import type { Brush, BrushMask } from './sculpt';
 import { brushShapeId, brushCurveId } from './brushPreview';
@@ -1871,9 +1871,8 @@ export class TerrainPlugin implements Plugin {
             next.paintLayout = previous.paintLayout;
             const cell = Math.max(built.data.cellSize, 1e-3);
             const modified = new ModifiedSource(next, () => terrains.modifiers_.values(), source.origin, cell);
-            // A removed tile can never supply a replacement for its old collision.
-            if (doc.tilesX !== previous.doc.tilesX || doc.tilesZ !== previous.doc.tilesZ ||
-                previous.doc.tiles.some(tile => !next.hasTile(tile.x, tile.z))) {
+            // Retain published collision until its replacement is ready, unless the new layout removes ground.
+            if (!coversTerrainTiles(previous.doc, doc)) {
                 chunksOf(app).remove(collisionLayerOf(entity));
             }
             built.source = modified;

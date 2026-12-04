@@ -73,6 +73,28 @@ export function terrainTileDocumentKey(doc: TerrainTilesDocument): string {
         tiles.map(t => [t.x, t.z, t.height, t.splat, t.splat2])]);
 }
 
+/** @internal The half-open range of tiles that overlap this tile's footprint in another grid. */
+export function overlappingTerrainTiles(tile: TerrainTileEntry, from: TerrainTilesDocument, to: TerrainTilesDocument):
+    [left: number, back: number, right: number, front: number] {
+    const { x, z } = tile;
+    return [Math.floor(x * to.tilesX / from.tilesX), Math.floor(z * to.tilesZ / from.tilesZ),
+        Math.ceil((x + 1) * to.tilesX / from.tilesX), Math.ceil((z + 1) * to.tilesZ / from.tilesZ)];
+}
+
+/** @internal Whether the replacement still names detail everywhere the previous manifest did. */
+export function coversTerrainTiles(previous: TerrainTilesDocument, next: TerrainTilesDocument): boolean {
+    if (next.tiles.length === next.tilesX * next.tilesZ) return true;
+    const entries = new Set(next.tiles.map(tile => `${tile.x}:${tile.z}`));
+    for (const tile of previous.tiles) {
+        const [left, back, right, front] = overlappingTerrainTiles(tile, previous, next);
+        if ((right - left) * (front - back) > entries.size) return false;
+        for (let z = back; z < front; z++) for (let x = left; x < right; x++) {
+            if (!entries.has(`${x}:${z}`)) return false;
+        }
+    }
+    return true;
+}
+
 /** @internal The size required of a full-detail height tile, in a diagnostic shared by loading and cooking. */
 export function terrainTileSizeError(key: string, path: string, side: number, image: { width: number; height: number }): string | null {
     if (image.width === side && image.height === side) return null;

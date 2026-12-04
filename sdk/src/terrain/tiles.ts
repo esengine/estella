@@ -13,7 +13,7 @@
 import { normalizeLegacyPaint, paintWeights, sampleSplat, sampleSplatBanks } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import { heightfieldFromPixels, heightfieldWithCells, terrainNormal, type Heightfield } from './heightfield';
-import { terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
+import { overlappingTerrainTiles, terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
 import type { TerrainData } from './terrainPlugin';
 import type { LayerWeights, Splat, TerrainRegionOptions, TerrainRegionSamples, TerrainSource } from './source';
 import { log } from '../util/logger';
@@ -123,15 +123,11 @@ export class TiledSource implements TerrainSource {
     /** @internal Prepare the new detail under the resident tiles before switching sources. */
     async warmResidentTiles(previous: TiledSource, current: () => boolean): Promise<void> {
         const warmed = new Set<string>();
-        const { tilesX, tilesZ } = this.doc;
-        const { tilesX: oldTilesX, tilesZ: oldTilesZ } = previous.doc;
         while (current()) {
             const keys = new Set<string>();
             // The previous ground stays live and may stream another tile while these reads are pending.
             for (const key of previous.tiles_.keys()) {
-                const { x, z } = previous.entries_.get(key)!;
-                const left = Math.floor(x * tilesX / oldTilesX), right = Math.ceil((x + 1) * tilesX / oldTilesX);
-                const back = Math.floor(z * tilesZ / oldTilesZ), front = Math.ceil((z + 1) * tilesZ / oldTilesZ);
+                const [left, back, right, front] = overlappingTerrainTiles(previous.entries_.get(key)!, previous.doc, this.doc);
                 // Shared edge samples do not make tiles on the other side of the edge part of this footprint.
                 if ((right - left) * (front - back) > this.entries_.size) {
                     for (const [nextKey, tile] of this.entries_) {
