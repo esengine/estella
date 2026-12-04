@@ -344,6 +344,23 @@ function releaseStack(api: PostProcessAPI, camera: Entity): void {
     api.volumeStacks.delete(camera);
 }
 
+/** Distance fog shades surfaces before a sky fills their uncovered samples. */
+function withDistanceFogBeforeSky(effects: ResolvedEffects): ResolvedEffects {
+    const fog = effects.get('distanceFog');
+    if (!fog?.enabled) return effects;
+    const entries = [...effects];
+    const sky = entries.findIndex(([type, effect]) => effect.enabled && (isCustomSky(type)
+        || (type === 'skyAtmosphere' && (effect.uniforms.get('u_panorama') ?? 0) <= 0.001)));
+    if (sky < 0) return effects;
+
+    const authored = entries.findIndex(([type]) => type === 'distanceFog');
+    const uniforms = new Map(fog.uniforms);
+    uniforms.set('u_fogCoverage', 1);
+    entries.splice(authored, 1);
+    entries.splice(Math.min(authored, sky), 0, ['distanceFog', { ...fog, uniforms }]);
+    return new Map(entries);
+}
+
 function applyBlendedEffects(
     api: PostProcessAPI,
     camera: Entity,
@@ -351,7 +368,8 @@ function applyBlendedEffects(
     perspective: boolean,
     eye?: Vec3,
 ): void {
-    const effects = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
+    const ordered = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
+    const effects = withDistanceFogBeforeSky(ordered);
     if (effects.size === 0) {
         releaseStack(api, camera);
         return;

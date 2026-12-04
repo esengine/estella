@@ -262,6 +262,28 @@ function backlitSubsurface() {
   };
 }
 
+function distanceFogSkyEdge(fogFirst) {
+  const id = `oracle-distance-fog-${fogFirst ? 'before' : 'after'}-sky-edge`;
+  const { doc } = backlitSubsurface();
+  doc.name = id;
+  // Move the left panel by a quarter pixel, so the first pixel is 3/4 covered.
+  doc.entities[1].components[0].data.position.x += 0.2;
+  const sky = { type: 'verifySky', enabled: true, uniforms: {} };
+  const fog = { type: 'distanceFog', enabled: true, uniforms: { u_fogNear: 0, u_fogFar: 500 },
+    colors: { u_fogColor: { r: 1, g: 0, b: 0, a: 1 } } };
+  doc.entities[3].components[1].data.effects = fogFirst ? [fog, sky] : [sky, fog];
+  // verifySky is constant blue above the horizon. The depth belongs to the
+  // red fogged geometry, but the remaining samples still see the blue sky.
+  const blue = [0.1, 0.2, 0.9];
+  const red = [1, 0, 0];
+  const edge = blue.map((b, i) => b * 0.25 + red[i] * 0.75);
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    expect: [[63, blue], [64, edge], [65, red]].map(([x, rgb]) => ({
+      x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3,
+    })),
+  };
+}
+
 
 /**
  * Cloud shadows on a floor. The slab stands by `u_altitude` (km) and the floor's drop below the eye: floor altitude = u_altitude - drop /
@@ -726,6 +748,8 @@ export const SKY_SCENES = [
   backlitRidge(),
   backlitRidge(true),
   backlitSubsurface(),
+  distanceFogSkyEdge(true),
+  distanceFogSkyEdge(false),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),

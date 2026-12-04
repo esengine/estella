@@ -1864,6 +1864,8 @@ void main() {
 #pragma param u_fogNear float default(10) range(0,500)
 #pragma param u_fogFar float default(60) range(0,500)
 #pragma param u_intensity float default(1) range(0,1)
+#pragma param u_fogCoverage float default(0) ui(hidden)
+#pragma param u_hasSceneDepth float default(1)
 
 #pragma fragment
 precision highp float;
@@ -1874,12 +1876,11 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${RAY_START_GLSL}
+${FOG_DEPTH_TEXEL_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
-    // Temporal upscaling can make the colour pass larger than the scene depth.
-    ivec2 size = textureSize(u_sceneDepth, 0);
-    float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
+    float depth = readFogDepth(v_texCoord);
     if (depth >= 1.0 || depth <= rayStartDepth()) { fragColor = src; return; }
 
     vec3 world = worldFromDepth(v_texCoord, depth);
@@ -1891,7 +1892,10 @@ void main() {
 #ifdef ES_LINEAR
     fog = srgbToLinear(fog);
 #endif
-    fragColor = vec4(mix(src.rgb, fog, t * u_intensity), src.a);
+    // Before a sky pass, the scene colour is premultiplied by its coverage.
+    // A subsurface marker still represents a fully covered pixel.
+    float coverage = u_fogCoverage > 0.5 && src.a < ${SCENE_FULL_COVERAGE_ALPHA} ? src.a : 1.0;
+    fragColor = vec4(mix(src.rgb, fog * coverage, t * u_intensity), src.a);
 }
 #pragma end
 
