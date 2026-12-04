@@ -754,6 +754,59 @@ describe('collision tiles', () => {
             assets.releaseAll();
         }
     });
+
+    it('keeps the old surface until all replacement tiles under a subdivided tile are ready', async () => {
+        const app = boot();
+        const manifest = 'ground.esterrain';
+        const oldPng = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAF0lEQVR4AWNsYGD4zwAFTAxIgIkBCQAANnkBhdw8mdEAAAAASUVORK5CYII=', 'base64'));
+        const nextPng = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAF0lEQVR4AWN8wMDwnwEKmBiQABMDEgAARLkB5eLWHI8AAAAASUVORK5CYII=', 'base64'));
+        const corner = reservePromise<ArrayBuffer>();
+        const tiles = [
+            { x: 0, z: 0, height: 'held.png' }, { x: 1, z: 0, height: 'next.png' },
+            { x: 0, z: 1, height: 'next.png' }, { x: 1, z: 1, height: 'next.png' },
+        ];
+        let subdivided = false;
+        const fetchBinary = vi.fn(async (path: string) => {
+            if (path === 'held.png') return corner.promise;
+            return path === 'old.png' ? oldPng.buffer : nextPng.buffer;
+        });
+        const assets = AssetRealm.create({ module: app.wasmModule!, backend: {
+            resolveUrl: path => path, fetchBinary,
+            fetchText: async () => JSON.stringify(subdivided
+                ? { version: 1, tilesX: 2, tilesZ: 2, tileSamples: 3, format: 0, overview: 'next.png', tiles }
+                : { version: 1, tilesX: 1, tilesZ: 1, tileSamples: 3, format: 0, overview: 'old.png',
+                    tiles: [{ x: 0, z: 0, height: 'old.png' }] }),
+        } });
+        vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
+        app.insertResource(Assets, assets);
+        const collision = () => pieces(app).map(([, piece]) => onPiece(piece, -8, -8)).find(value => value !== null);
+        try {
+            spawn(app, { extent: TerrainExtent.Area, sizeX: 32, sizeZ: 32, height: 8, tiles: manifest });
+            mover(app, 0, 0);
+            await tick(app, 12);
+            const terrains = app.getResource(TerrainsRes);
+            const before = 8 * 128 / 255, after = 8 * 224 / 255;
+            expect(collision()).toBeCloseTo(before, 5);
+            subdivided = true;
+            assets.invalidate(manifest);
+            await tick(app, 8);
+            expect(terrains.heightAt(8, 8)).toBeCloseTo(before, 5);
+            expect(terrains.heightAt(-8, -8)).toBeCloseTo(before, 5);
+            expect(collision()).toBeCloseTo(before, 5);
+            expect(fetchBinary).toHaveBeenCalledWith('held.png');
+
+            corner.resolve(nextPng.buffer);
+            await tick(app, 12);
+            for (const [x, z] of [[-8, -8], [8, -8], [-8, 8], [8, 8]] as const) {
+                expect(terrains.heightAt(x, z)).toBeCloseTo(after, 5);
+            }
+            expect(collision()).toBeCloseTo(after, 5);
+        } finally {
+            corner.resolve(nextPng.buffer);
+            app.quit();
+            assets.releaseAll();
+        }
+    });
 });
 
 it('samples one-row, one-column and one-pixel height fields without changing their dimensions', () => {

@@ -122,16 +122,35 @@ export class TiledSource implements TerrainSource {
 
     /** @internal Prepare the new detail under the resident tiles before switching sources. */
     async warmResidentTiles(previous: TiledSource, current: () => boolean): Promise<void> {
-        const keys = new Set<string>();
-        for (const key of previous.tiles_.keys()) {
-            const tile = previous.entries_.get(key)!;
-            const x = ((tile.x + 0.5) / previous.doc.tilesX - 0.5) * this.params.sizeX;
-            const z = ((tile.z + 0.5) / previous.doc.tilesZ - 0.5) * this.params.sizeZ;
-            keys.add(this.locate(x, z).key);
-        }
-        for (const key of keys) {
-            if (!current()) return;
-            await this.ensure(key);
+        const warmed = new Set<string>();
+        const { tilesX, tilesZ } = this.doc;
+        const { tilesX: oldTilesX, tilesZ: oldTilesZ } = previous.doc;
+        while (current()) {
+            const keys = new Set<string>();
+            // The previous ground stays live and may stream another tile while these reads are pending.
+            for (const key of previous.tiles_.keys()) {
+                const { x, z } = previous.entries_.get(key)!;
+                const left = Math.floor(x * tilesX / oldTilesX), right = Math.ceil((x + 1) * tilesX / oldTilesX);
+                const back = Math.floor(z * tilesZ / oldTilesZ), front = Math.ceil((z + 1) * tilesZ / oldTilesZ);
+                // Shared edge samples do not make tiles on the other side of the edge part of this footprint.
+                if ((right - left) * (front - back) > this.entries_.size) {
+                    for (const [nextKey, tile] of this.entries_) {
+                        if (tile.x >= left && tile.x < right && tile.z >= back && tile.z < front) keys.add(nextKey);
+                    }
+                } else {
+                    for (let tz = back; tz < front; tz++) for (let tx = left; tx < right; tx++) {
+                        const nextKey = `${tx}:${tz}`;
+                        if (this.entries_.has(nextKey)) keys.add(nextKey);
+                    }
+                }
+            }
+            const pending = [...keys].filter(key => !warmed.has(key));
+            if (pending.length === 0) return;
+            for (const key of pending) {
+                if (!current()) return;
+                await this.ensure(key);
+                warmed.add(key);
+            }
         }
     }
 

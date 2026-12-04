@@ -170,6 +170,17 @@ describe('ground kept as tiles', () => {
         for (const x of [seam - 1e-3, seam, seam + 1e-3]) expect(source.height(x, 3)).toBeCloseTo(exact(x, 3), 4);
     });
 
+    it('warms only tiles whose area overlaps a resident tile on an unequal grid', async () => {
+        const { source: previous } = world();
+        await previous.readTile(1, 1);
+        const tiles = Array.from({ length: 6 }, (_, i) => ({ x: i % 3, z: Math.floor(i / 3), height: `tile-${i}.png` }));
+        const doc = { ...previous.doc, tilesX: 3, tilesZ: 2, tiles };
+        const read = vi.fn(async (_path: string) => image(T, T, () => 0.5));
+        const next = new TiledSource(doc, params, previous.overview, null, null, read);
+        await next.warmResidentTiles(previous, () => true);
+        expect(read.mock.calls.map(([path]) => path)).toEqual(['tile-0.png', 'tile-1.png']);
+    });
+
     it('answers point queries on the boundary but leaves ground beyond it to other terrains', async () => {
         const { source, reads } = world();
         const edge = SIZE / 2, inside = -SIZE / 2 + 40;
