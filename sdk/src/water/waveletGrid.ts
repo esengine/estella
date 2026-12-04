@@ -97,15 +97,18 @@ vec4 waveletOpen4(int b, int q, vec2 p) {
     return waveletAmbient4(b, q);
 }
 // Band b's headings 4q to 4q + 3 at p, in the state u_waveletState laid on the window \`at\`; what lies past it beyond.
-vec4 waveletReadTile4(vec4 at, int b, int q, vec2 p, vec2 origin) {
+vec4 waveletReadTile4(vec4 at, int b, int q, vec2 p, vec2 origin, bool interior) {
     float n = at.w;
     vec2 f = (p - at.xy) / at.z;
-    if (any(lessThan(f, vec2(0.0))) || any(greaterThan(f, vec2(n)))) return waveletOpen4(b, q, p);
-    vec2 uv = (origin + clamp(f, vec2(0.5), vec2(n - 0.5))) / u_waveletTiles.xy;
+    if (!interior) {
+        if (any(lessThan(f, vec2(0.0))) || any(greaterThan(f, vec2(n)))) return waveletOpen4(b, q, p);
+        f = clamp(f, vec2(0.5), vec2(n - 0.5));
+    }
+    vec2 uv = (origin + f) / u_waveletTiles.xy;
     return textureLod(u_waveletState, uv, 0.0);
 }
 vec4 waveletRead4(vec4 at, int b, int q, vec2 p) {
-    return waveletReadTile4(at, b, q, p, waveletTileOrigin(u_waveletTiles, b, q, at.w));
+    return waveletReadTile4(at, b, q, p, waveletTileOrigin(u_waveletTiles, b, q, at.w), false);
 }
 // Heading j of band b (any integer, wrapped round).
 float waveletRead(vec4 at, int b, int j, vec2 p) {
@@ -173,7 +176,7 @@ float waveletBefore(int b, int j, vec2 p) {
     return waveletRead(u_bakeB, b, j, p);
 }
 // Band b's amplitude in heading j arriving at p this step.
-float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, float base, float speed, float dt, float spread) {
+float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, float base, float speed, float dt, float spread, bool interior) {
     vec2 from = p - d * speed * dt;
     float cell = u_waveletAt.z;
     if (waveletDepth(from) <= 0.0) {
@@ -192,9 +195,9 @@ float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, flo
     }
     // Spread across the crests (diffraction: D = c_g / 2k) and a little between headings.
     vec2 across = vec2(d.y, -d.x) * cell;
-    float here = waveletReadTile4(u_bakeB, b, q, from, tileOrigin)[lane];
-    float sides = waveletReadTile4(u_bakeB, b, q, from + across, tileOrigin)[lane]
-                + waveletReadTile4(u_bakeB, b, q, from - across, tileOrigin)[lane] - 2.0 * here;
+    float here = waveletReadTile4(u_bakeB, b, q, from, tileOrigin, interior)[lane];
+    float sides = waveletReadTile4(u_bakeB, b, q, from + across, tileOrigin, interior)[lane]
+                + waveletReadTile4(u_bakeB, b, q, from - across, tileOrigin, interior)[lane] - 2.0 * here;
     // Only across the crests: an open swell of one heading does not spread into others, and spreading what a shore took (a deficit) into
     // the headings beside it made amplitudes below nothing that ran on into the open water and cancelled it. None is ever below nothing.
     return max(here + spread * sides, 0.0);
@@ -233,12 +236,19 @@ void main() {
     float spread = min((speed / (2.0 * k)) * dt / (cell * cell), 0.25);
     // Forward transport and diffraction all sample this fragment's group of headings.
     vec2 tileOrigin = vec2(tileAt) * u_bakeB.w;
+    // Each component of a unit heading is at most one. Bound both offsets with
+    // a little headroom for rotation rounding and keep the same order of world-space additions as the samples.
+    vec2 travel = vec2(abs(speed * dt) * 1.01);
+    vec2 side = vec2(cell * 1.01);
+    vec2 lo = (p - travel - side - u_bakeB.xy) / u_bakeB.z;
+    vec2 hi = (p + travel + side - u_bakeB.xy) / u_bakeB.z;
+    bool interior = all(greaterThanEqual(lo, vec2(0.5))) && all(lessThanEqual(hi, vec2(u_bakeB.w - 0.5)));
     float base = waveletBandAngle(b);
     vec2 first = waveletHeading(b, q * 4);
     fragColor = vec4(${[0, 1, 2, 3].map(lane => {
         const angle = lane * (2 * Math.PI / WAVELET_DIRECTIONS);
         const direction = lane === 0 ? 'first' : `waveletRotateHeading(first, vec2(${Math.sin(angle).toFixed(9)}, ${Math.cos(angle).toFixed(9)}))`;
-        return `waveletArrive(b, q, ${lane}, p, tileOrigin, ${direction}, base, speed, dt, spread)`;
+        return `waveletArrive(b, q, ${lane}, p, tileOrigin, ${direction}, base, speed, dt, spread, interior)`;
     }).join(',\n                     ')});
 }
 #pragma end
