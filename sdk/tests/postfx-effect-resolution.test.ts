@@ -21,6 +21,7 @@ import { QUALITY_SETTINGS, qualityEffectUniforms, type QualitySetting } from '..
 import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
 import { registerLightingEffectSources } from '../src/postprocess/sources/lighting';
 import { registerAtmosphereEffectSources } from '../src/postprocess/sources/atmosphere';
+import { advanceSkyClock, setSkyClockState, skyClockState } from '../src/postprocess/skyClock';
 import type { ESEngineModule } from '../src/wasm';
 import type { Entity } from '../src/types';
 
@@ -263,6 +264,31 @@ describe('what the engine is told', () => {
         check(620, 1, 0);
         check(620, 0, 1);
         check(5000, 0, 0);
+    });
+
+    it('advances the shared cloud field using the first scene camera despite a second view in a local wind volume', () => {
+        const sky = (speed: number, direction: number) => ({
+            type: 'skyAtmosphere', enabled: true,
+            uniforms: { u_clouds: 0.8, u_windSpeed: speed, u_windDirection: direction },
+        });
+        const volume = (id: number, x: number, isGlobal: boolean, speed: number, direction: number) => [
+            id, { isGlobal, weight: 1, priority: id, shape: 'box', size: { x: 500, y: 500, z: 500 }, effects: [sky(speed, direction)] },
+            { position: { x, y: 0, z: 0 } },
+        ];
+        const camera = (id: number, x: number) => [
+            id, { isActive: true, clearFlags: 3, projectionType: 0 }, { position: { x, y: 0, z: 0 } },
+        ];
+        const system = postProcessVolumeSystem as unknown as { _fn: (...args: unknown[]) => void };
+        setSkyClockState(null);
+        try {
+            system._fn(api, [volume(1, 0, true, 0.25, 90), volume(2, 12500, false, 1, 0)],
+                [camera(CAMERA, 0), camera(CAMERA + 1, 12500)]);
+            advanceSkyClock(1);
+            expect(skyClockState().driftX).toBeCloseTo(0.25);
+            expect(skyClockState().driftZ).toBeCloseTo(0);
+        } finally {
+            setSkyClockState(null);
+        }
     });
 
     it('resets the fog integral for a changed medium and keeps it when only the lighting mix changes', () => {

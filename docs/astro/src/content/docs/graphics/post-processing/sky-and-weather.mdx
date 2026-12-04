@@ -66,6 +66,8 @@ The second layer is usually high, thin and faster. Set below the main layer, it 
 or turning wind carries the clouds on from where they are, and a [Weather](/docs/graphics/weather/) transition can change the
 wind with no jump. A paused game has a still sky, and the same steps produce the same sky. The fog's cloud shafts read the same
 positions. To restore a sky from a save, store `skyClockState()` and pass it to `setSkyClockState()`.
+The first scene camera supplies the wind for the shared cloud clock. Other views read the same positions.
+The editor viewport supplies the wind when there is no active scene camera.
 
 ### Cloud masks
 

@@ -19,7 +19,7 @@ import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
 import { applyCloudsToFog } from './cloudShafts';
 import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudAnchorCut, cloudAnchorOf, cloudWeatherCut, cloudGeometryKey, emptyCloudCoverage, skyCloudCoverage, skyCloudOvercast, type CloudAnchor, type CloudCoverage, type CloudWeather } from './cloudShadowParams';
-import { applySkyClock } from './skyClock';
+import { setSkyClockWind, writeSkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { skyParamsOf } from './skyEnvironment';
 import { applyRainSheltersToRain } from '../render/rainShelter';
@@ -440,8 +440,8 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     if (weather) applyWeatherToEffects(blended, weather, currentWeatherDrive());
     const clock = currentTimeOfDay();
     if (clock) applyTimeToEffects(blended, clock, currentTimeDrive(), timeLightsApplied());
-    applySkyClock(blended, weather && (currentWeatherDrive() & WeatherDrive.Wind) ? weather.wind : 1);
     const sky = blended.get('skyAtmosphere');
+    writeSkyClock(sky);
     const masks: [number, number] = [0, 0];
     if (sky?.enabled) {
         for (const [index, [name, tile]] of CLOUD_MASKS.entries()) {
@@ -484,12 +484,21 @@ export interface LightingSky {
 export interface ViewRain { effect: BlendedEffect; eye: { x: number; y: number; z: number }; windDirection: number }
 
 /** The sky a view resolved this frame, where it asks to light the scene, and its rain: the game's camera and the editor's eye each. */
-interface ResolvedSkies { game: LightingSky | null; editor: LightingSky | null; gameRain: ViewRain | null; editorRain: ViewRain | null }
+interface ResolvedSkies {
+    game: LightingSky | null;
+    editor: LightingSky | null;
+    gameRain: ViewRain | null;
+    editorRain: ViewRain | null;
+    hasGameView: boolean;
+}
 const resolvedSkies = new WeakMap<PostProcessAPI, ResolvedSkies>();
 
 function skiesOf(api: PostProcessAPI): ResolvedSkies {
     let s = resolvedSkies.get(api);
-    if (!s) { s = { game: null, editor: null, gameRain: null, editorRain: null }; resolvedSkies.set(api, s); }
+    if (!s) {
+        s = { game: null, editor: null, gameRain: null, editorRain: null, hasGameView: false };
+        resolvedSkies.set(api, s);
+    }
     return s;
 }
 
@@ -524,6 +533,11 @@ const rainOf = (effects: ResolvedEffects, eye: { x: number; y: number; z: number
     return effect && effect.enabled ? { effect, eye: { x: eye.x, y: eye.y, z: eye.z }, windDirection } : null;
 };
 
+function cloudWindMultiplier(): number {
+    const weather = currentWeather();
+    return weather && (currentWeatherDrive() & WeatherDrive.Wind) ? weather.wind : 1;
+}
+
 export const postProcessVolumeSystem = defineSystem(
     [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform)],
     (
@@ -543,7 +557,7 @@ export const postProcessVolumeSystem = defineSystem(
         const skies = skiesOf(api);
         skies.game = null;
         skies.gameRain = null;
-        let first = true;
+        skies.hasGameView = false;
         for (const [cameraEntity, cameraData, cameraTransform] of cameraQuery) {
             if (!cameraData.isActive) continue;
             // A camera that keeps the colour under it (a first-person view model's, any overlay) draws over another camera's
@@ -556,10 +570,16 @@ export const postProcessVolumeSystem = defineSystem(
             // Where the camera IS: a camera under a player has a local position near zero.
             const p = cameraTransform.worldPosition ?? cameraTransform.position;
             const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity));
-            // The scene has one environment: the first camera's sky lights it.
-            if (first) { skies.game = lightingSky(effects, p, cameraEntity); skies.gameRain = rainOf(effects, p); first = false; }
+            if (!skies.hasGameView) {
+                // The first scene camera supplies the environment and advances the shared cloud field.
+                skies.game = lightingSky(effects, p, cameraEntity);
+                skies.gameRain = rainOf(effects, p);
+                skies.hasGameView = true;
+                setSkyClockWind(effects.get('skyAtmosphere'), cloudWindMultiplier());
+            }
             applyBlendedEffects(api, cameraEntity, effects, cameraData.projectionType !== ProjectionType.Orthographic, p);
         }
+        if (!skies.hasGameView) setSkyClockWind(undefined, 1);
     },
     { name: 'PostProcessVolumeSystem', runWhenPaused: true }
 );
@@ -586,8 +606,10 @@ export function editorViewVolumeSystem(app: App) {
             }
             const at = view.perspective ? editorViewEye(view) : { x: view.x, y: view.y, z: view.z };
             const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye));
-            skiesOf(api).editor = lightingSky(effects, at, eye);
-            skiesOf(api).editorRain = rainOf(effects, at);
+            const skies = skiesOf(api);
+            skies.editor = lightingSky(effects, at, eye);
+            skies.editorRain = rainOf(effects, at);
+            if (!skies.hasGameView) setSkyClockWind(effects.get('skyAtmosphere'), cloudWindMultiplier());
             applyBlendedEffects(api, eye, effects, view.perspective, at);
         },
         { name: 'EditorViewVolumeSystem', runWhenPaused: true },

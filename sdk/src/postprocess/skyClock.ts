@@ -46,12 +46,12 @@ export function advanceSkyClock(delta: number): void {
     state.evolve += velocity.evolve * delta;
 }
 
-/** Tells the sky where its clouds are, and takes from it how they are moving. `wind` is the weather's × on the wind, 1 with none. */
-export function applySkyClock(effects: Map<string, BlendedEffect>, wind: number): void {
-    const sky = effects.get('skyAtmosphere');
+/** Takes the scene wind from its driving sky. `wind` is the weather's multiplier, 1 with none. */
+export function setSkyClockWind(sky: BlendedEffect | undefined, wind: number): void {
     if (!sky || !sky.enabled) {
         // Nothing to carry: a sky that comes back takes up from where its clouds were, not from a wind that blew while it was gone.
         velocity.x = velocity.z = velocity.upperX = velocity.upperZ = velocity.evolve = 0;
+        still.x = still.z = still.upperX = still.upperZ = 0;
         return;
     }
     const angle = value(sky, 'u_windDirection') * Math.PI / 180;
@@ -67,6 +67,11 @@ export function applySkyClock(effects: Map<string, BlendedEffect>, wind: number)
     still.upperX = still.x * value(sky, 'u_cloud2Wind');
     still.upperZ = still.z * value(sky, 'u_cloud2Wind');
     velocity.evolve = value(sky, 'u_cloudChange');
+}
+
+/** Each view reads the same cloud position without changing the scene wind. */
+export function writeSkyClock(sky: BlendedEffect | undefined): void {
+    if (!sky?.enabled) return;
     sky.uniforms.set('u_cloudDriftX', state.driftX);
     sky.uniforms.set('u_cloudDriftZ', state.driftZ);
     sky.uniforms.set('u_cloud2DriftX', state.upperDriftX);

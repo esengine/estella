@@ -376,6 +376,22 @@ function mixedCloudViewports() {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'A baked sky and a realtime sky can share a frame' };
 }
 
+function cloudWindViewports() {
+  const id = 'oracle-sky-shared-wind-viewports';
+  const { doc } = mixedCloudViewports();
+  doc.name = id;
+  const [camera, globalLook, , localLook] = doc.entities;
+  const cloudSettings = look => look.components[1].data.effects[0].uniforms;
+  Object.assign(cloudSettings(globalLook), { u_bakedClouds: 0, u_temporal: 0, u_cloud2Wind: 1 });
+  Object.assign(cloudSettings(localLook), { u_windSpeed: 1, u_windDirection: 0, u_cloud2Wind: 1 });
+  const setField = { entity: camera.id, component: 'Camera', key: 'isActive', value: true, steps: 60 };
+  const expect = [
+    [17, 136, [220, 216, 214]], [52, 129, [152, 155, 161]], [113, 132, [156, 158, 164]],
+    [240, 119, [159, 159, 163]], [204, 88, [201, 196, 193]], [212, 143, [214, 210, 209]],
+  ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'Both views read the cloud drift set by the primary camera' };
+}
+
 function bakedCloudMaskRemoval(filled) {
   const id = filled ? 'oracle-sky-cloud-mask-removed' : 'oracle-sky-cloud-mask-removal';
   const { doc } = bakedUpperCloudAnchor(true);
@@ -562,6 +578,7 @@ export const SKY_SCENES = [
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),
   mixedCloudViewports(),
+  cloudWindViewports(),
   bakedCloudMaskRemoval(false),
   bakedCloudMaskRemoval(true),
   cloudSunCut(false),

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /** The sky's clouds are where their wind has taken them so far: a wind that changes moves them from there, and never moves the sky. */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { advanceSkyClock, applySkyClock, setSkyClockState, skyClockState } from '../src/postprocess/skyClock';
+import { advanceSkyClock, setSkyClockState, setSkyClockWind, skyClockState, writeSkyClock } from '../src/postprocess/skyClock';
 import { applyCloudsToFog } from '../src/postprocess/cloudShafts';
 import { resetWeatherSystem } from '../src/postprocess/weatherSystem';
 import type { BlendedEffect } from '../src/postprocess/volumeBlending';
@@ -10,6 +10,11 @@ import type { BlendedEffect } from '../src/postprocess/volumeBlending';
 const sky = (uniforms: Record<string, number> = {}): BlendedEffect =>
     ({ enabled: true, uniforms: new Map(Object.entries({ u_windSpeed: 1, u_windDirection: 90, u_cloud2Wind: 2, u_cloudChange: 0.5, ...uniforms })), colors: new Map(), textures: new Map() }) as unknown as BlendedEffect;
 const effects = (e: BlendedEffect): Map<string, BlendedEffect> => new Map([['skyAtmosphere', e]]);
+const applySkyClock = (views: Map<string, BlendedEffect>, wind: number): void => {
+    const e = views.get('skyAtmosphere');
+    setSkyClockWind(e, wind);
+    writeSkyClock(e);
+};
 
 beforeEach(() => setSkyClockState(null));
 
