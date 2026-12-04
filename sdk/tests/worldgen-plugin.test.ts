@@ -20,8 +20,10 @@ import {
 import { registerWorldRules, type WorldRules } from '../src/worldgen/rules';
 import { WorldRulesAssetLoader } from '../src/worldgen/rulesAsset';
 import type { Entity } from '../src/types';
-import { Terrain, TerrainExtent, TerrainPlugin, TerrainsRes } from '../src/terrain/terrainPlugin';
+import { isGroundLoadingIn, Terrain, TerrainExtent, TerrainPlugin, TerrainsRes } from '../src/terrain/terrainPlugin';
 import { recordSceneOrigins, sceneOriginsEnabled } from '../src/scene/sceneOrigins';
+import { registerTerrainProvider } from '../src/terrain/provider';
+import { reservePromise } from '../src/util/reservePromise';
 
 // These worlds are written in metres: a project of one unit a metre, so the Terrain's own defaults are metres beside them.
 beforeAll(() => setWorldUnitsPerMeter(1));
@@ -61,6 +63,52 @@ const world = (app: App, data: Record<string, unknown> = {}): { gen: Entity; sou
 };
 
 describe('a generated world with no renderer', () => {
+    it('places objects on ready ground while a separate terrain area is loading', async () => {
+        const app = boot();
+        const load = reservePromise<void>();
+        const provider = 'test:separate-terrain-load';
+        registerTerrainProvider({
+            id: provider, versions: [1], range: () => [0, 10],
+            sample: async ({ world: name, count }) => {
+                if (name === 'far') await load.promise;
+                return { heights: new Float32Array(count * count).fill(name === 'far' ? 8 : 3) };
+            },
+        });
+        try {
+            app.addPlugin(new TerrainPlugin());
+            const area = (x: number, name: string) => {
+                const entity = app.world.spawn();
+                app.world.insert(entity, Transform, placed(x, 0, 0));
+                app.world.insert(entity, Terrain, { provider, world: name, sizeX: 128, sizeZ: 128, resolution: 17, cellSize: 2 });
+                return entity;
+            };
+            const near = area(0, 'near'), far = area(256, 'far');
+            const { source } = world(app);
+            const terrains = app.getResource(TerrainsRes);
+            await tick(app, 20);
+            expect(terrains.status(near)?.state).toBe('ready');
+            expect(terrains.status(far)?.state).toBe('loading');
+            expect(objects(app).length).toBeGreaterThan(5);
+            expect(terrains.groundKnownAt(0, 0)).toBe(true);
+            expect(terrains.groundKnownAt(256, 0)).toBe(false);
+            expect(terrains.groundKnownAt(128, 0)).toBe(true);
+            expect(isGroundLoadingIn(app, [-32, -32, 32, 32])).toBe(false);
+            expect(isGroundLoadingIn(app, [180, -80, 330, 80])).toBe(true);
+
+            app.world.set(source, Transform, placed(256, 0, 0));
+            await tick(app, 10);
+            expect(objects(app)).toHaveLength(0);
+            load.resolve();
+            await tick(app, 20);
+            expect(terrains.groundKnownAt(256, 0)).toBe(true);
+            expect(terrains.heightAt(256, 0)).toBeCloseTo(8);
+            expect(objects(app).length).toBeGreaterThan(5);
+        } finally {
+            load.resolve();
+            app.quit({ keepRenderer: true });
+        }
+    });
+
     it.each(['code', 'file'] as const)('replaces live placement meshes after a model referenced by %s rules changes', async mode => {
         const app = boot();
         const mesh = 'assets/ore.esmesh', alias = '@uuid:5ddc7f66-987c-4423-8355-f27df4a0cc4c';

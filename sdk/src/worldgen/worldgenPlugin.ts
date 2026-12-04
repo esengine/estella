@@ -30,7 +30,7 @@ import { AssetScope, ownedAssetLease, type AssetLease } from '../asset/AssetLeas
 import type { MeshData } from '../asset/meshFormat';
 import { log } from '../util/logger';
 import type { Entity } from '../types';
-import { Terrains, TerrainsRes } from '../terrain/terrainPlugin';
+import { isGroundLoadingIn, Terrains, TerrainsRes } from '../terrain/terrainPlugin';
 import { flattenModifier } from '../terrain/source';
 import { buildBillboardMesh, buildInstancedMesh, type Plant } from '../foliage/builder';
 import { ChunkWork, chunksOf, ProceduralChunksRes, streamingSourcesOf, type ChunkLayerStatus, type ChunkSource } from '../residency/chunks';
@@ -215,6 +215,8 @@ interface Unit {
     bounds: [number, number, number, number] | null;
     /** Whether the ground at a point of the plane is known (a chunk waits for the corners of its square). */
     known(x: number, z: number): boolean;
+    /** Whether any terrain being prepared reaches the square, even if its corners sit outside the terrain. */
+    loadingIn?: (area: readonly [number, number, number, number]) => boolean;
 }
 
 /** A chunk of a layer: what it places (its decoration merged by mesh, its interactive placements), and what it put in the world. */
@@ -731,7 +733,7 @@ export class WorldGenPlugin implements Plugin {
         // What the plan read the ground and the water from: when either changes everything is read again.
         const ground = `${terrains?.revision_ ?? 0}:${water?.revision_ ?? 0}`;
         if (ground !== built.ground) { plan.invalidate(); built.farPlan?.invalidate(); built.ground = ground; }
-        const waiting = !!terrains?.loading || !!water?.baking;
+        const waitingForWater = !!water?.baking;
         if (terrains) {
             for (const id of [...built.levelling]) {
                 const zone = gens.zones(built.data.world).get(id);
@@ -742,8 +744,9 @@ export class WorldGenPlugin implements Plugin {
         this.publishUnit(app, gens, entity, built, {
             key: '', plan, farPlan: built.farPlan, face: null, bounds: terrains?.areaBounds() ?? null,
             known: (x, z) => !terrains || terrains.groundKnownAt(x, z),
-            away: this.awayOnPlane(app, gens, entity, built, terrains, water, waiting),
-        }, ground, waiting);
+            loadingIn: terrains ? (area) => isGroundLoadingIn(app, area) : undefined,
+            away: this.awayOnPlane(app, gens, entity, built, terrains, water, waitingForWater || !!terrains?.loading),
+        }, ground, waitingForWater);
     }
 
     /**
@@ -843,7 +846,11 @@ export class WorldGenPlugin implements Plugin {
         const chunks = chunksOf(app);
         const { plan, bounds, face } = unit;
         const discard = (value: PlacedChunk): void => { value.assets?.release(); };
-        const known = (x0: number, z0: number, side: number): boolean => [[x0, z0], [x0 + side, z0], [x0, z0 + side], [x0 + side, z0 + side]].every(([x, z]) => unit.known(x!, z!));
+        const known = (x0: number, z0: number, side: number): boolean => {
+            const x1 = x0 + side, z1 = z0 + side;
+            return !unit.loadingIn?.([x0, z0, x1, z1]) &&
+                unit.known(x0, z0) && unit.known(x1, z0) && unit.known(x0, z1) && unit.known(x1, z1);
+        };
         // Where the layer is wanted round: the world's streaming sources, put in the face's plane on a planet.
         const sourcesFor = face ? (reach: number) => (): Iterable<ChunkSource> => face.sourcesOnFace(streamingSourcesOf(app), reach) : null;
         for (const layer of rules.layers) {

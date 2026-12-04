@@ -77,6 +77,13 @@ export const NOISE_PROVIDER = 'estella:noise';
 /** How far the ground goes: an area of its own size, or for ever. */
 export const TerrainExtent = { Area: 0, Infinite: 1 } as const;
 
+function terrainAreaIntersects(data: TerrainData, origin: { x: number; z: number },
+    [minX, minZ, maxX, maxZ]: readonly [number, number, number, number]): boolean {
+    return data.extent !== TerrainExtent.Area ||
+        (minX <= origin.x + data.sizeX / 2 && maxX >= origin.x - data.sizeX / 2 &&
+         minZ <= origin.z + data.sizeZ / 2 && maxZ >= origin.z - data.sizeZ / 2);
+}
+
 /** The fields of the `Terrain` component. @experimental */
 export interface TerrainData {
     /** Editable road and path network in terrain-local coordinates. */
@@ -630,9 +637,12 @@ export class Terrains {
         if (!world) return true;
         for (const [entity, built] of this.built_) {
             if (built.failure || !world.valid(entity)) continue;
-            if (built.loading || !built.surface) return false;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
+            if (built.loading || !built.surface) {
+                if (terrainAreaIntersects(built.data, t.worldPosition, [x, z, x, z])) return false;
+                continue;
+            }
             const lx = x - t.worldPosition.x, lz = z - t.worldPosition.z;
             if (built.surface.covers(lx, lz)) return built.surface.height(lx, lz) !== null;
         }
@@ -853,6 +863,18 @@ export class Terrains {
 
 /** The resource the plugin installs. @experimental */
 export const TerrainsRes = /* @__PURE__ */ defineResource<Terrains>(/* @__PURE__ */ new Terrains(), 'Terrains');
+
+/** @internal Whether a rectangle overlaps terrain whose surface is still being prepared. */
+export function isGroundLoadingIn(app: App, area: readonly [number, number, number, number]): boolean {
+    if (!app.hasResource(TerrainsRes)) return false;
+    const { world } = app;
+    for (const [entity, built] of app.getResource(TerrainsRes).built_) {
+        if (built.failure || (!built.loading && built.surface) || !world.valid(entity)) continue;
+        const transform = world.tryGet(entity, Transform);
+        if (transform && terrainAreaIntersects(built.data, transform.worldPosition, area)) return true;
+    }
+    return false;
+}
 
 /** What, changed, rebuilds the ground: everything but the colours, the colour map, the detail and the collision, which are read each frame. */
 function signatureOf(data: TerrainData, at: { x: number; z: number }, images: string, atlasSize: number): string {
