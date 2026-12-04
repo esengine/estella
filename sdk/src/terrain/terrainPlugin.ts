@@ -750,10 +750,11 @@ export class Terrains {
     }
 
     /** @internal Makes again what the world square `b` reaches: its pages and its collision, and what stands on the ground. */
-    remake_(b: readonly [number, number, number, number]): void {
+    remake_(b: readonly [number, number, number, number], only?: Entity): void {
         const app = this.app_;
         const chunks = app?.hasResource(ProceduralChunksRes) ? app.getResource(ProceduralChunksRes) : undefined;
         for (const [entity, built] of this.built_) {
+            if (only !== undefined && entity !== only) continue;
             const source = built.source;
             if (!(source instanceof ModifiedSource)) continue;
             const cell = Math.max(built.data.cellSize, 1e-3);
@@ -939,6 +940,7 @@ export class TerrainPlugin implements Plugin {
     /** Bumped when an asset is edited and saved, so layers are packed again; and the listener that bumps it. */
     private layerEdits_ = 0;
     private watching_: (() => void) | null = null;
+    private watchingTiles_: (() => void) | null = null;
     private watchingPaint_: (() => void) | null = null;
     private images_ = new ImageRevisions();
     private quality_: Readonly<QualityProfile> = defaultQualityProfile('high');
@@ -996,6 +998,15 @@ export class TerrainPlugin implements Plugin {
                         built.source.origin = { x: at.x, y: at.y, z: at.z };
                         for (const m of terrains.modifiers_.values()) terrains.remake_(m.bounds);
                     }
+                    if (tiled instanceof TiledSource) {
+                        const recovered = tiled.takeRecoveredBounds();
+                        const { x, z } = built.source.origin;
+                        if (recovered) {
+                            for (const [x0, z0, x1, z1] of recovered) {
+                                terrains.remake_([x0 + x, z0 + z, x1 + x, z1 + z], entity);
+                            }
+                        }
+                    }
                 }
                 this.updatePaintLayers(app, built);
                 this.collide(app, entity, built);
@@ -1033,6 +1044,8 @@ export class TerrainPlugin implements Plugin {
         this.stockLayers_ = 0;
         this.watching_?.();
         this.watching_ = null;
+        this.watchingTiles_?.();
+        this.watchingTiles_ = null;
         this.watchingPaint_?.();
         this.watchingPaint_ = null;
         this.images_.stop();
@@ -1049,6 +1062,7 @@ export class TerrainPlugin implements Plugin {
                 built.source = new ProviderSource(provider, data.world, data.seed, data.generatorVersion, t.worldPosition.x, t.worldPosition.z,
                     Math.max(data.cellSize, 1e-3), paintBy(provider, data));
             } else if (data.tiles) {
+                this.watchTileImages(app);
                 built.source = await tiledSourceOf(app, data);
                 if (built.epoch !== epoch || !app.world.valid(entity)) return;
             } else {
@@ -1777,6 +1791,18 @@ export class TerrainPlugin implements Plugin {
 
     private watchTerrainAssets(app: App): void {
         this.watching_ ??= app.getResource(Assets).onInvalidate(() => { this.layerEdits_++; });
+    }
+
+    private watchTileImages(app: App): void {
+        if (this.watchingTiles_) return;
+        const assets = app.getResource(Assets), terrains = app.getResource(TerrainsRes);
+        this.watchingTiles_ = assets.onSourceChanged(path => {
+            for (const { source } of terrains.built_.values()) {
+                if (source instanceof ModifiedSource && source.base instanceof TiledSource) {
+                    source.base.retryFailedTiles(ref => assets.sourceIdentity(ref) === path);
+                }
+            }
+        });
     }
 
     /** Releases the nodes of a terrain whose entity is gone. */

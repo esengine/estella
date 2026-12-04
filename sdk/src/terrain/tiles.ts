@@ -52,6 +52,7 @@ export class TiledSource implements TerrainSource {
     private readonly tiles_ = new Map<string, Tile>();
     private readonly reading_ = new Map<string, Promise<Tile | null>>();
     private readonly failedReads_ = new Set<string>();
+    private recovered_: TerrainTileEntry[] | null = null;
     private readonly importedHeights_ = new Map<string, Heightfield>();
     private readonly dirty_ = new Set<string>();
     private readonly pins_ = new Map<string, number>();
@@ -236,6 +237,30 @@ export class TiledSource implements TerrainSource {
         void this.readInBackground(`${tx}:${tz}`);
     }
 
+    /** @internal Retries failed reads for an asset that changed, without replacing any resident or edited tile. */
+    retryFailedTiles(matches: (ref: string) => boolean): void {
+        const candidates = new Set([...this.failedReads_, ...this.reading_.keys()]);
+        for (const key of candidates) {
+            const entry = this.entries_.get(key)!;
+            if (matches(entry.height) || (entry.splat && matches(entry.splat)) || (entry.splat2 && matches(entry.splat2))) {
+                // A pending read may have opened the previous file before the source changed.
+                const reading = this.reading_.get(key);
+                if (reading) void reading.catch(() => this.readInBackground(key, true));
+                else void this.readInBackground(key, true);
+            }
+        }
+    }
+
+    /** @internal Local bounds of the tiles that have recovered since the last terrain update. */
+    takeRecoveredBounds(): [number, number, number, number][] | null {
+        const recovered = this.recovered_;
+        if (!recovered) return null;
+        this.recovered_ = null;
+        const [x0, z0] = this.bounds;
+        const sx = this.params.sizeX / this.doc.tilesX, sz = this.params.sizeZ / this.doc.tilesZ;
+        return recovered.map(({ x, z }) => [x0 + x * sx, z0 + z * sz, x0 + (x + 1) * sx, z0 + (z + 1) * sz]);
+    }
+
     /** @internal Publish committed heights to resident tiles and to reads that can still return the previous file. */
     applyImportedHeights(tx: number, tz: number, samples: () => Float32Array): void {
         const key = `${tx}:${tz}`, tile = this.tile(key);
@@ -337,8 +362,8 @@ export class TiledSource implements TerrainSource {
         return t;
     }
 
-    private readInBackground(key: string): Promise<Tile | null> {
-        if (this.failedReads_.has(key)) return Promise.resolve(null);
+    private readInBackground(key: string, retry = false): Promise<Tile | null> {
+        if (!retry && this.failedReads_.has(key)) return Promise.resolve(null);
         return this.ensure(key).catch((error) => {
             if (!this.failedReads_.has(key)) {
                 this.failedReads_.add(key);
@@ -369,7 +394,7 @@ export class TiledSource implements TerrainSource {
             const tile: Tile = { field, splat, splat2, used: ++this.clock_,
                 bytes: field.data.byteLength + (splat?.pixels.byteLength ?? 0) + (splat2?.pixels.byteLength ?? 0) };
             this.tiles_.set(key, tile);
-            this.failedReads_.delete(key);
+            if (this.failedReads_.delete(key)) (this.recovered_ ??= []).push(entry);
             this.bytes_ += tile.bytes;
             this.reads_++;
             this.trim(new Set([key]));

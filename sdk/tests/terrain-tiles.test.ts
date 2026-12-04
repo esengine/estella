@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HeightmapFormat, sampleHeight, type Heightfield } from '../src/terrain/heightfield';
 import { TiledSource, parseTerrainTiles, type TerrainImage, type TerrainTilesDocument } from '../src/terrain/tiles';
 import { terrainPaintTargets } from '../src/terrain/paintLayers';
@@ -197,6 +197,46 @@ describe('ground kept as tiles', () => {
         files.set('t0_0.png', missing);
         await source.readTile(0, 0);
         expect(source.height(-300, -300)).toBeCloseTo(exact(-300, -300), 6);
+        expect(source.takeRecoveredBounds()).toEqual([[-320, -320, -160, -160]]);
+        expect(source.takeRecoveredBounds()).toBeNull();
+    });
+
+    it('retries only failed tiles that depend on the changed asset', async () => {
+        const { source, files, reads } = world();
+        const missing = files.get('t0_0.png')!;
+        files.delete('t0_0.png');
+        const overview = await makePage(source, -300, -300, 32);
+        const resident = await source.readTile(1, 0);
+        expect(source.takeRecoveredBounds()).toBeNull();
+
+        files.set('t0_0.png', missing);
+        source.retryFailedTiles(ref => ref === 't1_0.png');
+        expect(reads).toEqual(['t0_0.png', 't1_0.png']);
+        source.retryFailedTiles(ref => ref === 't0_0.png');
+        expect(reads).toEqual(['t0_0.png', 't1_0.png', 't0_0.png']);
+        await source.readTile(0, 0);
+        const page = await makePage(source, -300, -300, 32);
+        expect(page.heights).not.toEqual(overview.heights);
+        expect(reads).toHaveLength(3);
+        expect(source.tileAt(1, 0)).toBe(resident);
+        expect(source.height(-300, -300)).toBeCloseTo(exact(-300, -300), 6);
+        expect(source.takeRecoveredBounds()).toEqual([[-320, -320, -160, -160]]);
+    });
+
+    it('retries a pending read that fails after the tile file has changed', async () => {
+        const { source, files, reads } = world();
+        const missing = files.get('t0_0.png')!;
+        files.delete('t0_0.png');
+        const overview = makePage(source, -300, -300, 32);
+        expect(reads).toEqual(['t0_0.png']);
+
+        files.set('t0_0.png', missing);
+        source.retryFailedTiles(ref => ref === 't0_0.png');
+        await overview;
+        await vi.waitFor(() => expect(source.stats().resident).toBe(1));
+        expect(source.height(-300, -300)).toBeCloseTo(exact(-300, -300), 6);
+        expect(reads).toEqual(['t0_0.png', 't0_0.png']);
+        expect(source.takeRecoveredBounds()).toEqual([[-320, -320, -160, -160]]);
     });
 
     it('keeps all tiles needed by a region until its fine samples have been copied', async () => {
