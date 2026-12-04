@@ -1631,6 +1631,7 @@ const char* kFrameHeaderWGSL =
     "    camera : vec4f,\n"
     "    inverseViewProjection : mat4x4f,\n"
     "    renderOrigin : vec4f,\n"
+    "    raster : vec4f,\n"
     "};\n"
     "@group(0) @binding(0) var<uniform> frame : FrameConstants;\n"
     "fn viewDirection(worldPos : vec3f) -> vec3f {\n"
@@ -2132,11 +2133,8 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
 }
 )"
 // Split again for the same cap; the WGSL is unchanged.
-R"(// The coverage a cut-out's alpha gives this pixel: glTF's MASK, kept where alpha reaches the cutoff and gone where it does not, at every
-// distance. The cut is sharpened to about a pixel (`edge` is fwidth of the alpha), so under multisampling alpha-to-coverage feathers the
-// edge instead of stair-stepping it, and without it the cut is the hard one. Seen small, the cut-out holds its area because its mips do:
-// the cook rescales each level's alpha to the share the full image keeps at the cutoff (preserveAlphaCoverage).
-fn cutoutCoverage(a : f32, cutoff : f32, edge : f32) -> f32 {
+R"(fn cutoutCoverage(a : f32, cutoff : f32, edge : f32) -> f32 {
+    if (frame.raster.x > 0.5) { return step(cutoff, a); }
     return (a - cutoff) / max(edge, 1e-4) + 0.5;
 }
 fn sampleNormal(map : texture_2d<f32>, samp : sampler, uv : vec2f) -> vec3f {
@@ -3356,6 +3354,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "    highp vec4 u_camera;\n"  // xyz = eye (w=1) or direction toward it (w=0)
         "    highp mat4 u_inverseViewProjection;\n"
         "    highp vec4 u_renderOrigin;\n"  // xyz: what a position here is taken from, to be the world's own
+        "    highp vec4 u_raster;\n"
         "};\n"
         "highp vec3 viewDirection(in highp vec3 worldPos) {\n"
         "    return u_camera.w > 0.5 ? normalize(u_camera.xyz - worldPos) : u_camera.xyz;\n"
@@ -3749,8 +3748,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    return 1.0;\n"
             "#endif\n"
             "}\n"
-            // The coverage a cut-out's alpha gives this pixel: glTF's MASK, sharpened to about a pixel for alpha-to-coverage. See the WGSL twin.
             "highp float cutoutCoverage(in highp float a, in highp float cutoff, in highp float edge) {\n"
+            "    if (u_raster.x > 0.5) { return step(cutoff, a); }\n"
             "    return (a - cutoff) / max(edge, 1e-4) + 0.5;\n"
             "}\n"
             // The one normal-map unpack: X and Y from RG, Z rebuilt to unit length, so a

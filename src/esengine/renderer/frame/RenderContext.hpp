@@ -165,7 +165,7 @@ public:
      * @details Only the UPLOADED matrix moves. The engine's own copy, which culling
      *          and the camera position are read from, is the unshifted one.
      */
-    void updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc);
+    void updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc, bool singleSample = false);
 
     /**
      * @brief Point the frame at a pass whose projection already suits the device.
@@ -244,7 +244,7 @@ private:
     TextureHandle makeRipplesTexture();
     void initFrameUbo();
 
-    void uploadFrameConstants(const glm::mat4& upload, const glm::mat4& engine);
+    void uploadFrameConstants(const glm::mat4& upload, const glm::mat4& engine, bool singleSample = false);
 
     glm::mat4 viewProjection_{1.0f};
     u64 program_epoch_ = 0;
