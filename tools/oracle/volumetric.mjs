@@ -307,6 +307,48 @@ function volumetricFogStartEdge() {
   return { id, doc, colorSpace: 'linear', expect, about: 'Foreground before the fog starts cannot hide fog on a distant slope in a one-pixel gap' };
 }
 
+function volumetricFogQuantizedFarEdge() {
+  const id = 'oracle-volumetric-quantized-far-edge';
+  const near = 40, far = 400, density = 0.002, brightness = 0.35;
+  const pixelScale = 2 * Math.tan(FOV * Math.PI / 360) / SIZE;
+  const black = [0, 0, 0];
+  const panel = (name, first, last, distance) => {
+    const pixelWidth = pixelScale * distance;
+    const x = ((first + last + 1 - SIZE) * pixelWidth) / 2;
+    return mesh(name, 'cube', [x, 0, -distance - 0.5],
+      [(last - first + 1) * pixelWidth / 100, 8, 0.01], black, { lit: false, castShadows: false });
+  };
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, nearPlane: 0.00005, farPlane: 1e6, fov: FOV }),
+    panel('Distant slope', 25, 220, far),
+    panel('Left foreground', 115, 127, near),
+    panel('Right foreground', 129, 140, near),
+    sun(sunAim(0, 180), brightness, undefined, { meshShadows: true, shadowExtent: 2000 }),
+    mesh('Off-axis shadow caster', 'cube', [0, 140, -200], [0.1, 0.1, 0.1], black, { lit: false }),
+    volume([{
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: density, u_heightFalloff: 0, u_volumetric: 1, u_inscatter: 1,
+        u_skyFog: 0, u_temporal: 0 },
+      colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } },
+    }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const nearLight = -Math.expm1(-density * near) * phaseHG(1) * brightness * 0.5;
+  const x = i => i / (SIZE - 1);
+  // Raw depth quantization can move the reconstructed slope. Compare the gap
+  // with the same surface in the open, where half-resolution taps see it.
+  return {
+    id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8,
+    expect: [
+      { x: x(127), y: 0.5, rgb: encodeLinear8([nearLight, nearLight, nearLight]), tol: 4 },
+      { x: x(151), y: 0.5, rgb: [115, 115, 115], tol: 32 },
+    ],
+    twins: { pairs: [[x(128), 0.5, x(151), 0.5]], tol: 3 },
+  };
+}
+
 function volumetricFogStartHistory({ closeSurfaces = false, perspective = false } = {}) {
   const id = closeSurfaces ? `oracle-volumetric-close-surface-history${perspective ? '-perspective' : ''}` : 'oracle-volumetric-start-history';
   const near = 490, far = 530, start = closeSurfaces ? 450 : 500, density = 0.02, intensity = 0.35;
@@ -608,6 +650,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogRidgeDepth(),
   volumetricFogRidgeDepth(true),
   volumetricFogStartEdge(),
+  volumetricFogQuantizedFarEdge(),
   volumetricFogStartHistory(),
   volumetricFogStartHistory({ closeSurfaces: true }),
   volumetricFogStartHistory({ closeSurfaces: true, perspective: true }),

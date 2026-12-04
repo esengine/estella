@@ -264,9 +264,11 @@ float readFogDepth(vec2 uv) {
     return texelFetch(u_sceneDepth, fogDepthTexel(uv, size), 0).r;
 }
 float fogDepthReach(vec2 uv, vec2 texel, float depth, vec3 target) {
-    // Allow for the reconstruction footprint at this depth and one depth-buffer step.
+    // Allow for the pixel footprint and one step toward the eye. A step farther
+    // into the perspective depth buffer can jump across the silhouette or reach the clear value.
     float footprint = length(worldFromDepth(uv + texel, depth) - target);
-    float depthStep = length(worldFromDepth(uv, min(depth + 1.0 / 16777216.0, 1.0)) - target);
+    float previousDepth = max(depth - 1.0 / 16777216.0, 0.0);
+    float depthStep = length(worldFromDepth(uv, previousDepth) - target);
     return max(2.0 * footprint + depthStep, 1e-5);
 }`;
 const VOLUME_SCATTER_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fogVolumeSteps')};
