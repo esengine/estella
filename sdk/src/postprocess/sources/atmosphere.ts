@@ -7,6 +7,7 @@
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
+import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
 import { CLOUD_DEFAULT_COVERAGE, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { rain2dEffects } from './rain2d';
@@ -19,6 +20,7 @@ import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, VALUE_N
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
 const FOG_LEVEL_PARAMS = ['fogVolumeSteps', 'fogCloudSamples'].map(qualityUniformParam).join(String.fromCharCode(10));
+const FOG_SKY_DISTANCE_PARAM = `#pragma param u_fogSkyDistance float default(${HEIGHT_FOG_SKY_DISTANCE}) range(0.01,1000000000)`;
 // Functions more than one of this file's shaders is written with, once each in both languages.
 const SPHERE_HIT_GLSL = `vec2 sphereHit(vec3 o, vec3 d, float r) {
     float b = dot(o, d);
@@ -1171,6 +1173,7 @@ void main() {
 #pragma param u_planetY float default(0) range(-100000000,100000000)
 #pragma param u_planetZ float default(0) range(-100000000,100000000)
 #pragma param u_startDistance float default(0) range(0,3000)
+${FOG_SKY_DISTANCE_PARAM}
 #pragma param u_maxOpacity float default(1) range(0,1)
 #pragma param u_sunAzimuth float default(40) range(0,360)
 #pragma param u_sunElevation float default(25) range(-90,90)
@@ -1212,7 +1215,6 @@ out vec4 fragColor;
 
 ${SSAO_GLSL}
 
-const float FAR_RAY = 100000.0;
 /// Where a view ray starts: the near plane of a perspective eye. An orthographic eye's depth range runs from far BEHIND the camera to far ahead of it
 /// (the projection is built with near = -far, so 2D content behind the camera plane still draws), so depth 0 is that far-behind plane, and a ray measured
 /// from it carries a camera-length of air that is not in front of the camera. Mid-depth is the plane the camera stands in.
@@ -1304,7 +1306,7 @@ void main() {
     vec3 entry = rayStart(v_texCoord);
     vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
     vec3 dir = normalize(target - entry);
-    float len = sky ? FAR_RAY : length(target - entry);
+    float len = sky ? u_fogSkyDistance : length(target - entry);
     float effective = max(len - u_startDistance, 0.0);
     if (effective <= 0.0) { fragColor = src; return; }
 
@@ -1377,6 +1379,7 @@ void main() {
 #pragma param u_planetY float default(0) range(-100000000,100000000)
 #pragma param u_planetZ float default(0) range(-100000000,100000000)
 #pragma param u_startDistance float default(0) range(0,3000)
+${FOG_SKY_DISTANCE_PARAM}
 #pragma param u_maxOpacity float default(1) range(0,1)
 #pragma param u_sunAzimuth float default(40) range(0,360)
 #pragma param u_sunElevation float default(25) range(-90,90)
@@ -1426,7 +1429,6 @@ uniform sampler2D u_texture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-const float FAR_RAY = 100000.0;
 /// Where a view ray starts: the near plane of a perspective eye. An orthographic eye's depth range runs from far BEHIND the camera to far ahead of it
 /// (the projection is built with near = -far, so 2D content behind the camera plane still draws), so depth 0 is that far-behind plane, and a ray measured
 /// from it carries a camera-length of air that is not in front of the camera. Mid-depth is the plane the camera stands in.
@@ -1496,7 +1498,7 @@ void main() {
     vec3 entry = rayStart(v_texCoord);
     vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
     vec3 dir = normalize(target - entry);
-    float len = sky ? FAR_RAY : length(target - entry);
+    float len = sky ? u_fogSkyDistance : length(target - entry);
     if (u_volumetric <= 0.0 || u_inscatter == 0.0 || len <= u_startDistance) { fragColor = vec4(0.0); return; }
     bool perspective = u_camera.w > 0.5;
     float viewDepth = perspective ? (u_projection * vec4(target, 1.0)).w : len;

@@ -68,4 +68,17 @@ describe('a world-unit effect parameter', () => {
         expect(units('u_unitsPerKm')).toBe(2000);
         expect(fog.uniforms.get('u_skyUnits')).toBe(2000);
     });
+
+    it('keeps sky fog optical depth the same when the project changes units', () => {
+        const distance = uniform('heightFog', 'u_fogSkyDistance');
+        const density = uniform('heightFog', 'u_density');
+        for (const unitsPerMetre of [100, 1, 1000]) {
+            setWorldUnitsPerMeter(unitsPerMetre);
+            const fog = blendVolumeEffects([volume('heightFog', {})]).get('heightFog')!;
+            const skyDistance = fog.uniforms.get(distance.name) ?? uniformInUnits(distance).defaultValue;
+            const extinction = fog.uniforms.get(density.name) ?? uniformInUnits(density).defaultValue;
+            expect(skyDistance).toBe(1000 * unitsPerMetre);
+            expect(skyDistance * extinction).toBeCloseTo(150);
+        }
+    });
 });

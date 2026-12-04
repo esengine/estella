@@ -140,7 +140,7 @@ const lastAtmosphereInputs = new WeakMap<object, Map<string, AtmosphereInputs>>(
 // These values change the integral that fog feedback holds. Colour and light intensity are applied afterwards.
 const FOG_MEDIUM_UNIFORMS = [
     'u_density', 'u_heightFalloff', 'u_baseHeight', 'u_planetRadius', 'u_planetX', 'u_planetY', 'u_planetZ',
-    'u_startDistance', 'u_volumeRange',
+    'u_startDistance', 'u_volumeRange', 'u_fogSkyDistance',
 ] as const;
 
 function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, eye?: Vec3): void {

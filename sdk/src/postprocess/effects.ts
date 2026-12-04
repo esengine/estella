@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { ShaderHandle } from '../render/material';
-import { worldUnitScale } from '../ecs/worldUnits';
+import { REFERENCE_UNITS_PER_METER, worldUnitScale } from '../ecs/worldUnits';
 import { FOG_UNIFORMS, FOG_EXPLORED_TEXTURE, FOG_VISIBLE_TEXTURE } from './fogOfWarMask';
 import { RAIN_SHELTER_UNIFORMS, RAIN_SHELTER_MASK_TEXTURE, RAIN_SHELTER_MASK_SIZE, RAIN_SHELTER_MASK_MIN, RAIN_SHELTER_MASK_MAX } from './rainShelterMask';
 import { effectSourcesOf, computeSourceOf } from './effectSources';
@@ -702,6 +702,9 @@ registerEffect({
 
 const heightFogHasOpacity = (u: ReadonlyMap<string, number>): boolean => (u.get('u_maxOpacity') ?? 1) > 0;
 
+/** The fallback length used by height fog where the depth buffer has no surface. */
+export const HEIGHT_FOG_SKY_DISTANCE = 1000 * REFERENCE_UNITS_PER_METER;
+
 registerEffect({
     type: 'heightFog',
     label: 'Height Fog',
@@ -732,6 +735,7 @@ registerEffect({
         { name: 'u_planetY', label: 'Planet Centre Y', min: -100000000, max: 100000000, step: 100, defaultValue: 0 },
         { name: 'u_planetZ', label: 'Planet Centre Z', min: -100000000, max: 100000000, step: 100, defaultValue: 0 },
         { name: 'u_startDistance', label: 'Start Distance', min: 0, max: 3000, step: 10, defaultValue: 0, worldUnits: 1 },
+        { name: 'u_fogSkyDistance', label: 'Sky Fog Distance', min: 0.01, max: 1000000000, step: 1, defaultValue: HEIGHT_FOG_SKY_DISTANCE, worldUnits: 1, internal: true },
         { name: 'u_maxOpacity', label: 'Max Opacity', min: 0, max: 1, step: 0.01, defaultValue: 1 },
         // 1: the sun is the scene's own directional light — its direction and colour — and the two angles below are
         // only what a scene with no sun falls back to. 0: the angles are the sun.
