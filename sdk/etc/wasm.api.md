@@ -605,6 +605,7 @@ renderer_pollPreviewReadback: () => number
 renderer_pollProbeCapture: (() => number) | undefined
 renderer_pollSkeletalPreview: (preview: number) => number
 renderer_pollSnapshotReadback: () => number
+renderer_primarySun: ((outPtr: number) => number) | undefined
 renderer_programEpoch: (() => number) | undefined
 renderer_projectMaterialBake: ((ticket: number, material: number, target: number, instances: number) => boolean) | undefined
 renderer_queueMaterialBake: (material: number, shader: number, target: number, x: number, y: number, w: number, h: number, a0: number, a1: number, a2: number, a3: number, b0: number, b1: number, b2: number, b3: number) => number

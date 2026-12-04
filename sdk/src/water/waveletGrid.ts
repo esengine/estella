@@ -18,12 +18,15 @@
  *          surface the amplitudes describe. It is baked into the wave field (waveField.ts) beside the summed heights, and its slope into the
  *          channels the Water shader adds to its own.
  *
- *          Not yet: shallow water's slowing and turning of the waves (shoaling, refraction), and Waters.sample of the difference.
+ *          Waters.sample reads the zone's settled grid back (waveletSurface): once settled it is the sea the zone's shores make, the same on
+ *          every machine whatever the camera, and a floating body rides the difference as the water is drawn with it.
  */
+import type { ESEngineModule } from '../wasm';
 import { Material } from '../render/material';
 import { Renderer } from '../render/renderer';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
-import { WAVE_SET, WAVE_SET_SIZE } from './waves';
+import { captureTargetPixels, canCaptureTargetPixels } from '../render/framePixels';
+import { WAVE_SET, WAVE_SET_SIZE, waterGravity, waveBend, waveCount, waveFade, type WaveParams } from './waves';
 import { WATER_ZONE_LAYER_GLSL } from '../render/waterCaustics';
 
 /** Cells along the grid's side. */
@@ -123,40 +126,10 @@ vec2 waveletHeading(int b, int j) {
 }`;
 
 /**
- * The step: one texel of the state, four headings of one band. u_bakeA = (dt, or 0 with cells a step per band in y, 0, 0); u_bakeB the
- * window the state read was stepped on (corner x, z, cell, cells).
+ * What the grid reads of the zone (the step shader, and the foam the swell leaves, foamGrid.ts): how far from the shore, how steep, how
+ * deep, how high the waves stand, and a band's wave number and group velocity there. Needs WATER_ZONE_LAYER_GLSL and the zone's uniforms.
  */
-export const WAVELET_STEP_SHADER = `#pragma shader "Water Wavelets"
-#pragma version 300 es
-#pragma domain PostProcess
-#pragma switch WAVELET_SETTLING
-#pragma param u_waveletState texture default(black) texel(data)
-#pragma param u_waveletAt vec4 default(0,0,1,128)
-#pragma param u_waveletTiles vec4 default(1024,512,8,8)
-#pragma param u_waveletFar texture default(black) texel(data)
-#pragma param u_waveletFarAt vec4 default(0,0,1,128)
-#pragma param u_waveletFarTiles vec4 default(1,1,0,8)
-#pragma param u_waveLength float default(1600)
-#pragma param u_waveHeight float default(1)
-#pragma param u_waveDirection float default(0)
-#pragma param u_waveSpeed float default(1)
-#pragma param u_waveGravity float default(981)
-#pragma param u_zoneSurfaceData texture default(white) texel(data)
-#pragma param u_zoneHeights texture default(white) texel(data)
-#pragma param u_zoneExposure texture default(white) texel(data)
-#pragma param u_zoneOrigin vec2 default(0,0)
-#pragma param u_zoneSize vec2 default(1,1)
-#pragma param u_zoneRange vec4 default(16,1,1,16)
-#pragma param u_zoneOn float default(0)
-#pragma param u_oceanOn float default(0)
-#pragma param u_bakeA vec4 default(0,0,0,0)
-#pragma param u_bakeB vec4 default(0,0,0,0)
-#pragma fragment
-precision highp float;
-out vec4 fragColor;
-${WAVELET_READ_GLSL}
-${WATER_ZONE_LAYER_GLSL}
-// How far p is from the shore (the zone's shore distance, as the Water shader decodes it): 0 or less is land, whatever made it (ground,
+export const WAVELET_SHORE_GLSL = `// How far p is from the shore (the zone's shore distance, as the Water shader decodes it): 0 or less is land, whatever made it (ground,
 // an island, a volume that keeps the water out), and it climbs toward the water. Past the zone the open sea, or land where there is none.
 float waveletDepth(vec2 p) {
     if (u_zoneOn < 0.5) return 1e6;
@@ -171,16 +144,6 @@ float waveletDepth(vec2 p) {
 float waveletShore(vec2 p) {
     vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
     return textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).a;
-}
-// The reflected wave from the two headings either side of the one mirrored into this: their energy (the square) shared, not their amplitude,
-// which lost what (1 - f)^2 + f^2 falls short of 1, near half a swell's reflection where the mirrored heading falls between two.
-// A packed texel already holds the next heading unless this one is in its last lane.
-float waveletReflected(int b, int j, float fraction, vec2 p) {
-    j = (j % ${WAVELET_DIRECTIONS} + ${WAVELET_DIRECTIONS}) % ${WAVELET_DIRECTIONS};
-    int lane = j % 4;
-    vec4 a = waveletRead4(u_bakeB, b, j / 4, p);
-    float next = lane < 3 ? a[lane + 1] : waveletRead4(u_bakeB, b, ((j + 1) % ${WAVELET_DIRECTIONS}) / 4, p)[0];
-    return sqrt(max(mix(a[lane] * a[lane], next * next, fraction), 0.0));
 }
 // How deep the water is at p (the zone's depth, as the Water shader decodes it); past the zone, and where the zone holds no ground, deep.
 float waveletWaterDepth(vec2 p) {
@@ -216,6 +179,52 @@ float waveletLocalK(float k0, float d) {
 float waveletGroupShare(float k, float d) {
     float x = min(2.0 * k * d, 40.0);
     return 0.5 * (1.0 + x / max(sinh(x), 1e-6));
+}`;
+
+/**
+ * The step: one texel of the state, four headings of one band. u_bakeA = (dt, or 0 with cells a step per band in y, 0, 0); u_bakeB the
+ * window the state read was stepped on (corner x, z, cell, cells).
+ */
+export const WAVELET_STEP_SHADER = `#pragma shader "Water Wavelets"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma switch WAVELET_SETTLING
+#pragma param u_waveletState texture default(black) texel(data)
+#pragma param u_waveletAt vec4 default(0,0,1,128)
+#pragma param u_waveletTiles vec4 default(1024,512,8,8)
+#pragma param u_waveletFar texture default(black) texel(data)
+#pragma param u_waveletFarAt vec4 default(0,0,1,128)
+#pragma param u_waveletFarTiles vec4 default(1,1,0,8)
+#pragma param u_waveLength float default(1600)
+#pragma param u_waveHeight float default(1)
+#pragma param u_waveDirection float default(0)
+#pragma param u_waveSpeed float default(1)
+#pragma param u_waveGravity float default(981)
+#pragma param u_zoneSurfaceData texture default(white) texel(data)
+#pragma param u_zoneHeights texture default(white) texel(data)
+#pragma param u_zoneExposure texture default(white) texel(data)
+#pragma param u_zoneOrigin vec2 default(0,0)
+#pragma param u_zoneSize vec2 default(1,1)
+#pragma param u_zoneRange vec4 default(16,1,1,16)
+#pragma param u_zoneOn float default(0)
+#pragma param u_oceanOn float default(0)
+#pragma param u_bakeA vec4 default(0,0,0,0)
+#pragma param u_bakeB vec4 default(0,0,0,0)
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+${WAVELET_READ_GLSL}
+${WATER_ZONE_LAYER_GLSL}
+${WAVELET_SHORE_GLSL}
+// The reflected wave from the two headings either side of the one mirrored into this: their energy (the square) shared, not their amplitude,
+// which lost what (1 - f)^2 + f^2 falls short of 1, near half a swell's reflection where the mirrored heading falls between two.
+// A packed texel already holds the next heading unless this one is in its last lane.
+float waveletReflected(int b, int j, float fraction, vec2 p) {
+    j = (j % ${WAVELET_DIRECTIONS} + ${WAVELET_DIRECTIONS}) % ${WAVELET_DIRECTIONS};
+    int lane = j % 4;
+    vec4 a = waveletRead4(u_bakeB, b, j / 4, p);
+    float next = lane < 3 ? a[lane + 1] : waveletRead4(u_bakeB, b, ((j + 1) % ${WAVELET_DIRECTIONS}) / 4, p)[0];
+    return sqrt(max(mix(a[lane] * a[lane], next * next, fraction), 0.0));
 }
 // How fast heading j of band b turns where it is (radians a second): a crest turns toward the shallows, the end of it in shallower water
 // running slower (rays: d theta / dt = -(1/k) d omega / d depth, along the crest). k0 and omega its deep-water wave number and frequency.
@@ -429,9 +438,103 @@ export function waveletZonePlan(length: number, count: number, x: number, z: num
 const COPIED = ['u_waveLength', 'u_waveHeight', 'u_waveDirection', 'u_waveSpeed', 'u_waveGravity', 'u_zoneSurfaceData', 'u_zoneHeights', 'u_zoneExposure', 'u_zoneOrigin',
     'u_zoneSize', 'u_zoneRange', 'u_zoneOn', 'u_oceanOn'] as const;
 
+/**
+ * A read-back amplitude's byte for its band's open-sea amplitude: exactly that, so the open sea reads back as itself and adds nothing; up to
+ * 255 / 64, near four times it (a cliff doubles it, the shallows lift it more).
+ */
+export const WAVELET_READ_OPEN = 64;
+
+/** Packs a grid's state into bytes for reading back: each amplitude WAVELET_READ_OPEN to its band's open sea. */
+const WAVELET_PACK_SHADER = `#pragma shader "Water Wavelet Pack"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma param u_waveletState texture default(black) texel(data)
+#pragma param u_waveletAt vec4 default(0,0,1,128)
+#pragma param u_waveletTiles vec4 default(1024,512,8,8)
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+const float WAVELET_SHARE[${WAVE_SET_SIZE}] = float[${WAVE_SET_SIZE}](${WAVE_SET.map(([, , h]) => h.toFixed(6)).join(', ')});
+void main() {
+    ivec2 texel = ivec2(gl_FragCoord.xy);
+    int n = int(u_waveletAt.w);
+    ivec2 tileAt = texel / n;
+    int b = min((tileAt.y * int(u_waveletTiles.w) + tileAt.x) / ${WAVELET_DIRECTIONS / 4}, ${WAVE_SET_SIZE - 1});
+    fragColor = clamp(texelFetch(u_waveletState, texel, 0) / WAVELET_SHARE[b] * ${(WAVELET_READ_OPEN / 255).toFixed(9)}, 0.0, 1.0);
+}
+#pragma end
+`;
+
+/** A grid's state packed into bytes on the GPU, to be read back on a later frame. */
+export interface WaveletPacked {
+    target: RenderTextureHandle;
+    width: number;
+    height: number;
+    plan: WaveletPlan;
+}
+
+/** A settled grid read back: its state in bytes (rows from the window's -z edge, four headings a texel), and where it lies. */
+export interface WaveletReadback {
+    bytes: Uint8Array;
+    width: number;
+    height: number;
+    plan: WaveletPlan;
+}
+
+/**
+ * What the grid makes of the waves at (x, z), `time` seconds in, as the wave field bakes it for the mesh (waterShader.ts): the height and
+ * slope each band's headings add at their read-back amplitudes, less the open sea's, faded as the summed waves are for a mesh of `cell`
+ * (waveHeight). Nothing outside the grid, fading out over its last tenth. Amplitudes are per unit of `p.height`, as the waves' are.
+ */
+export function waveletSurface(r: WaveletReadback, p: WaveParams, x: number, z: number, time: number, cell = 0): [number, number, number] {
+    const { plan, bytes, width } = r;
+    const n = plan.cells;
+    const fx = (x - plan.x) / plan.cell, fz = (z - plan.z) / plan.cell;
+    const inside = Math.min(fx, fz, n - fx, n - fz) / n;
+    if (!(inside > 0) || fx < 0.5 || fz < 0.5 || fx > n - 0.5 || fz > n - 0.5) return [0, 0, 0];
+    const t = Math.min(inside / 0.1, 1);
+    const edge = t * t * (3 - 2 * t);
+    const ux = fx - 0.5, uz = fz - 0.5;
+    const i0 = Math.min(Math.floor(ux), n - 2), k0 = Math.min(Math.floor(uz), n - 2);
+    const tx = ux - i0, tz = uz - k0;
+    const base = (p.direction * Math.PI) / 180;
+    const gravity = waterGravity();
+    const [bx, bz, xAlongZ, zAlongX] = waveBend(x, z, p.length);
+    const bands = Math.min(plan.bands, waveCount(p));
+    let height = 0, sx = 0, sz = 0;
+    for (let b = 0; b < bands; b++) {
+        const [turn, lengthShare, share, speedShare] = WAVE_SET[b]!;
+        const length = p.length * lengthShare;
+        const fade = waveFade(length, cell);
+        if (fade <= 0) continue;
+        const k = (2 * Math.PI) / length;
+        const omega = Math.sqrt(gravity * k) * p.speed * speedShare;
+        const scale = share / WAVELET_READ_OPEN;
+        for (let j = 0; j < WAVELET_DIRECTIONS; j++) {
+            const tile = b * (WAVELET_DIRECTIONS / 4) + (j >> 2);
+            const ox = (tile % WAVELET_COLUMNS) * n, oz = Math.floor(tile / WAVELET_COLUMNS) * n;
+            const at = (i: number, k: number): number => bytes[((oz + k) * width + ox + i) * 4 + (j & 3)]!;
+            const a = ((at(i0, k0) * (1 - tx) + at(i0 + 1, k0) * tx) * (1 - tz) + (at(i0, k0 + 1) * (1 - tx) + at(i0 + 1, k0 + 1) * tx) * tz) * scale;
+            const more = a - (j === 0 ? share : 0);
+            if (more === 0) continue;
+            const angle = base + (turn * Math.PI) / 180 + (j * 2 * Math.PI) / WAVELET_DIRECTIONS;
+            const dx = Math.sin(angle), dz = Math.cos(angle);
+            const theta = k * (dx * bx + dz * bz) - omega * time;
+            const e = Math.exp(Math.sin(theta) - 1);
+            height += p.height * more * e * fade;
+            const rise = p.height * more * e * Math.cos(theta) * k * fade;
+            sx += dx * rise;
+            sz += dz * rise;
+        }
+    }
+    return [height * edge, (sx + sz * zAlongX) * edge, (sz + sx * xAlongZ) * edge];
+}
+
 /** The amplitude grid: two states it steps between, and the material it steps through. */
 export class WaveletGrid {
     private shader = 0;
+    private packShader = 0;
+    private packMaterial = 0;
     private materials: [number, number] = [0, 0];
     private states: [RenderTextureHandle | null, RenderTextureHandle | null] = [null, null];
     private current = 0;
@@ -471,6 +574,38 @@ export class WaveletGrid {
      */
     settle(water: number, plan: WaveletPlan, count: number): boolean {
         return this.advance(water, plan, [0, 2, 0, 0], null, count);
+    }
+
+    /**
+     * Queues the state the queued steps end on packed into bytes, for {@link readPacked} on a later frame (a target is drawn when the
+     * frame's passes run, after this returns): what Waters.sample adds to the waves. Null where the device cannot read a target back.
+     */
+    pack(module: ESEngineModule | null): WaveletPacked | null {
+        const plan = this.before, state = this.states[this.current];
+        if (!module || !plan || !state?.texture || !canCaptureTargetPixels(module)) return null;
+        const [width, height] = this.size;
+        if (!this.packShader) this.packShader = Material.compileShader(WAVELET_PACK_SHADER);
+        if (!this.packShader) return null;
+        if (!this.packMaterial) this.packMaterial = Material.create({ shader: this.packShader });
+        Material.setUniform(this.packMaterial, 'u_waveletState', Material.tex(state.texture));
+        Material.setUniform(this.packMaterial, 'u_waveletAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.cells });
+        Material.setUniform(this.packMaterial, 'u_waveletTiles', { x: width, y: height, z: plan.bands, w: WAVELET_COLUMNS });
+        const target = RenderTexture.create({ width, height, depth: false, filter: 'nearest', floatColor: false });
+        if (!target?.target) return null;
+        const ticket = Renderer.bakeMaterial(this.packMaterial, this.packShader, target.target, 0, 0, width, height, [0, 0, 0, 0], [0, 0, 0, 0]);
+        if (!ticket) { RenderTexture.release(target); return null; }
+        void Renderer.bakeState(ticket);
+        return { target, width, height, plan };
+    }
+
+    /** Reads a pack queued on an earlier frame back to the CPU, and lets its target go. */
+    static async readPacked(module: ESEngineModule, packed: WaveletPacked): Promise<WaveletReadback | null> {
+        try {
+            const pixels = await captureTargetPixels(module, packed.target.target, packed.width, packed.height);
+            return pixels ? { bytes: pixels.rgba, width: packed.width, height: packed.height, plan: packed.plan } : null;
+        } finally {
+            RenderTexture.release(packed.target);
+        }
     }
 
     /** Starts again from the boundary state. A valid grid can overwrite its existing targets. */
@@ -536,7 +671,9 @@ export class WaveletGrid {
         for (const m of this.materials) if (m) Material.release(m);
         this.materials = [0, 0];
         if (this.shader) Material.releaseShader(this.shader);
-        this.shader = 0;
+        if (this.packMaterial) Material.release(this.packMaterial);
+        if (this.packShader) Material.releaseShader(this.packShader);
+        this.shader = this.packShader = this.packMaterial = 0;
         this.before = null;
         this.failed = false;
     }

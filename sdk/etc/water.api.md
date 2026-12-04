@@ -368,6 +368,7 @@ z: number
 @internal rainRipples_: GpuRipples | null
 @internal revision_: number
 @internal ripples_: GpuRipples | null
+@internal waveletRead_: WaveletReadback | null
 @internal zoneEntity_: number | null
 @internal zoneLevel_: number
 @internal zone_: WaterZoneData

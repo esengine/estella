@@ -142,9 +142,12 @@ The small ripples the wind raises, and the crests' light, go with the swell: whe
 are that share as strong, so the water in a breakwater's shadow is still rather than only lower (where the shallows lift the swell they
 stay as the open sea's).
 
-Not yet: `Waters.sample` of
-what the grid adds (a floating body behind a breakwater still rides the summed waves). It costs about 0.5 ms of GPU a frame on an
-RTX 3060.
+`Waters.sample` adds what the zone's settled grid makes, read back from the GPU once it has settled (a frame or two after, and
+again whenever the zone or its waves change): a floating body behind a breakwater lies still, and one in front of a cliff rides the
+taller sea. Read from the settled grid rather than the one about the eye, the answer is the same on every machine whatever the
+camera; before the zone has settled, and on a device that cannot read a target back, it is the summed waves alone. Behind a 4 m
+breakwater `Waters.sample` and the drawn surface stand within 4% of the open water's swell of each other (checked on both
+backends). The grid costs about 0.5 ms of GPU a frame on an RTX 3060.
 
 ## Under the surface
 

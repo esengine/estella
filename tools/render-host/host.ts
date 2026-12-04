@@ -727,11 +727,15 @@ const api = {
      * game read) and the current there (x, z, world units a second), null where there is no water. The time is returned with it, so a
      * check compares it with the frame drawn at that time.
      */
-    waterSurface(points: Array<[number, number]>): { time: number; heights: Array<number | null>; flows: Array<[number, number] | null> } {
+    // `summed`: the summed waves alone, without what the zone's settled wavelet grid adds (a check's reference for what the grid makes).
+    waterSurface(points: Array<[number, number]>, summed = false): { time: number; heights: Array<number | null>; flows: Array<[number, number] | null>; wavelets: boolean } {
         const waters = app!.hasResource(WatersRes) ? app!.getResource(WatersRes) : null;
+        const read = waters?.waveletRead_ ?? null;
+        if (waters && summed) waters.waveletRead_ = null;
         const samples = points.map(([x, z]) => waters?.sample(x, 1e5, z) ?? null);
+        if (waters && summed) waters.waveletRead_ = read;
         return { time: app!.getResource(Time).elapsed, heights: samples.map((s) => s?.surface[1] ?? null),
-            flows: samples.map((s) => (s ? [s.flow[0], s.flow[2]] as [number, number] : null)) };
+            flows: samples.map((s) => (s ? [s.flow[0], s.flow[2]] as [number, number] : null)), wavelets: !!read };
     },
 
     /** Disturbs the water at (x, z) as a script would (Waters.disturb): the ripple frame that takes it in, -1 where none keeps ripples. */

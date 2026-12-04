@@ -8,7 +8,8 @@
  * back into a shore the mirrored heading, as much as the shore is steep (the zone's steepness: 1 a cliff, 0 a beach). This draws an ocean
  * 20 m deep that meets a cliff (a terrain from a heightmap this writes, stepping from the sea bed to dry land within one texel) with the
  * waves heading square onto it, and reads the drawn surface along slices 6 to 20 m in front of it (as water-surface-height.mjs does) at
- * instants across a period, against the summed waves there, which Waters.sample gives. A perfect reflector doubles the waves' energy, so
+ * instants across a period, against the summed waves there, which Waters.sample gives with the wavelet grid left out
+ * (ESTELLA_VERIFY_WATER_PROBE_SUMMED). A perfect reflector doubles the waves' energy, so
  * the drawn RMS over all slices is √2 that of the summed waves: the incident and reflected trains cross into a standing pattern whose nodes
  * and antinodes the slices, spread over more than half the longest wave, average out. The water is deep (k d over 4 for the longest wave),
  * so nothing shoals. With the grid off the ratio is 1, and this fails.
@@ -99,7 +100,7 @@ try {
       ESTELLA_VERIFY_HOST: 'engine', ESTELLA_VERIFY_TIMEOUT_MS: '280000', ESTELLA_VERIFY_BACKEND: backend,
       ESTELLA_VERIFY_SCENE: `/scenes/water-cliff/d${d}x${camX}.esscene`, ESTELLA_VERIFY_W: String(W), ESTELLA_VERIFY_H: String(H),
       ESTELLA_VERIFY_STEPS: String(steps), ESTELLA_VERIFY_WARM: '1', ESTELLA_VERIFY_OUT: out,
-      ESTELLA_VERIFY_WATER_WAVELETS: process.argv.includes('--grid-off') ? '0' : '1',
+      ESTELLA_VERIFY_WATER_WAVELETS: process.argv.includes('--grid-off') ? '0' : '1', ESTELLA_VERIFY_WATER_PROBE_SUMMED: '1',
       ESTELLA_VERIFY_WATER_PROBE: JSON.stringify(columns.map((c) => [worldX(c), CLIFF + d])) } });
     const text = `${r.stdout}${r.stderr}`;
     const probe = text.match(/\[verify:water\] (.*)/);

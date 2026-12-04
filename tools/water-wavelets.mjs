@@ -5,9 +5,10 @@
  *
  * The summed waves (waves.ts) run through anything in the water; the wavelet grid (sdk/src/water/waveletGrid.ts) gives back what stands in
  * their way. This draws an ocean with a breakwater (an exclusion volume) across the waves' path and, as water-surface-height.mjs does, reads the drawn
- * surface along a slice a little behind it: one camera behind the island (in its shadow), one beside it (open water). Waters.sample, which
- * knows nothing of the island's effect, is the summed waves there. Behind the island the drawn surface must stand far closer to still than
- * the summed waves (its RMS under SHADOW_MOST of theirs); beside it, within OPEN_TOL of them.
+ * surface along a slice a little behind it: one camera behind the island (in its shadow), one beside it (open water), and Waters.sample
+ * at the same columns. Behind the island the drawn surface must stand far closer to still than beside it (its RMS under SHADOW_MOST of the
+ * open water's), and so must Waters.sample, which reads the zone's settled grid back (a floating body rides what is drawn); behind it the
+ * two agree within AGREE of the open water's RMS; beside it the drawn surface is within OPEN_TOL of Waters.sample.
  *
  *   node tools/water-wavelets.mjs --write     writes the scenes into fixtures/scenes/water-wavelets/
  *   node tools/water-wavelets.mjs [--backend webgpu] [--no-build]
@@ -24,7 +25,7 @@ const DIR = path.join(ROOT, 'fixtures', 'scenes', 'water-wavelets');
 const W = 1200, H = 600, HALF = 150, EYE_Y = 100, DIST = 400, SLAB = 1;
 const WAVE_HEIGHT = 40;
 /** Behind the breakwater the drawn RMS is under this share of the summed waves'; beside it within this share of them. */
-const SHADOW_MOST = 0.6, OPEN_TOL = 0.25;
+const SHADOW_MOST = 0.6, OPEN_TOL = 0.25, AGREE = 0.25;
 /** Each camera is read at several instants after the shadow has had time to form. */
 const STEPS = [600, 645, 690];
 /**
@@ -73,7 +74,7 @@ let failed = false;
 const rms = (v) => { const m = v.reduce((s, x) => s + x, 0) / v.length; return Math.sqrt(v.reduce((s, x) => s + (x - m) * (x - m), 0) / v.length); };
 try {
   for (const sc of SCENARIOS) {
-    const ratios = {};
+    const drawnAt = {}, sampledAt = {};
     for (const camX of sc.cameras) {
       const drawn = [], sampled = [];
       for (const steps of STEPS) {
@@ -91,6 +92,7 @@ try {
         const probe = text.match(/\[verify:water\] (.*)/);
         if (!probe) throw new Error(`${sc.name}${camX} did not render:\n${text.slice(-2000)}`);
         const water = JSON.parse(probe[1]);
+        if (!water.wavelets) throw new Error(`${sc.name}${camX}: Waters.sample had not read the zone's settled grid back by step ${steps}`);
         const img = readPNG(readFileSync(out));
         columns.forEach((c, i) => {
           let top = -1;
@@ -101,14 +103,22 @@ try {
           }
         });
       }
-      ratios[camX] = rms(drawn) / Math.max(rms(sampled), 1e-6);
-      console.log(`  ${sc.name}, camera x ${camX}: drawn RMS ${rms(drawn).toFixed(2)}, summed waves ${rms(sampled).toFixed(2)} (${drawn.length} columns)`);
+      drawnAt[camX] = drawn;
+      sampledAt[camX] = sampled;
+      console.log(`  ${sc.name}, camera x ${camX}: drawn RMS ${rms(drawn).toFixed(2)}, Waters.sample ${rms(sampled).toFixed(2)} (${drawn.length} columns)`);
     }
-    const shadow = ratios[sc.cameras[0]], open = ratios[sc.cameras[1]];
-    const bad = !(shadow < SHADOW_MOST) || !(Math.abs(open - 1) < OPEN_TOL);
+    const [behind, beside] = sc.cameras;
+    const openRms = Math.max(rms(drawnAt[beside]), 1e-6);
+    const shadow = rms(drawnAt[behind]) / openRms;
+    const sampledShadow = rms(sampledAt[behind]) / Math.max(rms(sampledAt[beside]), 1e-6);
+    const open = rms(drawnAt[beside]) / Math.max(rms(sampledAt[beside]), 1e-6);
+    // How far apart the drawn surface and Waters.sample stand behind it, column by column, as a share of the open water's swell.
+    const gap = Math.sqrt(drawnAt[behind].reduce((t, d, i) => t + (d - sampledAt[behind][i]) ** 2, 0) / Math.max(drawnAt[behind].length, 1)) / openRms;
+    const bad = !(shadow < SHADOW_MOST) || !(sampledShadow < SHADOW_MOST) || !(gap < AGREE) || !(Math.abs(open - 1) < OPEN_TOL);
     failed ||= bad;
     console.log(`${bad ? '✗' : '✓'} water-wavelets ${sc.name} (${backend}): ${sc.z0 / 100} m behind the breakwater the surface moves ${(100 * shadow).toFixed(0)}%`
-      + ` as much as the summed waves (at most ${100 * SHADOW_MOST}%), beside it ${(100 * open).toFixed(0)}% (within ${100 * OPEN_TOL}% of all)`);
+      + ` as much as beside it and Waters.sample ${(100 * sampledShadow).toFixed(0)}% (each at most ${100 * SHADOW_MOST}%), the two ${(100 * gap).toFixed(0)}% apart`
+      + ` (at most ${100 * AGREE}%); beside it drawn over sampled ${(100 * open).toFixed(0)}% (within ${100 * OPEN_TOL}% of all)`);
   }
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });

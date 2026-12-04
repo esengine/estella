@@ -9,7 +9,7 @@
  * of the depth; on the way in it turns toward the beach (Snell), and its rays spread by sqrt(cos theta0 / cos theta). This draws an
  * ocean over a plane beach (a terrain from a heightmap this writes: 20 m deep at one edge, 4 m out of the water at the other) with the
  * waves heading up it, reads the drawn surface along slices at several depths (as water-surface-height.mjs does) at instants across a
- * period and at places along the shore, and sets each column's RMS over time against the summed waves' there, which Waters.sample gives:
+ * period and at places along the shore, and sets each column's RMS over time against the summed waves' there, which Waters.sample gives with the wavelet grid left out (ESTELLA_VERIFY_WATER_PROBE_SUMMED):
  * the mean ratio must be within TOL of K relative to the zone's deep edge (where the swell enters the grid), the bands' coefficients
  * weighed by their heights. The breaking limit is not read here: near the shoreline the zone's own shore share flattens the summed waves.
  *
@@ -147,7 +147,7 @@ try {
       const r = runElectron(['tools/render-host/run.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 300000, env: {
         ESTELLA_VERIFY_HOST: 'engine', ESTELLA_VERIFY_TIMEOUT_MS: '280000', ESTELLA_VERIFY_BACKEND: backend,
         ESTELLA_VERIFY_SCENE: `/scenes/water-shoaling/depth${depth}x${camX}.esscene`, ESTELLA_VERIFY_W: String(W), ESTELLA_VERIFY_H: String(H),
-        ESTELLA_VERIFY_STEPS: String(steps), ESTELLA_VERIFY_WARM: '1', ESTELLA_VERIFY_OUT: out, ESTELLA_VERIFY_WATER_WAVELETS: process.argv.includes('--grid-off') ? '0' : '1',
+        ESTELLA_VERIFY_STEPS: String(steps), ESTELLA_VERIFY_WARM: '1', ESTELLA_VERIFY_OUT: out, ESTELLA_VERIFY_WATER_WAVELETS: process.argv.includes('--grid-off') ? '0' : '1', ESTELLA_VERIFY_WATER_PROBE_SUMMED: '1',
         ESTELLA_VERIFY_WATER_PROBE: JSON.stringify(columns.map((c) => [worldX(c), z0])) } });
       const text = `${r.stdout}${r.stderr}`;
       const probe = text.match(/\[verify:water\] (.*)/);

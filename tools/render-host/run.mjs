@@ -55,6 +55,7 @@
  *   ESTELLA_VERIFY_TEXTURES  "runtime": images upload through the engine, as a shipped game's do
  *   ESTELLA_VERIFY_PROFILE   record N further frames and report the TS/C++ cost split
  *   ESTELLA_VERIFY_WATER_PROBE  the water's CPU surface height at points (JSON [[x,z],...]), printed at the captured frame
+ *   ESTELLA_VERIFY_WATER_PROBE_SUMMED  1: those heights are the summed waves alone, without what the zone's wavelet grid adds
  *   ESTELLA_VERIFY_TIMEOUT_MS  how long this run may take before it reports one
  */
 import { app, BrowserWindow } from 'electron';
@@ -1042,7 +1043,7 @@ app.whenReady().then(async () => {
     // as the readback draws that frame itself and every capture before it moved the clock on
     // (what Waters.sample gives a floating body), printed as one [verify:water] line for a check to set against the drawn surface.
     if (process.env.ESTELLA_VERIFY_WATER_PROBE) {
-      const water = await exec(`window.__estellaHeadless.api.waterSurface(${process.env.ESTELLA_VERIFY_WATER_PROBE})`);
+      const water = await exec(`window.__estellaHeadless.api.waterSurface(${process.env.ESTELLA_VERIFY_WATER_PROBE}, ${process.env.ESTELLA_VERIFY_WATER_PROBE_SUMMED === '1'})`);
       console.log(`[verify:water] ${JSON.stringify(water)}`);
       console.log(`[verify:water-ripples] ${JSON.stringify(await exec('window.__estellaHeadless.api.waterRipples()'))}`);
     }
