@@ -168,7 +168,7 @@ description: 水体参考——WaterBody 的形态与字段、将所有水体烘
 | `waterReflectionSteps` | 8 | 12 | 20 | 反射步进的步数，水上与水下均适用。步数少时每步更长，到达同样远但精度较低。 |
 | `waterNearDistance` | 32 | 64 | 128 | 离视点多少米以内的水面用完整着色。超过的整块水面改用不含涟漪与雨点窗口（它们只在近处）的程序，并使用远处反射步数。0 表示全部按近处画。 |
 | `waterFarReflectionSteps` | 4 | 6 | 8 | 超过近处距离后的反射步数，不超过 `waterReflectionSteps`。 |
-| `waterWavelets` | 关 | 关 | 开 | 视点附近的波浪是否与水中障碍相互作用（见[波浪与水中障碍](/docs/zh-cn/graphics/water/interaction-and-shader/#波浪与水中障碍)）。 |
+| `waterWavelets` | 关 | 关 | 关 | 视点附近的波浪是否与水中障碍相互作用（见[波浪与水中障碍](/docs/zh-cn/graphics/water/interaction-and-shader/#波浪与水中障碍)）。 |
 | `waterCaustics` | 关 | 开 | 开 | 是否在水下物体上绘制焦散，以及从水下看时的光柱。 |
 | `waterCausticFieldSize` | 0 | 128 | 256 | 投影波面场每边的采样数。0 使用程序近似。 |
 | `waterCausticLayers` | 2 | 3 | 3 | 程序近似（场大小为 0）的噪声层数。 |

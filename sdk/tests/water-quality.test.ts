@@ -70,7 +70,7 @@ describe('what a quality level allows water', () => {
     });
 
     it('follows the profile of the level a project is at, so a project can change what a level means', () => {
-        expect(waterQualityOf(defaultQualityProfile('high'), false)).toEqual({ waves: WAVE_SET_SIZE, rippleCells: 128, displacement: true, mirror: true, caustics: true, reflectionSteps: 20, causticLayers: 3, causticFieldSize: 256, nearDistance: 128, farReflectionSteps: 8, wavelets: true });
+        expect(waterQualityOf(defaultQualityProfile('high'), false)).toEqual({ waves: WAVE_SET_SIZE, rippleCells: 128, displacement: true, mirror: true, caustics: true, reflectionSteps: 20, causticLayers: 3, causticFieldSize: 256, nearDistance: 128, farReflectionSteps: 8, wavelets: false });
         const own = resolveQualityProfile('low', { waterMirror: true, waterDisplacement: true, waterWaves: 4 });
         expect(waterQualityOf(own, true)).toMatchObject({ waves: 4, displacement: true, mirror: true, caustics: false });
         // A profile wins over the minigame rule: the project said what it wants.

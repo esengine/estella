@@ -102,7 +102,8 @@ export const WATER_SETTINGS = [
     {
         key: 'waterWavelets',
         type: 'boolean',
-        defaults: { low: false, medium: false, high: true },
+        // Off at every level until open water beside an obstacle keeps its height (it lost about half, 50 m off a breakwater's end).
+        defaults: { low: false, medium: false, high: false },
         group: 'water',
         preference: false,
         label: { en: 'Water wavelets', zh: '水面波小波' },

@@ -113,7 +113,7 @@ than one or two cells are not drawn. Cost scales with `ripples`² per substep: 1
 
 ## Waves meeting what stands in the water
 
-At quality levels with `waterWavelets` on (High), the waves near the eye meet what stands in the water. Each summed wave keeps
+With `waterWavelets` on (off at every quality level for now: beside an obstacle, open water up to 50 m off its end loses about half its height), the waves near the eye meet what stands in the water. Each summed wave keeps
 an amplitude per place and per heading on a grid about the eye (128 cells, each half the shortest wave long), after Jeschke et
 al.'s *Water Surface Wavelets*. Each frame the amplitudes move along their heading at the wave's group speed. Land of any kind
 (ground, an island, an exclusion volume) takes them; a wave traced back into a shore comes off it in the mirrored heading, as
