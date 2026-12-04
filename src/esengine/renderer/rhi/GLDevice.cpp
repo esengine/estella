@@ -457,6 +457,10 @@ void GLDevice::onDeviceLost() {
     }
     color_checkpoints_.clear();
     current_checkpoint_ = nullptr;
+    // A frame fence belongs to this context generation. Once lost it must
+    // never reach framePending() or endFrame() on the restored context.
+    if (contextLost && frame_fence_) glDeleteSync(static_cast<GLsync>(frame_fence_));
+    frame_fence_ = nullptr;
     if (!contextLost) return;
 
     for (usize id = 0; id < buffer_names_.size(); ++id) {
@@ -495,6 +499,8 @@ void GLDevice::onDeviceLost() {
     }
     if (feedback_vao_) glDeleteVertexArrays(1, &feedback_vao_);
     if (feedback_object_) glDeleteTransformFeedbacks(1, &feedback_object_);
+#else
+    frame_fence_ = nullptr;
 #endif
 }
 

@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <string>
+#include <unordered_set>
 
 using namespace esengine;
 
@@ -18,6 +19,28 @@ static int g_failures = 0;
         if (!(cond)) { std::printf("FAIL: %s\n", msg); ++g_failures; }          \
         else { std::printf("ok:   %s\n", msg); }                                \
     } while (0)
+
+struct DeferredRecoveryDevice final : MockGfxDevice {
+    std::unordered_set<u32> pending;
+    usize queuedAtFirstFinish = 0;
+
+    bool supportsDeferredLink() const override { return true; }
+
+    bool backendCreateProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* bindings,
+                              u32 count, std::string* log, GfxShaderStage* stage) override {
+        if (source.deferLink) pending.insert(id);
+        return MockGfxDevice::backendCreateProgram(id, source, bindings, count, log, stage);
+    }
+
+    bool backendProgramPending(u32 id) const override { return pending.contains(id); }
+
+    bool backendFinishProgram(u32 id) override {
+        if (queuedAtFirstFinish == 0) queuedAtFirstFinish = pending.size();
+        pending.erase(id);
+        notifyProgramLinked(id);
+        return true;
+    }
+};
 
 int main() {
     // --- A live device reports nothing ---
@@ -114,6 +137,37 @@ int main() {
 
         CHECK(d.recoverDevice(), "asking again is a no-op that reports usable");
         CHECK(d.recreateCalls == 1, "and does not rebuild twice");
+    }
+
+    // --- Deferred programs are queued together and recover their bindings before notifying their owners ---
+    {
+        DeferredRecoveryDevice d;
+        const ShaderHandle first = d.createProgram({GfxShaderLanguage::GLSL_ES300, "vs", "fs", true}, nullptr, 0, nullptr, nullptr);
+        const ShaderHandle second = d.createProgram({GfxShaderLanguage::GLSL_ES300, "vs", "fs", true}, nullptr, 0, nullptr, nullptr);
+        d.useProgram(first);
+        d.setUniform1i(d.getUniformLocation(first, "u_sampler"), 3);
+        d.useProgram(second);
+        d.setUniform1i(d.getUniformLocation(second, "u_sampler"), 6);
+        int firstLinkCalls = 0;
+        int secondLinkCalls = 0;
+        int restoredAtLink = 0;
+        d.onProgramLinked(first, [&] {
+            ++firstLinkCalls;
+            if (d.setUniform1iCalls == 4) ++restoredAtLink;
+        });
+        d.onProgramLinked(second, [&] {
+            ++secondLinkCalls;
+            if (d.setUniform1iCalls == 4) ++restoredAtLink;
+        });
+        d.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "gone");
+        d.pending.clear();
+
+        CHECK(first != ShaderHandle::Invalid && second != ShaderHandle::Invalid, "both handles exist before the loss");
+        CHECK(d.recoverDevice() && d.isDeviceLive(), "deferred links finish before the recovered device is Live");
+        CHECK(d.queuedAtFirstFinish == 2, "every program starts linking before the first wait");
+        CHECK(d.pending.empty(), "the whole link batch finished during recovery");
+        CHECK(firstLinkCalls == 1 && secondLinkCalls == 1, "each link callback runs exactly once");
+        CHECK(restoredAtLink == 2, "both callbacks wait until the whole batch has its retained uniforms");
     }
 
     // --- Sourced content is owed until a whole upload pays it ---

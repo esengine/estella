@@ -15,7 +15,7 @@
 
 namespace esengine {
 
-struct MockGfxDevice final : GfxDevice {
+struct MockGfxDevice : GfxDevice {
     std::vector<i32> stencilReferences;
     std::vector<std::array<i32, 4>> scissorRectangles;
     // Device-loss entry points a backend calls on itself. Protected on GfxDevice,

@@ -106,16 +106,22 @@ bool GfxDevice::recoverDevice() {
 }
 
 void GfxDevice::realizeRegistry() {
+    const bool deferPrograms = supportsDeferredLink();
+    std::vector<u32> programBatch;
     for (auto& [id, record] : registry_.programs.all()) {
         std::vector<GfxAttribBinding> bindings;
         bindings.reserve(record.attribBindings.size());
         for (const auto& [index, name] : record.attribBindings) bindings.push_back({index, name.c_str()});
-        const GfxShaderSource source{record.language, record.vertex.c_str(), record.fragment.c_str()};
+        const GfxShaderSource source{record.language, record.vertex.c_str(), record.fragment.c_str(), deferPrograms};
         std::string log;
         GfxShaderStage stage = GfxShaderStage::None;
         record.realized = backendCreateProgram(id, source, bindings.data(),
                                                static_cast<u32>(bindings.size()), &log, &stage);
         if (record.realized) {
+            if (deferPrograms) {
+                programBatch.push_back(id);
+                continue;
+            }
             realizeProgramState(id, record);
             // A program that was queued and never waited for before the loss has linked now, and what was owed to it (its block bindings,
             // its pinned samplers) is done here rather than when a draw first asks.
@@ -163,6 +169,32 @@ void GfxDevice::realizeRegistry() {
     }
     for (auto& [id, record] : registry_.timerQueries.all()) {
         record.realized = backendCreateTimerQuery(id);
+    }
+
+    // Ask for link results after all programs have been submitted and the
+    // other resources rebuilt. A driver with parallel linking can finish the
+    // batch while the device restores buffers, textures and framebuffer state.
+    for (const u32 id : programBatch) {
+        auto* record = registry_.programs.find(id);
+        if (!record || !record->realized) continue;
+        // Finish normally notifies the owner directly. During recovery that
+        // callback needs to run after we have replayed the program's bindings.
+        if (backendProgramPending(id)) {
+            auto onLinked = std::exchange(record->onLinked, {});
+            record->realized = backendFinishProgram(id);
+            record->onLinked = std::move(onLinked);
+            if (!record->realized) {
+                ES_LOG_ERROR("Device recovery: program {} did not rebuild", id);
+                continue;
+            }
+        }
+        realizeProgramState(id, *record);
+    }
+    // A callback can use another recovered program. Only notify owners after
+    // the whole batch has its state, including programs later in the registry.
+    for (const u32 id : programBatch) {
+        const auto* record = registry_.programs.find(id);
+        if (record && record->realized && record->onLinked) notifyProgramLinked(id);
     }
 }
 
