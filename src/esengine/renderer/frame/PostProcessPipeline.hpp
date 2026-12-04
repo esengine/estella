@@ -656,6 +656,10 @@ public:
         f32 extentKm = 0.0f;
         f32 unitsPerKm = 0.0f;
         bool cameraRelative = false;
+        f32 altitudeKm = 0.0f;
+        glm::vec3 planetCentre{0.0f};
+        /// Base and top in kilometres for each of the two stock cloud layers.
+        glm::vec4 layerHeights{0.0f};
     };
     const PostProcessPass* cloudShadowCaster(CloudShadowSettings& settings) const;
     /**

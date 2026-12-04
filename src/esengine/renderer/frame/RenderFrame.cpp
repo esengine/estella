@@ -2593,6 +2593,9 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     // How far the sun's cloud shadow map reaches each way, in world units: 0 where no sky casts one, or there is no sun to dim.
     f32 cloudExtent = 0.0f;
     bool cameraRelativeClouds = false;
+    glm::vec4 cloudLayerHeights(0.0f);
+    glm::vec3 cloudPlanetCentre(0.0f);
+    f32 cloudAltitudeKm = 0.0f;
 #ifdef ES_ENABLE_POSTPROCESS
     if (cloud_sun_slot_ >= 0 && post_process_ && post_process_->isEngaged()) {
         PostProcessPipeline::CloudShadowSettings settings;
@@ -2601,6 +2604,9 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
             cloud_extent_km_ = settings.extentKm;
             cloud_extent_world_ = cloudExtent;
             cameraRelativeClouds = settings.cameraRelative;
+            cloudLayerHeights = settings.layerHeights;
+            cloudPlanetCentre = settings.planetCentre;
+            cloudAltitudeKm = settings.altitudeKm;
         }
     }
 #endif
@@ -2723,7 +2729,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     bool anyTile = false;
     if (cloud_tile_ >= 0) {
         // Along the sun's rays, round the camera, snapped to the map's own texels so the shadows do not crawl as the camera moves.
-        // Every point on one ray is under the same cloud, so where along it the map stands does not matter: only x and y are read.
+        // The map stores the transmission through each layer along the sun ray. Receivers use their own height.
         const ShadowTile& tile = shadow_atlas_.tile(static_cast<u32>(cloud_tile_));
         const f32 texel = (cloudExtent * 2.0f) / static_cast<f32>(tile.size);
         const glm::dvec3 origin = renderOrigin();
@@ -2733,13 +2739,11 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         const f32 turn = 0.5f * texel / (4.0f * std::max(worldPerKm, 1e-6f));
         const bool sameMap = cloud_anchor_valid_ && cloud_anchor_extent_ == cloudExtent && cloud_anchor_side_ == tile.size;
         const glm::vec3 seen = perspective ? glm::vec3(eye) / eye.w : (corners[0] + corners[7]) * 0.5f;
-        cloud_frame_eye_ = glm::vec3(0.0f);
-        if (cameraRelativeClouds) {
-            // Match the viewpoint of the cloud shader, which can differ from the shared shadow view.
-            const glm::vec4 camera = cameraFromViewProjection(view_projection_);
-            const glm::vec4 midpoint = camera.w > 0.5f ? camera : glm::inverse(view_projection_)[3];
-            cloud_frame_eye_ = glm::vec3(midpoint) / midpoint.w;
-        }
+        // Match the viewpoint of the cloud shader, which can differ from the shared shadow view.
+        const glm::vec4 camera = cameraFromViewProjection(view_projection_);
+        const glm::vec4 midpoint = camera.w > 0.5f ? camera : glm::inverse(view_projection_)[3];
+        const glm::vec3 cloudEye = glm::vec3(midpoint) / midpoint.w;
+        cloud_frame_eye_ = cameraRelativeClouds ? cloudEye : glm::vec3(0.0f);
         const auto raysOf = [](const glm::vec3& aim) { return glm::lookAt(glm::vec3(0.0f), aim, shadowUp(-aim)); };
         const auto matrixOf = [&](const glm::vec3& centre, const glm::vec3& aim) {
             const glm::vec3 toLight = -aim;
@@ -2800,8 +2804,23 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         // Both from the render origin of this frame: a rebased origin moves them together.
         cloud_matrix_ = matrixOf(glm::vec3(cloud_anchor_ - origin), cloud_anchor_aim_);
         if (cloud_next_.active) cloud_next_.matrix = matrixOf(glm::vec3(cloud_next_.anchor - origin), cloud_next_.aim);
-        cloud_eye_y_ = seen.y;
-        matrices[cloud_tile_] = cloud_matrix_;
+        cloud_eye_y_ = cloudEye.y;
+        glm::mat4& lookup = matrices[cloud_tile_];
+        lookup = cloud_matrix_;
+        if (cloudLayerHeights.y > cloudLayerHeights.x) {
+            glm::vec3 up(0.0f, 1.0f, 0.0f);
+            if (cameraRelativeClouds) {
+                const glm::vec3 radial = (glm::vec3(origin) - cloudPlanetCentre) + cloudEye;
+                if (glm::dot(radial, radial) > 0.0f) up = glm::normalize(radial);
+            }
+            // The stock atlas reads XY in light space, Z as local altitude in
+            // kilometres, and the fourth row as the two layer bounds.
+            // The separate draw matrix still reconstructs the sun ray.
+            const glm::vec3 kmUp = up / std::max(worldPerKm, 1e-3f);
+            for (u32 j = 0; j < 3; ++j) lookup[j].z = kmUp[j];
+            lookup[3].z = cloudAltitudeKm - glm::dot(kmUp, cloudEye);
+            for (u32 j = 0; j < 4; ++j) lookup[j].w = cloudLayerHeights[j];
+        }
         tiles[cloud_tile_] = shadow_atlas_.unitRect(static_cast<u32>(cloud_tile_), atlasSize);
         context_.lights().setLightCloudTile(static_cast<u32>(cloud_sun_slot_), static_cast<u32>(cloud_tile_));
         anyTile = true;

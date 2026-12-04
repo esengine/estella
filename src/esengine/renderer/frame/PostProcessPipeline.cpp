@@ -773,6 +773,15 @@ const PostProcessPass* PostProcessPipeline::cloudShadowCaster(CloudShadowSetting
         settings.extentKm = std::max(value("u_cloudShadowExtentKm", 16.0f), 0.1f);
         settings.unitsPerKm = layout->find("u_unitsPerKm") ? std::max(value("u_unitsPerKm", 0.0f), 0.0f) : 0.0f;
         settings.cameraRelative = layout->find("u_planetRadius") && value("u_planetRadius", 0.0f) > 0.0f;
+        settings.layerHeights = glm::vec4(0.0f);
+        if (layout->find("u_layeredCloudShadow") && value("u_layeredCloudShadow", 0.0f) > 0.5f) {
+            const f32 lower = value("u_cloudBase", 0.0f);
+            const f32 upper = value("u_cloud2Base", 0.0f);
+            settings.layerHeights = {lower, lower + value("u_cloudThickness", 0.0f),
+                                     upper, upper + value("u_cloud2Thickness", 0.0f)};
+            settings.altitudeKm = value("u_altitude", 0.0f);
+            settings.planetCentre = {value("u_planetX", 0.0f), value("u_planetY", 0.0f), value("u_planetZ", 0.0f)};
+        }
         return &pass;
     }
     return nullptr;

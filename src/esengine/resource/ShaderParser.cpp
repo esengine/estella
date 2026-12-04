@@ -1961,8 +1961,13 @@ fn cloudShadow3D(worldPos : vec3f, t : i32) -> f32 {
 #ifndef ES_RECEIVE_SHADOW
     return 1.0;
 #else
-    let uv = (lc.u_shadowMatrix[t] * vec4f(worldPos, 1.0)).xy * 0.5 + 0.5;
+    let lookup = lc.u_shadowMatrix[t];
+    let point = (lookup * vec4f(worldPos, 1.0)).xyz;
+    let uv = point.xy * 0.5 + 0.5;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { return 1.0; }
+    let bounds = vec4f(lookup[0].w, lookup[1].w, lookup[2].w, lookup[3].w);
+    let layered = bounds.y > bounds.x;
+    if (layered && point.z >= max(bounds.y, bounds.w)) { return 1.0; }
     let rect = lc.u_shadowTile[t];
     let texel = lc.u_shadowParams.y;
     let p = (rect.xy + uv * rect.z) / texel - 0.5;
@@ -1970,11 +1975,15 @@ fn cloudShadow3D(worldPos : vec3f, t : i32) -> f32 {
     let at = (floor(p) + 0.5) * texel;
     let lo = rect.xy + texel * 0.5;
     let hi = rect.xy + rect.z - texel * 0.5;
-    let a = textureSampleLevel(t2, s2, clamp(at, lo, hi), 0.0).a;
-    let b = textureSampleLevel(t2, s2, clamp(at + vec2f(texel, 0.0), lo, hi), 0.0).a;
-    let c = textureSampleLevel(t2, s2, clamp(at + vec2f(0.0, texel), lo, hi), 0.0).a;
-    let d = textureSampleLevel(t2, s2, clamp(at + vec2f(texel), lo, hi), 0.0).a;
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    let a = textureSampleLevel(t2, s2, clamp(at, lo, hi), 0.0);
+    let b = textureSampleLevel(t2, s2, clamp(at + vec2f(texel, 0.0), lo, hi), 0.0);
+    let c = textureSampleLevel(t2, s2, clamp(at + vec2f(0.0, texel), lo, hi), 0.0);
+    let d = textureSampleLevel(t2, s2, clamp(at + vec2f(texel), lo, hi), 0.0);
+    let shadow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    if (!layered || point.z <= min(bounds.x, bounds.z)) { return shadow.a; }
+    let above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2f(1e-5)), vec2f(0.0), vec2f(1.0));
+    let transmit = pow(max(shadow.rg, vec2f(1.0 / 255.0)), above);
+    return 1.0 - shadow.b * (1.0 - transmit.x * transmit.y);
 #endif
 }
 fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
@@ -3572,8 +3581,13 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "#ifndef ES_RECEIVE_SHADOW\n"
             "    return 1.0;\n"
             "#else\n"
-            "    highp vec2 uv = (u_shadowMatrix[t] * vec4(worldPos, 1.0)).xy * 0.5 + 0.5;\n"
+            "    highp mat4 lookup = u_shadowMatrix[t];\n"
+            "    highp vec3 point = (lookup * vec4(worldPos, 1.0)).xyz;\n"
+            "    highp vec2 uv = point.xy * 0.5 + 0.5;\n"
             "    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 1.0;\n"
+            "    highp vec4 bounds = vec4(lookup[0].w, lookup[1].w, lookup[2].w, lookup[3].w);\n"
+            "    bool layered = bounds.y > bounds.x;\n"
+            "    if (layered && point.z >= max(bounds.y, bounds.w)) return 1.0;\n"
             "    highp vec4 rect = u_shadowTile[t];\n"
             "    highp float texel = u_shadowParams.y;\n"
             "    highp vec2 p = (rect.xy + uv * rect.z) / texel - 0.5;\n"
@@ -3581,11 +3595,17 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp vec2 at = (floor(p) + 0.5) * texel;\n"
             "    highp vec2 lo = rect.xy + texel * 0.5;\n"
             "    highp vec2 hi = rect.xy + rect.z - texel * 0.5;\n"
-            "    highp float a = textureLod(u_shadowMap, clamp(at, lo, hi), 0.0).a;\n"
-            "    highp float b = textureLod(u_shadowMap, clamp(at + vec2(texel, 0.0), lo, hi), 0.0).a;\n"
-            "    highp float c = textureLod(u_shadowMap, clamp(at + vec2(0.0, texel), lo, hi), 0.0).a;\n"
-            "    highp float d = textureLod(u_shadowMap, clamp(at + vec2(texel), lo, hi), 0.0).a;\n"
-            "    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n"
+            "    highp vec4 a = textureLod(u_shadowMap, clamp(at, lo, hi), 0.0);\n"
+            "    highp vec4 b = textureLod(u_shadowMap, clamp(at + vec2(texel, 0.0), lo, hi), 0.0);\n"
+            "    highp vec4 c = textureLod(u_shadowMap, clamp(at + vec2(0.0, texel), lo, hi), 0.0);\n"
+            "    highp vec4 d = textureLod(u_shadowMap, clamp(at + vec2(texel), lo, hi), 0.0);\n"
+            "    highp vec4 shadow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n"
+            // Custom skies keep the alpha-only map. Stock clouds add the
+            // part of each layer above a receiver in optical-depth space.
+            "    if (!layered || point.z <= min(bounds.x, bounds.z)) return shadow.a;\n"
+            "    highp vec2 above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2(1e-5)), 0.0, 1.0);\n"
+            "    highp vec2 transmit = pow(max(shadow.rg, vec2(1.0 / 255.0)), above);\n"
+            "    return 1.0 - shadow.b * (1.0 - transmit.x * transmit.y);\n"
             "#endif\n"
             "}\n"
             // Visibility of a world point from the light that rendered the map. Depth is

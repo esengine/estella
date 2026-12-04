@@ -294,6 +294,32 @@ function independentSkySunShadow() {
     about: 'Turning off Follow Sun for the sky leaves cloud shadows on the submitted directional light' };
 }
 
+function cloudShadowAcrossAltitudes() {
+  const id = 'oracle-cloud-shadow-across-altitudes';
+  const colour = [0.8, 0.8, 0.8];
+  const upperThickness = 0.35;
+  const doc = scene(id, () => [
+    camera({ farPlane: 9000 }),
+    mesh('Ground below the clouds', 'cube', [-66, 0, 0], [0.67, 0.1, 2], colour),
+    mesh('Slope between cloud layers', 'cube', [0, 5000, 0], [0.67, 0.1, 2], colour),
+    mesh('Peak above the clouds', 'cube', [66, 7000, 0], [0.67, 0.1, 2], colour),
+    sun(sunAim(90, 0), 1),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: 7.5, u_unitsPerKm: 1000, u_clouds: 1, u_overcast: 1, u_cloudShadow: 1, u_windSpeed: 0,
+      u_cloud2Base: 6, u_cloud2Coverage: 1, u_cloud2Thickness: upperThickness, u_cloud2Scale: 0.1,
+    } }]),
+  ]);
+  doc.entities[0].components[0].data.position.y = 7500;
+  // At the center of the sample the upper layer has full density and overcast
+  // extinction. The slope misses the thick lower deck entirely.
+  const upperOnly = 1 - 0.8 * (1 - Math.exp(-3.25 * upperThickness));
+  return { id, doc, colorSpace: 'linear', expect: [
+    { x: 0.17, y: 0.5, rgb: encodeLinear8(colour.map(v => v * 0.2)), tol: 8 },
+    { x: 0.5, y: 0.5, rgb: encodeLinear8(colour.map(v => v * upperOnly)), tol: 5 },
+    { x: 0.83, y: 0.5, rgb: encodeLinear8(colour), tol: 3 },
+  ], about: 'A camera above two cloud decks sees shaded ground, a slope shaded only by the upper deck, and a sunlit peak' };
+}
+
 function movingPlanetCloudShadow(ortho) {
   const id = 'oracle-cloud-shadow-planet-move' + (ortho ? '-ortho' : '');
   const aim = sunAim(12, 0);
@@ -635,6 +661,7 @@ export const SKY_SCENES = [
   cloudShadow({ id: 'oracle-cloud-shadow-clear-ortho', ortho: true, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-clear-perspective', ortho: false, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-under-ortho', ortho: true, altitude: 2.2, shadowed: true }),
+  cloudShadowAcrossAltitudes(),
   cloudShadow({ id: 'oracle-cloud-shadow-under-perspective', ortho: false, altitude: 2.2, shadowed: true }),
   cloudShadow({ id: 'oracle-cloud-shadow-between-layers', ortho: false, altitude: 5, shadowed: true, upper: true }),
   independentSkySunShadow(),

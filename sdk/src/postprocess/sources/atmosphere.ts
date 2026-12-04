@@ -419,22 +419,21 @@ ${cloudDensitySource(false)}
 
 ${UPPER_CLOUD_LIGHT_GLSL}
 
-/// How much of the sun reaches a surface at @p world through the cloud layers: 1 is all of it. Only the part of each layer above
-/// the point contributes, using the same density as the sky. Ambient light is not shadowed.
-float cloudShadowAt(vec3 point, vec3 sun, float coverage, float overcast, vec3 drift) {
-    float strength = u_cloudShadow * cloudShadowFade(sun.y);
-    if (strength <= 0.001 || (coverage <= ${CLOUD_MIN_COVERAGE} && u_cloud2Coverage <= ${CLOUD_MIN_COVERAGE})) return 1.0;
+/// Store each layer's transmission, the shadow strength, and the combined
+/// transmission below both layers. The receiver supplies its own height.
+vec4 cloudShadowOnRay(vec3 point, vec3 sun, float coverage, float overcast, vec3 drift) {
+    float strength = u_cloudShadow * cloudShadowFade(sun.y) * 0.8;
+    if (strength <= 0.0008 || (coverage <= ${CLOUD_MIN_COVERAGE} && u_cloud2Coverage <= ${CLOUD_MIN_COVERAGE})) return vec4(1.0, 1.0, 0.0, 1.0);
     float k = 1.0 / max(u_unitsPerKm, 1e-3);
     vec3 p = point * k + vec3(0.0, u_altitude, 0.0);
-    float h = p.y;
+    // Move the probe below the layers without changing the sun ray.
+    p += sun * ((min(u_cloudBase, u_cloud2Base) - p.y) / sun.y);
     float sigma = 1.3 * (1.0 + overcast * 1.5);
     float tau = 0.0;
-    float lowerTop = u_cloudBase + u_cloudThickness;
-    if (coverage > ${CLOUD_MIN_COVERAGE} && h < lowerTop) {
-        float tt = (lowerTop - h) / sun.y;
-        float tb = max(u_cloudBase - h, 0.0) / sun.y;
+    if (coverage > ${CLOUD_MIN_COVERAGE}) {
+        float tb = (u_cloudBase - p.y) / sun.y;
         float N = clamp(floor(u_cloudShadowSamples), 1.0, float(CLOUD_SHADOW_SAMPLES_MAX));
-        float ds = (tt - tb) / N;
+        float ds = u_cloudThickness / (sun.y * N);
         float jitter = ign(gl_FragCoord.xy);
         for (int i = 0; i < CLOUD_SHADOW_SAMPLES_MAX; ++i) {
             if (float(i) >= N) break;
@@ -443,8 +442,9 @@ float cloudShadowAt(vec3 point, vec3 sun, float coverage, float overcast, vec3 d
             tau += cloudDensity(q, coverage, u_cloudBase, u_cloudThickness, 2) * sigma * ds;
         }
     }
-    tau += upperCloudOpticalDepth(p, sun, u_cloudEvolve, sigma);
-    return 1.0 - strength * 0.8 * (1.0 - exp(-tau));
+    float lower = exp(-tau);
+    float upper = exp(-upperCloudOpticalDepth(p, sun, u_cloudEvolve, sigma));
+    return vec4(lower, upper, strength, 1.0 - strength * (1.0 - lower * upper));
 }
 /// A pass that keeps its last frame (the cloud pass, see skyCloudsSource) walks a share of the slab's steps and moves where in each step it
 /// samples from frame to frame; what it walked before fills the rest in. The bake and the composite walk every step from the same place.
@@ -874,6 +874,7 @@ export const atmosphereEffects = {
 #pragma param u_cloudShadow float default(0) range(0,1)
 ${CLOUD_UNITS_PARAM}
 ${CLOUD_SHADOW_PARAMS.join(String.fromCharCode(10))}
+#pragma param u_layeredCloudShadow float default(1) ui(hidden)
 #pragma param u_cloudMask texture default(black)
 #pragma param u_cloudMaskTile float default(0) range(0,100)
 #pragma param u_cloudMask2 texture default(black)
@@ -997,7 +998,7 @@ void main() {
         vec4 lightDir, lightColor;
         ivec2 tiles;
         findSun(lightDir, lightColor, tiles);
-        if (lightDir.w <= 0.5) { fragColor = vec4(1.0); return; }
+        if (lightDir.w <= 0.5) { fragColor = vec4(1.0, 1.0, 0.0, 1.0); return; }
         vec3 sun = lightDir.xyz;
         vec3 point = at.xyz / at.w;
         bool spherical = u_planetRadius > 0.0;
@@ -1010,8 +1011,8 @@ void main() {
         }
         vec3 cloudPoint = cloudFieldPosition(point, eye, frame, spherical);
         float overcast = clamp(u_overcast, 0.0, 1.0);
-        float lit = cloudShadowAt(cloudPoint, sun, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
-        fragColor = vec4(1.0, 1.0, 1.0, clamp(lit, 0.0, 1.0));
+        fragColor = cloudShadowOnRay(cloudPoint, sun, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}),
+                                     overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
         return;
     }
 
