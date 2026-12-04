@@ -41,7 +41,7 @@ export interface EffectUniformDef {
      * black / extreme distortion at a volume's soft edge.
      */
     neutralValue?: number;
-    /** Set by the engine from another effect, not by a scene: an inspector does not list it. */
+    /** Supplied by the engine. The inspector does not author it. */
     internal?: boolean;
     /**
      * A world length (1) or a world rate per length (-1): its default is written at 100 units a metre and follows the
@@ -735,7 +735,7 @@ registerEffect({
         { name: 'u_planetY', label: 'Planet Centre Y', min: -100000000, max: 100000000, step: 100, defaultValue: 0 },
         { name: 'u_planetZ', label: 'Planet Centre Z', min: -100000000, max: 100000000, step: 100, defaultValue: 0 },
         { name: 'u_startDistance', label: 'Start Distance', min: 0, max: 3000, step: 10, defaultValue: 0, worldUnits: 1 },
-        { name: 'u_fogSkyDistance', label: 'Sky Fog Distance', min: 0.01, max: 1000000000, step: 1, defaultValue: HEIGHT_FOG_SKY_DISTANCE, worldUnits: 1, internal: true },
+        { name: 'u_fogSkyDistance', label: 'Sky Fog Distance', min: 0.01, max: 1000000000, step: 1, defaultValue: HEIGHT_FOG_SKY_DISTANCE, internal: true },
         { name: 'u_maxOpacity', label: 'Max Opacity', min: 0, max: 1, step: 0.01, defaultValue: 1 },
         // 1: the sun is the scene's own directional light — its direction and colour — and the two angles below are
         // only what a scene with no sun falls back to. 0: the angles are the sun.

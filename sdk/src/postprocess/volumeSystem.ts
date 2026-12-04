@@ -9,10 +9,11 @@ import { EditorView, editorViewEye } from '../camera/EditorView';
 import { EDITOR_VIEW_ENTITY } from '../camera/uiLayoutRect';
 import { defineResource, Res } from '../ecs/resource';
 import { Query } from '../ecs/query';
+import { worldUnitScale } from '../ecs/worldUnits';
 import type { Entity, Vec3 } from '../types';
 import { PostProcessVolume, Transform, Camera, ProjectionType, ClearFlags, type PostProcessVolumeData, type TransformData, type CameraData } from '../ecs/component';
 import { PostProcess, deviceHasCompute, type PostProcessAPI } from './PostProcessAPI';
-import { getEffectDef, uniformInUnits } from './effects';
+import { getEffectDef, HEIGHT_FOG_SKY_DISTANCE, uniformInUnits } from './effects';
 import { blendVolumeEffects, computeVolumeFactor, type ActiveVolume, type BlendedEffect, type VolumeTransform } from './volumeBlending';
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
@@ -466,6 +467,8 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     applyFogOfWarToFog(blended);
     // A camera under water: the effect the water module says it needs.
     applyUnderwaterToEffects(blended, currentUnderwater());
+    // The sky ray length is a project setting, independent of the weight of individual fog volumes.
+    blended.get('heightFog')?.uniforms.set('u_fogSkyDistance', HEIGHT_FOG_SKY_DISTANCE * worldUnitScale());
     if (sky) {
         const values = sky.uniforms;
         // Keep the same pass parameters as the sky passes through clear weather and back into clouds.

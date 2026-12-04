@@ -26,6 +26,7 @@ import { advanceSkyClock, seekSkyClock, setSkyClockState, skyClockState } from '
 import { resetWeatherSystem, sceneClock, seekSceneClock, weatherSystem } from '../src/postprocess/weatherSystem';
 import { WEATHER_CLEAR, WEATHER_NONE, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
 import { TimeDrive, timeOfDayAt } from '../src/postprocess/timeOfDay';
+import { setWorldUnitsPerMeter, REFERENCE_UNITS_PER_METER } from '../src/ecs/worldUnits';
 import type { ESEngineModule } from '../src/wasm';
 import type { Entity } from '../src/types';
 
@@ -54,8 +55,8 @@ function core() {
 }
 
 function frame(api: PostProcessAPI, types: string[], uniforms: Record<string, Record<string, number>> = {},
-    textures: Record<string, Record<string, string>> = {}, worldX = 0): void {
-    const volume = [1, { isGlobal: true, priority: 0, weight: 1, effects: types.map((type) => ({
+    textures: Record<string, Record<string, string>> = {}, worldX = 0, weight = 1): void {
+    const volume = [1, { isGlobal: true, priority: 0, weight, effects: types.map((type) => ({
         type, enabled: true, uniforms: uniforms[type] ?? {}, textures: textures[type] ?? {},
     })) },
         { position: { x: 0, y: 0, z: 0 } }];
@@ -235,6 +236,23 @@ describe('what the engine is told', () => {
         check({ u_volumetric: 0.5, u_maxOpacity: 0 }, [], []);
         check({ u_volumetric: 0.5, u_maxOpacity: 0.25 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
         check({ u_volumetric: 0.5 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
+    });
+
+    it('uses the current physical sky fog distance even if an older inspector saved one in a weighted volume', () => {
+        try {
+            for (const units of [1, 100, 1000]) {
+                setWorldUnitsPerMeter(units);
+                for (const weight of [0.25, 1]) {
+                    mock.postprocess_setUniformFloat.mockClear();
+                    frame(api, ['heightFog'], { heightFog: { u_volumetric: 1, u_fogSkyDistance: 100000 } }, {}, 0, weight);
+                    for (const pass of ['fog_volume', 'fog_composite']) {
+                        expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith(pass, 'u_fogSkyDistance', 1000 * units);
+                    }
+                }
+            }
+        } finally {
+            setWorldUnitsPerMeter(REFERENCE_UNITS_PER_METER);
+        }
     });
 
     it('rejects mask history for one frame in the cloud and fog volume passes', () => {
