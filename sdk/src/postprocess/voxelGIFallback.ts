@@ -52,6 +52,16 @@ const GATHER_TEXEL = `ivec2 gatherSceneTexel(ivec2 p, ivec2 gatherSize, ivec2 sc
     return first + offset;
 }`;
 
+// Zero marks no surface. A signed square root preserves precision in half-float
+// history for both near surfaces and distant orthographic surfaces behind the eye plane.
+const GATHER_HISTORY = `float voxelDepthMarker(float depth) {
+    return (depth < 0.0 ? -1.0 : 1.0) * sqrt(abs(depth) + 1.0);
+}
+bool voxelHistoryMatches(float marker, float expected, float reach) {
+    return marker != 0.0 && abs(sign(marker) * (marker * marker - 1.0) - expected)
+        <= reach + max(abs(expected), 1.0) / 256.0;
+}`;
+
 export const voxelGIFallback = {
     /** The atlas: carries the last frame's, shifted and faded, and adds what the picture shows stands in each voxel. */
     createVoxels(): ShaderHandle {
@@ -337,6 +347,7 @@ ${SSAO_GLSL}
 ${GBUFFER_GLSL}
 ${COMMON}
 ${GATHER_TEXEL}
+${GATHER_HISTORY}
 
 ${IGN_GLSL}
 vec3 cosineDirection(vec3 n, float u, float v) {
@@ -389,7 +400,8 @@ void main() {
 
     float vs = max(u_voxelSize, 1.0);
     ivec3 window = windowOrigin(vs);
-    vec3 world = worldAt(t, size);
+    vec2 sampleUv = uvOfTexel(t, size);
+    vec3 world = worldFromDepth(sampleUv, d);
     vec3 n = s.normal;
     if (dot(n, viewDirection(world)) < 0.0) n = -n;
     vec3 origin = world + n * (vs * u_bias);
@@ -405,17 +417,23 @@ void main() {
     }
     vec3 light = sum / float(rays);
 
-    // What the last frames agreed on, found where this surface was in the last frame's picture.
+    bool perspective = u_camera.w > 0.5;
+    float viewDepth = perspective ? (u_projection * vec4(world, 1.0)).w
+        : dot(world - worldFromDepth(vec2(0.5), 0.5), -u_camera.xyz);
+    // Reproject into the previous view and check that it saw the same surface.
     mat4 prevVP = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
     vec4 prev = prevVP * vec4(world, 1.0);
-    if (u_historyValid > 0.5 && prev.w > 1e-4) {
+    bool previousPerspective = length(vec3(prevVP[0].w, prevVP[1].w, prevVP[2].w)) > 0.5;
+    if (u_historyValid > 0.5 && previousPerspective == perspective && prev.w > 1e-4 && abs(prev.z) <= prev.w) {
         vec2 uv = prev.xy / prev.w * 0.5 + 0.5;
         if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
             vec4 previous = texelFetch(u_feedback, screenTexel(uv, textureSize(u_feedback, 0)), 0);
-            if (previous.a > 0.0) light = mix(previous.rgb, light, u_blend);
+            float expected = perspective ? prev.w : prev.z / length(vec3(prevVP[0].z, prevVP[1].z, prevVP[2].z));
+            float reach = 2.0 * length(worldFromDepth(sampleUv + 1.0 / vec2(gatherSize), d) - world);
+            if (voxelHistoryMatches(previous.a, expected, reach)) light = mix(previous.rgb, light, u_blend);
         }
     }
-    fragColor = vec4(light, 1.0);
+    fragColor = vec4(light, voxelDepthMarker(viewDepth));
 }
 #pragma end
 `;
@@ -464,7 +482,7 @@ void main() {
             for (int dx = -1; dx <= 2; ++dx) {
                 ivec2 q = clamp(centre + ivec2(dx, dy), ivec2(0), low - ivec2(1));
                 vec4 sampleLight = texelFetch(u_texture, q, 0);
-                if (sampleLight.a <= 0.0) continue;
+                if (sampleLight.a == 0.0) continue;
                 float qd = depthAt(gatherSceneTexel(q, low, size, frame), size);
                 if (qd >= 1.0) continue;
                 vec2 nearv = abs(gatherPosition - vec2(q));

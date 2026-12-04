@@ -78,6 +78,11 @@ fn inWindow(cell : vec3i) -> bool {
     let d = vec3i(gi.dims.xyz);
     return all(cell >= o) && all(cell < o + d);
 }
+fn gatherSceneTexel(p : vec2i, size : vec2i, div : i32) -> vec2i {
+    let frameIndex = gi.origin.w;
+    let phase = vec2i(frameIndex % div, (frameIndex / div) % div);
+    return min(p * div + phase, size - vec2i(1));
+}
 )WGSL";
 
 /// What the depth, the G-buffer and the frame say about a pixel, shared by the kernels that read them.
@@ -86,6 +91,33 @@ fn worldFromDepth(uv : vec2f, depth : f32) -> vec3f {
     let clip = vec4f(uv * 2.0 - 1.0, depth, 1.0);
     let world = frame.inverseViewProjection * clip;
     return world.xyz / world.w;
+}
+// Zero means no surface. The signed square root stores near and far depths in half floats.
+fn voxelDepthMarker(world : vec3f) -> f32 {
+    var depth = (frame.projection * vec4f(world, 1.0)).w;
+    if (frame.camera.w <= 0.5) {
+        depth = dot(world - worldFromDepth(vec2f(0.5), 0.5), -frame.camera.xyz);
+    }
+    return select(1.0, -1.0, depth < 0.0) * sqrt(abs(depth) + 1.0);
+}
+fn readVoxelHistory(historyTex : texture_2d<f32>, world : vec3f, sampleUv : vec2f, depth : f32) -> vec4f {
+    if (gi.view.y <= 0.5) { return vec4f(0.0); }
+    let vp = gi.prevViewProjection;
+    let prev = vp * vec4f(world, 1.0);
+    let perspective = frame.camera.w > 0.5;
+    let previousPerspective = length(vec3f(vp[0].w, vp[1].w, vp[2].w)) > 0.5;
+    if (perspective != previousPerspective || prev.w <= 1e-4 || abs(prev.z) > prev.w) { return vec4f(0.0); }
+    let uv = prev.xy / prev.w * 0.5 + 0.5;
+    if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return vec4f(0.0); }
+    let size = vec2i(textureDimensions(historyTex));
+    let q = clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1));
+    let held = textureLoad(historyTex, q, 0);
+    if (held.a == 0.0) { return vec4f(0.0); }
+    var expected = prev.w;
+    if (!perspective) { expected = prev.z / length(vec3f(vp[0].z, vp[1].z, vp[2].z)); }
+    let recorded = sign(held.a) * (held.a * held.a - 1.0);
+    let reach = 2.0 * length(worldFromDepth(sampleUv + 1.0 / vec2f(size), depth) - world);
+    return select(vec4f(0.0), held, abs(recorded - expected) <= reach + max(abs(expected), 1.0) / 256.0);
 }
 fn decodeNormal(g : vec4f) -> vec3f {
     let f = g.rg * 2.0 - 1.0;
@@ -153,7 +185,8 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     let g = textureLoad(gbuffer, t, 0);
     if (g.a <= 0.7) { return; }
     var n = decodeNormal(g);
-    let p = worldFromDepth((vec2f(t) + 0.5) / vec2f(size), depth);
+    let sampleUv = (vec2f(t) + 0.5) / vec2f(size);
+    let p = worldFromDepth(sampleUv, depth);
     if (dot(n, viewDirection(p)) < 0.0) { n = -n; }
     let cell = vec3i(floor(p / gi.a.x));
     if (!inWindow(cell)) { return; }
@@ -176,10 +209,8 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     let colourTexel = mapScreenTexel(t, size, vec2i(textureDimensions(scene)));
     var lit = textureLoad(scene, colourTexel, 0).rgb;
     let albedo = textureLoad(albedoTex, t, 0);
-    if (gi.view.y > 0.5 && albedo.a > 0.5) {
-        let div = i32(gi.view.x);
-        let q = clamp(t / div, vec2i(0), vec2i(textureDimensions(histTex)) - vec2i(1));
-        lit = lit + albedo.rgb * textureLoad(histTex, q, 0).rgb * (gi.a.w * gi.b.z);
+    if (albedo.a > 0.5 && gi.b.z > 0.0) {
+        lit = lit + albedo.rgb * readVoxelHistory(histTex, p, sampleUv, depth).rgb * (gi.a.w * gi.b.z);
     }
     let c = clamp(lit, vec3f(0.0), vec3f(gi.a.z));
     atomicAdd(&grid[base], u32(c.r * FIXED));
@@ -341,7 +372,7 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     if (p.x >= lowSize.x || p.y >= lowSize.y) { return; }
     let size = vec2i(textureDimensions(depthTex));
     let div = i32(gi.view.x);
-    let t = min(p * div + vec2i(i32(gi.origin.w) % div, (i32(gi.origin.w) / div) % div), size - vec2i(1));
+    let t = gatherSceneTexel(p, size, div);
     let depth = textureLoad(depthTex, t, 0);
     let g = textureLoad(gbuffer, t, 0);
     if (depth >= 1.0 || g.a <= 0.7) {
@@ -349,7 +380,8 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
         return;
     }
     var n = decodeNormal(g);
-    let world = worldFromDepth((vec2f(t) + 0.5) / vec2f(size), depth);
+    let sampleUv = (vec2f(t) + 0.5) / vec2f(size);
+    let world = worldFromDepth(sampleUv, depth);
     if (dot(n, viewDirection(world)) < 0.0) { n = -n; }
     let origin = world + n * (gi.a.x * gi.b.y);
 
@@ -363,19 +395,9 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
         sum = sum + trace(origin, cosineDirection(n, u, v));
     }
     var light = sum / f32(rays);
-    // What the last frames agreed on, found where this surface was in the last frame's picture.
-    if (gi.view.y > 0.5) {
-        let prevClip = gi.prevViewProjection * vec4f(world, 1.0);
-        if (prevClip.w > 1e-4) {
-            let ndc = prevClip.xy / prevClip.w;
-            let uv = ndc * 0.5 + 0.5;
-            if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-                let q = clamp(vec2i(uv * vec2f(lowSize)), vec2i(0), lowSize - vec2i(1));
-                light = mix(textureLoad(histTex, q, 0).rgb, light, gi.view.z);
-            }
-        }
-    }
-    textureStore(outTex, p, vec4f(light, 1.0));
+    let previous = readVoxelHistory(histTex, world, sampleUv, depth);
+    if (previous.a != 0.0) { light = mix(previous.rgb, light, gi.view.z); }
+    textureStore(outTex, p, vec4f(light, voxelDepthMarker(world)));
 }
 )WGSL";
 
@@ -408,13 +430,15 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
         for (var dy = -1; dy <= 2; dy = dy + 1) {
             for (var dx = -1; dx <= 2; dx = dx + 1) {
                 let q = clamp(centre + vec2i(dx, dy), vec2i(0), lowSize - vec2i(1));
-                let qd = textureLoad(depthTex, min(q * div, size - vec2i(1)), 0);
+                let sampleLight = textureLoad(giTex, q, 0);
+                if (sampleLight.a == 0.0) { continue; }
+                let qd = textureLoad(depthTex, gatherSceneTexel(q, size, div), 0);
                 if (qd >= 1.0) { continue; }
                 let near = abs(vec2f(t) / f32(div) - 0.5 - vec2f(q));
                 let spatial = max(1.0 - 0.4 * (near.x + near.y), 0.05);
                 // Depth is nonlinear: it is the ratio of what is left to the far plane that says how far apart two surfaces are.
                 let w = spatial * exp(-abs(log((1.0 - qd + 1e-6) / (1.0 - depth + 1e-6))) * 24.0);
-                acc = acc + textureLoad(giTex, q, 0).rgb * w;
+                acc = acc + sampleLight.rgb * w;
                 total = total + w;
             }
         }
@@ -615,10 +639,10 @@ void VoxelGI::writeParams(const VoxelGIParams& p) {
     // A change of voxel size makes every voxel a different place, so what was gathered under the old one is not history.
     if (previousVoxelSize_ != vs) historyValid_ = false;
     previousVoxelSize_ = vs;
-    block.view[1] = historyValid_ ? 1.0f : 0.0f;
-    block.view[2] = std::clamp(p.blend, 0.01f, 1.0f);
     // A view of a frame drawn from another origin is taken to this one, and what was gathered under it is not history.
     if (previousOrigin_ != renderOrigin()) historyValid_ = false;
+    block.view[1] = historyValid_ ? 1.0f : 0.0f;
+    block.view[2] = std::clamp(p.blend, 0.01f, 1.0f);
     {
         const glm::mat4 previous = viewProjectionFromOrigin(glm::make_mat4(previousViewProjection_), previousOrigin_);
         std::copy(glm::value_ptr(previous), glm::value_ptr(previous) + 16, block.prevViewProjection);

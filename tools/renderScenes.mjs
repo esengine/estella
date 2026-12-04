@@ -321,6 +321,24 @@ export const SCENES = [
       { x: 0.82, y: 0.5, rgb: [204, 161, 130], tol: 28 },
     ]),
   } },
+  // A dark foreground block moves out of the way. The first frame must light the room it reveals.
+  { id: "gi-room-voxel-disocclusion", tier: "pr", webgpu: true, softwareGpu: false, env: {
+    ESTELLA_VERIFY_PLAY: "1", ESTELLA_VERIFY_COLORSPACE: "linear", ESTELLA_VERIFY_SET_FIELD_FRAME: "1",
+    ESTELLA_VERIFY_SCENE: "/scenes/gi-room-voxel.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/gi-room-voxel.textures.json",
+    ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "144", ESTELLA_VERIFY_STEPS: "3",
+    ESTELLA_VERIFY_SET_FIELD: JSON.stringify([
+      { entity: 19, component: "Transform", key: "position", value: { x: 0, y: 148, z: -110 }, steps: 1 },
+      { entity: 19, component: "Transform", key: "scale", value: { x: 0.8, y: 0.8, z: 0.12 }, steps: 1 },
+      { entity: 19, component: "MeshRenderer", key: "castShadows", value: false, steps: 1 },
+      { entity: 0, component: "PostProcessVolume", key: "effects.0.uniforms",
+        value: { u_debug: 1, u_rays: 24, u_intensity: 1, u_blend: 0.02, u_bounceFeedback: 0 }, steps: 76 },
+      { entity: 19, component: "Transform", key: "position.x", value: 1000, steps: 1 },
+    ]),
+    ESTELLA_VERIFY_EXPECT: JSON.stringify([
+      { x: 0.4, y: 0.5, rgb: [64, 64, 64], tol: 30 },
+      { x: 0.5, y: 0.5, rgb: [70, 70, 70], tol: 30 },
+    ]),
+  } },
   { id: "lightmap-model", tier: "pr", webgpu: true, env: { "ESTELLA_VERIFY_MESH_MATERIAL": "/scenes/lightmap-model/rough.esmaterial", "ESTELLA_VERIFY_SCENE": "/scenes/lightmap-model.esscene", "ESTELLA_VERIFY_MANIFEST": "/scenes/lightmap-model.textures.json", "ESTELLA_VERIFY_W": "256", "ESTELLA_VERIFY_H": "256", "ESTELLA_VERIFY_STEPS": "2", "ESTELLA_VERIFY_EXPECT": "[{\"x\":0.25,\"y\":0.4,\"rgb\":[0,255,255],\"tol\":20},{\"x\":0.25,\"y\":0.6,\"rgb\":[128,255,0],\"tol\":20},{\"x\":0.75,\"y\":0.4,\"rgb\":[29,255,61],\"tol\":20},{\"x\":0.75,\"y\":0.6,\"rgb\":[29,255,61],\"tol\":20}]" } },
   // Why the rectangle rides the per-object record: ONE mesh and ONE atlas, and
   // the two objects drawn from them read different halves of it. A rectangle
