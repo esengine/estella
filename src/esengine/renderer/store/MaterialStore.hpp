@@ -182,6 +182,7 @@ struct MaterialUniformLayout {
         i32 transmission = -1, blendDistance = -1;          // params
         i32 coverage = -1, tip = -1, hairShadow = -1;       // params
         bool coverageIsCutoff = false;
+        bool requiresSceneDepth = false;
         std::array<i32, 6> modelExtensions{-1, -1, -1, -1, -1, -1};
         i32 modelSheenColor = -1;
     } named;
@@ -211,6 +212,7 @@ struct MaterialUniformLayout {
         }
         named.transmission = param("u_transmission");
         named.blendDistance = param("u_blendDistance");
+        named.requiresSceneDepth = named.sceneDepth >= 0 && param("u_requiresSceneDepth") >= 0;
         named.coverage = param(coverageParam);
         named.tip = param(tipParam);
         named.hairShadow = param(hairShadowParam);
@@ -218,6 +220,10 @@ struct MaterialUniformLayout {
         named.modelExtensions = {param("u_ior"), param("u_clearcoat"), param("u_anisotropy"),
                                  param("u_translucency"), param("u_iridescence"), param("u_transmission")};
         named.modelSheenColor = param("u_sheenColor");
+    }
+
+    bool needsScenePicture(bool canCaptureDepth) const {
+        return named.blendDistance >= 0 || (canCaptureDepth && named.requiresSceneDepth);
     }
 
     const MaterialParamSlot* find(const std::string& name) const {
@@ -610,13 +616,9 @@ public:
         const MaterialUniformLayout* layout = m ? layoutFor(m->shaderRef) : nullptr;
         return layout && layout->named.sceneDepth >= 0;
     }
-    /// Whether @p materialId is nothing without that copy: it fades into what is behind it, where water only falls back to a plainer look.
-    /// Seeing one is why a frame with no chain of its own takes one.
-    bool needsScenePicture(u32 materialId) const {
-        const MaterialRecord* m = find(materialId);
-        const MaterialUniformLayout* layout = m ? layoutFor(m->shaderRef) : nullptr;
-        return layout && layout->named.blendDistance >= 0;
-    }
+    /// Whether this material asks the renderer to capture the scene, including
+    /// in views that have no post-process effects of their own.
+    bool needsScenePicture(u32 materialId) const;
     /// The copy of the opaque scene's distances the frame took, or invalid when it took none. Bound to a material's `u_sceneDepthMap` unit.
     void setSceneDepth(TextureHandle texture) { sceneDepth_ = texture; }
 

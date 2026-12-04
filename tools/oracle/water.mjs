@@ -11,7 +11,7 @@
  * colour * exp(-absorption * density * length), per channel. The camera is a perspective one 400 units up looking straight down,
  * near plane 1 (an orthographic one draws what is behind it, the water's surface above it); the ocean stands at 450.
  */
-import { scene, camera, mesh, entity, transform, volume, probeFrom, SIZE } from './scene.mjs';
+import { scene, camera, mesh, entity, transform, volume, ambient, probeFrom, SIZE } from './scene.mjs';
 import { dot, encodeLinear8, norm } from './formulas.mjs';
 
 /** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.12 a metre at 100 units a metre. */
@@ -106,6 +106,32 @@ function waterRefractionBank(absorption = false) {
       : 'Water refraction rejects a dry bank but keeps a submerged shelf at the same side of the frame' };
 }
 
+function planetSeaDepth() {
+  const id = 'oracle-planet-sea-depth';
+  const materialName = `${id}_m0.esmaterial`;
+  const doc = scene(id, () => [
+    camera({ farPlane: 8192 }),
+    ambient(0.8),
+    mesh('Shallow bottom', 'cube', [-50, -2, 0], [1, 0.02, 2], [0.6, 0.32, 0.1], { lit: false }),
+    mesh('Deeper bottom', 'cube', [25, -6, 0], [0.5, 0.02, 2], [0.6, 0.32, 0.1], { lit: false }),
+    mesh('Sea surface', 'cube', [0, -1, 0], [3, 0.02, 3], [1, 1, 1],
+      { material: `/scenes/${materialName}`, opaque: false, castShadows: false }),
+  ]);
+  const files = {
+    [materialName]: {
+      version: '1.0', type: 'material', shader: 'builtin:planet-sea', blendMode: 0, depthTest: true, depthWrite: false, cull: 0,
+      properties: { u_waveSteepness: 0, u_foam: 0, u_shallowDepth: 8 },
+    },
+  };
+  // Reference pixels from the same material with a neutral colour pass keeping
+  // scene depth available. The right edge sees open water with no opaque bottom.
+  const expect = [
+    [55, [102, 93, 67]], [100, [102, 93, 67]], [150, [98, 151, 161]], [177, [98, 151, 161]], [225, [87, 118, 136]],
+  ].map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 4 }));
+  return { id, doc, files, colorSpace: 'gamma', warm: true, expect,
+    about: 'Planet Sea uses scene depth on its own, with shallow, deeper, and open water in a gamma frame' };
+}
+
 export const WATER_SCENES = [
   underwaterScene('oracle-water-underwater', {}, WATER_DENSITY,
     'Under an ocean with the stock water material: the underwater look takes the Water shader\'s own density, 0.12 a metre'),
@@ -116,4 +142,5 @@ export const WATER_SCENES = [
   underwaterLensEntry(),
   waterRefractionBank(),
   waterRefractionBank(true),
+  planetSeaDepth(),
 ];

@@ -83,11 +83,19 @@ bool MaterialStore::hasLayoutUse(LayoutUse use) const {
             const auto& named = entry.second.named;
             if (named.sceneColor >= 0) uses |= static_cast<u8>(LayoutUse::SceneColor);
             if (named.screenColor >= 0) uses |= static_cast<u8>(LayoutUse::ScreenColor);
-            if (named.blendDistance >= 0) uses |= static_cast<u8>(LayoutUse::ScenePicture);
+            if (entry.second.needsScenePicture(true)) uses |= static_cast<u8>(LayoutUse::ScenePicture);
         }
         layout_uses_ = uses;
     }
     return (*layout_uses_ & static_cast<u8>(use)) != 0;
+}
+
+bool MaterialStore::needsScenePicture(u32 materialId) const {
+    const MaterialRecord* material = find(materialId);
+    const MaterialUniformLayout* layout = material ? layoutFor(material->shaderRef) : nullptr;
+    if (!layout) return false;
+    const bool canCaptureDepth = layout->named.requiresSceneDepth && device_ && device_->supportsFloatTargets();
+    return layout->needsScenePicture(canCaptureDepth);
 }
 
 void MaterialStore::releaseVariants(const std::unordered_map<u64, resource::ShaderHandle>& variants) {

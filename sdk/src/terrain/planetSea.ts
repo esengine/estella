@@ -66,6 +66,8 @@ const PLANET_SEA = `#pragma shader "Planet Sea"
 #pragma param u_foam float default(0.7) range(0,1) ui(slider)
 // What stands behind the sea, where the frame has it: how far through the water the bottom is.
 #pragma param u_sceneDepthMap texture default(white) texel(data)
+// Request the depth copy even in a view without post-processing effects.
+#pragma param u_requiresSceneDepth float default(1) ui(hidden)
 
 #pragma fragment
 precision highp float;
