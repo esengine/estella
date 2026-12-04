@@ -264,6 +264,62 @@ describe('a tilemap era owns the textures it resolved', () => {
         expect(pool.liveTextures(), 'a composed texture nothing can name was left behind').toBe(0);
     });
 
+    it('rebuilds a composed atlas when a project-qualified collection image changes', async () => {
+        const map = JSON.parse(COLLECTION_MAP);
+        const imageRef = 'assets/tiles/rock.png';
+        map.tilesets[0].tiles[0].image = imageRef;
+        const assets = realm(JSON.stringify(map));
+        let color = 25;
+        assets.getTextureLoader().setPixelDecoder(async path => ({
+            width: 4, height: 4, pixels: new Uint8Array(64).fill(path === imageRef ? color : 96),
+        }));
+        const ref = 'maps/level.tmj';
+        const held = await assets.acquireTyped('tilemap', ref);
+        try {
+            const source = () => assets.resolveRegistryAsset<PublishedTilemap>('tilemap', ref)!.source;
+            const before = source().tilesets[0].textureHandle;
+            expect(pool.createTextureFromBytes.mock.lastCall?.[2][0]).toBe(25);
+            color = 150;
+            assets.invalidate(imageRef);
+            await assets.assetGraphSettled();
+            expect(source().tilesets[0].textureHandle).not.toBe(before);
+            expect(pool.createTextureFromBytes.mock.lastCall?.[2][0]).toBe(150);
+            expect(pool.releaseTexture).toHaveBeenCalledWith(before);
+            expect(pool.liveTextures()).toBe(1);
+        } finally { held.release(); assets.releaseAll(); }
+        expect(pool.liveTextures()).toBe(0);
+    });
+
+    it('reads the latest collection pixels when an image changes during the first atlas load', async () => {
+        const map = JSON.parse(COLLECTION_MAP);
+        const imageRef = 'assets/tiles/rock.png';
+        map.tilesets[0].tiles[0].image = imageRef;
+        const assets = realm(JSON.stringify(map));
+        const started = reservePromise<void>(), release = reservePromise<void>();
+        let reads = 0, color = 25;
+        assets.getTextureLoader().setPixelDecoder(async path => {
+            const pixels = new Uint8Array(64).fill(path === imageRef ? color : 96);
+            if (path === imageRef && ++reads === 1) {
+                started.resolve();
+                await release.promise;
+            }
+            return { width: 4, height: 4, pixels };
+        });
+        const ref = 'maps/level.tmj';
+        const loading = assets.acquireTyped('tilemap', ref);
+        await started.promise;
+        color = 150;
+        assets.invalidate(imageRef);
+        release.resolve();
+        const held = await loading;
+        try {
+            expect(reads).toBe(2);
+            expect(pool.createTextureFromBytes.mock.lastCall?.[2][0]).toBe(150);
+            expect(pool.liveTextures()).toBe(1);
+        } finally { held.release(); assets.releaseAll(); }
+        expect(pool.liveTextures()).toBe(0);
+    });
+
     it('uploads only nearby collection IDs together and keeps the tile words, collision and animation IDs', async () => {
         const map = JSON.parse(COLLECTION_MAP);
         map.width = 2;

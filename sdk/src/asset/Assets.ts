@@ -3793,7 +3793,11 @@ export class Assets {
             loadBinary: path => read(path, () => base.loadBinary(path)),
             loadTexture: (path, flipY) => read(path, () => inputs === this.sceneTextureImports_.current
                 ? base.loadTexture(path, flipY) : this.loadTextureVariant_(path, flipY ?? true, inputs)),
-            decodePixels: path => read(path, () => base.decodePixels!(path)),
+            decodePixels: path => {
+                // A composed texture keeps the source pixels, not a lease on their image.
+                recorder.read(path);
+                return read(path, () => base.decodePixels!(path));
+            },
             acquireTexture: async (path, flipY, resolution) =>
                 take(path, () => forMaterial('texture', path, () => textures.acquireTexture(path, flipY, resolution)), 'texture'),
             acquireAsset,
