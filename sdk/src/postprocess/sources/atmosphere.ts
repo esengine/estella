@@ -252,7 +252,7 @@ float fogDepthReach(vec2 uv, vec2 texel, float depth, vec3 target) {
     float depthStep = length(worldFromDepth(uv, min(depth + 1.0 / 16777216.0, 1.0)) - target);
     return max(2.0 * footprint + depthStep, 1e-5);
 }`;
-const VOLUME_LIGHT_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fogVolumeSteps')};
+const VOLUME_SCATTER_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fogVolumeSteps')};
 /// A pass that keeps its last frame (the volume pass, see createHeightFogVolume) walks a share of the steps and moves where in each step it
 /// samples from frame to frame; what it walked before fills the rest in. Everything else walks every step from the same place.
 float volumeStepShare = 1.0;
@@ -265,10 +265,10 @@ bool fogMayBeShadowed(ivec2 tiles, vec3 sun) {
     // A planet's cloud fade depends on the sun in the local frame, not on world Y.
     return fogCloudShadeStrength(u_skyPlanetRadius > 0.0 ? 1.0 : sun.y) > 0.001;
 }
-vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 lightColor, ivec2 tiles, vec3 sunTint) {
+float volumeScatter(vec3 entry, vec3 dir, float len, vec3 sun, ivec2 tiles) {
     float range = min(len, u_volumeRange);
     float span = max(range - u_startDistance, 0.0);
-    if (span <= 0.0) return vec3(0.0);
+    if (span <= 0.0) return 0.0;
     vec3 cloudSun = sun;
     vec3 cloudEntry = entry + u_renderOrigin.xyz;
     vec3 cloudDir = dir;
@@ -319,8 +319,7 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
         lit += transmit * scattered * sunVisibility(p, tiles.x, tiles.y) * shade;
         transmit *= stepTransmit;
     }
-    float strength = clamp(lightColor.a, 0.0, 8.0) * 0.5;
-    return sunTint * lit * phaseHG(dot(dir, sun)) * u_inscatter * u_volumetric * strength * (sky ? u_skyFog : 1.0);
+    return lit;
 }`;
 const OPTICAL_DEPTH_GLSL = `float fogDensityAtHeight(float height) {
     return u_density * exp(clamp(-u_heightFalloff * (height - u_baseHeight), -60.0, 60.0));
@@ -1353,13 +1352,13 @@ ${PLANET_FOG_DEPTH_GLSL}
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
 
 ${planetSkyFrameSource('u_skyPlanet')}
-${VOLUME_LIGHT_GLSL}
+${VOLUME_SCATTER_GLSL}
 
 ${FOG_DEPTH_TEXEL_GLSL}
 
 /// Keep taps on the same side of a silhouette, including edges between two surfaces.
 /// Sky rays have the same fixed length, so only surface taps need depth reconstruction.
-bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec3 add) {
+bool upsampledVolume(float len, float depth, vec3 target, bool sky, out float scatter) {
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     ivec2 hsize = textureSize(u_texture, 0);
     float depthReach = 0.0;
@@ -1370,7 +1369,7 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec3 add
     vec2 hf = v_texCoord * vec2(hsize) - 0.5;
     ivec2 base = ivec2(floor(hf));
     vec2 fr = hf - vec2(base);
-    vec3 sum = vec3(0.0);
+    float sum = 0.0;
     float wsum = 0.0;
     for (int j = 0; j < 4; ++j) {
         ivec2 o = ivec2(j & 1, j >> 1);
@@ -1388,14 +1387,14 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec3 add
             // A tap across a depth edge must contribute zero even if it is the only tap.
             w *= 1.0 - smoothstep(0.0, depthReach, abs(lj - len));
         }
-        sum += tap.rgb * w;
+        sum += tap.r * w;
         wsum += w;
     }
     if (wsum > 0.0) {
-        add = sum / wsum;
+        scatter = sum / wsum;
         return true;
     }
-    add = vec3(0.0);
+    scatter = 0.0;
     return false;
 }
 
@@ -1446,13 +1445,15 @@ void main() {
 
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
     if (useVolume && u_inscatter != 0.0) {
-        vec3 add;
+        float scatter;
         // Evaluate unoccluded light at the current depth so a thin ridge never borrows the light of a longer ray.
-        if (!fogMayBeShadowed(tiles, sun) || !upsampledVolume(len, depth, target, sky, add)) {
-            add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
+        if (!fogMayBeShadowed(tiles, sun) || !upsampledVolume(len, depth, target, sky, scatter)) {
+            scatter = volumeScatter(entry, dir, len, sun, tiles);
         }
-        // Apply the same opacity to both fog contributions, after history and depth-aware upsampling.
-        result += add * u_maxOpacity;
+        // Light the filtered scattering with this frame's sun and this pixel's view direction.
+        float strength = clamp(lightColor.a, 0.0, 8.0) * 0.5;
+        float phase = phaseHG(dot(dir, sun));
+        result += sunTint * (scatter * phase * strength * u_inscatter * u_volumetric * u_maxOpacity * (sky ? u_skyFog : 1.0));
     }
     fragColor = vec4(result, src.a);
 }
@@ -1461,7 +1462,7 @@ void main() {
 `;
         return Material.compileShader(source);
     },
-    /** Reduced-resolution volumetric light. RGB holds scattered light and alpha identifies each ray's endpoint. */
+    /** Reduced-resolution volumetric fog. R holds the scattering integral and alpha identifies each ray's endpoint. */
     createHeightFogVolume(): ShaderHandle {
         const source = `#pragma shader "PP Height Fog Volume"
 #pragma version 300 es
@@ -1532,10 +1533,6 @@ const float FAR_RAY = 100000.0;
 ${RAY_START_GLSL}
 
 ${IGN_GLSL}
-/// How much of a ray's light a particle scatters toward the viewer: forward, the way fog glows around the sun.
-${PHASE_HG_GLSL}
-
-
 ${HASH13_GLSL}
 ${VALUE_NOISE3_GLSL}
 /// Where a coverage texture is given, the shape of the clouds on the ground is its, and the noise erodes it. The layers are tiled in kilometres
@@ -1560,24 +1557,24 @@ ${OPTICAL_DEPTH_GLSL}
 ${PLANET_FOG_DEPTH_GLSL}
 
 ${planetSkyFrameSource('u_skyPlanet')}
-${VOLUME_LIGHT_GLSL}
+${VOLUME_SCATTER_GLSL}
 
 ${FOG_DEPTH_TEXEL_GLSL}
 
-// Filter history taps before blending colours so a mix of near and far depths cannot masquerade as one surface.
-bool fogHistory(vec2 uv, bool sky, float expected, float reach, out vec3 past) {
+// Filter history taps by depth before blending their scattering integrals.
+bool fogHistory(vec2 uv, bool sky, float expected, float reach, out float past) {
     ivec2 size = textureSize(u_feedback, 0);
     vec2 texel = uv * vec2(size) - 0.5;
     ivec2 base = ivec2(floor(texel));
     vec2 fr = fract(texel);
-    past = vec3(0.0);
+    past = 0.0;
     float total = 0.0;
     for (int i = 0; i < 4; ++i) {
         ivec2 o = ivec2(i & 1, i >> 1);
         vec4 tap = texelFetch(u_feedback, clamp(base + o, ivec2(0), size - 1), 0);
         if (sky ? tap.a >= 0.0 : (tap.a <= 0.0 || abs(tap.a - expected) > reach)) continue;
         float weight = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
-        past += tap.rgb * weight;
+        past += tap.r * weight;
         total += weight;
     }
     if (total <= 0.0) return false;
@@ -1607,23 +1604,12 @@ void main() {
     vec4 lightDir, lightColor;
     ivec2 tiles;
     findSun(lightDir, lightColor, tiles);
-    bool follow = u_followSun > 0.5 && lightDir.w > 0.5;
-    float az = radians(u_sunAzimuth);
-    float el = radians(u_sunElevation);
-    vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
-    if (!follow) { fragColor = vec4(vec3(0.0), mark); return; }
-    vec3 fog = u_fogColor.rgb;
-    vec3 sunTint = u_sunColor.rgb;
-#ifdef ES_LINEAR
-    fog = srgbToLinear(fog);
-    sunTint = srgbToLinear(sunTint);
-#endif
-    // The light's own colour is already in the pipeline's space; only its hue is wanted, not its strength.
-    if (follow) sunTint = lightColor.rgb / max(max(lightColor.r, lightColor.g), max(lightColor.b, 1e-3));
+    if (u_followSun <= 0.5 || lightDir.w <= 0.5) { fragColor = vec4(0.0); return; }
+    vec3 sun = lightDir.xyz;
 
     // Reproject this endpoint and compare depths in the previous camera's coordinate system.
     // Valid history lets the ray march alternate sample positions and walk half the steps.
-    vec3 past = vec3(0.0);
+    float past = 0.0;
     bool reused = false;
     if (u_temporal > 0.5 && u_historyValid > 0.5 && u_cloudHistoryReset < 0.5 && fogMayBeShadowed(tiles, sun)) {
         mat4 prevVP = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
@@ -1652,8 +1638,8 @@ void main() {
         volumeStepShare = 0.5;
         volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
     }
-    vec3 lit = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
-    fragColor = vec4(reused ? mix(past, lit, 0.2) : lit, mark);
+    float scatter = volumeScatter(entry, dir, len, sun, tiles);
+    fragColor = vec4(reused ? mix(past, scatter, 0.2) : scatter, 0.0, 0.0, mark);
 }
 #pragma end
 
