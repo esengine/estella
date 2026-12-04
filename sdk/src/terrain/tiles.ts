@@ -10,7 +10,7 @@
  *          made from it alone; a finer one waits for the tiles it covers. A height where no tile is in memory is not known yet (null),
  *          as with a provider: collision and queries try again once it is.
  */
-import { paintWeights, sampleSplat, sampleSplatBanks } from './paint';
+import { normalizeLegacyPaint, paintWeights, sampleSplat, sampleSplatBanks } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import { heightfieldFromPixels, terrainNormal, type Heightfield } from './heightfield';
 import { terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
@@ -123,15 +123,23 @@ export class TiledSource implements TerrainSource {
     }
 
     paint(x: number, z: number, h: number, ny: number): LayerWeights {
-        const raw = this.rawPaint(x, z, h, ny);
+        return this.materialPaint(this.rawPaint(x, z, h, ny));
+    }
+
+    private materialPaint(raw: LayerWeights): LayerWeights {
         return this.paintLayout?.length ? materialPaintWeights(raw, this.paintLayout) : raw;
     }
 
     private rawPaint(x: number, z: number, h: number, ny: number): LayerWeights {
         const at = this.locate(x, z), tile = this.tile(at.key);
         const u = x / this.params.sizeX + 0.5, v = z / this.params.sizeZ + 0.5;
-        if (hasPaint(tile)) return splatWeights(tile.splat, tile.splat2, at.lx / (this.doc.tileSamples - 1), at.lz / (this.doc.tileSamples - 1));
-        if (this.overviewSplat || this.overviewSplat2) return splatWeights(this.overviewSplat, this.overviewSplat2, u, v);
+        const weights = hasPaint(tile)
+            ? splatWeights(tile.splat, tile.splat2, at.lx / (this.doc.tileSamples - 1), at.lz / (this.doc.tileSamples - 1))
+            : this.overviewSplat || this.overviewSplat2 ? splatWeights(this.overviewSplat, this.overviewSplat2, u, v) : null;
+        return weights && (this.paintLayout?.length || normalizeLegacyPaint(weights)) ? weights : this.proceduralPaint(h, ny);
+    }
+
+    private proceduralPaint(h: number, ny: number): LayerWeights {
         return initialPaintWeights(paintWeights((h - this.minHeight) / Math.max(this.maxHeight, 1e-6), ny, this.params), this.paintLayout);
     }
 
@@ -350,18 +358,28 @@ export class TiledSource implements TerrainSource {
     }
 
     private materialRegion(heights: Float32Array, paint?: Float32Array, paint2?: Float32Array, paintMask?: Uint8Array): TerrainRegionSamples {
-        if (this.paintLayout?.length && paint) {
+        if (paint) {
+            const layout = this.paintLayout?.length ? this.paintLayout : undefined;
             const raw = Array<number>(8).fill(0);
-            const weights = Array<number>(8);
-            if (this.paintLayout.some(t => t.materialIndex >= 4)) paint2 ??= new Float32Array(paint.length);
+            const weights = layout ? Array<number>(8) : raw;
+            if (layout?.some(t => t.materialIndex >= 4)) paint2 ??= new Float32Array(paint.length);
             for (let at = 0; at < paint.length; at += 4) {
-                if (paintMask && !paintMask[at / 4]) continue;
+                const sample = at / 4;
+                if (paintMask && !paintMask[sample]) continue;
                 for (let c = 0; c < 4; c++) { raw[c] = paint[at + c]!; raw[c + 4] = paint2?.[at + c] ?? 0; }
-                writeMaterialPaintWeights(raw, this.paintLayout, weights);
+                if (layout) {
+                    writeMaterialPaintWeights(raw, layout, weights);
+                } else if (!normalizeLegacyPaint(raw)) {
+                    paintMask ??= new Uint8Array(heights.length).fill(1);
+                    paintMask[sample] = 0;
+                    continue;
+                }
                 for (let c = 0; c < 4; c++) { paint[at + c] = weights[c]!; if (paint2) paint2[at + c] = weights[c + 4]!; }
             }
         }
-        return paintMask ? { heights, paint, paint2, paintMask } : { heights, paint, paint2 };
+        if (paint && !paintMask) return { heights, paint, paint2 };
+        // An overview's unpainted samples must stay procedural even when detailed paint has loaded under them.
+        return { heights, paint, paint2, paintMask, paintFallback: (_x, _z, h, ny) => this.materialPaint(this.proceduralPaint(h, ny)) };
     }
 
     private fromTiles(x0: number, z0: number, spacing: number, count: number): TerrainRegionSamples {
@@ -405,7 +423,7 @@ function bilinear(data: Float32Array, width: number, fx: number, fz: number): nu
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-function splatWeights(a: Splat | null, b: Splat | null, u: number, v: number): LayerWeights {
+function splatWeights(a: Splat | null, b: Splat | null, u: number, v: number): number[] {
     const out = new Float32Array(b ? 8 : 4);
     sampleSplatBanks(out, a, b, u, v);
     return [...out];

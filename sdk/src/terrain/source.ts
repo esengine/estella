@@ -13,7 +13,7 @@
  *              be run over ground that has no edge, so its wear is the noise's own: each octave is damped where the octaves under it are
  *              already steep, which leaves smooth valleys between sharp ridges and gullies down the slopes.
  */
-import { paintWeights, sampleSplatBanks } from './paint';
+import { normalizeLegacyPaint, paintWeights, sampleSplatBanks } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import type { TerrainData } from './terrainPlugin';
 import { sampleHeight, terrainNormal, type Heightfield } from './heightfield';
@@ -44,14 +44,15 @@ export interface TerrainSource {
  * Region samples: heights and optional banks of four weights per sample. `paint`
  * covers layers 1–4 and `paint2` covers 5–8. When either is supplied, an omitted
  * bank contributes zero. When both are omitted, pages sample the source's paint.
- * If `paintMask` is present, a zero byte at a sample also delegates it to the
- * source's paint function. This distinguishes an unpainted sample from zero weights.
+ * A zero byte in `paintMask` also delegates paint for that sample. The region may
+ * supply a fallback, otherwise the source's point paint is used.
  */
 export interface TerrainRegionSamples {
     heights: Float32Array;
     paint?: Float32Array;
     paint2?: Float32Array;
     paintMask?: Uint8Array;
+    paintFallback?: TerrainSource['paint'];
 }
 
 /** The weights of a terrain's layers at a point, in order: four or eight of them (a missing one weighs nothing). */
@@ -156,14 +157,7 @@ export class FieldSource implements TerrainSource {
         if (this.splat || this.splat2) {
             const painted = Array<number>(this.splat2 ? 8 : 4).fill(0);
             sampleSplatBanks(painted, this.splat, this.splat2, u, v);
-            if (this.paintLayout?.length) w = painted;
-            else {
-                const sum = painted.reduce((a, b) => a + b, 0);
-                if (sum > 0.001) {
-                    for (let i = 0; i < painted.length; i++) painted[i] = painted[i]! / sum;
-                    w = painted;
-                }
-            }
+            if (this.paintLayout?.length || normalizeLegacyPaint(painted)) w = painted;
         }
         if (!w) {
             const weights = paintWeights((h - this.minHeight) / this.span, ny, this.data);

@@ -219,7 +219,7 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
                 let w: LayerWeights = useRegionPaint
                     ? [p1?.[at] ?? 0, p1?.[at + 1] ?? 0, p1?.[at + 2] ?? 0, p1?.[at + 3] ?? 0,
                         ...(p2 ? [p2[at]!, p2[at + 1]!, p2[at + 2]!, p2[at + 3]!] : [])]
-                    : source.paint(x.position, z, h[k]!, ny);
+                    : given?.paintFallback?.(x.position, z, h[k]!, ny) ?? source.paint(x.position, z, h[k]!, ny);
                 if (repaint) w = repaint(x.position, z, h[k]!, ny, w);
                 encodePaintBank(paint, at, w, 0);
                 if (w.length > 4) encodePaintBank(paint2, at, w, 4);

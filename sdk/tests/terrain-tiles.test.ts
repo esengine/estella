@@ -44,6 +44,51 @@ const exact = (x: number, z: number): number => {
 };
 
 describe('ground kept as tiles', () => {
+    it('normalizes both legacy paint banks and uses procedural ground where both banks are empty', async () => {
+        const { source: base, files } = world();
+        const primary = { width: 2, height: 1, pixels: Uint8Array.of(0, 0, 0, 0, 64, 64, 0, 0) };
+        const secondary = { width: 2, height: 1, pixels: Uint8Array.of(0, 0, 0, 0, 128, 0, 0, 0) };
+        base.doc.tiles[0].splat = 'ground.png';
+        base.doc.tiles[0].splat2 = 'extra.png';
+        files.set('ground.png', primary);
+        files.set('extra.png', secondary);
+        files.set(base.doc.tiles[0].height, image(T, T, () => 0));
+        const flat = { ...base.overview, data: new Float32Array(base.overview.data.length) };
+        const ground = new FieldSource(flat, { ...params, sizeZ: SIZE }, primary, null, undefined, secondary);
+        const source = new TiledSource(base.doc, params, flat, primary, secondary, async path => files.get(path) ?? null);
+        const x = -SIZE / 2, z = -SIZE / 2;
+        expect(ground.paint(x, z, 0, 1)).toEqual([1, 0, 0, 0]);
+        expect(source.paint(x, z, 0, 1)).toEqual(ground.paint(x, z, 0, 1));
+        expect(source.paint(x + SIZE / 2, z, 0, 1)).toEqual([0.25, 0.25, 0, 0, 0.5, 0, 0, 0]);
+        await source.readTile(0, 0);
+        expect(source.paint(x, z, 0, 1)).toEqual([1, 0, 0, 0]);
+        expect(source.paint(x + SIZE / TILES / 2, z, 0, 1)).toEqual([0.25, 0.25, 0, 0, 0.5, 0, 0, 0]);
+        for (const spacing of [1, source.overviewSpacing]) {
+            const blank = await source.region(x, z, spacing, 1);
+            expect(blank.paintMask?.[0]).toBe(0);
+            const mixed = await source.region(x + SIZE / TILES / 2, z, spacing, 1);
+            expect([...mixed.paint!, ...mixed.paint2!]).toEqual([0.25, 0.25, 0, 0, 0.5, 0, 0, 0]);
+        }
+    });
+
+    it('keeps blank overview paint independent of whether a detailed paint map is loaded', async () => {
+        const { source: base, files } = world();
+        const blank = { width: 1, height: 1, pixels: Uint8Array.of(0, 0, 0, 0) };
+        const snow = { width: 1, height: 1, pixels: Uint8Array.of(0, 0, 255, 0) };
+        files.set('snow.png', snow);
+        base.doc.tiles[0].splat = 'snow.png';
+        const flat = { ...base.overview, data: new Float32Array(base.overview.data.length) };
+        const source = new TiledSource(base.doc, params, flat, blank, null, async path => files.get(path) ?? null);
+        const x = -SIZE / 2;
+        const page = () => makePage(source, x, x, source.overviewSpacing * PAGE_TEXELS);
+        const before = await page();
+        expect([...before.paint.subarray(0, 4)]).toEqual([255, 0, 0, 0]);
+        await source.readTile(0, 0);
+        expect(source.paint(x, x, 0, 1)).toEqual([0, 0, 1, 0]);
+        const after = await page();
+        expect(after.paint.findIndex((value, i) => value !== before.paint[i])).toBe(-1);
+    });
+
     it('blends both paint maps between texels consistently in tiles, overviews and a single heightfield', async () => {
         const paint = { width: 2, height: 2, pixels: Uint8Array.of(255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) };
         const extra = { width: 1, height: 2, pixels: Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 255) };

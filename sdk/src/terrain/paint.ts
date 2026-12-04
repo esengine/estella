@@ -39,6 +39,15 @@ export function sampleSplatBanks(out: number[] | Float32Array, a: Splat | null, 
     if (b) sampleSplat(out, 4, b, u, v);
 }
 
+/** Normalizes legacy weight-only maps. A blank sample leaves the ground's procedural paint in place. */
+export function normalizeLegacyPaint(weights: number[]): boolean {
+    let sum = 0;
+    for (const weight of weights) sum += weight;
+    if (!(sum > 0.001)) return false;
+    for (let i = 0; i < weights.length; i++) weights[i] = weights[i]! / sum;
+    return true;
+}
+
 /** The weights of grass, dirt, snow and rock at a point of ground, by how high (0 to 1 of the terrain) and how steep it is. */
 export function paintWeights(h: number, ny: number, t: Pick<TerrainData, 'rockSlope' | 'dirtHeight' | 'snowHeight'>): [number, number, number, number] {
     const rock = smooth(t.rockSlope - 0.08, t.rockSlope + 0.08, 1 - ny);
