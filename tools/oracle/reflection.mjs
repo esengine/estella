@@ -106,6 +106,33 @@ function glossyDepthEdge() {
   return oracle;
 }
 
+function orthographicDepth() {
+  const scale = 100;
+  const oracle = mirrorFloor({ id: 'oracle-ssr-orthographic-depth', metallic: 1, roughness: 0.05, floorBias: 1 });
+  const cam = oracle.doc.entities.find(e => e.name === 'Camera');
+  Object.assign(cam.components[1].data, { projectionType: 1, orthoSize: 800 * scale, farPlane: 2000 * scale });
+  cam.components[0].data.position = { x: 0, y: 230 * scale, z: 280 * scale };
+  cam.components[0].data.rotation = axisAngle([1, 0, 0], -60);
+  const floor = oracle.doc.entities.find(e => e.name === 'Floor');
+  floor.components[0].data.scale = { x: 18 * scale, y: 0.1 * scale, z: 18 * scale };
+  const box = oracle.doc.entities.find(e => e.name === 'Box');
+  Object.assign(box.components[0].data, {
+    position: { x: 0, y: 270 * scale, z: -150 * scale }, scale: { x: 3 * scale, y: 5.4 * scale, z: 0.2 * scale },
+  });
+  box.components[1].data.color = { r: 0.9, g: 0, b: 0, a: 1 };
+  const look = oracle.doc.entities.find(e => e.name === 'Look');
+  Object.assign(look.components[1].data.effects[0].uniforms, { u_maxDistance: 900 * scale, u_thickness: 2 * scale });
+
+  const fresnel = 0.9 + 0.1 * (1 - Math.sin(Math.PI / 3)) ** 5;
+  const reflected = encodeLinear8([0.9 * fresnel * 0.95 ** 2, 0, 0]);
+  const probe = (y, rgb) => ({ x: 128 / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 });
+  // The floor rays at 115 and 125 meet the box. Below them the reflected
+  // rays pass over its top, even though the box's image lies along the march.
+  oracle.expect = [probe(115, reflected), probe(125, reflected), ...[135, 145, 165, 185].map(y => probe(y, [0, 0, 0]))];
+  oracle.about = 'Large orthographic views preserve the order of depth along reflected rays';
+  return oracle;
+}
+
 export const REFLECTION_SCENES = [
   mirrorFloor({ id: 'oracle-ssr-mirror', metallic: 1, roughness: 0.05 }),
   mirrorFloor({ id: 'oracle-ssr-glossy', metallic: 1, roughness: 0.4 }),
@@ -113,4 +140,5 @@ export const REFLECTION_SCENES = [
   mirrorFloor({ id: 'oracle-ssr-half', metallic: 1, roughness: 0.05, ssrIntensity: 0.5 }),
   mirrorFloor({ id: 'oracle-ssr-rough', metallic: 1, roughness: 0.9 }),
   glossyDepthEdge(),
+  orthographicDepth(),
 ];

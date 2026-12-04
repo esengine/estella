@@ -569,7 +569,6 @@ void main() {
 
     float steps = clamp(floor(u_ssrSteps + 0.5), 1.0, float(SSR_STEPS_MAX));
     float jitter = ign(gl_FragCoord.xy);
-    vec3 eye = u_camera.w > 0.5 ? u_camera.xyz : P + u_camera.xyz * 1e4;
     vec3 hitColor = vec3(0.0);
     float hit = 0.0;
     float travelled = 0.0;
@@ -593,8 +592,9 @@ void main() {
         if (ds >= 1.0) continue;
         vec3 S = worldFromDepth(uvOfTexel(screenTexel(s.xy, size), size), ds);
         // How far the ray has gone past the surface the depth buffer shows there,
-        // measured along the view: positive is behind it.
-        float behind = length(Q - eye) - length(S - eye);
+        // measured along the view: positive is behind it. Orthographic depth is
+        // signed along the view axis, and has no eye point the ray can pass.
+        float behind = distanceToEye(Q) - distanceToEye(S);
         if (behind > 0.0 && behind < u_thickness + stepLen) {
             vec3 a = prevP;
             vec3 b = Q;
@@ -604,7 +604,7 @@ void main() {
                 vec3 sm = project(m);
                 float dm = depthAt(screenTexel(sm.xy, size), size);
                 vec3 Sm = worldFromDepth(uvOfTexel(screenTexel(sm.xy, size), size), dm);
-                if (length(m - eye) - length(Sm - eye) > 0.0) b = m; else a = m;
+                if (dm < 1.0 && distanceToEye(m) > distanceToEye(Sm)) b = m; else a = m;
             }
             vec3 sh = project(b);
             // The halving can settle across an outline, on what is behind it (the sky under a wall's foot, a farther
@@ -612,15 +612,16 @@ void main() {
             // one, so the search falls back to it, and a reflection's edge is not freckled with whatever lies past it.
             float dh = depthAt(screenTexel(sh.xy, size), size);
             vec3 Sh = worldFromDepth(uvOfTexel(screenTexel(sh.xy, size), size), dh);
-            float behindB = length(b - eye) - length(Sh - eye);
-            if (dh >= 1.0 || behindB < -stepLen || behindB > u_thickness + stepLen) sh = s;
-            // The reflected surface must face the ray; one seen edge-on is an
-            // artefact of the depth buffer's stair-stepping, not a surface.
+            float behindB = distanceToEye(b) - distanceToEye(Sh);
+            if (dh >= 1.0 || behindB < -stepLen || behindB > u_thickness + stepLen) {
+                sh = s;
+                b = Q;
+            }
             vec2 e = min(sh.xy, 1.0 - sh.xy);
             float edge = smoothstep(0.0, 0.1, min(e.x, e.y));
             // A farther hit is a rougher reflection: blur it by how far it is, in pixels the hit is from where the ray left.
             // Wider with the surface's own roughness, and with how far the ray went.
-            float far = length((sh.xy - project(P).xy) * vec2(size));
+            float far = length((sh.xy - origin) * vec2(size));
             float blur = (rough * 10.0 + rough * far * 0.05) * (1.0 - 0.85 * puddle);
             vec4 col = reflectionColour(sh.xy, size, blur);
             travelled = length(b - P);

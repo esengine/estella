@@ -1,0 +1,164 @@
+{
+ "version": 4,
+ "name": "oracle-ssr-orthographic-depth",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 23000,
+       "z": 28000
+      },
+      "rotation": {
+       "x": -0.49999999999999994,
+       "y": 0,
+       "z": 0,
+       "w": 0.8660254037844387
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 80000,
+      "nearPlane": 1,
+      "farPlane": 200000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 50
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Floor",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 1800,
+       "y": 10,
+       "z": 1800
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.5,
+       "g": 0.5,
+       "b": 0.5,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-ssr-orthographic-depth_m0.esmaterial"
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Box",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 27000,
+       "z": -15000
+      },
+      "scale": {
+       "x": 300,
+       "y": 540,
+       "z": 20
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.9,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "ssr",
+        "enabled": true,
+        "uniforms": {
+         "u_intensity": 1,
+         "u_maxDistance": 90000,
+         "u_thickness": 200,
+         "u_floorBias": 1,
+         "u_skyReflection": 0
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
