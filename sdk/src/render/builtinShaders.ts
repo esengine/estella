@@ -15,7 +15,7 @@ import { deriveGroundBlend } from './groundBlendShader';
 import { DISTORTION, PARTICLE } from './vfxShaders';
 import { paramDefaultValue, reflectEsshader } from './shaderReflect';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from './windFieldShader';
-import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL } from './shaderLib';
+import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL, SCENE_SUBSURFACE_ALPHA } from './shaderLib';
 import { qualitySetting, type QualityNumberSetting } from './qualitySettings/index';
 
 export interface BuiltinShaderTemplate {
@@ -860,7 +860,7 @@ void main() {
     // coverage and the subsurface mark below say anything here.
     if (u_alphaCutoff <= 0.0) alpha = 1.0;
 #endif
-    if (u_subsurface > 0.0 && u_alphaCutoff <= 0.0) alpha = min(alpha, 0.996);
+    if (u_subsurface > 0.0 && u_alphaCutoff <= 0.0) alpha = min(alpha, ${SCENE_SUBSURFACE_ALPHA});
     vec3 emission = u_emissive.rgb;
     if (any(notEqual(emission, vec3(0.0)))) emission *= texture(u_emissiveMap, uv).rgb;
     fragColor = vec4(lit + seen + emission, alpha);

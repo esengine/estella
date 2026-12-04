@@ -236,6 +236,32 @@ function backlitRidge(withFog = false) {
     : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
 
+function backlitSubsurface() {
+  const id = 'oracle-sky-backlit-subsurface';
+  const material = `${id}.esmaterial`;
+  const { doc } = backlitRidge();
+  doc.name = id;
+  const marked = doc.entities[1].components[1].data;
+  const reference = doc.entities[2].components[1].data;
+  marked.color = reference.color = { r: 0, g: 0, b: 0, a: 1 };
+  marked.material = `/scenes/${material}`;
+  marked.lit = true;
+  doc.entities[3].components[1].data.effects[0].uniforms.u_sunSize = 8;
+  // The first solid pixel at the left edge carries the subsurface alpha.
+  // It must occlude the same HDR background as the ordinary opaque patch.
+  return {
+    id, doc, colorSpace: 'linear', warm: true, steps: 8,
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: { u_roughness: 1, u_subsurface: 1 },
+    } },
+    expect: [
+      { x: 63 / (SIZE - 1), y: 0.6, rgb: [255, 255, 255], tol: 2 },
+      ...[64, 65, 191].map((x) => ({ x: x / (SIZE - 1), y: 0.6, rgb: [0, 0, 0], tol: 2 })),
+    ],
+  };
+}
+
 
 /**
  * Cloud shadows on a floor. The slab stands by `u_altitude` (km) and the floor's drop below the eye: floor altitude = u_altitude - drop /
@@ -699,6 +725,7 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
   backlitRidge(),
   backlitRidge(true),
+  backlitSubsurface(),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),

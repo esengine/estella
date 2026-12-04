@@ -24,6 +24,7 @@
 
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
+import { SCENE_FULL_COVERAGE_ALPHA } from '../render/shaderLib';
 import { registerEffect, type EffectColorDef, type EffectUniformDef } from './effects';
 import { CLOUD_SHADOW_PARAMS } from './cloudShadowParams';
 import type { BuiltinTexture } from './effects';
@@ -260,7 +261,7 @@ ${src.groundShadow ? `    if (u_cloudShadowPass > 0.5) {
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
     bool surfaceAround = abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(1, 0), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(-1, 0), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(0, 1), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(0, -1), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5;
-    if (depth < 1.0 && (src.a > 0.999 || surfaceAround)) { fragColor = src; return; }
+    if (depth < 1.0 && (src.a >= ${SCENE_FULL_COVERAGE_ALPHA} || surfaceAround)) { fragColor = src; return; }
     vec3 entry = worldFromDepth(v_texCoord, 0.0);
     vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
     vec2 beside = v_texCoord + vec2(1.0 / float(size.x), 0.0);
@@ -307,7 +308,7 @@ ${src.groundShadow ? `    if (mc.u_cloudShadowPass > 0.5) {
     let size = vec2i(textureDimensions(t7, 0));
     let depth = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)), vec2i(0), size - vec2i(1)), 0);
     let surfaceAround = abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(1, 0), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5 && abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(-1, 0), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5 && abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(0, 1), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5 && abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(0, -1), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5;
-    if (depth < 1.0 && (src.a > 0.999 || surfaceAround)) { return src; }
+    if (depth < 1.0 && (src.a >= ${SCENE_FULL_COVERAGE_ALPHA} || surfaceAround)) { return src; }
     let entry = worldFromDepth(v.v_texCoord, 0.0);
     let dir = normalize(worldFromDepth(v.v_texCoord, 1.0) - entry);
     let beside = v.v_texCoord + vec2f(1.0 / f32(size.x), 0.0);

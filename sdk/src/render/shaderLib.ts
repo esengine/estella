@@ -9,6 +9,11 @@
  * the constant in place of the function. Plain strings, so an unused one is dropped from a bundle.
  */
 
+/** An opaque pixel can reserve this alpha to opt into screen-space subsurface scattering. */
+export const SCENE_SUBSURFACE_ALPHA = 0.996;
+/** Fully covered depth-writing pixels include the subsurface marker, after target quantization. */
+export const SCENE_FULL_COVERAGE_ALPHA = 0.995;
+
 /** Octahedral normal encoding: a unit vector in two [0, 1] channels, which is what an 8-bit target can hold. Every pass that writes the surface target (normal + roughness) encodes with this, and every effect that reads it decodes the inverse, so there is one copy. */
 export const PACK_NORMAL_GLSL = `vec2 packNormal(vec3 n) {
     n /= (abs(n.x) + abs(n.y) + abs(n.z));

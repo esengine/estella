@@ -15,7 +15,7 @@ import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
 import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, RAY_START_GLSL } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
-import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
+import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
@@ -542,7 +542,7 @@ void cloudLayer(vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D,
 const SKY_SURFACE_GLSL = `
 bool skySurface(vec2 uv, float alpha, float depth, ivec2 size, bool covered) {
     if (!(depth < 1.0)) return false;
-    if (!covered || alpha > 0.999) return true;
+    if (!covered || alpha >= ${SCENE_FULL_COVERAGE_ALPHA}) return true;
 
     // MSAA can resolve a partial edge as a surface. Check its neighbours so a thin horizon can still show the sky.
     ivec2 pixel = ivec2(uv * vec2(size));

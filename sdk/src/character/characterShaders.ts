@@ -7,7 +7,7 @@
  * The shader source lives with the module that installs it, not in the core's list of built-in shaders: a package that does not install the module carries none of it.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
-import { HASH13_GLSL, PACK_NORMAL_GLSL, STRAND_LOOK_GLSL } from '../render/shaderLib';
+import { HASH13_GLSL, PACK_NORMAL_GLSL, SCENE_SUBSURFACE_ALPHA, STRAND_LOOK_GLSL } from '../render/shaderLib';
 
 
 // Hair: lit as strands. The flow map gives the strand direction; the lighting does Kajiya-Kay diffuse and two shifted highlights along it
@@ -301,7 +301,7 @@ void main() {
     shine.sheen = vec4(vec3(u_fuzz), 0.5);
     vec3 spec = applyLightingSurface(vec3(0.0), N, P, viewDir, 0.0, rough, u_specular, ao, shine);
 
-    float alpha = u_subsurface > 0.0 ? 0.996 : 1.0;
+    float alpha = u_subsurface > 0.0 ? ${SCENE_SUBSURFACE_ALPHA} : 1.0;
     fragColor = vec4(diffuse + spec, alpha);
 #ifdef ES_GBUFFER
     fragSurface = vec4(packNormal(normalize(N)), rough, 0.75);
