@@ -162,23 +162,51 @@ function cloudDensitySource(fog: boolean): string {
 }`;
 }
 const FOG_CLOUD_DENSITY_GLSL = cloudDensitySource(true);
+const UPPER_CLOUD_LIGHT_GLSL = `// The upper layer has its own height and grain. Its illumination uses one sample through the remaining slab.
+float cloud2Density(vec3 p, float evolve) {
+    float h = clamp((p.y - u_cloud2Base) / u_cloud2Thickness, 0.0, 1.0);
+    float shape = smoothstep(0.0, 0.3, h) * smoothstep(-1.0, -0.5, -h);
+    vec3 q = vec3(p.x, p.y * 3.0 + evolve * 1.7, p.z) * 0.32 * u_cloud2Scale;
+    float n = vnoise(q) * 0.62 + vnoise(q * 2.31) * 0.38;
+    return smoothstep(1.0 - u_cloud2Coverage, 1.0 - u_cloud2Coverage + 0.3, n) * shape;
+}
+float upperCloudOpticalDepth(vec3 p, vec3 sun, float evolve, float sigma) {
+    float top = u_cloud2Base + u_cloud2Thickness;
+    if (u_cloud2Coverage <= ${CLOUD_MIN_COVERAGE} || p.y >= top) return 0.0;
+    float start = max(u_cloud2Base, p.y);
+    float thickness = p.y <= u_cloud2Base ? u_cloud2Thickness : top - p.y;
+    float t = (start + thickness * 0.5 - p.y) / sun.y;
+    vec3 drift = vec3(u_cloud2DriftX, 0.0, u_cloud2DriftZ);
+    return cloud2Density(p + sun * t + drift, evolve) * sigma * thickness / sun.y;
+}`;
+const FOG_UPPER_CLOUD_PARAMS = `#pragma param u_cloud2Coverage float default(0) range(0,1)
+#pragma param u_cloud2Base float default(${CLOUD_VERTICAL_DEFAULTS.upperBase}) range(0.2,20)
+#pragma param u_cloud2Thickness float default(${CLOUD_VERTICAL_DEFAULTS.upperThickness}) range(0.05,8)
+#pragma param u_cloud2Scale float default(1.8) range(0.1,8)
+#pragma param u_cloud2DriftX float default(0) range(-100000000,100000000)
+#pragma param u_cloud2DriftZ float default(0) range(-100000000,100000000)`;
 const CLOUD_LIGHT_GLSL = `const int FOG_CLOUD_SAMPLES_MAX = ${qualityUniformMax('fogCloudSamples')};
 float cloudLight(vec3 world, float camY, vec3 sun, vec3 drift) {
-    if (u_cloudShade <= 0.001 || u_skyCover <= 0.01 || sun.y <= 0.02) return 1.0;
+    if (u_cloudShade <= 0.001 || sun.y <= ${CLOUD_SHADOW_MIN_SUN_HEIGHT}
+        || max(u_skyCover, u_cloud2Coverage) <= ${CLOUD_MIN_COVERAGE}) return 1.0;
     float k = 1.0 / max(u_skyUnits, 1e-3);
     float h = u_skyAltitude + (world.y - camY) * k;
-    float tt = (u_skyBase + u_skyThickness - h) / sun.y;
-    if (tt <= 0.0) return 1.0;
-    float tb = max(u_skyBase - h, 0.0) / sun.y;
-    float N = clamp(floor(u_fogCloudSamples), 1.0, float(FOG_CLOUD_SAMPLES_MAX));
-    float ds = (tt - tb) / N;
+    vec3 p = vec3(world.x * k, h, world.z * k);
     float tau = 0.0;
-    for (int i = 0; i < FOG_CLOUD_SAMPLES_MAX; ++i) {
-        if (float(i) >= N) break;
-        float t = tb + (float(i) + 0.5) * ds;
-        vec3 q = vec3(world.x * k + sun.x * t, h + sun.y * t, world.z * k + sun.z * t) + drift;
-        tau += cloudDensity(q, u_skyCover, u_skyBase, u_skyThickness) * u_skySigma * ds;
+    float top = u_skyBase + u_skyThickness;
+    if (u_skyCover > ${CLOUD_MIN_COVERAGE} && h < top) {
+        float tt = (top - h) / sun.y;
+        float tb = max(u_skyBase - h, 0.0) / sun.y;
+        float N = clamp(floor(u_fogCloudSamples), 1.0, float(FOG_CLOUD_SAMPLES_MAX));
+        float ds = (tt - tb) / N;
+        for (int i = 0; i < FOG_CLOUD_SAMPLES_MAX; ++i) {
+            if (float(i) >= N) break;
+            float t = tb + (float(i) + 0.5) * ds;
+            vec3 q = p + sun * t + drift;
+            tau += cloudDensity(q, u_skyCover, u_skyBase, u_skyThickness) * u_skySigma * ds;
+        }
     }
+    tau += upperCloudOpticalDepth(p, sun, u_skyEvolve, u_skySigma);
     return 1.0 - u_cloudShade * (1.0 - exp(-tau));
 }`;
 const FOG_DEPTH_TEXEL_GLSL = `ivec2 fogDepthTexel(vec2 uv, ivec2 size) {
@@ -263,14 +291,7 @@ ${CLOUD_FIELD_GLSL}
 
 ${cloudDensitySource(false)}
 
-/// The upper layer: its own height and grain, and thinner, so a few steps see it. No mask: that is the main layer's.
-float cloud2Density(vec3 p) {
-    float h = clamp((p.y - u_cloud2Base) / u_cloud2Thickness, 0.0, 1.0);
-    float shape = smoothstep(0.0, 0.3, h) * smoothstep(-1.0, -0.5, -h);
-    vec3 q = vec3(p.x, p.y * 3.0 + u_cloudEvolve * 1.7, p.z) * 0.32 * u_cloud2Scale;
-    float n = vnoise(q) * 0.62 + vnoise(q * 2.31) * 0.38;
-    return smoothstep(1.0 - u_cloud2Coverage, 1.0 - u_cloud2Coverage + 0.3, n) * shape;
-}
+${UPPER_CLOUD_LIGHT_GLSL}
 
 /// How much of the sun's light goes on toward the eye: mostly the same whichever way, and a bright lobe near the sun that gives a cloud its silver edge.
 float cloudPhase(float cosS) {
@@ -301,17 +322,7 @@ float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overca
             tau += cloudDensity(p, coverage, u_cloudBase, u_cloudThickness, 2) * sigma * ds;
         }
     }
-    if (u_cloud2Coverage > ${CLOUD_MIN_COVERAGE}) {
-        float upperTop = u_cloud2Base + u_cloud2Thickness;
-        if (h < upperTop) {
-            // Sample the middle of the remaining slab, even when the point is already inside it.
-            float start = max(u_cloud2Base, h);
-            float thickness = h <= u_cloud2Base ? u_cloud2Thickness : upperTop - h;
-            float t = (start + thickness * 0.5 - h) / sun.y;
-            vec3 upper = vec3(u_cloud2DriftX - u_cloudDriftX, 0.0, u_cloud2DriftZ - u_cloudDriftZ);
-            tau += cloud2Density(vec3(world.x * k + sun.x * t, h + sun.y * t, world.z * k + sun.z * t) + drift + upper) * sigma * thickness / sun.y;
-        }
-    }
+    tau += upperCloudOpticalDepth(vec3(world.x * k, h, world.z * k), sun, u_cloudEvolve, sigma);
     return 1.0 - strength * 0.8 * (1.0 - exp(-tau));
 }
 /// A pass that keeps its last frame (the cloud pass, see skyCloudsSource) walks a share of the slab's steps and moves where in each step it
@@ -400,9 +411,9 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
             if (float(i) >= steps) break;
             float t = tb + (float(i) + jitter) * ds;
             vec3 p = vec3(dir.x * t, u_altitude + dir.y * t, dir.z * t) + drift;
-            float d = cloud2Density(p);
+            float d = cloud2Density(p, u_cloudEvolve);
             if (d < 0.002) continue;
-            float tau = cloud2Density(p + sun * u_cloud2Thickness * 0.5) * u_cloud2Thickness * 0.5 * sigma;
+            float tau = cloud2Density(p + sun * u_cloud2Thickness * 0.5, u_cloudEvolve) * u_cloud2Thickness * 0.5 * sigma;
             vec3 S = sunLight * exp(-tau) * phase * 2.0 + ambient;
             float tr = exp(-d * sigma * ds);
             lit += trans * (1.0 - tr) * S;
@@ -1162,6 +1173,7 @@ void main() {
 #pragma param u_skyEvolve float default(0) range(0,100000000)
 #pragma param u_skyScale float default(1) range(0.1,8)
 #pragma param u_skySoftness float default(0.22) range(0.02,1)
+${FOG_UPPER_CLOUD_PARAMS}
 #pragma param u_cloudMask texture default(black)
 #pragma param u_cloudMaskTile float default(0) range(0,100)
 #pragma param u_cloudMask2 texture default(black)
@@ -1199,6 +1211,7 @@ ${CLOUD_FIELD_GLSL}
 
 /// The sky's cloud density, the same one the dome draws (see skyAtmosphere), at a point in kilometres.
 ${FOG_CLOUD_DENSITY_GLSL}
+${UPPER_CLOUD_LIGHT_GLSL}
 /// How much of the sun reaches the air at @p world through the cloud layer, 1 being all of it: the sun's ray marched up through the slab.
 ${CLOUD_LIGHT_GLSL}
 
@@ -1351,6 +1364,7 @@ void main() {
 #pragma param u_skyEvolve float default(0) range(0,100000000)
 #pragma param u_skyScale float default(1) range(0.1,8)
 #pragma param u_skySoftness float default(0.22) range(0.02,1)
+${FOG_UPPER_CLOUD_PARAMS}
 #pragma param u_cloudMask texture default(black)
 #pragma param u_cloudMaskTile float default(0) range(0,100)
 #pragma param u_cloudMask2 texture default(black)
@@ -1394,6 +1408,7 @@ ${CLOUD_FIELD_GLSL}
 
 /// The sky's cloud density, the same one the dome draws (see skyAtmosphere), at a point in kilometres.
 ${FOG_CLOUD_DENSITY_GLSL}
+${UPPER_CLOUD_LIGHT_GLSL}
 /// How much of the sun reaches the air at @p world through the cloud layer, 1 being all of it: the sun's ray marched up through the slab.
 ${CLOUD_LIGHT_GLSL}
 

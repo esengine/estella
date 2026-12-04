@@ -43,6 +43,22 @@ describe('applyCloudsToFog', () => {
         expect(fog.textures.has('u_cloudMask')).toBe(false);
     });
 
+    it('follows the upper layer without a lower layer, and drops it when cloud shadows are off', () => {
+        const fog = effect({ u_cloudShade: 0.8 });
+        const upper = { u_cloud2Coverage: 0.75, u_cloud2Base: 8, u_cloud2Thickness: 0.5, u_cloud2Scale: 2,
+            u_cloud2DriftX: -6, u_cloud2DriftZ: 3 };
+        const sky = effect({ ...upper, u_clouds: 0, u_cloudShadow: 0.6 });
+        const effects = new Map([['heightFog', fog], ['skyAtmosphere', sky]]);
+
+        applyCloudsToFog(effects);
+        expect(fog.uniforms.get('u_skyCover')).toBe(0);
+        for (const [name, value] of Object.entries(upper)) expect(fog.uniforms.get(name)).toBe(value);
+
+        sky.uniforms.set('u_cloudShadow', 0);
+        applyCloudsToFog(effects);
+        expect(fog.uniforms.get('u_cloud2Coverage')).toBe(0);
+    });
+
     it('leaves the fog with no clouds without Cloud Shafts, a sky, or clouds that cast shadows', () => {
         const cases: [BlendedEffect, BlendedEffect | undefined][] = [
             [effect({ u_cloudShade: 0 }), effect({ u_cloudShadow: 0.6 })],
@@ -53,6 +69,7 @@ describe('applyCloudsToFog', () => {
         for (const [fog, sky] of cases) {
             applyCloudsToFog(new Map(sky ? [['heightFog', fog], ['skyAtmosphere', sky]] : [['heightFog', fog]]));
             expect(fog.uniforms.get('u_skyCover')).toBe(0);
+            expect(fog.uniforms.get('u_cloud2Coverage')).toBe(0);
         }
     });
 

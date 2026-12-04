@@ -193,10 +193,40 @@ function volumetricFogWithoutSceneSun() {
     about: 'The authored sun still lights height fog when a scene has no directional light to march' };
 }
 
+function volumetricFogUnderUpperCloud() {
+  const id = 'oracle-volumetric-upper-cloud';
+  const distance = 600, density = 0.004, intensity = 1, cloudShade = 0.75;
+  const aim = sunAim(15, 180);
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Silhouette', 'cube', [0, 0, -distance - 1], [2, 2, 0.02], [0, 0, 0], { lit: false }),
+    sun(aim, intensity, undefined, { meshShadows: false }),
+    volume([
+      { type: 'skyAtmosphere', enabled: true, uniforms: {
+        u_clouds: 0, u_cloudShadow: 1, u_cloud2Coverage: 1, u_cloud2Base: 6, u_cloud2Thickness: 8,
+        u_cloud2Scale: 0.1, u_windSpeed: 0, u_cloudChange: 0,
+      } },
+      { type: 'heightFog', enabled: true, uniforms: {
+        u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1,
+        u_cloudShade: cloudShade, u_temporal: 0,
+      }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } },
+    ]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  // At these adjacent rays, the thick slab's optical depth is high enough to approach the authored shade limit.
+  const lit = -Math.expm1(-density * distance) * phaseHG(dot([0, 0, -1], aim.toLight)) * intensity * 0.5 * (1 - cloudShade);
+  const rgb = encodeLinear8([lit, lit, lit]);
+  const expect = [55, 97, 128, 159, 201].map(x => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 4 }));
+  return { id, doc, colorSpace: 'linear', expect, about: 'An upper cloud layer shades volumetric light without a lower cloud layer' };
+}
+
 export const VOLUMETRIC_SCENES = [
   fogCameraPlane(true),
   fogCameraPlane(false),
   volumetricFogWithoutSceneSun(),
+  volumetricFogUnderUpperCloud(),
   volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
