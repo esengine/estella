@@ -1701,7 +1701,7 @@ export class WaterPlugin implements Plugin {
                 const near = waveletPlan(length, this.waters_.quality.waves, eye[0], eye[2]);
                 const live = this.wavelets_.step(s.instance, near, dt, settled) ? { texture: this.wavelets_.texture, plan: near } : null;
                 if (live || settled) wavelets = { near: live, settled };
-                foam = !!live && this.foam_.step(s.instance, live, settled, dt, [FOAM_HALF_LIFE, 1, 0.5 * worldUnitsPerMeter()]);
+                foam = !!live && this.foam_.step(s.instance, live, settled, dt, [FOAM_HALF_LIFE, 1, 0.5 * worldUnitsPerMeter(), 1]);
             } else {
                 this.wavelets_.release();
                 this.settled_.release();

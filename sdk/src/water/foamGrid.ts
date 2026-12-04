@@ -12,13 +12,15 @@
  *
  *          The foam is a concentration on the cells of the grid about the eye, stepped once a frame: carried by the zone's current, gone
  *          by half every u_foamSettings.x seconds, and fed by that source, the more the taller the waves are (full from u_foamSettings.z
- *          world units). Land keeps the foam its water neighbours hold, so it lies up to the shoreline. The Water shader reads it from the
+ *          world units). A steep shore, which loses none of the swell's energy, still churns foam at its foot where the swell strikes it,
+ *          wave by wave (u_foamSettings.w). Land keeps the foam its water neighbours hold, so it lies up to the shoreline. The Water shader reads it from the
  *          surface atlas beside the ripples (RippleAtlas) and lays it as foam, through the same breakup and foam texture as the rest.
  */
 import { Material } from '../render/material';
 import { Renderer } from '../render/renderer';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
 import { WATER_ZONE_LAYER_GLSL } from '../render/waterCaustics';
+import { WATER_BEND_GLSL } from './waterShader';
 import { WAVE_SET_SIZE } from './waves';
 import {
     WAVELET_COLUMNS, WAVELET_DIRECTIONS, WAVELET_READ_GLSL, WAVELET_SHORE_GLSL, setSettled, waveletExtent,
@@ -36,7 +38,7 @@ const FOAM_SHADER = `#pragma shader "Water Foam"
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_foamState texture default(black) texel(data)
-#pragma param u_foamSettings vec4 default(${FOAM_HALF_LIFE},1,50,0)
+#pragma param u_foamSettings vec4 default(${FOAM_HALF_LIFE},1,50,1)
 #pragma param u_waveletState texture default(black) texel(data)
 #pragma param u_waveletAt vec4 default(0,0,1,128)
 #pragma param u_waveletTiles vec4 default(1024,512,8,8)
@@ -64,6 +66,7 @@ out vec4 fragColor;
 ${WAVELET_READ_GLSL}
 ${WATER_ZONE_LAYER_GLSL}
 ${WAVELET_SHORE_GLSL}
+${WATER_BEND_GLSL}
 // The energy flux of every band and heading at p (per unit of the waves' height squared): each heading's amplitude squared, along it, at its
 // band's group velocity where the water is as deep as it is there.
 vec2 foamFlux(vec2 p) {
@@ -82,6 +85,24 @@ vec2 foamFlux(vec2 p) {
         }
     }
     return flux;
+}
+// The energy flux of every band and heading at p carried into a shore whose normal (toward the water) is n.
+float foamIncoming(vec2 p, vec2 n) {
+    float depth = waveletWaterDepth(p);
+    float into = 0.0;
+    for (int b = 0; b < ${WAVE_SET_SIZE}; ++b) {
+        if (float(b) >= u_waveletTiles.z) break;
+        float k = 6.2831853 / (u_waveLength * WAVELET_SET[b].y);
+        float group = 0.5 * sqrt(u_waveGravity / k) * u_waveSpeed * WAVELET_SET[b].w;
+        float kHere = waveletLocalK(k, depth);
+        group *= 2.0 * k / kHere * waveletGroupShare(kHere, depth);
+        for (int q = 0; q < ${WAVELET_DIRECTIONS / 4}; ++q) {
+            vec4 a = waveletRead4(u_waveletAt, b, q, p);
+            vec4 e = a * a * group;
+            for (int c = 0; c < 4; ++c) into += e[c] * max(-dot(waveletHeading(b, q * 4 + c), n), 0.0);
+        }
+    }
+    return into;
 }
 // The open sea's energy (per unit of the waves' height squared): what the rate the swell gives up is a share of.
 float foamOpenEnergy() {
@@ -129,6 +150,27 @@ void main() {
     float lost = max(-div, 0.0) / foamOpenEnergy();
     float tall = clamp(waveletWaveHeightAt(p) / max(u_foamSettings.z, 1e-3), 0.0, 1.0);
     foam += dt * lost * tall * u_foamSettings.y;
+    // Where the swell strikes a steep shore: a cliff gives the energy back, so none is lost and the flux leaves no foam, but the blow churns
+    // the water at its foot. The flux carried into the face, as much as the face is steep, within a cell and a half of it; and it comes as
+    // each crest arrives (the longest wave's crest at p, squared so the blow is sharp), so the foam heaves up wave by wave.
+    float shore = waveletDepth(p);
+    if (u_foamSettings.w > 0.0 && shore < 1.5 * cell) {
+        vec2 g = vec2(waveletDepth(p + vec2(cell, 0.0)) - waveletDepth(p - vec2(cell, 0.0)),
+                      waveletDepth(p + vec2(0.0, cell)) - waveletDepth(p - vec2(0.0, cell)));
+        if (dot(g, g) > 1e-12) {
+            vec2 n = normalize(g);
+            vec2 shoreline = p - n * (shore + 0.5 * cell);
+            float seaward = waveletWaterDepth(shoreline + n * cell);
+            float steep = max(waveletShore(shoreline), seaward < 1e5 ? smoothstep(0.25, 0.8, seaward / cell) : 0.0);
+            if (steep > 0.0) {
+                float k0 = 6.2831853 / (u_waveLength * WAVELET_SET[0].y);
+                float theta = k0 * dot(waveletHeading(0, 0), waterBend(p, u_waveLength).xy) - sqrt(u_waveGravity * k0) * u_waveSpeed * WAVELET_SET[0].w * u_time.x;
+                float crest = exp(sin(theta) - 1.0);
+                float near = 1.0 - smoothstep(0.0, 1.5 * cell, shore);
+                foam += dt * steep * near * foamIncoming(p, n) / (foamOpenEnergy() * cell) * crest * crest * 3.0 * tall * u_foamSettings.w;
+            }
+        }
+    }
     fragColor = vec4(min(foam, 4.0), lost, 0.0, 1.0);
 }
 #pragma end
@@ -160,9 +202,10 @@ export class FoamGrid {
 
     /**
      * Steps the foam a frame over the window of `wavelets` (the live grid, stepped this frame), what lies past it from `settled`.
-     * `settings`: half-life in seconds, strength, and the waves' height (world units) from which the foam is full.
+     * `settings`: half-life in seconds, strength, the waves' height (world units) from which the foam is full, and how strongly a
+     * blow against a steep shore churns foam at its foot.
      */
-    step(water: number, wavelets: WaveletInputState, settled: WaveletInputState | null, dt: number, settings: [number, number, number]): boolean {
+    step(water: number, wavelets: WaveletInputState, settled: WaveletInputState | null, dt: number, settings: [number, number, number, number]): boolean {
         if (this.failed || !water || !wavelets.texture) return false;
         const plan = wavelets.plan;
         if (!this.shader) this.shader = Material.compileShader(FOAM_SHADER);
@@ -188,7 +231,7 @@ export class FoamGrid {
         Material.setUniform(material, 'u_waveletState', Material.tex(wavelets.texture));
         Material.setUniform(material, 'u_waveletAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.cells });
         Material.setUniform(material, 'u_waveletTiles', { x: w, y: h, z: plan.bands, w: WAVELET_COLUMNS });
-        Material.setUniform(material, 'u_foamSettings', { x: settings[0], y: settings[1], z: settings[2], w: 0 });
+        Material.setUniform(material, 'u_foamSettings', { x: settings[0], y: settings[1], z: settings[2], w: settings[3] });
         setSettled(material, settled);
         // The window the state read was stepped on: a new grid starts from no foam, its first source window far away.
         const source: [number, number, number, number] = this.before

@@ -154,7 +154,7 @@ const WATER_SURF_WGSL = `fn waterSurf(phase : f32, shore : f32, height : f32, ti
     let swash = (1.0 - smoothstep(0.0, 0.18 * mc.u_surfLength, shore)) * (1.0 - smoothstep(0.22, 0.65, u));
     return vec2f(height * g * g * env, max(white, swash * steep * env * 0.74));
 }`;
-const WATER_BEND_GLSL = `vec4 waterBend(vec2 p, float span) {
+export const WATER_BEND_GLSL = `vec4 waterBend(vec2 p, float span) {
     vec2 q = p / span;
     return vec4(p.x + span * 0.45 * sin(q.y * 0.73 + 1.3), p.y + span * 0.45 * sin(q.x * 0.61 + 2.7),
                 0.3285 * cos(q.y * 0.73 + 1.3), 0.2745 * cos(q.x * 0.61 + 2.7));
