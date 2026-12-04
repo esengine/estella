@@ -532,6 +532,7 @@ function volumetricFogOvercastCut() {
 export const VOLUMETRIC_SCENES = [
   fogCameraPlane(true),
   fogCameraPlane(false),
+  distanceFogAfterUpscaling(),
   volumetricFogWithoutSceneSun(),
   volumetricFogUnderUpperCloud(),
   volumetricFogUnderUpperCloud(2),
@@ -572,6 +573,37 @@ export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];
+
+function distanceFogAfterUpscaling() {
+  const id = 'oracle-distance-fog-after-upscaling';
+  // Render a 128-pixel design on the 256-pixel surface. The authored TSR pass
+  // expands colour before distance fog reads the scene's 128-pixel depth.
+  const fog = 0.68;
+  const black = [0, 0, 0];
+  const doc = scene(id, () => [
+    camera({ orthoSize: 64 }),
+    mesh('Distant face', 'cube', [0, 0, -201], [1.4, 1, 0.02], black, { lit: false, castShadows: false }),
+    mesh('Near face', 'cube', [-32, 0, -101], [0.64, 1, 0.02], black, { lit: false, castShadows: false }),
+    volume([
+      { type: 'tsr', enabled: true, uniforms: { u_blend: 1, u_objectMotion: 0 } },
+      { type: 'distanceFog', enabled: true, uniforms: { u_fogNear: 0, u_fogFar: 200 },
+        colors: { u_fogColor: { r: fog, g: fog, b: fog, a: 1 } } },
+    ]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const near = srgbDecode(fog) * 0.5;
+  const nearRGB = encodeLinear8([near, near, near]);
+  const farRGB = encodeLinear8([srgbDecode(fog), srgbDecode(fog), srgbDecode(fog)]);
+  const expect = [0.35, 0.65].flatMap(y => [
+    { x: 0.25, y, rgb: nearRGB, tol: 3 },
+    { x: 0.75, y, rgb: farRGB, tol: 3 },
+  ]);
+  expect.push({ x: 0.75, y: 0.05, rgb: black, tol: 2 });
+  return { id, doc, colorSpace: 'linear', renderResolution: 1, expect,
+    about: 'Distance fog reads the corresponding scene depth after temporal upscaling' };
+}
 
 function fogCameraPlane(volumetric) {
   const id = volumetric ? 'oracle-volumetric-camera-plane' : 'oracle-distance-fog-camera-plane';

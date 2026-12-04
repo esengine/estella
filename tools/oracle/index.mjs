@@ -28,6 +28,7 @@ export const oracleEntry = (o) => ({
     ESTELLA_VERIFY_W: String(o.width ?? o.size ?? SIZE), ESTELLA_VERIFY_H: String(o.height ?? o.size ?? SIZE), ESTELLA_VERIFY_STEPS: '3',
     ...(o.colorSpace === 'linear' ? { ESTELLA_VERIFY_COLORSPACE: 'linear' } : {}),
     ...(o.outputTransform ? { ESTELLA_VERIFY_OUTPUT_TRANSFORM: o.outputTransform } : {}),
+    ...(o.renderResolution ? { ESTELLA_VERIFY_RENDER_RESOLUTION: String(o.renderResolution) } : {}),
     ...(o.runtimeTextures ? { ESTELLA_VERIFY_TEXTURES: 'runtime' } : {}),
     ...(o.setField ? { ESTELLA_VERIFY_SET_FIELD: JSON.stringify(o.setField), ESTELLA_VERIFY_SET_FIELD_FRAME: '1' } : {}),
     // ORACLE_PROBES='[[x,y],...]' (frame fractions from the top-left) reads those pixels too, as failing probes, so their values print.

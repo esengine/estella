@@ -1873,7 +1873,9 @@ ${RAY_START_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
-    float depth = texelFetch(u_sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
+    // Temporal upscaling can make the colour pass larger than the scene depth.
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
     if (depth >= 1.0 || depth <= rayStartDepth()) { fragColor = src; return; }
 
     vec3 world = worldFromDepth(v_texCoord, depth);
