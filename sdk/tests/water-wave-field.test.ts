@@ -44,11 +44,24 @@ describe('the wave field', () => {
         expect(holds(plan.levels - 2)).toBeLessThan(220 * 1600);
         expect(plan.levels).toBeLessThanOrEqual(WAVE_FIELD_MOST_LEVELS);
         expect(plan.texels).toBe(WAVE_FIELD_TEXELS);
-        // Four levels to a row of the atlas, inside the 2048 texels every WebGL2 device takes.
+        expect(plan.activeLevels).toBeLessThan(plan.levels);
+        const bakedCell = plan.cell * WAVE_FIELD_OVERSAMPLE * 2 ** (plan.activeLevels - 1);
+        // The last tile can still hold the longest wave. The next level is calm.
+        expect(1600 / bakedCell).toBeGreaterThan(3);
+        expect(1600 / (bakedCell * 2)).toBeLessThanOrEqual(3);
         const [w, h] = waveFieldExtent(plan);
-        expect(w).toBe(Math.min(plan.levels, WAVE_FIELD_COLUMNS) * plan.texels);
-        expect(h).toBe(Math.ceil(plan.levels / WAVE_FIELD_COLUMNS) * plan.texels);
+        const tiles = plan.activeLevels + 1;
+        expect(w).toBe(Math.min(tiles, WAVE_FIELD_COLUMNS) * plan.texels);
+        expect(h).toBe(Math.ceil(tiles / WAVE_FIELD_COLUMNS) * plan.texels);
         expect(Math.max(w, h)).toBeLessThanOrEqual(2048);
+    });
+
+    it('keeps a tile for a wave just above the three-cell cutoff', () => {
+        const atCutoff = waveFieldPlan(1200, 1, MESH, 0, 0, 0, 0);
+        const aboveCutoff = waveFieldPlan(1200.0002, 1, MESH, 0, 0, 0, 0);
+        expect(atCutoff.cell).toBe(aboveCutoff.cell);
+        expect(atCutoff.activeLevels).toBe(1);
+        expect(aboveCutoff.activeLevels).toBe(2);
     });
 
     it('centres texels on the mesh: a vertex of a ring of any cell lies on a texel centre of the level made for that cell', () => {

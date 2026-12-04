@@ -208,11 +208,14 @@ const PEAK_MEAN = 0.465759607;
  * can hold, so they are sampled that many times finer than they are drawn and linear filtering does not shave the crests (waveField.ts).
  */
 export const WAVE_FIELD_OVERSAMPLE = 2;
+/** A band fades in from three to six cells per wavelength. */
+export const WAVE_FADE_CELLS = 3;
 
 // The waves as the wave field holds them (waveField.ts): a stack of square levels about the eye, each twice the one inside it, laid as
 // tiles of the surface atlas (u_rippleMap) from its corner, u_waveField.w to a row. u_waveField: (atlas u a level is wide, atlas v a level
 // is high, levels, levels to a row); u_waveFieldAt: (the eye x and z the field was baked about, level 0's texel in world units, texels
-// along a level's side); u_waveFieldPhase.xy: a vertex of the mesh, whose lattice every level's texel centres lie on.
+// along a level's side); u_waveFieldPhase.xy: a vertex of the mesh, whose lattice every level's texel centres lie on;
+// u_waveFieldPhase.z: the index of the shared calm tile, or past the last level if no calm tile is needed.
 const WAVE_FIELD_GLSL = `// Where level l starts (its first texel's corner): the eye snapped to the level's texels on the mesh's lattice, so they stay where they
 // are as the eye moves and a vertex finds the texel centred on it.
 vec2 waveFieldOrigin(float l) {
@@ -220,10 +223,11 @@ vec2 waveFieldOrigin(float l) {
     return floor((u_waveFieldAt.xy - u_waveFieldPhase.xy) / c) * c + u_waveFieldPhase.xy - (0.5 * u_waveFieldAt.w + 0.5) * c;
 }
 vec4 waveFieldLevel(vec2 p, float l) {
+    float tileLevel = min(l, u_waveFieldPhase.z);
     float c = u_waveFieldAt.z * exp2(l);
     float n = u_waveFieldAt.w;
     vec2 uv = clamp((p - waveFieldOrigin(l)) / (c * n), vec2(0.5 / n), vec2(1.0 - 0.5 / n));
-    vec2 tile = vec2(mod(l, u_waveField.w), floor(l / u_waveField.w));
+    vec2 tile = vec2(mod(tileLevel, u_waveField.w), floor(tileLevel / u_waveField.w));
     return textureLod(u_rippleMap, (tile + uv) * u_waveField.xy, 0.0);
 }
 /// The waves at p for a mesh cell of \`cell\`, read from the level made for it (a level holds only the waves at least three of its
@@ -276,6 +280,7 @@ out vec4 fragColor;
 ${WATER_BEND_GLSL}
 ${WAVELET_READ_GLSL}
 void main() {
+    if (u_bakeB.y > 0.5) { fragColor = vec4(0.0, 0.0, 0.0, ${PEAK_MEAN}); return; }
     vec2 texel = gl_FragCoord.xy - vec2(u_bakeA.w, u_bakeB.x);
     float cell = u_bakeA.z;
     vec2 p = u_bakeA.xy + texel * cell;
@@ -284,19 +289,22 @@ void main() {
     ${WAVES_GLSL}
     float base = radians(u_waveDirection);
     float height = 0.0, crest = 0.0, weight = 0.0;
-    vec2 slope = vec2(0.0);
     for (int i = 0; i < ${WAVE_SET_SIZE}; ++i) {
         if (float(i) >= u_waveCount) break;
         float length_ = u_waveLength * SET[i].y;
-        float k = 6.2831853 / length_;
-        float a = base + radians(SET[i].x);
-        vec2 d = vec2(sin(a), cos(a));
-        float theta = k * dot(d, bend.xy) - sqrt(u_waveGravity * k) * u_waveSpeed * SET[i].w * time;
-        float e = exp(sin(theta) - 1.0);
-        float fade = clamp((length_ / (${WAVE_FIELD_OVERSAMPLE}.0 * cell) - 3.0) / 3.0, 0.0, 1.0);
-        height += u_waveHeight * SET[i].z * e * fade;
-        slope += d * (u_waveHeight * SET[i].z * e * cos(theta) * k * fade);
-        crest += SET[i].z * mix(${PEAK_MEAN}, e, fade);
+        float fade = clamp((length_ / (${WAVE_FIELD_OVERSAMPLE}.0 * cell) - ${WAVE_FADE_CELLS}.0) / ${WAVE_FADE_CELLS}.0, 0.0, 1.0);
+        // A band below this level's resolution contributes only its mean crest value.
+        float peak = ${PEAK_MEAN};
+        if (fade > 0.0) {
+            float k = 6.2831853 / length_;
+            float a = base + radians(SET[i].x);
+            vec2 d = vec2(sin(a), cos(a));
+            float theta = k * dot(d, bend.xy) - sqrt(u_waveGravity * k) * u_waveSpeed * SET[i].w * time;
+            float e = exp(sin(theta) - 1.0);
+            height += u_waveHeight * SET[i].z * e * fade;
+            peak = mix(${PEAK_MEAN}, e, fade);
+        }
+        crest += SET[i].z * peak;
         weight += SET[i].z;
     }
     // What stands in the water makes of the waves (waveletGrid.ts): each band's headings at their amplitudes, less the open sea's, with the
@@ -313,8 +321,8 @@ void main() {
             for (int b = 0; b < ${WAVE_SET_SIZE}; ++b) {
                 if (float(b) >= min(u_waveCount, u_waveletTiles.z)) break;
                 float length_ = u_waveLength * SET[b].y;
-                float fade = clamp((length_ / (${WAVE_FIELD_OVERSAMPLE}.0 * cell) - 3.0) / 3.0, 0.0, 1.0);
-                if (fade <= 0.0) continue;
+                float fade = clamp((length_ / (${WAVE_FIELD_OVERSAMPLE}.0 * cell) - ${WAVE_FADE_CELLS}.0) / ${WAVE_FADE_CELLS}.0, 0.0, 1.0);
+                if (fade <= 0.0) break; // The remaining bands are shorter still.
                 float k = 6.2831853 / length_;
                 float omega = sqrt(u_waveGravity * k) * u_waveSpeed * SET[b].w;
                 for (int q = 0; q < ${WAVELET_DIRECTIONS / 4}; ++q) {
@@ -354,7 +362,7 @@ const WAVE_HEIGHT = `float waterWaveHeight(vec2 p, float time, float cell) {
         float a = base + radians(SET[i].x);
         vec2 d = vec2(sin(a), cos(a));
         float omega = sqrt(u_waveGravity * k) * u_waveSpeed * SET[i].w;
-        float fade = cell > 0.0 ? clamp((length_ / cell - 3.0) / 3.0, 0.0, 1.0) : 1.0;
+        float fade = cell > 0.0 ? clamp((length_ / cell - ${WAVE_FADE_CELLS}.0) / ${WAVE_FADE_CELLS}.0, 0.0, 1.0) : 1.0;
         height += u_waveHeight * SET[i].z * exp(sin(k * dot(d, at) - omega * time) - 1.0) * fade;
     }
     return height;
@@ -708,7 +716,7 @@ ${CAUSTIC_PARAMS}
 // The wave field the plugin bakes into the same atlas (WAVE_FIELD_GLSL): where its levels lie, about where, and whether one is baked yet.
 #pragma param u_waveField vec4 default(1,1,1,1) ui(hidden)
 #pragma param u_waveFieldAt vec4 default(0,0,1,256) ui(hidden)
-#pragma param u_waveFieldPhase vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_waveFieldPhase vec4 default(0,0,12,0) ui(hidden)
 // The wavelet grid's window (waveletGrid.ts): corner x, z, side, 1 where it adds to the waves.
 #pragma param u_waveletRect vec4 default(0,0,1,0) ui(hidden)
 #pragma param u_waveFieldOn float default(0) ui(hidden)
@@ -789,10 +797,11 @@ fn waveFieldOrigin(l : f32) -> vec2f {
     return floor((mc.u_waveFieldAt.xy - mc.u_waveFieldPhase.xy) / c) * c + mc.u_waveFieldPhase.xy - (0.5 * mc.u_waveFieldAt.w + 0.5) * c;
 }
 fn waveFieldLevel(p : vec2f, l : f32) -> vec4f {
+    let tileLevel = min(l, mc.u_waveFieldPhase.z);
     let c = mc.u_waveFieldAt.z * exp2(l);
     let n = mc.u_waveFieldAt.w;
     let uv = clamp((p - waveFieldOrigin(l)) / (c * n), vec2f(0.5 / n), vec2f(1.0 - 0.5 / n));
-    let tile = vec2f(l - floor(l / mc.u_waveField.w) * mc.u_waveField.w, floor(l / mc.u_waveField.w));
+    let tile = vec2f(tileLevel - floor(tileLevel / mc.u_waveField.w) * mc.u_waveField.w, floor(tileLevel / mc.u_waveField.w));
     return textureSampleLevel(u_rippleMap, u_rippleMap_s, (tile + uv) * mc.u_waveField.xy, 0.0);
 }
 // The GLSL waveField (WAVE_FIELD_GLSL), for the vertex stage.
@@ -827,7 +836,7 @@ fn waterWaveHeight(p : vec2f, time : f32, cell : f32) -> f32 {
         let d = vec2f(sin(a), cos(a));
         let omega = sqrt(mc.u_waveGravity * k) * mc.u_waveSpeed * spec.w;
         var fade = 1.0;
-        if (cell > 0.0) { fade = clamp((span / cell - 3.0) / 3.0, 0.0, 1.0); }
+        if (cell > 0.0) { fade = clamp((span / cell - ${WAVE_FADE_CELLS}.0) / ${WAVE_FADE_CELLS}.0, 0.0, 1.0); }
         height = height + mc.u_waveHeight * spec.z * exp(sin(k * dot(d, at) - omega * time) - 1.0) * fade;
     }
     return height;

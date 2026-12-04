@@ -1637,8 +1637,11 @@ export class WaterPlugin implements Plugin {
         const s = this.surface_;
         if (!s) return;
         const set = (name: string, value: number | { x: number; y: number; z: number; w: number }): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
+        const materialLength = s.instance ? Material.getUniform(s.instance, 'u_waveLength') : undefined;
+        // The bake copies the material's wavelength. Live edits reach that material later in the frame.
+        const length = typeof materialLength === 'number' ? materialLength : waveParamsOf(zoneData).length;
         // On the lattice of the mesh as it was last placed (its origin moves by whole tiles, so the lattice does not).
-        const plan = this.analyticWaves_ ? null : waveFieldPlan(waveParamsOf(zoneData).length, this.waters_.quality.waves,
+        const plan = this.analyticWaves_ ? null : waveFieldPlan(length, this.waters_.quality.waves,
             s.layout.tile / s.layout.divisions, s.originX, s.originZ, eye[0], eye[2]);
         const [fieldWidth, fieldHeight] = plan ? waveFieldExtent(plan) : [0, 0];
         const grids = [zone ? this.waters_.ripples_ : null, rain ? this.waters_.rainRipples_ : null];
@@ -1678,7 +1681,7 @@ export class WaterPlugin implements Plugin {
             const baked = this.waveField_.bake(s.instance, this.rippleAtlas_.renderTarget, plan, wavelets);
             set('u_waveField', { x: plan.texels / width, y: plan.texels / height, z: plan.levels, w: WAVE_FIELD_COLUMNS });
             set('u_waveFieldAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.texels });
-            set('u_waveFieldPhase', { x: plan.phaseX, y: plan.phaseZ, z: 0, w: 0 });
+            set('u_waveFieldPhase', { x: plan.phaseX, y: plan.phaseZ, z: plan.activeLevels, w: 0 });
             set('u_waveFieldOn', baked && this.waveField_.ready ? 1 : 0);
         }
         let at = 0;

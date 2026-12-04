@@ -16,14 +16,15 @@
  *          cell c reads the texel centred on it, in the level made for c: the height Waters.sample gives for that cell, not one blended
  *          between texels or levels. Nothing swims as the eye moves, since a level only ever moves by whole texels.
  *
- *          The levels are tiles of the surface atlas (rippleGpu.ts RippleAtlas), four to a row, beside the ripple grids: the one texture a
+ *          Levels too coarse for any wave share one calm tile. The shader still blends with them at their own distances.
+ *          The remaining levels are tiles of the surface atlas (rippleGpu.ts RippleAtlas), four to a row, beside the ripple grids: the one texture a
  *          Water material has room for. What else comes to move the surface (a sea computed by its spectrum, waves bent round rocks) is
  *          written into the same levels, and every reader takes it from there.
  */
 import { Renderer } from '../render/renderer';
 import { Material } from '../render/material';
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { WAVE_FIELD_OVERSAMPLE, WAVE_FIELD_SHADER } from './waterShader';
+import { WAVE_FADE_CELLS, WAVE_FIELD_OVERSAMPLE, WAVE_FIELD_SHADER } from './waterShader';
 import { WAVELET_COLUMNS, setSettled, waveletExtent, type WaveletInputState } from './waveletGrid';
 
 /** Texels along a level's side. */
@@ -39,7 +40,10 @@ const LONGEST_REACH = 220;
 export interface WaveFieldPlan {
     /** Level 0's texel, in world units. */
     cell: number;
+    /** All levels the field's reader can address, including those that share the calm tile. */
     levels: number;
+    /** Levels fine enough to have their own tile, starting at level zero. */
+    activeLevels: number;
     texels: number;
     /** The eye's x and z the levels are placed about. */
     x: number;
@@ -66,7 +70,16 @@ export function waveFieldPlan(length: number, count: number, meshCell: number, p
     // Level l holds a point while it is within (texels/2 - 2) of its texels of the eye (one each side of margin, as the shader asks).
     const holds = (texels / 2 - 2) * cell;
     const levels = Math.min(WAVE_FIELD_MOST_LEVELS, Math.max(1, Math.ceil(Math.log2(Math.max(LONGEST_REACH * length / holds, 1))) + 1));
-    return { cell, levels, texels, x, z, phaseX, phaseZ };
+    // Match the shader's float arithmetic at the cutoff, so a level is omitted only
+    // when even the longest wave would have zero weight there.
+    const longest = Math.fround(length);
+    let activeLevels = 1;
+    while (activeLevels < levels) {
+        const levelCell = WAVE_FIELD_OVERSAMPLE * Math.fround(cell * 2 ** activeLevels);
+        if (Math.fround(longest / levelCell) <= WAVE_FADE_CELLS) break;
+        activeLevels++;
+    }
+    return { cell, levels, activeLevels, texels, x, z, phaseX, phaseZ };
 }
 
 /** Where level `l` of a field starts in world x and z (its first texel's corner): the shader's waveFieldOrigin. */
@@ -76,9 +89,15 @@ export function waveFieldOrigin(plan: WaveFieldPlan, l: number): [number, number
     return [at(plan.x, plan.phaseX), at(plan.z, plan.phaseZ)];
 }
 
-/** The atlas texels a field's levels take: WAVE_FIELD_COLUMNS to a row. */
+/** One tile per active level, plus a common tile if any levels are calm. */
+function waveFieldTileCount(plan: WaveFieldPlan): number {
+    return Math.min(plan.levels, plan.activeLevels + 1);
+}
+
+/** The atlas texels occupied by those tiles: WAVE_FIELD_COLUMNS to a row. */
 export function waveFieldExtent(plan: WaveFieldPlan): [number, number] {
-    return [Math.min(plan.levels, WAVE_FIELD_COLUMNS) * plan.texels, Math.ceil(plan.levels / WAVE_FIELD_COLUMNS) * plan.texels];
+    const tiles = waveFieldTileCount(plan);
+    return [Math.min(tiles, WAVE_FIELD_COLUMNS) * plan.texels, Math.ceil(tiles / WAVE_FIELD_COLUMNS) * plan.texels];
 }
 
 /** The wave values the bake reads from the zone's Water instance, copied to its own material each frame. */
@@ -137,11 +156,12 @@ export class WaveField {
         }
         setSettled(material, settled);
         let last = 0;
-        for (let l = 0; l < plan.levels; l++) {
+        const tiles = waveFieldTileCount(plan);
+        for (let l = 0; l < tiles; l++) {
             const [ox, oz] = waveFieldOrigin(plan, l);
             const x = (l % WAVE_FIELD_COLUMNS) * plan.texels, y = Math.floor(l / WAVE_FIELD_COLUMNS) * plan.texels;
             last = Renderer.bakeMaterial(material, this.shader, target, x, y, plan.texels, plan.texels,
-                [ox, oz, plan.cell * 2 ** l, x], [y, 0, 0, 0]);
+                [ox, oz, plan.cell * 2 ** l, x], [y, l === plan.activeLevels ? 1 : 0, 0, 0]);
             if (!last) return false;
         }
         if (!this.drawn && !this.ticket) this.ticket = last;
