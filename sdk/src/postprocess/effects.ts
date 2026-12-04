@@ -41,6 +41,11 @@ export interface EffectUniformDef {
      * black / extreme distortion at a volume's soft edge.
      */
     neutralValue?: number;
+    /**
+     * A setting keeps its value in the first contributing volume, while a strength fades from neutral.
+     * Both use the declared default when the first volume leaves them unset, giving later volumes a value to blend from.
+     */
+    volumeBlend?: 'setting' | 'strength';
     /** Supplied by the engine. The inspector does not author it. */
     internal?: boolean;
     /**
@@ -477,9 +482,9 @@ registerEffect({
     label: 'Distance Fog',
     factory: () => postProcessEffects.createDistanceFog(),
     uniforms: [
-        { name: 'u_fogNear', label: 'Near', min: 0, max: 500, step: 0.5, defaultValue: 10 },
-        { name: 'u_fogFar', label: 'Far', min: 0, max: 500, step: 0.5, defaultValue: 60 },
-        { name: 'u_intensity', label: 'Intensity', min: 0, max: 1, step: 0.01, defaultValue: 1 },
+        { name: 'u_fogNear', label: 'Near', min: 0, max: 500, step: 0.5, defaultValue: 10, worldUnits: 1, volumeBlend: 'setting' },
+        { name: 'u_fogFar', label: 'Far', min: 0, max: 500, step: 0.5, defaultValue: 60, worldUnits: 1, volumeBlend: 'setting' },
+        { name: 'u_intensity', label: 'Intensity', min: 0, max: 1, step: 0.01, defaultValue: 1, volumeBlend: 'strength' },
     ],
     // The default is the shader's own `#pragma param u_fogColor` default, so a
     // volume that never names the colour fogs exactly as it always did.

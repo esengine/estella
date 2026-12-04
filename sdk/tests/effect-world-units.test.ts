@@ -52,6 +52,15 @@ describe('a world-unit effect parameter', () => {
         expect([...rain.uniforms.keys()]).toEqual(['u_intensity']);
     });
 
+    it('uses the same physical distance fog defaults in metre and centimetre scenes', () => {
+        setWorldUnitsPerMeter(1);
+        const implicit = blendVolumeEffects([volume('distanceFog', {})]).get('distanceFog')!.uniforms;
+        expect(Object.fromEntries(implicit)).toMatchObject({ u_fogNear: 0.1, u_fogFar: 0.6 });
+
+        const authored = blendVolumeEffects([volume('distanceFog', { u_fogNear: 3 })]).get('distanceFog')!.uniforms;
+        expect(Object.fromEntries(authored)).toMatchObject({ u_fogNear: 3, u_fogFar: 0.6 });
+    });
+
     it('uses the same kilometre scale in sky baking and cloud shafts', () => {
         const sky = blendVolumeEffects([volume('skyAtmosphere', { u_cloudShadow: 1 })]).get('skyAtmosphere')!;
         const fog = blendVolumeEffects([volume('heightFog', { u_cloudShade: 1 })]).get('heightFog')!;

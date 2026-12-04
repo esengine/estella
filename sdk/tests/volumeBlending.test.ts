@@ -230,6 +230,31 @@ describe('volumeBlending', () => {
             expect(result.size).toBe(0);
         });
 
+        const distanceFog = (uniforms: Record<string, number>, factor: number, priority = 0) => ({
+            data: {
+                effects: [{ type: 'distanceFog', enabled: true, uniforms }],
+                isGlobal: true, shape: 'box' as const, size: { x: 5, y: 5 }, priority, weight: 1, blendDistance: 0,
+            },
+            factor,
+        });
+
+        it('fades the strength of a lone distance fog without shortening its authored interval', () => {
+            const authored = blendVolumeEffects([distanceFog({ u_fogNear: 10, u_fogFar: 60, u_intensity: 0.8 }, 0.25)])
+                .get('distanceFog')!.uniforms;
+            expect(Object.fromEntries(authored)).toEqual({ u_fogNear: 10, u_fogFar: 60, u_intensity: 0.2 });
+
+            const implicit = blendVolumeEffects([distanceFog({}, 0.25)]).get('distanceFog')!.uniforms;
+            expect(implicit.get('u_intensity')).toBe(0.25);
+        });
+
+        it('interpolates a local distance fog interval from the values the underlying fog already uses', () => {
+            const blended = blendVolumeEffects([
+                distanceFog({}, 1),
+                distanceFog({ u_fogNear: 30, u_fogFar: 100, u_intensity: 0.5 }, 0.5, 1),
+            ]).get('distanceFog')!.uniforms;
+            expect(Object.fromEntries(blended)).toEqual({ u_fogNear: 20, u_fogFar: 80, u_intensity: 0.75 });
+        });
+
         it('returns single volume effects when only one active', () => {
             const result = blendVolumeEffects([
                 {

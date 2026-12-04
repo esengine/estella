@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { PostProcessVolumeData } from '../ecs/component';
-import { getEffectDef, uniformInUnits } from './effects';
+import { getEffectDef, uniformInUnits, type EffectUniformDef } from './effects';
 import { worldUnitScale } from '../ecs/worldUnits';
 import { log } from '../util/logger';
 
@@ -38,6 +38,12 @@ const lerpRgba = (from: Rgba, to: Rgba, t: number): Rgba => ({
     b: from.b * (1 - t) + to.b * t,
     a: from.a * (1 - t) + to.a * t,
 });
+
+function initialUniform(value: number, def: EffectUniformDef | undefined, factor: number): number {
+    if (def?.volumeBlend === 'setting') return value;
+    const neutral = def?.neutralValue ?? 0;
+    return neutral + (value - neutral) * factor;
+}
 
 /**
  * Signed distance to a box, in three dimensions. `halfD` of **0 is unbounded**
@@ -156,8 +162,12 @@ export function blendVolumeEffects(
                 const def = getEffectDef(effect.type);
                 const uniforms = new Map<string, number>();
                 for (const [key, value] of params.floats) {
-                    const neutral = def?.uniforms.find((u) => u.name === key)?.neutralValue ?? 0;
-                    uniforms.set(key, neutral + (value - neutral) * factor);
+                    uniforms.set(key, initialUniform(value, def?.uniforms.find((u) => u.name === key), factor));
+                }
+                for (const u of def?.uniforms ?? []) {
+                    if (u.volumeBlend && !uniforms.has(u.name)) {
+                        uniforms.set(u.name, initialUniform(uniformInUnits(u).defaultValue, u, factor));
+                    }
                 }
                 const textures = new Map<string, string>();
                 if (effect.textures) {
