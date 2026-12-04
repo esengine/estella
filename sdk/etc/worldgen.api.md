@@ -31,6 +31,7 @@ recipe: string
 
 ## Environment — class @experimental
 ```
+@internal placementRead: (x: number, z: number) => PlacementRead
 fieldReader: (x: number, z: number) => (name: string) => number | undefined
 inputs: EnvironmentInputs
 sample: (x: number, z: number) => FieldValues

@@ -175,6 +175,7 @@ interaction: PlantInteractionDef | undefined
 lod2Distance: number | undefined
 lodDistance: number
 parts: PlacedPart[]
+shadowDistance: number | undefined
 ```
 
 ## PlacedPart — interface @experimental
@@ -292,6 +293,7 @@ interaction: PlantInteractionDef | undefined
 lod2Distance: number | undefined
 lodDistance: number
 parts: PlacedPart[]
+shadowDistance: number | undefined
 sink: number | undefined
 tintScale: number | undefined
 tints: [number, number, number][] | undefined

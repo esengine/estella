@@ -364,6 +364,7 @@ z: number
 @internal influences_: Map<number, { islands: number[]; exclusions: number[]; }>
 @internal instance_: number
 @internal opticalField_: OpticalField | null
+@internal qualityOverrides_: Partial<WaterQuality>
 @internal rainRipples_: GpuRipples | null
 @internal revision_: number
 @internal ripples_: GpuRipples | null

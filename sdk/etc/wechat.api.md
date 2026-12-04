@@ -13364,6 +13364,7 @@ static prototype: TerrainUnavailable
 @internal releasePreview_: () => void
 @internal remake_: (b: readonly [number, number, number, number]) => void
 @internal revision_: number
+@internal sampleAt: (x: number, z: number) => GroundSample | null
 areaBounds: () => [number, number, number, number] | null
 collisionReadyAt: (x: number, z: number) => boolean
 deleteModifier: (id: string) => void
@@ -15885,6 +15886,7 @@ z: number
 @internal influences_: Map<number, { islands: number[]; exclusions: number[]; }>
 @internal instance_: number
 @internal opticalField_: OpticalField | null
+@internal qualityOverrides_: Partial<WaterQuality>
 @internal rainRipples_: GpuRipples | null
 @internal revision_: number
 @internal ripples_: GpuRipples | null

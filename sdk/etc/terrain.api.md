@@ -842,6 +842,7 @@ static prototype: TerrainUnavailable
 @internal releasePreview_: () => void
 @internal remake_: (b: readonly [number, number, number, number]) => void
 @internal revision_: number
+@internal sampleAt: (x: number, z: number) => GroundSample | null
 areaBounds: () => [number, number, number, number] | null
 collisionReadyAt: (x: number, z: number) => boolean
 deleteModifier: (id: string) => void
