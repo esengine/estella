@@ -269,13 +269,13 @@ function applySound(world: World, source: number, state: WeatherState): void {
 }
 
 /** Puts a Weather where its run has it now, beginning a run from its fields when they were set by something else. */
-function runWeather(entity: Entity, data: WeatherData): void {
+function runWeather(entity: Entity, data: WeatherData, startTime: number): void {
     let run = runs.get(entity);
     if (!run || run.wrote.preset !== data.preset || run.wrote.target !== data.target || Math.abs(run.wrote.progress - data.progress) > 1e-9
         || run.start.duration !== data.duration || run.start.sequence !== data.sequence || run.start.hold !== data.hold) {
         run = {
             start: { preset: data.preset, target: data.target, progress: data.progress, duration: data.duration, sequence: data.sequence, hold: data.hold },
-            t0: sceneTime, wrote: { preset: data.preset, target: data.target, progress: data.progress },
+            t0: startTime, wrote: { preset: data.preset, target: data.target, progress: data.progress },
         };
         runs.set(entity, run);
     }
@@ -287,10 +287,10 @@ function runWeather(entity: Entity, data: WeatherData): void {
 }
 
 /** Puts a TimeOfDay at the hour its run has now, beginning a run when its hour or its day was set by something else. */
-function runDay(entity: Entity, data: TimeOfDayData): void {
+function runDay(entity: Entity, data: TimeOfDayData, startTime: number): void {
     let day = days.get(entity);
     if (!day || Math.abs(day.wrote - data.hour) > 1e-9 || day.daySeconds !== data.daySeconds) {
-        day = { hour: data.hour, daySeconds: data.daySeconds, t0: sceneTime, wrote: data.hour };
+        day = { hour: data.hour, daySeconds: data.daySeconds, t0: startTime, wrote: data.hour };
         days.set(entity, day);
     }
     data.hour = hourAt(day.hour, day.daySeconds, sceneTime - day.t0);
@@ -310,6 +310,7 @@ export const weatherSystem = defineSystem(
             days.clear();
         }
         const playing = !isEditor() || isPlayMode();
+        const previousTime = sceneTime;
         let sought = false;
         if (!playing) {
             // A run begins at play: the editor shows the fields as authored, and the next play starts from them.
@@ -323,12 +324,14 @@ export const weatherSystem = defineSystem(
         } else {
             sceneTime += time.delta;
         }
+        // The authored state at startup belongs to time zero. A seek samples the runs at the destination.
+        const runStart = sought || previousTime === 0 ? previousTime : sceneTime;
 
         let weatherState: WeatherState | null = null;
         let weatherDrive = 0;
         if (found) {
             const [entity, data] = found;
-            if (playing) runWeather(entity, data);
+            if (playing) runWeather(entity, data, runStart);
             weatherState = blendWeather(data.preset, data.target, data.progress);
             weatherDrive = data.drive;
             setCurrentWeather(weatherState, data.drive);
@@ -340,7 +343,7 @@ export const weatherSystem = defineSystem(
         let timeDrive = 0;
         if (clock) {
             const data = clock[1];
-            if (playing) runDay(clock[0], data);
+            if (playing) runDay(clock[0], data, runStart);
             timeState = timeOfDayAt(data.hour, data.latitude, data.declination, data.north);
             timeDrive = data.drive;
             setCurrentTimeOfDay(timeState, data.drive, (playing && (data.drive & TimeDrive.Lights) !== 0) || (!playing && keyLightAgrees(world, timeState)));

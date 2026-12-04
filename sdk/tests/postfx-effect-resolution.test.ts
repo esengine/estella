@@ -24,7 +24,8 @@ import { registerLightingEffectSources } from '../src/postprocess/sources/lighti
 import { registerAtmosphereEffectSources } from '../src/postprocess/sources/atmosphere';
 import { advanceSkyClock, seekSkyClock, setSkyClockState, skyClockState } from '../src/postprocess/skyClock';
 import { resetWeatherSystem, sceneClock, seekSceneClock, weatherSystem } from '../src/postprocess/weatherSystem';
-import { WEATHER_NONE, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
+import { WEATHER_CLEAR, WEATHER_NONE, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
+import { TimeDrive, timeOfDayAt } from '../src/postprocess/timeOfDay';
 import type { ESEngineModule } from '../src/wasm';
 import type { Entity } from '../src/types';
 
@@ -355,6 +356,36 @@ describe('what the engine is told', () => {
             tick(0.25);
             draw();
             expect(skyClockState().driftX).toBeGreaterThan(2.5);
+        } finally {
+            resetWeatherSystem();
+        }
+    });
+
+    it('starts authored weather and daylight at scene time zero on an initial seek', () => {
+        const system = weatherSystem as unknown as { _fn: (...args: unknown[]) => void };
+        const sample = (initialSeek: boolean) => {
+            resetWeatherSystem();
+            const weather = { preset: WEATHER_CLEAR, target: WEATHER_STORM, progress: 0, duration: 10, sequence: '', hold: 8, drive: WeatherDrive.Wind };
+            const day = { hour: 6, daySeconds: 24, latitude: 40, declination: 15, north: 0, drive: TimeDrive.Sky };
+            const tick = () => system._fn([[CAMERA, weather]], [[CAMERA, day]], { delta: 0.25 }, api);
+            if (!initialSeek) {
+                tick();
+                expect(day.hour).toBe(6.25);
+            }
+            seekSceneClock(4);
+            tick();
+            mock.postprocess_setUniformFloat.mockClear();
+            frame(api, ['skyAtmosphere'], { skyAtmosphere: { u_clouds: 0.8, u_windSpeed: 0.25, u_windDirection: 90 } });
+            expect(sceneClock()).toBe(4);
+            expect(weather.progress).toBeCloseTo(0.4);
+            expect(day.hour).toBe(10);
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('sky_composite', 'u_sunElevation', timeOfDayAt(10).sunElevation);
+            return skyClockState().driftX;
+        };
+        try {
+            const cold = sample(true);
+            expect(cold).toBeGreaterThan(1);
+            expect(sample(false)).toBeCloseTo(cold);
         } finally {
             resetWeatherSystem();
         }
