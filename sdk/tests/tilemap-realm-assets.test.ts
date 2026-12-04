@@ -204,6 +204,41 @@ describe('a tilemap era owns the textures it resolved', () => {
         } finally { assets.releaseAll(); }
     });
 
+    it.each(['tileset', 'tilemap'] as const)('uses the latest atlas when it changes during a first %s load', async type => {
+        const atlas = 'assets/tiles/atlas.png';
+        const ref = type === 'tileset' ? 'assets/maps/ground.estileset' : 'assets/maps/level.tmj';
+        const doc = type === 'tileset' ? { ...JSON.parse(TILESET_DOC), texture: atlas } : JSON.parse(GRID_MAP);
+        if (type === 'tilemap') doc.tilesets[0].image = atlas;
+        const assets = realm(JSON.stringify(doc));
+        const started = reservePromise<void>(), release = reservePromise<void>();
+        let reads = 0, height = 8;
+        assets.getTextureLoader().setPixelDecoder(async () => {
+            const readHeight = height;
+            if (++reads === 1) {
+                started.resolve();
+                await release.promise;
+            }
+            return { width: 8, height: readHeight, pixels: new Uint8Array(readHeight * 8 * 4) };
+        });
+        const loading = assets.acquireTyped(type, ref);
+        try {
+            await started.promise;
+            height = 12;
+            assets.invalidate(atlas);
+            release.resolve();
+            const held = await loading;
+            const publishedHeight = type === 'tileset'
+                ? assets.resolveRegistryAsset<PublishedTileset>(type, ref)?.resolved.textureHeight
+                : assets.resolveRegistryAsset<PublishedTilemap>(type, ref)?.source.tilesets[0].atlasSize?.height;
+            expect(publishedHeight).toBe(12);
+            await assets.assetGraphSettled();
+            expect(reads).toBe(2);
+            expect(pool.liveTextures()).toBe(1);
+            held.release();
+            expect(pool.liveTextures()).toBe(0);
+        } finally { release.resolve(); assets.releaseAll(); }
+    });
+
     it('publishes the latest external Tiled tileset when it changes during a first load', async () => {
         const mapPath = 'maps/level.tmj', tilesetPath = 'maps/props.tsj';
         const map = { ...JSON.parse(COLLECTION_MAP), tilesets: [{ firstgid: 1, source: './props.tsj' }] };

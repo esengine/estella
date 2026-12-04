@@ -3798,8 +3798,12 @@ export class Assets {
                 recorder.read(path);
                 return read(path, () => base.decodePixels!(path));
             },
-            acquireTexture: async (path, flipY, resolution) =>
-                take(path, () => forMaterial('texture', path, () => textures.acquireTexture(path, flipY, resolution)), 'texture'),
+            acquireTexture: async (path, flipY, resolution) => {
+                const endSource = recorder.beginSource(path);
+                try {
+                    return await take(path, () => forMaterial('texture', path, () => textures.acquireTexture(path, flipY, resolution)), 'texture');
+                } finally { endSource(); }
+            },
             acquireAsset,
             resolveRef: ref => this.resolveRef(ref),
             preparePrefab: ref => acquireAsset<PreparedPrefab>('prepared-prefab', ref),

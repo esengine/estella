@@ -267,6 +267,7 @@ export function preparationFailureReason(error: unknown): unknown {
  */
 export class DependencyRecorder {
     private readonly edges_: DependencyReceipt[] = [];
+    private pendingSources_?: Set<DependencyReceipt>;
     private readonly acquired_ = new AssetScope();
     private readonly failed_ = new Set<string>();
     private state_: 'open' | 'committed' | 'rolled-back' = 'open';
@@ -275,7 +276,15 @@ export class DependencyRecorder {
 
     /** Reads already started and acquisitions already requested by this preparation. */
     pendingEdges(): readonly DependencyReceipt[] {
-        return this.owner ? [...this.edges_, ...this.owner.claimedAssets()] : this.edges_;
+        return this.owner ? [...this.edges_, ...(this.pendingSources_ ?? []), ...this.owner.claimedAssets()] : this.edges_;
+    }
+
+    /** Record an acquisition's source until it can be replaced by the concrete ownership receipt. */
+    beginSource(path: string): () => void {
+        const pending = this.pendingSources_ ??= new Set();
+        const edge: DependencyReceipt = { kind: 'source', path };
+        pending.add(edge);
+        return () => { pending.delete(edge); };
     }
 
     /** A runtime resource this preparation now holds. */
