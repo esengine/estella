@@ -149,8 +149,11 @@ export function terrainNormal(
     field: Heightfield, u: number, v: number, sizeX: number, sizeZ: number, heightScale: number,
 ): [number, number, number] {
     const du = 1 / Math.max(field.width - 1, 1), dv = 1 / Math.max(field.height - 1, 1);
-    const dx = (sampleHeight(field, u + du, v) - sampleHeight(field, u - du, v)) * heightScale / (2 * du * sizeX);
-    const dz = (sampleHeight(field, u, v + dv) - sampleHeight(field, u, v - dv)) * heightScale / (2 * dv * sizeZ);
+    const x = Math.min(Math.max(u, 0), 1), z = Math.min(Math.max(v, 0), 1);
+    const left = Math.max(x - du, 0), right = Math.min(x + du, 1);
+    const back = Math.max(z - dv, 0), front = Math.min(z + dv, 1);
+    const dx = (sampleHeight(field, right, z) - sampleHeight(field, left, z)) * heightScale / ((right - left) * sizeX);
+    const dz = (sampleHeight(field, x, front) - sampleHeight(field, x, back)) * heightScale / ((front - back) * sizeZ);
     const len = Math.hypot(dx, 1, dz);
     return [-dx / len, 1 / len, -dz / len];
 }

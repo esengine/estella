@@ -160,11 +160,31 @@ function encodePaintBank(out: Uint8Array, at: number, weights: LayerWeights | Fl
     }
 }
 
+function pageSlopeAxis(origin: number, step: number, lo: number, hi: number) {
+    const positions = Array.from({ length: PAGE_SIDE }, (_, i) => Math.min(Math.max(origin + (i - 1) * step, lo), hi));
+    const last = positions.length - 1;
+    let afterLow = 1, beforeHigh = last - 1;
+    while (afterLow <= last && positions[afterLow] === positions[0]) afterLow++;
+    while (beforeHigh >= 0 && positions[beforeHigh] === positions[last]) beforeHigh--;
+
+    return positions.map((position, i) => {
+        let before = Math.max(0, i - 1), after = Math.min(last, i + 1);
+        // Repeated samples in the atlas border carry the slope of the nearest terrain edge.
+        if (positions[before] === positions[after]) {
+            if (position === positions[0] && afterLow <= last) after = afterLow;
+            else if (position === positions[last] && beforeHigh >= 0) before = beforeHigh;
+        }
+        const span = lo === -Infinity && hi === Infinity ? 2 * step : positions[after]! - positions[before]!;
+        return { position, before, after, span };
+    });
+}
+
 function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: number, h: Float32Array,
     range: readonly [min: number, span: number], given?: TerrainRegionSamples, repaint?: Repaint,
 ): Generator<number, PageImage, void> {
     const n = PAGE_SIDE;
     const [bx0, bz0, bx1, bz1] = source.bounds ?? [-Infinity, -Infinity, Infinity, Infinity];
+    const axisX = pageSlopeAxis(x0, step, bx0, bx1), axisZ = pageSlopeAxis(z0, step, bz0, bz1);
     let min = Infinity, max = -Infinity;
     for (let j = 1; j <= n - 2; j++) for (let i = 1; i <= n - 2; i++) { const v = h[j * n + i]!; min = Math.min(min, v); max = Math.max(max, v); }
     const heights = new Uint8Array(n * n * 4), paint = new Uint8Array(n * n * 4), paint2 = new Uint8Array(n * n * 4);
@@ -173,14 +193,17 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
     const paintMask = given?.paintMask;
     const [low, span] = range;
     for (let j = 0; j < n; j++) {
-        const row = j * n, previous = Math.max(j - 1, 0) * n, next = Math.min(j + 1, n - 1) * n;
-        const z = Math.min(Math.max(z0 + (j - 1) * step, bz0), bz1);
+        const axis = axisZ[j]!;
+        const row = j * n, previous = axis.before * n, next = axis.after * n;
+        const z = axis.position;
         for (let i = 0; i < n; i++) {
+            const x = axisX[i]!;
             const k = row + i;
             const enc = Math.round(Math.min(Math.max((h[k]! - low) / span, 0), 1) * 65535);
-            const hl = h[row + Math.max(i - 1, 0)]!, hr = h[row + Math.min(i + 1, n - 1)]!;
+            const hl = h[row + x.before]!, hr = h[row + x.after]!;
             const hd = h[previous + i]!, hu = h[next + i]!;
-            const sx = (hr - hl) / (2 * step), sz = (hu - hd) / (2 * step);
+            const sx = x.span > 0 ? (hr - hl) / x.span : 0;
+            const sz = axis.span > 0 ? (hu - hd) / axis.span : 0;
             const len = Math.hypot(sx, 1, sz);
             const nx = -sx / len, ny = 1 / len, nz = -sz / len;
             heights[k * 4] = enc >> 8;
@@ -193,12 +216,11 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
                 if (p1) encodePaintBank(paint, at, p1, at);
                 if (p2) encodePaintBank(paint2, at, p2, at);
             } else {
-                const x = Math.min(Math.max(x0 + (i - 1) * step, bx0), bx1);
                 let w: LayerWeights = useRegionPaint
                     ? [p1?.[at] ?? 0, p1?.[at + 1] ?? 0, p1?.[at + 2] ?? 0, p1?.[at + 3] ?? 0,
                         ...(p2 ? [p2[at]!, p2[at + 1]!, p2[at + 2]!, p2[at + 3]!] : [])]
-                    : source.paint(x, z, h[k]!, ny);
-                if (repaint) w = repaint(x, z, h[k]!, ny, w);
+                    : source.paint(x.position, z, h[k]!, ny);
+                if (repaint) w = repaint(x.position, z, h[k]!, ny, w);
                 encodePaintBank(paint, at, w, 0);
                 if (w.length > 4) encodePaintBank(paint2, at, w, 4);
             }

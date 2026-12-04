@@ -13,6 +13,7 @@ import {
 } from '../src/terrain/provider';
 import { makePage, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { flattenModifier, ModifiedSource, type NoiseParams, type TerrainSource } from '../src/terrain/source';
+import { terrainNormal } from '../src/terrain/heightfield';
 
 // These scenes are written in metres: a project of one unit a metre, so the Terrain's own defaults are metres beside them.
 beforeAll(() => setWorldUnitsPerMeter(1));
@@ -44,6 +45,37 @@ const heightOf = (page: PageImage, i: number, j: number): number => {
 };
 
 describe('ground from a provider', () => {
+    it.each([false, true])('keeps normals and slope paint on the true slope at clipped page edges (region: %s)', async bulk => {
+        const lo = -31.75, hi = 31.75;
+        const clamp = (p: number) => Math.max(lo, Math.min(hi, p));
+        const height = (x: number, z: number) => clamp(x) + clamp(z) - 2 * lo;
+        const source: TerrainSource = {
+            infinite: false, bounds: [lo, lo, hi, hi], minHeight: 0, maxHeight: 127, height,
+            normal: () => null, paint: (_x, _z, _h, ny) => ny < 0.6 ? [0, 0, 0, 1] : [1, 0, 0, 0],
+            region: bulk ? (x, z, step, side) => ({
+                heights: Float32Array.from({ length: side * side }, (_, i) => height(x + i % side * step, z + Math.floor(i / side) * step)),
+            }) : undefined,
+        };
+        const page = await makePage(source, -32, -32, 64);
+        const normal = Math.round((0.5 - 0.5 / Math.sqrt(3)) * 255);
+        for (const j of [0, 1, 2, PAGE_SIDE >> 1, PAGE_SIDE - 2, PAGE_SIDE - 1]) {
+            for (const i of [0, 1, 2, PAGE_SIDE >> 1, PAGE_SIDE - 2, PAGE_SIDE - 1]) {
+                const offset = (j * PAGE_SIDE + i) * 4;
+                expect([...page.heights.subarray(offset + 2, offset + 4)]).toEqual([normal, normal]);
+                expect([...page.paint.subarray(offset, offset + 4)]).toEqual([0, 0, 0, 255]);
+            }
+        }
+    });
+
+    it('reports the slope of a linear heightmap all the way to its borders', () => {
+        const field = { width: 2, height: 2, data: Float32Array.of(0, 0.5, 0.5, 1) };
+        const up = 1 / Math.sqrt(3);
+        const slope = [-up, up, -up];
+        for (const u of [0, 0.125, 1]) for (const v of [0, 0.875, 1]) {
+            expect(terrainNormal(field, u, v, 16, 16, 32)).toEqual(slope);
+        }
+    });
+
     it('is the same for the same world, seed, version and position', () => {
         const a = ground(noiseProvider(() => params)), b = ground(noiseProvider(() => params));
         for (const [x, z] of [[0, 0], [12345.5, -9876.25], [-77777, 31415]] as const) expect(a.height(x, z)).toBe(b.height(x, z));
