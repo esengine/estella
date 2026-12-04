@@ -10078,4 +10078,202 @@ export const NOTED = {
     { note: "Repeat Windows native builds reuse SDL and leave a runnable host." },
   "fix(docs): quote the SurfaceImpact component summary, and bring the API snapshots up to the worldgen chunk API":
     { note: "The component and world-generation reference is up to date." },
+  "fix(render): let an active directional light follow the sun clock":
+    { note: "Time of Day aims the light that can illuminate the scene." },
+  "fix(render): keep shadow ownership on a shining directional light":
+    { note: "A fully faded directional light gives up its shadow tiles." },
+  "fix(render): keep auto exposure stable across render resolutions":
+    { note: "Auto Exposure meters the same areas as render resolution changes." },
+  "fix(render): refresh baked clouds after camera cuts":
+    { note: "World-anchored clouds follow large camera jumps immediately." },
+  "fix(render): align baked upper clouds with the world":
+    { note: "Baked upper clouds stay anchored to the world as the camera moves." },
+  "perf(render): reuse standard model material decisions":
+    { note: "Repeated model draws reuse their material's standard-lighting decision." },
+  "perf(render): reuse placement selection in caustic receiver captures":
+    { note: "Water caustics reuse the visible instances of large placement groups." },
+  "perf(render): reuse stable caustic receiver visibility":
+    { note: "Water caustics reuse mesh visibility when its capture window and mesh bounds stay the same." },
+  "perf(render): skip noise samples outside cloud density bounds":
+    { note: "Sky Atmosphere skips noise work where the main cloud layer is empty." },
+  "fix(render): refresh cloud masks when textures change":
+    { note: "Sky clouds update when their masks change." },
+  "fix(render): discard incomplete GPU timing frames":
+    { note: "GPU profiling keeps complete frame samples." },
+  "perf(render): narrow cutout depth prepass inputs":
+    { note: "Cut-out meshes pass fewer values through the depth prepass." },
+  "fix(water): complete dark optical bakes while caustics compile":
+    { note: "The waterline can finish preparing while the caustic shader compiles at night." },
+  "perf(render): skip texture demand when streaming is disabled":
+    { note: "Mesh rendering skips texture size estimates while texture streaming is off." },
+  "perf(render): filter caustic receivers before preparing meshes":
+    { note: "Water caustics take less CPU time to prepare in scenes with many meshes." },
+  "perf(render): cull empty placement sets before resolving draw programs":
+    { note: "Empty placement sets skip draw program selection." },
+  "fix(render): discard fog history from before its start distance":
+    { note: "Distant fog appears as foreground objects move away." },
+  "fix(render): preserve volumetric fog behind its start distance":
+    { note: "Height Fog keeps distant haze visible through narrow gaps." },
+  "perf(foliage): prepare independent plant parts concurrently":
+    { note: "Large foliage sets can finish loading sooner." },
+  "perf(render): skip GLSL caustic preparation above water":
+    { note: "Terrain and other 3D surfaces above water spend less time preparing the sun's lighting on WebGL2." },
+  "fix(tools): report full GPU passes alongside shader segments":
+    { note: "Detailed renderer benchmarks report full GPU pass times." },
+  "fix(tools): forward viewport changes to headless mini-games":
+    { note: "Headless mini-game tests can resize the game canvas." },
+  "fix(render): retain height fog glow without volumetric sunlight":
+    { note: "Height Fog keeps its sun glow when volumetric sunlight is unavailable." },
+  "fix(render): apply height fog opacity to volumetric sunlight":
+    { note: "Height Fog's Max Opacity also dims volumetric sunlight." },
+  "fix(render): integrate density across height fog light steps":
+    { note: "Sunlight in height fog stays even across distant surfaces." },
+  "fix(render): apply weather to height fog sunlight once":
+    { note: "Height fog keeps better visibility in backlit mist." },
+  "fix(render): fade cloud shafts near the horizon":
+    { note: "Cloud shafts fade in as the sun rises." },
+  "perf(render): skip light tile lookups when every light reaches every tile":
+    { note: "Directional-only scenes do less work per lit pixel." },
+  "fix(render): align sky environment sampling with low sunlight":
+    { note: "Sky lighting on surfaces better matches the visible sky near sunrise and sunset." },
+  "perf(render): skip unchanged mesh proxy stamp lookups":
+    { note: "Mesh collection skips per-object change checks when the relevant component pool has stayed unchanged." },
+  "fix(native): release material shaders through the resource manager":
+    { note: "Rebuilding water wavelets works on native." },
+  "fix(render): keep orthographic fog in front of the camera":
+    { note: "Orthographic fog starts at the camera plane." },
+  "fix(render): stream textures for orthographic mesh placements":
+    { note: "Instanced meshes retain texture detail in orthographic views." },
+  "feat(render): report placement triangles by LOD":
+    { note: "The scene profiler reports placement triangles by level of detail." },
+  "perf(render): batch plain shadow casters without surface textures":
+    { note: "Solid meshes can share a shadow draw even when their surface textures differ." },
+  "fix(render): refresh planet cloud shadows when the camera moves":
+    { note: "Planet cloud shadows update as the camera crosses the local horizon." },
+  "fix(render): align planet cloud shafts with the sky":
+    { note: "Clouds shade volumetric fog on spherical worlds." },
+  "fix(render): integrate height fog along curved planet rays":
+    { note: "Height Fog follows the curvature of planets." },
+  "fix(render): orient planet sky lighting to the local horizon":
+    { note: "Sky Atmosphere lights spherical terrain from its local sky." },
+  "fix(render): align planet skies and cloud shadows with local up":
+    { note: "Planet skies and cloud shadows follow the camera's local up." },
+  "fix(render): integrate planet fog density across light steps":
+    { note: "Volumetric light is steadier in thin fog on planets." },
+  "perf(foliage): tune tree LOD independently of shadow range":
+    { note: "Terrain & Water draws fewer tree triangles in the meadow." },
+  "perf(render): share primary directional light selection":
+    { note: "Sky, fog and water reuse the frame's primary directional light." },
+  "perf(render): cull retained meshes before gathering draw inputs":
+    { note: "Large scenes spend less CPU time preparing meshes outside the view." },
+  "perf(render): reuse caustic receiver material checks":
+    { note: "Water caustics spend less CPU time checking shared materials." },
+  "perf(render): combine mesh shadow tile and strength checks":
+    { note: "Mesh shadow receivers combine the tile-count and shadow-strength checks." },
+  "fix(render): keep shadowed fog samples on the correct surface":
+    { note: "Narrow silhouettes retain contrast in shadowed volumetric fog." },
+  "refactor(render): share the cutout coverage rule with the depth prepass":
+    { note: "Cutout model colour and depth passes share one alpha-to-coverage rule." },
+  "perf(render): collect both caustic receiver maps in one mesh walk":
+    { note: "Water caustics traverse scene meshes once to prepare their receiver maps." },
+  "perf(render): skip draw preparation for invisible placement sets":
+    { note: "The renderer does less work preparing dense foliage." },
+  "perf(render): skip shading fully blocked lights on WebGL2":
+    { note: "WebGL2 skips direct lighting calculations when a light is fully blocked." },
+  "fix(render): use the rendered sun for sky baking":
+    { note: "Sky lighting and baked clouds follow the rendered directional light." },
+  "perf(render): evaluate sky visibility only where probes bake it":
+    { note: "Outdoor reflections skip unnecessary sky occlusion work." },
+  "perf(render): precompute soft shadow blocker tap distances":
+    { note: "Soft shadow shaders reuse precomputed sample distances." },
+  "perf(render): specialize standard model materials":
+    { note: "Standard 3D model materials use a lighter lighting program." },
+  "perf(water): sample still wavelet headings together":
+    { note: "Still water uses less GPU time for nearshore wavelets." },
+  "fix(render): refresh cloud and fog lighting after sun cuts":
+    { note: "Clouds and volumetric fog update their lighting when the sun direction jumps." },
+  "fix(terrain): read layer vectors without dynamic indexing so ANGLE D3D11 keeps the context":
+    { note: "Layered Terrain no longer loses the WebGL context in Chrome and Edge on Windows." },
+  "perf(terrain): skip paint reads for cached terrain surfaces":
+    { note: "Terrain virtual texture pages avoid extra paint texture reads." },
+  "perf(terrain): reuse height texels in terrain and planet shaders":
+    { note: "Terrain and planet meshes fetch fewer height samples when drawing." },
+  "perf(terrain): simplify hex tiling blend weights":
+    { note: "Terrain hex tiling blends its texture samples with less shader work." },
+  "fix(terrain): bound streamed page bookkeeping and skip obsolete uploads":
+    { note: "Moving across streamed terrain uses less memory and upload bandwidth." },
+  "perf(terrain): size surface atlases to terrain and device limits":
+    { note: "Terrain virtual textures use smaller atlases on small grounds." },
+  "perf(foliage): simplify mid-distance tree bark meshes":
+    { note: "The Terrain & Water sample submits fewer tree triangles at middle distances." },
+  "fix(build): a lean build that upscales temporally carries the pass's shaders":
+    { note: "A quality level that draws below the screen's size can make the picture whole again with a temporal pass" },
+  "fix(render): shade volumetric fog under upper clouds":
+    { note: "Upper clouds now shade volumetric light in Height Fog." },
+  "fix(render): preserve silhouettes between surfaces in volumetric fog":
+    { note: "Thin ridges retain their outlines in volumetric fog." },
+  "fix(render): separate fog history across nearby surfaces":
+    { note: "Volumetric fog updates immediately when a nearby surface moves out of view." },
+  "fix(render): preserve thin ridges in unoccluded volumetric fog":
+    { note: "Thin ridges keep their contrast in unoccluded volumetric fog." },
+  "fix(render): align depth samples between volumetric fog passes":
+    { note: "Volumetric fog preserves thin edges when it renders below screen resolution." },
+  "perf(water): omit calm wave field tiles":
+    { note: "The water wave field shares one texture tile across calm levels." },
+  "feat(water): ripples that run at the speeds water gives each length":
+    { note: "Ripples now spread the way they do on water: as a train of rings, the short ones out in front." },
+  "perf(water): draw distant tiles with a program of their own":
+    { note: "Distant water tiles are drawn by a smaller program." },
+  "fix(water): keep optical surface height available in WGSL":
+    { note: "Water caustics render correctly on WebGPU with the GPU wave field enabled." },
+  "refactor(water): lift the water mesh by a wave field baked on the GPU":
+    { note: "The water mesh is lifted by a wave field baked on the GPU each frame." },
+  "feat(water): calm the ripples in a breakwater's shadow":
+    { note: "Waves near the eye meet what stands in the water" },
+  "fix(water): a cliff gives a long swell back":
+    { note: "Waves near the eye meet what stands in the water" },
+  "feat(water): turn the wavelet grid on at High again":
+    { note: "Waves near the eye meet what stands in the water" },
+  "fix(water): turn the wavelet grid off at every quality level":
+    { note: "Waves near the eye meet what stands in the water" },
+  "fix(water): start each wavelet pass from its own window":
+    { note: "Waves near the eye meet what stands in the water" },
+  "feat(water): settle the wavelet grid over the whole zone":
+    { note: "Waves near the eye meet what stands in the water" },
+  "feat(water): shallow water slows, turns and lifts the swell":
+    { note: "Waves near the eye meet what stands in the water" },
+  "feat(water): waves near the eye meet what stands in the water":
+    { note: "Waves near the eye meet what stands in the water: a breakwater casts a shadow, a cliff gives the swell back, a beach takes it." },
+  "perf(water): skip reflection work on absorbing shores":
+    { note: "Wavelets update faster along absorbing shores." },
+  "perf(water): prepare wavelet materials once per batch":
+    { note: "Water spends less CPU time submitting batches of shoreline wavelets." },
+  "perf(water): reuse trigonometry across wavelet directions":
+    { note: "Shoreline wavelet updates use less GPU time." },
+  "perf(water): share wavelet grid boundary checks":
+    { note: "Water spends less GPU time advancing interior wavelets." },
+  "perf(water): reuse wavelet samples across adjacent headings":
+    { note: "Water wavelets reuse adjacent amplitudes from each texture sample." },
+  "perf(water): share packed wavelet reflection samples":
+    { note: "Shoreline wave reflections use less GPU time." },
+  "perf(water): specialize the settled wavelet shader":
+    { note: "Water spends less GPU time settling waves across large zones." },
+  "perf(water): reuse wavelet atlas coordinates across headings":
+    { note: "Shoreline wavelet updates use less GPU time." },
+  "perf(water): settle wavelets without rebuilding on speed changes":
+    { note: "Wavelets settle correctly when wave speed is zero." },
+  "perf(render): skip WebGPU caustic preparation above water":
+    { note: "WebGPU skips preparing underwater sunlight for surfaces above the highest waves." },
+  "fix(export): ship WeChat the mini-game runtime built without wasm SIMD":
+    { note: "A WeChat export runs on phones again instead of failing with `compiling function underran the stack`." },
+  "fix(shader): sync shared shadow taps in the WGSL contract":
+    { note: "The GLSL-to-WGSL translator recognizes the engine's current shared shadow taps." },
+  "perf(worldgen): pack cell keys for placement caches":
+    { note: "World generation spends less time looking up previously planned cells." },
+  "perf(worldgen): sample terrain height and normal together":
+    { note: "World generation reads the height and slope of a terrain point from the same triangle in one lookup." },
+  "perf(worldgen): reuse ground samples while placing scenery":
+    { note: "World generation shares a ground sample between placement checks and surface alignment." },
+  "perf(render): skip surface shadows at zero strength":
+    { note: "Lights with zero Shadow Strength skip surface shadow sampling." },
 };

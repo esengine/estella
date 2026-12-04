@@ -1775,6 +1775,10 @@ export const SHIPPED = {
     { notCertifiable: "How long a label waits before it changes glyph kind is a timing, not a game act. sdk/tests/ui-text-auto-settle.test.ts holds the wait and the project setting, and tests/renderer/test_retained_text.cpp holds the engine's side." },
   "Native benchmarks can report GPU time by render pass.":
     { notCertifiable: "A benchmark's printout is a developer's measurement, not a game act. native/host/Bench.cpp prints the GPU scopes when ESTELLA_BENCH_GPU_DETAIL is set alongside ESTELLA_BENCH_FRAMES; no test in the repo reads that output." },
+  "The scene profiler reports placement triangles by level of detail.":
+    { notCertifiable: "A profiler counter is a developer's measurement, not a game act. tests/renderer/test_caster_cache.cpp holds the triangles counted at each level of detail." },
+  "Waves near the eye meet what stands in the water: a breakwater casts a shadow, a cliff gives the swell back, a beach takes it.":
+    { notCertifiable: "How the swell moves past what stands in it is a look, not a game act. tools/water-wavelets.mjs (a breakwater's shadow near and far), tools/water-cliff.mjs (the sea in front of a sheer cliff against a perfect reflector), tools/water-shoaling.mjs (the swell up a beach against linear theory) and tools/water-surface-height.mjs (open water unchanged) measure it on WebGL2 and WebGPU; sdk/tests/water-zone.test.ts holds the depth the grid reads. None runs in CI." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */
