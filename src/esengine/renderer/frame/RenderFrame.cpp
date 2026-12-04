@@ -951,10 +951,13 @@ void RenderFrame::end() {
         depthFade = usePostProcess && !glass && draw_list_.anyUsesSceneDepth(context_.materials()) && post_process_->canGrabDepth();
 #endif
 #ifdef ES_ENABLE_POSTPROCESS
+        // The grab passes sample a resolve but leave the original attachments
+        // intact. Only layered refraction writes that resolve back to the scene,
+        // losing the association between its original colour and depth samples.
         if (usePostProcess && scene_clears_depth_ && post_process_->sceneCoverageWanted()) {
             sceneAlphaIsCoverage = post_process_->sceneSamples() == 1
                 || draw_list_.prepareSampleCoverage(device_, context_.materials(),
-                    !glass && !screen && !depthFade, post_process_->sceneHasGBuffer());
+                    !layered, post_process_->sceneHasGBuffer());
         }
         if (usePostProcess && scene_clears_depth_ && !glass && !screen && !depthFade) {
             SceneDistanceFog fog = post_process_->sceneDistanceFog();

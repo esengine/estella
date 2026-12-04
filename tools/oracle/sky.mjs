@@ -341,8 +341,8 @@ function distanceFogWithAlphaCoverage() {
   };
 }
 
-function skyBehindCutoutAndBackdrop() {
-  const id = 'oracle-sky-cutout-backdrop';
+function skyBehindCutoutAndBackdrop(refraction = false) {
+  const id = refraction ? 'oracle-sky-cutout-refraction' : 'oracle-sky-cutout-backdrop';
   const material = `${id}.esmaterial`;
   const { doc } = distanceFogOnPartialDepth();
   doc.name = id;
@@ -364,6 +364,20 @@ function skyBehindCutoutAndBackdrop() {
   // A different depth writer retains intentional alpha. It still sees the sky
   // in a view which also contains the cut-out.
   doc.entities[2].components[1].data.color.a = 0.5;
+  if (refraction) {
+    // A small glass object in the same view, away from the probes. Its grab
+    // must leave the scene samples above available to the sky.
+    const glass = structuredClone(doc.entities[2]);
+    glass.id = doc.entities.length;
+    glass.name = 'Glass in the upper right';
+    const [gx, gy, gz] = rotate(cameraRotation, [25, 24, -500]);
+    Object.assign(glass.components[0].data, { position: { x: gx, y: gy, z: gz }, scale: { x: 0.08, y: 0.08, z: 0.01 } });
+    Object.assign(glass.components[1].data, {
+      material: '/scenes/sky-restore-glass_m0.esmaterial', opaque: false, lit: true,
+      color: { r: 1, g: 1, b: 1, a: 1 },
+    });
+    doc.entities.push(glass);
+  }
   return {
     id, doc, colorSpace: 'linear', msaa: 4, prepass: true, warm: true, steps: 8,
     files: { [material]: {
@@ -871,6 +885,7 @@ export const SKY_SCENES = [
   distanceFogBehindTransparency(),
   distanceFogWithAlphaCoverage(),
   skyBehindCutoutAndBackdrop(),
+  skyBehindCutoutAndBackdrop(true),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),
