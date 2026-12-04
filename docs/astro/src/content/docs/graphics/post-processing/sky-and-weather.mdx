@@ -185,7 +185,7 @@ long ray; Sky Haze sets how much of that haze the sky keeps. Looking toward the 
 | `u_cloudShade` | Cloud Shafts | 0 | How much the sky's clouds cut the beams. |
 | `u_temporal` | Reuse Previous Frames | 1 | The volumetric light walks half its steps a frame and blends with earlier frames ([Reusing earlier frames](#reusing-earlier-frames)). 0 walks every step each frame. |
 | `u_fogColor`, `u_sunColor` | Colour / Sun Colour | — | Colour parameters: fog colour and haze colour toward the sun. |
-| `u_planetRadius` | Planet Radius | 0 | Above 0, height is measured above a planet's sphere instead of world Y. |
+| `u_planetRadius` | Planet Radius | 0 | Above 0, the fog uses altitude above the sphere along the full view ray. |
 
 ### Volumetric light
 

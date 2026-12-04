@@ -203,6 +203,44 @@ function volumetricFogStartHistory() {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'An uncovered distant surface receives fog on the first frame after a foreground object moves away' };
 }
 
+function planetFogTangent(volumetric = false) {
+  const id = 'oracle-volumetric-planet-tangent' + (volumetric ? '-light' : '');
+  const radius = 2000, closest = 1000, distance = 2000, altitude = 2;
+  const density = 0.00065, falloff = 0.035, half = 8, skyFog = 0.6;
+  const doc = scene(id, () => [
+    camera({ orthoSize: half, farPlane: 6000 }),
+    mesh('Far slope', 'cube', [-4.5, altitude, -distance - 1], [0.07, 0.2, 0.02], [0, 0, 0], { lit: false }),
+    ...(volumetric ? [sun(sunAim(0, 180), 0.35, undefined, { meshShadows: false })] : []),
+    volume([{
+      type: 'heightFog', enabled: true,
+      uniforms: { u_planetRadius: radius, u_planetY: -radius, u_planetZ: -closest, u_density: density,
+        u_heightFalloff: falloff, u_skyFog: skyFog, u_inscatter: volumetric ? 1 : 0, u_volumetric: volumetric ? 1 : 0,
+        ...(volumetric ? { u_volumeRange: distance, u_temporal: 0 } : {}) },
+      colors: { u_fogColor: { r: 1, g: 1, b: 1, a: 1 } },
+    }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: altitude, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const pixelCenter = value => ((Math.round(value * (SIZE - 1)) + 0.5) / SIZE * 2 - 1) * half;
+  const expect = [[0.25, distance, 1], [0.75, 100000, skyFog]].flatMap(([x, len, opacity]) => [0.15, 0.5, 0.85].map(y => {
+    const across = pixelCenter(x), height = radius + altitude - pixelCenter(y);
+    const count = 100000, step = len / count;
+    let tau = 0;
+    let lightTau = 0;
+    for (let i = 0; i < count; i++) {
+      const h = Math.hypot(across, height, closest - (i + 0.5) * step) - radius;
+      const segment = density * Math.exp(Math.max(-60, -Math.max(h, 0) * falloff)) * step;
+      tau += segment;
+      if (volumetric && (i + 1) * step <= distance) lightTau += segment;
+    }
+    const scatter = volumetric ? -Math.expm1(-lightTau) * phaseHG(1) * 0.35 * 0.5 : 0;
+    const light = (-Math.expm1(-tau) + scatter) * opacity;
+    return { x, y, rgb: encodeLinear8([light, light, light]), tol: 3 };
+  }));
+  return { id, doc, colorSpace: 'linear', expect, about: 'A ray skimming a small planet crosses its dense fog before reaching a distant slope or the sky' };
+}
+
 function volumetricFogSteepGradient() {
   const id = 'oracle-volumetric-steep-gradient';
   const angle = 15 * Math.PI / 180, distance = 1500, start = 12;
@@ -303,6 +341,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogHorizon(0.25),
   volumetricFogStartEdge(),
   volumetricFogStartHistory(),
+  planetFogTangent(),
+  planetFogTangent(true),
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];

@@ -230,6 +230,7 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
     steps = max(floor(steps * volumeStepShare + 0.5), 1.0);
     float ds = span / steps;
     bool flatTerrain = u_planetRadius <= 0.0;
+    vec2 planetRay = flatTerrain ? vec2(0.0) : planetFogRay(entry, dir);
     float stepRise = dir.y * ds;
     float firstLower = entry.y + u_renderOrigin.y + dir.y * u_startDistance + min(stepRise, 0.0);
     float flatSpan = ds * fogMeanDensityFactor(stepRise);
@@ -248,7 +249,7 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
         // On flat terrain the exponential integrates over each step, regardless of where shadow visibility is sampled.
         // On planets the altitude is curved, so retain the density sample at the ray position.
         float tau = flatTerrain ? fogDensityAtHeight(firstLower + float(i) * stepRise) * flatSpan
-                         : fogDensityAtHeight(fogAltitude(p)) * ds;
+                         : fogDensityAtHeight(planetFogAltitude(planetRay.x, planetRay.y + t)) * ds;
         float stepTransmit = exp(-tau);
         // Evaluate 1 - exp(-tau) without subtracting nearly equal numbers in thin fog.
         float scattered = tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - stepTransmit;
@@ -271,9 +272,54 @@ float opticalDepth(float eyeY, float dirY, float len) {
     float lower = eyeY + min(rise, 0.0);
     return fogDensityAtHeight(lower) * (len * fogMeanDensityFactor(rise));
 }`;
-const FOG_ALTITUDE_GLSL = `float fogAltitude(vec3 p) {
-    vec3 a = p + u_renderOrigin.xyz;
-    return u_planetRadius > 0.0 ? max(length(a - vec3(u_planetX, u_planetY, u_planetZ)) - u_planetRadius, 0.0) : a.y;
+const FOG_ALTITUDE_GLSL = `vec2 planetFogRay(vec3 entry, vec3 dir) {
+    vec3 p = (u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ)) + entry;
+    float along = dot(p, dir);
+    return vec2(length(p - along * dir), along);
+}
+float planetFogAltitude(float offset, float along) {
+    float r = u_planetRadius;
+    float dist = length(vec2(offset, along));
+    // Keep the altitude contributed by a small change along a ray tangent to a large planet.
+    float height = ((offset - r) * (offset + r) + along * along) / (dist + r);
+    return max(height, 0.0);
+}`;
+const PLANET_FOG_DEPTH_GLSL = `float planetFogReach(float offset, float altitude) {
+    float r = u_planetRadius;
+    return sqrt(max(((r - offset) + altitude) * ((r + offset) + altitude), 0.0));
+}
+float planetFogSide(float offset, float start, float end) {
+    if (end <= start) return 0.0;
+    // Below the surface, altitude is zero. Above it, height increases monotonically away from the closest point.
+    float ground = planetFogReach(offset, 0.0);
+    float depth = max(min(ground, end) - start, 0.0) * fogDensityAtHeight(0.0);
+    start = max(start, ground);
+    if (end <= start) return depth;
+    float base = max(planetFogAltitude(offset, start), u_baseHeight - 60.0 / u_heightFalloff);
+    // Spend samples close to the denser end, even when a ray travels far beyond the layer.
+    const vec4 heights = vec4(1.0, 3.0, 8.0, 24.0);
+    for (int i = 0; i < 4; ++i) {
+        float next = min(end, planetFogReach(offset, base + heights[i] / u_heightFalloff));
+        float halfSpan = max(next - start, 0.0) * 0.5;
+        float center = start + halfSpan;
+        float shift = halfSpan * 0.7745966692;
+        // Three-point Gauss–Legendre integration in each altitude band.
+        float a = fogDensityAtHeight(planetFogAltitude(offset, center - shift));
+        float b = fogDensityAtHeight(planetFogAltitude(offset, center));
+        float c = fogDensityAtHeight(planetFogAltitude(offset, center + shift));
+        depth += halfSpan * ((5.0 / 9.0) * (a + c) + (8.0 / 9.0) * b);
+        if (next >= end) return depth;
+        start = max(start, next);
+    }
+    // The thin tail still contributes on a long ray. Its endpoint heights bound a monotonic interval.
+    float tail = planetFogAltitude(offset, start);
+    return depth + fogDensityAtHeight(tail) * (end - start) * fogMeanDensityFactor(planetFogAltitude(offset, end) - tail);
+}
+float planetOpticalDepth(vec3 entry, vec3 dir, float len) {
+    if (u_heightFalloff <= 0.0) return u_density * len;
+    vec2 ray = planetFogRay(entry, dir);
+    float end = ray.y + len;
+    return planetFogSide(ray.x, max(-end, 0.0), -ray.y) + planetFogSide(ray.x, max(ray.y, 0.0), end);
 }`;
 const SHELTERED_AT_GLSL = `float shelteredAt(vec3 W) {
     if (u_coverActive < 0.5) return 0.0;
@@ -1224,6 +1270,7 @@ ${FOG_ALTITUDE_GLSL}
 /// and the term for how fast the ray leaves the fog. Written so a level ray (no climb)
 /// needs no division, and so a long ray downward cannot overflow.
 ${OPTICAL_DEPTH_GLSL}
+${PLANET_FOG_DEPTH_GLSL}
 
 /// The sun's light through the haze, where the shadow map says it gets through: the air between the camera and the surface is walked in steps,
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
@@ -1285,14 +1332,10 @@ void main() {
     float effective = max(len - u_startDistance, 0.0);
     if (effective <= 0.0) { fragColor = src; return; }
 
-    float eyeAlt = fogAltitude(entry + dir * u_startDistance);
-    float climb = dir.y;
-    if (u_planetRadius > 0.0) {
-        // The ground curves away: the climb is the rise between the ray's ends, and a sky ray climbs as it points.
-        vec3 up = normalize(entry + dir * u_startDistance + u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ));
-        climb = sky ? dot(dir, up) : (fogAltitude(target) - eyeAlt) / effective;
-    }
-    float tau = opticalDepth(eyeAlt, climb, effective);
+    vec3 fogStart = entry + dir * u_startDistance;
+    float tau = u_planetRadius > 0.0
+        ? planetOpticalDepth(fogStart, dir, effective)
+        : opticalDepth(fogStart.y + u_renderOrigin.y, dir.y, effective);
     float amount = (1.0 - exp(-tau)) * u_maxOpacity * (sky ? u_skyFog : 1.0);
 
     // The sun is the scene's own directional light unless the effect is told to ignore it: where it stands and
