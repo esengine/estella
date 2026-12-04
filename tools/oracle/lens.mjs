@@ -145,11 +145,11 @@ function depthOfField({ id, ortho }) {
  * of 60 degrees would have it: d = tan(angle off the view axis) / tan(30 degrees), the same for every pixel, and the march runs along the
  * sun's direction on screen. A sun behind the view throws no shafts.
  */
-function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity = 1 }) {
+function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity = 1, wall = true, scale = 1, nearPlane = 1, width = SIZE }) {
   const DECAY = 0.96, REACH = 0.6, N = 40, FOV = 70;
   const doc = scene(id, () => [
-    camera(ortho ? {} : { projectionType: 0, fov: FOV, nearPlane: 1, farPlane: 2000 }),
-    mesh('Wall', 'cube', [0, -100, -300], [8, 2, 0.1], [0.5, 0.5, 0.5], { lit: false }),
+    camera(ortho ? {} : { projectionType: 0, fov: FOV, nearPlane, farPlane: 2000 * scale }),
+    ...(wall ? [mesh('Wall', 'cube', [0, -100 * scale, -300 * scale], [8 * scale, 2 * scale, 0.1 * scale], [0.5, 0.5, 0.5], { lit: false })] : []),
     volume([fx('lightShafts', { u_sunAzimuth: 180, u_sunElevation: sunElevation, u_followSun: 0, u_intensity: intensity, u_decay: DECAY, u_reach: REACH }, { u_sunColor: { r: tint[0], g: tint[1], b: tint[2], a: 1 } })]),
   ]);
   doc.entities.find((e) => e.name === 'Camera').components[0].data.position = { x: 0, y: 0, z: 0 };
@@ -165,14 +165,17 @@ function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity
   // High in the sky (rows 0.55 to 0.9 up from the bottom), every sample open.
   for (const up of [0.58, 0.66, 0.74, 0.82, 0.9]) {
     for (const across of [0.2, 0.5, 0.8]) {
-      const d = ortho ? tanA / Math.tan(Math.PI / 6) : Math.hypot((across - 0.5) * 1, up - sunUp);
+      const d = ortho ? tanA / Math.tan(Math.PI / 6) : Math.hypot((across - 0.5) * (width / SIZE), up - sunUp);
       const add = tintLinear.map((c) => c * full * fall(d) * intensity);
       expect.push({ x: across, y: 1 - up, rgb: encodeLinear8(add), tol: 3 });
     }
   }
   // Deep in the wall (the whole march stays inside it): the wall's own colour, untouched.
-  for (const up of ortho ? [0.06, 0.15] : [0.04, 0.08]) expect.push({ x: 0.5, y: 1 - up, rgb: encodeLinear8([0.5, 0.5, 0.5]), tol: 2 });
-  return { id, doc, colorSpace: 'linear', expect, about: `Light shafts, ${ortho ? 'orthographic' : 'perspective'}: open sky adds the sun's tint x S x falloff` };
+  if (wall) {
+    for (const up of ortho ? [0.06, 0.15] : [0.04, 0.08]) expect.push({ x: 0.5, y: 1 - up, rgb: encodeLinear8([0.5, 0.5, 0.5]), tol: 2 });
+  }
+  return { id, doc, width, height: SIZE, colorSpace: 'linear', expect,
+    about: `Light shafts, ${ortho ? 'orthographic' : 'perspective'}: open sky adds the sun's tint x S x falloff` };
 }
 
 function flareEdge() {
@@ -251,6 +254,10 @@ export const LENS_SCENES = [
   depthOfField({ id: 'oracle-dof-ortho', ortho: true }),
   depthOfField({ id: 'oracle-dof-perspective', ortho: false }),
   lightShafts({ id: 'oracle-shafts-perspective', ortho: false, sunElevation: 20 }),
+  lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
+  lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
+  // Keep the wall beyond the near plane and the sun at the same screen position.
+  lightShafts({ id: 'oracle-shafts-perspective-near-plane', ortho: false, sunElevation: 20, scale: 10, nearPlane: 2500 }),
   lightShafts({ id: 'oracle-shafts-ortho', ortho: true, sunElevation: 20 }),
   lightShafts({ id: 'oracle-shafts-ortho-low-sun', ortho: true, sunElevation: 12, tint: [0.9, 0.9, 1], intensity: 0.8 }),
 ];

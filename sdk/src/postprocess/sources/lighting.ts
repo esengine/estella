@@ -1031,12 +1031,13 @@ void main() {
      * Light shafts: the sun's light through whatever stands between it and the camera, found in
      * screen space. From each pixel a short march toward the sun's position on screen collects
      * how much of the way is open sky; a pixel behind a branch or a building sees little of it
-     * and one in the open sees all of it, so what stands in front of the sun leaves rays in the
+     * and one in the open sees all of it.
      */
     createLightShafts(): ShaderHandle {
         const source = `#pragma shader "PP Light Shafts"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma param u_hasSceneDepth float default(1)
 #pragma param u_sunColor color default(1,0.85,0.6,1)
 #pragma param u_intensity float default(0.6) range(0,3)
 #pragma param u_sunAzimuth float default(40) range(0,360)
@@ -1068,13 +1069,14 @@ void main() {
     float az = radians(u_sunAzimuth);
     float el = radians(u_sunElevation);
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
-    ivec2 size = textureSize(u_sceneDepth, 0);
-    float aspect = float(size.x) / float(size.y);
+    bool hasDepth = u_hasSceneDepth > 0.5;
+    ivec2 size = hasDepth ? textureSize(u_sceneDepth, 0) : ivec2(1);
+    float aspect = u_viewport.x / max(u_viewport.y, 1.0);
     vec2 toSun;
     float dist;
     if (u_camera.w > 0.5) {
-        vec3 eye = worldFromDepth(v_texCoord, 0.0);
-        vec4 clip = u_projection * vec4(eye + sun * 10000.0, 1.0);
+        // The directional sun projects at infinity, independent of the eye and near clip.
+        vec4 clip = u_projection * vec4(sun, 0.0);
         // Behind the camera there is no screen position to march toward.
         if (clip.w <= 1e-4) { fragColor = src; return; }
         vec2 sunUv = clip.xy / clip.w * 0.5 + 0.5;
@@ -1105,9 +1107,12 @@ void main() {
     for (int i = 0; i < SAMPLES_MAX; ++i) {
         if (float(i) >= samples) break;
         uv += stepUv;
-        ivec2 t = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
-        // Open sky is where the sun reaches; anything with a surface blocks it.
-        float open = texelFetch(u_sceneDepth, t, 0).r >= 1.0 ? 1.0 : 0.0;
+        float open = 1.0;
+        if (hasDepth) {
+            ivec2 t = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
+            // A surface blocks this sample.
+            open = texelFetch(u_sceneDepth, t, 0).r >= 1.0 ? 1.0 : 0.0;
+        }
         light += open * weight;
         weight *= decay;
     }
