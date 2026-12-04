@@ -71,6 +71,8 @@ export class TiledGroundEdit {
     get samplesZ(): number { return this.source.samplesZ; }
     /** Tiles changed and not saved yet. */
     get unsaved(): string[] { return this.source.dirtyTiles(); }
+    get restoringEdits(): boolean { return this.source.restoringEdits; }
+    waitForEdits(): Promise<void> { return this.source.waitForEdits(); }
 
     heightAt(x: number, z: number): number | null {
         return this.source.height(x - this.modified.origin.x, z - this.modified.origin.z);
@@ -81,6 +83,7 @@ export class TiledGroundEdit {
 
     /** Keep all tiles reached by a compound stroke resident until the returned release function is called. */
     async prepareBrushes(brushes: readonly Brush[]): Promise<() => void> {
+        await this.waitForEdits();
         const s = this.source, n = s.doc.tileSamples - 1, keys = new Set<string>();
         for (const brush of brushes) {
             const span = reach(s.samplesX, s.samplesZ, this.sizeX, this.sizeZ,
@@ -140,6 +143,7 @@ export class TiledGroundEdit {
     /** Read just tiles with the relevant weight image, then clear their channel in one synchronous edit. */
     async clearPaintLayer(slot: number, current: () => boolean = () => true): Promise<TiledGroundPatch | null> {
         if (!Number.isInteger(slot) || slot < 0 || slot > 7) return null;
+        await this.waitForEdits();
         const s = this.source, field = slot < 4 ? 'splat' : 'splat2';
         const entries = s.doc.tiles.filter(e => e[field] || s.tileAt(e.x, e.z)?.[field]);
         const release = await s.holdForEdit(new Set(entries.map(e => e.x + ':' + e.z)));
@@ -158,7 +162,7 @@ export class TiledGroundEdit {
             if (!tiles.size && !overview[field]) return null;
             const bounds: TiledGroundPatch['bounds'] = [-this.sizeX / 2, -this.sizeZ / 2, this.sizeX / 2, this.sizeZ / 2];
             const patch = { tiles, overview, bounds };
-            this.apply(patch, 'after');
+            await this.apply(patch, 'after');
             return patch;
         } finally { release(); }
     }
@@ -177,28 +181,34 @@ export class TiledGroundEdit {
         return { tiles, overview: finish(o.overview, this.source.overview.data, a?.pixels, b?.pixels), bounds: o.bounds };
     }
 
-    /** Lays a patch's `before` or `after` back; a tile that has left memory since is read again first. */
-    apply(patch: TiledGroundPatch, side: 'before' | 'after'): void {
-        const lay = (tile: Tile, arrays: Arrays): void => {
-            if (arrays.heights) put(tile.field.data, arrays.heights, side, 1);
-            if (arrays.splat && tile.splat) put(tile.splat.pixels, arrays.splat, side, 4);
-            if (arrays.splat2 && tile.splat2) put(tile.splat2.pixels, arrays.splat2, side, 4);
-        };
-        const later: Promise<void>[] = [];
-        for (const [key, arrays] of patch.tiles) {
-            const [tx, tz] = key.split(':').map(Number) as [number, number];
-            this.source.markDirty(tx, tz);
-            const tile = this.source.tileAt(tx, tz);
-            if (tile) { lay(tile, arrays); continue; }
-            later.push(this.source.readTile(tx, tz).then((t) => { if (t) lay(t, arrays); }));
-        }
-        const { a, b } = this.source.overviewSplats(!!patch.overview.splat, !!patch.overview.splat2);
-        if (patch.overview.heights) put(this.source.overview.data, patch.overview.heights, side, 1);
-        if (patch.overview.splat && a) put(a.pixels, patch.overview.splat, side, 4);
-        if (patch.overview.splat2 && b) put(b.pixels, patch.overview.splat2, side, 4);
-        this.source.markOverviewDirty();
-        this.host.remake(this.world(patch.bounds));
-        if (later.length) void Promise.all(later).then(() => this.host.remake(this.world(patch.bounds)));
+    /** Lays a patch back at once, loading any evicted tiles before changing the detail and overview together. */
+    apply(patch: TiledGroundPatch, side: 'before' | 'after'): void | Promise<void> {
+        const source = this.source;
+        return source.restoreTiles(new Set(patch.tiles.keys()), () => {
+            const tiles = [...patch.tiles].map(([key, arrays]) => {
+                const [tx, tz] = key.split(':').map(Number) as [number, number];
+                const tile = source.tileAt(tx, tz)!;
+                checkRestoreGrid(arrays.heights, tile.field);
+                checkRestoreGrid(arrays.splat, tile.splat);
+                checkRestoreGrid(arrays.splat2, tile.splat2);
+                return { tx, tz, tile, arrays };
+            });
+            const { a, b } = source.overviewSplats(!!patch.overview.splat, !!patch.overview.splat2);
+            checkRestoreGrid(patch.overview.heights, source.overview);
+            checkRestoreGrid(patch.overview.splat, a);
+            checkRestoreGrid(patch.overview.splat2, b);
+            for (const { tx, tz, tile, arrays } of tiles) {
+                if (arrays.heights) put(tile.field.data, arrays.heights, side, 1);
+                if (arrays.splat && tile.splat) put(tile.splat.pixels, arrays.splat, side, 4);
+                if (arrays.splat2 && tile.splat2) put(tile.splat2.pixels, arrays.splat2, side, 4);
+                source.markDirty(tx, tz);
+            }
+            if (patch.overview.heights) put(source.overview.data, patch.overview.heights, side, 1);
+            if (patch.overview.splat && a) put(a.pixels, patch.overview.splat, side, 4);
+            if (patch.overview.splat2 && b) put(b.pixels, patch.overview.splat2, side, 4);
+            source.markOverviewDirty();
+            this.host.remake(this.world(patch.bounds));
+        });
     }
 
     /**
@@ -207,6 +217,7 @@ export class TiledGroundEdit {
      * An authoring host can resolve height references to file paths when naming these new images.
      */
     saveImages(resolveHeightPath: (ref: string) => string = ref => ref): { images: TiledGroundImage[]; document: TerrainTilesDocument | null } {
+        if (this.restoringEdits) throw new Error('Terrain is restoring a stroke. Wait for the edited tiles before saving.');
         const doc = this.source.doc, images: TiledGroundImage[] = [];
         const beside = (ref: string, suffix: string): string => {
             const path = resolveHeightPath(ref).replace(/(\.[^./]+)?$/, `${suffix}.png`);
@@ -350,6 +361,7 @@ export class TiledGroundEdit {
 
     /** The window of samples a brush reaches, one wider, and the tiles in memory over it; null where one is not, after asking for it. */
     private dab(world: Brush, kind: 'height' | 'paint', run: (win: Window, sx: number, sz: number, brush: Brush) => Dirty | null, halo = 1): void {
+        if (this.restoringEdits) return;
         const o = this.modified.origin, s = this.source;
         const brush = { ...world, x: world.x - o.x, z: world.z - o.z };
         const span = reach(s.samplesX, s.samplesZ, this.sizeX, this.sizeZ, brush);
@@ -550,6 +562,12 @@ export class TiledGroundEdit {
     private world(b: readonly [number, number, number, number]): [number, number, number, number] {
         const o = this.modified.origin;
         return [b[0] + o.x, b[1] + o.z, b[2] + o.x, b[3] + o.z];
+    }
+}
+
+function checkRestoreGrid(piece: Piece<Float32Array> | Piece<Uint8Array> | null, grid: Heightfield | Splat | null): void {
+    if (piece && (!grid || piece.width !== grid.width || piece.tiles.some(({ rect }) => rect.j1 >= grid.height))) {
+        throw new Error('A terrain image changed size or could not be read while restoring a stroke.');
     }
 }
 

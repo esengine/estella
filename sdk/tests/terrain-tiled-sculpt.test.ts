@@ -252,6 +252,61 @@ describe('brushes on ground kept as tiles', () => {
         expect(t.source.overview.data).toEqual(overviewAfter);
     });
 
+    it('waits for all evicted tiles before replaying a stroke and making its undo available to save', async () => {
+        let delayed = false, unblock!: () => void, started!: () => void;
+        const blocked = new Promise<void>(resolve => { unblock = resolve; });
+        const waiting = new Promise<void>(resolve => { started = resolve; });
+        const { source, edit, files } = tiled(1, undefined, path => {
+            if (delayed && path === 't1_0.png') { started(); return blocked; }
+        });
+        const brush = { x: seam, z: -180, radius: 32, falloff: 0.5 };
+        const release = await edit.prepareBrushes([brush]);
+        const original = source.overview.data.slice();
+        edit.begin();
+        edit.sculpt(SculptMode.Raise, brush.x, brush.z, brush.radius, brush.falloff, 20);
+        const patch = edit.end()!;
+        const painted = source.overview.data.slice(), left = source.height(seam - 10, -180);
+        expect(painted).not.toEqual(original);
+        for (const image of edit.saveImages().images) files.set(image.path, image);
+        edit.saved();
+        release();
+        source.trim();
+        expect(source.stats().resident).toBe(0);
+        delayed = true;
+        const undo = edit.apply(patch, 'before');
+        try {
+            expect(source.overview.data).toEqual(painted);
+            expect(() => edit.saveImages()).toThrow(/restor/i);
+            await waiting;
+            expect(source.height(seam - 10, -180)).toBeCloseTo(left!, 2);
+            expect(source.overview.data).toEqual(painted);
+        } finally {
+            unblock();
+            await undo;
+        }
+        expect(source.overview.data).toEqual(original);
+        const restored = edit.saveImages().images;
+        expect(restored.map(i => i.path).sort()).toEqual(['o.png', 't0_0.png', 't1_0.png']);
+        for (const image of restored) files.set(image.path, image);
+        edit.saved();
+        source.trim();
+        const right = files.get('t1_0.png')!;
+        files.delete('t1_0.png');
+        await expect(edit.apply(patch, 'after')).rejects.toThrow(/t1_0/);
+        expect(source.overview.data).toEqual(original);
+        expect(edit.unsaved).toEqual([]);
+
+        files.set('t1_0.png', right);
+        const other = new TiledGroundEdit({ remake: () => {} }, source,
+            new ModifiedSource(source, () => [], { x: 0, y: 0, z: 0 }, 1), SIZE, SIZE);
+        const redo = edit.apply(patch, 'after');
+        const undoAgain = other.apply(patch, 'before');
+        await other.waitForEdits();
+        await Promise.all([redo, undoAgain]);
+        expect(source.overview.data).toEqual(original);
+        expect(source.height(seam - 10, -180)).toBeCloseTo(HEIGHT * ground(15, 6), 4);
+    });
+
     it('draws distant ground from the overview as the stroke left it', async () => {
         const t = tiled();
         await loadAll(t.source);

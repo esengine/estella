@@ -53,6 +53,7 @@ export class TiledSource implements TerrainSource {
     private readonly importedHeights_ = new Map<string, Heightfield>();
     private readonly dirty_ = new Set<string>();
     private readonly editPins_ = new Map<string, number>();
+    private restoration_: Promise<void> | null = null;
     private overviewDirty_ = false;
     /** @internal Whether newly named images still need to be written to the manifest. */
     documentDirty = false;
@@ -184,6 +185,32 @@ export class TiledSource implements TerrainSource {
             for (const key of keys) if (!await this.ensure(key)) throw new Error('Could not read landscape tile ' + key);
             return release;
         } catch (error) { release(); throw error; }
+    }
+
+    get restoringEdits(): boolean { return this.restoration_ !== null; }
+
+    /** @internal Keep history operations in order, even across different edit handles. */
+    restoreTiles(keys: Set<string>, apply: () => void): void | Promise<void> {
+        const previous = this.restoration_;
+        if (!previous && [...keys].every(key => this.tiles_.has(key))) {
+            apply();
+            return;
+        }
+        // A failed read leaves the old ground in place. A later undo or redo can try again.
+        const task = (previous?.catch(() => {}) ?? Promise.resolve()).then(async () => {
+            const release = await this.holdForEdit(keys);
+            try { apply(); } finally { release(); }
+        });
+        this.restoration_ = task;
+        const finish = () => {
+            if (this.restoration_ === task) this.restoration_ = null;
+        };
+        void task.then(finish, finish);
+        return task;
+    }
+
+    async waitForEdits(): Promise<void> {
+        while (this.restoration_) await this.restoration_;
     }
 
     readTile(tx: number, tz: number): Promise<Tile | null> {
