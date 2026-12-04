@@ -90,4 +90,30 @@ export const OCCLUSION_SCENES = [
   radiusTest({ id: 'oracle-ssao-radius-small', effect: 'ssao', radius: 12 }),
   radiusTest({ id: 'oracle-gtao-radius', effect: 'gtao', radius: 30 }),
   radiusTest({ id: 'oracle-gtao-radius-small', effect: 'gtao', radius: 12 }),
+  voxelGIAfterUpscaling(),
 ];
+
+function voxelGIAfterUpscaling() {
+  const id = 'oracle-voxel-gi-after-upscaling';
+  const near = [0.65, 0.25, 0], far = [0, 0.75, 0.25];
+  const doc = scene(id, () => [
+    camera({ orthoSize: 64 }),
+    mesh('Near face', 'cube', [-32, 0, -101], [0.64, 1, 0.02], near, { lit: false, castShadows: false }),
+    mesh('Distant face', 'cube', [32, 0, -201], [0.64, 1, 0.02], far, { lit: false, castShadows: false }),
+    volume([
+      fx('tsr', { u_blend: 1, u_objectMotion: 0 }),
+      fx('voxelGI', { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 }),
+    ]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  // The two visible faces point in the same direction, so neither reflects light onto the other.
+  const expect = [0.35, 0.65].flatMap(y => [
+    { x: 0.25, y, rgb: encodeLinear8(near), tol: 4 },
+    { x: 0.75, y, rgb: encodeLinear8(far), tol: 4 },
+  ]);
+  expect.push({ x: 0.75, y: 0.05, rgb: [0, 0, 0], tol: 2 });
+  return { id, doc, colorSpace: 'linear', renderResolution: 1, expect,
+    about: 'Voxel GI keeps the entire colour input after temporal upscaling while using lower-resolution depth' };
+}

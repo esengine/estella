@@ -77,6 +77,10 @@ fn inWindow(cell : vec3i) -> bool {
     let d = vec3i(gi.dims.xyz);
     return all(cell >= o) && all(cell < o + d);
 }
+// The destination texel that contains the same pixel centre in screen space.
+fn mapScreenTexel(p : vec2i, sourceSize : vec2i, destinationSize : vec2i) -> vec2i {
+    return ((p * 2 + vec2i(1)) * destinationSize) / (sourceSize * 2);
+}
 )WGSL";
 
 /// What the depth, the G-buffer and the frame say about a pixel, shared by the kernels that read them.
@@ -172,7 +176,8 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     addArea(base, footprint);
     // Every writer writes the same value, so the race is harmless.
     tags[wrapIndex(cell)] = hash3(cell) | MARKS;
-    var lit = textureLoad(scene, t, 0).rgb;
+    let colourTexel = mapScreenTexel(t, size, vec2i(textureDimensions(scene)));
+    var lit = textureLoad(scene, colourTexel, 0).rgb;
     let albedo = textureLoad(albedoTex, t, 0);
     if (gi.view.y > 0.5 && albedo.a > 0.5) {
         let div = i32(gi.view.x);
@@ -387,10 +392,12 @@ const char* kApply = R"WGSL(
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id : vec3u) {
+    let outputSize = vec2i(textureDimensions(outTex));
+    let p = vec2i(id.xy);
+    if (any(p >= outputSize)) { return; }
     let size = vec2i(textureDimensions(depthTex));
-    let t = vec2i(id.xy);
-    if (t.x >= size.x || t.y >= size.y) { return; }
-    let src = textureLoad(scene, t, 0);
+    let t = mapScreenTexel(p, outputSize, size);
+    let src = textureLoad(scene, p, 0);
     let lowSize = vec2i(textureDimensions(giTex));
     let div = i32(gi.view.x);
     let depth = textureLoad(depthTex, t, 0);
@@ -424,7 +431,7 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     let albedo = select(guessed, written.rgb, written.a > 0.5);
     var result = src.rgb + albedo * light * gi.a.w;
     if (gi.b.w > 0.5) { result = light * gi.a.w; }
-    textureStore(outTex, t, vec4f(result, src.a));
+    textureStore(outTex, p, vec4f(result, src.a));
 }
 )WGSL";
 #else
@@ -664,7 +671,7 @@ u32 VoxelGI::writeSun(const VoxelGIParams& p) {
 }
 
 rg::ResourceId VoxelGI::declare(rg::RenderGraph& graph, rg::ResourceId input, rg::ResourceId scene, const VoxelGIParams& params,
-                                u32 width, u32 height, TextureHandle shadowAtlas, rg::ResourceId shadowResource) {
+                                TextureHandle shadowAtlas, rg::ResourceId shadowResource) {
     if (!ensure(gridSizeOf(params.gridSize)) || input == rg::kNoResource || scene == rg::kNoResource) return input;
 
     // The passes are tied together by what each writes, since the graph only runs what the image reaches. The first two write a
@@ -678,6 +685,7 @@ rg::ResourceId VoxelGI::declare(rg::RenderGraph& graph, rg::ResourceId input, rg
 
     const u32 divisor = std::clamp(params.divisor, 1u, 4u);
     const VoxelGIParams p = params;
+    const auto [width, height] = graph.extentOf(scene);
     // The size the graph gives a target at 1 / divisor: the history has to be exactly that.
     const f32 scale = 1.0f / static_cast<f32>(divisor);
     const u32 lowWidth = std::max(1u, static_cast<u32>(static_cast<f32>(width) * scale));
@@ -790,6 +798,10 @@ rg::ResourceId VoxelGI::declare(rg::RenderGraph& graph, rg::ResourceId input, rg
     }
 
     rg::TargetDesc full;
+    // Only the gather follows scene depth. The composite keeps the incoming colour's size after an upscaler.
+    const auto [colourWidth, colourHeight] = graph.extentOf(input);
+    full.width = colourWidth;
+    full.height = colourHeight;
     full.format = GfxPixelFormat::RGBA16F;
     full.storage = true;
     full.linearFilter = true;

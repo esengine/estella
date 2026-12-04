@@ -81,7 +81,7 @@ public:
      * @return The resource holding @p input with the gathered light added; @p input itself when there is nothing to do.
      */
     rg::ResourceId declare(rg::RenderGraph& graph, rg::ResourceId input, rg::ResourceId scene, const VoxelGIParams& params,
-                           u32 width, u32 height, TextureHandle shadowAtlas = TextureHandle::Invalid,
+                           TextureHandle shadowAtlas = TextureHandle::Invalid,
                            rg::ResourceId shadowResource = rg::kNoResource);
 
     /** Frees the device objects (the grid, the programs). */

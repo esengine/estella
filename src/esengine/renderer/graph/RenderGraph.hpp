@@ -30,6 +30,7 @@
 #include <memory>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace esengine {
@@ -312,6 +313,9 @@ public:
 
     /** The framebuffer behind a resource, for an external target to be drawn into. */
     FramebufferHandle framebufferOf(ResourceId id) const;
+
+    /** The resolved pixel dimensions of a resource, available before execution. */
+    std::pair<u32, u32> extentOf(ResourceId id) const;
 
     void addPass(PassDesc pass);
 

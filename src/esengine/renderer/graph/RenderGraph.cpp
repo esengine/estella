@@ -345,6 +345,11 @@ FramebufferHandle RenderGraph::framebufferOf(ResourceId id) const {
     return pool_.framebufferOf(res.pooled);
 }
 
+std::pair<u32, u32> RenderGraph::extentOf(ResourceId id) const {
+    if (id >= resources_.size()) return {};
+    return {resources_[id].width, resources_[id].height};
+}
+
 void RenderGraph::addPass(PassDesc pass) {
     passes_.push_back(std::move(pass));
 }

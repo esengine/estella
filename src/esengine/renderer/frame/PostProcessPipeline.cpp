@@ -1725,7 +1725,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                     }
                     voxel_gis_[temporalKey_] = makeUnique<VoxelGI>(device_, context_);
                 }
-                input = voxel_gis_[temporalKey_]->declare(*graph_, input, scene, gi, width_, height_,
+                input = voxel_gis_[temporalKey_]->declare(*graph_, input, scene, gi,
                                                           TextureHandle{shadow_texture_}, shadow_resource_);
             }
             continue;
