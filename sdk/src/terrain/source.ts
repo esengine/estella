@@ -40,6 +40,7 @@ export interface TerrainSource {
     region?(x0: number, z0: number, spacing: number, count: number, options?: TerrainRegionOptions): TerrainRegionSamples | Promise<TerrainRegionSamples>;
 }
 
+/** Controls the fallback data a terrain source can use for a regional query. */
 export interface TerrainRegionOptions {
     /** Allow the overview to fill in tiles that could not be read when drawing a page. */
     allowOverview?: boolean;

@@ -20,12 +20,13 @@ import { getComponent, type AnyComponentDef } from './component';
 /** @internal Store the edited readback without replacing unrelated asset fields. */
 export const commitPropertyEdit = Symbol('commit property edit');
 
-export function getNestedProperty(obj: Record<string, any>, path: string): unknown {
+/** Read a value at a dot path, returning undefined when the path does not resolve. */
+export function getNestedProperty(data: Record<string, unknown>, path: string): unknown {
     const parts = path.split('.');
-    let target: any = obj;
+    let target: unknown = data;
     for (const part of parts) {
         if (target == null || typeof target !== 'object') return undefined;
-        target = target[part];
+        target = (target as Record<string, unknown>)[part];
     }
     return target;
 }
@@ -79,8 +80,7 @@ export function getEntityProperty(world: World, entity: Entity, path: string): u
     if (!parsed) return undefined;
     const componentDef = getComponent(parsed.componentName);
     if (!componentDef || !world.has(entity, componentDef)) return undefined;
-    const data = world.get(entity, componentDef) as Record<string, any>;
-    return getNestedProperty(data, parsed.fieldPath);
+    return getNestedProperty(world.get(entity, componentDef), parsed.fieldPath);
 }
 
 /** @internal Assign an authored value to an existing component field. */
