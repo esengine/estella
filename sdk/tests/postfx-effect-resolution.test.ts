@@ -431,6 +431,20 @@ describe('what the engine is told', () => {
         }
     });
 
+    it('keeps a valid scene-clock seek queued when a non-finite request follows it', () => {
+        const system = weatherSystem as unknown as { _fn: (...args: unknown[]) => void };
+        resetWeatherSystem();
+        try {
+            seekSceneClock(4);
+            seekSceneClock(Infinity);
+            seekSceneClock(NaN);
+            system._fn([], [], { delta: 0.25 }, api);
+            expect(sceneClock()).toBe(4);
+        } finally {
+            resetWeatherSystem();
+        }
+    });
+
     it('resets the fog integral for a changed medium and keeps it when only the lighting mix changes', () => {
         const check = (density: number, start: number, inscatter: number, reset: number) => {
             mock.postprocess_setUniformFloat.mockClear();

@@ -81,7 +81,7 @@ const days = new Map<Entity, { hour: number; daySeconds: number; t0: number; wro
  * @experimental
  */
 export function seekSceneClock(t: number): void {
-    seekTo = Math.max(t, 0);
+    if (Number.isFinite(t)) seekTo = Math.max(t, 0);
 }
 
 /** Seconds of play the scene clock has run. @experimental */

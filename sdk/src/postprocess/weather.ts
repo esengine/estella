@@ -159,15 +159,28 @@ const ease = (t: number): number => t * t * (3 - 2 * t);
 
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 
+function weatherStateOf(preset: number): WeatherState {
+    return (registry.get(preset) ?? registry.get(WEATHER_CLEAR)!).state;
+}
+
+/** Mean wind over an interval of the same eased turn used by blendWeather. */
+export function meanWeatherWind(from: number, to = WEATHER_NONE, start = 0, end = 1): number {
+    const wind = weatherStateOf(from).wind;
+    if (to === WEATHER_NONE) return wind;
+    // Simpson's rule is exact for the cubic ease used by the weather blend.
+    const weight = (ease(start) + 4 * ease((start + end) / 2) + ease(end)) / 6;
+    return mix(wind, weatherStateOf(to).wind, weight);
+}
+
 /**
  * The weather `progress` of the way from one preset to another, eased so a transition starts and ends gently.
  *
  * @beta
  */
 export function blendWeather(from: number, to: number, progress: number): WeatherState {
-    const a = (registry.get(from) ?? registry.get(WEATHER_CLEAR)!).state;
+    const a = weatherStateOf(from);
     if (to === WEATHER_NONE || progress <= 0) return { ...a, sunTint: [...a.sunTint], fogTint: [...a.fogTint] };
-    const b = (registry.get(to) ?? registry.get(WEATHER_CLEAR)!).state;
+    const b = weatherStateOf(to);
     const t = ease(Math.min(Math.max(progress, 0), 1));
     const out = {} as WeatherState;
     for (const key of Object.keys(a) as (keyof WeatherState)[]) {

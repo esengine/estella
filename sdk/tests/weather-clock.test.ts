@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect } from 'vitest';
 import { hourAt, sequenceOf, weatherAt, windSecondsAt, type WeatherStart } from '../src/postprocess/weatherClock';
-import { WEATHER_CLEAR, WEATHER_MIST, WEATHER_NONE, WEATHER_RAIN, WEATHER_STORM } from '../src/postprocess/weather';
+import { blendWeather, WEATHER_CLEAR, WEATHER_MIST, WEATHER_NONE, WEATHER_RAIN, WEATHER_STORM } from '../src/postprocess/weather';
 
 const run = (over: Partial<WeatherStart>): WeatherStart => ({
     preset: WEATHER_CLEAR, target: WEATHER_NONE, progress: 0, duration: 10, sequence: 'clear,mist,rain', hold: 8, ...over,
@@ -91,5 +91,32 @@ describe('the weather and the clock as functions of time', () => {
         expect(windSecondsAt(run({ sequence: '' }), 10)).toBeCloseTo(10, 6);
         const stormy = windSecondsAt(run({ preset: WEATHER_STORM, sequence: '' }), 10);
         expect(stormy).toBeGreaterThan(10);
+    });
+
+    it('integrates an eased turn exactly, including a seek during the turn', () => {
+        const start = run({ target: WEATHER_STORM, sequence: '' });
+        expect(windSecondsAt(start, 5)).toBeCloseTo(7.0625, 10);
+        expect(windSecondsAt(start, 10)).toBeCloseTo(21, 10);
+        expect(windSecondsAt(start, 12)).toBeCloseTo(27.4, 10);
+    });
+
+    it('agrees with stepping through a run with a partial turn, holds and repeated presets', () => {
+        const start = run({ preset: WEATHER_CLEAR, target: WEATHER_STORM, progress: 0.25, sequence: 'clear,mist,clear,rain', duration: 2.3 });
+        const duration = 110;
+        const step = 0.002;
+        let expected = 0;
+        for (let t = 0; t < duration; t += step) {
+            const width = Math.min(step, duration - t);
+            const moment = weatherAt(start, t + width / 2);
+            expected += width * blendWeather(moment.preset, moment.target, moment.progress).wind;
+        }
+        expect(windSecondsAt(start, duration)).toBeCloseTo(expected, 5);
+    });
+
+    it('integrates complete cycles and the last partial turn after a long seek', () => {
+        const start = run({ sequence: 'clear,storm', hold: 8, duration: 2 });
+        const fullCycles = 100_000_000;
+        expect(windSecondsAt(start, 20 * fullCycles + 9)).toBeCloseTo(42 * fullCycles + 9.4125, 5);
+        expect(windSecondsAt(run({ preset: WEATHER_STORM, sequence: '' }), 1e12)).toBe(3.2e12);
     });
 });

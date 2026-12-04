@@ -9,7 +9,7 @@
  *          sky on every machine. The rule is the one the weather always had: a transition in hand finishes over what is left of its duration,
  *          then each entry of the sequence holds for `hold` seconds and turns to the next over `duration`.
  */
-import { blendWeather, weatherPresetId, WEATHER_NONE } from './weather';
+import { meanWeatherWind, weatherPresetId, WEATHER_NONE } from './weather';
 
 /** The fields of a Weather a run depends on. @experimental */
 export interface WeatherStart {
@@ -39,6 +39,10 @@ export function sequenceOf(sequence: string): number[] {
     return sequence ? sequence.split(',').map(presetOf).filter((v): v is number => v !== undefined) : [];
 }
 
+function transitionTime(start: WeatherStart, duration: number): number {
+    return (1 - Math.min(Math.max(start.progress, 0), 1)) * duration;
+}
+
 /**
  * Where a Weather that began as `start` is `t` seconds later.
  *
@@ -49,7 +53,7 @@ export function weatherAt(start: WeatherStart, t: number): WeatherMoment {
     let preset = start.preset;
     let s = Math.max(t, 0);
     if (start.target !== WEATHER_NONE) {
-        const left = (1 - Math.min(Math.max(start.progress, 0), 1)) * duration;
+        const left = transitionTime(start, duration);
         if (s < left) return { preset, target: start.target, progress: start.progress + s / duration };
         preset = start.target;
         s -= left;
@@ -78,16 +82,58 @@ export function hourAt(hour: number, daySeconds: number, t: number): number {
     return h < 0 ? h + 24 : h;
 }
 
-/**
- * The weather's wind summed over the first `t` seconds of a run (seconds of wind at its own strength): what the clouds drift by, which a
- * product of the wind now and the time would get wrong across every change of weather.
- */
-export function windSecondsAt(start: WeatherStart, t: number, step = 0.05): number {
+function turnWindSeconds(from: number, to: number, progress: number, seconds: number, duration: number): number {
+    const held = Math.min(seconds, Math.max(-progress * duration, 0));
+    const turning = seconds - held;
+    const still = held * meanWeatherWind(from);
+    if (turning === 0) return still;
+    const begin = Math.max(progress, 0);
+    const end = Math.min(begin + turning / duration, 1);
+    return still + turning * meanWeatherWind(from, to, begin, end);
+}
+
+function segmentWindSeconds(from: number, to: number, seconds: number, hold: number, duration: number): number {
+    const held = Math.min(seconds, hold);
+    return held * meanWeatherWind(from) + turnWindSeconds(from, to, 0, seconds - held, duration);
+}
+
+/** The cumulative wind over the first `t` seconds of the current run. */
+export function windSecondsAt(start: WeatherStart, t: number): number {
+    if (!Number.isFinite(t) || t <= 0) return 0;
+    const duration = Math.max(start.duration, 0.01);
+    let remaining = t;
+    let preset = start.preset;
     let sum = 0;
-    for (let s = 0; s < t; s += step) {
-        const dt = Math.min(step, t - s);
-        const m = weatherAt(start, s + dt / 2);
-        sum += blendWeather(m.preset, m.target, m.progress).wind * dt;
+    if (start.target !== WEATHER_NONE) {
+        const turn = Math.min(remaining, transitionTime(start, duration));
+        sum += turnWindSeconds(preset, start.target, start.progress, turn, duration);
+        remaining -= turn;
+        if (remaining <= 0) return sum;
+        preset = start.target;
+    }
+
+    const list = sequenceOf(start.sequence);
+    if (list.length < 2) return sum + remaining * meanWeatherWind(preset);
+
+    const hold = Math.max(start.hold, 0);
+    const period = hold + duration;
+    // Like weatherAt, start from the actual preset even when the sequence omits it.
+    const next = (Math.max(list.indexOf(preset), 0) + 1) % list.length;
+    const first = Math.min(remaining, period);
+    sum += segmentWindSeconds(preset, list[next]!, first, hold, duration);
+    remaining -= first;
+
+    const cycleLength = period * list.length;
+    const fullCycles = Math.floor(remaining / cycleLength);
+    let tail = remaining % cycleLength;
+    for (let i = 0; i < list.length && (fullCycles > 0 || tail > 0); i++) {
+        const at = (next + i) % list.length;
+        const from = list[at]!;
+        // A complete turn averages its two endpoints, so across one cycle each preset contributes one period.
+        sum += fullCycles * period * meanWeatherWind(from);
+        const segment = Math.min(tail, period);
+        sum += segmentWindSeconds(from, list[(at + 1) % list.length]!, segment, hold, duration);
+        tail -= segment;
     }
     return sum;
 }
