@@ -41,11 +41,12 @@ export function canCaptureFramePixels(module: ESEngineModule): boolean {
 }
 
 /**
- * The next completed frame, read from the engine.
+ * Engine pixels from the WebGL canvas or the next completed swapchain frame.
  *
- * `advance` runs one frame — a driver's own step, or waiting a rAF under a live
- * loop. Null when the build cannot capture, when the request is refused (a
- * WebGPU surface configured without readback), or when the readback never lands.
+ * The request is issued before `advance` runs. For a WebGL canvas the request
+ * reads immediately, so draw the desired frame before calling this function.
+ * A swapchain capture waits for the next draw, which `advance` can provide.
+ * Returns null when readback is unavailable, refused, or does not complete.
  *
  * @beta
  */

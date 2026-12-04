@@ -2293,9 +2293,8 @@ u32 renderer_getSnapshotHeight() {
 // =============================================================================
 
 /**
- * Books the next completed frame for readback and returns a handle to poll.
- * The one way to ask a running engine what is on screen; a host that reads the
- * page instead gets the display's answer, which is colour managed.
+ * Returns a readback handle for the engine's surface pixels, before display colour management.
+ * Browser GL reads the current framebuffer. An explicit present or swapchain queues the next frame.
  */
 u32 renderer_captureFrame(u32 w, u32 h) {
     auto* device = g_device;

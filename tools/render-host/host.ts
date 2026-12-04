@@ -599,6 +599,16 @@ const api = {
         return captureFramePixels(module, canvas.width, canvas.height, async () => { await api.step(1, 1 / 60); });
     },
 
+    /** Advance exactly one frame and read the engine pixels drawn by that step on either backend. */
+    async captureNextViewportPixels(): Promise<{ rgba: Uint8Array; width: number; height: number } | null> {
+        if (!canvas || !module) return null;
+        const advance = async () => { await api.step(1, 1 / 60); };
+        // WebGPU copies the next swapchain image. Browser WebGL reads its current framebuffer immediately.
+        if (backend === 'webgpu') return captureFramePixels(module, canvas.width, canvas.height, advance);
+        await advance();
+        return captureFramePixels(module, canvas.width, canvas.height);
+    },
+
     captureViewport(): { rgba: Uint8Array; width: number; height: number } {
         if (!canvas) throw new Error('captureViewport before boot');
         const w = canvas.width, h = canvas.height;

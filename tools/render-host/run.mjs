@@ -27,6 +27,7 @@
  *                                scale the finished image (1 = design, 2 = integer)
  *   ESTELLA_VERIFY_PREFAB    .esprefab instantiated into the scene after load
  *   ESTELLA_VERIFY_SET_FIELD one inspector field written after load (JSON)
+ *   ESTELLA_VERIFY_SET_FIELD_FRAME  1: assert and save the final field write's exact frame
  *   ESTELLA_VERIFY_ANIMATOR  drive an animator to a point in time (JSON)
  *   ESTELLA_VERIFY_PICK      hit-test a viewport point, asserting the entity (JSON)
  *   ESTELLA_VERIFY_ORBIT     turn the editor eye before capture ("yaw,pitch" degrees)
@@ -70,6 +71,7 @@ import { onRendererConsole } from '../lib/rendererConsole.mjs';
 import { serveHost } from '../lib/staticServer.mjs';
 import { checkSeam } from '../lib/seamProbe.mjs';
 import { checkNineSliceCorners } from '../lib/nineSliceProbe.mjs';
+import { applyFieldWrites } from './fieldWrites.mjs';
 
 // SwiftShader rasterizes on the CPU; run the whole electron tree below normal
 // priority (child processes inherit the class) so a verify never starves the
@@ -481,15 +483,9 @@ app.whenReady().then(async () => {
       const writes = Array.isArray(parsed) ? parsed : [parsed];
       setField = await exec(`(async () => {
         const api = window.__estellaHeadless.api;
-        const writes = ${JSON.stringify(writes)};
-        for (const w of writes) {
-          api.setField(w.entity, w.component, w.key, "asset", w.value);
-          for (let i = 0; i < (w.steps ?? 40); i++) {
-            await api.step(1, 1 / 60);
-            await new Promise((r) => setTimeout(r, 16));
-          }
-        }
-        return { wrote: writes.map((w) => w.key).join(',') };
+        const { wrote, frame } = await (${applyFieldWrites.toString()})(api, ${JSON.stringify(writes)}, ${process.env.ESTELLA_VERIFY_SET_FIELD_FRAME === '1'});
+        window.__estellaVerifiedFieldFrame = frame;
+        return { wrote };
       })()`);
     }
 
@@ -666,10 +662,10 @@ app.whenReady().then(async () => {
     // A build that CAN answer and does not is a failure, not a reason to read the
     // page: on a hidden window that page is blank, so falling back turns a refused
     // readback into a frame that rendered nothing, which every probe then agrees with.
-    const readFrame = (expr) => exec(`(async () => {
+    const readFrame = (expr, sceneFrame = false) => exec(`(async () => {
       const api = window.__estellaHeadless.api;
-      let c = null;
-      if (api.captureViewportPixels) {
+      let c = ${sceneFrame} ? window.__estellaVerifiedFieldFrame : null;
+      if (!c && api.captureViewportPixels) {
         c = await api.captureViewportPixels();
         if (!c) throw new Error('captureViewportPixels: no pixels — the engine refused the readback, or it was still pending when the wait gave up');
       }
@@ -677,9 +673,10 @@ app.whenReady().then(async () => {
       const px = c.rgba, w = c.width, h = c.height;
       ${expr}
     })()`);
+    const readSceneFrame = (expr) => readFrame(expr, true);
 
 
-    const capture = await readFrame(`
+    const capture = await readSceneFrame(`
       const min = [255, 255, 255], max = [0, 0, 0]; let nonZero = 0;
       for (let i = 0; i < px.length; i += 4) {
         for (let k = 0; k < 3; k++) { const v = px[i + k]; if (v < min[k]) min[k] = v; if (v > max[k]) max[k] = v; }
@@ -856,7 +853,7 @@ app.whenReady().then(async () => {
     // (TextureLoader imageOrientation) — `rendered` (color variation) alone misses it.
     let expect = null;
     if (process.env.ESTELLA_VERIFY_EXPECT) {
-      expect = await readFrame(`
+      expect = await readSceneFrame(`
         const pts = ${JSON.stringify(JSON.parse(process.env.ESTELLA_VERIFY_EXPECT))};
         const out = pts.map((p) => {
           const pxX = Math.round(p.x * (w - 1));
@@ -876,11 +873,11 @@ app.whenReady().then(async () => {
     let nineSlice = null;
     if (process.env.ESTELLA_VERIFY_NINE_SLICE) {
       const rects = JSON.parse(process.env.ESTELLA_VERIFY_NINE_SLICE);
-      nineSlice = await readFrame(`return (${checkNineSliceCorners.toString()})(px, w, h, ${JSON.stringify(rects)});`);
+      nineSlice = await readSceneFrame(`return (${checkNineSliceCorners.toString()})(px, w, h, ${JSON.stringify(rects)});`);
     }
     let twins = null;
     if (process.env.ESTELLA_VERIFY_TWINS) {
-      twins = await readFrame(`
+      twins = await readSceneFrame(`
         const t = ${JSON.stringify(JSON.parse(process.env.ESTELLA_VERIFY_TWINS))};
         const at = (x, y) => {
           const i = (((h - 1) - Math.round(y * (h - 1))) * w + Math.round(x * (w - 1))) * 4;
@@ -900,7 +897,7 @@ app.whenReady().then(async () => {
     // `columns` measures a shallow edge instead: each column's crossing, lit above.
     let edge = null;
     if (process.env.ESTELLA_VERIFY_EDGE) {
-      edge = await readFrame(`
+      edge = await readSceneFrame(`
         const e = ${JSON.stringify(JSON.parse(process.env.ESTELLA_VERIFY_EDGE))};
         const lum = (x, y) => { const i = (((h - 1) - y) * w + x) * 4; return (px[i] + px[i + 1] + px[i + 2]) / 3; };
         const mid = (e.lit + e.dark) / 2;
@@ -941,7 +938,7 @@ app.whenReady().then(async () => {
     // an alpha test does not. The edge is the first `run` texels whose weakest channel is lit.
     let cutoutEdge = null;
     if (process.env.ESTELLA_VERIFY_CUTOUT_EDGE) {
-      cutoutEdge = await readFrame(`
+      cutoutEdge = await readSceneFrame(`
         const e = ${JSON.stringify(JSON.parse(process.env.ESTELLA_VERIFY_CUTOUT_EDGE))};
         const weakest = (x, y) => { const i = (((h - 1) - y) * w + x) * 4; return Math.min(px[i], px[i + 1], px[i + 2]); };
         const [x0, y0, x1, y1] = [e.box[0] * w, e.box[1] * h, e.box[2] * w, e.box[3] * h].map(Math.round);
@@ -966,7 +963,7 @@ app.whenReady().then(async () => {
     // from the top level. minMean keeps a blank box from passing.
     let minified = null;
     if (process.env.ESTELLA_VERIFY_MINIFIED) {
-      minified = await readFrame(`
+      minified = await readSceneFrame(`
         const e = ${JSON.stringify(JSON.parse(process.env.ESTELLA_VERIFY_MINIFIED))};
         const lum = (x, y) => { const i = (((h - 1) - y) * w + x) * 4; return (px[i] + px[i + 1] + px[i + 2]) / 3; };
         const [x0, y0, x1, y1] = [e.box[0] * w, e.box[1] * h, e.box[2] * w, e.box[3] * h].map(Math.round);
@@ -988,7 +985,7 @@ app.whenReady().then(async () => {
     // point probe cannot ask that without also naming where a font put them.
     let count = null;
     if (process.env.ESTELLA_VERIFY_COUNT) {
-      count = await readFrame(`
+      count = await readSceneFrame(`
         const specs = ${JSON.stringify(JSON.parse(process.env.ESTELLA_VERIFY_COUNT))};
         const rows = specs.map((s) => {
           const tol = s.tol ?? 24;
@@ -1011,7 +1008,7 @@ app.whenReady().then(async () => {
     let seam = null;
     if (process.env.ESTELLA_VERIFY_SEAM) {
       const spec = JSON.parse(process.env.ESTELLA_VERIFY_SEAM);
-      const frame = await readFrame(`
+      const frame = await readSceneFrame(`
         let s = '';
         const CH = 0x8000;
         for (let i = 0; i < px.length; i += CH) {
@@ -1032,7 +1029,7 @@ app.whenReady().then(async () => {
     // Optional PNG dump (ESTELLA_VERIFY_OUT) of the engine framebuffer (not the
     // page) so the rendered frame can be eyeballed. GL readback is bottom-up → flip.
     if (process.env.ESTELLA_VERIFY_OUT) {
-      const dataUrl = await readFrame(`
+      const dataUrl = await readSceneFrame(`
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
         const ctx = cv.getContext('2d'); const img = ctx.createImageData(w, h);
         for (let y = 0; y < h; y++) { const sy = (h - 1 - y) * w * 4; img.data.set(px.subarray(sy, sy + w * 4), y * w * 4); }
