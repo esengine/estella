@@ -14,6 +14,10 @@ export const CLOUD_MIN_COVERAGE = 0.01;
 export const CLOUD_SHADOW_MIN_SUN_HEIGHT = 0.02;
 export const OVERCAST_CLOUD_COVERAGE = 0.95;
 export const CLOUD_UNITS_PER_KM = 100000;
+export const CLOUD_MASKS = [
+    ['u_cloudMask', 'u_cloudMaskTile'],
+    ['u_cloudMask2', 'u_cloudMask2Tile'],
+] as const;
 export const CLOUD_UNITS_PARAM = `#pragma param u_unitsPerKm float default(${CLOUD_UNITS_PER_KM}) range(1,10000000) unit(length)`;
 export const CLOUD_VERTICAL_DEFAULTS = {
     altitude: 0.1, base: 1.5, thickness: 2.5, upperBase: 6, upperThickness: 0.6,

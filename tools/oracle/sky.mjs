@@ -327,6 +327,30 @@ function bakedUpperCloudAnchor(cut = false) {
     : 'Baked upper clouds keep the realtime cloud phase after a camera move' };
 }
 
+function bakedCloudMaskRemoval(filled) {
+  const id = filled ? 'oracle-sky-cloud-mask-removed' : 'oracle-sky-cloud-mask-removal';
+  const { doc } = bakedUpperCloudAnchor(true);
+  doc.name = id;
+  const sky = doc.entities[1].components[1].data.effects[0];
+  Object.assign(sky.uniforms, { u_cloud2Coverage: 0, u_clouds: 0.72, u_cloudMaskTile: 4 });
+  delete sky.uniforms.u_temporal;
+  sky.textures = { u_cloudMask: '/scenes/detail-black.png' };
+  const edit = { entity: doc.entities[1].id, component: 'PostProcessVolume', key: 'effects.0.textures' };
+  const setField = [
+    { ...edit, value: { ...sky.textures }, steps: 24 },
+    { ...edit, value: {}, steps: filled ? 24 : 1 },
+  ];
+  const expect = [
+    { x: 0.2, y: 0.12, rgb: [159, 156, 156], tol: 4 },
+    { x: 0.6, y: 0.2, rgb: [158, 156, 156], tol: 4 },
+    { x: 0.8, y: 0.35, rgb: [138, 141, 150], tol: 4 },
+    { x: 0.8, y: 0.5, rgb: [228, 223, 218], tol: 4 },
+  ];
+  return { id, doc, colorSpace: 'linear', runtimeTextures: true, expect, setField, about: filled
+    ? 'The refilled cloud panorama uses procedural coverage after the mask is removed'
+    : 'Removing a cloud mask falls back immediately to the same coverage as a sky with no mask' };
+}
+
 
 /**
  * A custom sky is the user's own radiance function of the view direction, laid under the scene the way the built-in dome is. The host's
@@ -383,6 +407,8 @@ export const SKY_SCENES = [
   backlitRidge(true),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
+  bakedCloudMaskRemoval(false),
+  bakedCloudMaskRemoval(true),
   skyAmbient('flat'),
   skyAmbient('south'),
   skyAmbient('side'),

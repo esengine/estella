@@ -18,12 +18,12 @@ import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
 import { applyCloudsToFog } from './cloudShafts';
-import { emptyCloudShadow } from './cloudShadowParams';
+import { CLOUD_MASKS, emptyCloudShadow } from './cloudShadowParams';
 import { applySkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { applyRainSheltersToRain } from '../render/rainShelter';
 import { applyFogOfWarToFog } from '../render/fogOfWar';
-import { runtimeTextureHandle } from './runtimeTextures';
+import { runtimeTextureHandle, runtimeTextureRef } from './runtimeTextures';
 import { applyUnderwaterToEffects, currentUnderwater } from './underwater';
 import { applyTimeToEffects, currentTimeOfDay, currentTimeDrive, timeLightsApplied } from './timeOfDay';
 
@@ -130,6 +130,25 @@ const lastEffectSig = new WeakMap<object, string>();
 // And of its SHAPE alone — which effects, which parameters, which textures — so a frame that only moved numbers
 // (a weather in transition, a fading volume) writes them into the passes it has instead of building them again.
 const lastShapeSig = new WeakMap<object, string>();
+const lastCloudMasks = new WeakMap<object, Map<string, string>>();
+
+function rejectOldCloudHistory(stack: object, effects: ResolvedEffects): void {
+    const previous = lastCloudMasks.get(stack);
+    const keys = previous ?? new Map<string, string>();
+    for (const type of ['skyAtmosphere', 'heightFog']) {
+        const effect = effects.get(type);
+        if (!effect?.enabled) {
+            keys.delete(type);
+            continue;
+        }
+        const key = CLOUD_MASKS.map(([texture, tile]) =>
+            `${effect.textures.get(texture) ?? ''}:${effect.uniforms.get(tile) ?? 0}`).join('|');
+        const last = keys.get(type);
+        effect.uniforms.set('u_cloudHistoryReset', last !== undefined && last !== key ? 1 : 0);
+        keys.set(type, key);
+    }
+    if (!previous) lastCloudMasks.set(stack, keys);
+}
 
 function shapeSignature(effects: ResolvedEffects): string {
     let sig = '';
@@ -286,6 +305,7 @@ function applyBlendedEffects(
         stack = api.createStack();
         api.volumeStacks.set(camera, stack);
     }
+    rejectOldCloudHistory(stack, effects);
 
     // The rebuild below re-uploads the whole pass list + uniforms across the wasm
     // boundary; skip it when the resolved effect set is identical to last frame
@@ -384,7 +404,22 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     const clock = currentTimeOfDay();
     if (clock) applyTimeToEffects(blended, clock, currentTimeDrive(), timeLightsApplied());
     applySkyClock(blended, weather && (currentWeatherDrive() & WeatherDrive.Wind) ? weather.wind : 1);
-    applyCloudBake(blended, { x, z }, volumeTextureResolver, sun);
+    const sky = blended.get('skyAtmosphere');
+    const masks: [number, number] = [0, 0];
+    if (sky?.enabled) {
+        for (const [index, [name, tile]] of CLOUD_MASKS.entries()) {
+            const ref = sky.textures.get(name);
+            const handle = ref ? runtimeTextureHandle(ref) ?? resolveVolumeTexture(ref) : 0;
+            masks[index] = handle;
+            // Only sample a mask that is available. Give the live pass and the bake the same resolved texture.
+            if (handle) sky.textures.set(name, runtimeTextureRef(name, handle));
+            else {
+                sky.textures.delete(name);
+                if ((sky.uniforms.get(tile) ?? 0) > 0) sky.uniforms.set(tile, 0);
+            }
+        }
+    }
+    applyCloudBake(blended, { x, z }, masks, sun);
     applySkyStill(blended);
     applyCloudsToFog(blended);
     // A 2D rain is told where the ground under a roof is dry, by a mask drawn this frame.
@@ -392,7 +427,6 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     applyFogOfWarToFog(blended);
     // A camera under water: the effect the water module says it needs.
     applyUnderwaterToEffects(blended, currentUnderwater());
-    const sky = blended.get('skyAtmosphere');
     if (sky) {
         const values = sky.uniforms;
         // Keep the same pass parameters as the sky passes through clear weather and back into clouds.

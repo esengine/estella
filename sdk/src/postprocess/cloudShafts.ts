@@ -10,7 +10,7 @@
  *          with the camera has no place a shaft could stand.
  */
 import { getEffectDef } from './effects';
-import { CLOUD_MIN_COVERAGE, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
 import { skyParamsOf } from './skyEnvironment';
 import type { BlendedEffect } from './volumeBlending';
 
@@ -61,7 +61,7 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
         }
     }
     // The masks that shape those clouds, as the sky has them: the same drawn clouds and the same lit air.
-    for (const [mask, tile] of [['u_cloudMask', 'u_cloudMaskTile'], ['u_cloudMask2', 'u_cloudMask2Tile']] as const) {
+    for (const [mask, tile] of CLOUD_MASKS) {
         const ref = sky.textures.get(mask);
         if (ref) fog.textures.set(mask, ref); else fog.textures.delete(mask);
         set(tile, ref ? value(sky, 'skyAtmosphere', tile) : 0);

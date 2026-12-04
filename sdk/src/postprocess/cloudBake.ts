@@ -21,7 +21,7 @@ import { getEffectDef, postProcessEffects } from './effects';
 import type { BlendedEffect } from './volumeBlending';
 import { runtimeTextureRef } from './runtimeTextures';
 import { skyParamsOf, skySunOf } from './skyEnvironment';
-import { emptyCloudView } from './cloudShadowParams';
+import { CLOUD_MASKS, emptyCloudView } from './cloudShadowParams';
 
 /** The panorama's side, in texels. */
 export const CLOUD_PANORAMA_SIZE = 512;
@@ -57,6 +57,7 @@ interface Baker {
     failed: boolean;
     anchorX: number;
     anchorZ: number;
+    maskKey: string;
 }
 
 let baker: Baker | null = null;
@@ -85,21 +86,19 @@ function ready(): Baker | null {
     }
     baker = {
         target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader,
-        next: 0, filled: 0, last: 0, failed: false, anchorX: 0, anchorZ: 0,
+        next: 0, filled: 0, last: 0, failed: false, anchorX: 0, anchorZ: 0, maskKey: '',
     };
     return baker;
 }
 
-function bakeStrip(b: Baker, sky: BlendedEffect, resolve: ((ref: string) => number) | null,
+function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number],
     light: [number, number, number] | null): void {
     if (b.last && Renderer.bakeState(b.last) < 0) { b.failed = true; return; }
     const def = getEffectDef('skyAtmosphere');
     const params = skyParamsOf(sky);
     for (const u of def?.uniforms ?? []) Material.setUniform(b.material, u.name, params(u.name));
-    for (const name of ['u_cloudMask', 'u_cloudMask2']) {
-        const ref = sky.textures.get(name);
-        const id = ref && resolve ? resolve(ref) : 0;
-        if (id) Material.setUniform(b.material, name, { __textureRef: true, textureId: id });
+    for (const [index, [name]] of CLOUD_MASKS.entries()) {
+        Material.setUniform(b.material, name, { __textureRef: true, textureId: masks[index]! });
     }
     const sun = skySunOf(params, light);
     const h = CLOUD_PANORAMA_SIZE / CLOUD_PANORAMA_STRIPS;
@@ -112,9 +111,9 @@ function bakeStrip(b: Baker, sky: BlendedEffect, resolve: ((ref: string) => numb
 
 /**
  * Sky Atmosphere's Baked Clouds for the effects a view resolved: a strip of the panorama is drawn (once a frame, whichever view asks first)
- * and the cloud pass is told to read it, once every strip has been drawn. `eye` is the view's position, `resolve` turns a texture ref into a handle.
+ * and the cloud pass is told to read it, once every strip has been drawn. `eye` is the view's position, `masks` are the resolved texture handles.
  */
-export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: number; z: number }, resolve: ((ref: string) => number) | null,
+export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: number; z: number }, masks: readonly [number, number],
     sun?: [number, number, number] | null): void {
     const sky = effects.get('skyAtmosphere');
     if (!sky || !sky.enabled) return;
@@ -140,20 +139,23 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
     const anchorX = anchored ? eye.x / km : 0;
     const anchorZ = anchored ? eye.z / km : 0;
     const cut = Math.hypot(anchorX - b.anchorX, anchorZ - b.anchorZ) > CLOUD_PANORAMA_MAX_ANCHOR_SHIFT_KM;
+    const maskKey = `${masks[0]}:${params('u_cloudMaskTile')}:${masks[1]}:${params('u_cloudMask2Tile')}`;
+    const stale = cut || maskKey !== b.maskKey;
     const ownsUpdate = bakedFrame !== frame;
     if (ownsUpdate) {
-        // The current view marches until all the strips after a gap or camera cut have been drawn.
-        if (cut || bakedFrame !== frame - 1) {
+        // The current view marches until all old strips have been replaced.
+        if (stale || bakedFrame !== frame - 1) {
             b.filled = 0;
             b.next = 0;
         }
         b.anchorX = anchorX;
         b.anchorZ = anchorZ;
+        b.maskKey = maskKey;
         bakedFrame = frame;
-        bakeStrip(b, sky, resolve, sun === undefined ? lightSun : sun);
+        bakeStrip(b, sky, masks, sun === undefined ? lightSun : sun);
     }
     // A strip asked for this frame is drawn before the next one's scene: the panorama is whole the frame after its last strip.
-    const whole = !b.failed && b.filled > CLOUD_PANORAMA_STRIPS && (ownsUpdate || !cut);
+    const whole = !b.failed && b.filled > CLOUD_PANORAMA_STRIPS && (ownsUpdate || !stale);
     sky.textures.set('u_cloudPanorama', runtimeTextureRef('cloudPanorama', b.texture));
     sky.uniforms.set('u_cloudPanoramaOn', whole ? 1 : 0);
 }

@@ -48,8 +48,11 @@ function core() {
     };
 }
 
-function frame(api: PostProcessAPI, types: string[], uniforms: Record<string, Record<string, number>> = {}): void {
-    const volume = [1, { isGlobal: true, priority: 0, weight: 1, effects: types.map((type) => ({ type, enabled: true, uniforms: uniforms[type] ?? {} })) },
+function frame(api: PostProcessAPI, types: string[], uniforms: Record<string, Record<string, number>> = {},
+    textures: Record<string, Record<string, string>> = {}): void {
+    const volume = [1, { isGlobal: true, priority: 0, weight: 1, effects: types.map((type) => ({
+        type, enabled: true, uniforms: uniforms[type] ?? {}, textures: textures[type] ?? {},
+    })) },
         { position: { x: 0, y: 0, z: 0 } }];
     const camera = [CAMERA, { isActive: true, clearFlags: 3, projectionType: 0 }, { position: { x: 0, y: 0, z: 0 }, worldPosition: { x: 0, y: 0, z: 0 } }];
     (postProcessVolumeSystem as unknown as { _fn: (...a: unknown[]) => void })._fn(api, [volume], [camera]);
@@ -226,6 +229,25 @@ describe('what the engine is told', () => {
         check({ u_volumetric: 0.5, u_maxOpacity: 0 }, [], []);
         check({ u_volumetric: 0.5, u_maxOpacity: 0.25 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
         check({ u_volumetric: 0.5 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
+    });
+
+    it('rejects mask history for one frame in the cloud and fog volume passes', () => {
+        const uniforms = {
+            skyAtmosphere: { u_clouds: 0.8, u_cloudMaskTile: 4, u_cloudShadow: 1 },
+            heightFog: { u_volumetric: 1, u_cloudShade: 1 },
+        };
+        const check = (mask: string | undefined, reset: number) => {
+            mock.postprocess_setUniformFloat.mockClear();
+            frame(api, ['skyAtmosphere', 'heightFog'], uniforms, mask ? { skyAtmosphere: { u_cloudMask: mask } } : {});
+            for (const pass of ['sky_clouds', 'fog_volume']) {
+                expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith(pass, 'u_cloudHistoryReset', reset);
+            }
+        };
+        check(undefined, 0);
+        check('@runtime:mask#7', 1);
+        check('@runtime:mask#7', 0);
+        check(undefined, 1);
+        check(undefined, 0);
     });
 
     it('keeps the sky composite while rebuilding the cloud pass as visible clouds change', () => {

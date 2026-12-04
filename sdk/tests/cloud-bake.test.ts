@@ -53,20 +53,20 @@ describe('the baked cloud panorama', () => {
         };
         const effects = new Map([['skyAtmosphere', sky]]);
         try {
-            applyCloudBake(effects, { x: 0, z: 0 }, null);
+            applyCloudBake(effects, { x: 0, z: 0 }, [0, 0]);
             expect(create).not.toHaveBeenCalled();
             expect(sky.uniforms.get('u_cloudPanoramaOn')).toBe(0);
             expect(sky.textures.has('u_cloudPanorama')).toBe(false);
             sky.uniforms.set('u_clouds', 0.8);
             sky.uniforms.set('u_cloud2Coverage', 0.1);
             sky.uniforms.set('u_altitude', 9);
-            applyCloudBake(effects, { x: 0, z: 0 }, null);
+            applyCloudBake(effects, { x: 0, z: 0 }, [0, 0]);
             expect(create).not.toHaveBeenCalled();
             sky.uniforms.set('u_altitude', 5);
-            applyCloudBake(effects, { x: 0, z: 0 }, null);
+            applyCloudBake(effects, { x: 0, z: 0 }, [0, 0]);
             expect(create).not.toHaveBeenCalled();
             // A rendered view with no scene sun uses the authored angles.
-            applyCloudBake(effects, { x: 0, z: 0 }, null, null);
+            applyCloudBake(effects, { x: 0, z: 0 }, [0, 0], null);
             expect(create).toHaveBeenCalledTimes(1);
         } finally {
             reportsSun.mockRestore();
@@ -84,15 +84,15 @@ describe('the baked cloud panorama', () => {
         const bake = vi.spyOn(Renderer, 'bakeMaterial').mockReturnValue(1);
         vi.spyOn(Material, 'compileShader').mockReturnValue(3 as never);
         vi.spyOn(Material, 'create').mockReturnValue(4 as never);
-        vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        const setUniform = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
         const sky: BlendedEffect = {
             enabled: true, uniforms: new Map([['u_bakedClouds', 1], ['u_clouds', 0.8], ['u_cloudShadow', 1], ['u_unitsPerKm', 1000]]),
             textures: new Map(), colors: new Map(),
         };
         const effects = new Map([['skyAtmosphere', sky]]);
-        const draw = (x: number, advance = true) => {
+        const draw = (x: number, advance = true, masks: [number, number] = [0, 0]) => {
             if (advance) noteCloudBakeFrame(null);
-            applyCloudBake(effects, { x, z: 0 }, null, null);
+            applyCloudBake(effects, { x, z: 0 }, masks, null);
             return sky.uniforms.get('u_cloudPanoramaOn');
         };
         try {
@@ -104,6 +104,17 @@ describe('the baked cloud panorama', () => {
             expect(bake.mock.lastCall?.[4]).toBe(0);
             for (let i = 1; i < CLOUD_PANORAMA_STRIPS; i++) expect(draw(12500)).toBe(0);
             expect(draw(12500)).toBe(1);
+            sky.uniforms.set('u_cloudMaskTile', 4);
+            expect(draw(12500, false, [8, 0])).toBe(0);
+            expect(draw(12500, true, [8, 0])).toBe(0);
+            expect(setUniform).toHaveBeenCalledWith(4, 'u_cloudMask', { __textureRef: true, textureId: 8 });
+            for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) draw(12500, true, [8, 0]);
+            expect(draw(12500, true, [8, 0])).toBe(1);
+            setUniform.mockClear();
+            sky.uniforms.set('u_cloudMaskTile', 0);
+            expect(draw(12500)).toBe(0);
+            expect(bake.mock.lastCall?.[4]).toBe(0);
+            expect(setUniform).toHaveBeenCalledWith(4, 'u_cloudMask', { __textureRef: true, textureId: 0 });
         } finally {
             resetCloudBake();
             shutdownResourceManager();
