@@ -200,6 +200,13 @@ public:
         dirty_ = true;
     }
 
+    /// Cloud tiles use this slot for the visible square's center and reach
+    /// in the tile's light space. Mesh tiles keep their projection data.
+    void setCloudShadowCoverage(u32 tile, const glm::vec2& center, f32 reach) {
+        data_.shadowProjection[tile] = glm::vec4(center, reach, 0.0f);
+        dirty_ = true;
+    }
+
     /// Names the atlas tiles light @p slot casts into. What lets a fragment read the
     /// right map once more than one light has rendered one; a slot nobody names keeps
     /// the zeroed count, which is a light with no map.

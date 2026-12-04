@@ -97,6 +97,7 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 
 **Cloud Shadows**（`u_cloudShadow`）大于 0 时，天空在场景之前绘制一张云影图：以相机为中心、每个方向 16 千米（**Cloud Shadow Reach (km)**，`u_cloudShadowExtentKm`）的方形范围内，太阳光线穿过云层后剩余的比例，使用与天空
 绘制时相同的密度。第一盏平行光在为每个表面着色时读取它，因此云下的地面更暗、更斑驳，天空开阔处被照亮。
+云影在覆盖范围最外侧的八分之一逐渐淡出。阴影图更新时，淡出区域仍随相机移动。
 关闭 **Follow Sun** 后，可见太阳使用设定的角度，云影图继续跟随场景的平行光。
 
 - 只削弱太阳的直射光。天空光（环境光与反射）、其他光源和自发光不受影响，因此阴影中的田野保留天空的颜色，不受光或自发光的物体保持不变。

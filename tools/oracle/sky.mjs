@@ -343,6 +343,39 @@ function cloudShadowCameraWeatherCut() {
     about: 'Reducing cloud shadow strength as a moving camera finishes staging its map lights the ground on the first frame' };
 }
 
+function cloudShadowMapEdge(moving = false) {
+  const id = moving ? 'oracle-cloud-shadow-map-edge-during-pan' : 'oracle-cloud-shadow-map-edge';
+  const half = 1200, reach = 1000;
+  const colour = [0.8, 0.8, 0.8];
+  const doc = scene(id, () => [
+    camera({ orthoSize: half }),
+    mesh('Open ground', 'cube', [0, 0, 0], [28, 0.1, 24], colour),
+    sun(sunAim(90, 0), 1),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: 2, u_unitsPerKm: 1000, u_cloudShadowExtentKm: 1,
+      u_clouds: 1, u_overcast: 1, u_cloudShadow: 1, u_windSpeed: 0,
+    } }]),
+  ]);
+  // The sun is directly above the ground. With a dense cloud deck, the full
+  // shadow removes 80% of direct light. The outer eighth of the map radius
+  // blends that shadow toward open sunlight.
+  const expect = [0.5, 0.86, 0.88, 0.9, 0.914, 0.95].flatMap(x => (
+    [[x, 0.5], [0.5, x]].map(([u, v]) => {
+      const pixel = Math.round(x * (SIZE - 1));
+      const distance = Math.abs((2 * (pixel + 0.5) / SIZE - 1) * half);
+      const t = clamp01((reach - distance) / (reach / 8));
+      const shade = 1 - 0.8 * t * t * (3 - 2 * t);
+      return { x: u, y: v, rgb: encodeLinear8(colour.map(c => c * shade)), tol: 4 };
+    })
+  ));
+  const setField = moving
+    ? { entity: doc.entities[0].id, component: 'Transform', key: 'position.x', value: 200, steps: 1 }
+    : undefined;
+  return { id, doc, colorSpace: 'linear', expect, setField,
+    about: moving ? 'A camera pan keeps the same shadow fade while the atlas is still at its previous position'
+      : 'Dense cloud shade fades smoothly into sunlight at the edge of the shadow map' };
+}
+
 function movingPlanetCloudShadow(ortho) {
   const id = 'oracle-cloud-shadow-planet-move' + (ortho ? '-ortho' : '');
   const aim = sunAim(12, 0);
@@ -686,6 +719,8 @@ export const SKY_SCENES = [
   cloudShadow({ id: 'oracle-cloud-shadow-under-ortho', ortho: true, altitude: 2.2, shadowed: true }),
   cloudShadowAcrossAltitudes(),
   cloudShadowCameraWeatherCut(),
+  cloudShadowMapEdge(),
+  cloudShadowMapEdge(true),
   cloudShadow({ id: 'oracle-cloud-shadow-under-perspective', ortho: false, altitude: 2.2, shadowed: true }),
   cloudShadow({ id: 'oracle-cloud-shadow-between-layers', ortho: false, altitude: 5, shadowed: true, upper: true }),
   independentSkySunShadow(),

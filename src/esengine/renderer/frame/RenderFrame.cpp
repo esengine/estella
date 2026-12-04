@@ -2590,8 +2590,12 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     ES_PROFILE_COUNTER("render.shadow.atlasSize", 0);
     context_.lights().setShadowTiles(nullptr, nullptr, 0, glm::vec4(0.0f));
     if (!in_frame_ || !device_.isDeviceUsable()) return;
-    // How far the sun's cloud shadow map reaches each way, in world units: 0 where no sky casts one, or there is no sun to dim.
+    // Keep the authored reach around the moving camera covered while a new
+    // atlas tile is staging. The remaining margin stays hidden in the shader.
+    constexpr f32 kCloudMapMaxLag = 0.25f;
+    f32 cloudReach = 0.0f;
     f32 cloudExtent = 0.0f;
+    glm::vec2 cloudCoverageCenter(0.0f);
     bool cameraRelativeClouds = false;
     glm::vec4 cloudLayerHeights(0.0f);
     glm::vec3 cloudPlanetCentre(0.0f);
@@ -2600,8 +2604,10 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     if (cloud_sun_slot_ >= 0 && post_process_ && post_process_->isEngaged()) {
         PostProcessPipeline::CloudShadowSettings settings;
         if (post_process_->cloudShadowCaster(settings)) {
-            cloudExtent = settings.extentKm * (settings.unitsPerKm > 0.0f ? settings.unitsPerKm : 1000.0f * world_units_per_meter_);
-            cloud_extent_km_ = settings.extentKm;
+            const f32 unitsPerKm = settings.unitsPerKm > 0.0f ? settings.unitsPerKm : 1000.0f * world_units_per_meter_;
+            cloudReach = settings.extentKm * unitsPerKm;
+            cloud_extent_km_ = settings.extentKm * (1.0f + kCloudMapMaxLag);
+            cloudExtent = cloud_extent_km_ * unitsPerKm;
             cloud_extent_world_ = cloudExtent;
             cameraRelativeClouds = settings.cameraRelative;
             cloudLayerHeights = settings.layerHeights;
@@ -2770,14 +2776,13 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         };
         // Where it stands, until the eye is an eighth of its reach away across the rays: the map still covers seven eighths of its
         // reach on the far side, and a camera that walks redraws it every two kilometres of a default sky, not every sixty metres.
-        // A map that has to move is drawn into the stage a strip a frame while the one in the atlas is read, and taken (copied into
-        // the tile) once it is whole; a map that cannot wait (none yet, the atlas or the sky changed, the eye a quarter of the reach
-        // away) is drawn whole at once.
+        // A map that has to move is drawn into the stage a strip a frame while
+        // the one in the atlas still covers the camera's visible square.
         cloud_swap_ = false;
         const bool keepAim = sameMap && glm::dot(cloud_anchor_aim_, cloud_sun_aim_) >= std::cos(turn);
         const f32 away = sameMap ? across(cloud_anchor_, cloud_anchor_aim_) : 0.0f;
         // A staged map assembled under different local horizons could have visible seams on a sphere.
-        const bool serves = !cameraRelativeClouds && sameMap && cloud_held_.valid && away <= cloudExtent * 0.25f;
+        const bool serves = !cameraRelativeClouds && sameMap && cloud_held_.valid && away <= cloudReach * kCloudMapMaxLag;
         cloud_eye_y_ = cloudEye.y;
         bool discardStage = cloud_next_.active && (!serves || glm::dot(cloud_next_.aim, cloud_sun_aim_) < std::cos(turn));
         if (!discardStage && cloud_next_.active && cloud_next_.staged > 0) {
@@ -2795,7 +2800,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
             adopt(cloud_next_.anchor, cloud_next_.aim);
             cloud_next_.active = false;
             cloud_swap_ = true;
-        } else if (!cloud_next_.active && !(keepAim && away <= cloudExtent * 0.125f)) {
+        } else if (!cloud_next_.active && !(keepAim && away <= cloudReach * 0.125f)) {
             const glm::vec3 aim = keepAim ? cloud_anchor_aim_ : cloud_sun_aim_;
             const glm::mat4 rays = raysOf(aim);
             glm::vec3 inLight = glm::vec3(rays * glm::vec4(seen, 1.0f));
@@ -2817,6 +2822,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         ES_PROFILE_COUNTER("render.shadow.cloudStaging", cloud_next_.active ? cloud_next_.staged + 1u : 0u);
         // Both from the render origin of this frame: a rebased origin moves them together.
         cloud_matrix_ = matrixOf(glm::vec3(cloud_anchor_ - origin), cloud_anchor_aim_);
+        cloudCoverageCenter = glm::vec2(cloud_matrix_ * glm::vec4(seen, 1.0f));
         if (cloud_next_.active) cloud_next_.matrix = matrixOf(glm::vec3(cloud_next_.anchor - origin), cloud_next_.aim);
         glm::mat4& lookup = matrices[cloud_tile_];
         lookup = cloud_matrix_;
@@ -3023,6 +3029,9 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     context_.lights().setShadowTiles(
         matrices, tiles, shadow_atlas_.tileCount(),
         glm::vec4(1.0f, 1.0f / static_cast<f32>(atlasSize), 0.0f, 0.0f));
+    if (cloud_tile_ >= 0) {
+        context_.lights().setCloudShadowCoverage(static_cast<u32>(cloud_tile_), cloudCoverageCenter, cloudReach / cloudExtent);
+    }
     // Which of them each light reads. Without it a fragment would test against
     // every map in the atlas, including ones rendered from where it cannot see.
     for (usize i = 0; i < shadow_casters_.size(); ++i) {

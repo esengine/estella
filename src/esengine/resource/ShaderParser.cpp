@@ -1965,6 +1965,13 @@ fn cloudShadow3D(worldPos : vec3f, t : i32) -> f32 {
     let point = (lookup * vec4f(worldPos, 1.0)).xyz;
     let uv = point.xy * 0.5 + 0.5;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { return 1.0; }
+    // The view owns the visible edge. The atlas covers extra space so the
+    // shadow can fade at the same place before and after an atlas swap.
+    let coverage = lc.u_shadowProjection[t];
+    let fromCenter = abs(point.xy - coverage.xy);
+    let distance = max(fromCenter.x, fromCenter.y);
+    if (distance >= coverage.z) { return 1.0; }
+    let weight = 1.0 - smoothstep(coverage.z * 0.875, coverage.z, distance);
     let bounds = vec4f(lookup[0].w, lookup[1].w, lookup[2].w, lookup[3].w);
     let layered = bounds.y > bounds.x;
     if (layered && point.z >= max(bounds.y, bounds.w)) { return 1.0; }
@@ -1980,10 +1987,10 @@ fn cloudShadow3D(worldPos : vec3f, t : i32) -> f32 {
     let c = textureSampleLevel(t2, s2, clamp(at + vec2f(0.0, texel), lo, hi), 0.0);
     let d = textureSampleLevel(t2, s2, clamp(at + vec2f(texel), lo, hi), 0.0);
     let shadow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-    if (!layered || point.z <= min(bounds.x, bounds.z)) { return shadow.a; }
+    if (!layered || point.z <= min(bounds.x, bounds.z)) { return mix(1.0, shadow.a, weight); }
     let above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2f(1e-5)), vec2f(0.0), vec2f(1.0));
     let transmit = pow(max(shadow.rg, vec2f(1.0 / 255.0)), above);
-    return 1.0 - shadow.b * (1.0 - transmit.x * transmit.y);
+    return 1.0 - weight * shadow.b * (1.0 - transmit.x * transmit.y);
 #endif
 }
 fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
@@ -3585,6 +3592,13 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp vec3 point = (lookup * vec4(worldPos, 1.0)).xyz;\n"
             "    highp vec2 uv = point.xy * 0.5 + 0.5;\n"
             "    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 1.0;\n"
+            // The camera's visible square stays put in the view as the
+            // padded atlas tile follows it with a lag.
+            "    highp vec4 coverage = u_shadowProjection[t];\n"
+            "    highp vec2 fromCenter = abs(point.xy - coverage.xy);\n"
+            "    highp float distance = max(fromCenter.x, fromCenter.y);\n"
+            "    if (distance >= coverage.z) return 1.0;\n"
+            "    highp float weight = 1.0 - smoothstep(coverage.z * 0.875, coverage.z, distance);\n"
             "    highp vec4 bounds = vec4(lookup[0].w, lookup[1].w, lookup[2].w, lookup[3].w);\n"
             "    bool layered = bounds.y > bounds.x;\n"
             "    if (layered && point.z >= max(bounds.y, bounds.w)) return 1.0;\n"
@@ -3602,10 +3616,10 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp vec4 shadow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n"
             // Custom skies keep the alpha-only map. Stock clouds add the
             // part of each layer above a receiver in optical-depth space.
-            "    if (!layered || point.z <= min(bounds.x, bounds.z)) return shadow.a;\n"
+            "    if (!layered || point.z <= min(bounds.x, bounds.z)) return mix(1.0, shadow.a, weight);\n"
             "    highp vec2 above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2(1e-5)), 0.0, 1.0);\n"
             "    highp vec2 transmit = pow(max(shadow.rg, vec2(1.0 / 255.0)), above);\n"
-            "    return 1.0 - shadow.b * (1.0 - transmit.x * transmit.y);\n"
+            "    return 1.0 - weight * shadow.b * (1.0 - transmit.x * transmit.y);\n"
             "#endif\n"
             "}\n"
             // Visibility of a world point from the light that rendered the map. Depth is
