@@ -5,11 +5,39 @@
  * @brief   Which paint a point of ground takes, by how high and how steep it is.
  */
 import type { TerrainData } from './terrainPlugin';
+import type { Splat } from './source';
 
 const smooth = (a: number, b: number, x: number): number => {
     const t = Math.min(Math.max((x - a) / (b - a || 1e-6), 0), 1);
     return t * t * (3 - 2 * t);
 };
+
+/** Writes the interpolated weights of one splatmap bank at normalized terrain coordinates. */
+export function sampleSplat(out: number[] | Float32Array, offset: number, splat: Splat, u: number, v: number): void {
+    const fx = Math.min(Math.max(u, 0), 1) * (splat.width - 1);
+    const fy = Math.min(Math.max(v, 0), 1) * (splat.height - 1);
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const tx = fx - x0, ty = fy - y0;
+    const px = splat.pixels, topLeft = (y0 * splat.width + x0) * 4;
+    if (tx === 0 && ty === 0) {
+        for (let c = 0; c < 4; c++) out[offset + c] = px[topLeft + c]! / 255;
+        return;
+    }
+    const x1 = Math.min(x0 + 1, splat.width - 1), y1 = Math.min(y0 + 1, splat.height - 1);
+    const topRight = (y0 * splat.width + x1) * 4;
+    const bottomLeft = (y1 * splat.width + x0) * 4, bottomRight = (y1 * splat.width + x1) * 4;
+    for (let c = 0; c < 4; c++) {
+        const top = px[topLeft + c]! * (1 - tx) + px[topRight + c]! * tx;
+        const bottom = px[bottomLeft + c]! * (1 - tx) + px[bottomRight + c]! * tx;
+        out[offset + c] = (top * (1 - ty) + bottom * ty) / 255;
+    }
+}
+
+/** Fills the banks present in an initially zeroed layer weight array. */
+export function sampleSplatBanks(out: number[] | Float32Array, a: Splat | null, b: Splat | null, u: number, v: number): void {
+    if (a) sampleSplat(out, 0, a, u, v);
+    if (b) sampleSplat(out, 4, b, u, v);
+}
 
 /** The weights of grass, dirt, snow and rock at a point of ground, by how high (0 to 1 of the terrain) and how steep it is. */
 export function paintWeights(h: number, ny: number, t: Pick<TerrainData, 'rockSlope' | 'dirtHeight' | 'snowHeight'>): [number, number, number, number] {

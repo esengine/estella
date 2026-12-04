@@ -5,6 +5,7 @@ import { HeightmapFormat, sampleHeight, type Heightfield } from '../src/terrain/
 import { TiledSource, parseTerrainTiles, type TerrainImage, type TerrainTilesDocument } from '../src/terrain/tiles';
 import { terrainPaintTargets } from '../src/terrain/paintLayers';
 import { makePage, PAGE_SIDE, PAGE_TEXELS } from '../src/terrain/pages';
+import { FieldSource } from '../src/terrain/source';
 
 const T = 9, TILES = 4, N = TILES * (T - 1) + 1, SIZE = 640, HEIGHT = 100;
 const ground = (u: number, v: number): number => 0.5 + 0.4 * Math.sin(u * 7) * Math.cos(v * 5);
@@ -43,6 +44,31 @@ const exact = (x: number, z: number): number => {
 };
 
 describe('ground kept as tiles', () => {
+    it('blends both paint maps between texels consistently in tiles, overviews and a single heightfield', async () => {
+        const paint = { width: 2, height: 2, pixels: Uint8Array.of(255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) };
+        const extra = { width: 1, height: 2, pixels: Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 255) };
+        const heights = image(3, 3, () => 0);
+        const field = { width: 3, height: 3, data: new Float32Array(9) };
+        const area = { ...params, sizeX: 16, sizeZ: 16 };
+        const doc: TerrainTilesDocument = {
+            version: 1, tileSamples: 3, tilesX: 1, tilesZ: 1, format: HeightmapFormat.RedGreen16, overview: 'overview.png',
+            tiles: [{ x: 0, z: 0, height: 'heights.png', splat: 'paint.png', splat2: 'extra.png' }],
+        };
+        const files = new Map([['heights.png', heights], ['paint.png', paint], ['extra.png', extra]]);
+        const tiled = new TiledSource(doc, area, field, paint, extra, async name => files.get(name) ?? null);
+        const ground = new FieldSource(field, area, paint, null, undefined, extra);
+        const expected = [3 / 16, 1 / 16, 0, 0, 0, 0, 0, 3 / 4];
+        const x = -4, z = 4;
+        expect(ground.paint(x, z, 0, 1)).toEqual(expected);
+        expect(tiled.paint(x, z, 0, 1)).toEqual(expected); // Overview while the tile streams.
+        await tiled.readTile(0, 0);
+        expect(tiled.paint(x, z, 0, 1)).toEqual(expected);
+        for (const spacing of [1, 16]) {
+            const region = await tiled.region(x, z, spacing, 1);
+            expect([...region.paint!, ...region.paint2!]).toEqual(expected);
+        }
+    });
+
     it('uses the physical slope for normals and the first paint on rectangular terrain', async () => {
         const slope = image(3, 3, (_i, j) => j / 2);
         const doc: TerrainTilesDocument = {

@@ -13,7 +13,7 @@
  *              be run over ground that has no edge, so its wear is the noise's own: each octave is damped where the octaves under it are
  *              already steep, which leaves smooth valleys between sharp ridges and gullies down the slopes.
  */
-import { paintWeights } from './paint';
+import { paintWeights, sampleSplatBanks } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import type { TerrainData } from './terrainPlugin';
 import { sampleHeight, terrainNormal, type Heightfield } from './heightfield';
@@ -153,25 +153,9 @@ export class FieldSource implements TerrainSource {
     paint(x: number, z: number, h: number, ny: number): LayerWeights {
         const u = Math.min(Math.max(x / this.data.sizeX + 0.5, 0), 1), v = Math.min(Math.max(z / this.data.sizeZ + 0.5, 0), 1);
         let w: number[] | undefined;
-        // The splatmaps, where they say anything, say all of it: layers 1 to 4 from the first, 5 to 8 from the second.
-        // Read between its pixels: a page near the eye samples the ground finer than the splatmap is, and the nearest pixel alone drew
-        // every pixel of it as a flat square with an edge.
-        const read = (splat: Splat | null): number[] => {
-            if (!splat) return [0, 0, 0, 0];
-            const fx = u * (splat.width - 1), fy = v * (splat.height - 1);
-            const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(x0 + 1, splat.width - 1), y1 = Math.min(y0 + 1, splat.height - 1);
-            const tx = fx - x0, ty = fy - y0, px = splat.pixels, row0 = y0 * splat.width, row1 = y1 * splat.width;
-            const out = [0, 0, 0, 0];
-            for (let c = 0; c < 4; c++) {
-                const top = px[(row0 + x0) * 4 + c]! * (1 - tx) + px[(row0 + x1) * 4 + c]! * tx;
-                const bottom = px[(row1 + x0) * 4 + c]! * (1 - tx) + px[(row1 + x1) * 4 + c]! * tx;
-                out[c] = (top * (1 - ty) + bottom * ty) / 255;
-            }
-            return out;
-        };
         if (this.splat || this.splat2) {
-            const painted = read(this.splat);
-            if (this.splat2) painted.push(...read(this.splat2));
+            const painted = Array<number>(this.splat2 ? 8 : 4).fill(0);
+            sampleSplatBanks(painted, this.splat, this.splat2, u, v);
             if (this.paintLayout?.length) w = painted;
             else {
                 const sum = painted.reduce((a, b) => a + b, 0);

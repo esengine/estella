@@ -10,7 +10,7 @@
  *          made from it alone; a finer one waits for the tiles it covers. A height where no tile is in memory is not known yet (null),
  *          as with a provider: collision and queries try again once it is.
  */
-import { paintWeights } from './paint';
+import { paintWeights, sampleSplat, sampleSplatBanks } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import { heightfieldFromPixels, terrainNormal, type Heightfield } from './heightfield';
 import { terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
@@ -130,8 +130,8 @@ export class TiledSource implements TerrainSource {
     private rawPaint(x: number, z: number, h: number, ny: number): LayerWeights {
         const at = this.locate(x, z), tile = this.tile(at.key);
         const u = x / this.params.sizeX + 0.5, v = z / this.params.sizeZ + 0.5;
-        if (hasPaint(tile)) return weights(tile.splat, tile.splat2, at.lx / (this.doc.tileSamples - 1), at.lz / (this.doc.tileSamples - 1));
-        if (this.overviewSplat || this.overviewSplat2) return weights(this.overviewSplat, this.overviewSplat2, u, v);
+        if (hasPaint(tile)) return splatWeights(tile.splat, tile.splat2, at.lx / (this.doc.tileSamples - 1), at.lz / (this.doc.tileSamples - 1));
+        if (this.overviewSplat || this.overviewSplat2) return splatWeights(this.overviewSplat, this.overviewSplat2, u, v);
         return initialPaintWeights(paintWeights((h - this.minHeight) / Math.max(this.maxHeight, 1e-6), ny, this.params), this.paintLayout);
     }
 
@@ -343,8 +343,8 @@ export class TiledSource implements TerrainSource {
             const k = j * count + i;
             const u = clamp((x0 + i * spacing) / this.params.sizeX + 0.5, 0, 1), v = clamp((z0 + j * spacing) / this.params.sizeZ + 0.5, 0, 1);
             heights[k] = this.params.height * bilinear(this.overview.data, this.overview.width, u * (this.overview.width - 1), v * (this.overview.height - 1));
-            if (p1 && this.overviewSplat) fill(p1, k, this.overviewSplat, u, v);
-            if (p2) fill(p2, k, this.overviewSplat2!, u, v);
+            if (p1 && this.overviewSplat) sampleSplat(p1, k * 4, this.overviewSplat, u, v);
+            if (p2) sampleSplat(p2, k * 4, this.overviewSplat2!, u, v);
         }
         return this.materialRegion(heights, p1, p2);
     }
@@ -388,8 +388,8 @@ export class TiledSource implements TerrainSource {
             }
             if (paintMask) paintMask[k] = 1;
             const su = useTile ? at.lx / n : u, sv = useTile ? at.lz / n : v;
-            if (splat) fill(p1, k, splat, su, sv);
-            if (p2 && splat2) fill(p2, k, splat2, su, sv);
+            if (splat) sampleSplat(p1, k * 4, splat, su, sv);
+            if (p2 && splat2) sampleSplat(p2, k * 4, splat2, su, sv);
         }
         return this.materialRegion(heights, p1, p2, paintMask);
     }
@@ -405,14 +405,8 @@ function bilinear(data: Float32Array, width: number, fx: number, fz: number): nu
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-function fill(out: Float32Array, k: number, s: Splat, u: number, v: number): void {
-    const i = Math.round(clamp(u, 0, 1) * (s.width - 1)), j = Math.round(clamp(v, 0, 1) * (s.height - 1));
-    for (let c = 0; c < 4; c++) out[k * 4 + c] = s.pixels[(j * s.width + i) * 4 + c]! / 255;
-}
-
-function weights(a: Splat | null, b: Splat | null, u: number, v: number): LayerWeights {
+function splatWeights(a: Splat | null, b: Splat | null, u: number, v: number): LayerWeights {
     const out = new Float32Array(b ? 8 : 4);
-    if (a) fill(out, 0, a, u, v);
-    if (b) fill(out, 1, b, u, v);
+    sampleSplatBanks(out, a, b, u, v);
     return [...out];
 }
