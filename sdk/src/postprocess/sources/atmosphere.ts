@@ -189,9 +189,13 @@ const FOG_UPPER_CLOUD_PARAMS = `#pragma param u_cloud2Coverage float default(0) 
 #pragma param u_cloud2DriftX float default(0) range(-100000000,100000000)
 #pragma param u_cloud2DriftZ float default(0) range(-100000000,100000000)`;
 const CLOUD_LIGHT_GLSL = `const int FOG_CLOUD_SAMPLES_MAX = ${qualityUniformMax('fogCloudSamples')};
+float fogCloudShadeStrength(float sunHeight) {
+    if (max(u_skyCover, u_cloud2Coverage) <= ${CLOUD_MIN_COVERAGE}) return 0.0;
+    return u_cloudShade * cloudShadowFade(sunHeight);
+}
 float cloudLight(vec3 world, float camY, vec3 sun, vec3 drift) {
-    float strength = u_cloudShade * cloudShadowFade(sun.y);
-    if (strength <= 0.001 || max(u_skyCover, u_cloud2Coverage) <= ${CLOUD_MIN_COVERAGE}) return 1.0;
+    float strength = fogCloudShadeStrength(sun.y);
+    if (strength <= 0.001) return 1.0;
     float k = 1.0 / max(u_skyUnits, 1e-3);
     float h = u_skyAltitude + (world.y - camY) * k;
     vec3 p = vec3(world.x * k, h, world.z * k);
@@ -226,10 +230,15 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
     float range = min(len, u_volumeRange);
     float span = max(range - u_startDistance, 0.0);
     if (span <= 0.0) return vec3(0.0);
+    bool flatTerrain = u_planetRadius <= 0.0;
     float steps = clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
     steps = max(floor(steps * volumeStepShare + 0.5), 1.0);
+    if (!flatTerrain) {
+        bool blocked = (u_shadowParams.x >= 0.5 && tiles.y > 0) || fogCloudShadeStrength(sun.y) > 0.001;
+        // Uniformly lit air needs just the optical depth of the whole ray.
+        if (!blocked) steps = 1.0;
+    }
     float ds = span / steps;
-    bool flatTerrain = u_planetRadius <= 0.0;
     vec2 planetRay = flatTerrain ? vec2(0.0) : planetFogRay(entry, dir);
     float stepRise = dir.y * ds;
     float firstLower = entry.y + u_renderOrigin.y + dir.y * u_startDistance + min(stepRise, 0.0);
@@ -246,10 +255,9 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
         float t = u_startDistance + (float(i) + jitter) * ds;
         vec3 p = entry + dir * t;
         if (i % 3 == 0) shade = cloudLight(p + u_renderOrigin.xyz, entry.y + u_renderOrigin.y, sun, drift);
-        // On flat terrain the exponential integrates over each step, regardless of where shadow visibility is sampled.
-        // On planets the altitude is curved, so retain the density sample at the ray position.
+        // Integrate density over the step. Only shadow visibility is sampled at the jittered point.
         float tau = flatTerrain ? fogDensityAtHeight(firstLower + float(i) * stepRise) * flatSpan
-                         : fogDensityAtHeight(planetFogAltitude(planetRay.x, planetRay.y + t)) * ds;
+                         : planetOpticalDepth(planetRay, u_startDistance + float(i) * ds, ds);
         float stepTransmit = exp(-tau);
         // Evaluate 1 - exp(-tau) without subtracting nearly equal numbers in thin fog.
         float scattered = tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - stepTransmit;
@@ -315,11 +323,11 @@ float planetFogSide(float offset, float start, float end) {
     float tail = planetFogAltitude(offset, start);
     return depth + fogDensityAtHeight(tail) * (end - start) * fogMeanDensityFactor(planetFogAltitude(offset, end) - tail);
 }
-float planetOpticalDepth(vec3 entry, vec3 dir, float len) {
+float planetOpticalDepth(vec2 ray, float start, float len) {
     if (u_heightFalloff <= 0.0) return u_density * len;
-    vec2 ray = planetFogRay(entry, dir);
-    float end = ray.y + len;
-    return planetFogSide(ray.x, max(-end, 0.0), -ray.y) + planetFogSide(ray.x, max(ray.y, 0.0), end);
+    float begin = ray.y + start;
+    float end = begin + len;
+    return planetFogSide(ray.x, max(-end, 0.0), -begin) + planetFogSide(ray.x, max(begin, 0.0), end);
 }`;
 const SHELTERED_AT_GLSL = `float shelteredAt(vec3 W) {
     if (u_coverActive < 0.5) return 0.0;
@@ -1334,7 +1342,7 @@ void main() {
 
     vec3 fogStart = entry + dir * u_startDistance;
     float tau = u_planetRadius > 0.0
-        ? planetOpticalDepth(fogStart, dir, effective)
+        ? planetOpticalDepth(planetFogRay(entry, dir), u_startDistance, effective)
         : opticalDepth(fogStart.y + u_renderOrigin.y, dir.y, effective);
     float amount = (1.0 - exp(-tau)) * u_maxOpacity * (sky ? u_skyFog : 1.0);
 
@@ -1469,6 +1477,7 @@ ${OPTICAL_DEPTH_GLSL}
 
 /// The sun's light through the haze, where the shadow map says it gets through: the air between the camera and the surface is walked in steps,
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
+${PLANET_FOG_DEPTH_GLSL}
 ${VOLUME_LIGHT_GLSL}
 
 ${FOG_DEPTH_TEXEL_GLSL}

@@ -1,0 +1,191 @@
+{
+ "version": 4,
+ "name": "oracle-volumetric-planet-tangent-steep-shadow",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 2,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "w": 1
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 8,
+      "nearPlane": 1,
+      "farPlane": 36000,
+      "isActive": true,
+      "priority": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Far slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -4.5,
+       "y": 2,
+       "z": -30001
+      },
+      "scale": {
+       "x": 0.07,
+       "y": 0.2,
+       "z": 0.02
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 6.070848880062641e-17,
+       "x": -7.992424175358916e-18,
+       "y": 0.9914448613738104,
+       "z": 0.13052619222005157
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.6,
+      "meshShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_intensity": 0,
+         "u_sunBrightness": 0,
+         "u_clouds": 0,
+         "u_cloudShadow": 1,
+         "u_cloud2Coverage": 1,
+         "u_cloud2Base": 6,
+         "u_cloud2Thickness": 8,
+         "u_cloud2Scale": 0.1,
+         "u_windSpeed": 0,
+         "u_cloudChange": 0
+        }
+       },
+       {
+        "type": "heightFog",
+        "enabled": true,
+        "uniforms": {
+         "u_planetRadius": 2000,
+         "u_planetY": -2000,
+         "u_planetZ": -1000,
+         "u_density": 0.00065,
+         "u_heightFalloff": 0.1,
+         "u_skyFog": 0.6,
+         "u_inscatter": 1,
+         "u_volumetric": 1,
+         "u_volumeRange": 30000,
+         "u_temporal": 0,
+         "u_cloudShade": 1
+        },
+        "colors": {
+         "u_fogColor": {
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
