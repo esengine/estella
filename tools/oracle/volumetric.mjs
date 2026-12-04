@@ -521,7 +521,9 @@ function volumetricFogOvercastCut() {
   ];
   // The full-overcast march without history gives this colour across the three probes.
   const expect = [0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb: [114, 114, 114], tol: 3 }));
-  return { id, doc, colorSpace: 'linear', expect, setField, about: 'A jump in overcast updates fog lighting at fixed cloud coverage' };
+  // The lit air fills the whole view: declared one colour, or a uniform frame reads as a bare clear.
+  return { id, doc, colorSpace: 'linear', expect, setField, uniform: true, count: [{ rgb: [114, 114, 114], tol: 3, atLeast: SIZE * SIZE }],
+    about: 'A jump in overcast updates fog lighting at fixed cloud coverage' };
 }
 
 export const VOLUMETRIC_SCENES = [
