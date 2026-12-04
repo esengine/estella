@@ -300,6 +300,23 @@ describe('what the engine is told', () => {
         check(0, 1);
     });
 
+    it('shares overcast cuts at fixed coverage and keeps history through a gradual change', () => {
+        const check = (overcast: number, reset: number) => {
+            mock.postprocess_setUniformFloat.mockClear();
+            frame(api, ['skyAtmosphere', 'heightFog'], {
+                skyAtmosphere: { u_clouds: 1, u_overcast: overcast, u_cloudShadow: 1 },
+                heightFog: { u_cloudShade: 1, u_volumetric: 1 },
+            });
+            for (const pass of ['sky_clouds', 'fog_volume']) {
+                expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith(pass, 'u_atmosphereHistoryReset', reset);
+            }
+        };
+        check(0, 0);
+        check(0.05, 0);
+        check(0.85, 1);
+        check(0.9, 0);
+    });
+
     it('keeps the sky composite while rebuilding the cloud pass as visible clouds change', () => {
         const check = (settings: Record<string, number>, cloudy: boolean): void => {
             mock.postprocess_addPass.mockClear();

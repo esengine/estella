@@ -10,7 +10,7 @@
  *          with the camera has no place a shaft could stand.
  */
 import { getEffectDef } from './effects';
-import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, skyCloudCoverage } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, skyCloudCoverage, skyCloudOvercast } from './cloudShadowParams';
 import { skyParamsOf } from './skyEnvironment';
 import type { BlendedEffect } from './volumeBlending';
 
@@ -33,7 +33,7 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
         fog.textures.delete('u_cloudMask2');
         return;
     }
-    const overcast = Math.min(Math.max(value(sky, 'skyAtmosphere', 'u_overcast'), 0), 1);
+    const overcast = skyCloudOvercast(sky.uniforms);
     const [lowerCoverage, upperCoverage] = skyCloudCoverage(sky.uniforms);
     const set = (name: string, v: number): void => { fog.uniforms.set(name, v); };
     set('u_skyCover', lowerCoverage);

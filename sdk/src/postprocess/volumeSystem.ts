@@ -18,7 +18,7 @@ import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
 import { applyCloudsToFog } from './cloudShafts';
-import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudAnchorCut, cloudAnchorOf, cloudCoverageCut, cloudGeometryKey, emptyCloudShadow, skyCloudCoverage, type CloudAnchor, type CloudCoverage } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudAnchorCut, cloudAnchorOf, cloudWeatherCut, cloudGeometryKey, emptyCloudShadow, skyCloudCoverage, skyCloudOvercast, type CloudAnchor, type CloudCoverage, type CloudWeather } from './cloudShadowParams';
 import { applySkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { skyParamsOf } from './skyEnvironment';
@@ -131,9 +131,8 @@ const lastEffectSig = new WeakMap<object, string>();
 // And of its SHAPE alone — which effects, which parameters, which textures — so a frame that only moved numbers
 // (a weather in transition, a fading volume) writes them into the passes it has instead of building them again.
 const lastShapeSig = new WeakMap<object, string>();
-interface AtmosphereInputs {
+interface AtmosphereInputs extends CloudWeather {
     key: string;
-    coverage: CloudCoverage;
     anchor?: CloudAnchor;
 }
 const lastAtmosphereInputs = new WeakMap<object, Map<string, AtmosphereInputs>>();
@@ -151,6 +150,7 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, e
     const skyParams = sky?.enabled ? skyParamsOf(sky) : undefined;
     const geometry = skyParams ? cloudGeometryKey(skyParams) : '';
     const skyAnchor = eye && skyParams ? cloudAnchorOf(eye, skyParams) : undefined;
+    const overcast = sky?.enabled ? skyCloudOvercast(sky.uniforms) : 0;
     for (const type of ['skyAtmosphere', 'heightFog']) {
         const effect = effects.get(type);
         if (!effect?.enabled) {
@@ -177,10 +177,11 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, e
         }
         const last = inputs.get(type);
         const anchor = type === 'skyAtmosphere' ? skyAnchor : undefined;
-        const reset = last !== undefined && (last.key !== key || cloudCoverageCut(last.coverage, coverage)
+        const current = { key, coverage, overcast, anchor };
+        const reset = last !== undefined && (last.key !== key || cloudWeatherCut(last, current)
             || (last.anchor !== undefined && anchor !== undefined && cloudAnchorCut(last.anchor, anchor)));
         effect.uniforms.set('u_atmosphereHistoryReset', reset ? 1 : 0);
-        inputs.set(type, { key, coverage, anchor });
+        inputs.set(type, current);
     }
     if (!previous) lastAtmosphereInputs.set(stack, inputs);
 }

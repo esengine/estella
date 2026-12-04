@@ -34,6 +34,10 @@ const zeroShadowElevation = Math.asin(CLOUD_SHADOW_MIN_SUN_HEIGHT - 1e-5) * 180 
 
 export type CloudCoverage = readonly [lower: number, upper: number];
 export type CloudAnchor = Readonly<{ x: number; z: number }>;
+export interface CloudWeather {
+    coverage: CloudCoverage;
+    overcast: number;
+}
 
 /** World-anchored clouds use the eye's position in kilometres. Other clouds move with the camera. */
 export function cloudAnchorOf(eye: Readonly<{ x: number; z: number }>, params: (name: string) => number): CloudAnchor {
@@ -50,14 +54,20 @@ export function cloudAnchorCut(previous: CloudAnchor, current: CloudAnchor): boo
 /** Effective layer coverage as evaluated by the sky shaders, including the overcast floor. */
 export function skyCloudCoverage(uniforms: ReadonlyMap<string, number>): CloudCoverage {
     const lower = Math.fround(uniforms.get('u_clouds') ?? CLOUD_DEFAULT_COVERAGE);
-    const overcast = Math.min(Math.max(Math.fround(uniforms.get('u_overcast') ?? 0), 0), 1);
+    const overcast = skyCloudOvercast(uniforms);
     return [Math.max(lower, Math.fround(overcast * overcastCoverageFactor)), Math.fround(uniforms.get('u_cloud2Coverage') ?? 0)];
 }
 
-/** Disappearing layers and jumps over ten percentage points replace history. Keep it through gradual weather blends. */
-export function cloudCoverageCut(previous: CloudCoverage, current: CloudCoverage): boolean {
-    return previous.some((before, i) => {
-        const after = current[i]!;
+/** Overcast raises cloud extinction even when it leaves effective coverage unchanged. */
+export function skyCloudOvercast(uniforms: ReadonlyMap<string, number>): number {
+    return Math.min(Math.max(Math.fround(uniforms.get('u_overcast') ?? 0), 0), 1);
+}
+
+/** Disappearing layers and weather jumps replace history. Keep it through gradual blends. */
+export function cloudWeatherCut(previous: CloudWeather, current: CloudWeather): boolean {
+    if (Math.abs(previous.overcast - current.overcast) > 0.1 && current.coverage.some(value => value > minCoverage)) return true;
+    return previous.coverage.some((before, i) => {
+        const after = current.coverage[i]!;
         return (before <= minCoverage) !== (after <= minCoverage) || Math.abs(before - after) > 0.1;
     });
 }

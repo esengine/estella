@@ -438,6 +438,25 @@ function cloudLayerHeightCut(baked) {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'A cloud layer moves to its new height on the first frame' };
 }
 
+function cloudOvercastCut(baked) {
+  const id = `oracle-sky-${baked ? 'baked' : 'live'}-overcast-cut`;
+  const { doc } = bakedUpperCloudAnchor();
+  doc.name = id;
+  const sky = doc.entities[1].components[1].data.effects[0];
+  // Keep the lower layer's effective coverage at one and put the whole slab below the eye.
+  Object.assign(sky.uniforms, {
+    u_bakedClouds: baked ? 1 : 0, u_clouds: 1, u_cloudBase: 0.2, u_cloudThickness: 0.2, u_altitude: 0.5,
+  });
+  const edit = { entity: doc.entities[1].id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
+  const setField = [
+    { ...edit, value: { ...sky.uniforms }, steps: 24 },
+    { ...edit, value: { ...sky.uniforms, u_overcast: 1 }, steps: 1 },
+  ];
+  // Reference from the realtime march at full overcast with no temporal reuse.
+  const colours = [[214, 211, 207], [94, 96, 102], [102, 104, 109], [132, 132, 135]];
+  const expect = [0.2, 0.4, 0.65, 0.8].map((x, i) => ({ x, y: 0.15, rgb: colours[i], tol: 4 }));
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'A jump in overcast updates cloud opacity at fixed coverage' };
+}
 /**
  * A custom sky is the user's own radiance function of the view direction, laid under the scene the way the built-in dome is. The host's
  * `oracleSky` is a gradient by height plus the sun's light in a lobe round the sun, so a pixel is that sum exactly. An orthographic camera's
@@ -508,6 +527,8 @@ export const SKY_SCENES = [
   upperCloudCoverageCut(true),
   cloudLayerHeightCut(false),
   cloudLayerHeightCut(true),
+  cloudOvercastCut(false),
+  cloudOvercastCut(true),
   skyAmbient('flat'),
   skyAmbient('south'),
   skyAmbient('side'),

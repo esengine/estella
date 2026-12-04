@@ -504,6 +504,26 @@ function volumetricFogCloudPlane() {
   return { id, doc, colorSpace: 'linear', expect, about: 'Orthographic fog rays see one cloud slab at a fixed altitude' };
 }
 
+function volumetricFogOvercastCut() {
+  const id = 'oracle-volumetric-cloud-overcast-cut';
+  const { doc } = volumetricFogUnderUpperCloud();
+  doc.name = id;
+  const look = doc.entities[3];
+  const [sky, fog] = look.components[1].data.effects;
+  Object.assign(sky.uniforms, {
+    u_clouds: 1, u_cloudBase: 0.2, u_cloudThickness: 0.2, u_altitude: 0.5, u_cloud2Thickness: 0.6,
+  });
+  fog.uniforms.u_temporal = 1;
+  const edit = { entity: look.id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
+  const setField = [
+    { ...edit, value: { ...sky.uniforms }, steps: 24 },
+    { ...edit, value: { ...sky.uniforms, u_overcast: 1 }, steps: 1 },
+  ];
+  // The full-overcast march without history gives this colour across the three probes.
+  const expect = [0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb: [114, 114, 114], tol: 3 }));
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'A jump in overcast updates fog lighting at fixed cloud coverage' };
+}
+
 export const VOLUMETRIC_SCENES = [
   fogCameraPlane(true),
   fogCameraPlane(false),
@@ -520,6 +540,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogSunriseCut(2),
   volumetricFogSunriseCut(1, 'side'),
   volumetricFogCloudPlane(),
+  volumetricFogOvercastCut(),
   volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
