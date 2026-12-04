@@ -721,6 +721,10 @@ ${CAUSTIC_PARAMS}
 #pragma param u_detailFlow1 vec2 default(-0.03,0.04) group(Detail)
 #pragma param u_rippleMap texture default(white) texel(data) ui(hidden)
 #pragma param u_rippleRect vec4 default(0,0,1,1) ui(hidden)
+// The foam the swell leaves (foamGrid.ts): its column of the same atlas, and the window it lies on (corner x, z, cell, cells).
+#pragma param u_foamGridOn float default(0) range(0,1) ui(hidden)
+#pragma param u_foamGridRect vec4 default(0,0,1,1) ui(hidden)
+#pragma param u_foamGridAt vec4 default(0,0,1,128) ui(hidden)
 // The wave field the plugin bakes into the same atlas (WAVE_FIELD_GLSL): where its levels lie, about where, and whether one is baked yet.
 #pragma param u_waveField vec4 default(1,1,1,1) ui(hidden)
 #pragma param u_waveFieldAt vec4 default(0,0,1,256) ui(hidden)
@@ -943,6 +947,15 @@ vec3 waterReceiverAt(vec2 uv, float distance_) {
 }
 
 ${WAVE_FIELD_GLSL}
+// The foam the swell leaves where it loses its energy (foamGrid.ts), from its column of the surface atlas: none outside its window, fading
+// out over the window's last twentieth.
+float waterWaveFoam(vec2 p) {
+    if (u_foamGridOn < 0.5) return 0.0;
+    vec2 f = (p - u_foamGridAt.xy) / (u_foamGridAt.z * u_foamGridAt.w);
+    float inside = min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y));
+    if (inside <= 0.0) return 0.0;
+    return textureLod(u_rippleMap, u_foamGridRect.xy + f * u_foamGridRect.zw, 0.0).r * smoothstep(0.0, 0.05, inside);
+}
 ${SURFACE_WAVES}
 ${CAUSTICS_GLSL}
 // The zone's water at p: its surface's height, its depth and how high its waves stand, each texel decoded before the four about p are blended
@@ -1214,7 +1227,10 @@ void main() {
     float surfFoam = 0.0;
     float foam = 0.0;
     float crestLine = 1.0 - 0.3 * u_foamCrest;
-    if ((u_foamWidth > 0.0 && ((haveDepth && vertical < u_foamWidth) || (zoneOn && baked < u_foamWidth))) || (u_foamCrest > 0.0 && crest > crestLine) || ripFoam > 0.0 || surf.y > 0.0) {
+    // Where the swell broke or a shore took it, a concentration that thickens toward a sheet: 1 - e^-c.
+    float waveFoam = 1.0 - exp(-waterWaveFoam(wp));
+    if ((u_foamWidth > 0.0 && ((haveDepth && vertical < u_foamWidth) || (zoneOn && baked < u_foamWidth))) || (u_foamCrest > 0.0 && crest > crestLine) || ripFoam > 0.0 || surf.y > 0.0
+        || waveFoam > 0.004) {
         float foamScale = 1.0 / (u_rippleLength * 1.2);
         float breakup = waterNoise(wp * foamScale + vec2(time * 0.07, time * 0.05)) * 0.6 + waterNoise(wp * foamScale * 3.0 - vec2(time * 0.13, 0.0)) * 0.4;
         float pulse = 0.65 + 0.35 * sin(time * 0.9 + breakup * 6.0);
@@ -1244,7 +1260,7 @@ void main() {
                     * smoothstep(0.0, 0.04 * u_surfLength, surf.x));
             }
         }
-        foam = clamp(max(max(max(shore, onCrest * u_foamCrest), ripFoam * (0.55 + 0.45 * breakup)), surfFoam), 0.0, 1.0);
+        foam = clamp(max(max(max(max(shore, onCrest * u_foamCrest), ripFoam * (0.55 + 0.45 * breakup)), surfFoam), waveFoam * (0.6 + 0.4 * breakup)), 0.0, 1.0);
     }
     // The texture as coverage: a texel holding c of foam shows where the foam asked for is more than 1 - c, rising to full over the rest,
     // so thin foam keeps only the texture's densest marks and thick foam fills it. c = 1 leaves the foam as it was, and no foam stays none whatever c is.

@@ -461,6 +461,12 @@ export interface RippleRect { x: number; y: number; z: number; w: number }
  * The ripple grids a surface reads, side by side in one texture: a Water material has room for one more texture, not two, so the
  * zone's ripples and the rain's are copied each frame into columns of this one (GpuRipples.copyInto), each read through its rect.
  */
+/** What the surface atlas holds a column of: a square grid of `n` texels that copies itself in. */
+export interface AtlasGrid {
+    readonly n: number;
+    copyInto(target: RenderTextureHandle, x: number): boolean;
+}
+
 export class RippleAtlas {
     private target: RenderTextureHandle | null = null;
     private width = 0;
@@ -486,7 +492,7 @@ export class RippleAtlas {
      * Copies `grids` into their columns, after `reserved` texels of columns `reservedHeight` high kept for another writer (made again when
      * the sizes change); the rect of each grid, or null where the atlas or a copy failed.
      */
-    update(grids: readonly GpuRipples[], reserved = 0, reservedHeight = 0): RippleRect[] | null {
+    update(grids: readonly AtlasGrid[], reserved = 0, reservedHeight = 0): RippleRect[] | null {
         const width = reserved + grids.reduce((sum, g) => sum + g.n, 0), height = Math.max(reservedHeight, ...grids.map((g) => g.n));
         if (width === 0) return [];
         const generation = deviceGeneration();

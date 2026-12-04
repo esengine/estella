@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    foamGrid.ts
+ * @brief   The foam the swell leaves where it loses its energy: on the GPU, on the window of the wavelet grid about the eye.
+ *
+ * @details Foam is what is left of a wave's energy where the wave gave it up: where it broke in the shallows, where a beach or anything
+ *          else that stands in the water took it. The wavelet grid (waveletGrid.ts) carries the swell's energy by place and heading, and
+ *          it travels conserved, through shoaling, turning and spreading alike; so where the energy flux of all its bands and headings
+ *          converges (minus its divergence) is where it is lost, and how much. That, over the open sea's energy, is a rate (a share of the
+ *          open sea's energy given up a second) and the foam's source; a cliff, which gives the swell back, loses none and leaves none.
+ *
+ *          The foam is a concentration on the cells of the grid about the eye, stepped once a frame: carried by the zone's current, gone
+ *          by half every u_foamSettings.x seconds, and fed by that source, the more the taller the waves are (full from u_foamSettings.z
+ *          world units). Land keeps the foam its water neighbours hold, so it lies up to the shoreline. The Water shader reads it from the
+ *          surface atlas beside the ripples (RippleAtlas) and lays it as foam, through the same breakup and foam texture as the rest.
+ */
+import { Material } from '../render/material';
+import { Renderer } from '../render/renderer';
+import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
+import { WATER_ZONE_LAYER_GLSL } from '../render/waterCaustics';
+import { WAVE_SET_SIZE } from './waves';
+import {
+    WAVELET_COLUMNS, WAVELET_DIRECTIONS, WAVELET_READ_GLSL, WAVELET_SHORE_GLSL, setSettled, waveletExtent,
+    type WaveletInputState, type WaveletPlan,
+} from './waveletGrid';
+
+/** How long the foam takes to fade by half, in seconds. */
+export const FOAM_HALF_LIFE = 2.5;
+
+/**
+ * One frame of the foam, or a copy of it into the surface atlas. u_bakeA = (atlas column to copy to, dt, 0, 1 to copy); u_bakeB the window
+ * the foam read was stepped on (corner x, z, cell, cells). The window is the live wavelet grid's (u_waveletAt), which the swell is read from.
+ */
+const FOAM_SHADER = `#pragma shader "Water Foam"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma param u_foamState texture default(black) texel(data)
+#pragma param u_foamSettings vec4 default(${FOAM_HALF_LIFE},1,50,0)
+#pragma param u_waveletState texture default(black) texel(data)
+#pragma param u_waveletAt vec4 default(0,0,1,128)
+#pragma param u_waveletTiles vec4 default(1024,512,8,8)
+#pragma param u_waveletFar texture default(black) texel(data)
+#pragma param u_waveletFarAt vec4 default(0,0,1,128)
+#pragma param u_waveletFarTiles vec4 default(1,1,0,8)
+#pragma param u_waveLength float default(1600)
+#pragma param u_waveHeight float default(1)
+#pragma param u_waveDirection float default(0)
+#pragma param u_waveSpeed float default(1)
+#pragma param u_waveGravity float default(981)
+#pragma param u_zoneSurfaceData texture default(white) texel(data)
+#pragma param u_zoneHeights texture default(white) texel(data)
+#pragma param u_zoneExposure texture default(white) texel(data)
+#pragma param u_zoneOrigin vec2 default(0,0)
+#pragma param u_zoneSize vec2 default(1,1)
+#pragma param u_zoneRange vec4 default(16,1,1,16)
+#pragma param u_zoneOn float default(0)
+#pragma param u_oceanOn float default(1)
+#pragma param u_bakeA vec4 default(0,0,0,0)
+#pragma param u_bakeB vec4 default(0,0,1,128)
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+${WAVELET_READ_GLSL}
+${WATER_ZONE_LAYER_GLSL}
+${WAVELET_SHORE_GLSL}
+// The energy flux of every band and heading at p (per unit of the waves' height squared): each heading's amplitude squared, along it, at its
+// band's group velocity where the water is as deep as it is there.
+vec2 foamFlux(vec2 p) {
+    float depth = waveletWaterDepth(p);
+    vec2 flux = vec2(0.0);
+    for (int b = 0; b < ${WAVE_SET_SIZE}; ++b) {
+        if (float(b) >= u_waveletTiles.z) break;
+        float k = 6.2831853 / (u_waveLength * WAVELET_SET[b].y);
+        float group = 0.5 * sqrt(u_waveGravity / k) * u_waveSpeed * WAVELET_SET[b].w;
+        float kHere = waveletLocalK(k, depth);
+        group *= 2.0 * k / kHere * waveletGroupShare(kHere, depth);
+        for (int q = 0; q < ${WAVELET_DIRECTIONS / 4}; ++q) {
+            vec4 a = waveletRead4(u_waveletAt, b, q, p);
+            vec4 e = a * a * group;
+            for (int c = 0; c < 4; ++c) flux += waveletHeading(b, q * 4 + c) * e[c];
+        }
+    }
+    return flux;
+}
+// The open sea's energy (per unit of the waves' height squared): what the rate the swell gives up is a share of.
+float foamOpenEnergy() {
+    float energy = 0.0;
+    for (int b = 0; b < ${WAVE_SET_SIZE}; ++b) {
+        if (float(b) >= u_waveletTiles.z) break;
+        energy += WAVELET_SET[b].z * WAVELET_SET[b].z;
+    }
+    return max(energy, 1e-6);
+}
+// The foam a step before at p, in the window it was stepped on; none past it.
+float foamBefore(vec2 p) {
+    float n = u_bakeB.w;
+    vec2 f = (p - u_bakeB.xy) / u_bakeB.z;
+    if (any(lessThan(f, vec2(0.5))) || any(greaterThan(f, vec2(n - 0.5)))) return 0.0;
+    return textureLod(u_foamState, f / n, 0.0).r;
+}
+void main() {
+    ivec2 texel = ivec2(gl_FragCoord.xy);
+    if (u_bakeA.w > 0.5) {
+        fragColor = texelFetch(u_foamState, texel - ivec2(int(u_bakeA.x), 0), 0);
+        return;
+    }
+    float cell = u_waveletAt.z;
+    vec2 p = u_waveletAt.xy + (vec2(texel) + 0.5) * cell;
+    float dt = u_bakeA.y;
+    float keep = exp2(-dt / max(u_foamSettings.x, 1e-3));
+    if (waveletDepth(p) <= 0.0) {
+        // Land holds the foam its water neighbours do, so the foam lies up to the shoreline rather than fading out a cell short of it.
+        float edge = max(max(foamBefore(p + vec2(cell, 0.0)), foamBefore(p - vec2(cell, 0.0))),
+                         max(foamBefore(p + vec2(0.0, cell)), foamBefore(p - vec2(0.0, cell))));
+        fragColor = vec4(edge * keep, 0.0, 0.0, 1.0);
+        return;
+    }
+    // Carried by the zone's current from where it was a step ago.
+    vec2 flow = vec2(0.0);
+    vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+    if (u_zoneOn > 0.5 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
+        flow = (waterZoneLayer(uv, 0.0).gb - 0.5) * 2.0 * u_zoneRange.z;
+    }
+    float foam = foamBefore(p - flow * dt) * keep;
+    // Where the swell's energy is lost: the flux converging, over the open sea's energy, a share of it given up a second.
+    float div = (foamFlux(p + vec2(cell, 0.0)).x - foamFlux(p - vec2(cell, 0.0)).x
+               + foamFlux(p + vec2(0.0, cell)).y - foamFlux(p - vec2(0.0, cell)).y) / (2.0 * cell);
+    float lost = max(-div, 0.0) / foamOpenEnergy();
+    float tall = clamp(waveletWaveHeightAt(p) / max(u_foamSettings.z, 1e-3), 0.0, 1.0);
+    foam += dt * lost * tall * u_foamSettings.y;
+    fragColor = vec4(min(foam, 4.0), lost, 0.0, 1.0);
+}
+#pragma end
+`;
+
+/** The names the foam reads from the zone's Water instance, as the wavelet step does (the Water material has no texture unit to spare). */
+const COPIED = ['u_waveLength', 'u_waveHeight', 'u_waveDirection', 'u_waveSpeed', 'u_waveGravity', 'u_zoneSurfaceData', 'u_zoneHeights', 'u_zoneExposure',
+    'u_zoneOrigin', 'u_zoneSize', 'u_zoneRange', 'u_zoneOn', 'u_oceanOn'] as const;
+
+/** The foam about the eye: two states stepped between, on the live wavelet grid's window. */
+export class FoamGrid {
+    private shader = 0;
+    private materials: [number, number] = [0, 0];
+    private states: [RenderTextureHandle | null, RenderTextureHandle | null] = [null, null];
+    private current = 0;
+    private side = 0;
+    private before: WaveletPlan | null = null;
+    private failed = false;
+
+    /** Texels along the side: the wavelet grid's cells. 0 before the first step. */
+    get n(): number {
+        return this.side;
+    }
+
+    /** The window the foam was last stepped on. */
+    get plan(): WaveletPlan | null {
+        return this.before;
+    }
+
+    /**
+     * Steps the foam a frame over the window of `wavelets` (the live grid, stepped this frame), what lies past it from `settled`.
+     * `settings`: half-life in seconds, strength, and the waves' height (world units) from which the foam is full.
+     */
+    step(water: number, wavelets: WaveletInputState, settled: WaveletInputState | null, dt: number, settings: [number, number, number]): boolean {
+        if (this.failed || !water || !wavelets.texture) return false;
+        const plan = wavelets.plan;
+        if (!this.shader) this.shader = Material.compileShader(FOAM_SHADER);
+        if (!this.shader) { this.failed = true; return false; }
+        if (plan.cells !== this.side || !this.states[0]) {
+            this.releaseTargets();
+            this.states = [0, 1].map(() => RenderTexture.create({ width: plan.cells, height: plan.cells, depth: false, filter: 'linear', floatColor: true })) as
+                [RenderTextureHandle | null, RenderTextureHandle | null];
+            if (!this.states[0]?.texture || !this.states[1]?.texture) { this.failed = true; this.releaseTargets(); return false; }
+            this.side = plan.cells;
+            this.before = null;
+            for (let i = 0; i < 2; i++) {
+                if (!this.materials[i]) this.materials[i] = Material.create({ shader: this.shader });
+                Material.setUniform(this.materials[i]!, 'u_foamState', Material.tex(this.states[i]!.texture));
+            }
+        }
+        const material = this.materials[this.current]!;
+        for (const name of COPIED) {
+            const value = Material.getUniform(water, name);
+            if (value !== undefined) Material.setUniform(material, name, value);
+        }
+        const [w, h] = waveletExtent(plan);
+        Material.setUniform(material, 'u_waveletState', Material.tex(wavelets.texture));
+        Material.setUniform(material, 'u_waveletAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.cells });
+        Material.setUniform(material, 'u_waveletTiles', { x: w, y: h, z: plan.bands, w: WAVELET_COLUMNS });
+        Material.setUniform(material, 'u_foamSettings', { x: settings[0], y: settings[1], z: settings[2], w: 0 });
+        setSettled(material, settled);
+        // The window the state read was stepped on: a new grid starts from no foam, its first source window far away.
+        const source: [number, number, number, number] = this.before
+            ? [this.before.x, this.before.z, this.before.cell, this.before.cells]
+            : [plan.x + 1e9, plan.z + 1e9, plan.cell, plan.cells];
+        const to = 1 - this.current;
+        const ticket = Renderer.bakeMaterial(material, this.shader, this.states[to]!.target, 0, 0, plan.cells, plan.cells,
+            [0, Math.min(Math.max(dt, 0), 0.1), 0, 0], source);
+        if (!ticket) { this.failed = true; return false; }
+        void Renderer.bakeState(ticket);
+        this.current = to;
+        this.before = plan;
+        return true;
+    }
+
+    /** Queues a copy of the foam the frame's step ended on into `target`, its column starting `x` texels across (RippleAtlas). */
+    copyInto(target: RenderTextureHandle, x: number): boolean {
+        const material = this.materials[this.current];
+        if (this.failed || !this.shader || !material || !target.target || !this.side) return false;
+        const ticket = Renderer.bakeMaterial(material, this.shader, target.target, x, 0, this.side, this.side, [x, 0, 0, 1], [0, 0, 1, this.side]);
+        if (!ticket) return false;
+        void Renderer.bakeState(ticket);
+        return true;
+    }
+
+    private releaseTargets(): void {
+        for (const s of this.states) if (s) RenderTexture.release(s);
+        this.states = [null, null];
+        this.side = 0;
+    }
+
+    release(): void {
+        this.releaseTargets();
+        for (const m of this.materials) if (m) Material.release(m);
+        this.materials = [0, 0];
+        if (this.shader) Material.releaseShader(this.shader);
+        this.shader = 0;
+        this.before = null;
+        this.failed = false;
+    }
+}
+

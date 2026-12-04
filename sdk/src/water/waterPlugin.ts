@@ -48,6 +48,7 @@ import type { Entity } from '../types';
 import { breakingCrest, surfHeight, surfPhase, waveHeight, waveSlope, waterGravity, WAVE_SET_SIZE, type WaveParams } from './waves';
 import { oceanReach } from './waterMesh';
 import { WAVE_FIELD_COLUMNS, WaveField, waveFieldExtent, waveFieldPlan, type WaveletInput } from './waveField';
+import { FoamGrid, FOAM_HALF_LIFE } from './foamGrid';
 import { WaveletGrid, waveletPlan, waveletSettleSteps, waveletSurface, waveletZonePlan, type WaveletInputState, type WaveletPacked, type WaveletReadback } from './waveletGrid';
 
 /** Steps a frame the zone's wavelet grid takes while it settles (waveletSettleSteps: about 1500 for the default waves, four seconds). */
@@ -59,7 +60,7 @@ import { installWaterfalls, Waterfall } from './waterfall';
 import { type Point2 } from './shore';
 import { Spline, type SplineData } from '../spline/splinePlugin';
 import { SplineCurve } from '../spline/curve';
-import { GpuRipples, MAX_RIPPLE_DROPS, RippleAtlas, type RippleCurrent } from './rippleGpu';
+import { GpuRipples, MAX_RIPPLE_DROPS, RippleAtlas, type AtlasGrid, type RippleCurrent } from './rippleGpu';
 import {
     WaterField, WaterZone, currentShare, inExclusion, insideBody,
     type FieldSample, type WaterFieldParts, type RiverStation, type ZoneBodyCommon, type ZoneExclusion, type WaterZoneData, type ZoneBody, type ZoneGrid, type ZoneGround,
@@ -1604,6 +1605,8 @@ export class WaterPlugin implements Plugin {
     private readonly rippleAtlas_ = new RippleAtlas();
     private readonly waveField_ = new WaveField();
     private readonly wavelets_ = new WaveletGrid();
+    /** The foam the swell leaves about the eye, on the live wavelet grid's window. */
+    private readonly foam_ = new FoamGrid();
     /** The zone's settled wavelet grid, what it was settled for, and how many of its steps are done. */
     private readonly settled_ = new WaveletGrid('settling');
     private settledKey_ = '';
@@ -1684,9 +1687,11 @@ export class WaterPlugin implements Plugin {
         const plan = this.analyticWaves_ ? null : waveFieldPlan(length, this.waters_.quality.waves,
             s.layout.tile / s.layout.divisions, s.originX, s.originZ, eye[0], eye[2]);
         const [fieldWidth, fieldHeight] = plan ? waveFieldExtent(plan) : [0, 0];
-        // The swell meeting what stands in the water, stepped first so the field bakes what it makes this frame. The zone's settled grid
-        // first (its whole rectangle, baked a few steps a frame), then the live one about the eye, which reads past its window from it.
+        // The swell meeting what stands in the water, stepped first so the field bakes what it makes this frame, and the foam it leaves after
+        // it, so the atlas copies this frame's. The zone's settled grid first (its whole rectangle, baked a few steps a frame), then the live
+        // one about the eye, which reads past its window from it.
         let wavelets: WaveletInput | null = null;
+        let foam = false;
         if (plan && s.instance) {
             if (this.waters_.quality.wavelets) {
                 const settled = this.settle(s, zoneData, length, module);
@@ -1696,22 +1701,26 @@ export class WaterPlugin implements Plugin {
                 const near = waveletPlan(length, this.waters_.quality.waves, eye[0], eye[2]);
                 const live = this.wavelets_.step(s.instance, near, dt, settled) ? { texture: this.wavelets_.texture, plan: near } : null;
                 if (live || settled) wavelets = { near: live, settled };
+                foam = !!live && this.foam_.step(s.instance, live, settled, dt, [FOAM_HALF_LIFE, 1, 0.5 * worldUnitsPerMeter()]);
             } else {
                 this.wavelets_.release();
                 this.settled_.release();
+                this.foam_.release();
                 this.settledKey_ = '';
                 this.readKey_ = '';
                 this.waters_.waveletRead_ = null;
                 this.dropPacked();
             }
         }
-        const grids = [zone ? this.waters_.ripples_ : null, rain ? this.waters_.rainRipples_ : null];
-        const rects = this.rippleAtlas_.update(grids.filter((g): g is GpuRipples => !!g), fieldWidth, fieldHeight);
+        const grids: AtlasGrid[] = [zone ? this.waters_.ripples_ : null, rain ? this.waters_.rainRipples_ : null, foam ? this.foam_ : null]
+            .filter((g): g is GpuRipples | FoamGrid => !!g);
+        const rects = this.rippleAtlas_.update(grids, fieldWidth, fieldHeight);
         if (!rects || !this.rippleAtlas_.texture) {
             s.ripple = 0;
             set('u_rippleOn', 0);
             set('u_rainRippleOn', 0);
             set('u_waveFieldOn', 0);
+            set('u_foamGridOn', 0);
             // No float target to bake into: the waves are summed in the shader, as they were before there was a field.
             if (plan) this.sumWavesInShader(s);
             return;
@@ -1733,6 +1742,13 @@ export class WaterPlugin implements Plugin {
         if (zone) set('u_rippleRect', rects[at++]!);
         set('u_rainRippleOn', rain ? 1 : 0);
         if (rain) set('u_rainRippleRect', rects[at++]!);
+        // The foam the swell leaves, on the live wavelet grid's window.
+        const foamPlan = this.foam_.plan;
+        set('u_foamGridOn', foam && foamPlan ? 1 : 0);
+        if (foam && foamPlan) {
+            set('u_foamGridRect', rects[at++]!);
+            set('u_foamGridAt', { x: foamPlan.x, y: foamPlan.z, z: foamPlan.cell, w: foamPlan.cells });
+        }
     }
 
     /** Turns every Water instance of the surface, and the caustics' bake, to summing the waves themselves: once, for good, on this device. */
@@ -1836,6 +1852,7 @@ export class WaterPlugin implements Plugin {
         this.waveField_.release();
         this.wavelets_.release();
         this.settled_.release();
+        this.foam_.release();
         this.settledKey_ = '';
         this.dropFieldTextures(s);
         for (const group of [...s.groups.values(), ...s.distant.values()]) releaseDrawn(app, group);
