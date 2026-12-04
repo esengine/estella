@@ -43,6 +43,45 @@ const exact = (x: number, z: number): number => {
 };
 
 describe('ground kept as tiles', () => {
+    it('uses the physical slope for normals and the first paint on rectangular terrain', async () => {
+        const slope = image(3, 3, (_i, j) => j / 2);
+        const doc: TerrainTilesDocument = {
+            version: 1, tileSamples: 3, tilesX: 1, tilesZ: 1, format: HeightmapFormat.RedGreen16,
+            overview: 'overview.png', tiles: [{ x: 0, z: 0, height: 'slope.png' }],
+        };
+        const overview = { width: 3, height: 3, data: Float32Array.from({ length: 9 }, (_, i) => Math.floor(i / 3) / 2) };
+        const source = new TiledSource(doc, { ...params, sizeX: 128, sizeZ: 16, height: 16, rockSlope: 0.2 }, overview,
+            null, null, async () => slope);
+        const tile = (await source.readTile(0, 0))!;
+        for (const z of [-8, -4, 0, 4, 8]) {
+            const normal = source.normal(0, z)!;
+            expect(normal[1]).toBeCloseTo(Math.SQRT1_2, 4);
+            expect(normal[2]).toBeCloseTo(-Math.SQRT1_2, 4);
+        }
+        source.ensureTileSplats(tile, 0, 0, false);
+        const coarse = source.overviewSplats(true, false).a!;
+        for (const paint of [tile.splat!, coarse]) {
+            expect(paint.pixels[3]).toBe(255);
+            expect(paint.pixels[(1 * 3 + 1) * 4 + 3]).toBe(255);
+        }
+    });
+
+    it('initializes rock paint from the loaded slope while a neighboring tile is still missing', async () => {
+        const slope = image(3, 3, (_i, j) => j / 2);
+        const doc: TerrainTilesDocument = {
+            version: 1, tileSamples: 3, tilesX: 2, tilesZ: 1, format: HeightmapFormat.RedGreen16,
+            overview: 'overview.png', tiles: [{ x: 0, z: 0, height: 'loaded.png' }, { x: 1, z: 0, height: 'pending.png' }],
+        };
+        const overview = { width: 2, height: 2, data: Float32Array.of(0, 0, 1, 1) };
+        const source = new TiledSource(doc, { ...params, sizeX: 128, sizeZ: 16, height: 16, rockSlope: 0.2 }, overview,
+            null, null, async path => path === 'loaded.png' ? slope : null);
+        const tile = (await source.readTile(0, 0))!;
+        source.ensureTileSplats(tile, 0, 0, false);
+        const edgeRock = (1 * 3 + 2) * 4 + 3;
+        expect(tile.splat?.pixels[edgeRock]).toBe(255);
+        expect(source.stats()).toMatchObject({ reads: 1, reading: 0 });
+    });
+
     it('reads nothing until a height is asked for, then only the tile under it', async () => {
         const { source, reads } = world();
         expect(reads).toEqual([]);

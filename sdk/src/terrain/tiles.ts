@@ -12,7 +12,7 @@
  */
 import { paintWeights } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
-import { heightfieldFromPixels, type Heightfield } from './heightfield';
+import { heightfieldFromPixels, terrainNormal, type Heightfield } from './heightfield';
 import { terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
 import type { TerrainData } from './terrainPlugin';
 import type { LayerWeights, Splat, TerrainRegionSamples, TerrainSource } from './source';
@@ -92,19 +92,33 @@ export class TiledSource implements TerrainSource {
     }
 
     height(x: number, z: number): number | null {
+        return this.sampleHeightAt(x, z, true);
+    }
+
+    private sampleHeightAt(x: number, z: number, loadMissing: boolean): number | null {
         const at = this.locate(x, z), tile = this.tile(at.key);
         if (!tile) {
-            void this.ensure(at.key);
+            if (loadMissing) void this.ensure(at.key);
             return null;
         }
         return this.params.height * bilinear(tile.field.data, tile.field.width, at.lx, at.lz);
     }
 
     normal(x: number, z: number): [number, number, number] | null {
-        const e = this.params.sizeX / (this.samplesX - 1);
-        const l = this.height(x - e, z), r = this.height(x + e, z), d = this.height(x, z - e), u = this.height(x, z + e);
+        return this.sampleNormalAt(x, z, true);
+    }
+
+    private sampleNormalAt(x: number, z: number, loadMissing: boolean): [number, number, number] | null {
+        const [x0, z0, x1, z1] = this.bounds;
+        x = clamp(x, x0, x1);
+        z = clamp(z, z0, z1);
+        const ex = this.params.sizeX / (this.samplesX - 1), ez = this.params.sizeZ / (this.samplesZ - 1);
+        const left = Math.max(x - ex, x0), right = Math.min(x + ex, x1);
+        const back = Math.max(z - ez, z0), front = Math.min(z + ez, z1);
+        const l = this.sampleHeightAt(left, z, loadMissing), r = this.sampleHeightAt(right, z, loadMissing);
+        const d = this.sampleHeightAt(x, back, loadMissing), u = this.sampleHeightAt(x, front, loadMissing);
         if (l === null || r === null || d === null || u === null) return null;
-        const sx = (r - l) / (2 * e), sz = (u - d) / (2 * e), len = Math.hypot(sx, 1, sz);
+        const sx = (r - l) / (right - left), sz = (u - d) / (front - back), len = Math.hypot(sx, 1, sz);
         return [-sx / len, 1 / len, -sz / len];
     }
 
@@ -222,12 +236,15 @@ export class TiledSource implements TerrainSource {
     /** @internal Gives a tile in memory its splatmaps where it has none, painted as the ground is painted now. */
     ensureTileSplats(tile: Tile, tx: number, tz: number, second: boolean): void {
         const t = this.doc.tileSamples, n = t - 1;
+        const sizeX = this.params.sizeX / this.doc.tilesX, sizeZ = this.params.sizeZ / this.doc.tilesZ;
         const make = (layers: number): Splat => {
             const pixels = new Uint8Array(t * t * 4);
             for (let j = 0; j < t; j++) for (let i = 0; i < t; i++) {
                 const x = ((tx * n + i) / (this.samplesX - 1) - 0.5) * this.params.sizeX, z = ((tz * n + j) / (this.samplesZ - 1) - 0.5) * this.params.sizeZ;
                 const h = this.params.height * tile.field.data[j * t + i]!;
-                const w = this.rawPaint(x, z, h, this.normal(x, z)?.[1] ?? 1);
+                // A stroke has the tile it paints. Use its own slope where a neighbor is still streaming.
+                const normal = this.sampleNormalAt(x, z, false) ?? terrainNormal(tile.field, i / n, j / n, sizeX, sizeZ, this.params.height);
+                const w = this.rawPaint(x, z, h, normal[1]);
                 writeWeightBytes(pixels, (j * t + i) * 4, w, layers);
             }
             return { width: t, height: t, pixels };
@@ -240,12 +257,19 @@ export class TiledSource implements TerrainSource {
     overviewSplats(make: boolean, second: boolean): { a: Splat | null; b: Splat | null } {
         const w = this.overview.width, h = this.overview.height;
         if (make && !this.overviewSplat) {
-            const pixels = new Uint8Array(w * h * 4), d = this.overview.data, ex = this.params.sizeX / (w - 1), ez = this.params.sizeZ / (h - 1);
-            for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-                const at = (ii: number, jj: number) => d[Math.min(Math.max(jj, 0), h - 1) * w + Math.min(Math.max(ii, 0), w - 1)]! * this.params.height;
-                const sx = (at(i + 1, j) - at(i - 1, j)) / (2 * ex), sz = (at(i, j + 1) - at(i, j - 1)) / (2 * ez);
-                const weights = initialPaintWeights(paintWeights(d[j * w + i]!, 1 / Math.hypot(sx, 1, sz), this.params), this.paintLayout);
-                writeWeightBytes(pixels, (j * w + i) * 4, weights);
+            const pixels = new Uint8Array(w * h * 4), d = this.overview.data;
+            const ex = this.params.sizeX / Math.max(w - 1, 1), ez = this.params.sizeZ / Math.max(h - 1, 1);
+            const height = this.params.height;
+            for (let j = 0; j < h; j++) {
+                const back = Math.max(j - 1, 0), front = Math.min(j + 1, h - 1);
+                const spanZ = Math.max(front - back, 1) * ez;
+                for (let i = 0; i < w; i++) {
+                    const left = Math.max(i - 1, 0), right = Math.min(i + 1, w - 1);
+                    const sx = (d[j * w + right]! - d[j * w + left]!) * height / (Math.max(right - left, 1) * ex);
+                    const sz = (d[front * w + i]! - d[back * w + i]!) * height / spanZ;
+                    const weights = initialPaintWeights(paintWeights(d[j * w + i]!, 1 / Math.hypot(sx, 1, sz), this.params), this.paintLayout);
+                    writeWeightBytes(pixels, (j * w + i) * 4, weights);
+                }
             }
             this.overviewSplat = { width: w, height: h, pixels };
         }
