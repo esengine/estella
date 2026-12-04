@@ -8,6 +8,8 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { blendVolumeEffects } from '../src/postprocess/volumeBlending';
 import { getEffectDef, uniformInUnits } from '../src/postprocess/effects';
 import { setWorldUnitsPerMeter, REFERENCE_UNITS_PER_METER } from '../src/ecs/worldUnits';
+import { skyParamsOf } from '../src/postprocess/skyEnvironment';
+import { applyCloudsToFog } from '../src/postprocess/cloudShafts';
 
 afterEach(() => setWorldUnitsPerMeter(REFERENCE_UNITS_PER_METER));
 
@@ -48,5 +50,22 @@ describe('a world-unit effect parameter', () => {
         const rain = blendVolumeEffects([volume('rain', { u_intensity: 0.4 })]).get('rain')!;
         expect(rain.uniforms.has('u_shelterRange')).toBe(false);
         expect([...rain.uniforms.keys()]).toEqual(['u_intensity']);
+    });
+
+    it('uses the same kilometre scale in sky baking and cloud shafts', () => {
+        const sky = blendVolumeEffects([volume('skyAtmosphere', { u_cloudShadow: 1 })]).get('skyAtmosphere')!;
+        const fog = blendVolumeEffects([volume('heightFog', { u_cloudShade: 1 })]).get('heightFog')!;
+        const effects = new Map([['skyAtmosphere', sky], ['heightFog', fog]]);
+        const units = skyParamsOf(sky);
+        for (const [unitsPerMetre, expected] of [[100, 100000], [1, 1000]] as const) {
+            setWorldUnitsPerMeter(unitsPerMetre);
+            applyCloudsToFog(effects);
+            expect(units('u_unitsPerKm')).toBe(expected);
+            expect(fog.uniforms.get('u_skyUnits')).toBe(expected);
+        }
+        sky.uniforms.set('u_unitsPerKm', 2000);
+        applyCloudsToFog(effects);
+        expect(units('u_unitsPerKm')).toBe(2000);
+        expect(fog.uniforms.get('u_skyUnits')).toBe(2000);
     });
 });

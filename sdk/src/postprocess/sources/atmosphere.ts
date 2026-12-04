@@ -7,7 +7,7 @@
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
-import { CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
+import { CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
@@ -619,7 +619,7 @@ function skyCloudsSource(): string {
 #pragma param u_sunAzimuth float default(40) range(0,360)
 #pragma param u_sunElevation float default(35) range(-90,90)
 #pragma param u_cloudShadow float default(0) range(0,1)
-#pragma param u_unitsPerKm float default(1000) range(1,100000)
+${CLOUD_UNITS_PARAM}
 #pragma param u_cloudMask texture default(black)
 #pragma param u_cloudMaskTile float default(0) range(0,100)
 #pragma param u_cloudMask2 texture default(black)
@@ -821,7 +821,7 @@ function skyCloudsBakeSource(): string {
 #pragma param u_sunAzimuth float default(40) range(0,360)
 #pragma param u_sunElevation float default(35) range(-90,90)
 #pragma param u_cloudShadow float default(0) range(0,1)
-#pragma param u_unitsPerKm float default(1000) range(1,100000)
+${CLOUD_UNITS_PARAM}
 #pragma param u_cloudMask texture default(black)
 #pragma param u_cloudMaskTile float default(0) range(0,100)
 #pragma param u_cloudMask2 texture default(black)
@@ -915,7 +915,9 @@ void main() {
     dome += mix(lin(vec3(0.003, 0.006, 0.02)), lin(vec3(0.016, 0.024, 0.06)), pow(1.0 - max(dir.y, 0.0), 3.0)) * night;
     vec3 L;
     float T;
-    cloudLayer(dir, sun, dome, sunTrans, night, overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ), L, T);
+    // u_bakeB carries the panorama size in xy and the shared world anchor in zw.
+    vec3 windDrift = vec3(u_cloudDriftX + u_bakeB.z, 0.0, u_cloudDriftZ + u_bakeB.w);
+    cloudLayer(dir, sun, dome, sunTrans, night, overcast, windDrift, L, T);
     // Light past 1 kept in eight bits: L / (1 + L), undone where it is read.
     fragColor = vec4(L / (1.0 + L), T);
 }
@@ -964,7 +966,7 @@ export const atmosphereEffects = {
 #pragma param u_sunAzimuth float default(40) range(0,360)
 #pragma param u_sunElevation float default(35) range(-90,90)
 #pragma param u_cloudShadow float default(0) range(0,1)
-#pragma param u_unitsPerKm float default(1000) range(1,100000)
+${CLOUD_UNITS_PARAM}
 ${CLOUD_SHADOW_PARAMS.join(String.fromCharCode(10))}
 #pragma param u_cloudMask texture default(black)
 #pragma param u_cloudMaskTile float default(0) range(0,100)

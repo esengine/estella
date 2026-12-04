@@ -298,6 +298,31 @@ function movingPlanetCloudShadow(ortho) {
     about: 'A camera move at constant world height updates the cloud shadow when the sun sets on the local horizon' };
 }
 
+function bakedUpperCloudAnchor() {
+  const id = 'oracle-sky-baked-upper-cloud-anchor';
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 70 }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_followSun: 0, u_sunElevation: 40, u_sunAzimuth: 30, u_sunBrightness: 0, u_intensity: 0.5,
+      u_clouds: 0, u_cloudChange: 0, u_windSpeed: 0, u_cloud2Wind: 0, u_cloudShadow: 1,
+      u_unitsPerKm: 1000, u_cloud2Base: 4, u_cloud2Thickness: 2.5, u_cloud2Scale: 1.5,
+      u_cloud2Coverage: 0.75, u_bakedClouds: 1,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(25, 0),
+  });
+  // The high deck moves across the image as in the realtime march, after the panorama has filled.
+  const expect = [
+    { x: 0.2, y: 0.15, rgb: [160, 158, 158], tol: 6 },
+    { x: 0.4, y: 0.15, rgb: [169, 166, 165], tol: 6 },
+    { x: 0.8, y: 0.25, rgb: [154, 152, 155], tol: 6 },
+    { x: 0.2, y: 0.35, rgb: [159, 158, 161], tol: 6 },
+  ];
+  const setField = { entity: doc.entities[0].id, component: 'Transform', key: 'position.x', value: 12500, steps: 28 };
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'Baked upper clouds keep the realtime cloud phase after a camera move' };
+}
+
 
 /**
  * A custom sky is the user's own radiance function of the view direction, laid under the scene the way the built-in dome is. The host's
@@ -352,6 +377,7 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
   backlitRidge(),
   backlitRidge(true),
+  bakedUpperCloudAnchor(),
   skyAmbient('flat'),
   skyAmbient('south'),
   skyAmbient('side'),

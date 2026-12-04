@@ -5,7 +5,7 @@ import { worldUnitScale } from '../ecs/worldUnits';
 import { FOG_UNIFORMS, FOG_EXPLORED_TEXTURE, FOG_VISIBLE_TEXTURE } from './fogOfWarMask';
 import { RAIN_SHELTER_UNIFORMS, RAIN_SHELTER_MASK_TEXTURE, RAIN_SHELTER_MASK_SIZE, RAIN_SHELTER_MASK_MIN, RAIN_SHELTER_MASK_MAX } from './rainShelterMask';
 import { effectSourcesOf, computeSourceOf } from './effectSources';
-import { CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
+import { CLOUD_UNITS_PER_KM, CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
 import type { EffectStage } from './effectStage';
 import type { QualitySettingGroup } from '../render/qualitySettings/types';
 import type { basicEffects } from './sources/basic';
@@ -570,7 +570,7 @@ registerEffect({
         // Set it a little past the camera's far plane: the map is 512 texels across, so 16 km is a 62 m texel.
         { name: 'u_cloudShadowExtentKm', label: 'Cloud Shadow Reach (km)', min: 1, max: 200, step: 0.5, defaultValue: 16 },
         // How many world units are a kilometre: the sky is in kilometres, the scene in its own units.
-        { name: 'u_unitsPerKm', label: 'World Units per km', min: 100, max: 10000000, step: 100, defaultValue: 100000, worldUnits: 1 },
+        { name: 'u_unitsPerKm', label: 'World Units per km', min: 100, max: 10000000, step: 100, defaultValue: CLOUD_UNITS_PER_KM, worldUnits: 1 },
         // With a Cloud Mask, how many kilometres of the cloud layer one repeat of it covers (0 leaves the clouds to the noise): the mask gives the clouds
         // their shape, the noise only erodes it. The second mask is a softer, higher layer folded in at a third.
         { name: 'u_cloudMaskTile', label: 'Cloud Mask Tile (km)', min: 0, max: 100, step: 0.1, defaultValue: 0 },

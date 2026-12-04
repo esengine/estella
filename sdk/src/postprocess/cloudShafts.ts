@@ -11,6 +11,7 @@
  */
 import { getEffectDef } from './effects';
 import { CLOUD_MIN_COVERAGE, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
+import { skyParamsOf } from './skyEnvironment';
 import type { BlendedEffect } from './volumeBlending';
 
 function value(effect: BlendedEffect, type: string, name: string): number {
@@ -45,7 +46,7 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
             set(`u_skyPlanet${axis}`, value(sky, 'skyAtmosphere', `u_planet${axis}`));
         }
     }
-    set('u_skyUnits', value(sky, 'skyAtmosphere', 'u_unitsPerKm'));
+    set('u_skyUnits', skyParamsOf(sky)('u_unitsPerKm'));
     set('u_skySigma', 1.3 * (1 + overcast * 1.5));
     set('u_skyDriftX', value(sky, 'skyAtmosphere', 'u_cloudDriftX'));
     set('u_skyDriftZ', value(sky, 'skyAtmosphere', 'u_cloudDriftZ'));

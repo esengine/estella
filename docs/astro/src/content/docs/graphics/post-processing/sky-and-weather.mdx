@@ -105,7 +105,8 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 | Baked | 1.2–2.1 ms, plus 0.07 ms for the panorama strip |
 
 The two produce matching skies on both backends (render checks `sky-clouds-marched` and `sky-clouds-baked`). The panorama is
-8 bits per channel and read through a small blur, so baked clouds are slightly softer.
+8 bits per channel and read through a small blur, so baked clouds are slightly softer. With Cloud Shadows enabled, both
+decks use the camera's world offset as the panorama refreshes.
 
 ### Cloud shadows
 

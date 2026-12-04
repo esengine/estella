@@ -18,7 +18,7 @@
  *          A sky that changes (a sun that moves, a weather coming in, clouds drifting) is worked out again, at most once a
  *          second, and only when what it is made from has moved by more than can be seen in its light.
  */
-import { getEffectDef } from './effects';
+import { getEffectDef, uniformInUnits } from './effects';
 import type { BlendedEffect } from './volumeBlending';
 import { marshallingCore, type MarshallingCore } from '../asset/loaders/engineCore';
 import { nativeEngineApi, type EngineApi } from '../ecs/bridge/engineApi';
@@ -476,7 +476,12 @@ export const SKY_MAX_RANGE = 8;
 /** The parameters of a resolved Sky Atmosphere, its own default where the volume says nothing. */
 export function skyParamsOf(effect: BlendedEffect): (name: string) => number {
     const def = getEffectDef('skyAtmosphere');
-    return (name) => effect.uniforms.get(name) ?? def?.uniforms.find((u) => u.name === name)?.defaultValue ?? 0;
+    return (name) => {
+        const authored = effect.uniforms.get(name);
+        if (authored !== undefined) return authored;
+        const uniform = def?.uniforms.find((u) => u.name === name);
+        return uniform ? uniformInUnits(uniform).defaultValue : 0;
+    };
 }
 
 /** Toward the sun as the effect places it: the first directional light when it follows one, else its own azimuth and elevation. */

@@ -89,12 +89,11 @@ function bakeStrip(b: Baker, sky: BlendedEffect, eye: { x: number; z: number }, 
     const def = getEffectDef('skyAtmosphere');
     const params = skyParamsOf(sky);
     for (const u of def?.uniforms ?? []) Material.setUniform(b.material, u.name, params(u.name));
-    // Clouds that cast shadows are fixed to the world, so the dome over the camera is the part of the layer above where it stands.
-    if (params('u_cloudShadow') > 0.001) {
-        const km = Math.max(params('u_unitsPerKm'), 1e-3);
-        Material.setUniform(b.material, 'u_cloudDriftX', params('u_cloudDriftX') + eye.x / km);
-        Material.setUniform(b.material, 'u_cloudDriftZ', params('u_cloudDriftZ') + eye.z / km);
-    }
+    // Both decks use the eye's world anchor. Their authored wind offsets stay relative to that common point.
+    const anchored = params('u_cloudShadow') > 0.001;
+    const km = Math.max(params('u_unitsPerKm'), 1e-3);
+    const anchorX = anchored ? eye.x / km : 0;
+    const anchorZ = anchored ? eye.z / km : 0;
     for (const name of ['u_cloudMask', 'u_cloudMask2']) {
         const ref = sky.textures.get(name);
         const id = ref && resolve ? resolve(ref) : 0;
@@ -103,7 +102,7 @@ function bakeStrip(b: Baker, sky: BlendedEffect, eye: { x: number; z: number }, 
     const sun = skySunOf(params, light);
     const h = CLOUD_PANORAMA_SIZE / CLOUD_PANORAMA_STRIPS;
     b.last = Renderer.bakeMaterial(b.material, b.shader, b.target, 0, b.next * h, CLOUD_PANORAMA_SIZE, h,
-        [sun[0], sun[1], sun[2], 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, 0, 0]);
+        [sun[0], sun[1], sun[2], 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, anchorX, anchorZ]);
     if (!b.last) { b.failed = true; return; }
     b.next = (b.next + 1) % CLOUD_PANORAMA_STRIPS;
     b.filled = Math.min(b.filled + 1, CLOUD_PANORAMA_STRIPS + 1);
