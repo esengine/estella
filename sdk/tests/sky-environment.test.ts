@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, vi } from 'vitest';
 import { SkyEnvironment, skyRadianceAt, skyPanorama, skyForFrame, skyEnvironmentKey, skySunOf, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
-import { projectIrradianceSH } from '../src/lightmap/environmentAtlas';
+import { projectIrradianceSH, samplePanorama } from '../src/lightmap/environmentAtlas';
 import { evalIrradianceSH } from '../src/lightmap/sh';
 import { getEffectDef } from '../src/postprocess/effects';
 import { setNativeEngineApi } from '../src/ecs/bridge/engineApi';
@@ -131,6 +131,26 @@ describe('sky environment', () => {
         const cloudy = projectIrradianceSH(skyPanorama({ ...clear(35), params: defaults({ u_clouds: 0.8 }) }));
         const up = evalIrradianceSH(cloudy, 0, 1, 0);
         expect(up.every((v) => Number.isFinite(v) && v > 0)).toBe(true);
+    });
+
+    it('rotates sky irradiance and reflections with the local horizon at the south pole', () => {
+        const levelSky = clear(45, { u_groundAlbedo: 0 });
+        const south: SkyEnvironmentInput = {
+            ...levelSky, sun: [0, -levelSky.sun[1], -levelSky.sun[2]],
+            params: defaults({ u_clouds: 0, u_groundAlbedo: 0, u_planetRadius: 1000, u_planetY: 1200 }),
+            eye: { x: 0, y: 100, z: 0 },
+        };
+        const northMap = skyPanorama(levelSky);
+        const southMap = skyPanorama(south);
+        const northLight = evalIrradianceSH(projectIrradianceSH(northMap), 0, 1, 0);
+        const southLight = evalIrradianceSH(projectIrradianceSH(southMap), 0, -1, 0);
+        for (let channel = 0; channel < 3; channel++) expect(southLight[channel]).toBeCloseTo(northLight[channel]!, 4);
+
+        const northReflection = new Float32Array(3), southReflection = new Float32Array(3);
+        samplePanorama(northMap, 0, Math.SQRT1_2, Math.SQRT1_2, northReflection);
+        samplePanorama(southMap, 0, -Math.SQRT1_2, -Math.SQRT1_2, southReflection);
+        expect(southReflection).toEqual(northReflection);
+        expect(skyEnvironmentKey(south)).not.toEqual(skyEnvironmentKey({ ...south, eye: { x: 0, y: 2300, z: 0 } }));
     });
 
     it('includes only cloud slabs above the eye in upward sky radiance', () => {

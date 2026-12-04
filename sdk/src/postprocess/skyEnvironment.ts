@@ -22,7 +22,7 @@ import { getEffectDef } from './effects';
 import type { BlendedEffect } from './volumeBlending';
 import { marshallingCore, type MarshallingCore } from '../asset/loaders/engineCore';
 import { nativeEngineApi, type EngineApi } from '../ecs/bridge/engineApi';
-import { projectIrradianceSH, prefilterOctahedral, type Panorama } from '../lightmap/environmentAtlas';
+import { projectIrradianceSH, prefilterOctahedral, samplePanorama, type Panorama } from '../lightmap/environmentAtlas';
 import { panoramaDirection } from '../lightmap/panorama';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
 import { getResourceManager } from '../wasm/resourceManager';
@@ -41,6 +41,8 @@ export interface SkyEnvironmentInput {
     /** Whether the frame lights in linear space. The sky is worked out as light either way; a gamma frame is lit by the codes of it. */
     linear: boolean;
     cloudSteps?: number;
+    /** World position of the view for a spherical sky. */
+    eye?: { x: number; y: number; z: number };
 }
 
 // The constants of the effect's own shader (sources/atmosphere.ts): kilometres, per kilometre.
@@ -370,8 +372,55 @@ function groundIrradiance(input: SkyEnvironmentInput, skyAbove: readonly number[
     for (let c = 0; c < 3; c++) out[c] = sunOverPi * sunTrans[c]! + skyAbove[c]!;
 }
 
-/** The sky as an equirectangular panorama of radiance, `width` by `width / 2` (panoramaDirection's mapping). */
+/** The camera's tangent frame, using the same rotation and cloud phase as the atmosphere shader. */
+function planetFrame({ eye, params: P }: SkyEnvironmentInput) {
+    if (!eye || P('u_planetRadius') <= 0) return null;
+    const x = eye.x - P('u_planetX'), y = eye.y - P('u_planetY'), z = eye.z - P('u_planetZ');
+    const len = Math.hypot(x, y, z);
+    if (len === 0) return null;
+    const up: [number, number, number] = [x / len, y / len, z / len];
+    const sine = Math.hypot(up[0], up[2]);
+    const cosine = up[1];
+    const ax = sine < 1e-6 ? 1 : -up[2] / sine;
+    const az = sine < 1e-6 ? 0 : up[0] / sine;
+    const s = sine < 1e-6 ? 0 : sine;
+    const c = sine < 1e-6 ? Math.sign(cosine) : cosine;
+    const toLocal = (dx: number, dy: number, dz: number): [number, number, number] => {
+        const along = (ax * dx + az * dz) * (1 - c);
+        return [dx * c - az * dy * s + ax * along, dy * c + (az * dx - ax * dz) * s, dz * c + ax * dy * s + az * along];
+    };
+    const units = Math.max(P('u_unitsPerKm'), 1e-3);
+    const anchored = P('u_cloudShadow') > 0.001
+        && Math.max(P('u_clouds'), clamp01(P('u_overcast')) * OVERCAST_CLOUD_COVERAGE, P('u_cloud2Coverage')) > CLOUD_MIN_COVERAGE;
+    return { up, toLocal, level: s === 0 && c === 1, driftX: anchored ? x / units : 0, driftZ: anchored ? z / units : 0 };
+}
+
+/** The sky as a world-oriented equirectangular panorama of radiance, `width` by `width / 2`. */
 export function skyPanorama(input: SkyEnvironmentInput, width = SKY_PANORAMA_WIDTH): Panorama {
+    const frame = planetFrame(input);
+    if (!frame) return localSkyPanorama(input, width);
+    const params = (name: string): number => {
+        const value = input.params(name);
+        if (name === 'u_cloudDriftX' || name === 'u_cloud2DriftX') return value + frame.driftX;
+        if (name === 'u_cloudDriftZ' || name === 'u_cloud2DriftZ') return value + frame.driftZ;
+        return value;
+    };
+    const panorama = localSkyPanorama({ ...input, sun: frame.toLocal(...input.sun), params }, width);
+    if (frame.level) return panorama;
+    const { height } = panorama;
+    const rgb = new Float32Array(panorama.rgb.length);
+    const sample = new Float32Array(3);
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const dir = panoramaDirection((x + 0.5) / width, (y + 0.5) / height);
+            samplePanorama(panorama, ...frame.toLocal(...dir), sample);
+            rgb.set(sample, (y * width + x) * 3);
+        }
+    }
+    return { width, height, rgb };
+}
+
+function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
     const height = Math.max(2, width >> 1);
     const rgb = new Float32Array(width * height * 3);
     const c = new Float64Array(3);
@@ -453,6 +502,8 @@ export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
         r(P('u_cloudDriftX'), 0.5), r(P('u_cloudDriftZ'), 0.5), r(P('u_cloudEvolve'), 0.25),
         input.linear ? 1 : 0,
     ];
+    const frame = planetFrame(input);
+    if (frame) parts.push(...frame.up.map((v) => r(v, 0.002)), r(frame.driftX, 0.5), r(frame.driftZ, 0.5));
     return parts.join(',');
 }
 

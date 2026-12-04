@@ -11,7 +11,7 @@
  *
  * Probes keep clear of the sun's disc and its glow, and the scenes carry no clouds, no moon and no stars (the sun is well up).
  */
-import { scene, camera, mesh, sun, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
+import { scene, camera, mesh, sun, ambient, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
 import { volume } from './scene.mjs';
 import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim } from './formulas.mjs';
 
@@ -150,6 +150,25 @@ function southPoleSky() {
   turnPlanetScene(o.doc, axisAngle([1, 0, 0], 180));
   o.about = 'Rotating the camera and sunlight together keeps the sky facing up at the south pole';
   return o;
+}
+
+function skyAmbient(planet) {
+  const id = 'oracle-sky-ambient-' + planet;
+  const azimuth = planet === 'south' ? 180 : planet === 'side' ? 45 : 0;
+  const elevation = planet === 'south' ? -45 : planet === 'side' ? 0 : 45;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Sky-lit floor', 'cube', [0, 0, 0], [1.8, 0.1, 1.8], [0.8, 0.8, 0.8]),
+    ambient(1),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_lightScene: 1, u_followSun: 0, u_sunAzimuth: azimuth, u_sunElevation: elevation,
+      u_clouds: 0, u_groundAlbedo: 0,
+    } }]),
+  ]);
+  if (planet === 'south') turnPlanetScene(doc, axisAngle([1, 0, 0], 180));
+  if (planet === 'side') turnPlanetScene(doc, axisAngle([0, 0, 1], -90));
+  const expect = [0.3, 0.5, 0.7].map(x => ({ x, y: 0.5, rgb: [110, 132, 164], tol: 4 }));
+  return { id, doc, colorSpace: 'linear', expect, about: 'The same local noon sky lights the ground on a flat world and on a tilted planet' };
 }
 
 function backlitRidge(withFog = false) {
@@ -310,6 +329,9 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
   backlitRidge(),
   backlitRidge(true),
+  skyAmbient('flat'),
+  skyAmbient('south'),
+  skyAmbient('side'),
   movingPlanetCloudShadow(false),
   movingPlanetCloudShadow(true),
   skyDome({ id: 'oracle-sky-hazy', elevation: 35, azimuth: 40, pitch: 30, yaw: 140, haze: 3, intensity: 0.4 }),

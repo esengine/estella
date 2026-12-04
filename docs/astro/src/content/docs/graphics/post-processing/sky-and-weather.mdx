@@ -20,7 +20,7 @@ moon and stars.
 | Parameter | Label | Default | Description |
 |---|---|---|---|
 | `u_intensity` | Brightness | 1 | Sky brightness. |
-| `u_lightScene` | Light the Scene | 0 | 1: every Ambient light that names no environment of its own is lit by this sky (diffuse light and reflections), updated as the sky changes. |
+| `u_lightScene` | Light the Scene | 0 | 1: every Ambient light that names no environment of its own is lit by this sky (diffuse light and reflections). On a spherical sky, the lighting follows the local horizon at the camera. |
 | `u_panorama` | Keep Background | 0 | Share of the background behind the scene (a panorama, a clear colour) that is kept. 0 replaces it. |
 | `u_overcast` | Overcast | 0 | 1 is a sky with no break. A Weather component drives it. |
 | `u_groundAlbedo` | Ground Albedo | 0.2 | Light the ground returns into the scene lighting when Light the Scene is on. |

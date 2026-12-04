@@ -65,7 +65,7 @@ function skyEnvironmentSystem(app: App, sky: SkyEnvironment) {
             }
             const effect = lighting.effect;
             const params = skyParamsOf(effect);
-            sky.update(app.wasmModule, { sun: skySunOf(params, sunFromLights(lights)), params, linear: linearColorSpace() },
+            sky.update(app.wasmModule, { sun: skySunOf(params, sunFromLights(lights)), params, linear: linearColorSpace(), eye: lighting.eye },
                        performance.now() / 1000);
         },
         { name: 'SkyEnvironmentSystem', runWhenPaused: true },

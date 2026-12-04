@@ -401,7 +401,11 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
 }
 
 /** A sky that lights the scene: Sky Atmosphere, or one a project defined (customSky.ts), and what the volumes resolved for it. */
-export interface LightingSky { type: string; effect: BlendedEffect }
+export interface LightingSky {
+    type: string;
+    effect: BlendedEffect;
+    eye: { x: number; y: number; z: number };
+}
 
 /** The 3D rain a view resolved this frame and where the view is: what the falling drops are drawn from (rainDrops.ts). */
 export interface ViewRain { effect: BlendedEffect; eye: { x: number; y: number; z: number }; windDirection: number }
@@ -416,10 +420,10 @@ function skiesOf(api: PostProcessAPI): ResolvedSkies {
     return s;
 }
 
-const lightingSky = (effects: ResolvedEffects): LightingSky | null => {
+const lightingSky = (effects: ResolvedEffects, eye: LightingSky['eye']): LightingSky | null => {
     for (const [type, effect] of effects) {
         if (type !== 'skyAtmosphere' && !isCustomSky(type)) continue;
-        if (effect.enabled && (effect.uniforms.get('u_lightScene') ?? 0) > 0.5) return { type, effect };
+        if (effect.enabled && (effect.uniforms.get('u_lightScene') ?? 0) > 0.5) return { type, effect, eye: { x: eye.x, y: eye.y, z: eye.z } };
     }
     return null;
 };
@@ -480,7 +484,7 @@ export const postProcessVolumeSystem = defineSystem(
             const p = cameraTransform.worldPosition ?? cameraTransform.position;
             const effects = effectsAt(volumes, p.x, p.y, p.z);
             // The scene has one environment: the first camera's sky lights it.
-            if (first) { skies.game = lightingSky(effects); skies.gameRain = rainOf(effects, p); first = false; }
+            if (first) { skies.game = lightingSky(effects, p); skies.gameRain = rainOf(effects, p); first = false; }
             applyBlendedEffects(api, cameraEntity, effects, cameraData.projectionType !== ProjectionType.Orthographic);
         }
     },
@@ -509,7 +513,7 @@ export function editorViewVolumeSystem(app: App) {
             }
             const at = view.perspective ? editorViewEye(view) : { x: view.x, y: view.y, z: view.z };
             const effects = effectsAt(volumes, at.x, at.y, at.z);
-            skiesOf(api).editor = lightingSky(effects);
+            skiesOf(api).editor = lightingSky(effects, at);
             skiesOf(api).editorRain = rainOf(effects, at);
             applyBlendedEffects(api, eye, effects, view.perspective);
         },
