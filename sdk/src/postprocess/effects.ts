@@ -728,43 +728,44 @@ registerEffect({
     ],
     uniforms: [
         // Per WORLD unit at the base height: the share of light a unit of fog takes out.
-        { name: 'u_density', label: 'Density', min: 0, max: 0.05, step: 0.0001, defaultValue: 0.0015, neutralValue: 0, worldUnits: -1 },
+        { name: 'u_density', label: 'Density', min: 0, max: 0.05, step: 0.0001, defaultValue: 0.0015, worldUnits: -1, volumeBlend: 'setting' },
         // How fast the fog thins with height; 0 is a fog of one density at every height.
-        { name: 'u_heightFalloff', label: 'Height Falloff', min: 0, max: 0.1, step: 0.0005, defaultValue: 0.003, worldUnits: -1 },
+        { name: 'u_heightFalloff', label: 'Height Falloff', min: 0, max: 0.1, step: 0.0005, defaultValue: 0.003, worldUnits: -1, volumeBlend: 'setting' },
         // Where the fog is thickest: the floor of the country it lies in. The slider spans a sea to a high plain; a dial takes
         // any height typed, so a valley kilometres up is written as it is (uniformIsChoice).
-        { name: 'u_baseHeight', label: 'Base Height', min: -10000, max: 200000, step: 10, defaultValue: 0, worldUnits: 1 },
+        { name: 'u_baseHeight', label: 'Base Height', min: -10000, max: 200000, step: 10, defaultValue: 0, worldUnits: 1, volumeBlend: 'setting' },
         // On a planet the fog's height is the height above the ground's sphere, not world Y: the radius, above 0, turns that on, and the centre is where the planet stands.
-        { name: 'u_planetRadius', label: 'Planet Radius', min: 0, max: 100000000, step: 100, defaultValue: 0, neutralValue: 0 },
-        { name: 'u_planetX', label: 'Planet Centre X', min: -100000000, max: 100000000, step: 100, defaultValue: 0 },
-        { name: 'u_planetY', label: 'Planet Centre Y', min: -100000000, max: 100000000, step: 100, defaultValue: 0 },
-        { name: 'u_planetZ', label: 'Planet Centre Z', min: -100000000, max: 100000000, step: 100, defaultValue: 0 },
-        { name: 'u_startDistance', label: 'Start Distance', min: 0, max: 3000, step: 10, defaultValue: 0, worldUnits: 1 },
+        { name: 'u_planetRadius', label: 'Planet Radius', min: 0, max: 100000000, step: 100, defaultValue: 0, volumeBlend: 'setting' },
+        { name: 'u_planetX', label: 'Planet Centre X', min: -100000000, max: 100000000, step: 100, defaultValue: 0, volumeBlend: 'setting' },
+        { name: 'u_planetY', label: 'Planet Centre Y', min: -100000000, max: 100000000, step: 100, defaultValue: 0, volumeBlend: 'setting' },
+        { name: 'u_planetZ', label: 'Planet Centre Z', min: -100000000, max: 100000000, step: 100, defaultValue: 0, volumeBlend: 'setting' },
+        { name: 'u_startDistance', label: 'Start Distance', min: 0, max: 3000, step: 10, defaultValue: 0, worldUnits: 1, volumeBlend: 'setting' },
         { name: 'u_fogSkyDistance', label: 'Sky Fog Distance', min: 0.01, max: 1000000000, step: 1, defaultValue: HEIGHT_FOG_SKY_DISTANCE, internal: true },
-        { name: 'u_maxOpacity', label: 'Max Opacity', min: 0, max: 1, step: 0.01, defaultValue: 1 },
+        // Both analytic haze and scattered sunlight use this multiplier to fade the resolved fog.
+        { name: 'u_maxOpacity', label: 'Max Opacity', min: 0, max: 1, step: 0.01, defaultValue: 1, volumeBlend: 'strength' },
         // 1: the sun is the scene's own directional light — its direction and colour — and the two angles below are
         // only what a scene with no sun falls back to. 0: the angles are the sun.
-        { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, neutralValue: 1 },
+        { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, volumeBlend: 'setting' },
         // Where the sun is when it is not followed, to colour the haze toward it: degrees from +Z toward +X, and above the horizon.
-        { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40 },
-        { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 25 },
-        { name: 'u_inscatter', label: 'Sun Glow', min: 0, max: 2, step: 0.01, defaultValue: 0.6, neutralValue: 0 },
-        { name: 'u_sunExponent', label: 'Glow Sharpness', min: 1, max: 64, step: 1, defaultValue: 8 },
+        { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40, volumeBlend: 'setting' },
+        { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 25, volumeBlend: 'setting' },
+        { name: 'u_inscatter', label: 'Sun Glow', min: 0, max: 2, step: 0.01, defaultValue: 0.6, volumeBlend: 'setting' },
+        { name: 'u_sunExponent', label: 'Glow Sharpness', min: 1, max: 64, step: 1, defaultValue: 8, volumeBlend: 'setting' },
         // How much of the sky takes the horizon haze; 0 leaves the sky untouched.
-        { name: 'u_skyFog', label: 'Sky Haze', min: 0, max: 1, step: 0.01, defaultValue: 0.8, neutralValue: 0 },
+        { name: 'u_skyFog', label: 'Sky Haze', min: 0, max: 1, step: 0.01, defaultValue: 0.8, volumeBlend: 'setting' },
         // How much of the sun's light through the haze comes from walking the air against the shadow map, so a
         // building's shadow is dark fog and the gap between two of them a beam. 0 is the glow alone; it needs a
         // directional light that casts a shadow, and costs 24 taps a pixel.
-        { name: 'u_volumetric', label: 'Volumetric Light', min: 0, max: 1, step: 0.01, defaultValue: 0, neutralValue: 0 },
+        { name: 'u_volumetric', label: 'Volumetric Light', min: 0, max: 1, step: 0.01, defaultValue: 0, volumeBlend: 'setting' },
         // How far from the camera the air is walked: past it the fog still dims, but takes no shafts.
-        { name: 'u_volumeRange', label: 'Volumetric Range', min: 100, max: 1000000, step: 100, defaultValue: 3000, worldUnits: 1 },
+        { name: 'u_volumeRange', label: 'Volumetric Range', min: 100, max: 1000000, step: 100, defaultValue: 3000, worldUnits: 1, volumeBlend: 'setting' },
         // The shafts are walked with half the steps each frame, from a place that moves frame to frame, and averaged with what the
         // frames before walked where the camera saw the same surface: the full walk's light for half its cost. A texel with no such
         // past (a cut, an edge just uncovered) walks every step. Off, each frame walks every step on its own.
-        { name: 'u_temporal', label: 'Reuse Previous Frames', min: 0, max: 1, step: 1, defaultValue: 1, neutralValue: 1 },
+        { name: 'u_temporal', label: 'Reuse Previous Frames', min: 0, max: 1, step: 1, defaultValue: 1, volumeBlend: 'setting' },
         // How much the sky's clouds cut the beams: a gap in them is a shaft, and what they cover is dark air. It follows the clouds
         // of a skyAtmosphere that has Cloud Shadows above 0 (the clouds are then fixed to the world, so the shafts stand where they do).
-        { name: 'u_cloudShade', label: 'Cloud Shafts', min: 0, max: 1, step: 0.01, defaultValue: 0, neutralValue: 0 },
+        { name: 'u_cloudShade', label: 'Cloud Shafts', min: 0, max: 1, step: 0.01, defaultValue: 0, volumeBlend: 'setting' },
         // What it reads of that sky, written each frame from the sky effect (see applyCloudsToFog).
         { name: 'u_skyCover', label: 'Sky Cover', min: 0, max: 1, step: 0.01, defaultValue: 0, internal: true },
         { name: 'u_skyBase', label: 'Sky Cloud Base', min: 0.2, max: 10, step: 0.1, defaultValue: 1.5, internal: true },

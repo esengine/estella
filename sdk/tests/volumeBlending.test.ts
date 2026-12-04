@@ -220,9 +220,25 @@ describe('volumeBlending', () => {
         });
 
         it('leaves out a uniform that is not a number', () => {
-            const fog = blendVolumeEffects([volumeOf({ u_density: 'thick', u_startDistance: 2 })]).get('heightFog')!;
-            expect(fog.uniforms.has('u_density')).toBe(false);
+            const fog = blendVolumeEffects([volumeOf({ u_skyDriftX: 'fast', u_startDistance: 2 })]).get('heightFog')!;
+            expect(fog.uniforms.has('u_skyDriftX')).toBe(false);
             expect(fog.uniforms.get('u_startDistance')).toBe(2);
+        });
+
+        it('fades height fog opacity without shifting the fog layer or changing how it is lit', () => {
+            const settings = {
+                u_density: 0.004, u_heightFalloff: 0.02, u_baseHeight: 350, u_startDistance: 120,
+                u_planetRadius: 100000, u_planetY: -100000,
+                u_followSun: 0, u_sunAzimuth: 180, u_sunElevation: 12, u_sunExponent: 8,
+                u_skyFog: 0.8, u_inscatter: 0.6, u_volumetric: 0.75, u_volumeRange: 900, u_cloudShade: 0.5, u_temporal: 0,
+            };
+            const partial = blendVolumeEffects([{ ...volumeOf({ ...settings, u_maxOpacity: 0.8 }), factor: 0.25 }])
+                .get('heightFog')!.uniforms;
+            expect(Object.fromEntries(partial)).toMatchObject({ ...settings, u_maxOpacity: 0.2 });
+
+            const implicit = blendVolumeEffects([{ ...volumeOf({}), factor: 0.25 }]).get('heightFog')!.uniforms;
+            expect(implicit.get('u_maxOpacity')).toBe(0.25);
+            expect(implicit.get('u_density')).toBe(0.0015);
         });
 
         it('returns empty map when no active volumes', () => {
