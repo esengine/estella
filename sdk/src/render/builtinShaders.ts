@@ -702,7 +702,7 @@ void main() {
         uv = vec2(c * uv.x + sn * uv.y, -sn * uv.x + c * uv.y);
     }
     uv += u_uvOffset;
-    vec4 base = texture(u_textures[0], uv) * v_color * u_tint;
+    vec4 base = texture(u_textures[0], uv, cutoutMipBias(u_alphaCutoff)) * v_color * u_tint;
 // <detail>
 #ifdef MESH_NORMALS
     // The repeating detail: read from the three sides of the world, weighed by which way the surface faces.
@@ -934,7 +934,7 @@ float toonBand(float level) {
 }
 
 void main() {
-    vec4 base = texture(u_textures[0], v_texCoord) * v_color * u_tint;
+    vec4 base = texture(u_textures[0], v_texCoord, cutoutMipBias(u_alphaCutoff)) * v_color * u_tint;
     float alpha = base.a;
     if (u_alphaCutoff > 0.0) {
         alpha = cutoutCoverage(base.a, u_alphaCutoff, fwidth(base.a));
@@ -1026,7 +1026,7 @@ out vec4 fragColor;
 #endif
 
 void main() {
-    vec4 base = texture(u_textures[0], v_texCoord) * v_color * u_tint;
+    vec4 base = texture(u_textures[0], v_texCoord, cutoutMipBias(u_alphaCutoff)) * v_color * u_tint;
     float alpha = base.a;
     if (u_alphaCutoff > 0.0) {
         alpha = cutoutCoverage(base.a, u_alphaCutoff, fwidth(base.a));

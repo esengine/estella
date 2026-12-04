@@ -13,6 +13,7 @@ description: 各档位画质设置参考——分辨率与抗锯齿、视距与�
 | Min render scale | `minRenderScale` | 0.5 / 0.65 / 0.75 | 动态分辨率可降到的最低比例。不高于渲染比例。 |
 | Anti-aliasing | `antialiasing` | MSAA / Temporal / MSAA | MSAA 或 Temporal；见下文。 |
 | MSAA | `msaaSamples` | Off (1) / 2× / 4× | 使用 MSAA 时每像素的采样数（1、2、4 或 8）。Temporal 下忽略。 |
+| 镂空贴图锐化 | `cutoutMipSharpen` | 1 / 1 / 1 | 时间性抗锯齿下，镂空材质采样贴图时向更清晰的缩小层级偏几级（0 到 2），让远处树叶不至于稀掉。 |
 
 **Temporal** 以 1 个采样绘制，由 TAA 通道利用之前的帧平滑：在高分辨率下便宜得多，画面略软，没有运动向量的表面（水）在相机移动时会有轻微拖影。它要求相机上有后处理体积。
 

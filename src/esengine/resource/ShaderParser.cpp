@@ -2133,7 +2133,10 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
 }
 )"
 // Split again for the same cap; the WGSL is unchanged.
-R"(fn cutoutCoverage(a : f32, cutoff : f32, edge : f32) -> f32 {
+R"(fn cutoutMipBias(cutoff : f32) -> f32 {
+    return select(0.0, frame.raster.y, cutoff > 0.0);
+}
+fn cutoutCoverage(a : f32, cutoff : f32, edge : f32) -> f32 {
     if (frame.raster.x > 0.5) { return step(cutoff, a); }
     return (a - cutoff) / max(edge, 1e-4) + 0.5;
 }
@@ -3747,6 +3750,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    }\n"
             "    return 1.0;\n"
             "#endif\n"
+            "}\n"
+            "highp float cutoutMipBias(in highp float cutoff) {\n"
+            "    return cutoff > 0.0 ? u_raster.y : 0.0;\n"
             "}\n"
             "highp float cutoutCoverage(in highp float a, in highp float cutoff, in highp float edge) {\n"
             "    if (u_raster.x > 0.5) { return step(cutoff, a); }\n"

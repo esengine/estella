@@ -1526,7 +1526,7 @@ private:
     glm::mat4 cover_view_projection_{1.0f};
     /// The shift the scene was drawn with, so a pass that borrows the frame's constants can hand them back as they were.
     glm::vec2 scene_jitter_{0.0f};
-    bool scene_single_sample_ = false;
+    glm::vec2 scene_raster_{0.0f};
     /// Whether the opaque scene is drawn twice, depth alone first. See DrawList::DrawPass.
     bool depth_prepass_ = false;
     bool probes_per_pixel_ = true;

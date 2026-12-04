@@ -9805,6 +9805,7 @@ cloudShadowSamples: number
 cloudSteps: number
 cloudUpperSteps: number
 contactShadowSteps: number
+cutoutMipSharpen: number
 depthPrepass: boolean
 detailScale: number
 dofSamples: number

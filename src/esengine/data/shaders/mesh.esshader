@@ -338,9 +338,9 @@ highp vec2 coverageUv() {
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 highp float coverageAlpha() {
 #ifdef PREPASS_COVERAGE
-    highp float alpha = texture(u_texture, coverageUv()).a * v_coverageAlpha;
+    highp float alpha = texture(u_texture, coverageUv(), cutoutMipBias(u_alphaCutoff)).a * v_coverageAlpha;
 #else
-    highp float alpha = texture(u_texture, coverageUv()).a * v_color.a;
+    highp float alpha = texture(u_texture, coverageUv(), cutoutMipBias(u_alphaCutoff)).a * v_color.a;
 #endif
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_TINT_ALPHA)
     alpha *= u_tint.a;
@@ -692,8 +692,9 @@ fn coverageUv(uv0 : vec2f) -> vec2f {
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 fn coverageAlpha(v : VSOut) -> f32 {
     let uv = coverageUv(v.v_texCoord);
-    let duvx = dpdx(uv);
-    let duvy = dpdy(uv);
+    let sharpen = exp2(cutoutMipBias(mc.u_alphaCutoff));
+    let duvx = dpdx(uv) * sharpen;
+    let duvy = dpdy(uv) * sharpen;
 #ifdef PREPASS_COVERAGE
     var alpha = textureSampleGrad(t0, s0, uv, duvx, duvy).a * v.v_coverageAlpha;
 #else

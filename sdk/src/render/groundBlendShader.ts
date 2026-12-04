@@ -100,7 +100,7 @@ export function deriveGroundBlend(model: string): string {
     s = s.replace(/mc\.u_transmission/g, '0.0').replace(/u_transmission/g, '0.0');
     s = swap(s, '#pragma param u_iridescence float', `${PARAMS}#pragma param u_iridescence float`);
     s = swap(s, 'float specularAA(highp vec3', `${GLSL_HELPERS}float specularAA(highp vec3`);
-    s = swap(s, modelLine('vec4 base = texture(u_textures[0], uv) * v_color * u_tint;'), GLSL_SURFACE);
+    s = swap(s, modelLine('vec4 base = texture(u_textures[0], uv, cutoutMipBias(u_alphaCutoff)) * v_color * u_tint;'), GLSL_SURFACE);
     s = swap(s, 'float roughness = u_roughness * mr.g;', 'float roughness = mix(u_roughness * mr.g, u_layer2Roughness, layerWeight);');
     s = swap(s, 'fragColor = vec4(lit + seen + emission, alpha);',
              'fragColor = vec4(mix(groundBehind, lit + seen + emission, groundFade), alpha);');

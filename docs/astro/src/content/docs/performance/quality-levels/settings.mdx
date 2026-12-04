@@ -17,6 +17,7 @@ project at High renders as authored.
 | Min render scale | `minRenderScale` | 0.5 / 0.65 / 0.75 | Lowest scale dynamic resolution may reach. Never above the render scale. |
 | Anti-aliasing | `antialiasing` | MSAA / Temporal / MSAA | MSAA or Temporal; see below. |
 | MSAA | `msaaSamples` | Off (1) / 2× / 4× | Samples per pixel with MSAA (1, 2, 4 or 8). Ignored under Temporal. |
+| Cut-out sharpening | `cutoutMipSharpen` | 1 / 1 / 1 | Under Temporal, how many mip levels sharper a cut-out samples its picture (0 to 2), so distant foliage does not thin away. |
 
 **Temporal** draws at one sample and lets the TAA pass smooth from previous frames: much cheaper at high resolutions and
 slightly softer, and surfaces without motion vectors (water) smear slightly while the camera moves. It requires a

@@ -66,4 +66,19 @@ export const RESOLUTION_SETTINGS = [
             zh: '档位用 MSAA 抗锯齿时，场景目标每个像素的采样数。每多一级都多占显存和填充；用时间性抗锯齿时，不管这里写多少都按 1 个采样绘制。',
         },
     },
+    {
+        key: 'cutoutMipSharpen',
+        type: 'number',
+        defaults: { low: 1, medium: 1, high: 1 },
+        min: 0, max: 2, step: 0.25,
+        group: 'resolution',
+        preference: false,
+        requires: { antialiasing: 'temporal' },
+        engine: 'cutoutMipSharpen',
+        label: { en: 'Cut-out sharpening', zh: '镂空贴图锐化' },
+        description: {
+            en: 'Under temporal anti-aliasing, how many mip levels sharper a cut-out samples its picture. It keeps distant foliage and fences from thinning away; higher holds more of them and flickers more. 0 samples as usual.',
+            zh: '时间性抗锯齿下，镂空材质采样贴图时向更清晰的缩小层级偏几级。让远处的树叶和栅栏不至于稀掉；数值越高保留越多，闪烁也越明显。0 为正常采样。',
+        },
+    },
 ] as const satisfies readonly QualitySetting[];

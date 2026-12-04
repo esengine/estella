@@ -353,9 +353,12 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
 #endif
     scene_jitter_ = jitter;
 #ifdef ES_ENABLE_POSTPROCESS
-    scene_single_sample_ = post_process_ && post_process_->isEngaged() && post_process_->sceneSamples() == 1;
+    const bool singleSample = post_process_ && post_process_->isEngaged() && post_process_->sceneSamples() == 1;
+    const bool sharpened = singleSample && post_process_->temporalActive();
+    scene_raster_ = {singleSample ? 1.0f : 0.0f,
+                     sharpened ? -context_.qualityValues().get(QualityValue::CutoutMipSharpen) : 0.0f};
 #endif
-    context_.updateCameraConstants(view_projection_, jitter, scene_single_sample_);
+    context_.updateCameraConstants(view_projection_, jitter, scene_raster_);
     // Where THIS camera's pixels sit inside the 2D shadow mask. Per camera because the
     // mask is screen space: two cameras drew into two parts of one target, and a
     // fragment has to read the part its own camera filled.
@@ -4314,7 +4317,7 @@ void RenderFrame::executeCoverPass() {
     cover_drawn_valid_ = cover_trusted_ && cover_list_.skippedForProgram() == 0 && cover_mover_list_.skippedForProgram() == 0;
     cover_drawn_target_ = post_process_ ? post_process_->coverTargetId() : 0;
 #endif
-    context_.updateCameraConstants(view_projection_, scene_jitter_, scene_single_sample_);
+    context_.updateCameraConstants(view_projection_, scene_jitter_, scene_raster_);
     device_.invalidatePipelineCache();
 }
 

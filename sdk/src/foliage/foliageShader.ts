@@ -397,7 +397,7 @@ void main() {
 #endif
     float height = clamp(v_color.r, 0.0, 1.0);
     float light = v_color.b;
-    vec4 tex = texture(u_albedo, v_texCoord);
+    vec4 tex = texture(u_albedo, v_texCoord, cutoutMipBias(u_alphaCutoff));
     // Before the branch: a derivative needs every fragment of its quad.
     float edgeA = fwidth(tex.a);
     vec3 tip = u_tipColor.rgb;
