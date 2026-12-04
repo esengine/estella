@@ -1208,9 +1208,10 @@ void main() {
     // How far the bent ray runs in the water before it meets what is behind: the depth over the refracted ray's slope, which is never more than
     // 49 degrees off straight down, not the eye's own line to the bed. Seen low across shallow water that line is many times the depth, and an
     // offset that long threw single pixels of the shallows off the far edge of what they lie on (specks of deep water over the sand).
-    float slantIn = sqrt(max(1.0 - viewDir.y * viewDir.y, 0.0)) / WATER_IOR;
+    float incidence = abs(dot(viewDir, Ngeo));
+    float slantIn = sqrt(max(1.0 - incidence * incidence, 0.0)) / WATER_IOR;
     float crossingCos = sqrt(1.0 - slantIn * slantIn);
-    float path = below ? column0 : column0 * abs(viewDir.y) / crossingCos;
+    float path = below ? column0 : column0 * incidence / crossingCos;
     float reach = min(path, u_distortionRange) * u_refractionStrength;
     // The lateral offset arrives at the opaque receiver. Projecting that offset at the
     // interface instead magnifies it without bound as the camera approaches the water.
@@ -1220,6 +1221,7 @@ void main() {
     if (clip1.w <= 0.0 || any(lessThan(uv1,vec2(0.001))) || any(greaterThan(uv1,vec2(0.999)))) uv1 = straightUv;
     vec3 behind = vec3(0.0);
     float column = column0;
+    float receiverDepth = column0 * incidence;
     if (haveColor) {
         uv1 = clamp(uv1, vec2(0.001), vec2(0.999));
         vec4 depthSample = haveDepth ? sceneDepthAt(uv1) : vec4(0.0);
@@ -1242,6 +1244,9 @@ void main() {
         // is drawn after the water): it is the sky's own light, along the ray as it left the water.
         if (below && haveDepth && depthSample.g > 0.5 && dot(bentWave, bentWave) > 0.5) behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
         column = max(dist1 - waterDist, 0.0);
+        // The refracted bed lies on a different view ray. Its depth under this
+        // surface comes from the reconstructed point, in the surface's normal direction.
+        receiverDepth = haveDepth && depthSample.g < 0.5 ? max(dot(P - receiver, Ngeo), 0.0) : column * incidence;
         // The material refracts a scene-colour texel. Its depth belongs to its own view ray:
         // the same point that the underwater pass reconstructs when the lens crosses the surface.
         if (!below && haveDepth && u_causticOn > 0.5 && u_causticRect.z == 0.0) {
@@ -1264,7 +1269,7 @@ void main() {
     // The water in between takes the light out of it, red first, and gives back its own colour: more of it the deeper it goes.
     // Light bends down as it enters water and is never more than 49 degrees off straight down in it: what it crosses is the depth over that
     // slope, not the eye's own line to the bed, which seen low across the water is many times as long and would turn any sea deep.
-    float water = below ? column : column * abs(viewDir.y) / crossingCos;
+    float water = below ? column : receiverDepth / crossingCos;
     vec3 transmit = exp(-u_absorption.rgb * (u_density * water));
     // From below the water between the eye and the surface is the camera's own medium (the underwater effect fogs it), not a column behind the surface.
     if (below) transmit = vec3(1.0);
@@ -1272,7 +1277,8 @@ void main() {
     vec3 scatterColor = mix(shallowColor, deepColor, 1.0 - exp(-water * u_density * u_deepening));
 
     // Foam: along the shore, where the water is shallow, broken by noise that moves; and on the crests of the waves.
-    float vertical = column * max(abs(viewDir.y), 0.15);
+    // Foam and edge softness belong to this surface point, before refraction.
+    float vertical = column0 * max(incidence, 0.15);
     float baked = haveDepth ? shoreDist : min(shoreDist, shoreDepth);
     // Most of a sea has none of the foam below, and the noise that breaks it up need not be worked out to find that: the shore's asks for less water than
     // its width (pulse is 1 at most), a crest's for a crest past the line.
@@ -1358,7 +1364,7 @@ void main() {
         float cosT = sqrt(max(1.0 - sinT * sinT, 0.0));
         fresnel = sinT >= 1.0 ? 1.0 : u_reflectance + (1.0 - u_reflectance) * pow(1.0 - cosT, 5.0);
     }
-    vec3 down = below ? vec3(1.0) : exp(-u_absorption.rgb * (u_density * column * abs(viewDir.y) * u_bedShade));
+    vec3 down = below ? vec3(1.0) : exp(-u_absorption.rgb * (u_density * receiverDepth * u_bedShade));
     vec3 seen = behind * transmit * down * (1.0 - fresnel) * (1.0 - foam);
     // From below the water is a mirror past the critical angle, and what it mirrors is the world under it: the picture, followed along the reflected ray.
     vec3 mirror = vec3(0.0);
@@ -1403,7 +1409,7 @@ void main() {
     // At its edge the water thins to nothing: over the last u_edgeSoftness of depth the ground behind shows through more and more, so the
     // water meets the shore along a soft line and not the zone's texel steps. The surf's white stays, riding up the sand.
     if (!below && haveColor && haveDepth && u_edgeSoftness > 0.0) {
-        float thin = max(smoothstep(0.0, u_edgeSoftness, column0 * max(abs(viewDir.y), 0.15)), surfFoam);
+        float thin = max(smoothstep(0.0, u_edgeSoftness, vertical), surfFoam);
         color = mix(textureLod(u_sceneColor, clamp(uv0, vec2(0.001), vec2(0.999)), 0.0).rgb, color, thin);
     }
     fragColor = vec4(color, haveColor ? 1.0 : 0.85);

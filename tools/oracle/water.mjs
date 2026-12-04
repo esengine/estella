@@ -12,7 +12,7 @@
  * near plane 1 (an orthographic one draws what is behind it, the water's surface above it); the ocean stands at 450.
  */
 import { scene, camera, mesh, entity, transform, volume, probeFrom, SIZE } from './scene.mjs';
-import { encodeLinear8 } from './formulas.mjs';
+import { dot, encodeLinear8, norm } from './formulas.mjs';
 
 /** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.12 a metre at 100 units a metre. */
 const WATER_DENSITY = 0.0012;
@@ -62,8 +62,8 @@ function underwaterLensEntry() {
     about: 'A submerged near plane preserves the underwater path and excludes the air between camera and surface' };
 }
 
-function waterRefractionBank() {
-  const id = 'oracle-water-refraction-bank';
+function waterRefractionBank(absorption = false) {
+  const id = absorption ? 'oracle-water-refraction-depth' : 'oracle-water-refraction-bank';
   const materialName = `${id}_m0.esmaterial`;
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: 90 }),
@@ -80,18 +80,30 @@ function waterRefractionBank() {
         u_waveHeight: 0, u_rippleStrength: 0, u_detailMap: '/scenes/detail-black.png', u_detailStrength0: 0.15,
         u_refractionStrength: 4, u_distortionRange: 500, u_density: 0, u_foamWidth: 0,
         u_foamCrest: 0, u_mirror: 0, u_reflectance: 0.02, u_edgeSoftness: 0,
+        ...(absorption ? { u_density: 0.02, u_absorption: { r: 1, g: 0, b: 0, a: 1 }, u_bedShade: 0.5, u_foamWidth: 260 } : {}),
       },
     },
   };
   // A uniform detail map bends the lookup toward the bank. The bed stays green
   // beside the dry bank, while the red shelf can be seen through the water.
+  const shelf = absorption ? [85, 95, 105, 115].map(x => {
+    const y = 192;
+    const view = norm([1 - 2 * (x + 0.5) / SIZE, 1, 1 - 2 * (y + 0.5) / SIZE]);
+    const cross = Math.sqrt(1 - (1 - view[1] ** 2) / 1.333 ** 2);
+    const fresnel = 0.02 + 0.98 * (1 - dot(view, norm([0.6, 1, 0.6]))) ** 5;
+    // The shelf is 30 units down. Foam stays at the actual shore: the
+    // straight-through bed under these pixels is 300 units down.
+    const red = 0.9 * Math.exp(-0.02 * 30 * (1 / cross + 0.5)) * (1 - fresnel);
+    return [x, y, encodeLinear8([red, 0, 0])];
+  }) : [85, 95, 105].map(x => [x, 192, [239, 0, 0]]);
   const expect = [
     ...[80, 85, 90, 95].map(x => [x, 95, [0, 229, 0]]),
-    ...[85, 95, 105].map(x => [x, 192, [239, 0, 0]]),
+    ...shelf,
     [65, 95, [243, 0, 0]], [130, 192, [0, 225, 0]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
   return { id, doc, files, colorSpace: 'linear', runtimeTextures: true, warm: true, expect,
-    about: 'Water refraction rejects a dry bank but keeps a submerged shelf at the same side of the frame' };
+    about: absorption ? 'A shallow refracted receiver absorbs light by its depth without extending the shoreline foam'
+      : 'Water refraction rejects a dry bank but keeps a submerged shelf at the same side of the frame' };
 }
 
 export const WATER_SCENES = [
@@ -103,4 +115,5 @@ export const WATER_SCENES = [
     'The water body keeps the same transmission when the near clipping plane moves', 100),
   underwaterLensEntry(),
   waterRefractionBank(),
+  waterRefractionBank(true),
 ];

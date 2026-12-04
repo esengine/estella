@@ -1,0 +1,30 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:water",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_waveHeight": 0,
+    "u_rippleStrength": 0,
+    "u_detailMap": "/scenes/detail-black.png",
+    "u_detailStrength0": 0.15,
+    "u_refractionStrength": 4,
+    "u_distortionRange": 500,
+    "u_density": 0.02,
+    "u_foamWidth": 260,
+    "u_foamCrest": 0,
+    "u_mirror": 0,
+    "u_reflectance": 0.02,
+    "u_edgeSoftness": 0,
+    "u_absorption": {
+      "r": 1,
+      "g": 0,
+      "b": 0,
+      "a": 1
+    },
+    "u_bedShade": 0.5
+  }
+}
