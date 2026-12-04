@@ -17,6 +17,7 @@
  */
 
 import { defineComponent, type ComponentDef } from '../ecs/component';
+import { shortestAngleDelta } from '../math/scalar';
 import type { Entity } from '../types';
 import type { Vec3 } from '../types';
 
@@ -180,13 +181,7 @@ export function facingYaw(direction: Vec3): number {
     return Math.atan2(-direction.x, -direction.z) * RAD2DEG;
 }
 
-/** The signed shortest way from `from` to `to`, in degrees. */
-export function shortestAngleDelta(from: number, to: number): number {
-    let delta = (to - from) % 360;
-    if (delta > 180) delta -= 360;
-    if (delta < -180) delta += 360;
-    return delta;
-}
+export { shortestAngleDelta } from '../math/scalar';
 
 /**
  * The velocity a root-motion request comes to over the seconds it covers. A RATE,

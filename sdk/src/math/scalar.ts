@@ -16,6 +16,14 @@ export function nextPowerOf2(n: number): number {
     return p;
 }
 
+/** The signed shortest way from `from` to `to`, in degrees. */
+export function shortestAngleDelta(from: number, to: number): number {
+    let delta = (to - from) % 360;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    return delta;
+}
+
 export const scalar = {
     /** Clamp `x` to [min, max]. */
     clamp(x: number, min: number, max: number): number {

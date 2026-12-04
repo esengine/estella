@@ -3,6 +3,7 @@
 import type { PostProcessVolumeData } from '../ecs/component';
 import { getEffectDef, uniformInUnits, type EffectUniformDef } from './effects';
 import { worldUnitScale } from '../ecs/worldUnits';
+import { scalar, shortestAngleDelta } from '../math/scalar';
 import { log } from '../util/logger';
 
 export interface VolumeTransform {
@@ -40,7 +41,7 @@ const lerpRgba = (from: Rgba, to: Rgba, t: number): Rgba => ({
 });
 
 function initialUniform(value: number, def: EffectUniformDef | undefined, factor: number): number {
-    if (def?.volumeBlend === 'setting') return value;
+    if (def?.volumeBlend === 'setting' || def?.volumeBlend === 'heading') return value;
     const neutral = def?.neutralValue ?? 0;
     return neutral + (value - neutral) * factor;
 }
@@ -155,11 +156,11 @@ export function blendVolumeEffects(
 
             const existing = result.get(effect.type);
             const params = effectParams(effect);
+            const def = getEffectDef(effect.type);
             if (!existing) {
                 // Blend from each param's neutral ("effect does nothing") value, not
                 // from 0 — else a multiplicative param (contrast/saturation/zoom,
                 // neutral 1) fades to 0 (black / extreme distortion) at the edge.
-                const def = getEffectDef(effect.type);
                 const uniforms = new Map<string, number>();
                 for (const [key, value] of params.floats) {
                     uniforms.set(key, initialUniform(value, def?.uniforms.find((u) => u.name === key), factor));
@@ -191,9 +192,13 @@ export function blendVolumeEffects(
                 }
                 for (const [key, value] of params.floats) {
                     const prev = existing.uniforms.get(key) ?? 0;
-                    existing.uniforms.set(key, prev + (value - prev) * factor);
+                    const heading = def?.uniforms.find((u) => u.name === key)?.volumeBlend === 'heading';
+                    let mixed = scalar.lerp(prev, value, factor);
+                    if (heading) {
+                        mixed = factor === 1 ? value : scalar.mod(prev + shortestAngleDelta(prev, value) * factor, 360);
+                    }
+                    existing.uniforms.set(key, mixed);
                 }
-                const def = getEffectDef(effect.type);
                 for (const [key, value] of params.colors) {
                     const prev = existing.colors.get(key)
                         ?? def?.colors?.find((c) => c.name === key)?.defaultValue ?? value;

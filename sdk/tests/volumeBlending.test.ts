@@ -271,6 +271,35 @@ describe('volumeBlending', () => {
             expect(Object.fromEntries(blended)).toEqual({ u_fogNear: 20, u_fogFar: 80, u_intensity: 0.75 });
         });
 
+        it.each([
+            ['skyAtmosphere', 'u_sunAzimuth'], ['heightFog', 'u_sunAzimuth'],
+            ['lightShafts', 'u_sunAzimuth'], ['contactShadows', 'u_sunAzimuth'],
+            ['skyAtmosphere', 'u_windDirection'], ['mist2d', 'u_direction'],
+        ])('takes the short path for %s %s across north', (type, heading) => {
+            const at = (value: number | undefined, factor: number, priority: number) => ({
+                data: {
+                    ...volumeOf({}).data,
+                    priority,
+                    effects: [{ type, enabled: true, uniforms: value === undefined ? {} : { [heading]: value } }],
+                },
+                factor,
+            });
+            const angle = (...volumes: ReturnType<typeof at>[]) => blendVolumeEffects(volumes).get(type)!.uniforms.get(heading);
+            expect(angle(at(350, 0.25, 0))).toBe(350);
+            expect(angle(at(350, 1, 0), at(10, 0.25, 1))).toBe(355);
+            expect(angle(at(350, 1, 0), at(10, 0.5, 1))).toBe(0);
+            expect(angle(at(10, 1, 0), at(350, 0.25, 1))).toBe(5);
+            expect(angle(at(350, 1, 0), at(10, 1, 1))).toBe(10);
+            if (heading === 'u_sunAzimuth') {
+                expect(angle(at(undefined, 1, 0), at(350, 0.5, 1))).toBe(15);
+                const standalone = at(350, 0.25, 0);
+                Object.assign(standalone.data.effects[0]!.uniforms, { u_sunElevation: 20, u_followSun: 0 });
+                const values = blendVolumeEffects([standalone]).get(type)!.uniforms;
+                expect(values.get('u_sunElevation')).toBe(20);
+                expect(values.get('u_followSun')).toBe(0);
+            }
+        });
+
         it('returns single volume effects when only one active', () => {
             const result = blendVolumeEffects([
                 {

@@ -43,9 +43,10 @@ export interface EffectUniformDef {
     neutralValue?: number;
     /**
      * A setting keeps its value in the first contributing volume, while a strength fades from neutral.
-     * Both use the declared default when the first volume leaves them unset, giving later volumes a value to blend from.
+     * A heading is a setting that blends along the shortest arc in degrees.
+     * These parameters use the declared default when the first volume leaves them unset.
      */
-    volumeBlend?: 'setting' | 'strength';
+    volumeBlend?: 'setting' | 'strength' | 'heading';
     /** Supplied by the engine. The inspector does not author it. */
     internal?: boolean;
     /**
@@ -417,7 +418,7 @@ registerEffect({
         // WORLD lengths: the size of the banks, how fast they drift, and which way (degrees from +X).
         { name: 'u_scale', label: 'Scale', min: 40, max: 4000, step: 10, defaultValue: 520 },
         { name: 'u_speed', label: 'Speed', min: 0, max: 400, step: 1, defaultValue: 18 },
-        { name: 'u_direction', label: 'Direction', min: 0, max: 360, step: 1, defaultValue: 25 },
+        { name: 'u_direction', label: 'Direction', min: 0, max: 360, step: 1, defaultValue: 25, volumeBlend: 'heading' },
         // How much of what is lit scatters in the mist: a lamp glows in it.
         { name: 'u_glow', label: 'Glow', min: 0, max: 2, step: 0.01, defaultValue: 0.6 },
     ],
@@ -564,11 +565,11 @@ registerEffect({
         { name: 'u_cloudBrightness', label: 'Cloud Brightness', min: 0, max: 4, step: 0.05, defaultValue: 1 },
         // How fast the clouds drift (kilometres a second) and which way (degrees from +Z toward +X).
         { name: 'u_windSpeed', label: 'Wind Speed', min: 0, max: 2, step: 0.01, defaultValue: 0.05 },
-        { name: 'u_windDirection', label: 'Wind Direction', min: 0, max: 360, step: 1, defaultValue: 60 },
+        { name: 'u_windDirection', label: 'Wind Direction', min: 0, max: 360, step: 1, defaultValue: 60, volumeBlend: 'heading' },
         // 1: the sun is the scene's directional light. 0: the two angles are. A TimeOfDay component writes them.
-        { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, neutralValue: 1 },
-        { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40 },
-        { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 35 },
+        { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, volumeBlend: 'setting' },
+        { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40, volumeBlend: 'heading' },
+        { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 35, volumeBlend: 'setting' },
         // How much of the sun the clouds keep off the scene's surfaces. Above 0 the clouds are fixed to the world, not carried along with the camera.
         { name: 'u_cloudShadow', label: 'Cloud Shadows', min: 0, max: 1, step: 0.01, defaultValue: 0, neutralValue: 0 },
         // How far the cloud shadow map reaches each way from the camera, in km. Beyond it the sun is not dimmed; nearer, a texel is finer.
@@ -747,7 +748,7 @@ registerEffect({
         // only what a scene with no sun falls back to. 0: the angles are the sun.
         { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, volumeBlend: 'setting' },
         // Where the sun is when it is not followed, to colour the haze toward it: degrees from +Z toward +X, and above the horizon.
-        { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40, volumeBlend: 'setting' },
+        { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40, volumeBlend: 'heading' },
         { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 25, volumeBlend: 'setting' },
         { name: 'u_inscatter', label: 'Sun Glow', min: 0, max: 2, step: 0.01, defaultValue: 0.6, volumeBlend: 'setting' },
         { name: 'u_sunExponent', label: 'Glow Sharpness', min: 1, max: 64, step: 1, defaultValue: 8, volumeBlend: 'setting' },
@@ -827,9 +828,9 @@ registerEffect({
         { name: 'u_length', label: 'Length', min: 5, max: 600, step: 1, defaultValue: 60, worldUnits: 1 },
         // A WORLD length: how thick a thing can be and still shadow, so a far wall does not shadow what is in front of it.
         { name: 'u_thickness', label: 'Thickness', min: 0.5, max: 80, step: 0.5, defaultValue: 8, worldUnits: 1 },
-        { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, neutralValue: 1 },
-        { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40 },
-        { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 35 },
+        { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, volumeBlend: 'setting' },
+        { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40, volumeBlend: 'heading' },
+        { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 35, volumeBlend: 'setting' },
         // WORLD lengths from the eye: contact shadows are a detail of what is near, and fade out between these two.
         { name: 'u_fadeStart', label: 'Fade Start', min: 0, max: 100000, step: 50, defaultValue: 1500, worldUnits: 1 },
         { name: 'u_fadeEnd', label: 'Fade End', min: 0, max: 100000, step: 50, defaultValue: 3000, worldUnits: 1 },
@@ -845,9 +846,9 @@ registerEffect({
     factory: () => postProcessEffects.createLightShafts(),
     uniforms: [
         { name: 'u_intensity', label: 'Intensity', min: 0, max: 3, step: 0.01, defaultValue: 0.6, neutralValue: 0 },
-        { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, neutralValue: 1 },
-        { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40 },
-        { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 25 },
+        { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, volumeBlend: 'setting' },
+        { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40, volumeBlend: 'heading' },
+        { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 25, volumeBlend: 'setting' },
         // Per step of the march: lower fades the shafts sooner along their length.
         { name: 'u_decay', label: 'Decay', min: 0.8, max: 1, step: 0.005, defaultValue: 0.96 },
         // How much of the way to the sun each pixel looks: shorter shafts at lower values.
