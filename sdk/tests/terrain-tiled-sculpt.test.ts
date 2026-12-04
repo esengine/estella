@@ -6,7 +6,7 @@ import { GroundEdit } from '../src/terrain/groundEdit';
 import { connectLandscape, landscapePoint, type LandscapeSpline } from '../src/terrain/landscapeSpline';
 import { gradeLandscapeGround, landscapeGradeBrushes } from '../src/terrain/landscapeGrade';
 import { TiledGroundEdit } from '../src/terrain/tiledGroundEdit';
-import { FieldSource, ModifiedSource } from '../src/terrain/source';
+import { FieldSource, ModifiedSource, type Splat } from '../src/terrain/source';
 import { SculptMode } from '../src/terrain/sculpt';
 import { TiledSource, type TerrainImage, type TerrainTilesDocument } from '../src/terrain/tiles';
 
@@ -24,7 +24,7 @@ function image(width: number, at: (i: number, j: number) => number): TerrainImag
     return { width, height: width, pixels };
 }
 
-function tiled(budget?: number, missing?: 'entry' | 'image', beforeRead?: (path: string) => Promise<void> | undefined) {
+function tiled(budget?: number, missing?: 'entry' | 'image', beforeRead?: (path: string) => Promise<void> | undefined, overviewPaint?: [Splat, Splat?]) {
     const files = new Map<string, TerrainImage>();
     const doc: TerrainTilesDocument = { version: 1, tileSamples: T, tilesX: TILES, tilesZ: TILES, format: HeightmapFormat.RedGreen16, overview: 'o.png', tiles: [] };
     for (let tz = 0; tz < TILES; tz++) for (let tx = 0; tx < TILES; tx++) {
@@ -37,7 +37,7 @@ function tiled(budget?: number, missing?: 'entry' | 'image', beforeRead?: (path:
     }
     const overview: Heightfield = { width: 9, height: 9, data: Float32Array.from({ length: 81 }, (_, k) => ground((k % 9) * 6, Math.floor(k / 9) * 6)) };
     const reads: string[] = [];
-    const source = new TiledSource(doc, params, overview, null, null, async (p) => {
+    const source = new TiledSource(doc, params, overview, overviewPaint?.[0] ?? null, overviewPaint?.[1] ?? null, async (p) => {
         reads.push(p);
         const pending = beforeRead?.(p);
         if (pending) await pending;
@@ -228,6 +228,39 @@ describe('brushes on ground kept as tiles', () => {
         const was = (at() as { heights: Float32Array }).heights[0]!;
         t.edit.sculpt(SculptMode.Raise, 0, 0, 80, 0.5, 30);
         expect((at() as { heights: Float32Array }).heights[0]!).toBeGreaterThan(was + 10);
+    });
+
+    it('resamples a paint stroke into the overview paint grid and restores that grid on undo', async () => {
+        const overviewPaint = { width: 10, height: 3, pixels: Uint8Array.from({ length: 120 }, (_, i) => i % 4 === 0 ? 255 : 0) };
+        const extra = { width: 4, height: 1, pixels: new Uint8Array(16) };
+        const { source, edit, remade } = tiled(undefined, undefined, undefined, [overviewPaint, extra]);
+        await loadAll(source);
+        const before = overviewPaint.pixels.slice();
+        const heights = source.overview.data.slice();
+        edit.begin();
+        edit.paint(1, -30, 0, 4, 0, 1);
+        edit.paint(5, 80, 0, 4, 0, 1, false, undefined, { weighted: 0 });
+        const patch = edit.end()!;
+        const saved = edit.saveImages().images.find(i => i.path === 'o_splat.png')!;
+        expect(saved).toMatchObject({ width: 10, height: 3 });
+        const index = (10 + 4) * 4; // This texel samples a third of the way from x = -30 to x = -20.
+        expect([...saved.pixels.subarray(index, index + 4)]).toEqual([85, 170, 0, 0]);
+        const coarse = await source.region((4 / 9 - 0.5) * SIZE, 0, source.overviewSpacing, 1);
+        expect(Array.from(coarse.paint!, weight => Math.round(weight * 255))).toEqual([64, 128, 0, 0]);
+        expect(Array.from(coarse.paint2!, weight => Math.round(weight * 255))).toEqual([0, 64, 0, 0]);
+        expect(patch.overview.splat?.width).toBe(10);
+        expect(extra.pixels[2 * 4 + 1]).toBe(255);
+        expect(patch.overview.splat2?.width).toBe(4);
+        expect(source.overview.data).toEqual(heights);
+        expect(remade[0]![0]).toBeLessThan(-70);
+        expect(remade[0]![2]).toBeGreaterThan(20);
+        const after = overviewPaint.pixels.slice();
+        edit.apply(patch, 'before');
+        expect(overviewPaint.pixels).toEqual(before);
+        expect(extra.pixels[2 * 4 + 1]).toBe(0);
+        edit.apply(patch, 'after');
+        expect(overviewPaint.pixels).toEqual(after);
+        expect(extra.pixels[2 * 4 + 1]).toBe(255);
     });
 
     it('saves the changed tiles and the overview, and names the splatmaps it made', async () => {

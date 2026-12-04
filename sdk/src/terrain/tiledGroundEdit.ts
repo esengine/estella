@@ -14,6 +14,7 @@ import { encodeHeightmap, paintSplat, reach, sculptField, SculptMode, unionDirty
 import { BeforeTiles, clearChannel, usedChannels, put, type Piece } from './groundEdit';
 import type { ModifiedSource, Splat } from './source';
 import { paintKernel, type TerrainPaintSettings } from './weightBrush';
+import { sampleSplat } from './paint';
 import { HeightmapFormat, heightfieldFromPixels, type Heightfield } from './heightfield';
 import type { Tile, TiledSource, TerrainTilesDocument } from './tiles';
 import type { GroundHost } from './groundEdit';
@@ -96,7 +97,7 @@ export class TiledGroundEdit {
 
     sculpt(mode: number, x: number, z: number, radius: number, falloff: number, amount: number, target?: number, profile?: BrushProfile): void {
         const span = this.span;
-        this.dab({ ...profile, x, z, radius, falloff }, (win, sx, sz, brush) => {
+        this.dab({ ...profile, x, z, radius, falloff }, 'height', (win, sx, sz, brush) => {
             const field: Heightfield = { width: win.w, height: win.h, data: this.readWindow(win, (t) => t.field.data, 1) };
             const hit = sculptField(field, sx, sz, { mode, brush, amount: mode <= SculptMode.Lower || mode === SculptMode.Clay ? amount / span : amount,
                 target: target === undefined ? undefined : (target - this.minHeight) / span });
@@ -106,7 +107,7 @@ export class TiledGroundEdit {
     }
 
     paint(layer: number, x: number, z: number, radius: number, falloff: number, strength: number, erase = false, profile?: BrushProfile, settings?: TerrainPaintSettings): void {
-        this.dab({ ...profile, x, z, radius, falloff }, (win, sx, sz, brush) => {
+        this.dab({ ...profile, x, z, radius, falloff }, 'paint', (win, sx, sz, brush) => {
             const second = layer > 3 || (settings?.weighted ?? 0) > 15 || win.tiles.some(({ tile }) => tile.splat2);
             for (const { tile, tx, tz } of win.tiles) this.source.ensureTileSplats(tile, tx, tz, second);
             const a: Splat = { width: win.w, height: win.h, pixels: this.readWindow(win, (t) => t.splat!.pixels, 4) };
@@ -343,7 +344,7 @@ export class TiledGroundEdit {
     }
 
     /** The window of samples a brush reaches, one wider, and the tiles in memory over it; null where one is not, after asking for it. */
-    private dab(world: Brush, run: (win: Window, sx: number, sz: number, brush: Brush) => Dirty | null, halo = 1): void {
+    private dab(world: Brush, kind: 'height' | 'paint', run: (win: Window, sx: number, sz: number, brush: Brush) => Dirty | null, halo = 1): void {
         const o = this.modified.origin, s = this.source;
         const brush = { ...world, x: world.x - o.x, z: world.z - o.z };
         const span = reach(s.samplesX, s.samplesZ, this.sizeX, this.sizeZ, brush);
@@ -355,11 +356,16 @@ export class TiledGroundEdit {
         const hit = run(win, (win.w - 1) * ex, (win.h - 1) * ez, { ...brush, x: brush.x - cx, z: brush.z - cz });
         if (!hit) return;
         const global = { i0: hit.i0 + win.i0, j0: hit.j0 + win.j0, i1: hit.i1 + win.i0, j1: hit.j1 + win.j0 };
-        this.updateOverview(global);
         const bounds: [number, number, number, number] = [
             (global.i0 / (s.samplesX - 1) - 0.5) * this.sizeX - ex, (global.j0 / (s.samplesZ - 1) - 0.5) * this.sizeZ - ez,
             (global.i1 / (s.samplesX - 1) - 0.5) * this.sizeX + ex, (global.j1 / (s.samplesZ - 1) - 0.5) * this.sizeZ + ez,
         ];
+        if (kind === 'height') this.updateOverviewHeights(global, bounds);
+        else {
+            const { a, b } = s.overviewSplats(true, win.tiles.some(({ tile }) => tile.splat2));
+            if (a) this.updateOverviewPaint(global, a, 'splat', bounds);
+            if (b) this.updateOverviewPaint(global, b, 'splat2', bounds);
+        }
         if (this.open_) {
             const b = this.open_.bounds;
             this.open_.bounds = b ? [Math.min(b[0], bounds[0]), Math.min(b[1], bounds[1]), Math.max(b[2], bounds[2]), Math.max(b[3], bounds[3])] : bounds;
@@ -425,41 +431,69 @@ export class TiledGroundEdit {
         }
     }
 
-    /** Brings the overview's samples over the changed samples up to date, from the tiles. */
-    private updateOverview(g: Dirty): void {
-        const s = this.source, ov = s.overview, ow = ov.width, oh = ov.height;
-        const fx = (ow - 1) / (s.samplesX - 1), fz = (oh - 1) / (s.samplesZ - 1);
-        const span = { i0: Math.max(Math.floor((g.i0 - 1) * fx), 0), j0: Math.max(Math.floor((g.j0 - 1) * fz), 0),
-            i1: Math.min(Math.ceil((g.i1 + 1) * fx), ow - 1), j1: Math.min(Math.ceil((g.j1 + 1) * fz), oh - 1) };
-        const anySplat = [...this.tilesOver(span, fx, fz)].some(({ tile }) => tile.splat);
-        const { a, b } = s.overviewSplats(anySplat, [...this.tilesOver(span, fx, fz)].some(({ tile }) => tile.splat2));
+    private updateOverviewHeights(changed: Dirty, bounds: TiledGroundPatch['bounds']): void {
+        const s = this.source, overview = s.overview;
+        const span = this.overviewSpan(changed, overview.width, overview.height);
+        if (!span) return;
         const k = this.open_?.overview;
         if (k) {
-            (k.heights ??= new BeforeTiles(ow, oh, 1)).keep(ov.data, span); k.h = unionDirty(k.h, span);
-            if (a) { (k.splat ??= new BeforeTiles(ow, oh, 4)).keep(a.pixels, span); k.s = unionDirty(k.s, span); }
-            if (b) { (k.splat2 ??= new BeforeTiles(ow, oh, 4)).keep(b.pixels, span); k.s2 = unionDirty(k.s2, span); }
+            (k.heights ??= new BeforeTiles(overview.width, overview.height, 1)).keep(overview.data, span);
+            k.h = unionDirty(k.h, span);
         }
-        const n = s.doc.tileSamples - 1;
-        for (let oj = span.j0; oj <= span.j1; oj++) for (let oi = span.i0; oi <= span.i1; oi++) {
-            const gx = oi / fx, gz = oj / fz;
-            const tx = Math.min(Math.floor(gx / n), s.doc.tilesX - 1), tz = Math.min(Math.floor(gz / n), s.doc.tilesZ - 1);
-            const tile = s.tileAt(tx, tz);
-            if (!tile) continue;
-            const lx = gx - tx * n, lz = gz - tz * n;
-            ov.data[oj * ow + oi] = bilinear(tile.field.data, n + 1, lx, lz);
-            const li = Math.round(lx), lj = Math.round(lz), at = (lj * (n + 1) + li) * 4, to = (oj * ow + oi) * 4;
-            if (a && tile.splat) a.pixels.set(tile.splat.pixels.subarray(at, at + 4), to);
-            if (b && tile.splat2) b.pixels.set(tile.splat2.pixels.subarray(at, at + 4), to);
+        for (const { at, tile, u, v } of this.overviewSamples(span, overview.width, overview.height)) {
+            const n = tile.field.width - 1;
+            overview.data[at] = bilinear(tile.field.data, n + 1, u * n, v * n);
         }
+        this.includeOverviewBounds(bounds, span, overview.width, overview.height);
         s.markOverviewDirty();
     }
 
-    private *tilesOver(span: Dirty, fx: number, fz: number): Generator<{ tile: Tile }> {
+    private updateOverviewPaint(changed: Dirty, overview: Splat, bank: 'splat' | 'splat2', bounds: TiledGroundPatch['bounds']): void {
+        const span = this.overviewSpan(changed, overview.width, overview.height);
+        if (!span) return;
+        const k = this.open_?.overview;
+        if (k) {
+            (k[bank] ??= new BeforeTiles(overview.width, overview.height, 4)).keep(overview.pixels, span);
+            if (bank === 'splat') k.s = unionDirty(k.s, span);
+            else k.s2 = unionDirty(k.s2, span);
+        }
+        const weights = [0, 0, 0, 0];
+        for (const { at, tile, u, v } of this.overviewSamples(span, overview.width, overview.height)) {
+            const splat = tile[bank];
+            if (!splat) continue;
+            sampleSplat(weights, 0, splat, u, v);
+            for (let c = 0; c < 4; c++) overview.pixels[at * 4 + c] = Math.round(weights[c]! * 255);
+        }
+        this.includeOverviewBounds(bounds, span, overview.width, overview.height);
+        this.source.markOverviewDirty();
+    }
+
+    /** An edited overview texel can change every page under its interpolation footprint. */
+    private includeOverviewBounds(bounds: TiledGroundPatch['bounds'], span: Dirty, width: number, height: number): void {
+        const toWorld = (i: number, count: number, size: number) => (Math.min(Math.max(i / Math.max(count - 1, 1), 0), 1) - 0.5) * size;
+        bounds[0] = Math.min(bounds[0], toWorld(span.i0 - 1, width, this.sizeX));
+        bounds[1] = Math.min(bounds[1], toWorld(span.j0 - 1, height, this.sizeZ));
+        bounds[2] = Math.max(bounds[2], toWorld(span.i1 + 1, width, this.sizeX));
+        bounds[3] = Math.max(bounds[3], toWorld(span.j1 + 1, height, this.sizeZ));
+    }
+
+    private overviewSpan(changed: Dirty, width: number, height: number): Dirty | null {
+        const { samplesX, samplesZ } = this.source;
+        const x = overviewAxis(changed.i0, changed.i1, width, samplesX);
+        const z = overviewAxis(changed.j0, changed.j1, height, samplesZ);
+        return x && z ? { i0: x[0], i1: x[1], j0: z[0], j1: z[1] } : null;
+    }
+
+    private *overviewSamples(span: Dirty, width: number, height: number): Generator<{ at: number; tile: Tile; u: number; v: number }> {
         const s = this.source, n = s.doc.tileSamples - 1;
-        for (let tz = Math.floor(span.j0 / fz / n); tz <= Math.min(Math.floor(span.j1 / fz / n), s.doc.tilesZ - 1); tz++) {
-            for (let tx = Math.floor(span.i0 / fx / n); tx <= Math.min(Math.floor(span.i1 / fx / n), s.doc.tilesX - 1); tx++) {
+        for (let j = span.j0; j <= span.j1; j++) {
+            const gz = (height === 1 ? 0.5 : j / (height - 1)) * (s.samplesZ - 1);
+            const tz = Math.min(Math.floor(gz / n), s.doc.tilesZ - 1);
+            for (let i = span.i0; i <= span.i1; i++) {
+                const gx = (width === 1 ? 0.5 : i / (width - 1)) * (s.samplesX - 1);
+                const tx = Math.min(Math.floor(gx / n), s.doc.tilesX - 1);
                 const tile = s.tileAt(tx, tz);
-                if (tile) yield { tile };
+                if (tile) yield { at: j * width + i, tile, u: gx / n - tx, v: gz / n - tz };
             }
         }
     }
@@ -471,6 +505,17 @@ export class TiledGroundEdit {
 }
 
 interface Window { i0: number; j0: number; i1: number; j1: number; w: number; h: number; tiles: Array<{ tile: Tile; tx: number; tz: number }> }
+
+/** The overview texels whose linear filter can read a changed fine sample. */
+function overviewAxis(first: number, last: number, count: number, samples: number): [number, number] | null {
+    if (count === 1) {
+        const centre = (samples - 1) / 2;
+        return centre >= first - 1 && centre <= last + 1 ? [0, 0] : null;
+    }
+    const lo = Math.max(Math.ceil((first - 1) * (count - 1) / (samples - 1)), 0);
+    const hi = Math.min(Math.floor((last + 1) * (count - 1) / (samples - 1)), count - 1);
+    return lo <= hi ? [lo, hi] : null;
+}
 
 function finish(k: Kept, heights: Float32Array, splat: Uint8Array | undefined, splat2: Uint8Array | undefined): Arrays {
     return {
