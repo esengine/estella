@@ -11,9 +11,9 @@
  *
  * Probes keep clear of the sun's disc and its glow, and the scenes carry no clouds, no moon and no stars (the sun is well up).
  */
-import { scene, camera, mesh, sun, probe, probeFrom, SIZE } from './scene.mjs';
+import { scene, camera, mesh, sun, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
 import { volume } from './scene.mjs';
-import { axisAngle, mulQ, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim } from './formulas.mjs';
+import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim } from './formulas.mjs';
 
 const R_E = 6360, R_A = 6420;
 const BETA_R = [0.0058, 0.0135, 0.0331], BETA_M = 0.021, H_R = 8, H_M = 1.2, SUN_I = 22, G = 0.76, SKY_GLOW = 0.03;
@@ -142,19 +142,6 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ha
   }
   return { id, doc, colorSpace, expect: expect.map(({ dir, ...e }) => e), range: [Math.min(...expect.map((e) => Math.min(...e.rgb))), Math.max(...expect.map((e) => Math.max(...e.rgb)))],
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
-}
-
-function turnPlanetScene(doc, turn) {
-  const radius = 100000;
-  const center = rotate(turn, [0, -radius, 0]);
-  const sky = doc.entities.flatMap(e => e.components).find(c => c.type === 'PostProcessVolume').data.effects[0];
-  Object.assign(sky.uniforms, { u_planetRadius: radius, u_planetX: center[0], u_planetY: center[1], u_planetZ: center[2] });
-  for (const item of doc.entities) {
-    const t = item.components.find(c => c.type === 'Transform').data;
-    const p = rotate(turn, [t.position.x, t.position.y, t.position.z]);
-    t.position = { x: p[0], y: p[1], z: p[2] };
-    t.rotation = mulQ(turn, t.rotation ?? { x: 0, y: 0, z: 0, w: 1 });
-  }
 }
 
 function southPoleSky() {

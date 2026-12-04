@@ -761,6 +761,10 @@ registerEffect({
         { name: 'u_skyBase', label: 'Sky Cloud Base', min: 0.2, max: 10, step: 0.1, defaultValue: 1.5, internal: true },
         { name: 'u_skyThickness', label: 'Sky Cloud Thickness', min: 0.2, max: 8, step: 0.1, defaultValue: 2.5, internal: true },
         { name: 'u_skyAltitude', label: 'Sky Altitude', min: 0, max: 20, step: 0.1, defaultValue: 0.1, internal: true },
+        { name: 'u_skyPlanetRadius', label: 'Sky Planet Radius', min: 0, max: 1e8, step: 100, defaultValue: 0, internal: true },
+        ...['X', 'Y', 'Z'].map((axis) => ({
+            name: `u_skyPlanet${axis}`, label: `Sky Planet Centre ${axis}`, min: -1e8, max: 1e8, step: 1, defaultValue: 0, internal: true,
+        })),
         { name: 'u_skyUnits', label: 'Sky Units per km', min: 1, max: 100000, step: 1, defaultValue: 1000, internal: true },
         { name: 'u_skySigma', label: 'Sky Cloud Density', min: 0, max: 10, step: 0.1, defaultValue: 1.3, internal: true },
         { name: 'u_skyDriftX', label: 'Sky Drift X', min: -1e8, max: 1e8, step: 0.01, defaultValue: 0, internal: true },

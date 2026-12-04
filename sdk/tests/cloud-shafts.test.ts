@@ -44,19 +44,24 @@ describe('applyCloudsToFog', () => {
     });
 
     it('follows the upper layer without a lower layer, and drops it when cloud shadows are off', () => {
-        const fog = effect({ u_cloudShade: 0.8 });
+        const fog = effect({ u_cloudShade: 0.8, u_planetRadius: 9000, u_planetY: 2 });
         const upper = { u_cloud2Coverage: 0.75, u_cloud2Base: 8, u_cloud2Thickness: 0.5, u_cloud2Scale: 2,
             u_cloud2DriftX: -6, u_cloud2DriftZ: 3 };
-        const sky = effect({ ...upper, u_clouds: 0, u_cloudShadow: 0.6 });
+        const sky = effect({ ...upper, u_clouds: 0, u_cloudShadow: 0.6, u_planetRadius: 1000, u_planetX: 3, u_planetY: 5, u_planetZ: 7 });
         const effects = new Map([['heightFog', fog], ['skyAtmosphere', sky]]);
 
         applyCloudsToFog(effects);
         expect(fog.uniforms.get('u_skyCover')).toBe(0);
         for (const [name, value] of Object.entries(upper)) expect(fog.uniforms.get(name)).toBe(value);
+        expect(fog.uniforms.get('u_skyPlanetRadius')).toBe(1000);
+        expect(['X', 'Y', 'Z'].map(axis => fog.uniforms.get(`u_skyPlanet${axis}`))).toEqual([3, 5, 7]);
+        expect(fog.uniforms.get('u_planetRadius')).toBe(9000);
+        expect(fog.uniforms.get('u_planetY')).toBe(2);
 
         sky.uniforms.set('u_cloudShadow', 0);
         applyCloudsToFog(effects);
         expect(fog.uniforms.get('u_cloud2Coverage')).toBe(0);
+        expect(fog.uniforms.get('u_skyPlanetRadius')).toBe(0);
     });
 
     it('leaves the fog with no clouds without Cloud Shafts, a sky, or clouds that cast shadows', () => {

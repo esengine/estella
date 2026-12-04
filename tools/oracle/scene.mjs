@@ -9,9 +9,24 @@
  * never as a pixel number.
  */
 
+import { mulQ, rotate } from './formulas.mjs';
+
 export const SIZE = 256;
 export const HALF = 100;
 const CAMERA_Y = 400;
+
+export function turnPlanetScene(doc, turn) {
+  const radius = 100000;
+  const center = rotate(turn, [0, -radius, 0]);
+  const sky = doc.entities.flatMap(e => e.components).find(c => c.type === 'PostProcessVolume').data.effects[0];
+  Object.assign(sky.uniforms, { u_planetRadius: radius, u_planetX: center[0], u_planetY: center[1], u_planetZ: center[2] });
+  for (const item of doc.entities) {
+    const t = item.components.find(c => c.type === 'Transform').data;
+    const p = rotate(turn, [t.position.x, t.position.y, t.position.z]);
+    t.position = { x: p[0], y: p[1], z: p[2] };
+    t.rotation = mulQ(turn, t.rotation ?? { x: 0, y: 0, z: 0, w: 1 });
+  }
+}
 
 /** The world XZ of a frame pixel's centre. */
 const centre = (i) => ((i + 0.5) / SIZE - 0.5) * 2 * HALF;

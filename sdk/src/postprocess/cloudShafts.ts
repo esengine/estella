@@ -26,6 +26,7 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
     const sky = effects.get('skyAtmosphere');
     if (value(fog, 'heightFog', 'u_cloudShade') <= 0 || !sky || !sky.enabled || value(sky, 'skyAtmosphere', 'u_cloudShadow') <= 0) {
         fog.uniforms.set('u_skyCover', 0);
+        fog.uniforms.set('u_skyPlanetRadius', 0);
         fog.uniforms.set('u_cloud2Coverage', 0);
         fog.textures.delete('u_cloudMask');
         fog.textures.delete('u_cloudMask2');
@@ -37,6 +38,13 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
     set('u_skyBase', value(sky, 'skyAtmosphere', 'u_cloudBase'));
     set('u_skyThickness', value(sky, 'skyAtmosphere', 'u_cloudThickness'));
     set('u_skyAltitude', value(sky, 'skyAtmosphere', 'u_altitude'));
+    const planetRadius = value(sky, 'skyAtmosphere', 'u_planetRadius');
+    set('u_skyPlanetRadius', planetRadius);
+    if (planetRadius > 0) {
+        for (const axis of ['X', 'Y', 'Z']) {
+            set(`u_skyPlanet${axis}`, value(sky, 'skyAtmosphere', `u_planet${axis}`));
+        }
+    }
     set('u_skyUnits', value(sky, 'skyAtmosphere', 'u_unitsPerKm'));
     set('u_skySigma', 1.3 * (1 + overcast * 1.5));
     set('u_skyDriftX', value(sky, 'skyAtmosphere', 'u_cloudDriftX'));

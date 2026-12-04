@@ -86,9 +86,9 @@ const UP_FRAME_GLSL = `mat3 upFrame(vec3 up) {
     mat3 cross = mat3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0);
     return mat3(1.0) + cross * sine + cross * cross * (1.0 - up.y);
 }`;
-const PLANET_SKY_FRAME_GLSL = `${UP_FRAME_GLSL}
+const planetSkyFrameSource = (prefix = 'u_planet') => `${UP_FRAME_GLSL}
 vec3 planetSkyPosition(vec3 p) {
-    return (u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ)) + p;
+    return (u_renderOrigin.xyz - vec3(${prefix}X, ${prefix}Y, ${prefix}Z)) + p;
 }
 vec3 planetSkyEye() {
     return u_camera.w > 0.5 ? u_camera.xyz : rayStart(vec2(0.5));
@@ -211,14 +211,16 @@ const FOG_UPPER_CLOUD_PARAMS = `#pragma param u_cloud2Coverage float default(0) 
 #pragma param u_cloud2Scale float default(1.8) range(0.1,8)
 #pragma param u_cloud2DriftX float default(0) range(-100000000,100000000)
 #pragma param u_cloud2DriftZ float default(0) range(-100000000,100000000)`;
+const FOG_SKY_FRAME_PARAMS = `#pragma param u_skyPlanetRadius float default(0) range(0,100000000)
+#pragma param u_skyPlanetX float default(0) range(-100000000,100000000)
+#pragma param u_skyPlanetY float default(0) range(-100000000,100000000)
+#pragma param u_skyPlanetZ float default(0) range(-100000000,100000000)`;
 const CLOUD_LIGHT_GLSL = `const int FOG_CLOUD_SAMPLES_MAX = ${qualityUniformMax('fogCloudSamples')};
 float fogCloudShadeStrength(float sunHeight) {
     if (max(u_skyCover, u_cloud2Coverage) <= ${CLOUD_MIN_COVERAGE}) return 0.0;
     return u_cloudShade * cloudShadowFade(sunHeight);
 }
-float cloudLight(vec3 world, float camY, vec3 sun, vec3 drift) {
-    float strength = fogCloudShadeStrength(sun.y);
-    if (strength <= 0.001) return 1.0;
+float cloudLight(vec3 world, float camY, vec3 sun, vec3 drift, float strength) {
     float k = 1.0 / max(u_skyUnits, 1e-3);
     float h = u_skyAltitude + (world.y - camY) * k;
     vec3 p = vec3(world.x * k, h, world.z * k);
@@ -253,11 +255,25 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
     float range = min(len, u_volumeRange);
     float span = max(range - u_startDistance, 0.0);
     if (span <= 0.0) return vec3(0.0);
+    vec3 cloudSun = sun;
+    vec3 cloudEntry = entry + u_renderOrigin.xyz;
+    vec3 cloudDir = dir;
+    float cloudCameraY = cloudEntry.y;
+    if (u_skyPlanetRadius > 0.0 && max(u_skyCover, u_cloud2Coverage) > ${CLOUD_MIN_COVERAGE}) {
+        // Project the ray into the same cloud slab the sky and ground shadows use.
+        vec3 eye = planetSkyEye();
+        mat3 frame = planetSkyFrame(eye);
+        cloudSun = frame * sun;
+        cloudDir = frame * dir;
+        cloudEntry = planetCloudPosition(entry, eye, frame);
+        cloudCameraY = 0.0;
+    }
+    float cloudShade = fogCloudShadeStrength(cloudSun.y);
     bool flatTerrain = u_planetRadius <= 0.0;
     float steps = clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
     steps = max(floor(steps * volumeStepShare + 0.5), 1.0);
     if (!flatTerrain) {
-        bool blocked = (u_shadowParams.x >= 0.5 && tiles.y > 0) || fogCloudShadeStrength(sun.y) > 0.001;
+        bool blocked = (u_shadowParams.x >= 0.5 && tiles.y > 0) || cloudShade > 0.001;
         // Uniformly lit air needs just the optical depth of the whole ray.
         if (!blocked) steps = 1.0;
     }
@@ -277,7 +293,9 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
         if (float(i) >= steps || transmit <= 1e-5) break;
         float t = u_startDistance + (float(i) + jitter) * ds;
         vec3 p = entry + dir * t;
-        if (i % 3 == 0) shade = cloudLight(p + u_renderOrigin.xyz, entry.y + u_renderOrigin.y, sun, drift);
+        if (i % 3 == 0 && cloudShade > 0.001) {
+            shade = cloudLight(cloudEntry + cloudDir * t, cloudCameraY, cloudSun, drift, cloudShade);
+        }
         // Integrate density over the step. Only shadow visibility is sampled at the jittered point.
         float tau = flatTerrain ? fogDensityAtHeight(firstLower + float(i) * stepRise) * flatSpan
                          : planetOpticalDepth(planetRay, u_startDistance + float(i) * ds, ds);
@@ -668,7 +686,7 @@ vec3 lin(vec3 c) {
 ${SPHERE_HIT_GLSL}
 
 /// The turn that takes up to +Y by the shortest way: the sky is worked out where up is +Y, so on a round world it is worked out in the frame of the ground the camera stands on.
-${PLANET_SKY_FRAME_GLSL}
+${planetSkyFrameSource()}
 
 /// The air between p and the top of the atmosphere along d, as (Rayleigh, Mie, ozone) optical depth; w is 0 where the planet is in the way.
 ${LIGHT_DEPTH_GLSL}
@@ -1004,7 +1022,7 @@ vec3 lin(vec3 c) {
 ${SPHERE_HIT_GLSL}
 
 /// The turn that takes up to +Y by the shortest way: the sky is worked out where up is +Y, so on a round world it is worked out in the frame of the ground the camera stands on.
-${PLANET_SKY_FRAME_GLSL}
+${planetSkyFrameSource()}
 
 /// The air between p and the top of the atmosphere along d, as (Rayleigh, Mie, ozone) optical depth; w is 0 where the planet is in the way.
 ${LIGHT_DEPTH_GLSL}
@@ -1251,6 +1269,7 @@ void main() {
 #pragma param u_volumetric float default(0) range(0,1)
 #pragma param u_volumeRange float default(3000) range(100,1000000)
 #pragma param u_cloudShade float default(0) range(0,1)
+${FOG_SKY_FRAME_PARAMS}
 #pragma param u_skyCover float default(0) range(0,1)
 #pragma param u_skyBase float default(1.5) range(0.2,10)
 #pragma param u_skyThickness float default(2.5) range(0.2,8)
@@ -1314,6 +1333,8 @@ ${PLANET_FOG_DEPTH_GLSL}
 
 /// The sun's light through the haze, where the shadow map says it gets through: the air between the camera and the surface is walked in steps,
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
+
+${planetSkyFrameSource('u_skyPlanet')}
 ${VOLUME_LIGHT_GLSL}
 
 ${FOG_DEPTH_TEXEL_GLSL}
@@ -1441,6 +1462,7 @@ void main() {
 #pragma param u_volumetric float default(0) range(0,1)
 #pragma param u_volumeRange float default(3000) range(100,1000000)
 #pragma param u_cloudShade float default(0) range(0,1)
+${FOG_SKY_FRAME_PARAMS}
 #pragma param u_skyCover float default(0) range(0,1)
 #pragma param u_skyBase float default(1.5) range(0.2,10)
 #pragma param u_skyThickness float default(2.5) range(0.2,8)
@@ -1510,6 +1532,8 @@ ${OPTICAL_DEPTH_GLSL}
 /// The sun's light through the haze, where the shadow map says it gets through: the air between the camera and the surface is walked in steps,
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
 ${PLANET_FOG_DEPTH_GLSL}
+
+${planetSkyFrameSource('u_skyPlanet')}
 ${VOLUME_LIGHT_GLSL}
 
 ${FOG_DEPTH_TEXEL_GLSL}

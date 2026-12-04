@@ -12,8 +12,8 @@
  * With no shadow in the scene `visible` is 1 and lit = 1 - exp(-tau): the whole of what the fog scatters. With a ceiling that casts a
  * shadow over part of the ray, `visible` is a ray from the air toward the sun that meets a box or does not.
  */
-import { scene, camera, mesh, sun, volume, SIZE, HALF } from './scene.mjs';
-import { sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode } from './formulas.mjs';
+import { scene, camera, mesh, sun, volume, turnPlanetScene, SIZE, HALF } from './scene.mjs';
+import { axisAngle, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode } from './formulas.mjs';
 
 const DENSITY = 0.0033, INSCATTER = 1.0, VOLUMETRIC = 0.8, SUN_EXPONENT = 8, FOV = 40, NEAR = 1;
 const FOG = [0.5, 0.6, 0.8];
@@ -299,8 +299,8 @@ function volumetricFogWithoutSceneSun() {
     about: 'The authored sun still lights height fog when a scene has no directional light to march' };
 }
 
-function volumetricFogUnderUpperCloud(elevation = 15) {
-  const id = 'oracle-volumetric-upper-cloud' + (elevation === 15 ? '' : '-sun-' + elevation);
+function volumetricFogUnderUpperCloud(elevation = 15, planet) {
+  const id = 'oracle-volumetric-upper-cloud' + (planet ? '-planet-' + planet : elevation === 15 ? '' : '-sun-' + elevation);
   const distance = 600, density = 0.004, intensity = 1, cloudShade = 0.75;
   const aim = sunAim(elevation, 180);
   const doc = scene(id, () => [
@@ -321,6 +321,8 @@ function volumetricFogUnderUpperCloud(elevation = 15) {
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
   });
+  if (planet === 'south') turnPlanetScene(doc, axisAngle([1, 0, 0], 180));
+  if (planet === 'side') turnPlanetScene(doc, axisAngle([0, 0, 1], -90));
   // At these adjacent rays, the thick slab's optical depth is high enough to approach the authored shade limit.
   const sunHeight = aim.toLight[1];
   const t = clamp01((sunHeight - 0.02) / (0.14 - 0.02));
@@ -328,7 +330,9 @@ function volumetricFogUnderUpperCloud(elevation = 15) {
   const lit = -Math.expm1(-density * distance) * phaseHG(dot([0, 0, -1], aim.toLight)) * intensity * 0.5 * (1 - cloudShade * fade);
   const rgb = encodeLinear8([lit, lit, lit]);
   const expect = [55, 97, 128, 159, 201].map(x => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 4 }));
-  return { id, doc, colorSpace: 'linear', expect, about: `Volumetric light under an upper cloud layer with the sun at ${elevation}° elevation` };
+  return { id, doc, colorSpace: 'linear', expect, about: planet
+    ? `Upper clouds shade the air along the local horizon on the planet's ${planet} face`
+    : `Volumetric light under an upper cloud layer with the sun at ${elevation}° elevation` };
 }
 
 export const VOLUMETRIC_SCENES = [
@@ -338,6 +342,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogUnderUpperCloud(),
   volumetricFogUnderUpperCloud(2),
   volumetricFogUnderUpperCloud(1),
+  volumetricFogUnderUpperCloud(15, 'south'),
+  volumetricFogUnderUpperCloud(15, 'side'),
   volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
