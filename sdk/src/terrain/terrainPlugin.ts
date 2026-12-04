@@ -286,6 +286,8 @@ interface Built {
     range?: string;
     data: TerrainData;
     source: TerrainSource | null;
+    /** Images needed to prepare the tiled source, recorded before its first pixel read. */
+    tileOverviewRefs?: readonly string[];
     /** The triangles of the finest level, which queries and collision read. */
     surface: TerrainSurface | null;
     /** Bumped on every rebuild so an answer that arrives for an older one is thrown away. */
@@ -909,9 +911,11 @@ async function resolvePaintInfo(app: App, targets: TerrainPaintTarget[]): Promis
     }));
 }
 
-async function tiledSourceOf(app: App, data: TerrainData): Promise<TiledSource> {
+async function tiledSourceOf(app: App, built: Built): Promise<TiledSource> {
+    const { data } = built;
     const assets = app.getResource(Assets);
     const doc = parseTerrainTiles(JSON.parse(await assets.fetchText(data.tiles)), data.tiles);
+    built.tileOverviewRefs = [doc.overview, doc.overviewSplat, doc.overviewSplat2].filter(ref => ref !== undefined);
     const read = (path: string) => imagePixelsAt(app, path);
     const overview = await readTileOverview(doc, read);
     if (!overview) throw new TerrainUnavailable(`the overview of ${data.tiles} (${doc.overview}) could not be read`);
@@ -1085,8 +1089,9 @@ export class TerrainPlugin implements Plugin {
                     Math.max(data.cellSize, 1e-3), paintBy(provider, data));
             } else if (data.tiles) {
                 this.watchTileImages(app);
-                built.source = await tiledSourceOf(app, data);
+                const source = await tiledSourceOf(app, built);
                 if (built.epoch !== epoch || !app.world.valid(entity)) return;
+                built.source = source;
             } else {
                 // A heightmap named and not read is a failure: a world built on that ground must not quietly get other ground.
                 const height = await this.pixelsOf(app, data.heightmap);
@@ -1142,8 +1147,10 @@ export class TerrainPlugin implements Plugin {
             built.surface = new TerrainSurface(built.source, Math.max(data.cellSize, 1e-3));
             app.getResource(TerrainsRes).revision_++;
         } catch (e) {
-            if (built.epoch === epoch) built.failure = e instanceof Error ? e.message : String(e);
-            log.error('terrain', 'building the terrain failed', e);
+            if (built.epoch === epoch) {
+                built.failure = e instanceof Error ? e.message : String(e);
+                log.error('terrain', 'building the terrain failed', e);
+            }
         } finally {
             if (built.epoch === epoch) built.loading = false;
         }
@@ -1819,9 +1826,16 @@ export class TerrainPlugin implements Plugin {
         if (this.watchingTiles_) return;
         const assets = app.getResource(Assets), terrains = app.getResource(TerrainsRes);
         this.watchingTiles_ = assets.onSourceChanged(path => {
-            for (const { source } of terrains.built_.values()) {
+            const matches = (ref: string) => assets.sourceIdentity(ref) === path;
+            for (const built of terrains.built_.values()) {
+                const { source, data } = built;
                 if (source instanceof ModifiedSource && source.base instanceof TiledSource) {
-                    source.base.refreshTileImages(ref => assets.sourceIdentity(ref) === path);
+                    source.base.refreshTileImages(matches);
+                } else if (data.extent === TerrainExtent.Area && data.tiles &&
+                    (matches(data.tiles) || built.tileOverviewRefs?.some(matches))) {
+                    // The next terrain update restarts this build. An older read may still complete before then.
+                    built.epoch++;
+                    built.signature = '';
                 }
             }
         });

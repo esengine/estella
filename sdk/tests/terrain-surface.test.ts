@@ -31,6 +31,7 @@ import type { ESEngineModule } from '../src/wasm';
 import type { Entity } from '../src/types';
 import { setWorldUnitsPerMeter, REFERENCE_UNITS_PER_METER } from '../src/ecs/worldUnits';
 import { HAS_WASM, hasSideModule, loadSideModule, loadWasmModule } from './helpers/loadWasm';
+import { reservePromise } from '../src/util/reservePromise';
 
 // These scenes are written in metres: a project of one unit a metre, so the Terrain's own defaults are metres beside them.
 beforeAll(() => setWorldUnitsPerMeter(1));
@@ -611,6 +612,59 @@ describe('collision tiles', () => {
         expect(pieces(app).map(([, piece]) => onPiece(piece, -8, 0)).find(value => value !== null)).toBeCloseTo(raised, 5);
         app.quit();
         assets.releaseAll();
+    });
+
+    it.each(['document', 'overview', 'pending overview'] as const)('recovers tiled ground when its %s changes during initial load', async missing => {
+        const app = boot();
+        const overview = 'overview.png', manifest = 'ground.esterrain';
+        // A 3×3 PNG with red 128 at every sample.
+        const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAF0lEQVR4AWNsYGD4zwAFTAxIgIkBCQAANnkBhdw8mdEAAAAASUVORK5CYII=', 'base64'));
+        const staleRead = reservePromise<ArrayBuffer>();
+        let repaired = false;
+        const fetchText = vi.fn(async () => {
+            if (!repaired && missing === 'document') throw new Error('Missing manifest');
+            return JSON.stringify({ version: 1, tilesX: 1, tilesZ: 1, tileSamples: 3, format: 0, overview,
+                tiles: [{ x: 0, z: 0, height: 'detail.png' }] });
+        });
+        const fetchBinary = vi.fn(async () => {
+            if (!repaired && missing === 'overview') throw new Error('Missing overview');
+            if (!repaired && missing === 'pending overview') return staleRead.promise;
+            return png.buffer;
+        });
+        const assets = AssetRealm.create({ module: app.wasmModule!, backend: { resolveUrl: path => path, fetchText, fetchBinary } });
+        vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
+        app.insertResource(Assets, assets);
+        try {
+            const entity = spawn(app, { extent: TerrainExtent.Area, sizeX: 32, sizeZ: 32, height: 8, tiles: manifest });
+            mover(app, 0, 0);
+            const terrains = app.getResource(TerrainsRes);
+            await tick(app, 8);
+            expect(terrains.status(entity)?.state).toBe(missing === 'pending overview' ? 'loading' : 'failed');
+            expect(fetchText).toHaveBeenCalledTimes(1);
+            assets.invalidate('elsewhere.png');
+            await tick(app, 2);
+            expect(fetchText).toHaveBeenCalledTimes(1);
+
+            repaired = true;
+            assets.invalidate(missing === 'document' ? manifest : overview);
+            await tick(app, 12);
+            expect(terrains.status(entity)?.state).toBe('ready');
+            expect(fetchText).toHaveBeenCalledTimes(2);
+            const height = 8 * 128 / 255;
+            expect(terrains.heightAt(0, 0)).toBeCloseTo(height, 5);
+            expect(pieces(app).map(([, piece]) => onPiece(piece, 0, 0)).find(value => value !== null)).toBeCloseTo(height, 5);
+            if (missing === 'pending overview') {
+                const stalePng = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAADCAAAAAB3tjpeAAAADklEQVR4nGNgYGhg+A8AAoUBgC71XtkAAAAASUVORK5CYII=', 'base64'));
+                staleRead.resolve(stalePng.buffer);
+                await tick(app, 3);
+                expect(terrains.status(entity)?.state).toBe('ready');
+                expect(terrains.heightAt(0, 0)).toBeCloseTo(height, 5);
+            }
+        } finally {
+            staleRead.resolve(new ArrayBuffer(0));
+            app.quit();
+            assets.releaseAll();
+        }
     });
 });
 
