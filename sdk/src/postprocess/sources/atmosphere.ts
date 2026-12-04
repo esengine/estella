@@ -217,9 +217,12 @@ const FOG_SKY_FRAME_PARAMS = `#pragma param u_skyPlanetRadius float default(0) r
 #pragma param u_skyPlanetY float default(0) range(-100000000,100000000)
 #pragma param u_skyPlanetZ float default(0) range(-100000000,100000000)`;
 const CLOUD_LIGHT_GLSL = `const int FOG_CLOUD_SAMPLES_MAX = ${qualityUniformMax('fogCloudSamples')};
+bool fogHasClouds() {
+    return max(u_skyCover, u_cloud2Coverage) > ${CLOUD_MIN_COVERAGE};
+}
 float fogCloudFade(float sunHeight) {
-    if (max(u_skyCover, u_cloud2Coverage) <= ${CLOUD_MIN_COVERAGE}) return 0.0;
-    return cloudShadowFade(sunHeight);
+    float fade = fogHasClouds() ? cloudShadowFade(sunHeight) : 0.0;
+    return fade > 0.001 ? fade : 0.0;
 }
 float fogCloudTransmission(vec3 world, float camY, vec3 sun, vec3 drift) {
     float k = 1.0 / max(u_skyUnits, 1e-3);
@@ -261,32 +264,27 @@ float volumeJitterShift = 0.0;
 bool fogHasSurfaceShadows(ivec2 tiles) {
     return u_shadowParams.x >= 0.5 && tiles.y > 0;
 }
-bool fogMayBeShadowed(ivec2 tiles, vec3 sun) {
-    if (fogHasSurfaceShadows(tiles)) return true;
-    // A planet's cloud fade depends on the sun in the local frame, not on world Y.
-    return fogCloudFade(u_skyPlanetRadius > 0.0 ? 1.0 : sun.y) > 0.001;
+mat3 fogCloudFrame() {
+    // A planet's cloud fade depends on the sun in the local frame.
+    if (u_skyPlanetRadius > 0.0 && fogHasClouds()) return planetSkyFrame(planetSkyEye());
+    return mat3(1.0);
 }
 // Integrate surface-shadowed light with no cloud shade and with full cloud shade.
-// Both are linear under filtering, so the composite can apply the current Cloud Shafts setting.
-vec2 volumeScatter(vec3 entry, vec3 dir, float len, vec3 sun, ivec2 tiles) {
+// The composite applies the current Cloud Shafts setting and the current horizon fade.
+vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, mat3 cloudFrame, vec3 cloudSun, bool cloudShadowed) {
     float range = min(len, u_volumeRange);
     float span = max(range - u_startDistance, 0.0);
     if (span <= 0.0) return vec2(0.0);
-    vec3 cloudSun = sun;
     vec3 cloudEntry = entry + u_renderOrigin.xyz;
     vec3 cloudDir = dir;
     float cloudCameraY = cloudEntry.y;
-    if (u_skyPlanetRadius > 0.0 && max(u_skyCover, u_cloud2Coverage) > ${CLOUD_MIN_COVERAGE}) {
+    if (u_skyPlanetRadius > 0.0 && cloudShadowed) {
         // Project the ray into the same cloud slab the sky and ground shadows use.
         vec3 eye = planetSkyEye();
-        mat3 frame = planetSkyFrame(eye);
-        cloudSun = frame * sun;
-        cloudDir = frame * dir;
-        cloudEntry = planetCloudPosition(entry, eye, frame);
+        cloudDir = cloudFrame * dir;
+        cloudEntry = planetCloudPosition(entry, eye, cloudFrame);
         cloudCameraY = 0.0;
     }
-    float cloudFade = fogCloudFade(cloudSun.y);
-    bool cloudShadowed = cloudFade > 0.001;
     bool flatTerrain = u_planetRadius <= 0.0;
     bool shadowed = fogHasSurfaceShadows(tiles) || cloudShadowed;
     // Uniformly lit air needs just the optical depth of the whole ray.
@@ -312,8 +310,7 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, vec3 sun, ivec2 tiles) {
         float t = u_startDistance + (float(i) + jitter) * ds;
         vec3 p = entry + dir * t;
         if (i % 3 == 0 && cloudShadowed) {
-            float transmission = fogCloudTransmission(cloudEntry + cloudDir * t, cloudCameraY, cloudSun, drift);
-            cloudTransmission = mix(1.0, transmission, cloudFade);
+            cloudTransmission = fogCloudTransmission(cloudEntry + cloudDir * t, cloudCameraY, cloudSun, drift);
         }
         // Integrate density over the step. Only shadow visibility is sampled at the jittered point.
         float tau = flatTerrain ? fogDensityAtHeight(firstLower + float(i) * stepRise) * flatSpan
@@ -1332,15 +1329,19 @@ void main() {
 
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
     if (useVolume && u_inscatter != 0.0) {
+        mat3 cloudFrame = fogCloudFrame();
+        vec3 cloudSun = cloudFrame * sun;
+        float cloudFade = fogCloudFade(cloudSun.y);
+        bool cloudShadowed = cloudFade > 0.0;
         vec2 scatter;
         // Evaluate unoccluded light at the current depth so a thin ridge never borrows the light of a longer ray.
-        if (!fogMayBeShadowed(tiles, sun) || !upsampledVolume(len, depth, target, sky, scatter)) {
-            scatter = volumeScatter(entry, dir, len, sun, tiles);
+        if ((!fogHasSurfaceShadows(tiles) && !cloudShadowed) || !upsampledVolume(len, depth, target, sky, scatter)) {
+            scatter = volumeScatter(entry, dir, len, tiles, cloudFrame, cloudSun, cloudShadowed);
         }
         // Light the filtered scattering with this frame's sun and this pixel's view direction.
         float strength = clamp(lightColor.a, 0.0, 8.0) * 0.5;
         float phase = phaseHG(dot(dir, sun));
-        float lit = mix(scatter.r, scatter.g, u_cloudShade);
+        float lit = mix(scatter.r, scatter.g, u_cloudShade * cloudFade);
         result += sunTint * (lit * phase * strength * u_inscatter * u_volumetric * u_maxOpacity * (sky ? u_skyFog : 1.0));
     }
     fragColor = vec4(result, src.a);
@@ -1350,7 +1351,7 @@ void main() {
 `;
         return Material.compileShader(source);
     },
-    /** Reduced-resolution volumetric fog. R holds light without cloud shade, G with full cloud shade, and alpha identifies each ray's endpoint. */
+    /** RG holds light without and with full cloud shade, B marks a cloud trace, and alpha identifies the ray's endpoint. */
     createHeightFogVolume(): ShaderHandle {
         const source = `#pragma shader "PP Height Fog Volume"
 #pragma version 300 es
@@ -1450,7 +1451,7 @@ ${VOLUME_SCATTER_GLSL}
 ${FOG_DEPTH_TEXEL_GLSL}
 
 // Filter history taps by depth before blending their scattering integrals.
-bool fogHistory(vec2 uv, bool sky, float expected, float reach, out vec2 past) {
+bool fogHistory(vec2 uv, bool sky, float expected, float reach, bool cloudShadowed, out vec2 past) {
     ivec2 size = textureSize(u_feedback, 0);
     vec2 texel = uv * vec2(size) - 0.5;
     ivec2 base = ivec2(floor(texel));
@@ -1461,6 +1462,8 @@ bool fogHistory(vec2 uv, bool sky, float expected, float reach, out vec2 past) {
         ivec2 o = ivec2(i & 1, i >> 1);
         vec4 tap = texelFetch(u_feedback, clamp(base + o, ivec2(0), size - 1), 0);
         if (sky ? tap.a >= 0.0 : (tap.a <= 0.0 || abs(tap.a - expected) > reach)) continue;
+        // A ray marched before sunrise has no cloud transmission to reuse once the clouds can shadow it.
+        if (cloudShadowed && tap.b < 0.5) continue;
         float weight = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
         past += tap.rg * weight;
         total += weight;
@@ -1493,13 +1496,15 @@ void main() {
     ivec2 tiles;
     findSun(lightDir, lightColor, tiles);
     if (u_followSun <= 0.5 || lightDir.w <= 0.5) { fragColor = vec4(0.0); return; }
-    vec3 sun = lightDir.xyz;
+    mat3 cloudFrame = fogCloudFrame();
+    vec3 cloudSun = cloudFrame * lightDir.xyz;
+    bool cloudShadowed = fogCloudFade(cloudSun.y) > 0.0;
 
     // Reproject this endpoint and compare depths in the previous camera's coordinate system.
     // Valid history lets the ray march alternate sample positions and walk half the steps.
     vec2 past = vec2(0.0);
     bool reused = false;
-    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_atmosphereHistoryReset < 0.5 && fogMayBeShadowed(tiles, sun)) {
+    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_atmosphereHistoryReset < 0.5 && (fogHasSurfaceShadows(tiles) || cloudShadowed)) {
         mat4 prevVP = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
         bool previousPerspective = length(vec3(prevVP[0].w, prevVP[1].w, prevVP[2].w)) > 0.5;
         vec4 prev = sky ? prevVP * vec4(dir, 0.0) : prevVP * vec4(target, 1.0);
@@ -1507,7 +1512,7 @@ void main() {
             vec2 uv = prev.xy / prev.w * 0.5 + 0.5;
             if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
                 if (sky) {
-                    reused = fogHistory(uv, true, 0.0, 0.0, past);
+                    reused = fogHistory(uv, true, 0.0, 0.0, cloudShadowed, past);
                 } else {
                     // The orthographic camera plane is at clip Z zero in the engine's previous matrix.
                     float before = perspective ? prev.w : prev.z / length(vec3(prevVP[0].z, prevVP[1].z, prevVP[2].z));
@@ -1516,7 +1521,7 @@ void main() {
                         float reach = fogDepthReach(v_texCoord, 1.0 / vec2(textureSize(u_feedback, 0)), depth, target);
                         // Convert the geometric reach into alpha units and include one half-float quantization step.
                         float tolerance = reach / (sqrt(before + reach) + expected) + expected / 1024.0;
-                        reused = fogHistory(uv, false, expected, tolerance, past);
+                        reused = fogHistory(uv, false, expected, tolerance, cloudShadowed, past);
                     }
                 }
             }
@@ -1526,8 +1531,8 @@ void main() {
         volumeStepShare = 0.5;
         volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
     }
-    vec2 scatter = volumeScatter(entry, dir, len, sun, tiles);
-    fragColor = vec4(reused ? mix(past, scatter, 0.2) : scatter, 0.0, mark);
+    vec2 scatter = volumeScatter(entry, dir, len, tiles, cloudFrame, cloudSun, cloudShadowed);
+    fragColor = vec4(reused ? mix(past, scatter, 0.2) : scatter, cloudShadowed ? 1.0 : 0.0, mark);
 }
 #pragma end
 

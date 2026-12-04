@@ -13,7 +13,7 @@
  * shadow over part of the ray, `visible` is a ray from the air toward the sun that meets a box or does not.
  */
 import { scene, camera, mesh, sun, volume, turnPlanetScene, SIZE, HALF } from './scene.mjs';
-import { axisAngle, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode } from './formulas.mjs';
+import { axisAngle, mulQ, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode } from './formulas.mjs';
 
 const DENSITY = 0.0033, INSCATTER = 1.0, VOLUMETRIC = 0.8, SUN_EXPONENT = 8, FOV = 40, NEAR = 1;
 const FOG = [0.5, 0.6, 0.8];
@@ -466,6 +466,25 @@ function volumetricFogCloudCut(change = 'coverage') {
     about: `Fog responds to a cloud ${change} change on the first frame` };
 }
 
+function volumetricFogSunriseCut(before, planet) {
+  const id = `oracle-volumetric-cloud-sunrise-${before}${planet ? '-planet' : ''}-cut`;
+  const after = 5;
+  const oracle = volumetricFogUnderUpperCloud(after, planet);
+  const { doc } = oracle;
+  doc.name = id;
+  const light = doc.entities[2];
+  const transform = light.components.find(c => c.type === 'Transform').data;
+  const to = transform.rotation;
+  const localFrom = sunAim(before, 180).rotation;
+  const from = planet ? mulQ(axisAngle([0, 0, 1], -90), localFrom) : localFrom;
+  transform.rotation = from;
+  const fog = doc.entities[3].components[1].data.effects[1];
+  fog.uniforms.u_temporal = 1;
+  const edit = { entity: light.id, component: 'Transform', key: 'rotation' };
+  const setField = [{ ...edit, value: from, steps: 24 }, { ...edit, value: to, steps: 1 }];
+  return { ...oracle, id, setField, about: 'Volumetric fog uses the current local horizon fade on the first frame' };
+}
+
 export const VOLUMETRIC_SCENES = [
   fogCameraPlane(true),
   fogCameraPlane(false),
@@ -478,6 +497,9 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogCloudCut(),
   volumetricFogCloudCut('altitude'),
   volumetricFogCloudCut('strength'),
+  volumetricFogSunriseCut(1),
+  volumetricFogSunriseCut(2),
+  volumetricFogSunriseCut(1, 'side'),
   volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
