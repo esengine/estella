@@ -1404,6 +1404,48 @@ std::string positionFieldOf(const std::string& fragment, const std::string& type
 
 }  // namespace
 
+std::string ShaderParser::mirrorFragmentColor(const std::string& fragment) {
+    const std::string output = glslColourOutput(fragment);
+    if (output.empty() || !std::all_of(output.begin(), output.end(), isIdent) ||
+        findWord(fragment, "es_checkpoint_color") != std::string::npos ||
+        findWord(fragment, "es_checkpoint_main") != std::string::npos) return {};
+
+    // Rename the outer entry only. Material fog wraps the authored entry in
+    // a preprocessor alias. Wrapping that inner entry would copy before fog,
+    // output transforms, and coverage wrappers have finalized the colour.
+    usize entry = std::string::npos;
+    for (usize at = findWord(fragment, "main"); at != std::string::npos; at = findWord(fragment, "main", at + 4)) {
+        if (at == 0) continue;
+        const usize before = fragment.find_last_not_of(" \t\r\n", at - 1);
+        const usize after = fragment.find_first_not_of(" \t\r\n", at + 4);
+        if (before != std::string::npos && before >= 3 && fragment.compare(before - 3, 4, "void") == 0 &&
+            after != std::string::npos && fragment[after] == '(') entry = at;
+    }
+    if (entry == std::string::npos) return {};
+
+    std::string source = fragment;
+    source.replace(entry, 4, "es_checkpoint_main");
+    // WebGL2 requires explicit locations when several outputs are present.
+    // The unqualified colour also appears in the non-GBuffer branch.
+    for (usize start = 0; start < source.size();) {
+        usize end = source.find('\n', start);
+        if (end == std::string::npos) end = source.size();
+        const usize first = source.find_first_not_of(" \t", start);
+        if (first < end && source.compare(first, 4, "out ") == 0) {
+            const usize semi = source.find(';', first);
+            if (semi < end && trimmed(source.substr(first + 4, semi - first - 4)).ends_with(" " + output)) {
+                constexpr std::string_view layout = "layout(location=0) ";
+                source.insert(first, layout);
+                end += layout.size();
+            }
+        }
+        start = end + 1;
+    }
+    source += "\nlayout(location=3) out highp vec4 es_checkpoint_color;\n"
+              "void main() { es_checkpoint_main(); es_checkpoint_color = " + output + "; }\n";
+    return source;
+}
+
 std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, ShaderTargetLanguage target,
                                              bool premultiply, bool softClip, u32 coverageSamples) {
     static const char* kAuthor = "es_author_fragment";

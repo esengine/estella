@@ -458,10 +458,8 @@ function skyBehindLayeredRefraction(withGuide = false) {
       version: '1.0', type: 'material', shader: 'refraction-coverage-pane.esshader',
       blendMode: 0, depthTest: true, depthWrite: false, cull: 1, properties: {},
     } },
-    expect: [pixel(63, [0.05, 0.6, 0.45]), pixel(65, [1, 0, 0])],
     // Two samples are red. The others have half green over half sky.
-    // A backend that can copy colour samples keeps those samples separate through the restore.
-    webgpuExpect: [pixel(64, [0.525, 0.3, 0.225])],
+    expect: [pixel(63, [0.05, 0.6, 0.45]), pixel(64, [0.525, 0.3, 0.225]), pixel(65, [1, 0, 0])],
   };
 }
 

@@ -959,6 +959,11 @@ void main() { color = vec4(1.0); }
     CHECK(soft.find("void main() { color = vec4(1.0); }") < soft.find("#undef main")
           && soft.find("#undef main") < soft.find("void es_author_fragment()"),
           "soft clipping wraps the outer entry point after distance fog");
+    const auto checkpoint = ShaderParser::mirrorFragmentColor(soft);
+    CHECK(checkpoint.find("void main() { color = vec4(1.0); }") < checkpoint.find("#undef main") &&
+          checkpoint.find("#undef main") < checkpoint.find("void es_checkpoint_main()") &&
+          checkpoint.find("es_checkpoint_main(); es_checkpoint_color = color;") != std::string::npos,
+          "checkpoint copies primary colour after both material fog and soft clipping");
 
     const auto shadows = ShaderParser::assembleStage(material, ShaderStage::Fragment, "", {"SHADOW_DEPTH"});
     CHECK(shadows.find("u_esFogDepthWriter") == std::string::npos, "shadow programs omit the colour epilogue");
@@ -981,6 +986,12 @@ static void testSampleCoverageWrapper() {
     CHECK(glsl.starts_with("#version 300 es\n#extension GL_OES_sample_variables : require"), "GLSL sample mask enables its extension before declarations");
     CHECK(glsl.find("gl_SampleMask[0] = int(rotated & valid)") < glsl.find("fragColor.a = 1.0"),
           "GLSL computes the mask from the material alpha before normalizing it");
+    const auto mirrored = ShaderParser::mirrorFragmentColor(glsl);
+    CHECK(mirrored.find("layout(location=0) out vec4 fragColor;") != std::string::npos &&
+          mirrored.find("fragColor.a = 1.0") < mirrored.find("es_checkpoint_color = fragColor;"),
+          "checkpoint locates unqualified colour and copies the final normalized alpha");
+    CHECK(ShaderParser::mirrorFragmentColor("#version 300 es\nvoid main() {}\n").empty(),
+          "a depth-only fragment needs no colour checkpoint output");
 
     const std::string wgsl = "struct Result { @location(0) color : vec4f, @location(1) record : vec4f, };\n"
         "@fragment fn fs_main(@builtin(position) pos : vec4f) -> Result { return Result(vec4f(0.5), vec4f(0.0)); }\n";

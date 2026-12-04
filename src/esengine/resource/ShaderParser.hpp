@@ -359,6 +359,8 @@ public:
      *        by the soft UI clip a draw is under (ClipConstants, binding 6). premultiplyOutput is the first alone.
      * @return The wrapped stage, or "" when no entry and colour output can be found.
      */
+    /// Adds the GL colour checkpoint output, or returns empty for a shader without a compatible colour output.
+    static std::string mirrorFragmentColor(const std::string& fragment);
     static std::string wrapFragmentOutput(const std::string& fragment, ShaderTargetLanguage target, bool premultiply, bool softClip, u32 coverageSamples = 0);
 
     static std::vector<std::string> featuresRead(const ParsedShader& parsed,

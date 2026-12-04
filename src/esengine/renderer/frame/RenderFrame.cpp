@@ -682,6 +682,13 @@ void RenderFrame::openPass(const PassClear& clear, RenderTargetManager::Handle t
         // a camera with nothing to clear left the atlas current — a black frame.
         pass.target = post_process_->currentSceneFBO();
         device_.beginRenderPass(pass);
+        if (device_.supportsColorCheckpoint() && clear.color && clear.depth &&
+            post_process_->sceneSamples() > 1 && context_.materials().hasSceneColorMaterial()) {
+            const auto [width, height] = graph_.extentOf(post_process_->sceneResource());
+            if (clear.x == 0 && clear.y == 0 && (clear.w == 0 || (clear.w == width && clear.h == height))) {
+                device_.beginColorCheckpoint(pass.target, pass.clearColorValue);
+            }
+        }
 #endif
     } else if (target != RenderTargetManager::INVALID_HANDLE) {
         auto* rt = target_manager_.get(target);
@@ -1076,7 +1083,10 @@ void RenderFrame::end() {
             } else {
                 copy.reads = {scene_resource_};
                 // The layered path saves the original alpha for scene-restore. Otherwise water reads the marked grab.
-                copy.execute = [this, layered](const rg::PassContext&) { post_process_->grabScene(/*marked=*/!layered); };
+                copy.execute = [this, layered](const rg::PassContext&) {
+                    device_.sealColorCheckpoint(scene_fbo_);
+                    post_process_->grabScene(/*marked=*/!layered);
+                };
             }
             graph_.addPass(std::move(copy));
             if (grabDepth != rg::kNoResource) {
@@ -1104,7 +1114,9 @@ void RenderFrame::end() {
                 } else {
                     restore.reads = {grabOpaque};
                     // Restoring through the marked copy would make every pixel appear half covered to the sky.
-                    restore.execute = [this](const rg::PassContext&) { post_process_->grabScene(/*marked=*/false); };
+                    restore.execute = [this](const rg::PassContext&) {
+                        if (!device_.restoreColorCheckpoint(scene_fbo_)) post_process_->grabScene(/*marked=*/false);
+                    };
                 }
                 graph_.addPass(std::move(restore));
             }
@@ -1264,6 +1276,7 @@ void RenderFrame::end() {
     // not ride into the next one (the swapchain recycles it at task end). On
     // GL this is just the default-framebuffer rebind.
     device_.endRenderPass();
+    device_.endColorCheckpoint(scene_fbo_);
     runPendingReplay(view_projection_, scene_viewport_.w, scene_viewport_.h);
 
     in_frame_ = false;

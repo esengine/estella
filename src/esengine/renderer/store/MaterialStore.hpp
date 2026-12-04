@@ -626,6 +626,7 @@ public:
     /// Which scene inputs registered layouts can ask the draw list to provide.
     enum class LayoutUse : u8 { SceneColor = 1, ScreenColor = 2, ScenePicture = 4 };
     bool hasLayoutUse(LayoutUse use) const;
+    bool hasSceneColorMaterial() const;
 
     /// Whether @p materialId's output alpha is coverage now: its shader names a
     /// coverage param and this material holds it above zero.

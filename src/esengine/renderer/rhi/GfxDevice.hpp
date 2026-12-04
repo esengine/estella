@@ -155,6 +155,12 @@ public:
     /// Copies colour without resolving, leaving the destination's depth and stencil intact.
     virtual bool supportsColorSampleCopy() const { return false; }
     virtual bool copyColorSamples(FramebufferHandle, FramebufferHandle) { return false; }
+    /// Some devices preserve samples by writing a second colour attachment while rasterizing.
+    virtual bool supportsColorCheckpoint() const { return false; }
+    virtual void beginColorCheckpoint(FramebufferHandle, const f32[4]) {}
+    virtual void sealColorCheckpoint(FramebufferHandle) {}
+    virtual bool restoreColorCheckpoint(FramebufferHandle) { return false; }
+    virtual void endColorCheckpoint(FramebufferHandle) {}
 
     virtual bool copyFramebufferColor(FramebufferHandle source, TextureHandle dst) { (void)source; (void)dst; return false; }
 

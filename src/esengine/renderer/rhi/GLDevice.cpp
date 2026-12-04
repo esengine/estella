@@ -16,6 +16,7 @@
 #include "./GlslLoopFloor.hpp"
 #include "../../core/Log.hpp"
 #include "../../core/ThreadCpuTime.hpp"
+#include "../../resource/ShaderParser.hpp"
 #include "../store/InstanceConstants.hpp"
 
 #ifdef __EMSCRIPTEN__
@@ -292,8 +293,10 @@ EM_JS(void, es_gl_mask_first, (int masked, int bits), {
     var ctx = GLctx;
     var ext = ctx && (ctx.esIndexedBlend || (ctx.esIndexedBlend = ctx.getExtension('OES_draw_buffers_indexed')));
     if (!ext) return;
-    if (masked) ext.colorMaskiOES(0, false, false, false, false);
-    else ext.colorMaskiOES(0, (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0);
+    for (var i = 0; i < 4; i += 3) {
+        ext.colorMaskiOES(i, !masked && (bits & 1) != 0, !masked && (bits & 2) != 0,
+                             !masked && (bits & 4) != 0, !masked && (bits & 8) != 0);
+    }
 });
 #endif
 
@@ -401,6 +404,12 @@ void GLDevice::init() {
         sample_variables_ = ctx != 0 && emscripten_webgl_enable_extension(ctx, "OES_sample_variables");
     }
 #endif
+#ifdef __EMSCRIPTEN__
+    GLint drawBuffers = 0, colorAttachments = 0;
+    glGetIntegerv(GL_MAX_DRAW_BUFFERS, &drawBuffers);
+    glGetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &colorAttachments);
+    color_checkpoints_supported_ = drawBuffers >= 4 && colorAttachments >= 4;
+#endif
     ES_LOG_DEBUG("GLDevice initialized");
 }
 
@@ -439,7 +448,16 @@ void GLDevice::onDeviceLost() {
     // no-ops that still free the host's wrapper — its tables are global, so a
     // dead context otherwise leaks every id it minted. On a live one they delete.
     const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = emscripten_webgl_get_current_context();
-    if (ctx == 0 || !emscripten_is_webgl_context_lost(ctx)) return;
+    const bool contextLost = ctx != 0 && emscripten_is_webgl_context_lost(ctx);
+    // The checkpoint belongs to its framebuffer. Drop these transient handles
+    // before the framebuffers can be released while their backend names are lost.
+    for (const auto& [id, checkpoint] : color_checkpoints_) {
+        if (!contextLost) setName(texture_names_, static_cast<u32>(checkpoint.color), 0);
+        deleteTexture(checkpoint.color);
+    }
+    color_checkpoints_.clear();
+    current_checkpoint_ = nullptr;
+    if (!contextLost) return;
 
     for (usize id = 0; id < buffer_names_.size(); ++id) {
         GLuint name = buffer_names_[id];
@@ -511,6 +529,9 @@ bool GLDevice::recreateDevice() {
     program_names_.clear();
     pending_programs_.clear();
     failed_programs_.clear();
+    checkpoint_programs_.clear();
+    checkpoint_program_bound_ = false;
+    current_checkpoint_ = nullptr;
     framebuffer_names_.clear();
     query_names_.clear();
     framebuffer_resolve_.clear();
@@ -829,6 +850,22 @@ std::string describeProgram(const char* fragmentSrc, usize vertexBytes, usize fr
 bool GLDevice::backendCreateProgram(u32 id, const GfxShaderSource& source,
                                     const GfxAttribBinding* bindings, u32 bindingCount,
                                     std::string* outLog, GfxShaderStage* outFailedStage) {
+    if (color_checkpoints_supported_ && source.language == GfxShaderLanguage::GLSL_ES300 && source.fragmentSrc) {
+        const std::string mirrored = resource::ShaderParser::mirrorFragmentColor(source.fragmentSrc);
+        if (!mirrored.empty()) {
+            auto variant = source;
+            variant.fragmentSrc = mirrored.c_str();
+            if (compileProgram(id, variant, bindings, bindingCount, nullptr, nullptr, /*optional=*/true)) {
+                checkpoint_programs_.insert(id);
+                return true;
+            }
+        }
+    }
+    return compileProgram(id, source, bindings, bindingCount, outLog, outFailedStage, /*optional=*/false);
+}
+
+bool GLDevice::compileProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* bindings,
+                             u32 bindingCount, std::string* outLog, GfxShaderStage* outFailedStage, bool optional) {
     if (source.language != GfxShaderLanguage::GLSL_ES300) {
         if (outLog) *outLog = "GLDevice compiles GLSL ES 300 only (got another language)";
         if (outFailedStage) *outFailedStage = GfxShaderStage::Vertex;
@@ -856,7 +893,7 @@ bool GLDevice::backendCreateProgram(u32 id, const GfxShaderSource& source,
     if (!defer) glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &success);
     if (!defer && !success) {
         std::string log = readShaderInfoLog(vertexShader);
-        ES_LOG_ERROR("Vertex shader compilation failed: {}", log);
+        if (!optional) ES_LOG_ERROR("Vertex shader compilation failed: {}", log);
         setFailure(GfxShaderStage::Vertex, std::move(log));
         glDeleteShader(vertexShader);
         return false;
@@ -869,7 +906,7 @@ bool GLDevice::backendCreateProgram(u32 id, const GfxShaderSource& source,
     if (!defer) glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &success);
     if (!defer && !success) {
         std::string log = readShaderInfoLog(fragmentShader);
-        ES_LOG_ERROR("Fragment shader compilation failed: {}", log);
+        if (!optional) ES_LOG_ERROR("Fragment shader compilation failed: {}", log);
         setFailure(GfxShaderStage::Fragment, std::move(log));
         glDeleteShader(vertexShader);
         glDeleteShader(fragmentShader);
@@ -897,7 +934,7 @@ bool GLDevice::backendCreateProgram(u32 id, const GfxShaderSource& source,
     glGetProgramiv(program, GL_LINK_STATUS, &success);
     if (!success) {
         std::string log = readProgramInfoLog(program);
-        ES_LOG_ERROR("Shader program linking failed: {}", log);
+        if (!optional) ES_LOG_ERROR("Shader program linking failed: {}", log);
         setFailure(GfxShaderStage::Link, std::move(log));
         glDeleteShader(vertexShader);
         glDeleteShader(fragmentShader);
@@ -936,6 +973,28 @@ bool GLDevice::backendFinishProgram(u32 id) {
         ES_LOG_WARN("Slow shader program {} ({:.0f} ms waited for at its first use): {}", id, ms, shaders.label);
     }
     if (!success) {
+        if (checkpoint_programs_.erase(id)) {
+            // A custom shader can use an output or control flow that cannot
+            // be mirrored. Retry its original source and keep that view on
+            // the resolved-colour path if the program writes to the scene.
+            glDeleteShader(shaders.vertex);
+            glDeleteShader(shaders.fragment);
+            glDeleteProgram(program);
+            setName(program_names_, id, 0);
+            if (const auto* original = resourceRecords().programs.find(id)) {
+                std::vector<GfxAttribBinding> bindings;
+                for (const auto& [location, name] : original->attribBindings) {
+                    bindings.push_back({location, name.c_str()});
+                }
+                GfxShaderSource source{original->language, original->vertex.c_str(), original->fragment.c_str()};
+                if (compileProgram(id, source, bindings.data(), static_cast<u32>(bindings.size()), nullptr, nullptr, false)) {
+                    notifyProgramLinked(id);
+                    return true;
+                }
+            }
+            failed_programs_.insert(id);
+            return false;
+        }
         // Only now does anyone ask why: the stage that refused, then the link.
         GLint vertexOk = 0, fragmentOk = 0;
         glGetShaderiv(shaders.vertex, GL_COMPILE_STATUS, &vertexOk);
@@ -1001,6 +1060,7 @@ bool GLDevice::backendProgramReady(u32 id) {
 }
 
 void GLDevice::backendDeleteProgram(u32 id) {
+    checkpoint_programs_.erase(id);
     const u32 name = nameOf(program_names_, id);
     if (!name) return;
     if (auto it = pending_programs_.find(id); it != pending_programs_.end()) {
@@ -1016,6 +1076,7 @@ void GLDevice::backendDeleteProgram(u32 id) {
 void GLDevice::backendUseProgram(u32 id) {
     const u32 name = programName(id);
     if (name == current_program_name_) return;
+    checkpoint_program_bound_ = !checkpoint_programs_.empty() && checkpoint_programs_.count(id) != 0;
     glUseProgram(name);
     current_program_name_ = name;
 }
@@ -1405,7 +1466,12 @@ void GLDevice::backendSetPipeline(u32 id, const PipelineDesc& desc) {
         alpha_to_coverage_ = static_cast<i8>(coverage);
     }
 
-    if (current_fbo_has_gbuffer_) applyDrawBuffers(desc.gbuffer, desc.albedo, desc.surfaceOverlay && !maskFirst);
+    if (current_checkpoint_ && current_checkpoint_->recording) {
+        prepareCheckpointDraw(desc.colorWrite && color_mask_ != 0 && !maskFirst && !desc.surfaceOverlay);
+    }
+    if (current_fbo_has_gbuffer_ || current_checkpoint_) {
+        applyDrawBuffers(desc.gbuffer && current_fbo_has_gbuffer_, desc.albedo, desc.surfaceOverlay && !maskFirst);
+    }
     applySurfaceBlend(desc.blendEnabled && desc.gbuffer && current_fbo_has_gbuffer_);
 
     current_pipeline_id_ = id;
@@ -2078,6 +2144,11 @@ void GLDevice::endFrame() {
 }
 
 void GLDevice::backendDeleteFramebuffer(u32 id) {
+    if (auto it = color_checkpoints_.find(id); it != color_checkpoints_.end()) {
+        if (current_checkpoint_ == &it->second) current_checkpoint_ = nullptr;
+        deleteTexture(it->second.color);
+        color_checkpoints_.erase(it);
+    }
     if (auto it = framebuffer_resolve_.find(id); it != framebuffer_resolve_.end()) {
         if (it->second.destFbo != 0) glDeleteFramebuffers(1, &it->second.destFbo);
         framebuffer_resolve_.erase(it);
@@ -2085,6 +2156,89 @@ void GLDevice::backendDeleteFramebuffer(u32 id) {
     GLuint name = nameOf(framebuffer_names_, id);
     if (name != 0) glDeleteFramebuffers(1, &name);
     setName(framebuffer_names_, id, 0);
+}
+
+void GLDevice::beginColorCheckpoint(FramebufferHandle target, const f32 clear[4]) {
+    if (!color_checkpoints_supported_ || !isDeviceUsable() ||
+        static_cast<u32>(target) != current_framebuffer_) return;
+    const auto* fb = framebufferDesc(target);
+    const auto* original = fb ? textureDesc(fb->color0) : nullptr;
+    if (!original || original->samples <= 1 || fb->depthStencil == TextureHandle::Invalid) return;
+    auto& checkpoint = color_checkpoints_[current_framebuffer_];
+    if (checkpoint.color == TextureHandle::Invalid) {
+        const TextureDesc desc = *original;
+        checkpoint.color = createTexture(desc, GfxContent::transient(), nullptr);
+        if (checkpoint.color == TextureHandle::Invalid) return;
+    }
+    const u32 name = nameOf(texture_names_, static_cast<u32>(checkpoint.color));
+    if (!name) return;
+
+    const GLenum names[] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE, GL_COLOR_ATTACHMENT3};
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT3, GL_RENDERBUFFER, name);
+    if (!checkpoint.validated) {
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT3, GL_RENDERBUFFER, 0);
+            deleteTexture(checkpoint.color);
+            current_checkpoint_ = nullptr;
+            color_checkpoints_.erase(current_framebuffer_);
+            return;
+        }
+        checkpoint.validated = true;
+    }
+    checkpoint.attached = checkpoint.recording = checkpoint.complete = true;
+    current_checkpoint_ = &checkpoint;
+    glDrawBuffers(4, names);
+    glClearBufferfv(GL_COLOR, 3, clear);
+    draw_buffers_ = -1;
+    current_pipeline_id_ = 0;
+}
+
+void GLDevice::prepareCheckpointDraw(bool writesColor) {
+    if (writesColor && !checkpoint_program_bound_) current_checkpoint_->complete = false;
+}
+
+void GLDevice::sealColorCheckpoint(FramebufferHandle target) {
+    if (auto it = color_checkpoints_.find(static_cast<u32>(target)); it != color_checkpoints_.end()) {
+        it->second.recording = false;
+        if (current_checkpoint_ == &it->second) {
+            draw_buffers_ = -1;
+            current_pipeline_id_ = 0;
+        }
+    }
+}
+
+bool GLDevice::restoreColorCheckpoint(FramebufferHandle target) {
+    if (!isDeviceUsable() || !current_checkpoint_ || !current_checkpoint_->complete ||
+        current_checkpoint_->recording || current_checkpoint_->swapped ||
+        static_cast<u32>(target) != current_framebuffer_) return false;
+    // The intervening draws can all be skipped while their shaders warm. In
+    // that case the framebuffer still has its mirrored draw buffers selected.
+    applyDrawBuffers(false, false);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT3, GL_RENDERBUFFER, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER,
+                              nameOf(texture_names_, static_cast<u32>(current_checkpoint_->color)));
+    current_checkpoint_->swapped = true;
+    return true;
+}
+
+void GLDevice::endColorCheckpoint(FramebufferHandle target) {
+    const u32 id = static_cast<u32>(target);
+    const auto it = color_checkpoints_.find(id);
+    if (it == color_checkpoints_.end()) return;
+    auto& checkpoint = it->second;
+    if (isDeviceUsable() && checkpoint.attached) {
+        glBindFramebuffer(GL_FRAMEBUFFER, fbName(id));
+        const GLenum primary = GL_COLOR_ATTACHMENT0;
+        glDrawBuffers(1, &primary);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT3, GL_RENDERBUFFER, 0);
+        if (checkpoint.swapped) {
+            const auto* fb = framebufferDesc(target);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER,
+                                      nameOf(texture_names_, static_cast<u32>(fb->color0)));
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, fbName(current_framebuffer_));
+    }
+    checkpoint.attached = checkpoint.recording = checkpoint.complete = checkpoint.swapped = false;
 }
 
 void GLDevice::clearStencil(i32 value) {
@@ -2124,7 +2278,10 @@ void GLDevice::beginRenderPass(const RenderPassDesc& desc) {
     // left bound by the last pass would skip the call that says it.
     const FramebufferDesc* passTarget = framebufferDesc(desc.target);
     const bool hasGBuffer = passTarget && passTarget->color1 != TextureHandle::Invalid;
-    if (hasGBuffer || current_fbo_has_gbuffer_) {
+    const auto checkpoint = color_checkpoints_.find(target);
+    const bool wasCheckpoint = current_checkpoint_ != nullptr;
+    current_checkpoint_ = checkpoint != color_checkpoints_.end() ? &checkpoint->second : nullptr;
+    if (hasGBuffer || current_fbo_has_gbuffer_ || current_checkpoint_ || wasCheckpoint) {
         current_pipeline_id_ = 0;
         draw_buffers_ = -1;
     }
@@ -2185,7 +2342,10 @@ void GLDevice::applySurfaceBlend(bool off) {
 
 void GLDevice::applyDrawBuffers(bool gbuffer, bool albedo, bool surfaceOnly) {
     const i8 written = !gbuffer ? 0 : (albedo && current_fbo_has_albedo_) ? 2 : 1;
-    const i8 want = static_cast<i8>(written + (surfaceOnly && gbuffer ? 2 : 0));
+    const bool mirror = current_checkpoint_ && current_checkpoint_->recording && current_checkpoint_->complete &&
+                        checkpoint_program_bound_ && !surfaceOnly;
+    const i8 mode = static_cast<i8>(written + (surfaceOnly && gbuffer ? 2 : 0));
+    const i8 want = static_cast<i8>(mode + (mirror ? 5 : 0));
     if (draw_buffers_ == want) return;
     // A slot is NONE for a draw that does not write it, so a shader with fewer outputs does not leave an
     // undefined value in the surface record or the albedo. The surface pass's draw writes the record and not the colour.
@@ -2196,7 +2356,14 @@ void GLDevice::applyDrawBuffers(bool gbuffer, bool albedo, bool surfaceOnly) {
         {GL_NONE, GL_COLOR_ATTACHMENT1, GL_NONE},
         {GL_NONE, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2},
     };
-    glDrawBuffers(current_fbo_has_albedo_ ? 3 : 2, sets[want]);
+    const auto* primary = sets[mode];
+    if (mirror) {
+        const GLenum both[] = {primary[0], primary[1], primary[2], GL_COLOR_ATTACHMENT3};
+        glDrawBuffers(4, both);
+    } else {
+        const GLsizei count = current_fbo_has_albedo_ ? 3 : current_fbo_has_gbuffer_ ? 2 : 1;
+        glDrawBuffers(count, primary);
+    }
     draw_buffers_ = want;
 }
 
@@ -2208,6 +2375,7 @@ void GLDevice::endRenderPass() {
     current_framebuffer_ = 0;
     current_fbo_has_gbuffer_ = false;
     current_fbo_has_albedo_ = false;
+    current_checkpoint_ = nullptr;
     glBindFramebuffer(GL_FRAMEBUFFER, screen_name_);
 }
 

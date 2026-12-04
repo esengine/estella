@@ -105,6 +105,11 @@ public:
 
     ReadbackHandle requestReadback(FramebufferHandle target, u32 w, u32 h) override;
     bool copyFramebufferColor(FramebufferHandle source, TextureHandle dst) override;
+    bool supportsColorCheckpoint() const override { return color_checkpoints_supported_; }
+    void beginColorCheckpoint(FramebufferHandle target, const f32 clear[4]) override;
+    void sealColorCheckpoint(FramebufferHandle target) override;
+    bool restoreColorCheckpoint(FramebufferHandle target) override;
+    void endColorCheckpoint(FramebufferHandle target) override;
     /// What is on the canvas now, read at once: a capture asks for the frame it is looking at and waits for it anyway, and a fence
     /// polled across tasks took a headless CPU rasterizer half as long again per capture as the read it replaced.
     ReadbackHandle captureNextFrame(u32 w, u32 h) override;
@@ -238,6 +243,22 @@ private:
     // differs from what the VAO has baked is re-pointed. WebGL2 has no explicit
     // vertex-input object, so the VAO is purely a backend cache here.
     void prepareVertexState();
+    bool compileProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* bindings, u32 bindingCount,
+                        std::string* outLog, GfxShaderStage* outFailedStage, bool optional);
+    void prepareCheckpointDraw(bool writesColor);
+    struct ColorCheckpoint {
+        TextureHandle color = TextureHandle::Invalid;
+        bool validated = false;
+        bool attached = false;
+        bool recording = false;
+        bool complete = false;
+        bool swapped = false;
+    };
+    std::unordered_map<u32, ColorCheckpoint> color_checkpoints_;
+    ColorCheckpoint* current_checkpoint_ = nullptr;
+    std::unordered_set<u32> checkpoint_programs_;
+    bool color_checkpoints_supported_ = false;
+    bool checkpoint_program_bound_ = false;
 
     // Binds a texture on the active unit for a create/update/mipmap edit while
     // keeping the sampler-binding cache coherent, so bindTexture() can skip

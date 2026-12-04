@@ -90,6 +90,13 @@ bool MaterialStore::hasLayoutUse(LayoutUse use) const {
     return (*layout_uses_ & static_cast<u8>(use)) != 0;
 }
 
+bool MaterialStore::hasSceneColorMaterial() const {
+    if (!hasLayoutUse(LayoutUse::SceneColor)) return false;
+    return std::any_of(materials_.begin(), materials_.end(), [this](const auto& item) {
+        return usesSceneColor(item.first);
+    });
+}
+
 bool MaterialStore::needsScenePicture(u32 materialId) const {
     const MaterialRecord* material = find(materialId);
     const MaterialUniformLayout* layout = material ? layoutFor(material->shaderRef) : nullptr;
