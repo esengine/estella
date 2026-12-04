@@ -226,6 +226,15 @@ void main() {
     vec2 p = u_waveletAt.xy + (vec2(cellAt) + 0.5) * u_waveletAt.z;
     if (waveletDepth(p) <= 0.0) { fragColor = vec4(0.0); return; }
     int q = tile % ${WAVELET_DIRECTIONS / 4};
+    vec2 tileOrigin = vec2(tileAt) * u_bakeB.w;
+#ifndef WAVELET_SETTLING
+    // With no travel or diffraction, all four headings stay at the same wet point.
+    // The old window can still move relative to the eye, so keep its edge and far-grid lookup.
+    if (u_bakeA.y <= 0.0 && (u_bakeA.x == 0.0 || u_waveSpeed == 0.0 || u_waveGravity == 0.0)) {
+        fragColor = max(waveletReadTile4(u_bakeB, b, q, p, tileOrigin, false), vec4(0.0));
+        return;
+    }
+#endif
     float k = 6.2831853 / (u_waveLength * WAVELET_SET[b].y);
     float cell = u_waveletAt.z;
 #ifdef WAVELET_SETTLING
@@ -246,8 +255,6 @@ void main() {
     }
 #endif
     float spread = min((speed / (2.0 * k)) * dt / (cell * cell), 0.25);
-    // Forward transport and diffraction all sample this fragment's group of headings.
-    vec2 tileOrigin = vec2(tileAt) * u_bakeB.w;
     // Each component of a unit heading is at most one. Bound both offsets with
     // a little headroom for rotation rounding and keep the same order of world-space additions as the samples.
     vec2 travel = vec2(abs(speed * dt) * 1.01);
