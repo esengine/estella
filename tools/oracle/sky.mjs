@@ -13,7 +13,7 @@
  */
 import { scene, camera, mesh, sun, probe, probeFrom, SIZE } from './scene.mjs';
 import { volume } from './scene.mjs';
-import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim } from './formulas.mjs';
+import { axisAngle, mulQ, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim } from './formulas.mjs';
 
 const R_E = 6360, R_A = 6420;
 const BETA_R = [0.0058, 0.0135, 0.0331], BETA_M = 0.021, H_R = 8, H_M = 1.2, SUN_I = 22, G = 0.76, SKY_GLOW = 0.03;
@@ -144,6 +144,27 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ha
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
 }
 
+function turnPlanetScene(doc, turn) {
+  const radius = 100000;
+  const center = rotate(turn, [0, -radius, 0]);
+  const sky = doc.entities.flatMap(e => e.components).find(c => c.type === 'PostProcessVolume').data.effects[0];
+  Object.assign(sky.uniforms, { u_planetRadius: radius, u_planetX: center[0], u_planetY: center[1], u_planetZ: center[2] });
+  for (const item of doc.entities) {
+    const t = item.components.find(c => c.type === 'Transform').data;
+    const p = rotate(turn, [t.position.x, t.position.y, t.position.z]);
+    t.position = { x: p[0], y: p[1], z: p[2] };
+    t.rotation = mulQ(turn, t.rotation ?? { x: 0, y: 0, z: 0, w: 1 });
+  }
+}
+
+function southPoleSky() {
+  const o = skyDome({ id: 'oracle-sky-planet-south', elevation: 40, azimuth: 40, pitch: 30, yaw: 200 });
+  o.doc.entities.push(sun(sunAim(40, 40), 1));
+  turnPlanetScene(o.doc, axisAngle([1, 0, 0], 180));
+  o.about = 'Rotating the camera and sunlight together keeps the sky facing up at the south pole';
+  return o;
+}
+
 function backlitRidge(withFog = false) {
   const id = withFog ? 'oracle-sky-backlit-ridge-fog' : 'oracle-sky-backlit-ridge';
   const elevation = 12, distance = 100000;
@@ -192,26 +213,31 @@ function backlitRidge(withFog = false) {
  * u_unitsPerKm. Below the floor it casts nothing; a dense one above (overcast) leaves a fifth of the SUN's light, loosely (noise makes gaps).
  * A floor nothing lights (its own colour, as an emissive surface) keeps that colour under it. The two-layer case puts the floor between the slabs.
  */
-function cloudShadow({ id, ortho, altitude, shadowed, lit = true, upper = false }) {
-  const HEIGHT = 400, FLOOR_TOP = 5, UNITS_PER_KM = 1000, ALBEDO = 0.8;
-  const aim = sunAim(40, 40);
+function cloudShadow({ id, ortho, altitude, shadowed, lit = true, upper = false, planetTurn = null, height = 400, azimuth = 40 }) {
+  const FLOOR_TOP = 5, UNITS_PER_KM = 1000, ALBEDO = 0.8;
+  const aim = sunAim(40, azimuth);
   const doc = scene(id, () => [
     camera(ortho ? {} : { projectionType: 0, fov: 40, nearPlane: 1, farPlane: 2000 }),
     mesh('Floor', 'cube', [0, 0, 0], [1.8, 0.1, 1.8], [ALBEDO, ALBEDO, ALBEDO], { lit }),
     ...(lit ? [sun(aim, 1)] : []),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
       u_clouds: 1, u_overcast: 1, u_cloudShadow: 1, u_unitsPerKm: UNITS_PER_KM, u_sunElevation: 40,
-      u_sunAzimuth: 40, u_altitude: altitude, u_windSpeed: 0,
+      u_sunAzimuth: azimuth, u_altitude: altitude, u_windSpeed: 0,
       ...(upper ? { u_cloud2Coverage: 1, u_cloud2Base: 8, u_cloud2Thickness: 8, u_cloud2Scale: 0.1 } : {}),
     } }]),
   ]);
-  const floorAltitude = altitude - (HEIGHT - FLOOR_TOP) / UNITS_PER_KM;
+  if (height !== 400) {
+    doc.entities[0].components[0].data.position.y = height;
+    doc.entities[0].components[1].data.farPlane = height + 2000;
+  }
+  if (planetTurn) turnPlanetScene(doc, planetTurn);
+  const floorAltitude = altitude - (height - FLOOR_TOP) / UNITS_PER_KM;
   const grid = [-60, -20, 20, 60];
   const open = lit ? ALBEDO * Math.max(0, aim.toLight[1]) : ALBEDO;
   const expect = [];
   for (const x of grid) {
     for (const z of grid) {
-      const p = ortho ? probe(x, z) : probeFrom(x, z, HEIGHT - FLOOR_TOP, 40);
+      const p = ortho ? probe(x, z) : probeFrom(x, z, height - FLOOR_TOP, 40);
       // Unshadowed, or not lit by the sun: what the floor is with no cloud. Shadowed and sunlit: 20% of that, give or take the gaps.
       const v = shadowed && lit ? open * 0.2 : open;
       expect.push({ x: p.x, y: p.y, rgb: encodeLinear8([v, v, v]), tol: shadowed && lit ? 40 : 3 });
@@ -277,12 +303,18 @@ export const SKY_SCENES = [
   backlitRidge(),
   backlitRidge(true),
   skyDome({ id: 'oracle-sky-hazy', elevation: 35, azimuth: 40, pitch: 30, yaw: 140, haze: 3, intensity: 0.4 }),
+  southPoleSky(),
   // Slab 1.5 to 4.0 km. A floor at altitude 5 - 0.395 is above it, a floor at 1 - 0.395 is below its base.
   cloudShadow({ id: 'oracle-cloud-shadow-clear-ortho', ortho: true, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-clear-perspective', ortho: false, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-under-ortho', ortho: true, altitude: 2.2, shadowed: true }),
   cloudShadow({ id: 'oracle-cloud-shadow-under-perspective', ortho: false, altitude: 2.2, shadowed: true }),
   cloudShadow({ id: 'oracle-cloud-shadow-between-layers', ortho: false, altitude: 5, shadowed: true, upper: true }),
+  // The camera is above the upper deck, but the floor lies under it along the planet's local vertical.
+  cloudShadow({ id: 'oracle-cloud-shadow-planet-side', ortho: true, altitude: 16.3, shadowed: true, upper: true,
+    planetTurn: axisAngle([0, 0, 1], -90), height: 5500, azimuth: 0 }),
+  cloudShadow({ id: 'oracle-cloud-shadow-planet-south', ortho: true, altitude: 5, shadowed: true, upper: true,
+    planetTurn: axisAngle([1, 0, 0], 180) }),
   // Under the same slab, a floor nothing lights: a cloud dims the sun, not what a surface gives off.
   cloudShadow({ id: 'oracle-cloud-shadow-unlit-ortho', ortho: true, altitude: 2.2, shadowed: true, lit: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-unlit-perspective', ortho: false, altitude: 2.2, shadowed: true, lit: false }),

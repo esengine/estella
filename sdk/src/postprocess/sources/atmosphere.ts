@@ -76,9 +76,32 @@ vec4 lightDepth(vec3 p, vec3 d) {
 }`;
 const UP_FRAME_GLSL = `mat3 upFrame(vec3 up) {
     vec3 v = vec3(-up.z, 0.0, up.x);
-    float k = 1.0 / max(1.0 + up.y, 1e-4);
-    mat3 cross = mat3(0.0, v.z, -v.y, -v.z, 0.0, v.x, v.y, -v.x, 0.0);
-    return mat3(1.0) + cross + cross * cross * k;
+    float sine = length(v);
+    if (sine < 1e-6) {
+        // The opposite pole needs a half-turn even when its rotation axis is indeterminate.
+        if (up.y < 0.0) return mat3(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0);
+        return mat3(1.0);
+    }
+    vec3 axis = v / sine;
+    mat3 cross = mat3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0);
+    return mat3(1.0) + cross * sine + cross * cross * (1.0 - up.y);
+}`;
+const PLANET_SKY_FRAME_GLSL = `${UP_FRAME_GLSL}
+vec3 planetSkyPosition(vec3 p) {
+    return (u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ)) + p;
+}
+vec3 planetSkyEye() {
+    return u_camera.w > 0.5 ? u_camera.xyz : rayStart(vec2(0.5));
+}
+mat3 planetSkyFrame(vec3 eye) {
+    vec3 radial = planetSkyPosition(eye);
+    if (dot(radial, radial) > 0.0) return upFrame(normalize(radial));
+    return mat3(1.0);
+}
+vec3 planetCloudPosition(vec3 p, vec3 eye, mat3 frame) {
+    vec3 anchor = planetSkyPosition(eye);
+    // Keep the cloud pattern's world phase as the eye moves. Its deltas and height use the local tangent plane.
+    return vec3(anchor.x, 0.0, anchor.z) + frame * (p - eye);
 }`;
 const SCATTER_GLSL = `const int SCATTER_STEPS_MAX = ${qualityUniformMax('skyScatterSteps')};
 vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
@@ -645,7 +668,7 @@ vec3 lin(vec3 c) {
 ${SPHERE_HIT_GLSL}
 
 /// The turn that takes up to +Y by the shortest way: the sky is worked out where up is +Y, so on a round world it is worked out in the frame of the ground the camera stands on.
-${UP_FRAME_GLSL}
+${PLANET_SKY_FRAME_GLSL}
 
 /// The air between p and the top of the atmosphere along d, as (Rayleigh, Mie, ozone) optical depth; w is 0 where the planet is in the way.
 ${LIGHT_DEPTH_GLSL}
@@ -705,11 +728,13 @@ void main() {
     float az = radians(u_sunAzimuth);
     float el = radians(u_sunElevation);
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
+    vec3 entryWorld = entry + u_renderOrigin.xyz;
     if (u_planetRadius > 0.0) {
-        // Up is away from the planet's centre where the camera is: the direction and the sun are turned into the frame where that is +Y.
-        mat3 frame = upFrame(normalize(entry + u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ)));
+        vec3 eye = planetSkyEye();
+        mat3 frame = planetSkyFrame(eye);
         dir = frame * dir;
         sun = frame * sun;
+        entryWorld = planetCloudPosition(u_camera.w > 0.5 ? eye : entry, eye, frame);
     }
     float se = sun.y;
 
@@ -724,7 +749,6 @@ void main() {
 
     // Clouds that cast shadows are in the world, not on the camera: the pattern is anchored to where the camera stands.
     bool shadowed = u_cloudShadow > 0.001;
-    vec3 entryWorld = entry + u_renderOrigin.xyz;
     vec3 anchor = shadowed ? vec3(entryWorld.x, 0.0, entryWorld.z) / max(u_unitsPerKm, 1e-3) : vec3(0.0);
     vec3 windDrift = vec3(u_cloudDriftX, 0.0, u_cloudDriftZ) + anchor;
 
@@ -980,7 +1004,7 @@ vec3 lin(vec3 c) {
 ${SPHERE_HIT_GLSL}
 
 /// The turn that takes up to +Y by the shortest way: the sky is worked out where up is +Y, so on a round world it is worked out in the frame of the ground the camera stands on.
-${UP_FRAME_GLSL}
+${PLANET_SKY_FRAME_GLSL}
 
 /// The air between p and the top of the atmosphere along d, as (Rayleigh, Mie, ozone) optical depth; w is 0 where the planet is in the way.
 ${LIGHT_DEPTH_GLSL}
@@ -1044,12 +1068,19 @@ void main() {
         if (any(lessThan(inTile, vec2(0.0))) || any(greaterThan(inTile, vec2(1.0)))) discard;
         vec4 at = mat4(u_cloudShadowInv0, u_cloudShadowInv1, u_cloudShadowInv2, u_cloudShadowInv3) * vec4(inTile * 2.0 - 1.0, 0.5, 1.0);
         vec3 sun = compositeSun();
+        vec3 point = at.xyz / at.w;
+        vec3 eye = u_planetRadius > 0.0 ? planetSkyEye() : rayStart(vec2(0.5));
+        vec3 world = point + u_renderOrigin.xyz;
+        vec3 camera = eye + u_renderOrigin.xyz;
         if (u_planetRadius > 0.0) {
-            vec3 entry = rayStart(v_texCoord);
-            sun = upFrame(normalize(entry + u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ))) * sun;
+            // The atlas coordinates locate a light ray. The camera defines the same tangent plane used by the visible sky.
+            mat3 frame = planetSkyFrame(eye);
+            sun = frame * sun;
+            world = planetCloudPosition(point, eye, frame);
+            camera = planetCloudPosition(eye, eye, frame);
         }
         float overcast = clamp(u_overcast, 0.0, 1.0);
-        float lit = cloudShadowAt(at.xyz / at.w + u_renderOrigin.xyz, rayStart(vec2(0.5)) + u_renderOrigin.xyz, sun, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
+        float lit = cloudShadowAt(world, camera, sun, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
         fragColor = vec4(1.0, 1.0, 1.0, clamp(lit, 0.0, 1.0));
         return;
     }
@@ -1068,11 +1099,13 @@ void main() {
     vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
 
     vec3 sun = compositeSun();
+    vec3 entryWorld = entry + u_renderOrigin.xyz;
     if (u_planetRadius > 0.0) {
-        // Up is away from the planet's centre where the camera is: the direction and the sun are turned into the frame where that is +Y.
-        mat3 frame = upFrame(normalize(entry + u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ)));
+        vec3 eye = planetSkyEye();
+        mat3 frame = planetSkyFrame(eye);
         dir = frame * dir;
         sun = frame * sun;
+        entryWorld = planetCloudPosition(u_camera.w > 0.5 ? eye : entry, eye, frame);
     }
     float se = sun.y;
 
@@ -1081,7 +1114,6 @@ void main() {
 
     // Clouds that cast shadows are in the world, not on the camera: the pattern is anchored to where the camera stands.
     bool shadowed = u_cloudShadow > 0.001;
-    vec3 entryWorld = entry + u_renderOrigin.xyz;
     vec3 anchor = shadowed ? vec3(entryWorld.x, 0.0, entryWorld.z) / max(u_unitsPerKm, 1e-3) : vec3(0.0);
     vec3 windDrift = vec3(u_cloudDriftX, 0.0, u_cloudDriftZ) + anchor;
 
