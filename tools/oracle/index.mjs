@@ -17,8 +17,9 @@ import { AGX_SCENES } from './agx.mjs';
 import { SOFT_LIGHT_SCENES } from './softlight.mjs';
 import { PBR_SCENES } from './pbr.mjs';
 import { WATER_SCENES } from './water.mjs';
+import { TERRAIN_SCENES } from './terrain.mjs';
 
-export const ORACLE = [...LIGHT_SCENES, ...SHADOW_SCENES, ...POST_SCENES, ...SKY_SCENES, ...LENS_SCENES, ...VOLUMETRIC_SCENES, ...EXPOSURE_SCENES, ...OCCLUSION_SCENES, ...REFLECTION_SCENES, ...AGX_SCENES, ...SOFT_LIGHT_SCENES, ...PBR_SCENES, ...WATER_SCENES];
+export const ORACLE = [...LIGHT_SCENES, ...SHADOW_SCENES, ...POST_SCENES, ...SKY_SCENES, ...LENS_SCENES, ...VOLUMETRIC_SCENES, ...EXPOSURE_SCENES, ...OCCLUSION_SCENES, ...REFLECTION_SCENES, ...AGX_SCENES, ...SOFT_LIGHT_SCENES, ...PBR_SCENES, ...WATER_SCENES, ...TERRAIN_SCENES];
 
 /** The renderScenes.mjs entry for one oracle scene. */
 export const oracleEntry = (o) => ({

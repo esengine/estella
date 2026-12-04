@@ -1,0 +1,10 @@
+{
+  "tile": 2,
+  "tint": [
+    1,
+    1,
+    1
+  ],
+  "normalStrength": 0,
+  "albedo": "/scenes/sprite-rendering/textures/arrow.png"
+}

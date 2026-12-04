@@ -189,17 +189,16 @@ vec3 tnBend(vec2 slope, vec3 T, vec3 B, vec3 N) {
     return slope.x * T + slope.y * B;
 }
 // How strongly the layers are read without repeat (x) and how much of the wide tile is mixed in (y), at this distance from the eye.
-vec2 tnNearFar(float eye) {
-    float scale = tnTile(0);
+vec2 tnNearFar(float eye, float scale) {
     return vec2((1.0 - smoothstep(scale * 20.0, scale * 45.0, eye)) * u_antiTile, smoothstep(scale * 6.0, scale * 40.0, eye) * 0.65);
 }
 
 // What the layers make of a pixel: its colour, the slope its normal maps add, and its mask (occlusion, roughness, height).
-struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; };
+struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; float tileScale; };
 // paintA / paintB: the weights of layers 1 to 4 and 5 to 8. at: where the ground is, as its layers are laid (the top plane reads at.xz,
 // the sides (at.z, at.y) and (at.x, at.y)); dpx / dpy its gradients across the screen. N: the ground's normal. planes: how much of each
-// plane is read (x, top, z). nearFar: tnNearFar.
-TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, vec2 nearFar) {
+// plane is read (x, top, z). eye: distance used to soften each layer's repeat.
+TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye) {
     int count = int(u_layerCount + 0.5);
     // Each painted layer's say, broken up by noise of its own so where two meet the edge is ragged, not the paint's gradient. Three
     // octaves: the slow one moves where the edge runs, the two finer break it up at the size of a paint texel and below. The four with
@@ -248,11 +247,14 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
     vec3 albedo[4];
     vec3 bend[4];
     vec3 mask[4];
+    float tileSizes[4];
     for (int k = 0; k < 4; k++) {
-        albedo[k] = vec3(0.0); bend[k] = vec3(0.0); mask[k] = vec3(1.0, 1.0, 0.0);
+        albedo[k] = vec3(0.0); bend[k] = vec3(0.0); mask[k] = vec3(1.0, 1.0, 0.0); tileSizes[k] = 0.0;
         if (tnPick(wt, k) <= 1e-3) continue;
         int i = tnPickId(id, k);
         float layer = float(i), tile = tnTile(i);
+        tileSizes[k] = tile;
+        vec2 nearFar = tnNearFar(eye, tile);
         if (planes.y > 0.0) {
             // WebGL takes no ?: between structures.
             TnTap top;
@@ -294,12 +296,12 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             bend[k] += tnBend(z.slope, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), N) * planes.z;
         }
 #ifndef GL_ES
-        if (single) return TnSurface(albedo[0], bend[0], mask[0]);
+        if (single) return TnSurface(albedo[0], bend[0], mask[0], tile);
 #endif
     }
     // An early return inside the sampling loop was slower on the WebGL/GLES path.
 #ifdef GL_ES
-    if (single) return TnSurface(albedo[0], bend[0], mask[0]);
+    if (single) return TnSurface(albedo[0], bend[0], mask[0], tileSizes[0]);
 #endif
     // Then by height: each layer stands as high as its mask says, and where two meet the higher one shows. How much height decides is
     // each layer's own say, weighted by how much of that layer is here, so grass into sand blends by the paint and stones standing
@@ -320,10 +322,11 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         weights = mix(wt, hw / max(hsum, 1e-4), byHeight);
     }
     TnSurface s;
-    s.albedo = vec3(0.0); s.slope = vec3(0.0); s.mask = vec3(0.0);
+    s.albedo = vec3(0.0); s.slope = vec3(0.0); s.mask = vec3(0.0); s.tileScale = 0.0;
     for (int k = 0; k < 4; k++) {
         float f = tnPick(weights, k);
         s.albedo += albedo[k] * f; s.slope += bend[k] * f; s.mask += mask[k] * f;
+        s.tileScale += tileSizes[k] * f;
     }
     return s;
 }
@@ -408,12 +411,11 @@ fn tnBend(slope : vec2f, T0 : vec3f, B0 : vec3f, N : vec3f) -> vec3f {
     let B = normalize(B0 - N * dot(N, B0));
     return slope.x * T + slope.y * B;
 }
-fn tnNearFar(eye : f32) -> vec2f {
-    let scale = tnTile(0);
+fn tnNearFar(eye : f32, scale : f32) -> vec2f {
     return vec2f((1.0 - smoothstep(scale * 20.0, scale * 45.0, eye)) * mc.u_antiTile, smoothstep(scale * 6.0, scale * 40.0, eye) * 0.65);
 }
-struct TnSurface { albedo : vec3f, slope : vec3f, mask : vec3f };
-fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f, N : vec3f, planes : vec3f, nearFar : vec2f) -> TnSurface {
+struct TnSurface { albedo : vec3f, slope : vec3f, mask : vec3f, tileScale : f32 };
+fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f, N : vec3f, planes : vec3f, eye : f32) -> TnSurface {
     let count = i32(mc.u_layerCount + 0.5);
     var wt = vec4f(0.0);
     var id = vec4i(0);
@@ -457,6 +459,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
     var albedo : array<vec3f, 4>;
     var bend : array<vec3f, 4>;
     var mask : array<vec3f, 4>;
+    var tileSizes : array<f32, 4>;
     for (var k = 0; k < 4; k = k + 1) {
         albedo[k] = vec3f(0.0);
         bend[k] = vec3f(0.0);
@@ -464,6 +467,8 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         if (wt[k] <= 1e-3) { continue; }
         let i = id[k];
         let tile = tnTile(i);
+        tileSizes[k] = tile;
+        let nearFar = tnNearFar(eye, tile);
         if (planes.y > 0.0) {
             var top : TnTap;
             if (nearFar.x > 0.01) { top = tnHex(at.xz / tile, i, dpx.xz / tile, dpy.xz / tile, nearFar.x); }
@@ -504,7 +509,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             mask[k] = mask[k] + z.mask * planes.z;
             bend[k] = bend[k] + tnBend(z.slope, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), N) * planes.z;
         }
-        if (single) { return TnSurface(albedo[0], bend[0], mask[0]); }
+        if (single) { return TnSurface(albedo[0], bend[0], mask[0], tile); }
     }
     var byHeight = 0.0;
     for (var k = 0; k < 4; k = k + 1) {
@@ -523,11 +528,13 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
     s.albedo = vec3f(0.0);
     s.slope = vec3f(0.0);
     s.mask = vec3f(0.0);
+    s.tileScale = 0.0;
     for (var k = 0; k < 4; k = k + 1) {
         let f = weights[k];
         s.albedo = s.albedo + albedo[k] * f;
         s.slope = s.slope + bend[k] * f;
         s.mask = s.mask + mask[k] * f;
+        s.tileScale += tileSizes[k] * f;
     }
     return s;
 }

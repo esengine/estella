@@ -266,7 +266,7 @@ void main() {
         vec3 axis = pow(abs(N), vec3(6.0));
         axis *= step(0.04 * dot(axis, vec3(1.0)), axis);
         axis /= max(dot(axis, vec3(1.0)), 1e-4);
-        TnSurface layers = tnLayers(paint, vec4(0.0), rel, dFdx(rel), dFdy(rel), N, axis, tnNearFar(length(rel - u_terrainEye.xyz)));
+        TnSurface layers = tnLayers(paint, vec4(0.0), rel, dFdx(rel), dFdy(rel), N, axis, length(rel - u_terrainEye.xyz));
         albedo = layers.albedo;
         if (u_tintLayers != 0.0) albedo = mix(albedo, albedo * pnPaintTint(paint), u_tintLayers);
         N = normalize(N + layers.slope);
@@ -357,7 +357,7 @@ ${PACK_NORMAL_WGSL}
         var axis = pow(abs(N0), vec3f(6.0));
         axis = axis * step(vec3f(0.04 * dot(axis, vec3f(1.0))), axis);
         axis = axis / max(dot(axis, vec3f(1.0)), 1e-4);
-        let layers = tnLayers(paint, vec4f(0.0), rel, dpx, dpy, N0, axis, tnNearFar(length(rel - mc.u_terrainEye.xyz)));
+        let layers = tnLayers(paint, vec4f(0.0), rel, dpx, dpy, N0, axis, length(rel - mc.u_terrainEye.xyz));
         albedo = layers.albedo;
         if (mc.u_tintLayers != 0.0) { albedo = mix(albedo, albedo * pnPaintTint(paint), mc.u_tintLayers); }
         N = normalize(N0 + layers.slope);

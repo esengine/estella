@@ -598,10 +598,12 @@ TnGround tnGround(vec3 Pw, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy,
     if (u_strataWarp > 0.0 && (planes.x > 0.02 || planes.z > 0.02)) {
         bedY += (tnNoise(Pw.xz / u_strataSpan + 41.0) * 0.65 + tnNoise(Pw.xz / (u_strataSpan * 0.31) + 7.0) * 0.35 - 0.5) * 2.0 * u_strataWarp;
     }
-    TnSurface layers = tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z), dpx, dpy, N, planes, tnNearFar(eye));
+    TnSurface layers = tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z), dpx, dpy, N, planes, eye);
     TnGround g;
     g.colour = layers.albedo;
-    float scale = tnTile(0);
+    // Broad variation follows the layers that made this surface, including
+    // the weights after height blending.
+    float scale = max(layers.tileScale, 1e-4);
     float broad = tnNoise(Pw.xz / (scale * 7.3)) * 0.6 + tnNoise(Pw.xz / (scale * 29.0) + 5.0) * 0.4;
     g.colour *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
     g.N = normalize(N + layers.slope);
