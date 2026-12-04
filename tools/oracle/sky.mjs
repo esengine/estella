@@ -393,8 +393,8 @@ function skyBehindCutoutAndBackdrop(refraction = false) {
   };
 }
 
-function skyBehindLayeredRefraction() {
-  const id = 'oracle-sky-layered-refraction-coverage';
+function skyBehindLayeredRefraction(withGuide = false) {
+  const id = `oracle-sky-layered-refraction-${withGuide ? 'guide' : 'coverage'}`;
   const { doc } = distanceFogOnPartialDepth();
   doc.name = id;
   doc.entities[3].components[1].data.effects = [{ type: 'verifySky', enabled: true, uniforms: {} }];
@@ -430,6 +430,28 @@ function skyBehindLayeredRefraction() {
   doc.entities.push(glass);
 
   const pixel = (x, rgb) => ({ x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3 });
+  if (withGuide) {
+    // The shader colours the glass magenta only when it sees the green channel
+    // of the guide in its grab. Checking the guide itself would miss a lost grab.
+    const filename = 'refraction-coverage-guide.esmaterial';
+    glass.components[0].data.scale = { x: 0.27, y: 0.24, z: 0.01 };
+    Object.assign(glass.components[1].data, { material: `/scenes/${filename}`, lit: false });
+    const preSceneGuide = [[-15, 0, -800], [15, 0, -800]].map(position => {
+      const [x, y, z] = rotate(orientation, position);
+      return { x, y, z };
+    });
+    return {
+      id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8, preSceneGuide,
+      files: { [filename]: {
+        version: '1.0', type: 'material', shader: 'refraction-coverage-guide.esshader',
+        blendMode: 0, depthTest: true, depthWrite: false, cull: 1, properties: {},
+      } },
+      expect: [
+        { x: 128 / (SIZE - 1), y: 125 / (SIZE - 1), rgb: [0, 255, 230], tol: 3 },
+        { x: 160 / (SIZE - 1), y: 96 / (SIZE - 1), rgb: [255, 0, 255], tol: 3 },
+      ],
+    };
+  }
   return {
     id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
     files: { 'refraction-coverage-pane.esmaterial': {
@@ -937,6 +959,7 @@ export const SKY_SCENES = [
   skyBehindCutoutAndBackdrop(),
   skyBehindCutoutAndBackdrop(true),
   skyBehindLayeredRefraction(),
+  skyBehindLayeredRefraction(true),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),

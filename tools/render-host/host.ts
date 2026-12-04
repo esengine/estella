@@ -29,7 +29,7 @@ import {
     planarReflectionStatus,
     EditorViewLighting, EditorViewShading, EditorView, EditorGrid, installEditorGrid, editorViewHalfHeight, setEditorViewHalfHeight,
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
-    textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes,
+    textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerPreSceneDrawCallback,
 } from 'esengine';
 import type { App, SceneData, SceneEntityData, PrefabData, RenderSurfaceSource } from 'esengine';
 import type { ESEngineModule } from 'esengine/wasm';
@@ -992,6 +992,14 @@ const api = {
         const grid = app.getResource(EditorGrid);
         grid.enabled = enabled;
         if (spacing != null && Number(spacing) > 0) grid.spacing = Number(spacing);
+    },
+
+    /** Draw a fixed world-space guide through the same pre-scene callback used by the editor. */
+    setPreSceneGuide(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): void {
+        if (!app) throw new Error('setPreSceneGuide before boot');
+        registerPreSceneDrawCallback('verify:guide', () => {
+            Draw.line3DScreen(from, to, { r: 0, g: 1, b: 0.9, a: 1 }, 10);
+        }, { world: app.world });
     },
 
     // Editor doors, absent by design: these need an editor SESSION (a hit test

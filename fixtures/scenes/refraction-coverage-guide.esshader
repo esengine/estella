@@ -1,0 +1,20 @@
+#pragma shader "Pre-scene guide in the refraction grab"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma param u_sceneColor texture default(white)
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+void main() {
+    float guide = max(texelFetch(u_sceneColor, ivec2(128, 125), 0).g,
+                      texelFetch(u_sceneColor, ivec2(128, 130), 0).g);
+    fragColor = vec4(guide, 0.0, guide, 1.0);
+}
+#pragma end
+#pragma fragment wgsl
+@fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
+    let guide = max(textureLoad(u_sceneColor, vec2i(128,125), 0).g,
+                    textureLoad(u_sceneColor, vec2i(128,130), 0).g);
+    return vec4f(guide, 0.0, guide, 1.0);
+}
+#pragma end
