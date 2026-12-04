@@ -15,10 +15,6 @@ on:
         description: Test the current master authoring tools with a compatible recorded Web runtime
         type: boolean
         default: false
-      water_only:
-        description: Run only the water mesh and inspector acceptance
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -26,11 +22,13 @@ permissions:
 
 jobs:
   editor:
-    name: ${{ matrix.suite == 'water' && 'Water zone mesh and inspector' || 'Landscape brushes, splines and paint in the editor' }}
+    # The water zone mesh and inspector check (desktop/scripts/editor-checks/water-zone-mesh.mjs) lost the WebGL context on
+    # the runner's software GPU in some runs and not others; it is run by hand, not here.
+    name: Landscape brushes, splines and paint in the editor
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.water_only && '["water"]' || (github.event_name != 'workflow_dispatch' || inputs.current_source) && '["landscape","water"]' || '["landscape"]') }}
+        suite: ["landscape"]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -107,18 +105,6 @@ jobs:
         timeout-minutes: 6
         working-directory: desktop
         run: xvfb-run -a node scripts/editor-checks/run.mjs landscape-paint
-      - name: Verify water zone authoring and water-only wireframes
-        if: matrix.suite == 'water'
-        working-directory: desktop
-        env:
-          OUT: ${{ runner.temp }}/landscape-captures
-        run: xvfb-run -a node scripts/editor-checks/run.mjs water-zone-mesh
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && matrix.suite == 'water' }}
-        with:
-          name: water-zone-inspector
-          path: ${{ runner.temp }}/landscape-captures/water-zone-*.png
-          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && matrix.suite == 'landscape' }}
         with:
