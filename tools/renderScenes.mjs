@@ -339,6 +339,21 @@ export const SCENES = [
       { x: 0.5, y: 0.5, rgb: [70, 70, 70], tol: 30 },
     ]),
   } },
+  // The narrow foreground block covers pixel 129, between the half-resolution gathers at 128 and 130.
+  { id: "gi-room-dynamic-half-depth-edge", tier: "pr", webgpu: true, softwareGpu: false, env: {
+    ESTELLA_VERIFY_PLAY: "1", ESTELLA_VERIFY_COLORSPACE: "linear",
+    ESTELLA_VERIFY_SCENE: "/scenes/gi-room-voxel.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/gi-room-voxel.textures.json",
+    ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "144", ESTELLA_VERIFY_STEPS: "3",
+    ESTELLA_VERIFY_SET_FIELD: JSON.stringify([
+      { entity: 0, component: "Camera", key: "nearPlane", value: 1, steps: 1 },
+      { entity: 19, component: "Transform", key: "position", value: { x: -0.1, y: 159.18, z: -227 }, steps: 1 },
+      { entity: 19, component: "Transform", key: "scale", value: { x: 0.00045, y: 0.045, z: 0.0006 }, steps: 1 },
+      { entity: 19, component: "MeshRenderer", key: "castShadows", value: false, steps: 1 },
+      { entity: 0, component: "PostProcessVolume", key: "effects.0",
+        value: { type: "dynamicGI", enabled: true, uniforms: { u_intensity: 4, u_halfRes: 1, u_probeSpacing: 16, u_probeStride: 4 } }, steps: 80 },
+    ]),
+    ESTELLA_VERIFY_EXPECT: JSON.stringify([45, 72, 86].map(y => ({ x: 129 / 255, y: y / 143, rgb: [0, 0, 0], tol: 12 }))),
+  } },
   { id: "lightmap-model", tier: "pr", webgpu: true, env: { "ESTELLA_VERIFY_MESH_MATERIAL": "/scenes/lightmap-model/rough.esmaterial", "ESTELLA_VERIFY_SCENE": "/scenes/lightmap-model.esscene", "ESTELLA_VERIFY_MANIFEST": "/scenes/lightmap-model.textures.json", "ESTELLA_VERIFY_W": "256", "ESTELLA_VERIFY_H": "256", "ESTELLA_VERIFY_STEPS": "2", "ESTELLA_VERIFY_EXPECT": "[{\"x\":0.25,\"y\":0.4,\"rgb\":[0,255,255],\"tol\":20},{\"x\":0.25,\"y\":0.6,\"rgb\":[128,255,0],\"tol\":20},{\"x\":0.75,\"y\":0.4,\"rgb\":[29,255,61],\"tol\":20},{\"x\":0.75,\"y\":0.6,\"rgb\":[29,255,61],\"tol\":20}]" } },
   // Why the rectangle rides the per-object record: ONE mesh and ONE atlas, and
   // the two objects drawn from them read different halves of it. A rectangle

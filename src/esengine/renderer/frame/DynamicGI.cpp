@@ -650,14 +650,9 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
 }
 )WGSL";
 
-// Every pixel: the light of the four gathered pixels round it, each counting by how near it is on the screen and how nearly as far from the eye
-// (so the light of a wall does not run onto what stands in front of it). Normals are not asked: across the edge two walls share, where both are
-// as far from the eye, the light of one runs a pixel or two onto the other.
+// Reuse the nearby gathers that agree with this surface's depth. A thin object can
+// miss the reduced grid completely; those pixels ask the probes at their own depth.
 const char* kComposite = R"WGSL(
-@group(0) @binding(6) var depthTex : texture_depth_2d;
-@group(0) @binding(8) var albedoTex : texture_2d<f32>;
-@group(0) @binding(10) var sceneTex : texture_2d<f32>;
-@group(0) @binding(11) var outTex : texture_storage_2d<rgba16float, write>;
 @group(0) @binding(13) var gathered : texture_2d<f32>;
 
 @compute @workgroup_size(8, 8)
@@ -669,8 +664,9 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     let p = mapScreenTexel(pixel, outputSize, size);
     let scene = textureLoad(sceneTex, pixel, 0);
     let depth = textureLoad(depthTex, p, 0);
+    let g = textureLoad(gbuffer, p, 0);
     let albedo = textureLoad(albedoTex, p, 0);
-    if (depth >= 1.0 || albedo.a <= 0.5) { textureStore(outTex, pixel, scene); return; }
+    if (depth >= 1.0 || g.a <= 0.7 || albedo.a <= 0.5) { textureStore(outTex, pixel, scene); return; }
     let pos = worldFromDepth((vec2f(p) + 0.5) / vec2f(size), depth);
     let eye = max(length(pos - frame.camera.xyz), 1.0);
     let hs = vec2i(textureDimensions(gathered));
@@ -678,18 +674,16 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     let q0 = vec2i(floor(q));
     let f = q - vec2f(q0);
     var E = vec3f(0.0); var total = 0.0;
-    var plain = vec3f(0.0); var count = 0.0;
     for (var k = 0; k < 4; k = k + 1) {
         let o = vec2i(k & 1, k >> 1);
         let v = textureLoad(gathered, clamp(q0 + o, vec2i(0), hs - vec2i(1)), 0);
-        if (v.a < 0.0) { continue; }
-        let wb = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1) + 0.01;
         let off = (v.a - eye) / (0.03 * eye);
-        let w = wb / (1.0 + off * off * off * off);
+        if (v.a < 0.0 || abs(off) >= 1.0) { continue; }
+        let wb = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+        let w = wb * (1.0 - smoothstep(0.0, 1.0, abs(off)));
         E = E + v.rgb * w; total = total + w;
-        plain = plain + v.rgb; count = count + 1.0;
     }
-    if (total > 0.02) { E = E / total; } else if (count > 0.0) { E = plain / count; } else { E = vec3f(0.0); }
+    if (total > 0.02) { E = E / total; } else { E = irradiance(p, size, depth, g).rgb; }
     textureStore(outTex, pixel, vec4f(scene.rgb + albedo.rgb * E * gi.sdf.w, scene.a));
 }
 )WGSL";
@@ -766,7 +760,7 @@ bool DynamicGI::ensure() {
     return make(cardLight_, readWriteCards(join(kCommon, kCardLight)), "card light") && make(probe_, join(kCommon, kSurface, kProbe), "probe")
         && make(apply_, join(kCommon, kSurface, kApply) + kMapScreenTexelWGSL + kApplyFull, "apply")
         && make(gather_, join(kCommon, kSurface, kApply) + kGather, "gather")
-        && make(composite_, join(kCommon, kSurface, kMapScreenTexelWGSL) + kComposite, "composite");
+        && make(composite_, join(kCommon, kSurface, kApply) + kMapScreenTexelWGSL + kComposite, "composite");
 }
 
 bool DynamicGI::upload() {
@@ -1037,12 +1031,12 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
             auto& stats = context_.dynamicGI().stats;
             const f32 applyPixels = static_cast<f32>(ctx.width) * static_cast<f32>(ctx.height);
             stats.applyPixels = (p.skip & 4u) ? 0.0f : applyPixels;
-            // The half-resolution composite reads scene colour, depth, albedo and four gathers.
-            // Charge the gather's depth, G-buffer and probe reads across the actual number of output pixels.
+            // The common half-resolution path reads four additional gathered texels.
+            // Charge the gather across the actual output size; the additional probe lookup at depth edges is data dependent.
             const auto [gatherWidth, gatherHeight] = graph.extentOf(gathered);
             const f32 gatherPixels = static_cast<f32>(gatherWidth) * static_cast<f32>(gatherHeight);
             stats.applyLoadsPerPixel = p.halfRes
-                ? 3.0f + 4.0f + (2.0f + 4.0f * 5.0f) * gatherPixels / applyPixels : 4.0f + 4.0f * 5.0f;
+                ? 4.0f + 4.0f + (2.0f + 4.0f * 5.0f) * gatherPixels / applyPixels : 4.0f + 4.0f * 5.0f;
             stats.width = static_cast<f32>(ctx.width);
             stats.height = static_cast<f32>(ctx.height);
             stats.forcedAttachmentBytes = static_cast<f32>(width) * static_cast<f32>(height) * 12.0f;
@@ -1059,28 +1053,10 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
             const TextureHandle albedo = graph.albedoTextureOf(scene);
             if (depth == TextureHandle::Invalid || gbuffer == TextureHandle::Invalid || albedo == TextureHandle::Invalid
                 || ctx.output == TextureHandle::Invalid) return;
-            if (p.halfRes) {
-                const TextureHandle half = ctx.input(1);
-                if (depth == TextureHandle::Invalid || albedo == TextureHandle::Invalid || half == TextureHandle::Invalid || ctx.output == TextureHandle::Invalid) return;
-                const GfxComputeBinding composite[11] = {
-                    GfxComputeBinding::uniform(0, context_.frameUbo()),
-                    GfxComputeBinding::uniform(1, params_),
-                    GfxComputeBinding::storageRead(2, sdf_),
-                    GfxComputeBinding::storageRead(3, instances_),
-                    GfxComputeBinding::storageRead(4, pixels_),
-                    GfxComputeBinding::storageRead(5, radiance_[0]),
-                    GfxComputeBinding::depth(6, depth),
-                    GfxComputeBinding::sampled(8, albedo),
-                    GfxComputeBinding::sampled(10, ctx.input(0)),
-                    GfxComputeBinding::storageTexture(11, ctx.output),
-                    GfxComputeBinding::sampled(13, half),
-                };
-                device_.dispatchCompute(composite_, composite, 11, (ctx.width + 7) / 8, (ctx.height + 7) / 8);
-                ++frame_;
-                return;
-            }
+            const TextureHandle half = p.halfRes ? ctx.input(1) : TextureHandle::Invalid;
+            if (p.halfRes && half == TextureHandle::Invalid) return;
             const u32 cur = frame_ & 1u;
-            const GfxComputeBinding bindings[13] = {
+            const GfxComputeBinding bindings[14] = {
                 GfxComputeBinding::uniform(0, context_.frameUbo()),
                 GfxComputeBinding::uniform(1, params_),
                 GfxComputeBinding::storageRead(2, sdf_),
@@ -1094,8 +1070,10 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
                 GfxComputeBinding::sampled(10, ctx.input(0)),
                 GfxComputeBinding::storageTexture(11, ctx.output),
                 GfxComputeBinding::sampled(12, probeGeo_),
+                GfxComputeBinding::sampled(13, half),
             };
-            device_.dispatchCompute(apply_, bindings, 13, (ctx.width + 7) / 8, (ctx.height + 7) / 8);
+            device_.dispatchCompute(p.halfRes ? composite_ : apply_, bindings, p.halfRes ? 14 : 13,
+                                    (ctx.width + 7) / 8, (ctx.height + 7) / 8);
             ++frame_;
         };
         graph.addPass(std::move(pass));
