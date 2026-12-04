@@ -71,9 +71,6 @@ const int SHAFT_STEPS = ${MOST_WATER_SHAFT_STEPS};
 
 ${WATER_ZONE_LAYER_GLSL}
 ${CAUSTICS_GLSL}
-/// Where a view ray starts: the near plane of a perspective eye. An orthographic eye's depth range runs from far BEHIND the camera to far ahead of it
-/// (the projection is built with near = -far), so depth 0 is that far-behind plane, above the water for a camera under it; mid-depth is the plane
-/// the camera stands in.
 ${RAY_START_GLSL}
 ${IGN_GLSL}
 /// How much of a ray's light a particle scatters toward the viewer: forward, the way water glows around the sun.
@@ -84,15 +81,16 @@ void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
     bool sky = depth >= 1.0;
-    vec3 entry = rayStart(v_texCoord);
+    vec3 lens = rayStart(v_texCoord);
     vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
     // The face of what is seen, from how the picture's own world positions change from one pixel to the next (taken here, before any branch).
     vec3 facing = cross(dFdx(target), dFdy(target));
 
     // The waterline: this pixel is under water where its place on the camera's near plane is below the surface at the camera.
     vec3 up = normalize(vec3(u_planeNx, u_planeNy, u_planeNz));
-    vec3 atLens = entry + u_renderOrigin.xyz;
+    vec3 atLens = lens + u_renderOrigin.xyz;
     float immersion = u_planeD - dot(up, atLens);
+    float lensDepth = immersion;
     if (u_managedSurface > 0.5 && u_causticRect.z > 0.0) {
         vec2 lensUv = (atLens.xz - u_causticRect.xy) / u_causticRect.z;
         if (all(greaterThanEqual(lensUv, vec2(0.0))) && all(lessThanEqual(lensUv, vec2(1.0)))) {
@@ -101,13 +99,21 @@ void main() {
             if (dot(horizontal, horizontal) <= 1.001) {
                 float elevation = u_causticElevation.x + dot(sampleAtLens.ba, vec2(256.0, 1.0) / 257.0) * u_causticElevation.y;
                 immersion = elevation - atLens.y;
+                lensDepth = immersion * up.y;
             }
         }
     }
     float wet = smoothstep(-u_band, u_band, immersion);
     if (wet <= 0.0 || u_amount <= 0.0) { fragColor = src; return; }
 
+    // The lens mask lives at the near plane, but light also crossed the water in
+    // front of that plane. Keep any part of that interval that lies under water.
+    vec3 entry = viewRayOrigin(v_texCoord);
     vec3 dir = normalize(target - entry);
+    float descent = -dot(up, dir);
+    if (descent > 0.0 && lensDepth < length(lens - entry) * descent) {
+        entry = lens - dir * (max(lensDepth, 0.0) / descent);
+    }
     float len = sky ? u_range : min(length(target - entry), u_range);
     vec3 transmit = exp(-u_absorption.rgb * (u_density * len));
     float extinction = max(dot(u_absorption.rgb, vec3(1.0 / 3.0)) * u_density, 1e-5);
