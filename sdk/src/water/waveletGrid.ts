@@ -112,13 +112,15 @@ vec2 waveletHeading(int b, int j) {
     return vec2(sin(a), cos(a));
 }`;
 
-/** The step: one texel of the state, four headings of one band. u_bakeA = (dt, or 0 with cells a step per band in y, 0, 0). */
+/**
+ * The step: one texel of the state, four headings of one band. u_bakeA = (dt, or 0 with cells a step per band in y, 0, 0); u_bakeB the
+ * window the state read was stepped on (corner x, z, cell, cells).
+ */
 export const WAVELET_STEP_SHADER = `#pragma shader "Water Wavelets"
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_waveletState texture default(black) texel(data)
 #pragma param u_waveletAt vec4 default(0,0,1,128)
-#pragma param u_waveletBefore vec4 default(0,0,1,128)
 #pragma param u_waveletTiles vec4 default(1024,512,8,8)
 #pragma param u_waveletFar texture default(black) texel(data)
 #pragma param u_waveletFarAt vec4 default(0,0,1,128)
@@ -159,7 +161,7 @@ float waveletShore(vec2 p) {
     return textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).a;
 }
 float waveletBefore(int b, int j, vec2 p) {
-    return waveletRead(u_waveletBefore, b, j, p);
+    return waveletRead(u_bakeB, b, j, p);
 }
 // Band b's amplitude in heading j arriving at p this step.
 float waveletArrive(int b, int q, int lane, vec2 p, float frame) {
@@ -189,7 +191,7 @@ float waveletArrive(int b, int q, int lane, vec2 p, float frame) {
     }
     // Spread across the crests (diffraction: D = c_g / 2k) and a little between headings.
     vec2 across = vec2(d.y, -d.x) * cell;
-    vec4 amplitudes = waveletRead4(u_waveletBefore, b, q, from);
+    vec4 amplitudes = waveletRead4(u_bakeB, b, q, from);
     float here = amplitudes[lane];
     float spread = (speed / (2.0 * k)) * dt / (cell * cell);
     float sides = waveletBefore(b, j, from + across) + waveletBefore(b, j, from - across) - 2.0 * here;
@@ -330,10 +332,12 @@ export class WaveletGrid {
             if (value !== undefined) Material.setUniform(m, name, value);
         }
         Material.setUniform(m, 'u_waveletAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.cells });
-        Material.setUniform(m, 'u_waveletBefore', { x: before.x, y: before.z, z: before.cell, w: before.cells });
         Material.setUniform(m, 'u_waveletTiles', { x: w, y: h, z: plan.bands, w: WAVELET_COLUMNS });
         setSettled(m, settled);
-        const ticket = Renderer.bakeMaterial(m, this.shader, this.states[to]!.target, 0, 0, w, h, a, [0, 0, 0, 0]);
+        // The window the state was last stepped on goes with the pass, not the material: the passes of a frame are drawn after all of them
+        // are queued, and the two materials they take turns with would each hold only the last pass's values (the first pass of a grid,
+        // which starts from what lies past it, read the grid's own empty state instead).
+        const ticket = Renderer.bakeMaterial(m, this.shader, this.states[to]!.target, 0, 0, w, h, a, [before.x, before.z, before.cell, before.cells]);
         if (!ticket) { this.failed = true; return false; }
         this.current = to;
         this.before = plan;
