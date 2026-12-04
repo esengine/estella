@@ -1332,12 +1332,15 @@ void main() {
     fog = srgbToLinear(fog);
     sunTint = srgbToLinear(sunTint);
 #endif
-    // The light's own colour is already in the pipeline's space; only its hue is wanted, not its strength.
-    if (follow) sunTint = lightColor.rgb / max(max(lightColor.r, lightColor.g), max(lightColor.b, 1e-3));
+    // The light's colour is already in the pipeline's space. Keep its magnitude as well as its hue.
+    float strength = clamp(lightColor.a, 0.0, 8.0) * 0.5;
+    vec3 sunlight = lightColor.rgb * strength;
+    float peak = max(max(sunlight.r, sunlight.g), sunlight.b);
+    if (follow) sunTint = sunlight / max(peak, 1e-6);
     // Only reduce the glow when the volume pass can replace it with scattered scene sunlight.
     bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance;
     float shaped = useVolume ? glow * (1.0 - u_volumetric) : glow;
-    vec3 colour = mix(fog, sunTint, clamp(shaped * u_inscatter, 0.0, 1.0));
+    vec3 colour = mix(fog, sunTint, clamp(shaped * u_inscatter * (follow ? peak : 1.0), 0.0, 1.0));
     vec3 result = mix(src.rgb, colour, clamp(amount, 0.0, 1.0));
 
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
@@ -1352,10 +1355,9 @@ void main() {
             scatter = volumeScatter(entry, dir, len, tiles, cloudFrame, cloudSun, cloudShadowed);
         }
         // Light the filtered scattering with this frame's sun and this pixel's view direction.
-        float strength = clamp(lightColor.a, 0.0, 8.0) * 0.5;
         float phase = phaseHG(dot(dir, sun));
         float lit = mix(scatter.r, scatter.g, u_cloudShade * cloudFade);
-        result += sunTint * (lit * phase * strength * u_inscatter * u_volumetric * u_maxOpacity * (sky ? u_skyFog : 1.0));
+        result += sunlight * (lit * phase * u_inscatter * u_volumetric * u_maxOpacity * (sky ? u_skyFog : 1.0));
     }
     fragColor = vec4(result, src.a);
 }

@@ -162,12 +162,15 @@ function fogCutScene(id) {
   return doc;
 }
 
-function volumetricFogSunCut(change = 'direction') {
-  const id = change === 'direction' ? 'oracle-volumetric-sun-cut' : `oracle-volumetric-sun-${change}-cut`;
+function volumetricFogSunCut(change = 'direction', volumetric = true) {
+  const prefix = volumetric ? 'oracle-volumetric-sun' : 'oracle-height-fog-sun';
+  const id = change === 'direction' ? `${prefix}-cut` : `${prefix}-${change}-cut`;
   const doc = fogCutScene(id);
   const intensity = change === 'intensity' ? 0.2 : 1;
-  const colour = change === 'colour' ? [1, 0.5, 0.25] : [1, 1, 1];
-  const lit = -Math.expm1(-FOG_CUT_DENSITY * FOG_CUT_DISTANCE) * phaseHG(change === 'direction' ? -1 : 1) * intensity * 0.5;
+  const colour = change === 'colour' ? [1, 0.5, 0.25] : change === 'dim-colour' ? [0.4, 0.3, 0.2] : [1, 1, 1];
+  if (!volumetric) doc.entities.at(-1).components[1].data.effects[0].uniforms.u_volumetric = 0;
+  const phase = volumetric ? phaseHG(change === 'direction' ? -1 : 1) : 1;
+  const lit = -Math.expm1(-FOG_CUT_DENSITY * FOG_CUT_DISTANCE) * phase * intensity * 0.5;
   const rgb = encodeLinear8(colour.map(c => srgbDecode(c) * lit));
   const expect = [0.3, 0.5, 0.7].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
   const entity = doc.entities[2].id;
@@ -177,7 +180,7 @@ function volumetricFogSunCut(change = 'direction') {
       : { entity, component: 'Light', key: 'color', value: { r: colour[0], g: colour[1], b: colour[2], a: 1 } };
   const setField = [warm, { ...edit, steps: 1 }];
   return { id, doc, colorSpace: 'linear', expect, setField, uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
-    about: `Volumetric fog uses the submitted sun ${change} on the first frame` };
+    about: `${volumetric ? 'Volumetric' : 'Analytic'} fog uses the submitted sun ${change} on the first frame` };
 }
 
 function volumetricFogMediumCut(change) {
@@ -552,6 +555,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogSunCut(),
   volumetricFogSunCut('intensity'),
   volumetricFogSunCut('colour'),
+  volumetricFogSunCut('dim-colour'),
+  volumetricFogSunCut('intensity', false),
   volumetricFogMediumCut('density'),
   volumetricFogMediumCut('start'),
   volumetricFogRidgeDepth(),
