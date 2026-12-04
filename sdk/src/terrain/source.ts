@@ -37,7 +37,12 @@ export interface TerrainSource {
      * The ground over a grid of `count` by `count` samples `spacing` apart from (x0, z0), when the source samples whole regions (a
      * provider, which may answer later); without it the pages read `height` and `paint` point by point.
      */
-    region?(x0: number, z0: number, spacing: number, count: number): TerrainRegionSamples | Promise<TerrainRegionSamples>;
+    region?(x0: number, z0: number, spacing: number, count: number, options?: TerrainRegionOptions): TerrainRegionSamples | Promise<TerrainRegionSamples>;
+}
+
+export interface TerrainRegionOptions {
+    /** Allow the overview to fill in tiles that could not be read when drawing a page. */
+    allowOverview?: boolean;
 }
 
 /**
@@ -373,8 +378,8 @@ export class ModifiedSource implements TerrainSource {
     get region(): TerrainSource['region'] {
         const region = this.base.region?.bind(this.base);
         if (!region) return undefined;
-        return (x0, z0, spacing, count) => {
-            const got = region(x0, z0, spacing, count);
+        return (x0, z0, spacing, count, options) => {
+            const got = region(x0, z0, spacing, count, options);
             const lay = (r: TerrainRegionSamples) => {
                 const { x: ox, z: oz } = this.origin;
                 const reach = spacing * (count - 1);

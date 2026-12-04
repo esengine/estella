@@ -7,7 +7,7 @@
  *
  * @details Tiles share their edge samples, so tile (tx, tz) of `tileSamples` a side covers the area's samples
  *          [tx (tileSamples - 1), (tx + 1)(tileSamples - 1)] along x and the same along z. A page as coarse as the overview or coarser is
- *          made from it alone; a finer one waits for the tiles it covers. A height where no tile is in memory is not known yet (null),
+ *          made from it alone; a finer one uses it wherever a tile is missing. A height where no tile is in memory is not known yet (null),
  *          as with a provider: collision and queries try again once it is.
  */
 import { normalizeLegacyPaint, paintWeights, sampleSplat, sampleSplatBanks } from './paint';
@@ -15,7 +15,8 @@ import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, w
 import { heightfieldFromPixels, terrainNormal, type Heightfield } from './heightfield';
 import { terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
 import type { TerrainData } from './terrainPlugin';
-import type { LayerWeights, Splat, TerrainRegionSamples, TerrainSource } from './source';
+import type { LayerWeights, Splat, TerrainRegionOptions, TerrainRegionSamples, TerrainSource } from './source';
+import { log } from '../util/logger';
 
 export { parseTerrainTiles, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
 
@@ -50,9 +51,10 @@ export class TiledSource implements TerrainSource {
     private readonly entries_ = new Map<string, TerrainTileEntry>();
     private readonly tiles_ = new Map<string, Tile>();
     private readonly reading_ = new Map<string, Promise<Tile | null>>();
+    private readonly failedReads_ = new Set<string>();
     private readonly importedHeights_ = new Map<string, Heightfield>();
     private readonly dirty_ = new Set<string>();
-    private readonly editPins_ = new Map<string, number>();
+    private readonly pins_ = new Map<string, number>();
     private restoration_: Promise<void> | null = null;
     private overviewDirty_ = false;
     /** @internal Whether newly named images still need to be written to the manifest. */
@@ -99,7 +101,7 @@ export class TiledSource implements TerrainSource {
     private sampleHeightAt(x: number, z: number, loadMissing: boolean): number | null {
         const at = this.locate(x, z), tile = this.tile(at.key);
         if (!tile) {
-            if (loadMissing) void this.ensure(at.key);
+            if (loadMissing) void this.readInBackground(at.key);
             return null;
         }
         return this.params.height * bilinear(tile.field.data, tile.field.width, at.lx, at.lz);
@@ -144,23 +146,29 @@ export class TiledSource implements TerrainSource {
         return initialPaintWeights(paintWeights((h - this.minHeight) / Math.max(this.maxHeight, 1e-6), ny, this.params), this.paintLayout);
     }
 
-    region(x0: number, z0: number, spacing: number, count: number): TerrainRegionSamples | Promise<TerrainRegionSamples> {
+    region(x0: number, z0: number, spacing: number, count: number, options?: TerrainRegionOptions): TerrainRegionSamples | Promise<TerrainRegionSamples> {
         if (spacing >= this.overviewSpacing * 0.999) return this.fromOverview(x0, z0, spacing, count);
         const far = x0 + spacing * (count - 1), farZ = z0 + spacing * (count - 1);
         const keys = this.keysOver(x0, z0, far, farZ);
-        const missing = keys.filter((k) => !this.tiles_.has(k) && this.entries_.has(k));
+        const missing = keys.filter((k) =>
+            !this.tiles_.has(k) && this.entries_.has(k) && !(options?.allowOverview && this.failedReads_.has(k)));
         for (const k of keys) this.tile(k);
         if (missing.length === 0) return this.fromTiles(x0, z0, spacing, count);
-        return Promise.all(missing.map((k) => this.ensure(k))).then(() => {
+        const release = this.pinTiles(keys);
+        const reads = missing.map((k) => options?.allowOverview ? this.readInBackground(k) : this.ensure(k));
+        return Promise.all(reads).then(() => {
             for (const k of keys) this.tile(k);
             return this.fromTiles(x0, z0, spacing, count);
+        }).finally(() => {
+            release();
+            this.trim();
         });
     }
 
     /** Lets go of tiles, least recently used first, until what is held is within the budget; those in `keep` stay. */
     trim(keep: ReadonlySet<string> = new Set()): void {
         if (this.bytes_ <= this.budget) return;
-        const order = [...this.tiles_].filter(([k]) => !keep.has(k) && !this.dirty_.has(k) && !this.editPins_.has(k)).sort((a, b) => a[1].used - b[1].used);
+        const order = [...this.tiles_].filter(([k]) => !keep.has(k) && !this.dirty_.has(k) && !this.pins_.has(k)).sort((a, b) => a[1].used - b[1].used);
         for (const [key, tile] of order) {
             if (this.bytes_ <= this.budget) break;
             this.tiles_.delete(key);
@@ -174,13 +182,19 @@ export class TiledSource implements TerrainSource {
         return this.tile(`${tx}:${tz}`);
     }
 
-    /** @internal Reads the tile at (tx, tz) if it is not in memory; null where the document has none. */
+    private pinTiles(keys: Iterable<string>): () => void {
+        for (const key of keys) this.pins_.set(key, (this.pins_.get(key) ?? 0) + 1);
+        return () => {
+            for (const key of keys) {
+                const n = this.pins_.get(key)! - 1;
+                if (n) this.pins_.set(key, n); else this.pins_.delete(key);
+            }
+        };
+    }
+
+    /** @internal Loads and keeps all the tiles an edit needs until the caller releases them. */
     async holdForEdit(keys: Set<string>): Promise<() => void> {
-        for (const key of keys) this.editPins_.set(key, (this.editPins_.get(key) ?? 0) + 1);
-        const release = () => { for (const key of keys) {
-            const n = (this.editPins_.get(key) ?? 1) - 1;
-            if (n) this.editPins_.set(key, n); else this.editPins_.delete(key);
-        } };
+        const release = this.pinTiles(keys);
         try {
             for (const key of keys) if (!await this.ensure(key)) throw new Error('Could not read landscape tile ' + key);
             return release;
@@ -215,6 +229,11 @@ export class TiledSource implements TerrainSource {
 
     readTile(tx: number, tz: number): Promise<Tile | null> {
         return this.ensure(`${tx}:${tz}`);
+    }
+
+    /** @internal Starts a non-blocking read for a synchronous terrain operation. */
+    requestTile(tx: number, tz: number): void {
+        void this.readInBackground(`${tx}:${tz}`);
     }
 
     /** @internal Publish committed heights to resident tiles and to reads that can still return the previous file. */
@@ -318,6 +337,17 @@ export class TiledSource implements TerrainSource {
         return t;
     }
 
+    private readInBackground(key: string): Promise<Tile | null> {
+        if (this.failedReads_.has(key)) return Promise.resolve(null);
+        return this.ensure(key).catch((error) => {
+            if (!this.failedReads_.has(key)) {
+                this.failedReads_.add(key);
+                log.warn('terrain', `Could not stream tile ${key} (${this.entries_.get(key)?.height})`, error);
+            }
+            return null;
+        });
+    }
+
     private ensure(key: string): Promise<Tile | null> {
         const have = this.tiles_.get(key);
         if (have) return Promise.resolve(have);
@@ -339,6 +369,7 @@ export class TiledSource implements TerrainSource {
             const tile: Tile = { field, splat, splat2, used: ++this.clock_,
                 bytes: field.data.byteLength + (splat?.pixels.byteLength ?? 0) + (splat2?.pixels.byteLength ?? 0) };
             this.tiles_.set(key, tile);
+            this.failedReads_.delete(key);
             this.bytes_ += tile.bytes;
             this.reads_++;
             this.trim(new Set([key]));

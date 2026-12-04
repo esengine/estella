@@ -5,7 +5,7 @@ import { HeightmapFormat, sampleHeight, type Heightfield } from '../src/terrain/
 import { TiledSource, parseTerrainTiles, type TerrainImage, type TerrainTilesDocument } from '../src/terrain/tiles';
 import { terrainPaintTargets } from '../src/terrain/paintLayers';
 import { makePage, PAGE_SIDE, PAGE_TEXELS } from '../src/terrain/pages';
-import { FieldSource } from '../src/terrain/source';
+import { FieldSource, ModifiedSource } from '../src/terrain/source';
 
 const T = 9, TILES = 4, N = TILES * (T - 1) + 1, SIZE = 640, HEIGHT = 100;
 const ground = (u: number, v: number): number => 0.5 + 0.4 * Math.sin(u * 7) * Math.cos(v * 5);
@@ -174,6 +174,37 @@ describe('ground kept as tiles', () => {
         files.set('t0_0.png', image(8, T, () => 0.5));
         await expect(source.region(-300, -300, 1, 2)).rejects.toThrow('terrain tile 0:0 (t0_0.png) is 8 by 9, not 9 a side');
         expect(source.stats().resident).toBe(0);
+    });
+
+    it('builds a visual page from the overview when a tile cannot be read, without inventing collision heights', async () => {
+        const { source, files, reads } = world();
+        const missing = files.get('t0_0.png')!;
+        files.delete('t0_0.png');
+        const ground = new ModifiedSource(source, () => [], { x: 0, y: 0, z: 0 }, 1);
+        const page = await makePage(ground, -300, -300, 32);
+        expect(page.min).toBeGreaterThan(0);
+        expect(source.height(-300, -300)).toBeNull();
+        const again = await makePage(ground, -300, -300, 32);
+        expect(again.heights).toEqual(page.heights);
+        expect(reads).toEqual(['t0_0.png']);
+
+        const seam = await source.region(-180, -300, 16, 7, { allowOverview: true });
+        expect(seam.heights[0]).toBeGreaterThan(0);
+        expect(seam.heights[6]).toBeCloseTo(exact(-84, -300), 4);
+        expect(reads.filter(path => path === 't0_0.png')).toHaveLength(1);
+
+        await expect(source.readTile(0, 0)).rejects.toThrow(/t0_0\.png/);
+        files.set('t0_0.png', missing);
+        await source.readTile(0, 0);
+        expect(source.height(-300, -300)).toBeCloseTo(exact(-300, -300), 6);
+    });
+
+    it('keeps all tiles needed by a region until its fine samples have been copied', async () => {
+        const oneTile = T * T * 4;
+        const { source } = world(oneTile);
+        const region = await source.region(-210, -300, 16, 7);
+        for (let x = 0; x < 7; x++) expect(region.heights[x]).toBeCloseTo(exact(-210 + x * 16, -300), 4);
+        expect(source.stats().resident).toBe(1);
     });
 
     it('makes a page as coarse as the overview from it alone, and a finer one from the tiles it covers', async () => {

@@ -116,7 +116,7 @@ export class PageRangeRow {
 export function makePage(source: TerrainSource, x0: number, z0: number, size: number, repaint?: Repaint): PageImage | Promise<PageImage> {
     const n = PAGE_SIDE, step = pageSampleStep(size);
     if (source.region) {
-        const got = source.region(x0 - step, z0 - step, step, n);
+        const got = source.region(x0 - step, z0 - step, step, n, { allowOverview: true });
         return got instanceof Promise ? got.then((r) => encodePage(source, x0, z0, step, r.heights, r, repaint))
             : encodePage(source, x0, z0, step, got.heights, got, repaint);
     }

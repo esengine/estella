@@ -401,7 +401,7 @@ export class TiledGroundEdit {
                 if (!s.hasTile(tx, tz)) continue;
                 const tile = s.tileAt(tx, tz);
                 if (tile) tiles.push({ tile, tx, tz });
-                else { missing = true; void s.readTile(tx, tz); }
+                else { missing = true; s.requestTile(tx, tz); }
             }
         }
         return missing ? null : { i0, j0, i1, j1, w: i1 - i0 + 1, h: j1 - j0 + 1, tiles };
