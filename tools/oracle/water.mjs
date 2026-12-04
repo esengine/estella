@@ -11,7 +11,7 @@
  * colour * exp(-absorption * density * length), per channel. The camera is a perspective one 400 units up looking straight down,
  * near plane 1 (an orthographic one draws what is behind it, the water's surface above it); the ocean stands at 450.
  */
-import { scene, camera, mesh, entity, transform, volume, probeFrom } from './scene.mjs';
+import { scene, camera, mesh, entity, transform, volume, probeFrom, SIZE } from './scene.mjs';
 import { encodeLinear8 } from './formulas.mjs';
 
 /** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.12 a metre at 100 units a metre. */
@@ -62,6 +62,38 @@ function underwaterLensEntry() {
     about: 'A submerged near plane preserves the underwater path and excludes the air between camera and surface' };
 }
 
+function waterRefractionBank() {
+  const id = 'oracle-water-refraction-bank';
+  const materialName = `${id}_m0.esmaterial`;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 90 }),
+    mesh('Bed', 'cube', [0, -305, 0], [30, 0.1, 30], [0, 0.8, 0], { lit: false }),
+    mesh('Dry bank', 'cube', [-380, 10, -750], [4.4, 0.1, 15], [0.9, 0, 0], { lit: false }),
+    mesh('Submerged shelf', 'cube', [-380, -35, 750], [4.4, 0.1, 15], [0.9, 0, 0], { lit: false }),
+    mesh('Water', 'cube', [0, -1, 0], [20, 0.02, 20], [1, 1, 1],
+      { material: `/scenes/${materialName}`, opaque: false, castShadows: false }),
+  ]);
+  const files = {
+    [materialName]: {
+      version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: {
+        u_waveHeight: 0, u_rippleStrength: 0, u_detailMap: '/scenes/detail-black.png', u_detailStrength0: 0.15,
+        u_refractionStrength: 4, u_distortionRange: 500, u_density: 0, u_foamWidth: 0,
+        u_foamCrest: 0, u_mirror: 0, u_reflectance: 0.02, u_edgeSoftness: 0,
+      },
+    },
+  };
+  // A uniform detail map bends the lookup toward the bank. The bed stays green
+  // beside the dry bank, while the red shelf can be seen through the water.
+  const expect = [
+    ...[80, 85, 90, 95].map(x => [x, 95, [0, 229, 0]]),
+    ...[85, 95, 105].map(x => [x, 192, [239, 0, 0]]),
+    [65, 95, [243, 0, 0]], [130, 192, [0, 225, 0]],
+  ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
+  return { id, doc, files, colorSpace: 'linear', runtimeTextures: true, warm: true, expect,
+    about: 'Water refraction rejects a dry bank but keeps a submerged shelf at the same side of the frame' };
+}
+
 export const WATER_SCENES = [
   underwaterScene('oracle-water-underwater', {}, WATER_DENSITY,
     'Under an ocean with the stock water material: the underwater look takes the Water shader\'s own density, 0.12 a metre'),
@@ -70,4 +102,5 @@ export const WATER_SCENES = [
   underwaterScene('oracle-water-underwater-near-plane', { underwaterLook: 1, underwaterDensity: 0.4 }, 0.4 / 100,
     'The water body keeps the same transmission when the near clipping plane moves', 100),
   underwaterLensEntry(),
+  waterRefractionBank(),
 ];

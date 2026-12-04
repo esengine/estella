@@ -1224,11 +1224,18 @@ void main() {
         uv1 = clamp(uv1, vec2(0.001), vec2(0.999));
         vec4 depthSample = haveDepth ? sceneDepthAt(uv1) : vec4(0.0);
         float dist1 = haveDepth ? sceneFar(depthSample) : behindDist;
-        // Something standing in front of the water cannot be what is seen through it: keep the straight-through lookup.
-        if (dist1 < waterDist || (haveDepth && depthSample.g > 0.5 && straightDepth.g < 0.5)) {
-            uv1 = straightUv;
-            dist1 = behindDist;
-            depthSample = straightDepth;
+        vec3 receiver = farPoint;
+        if (haveDepth && any(notEqual(uv1, straightUv))) {
+            receiver = waterReceiverAt(uv1, dist1);
+            bool sky = depthSample.g > 0.5;
+            // The offset lands on a different view ray. Reject receivers on the
+            // viewer's side of the local surface, even if their ray is longer.
+            if (sky ? straightDepth.g < 0.5 : dot(receiver - P, Ngeo) > 0.0) {
+                uv1 = straightUv;
+                dist1 = behindDist;
+                depthSample = straightDepth;
+                receiver = farPoint;
+            }
         }
         behind = texture(u_sceneColor, uv1).rgb;
         // From below, what is seen through the window is the air above, and where that is open sky the picture does not hold it yet (the sky
@@ -1238,7 +1245,6 @@ void main() {
         // The material refracts a scene-colour texel. Its depth belongs to its own view ray:
         // the same point that the underwater pass reconstructs when the lens crosses the surface.
         if (!below && haveDepth && u_causticOn > 0.5 && u_causticRect.z == 0.0) {
-            vec3 receiver = waterReceiverAt(uv1, dist1);
             vec3 face = cross(dFdx(receiver), dFdy(receiver));
             if (dot(face, viewDirection(receiver)) < 0.0) face = -face;
             vec3 receiverN = dot(face, face) > 1e-12 ? normalize(face) : Ngeo;
