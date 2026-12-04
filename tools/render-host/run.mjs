@@ -251,6 +251,8 @@ function finish(result, server) {
     (result.draws?.ok ?? true) && (result.lightingSplit?.ok ?? true) && (result.clusterView?.ok ?? true) && (result.counters?.ok ?? true) && (result.gpuPasses?.ok ?? true) && (result.gpuFrame?.ok ?? true) && (result.frameDebug?.ok ?? true) && (result.edge?.ok ?? true) && (result.cutoutEdge?.ok ?? true) && (result.minified?.ok ?? true) &&
     (result.roundtrip?.ok ?? true) && deviceLossOk && meshOk && pickOk;
   let why = assetsOk ? '' : `: could not load ${result.missingAssets.join(', ')}`;
+  // A frame of one colour fails as a bare clear even when every probe matched: say so, or the FAIL reads as nothing.
+  if (!renderedOk && result.capture && !uniformByDesign) why += ': the frame is one colour, read as a bare clear (where one colour is the answer, declare it: ESTELLA_VERIFY_UNIFORM with a count, or uniform on an oracle)';
   const missed = result.expect?.points?.find((point) => !point.ok);
   if (missed) why += `: pixel (${missed.x}, ${missed.y}) expected [${missed.want}], got [${missed.got}]`;
   console.log(`\n[verify:render] ${ok ? 'PASS' : 'FAIL'} — ${SCENE} (${BACKEND})${why}`);
