@@ -446,6 +446,40 @@ ${GBUFFER_GLSL}
 ${ENV_GLSL}
 ${GLSL}
 
+// Filter the colour on the surface the ray hit. Test individual colour texels
+// before interpolating, since even a bilinear sample can cross a depth edge.
+vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
+    ivec2 hitTexel = screenTexel(hitUv, depthSize);
+    float hitDepth = depthAt(hitTexel, depthSize);
+    vec2 depthUv = uvOfTexel(hitTexel, depthSize);
+    vec3 surface = worldFromDepth(depthUv, hitDepth);
+    float perDepth = worldPerDepth(depthUv, hitDepth, surface);
+    float footprint = max(length(worldFromDepth(depthUv + 1.0 / vec2(depthSize), hitDepth) - surface), 1e-6);
+    ivec2 colourSize = textureSize(u_texture, 0);
+    vec2 hitColourTexel = hitUv * vec2(colourSize) - 0.5;
+    const vec2 offsets[5] = vec2[5](vec2(0.0), vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        vec2 at = hitColourTexel + offsets[i] * blur;
+        ivec2 base = ivec2(floor(at));
+        vec2 blend = fract(at);
+        for (int j = 0; j < 4; ++j) {
+            ivec2 o = ivec2(j & 1, j >> 1);
+            ivec2 t = clamp(base + o, ivec2(0), colourSize - ivec2(1));
+            ivec2 sampleDepthTexel = screenTexel(uvOfTexel(t, colourSize), depthSize);
+            float tapDepth = depthAt(sampleDepthTexel, depthSize);
+            float reach = 2.0 * footprint * max(length(vec2(sampleDepthTexel - hitTexel)), 1.0);
+            if (tapDepth >= 1.0 || abs(tapDepth - hitDepth) * perDepth > reach) continue;
+            float w = (o.x == 1 ? blend.x : 1.0 - blend.x) * (o.y == 1 ? blend.y : 1.0 - blend.y);
+            w *= i == 0 ? 0.4 : 0.15;
+            sum += texelFetch(u_texture, t, 0).rgb * w;
+            total += w;
+        }
+    }
+    return total > 1e-5 ? vec4(sum / total, 1.0) : vec4(0.0);
+}
+
 /// 1 under a roof, an awning, a tree — the rain's own map of what stands over each place (see the Rain effect) — and 0 in the
 /// open. The ground there is as dry as the rain left it: no film of water, no pools. Without a Rain effect there is no map, and
 /// everything is open. The reach and the bias are the Rain effect's, handed over with its map.
@@ -588,15 +622,10 @@ void main() {
             // Wider with the surface's own roughness, and with how far the ray went.
             float far = length((sh.xy - project(P).xy) * vec2(size));
             float blur = (rough * 10.0 + rough * far * 0.05) * (1.0 - 0.85 * puddle);
-            vec2 texel = 1.0 / vec2(textureSize(u_texture, 0));
-            vec3 col = texture(u_texture, sh.xy).rgb * 0.4;
-            col += texture(u_texture, sh.xy + vec2( blur, 0.0) * texel).rgb * 0.15;
-            col += texture(u_texture, sh.xy + vec2(-blur, 0.0) * texel).rgb * 0.15;
-            col += texture(u_texture, sh.xy + vec2(0.0,  blur) * texel).rgb * 0.15;
-            col += texture(u_texture, sh.xy + vec2(0.0, -blur) * texel).rgb * 0.15;
+            vec4 col = reflectionColour(sh.xy, size, blur);
             travelled = length(b - P);
-            hit = edge * (1.0 - smoothstep(0.6, 1.0, travelled / u_maxDistance));
-            hitColor = col;
+            hit = col.a * edge * (1.0 - smoothstep(0.6, 1.0, travelled / u_maxDistance));
+            hitColor = col.rgb;
             break;
         }
         prevP = Q;
