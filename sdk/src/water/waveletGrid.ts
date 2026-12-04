@@ -184,6 +184,8 @@ float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, flo
     vec2 from = p - d * speed * dt;
     float cell = u_waveletAt.z;
     if (waveletDepth(from) <= 0.0) {
+        float reflection = waveletShore(from);
+        if (reflection == 0.0) return 0.0;
         // Off the shore: the heading its normal mirrors into this one, read here, as much as the shore gives back.
         vec2 g = vec2(waveletDepth(from + vec2(cell, 0.0)) - waveletDepth(from - vec2(cell, 0.0)),
                       waveletDepth(from + vec2(0.0, cell)) - waveletDepth(from - vec2(0.0, cell)));
@@ -195,7 +197,7 @@ float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, flo
         float j0 = floor(step);
         float w = step - j0;
         float a = waveletReflected(b, int(j0), w, p);
-        return a * waveletShore(from);
+        return a * reflection;
     }
     // Spread across the crests (diffraction: D = c_g / 2k) and a little between headings.
     vec2 across = vec2(d.y, -d.x) * cell;
