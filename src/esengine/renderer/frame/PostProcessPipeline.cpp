@@ -1600,9 +1600,9 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
 
     rg::ResourceId input = scene;
     rg::ResourceId effectInput = scene;
-    // A temporal upscale makes the picture the size of the output; the passes after it are that many times bigger than the chain.
+    // After a temporal upscale, pass scales are relative to the output's exact dimensions.
     if (&passes == &passes_) tsr_resolved_ = false;
-    f32 chainScale = 1.0f;
+    bool chainUpscaled = false;
     // The outputs of the current effect's passes so far, by pass name: what a `u_pass_<name>` texture reads.
     std::vector<std::pair<std::string, rg::ResourceId>> effectOutputs;
     for (usize i = 0; i < passes.size(); ++i) {
@@ -1655,7 +1655,12 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         // The last pass feeds the blit, which copies into the output rect at the
         // chain's size — so it draws full-size whatever fraction it asked for.
         rg::TargetDesc writeDesc = (i == lastEnabled) ? blitDesc : desc;
-        writeDesc.scale = (i != lastEnabled ? pass.scale : 1.0f) * chainScale;
+        writeDesc.scale = i != lastEnabled ? pass.scale : 1.0f;
+        if (chainUpscaled) {
+            const f32 scale = writeDesc.scale > 0.0f ? writeDesc.scale : 1.0f;
+            writeDesc.width = std::max(1u, static_cast<u32>(static_cast<f32>(output_vp_w_) * scale));
+            writeDesc.height = std::max(1u, static_cast<u32>(static_cast<f32>(output_vp_h_) * scale));
+        }
         const auto dimension = [&pass](const char* name, u32 fallback) {
             const auto it = pass.floatUniforms.find(name);
             return it != pass.floatUniforms.end() && it->second >= 1.0f
@@ -1762,13 +1767,13 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                 // Never begun: nothing shifted this frame's picture, and nothing is remembered.
                 if (auto it = temporal_.find(temporalKey_); it != temporal_.end() && it->second.frame > 0) {
                     // An upscaling pass keeps its history at the size of the output, and what comes after it is that size too.
-                    const bool upscales = passIsUpscaler(pass) && presentScales() && output_vp_w_ > width_ && width_ > 0 && height_ > 0;
+                    const bool upscales = passIsUpscaler(pass) && presentScales()
+                        && (output_vp_w_ > width_ || output_vp_h_ > height_) && width_ > 0 && height_ > 0;
                     temporal = upscales ? prepareHistory(it->second, output_vp_w_, output_vp_h_, interFormat())
                                         : prepareHistory(it->second, width_, height_, interFormat());
                     pass.temporal = temporal != nullptr;
                     if (temporal && upscales) {
-                        // Half a pixel over, so that the size the graph truncates to is the output's and not one short of it.
-                        chainScale = (static_cast<f32>(output_vp_w_) + 0.5f) / static_cast<f32>(width_);
+                        chainUpscaled = true;
                         tsr_resolved_ = true;
                     }
                 }

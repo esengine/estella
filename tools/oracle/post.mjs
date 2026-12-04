@@ -17,6 +17,27 @@ const GREYS = [0.01, 0.05, 0.18, 0.5, 1, 2, 4, 8].map((v) => [v, v, v]);
 /** Saturated and mixed colours, where a per-channel curve and a luma-based grade differ. */
 const COLOURS = [[0.8, 0.1, 0.05], [0.05, 0.6, 0.1], [0.05, 0.1, 0.9], [0.9, 0.7, 0.1], [0.5, 0.5, 0.5], [0.2, 0.3, 0.4], [0.02, 0.4, 0.35], [1.5, 0.6, 0.2]];
 
+function sharpenAfterUpscaling() {
+  const id = 'oracle-sharpen-after-upscaling';
+  const red = [0.65, 0.1, 0], green = [0.05, 0.75, 0.1];
+  // The design rounds to 2 by 32 pixels on this narrow view. The horizontal
+  // upscale ratio cannot also recover its height of 241 pixels.
+  const doc = scene(id, () => [
+    camera({ orthoSize: 16 }),
+    mesh('Upper band', 'cube', [0, 10, -100], [0.1, 0.2, 0.02], red, { lit: false, castShadows: false }),
+    mesh('Lower band', 'cube', [0, -10, -100], [0.1, 0.2, 0.02], green, { lit: false, castShadows: false }),
+    volume([fx('tsr', { u_blend: 1, u_objectMotion: 0 }), fx('sharpen', { u_intensity: 1, u_limit: 0 })]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const expect = [0.02, 0.12, 0.25, 0.4, 0.6, 0.75, 0.88, 0.98].map(y => ({
+    x: 0.5, y, rgb: encodeLinear8(y < 0.5 ? red : green), tol: 3,
+  }));
+  return { id, doc, width: 17, height: 241, colorSpace: 'linear', renderResolution: 1, expect,
+    about: 'Sharpen keeps the temporal upscaler’s exact portrait dimensions on both backend paths' };
+}
+
 /**
  * @param tops  patch heights above the floor line; the camera looks down at each patch's top face
  * @param out   (linear rgb, slot index) -> linear rgb the frame should end as, before the sRGB encode
@@ -189,6 +210,7 @@ export const POST_SCENES = [
   }),
   underwater('oracle-underwater', 0),
   underwater('oracle-underwater-ambient', 0.75),
+  sharpenAfterUpscaling(),
   patches({
     id: 'oracle-grade-sharpen-vignette', colours: COLOURS,
     effects: [
