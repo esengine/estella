@@ -1315,6 +1315,8 @@ private:
         bool active = false;
         /// Strips drawn into the stage so far, in order.
         u32 staged = 0;
+        u64 params = 0;
+        u64 generation = 0;
         glm::dvec3 anchor{0.0};
         glm::vec3 aim{0.0f, -1.0f, 0.0f};
         glm::mat4 matrix{1.0f};
@@ -1325,6 +1327,8 @@ private:
     bool cloud_swap_ = false;
     /// What this frame's map is drawn from, in @p shape and @p strip. False when no sky casts a map this frame.
     bool cloudInputs(CloudShadowHeld& shape, CloudStripHeld& strip) const;
+    /// How far a strip's inputs have moved, in units of the tolerance for one tile.
+    f32 cloudStripMovement(const CloudStripHeld& strip, const CloudStripHeld& now, u32 tileSide) const;
     /// The strips to draw this frame (a bit each), the atlas kept as it is unless @p atlasCleared: all of them when the map's shape
     /// changed, else those whose inputs moved past what a texel allows, else the one that moved most once it is halfway there.
     u32 planCloudStrips(bool atlasCleared) const;

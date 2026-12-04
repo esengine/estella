@@ -320,6 +320,29 @@ function cloudShadowAcrossAltitudes() {
   ], about: 'A camera above two cloud decks sees shaded ground, a slope shaded only by the upper deck, and a sunlit peak' };
 }
 
+function cloudShadowCameraWeatherCut() {
+  const id = 'oracle-cloud-shadow-camera-weather-cut';
+  const colour = [0.8, 0.8, 0.8];
+  const uniforms = {
+    u_altitude: 2, u_unitsPerKm: 1000, u_cloudShadowExtentKm: 1.6,
+    u_clouds: 1, u_overcast: 1, u_cloudShadow: 1, u_windSpeed: 0,
+  };
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Open ground', 'cube', [0, 0, 0], [20, 0.1, 20], colour),
+    sun(sunAim(90, 0), 1),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms }]),
+  ]);
+  const setField = [
+    { entity: doc.entities[0].id, component: 'Transform', key: 'position.x', value: 300, steps: 4 },
+    { entity: doc.entities[3].id, component: 'PostProcessVolume', key: 'effects.0.uniforms',
+      value: { ...uniforms, u_cloudShadow: 0.15 }, steps: 1 },
+  ];
+  return { id, doc, colorSpace: 'linear', setField,
+    expect: [{ x: 0.5, y: 0.5, rgb: encodeLinear8(colour.map(v => v * (1 - 0.8 * 0.15))), tol: 3 }],
+    about: 'Reducing cloud shadow strength as a moving camera finishes staging its map lights the ground on the first frame' };
+}
+
 function movingPlanetCloudShadow(ortho) {
   const id = 'oracle-cloud-shadow-planet-move' + (ortho ? '-ortho' : '');
   const aim = sunAim(12, 0);
@@ -662,6 +685,7 @@ export const SKY_SCENES = [
   cloudShadow({ id: 'oracle-cloud-shadow-clear-perspective', ortho: false, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-under-ortho', ortho: true, altitude: 2.2, shadowed: true }),
   cloudShadowAcrossAltitudes(),
+  cloudShadowCameraWeatherCut(),
   cloudShadow({ id: 'oracle-cloud-shadow-under-perspective', ortho: false, altitude: 2.2, shadowed: true }),
   cloudShadow({ id: 'oracle-cloud-shadow-between-layers', ortho: false, altitude: 5, shadowed: true, upper: true }),
   independentSkySunShadow(),

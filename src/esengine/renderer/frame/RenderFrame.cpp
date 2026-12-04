@@ -2778,7 +2778,19 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         const f32 away = sameMap ? across(cloud_anchor_, cloud_anchor_aim_) : 0.0f;
         // A staged map assembled under different local horizons could have visible seams on a sphere.
         const bool serves = !cameraRelativeClouds && sameMap && cloud_held_.valid && away <= cloudExtent * 0.25f;
-        if (cloud_next_.active && !serves) cloud_next_.active = false;
+        cloud_eye_y_ = cloudEye.y;
+        bool discardStage = cloud_next_.active && (!serves || glm::dot(cloud_next_.aim, cloud_sun_aim_) < std::cos(turn));
+        if (!discardStage && cloud_next_.active && cloud_next_.staged > 0) {
+            CloudShadowHeld current;
+            CloudStripHeld now;
+            const auto* begin = cloud_next_.strips;
+            discardStage = !cloudInputs(current, now) || current.params != cloud_next_.params
+                || current.generation != cloud_next_.generation
+                || std::any_of(begin, begin + cloud_next_.staged, [&](const CloudStripHeld& strip) {
+                    return cloudStripMovement(strip, now, tile.size) > 1.0f;
+                });
+        }
+        if (discardStage) cloud_next_.active = false;
         if (cloud_next_.active && cloud_next_.staged >= kCloudStrips) {
             adopt(cloud_next_.anchor, cloud_next_.aim);
             cloud_next_.active = false;
@@ -2790,7 +2802,9 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
             inLight.x = std::floor(inLight.x / texel) * texel;
             inLight.y = std::floor(inLight.y / texel) * texel;
             const glm::dvec3 anchor = glm::dvec3(glm::vec3(glm::inverse(rays) * glm::vec4(inLight, 1.0f))) + origin;
-            if (serves) {
+            // A cancelled stage cannot stand in for the current map. Draw the
+            // new anchor at once if the camera still needs it.
+            if (serves && !discardStage) {
                 cloud_next_ = {};
                 cloud_next_.active = true;
                 cloud_next_.anchor = anchor;
@@ -2804,7 +2818,6 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         // Both from the render origin of this frame: a rebased origin moves them together.
         cloud_matrix_ = matrixOf(glm::vec3(cloud_anchor_ - origin), cloud_anchor_aim_);
         if (cloud_next_.active) cloud_next_.matrix = matrixOf(glm::vec3(cloud_next_.anchor - origin), cloud_next_.aim);
-        cloud_eye_y_ = cloudEye.y;
         glm::mat4& lookup = matrices[cloud_tile_];
         lookup = cloud_matrix_;
         if (cloudLayerHeights.y > cloudLayerHeights.x) {
@@ -3247,16 +3260,17 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
             spec.colorFormat = GfxPixelFormat::RGBA8;
             cloud_stage_ = Framebuffer::create(device_, spec);
         }
-        CloudShadowHeld unused;
+        CloudShadowHeld source;
         CloudStripHeld now;
-        if (cloud_stage_ && cloudInputs(unused, now)) {
+        if (cloud_stage_ && cloudInputs(source, now)) {
             rg::PassDesc stage;
             stage.name = "cloud-stage";
             stage.write = graph_.importTarget(cloud_stage_->handle(), tile.size, tile.size, /*output=*/false, cloud_stage_->getColorAttachment());
             stage.keep = true;
             const u32 strip = cloud_next_.staged, side = tile.size;
             const glm::mat4 inverse = glm::inverse(cloud_next_.matrix);
-            stage.execute = [this, strip, side, inverse, now](const rg::PassContext& ctx) {
+            stage.execute = [this, strip, side, inverse, now, params = source.params,
+                             generation = source.generation](const rg::PassContext& ctx) {
                 const u32 rows = side / kCloudStrips;
                 const u32 height = strip + 1 == kCloudStrips ? side - rows * strip : rows;
                 device_.setScissor(0, rows * strip, side, height);
@@ -3265,6 +3279,8 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
                 device_.setScissorTest(false);
                 // Recorded by the pass when it runs, and only for the map it was drawn for.
                 if (!cloud_next_.active || cloud_next_.staged != strip) return;
+                cloud_next_.params = params;
+                cloud_next_.generation = generation;
                 cloud_next_.strips[strip] = now;
                 ++cloud_next_.staged;
             };
@@ -3308,6 +3324,22 @@ bool RenderFrame::cloudInputs(CloudShadowHeld& shape, CloudStripHeld& strip) con
 #endif
 }
 
+f32 RenderFrame::cloudStripMovement(const CloudStripHeld& strip, const CloudStripHeld& now, u32 tileSide) const {
+    const f32 side = static_cast<f32>(std::max(tileSide, 1u));
+    const f32 slackKm = std::max(cloud_extent_km_ / side, 1e-6f);
+    const f32 slackWorld = std::max(cloud_extent_world_ / side, 1e-6f);
+    const f32 turn = slackKm / 4.0f;
+    const glm::vec2 drift = glm::abs(strip.drift - now.drift);
+    // A layer below the sky's coverage cutoff casts no shadow as its wind moves.
+    const bool upperCasts = std::max(strip.weather.z, now.weather.z) > 0.01f;
+    const glm::vec2 drift2 = upperCasts ? glm::abs(strip.drift2 - now.drift2) : glm::vec2(0.0f);
+    const f32 angle = std::acos(std::clamp(glm::dot(strip.sun, now.sun), -1.0f, 1.0f));
+    const glm::vec3 weather = glm::abs(strip.weather - now.weather) / 0.01f;
+    return std::max({drift.x / slackKm, drift.y / slackKm, drift2.x / slackKm, drift2.y / slackKm,
+                     std::abs(strip.evolve - now.evolve) / slackKm, angle / turn,
+                     std::abs(strip.eyeY - now.eyeY) / slackWorld, weather.x, weather.y, weather.z});
+}
+
 u32 RenderFrame::planCloudStrips(bool atlasCleared) const {
     CloudShadowHeld shape;
     CloudStripHeld now;
@@ -3324,10 +3356,7 @@ u32 RenderFrame::planCloudStrips(bool atlasCleared) const {
     // layer, the eye's height in world units, the sun by the angle that moves a shadow cast from four kilometres up by as much; and its
     // age, so a map nothing moves is still drawn again now and then, a strip at a time.
     constexpr f32 kMaxAge = 60.0f;
-    const f32 side = static_cast<f32>(std::max(shadow_atlas_.tile(static_cast<u32>(cloud_tile_)).size, 1u));
-    const f32 slackKm = std::max(0.5f * 2.0f * cloud_extent_km_ / side, 1e-6f);
-    const f32 slackWorld = std::max(0.5f * 2.0f * cloud_extent_world_ / side, 1e-6f);
-    const f32 turn = slackKm / 4.0f;
+    const u32 side = shape.tileSide;
     u32 over = 0, worstAt = 0;
     f32 worst = 0.0f;
     for (u32 i = 0; i < kCloudStrips; ++i) {
@@ -3336,18 +3365,7 @@ u32 RenderFrame::planCloudStrips(bool atlasCleared) const {
             over |= 1u << i;
             continue;
         }
-        // The upper layer casts nothing while it has no cover (the sky's own cut-off, CLOUD_SHADOW_MIN_COVERAGE), so its wind,
-        // faster than the main layer's, does not age a strip then.
-        const bool upperCasts = std::max(s.weather.z, now.weather.z) > 0.01f;
-        const glm::vec2 drift = glm::abs(s.drift - now.drift);
-        const glm::vec2 drift2 = upperCasts ? glm::abs(s.drift2 - now.drift2) : glm::vec2(0.0f);
-        const f32 angle = std::acos(std::clamp(glm::dot(s.sun, now.sun), -1.0f, 1.0f));
-        // Weather by a hundredth of its range: a soft edge moves less than a texel for it.
-        const glm::vec3 weather = glm::abs(s.weather - now.weather) / 0.01f;
-        const f32 moved = std::max({drift.x / slackKm, drift.y / slackKm, drift2.x / slackKm, drift2.y / slackKm,
-                                    std::abs(s.evolve - now.evolve) / slackKm, angle / turn,
-                                    std::abs(s.eyeY - now.eyeY) / slackWorld, static_cast<f32>(s.age) / kMaxAge,
-                                    weather.x, weather.y, weather.z});
+        const f32 moved = std::max(cloudStripMovement(s, now, side), static_cast<f32>(s.age) / kMaxAge);
         if (moved > 1.0f) over |= 1u << i;
         else if (moved > worst) { worst = moved; worstAt = i; }
     }
