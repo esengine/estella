@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { applySkyStill } from './skyStill';
 import { isCustomSky } from './customSky';
-import type { BuiltinTexture, EffectCategory } from './effects';
+import type { BuiltinTexture, EffectCategory, EffectDef, EffectSubPass } from './effects';
 import { defineSystem } from '../ecs/system';
 import type { App } from '../app/app';
 import { EditorView, editorViewEye } from '../camera/EditorView';
@@ -217,12 +217,31 @@ function writePassFloats(
     for (const [uniform, value] of Object.entries(fixed ?? {})) stack.setUniform(name, uniform, value);
 }
 
+function fragmentFallback(def: EffectDef): EffectSubPass[] | undefined {
+    if (def.multiPass || !def.fallback || !(def.native || def.compute) || deviceHasCompute()) return undefined;
+    return def.fallback;
+}
+
+function writeFallbackFloats(
+    stack: ReturnType<PostProcessAPI['createStack']>, pass: EffectSubPass, def: EffectDef, values: ReadonlyMap<string, number>,
+): void {
+    for (const u of def.uniforms) {
+        stack.setUniform(pass.name, u.name, pass.uniforms?.[u.name] ?? values.get(u.name) ?? uniformInUnits(u).defaultValue);
+    }
+    for (const [name, value] of Object.entries(pass.uniforms ?? {})) stack.setUniform(pass.name, name, value);
+}
+
 function writeValues(stack: ReturnType<PostProcessAPI['createStack']>, effects: ResolvedEffects): void {
     const look = displayLutOf(effects);
     stack.setDisplayLut(look.texture, look.amount);
     for (const [effectType, effectData] of effects) {
         const def = getEffectDef(effectType);
         if (!effectData.enabled || !def || def.stage) continue;
+        const fallback = fragmentFallback(def);
+        if (fallback) {
+            for (const pass of fallback) writeFallbackFloats(stack, pass, def, effectData.uniforms);
+            continue;
+        }
         for (const pass of def.multiPass ?? [{ name: effectType, uniforms: undefined, when: undefined }]) {
             if (pass.when && !pass.when(effectData.uniforms)) continue;
             writePassFloats(stack, pass.name, effectData.uniforms, pass.uniforms);
@@ -370,6 +389,7 @@ function applyBlendedEffects(
         // A stage of the last pass is no pass: it is read off the effects once, below.
         if (def.stage) continue;
 
+        const fallback = fragmentFallback(def);
         if (def.multiPass) {
             let continuesEffect = false;
             for (const subPass of def.multiPass) {
@@ -382,14 +402,13 @@ function applyBlendedEffects(
                 applyTextures(stack, subPass.name, effectData.textures);
                 applyColors(stack, subPass.name, effectData.colors);
             }
-        } else if ((def.native || def.compute) && def.fallback && !deviceHasCompute()) {
+        } else if (fallback) {
             // No compute stage: the fragment version of the same effect stands in for it.
-            for (const [index, subPass] of def.fallback.entries()) {
+            for (const [index, subPass] of fallback.entries()) {
                 const shader = getOrCreateShader(api, subPass.name, subPass.factory);
                 stack.addPass(subPass.name, shader, subPass.scale ?? 1, index > 0, subPass.minScale);
-                if (def.inline && def.fallback.length === 1) stack.setEffect(subPass.name, effectType);
-                for (const u of def.uniforms) stack.setUniform(subPass.name, u.name, effectData.uniforms.get(u.name) ?? uniformInUnits(u).defaultValue);
-                for (const [name, value] of Object.entries(subPass.uniforms ?? {})) stack.setUniform(subPass.name, name, value);
+                if (def.inline && fallback.length === 1) stack.setEffect(subPass.name, effectType);
+                writeFallbackFloats(stack, subPass, def, effectData.uniforms);
             }
         } else if (def.native) {
             stack.addNativePass(effectType, def.native);

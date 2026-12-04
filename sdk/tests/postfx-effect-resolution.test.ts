@@ -27,6 +27,7 @@ import { resetWeatherSystem, sceneClock, seekSceneClock, weatherSystem } from '.
 import { WEATHER_CLEAR, WEATHER_NONE, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
 import { TimeDrive, timeOfDayAt } from '../src/postprocess/timeOfDay';
 import { setWorldUnitsPerMeter, REFERENCE_UNITS_PER_METER } from '../src/ecs/worldUnits';
+import { VOXEL_ATLAS } from '../src/postprocess/voxelAtlas';
 import type { ESEngineModule } from '../src/wasm';
 import type { Entity } from '../src/types';
 
@@ -219,6 +220,34 @@ describe('what the engine is told', () => {
         expect(s.ssao_composite).toBeUndefined();
         expect(s.fog_composite).toBeUndefined();
         expect(s.fxaa).toBeUndefined();
+    });
+
+    it('updates the live fragment fallback when only the effect parameter values change', () => {
+        frame(api, ['sharpen'], { sharpen: { u_intensity: 0 } });
+        const stack = api.volumeStacks.get(CAMERA)!;
+        expect(stack.passes.map(pass => pass.name)).toEqual(['sharpen_fs']);
+        const fallback = stack.passes[0]!;
+
+        frame(api, ['sharpen'], { sharpen: { u_intensity: 1.5 } });
+        expect(stack.passes[0]).toBe(fallback);
+        expect(fallback.floatUniforms.get('u_intensity')).toBe(1.5);
+        expect(fallback.floatUniforms.get('u_limit')).toBe(0.25);
+        expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('sharpen_fs', 'u_intensity', 1.5);
+    });
+
+    it('updates each voxel GI fallback pass and retains the pass-owned atlas dimensions', () => {
+        const settings = (intensity: number) => ({ voxelGI: { u_intensity: intensity, u_feedbackWidth: 1 } });
+        frame(api, ['voxelGI'], settings(0.25));
+        const stack = api.volumeStacks.get(CAMERA)!;
+        const passes = stack.passes.slice();
+        expect(passes.map(pass => pass.name)).toEqual(['gi_voxels', 'gi_gather', 'gi_apply']);
+
+        frame(api, ['voxelGI'], settings(0.75));
+        for (const [index, pass] of passes.entries()) {
+            expect(stack.passes[index]).toBe(pass);
+            expect(pass.floatUniforms.get('u_intensity')).toBe(0.75);
+        }
+        expect(stack.passes[0]!.floatUniforms.get('u_feedbackWidth')).toBe(VOXEL_ATLAS.width);
     });
 
     it('keeps analytic fog when its volume pass is skipped and restores the pass when shafts return', () => {
