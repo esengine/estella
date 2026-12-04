@@ -49,6 +49,21 @@ export function cloudCoverageCut(previous: CloudCoverage, current: CloudCoverage
     });
 }
 
+/** Parameters that move or reshape the cloud field integrated by the realtime pass and the panorama. */
+export function cloudGeometryKey(params: (name: string) => number): string {
+    const anchored = params('u_cloudShadow') > 0.001;
+    const planet = params('u_planetRadius');
+    const key = [
+        params('u_altitude'), params('u_cloudBase'), params('u_cloudThickness'),
+        params('u_cloudScale'), params('u_cloudSoftness'),
+        params('u_cloud2Base'), params('u_cloud2Thickness'), params('u_cloud2Scale'),
+        Number(anchored), planet,
+    ];
+    if (anchored) key.push(params('u_unitsPerKm'));
+    if (planet > 0) key.push(params('u_planetX'), params('u_planetY'), params('u_planetZ'));
+    return key.map(Math.fround).join('|');
+}
+
 /** True when neither cloud layer can shade the sky or the sun. */
 export function emptyCloudCoverage(uniforms: ReadonlyMap<string, number>): boolean {
     return skyCloudCoverage(uniforms).every(coverage => coverage <= minCoverage);

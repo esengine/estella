@@ -18,9 +18,10 @@ import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
 import { applyCloudsToFog } from './cloudShafts';
-import { CLOUD_MASKS, cloudCoverageCut, emptyCloudShadow, skyCloudCoverage, type CloudCoverage } from './cloudShadowParams';
+import { CLOUD_MASKS, cloudCoverageCut, cloudGeometryKey, emptyCloudShadow, skyCloudCoverage, type CloudCoverage } from './cloudShadowParams';
 import { applySkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
+import { skyParamsOf } from './skyEnvironment';
 import { applyRainSheltersToRain } from '../render/rainShelter';
 import { applyFogOfWarToFog } from '../render/fogOfWar';
 import { runtimeTextureHandle, runtimeTextureRef } from './runtimeTextures';
@@ -158,6 +159,8 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects): 
                 const value = effect.uniforms.get(uniform);
                 key += `|${value === undefined ? '' : Math.fround(value)}`;
             }
+        } else {
+            key += `|${cloudGeometryKey(skyParamsOf(effect))}`;
         }
         const last = inputs.get(type);
         const reset = last !== undefined && (last.key !== key || cloudCoverageCut(last.coverage, coverage));

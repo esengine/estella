@@ -74,7 +74,7 @@ describe('the baked cloud panorama', () => {
         }
     });
 
-    it('restarts a cut panorama and keeps it out of a second view at a distant anchor', () => {
+    it('restarts a cut panorama and keeps it out of a view with a different anchor or cloud field', () => {
         registerAtmosphereEffectSources();
         initResourceManager({ wrapDeviceTexture: () => 2 } as unknown as CppResourceManager);
         vi.spyOn(Renderer, 'createRenderTarget').mockReturnValue(1 as never);
@@ -119,6 +119,12 @@ describe('the baked cloud panorama', () => {
             sky.uniforms.set('u_clouds', 0.79);
             expect(draw(12500)).toBe(1);
             sky.uniforms.set('u_clouds', 0.30);
+            expect(draw(12500)).toBe(0);
+            expect(bake.mock.lastCall?.[4]).toBe(0);
+            for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) draw(12500);
+            expect(draw(12500)).toBe(1);
+            sky.uniforms.set('u_cloudBase', 2.5);
+            expect(draw(12500, false)).toBe(0);
             expect(draw(12500)).toBe(0);
             expect(bake.mock.lastCall?.[4]).toBe(0);
             for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) draw(12500);

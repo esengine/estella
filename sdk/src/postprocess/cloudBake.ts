@@ -21,7 +21,7 @@ import { getEffectDef, postProcessEffects } from './effects';
 import type { BlendedEffect } from './volumeBlending';
 import { runtimeTextureRef } from './runtimeTextures';
 import { skyParamsOf, skySunOf } from './skyEnvironment';
-import { CLOUD_MASKS, CLOUD_SUN_HISTORY_COSINE, cloudCoverageCut, emptyCloudView, skyCloudCoverage, type CloudCoverage } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_SUN_HISTORY_COSINE, cloudCoverageCut, cloudGeometryKey, emptyCloudView, skyCloudCoverage, type CloudCoverage } from './cloudShadowParams';
 
 /** The panorama's side, in texels. */
 export const CLOUD_PANORAMA_SIZE = 512;
@@ -58,6 +58,7 @@ interface Baker {
     anchorX: number;
     anchorZ: number;
     maskKey: string;
+    geometryKey: string;
     coverage: CloudCoverage;
     sun: [number, number, number];
 }
@@ -88,7 +89,7 @@ function ready(): Baker | null {
     }
     baker = {
         target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader,
-        next: 0, filled: 0, last: 0, failed: false, anchorX: 0, anchorZ: 0, maskKey: '', coverage: [0, 0], sun: [0, 1, 0],
+        next: 0, filled: 0, last: 0, failed: false, anchorX: 0, anchorZ: 0, maskKey: '', geometryKey: '', coverage: [0, 0], sun: [0, 1, 0],
     };
     return baker;
 }
@@ -141,10 +142,12 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
     const anchorZ = anchored ? eye.z / km : 0;
     const cut = Math.hypot(anchorX - b.anchorX, anchorZ - b.anchorZ) > CLOUD_PANORAMA_MAX_ANCHOR_SHIFT_KM;
     const maskKey = `${masks[0]}:${params('u_cloudMaskTile')}:${masks[1]}:${params('u_cloudMask2Tile')}`;
+    const geometryKey = cloudGeometryKey(params);
     const coverage = skyCloudCoverage(sky.uniforms);
     const direction = skySunOf(params, sun === undefined ? lightSun : sun);
     const sunDot = direction[0] * b.sun[0] + direction[1] * b.sun[1] + direction[2] * b.sun[2];
-    const stale = cut || maskKey !== b.maskKey || sunDot < CLOUD_SUN_HISTORY_COSINE || cloudCoverageCut(b.coverage, coverage);
+    const stale = cut || maskKey !== b.maskKey || geometryKey !== b.geometryKey
+        || sunDot < CLOUD_SUN_HISTORY_COSINE || cloudCoverageCut(b.coverage, coverage);
     const ownsUpdate = bakedFrame !== frame;
     if (ownsUpdate) {
         // The current view marches until all old strips have been replaced.
@@ -155,6 +158,7 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
         b.anchorX = anchorX;
         b.anchorZ = anchorZ;
         b.maskKey = maskKey;
+        b.geometryKey = geometryKey;
         b.coverage = coverage;
         b.sun = direction;
         bakedFrame = frame;

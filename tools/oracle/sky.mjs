@@ -423,6 +423,22 @@ function upperCloudCoverageCut(baked) {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'Upper clouds thin on the first frame after a large coverage change' };
 }
 
+function cloudLayerHeightCut(baked) {
+  const id = `oracle-sky-${baked ? 'baked' : 'live'}-layer-height-cut`;
+  const { doc } = bakedUpperCloudAnchor();
+  doc.name = id;
+  const sky = doc.entities[1].components[1].data.effects[0];
+  sky.uniforms.u_bakedClouds = baked ? 1 : 0;
+  const edit = { entity: doc.entities[1].id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
+  const setField = [
+    { ...edit, value: { ...sky.uniforms }, steps: 24 },
+    { ...edit, value: { ...sky.uniforms, u_cloud2Base: 12 }, steps: 1 },
+  ];
+  // Reference colours from the realtime march at 12 km with temporal reuse disabled.
+  const colours = [[157, 155, 155], [109, 114, 126], [171, 168, 166], [180, 177, 175]];
+  const expect = [0.2, 0.4, 0.65, 0.8].map((x, i) => ({ x, y: 0.15, rgb: colours[i], tol: 4 }));
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'A cloud layer moves to its new height on the first frame' };
+}
 
 /**
  * A custom sky is the user's own radiance function of the view direction, laid under the scene the way the built-in dome is. The host's
@@ -491,6 +507,8 @@ export const SKY_SCENES = [
   cloudLightingCut(true, true),
   upperCloudCoverageCut(false),
   upperCloudCoverageCut(true),
+  cloudLayerHeightCut(false),
+  cloudLayerHeightCut(true),
   skyAmbient('flat'),
   skyAmbient('south'),
   skyAmbient('side'),
