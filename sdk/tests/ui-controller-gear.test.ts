@@ -117,6 +117,18 @@ describe('gear field/value helpers', () => {
         expect(data.color).not.toBe(authored); // distinct object
     });
 
+    it('writes and clears an array field without replacing it with an object', () => {
+        const data = { volume: { effects: [{ type: 'sharpen', enabled: false }] } };
+        const authored = [{ type: 'sharpen', enabled: true }, { type: 'bloom', enabled: true }];
+        expect(writeFieldPath(data, 'volume.effects', authored)).toBe(true);
+        expect(data.volume.effects).toEqual(authored);
+        expect(data.volume.effects).not.toBe(authored);
+        expect(readFieldPath(data, 'volume.effects.1.type')).toBe('bloom');
+
+        expect(writeFieldPath(data, 'volume.effects', [])).toBe(true);
+        expect(data.volume.effects).toEqual([]);
+    });
+
     it('classifies lerpable values (number/color/vec) vs snap-only', () => {
         expect(isLerpable(5)).toBe(true);
         expect(isLerpable({ r: 1, g: 0, b: 0, a: 1 })).toBe(true);

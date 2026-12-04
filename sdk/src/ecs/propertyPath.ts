@@ -49,6 +49,17 @@ export function setNestedProperty(obj: Record<string, any>, path: string, value:
     return true;
 }
 
+/** @internal Copy a field value's outer container while keeping arrays as arrays. */
+export function shallowCopyPropertyValue(value: unknown): unknown {
+    if (Array.isArray(value)) return value.slice();
+    return value !== null && typeof value === 'object' ? { ...value } : value;
+}
+
+/** Write a shallow copy at an existing field path, returning false when the field does not exist. */
+export function writeFieldPath(data: Record<string, unknown>, path: string, value: unknown): boolean {
+    return setNestedProperty(data, path, shallowCopyPropertyValue(value));
+}
+
 export interface ParsedPropertyPath {
     componentName: string;
     fieldPath: string;

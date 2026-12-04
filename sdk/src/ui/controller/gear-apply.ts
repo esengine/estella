@@ -19,7 +19,7 @@
  */
 import { defineSystem, type SystemDef } from '../../ecs/system';
 import { getComponent, Parent } from '../../ecs/component';
-import { getNestedProperty, resolvePropertyTarget, setComponentProperty } from '../../ecs/propertyPath';
+import { getNestedProperty, setComponentProperty, shallowCopyPropertyValue } from '../../ecs/propertyPath';
 import { Res, Time, type TimeData } from '../../ecs/resource';
 import { applyEasing } from '../../animation/Easing';
 import { EntityStateMap } from '../util/helpers';
@@ -37,27 +37,7 @@ import { UIGear, type UIGearData } from './ui-gear';
 
 // ─── Pure field/value helpers ───────────────────────────────────────────────
 
-/** Read the value at a dot-path (returns undefined if the path doesn't resolve). */
-export function readFieldPath(data: Record<string, unknown>, path: string): unknown {
-    return getNestedProperty(data, path);
-}
-
-function copyGearValue(value: unknown): unknown {
-    return value !== null && typeof value === 'object' ? { ...value } : value;
-}
-
-/**
- * Write `value` at a dot-path. Object values (Color/Vec) are shallow-cloned so a
- * shared authored value never becomes aliased across entities. Returns false
- * (writes nothing) when the path doesn't resolve to an existing leaf.
- */
-export function writeFieldPath(data: Record<string, unknown>, path: string, value: unknown): boolean {
-    const parts = path.split('.');
-    const target = resolvePropertyTarget(data, parts);
-    if (!target) return false;
-    target[parts[parts.length - 1]] = copyGearValue(value);
-    return true;
-}
+export { getNestedProperty as readFieldPath, writeFieldPath } from '../../ecs/propertyPath';
 
 /** Numbers, colours (`r`…), and vectors (`x`…) interpolate; everything else snaps. */
 export function isLerpable(v: unknown): boolean {
@@ -236,7 +216,7 @@ export function createGearApplySystem(world: World): SystemDef {
 
                 let tx = txs[i];
                 if (!tx || tx.page !== page) {
-                    const from = lerpable ? readFieldPath(world.get(e, comp), b.property) : target;
+                    const from = lerpable ? getNestedProperty(world.get(e, comp), b.property) : target;
                     tx = { page, elapsed: 0, from, done: false };
                     txs[i] = tx;
                 } else if (tx.done) {
@@ -250,7 +230,7 @@ export function createGearApplySystem(world: World): SystemDef {
                     ? lerpGearValue(tx.from, target, applyEasing(b.tween!.easing, t))
                     : target;
 
-                setComponentProperty(world, e, comp, b.property, copyGearValue(value));
+                setComponentProperty(world, e, comp, b.property, shallowCopyPropertyValue(value));
                 if (t >= 1) tx.done = true; else moving = true;
             }
         }
