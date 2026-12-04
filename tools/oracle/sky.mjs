@@ -144,30 +144,46 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ha
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
 }
 
-function backlitRidge() {
-  const id = 'oracle-sky-backlit-ridge';
+function backlitRidge(withFog = false) {
+  const id = withFog ? 'oracle-sky-backlit-ridge-fog' : 'oracle-sky-backlit-ridge';
   const elevation = 12, distance = 100000;
   const rotation = cameraQuat(elevation, 0);
   const patches = [
-    { name: 'Shaded slope', x: -25, value: 0.04 },
-    { name: 'Exposed rock', x: 25, value: 0.16 },
+    { name: 'Shaded slope', x: -25, distance, value: 0.04 },
+    { name: 'Exposed rock', x: 25, distance, value: 0.16 },
   ];
+  const effects = [{ type: 'skyAtmosphere', enabled: true, uniforms: {
+    u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: 180, u_haze: 0.3, u_sunBrightness: 400,
+  } }];
+  // Uniform mist lets the surface transmittance be predicted from distance alone.
+  const density = withFog ? -Math.log(0.65) / distance : 0;
+  const fogGrey = 0.5;
+  if (withFog) {
+    patches.push({ name: 'Near rock', x: -75, distance: 1000, value: 0.16 });
+    effects.push({
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 0, u_volumetric: 0 },
+      colors: { u_fogColor: { r: fogGrey, g: fogGrey, b: fogGrey, a: 1 } },
+    });
+  }
   const doc = scene(id, () => [
     camera({ farPlane: 200000 }),
-    ...patches.map(({ name, x, value }) =>
+    ...patches.map(({ name, x, distance, value }) =>
       mesh(name, 'cube', rotate(rotation, [x, -20, -distance]), [0.5, 0.4, 0.02], [value, value, value], { lit: false })),
-    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
-      u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: 180, u_haze: 0.3, u_sunBrightness: 400,
-    } }]),
+    volume(effects),
   ]);
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation });
   return { id, doc, colorSpace: 'linear', expect: [
     { x: 0.5, y: 0.36, rgb: [255, 255, 255], tol: 2 },
-    ...patches.map(({ x, value }) => {
+    ...patches.map(({ x, distance, value }) => {
       const point = probe(x, 20);
-      return { x: point.x, y: point.y, rgb: encodeLinear8([value, value, value]), tol: 2 };
+      const transmission = Math.exp(-density * distance);
+      const light = value * transmission + srgbDecode(fogGrey) * (1 - transmission);
+      return { x: point.x, y: point.y, rgb: encodeLinear8([light, light, light]), tol: 2 };
     }),
-  ], about: 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
+  ], about: withFog
+    ? 'A clipped sun leaves distant slope contrast at the predicted fog transmittance and preserves a near reference'
+    : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
 
 
@@ -259,6 +275,7 @@ export const SKY_SCENES = [
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
   backlitRidge(),
+  backlitRidge(true),
   skyDome({ id: 'oracle-sky-hazy', elevation: 35, azimuth: 40, pitch: 30, yaw: 140, haze: 3, intensity: 0.4 }),
   // Slab 1.5 to 4.0 km. A floor at altitude 5 - 0.395 is above it, a floor at 1 - 0.395 is below its base.
   cloudShadow({ id: 'oracle-cloud-shadow-clear-ortho', ortho: true, altitude: 5, shadowed: false }),
