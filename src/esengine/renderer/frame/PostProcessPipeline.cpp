@@ -1158,6 +1158,18 @@ void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContex
     // layout when the effect compiled. u_viewport describes the scene, and a
     // pass can declare u_passSize to read the size of its own target.
     const MaterialUniformLayout* layout = context_.materials().layoutFor(pass.shader);
+    // The cloud-shadow pass runs before the scene. The previous scene's resource
+    // ID can name the atlas being drawn into now.
+    const bool scene = graph_ && !drawing_cloud_shadow_;
+    const TextureHandle sceneDepth = scene ? graph_->depthTextureOf(sceneResource_) : TextureHandle::Invalid;
+    if (layout && layout->find("u_hasSceneDepth")) {
+        const f32 available = sceneDepth != TextureHandle::Invalid ? 1.0f : 0.0f;
+        const auto [held, added] = pass.floatUniforms.try_emplace("u_hasSceneDepth", available);
+        if (added || held->second != available) {
+            held->second = available;
+            pass.paramDirty = true;
+        }
+    }
     TemporalState* temporal = nullptr;
     if (pass.temporal) {
         if (auto it = temporal_.find(temporalKey_); it != temporal_.end()) temporal = &it->second;
@@ -1286,15 +1298,9 @@ void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContex
                 device->setUniformBuffer(MATERIAL_CONSTANTS_BINDING, pass.paramUbo);
             }
         }
-        // Scene depth, bound whether or not this pass reads it: the WGSL twin
-    // declares the unit either way. runChain keeps the scene alive through
-    // every pass for it.
-
-    // A target with no depth binds nothing, and an effect over a scene that
-    // wrote none then finds no edge — the right answer for a flat one.
-    // Not while a cloud shadow is drawn before the scene: the id kept from the frame before can name the atlas being drawn into.
-    const bool scene = graph_ && !drawing_cloud_shadow_;
-    device->bindTexture(kSceneDepthUnit, scene ? graph_->depthTextureOf(sceneResource_) : TextureHandle::Invalid);
+    // WGSL declares the unit even when the pass doesn't read it. runChain keeps
+    // the scene alive, and u_hasSceneDepth lets effects interpret a missing binding.
+    device->bindTexture(kSceneDepthUnit, sceneDepth);
     // And the surface record, on the unit below it, on the same terms: nothing where the frame drew none.
     device->bindTexture(kGBufferUnit, scene && scene_gbuffer_ ? graph_->gbufferTextureOf(sceneResource_)
                                                                : TextureHandle::Invalid);

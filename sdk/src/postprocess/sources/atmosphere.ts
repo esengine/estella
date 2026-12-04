@@ -266,6 +266,12 @@ const FOG_DEPTH_TEXEL_GLSL = `ivec2 fogDepthTexel(vec2 uv, ivec2 size) {
     // the same way for interpolated UVs in the volume pass and reconstructed UVs in the composite.
     return clamp(ivec2((uv + vec2(2e-7)) * vec2(size)), ivec2(0), size - ivec2(1));
 }
+float readFogDepth(vec2 uv) {
+    // A frame that draws no depth can omit the attachment entirely.
+    if (u_hasSceneDepth < 0.5) return 1.0;
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    return texelFetch(u_sceneDepth, fogDepthTexel(uv, size), 0).r;
+}
 float fogDepthReach(vec2 uv, vec2 texel, float depth, vec3 target) {
     // Allow for the reconstruction footprint at this depth and one depth-buffer step.
     float footprint = length(worldFromDepth(uv + texel, depth) - target);
@@ -1168,6 +1174,7 @@ void main() {
         const source = `#pragma shader "PP Height Fog"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma param u_hasSceneDepth float default(1)
 #pragma param u_fogColor color default(0.62,0.7,0.8,1)
 #pragma param u_sunColor color default(1,0.82,0.55,1)
 #pragma param u_density float default(0.0015) range(0,0.05)
@@ -1302,8 +1309,7 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec2 sca
 
 void main() {
     vec4 src = texture(u_sceneTexture, v_texCoord);
-    ivec2 size = textureSize(u_sceneDepth, 0);
-    float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
+    float depth = readFogDepth(v_texCoord);
     bool sky = depth >= 1.0;
     if (depth <= rayStartDepth() || (sky && u_skyFog == 0.0)) { fragColor = src; return; }
 
@@ -1376,6 +1382,7 @@ void main() {
         const source = `#pragma shader "PP Height Fog Volume"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma param u_hasSceneDepth float default(1)
 #pragma param u_fogColor color default(0.62,0.7,0.8,1)
 #pragma param u_sunColor color default(1,0.82,0.55,1)
 #pragma param u_density float default(0.0015) range(0,0.05)
@@ -1494,8 +1501,7 @@ bool fogHistory(vec2 uv, bool sky, float expected, float reach, bool cloudShadow
 }
 
 void main() {
-    ivec2 size = textureSize(u_sceneDepth, 0);
-    float depth = texelFetch(u_sceneDepth, fogDepthTexel(v_texCoord, size), 0).r;
+    float depth = readFogDepth(v_texCoord);
     bool sky = depth >= 1.0;
     // Orthographic cameras can draw behind their view origin, where the fog ray has no length.
     if (depth <= rayStartDepth()) { fragColor = vec4(0.0); return; }

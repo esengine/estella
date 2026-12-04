@@ -530,6 +530,7 @@ function volumetricFogOvercastCut() {
 }
 
 export const VOLUMETRIC_SCENES = [
+  fogPureSky(),
   fogPerspectiveNearPlane(false),
   fogPerspectiveNearPlane(true),
   fogCameraPlane(true),
@@ -575,6 +576,25 @@ export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];
+
+function fogPureSky() {
+  const id = 'oracle-height-fog-no-depth';
+  const fog = 0.5;
+  const doc = scene(id, () => [
+    camera(),
+    volume([{
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: Math.log(2) / 100000, u_heightFalloff: 0, u_skyFog: 1, u_inscatter: 0, u_volumetric: 0 },
+      colors: { u_fogColor: { r: fog, g: fog, b: fog, a: 1 } },
+    }]),
+  ]);
+  // Black camera clear, 50% transmittance at the fixed sky distance.
+  const light = srgbDecode(fog) * 0.5;
+  const rgb = encodeLinear8([light, light, light]);
+  const tol = 3;
+  return { id, doc, colorSpace: 'linear', uniform: true, expect: [{ x: 0.5, y: 0.5, rgb, tol }],
+    count: [{ rgb, tol, atLeast: SIZE * SIZE }], about: 'Sky haze still draws after the renderer drops the unused depth attachment' };
+}
 
 function fogPerspectiveNearPlane(volumetric) {
   const id = volumetric ? 'oracle-volumetric-perspective-near-plane' : 'oracle-distance-fog-perspective-near-plane';
