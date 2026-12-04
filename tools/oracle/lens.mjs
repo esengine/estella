@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  lens.mjs — oracle scenes for rain and depth of field, the two effects that measure how far a surface is from the camera.
- *
- * Both are looked at by an orthographic camera and a perspective one, because "how far from the camera" has a different meaning for
- * each and the two have to agree about a surface that is plainly 100 (or 400, or 2000) units below the eye.
+ * @file  lens.mjs — oracle scenes for rain, depth of field, light shafts and lens flare.
+ * Depth-dependent effects cover orthographic and perspective views. The flare probes cover the screen edges and aspect ratio.
  */
 import { scene, camera, mesh, volume, probe, probeFrom, SIZE } from './scene.mjs';
 import { encodeLinear8, clamp01, srgbDecode } from './formulas.mjs';
@@ -177,7 +175,47 @@ function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity
   return { id, doc, colorSpace: 'linear', expect, about: `Light shafts, ${ortho ? 'orthographic' : 'perspective'}: open sky adds the sun's tint x S x falloff` };
 }
 
+function flareEdge() {
+  const id = 'oracle-lens-flare-edge';
+  const doc = scene(id, () => [
+    camera(), mesh('Left highlight', 'cube', [-95, 0, 0], [0.22, 0.1, 2], [1, 1, 1], { lit: false }),
+    ...[-52, 52].map(z => mesh(`Right highlight ${z}`, 'cube', [95, 0, z], [0.22, 0.1, 0.16], [1, 1, 1], { lit: false })),
+    volume([fx('lensFlare', { u_threshold: 0.5, u_intensity: 1, u_ghosts: 5, u_dispersal: 0.9, u_haloWidth: 0, u_chromatic: 0 },
+      { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  // At x = 0.23 the fourth ghost samples the highlight at 0.041. At x = 0.7 the
+  // fifth ghost samples x = 1.02, beyond the frame. Wrapping would sample the same highlight.
+  const valid = 0.5 * (1 - 0.459 / Math.SQRT1_2) ** 3;
+  return { id, doc, colorSpace: 'linear', expect: [
+    { x: 0.23, y: 0.5, rgb: encodeLinear8([valid, valid, valid]), tol: 6 },
+    { x: 0.7, y: 0.5, rgb: [0, 0, 0], tol: 2 },
+    // At this row clamping the out-of-frame sample would also pick up a highlight.
+    { x: 0.7, y: 0.4, rgb: [0, 0, 0], tol: 2 },
+  ], about: 'Lens ghosts leave the frame without wrapping to highlights across the opposite edge' };
+}
+
+function flareHalo(width, height) {
+  const id = `oracle-lens-flare-halo-${width > height ? 'wide' : 'tall'}`;
+  const radius = 0.32, shortSide = Math.min(width, height);
+  const doc = scene(id, () => [
+    camera(), mesh('Central highlight', 'cube', [0, 0, 0], [0.12, 0.1, 0.12], [1, 1, 1], { lit: false }),
+    volume([fx('lensFlare', { u_threshold: 0.5, u_intensity: 0.5, u_ghosts: 1, u_haloWidth: radius, u_chromatic: 0 },
+      { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  // Only the shifted halo samples the central highlight. Its strength there is
+  // (1 - threshold) × halo gain 2 × intensity. Both axes use the same pixel radius.
+  const lit = encodeLinear8([0.5, 0.5, 0.5]);
+  return { id, doc, width, height, colorSpace: 'linear', expect: [
+    { x: 0.5 + radius * shortSide / width, y: 0.5, rgb: lit, tol: 7 },
+    { x: 0.5, y: 0.5 + radius * shortSide / height, rgb: lit, tol: 7 },
+    { x: width > height ? 0.5 + radius : 0.5, y: height > width ? 0.5 + radius : 0.5, rgb: [0, 0, 0], tol: 2 },
+  ], about: 'The lens halo has equal horizontal and vertical radii in pixels on a rectangular viewport' };
+}
+
 export const LENS_SCENES = [
+  flareEdge(),
+  flareHalo(512, 256),
+  flareHalo(256, 512),
   rainWet({ id: 'oracle-rain-wet-ortho', ortho: true }),
   rainWet({ id: 'oracle-rain-wet-perspective', ortho: false }),
   rainHidden({ id: 'oracle-rain-hidden-perspective' }),

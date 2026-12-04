@@ -151,13 +151,19 @@ in vec2 v_texCoord;
 uniform sampler2D u_texture;
 out vec4 fragColor;
 
+vec3 highlightAt(vec2 uv) {
+    // The camera frame is the light source for these reflections. Outside it there is no recorded highlight.
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
+    return max(texture(u_texture, uv).rgb - u_threshold, 0.0);
+}
+
 vec3 bright(vec2 uv, vec2 spread) {
     // A small cross of taps, since a single one of a point light is a speck.
-    vec3 c = max(texture(u_texture, uv).rgb - u_threshold, 0.0) * 0.4;
-    c += max(texture(u_texture, uv + vec2(spread.x, 0.0)).rgb - u_threshold, 0.0) * 0.15;
-    c += max(texture(u_texture, uv - vec2(spread.x, 0.0)).rgb - u_threshold, 0.0) * 0.15;
-    c += max(texture(u_texture, uv + vec2(0.0, spread.y)).rgb - u_threshold, 0.0) * 0.15;
-    c += max(texture(u_texture, uv - vec2(0.0, spread.y)).rgb - u_threshold, 0.0) * 0.15;
+    vec3 c = highlightAt(uv) * 0.4;
+    c += highlightAt(uv + vec2(spread.x, 0.0)) * 0.15;
+    c += highlightAt(uv - vec2(spread.x, 0.0)) * 0.15;
+    c += highlightAt(uv + vec2(0.0, spread.y)) * 0.15;
+    c += highlightAt(uv - vec2(0.0, spread.y)) * 0.15;
     return c;
 }
 vec3 fringed(vec2 uv, vec2 dir, vec2 spread) {
@@ -169,15 +175,19 @@ void main() {
     vec2 uv = vec2(1.0) - v_texCoord;
     vec2 toCentre = vec2(0.5) - uv;
     vec2 ghostStep = toCentre * u_dispersal;
+    // The halo and colour fringe use the short side of the frame as their unit.
+    vec2 shortSide = min(u_viewport.x, u_viewport.y) / u_viewport.xy;
+    vec2 radial = toCentre / shortSide;
+    vec2 direction = (radial / max(length(radial), 1e-5)) * shortSide;
     vec2 spread = 2.0 * u_viewport.zw;
     vec3 flare = vec3(0.0);
     for (int i = 0; i < 8; ++i) {
         if (float(i) >= u_ghosts) break;
-        vec2 at = fract(uv + ghostStep * float(i));
+        vec2 at = uv + ghostStep * float(i);
         float edge = 1.0 - clamp(length(vec2(0.5) - at) / 0.7071, 0.0, 1.0);
-        flare += fringed(at, normalize(toCentre + 1e-5), spread) * (edge * edge * edge);
+        if (edge > 0.0) flare += fringed(at, direction, spread) * (edge * edge * edge);
     }
-    vec2 haloDir = normalize(toCentre + 1e-5) * u_haloWidth;
+    vec2 haloDir = direction * u_haloWidth;
     float haloEdge = 1.0 - clamp(length(vec2(0.5) - (uv + haloDir)) / 0.7071, 0.0, 1.0);
     flare += fringed(uv + haloDir, haloDir, spread) * pow(haloEdge, 4.0) * 2.0;
     fragColor = vec4(flare * u_tint.rgb * u_intensity, 1.0);
