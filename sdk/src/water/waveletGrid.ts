@@ -172,14 +172,15 @@ float waveletShore(vec2 p) {
     vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
     return textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).a;
 }
-// Interpolate the two headings of the reflected wave. A packed texel already holds the next heading unless this one is in its last lane.
+// The reflected wave from the two headings either side of the one mirrored into this: their energy (the square) shared, not their amplitude,
+// which lost what (1 - f)^2 + f^2 falls short of 1, near half a swell's reflection where the mirrored heading falls between two.
+// A packed texel already holds the next heading unless this one is in its last lane.
 float waveletReflected(int b, int j, float fraction, vec2 p) {
     j = (j % ${WAVELET_DIRECTIONS} + ${WAVELET_DIRECTIONS}) % ${WAVELET_DIRECTIONS};
     int lane = j % 4;
     vec4 a = waveletRead4(u_bakeB, b, j / 4, p);
-    if (lane < 3) return mix(a[lane], a[lane + 1], fraction);
-    int next = (j + 1) % ${WAVELET_DIRECTIONS};
-    return mix(a[3], waveletRead4(u_bakeB, b, next / 4, p)[0], fraction);
+    float next = lane < 3 ? a[lane + 1] : waveletRead4(u_bakeB, b, ((j + 1) % ${WAVELET_DIRECTIONS}) / 4, p)[0];
+    return sqrt(max(mix(a[lane] * a[lane], next * next, fraction), 0.0));
 }
 // How deep the water is at p (the zone's depth, as the Water shader decodes it); past the zone, and where the zone holds no ground, deep.
 float waveletWaterDepth(vec2 p) {
@@ -231,6 +232,8 @@ float waveletTurn(int b, int j, vec2 p, float k0, float omega, float d) {
     float omegaByDepth = omega * omega / k0 * k * k * sech * sech / (2.0 * omega);
     return -omegaByDepth / k * slope;
 }
+// Whether this cell lies near enough a shore that a reflected wave may start from it (main sets it): only there is the shore looked for upstream.
+bool g_nearShore = false;
 // Band b's amplitude in heading j arriving at p this step.
 float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, float base, float speed, float dt, float spread, bool interior) {
     int j = q * 4 + lane;
@@ -244,14 +247,31 @@ float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, flo
     float travel = speed * dt;
     vec2 from = p - d * travel * share;
     float cell = u_waveletAt.z;
-    if (waveletDepth(from) <= 0.0) {
-        float reflection = waveletShore(from);
-        if (reflection == 0.0) return 0.0;
+    float landAt = waveletDepth(from);
+    // A shore within two cells upstream makes this a cell the reflected wave starts from, not only one whose step lands ashore: a long wave
+    // steps a fraction of a cell, so no cell's step reached land, and what it read upstream was the land's nothing (a cliff gave a long swell
+    // back none of it).
+    if (landAt > 0.0 && g_nearShore) {
+        vec2 probe = p - d * max(travel * share, 2.0 * u_waveletAt.z);
+        float probeAt = waveletDepth(probe);
+        if (probeAt <= 0.0) { from = probe; landAt = probeAt; }
+    }
+    if (landAt <= 0.0) {
         // Off the shore: the heading its normal mirrors into this one, read here, as much as the shore gives back.
         vec2 g = vec2(waveletDepth(from + vec2(cell, 0.0)) - waveletDepth(from - vec2(cell, 0.0)),
                       waveletDepth(from + vec2(0.0, cell)) - waveletDepth(from - vec2(0.0, cell)));
         if (dot(g, g) < 1e-12) return 0.0;
         vec2 n = normalize(g);
+        // How steep the shore is where the water meets it, back along its normal from where the trace landed: a step may land a cell or two
+        // inland, on a cliff's flat top, whose own steepness is a beach's (none), and the cliff gave nothing back.
+        vec2 shoreline = from - n * (landAt + 0.5 * cell);
+        // And how steeply the bed drops from it: the water a cell out over that cell (a sheer cliff some times one, a beach a few hundredths).
+        // The zone's steepness, smoothed over a few of its texels, made a cliff one texel wide a beach six tenths of the way. Only where the
+        // zone holds ground: water with none under it (an exclusion volume in the open sea) is as steep as the zone says.
+        float seaward = waveletWaterDepth(shoreline + n * cell);
+        float drop = seaward < 1e5 ? smoothstep(0.25, 0.8, seaward / cell) : 0.0;
+        float reflection = max(max(waveletShore(from), waveletShore(shoreline)), drop);
+        if (reflection == 0.0) return 0.0;
         vec2 incoming = d - 2.0 * dot(d, n) * n;
         float turn = atan(incoming.x, incoming.y) - base;
         float step = turn / ${WAVELET_HEADING_STEP};
@@ -310,7 +330,8 @@ void main() {
     if (b >= int(u_waveletTiles.z)) { fragColor = vec4(0.0); return; }
     ivec2 cellAt = texel - tileAt * n;
     vec2 p = u_waveletAt.xy + (vec2(cellAt) + 0.5) * u_waveletAt.z;
-    if (waveletDepth(p) <= 0.0) { fragColor = vec4(0.0); return; }
+    float shoreHere = waveletDepth(p);
+    if (shoreHere <= 0.0) { fragColor = vec4(0.0); return; }
     int q = tile % ${WAVELET_DIRECTIONS / 4};
     vec2 tileOrigin = vec2(tileAt) * u_bakeB.w;
 #ifndef WAVELET_SETTLING
@@ -349,6 +370,8 @@ void main() {
     vec2 lo = (p - travel - side - u_bakeB.xy) / u_bakeB.z;
     vec2 hi = (p + travel + side - u_bakeB.xy) / u_bakeB.z;
     bool interior = all(greaterThanEqual(lo, vec2(0.5))) && all(lessThanEqual(hi, vec2(u_bakeB.w - 0.5)));
+    // How far waveletArrive looks upstream for a shore: the farthest step or two cells.
+    g_nearShore = shoreHere <= max(travel.x, 2.0 * cell) + 1e-3 * cell;
     float base = waveletBandAngle(b);
     vec2 first = waveletHeading(b, q * 4);
     fragColor = vec4(${[0, 1, 2, 3].map(lane => {
