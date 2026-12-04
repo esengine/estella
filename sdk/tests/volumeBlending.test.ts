@@ -260,6 +260,22 @@ describe('volumeBlending', () => {
             expect(result.size).toBe(0);
         });
 
+        it('merges existing same-type entries at the first active entry with later explicit values', () => {
+            const data = {
+                ...volumeOf({}).data,
+                effects: [
+                    { type: 'sharpen', enabled: false, uniforms: { u_limit: 1 } },
+                    { type: 'bloom', enabled: true, uniforms: {} },
+                    { type: 'sharpen', enabled: true, uniforms: { u_intensity: 0.25, u_limit: 0.5 } },
+                    { type: 'vignette', enabled: true, uniforms: {} },
+                    { type: 'sharpen', enabled: true, uniforms: { u_intensity: 0.75 } },
+                ],
+            };
+            const blended = blendVolumeEffects([{ data, factor: 1 }]);
+            expect([...blended.keys()]).toEqual(['bloom', 'sharpen', 'vignette']);
+            expect(Object.fromEntries(blended.get('sharpen')!.uniforms)).toEqual({ u_intensity: 0.75, u_limit: 0.5 });
+        });
+
         it('fades bloom intensity without moving its bright-pass threshold or changing its radius', () => {
             const bloom = (uniforms: Record<string, number>, factor: number, priority = 0) => ({
                 data: { ...volumeOf({}).data, priority, effects: [{ type: 'bloom', enabled: true, uniforms }] },
