@@ -152,7 +152,8 @@ struct LightConstants {
     /// and w is the packed receiver bias.
     glm::vec4 shadowTile[MAX_SHADOW_TILES];
     /// x = 1 when the atlas holds a map this frame — the master switch, so a zeroed
-    /// tile record cannot darken anything before one exists; y = one texel of the atlas.
+    /// tile record cannot darken anything before one exists; y = one texel of the atlas;
+    /// z = first shining directional light's slot plus one (0 = no sun).
     glm::vec4 shadowParams{0.0f};
     /// The frame environment's nine irradiance coefficients, rgb in xyz. Zero when
     /// no light carries one, which makes the flat `ambient` term the order-zero case

@@ -49,6 +49,26 @@ int main() {
 
     {
         LightStore lights;
+        GpuLight point;
+        point.color.a = 1.0f;
+        lights.addLight(point);
+        GpuLight sun;
+        sun.posDir.z = 1.0f;
+        lights.addLight(sun);
+        CHECK(lights.data().shadowParams.z == 0.0f, "positional and dark lights are not the sun");
+        sun.color.a = 1.0f;
+        lights.addLight(sun);
+        sun.color.a = 2.0f;
+        lights.addLight(sun);
+        CHECK(lights.data().shadowParams.z == 3.0f, "the first shining directional light owns the sun slot");
+        lights.setShadowTiles(nullptr, nullptr, 0, glm::vec4(0.0f));
+        CHECK(lights.data().shadowParams.z == 3.0f, "the sun can light the scene without shadow tiles");
+        lights.clear();
+        CHECK(lights.data().shadowParams.z == 0.0f, "a new frame clears the previous sun slot");
+    }
+
+    {
+        LightStore lights;
         glm::mat4 matrices[2]{glm::mat4(1.0f), glm::mat4(1.0f)};
         matrices[0][0].x = 3.0f;
         matrices[0][1].x = 4.0f;

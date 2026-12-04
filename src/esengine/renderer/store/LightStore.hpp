@@ -73,6 +73,9 @@ public:
     /// bound); callers keep the most significant lights first if they exceed the cap.
     void addLight(const GpuLight& light) {
         if (count_ >= MAX_LIGHTS) return;
+        if (data_.shadowParams.z == 0.0f && light.posDir.z > 0.5f && light.posDir.z < 1.5f && light.color.a > 0.0f) {
+            data_.shadowParams.z = static_cast<f32>(count_ + 1);
+        }
         data_.lights[count_++] = light;
         data_.ambient.w = static_cast<f32>(count_);
         dirty_ = true;
@@ -183,7 +186,7 @@ public:
                 data_.shadowProjection[i] = glm::vec4(0.0f);
             }
         }
-        data_.shadowParams = params;
+        data_.shadowParams = glm::vec4(params.x, params.y, data_.shadowParams.z, params.w);
         dirty_ = true;
     }
 

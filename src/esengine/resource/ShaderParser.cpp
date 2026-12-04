@@ -1815,14 +1815,12 @@ fn findSun() -> Sun {
     s.dir = vec4f(0.0);
     s.color = vec4f(0.0);
     s.tiles = vec2i(0, 0);
-    for (var i = 0; i < 16; i++) {
-        let l = lc.u_lights[i];
-        if (l.posDir.z > 0.5 && l.posDir.z < 1.5 && l.color.a > 0.0) {
-            s.dir = vec4f(-normalize(vec3f(l.posDir.x, l.posDir.y, l.posDir.w)), 1.0);
-            s.color = l.color;
-            s.tiles = vec2i(i32(l.shadowMap.x), i32(l.shadowMap.y % 8.0));
-            return s;
-        }
+    let slot = i32(lc.u_shadowParams.z) - 1;
+    if (slot >= 0) {
+        let l = lc.u_lights[slot];
+        s.dir = vec4f(-normalize(vec3f(l.posDir.x, l.posDir.y, l.posDir.w)), 1.0);
+        s.color = l.color;
+        s.tiles = vec2i(i32(l.shadowMap.x), i32(l.shadowMap.y % 8.0));
     }
     return s;
 }
@@ -4731,14 +4729,12 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    dir = vec4(0.0);\n"
             "    color = vec4(0.0);\n"
             "    tiles = ivec2(0);\n"
-            "    for (int i = 0; i < 16; ++i) {\n"
-            "        Light l = u_lights[i];\n"
-            "        if (l.posDir.z > 0.5 && l.posDir.z < 1.5 && l.color.a > 0.0) {\n"
-            "            dir = vec4(-normalize(vec3(l.posDir.x, l.posDir.y, l.posDir.w)), 1.0);\n"
-            "            color = l.color;\n"
-            "            tiles = ivec2(int(l.shadowMap.x), int(mod(l.shadowMap.y, 8.0)));\n"
-            "            return;\n"
-            "        }\n"
+            "    int slot = int(u_shadowParams.z) - 1;\n"
+            "    if (slot >= 0) {\n"
+            "        Light l = u_lights[slot];\n"
+            "        dir = vec4(-normalize(vec3(l.posDir.x, l.posDir.y, l.posDir.w)), 1.0);\n"
+            "        color = l.color;\n"
+            "        tiles = ivec2(int(l.shadowMap.x), int(mod(l.shadowMap.y, 8.0)));\n"
             "    }\n"
             "}\n"
             // One tap, no filtering: a sample of air is not a surface.

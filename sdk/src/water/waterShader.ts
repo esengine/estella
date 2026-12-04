@@ -896,14 +896,12 @@ void waterSun(out vec4 dir, out vec4 color, out ivec2 tiles) {
     dir = vec4(0.0);
     color = vec4(0.0);
     tiles = ivec2(0);
-    for (int i = 0; i < 16; ++i) {
-        Light l = u_lights[i];
-        if (l.posDir.z > 0.5 && l.posDir.z < 1.5 && l.color.a > 0.0) {
-            dir = vec4(-normalize(vec3(l.posDir.x, l.posDir.y, l.posDir.w)), 1.0);
-            color = l.color;
-            tiles = ivec2(int(l.shadowMap.x), int(mod(l.shadowMap.y, 8.0)));
-            return;
-        }
+    int slot = int(u_shadowParams.z) - 1;
+    if (slot >= 0) {
+        Light l = u_lights[slot];
+        dir = vec4(-normalize(vec3(l.posDir.x, l.posDir.y, l.posDir.w)), 1.0);
+        color = l.color;
+        tiles = ivec2(int(l.shadowMap.x), int(mod(l.shadowMap.y, 8.0)));
     }
 }
 
