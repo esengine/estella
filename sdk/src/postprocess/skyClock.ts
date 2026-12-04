@@ -25,6 +25,8 @@ export interface SkyClockState {
 }
 
 const state: SkyClockState = { driftX: 0, driftZ: 0, upperDriftX: 0, upperDriftZ: 0, evolve: 0 };
+const stateFields = Object.keys(state) as (keyof SkyClockState)[];
+let revision = 0;
 /** Kilometres a second each way, and the change a second, as the sky last said. */
 const velocity = { x: 0, z: 0, upperX: 0, upperZ: 0, evolve: 0 };
 /** The same with the weather's wind at 1: what a run's summed wind multiplies when the clock is moved to a moment. */
@@ -84,13 +86,21 @@ export function skyClockState(): SkyClockState {
     return { ...state };
 }
 
+/** Identifies the current cloud field across restores and seeks, independent of ordinary drift. */
+export function skyClockRevision(): number {
+    return revision;
+}
+
 /** Puts the clouds where a save had them, or back to the start. @experimental */
 export function setSkyClockState(next: Partial<SkyClockState> | null): void {
-    state.driftX = next?.driftX ?? 0;
-    state.driftZ = next?.driftZ ?? 0;
-    state.upperDriftX = next?.upperDriftX ?? 0;
-    state.upperDriftZ = next?.upperDriftZ ?? 0;
-    state.evolve = next?.evolve ?? 0;
+    if (stateFields.some(field => state[field] !== (next?.[field] ?? 0))) revision++;
+    for (const field of stateFields) state[field] = next?.[field] ?? 0;
+}
+
+/** Clears the old scene's cloud position and wind before a new sky has been resolved. */
+export function resetSkyClock(): void {
+    setSkyClockState(null);
+    setSkyClockWind(undefined, 1);
 }
 
 /**
@@ -100,9 +110,11 @@ export function setSkyClockState(next: Partial<SkyClockState> | null): void {
  * @experimental
  */
 export function seekSkyClock(seconds: number, windSeconds: number): void {
-    state.driftX = still.x * windSeconds;
-    state.driftZ = still.z * windSeconds;
-    state.upperDriftX = still.upperX * windSeconds;
-    state.upperDriftZ = still.upperZ * windSeconds;
-    state.evolve = velocity.evolve * seconds;
+    setSkyClockState({
+        driftX: still.x * windSeconds,
+        driftZ: still.z * windSeconds,
+        upperDriftX: still.upperX * windSeconds,
+        upperDriftZ: still.upperZ * windSeconds,
+        evolve: velocity.evolve * seconds,
+    });
 }

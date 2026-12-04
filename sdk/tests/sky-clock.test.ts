@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /** The sky's clouds are where their wind has taken them so far: a wind that changes moves them from there, and never moves the sky. */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { advanceSkyClock, setSkyClockState, setSkyClockWind, skyClockState, writeSkyClock } from '../src/postprocess/skyClock';
+import { advanceSkyClock, seekSkyClock, setSkyClockState, setSkyClockWind, skyClockState, writeSkyClock } from '../src/postprocess/skyClock';
 import { applyCloudsToFog } from '../src/postprocess/cloudShafts';
 import { resetWeatherSystem } from '../src/postprocess/weatherSystem';
 import type { BlendedEffect } from '../src/postprocess/volumeBlending';
@@ -84,8 +84,12 @@ describe('the sky clock', () => {
     });
 
     it('keeps a saved place, and starts over with none', () => {
+        applySkyClock(effects(sky()), 1);
         setSkyClockState({ driftX: 9, evolve: 2 });
         expect(skyClockState()).toEqual({ driftX: 9, driftZ: 0, upperDriftX: 0, upperDriftZ: 0, evolve: 2 });
+        advanceSkyClock(1);
+        expect(skyClockState().driftX).toBe(10);
+        expect(skyClockState().evolve).toBe(2.5);
         setSkyClockState(null);
         expect(skyClockState().driftX).toBe(0);
     });
@@ -94,7 +98,11 @@ describe('the sky clock', () => {
         applySkyClock(effects(sky()), 1);
         advanceSkyClock(5);
         resetWeatherSystem();
-        expect(skyClockState().driftX).toBe(0);
+        const reset = skyClockState();
+        advanceSkyClock(1);
+        expect(skyClockState()).toEqual(reset);
+        seekSkyClock(60, 60);
+        expect(skyClockState()).toEqual(reset);
     });
 
     it('leaves a scene with no sky alone', () => {

@@ -25,7 +25,7 @@ import { isEditor, isPlayMode } from '../ecs/env';
 import { blendWeather, setCurrentWeather, WeatherDrive, type WeatherState } from './weather';
 import { hourAt, weatherAt, windSecondsAt, type WeatherMoment, type WeatherStart } from './weatherClock';
 import { Material } from '../render/material';
-import { advanceSkyClock, seekSkyClock, setSkyClockState } from './skyClock';
+import { advanceSkyClock, resetSkyClock, seekSkyClock } from './skyClock';
 import { timeOfDayAt, setCurrentTimeOfDay, timeScaleOfLight, TimeDrive, type TimeOfDayState } from './timeOfDay';
 import { PostProcess, type PostProcessAPI } from './PostProcessAPI';
 import { resolvedLightingSky } from './volumeSystem';
@@ -386,5 +386,5 @@ export function resetWeatherSystem(): void {
     seekTo = null;
     setCurrentWeather(null);
     setCurrentTimeOfDay(null);
-    setSkyClockState(null);
+    resetSkyClock();
 }

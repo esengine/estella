@@ -21,7 +21,7 @@ import { QUALITY_SETTINGS, qualityEffectUniforms, type QualitySetting } from '..
 import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
 import { registerLightingEffectSources } from '../src/postprocess/sources/lighting';
 import { registerAtmosphereEffectSources } from '../src/postprocess/sources/atmosphere';
-import { advanceSkyClock, setSkyClockState, skyClockState } from '../src/postprocess/skyClock';
+import { advanceSkyClock, seekSkyClock, setSkyClockState, skyClockState } from '../src/postprocess/skyClock';
 import type { ESEngineModule } from '../src/wasm';
 import type { Entity } from '../src/types';
 
@@ -341,6 +341,34 @@ describe('what the engine is told', () => {
         check(0.05, 0);
         check(0.85, 1);
         check(0.9, 0);
+    });
+
+    it('drops cloud and shaft history for a restored sky position but keeps ordinary drift', () => {
+        const check = (reset: number) => {
+            mock.postprocess_setUniformFloat.mockClear();
+            frame(api, ['skyAtmosphere', 'heightFog'], {
+                skyAtmosphere: { u_clouds: 0.8, u_cloudShadow: 1, u_windSpeed: 0.3 },
+                heightFog: { u_cloudShade: 1, u_volumetric: 1 },
+            });
+            for (const pass of ['sky_clouds', 'fog_volume']) {
+                expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith(pass, 'u_atmosphereHistoryReset', reset);
+            }
+        };
+        setSkyClockState(null);
+        try {
+            check(0);
+            advanceSkyClock(1);
+            check(0);
+            setSkyClockState({ driftX: 12, upperDriftX: 16, evolve: 5 });
+            check(1);
+            setSkyClockState(skyClockState());
+            check(0);
+            seekSkyClock(40, 40);
+            check(1);
+            check(0);
+        } finally {
+            setSkyClockState(null);
+        }
     });
 
     it('keeps the sky composite while rebuilding the cloud pass as visible clouds change', () => {

@@ -9,6 +9,7 @@ import { Material } from '../src/render/material';
 import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
 import type { CppResourceManager } from '../src/wasm';
 import type { BlendedEffect } from '../src/postprocess/volumeBlending';
+import { setSkyClockState, skyClockState } from '../src/postprocess/skyClock';
 
 describe('the baked cloud panorama', () => {
     it('reads a direction back from the texel that was baked for it', () => {
@@ -152,7 +153,15 @@ describe('the baked cloud panorama', () => {
             applyCloudBake(liveEffects, { x: 12500, z: 0 }, [0, 0], null);
             expect(draw(12500)).toBe(0);
             expect(bake.mock.lastCall?.[4]).toBe(0);
+            for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) draw(12500);
+            expect(draw(12500)).toBe(1);
+            setSkyClockState(skyClockState());
+            expect(draw(12500)).toBe(1);
+            setSkyClockState({ upperDriftX: 10 });
+            expect(draw(12500)).toBe(0);
+            expect(bake.mock.lastCall?.[4]).toBe(0);
         } finally {
+            setSkyClockState(null);
             resetCloudBake();
             shutdownResourceManager();
             vi.restoreAllMocks();

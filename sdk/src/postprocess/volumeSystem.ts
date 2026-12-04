@@ -19,7 +19,7 @@ import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
 import { applyCloudsToFog } from './cloudShafts';
 import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudAnchorCut, cloudAnchorOf, cloudWeatherCut, cloudGeometryKey, emptyCloudCoverage, skyCloudCoverage, skyCloudOvercast, type CloudAnchor, type CloudCoverage, type CloudWeather } from './cloudShadowParams';
-import { setSkyClockWind, writeSkyClock } from './skyClock';
+import { setSkyClockWind, skyClockRevision, writeSkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { skyParamsOf } from './skyEnvironment';
 import { applyRainSheltersToRain } from '../render/rainShelter';
@@ -148,7 +148,7 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, e
     const inputs = previous ?? new Map<string, AtmosphereInputs>();
     const sky = effects.get('skyAtmosphere');
     const skyParams = sky?.enabled ? skyParamsOf(sky) : undefined;
-    const geometry = skyParams ? cloudGeometryKey(skyParams) : '';
+    const cloudKey = skyParams ? `${cloudGeometryKey(skyParams)}|${skyClockRevision()}` : '';
     const skyAnchor = eye && skyParams ? cloudAnchorOf(eye, skyParams) : undefined;
     const overcast = sky?.enabled ? skyCloudOvercast(sky.uniforms) : 0;
     for (const type of ['skyAtmosphere', 'heightFog']) {
@@ -170,10 +170,10 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, e
             }
             // The fog integrates the resolved sky's cloud field through applyCloudsToFog.
             if (coverage.some(value => value > CLOUD_MIN_COVERAGE)) {
-                key += `|${geometry}`;
+                key += `|${cloudKey}`;
             }
         } else {
-            key += `|${geometry}`;
+            key += `|${cloudKey}`;
         }
         const last = inputs.get(type);
         const anchor = type === 'skyAtmosphere' ? skyAnchor : undefined;
