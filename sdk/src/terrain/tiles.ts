@@ -29,6 +29,8 @@ export interface TerrainTileStats { resident: number; reading: number; bytes: nu
 /** @internal One tile in memory. */
 export interface Tile { field: Heightfield; splat: Splat | null; splat2: Splat | null; bytes: number; used: number }
 
+interface TileSample { key: string; tx: number; tz: number; lx: number; lz: number }
+
 function hasPaint(tile: Tile | null | undefined): tile is Tile {
     return !!(tile?.splat || tile?.splat2);
 }
@@ -100,11 +102,9 @@ export class TiledSource implements TerrainSource {
     }
 
     private sampleHeightAt(x: number, z: number, loadMissing: boolean): number | null {
-        const at = this.locate(x, z), tile = this.tile(at.key);
-        if (!tile) {
-            if (loadMissing) void this.readInBackground(at.key);
-            return null;
-        }
+        const at = this.locate(x, z), tile = this.tileForSample(at, loadMissing);
+        if (!tile) return null;
+        tile.used = ++this.clock_;
         return this.params.height * bilinear(tile.field.data, tile.field.width, at.lx, at.lz);
     }
 
@@ -135,7 +135,8 @@ export class TiledSource implements TerrainSource {
     }
 
     private rawPaint(x: number, z: number, h: number, ny: number): LayerWeights {
-        const at = this.locate(x, z), tile = this.tile(at.key);
+        const at = this.locate(x, z), tile = this.tileForSample(at);
+        if (tile) tile.used = ++this.clock_;
         const u = x / this.params.sizeX + 0.5, v = z / this.params.sizeZ + 0.5;
         const weights = hasPaint(tile)
             ? splatWeights(tile.splat, tile.splat2, at.lx / (this.doc.tileSamples - 1), at.lz / (this.doc.tileSamples - 1))
@@ -407,22 +408,49 @@ export class TiledSource implements TerrainSource {
         return job;
     }
 
-    /** Where (x, z) falls: its tile's key, and its place in that tile in samples. */
     /** Whether this local position belongs to a currently loaded terrain tile. */
     residentAt(x: number, z: number): boolean { return this.tiles_.has(this.locate(x, z).key); }
 
-    private locate(x: number, z: number): { key: string; lx: number; lz: number } {
+    /** Where (x, z) falls: its tile's key, and its place in that tile in samples. */
+    private locate(x: number, z: number): TileSample {
         const n = this.doc.tileSamples - 1;
         const gx = clamp(x / this.params.sizeX + 0.5, 0, 1) * (this.samplesX - 1), gz = clamp(z / this.params.sizeZ + 0.5, 0, 1) * (this.samplesZ - 1);
         const tx = Math.min(Math.floor(gx / n), this.doc.tilesX - 1), tz = Math.min(Math.floor(gz / n), this.doc.tilesZ - 1);
-        return { key: `${tx}:${tz}`, lx: gx - tx * n, lz: gz - tz * n };
+        return { key: `${tx}:${tz}`, tx, tz, lx: gx - tx * n, lz: gz - tz * n };
+    }
+
+    /** Resolve a resident sample, moving its local coordinates if the shared edge comes from a neighbour. */
+    private tileForSample(at: TileSample, loadMissing = false): Tile | undefined {
+        const primary = this.tiles_.get(at.key);
+        if (primary) return primary;
+        if (loadMissing) void this.readInBackground(at.key);
+
+        const n = this.doc.tileSamples - 1;
+        // Round-off can put a coordinate a fraction of a sample on either side of the seam.
+        const epsilon = 1e-9;
+        const dx = at.lx <= epsilon ? -1 : at.lx >= n - epsilon ? 1 : 0;
+        const dz = at.lz <= epsilon ? -1 : at.lz >= n - epsilon ? 1 : 0;
+        let x = dx, z = 0;
+        let tile = dx ? this.tiles_.get(`${at.tx + dx}:${at.tz}`) : undefined;
+        if (!tile && dz) {
+            x = 0; z = dz;
+            tile = this.tiles_.get(`${at.tx}:${at.tz + dz}`);
+        }
+        if (!tile && dx && dz) {
+            x = dx; z = dz;
+            tile = this.tiles_.get(`${at.tx + dx}:${at.tz + dz}`);
+        }
+        if (tile) {
+            if (x) at.lx = x < 0 ? n : 0;
+            if (z) at.lz = z < 0 ? n : 0;
+        }
+        return tile;
     }
 
     private keysOver(x0: number, z0: number, x1: number, z1: number): string[] {
         const a = this.locate(x0, z0), b = this.locate(x1, z1);
-        const [ax, az] = a.key.split(':').map(Number), [bx, bz] = b.key.split(':').map(Number);
         const keys: string[] = [];
-        for (let tz = az!; tz <= bz!; tz++) for (let tx = ax!; tx <= bx!; tx++) keys.push(`${tx}:${tz}`);
+        for (let tz = a.tz; tz <= b.tz; tz++) for (let tx = a.tx; tx <= b.tx; tx++) keys.push(`${tx}:${tz}`);
         return keys;
     }
 
@@ -475,7 +503,7 @@ export class TiledSource implements TerrainSource {
         const n = this.doc.tileSamples - 1;
         for (let j = 0; j < count; j++) for (let i = 0; i < count; i++) {
             const k = j * count + i, x = x0 + i * spacing, z = z0 + j * spacing;
-            const at = this.locate(x, z), tile = this.tiles_.get(at.key);
+            const at = this.locate(x, z), tile = this.tileForSample(at);
             const u = clamp(x / this.params.sizeX + 0.5, 0, 1), v = clamp(z / this.params.sizeZ + 0.5, 0, 1);
             heights[k] = tile ? this.params.height * bilinear(tile.field.data, tile.field.width, at.lx, at.lz)
                 : this.params.height * bilinear(this.overview.data, this.overview.width, u * (this.overview.width - 1), v * (this.overview.height - 1));

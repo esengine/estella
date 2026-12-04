@@ -6,6 +6,7 @@ import { TiledSource, parseTerrainTiles, type TerrainImage, type TerrainTilesDoc
 import { terrainPaintTargets } from '../src/terrain/paintLayers';
 import { makePage, PAGE_SIDE, PAGE_TEXELS } from '../src/terrain/pages';
 import { FieldSource, ModifiedSource } from '../src/terrain/source';
+import { TerrainSurface, TILE_CELLS } from '../src/terrain/surface';
 
 const T = 9, TILES = 4, N = TILES * (T - 1) + 1, SIZE = 640, HEIGHT = 100;
 const ground = (u: number, v: number): number => 0.5 + 0.4 * Math.sin(u * 7) * Math.cos(v * 5);
@@ -167,6 +168,38 @@ describe('ground kept as tiles', () => {
         const seam = -SIZE / 2 + (T - 1) * SIZE / (N - 1);
         await source.region(seam - 20, 0, 5, 9);
         for (const x of [seam - 1e-3, seam, seam + 1e-3]) expect(source.height(x, 3)).toBeCloseTo(exact(x, 3), 4);
+    });
+
+    it('retains the height and paint of a resident tile at shared edges and corners', async () => {
+        const { source: base, files } = world();
+        base.doc.tiles[0].splat = 'detail-paint.png';
+        files.set('detail-paint.png', { width: 1, height: 1, pixels: Uint8Array.of(0, 0, 255, 0) });
+        files.set('t0_0.png', image(T, T, () => 0.8));
+        for (const key of ['t1_0.png', 't0_1.png', 't1_1.png']) files.delete(key);
+        const overview = { ...base.overview, data: new Float32Array(base.overview.data.length) };
+        const source = new TiledSource(base.doc, params, overview, null, null, async path => files.get(path) ?? null);
+        await source.readTile(0, 0);
+        const seam = -160, interior = -240;
+        for (const [x, z] of [[seam, interior], [interior, seam], [seam, seam]] as const) {
+            expect(source.height(x, z)).toBeCloseTo(80);
+            expect(source.paint(x, z, 80, 1)).toEqual([0, 0, 1, 0]);
+            const region = await source.region(x, z, 1, 1, { allowOverview: true });
+            expect(region.heights[0]).toBeCloseTo(80);
+            expect([...region.paint!]).toEqual([0, 0, 1, 0]);
+        }
+        const page = await makePage(source, seam - 16, interior, 32);
+        const edge = (PAGE_SIDE + PAGE_TEXELS / 2 + 1) * 4;
+        expect(page.heights[edge]! * 256 + page.heights[edge + 1]!).toBe(Math.round(0.8 * 65535));
+        expect(page.paint[edge + 2]).toBe(255);
+        expect(page.heights.slice(edge + 4, edge + 6)).toEqual(Uint8Array.of(0, 0));
+        expect(source.height(seam + 0.1, interior)).toBeNull();
+        expect(source.normal(seam, interior)).toBeNull();
+
+        const surface = new TerrainSurface(source, 16 / TILE_CELLS);
+        expect(surface.height(seam - 0.1, interior)).toBeCloseTo(80);
+        const tx = seam / 16, tz = interior / 16;
+        expect(surface.tile(tx - 1, tz)?.positions[1]).toBeCloseTo(80);
+        expect(surface.tile(tx, tz)).toBeNull();
     });
 
     it('reports a height tile whose dimensions do not match the manifest grid', async () => {
