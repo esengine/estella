@@ -241,6 +241,20 @@ describe('volumeBlending', () => {
             expect(implicit.get('u_density')).toBe(0.0015);
         });
 
+        it('fades 2D mist density at a volume edge while keeping its banks and drift in place', () => {
+            const settings = { u_coverage: 0.8, u_scale: 240, u_speed: 36, u_direction: 270, u_glow: 1.2 };
+            const at = (uniforms: Record<string, number>, factor: number, priority = 0) => ({
+                data: { ...volumeOf({}).data, priority, effects: [{ type: 'mist2d', enabled: true, uniforms }] },
+                factor,
+            });
+            const blended = (...volumes: ReturnType<typeof at>[]) =>
+                Object.fromEntries(blendVolumeEffects(volumes).get('mist2d')!.uniforms);
+            expect(blended(at({ ...settings, u_density: 0.8 }, 0.25))).toEqual({ ...settings, u_density: 0.2 });
+            expect(blended(at({}, 0.25))).toMatchObject({ u_density: 0.55 * 0.25, u_scale: 520, u_speed: 18 });
+            expect(blended(at({}, 1), at({ u_speed: 36, u_scale: 240 }, 0.5, 1)))
+                .toMatchObject({ u_density: 0.55, u_scale: 380, u_speed: 27 });
+        });
+
         it('returns empty map when no active volumes', () => {
             const result = blendVolumeEffects([]);
             expect(result.size).toBe(0);
