@@ -140,6 +140,7 @@ const DISPOSITION = {
   'TimelinePlayer.rangeEnd': ['not-world', 'seconds of the timeline'],
   'WindWake.radius': ['no-place', 'how far to each side of its path a moving body shoves the air: a band along where it has been, not a region round where it stands'],
   'MeshInstances.lodDistance': ['no-place', 'a distance from the eye, not a region of the entity'],
+  'MeshInstances.lod2Distance': ['no-place', 'a distance from the eye past which the third version is drawn, not a region of the entity'],
   'MeshInstances.minDistance': ['no-place', 'a distance from the eye, not a region of the entity'],
   'MeshInstances.drawDistance': ['no-place', 'a distance from the eye, not a region of the entity'],
   'MeshInstances.shadowDistance': ['no-place', 'a distance from the eye, not a region of the entity'],
