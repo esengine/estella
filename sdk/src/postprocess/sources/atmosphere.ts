@@ -245,6 +245,12 @@ const FOG_DEPTH_TEXEL_GLSL = `ivec2 fogDepthTexel(vec2 uv, ivec2 size) {
     // Reduced-resolution pixel centers can land on full-resolution texel edges. Resolve the tie
     // the same way for interpolated UVs in the volume pass and reconstructed UVs in the composite.
     return clamp(ivec2((uv + vec2(2e-7)) * vec2(size)), ivec2(0), size - ivec2(1));
+}
+float fogDepthReach(vec2 uv, vec2 texel, float depth, vec3 target) {
+    // Allow for the reconstruction footprint at this depth and one depth-buffer step.
+    float footprint = length(worldFromDepth(uv + texel, depth) - target);
+    float depthStep = length(worldFromDepth(uv, min(depth + 1.0 / 16777216.0, 1.0)) - target);
+    return max(2.0 * footprint + depthStep, 1e-5);
 }`;
 const VOLUME_LIGHT_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fogVolumeSteps')};
 /// A pass that keeps its last frame (the volume pass, see createHeightFogVolume) walks a share of the steps and moves where in each step it
@@ -1359,10 +1365,7 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec3 add
     float depthReach = 0.0;
     if (!sky) {
         // The same percentage of ray length can span a large gap at a distant silhouette.
-        // Allow for the reconstruction footprint at this depth and one depth-buffer step.
-        float footprint = length(worldFromDepth(v_texCoord + 1.0 / vec2(hsize), depth) - target);
-        float depthStep = length(worldFromDepth(v_texCoord, min(depth + 1.0 / 16777216.0, 1.0)) - target);
-        depthReach = max(2.0 * footprint + depthStep, 1e-5);
+        depthReach = fogDepthReach(v_texCoord, 1.0 / vec2(hsize), depth, target);
     }
     vec2 hf = v_texCoord * vec2(hsize) - 0.5;
     ivec2 base = ivec2(floor(hf));
@@ -1373,7 +1376,7 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec3 add
         ivec2 o = ivec2(j & 1, j >> 1);
         ivec2 t = clamp(base + o, ivec2(0), hsize - ivec2(1));
         vec4 tap = texelFetch(u_texture, t, 0);
-        if ((tap.a > 0.5) != sky) continue;
+        if (sky ? tap.a >= 0.0 : tap.a <= 0.0) continue;
         float w = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
         if (!sky) {
             vec2 uv = uvOfTexel(t, hsize);
@@ -1458,7 +1461,7 @@ void main() {
 `;
         return Material.compileShader(source);
     },
-    /** Reduced-resolution volumetric light. RGB holds the scattered light, and alpha marks sky rays for the composite. */
+    /** Reduced-resolution volumetric light. RGB holds scattered light and alpha identifies each ray's endpoint. */
     createHeightFogVolume(): ShaderHandle {
         const source = `#pragma shader "PP Height Fog Volume"
 #pragma version 300 es
@@ -1561,29 +1564,45 @@ ${VOLUME_LIGHT_GLSL}
 
 ${FOG_DEPTH_TEXEL_GLSL}
 
+// Filter history taps before blending colours so a mix of near and far depths cannot masquerade as one surface.
+bool fogHistory(vec2 uv, bool sky, float expected, float reach, out vec3 past) {
+    ivec2 size = textureSize(u_feedback, 0);
+    vec2 texel = uv * vec2(size) - 0.5;
+    ivec2 base = ivec2(floor(texel));
+    vec2 fr = fract(texel);
+    past = vec3(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        ivec2 o = ivec2(i & 1, i >> 1);
+        vec4 tap = texelFetch(u_feedback, clamp(base + o, ivec2(0), size - 1), 0);
+        if (sky ? tap.a >= 0.0 : (tap.a <= 0.0 || abs(tap.a - expected) > reach)) continue;
+        float weight = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
+        past += tap.rgb * weight;
+        total += weight;
+    }
+    if (total <= 0.0) return false;
+    past /= total;
+    return true;
+}
+
 void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, fogDepthTexel(v_texCoord, size), 0).r;
     bool sky = depth >= 1.0;
     // Orthographic cameras can draw behind their view origin, where the fog ray has no length.
     if (depth <= rayStartDepth()) { fragColor = vec4(0.0); return; }
-    // Preserve the sky marker so the composite still rejects these taps on geometry.
-    if (sky && u_skyFog == 0.0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
-    float skyMask = sky ? 1.0 : 0.0;
+    if (sky && u_skyFog == 0.0) { fragColor = vec4(0.0); return; }
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
     vec3 entry = rayStart(v_texCoord);
     vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
     vec3 dir = normalize(target - entry);
     float len = sky ? FAR_RAY : length(target - entry);
-    float effective = max(len - u_startDistance, 0.0);
-    
-
-
-    // The alpha says which side of the silhouette the texel is on (the composite's test is above or below a half), and for a surface how far
-    // its ray reached, so the next frame can tell its own surface from one that has since moved in front.
-    float mark = sky ? 1.0 : 0.5 * len / (len + u_volumeRange);
-    if (u_volumetric <= 0.0 || u_inscatter == 0.0 || effective <= 0.0) { fragColor = vec4(vec3(0.0), mark); return; }
+    if (u_volumetric <= 0.0 || u_inscatter == 0.0 || len <= u_startDistance) { fragColor = vec4(0.0); return; }
+    bool perspective = u_camera.w > 0.5;
+    float viewDepth = perspective ? (u_projection * vec4(target, 1.0)).w : len;
+    // Half-float alpha uses a negative sky marker, zero for absent fog, and sqrt(axial depth) for a surface.
+    float mark = sky ? -1.0 : sqrt(max(viewDepth, 0.0));
 
     vec4 lightDir, lightColor;
     ivec2 tiles;
@@ -1602,28 +1621,30 @@ void main() {
     // The light's own colour is already in the pipeline's space; only its hue is wanted, not its strength.
     if (follow) sunTint = lightColor.rgb / max(max(lightColor.r, lightColor.g), max(lightColor.b, 1e-3));
 
-    // Where this texel's ray ended a frame ago, and what was walked there then: the same surface (or the same patch of sky) at a ray length
-    // within a tenth of this one's. Then half the steps are walked, from a place in each step that moves every frame, and the frames
-    // average out into the full walk; a texel with no such past (the first frame, a cut, an edge uncovered) walks every step.
+    // Reproject this endpoint and compare depths in the previous camera's coordinate system.
+    // Valid history lets the ray march alternate sample positions and walk half the steps.
     vec3 past = vec3(0.0);
     bool reused = false;
-    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_cloudHistoryReset < 0.5) {
+    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_cloudHistoryReset < 0.5 && fogMayBeShadowed(tiles, sun)) {
         mat4 prevVP = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
+        bool previousPerspective = length(vec3(prevVP[0].w, prevVP[1].w, prevVP[2].w)) > 0.5;
         vec4 prev = sky ? prevVP * vec4(dir, 0.0) : prevVP * vec4(target, 1.0);
-        if (prev.w > 1e-6) {
+        if (previousPerspective == perspective && prev.w > 1e-6 && (sky || (prev.z >= -prev.w && prev.z <= prev.w))) {
             vec2 uv = prev.xy / prev.w * 0.5 + 0.5;
             if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
-                // No derivatives inside a branch that differs from pixel to pixel (WebGPU refuses an implicit one there).
-                vec4 h = textureLod(u_feedback, uv, 0.0);
                 if (sky) {
-                    reused = h.a > 0.75;
-                } else if (h.a < 0.5) {
-                    float x = clamp(h.a * 2.0, 0.0, 0.999);
-                    float before = u_volumeRange * x / (1.0 - x);
-                    // A ray that stopped before the fog starts has no light history for an uncovered surface.
-                    reused = before > u_startDistance && abs(before - len) <= 0.1 * len;
+                    reused = fogHistory(uv, true, 0.0, 0.0, past);
+                } else {
+                    // The orthographic camera plane is at clip Z zero in the engine's previous matrix.
+                    float before = perspective ? prev.w : prev.z / length(vec3(prevVP[0].z, prevVP[1].z, prevVP[2].z));
+                    if (before > 0.0 && abs(before - viewDepth) <= 0.1 * viewDepth) {
+                        float expected = sqrt(before);
+                        float reach = fogDepthReach(v_texCoord, 1.0 / vec2(textureSize(u_feedback, 0)), depth, target);
+                        // Convert the geometric reach into alpha units and include one half-float quantization step.
+                        float tolerance = reach / (sqrt(before + reach) + expected) + expected / 1024.0;
+                        reused = fogHistory(uv, false, expected, tolerance, past);
+                    }
                 }
-                past = h.rgb;
             }
         }
     }

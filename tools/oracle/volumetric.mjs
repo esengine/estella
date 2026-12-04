@@ -235,12 +235,13 @@ function volumetricFogStartEdge() {
   return { id, doc, colorSpace: 'linear', expect, about: 'Foreground before the fog starts cannot hide fog on a distant slope in a one-pixel gap' };
 }
 
-function volumetricFogStartHistory() {
-  const id = 'oracle-volumetric-start-history';
-  const near = 490, far = 530, start = 500, density = 0.02, intensity = 0.35;
+function volumetricFogStartHistory({ closeSurfaces = false, perspective = false } = {}) {
+  const id = closeSurfaces ? `oracle-volumetric-close-surface-history${perspective ? '-perspective' : ''}` : 'oracle-volumetric-start-history';
+  const near = 490, far = 530, start = closeSurfaces ? 450 : 500, density = 0.02, intensity = 0.35;
+  const fov = 15, nearPlane = 1;
   const black = [0, 0, 0];
   const doc = scene(id, () => [
-    camera(),
+    camera(perspective ? { projectionType: 0, fov, nearPlane } : {}),
     mesh('Distant slope', 'cube', [0, 0, -far - 1], [2, 2, 0.02], black, { lit: false, castShadows: false }),
     mesh('Moving foreground', 'cube', [0, 0, -near - 1], [0.8, 2, 0.02], black, { lit: false, castShadows: false }),
     sun(sunAim(0, 180), intensity, undefined, { meshShadows: true, shadowExtent: 1000 }),
@@ -255,13 +256,20 @@ function volumetricFogStartHistory() {
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
   });
-  const lit = -Math.expm1(-density * (far - start)) * phaseHG(1) * intensity * 0.5;
-  const rgb = encodeLinear8([lit, lit, lit]);
-  const expect = [0.2, 0.45, 0.5, 0.55, 0.8].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
+  const outer = perspective ? 0.1 : 0.2;
+  const expect = [outer, 0.45, 0.5, 0.55, 1 - outer].map(x => {
+    const slope = perspective ? (2 * x - 1) * Math.tan(fov * Math.PI / 360) : 0;
+    const rayScale = Math.hypot(1, slope);
+    const len = (far - (perspective ? nearPlane : 0)) * rayScale;
+    const lit = -Math.expm1(-density * (len - start)) * phaseHG(1 / rayScale) * intensity * 0.5;
+    return { x, y: 0.5, rgb: encodeLinear8([lit, lit, lit]), tol: 3 };
+  });
   const setField = { entity: doc.entities[2].id, component: 'Transform', key: 'position.x', value: 300, steps: 1 };
-  // Once the object has moved away the fog fills the whole view: declared one colour, or a uniform frame reads as a bare clear.
-  return { id, doc, colorSpace: 'linear', expect, setField, uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
-    about: 'An uncovered distant surface receives fog on the first frame after a foreground object moves away' };
+  // After the move, parallel orthographic rays see only the uniform distant slope.
+  const uniformFrame = perspective ? {} : { uniform: true, count: [{ rgb: expect[2].rgb, tol: 3, atLeast: SIZE * SIZE }] };
+  return { id, doc, colorSpace: 'linear', expect, setField, ...uniformFrame, about: closeSurfaces
+    ? 'Nearby foreground and background surfaces keep separate fog history'
+    : 'An uncovered distant surface receives fog on the first frame after a foreground object moves away' };
 }
 
 function planetFogTangent({ volumetric = false, steep = false, shadowed = false } = {}) {
@@ -417,6 +425,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogRidgeDepth(true),
   volumetricFogStartEdge(),
   volumetricFogStartHistory(),
+  volumetricFogStartHistory({ closeSurfaces: true }),
+  volumetricFogStartHistory({ closeSurfaces: true, perspective: true }),
   planetFogTangent(),
   planetFogTangent({ volumetric: true }),
   planetFogTangent({ volumetric: true, steep: true }),
