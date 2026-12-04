@@ -196,7 +196,8 @@ still dims but has no shafts. The volumetric part is computed at half size.
 
 **Cloud Shafts** make the beams follow the sky's clouds, so a gap in the clouds is a shaft standing in the air in any view
 direction. With Cloud Shadows above 0, the fog checks both layers of the `skyAtmosphere` for clouds above each point.
-The upper layer can dim the beams on its own. Beams through clouds kilometres up need a low Height Falloff and a Volumetric Range
+The upper layer can dim the beams on its own. Cloud shafts fade in near the horizon along with ground cloud shadows.
+Beams through clouds kilometres up need a low Height Falloff and a Volumetric Range
 of a few kilometres. The fog gets each layer's coverage, height, thickness and drift from the sky.
 
 ## Distance Fog

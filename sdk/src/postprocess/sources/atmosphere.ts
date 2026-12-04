@@ -116,7 +116,10 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
     sunTrans = st.w > 0.5 ? exp(-(BETA_R * st.x + BETA_M * haze * 1.1 * st.y + BETA_O * st.z)) : vec3(0.0);
     return (sumR * BETA_R * phaseR + sumM * BETA_M * haze * phaseM + sumG * SKY_GLOW) * SUN_I;
 }`;
-const CLOUD_FIELD_GLSL = `float cloudMaskAt(vec2 xz) {
+const CLOUD_FIELD_GLSL = `float cloudShadowFade(float sunHeight) {
+    return smoothstep(${CLOUD_SHADOW_MIN_SUN_HEIGHT}, 0.14, sunHeight);
+}
+float cloudMaskAt(vec2 xz) {
     float m = textureLod(u_cloudMask, xz / u_cloudMaskTile, 0.0).r;
     if (u_cloudMask2Tile > 0.0) m = mix(m, textureLod(u_cloudMask2, xz / u_cloudMask2Tile, 0.0).r, 0.3);
     return m;
@@ -187,8 +190,8 @@ const FOG_UPPER_CLOUD_PARAMS = `#pragma param u_cloud2Coverage float default(0) 
 #pragma param u_cloud2DriftZ float default(0) range(-100000000,100000000)`;
 const CLOUD_LIGHT_GLSL = `const int FOG_CLOUD_SAMPLES_MAX = ${qualityUniformMax('fogCloudSamples')};
 float cloudLight(vec3 world, float camY, vec3 sun, vec3 drift) {
-    if (u_cloudShade <= 0.001 || sun.y <= ${CLOUD_SHADOW_MIN_SUN_HEIGHT}
-        || max(u_skyCover, u_cloud2Coverage) <= ${CLOUD_MIN_COVERAGE}) return 1.0;
+    float strength = u_cloudShade * cloudShadowFade(sun.y);
+    if (strength <= 0.001 || max(u_skyCover, u_cloud2Coverage) <= ${CLOUD_MIN_COVERAGE}) return 1.0;
     float k = 1.0 / max(u_skyUnits, 1e-3);
     float h = u_skyAltitude + (world.y - camY) * k;
     vec3 p = vec3(world.x * k, h, world.z * k);
@@ -207,7 +210,7 @@ float cloudLight(vec3 world, float camY, vec3 sun, vec3 drift) {
         }
     }
     tau += upperCloudOpticalDepth(p, sun, u_skyEvolve, u_skySigma);
-    return 1.0 - u_cloudShade * (1.0 - exp(-tau));
+    return 1.0 - strength * (1.0 - exp(-tau));
 }`;
 const FOG_DEPTH_TEXEL_GLSL = `ivec2 fogDepthTexel(vec2 uv, ivec2 size) {
     // Reduced-resolution pixel centers can land on full-resolution texel edges. Resolve the tie
@@ -302,7 +305,7 @@ float cloudPhase(float cosS) {
 /// How much of the sun reaches a surface at @p world through the cloud layers: 1 is all of it. Only the part of each layer above
 /// the point contributes, using the same density as the sky. Ambient light is not shadowed.
 float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overcast, vec3 drift) {
-    float strength = u_cloudShadow * smoothstep(${CLOUD_SHADOW_MIN_SUN_HEIGHT}, 0.14, sun.y);
+    float strength = u_cloudShadow * cloudShadowFade(sun.y);
     if (strength <= 0.001 || (coverage <= ${CLOUD_MIN_COVERAGE} && u_cloud2Coverage <= ${CLOUD_MIN_COVERAGE})) return 1.0;
     float k = 1.0 / max(u_unitsPerKm, 1e-3);
     float h = u_altitude + (world.y - cam.y) * k;

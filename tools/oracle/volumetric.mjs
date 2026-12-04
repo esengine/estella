@@ -195,10 +195,10 @@ function volumetricFogWithoutSceneSun() {
     about: 'The authored sun still lights height fog when a scene has no directional light to march' };
 }
 
-function volumetricFogUnderUpperCloud() {
-  const id = 'oracle-volumetric-upper-cloud';
+function volumetricFogUnderUpperCloud(elevation = 15) {
+  const id = 'oracle-volumetric-upper-cloud' + (elevation === 15 ? '' : '-sun-' + elevation);
   const distance = 600, density = 0.004, intensity = 1, cloudShade = 0.75;
-  const aim = sunAim(15, 180);
+  const aim = sunAim(elevation, 180);
   const doc = scene(id, () => [
     camera(),
     mesh('Silhouette', 'cube', [0, 0, -distance - 1], [2, 2, 0.02], [0, 0, 0], { lit: false }),
@@ -218,10 +218,13 @@ function volumetricFogUnderUpperCloud() {
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
   });
   // At these adjacent rays, the thick slab's optical depth is high enough to approach the authored shade limit.
-  const lit = -Math.expm1(-density * distance) * phaseHG(dot([0, 0, -1], aim.toLight)) * intensity * 0.5 * (1 - cloudShade);
+  const sunHeight = aim.toLight[1];
+  const t = clamp01((sunHeight - 0.02) / (0.14 - 0.02));
+  const fade = t * t * (3 - 2 * t);
+  const lit = -Math.expm1(-density * distance) * phaseHG(dot([0, 0, -1], aim.toLight)) * intensity * 0.5 * (1 - cloudShade * fade);
   const rgb = encodeLinear8([lit, lit, lit]);
   const expect = [55, 97, 128, 159, 201].map(x => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 4 }));
-  return { id, doc, colorSpace: 'linear', expect, about: 'An upper cloud layer shades volumetric light without a lower cloud layer' };
+  return { id, doc, colorSpace: 'linear', expect, about: `Volumetric light under an upper cloud layer with the sun at ${elevation}° elevation` };
 }
 
 export const VOLUMETRIC_SCENES = [
@@ -229,6 +232,8 @@ export const VOLUMETRIC_SCENES = [
   fogCameraPlane(false),
   volumetricFogWithoutSceneSun(),
   volumetricFogUnderUpperCloud(),
+  volumetricFogUnderUpperCloud(2),
+  volumetricFogUnderUpperCloud(1),
   volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
