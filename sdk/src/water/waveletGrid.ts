@@ -77,11 +77,11 @@ float waveletAmbient(int b, int j) {
 vec4 waveletAmbient4(int b, int q) {
     return q == 0 ? vec4(WAVELET_SET[b].z, 0.0, 0.0, 0.0) : vec4(0.0);
 }
-// Where in a state tiled by \`tiles\` band b's headings 4q to 4q + 3 are, f cells into the window of n.
-vec2 waveletTileUv(vec4 tiles, int b, int q, vec2 f, float n) {
+// Texel origin for band b's headings 4q to 4q + 3 in the state atlas.
+vec2 waveletTileOrigin(vec4 tiles, int b, int q, float n) {
     int tile = b * ${WAVELET_DIRECTIONS / 4} + q;
     int columns = int(tiles.w);
-    return (vec2(float(tile % columns), float(tile / columns)) * n + f) / tiles.xy;
+    return vec2(float(tile % columns), float(tile / columns)) * n;
 }
 // What lies past the grid being read: the zone's settled sea (u_waveletFar, baked over the whole zone) where it lies, else the open sea.
 vec4 waveletOpen4(int b, int q, vec2 p) {
@@ -89,17 +89,22 @@ vec4 waveletOpen4(int b, int q, vec2 p) {
         float n = u_waveletFarAt.w;
         vec2 f = (p - u_waveletFarAt.xy) / u_waveletFarAt.z;
         if (all(greaterThanEqual(f, vec2(0.0))) && all(lessThanEqual(f, vec2(n)))) {
-            return textureLod(u_waveletFar, waveletTileUv(u_waveletFarTiles, b, q, clamp(f, vec2(0.5), vec2(n - 0.5)), n), 0.0);
+            vec2 uv = (waveletTileOrigin(u_waveletFarTiles, b, q, n) + clamp(f, vec2(0.5), vec2(n - 0.5))) / u_waveletFarTiles.xy;
+            return textureLod(u_waveletFar, uv, 0.0);
         }
     }
     return waveletAmbient4(b, q);
 }
 // Band b's headings 4q to 4q + 3 at p, in the state u_waveletState laid on the window \`at\`; what lies past it beyond.
-vec4 waveletRead4(vec4 at, int b, int q, vec2 p) {
+vec4 waveletReadTile4(vec4 at, int b, int q, vec2 p, vec2 origin) {
     float n = at.w;
     vec2 f = (p - at.xy) / at.z;
     if (any(lessThan(f, vec2(0.0))) || any(greaterThan(f, vec2(n)))) return waveletOpen4(b, q, p);
-    return textureLod(u_waveletState, waveletTileUv(u_waveletTiles, b, q, clamp(f, vec2(0.5), vec2(n - 0.5)), n), 0.0);
+    vec2 uv = (origin + clamp(f, vec2(0.5), vec2(n - 0.5))) / u_waveletTiles.xy;
+    return textureLod(u_waveletState, uv, 0.0);
+}
+vec4 waveletRead4(vec4 at, int b, int q, vec2 p) {
+    return waveletReadTile4(at, b, q, p, waveletTileOrigin(u_waveletTiles, b, q, at.w));
 }
 // Heading j of band b (any integer, wrapped round).
 float waveletRead(vec4 at, int b, int j, vec2 p) {
@@ -164,7 +169,7 @@ float waveletBefore(int b, int j, vec2 p) {
     return waveletRead(u_bakeB, b, j, p);
 }
 // Band b's amplitude in heading j arriving at p this step.
-float waveletArrive(int b, int q, int lane, vec2 p, float speed, float dt, float spread) {
+float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, float speed, float dt, float spread) {
     int j = q * 4 + lane;
     vec2 d = waveletHeading(b, j);
     vec2 from = p - d * speed * dt;
@@ -186,9 +191,9 @@ float waveletArrive(int b, int q, int lane, vec2 p, float speed, float dt, float
     }
     // Spread across the crests (diffraction: D = c_g / 2k) and a little between headings.
     vec2 across = vec2(d.y, -d.x) * cell;
-    vec4 amplitudes = waveletRead4(u_bakeB, b, q, from);
-    float here = amplitudes[lane];
-    float sides = waveletBefore(b, j, from + across) + waveletBefore(b, j, from - across) - 2.0 * here;
+    float here = waveletReadTile4(u_bakeB, b, q, from, tileOrigin)[lane];
+    float sides = waveletReadTile4(u_bakeB, b, q, from + across, tileOrigin)[lane]
+                + waveletReadTile4(u_bakeB, b, q, from - across, tileOrigin)[lane] - 2.0 * here;
     // Only across the crests: an open swell of one heading does not spread into others, and spreading what a shore took (a deficit) into
     // the headings beside it made amplitudes below nothing that ran on into the open water and cancelled it. None is ever below nothing.
     return max(here + spread * sides, 0.0);
@@ -220,8 +225,10 @@ void main() {
         dt = u_bakeA.x;
     }
     float spread = min((speed / (2.0 * k)) * dt / (cell * cell), 0.25);
-    fragColor = vec4(waveletArrive(b, q, 0, p, speed, dt, spread), waveletArrive(b, q, 1, p, speed, dt, spread),
-                     waveletArrive(b, q, 2, p, speed, dt, spread), waveletArrive(b, q, 3, p, speed, dt, spread));
+    // Forward transport and diffraction all sample this fragment's group of headings.
+    vec2 tileOrigin = vec2(tileAt) * u_bakeB.w;
+    fragColor = vec4(waveletArrive(b, q, 0, p, tileOrigin, speed, dt, spread), waveletArrive(b, q, 1, p, tileOrigin, speed, dt, spread),
+                     waveletArrive(b, q, 2, p, tileOrigin, speed, dt, spread), waveletArrive(b, q, 3, p, tileOrigin, speed, dt, spread));
 }
 #pragma end
 `;
