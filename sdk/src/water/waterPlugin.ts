@@ -47,7 +47,10 @@ import type { Entity } from '../types';
 import { breakingCrest, surfHeight, surfPhase, waveHeight, waveSlope, waterGravity, WAVE_SET_SIZE, type WaveParams } from './waves';
 import { oceanReach } from './waterMesh';
 import { WAVE_FIELD_COLUMNS, WaveField, waveFieldExtent, waveFieldPlan, type WaveletInput } from './waveField';
-import { WaveletGrid, waveletPlan } from './waveletGrid';
+import { WaveletGrid, waveletPlan, waveletSettleSteps, waveletZonePlan, type WaveletInputState } from './waveletGrid';
+
+/** Steps a frame the zone's wavelet grid takes while it settles (waveletSettleSteps: about 1500 for the default waves, four seconds). */
+const SETTLE_STEPS_A_FRAME = 6;
 import { waterTileLayout, waterCoverage, waterViewPlanes, selectWaterTiles, buildWaterTiles, buildWaterApron, waterMaterialMeshes, waterTileIsDistant, waterTileAt, type TileLayout, type WaterRect } from './waterTiles';
 import { worldUnitScale, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { UICameraInfo } from '../ui/core/ui-camera-info';
@@ -1588,6 +1591,38 @@ export class WaterPlugin implements Plugin {
     private readonly rippleAtlas_ = new RippleAtlas();
     private readonly waveField_ = new WaveField();
     private readonly wavelets_ = new WaveletGrid();
+    /** The zone's settled wavelet grid, what it was settled for, and how many of its steps are done. */
+    private readonly settled_ = new WaveletGrid();
+    private settledKey_ = '';
+    private settledSteps_ = 0;
+    /** Whether the live grid was last started from the settled one. */
+    private liveOnSettled_ = false;
+
+    /**
+     * Settles the zone's wavelet grid toward the sea its shores make, a few steps a frame, from the start again when the zone's field or
+     * its waves change; the grid once settled (twice across it), else null.
+     */
+    private settle(s: Surface, zoneData: WaterZoneData): WaveletInputState | null {
+        const field = this.waters_.field_;
+        if (!field || !s.instance) return null;
+        const waves = waveParamsOf(zoneData);
+        const { minX, minZ, sizeX, sizeZ } = field.grid;
+        const plan = waveletZonePlan(waves.length, this.waters_.quality.waves, minX, minZ, Math.max(sizeX, sizeZ));
+        const key = [this.waters_.revision_, waves.length, waves.direction, waves.speed, waterGravity(), this.waters_.quality.waves, minX, minZ, sizeX, sizeZ].join(',');
+        if (key !== this.settledKey_) {
+            this.settled_.release();
+            this.settledKey_ = key;
+            this.settledSteps_ = 0;
+        }
+        const total = waveletSettleSteps(plan, waves.length);
+        if (this.settledSteps_ < total) {
+            const count = Math.min(SETTLE_STEPS_A_FRAME, total - this.settledSteps_);
+            if (!this.settled_.settle(s.instance, plan, count)) return null;
+            this.settledSteps_ += count;
+            if (this.settledSteps_ < total) return null;
+        }
+        return { texture: this.settled_.texture, plan };
+    }
     /** The device could not make the surface atlas: the Water shader sums the waves itself (WATER_ANALYTIC_WAVES). */
     private analyticWaves_ = false;
 
@@ -1620,14 +1655,24 @@ export class WaterPlugin implements Plugin {
         if (plan && s.instance) {
             const [width, height] = this.rippleAtlas_.size;
             // The swell meeting what stands in the water, stepped first so the field bakes what it makes this frame.
+            // The zone's settled grid first (its whole rectangle, baked a few steps a frame), then the live one about the eye, which reads
+            // past its window from it.
             let wavelets: WaveletInput | null = null;
             if (this.waters_.quality.wavelets) {
+                const settled = this.settle(s, zoneData);
+                // The live grid started before the zone settled holds the open sea: start it again from the settled one, which a
+                // shadow far up the swell would otherwise take minutes to cross the window from.
+                if (!!settled !== this.liveOnSettled_) { this.wavelets_.restart(); this.liveOnSettled_ = !!settled; }
                 const near = waveletPlan(waveParamsOf(zoneData).length, this.waters_.quality.waves, eye[0], eye[2]);
-                if (this.wavelets_.step(s.instance, near, dt)) wavelets = { texture: this.wavelets_.texture, plan: near };
-            } else this.wavelets_.release();
-            set('u_waveletRect', wavelets
-                ? { x: wavelets.plan.x, y: wavelets.plan.z, z: wavelets.plan.cell * wavelets.plan.cells, w: 1 }
-                : { x: 0, y: 0, z: 1, w: 0 });
+                const live = this.wavelets_.step(s.instance, near, dt, settled) ? { texture: this.wavelets_.texture, plan: near } : null;
+                if (live || settled) wavelets = { near: live, settled };
+            } else {
+                this.wavelets_.release();
+                this.settled_.release();
+                this.settledKey_ = '';
+            }
+            const reach = wavelets?.settled?.plan ?? wavelets?.near?.plan;
+            set('u_waveletRect', reach ? { x: reach.x, y: reach.z, z: reach.cell * reach.cells, w: 1 } : { x: 0, y: 0, z: 1, w: 0 });
             const baked = this.waveField_.bake(s.instance, this.rippleAtlas_.renderTarget, plan, wavelets);
             set('u_waveField', { x: plan.texels / width, y: plan.texels / height, z: plan.levels, w: WAVE_FIELD_COLUMNS });
             set('u_waveFieldAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.texels });
@@ -1741,6 +1786,8 @@ export class WaterPlugin implements Plugin {
         this.rippleAtlas_.release();
         this.waveField_.release();
         this.wavelets_.release();
+        this.settled_.release();
+        this.settledKey_ = '';
         this.dropFieldTextures(s);
         for (const group of [...s.groups.values(), ...s.distant.values()]) releaseDrawn(app, group);
         s.distant.clear();

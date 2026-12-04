@@ -58,9 +58,13 @@ export function waveletExtent(plan: WaveletPlan): [number, number] {
     return [Math.min(tiles, WAVELET_COLUMNS) * plan.cells, Math.ceil(tiles / WAVELET_COLUMNS) * plan.cells];
 }
 
-/** The open sea's amplitude of band `b` in heading `j`: its wave's height in its own heading, nothing in any other. `height` is u_waveHeight. */
-export function waveletAmbient(b: number, j: number, height: number): number {
-    return j === 0 ? height * WAVE_SET[b]![2] : 0;
+/**
+ * The open sea's amplitude of band `b` in heading `j`, per unit of the waves' height (u_waveHeight): its wave's share in its own heading,
+ * nothing in any other. Amplitudes are kept per unit so the weather's height scales them as it does the summed waves, and a grid settled
+ * under one sky holds under another.
+ */
+export function waveletAmbient(b: number, j: number): number {
+    return j === 0 ? WAVE_SET[b]![2] : 0;
 }
 
 /** The GLSL that reads the state: band b, heading j (any integer, wrapped), at world point p; and the open sea's amplitude. */
@@ -68,21 +72,34 @@ export const WAVELET_READ_GLSL = `const vec4 WAVELET_SET[${WAVE_SET_SIZE}] = vec
 // u_waveletAt: (window corner x, z, cell, cells); u_waveletTiles: (state texels wide, high, bands, tiles to a row). The state is filtered
 // linearly: one read gives four headings, between cell centres.
 float waveletAmbient(int b, int j) {
-    return j == 0 ? u_waveHeight * WAVELET_SET[b].z : 0.0;
+    return j == 0 ? WAVELET_SET[b].z : 0.0;
 }
 vec4 waveletAmbient4(int b, int q) {
-    return q == 0 ? vec4(u_waveHeight * WAVELET_SET[b].z, 0.0, 0.0, 0.0) : vec4(0.0);
+    return q == 0 ? vec4(WAVELET_SET[b].z, 0.0, 0.0, 0.0) : vec4(0.0);
 }
-// Band b's headings 4q to 4q + 3 at p, in the state u_waveletState laid on the window \`at\`; the open sea past it.
+// Where in a state tiled by \`tiles\` band b's headings 4q to 4q + 3 are, f cells into the window of n.
+vec2 waveletTileUv(vec4 tiles, int b, int q, vec2 f, float n) {
+    int tile = b * ${WAVELET_DIRECTIONS / 4} + q;
+    int columns = int(tiles.w);
+    return (vec2(float(tile % columns), float(tile / columns)) * n + f) / tiles.xy;
+}
+// What lies past the grid being read: the zone's settled sea (u_waveletFar, baked over the whole zone) where it lies, else the open sea.
+vec4 waveletOpen4(int b, int q, vec2 p) {
+    if (u_waveletFarTiles.z > 0.5) {
+        float n = u_waveletFarAt.w;
+        vec2 f = (p - u_waveletFarAt.xy) / u_waveletFarAt.z;
+        if (all(greaterThanEqual(f, vec2(0.0))) && all(lessThanEqual(f, vec2(n)))) {
+            return textureLod(u_waveletFar, waveletTileUv(u_waveletFarTiles, b, q, clamp(f, vec2(0.5), vec2(n - 0.5)), n), 0.0);
+        }
+    }
+    return waveletAmbient4(b, q);
+}
+// Band b's headings 4q to 4q + 3 at p, in the state u_waveletState laid on the window \`at\`; what lies past it beyond.
 vec4 waveletRead4(vec4 at, int b, int q, vec2 p) {
     float n = at.w;
     vec2 f = (p - at.xy) / at.z;
-    if (any(lessThan(f, vec2(0.0))) || any(greaterThan(f, vec2(n)))) return waveletAmbient4(b, q);
-    f = clamp(f, vec2(0.5), vec2(n - 0.5));
-    int tile = b * ${WAVELET_DIRECTIONS / 4} + q;
-    int columns = int(u_waveletTiles.w);
-    vec2 corner = vec2(float(tile % columns), float(tile / columns)) * n;
-    return textureLod(u_waveletState, (corner + f) / u_waveletTiles.xy, 0.0);
+    if (any(lessThan(f, vec2(0.0))) || any(greaterThan(f, vec2(n)))) return waveletOpen4(b, q, p);
+    return textureLod(u_waveletState, waveletTileUv(u_waveletTiles, b, q, clamp(f, vec2(0.5), vec2(n - 0.5)), n), 0.0);
 }
 // Heading j of band b (any integer, wrapped round).
 float waveletRead(vec4 at, int b, int j, vec2 p) {
@@ -95,7 +112,7 @@ vec2 waveletHeading(int b, int j) {
     return vec2(sin(a), cos(a));
 }`;
 
-/** The step: one texel of the state, four headings of one band. u_bakeA = (dt, 0, 0, 0). */
+/** The step: one texel of the state, four headings of one band. u_bakeA = (dt, or 0 with cells a step per band in y, 0, 0). */
 export const WAVELET_STEP_SHADER = `#pragma shader "Water Wavelets"
 #pragma version 300 es
 #pragma domain PostProcess
@@ -103,6 +120,9 @@ export const WAVELET_STEP_SHADER = `#pragma shader "Water Wavelets"
 #pragma param u_waveletAt vec4 default(0,0,1,128)
 #pragma param u_waveletBefore vec4 default(0,0,1,128)
 #pragma param u_waveletTiles vec4 default(1024,512,8,8)
+#pragma param u_waveletFar texture default(black) texel(data)
+#pragma param u_waveletFarAt vec4 default(0,0,1,128)
+#pragma param u_waveletFarTiles vec4 default(1,1,0,8)
 #pragma param u_waveLength float default(1600)
 #pragma param u_waveHeight float default(1)
 #pragma param u_waveDirection float default(0)
@@ -142,10 +162,13 @@ float waveletBefore(int b, int j, vec2 p) {
     return waveletRead(u_waveletBefore, b, j, p);
 }
 // Band b's amplitude in heading j arriving at p this step.
-float waveletArrive(int b, int q, int lane, vec2 p, float dt) {
+float waveletArrive(int b, int q, int lane, vec2 p, float frame) {
     int j = q * 4 + lane;
     float k = 6.2831853 / (u_waveLength * WAVELET_SET[b].y);
     float speed = 0.5 * sqrt(u_waveGravity * k) * u_waveSpeed * WAVELET_SET[b].w / k;
+    // Settling a zone's grid, each band steps u_bakeA.y cells at a time (the slow short waves cross it as soon as the long ones), but a
+    // long wave no more than its spreading across the crests can take in one step (k cell / 2: D dt / cell^2 stays a quarter).
+    float dt = u_bakeA.y > 0.0 ? min(u_bakeA.y, 0.5 * k * u_waveletAt.z) * u_waveletAt.z / speed : frame;
     vec2 d = waveletHeading(b, j);
     vec2 from = p - d * speed * dt;
     float cell = u_waveletAt.z;
@@ -170,15 +193,11 @@ float waveletArrive(int b, int q, int lane, vec2 p, float dt) {
     float here = amplitudes[lane];
     float spread = (speed / (2.0 * k)) * dt / (cell * cell);
     float sides = waveletBefore(b, j, from + across) + waveletBefore(b, j, from - across) - 2.0 * here;
-    // Between headings only what differs from the open sea spreads: the open sea is one heading at its height and must stay so.
-    // Adjacent headings in this tile are already in the channels of the same filtered sample.
-    float next = lane < 3 ? amplitudes[lane + 1] : waveletBefore(b, j + 1, from);
-    float previous = lane > 0 ? amplitudes[lane - 1] : waveletBefore(b, j - 1, from);
-    float turns = (next - waveletAmbient(b, (j + 1) % ${WAVELET_DIRECTIONS}))
-                + (previous - waveletAmbient(b, (j + ${WAVELET_DIRECTIONS} - 1) % ${WAVELET_DIRECTIONS}))
-                - 2.0 * (here - waveletAmbient(b, j));
-    return here + min(spread, 0.25) * sides + 0.002 * turns;
+    // Only across the crests: an open swell of one heading does not spread into others, and spreading what a shore took (a deficit) into
+    // the headings beside it made amplitudes below nothing that ran on into the open water and cancelled it. None is ever below nothing.
+    return max(here + min(spread, 0.25) * sides, 0.0);
 }
+
 void main() {
     int n = int(u_waveletAt.w);
     ivec2 texel = ivec2(gl_FragCoord.xy);
@@ -196,6 +215,48 @@ void main() {
 }
 #pragma end
 `;
+
+/** A grid's state and where it lies: what another grid or the wave field reads past its own window. */
+export interface WaveletInputState {
+    texture: number;
+    plan: WaveletPlan;
+}
+
+/** Points `material`'s u_waveletFar at `settled` (the zone's settled grid), or at nothing (the open sea). */
+export function setSettled(material: number, settled: WaveletInputState | null): void {
+    if (settled) {
+        const [w, h] = waveletExtent(settled.plan);
+        Material.setUniform(material, 'u_waveletFar', Material.tex(settled.texture));
+        Material.setUniform(material, 'u_waveletFarAt', { x: settled.plan.x, y: settled.plan.z, z: settled.plan.cell, w: settled.plan.cells });
+        Material.setUniform(material, 'u_waveletFarTiles', { x: w, y: h, z: settled.plan.bands, w: WAVELET_COLUMNS });
+    } else {
+        Material.setUniform(material, 'u_waveletFarTiles', { x: 1, y: 1, z: 0, w: WAVELET_COLUMNS });
+    }
+}
+
+/** The most cells along a settled zone grid's side: 256 keeps its state at 2048 by 1024, inside what every WebGL2 device takes. */
+export const WAVELET_ZONE_CELLS = 256;
+
+/**
+ * The grid a zone settles over: its whole rectangle from (x, z), `size` on its longer side, cells of half the shortest wave summed or as
+ * many as WAVELET_ZONE_CELLS allow, whichever is coarser.
+ */
+/**
+ * The steps a zone's grid takes to settle: twice across it for the band that moves the fewest cells a step (two, or k cell / 2 for a long
+ * wave, as the step shader takes them).
+ */
+export function waveletSettleSteps(plan: WaveletPlan, length: number): number {
+    let least = 2;
+    for (let b = 0; b < plan.bands; b++) least = Math.min(least, (0.5 * 2 * Math.PI * plan.cell) / (Math.max(length, 1e-3) * WAVE_SET[b]![1]));
+    return Math.ceil((2 * plan.cells) / Math.max(least, 0.05));
+}
+
+export function waveletZonePlan(length: number, count: number, x: number, z: number, size: number): WaveletPlan {
+    const bands = Math.min(Math.max(Math.floor(count), 1), WAVE_SET_SIZE);
+    const fine = (Math.max(length, 1e-3) * WAVE_SET[bands - 1]![1]) / 2;
+    const cell = Math.max(fine, size / WAVELET_ZONE_CELLS);
+    return { cell, cells: Math.min(WAVELET_ZONE_CELLS, Math.max(16, Math.ceil(size / cell))), bands, x, z };
+}
 
 /** The names the step reads from the zone's Water instance, copied to its own material each frame (the Water material has no texture unit to spare). */
 const COPIED = ['u_waveLength', 'u_waveHeight', 'u_waveDirection', 'u_waveSpeed', 'u_waveGravity', 'u_zoneSurfaceData', 'u_zoneExposure', 'u_zoneOrigin',
@@ -223,9 +284,28 @@ export class WaveletGrid {
 
     /**
      * Queues this frame's step: `dt` seconds of the waves of `water` (the zone's Water instance, whose wave and zone values are copied)
-     * over the window `plan`. False where it cannot run (no float target), and then for good.
+     * over the window `plan`, what lies past it read from `settled` (the zone's settled grid) where given. False where it cannot run (no
+     * float target), and then for good.
      */
-    step(water: number, plan: WaveletPlan, dt: number): boolean {
+    step(water: number, plan: WaveletPlan, dt: number, settled: WaveletInputState | null = null): boolean {
+        return this.pass(water, plan, [Math.min(Math.max(dt, 0), 0.1), 0, 0, 0], settled);
+    }
+
+    /**
+     * Queues `count` steps toward the sea the zone settles to, each band stepping two cells at a time: the window `plan` stays put, so
+     * after enough of them (twice across it, for what a shore sends back to cross it again) it holds the swell as the shores have made it.
+     */
+    settle(water: number, plan: WaveletPlan, count: number): boolean {
+        for (let i = 0; i < count; i++) if (!this.pass(water, plan, [0, 2, 0, 0], null)) return false;
+        return true;
+    }
+
+    /** Forgets the state: the next step starts the grid again from what lies past it (the zone's settled grid, once there is one). */
+    restart(): void {
+        this.before = null;
+    }
+
+    private pass(water: number, plan: WaveletPlan, a: [number, number, number, number], settled: WaveletInputState | null): boolean {
         if (this.failed || !water) return false;
         const [w, h] = waveletExtent(plan);
         if (!this.shader) this.shader = Material.compileShader(WAVELET_STEP_SHADER);
@@ -241,7 +321,7 @@ export class WaveletGrid {
                 Material.setUniform(this.materials[i]!, 'u_waveletState', Material.tex(this.states[i]!.texture));
             }
         }
-        // A grid made just now holds nothing: the step starts it from the open sea (its window "before" lies far away, so every read is it).
+        // A grid made just now holds nothing: the step starts it from what lies past it (its window "before" lies far away).
         const before = this.before ?? { ...plan, x: plan.x + 1e9, z: plan.z + 1e9 };
         const from = this.current, to = 1 - this.current;
         const m = this.materials[from]!;
@@ -252,7 +332,8 @@ export class WaveletGrid {
         Material.setUniform(m, 'u_waveletAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.cells });
         Material.setUniform(m, 'u_waveletBefore', { x: before.x, y: before.z, z: before.cell, w: before.cells });
         Material.setUniform(m, 'u_waveletTiles', { x: w, y: h, z: plan.bands, w: WAVELET_COLUMNS });
-        const ticket = Renderer.bakeMaterial(m, this.shader, this.states[to]!.target, 0, 0, w, h, [Math.min(Math.max(dt, 0), 0.1), 0, 0, 0], [0, 0, 0, 0]);
+        setSettled(m, settled);
+        const ticket = Renderer.bakeMaterial(m, this.shader, this.states[to]!.target, 0, 0, w, h, a, [0, 0, 0, 0]);
         if (!ticket) { this.failed = true; return false; }
         this.current = to;
         this.before = plan;

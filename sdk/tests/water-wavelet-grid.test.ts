@@ -34,10 +34,10 @@ describe('the wavelet grid', () => {
         expect(Math.max(w, h)).toBeLessThanOrEqual(2048);
     });
 
-    it('is the open sea when each band is its own wave at its height and nothing else', () => {
+    it("is the open sea when each band is its own wave's share of the height, in its own heading, and nothing else", () => {
         for (let b = 0; b < WAVE_SET_SIZE; b++) {
-            expect(waveletAmbient(b, 0, 3)).toBeCloseTo(3 * WAVE_SET[b]![2], 12);
-            for (let j = 1; j < WAVELET_DIRECTIONS; j++) expect(waveletAmbient(b, j, 3)).toBe(0);
+            expect(waveletAmbient(b, 0)).toBeCloseTo(WAVE_SET[b]![2], 12);
+            for (let j = 1; j < WAVELET_DIRECTIONS; j++) expect(waveletAmbient(b, j)).toBe(0);
         }
     });
 });

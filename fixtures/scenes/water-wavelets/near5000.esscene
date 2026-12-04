@@ -1,6 +1,6 @@
 {
  "version": 4,
- "name": "water-wavelets-600",
+ "name": "water-wavelets-near5000",
  "entities": [
   {
    "id": 0,
@@ -13,7 +13,7 @@
      "type": "Transform",
      "data": {
       "position": {
-       "x": 600,
+       "x": 5000,
        "y": 100,
        "z": 800
       }
@@ -82,7 +82,7 @@
      "type": "Transform",
      "data": {
       "position": {
-       "x": 600,
+       "x": 5000,
        "y": 0,
        "z": 398.5
       },
@@ -130,8 +130,8 @@
     {
      "type": "WaterZone",
      "data": {
-      "sizeX": 6000,
-      "sizeZ": 6000,
+      "sizeX": 20000,
+      "sizeZ": 20000,
       "resolution": 512,
       "material": "/scenes/water-wavelets/hard.esmaterial",
       "waveSpeed": 1,

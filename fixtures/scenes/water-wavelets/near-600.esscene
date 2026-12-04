@@ -1,6 +1,6 @@
 {
  "version": 4,
- "name": "water-wavelets--600",
+ "name": "water-wavelets-near-600",
  "entities": [
   {
    "id": 0,
@@ -130,8 +130,8 @@
     {
      "type": "WaterZone",
      "data": {
-      "sizeX": 6000,
-      "sizeZ": 6000,
+      "sizeX": 20000,
+      "sizeZ": 20000,
       "resolution": 512,
       "material": "/scenes/water-wavelets/hard.esmaterial",
       "waveSpeed": 1,

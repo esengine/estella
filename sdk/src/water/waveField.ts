@@ -24,7 +24,7 @@ import { Renderer } from '../render/renderer';
 import { Material } from '../render/material';
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
 import { WAVE_FIELD_OVERSAMPLE, WAVE_FIELD_SHADER } from './waterShader';
-import { WAVELET_COLUMNS, waveletExtent, type WaveletPlan } from './waveletGrid';
+import { WAVELET_COLUMNS, setSettled, waveletExtent, type WaveletInputState } from './waveletGrid';
 
 /** Texels along a level's side. */
 export const WAVE_FIELD_TEXELS = 256;
@@ -84,10 +84,10 @@ export function waveFieldExtent(plan: WaveFieldPlan): [number, number] {
 /** The wave values the bake reads from the zone's Water instance, copied to its own material each frame. */
 const COPIED = ['u_waveLength', 'u_waveHeight', 'u_waveDirection', 'u_waveSpeed', 'u_waveGravity', 'u_waveCount'] as const;
 
-/** What the wavelet grid adds this frame (waveletGrid.ts): its state, the window it lies on and how it is tiled. */
+/** What the wavelet grids add this frame (waveletGrid.ts): the live one about the eye and the zone's settled one, either or both. */
 export interface WaveletInput {
-    texture: number;
-    plan: WaveletPlan;
+    near: WaveletInputState | null;
+    settled: WaveletInputState | null;
 }
 
 /**
@@ -123,13 +123,19 @@ export class WaveField {
             const value = Material.getUniform(water, name);
             if (value !== undefined) Material.setUniform(material, name, value);
         }
-        Material.setUniform(material, 'u_waveletOn', wavelets ? 1 : 0);
-        if (wavelets) {
-            const [w, h] = waveletExtent(wavelets.plan);
-            Material.setUniform(material, 'u_waveletState', Material.tex(wavelets.texture));
-            Material.setUniform(material, 'u_waveletAt', { x: wavelets.plan.x, y: wavelets.plan.z, z: wavelets.plan.cell, w: wavelets.plan.cells });
-            Material.setUniform(material, 'u_waveletTiles', { x: w, y: h, z: wavelets.plan.bands, w: WAVELET_COLUMNS });
+        const near = wavelets?.near ?? null, settled = wavelets?.settled ?? null;
+        Material.setUniform(material, 'u_waveletOn', near || settled ? 1 : 0);
+        if (near) {
+            const [w, h] = waveletExtent(near.plan);
+            Material.setUniform(material, 'u_waveletState', Material.tex(near.texture));
+            Material.setUniform(material, 'u_waveletAt', { x: near.plan.x, y: near.plan.z, z: near.plan.cell, w: near.plan.cells });
+            Material.setUniform(material, 'u_waveletTiles', { x: w, y: h, z: near.plan.bands, w: WAVELET_COLUMNS });
+        } else if (settled) {
+            // No live grid: its window lies far away, so every read goes past it to the settled one.
+            Material.setUniform(material, 'u_waveletAt', { x: 1e9, y: 1e9, z: 1, w: 1 });
+            Material.setUniform(material, 'u_waveletTiles', { x: 1, y: 1, z: settled.plan.bands, w: WAVELET_COLUMNS });
         }
+        setSettled(material, settled);
         let last = 0;
         for (let l = 0; l < plan.levels; l++) {
             const [ox, oz] = waveFieldOrigin(plan, l);

@@ -264,6 +264,9 @@ export const WAVE_FIELD_SHADER = `#pragma shader "Water Wave Field"
 #pragma param u_waveletState texture default(black) texel(data)
 #pragma param u_waveletAt vec4 default(0,0,1,128)
 #pragma param u_waveletTiles vec4 default(1024,512,8,8)
+#pragma param u_waveletFar texture default(black) texel(data)
+#pragma param u_waveletFarAt vec4 default(0,0,1,128)
+#pragma param u_waveletFarTiles vec4 default(1,1,0,8)
 #pragma param u_waveletOn float default(0)
 #pragma param u_bakeA vec4 default(0,0,1,0)
 #pragma param u_bakeB vec4 default(0,0,0,0)
@@ -297,11 +300,13 @@ void main() {
         weight += SET[i].z;
     }
     // What stands in the water makes of the waves (waveletGrid.ts): each band's headings at their amplitudes, less the open sea's, with the
-    // same shape and bent place as the waves summed above; nothing past the grid, and fading out over its last tenth.
+    // same shape and bent place as the waves summed above. Near the eye the live grid, past it the zone's settled one where it has been
+    // baked; nothing past them, fading out over the last tenth.
     float moreHeight = 0.0;
     vec2 more = vec2(0.0);
     if (u_waveletOn > 0.5) {
-        vec2 rel = (p - u_waveletAt.xy) / (u_waveletAt.z * u_waveletAt.w);
+        bool settled = u_waveletFarTiles.z > 0.5;
+        vec2 rel = (p - (settled ? u_waveletFarAt.xy : u_waveletAt.xy)) / (settled ? u_waveletFarAt.z * u_waveletFarAt.w : u_waveletAt.z * u_waveletAt.w);
         float inside = min(min(rel.x, rel.y), min(1.0 - rel.x, 1.0 - rel.y));
         if (inside > 0.0) {
             float edge = smoothstep(0.0, 0.1, inside);
@@ -313,7 +318,7 @@ void main() {
                 float k = 6.2831853 / length_;
                 float omega = sqrt(u_waveGravity * k) * u_waveSpeed * SET[b].w;
                 for (int q = 0; q < ${WAVELET_DIRECTIONS / 4}; ++q) {
-                    vec4 a = waveletRead4(u_waveletAt, b, q, p) - waveletAmbient4(b, q);
+                    vec4 a = (waveletRead4(u_waveletAt, b, q, p) - waveletAmbient4(b, q)) * u_waveHeight;
                     if (dot(a, a) < 1e-10 * u_waveHeight * u_waveHeight) continue;
                     for (int c = 0; c < 4; ++c) {
                         vec2 d = waveletHeading(b, q * 4 + c);
