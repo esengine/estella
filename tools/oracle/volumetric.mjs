@@ -435,30 +435,35 @@ function volumetricFogUnderUpperCloud(elevation = 15, planet) {
     : `Volumetric light under an upper cloud layer with the sun at ${elevation}° elevation` };
 }
 
-function volumetricFogCloudCut(geometry = false) {
-  const id = geometry ? 'oracle-volumetric-cloud-altitude-cut' : 'oracle-volumetric-cloud-coverage-cut';
+function volumetricFogCloudCut(change = 'coverage') {
+  const id = `oracle-volumetric-cloud-${change}-cut`;
   const { doc } = volumetricFogUnderUpperCloud();
   doc.name = id;
   doc.entities[1].components[1].data.castShadows = false;
   Object.assign(doc.entities[2].components[1].data, { meshShadows: true, shadowExtent: 1000 });
   const look = doc.entities[3];
   const [sky, fog] = look.components[1].data.effects;
-  if (geometry) sky.uniforms.u_altitude = 15;
+  const authoredShade = fog.uniforms.u_cloudShade;
+  if (change === 'altitude') sky.uniforms.u_altitude = 15;
   fog.uniforms.u_temporal = 1;
   // The off-axis caster keeps the shadowed volume path active when there are no clouds.
   const caster = mesh('Off-axis shadow caster', 'cube', [0, 220, -200], [0.1, 0.1, 0.1], [0, 0, 0], { lit: false });
   doc.entities.push({ ...caster, id: doc.entities.length });
-  const edit = { entity: look.id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
-  const setField = [{ ...edit, value: { ...sky.uniforms }, steps: 24 },
-    { ...edit, value: { ...sky.uniforms, ...(geometry ? { u_altitude: 0.1 } : { u_cloud2Coverage: 0 }) }, steps: 1 }];
-  // Moving below this thick slab restores nearly all of the authored cloud shade.
-  const shade = geometry ? 1 - fog.uniforms.u_cloudShade : 1;
+  const strength = change === 'strength';
+  const edit = { entity: look.id, component: 'PostProcessVolume', key: `effects.${strength ? 1 : 0}.uniforms` };
+  const after = strength ? { ...fog.uniforms } : {
+    ...sky.uniforms, ...(change === 'altitude' ? { u_altitude: 0.1 } : { u_cloud2Coverage: 0 }),
+  };
+  if (strength) fog.uniforms.u_cloudShade = 0.25;
+  const before = strength ? fog.uniforms : sky.uniforms;
+  const setField = [{ ...edit, value: before, steps: 24 }, { ...edit, value: after, steps: 1 }];
+  // The thick slab removes nearly all of the authored share of the sunlight.
+  const shade = change === 'coverage' ? 1 : 1 - authoredShade;
   const lit = -Math.expm1(-fog.uniforms.u_density * 600) * phaseHG(Math.cos(15 * Math.PI / 180)) * 0.5 * shade;
   const rgb = encodeLinear8([lit, lit, lit]);
   const expect = [0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
   return { id, doc, colorSpace: 'linear', expect, setField, uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
-    about: geometry ? 'Fog enters a cloud shadow on the first frame the sky altitude moves below the layer'
-      : 'Fog responds on the first frame a cloud shadow disappears' };
+    about: `Fog responds to a cloud ${change} change on the first frame` };
 }
 
 export const VOLUMETRIC_SCENES = [
@@ -471,7 +476,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogUnderUpperCloud(15, 'south'),
   volumetricFogUnderUpperCloud(15, 'side'),
   volumetricFogCloudCut(),
-  volumetricFogCloudCut(true),
+  volumetricFogCloudCut('altitude'),
+  volumetricFogCloudCut('strength'),
   volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
