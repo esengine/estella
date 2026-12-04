@@ -1259,6 +1259,7 @@ private:
     /// This frame's cloud map: how far it reaches each way (km), and the height of the eye it is drawn for (world units).
     f32 cloud_extent_km_ = 0.0f;
     f32 cloud_eye_y_ = 0.0f;
+    glm::vec3 cloud_frame_eye_{0.0f};
     /// What the cloud map in the atlas was drawn from. Clouds drift a metre or so a frame against a texel of tens of metres, so the map
     /// is kept, and drawn again a strip at a time (planCloudStrips): the whole of it when what it is drawn into or through changed (the
     /// atlas, the tile, its matrix, the sky's settings), a strip when what that strip was drawn from moved most of half a texel.
@@ -1272,6 +1273,8 @@ private:
         u32 targetWidth = 0;
         glm::mat4 matrix{1.0f};
         glm::dvec3 origin{0.0};
+        /// The eye that defines the cloud plane of a spherical sky. Zero for a flat sky.
+        glm::vec3 frameEye{0.0f};
         u64 params = 0;
     };
     /// What a strip of the map was drawn from: the inputs that move a little every frame.

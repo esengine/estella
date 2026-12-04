@@ -235,6 +235,27 @@ function cloudShadow({ id, ortho, altitude, shadowed, lit = true, upper = false,
     about: `Cloud shadow on the sun, ${ortho ? 'orthographic' : 'perspective'} camera, ${placement}${lit ? '' : ', a floor the sun does not light'}` };
 }
 
+function movingPlanetCloudShadow(ortho) {
+  const id = 'oracle-cloud-shadow-planet-move' + (ortho ? '-ortho' : '');
+  const aim = sunAim(12, 0);
+  const doc = scene(id, () => [
+    camera(ortho ? {} : { projectionType: 0, fov: 8, nearPlane: 1, farPlane: 2000 }),
+    mesh('Floor', 'cube', [0, 0, 0], [1.8, 0.1, 1.8], [0.8, 0.8, 0.8], { lit: true }),
+    sun(aim, 3, undefined, { meshShadows: false }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_planetRadius: 150, u_planetY: 250, u_clouds: 1, u_overcast: 1, u_cloudShadow: 1,
+      u_cloudScale: 0.1, u_windSpeed: 0, u_cloudChange: 0,
+    } }]),
+  ]);
+  // The sun stays fixed. Moving the eye at constant Y takes it below the local horizon,
+  // even though the camera is still well inside the atlas tile mapped before it moved.
+  const open = encodeLinear8([1, 1, 1].map(() => 0.8 * 3 * aim.toLight[1]));
+  const expect = [0.35, 0.5, 0.65].map(x => ({ x, y: 0.5, rgb: open, tol: 3 }));
+  const setField = { entity: doc.entities[0].id, component: 'Transform', key: 'position.z', value: -60, steps: 1 };
+  return { id, doc, colorSpace: 'linear', expect, setField,
+    about: 'A camera move at constant world height updates the cloud shadow when the sun sets on the local horizon' };
+}
+
 
 /**
  * A custom sky is the user's own radiance function of the view direction, laid under the scene the way the built-in dome is. The host's
@@ -289,6 +310,8 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
   backlitRidge(),
   backlitRidge(true),
+  movingPlanetCloudShadow(false),
+  movingPlanetCloudShadow(true),
   skyDome({ id: 'oracle-sky-hazy', elevation: 35, azimuth: 40, pitch: 30, yaw: 140, haze: 3, intensity: 0.4 }),
   southPoleSky(),
   // Slab 1.5 to 4.0 km. A floor at altitude 5 - 0.395 is above it, a floor at 1 - 0.395 is below its base.

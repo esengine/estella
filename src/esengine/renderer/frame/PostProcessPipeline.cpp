@@ -756,7 +756,7 @@ void PostProcessPipeline::declareSkyCapture(const PostProcessPass& pass, rg::Res
     graph_->addPass(std::move(node));
 }
 
-const PostProcessPass* PostProcessPipeline::cloudShadowCaster(f32& extentKm, f32& unitsPerKm) const {
+const PostProcessPass* PostProcessPipeline::cloudShadowCaster(CloudShadowSettings& settings) const {
     for (const PostProcessPass& pass : passes_) {
         // A caster whose program is still compiling casts nothing yet, as its effect draws nothing yet.
         if (!pass.enabled || programPending(pass)) continue;
@@ -770,16 +770,17 @@ const PostProcessPass* PostProcessPipeline::cloudShadowCaster(f32& extentKm, f32
         };
         if (value("u_castCloudShadows", 0.0f) < 0.5f) continue;
         if (layout->find("u_cloudShadow") && value("u_cloudShadow", 0.0f) <= 0.001f) continue;
-        extentKm = std::max(value("u_cloudShadowExtentKm", 16.0f), 0.1f);
-        unitsPerKm = layout->find("u_unitsPerKm") ? std::max(value("u_unitsPerKm", 0.0f), 0.0f) : 0.0f;
+        settings.extentKm = std::max(value("u_cloudShadowExtentKm", 16.0f), 0.1f);
+        settings.unitsPerKm = layout->find("u_unitsPerKm") ? std::max(value("u_unitsPerKm", 0.0f), 0.0f) : 0.0f;
+        settings.cameraRelative = layout->find("u_planetRadius") && value("u_planetRadius", 0.0f) > 0.0f;
         return &pass;
     }
     return nullptr;
 }
 
 bool PostProcessPipeline::cloudShadowInputs(CloudShadowInputs& out) const {
-    f32 extentKm = 0.0f, unitsPerKm = 0.0f;
-    const PostProcessPass* caster = cloudShadowCaster(extentKm, unitsPerKm);
+    CloudShadowSettings settings;
+    const PostProcessPass* caster = cloudShadowCaster(settings);
     if (!caster) return false;
     out = {};
     // Summed per entry, so the answer does not depend on the order a map walks its entries in.
@@ -809,8 +810,8 @@ bool PostProcessPipeline::cloudShadowInputs(CloudShadowInputs& out) const {
 }
 
 void PostProcessPipeline::drawCloudShadow(const glm::mat4& inverse, const glm::vec4& rect, const rg::PassContext& ctx) {
-    f32 extentKm = 0.0f, unitsPerKm = 0.0f;
-    const PostProcessPass* caster = cloudShadowCaster(extentKm, unitsPerKm);
+    CloudShadowSettings settings;
+    const PostProcessPass* caster = cloudShadowCaster(settings);
     if (!caster) return;
     // The pass's shader and settings, its own parameter buffer kept, as the sky capture's copy is.
     const BufferHandle ubo = cloud_shadow_copy_.paramUbo;

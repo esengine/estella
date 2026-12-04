@@ -652,7 +652,12 @@ public:
      * @details A pass whose shader declares `u_cloudShadowPass` (sdk postprocess/cloudShadowParams.ts) and has `u_castCloudShadows`
      *          on, and, where it has a strength (Sky Atmosphere's `u_cloudShadow`), above nothing. Null when no enabled pass does.
      */
-    const PostProcessPass* cloudShadowCaster(f32& extentKm, f32& unitsPerKm) const;
+    struct CloudShadowSettings {
+        f32 extentKm = 0.0f;
+        f32 unitsPerKm = 0.0f;
+        bool cameraRelative = false;
+    };
+    const PostProcessPass* cloudShadowCaster(CloudShadowSettings& settings) const;
     /**
      * @brief Draws the caster's cloud shadow into the tile at @p rect of the bound target: what of the sun is left in the alpha, white above.
      * @details @p rect is the tile as the sun reads it (origin and side, in the target's texture coordinates), and @p inverse takes the

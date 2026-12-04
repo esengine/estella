@@ -2586,13 +2586,15 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     if (!in_frame_ || !device_.isDeviceUsable()) return;
     // How far the sun's cloud shadow map reaches each way, in world units: 0 where no sky casts one, or there is no sun to dim.
     f32 cloudExtent = 0.0f;
+    bool cameraRelativeClouds = false;
 #ifdef ES_ENABLE_POSTPROCESS
     if (cloud_sun_slot_ >= 0 && post_process_ && post_process_->isEngaged()) {
-        f32 km = 0.0f, unitsPerKm = 0.0f;
-        if (post_process_->cloudShadowCaster(km, unitsPerKm)) {
-            cloudExtent = km * (unitsPerKm > 0.0f ? unitsPerKm : 1000.0f * world_units_per_meter_);
-            cloud_extent_km_ = km;
+        PostProcessPipeline::CloudShadowSettings settings;
+        if (post_process_->cloudShadowCaster(settings)) {
+            cloudExtent = settings.extentKm * (settings.unitsPerKm > 0.0f ? settings.unitsPerKm : 1000.0f * world_units_per_meter_);
+            cloud_extent_km_ = settings.extentKm;
             cloud_extent_world_ = cloudExtent;
+            cameraRelativeClouds = settings.cameraRelative;
         }
     }
 #endif
@@ -2725,6 +2727,13 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         const f32 turn = 0.5f * texel / (4.0f * std::max(worldPerKm, 1e-6f));
         const bool sameMap = cloud_anchor_valid_ && cloud_anchor_extent_ == cloudExtent && cloud_anchor_side_ == tile.size;
         const glm::vec3 seen = perspective ? glm::vec3(eye) / eye.w : (corners[0] + corners[7]) * 0.5f;
+        cloud_frame_eye_ = glm::vec3(0.0f);
+        if (cameraRelativeClouds) {
+            // Match the viewpoint of the cloud shader, which can differ from the shared shadow view.
+            const glm::vec4 camera = cameraFromViewProjection(view_projection_);
+            const glm::vec4 midpoint = camera.w > 0.5f ? camera : glm::inverse(view_projection_)[3];
+            cloud_frame_eye_ = glm::vec3(midpoint) / midpoint.w;
+        }
         const auto raysOf = [](const glm::vec3& aim) { return glm::lookAt(glm::vec3(0.0f), aim, shadowUp(-aim)); };
         const auto matrixOf = [&](const glm::vec3& centre, const glm::vec3& aim) {
             const glm::vec3 toLight = -aim;
@@ -2757,7 +2766,8 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         cloud_swap_ = false;
         const bool keepAim = sameMap && glm::dot(cloud_anchor_aim_, cloud_sun_aim_) >= std::cos(turn);
         const f32 away = sameMap ? across(cloud_anchor_, cloud_anchor_aim_) : 0.0f;
-        const bool serves = sameMap && cloud_held_.valid && away <= cloudExtent * 0.25f;
+        // A staged map assembled under different local horizons could have visible seams on a sphere.
+        const bool serves = !cameraRelativeClouds && sameMap && cloud_held_.valid && away <= cloudExtent * 0.25f;
         if (cloud_next_.active && !serves) cloud_next_.active = false;
         if (cloud_next_.active && cloud_next_.staged >= kCloudStrips) {
             adopt(cloud_next_.anchor, cloud_next_.aim);
@@ -3255,6 +3265,7 @@ bool RenderFrame::cloudInputs(CloudShadowHeld& shape, CloudStripHeld& strip) con
     shape.targetWidth = shadow_target_ ? shadow_target_->getWidth() : 0u;
     shape.matrix = cloud_matrix_;
     shape.origin = renderOrigin();
+    shape.frameEye = cloud_frame_eye_;
     shape.params = in.params;
     strip = {};
     strip.valid = true;
@@ -3279,7 +3290,8 @@ u32 RenderFrame::planCloudStrips(bool atlasCleared) const {
     const CloudShadowHeld& held = cloud_held_;
     if (atlasCleared || !held.valid || held.tileX != shape.tileX || held.tileY != shape.tileY || held.tileSide != shape.tileSide
         || held.generation != shape.generation || held.target != shape.target || held.targetWidth != shape.targetWidth
-        || held.matrix != shape.matrix || held.origin != shape.origin || held.params != shape.params) {
+        || held.matrix != shape.matrix || held.origin != shape.origin || held.frameEye != shape.frameEye
+        || held.params != shape.params) {
         return kAllCloudStrips;
     }
     // How far each strip's inputs moved, as a share of what half a texel allows (the shadow of a cloud is soft, and a strip is drawn
