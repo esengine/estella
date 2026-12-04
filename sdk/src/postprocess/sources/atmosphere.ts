@@ -1618,9 +1618,6 @@ ${BASIN_GLSL}
 ${GBUFFER_GLSL}
 ${GLSL}
 
-/// Where a view ray starts: the near plane of a perspective eye. An orthographic eye's depth range runs from far BEHIND the camera to far ahead of it
-/// (the projection is built with near = -far), so depth 0 is that far-behind plane, and the layers of rain, which stand 120, 450 and 1400 units in front of
-/// the camera, would all stand in front of every surface. Mid-depth is the plane the camera stands in.
 ${RAY_START_GLSL}
 
 /// 1 where something stands over a point, as the map of the scene seen from straight above says — an awning, a roof,
@@ -1642,7 +1639,8 @@ void main() {
     Surface surface = readSurface(c);
     if (surface.water) { fragColor = src; return; }
 
-    vec3 P = worldFromDepth(uvOfTexel(c, size), d);
+    vec2 uv = uvOfTexel(c, size);
+    vec3 P = worldFromDepth(uv, d);
     // A sealed surface can pool water. Porous surfaces only darken.
     float soaks = surface.known ? smoothstep(0.82, 0.95, surface.roughness) : 0.0;
     bool poolable = u_puddles > 0.0 && soaks < 1.0;
@@ -1680,8 +1678,8 @@ void main() {
     float pool = smoothstep(0.15, 0.6, puddle);
     float falling = clamp(u_intensity, 0.0, 1.0) * (1.0 - shelter);
     if (pool > 0.0 && falling > 0.0 && u_ringStrength > 0.0) {
-        float dist = length(P - rayStart(v_texCoord));
-        float near = 1.0 - smoothstep(1200.0, 3500.0, dist);
+        float dist = length(P - viewRayOrigin(uv));
+        float near = 1.0 - smoothstep(12.0 * u_metre, 35.0 * u_metre, dist);
         if (near > 0.0) {
             vec3 tint = u_streakColor.rgb;
 #ifdef ES_LINEAR

@@ -91,6 +91,23 @@ function rainFalls({ id, ortho }) {
     about: `Rain falls in front of ${ortho ? 'a wall, seen level through an orthographic camera' : 'a floor 2000 units down, seen through a perspective camera'}` };
 }
 
+function puddleRingRange({ id, metre = 100, drop, near = 1, rings = false }) {
+  const black = [0, 0, 0];
+  const doc = scene(id, () => [
+    eye(false, drop, { nearPlane: near }),
+    mesh('Black wet ground', 'cube', [0, 0, 0], [drop / 100, 0.1, drop / 100], black, { lit: false }),
+    volume([fx('rain', {
+      u_intensity: 2, u_wetness: 1, u_puddles: 1, u_metre: metre, u_puddleScale: 3.5 * metre,
+      u_ringStrength: 4, u_ringWidth: 0.05, u_streakBrightness: 0, u_splashSize: 0,
+    })]),
+  ]);
+  placeCamera(doc, drop);
+  // The black floor and disabled streaks and splashes isolate the additive puddle rings.
+  const limit = rings ? { atMost: Math.floor(SIZE * SIZE * 0.98) } : { atLeast: SIZE * SIZE };
+  return { id, doc, colorSpace: 'linear', count: [{ rgb: black, tol: 2, ...limit }], uniform: !rings,
+    about: rings ? 'Rain rings are visible on a nearby wet surface' : 'Distant puddles stay beyond the rain ring fade measured in metres from the camera' };
+}
+
 // ---- depth of field --------------------------------------------------------------------------------------------------------------
 
 /**
@@ -251,6 +268,9 @@ export const LENS_SCENES = [
   rainSheltered('oracle-rain-sheltered-ortho'),
   rainFalls({ id: 'oracle-rain-falls-perspective', ortho: false }),
   rainFalls({ id: 'oracle-rain-falls-ortho', ortho: true }),
+  puddleRingRange({ id: 'oracle-rain-puddles-near', drop: 800, rings: true }),
+  puddleRingRange({ id: 'oracle-rain-puddles-far-clip', drop: 4000, near: 3000 }),
+  puddleRingRange({ id: 'oracle-rain-puddles-far-units', drop: 800, metre: 20 }),
   depthOfField({ id: 'oracle-dof-ortho', ortho: true }),
   depthOfField({ id: 'oracle-dof-perspective', ortho: false }),
   lightShafts({ id: 'oracle-shafts-perspective', ortho: false, sunElevation: 20 }),
