@@ -1130,7 +1130,7 @@ void main() {
      * Auto exposure, pass 1 of 3: how bright is the picture, in a few texels. Each texel of this
      * small target averages the LOG of the luminance over a block of the scene — the log, because
      * the eye judges brightness by ratio, and an average of raw values is decided by whatever
-     * lamp or sun is in view. Pixels darker than 2^-8 are left out of the average — a black
+     * lamp or sun is in view. Pixels darker than 2^-8 are left out of the average.
      */
     createAutoExposureMeasure(): ShaderHandle {
         const source = `#pragma shader "PP Auto Exposure Measure"
@@ -1138,6 +1138,8 @@ void main() {
 #pragma domain PostProcess
 #pragma param u_targetWidth float default(16)
 #pragma param u_targetHeight float default(16)
+#pragma param u_metering float default(0) range(0,2)
+#pragma param u_meterSize float default(0.35) range(0.02,1)
 #pragma highprecision
 
 #pragma fragment
@@ -1149,13 +1151,19 @@ out vec4 fragColor;
 
 void main() {
     vec2 sampleStep = 0.25 / vec2(u_targetWidth, u_targetHeight);
+    // Zoom into a small spot and mask each tap before packing. A mask on the
+    // reduction taps would still include the light outside the spot in those blocks.
+    float radius = u_metering >= 1.5 ? max(u_meterSize, 0.02) : 1.0;
+    float extent = min(2.0 * radius, 1.0);
     float sum = 0.0;
     float counted = 0.0;
     // Stratify the samples over the region that this measurement texel represents.
     // The pattern spans the same part of the view at every render resolution.
     for (int j = 0; j < 4; ++j) {
         for (int i = 0; i < 4; ++i) {
-            vec3 c = texture(u_texture, v_texCoord + (vec2(float(i), float(j)) - 1.5) * sampleStep).rgb;
+            vec2 offset = (v_texCoord - 0.5 + (vec2(float(i), float(j)) - 1.5) * sampleStep) * extent;
+            if (dot(offset, offset) >= radius * radius) continue;
+            vec3 c = texture(u_texture, 0.5 + offset).rgb;
 #ifdef ES_LINEAR
 #else
             // A gamma frame holds codes: the light they stand for is what is metered, or 18% grey would be sought as a code (46 of 255).
@@ -1206,20 +1214,18 @@ out vec4 fragColor;
 
 ${AUTO_EXPOSURE_HISTORY_GLSL}
 
-/// How much a place on the screen counts: everywhere equally, a soft bright-centre bias, or a disc and nothing else.
+/// Only centre-weighted mode weights the measurement grid. Spot mode already masked its source taps.
 float meterWeight(vec2 uv) {
-    if (u_metering < 0.5) return 1.0;
+    if (u_metering < 0.5 || u_metering >= 1.5) return 1.0;
     float r = length(uv - 0.5) / max(u_meterSize, 0.02);
-    if (u_metering < 1.5) return exp(-2.0 * r * r) + 0.04;
-    return r < 1.0 ? 1.0 : 0.0;
+    return exp(-2.0 * r * r) + 0.04;
 }
 
 void main() {
     float sum = 0.0;
     float weight = 0.0;
-    // The taps spread over the part of the picture that counts: all of it for an average, a region around the centre
-    // for the other two, so a small spot still has taps in it.
-    float extent = u_metering < 0.5 ? 1.0 : clamp(u_meterSize * 2.4, 0.1, 1.0);
+    // Centre-weighted metering puts more reduction taps around the centre of its full-frame grid.
+    float extent = u_metering >= 0.5 && u_metering < 1.5 ? clamp(u_meterSize * 2.4, 0.1, 1.0) : 1.0;
     for (int j = 0; j < 8; ++j) {
         for (int i = 0; i < 8; ++i) {
             vec2 at = 0.5 + ((vec2(float(i), float(j)) + 0.5) / 8.0 - 0.5) * extent;

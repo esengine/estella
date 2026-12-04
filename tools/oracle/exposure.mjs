@@ -130,12 +130,12 @@ function exposureBrightStripes() {
 }
 
 /**
- * A bright frame with a dark square in the middle, metered three ways. What the meter sees is worked out the way the passes do: 16x16
- * blocks of the frame each averaged in log luminance over 16 taps, then 8x8 taps over those blocks, weighted by the metering mode.
+ * A bright frame with a dark square in the middle. Average and centre metering reduce the full-frame grid of 16x16 blocks.
+ * The spot fits entirely inside the dark square, so its expected luminance is simply dark.
  */
-function exposureMetered({ id, metering, meterSize = 0.35, bright = 0.8, dark = 0.05 }) {
-  const HALF_PATCH = 60; // pixels: the dark square covers pixels 68..187 either way
-  const lumAt = (px, py) => (Math.abs(px + 0.5 - 128) <= HALF_PATCH && Math.abs(py + 0.5 - 128) <= HALF_PATCH ? dark : bright);
+function exposureMetered({ id, metering, meterSize = 0.35, bright = 0.8, dark = 0.05, halfPatch = 60 }) {
+  // Half-width of the dark square in pixels.
+  const lumAt = (px, py) => (Math.abs(px + 0.5 - 128) <= halfPatch && Math.abs(py + 0.5 - 128) <= halfPatch ? dark : bright);
   const tap = (px, py) => (lumAt(px, py) + lumAt(px + 1, py) + lumAt(px, py + 1) + lumAt(px + 1, py + 1)) / 4; // a bilinear tap between four pixels
   const blocks = [];
   for (let ty = 0; ty < 16; ty++) {
@@ -166,10 +166,10 @@ function exposureMetered({ id, metering, meterSize = 0.35, bright = 0.8, dark = 
     sum += bilinear(u, v, 'code') * bilinear(u, v, 'share') * w; total += bilinear(u, v, 'share') * w;
   }
   const meanLog = total > 1e-3 ? (sum / total) * 20 - 12 : Math.log2(0.18);
-  const ev = Math.min(Math.max(Math.log2(0.18) - meanLog, -4), 4);
+  const ev = metering >= 1.5 ? settledEv(dark, {}) : settledEv(2 ** meanLog, {});
   const doc = scene(id, () => [
     camera(), floor([bright, bright, bright]),
-    mesh('Patch', 'cube', [0, 0, 0], [(HALF_PATCH * 2) / 1.28 / 100, 0.15, (HALF_PATCH * 2) / 1.28 / 100], [dark, dark, dark], { lit: false }),
+    mesh('Patch', 'cube', [0, 0, 0], [(halfPatch * 2) / 1.28 / 100, 0.15, (halfPatch * 2) / 1.28 / 100], [dark, dark, dark], { lit: false }),
     volume([fx('autoExposure', { u_metering: metering, u_meterSize: meterSize })]),
   ]);
   const expect = [[20, 20], [235, 40], [128, 128], [110, 150]].map(([i, j]) => {
@@ -177,6 +177,23 @@ function exposureMetered({ id, metering, meterSize = 0.35, bright = 0.8, dark = 
     return { x: frac(i), y: frac(j), rgb: encodeLinear8([l * 2 ** ev, l * 2 ** ev, l * 2 ** ev].map(clamp01)), tol: 6 };
   });
   return { id, doc, colorSpace: 'linear', expect, ev, about: `Auto exposure, metering ${metering}: EV ${ev.toFixed(2)} from the meter's mean log luminance` };
+}
+
+function exposureSpotDisc() {
+  const id = 'oracle-exposure-spot-disc';
+  const dark = 0.04, bright = 0.64, radius = 0.2;
+  // The cross covers the whole circle. Its bright corners are inside the
+  // measurement grid's bounding square but outside the circle.
+  const armWidth = 0.58;
+  const doc = scene(id, () => [
+    camera(), floor([bright, bright, bright]),
+    mesh('Horizontal arm', 'cube', [0, 0, 0], [4, 0.15, armWidth], [dark, dark, dark], { lit: false }),
+    mesh('Vertical arm', 'cube', [0, 0, 0], [armWidth, 0.16, 4], [dark, dark, dark], { lit: false }),
+    volume([fx('autoExposure', { u_metering: 2, u_meterSize: radius })]),
+  ]);
+  const rgb = encodeLinear8([0.18, 0.18, 0.18]);
+  return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 3 }],
+    about: 'Spot exposure meters a disk and excludes the bright corners of its measurement grid' };
 }
 
 
@@ -218,6 +235,8 @@ export const EXPOSURE_SCENES = [
   exposureBrightStripes(),
   exposureMetered({ id: 'oracle-exposure-centre', metering: 1, meterSize: 0.3 }),
   exposureMetered({ id: 'oracle-exposure-spot', metering: 2, meterSize: 0.2 }),
+  exposureMetered({ id: 'oracle-exposure-spot-small', metering: 2, meterSize: 0.02, halfPatch: 6, bright: 0.22, dark: 0.08 }),
+  exposureSpotDisc(),
   bloomSpot({ id: 'oracle-bloom-spot' }),
   vignette({ id: 'oracle-vignette-gamma', colorSpace: 'gamma', colour: [0.5, 0.5, 0.5], intensity: 0.8, softness: 0.6 }),
   exposureUniformGamma({ id: 'oracle-exposure-mid-gamma', colour: [0.5, 0.5, 0.5] }),
