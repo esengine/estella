@@ -2769,8 +2769,8 @@ fn shadeLight(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo : 
             atten *= mix(1.0, shadowFactor2D(sm.w, worldPos.xy), fo.z);
         }
 #endif
-        // A light in the tile mask has no shadow map. Zero strength also leaves surface light unshadowed.
-        if (shadow3D && fo.z > 0.0 && sm.y % 8.0 > 0.0 && atten > 0.0) {
+        // A light in the tile mask has no shadow map. See the GLSL twin for the strength check.
+        if (shadow3D && (sm.y % 8.0) * fo.z > 0.0 && atten > 0.0) {
             atten *= mix(1.0,
                          shadowFactor3D(worldPos, N, L, vec2f(sh.x, sm.z), i32(sm.x), i32(sm.y % 8.0)),
                          fo.z);
@@ -2894,7 +2894,7 @@ fn shadeLight2D(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo 
         }
     }
 #endif
-    if (shadow3D && fo.z > 0.0 && sm.y % 8.0 > 0.0 && atten > 0.0) {
+    if (shadow3D && (sm.y % 8.0) * fo.z > 0.0 && atten > 0.0) {
         atten *= mix(1.0,
                      shadowFactor3D(worldPos, N, L, vec2f(sh.x, sm.z), i32(sm.x), i32(sm.y % 8.0)),
                      fo.z);
@@ -4473,8 +4473,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // seen from somewhere no light reaching it is standing.
             // A light the tiles carry has no shadow map (the sixteen are where the lights that cast are), so its call says so and the compiler
             // drops the lookup from that copy of this function: a program holds the whole shadow filter once, not twice.
-            // At zero strength surface light does not need the lookup, even when effects still read the atlas.
-            "        if (shadow3D && fo.z > 0.0 && mod(sm.y, 8.0) > 0.0 && atten > 0.0) {\n"
+            // Strength is clamped to [0, 1]. The product is positive only if the light has tiles and the surface needs them.
+            "        if (shadow3D && mod(sm.y, 8.0) * fo.z > 0.0 && atten > 0.0) {\n"
             "            atten *= mix(1.0, shadowFactor3D(worldPos, N, L, vec2(sh.x, sm.z),\n"
             "                                             int(sm.x), int(mod(sm.y, 8.0))), fo.z);\n"
             "        }\n"
@@ -4596,7 +4596,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        }\n"
             "    }\n"
             "#endif\n"
-            "    if (shadow3D && fo.z > 0.0 && mod(sm.y, 8.0) > 0.0 && atten > 0.0) {\n"
+            "    if (shadow3D && mod(sm.y, 8.0) * fo.z > 0.0 && atten > 0.0) {\n"
             "        atten *= mix(1.0, shadowFactor3D(worldPos, N, L, vec2(sh.x, sm.z),\n"
             "                                         int(sm.x), int(mod(sm.y, 8.0))), fo.z);\n"
             "    }\n"
