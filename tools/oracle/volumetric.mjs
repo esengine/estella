@@ -259,7 +259,9 @@ function volumetricFogStartHistory() {
   const rgb = encodeLinear8([lit, lit, lit]);
   const expect = [0.2, 0.45, 0.5, 0.55, 0.8].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
   const setField = { entity: doc.entities[2].id, component: 'Transform', key: 'position.x', value: 300, steps: 1 };
-  return { id, doc, colorSpace: 'linear', expect, setField, about: 'An uncovered distant surface receives fog on the first frame after a foreground object moves away' };
+  // Once the object has moved away the fog fills the whole view: declared one colour, or a uniform frame reads as a bare clear.
+  return { id, doc, colorSpace: 'linear', expect, setField, uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
+    about: 'An uncovered distant surface receives fog on the first frame after a foreground object moves away' };
 }
 
 function planetFogTangent({ volumetric = false, steep = false, shadowed = false } = {}) {
@@ -389,7 +391,8 @@ function volumetricFogUnderUpperCloud(elevation = 15, planet) {
   const lit = -Math.expm1(-density * distance) * phaseHG(dot([0, 0, -1], aim.toLight)) * intensity * 0.5 * (1 - cloudShade * fade);
   const rgb = encodeLinear8([lit, lit, lit]);
   const expect = [55, 97, 128, 159, 201].map(x => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 4 }));
-  return { id, doc, colorSpace: 'linear', expect, about: planet
+  // The lit air fills the whole view: declared one colour, or a uniform frame reads as a bare clear.
+  return { id, doc, colorSpace: 'linear', expect, uniform: true, count: [{ rgb, tol: 4, atLeast: SIZE * SIZE }], about: planet
     ? `Upper clouds shade the air along the local horizon on the planet's ${planet} face`
     : `Volumetric light under an upper cloud layer with the sun at ${elevation}° elevation` };
 }

@@ -294,7 +294,9 @@ function movingPlanetCloudShadow(ortho) {
   const open = encodeLinear8([1, 1, 1].map(() => 0.8 * 3 * aim.toLight[1]));
   const expect = [0.35, 0.5, 0.65].map(x => ({ x, y: 0.5, rgb: open, tol: 3 }));
   const setField = { entity: doc.entities[0].id, component: 'Transform', key: 'position.z', value: -60, steps: 1 };
-  return { id, doc, colorSpace: 'linear', expect, setField,
+  // The open floor fills the narrow view: declared one colour, or a uniform frame reads as a bare clear.
+  const uniform = ortho ? {} : { uniform: true, count: [{ rgb: open, tol: 3, atLeast: SIZE * SIZE }] };
+  return { id, doc, colorSpace: 'linear', expect, setField, ...uniform,
     about: 'A camera move at constant world height updates the cloud shadow when the sun sets on the local horizon' };
 }
 
