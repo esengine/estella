@@ -136,7 +136,7 @@ Shown once the water module is in the build.
 | Water reflection steps | `waterReflectionSteps` | 8 / 12 / 20 | Steps of the surface's reflection ray (from above, and its mirror from below). |
 | Water near distance | `waterNearDistance` | 32 / 64 / 128 | Metres from the eye within which the water is drawn with everything it has. Whole tiles past it are drawn by a program without ripples and rain rings (only ever near) and with the distant reflection steps. `0` draws all of it as near. |
 | Distant water reflection steps | `waterFarReflectionSteps` | 4 / 6 / 8 | Reflection steps past the near distance, at most `waterReflectionSteps`; the ray reaches as far in fewer, longer steps. Requires Water mirror. |
-| Water wavelets | `waterWavelets` | off / off / off | Whether the waves near the eye meet what stands in the water: a breakwater's shadow, swell given back by a cliff, taken by a beach. |
+| Water wavelets | `waterWavelets` | off / off / on | Whether the waves near the eye meet what stands in the water: a breakwater's shadow, swell given back by a cliff, taken by a beach. |
 | Wave caustic resolution | `waterCausticFieldSize` | 0 / 128 / 256 | Samples per side of the live wave and receiver maps for caustics; `0` uses the procedural approximation. Requires Water caustics. |
 | Caustic layers | `waterCausticLayers` | 2 / 3 / 3 | Scales of the caustic pattern laid on what lies under the water. |
 

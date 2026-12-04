@@ -108,7 +108,7 @@ description: 各档位画质设置参考——分辨率与抗锯齿、视距与�
 | Water reflection steps | `waterReflectionSteps` | 8 / 12 / 20 | 水面反射射线（从上方，以及从下方的镜像）的步数。 |
 | Water near distance | `waterNearDistance` | 32 / 64 / 128 | 离视点多少米以内的水面用完整着色。超过的整块水面改用不含涟漪和雨点（它们只在近处）的程序，并使用远处反射步数。`0` 表示全部按近处画。 |
 | Distant water reflection steps | `waterFarReflectionSteps` | 4 / 6 / 8 | 超过近处距离后的反射步数，不超过 `waterReflectionSteps`；光线以更少、更长的步走到同样远。需要开启 Water mirror。 |
-| Water wavelets | `waterWavelets` | 关 / 关 / 关 | 视点附近的波浪是否与水中障碍相互作用：防波堤后的波影、崖壁反射涌浪、沙滩吸收涌浪。 |
+| Water wavelets | `waterWavelets` | 关 / 关 / 开 | 视点附近的波浪是否与水中障碍相互作用：防波堤后的波影、崖壁反射涌浪、沙滩吸收涌浪。 |
 | Wave caustic resolution | `waterCausticFieldSize` | 0 / 128 / 256 | 焦散所用实时波浪与接收者贴图的每边采样数；`0` 使用程序化近似。需要开启 Water caustics。 |
 | Caustic layers | `waterCausticLayers` | 2 / 3 / 3 | 铺在水下物体上的焦散图案的尺度层数。 |
 

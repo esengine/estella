@@ -102,8 +102,8 @@ export const WATER_SETTINGS = [
     {
         key: 'waterWavelets',
         type: 'boolean',
-        // Off at every level: a project turns it on where it is wanted (it costs about 0.5 ms of GPU on an RTX 3060).
-        defaults: { low: false, medium: false, high: false },
+        // High only: about 0.5 ms of GPU a frame on an RTX 3060, and a zone's grid takes a few seconds to settle once it has loaded.
+        defaults: { low: false, medium: false, high: true },
         group: 'water',
         preference: false,
         label: { en: 'Water wavelets', zh: '水面波小波' },

@@ -343,7 +343,7 @@ export const FULL_WATER: WaterQuality = {
     waves: WAVE_SET_SIZE, rippleCells: 256, displacement: true, mirror: true, caustics: true,
     reflectionSteps: MOST_WATER_REFLECTION_STEPS, causticLayers: MOST_WATER_CAUSTIC_LAYERS, causticFieldSize: 256,
     // The distant program leaves out only what is never drawn there, and every step is kept: the same water, for less.
-    nearDistance: 128, farReflectionSteps: MOST_WATER_REFLECTION_STEPS, wavelets: false,
+    nearDistance: 128, farReflectionSteps: MOST_WATER_REFLECTION_STEPS, wavelets: true,
 };
 
 /**

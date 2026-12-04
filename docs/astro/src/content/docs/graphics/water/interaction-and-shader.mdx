@@ -113,7 +113,7 @@ than one or two cells are not drawn. Cost scales with `ripples`² per substep: 1
 
 ## Waves meeting what stands in the water
 
-With `waterWavelets` on (off at every quality level by default), the waves near the eye meet what stands in the water. Each summed wave keeps
+With `waterWavelets` on (High, and a project with no quality policy), the waves near the eye meet what stands in the water. Each summed wave keeps
 an amplitude per place and per heading on a grid about the eye (128 cells, each half the shortest wave long), after Jeschke et
 al.'s *Water Surface Wavelets*. Each frame the amplitudes move along their heading at the wave's group speed. Land of any kind
 (ground, an island, an exclusion volume) takes them; a wave traced back into a shore comes off it in the mirrored heading, as
@@ -121,8 +121,13 @@ much as the shore is steep: a cliff gives the swell back, a beach takes it. Ampl
 does, so a shadow behind a breakwater has soft edges that widen with distance.
 
 The water is drawn with the difference this makes to the summed waves, so open water is exactly as it was and floating bodies
-there ride what they always did. Behind a 4 m breakwater across a swell whose longest wave is 14 m the surface moves about a quarter as much as in open
-water beside it (checked on WebGL2 and WebGPU). Not yet: shallow water slowing and turning the waves, and `Waters.sample` of
+there ride what they always did. Behind a 4 m breakwater across a swell whose longest wave is 14 m the surface moves under a tenth as much as in open
+water beside it (checked on WebGL2 and WebGPU).
+
+The grid about the eye covers about 160 m. Past it, a second grid over the zone's whole rectangle (at most 256 cells a side,
+coarser where the zone is large) holds the sea as its shores make it: it is settled once, a few passes a frame, in about four
+seconds after the zone's water is baked, and again when the zone or its waves change. Until it has settled, obstacles past the
+eye's grid cast no shadow; once it has, a 600 m breakwater leaves the water 120 m behind it still (checked on both backends). Not yet: shallow water slowing and turning the waves, and `Waters.sample` of
 what the grid adds (a floating body behind a breakwater still rides the summed waves). It costs about 0.5 ms of GPU a frame on an
 RTX 3060.
 
