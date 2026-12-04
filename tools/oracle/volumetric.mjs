@@ -148,8 +148,10 @@ function volumetricFogSunCut() {
   const before = sunAim(0, 180), after = sunAim(0, 0);
   const doc = scene(id, () => [
     camera(),
-    mesh('Black backdrop', 'cube', [0, 0, -distance - 1], [2.1, 2.1, 0.02], [0, 0, 0], { lit: false }),
-    sun(before, 1, undefined, { meshShadows: false }),
+    mesh('Black backdrop', 'cube', [0, 0, -distance - 1], [2.1, 2.1, 0.02], [0, 0, 0], { lit: false, castShadows: false }),
+    sun(before, 1, undefined, { meshShadows: true, shadowExtent: 1000 }),
+    // Keep the shadowed volume path active without occluding any sampled ray.
+    mesh('Off-axis shadow caster', 'cube', [0, 140, -200], [0.1, 0.1, 0.1], [0, 0, 0], { lit: false }),
     volume([{ type: 'heightFog', enabled: true, uniforms: {
       u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1, u_followSun: 1,
     }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
@@ -165,6 +167,32 @@ function volumetricFogSunCut() {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'Volumetric fog rejects history when the submitted scene light turns away' };
 }
 
+function volumetricFogRidgeDepth() {
+  const id = 'oracle-volumetric-ridge-depth';
+  const near = 750, far = 900, density = 0.001, intensity = 0.8;
+  const pixelWidth = 2 * HALF / SIZE;
+  const pixelCentre = (x) => (x + 0.5 - SIZE / 2) * pixelWidth;
+  const black = [0, 0, 0];
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Distant slope', 'cube', [0, 0, -far - 1], [2.1, 1, 0.02], black, { lit: false }),
+    mesh('Thin ridge', 'cube', [pixelCentre(128), 0, -near - 1], [0.8 * pixelWidth / 100, 1, 0.02], black, { lit: false }),
+    mesh('Wide ridge', 'cube', [pixelCentre(191), 0, -near - 1], [12 * pixelWidth / 100, 1, 0.02], black, { lit: false }),
+    sun(sunAim(0, 180), intensity, undefined, { meshShadows: false }),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1, u_followSun: 1,
+    }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const expect = [[127, far], [128, near], [129, far], [191, near]].map(([x, distance]) => {
+    const lit = -Math.expm1(-density * distance) * phaseHG(1) * intensity * 0.5;
+    return { x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8([lit, lit, lit]), tol: 2 };
+  });
+  return { id, doc, colorSpace: 'linear', expect, about: 'A thin and a wide ridge at the same depth receive the same unoccluded fog light' };
+}
+
 function volumetricFogStartEdge() {
   const id = 'oracle-volumetric-start-edge';
   const near = 490, far = 550, start = 500, density = 0.02, intensity = 0.35;
@@ -173,13 +201,14 @@ function volumetricFogStartEdge() {
   const black = [0, 0, 0];
   const patch = (name, first, last, distance) => mesh(name, 'cube',
     [(center(first) + center(last)) * 0.5, 0, -distance - 1],
-    [(last - first + 1) * pixelWidth / 100, 0.8, 0.02], black, { lit: false });
+    [(last - first + 1) * pixelWidth / 100, 0.8, 0.02], black, { lit: false, castShadows: false });
   const doc = scene(id, () => [
     camera(),
     patch('Distant slope', 60, 239, far),
     patch('Left foreground', 190, 209, near),
     patch('Right foreground', 211, 239, near),
-    sun(sunAim(0, 180), intensity, undefined, { meshShadows: false }),
+    sun(sunAim(0, 180), intensity, undefined, { meshShadows: true, shadowExtent: 1000 }),
+    mesh('Off-axis shadow caster', 'cube', [0, 140, -200], [0.1, 0.1, 0.1], black, { lit: false }),
     volume([{
       type: 'heightFog', enabled: true,
       uniforms: { u_density: density, u_heightFalloff: 0, u_startDistance: start, u_skyFog: 0, u_inscatter: 1,
@@ -206,9 +235,10 @@ function volumetricFogStartHistory() {
   const black = [0, 0, 0];
   const doc = scene(id, () => [
     camera(),
-    mesh('Distant slope', 'cube', [0, 0, -far - 1], [2, 2, 0.02], black, { lit: false }),
-    mesh('Moving foreground', 'cube', [0, 0, -near - 1], [0.8, 2, 0.02], black, { lit: false }),
-    sun(sunAim(0, 180), intensity, undefined, { meshShadows: false }),
+    mesh('Distant slope', 'cube', [0, 0, -far - 1], [2, 2, 0.02], black, { lit: false, castShadows: false }),
+    mesh('Moving foreground', 'cube', [0, 0, -near - 1], [0.8, 2, 0.02], black, { lit: false, castShadows: false }),
+    sun(sunAim(0, 180), intensity, undefined, { meshShadows: true, shadowExtent: 1000 }),
+    mesh('Off-axis shadow caster', 'cube', [0, 140, -200], [0.1, 0.1, 0.1], black, { lit: false }),
     volume([{
       type: 'heightFog', enabled: true,
       uniforms: { u_density: density, u_heightFalloff: 0, u_startDistance: start, u_skyFog: 0, u_inscatter: 1,
@@ -374,6 +404,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogHorizon(),
   volumetricFogHorizon(0.25),
   volumetricFogSunCut(),
+  volumetricFogRidgeDepth(),
   volumetricFogStartEdge(),
   volumetricFogStartHistory(),
   planetFogTangent(),

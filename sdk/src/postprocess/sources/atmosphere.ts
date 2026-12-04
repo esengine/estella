@@ -251,6 +251,14 @@ const VOLUME_LIGHT_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fog
 /// samples from frame to frame; what it walked before fills the rest in. Everything else walks every step from the same place.
 float volumeStepShare = 1.0;
 float volumeJitterShift = 0.0;
+bool fogHasSurfaceShadows(ivec2 tiles) {
+    return u_shadowParams.x >= 0.5 && tiles.y > 0;
+}
+bool fogMayBeShadowed(ivec2 tiles, vec3 sun) {
+    if (fogHasSurfaceShadows(tiles)) return true;
+    // A planet's cloud fade depends on the sun in the local frame, not on world Y.
+    return fogCloudShadeStrength(u_skyPlanetRadius > 0.0 ? 1.0 : sun.y) > 0.001;
+}
 vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 lightColor, ivec2 tiles, vec3 sunTint) {
     float range = min(len, u_volumeRange);
     float span = max(range - u_startDistance, 0.0);
@@ -270,12 +278,12 @@ vec3 volumeLight(vec3 entry, vec3 dir, float len, bool sky, vec3 sun, vec4 light
     }
     float cloudShade = fogCloudShadeStrength(cloudSun.y);
     bool flatTerrain = u_planetRadius <= 0.0;
-    float steps = clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
-    steps = max(floor(steps * volumeStepShare + 0.5), 1.0);
-    if (!flatTerrain) {
-        bool blocked = (u_shadowParams.x >= 0.5 && tiles.y > 0) || cloudShade > 0.001;
-        // Uniformly lit air needs just the optical depth of the whole ray.
-        if (!blocked) steps = 1.0;
+    bool shadowed = fogHasSurfaceShadows(tiles) || cloudShade > 0.001;
+    // Uniformly lit air needs just the optical depth of the whole ray.
+    float steps = 1.0;
+    if (shadowed) {
+        steps = clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
+        steps = max(floor(steps * volumeStepShare + 0.5), 1.0);
     }
     float ds = span / steps;
     vec2 planetRay = flatTerrain ? vec2(0.0) : planetFogRay(entry, dir);
@@ -1430,7 +1438,10 @@ void main() {
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
     if (useVolume && u_inscatter != 0.0) {
         vec3 add;
-        if (!upsampledVolume(len, sky, add)) add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
+        // Evaluate unoccluded light at the current depth so a thin ridge never borrows the light of a longer ray.
+        if (!fogMayBeShadowed(tiles, sun) || !upsampledVolume(len, sky, add)) {
+            add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
+        }
         // Apply the same opacity to both fog contributions, after history and depth-aware upsampling.
         result += add * u_maxOpacity;
     }
