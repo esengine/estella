@@ -82,8 +82,7 @@
          "u_cloud2Thickness": 2.5,
          "u_cloud2Scale": 1.5,
          "u_cloud2Coverage": 0.75,
-         "u_bakedClouds": 1,
-         "u_temporal": 0
+         "u_bakedClouds": 1
         }
        }
       ]

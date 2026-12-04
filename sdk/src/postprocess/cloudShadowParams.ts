@@ -33,6 +33,19 @@ const overcastCoverageFactor = Math.fround(OVERCAST_CLOUD_COVERAGE);
 const zeroShadowElevation = Math.asin(CLOUD_SHADOW_MIN_SUN_HEIGHT - 1e-5) * 180 / Math.PI;
 
 export type CloudCoverage = readonly [lower: number, upper: number];
+export type CloudAnchor = Readonly<{ x: number; z: number }>;
+
+/** World-anchored clouds use the eye's position in kilometres. Other clouds move with the camera. */
+export function cloudAnchorOf(eye: Readonly<{ x: number; z: number }>, params: (name: string) => number): CloudAnchor {
+    if (params('u_cloudShadow') <= 0.001) return { x: 0, z: 0 };
+    const km = Math.max(params('u_unitsPerKm'), 1e-3);
+    return { x: eye.x / km, z: eye.z / km };
+}
+
+/** Replace the cached cloud field after a cut while keeping history through ordinary camera motion. */
+export function cloudAnchorCut(previous: CloudAnchor, current: CloudAnchor): boolean {
+    return Math.hypot(current.x - previous.x, current.z - previous.z) > 0.5;
+}
 
 /** Effective layer coverage as evaluated by the sky shaders, including the overcast floor. */
 export function skyCloudCoverage(uniforms: ReadonlyMap<string, number>): CloudCoverage {

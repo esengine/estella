@@ -9,7 +9,7 @@ import { EditorView, editorViewEye } from '../camera/EditorView';
 import { EDITOR_VIEW_ENTITY } from '../camera/uiLayoutRect';
 import { defineResource, Res } from '../ecs/resource';
 import { Query } from '../ecs/query';
-import type { Entity } from '../types';
+import type { Entity, Vec3 } from '../types';
 import { PostProcessVolume, Transform, Camera, ProjectionType, ClearFlags, type PostProcessVolumeData, type TransformData, type CameraData } from '../ecs/component';
 import { PostProcess, deviceHasCompute, type PostProcessAPI } from './PostProcessAPI';
 import { getEffectDef, uniformInUnits } from './effects';
@@ -18,7 +18,7 @@ import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
 import { applyCloudsToFog } from './cloudShafts';
-import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudCoverageCut, cloudGeometryKey, emptyCloudShadow, skyCloudCoverage, type CloudCoverage } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudAnchorCut, cloudAnchorOf, cloudCoverageCut, cloudGeometryKey, emptyCloudShadow, skyCloudCoverage, type CloudAnchor, type CloudCoverage } from './cloudShadowParams';
 import { applySkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { skyParamsOf } from './skyEnvironment';
@@ -131,7 +131,12 @@ const lastEffectSig = new WeakMap<object, string>();
 // And of its SHAPE alone — which effects, which parameters, which textures — so a frame that only moved numbers
 // (a weather in transition, a fading volume) writes them into the passes it has instead of building them again.
 const lastShapeSig = new WeakMap<object, string>();
-const lastAtmosphereInputs = new WeakMap<object, Map<string, { key: string; coverage: CloudCoverage }>>();
+interface AtmosphereInputs {
+    key: string;
+    coverage: CloudCoverage;
+    anchor?: CloudAnchor;
+}
+const lastAtmosphereInputs = new WeakMap<object, Map<string, AtmosphereInputs>>();
 
 // These values change the integral that fog feedback holds. Colour and light intensity are applied afterwards.
 const FOG_MEDIUM_UNIFORMS = [
@@ -139,11 +144,13 @@ const FOG_MEDIUM_UNIFORMS = [
     'u_startDistance', 'u_volumeRange',
 ] as const;
 
-function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects): void {
+function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, eye?: Vec3): void {
     const previous = lastAtmosphereInputs.get(stack);
-    const inputs = previous ?? new Map<string, { key: string; coverage: CloudCoverage }>();
+    const inputs = previous ?? new Map<string, AtmosphereInputs>();
     const sky = effects.get('skyAtmosphere');
-    const geometry = sky?.enabled ? cloudGeometryKey(skyParamsOf(sky)) : '';
+    const skyParams = sky?.enabled ? skyParamsOf(sky) : undefined;
+    const geometry = skyParams ? cloudGeometryKey(skyParams) : '';
+    const skyAnchor = eye && skyParams ? cloudAnchorOf(eye, skyParams) : undefined;
     for (const type of ['skyAtmosphere', 'heightFog']) {
         const effect = effects.get(type);
         if (!effect?.enabled) {
@@ -169,9 +176,11 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects): 
             key += `|${geometry}`;
         }
         const last = inputs.get(type);
-        const reset = last !== undefined && (last.key !== key || cloudCoverageCut(last.coverage, coverage));
+        const anchor = type === 'skyAtmosphere' ? skyAnchor : undefined;
+        const reset = last !== undefined && (last.key !== key || cloudCoverageCut(last.coverage, coverage)
+            || (last.anchor !== undefined && anchor !== undefined && cloudAnchorCut(last.anchor, anchor)));
         effect.uniforms.set('u_atmosphereHistoryReset', reset ? 1 : 0);
-        inputs.set(type, { key, coverage });
+        inputs.set(type, { key, coverage, anchor });
     }
     if (!previous) lastAtmosphereInputs.set(stack, inputs);
 }
@@ -319,6 +328,7 @@ function applyBlendedEffects(
     camera: Entity,
     blended: ResolvedEffects,
     perspective: boolean,
+    eye?: Vec3,
 ): void {
     const effects = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
     if (effects.size === 0) {
@@ -331,7 +341,7 @@ function applyBlendedEffects(
         stack = api.createStack();
         api.volumeStacks.set(camera, stack);
     }
-    rejectStaleAtmosphereHistory(stack, effects);
+    rejectStaleAtmosphereHistory(stack, effects, eye);
 
     // The rebuild below re-uploads the whole pass list + uniforms across the wasm
     // boundary; skip it when the resolved effect set is identical to last frame
@@ -547,7 +557,7 @@ export const postProcessVolumeSystem = defineSystem(
             const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity));
             // The scene has one environment: the first camera's sky lights it.
             if (first) { skies.game = lightingSky(effects, p, cameraEntity); skies.gameRain = rainOf(effects, p); first = false; }
-            applyBlendedEffects(api, cameraEntity, effects, cameraData.projectionType !== ProjectionType.Orthographic);
+            applyBlendedEffects(api, cameraEntity, effects, cameraData.projectionType !== ProjectionType.Orthographic, p);
         }
     },
     { name: 'PostProcessVolumeSystem', runWhenPaused: true }
@@ -577,7 +587,7 @@ export function editorViewVolumeSystem(app: App) {
             const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye));
             skiesOf(api).editor = lightingSky(effects, at, eye);
             skiesOf(api).editorRain = rainOf(effects, at);
-            applyBlendedEffects(api, eye, effects, view.perspective);
+            applyBlendedEffects(api, eye, effects, view.perspective, at);
         },
         { name: 'EditorViewVolumeSystem', runWhenPaused: true },
     );

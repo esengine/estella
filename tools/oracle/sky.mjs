@@ -300,22 +300,21 @@ function movingPlanetCloudShadow(ortho) {
     about: 'A camera move at constant world height updates the cloud shadow when the sun sets on the local horizon' };
 }
 
-function bakedUpperCloudAnchor(cut = false) {
-  const id = cut ? 'oracle-sky-baked-upper-cloud-cut' : 'oracle-sky-baked-upper-cloud-anchor';
+function bakedUpperCloudAnchor(cut = false, baked = true) {
+  const id = `oracle-sky-${baked ? 'baked' : 'live'}-upper-cloud-${cut ? 'cut' : 'anchor'}`;
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: 70 }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
       u_followSun: 0, u_sunElevation: 40, u_sunAzimuth: 30, u_sunBrightness: 0, u_intensity: 0.5,
       u_clouds: 0, u_cloudChange: 0, u_windSpeed: 0, u_cloud2Wind: 0, u_cloudShadow: 1,
       u_unitsPerKm: 1000, u_cloud2Base: 4, u_cloud2Thickness: 2.5, u_cloud2Scale: 1.5,
-      u_cloud2Coverage: 0.75, u_bakedClouds: 1,
+      u_cloud2Coverage: 0.75, u_bakedClouds: baked ? 1 : 0,
     } }]),
   ]);
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(25, 0),
   });
-  // At the cut, test the new ray march before any history accumulates. In the other case test the filled panorama.
-  if (cut) doc.entities[1].components[1].data.effects[0].uniforms.u_temporal = 0;
+  // The cut should match a fresh march at the destination, even with history enabled.
   const expect = [
     { x: 0.2, y: 0.15, rgb: [160, 158, 158], tol: 6 },
     { x: 0.4, y: 0.15, rgb: [169, 166, 165], tol: 6 },
@@ -335,7 +334,6 @@ function bakedCloudMaskRemoval(filled) {
   doc.name = id;
   const sky = doc.entities[1].components[1].data.effects[0];
   Object.assign(sky.uniforms, { u_cloud2Coverage: 0, u_clouds: 0.72, u_cloudMaskTile: 4 });
-  delete sky.uniforms.u_temporal;
   sky.textures = { u_cloudMask: '/scenes/detail-black.png' };
   const edit = { entity: doc.entities[1].id, component: 'PostProcessVolume', key: 'effects.0.textures' };
   const setField = [
@@ -495,6 +493,7 @@ export const SKY_SCENES = [
   backlitRidge(true),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
+  bakedUpperCloudAnchor(true, false),
   bakedCloudMaskRemoval(false),
   bakedCloudMaskRemoval(true),
   cloudSunCut(false),

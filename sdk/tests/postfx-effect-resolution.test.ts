@@ -49,12 +49,13 @@ function core() {
 }
 
 function frame(api: PostProcessAPI, types: string[], uniforms: Record<string, Record<string, number>> = {},
-    textures: Record<string, Record<string, string>> = {}): void {
+    textures: Record<string, Record<string, string>> = {}, worldX = 0): void {
     const volume = [1, { isGlobal: true, priority: 0, weight: 1, effects: types.map((type) => ({
         type, enabled: true, uniforms: uniforms[type] ?? {}, textures: textures[type] ?? {},
     })) },
         { position: { x: 0, y: 0, z: 0 } }];
-    const camera = [CAMERA, { isActive: true, clearFlags: 3, projectionType: 0 }, { position: { x: 0, y: 0, z: 0 }, worldPosition: { x: 0, y: 0, z: 0 } }];
+    const camera = [CAMERA, { isActive: true, clearFlags: 3, projectionType: 0 },
+        { position: { x: 0, y: 0, z: 0 }, worldPosition: { x: worldX, y: 0, z: 0 } }];
     (postProcessVolumeSystem as unknown as { _fn: (...a: unknown[]) => void })._fn(api, [volume], [camera]);
     api._applyForCamera(CAMERA);
     api._resetAfterCamera();
@@ -248,6 +249,20 @@ describe('what the engine is told', () => {
         check('@runtime:mask#7', 0);
         check(undefined, 1);
         check(undefined, 0);
+    });
+
+    it('restarts world-anchored sky history for a camera cut and reuses it during nearby motion', () => {
+        const check = (x: number, shadow: number, reset: number) => {
+            mock.postprocess_setUniformFloat.mockClear();
+            frame(api, ['skyAtmosphere'], { skyAtmosphere: { u_clouds: 0.8, u_cloudShadow: shadow, u_unitsPerKm: 1000 } }, {}, x);
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('sky_clouds', 'u_atmosphereHistoryReset', reset);
+        };
+        check(0, 1, 0);
+        check(10, 1, 0);
+        check(610, 1, 1);
+        check(620, 1, 0);
+        check(620, 0, 1);
+        check(5000, 0, 0);
     });
 
     it('resets the fog integral for a changed medium and keeps it when only the lighting mix changes', () => {

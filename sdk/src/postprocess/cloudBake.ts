@@ -21,14 +21,12 @@ import { getEffectDef, postProcessEffects } from './effects';
 import type { BlendedEffect } from './volumeBlending';
 import { runtimeTextureRef } from './runtimeTextures';
 import { skyParamsOf, skySunOf } from './skyEnvironment';
-import { CLOUD_MASKS, CLOUD_SUN_HISTORY_COSINE, cloudCoverageCut, cloudGeometryKey, emptyCloudView, skyCloudCoverage, type CloudCoverage } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_SUN_HISTORY_COSINE, cloudAnchorCut, cloudAnchorOf, cloudCoverageCut, cloudGeometryKey, emptyCloudView, skyCloudCoverage, type CloudAnchor, type CloudCoverage } from './cloudShadowParams';
 
 /** The panorama's side, in texels. */
 export const CLOUD_PANORAMA_SIZE = 512;
 /** Strips the panorama is drawn in, one a frame. */
 export const CLOUD_PANORAMA_STRIPS = 16;
-// A cut can expose a different part of the cloud field. Keep strip-by-strip updates for ordinary motion.
-const CLOUD_PANORAMA_MAX_ANCHOR_SHIFT_KM = 0.5;
 
 /** The panorama texel a direction above the horizon is read from, as the shaders take it (0..1 each way). */
 export function cloudPanoramaUv(dir: readonly [number, number, number]): [number, number] {
@@ -55,8 +53,7 @@ interface Baker {
     filled: number;
     last: number;
     failed: boolean;
-    anchorX: number;
-    anchorZ: number;
+    anchor: CloudAnchor;
     maskKey: string;
     geometryKey: string;
     coverage: CloudCoverage;
@@ -89,7 +86,7 @@ function ready(): Baker | null {
     }
     baker = {
         target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader,
-        next: 0, filled: 0, last: 0, failed: false, anchorX: 0, anchorZ: 0, maskKey: '', geometryKey: '', coverage: [0, 0], sun: [0, 1, 0],
+        next: 0, filled: 0, last: 0, failed: false, anchor: { x: 0, z: 0 }, maskKey: '', geometryKey: '', coverage: [0, 0], sun: [0, 1, 0],
     };
     return baker;
 }
@@ -104,7 +101,7 @@ function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number
     }
     const h = CLOUD_PANORAMA_SIZE / CLOUD_PANORAMA_STRIPS;
     b.last = Renderer.bakeMaterial(b.material, b.shader, b.target, 0, b.next * h, CLOUD_PANORAMA_SIZE, h,
-        [...b.sun, 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, b.anchorX, b.anchorZ]);
+        [...b.sun, 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, b.anchor.x, b.anchor.z]);
     if (!b.last) { b.failed = true; return; }
     b.next = (b.next + 1) % CLOUD_PANORAMA_STRIPS;
     b.filled = Math.min(b.filled + 1, CLOUD_PANORAMA_STRIPS + 1);
@@ -114,7 +111,7 @@ function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number
  * Sky Atmosphere's Baked Clouds for the effects a view resolved: a strip of the panorama is drawn (once a frame, whichever view asks first)
  * and the cloud pass is told to read it, once every strip has been drawn. `eye` is the view's position, `masks` are the resolved texture handles.
  */
-export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: number; z: number }, masks: readonly [number, number],
+export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonly<{ x: number; z: number }>, masks: readonly [number, number],
     sun?: [number, number, number] | null): void {
     const sky = effects.get('skyAtmosphere');
     if (!sky || !sky.enabled) return;
@@ -135,18 +132,13 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
         sky.uniforms.set('u_cloudPanoramaOn', 0);
         return;
     }
-    // Both layers use the same world position, with their individual wind offsets applied in the shader.
-    const anchored = params('u_cloudShadow') > 0.001;
-    const km = Math.max(params('u_unitsPerKm'), 1e-3);
-    const anchorX = anchored ? eye.x / km : 0;
-    const anchorZ = anchored ? eye.z / km : 0;
-    const cut = Math.hypot(anchorX - b.anchorX, anchorZ - b.anchorZ) > CLOUD_PANORAMA_MAX_ANCHOR_SHIFT_KM;
+    const anchor = cloudAnchorOf(eye, params);
     const maskKey = `${masks[0]}:${params('u_cloudMaskTile')}:${masks[1]}:${params('u_cloudMask2Tile')}`;
     const geometryKey = cloudGeometryKey(params);
     const coverage = skyCloudCoverage(sky.uniforms);
     const direction = skySunOf(params, sun === undefined ? lightSun : sun);
     const sunDot = direction[0] * b.sun[0] + direction[1] * b.sun[1] + direction[2] * b.sun[2];
-    const stale = cut || maskKey !== b.maskKey || geometryKey !== b.geometryKey
+    const stale = cloudAnchorCut(b.anchor, anchor) || maskKey !== b.maskKey || geometryKey !== b.geometryKey
         || sunDot < CLOUD_SUN_HISTORY_COSINE || cloudCoverageCut(b.coverage, coverage);
     const ownsUpdate = bakedFrame !== frame;
     if (ownsUpdate) {
@@ -155,8 +147,7 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
             b.filled = 0;
             b.next = 0;
         }
-        b.anchorX = anchorX;
-        b.anchorZ = anchorZ;
+        b.anchor = anchor;
         b.maskKey = maskKey;
         b.geometryKey = geometryKey;
         b.coverage = coverage;
