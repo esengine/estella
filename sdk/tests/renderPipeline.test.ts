@@ -22,6 +22,7 @@ vi.mock('../src/render/renderer', () => ({
         setViewId: vi.fn(),
         updateTransforms: vi.fn(),
         beginFrame: vi.fn(),
+        primarySun: vi.fn(),
         hasScreenOverlay: vi.fn().mockReturnValue(true),
         beginScreenOverlay: vi.fn(),
         submitScreenOverlay: vi.fn(),
@@ -42,6 +43,8 @@ vi.mock('../src/postprocess', () => ({
         setPresentRequired: vi.fn(),
         _applyForCamera: vi.fn(),
         _resetAfterCamera: vi.fn(),
+        _beginRenderedFrame: vi.fn(),
+        _recordRenderedSun: vi.fn(),
         begin: vi.fn(),
         end: vi.fn(),
         screenStack: null,
@@ -103,6 +106,17 @@ describe('RenderPipeline', () => {
         pipeline.setPostProcess(postProcessFixture);
         registry = { _cpp: {} as any };
         viewProjection = new Float32Array(16);
+    });
+
+    it('records the renderer sun under the camera that was just submitted', () => {
+        vi.mocked(Renderer.primarySun).mockReturnValueOnce([0, 1, 0]).mockReturnValueOnce(null);
+        pipeline.beginFrame(0);
+        const view = { registry, viewProjection, viewportPixels: { x: 0, y: 0, w: 100, h: 100 }, clearFlags: 3, elapsed: 0 };
+        pipeline.renderCamera({ ...view, cameraEntity: 1 as never });
+        pipeline.renderCamera({ ...view, cameraEntity: 2 as never });
+        expect(postProcessFixture._beginRenderedFrame).toHaveBeenCalledTimes(1);
+        expect(postProcessFixture._recordRenderedSun).toHaveBeenNthCalledWith(1, 1, [0, 1, 0]);
+        expect(postProcessFixture._recordRenderedSun).toHaveBeenNthCalledWith(2, 2, null);
     });
 
     it('draws the over-screen callbacks after the screen overlay, through the last screen camera', () => {

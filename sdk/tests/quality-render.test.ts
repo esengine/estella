@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/render/renderer', () => ({ Renderer: {
     setViewport: vi.fn(), begin: vi.fn(), setCullingMask: vi.fn(),
-    setViewId: vi.fn(), end: vi.fn(), beginFrame: vi.fn(),
+    setViewId: vi.fn(), end: vi.fn(), beginFrame: vi.fn(), primarySun: vi.fn(),
 } }));
 import { Renderer } from '../src/render/renderer';
 import { RenderPipeline, type CameraRenderParams } from '../src/render/renderPipeline';

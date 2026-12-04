@@ -1028,6 +1028,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_setMeshEdgeBuffers", ES_RENDER_BIND(renderer_setMeshEdgeBuffers));
     emscripten::function("renderer_setViewSkinWeights", ES_RENDER_BIND(renderer_setViewSkinWeights));
     emscripten::function("renderer_lightStatus", ES_RENDER_BIND(renderer_lightStatus));
+    emscripten::function("renderer_primarySun", ES_RENDER_BIND(renderer_primarySun));
     emscripten::function("renderer_shadowStatus", ES_RENDER_BIND(renderer_shadowStatus));
     emscripten::function("renderer_setColorSpace", ES_RENDER_BIND(renderer_setColorSpace));
 

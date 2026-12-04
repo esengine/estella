@@ -11,7 +11,7 @@
  *
  * Probes keep clear of the sun's disc and its glow, and the scenes carry no clouds, no moon and no stars (the sun is well up).
  */
-import { scene, camera, mesh, sun, ambient, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
+import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
 import { volume } from './scene.mjs';
 import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim } from './formulas.mjs';
 
@@ -169,6 +169,29 @@ function skyAmbient(planet) {
   if (planet === 'side') turnPlanetScene(doc, axisAngle([0, 0, 1], -90));
   const expect = [0.3, 0.5, 0.7].map(x => ({ x, y: 0.5, rgb: [110, 132, 164], tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, about: 'The same local noon sky lights the ground on a flat world and on a tilted planet' };
+}
+
+function skyAmbientSceneSun(refused) {
+  const id = 'oracle-sky-ambient-' + (refused ? 'refused-sun' : 'retained-sun');
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Sky-lit floor', 'cube', [0, 0, 0], [1.8, 0.1, 1.8], [0.8, 0.8, 0.8]),
+    ambient(1),
+    // A follower with no HDR sun is refused. Otherwise the brighter light is the frame's sun when the loop fills.
+    ...(refused
+      ? [sun(sunAim(45, 0), 0.00002, undefined, { meshShadows: false, followEnvironmentSun: true })]
+      : [sun(sunAim(-45, 0), 0.00001, undefined, { meshShadows: false }),
+         sun(sunAim(45, 0), 0.00002, undefined, { meshShadows: false }),
+         ...Array.from({ length: 15 }, (_, i) => lamp([50000 + i * 100, 100, 0], 0.001, undefined, { radius: 1 }))]),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_lightScene: 1, u_followSun: 1, u_sunAzimuth: 0, u_sunElevation: -45,
+      u_clouds: 0, u_groundAlbedo: 0,
+    } }]),
+  ]);
+  const expect = [0.3, 0.5, 0.7].map(x => ({ x, y: 0.5, rgb: refused ? [1, 2, 5] : [110, 132, 164], tol: 4 }));
+  return { id, doc, colorSpace: 'linear', expect, about: refused
+    ? 'Diffuse sky lighting falls back to the authored angles when the renderer refuses the only directional light'
+    : 'Diffuse sky lighting uses the same retained directional light as the rendered sky when the loop fills' };
 }
 
 function backlitRidge(withFog = false) {
@@ -332,6 +355,8 @@ export const SKY_SCENES = [
   skyAmbient('flat'),
   skyAmbient('south'),
   skyAmbient('side'),
+  skyAmbientSceneSun(false),
+  skyAmbientSceneSun(true),
   movingPlanetCloudShadow(false),
   movingPlanetCloudShadow(true),
   skyDome({ id: 'oracle-sky-hazy', elevation: 35, azimuth: 40, pitch: 30, yaw: 140, haze: 3, intensity: 0.4 }),

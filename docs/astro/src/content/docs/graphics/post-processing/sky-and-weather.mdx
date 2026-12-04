@@ -28,7 +28,7 @@ moon and stars.
 | `u_altitude` | Altitude | 0.1 | Camera height above the ground, kilometres. |
 | `u_sunSize`, `u_sunBrightness` | Sun Size / Sun Brightness | 1 / 40 | Sun disc size and brightness. |
 | `u_moon`, `u_stars` | Moon / Stars | 1 / 1 | Moon and star brightness. |
-| `u_followSun` | Follow Scene Sun | 1 | 1: the sun is the scene's directional light. 0: the two angles below. A Time of Day component writes them. |
+| `u_followSun` | Follow Scene Sun | 1 | 1: the sun is the renderer's primary directional light, also used for sky lighting and baked clouds. 0: the two angles below. These angles also apply when the renderer has no sun. A Time of Day component writes them. |
 | `u_sunAzimuth`, `u_sunElevation` | Sun Azimuth / Elevation | 40 / 35 | Sun direction in degrees (azimuth from +Z toward +X). |
 | `u_planetRadius` | Planet Radius | 0 | Above 0, the sky and cloud shadows share a local horizon at the camera, measured from Planet Centre X/Y/Z. |
 

@@ -321,6 +321,20 @@ export class PostProcessAPI {
     private qualityFilter_: Readonly<QualityProfile> | null = null;
     private readonly fusion_ = new PassFusion(this.volumeShaders, () => module?.renderer_getPendingShaders?.() ?? 0);
     private fusePasses_ = true;
+    private readonly renderedSuns_ = new Map<Entity, [number, number, number] | null>();
+
+    _beginRenderedFrame(): void {
+        this.renderedSuns_.clear();
+    }
+
+    _recordRenderedSun(camera: Entity, sun: [number, number, number] | null): void {
+        this.renderedSuns_.set(camera, sun);
+    }
+
+    /** The selected sun from the previous rendered view, null for a view without one. */
+    _renderedSunOf(camera: Entity): [number, number, number] | null | undefined {
+        return this.renderedSuns_.get(camera);
+    }
 
     get fusePasses(): boolean {
         return this.fusePasses_;

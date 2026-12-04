@@ -581,6 +581,7 @@ public:
      *          came back.
      */
     const LightCapReport& lightCap() const { return light_cap_; }
+    glm::vec4 primarySun() const { return context_.lights().primarySun(); }
 
     /**
      * @brief The editor view's own lighting, in place of the scene's.

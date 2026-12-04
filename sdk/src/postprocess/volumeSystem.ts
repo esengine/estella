@@ -370,7 +370,8 @@ function applyBlendedEffects(
 }
 
 /** The effects the scene's volumes resolve to for an eye at (x, y, z): blended, then moved by the weather, the time of day, the clouds and the water. */
-export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[], x: number, y: number, z: number): ResolvedEffects {
+export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[], x: number, y: number, z: number,
+    sun?: [number, number, number] | null): ResolvedEffects {
     const activeVolumes: ActiveVolume[] = [];
     for (const { data, tx } of volumes) {
         const factor = computeVolumeFactor(data, tx, x, y, z);
@@ -383,7 +384,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     const clock = currentTimeOfDay();
     if (clock) applyTimeToEffects(blended, clock, currentTimeDrive(), timeLightsApplied());
     applySkyClock(blended, weather && (currentWeatherDrive() & WeatherDrive.Wind) ? weather.wind : 1);
-    applyCloudBake(blended, { x, z }, volumeTextureResolver);
+    applyCloudBake(blended, { x, z }, volumeTextureResolver, sun);
     applySkyStill(blended);
     applyCloudsToFog(blended);
     // A 2D rain is told where the ground under a roof is dry, by a mask drawn this frame.
@@ -405,6 +406,7 @@ export interface LightingSky {
     type: string;
     effect: BlendedEffect;
     eye: { x: number; y: number; z: number };
+    camera: Entity;
 }
 
 /** The 3D rain a view resolved this frame and where the view is: what the falling drops are drawn from (rainDrops.ts). */
@@ -420,10 +422,10 @@ function skiesOf(api: PostProcessAPI): ResolvedSkies {
     return s;
 }
 
-const lightingSky = (effects: ResolvedEffects, eye: LightingSky['eye']): LightingSky | null => {
+const lightingSky = (effects: ResolvedEffects, eye: LightingSky['eye'], camera: Entity): LightingSky | null => {
     for (const [type, effect] of effects) {
         if (type !== 'skyAtmosphere' && !isCustomSky(type)) continue;
-        if (effect.enabled && (effect.uniforms.get('u_lightScene') ?? 0) > 0.5) return { type, effect, eye: { x: eye.x, y: eye.y, z: eye.z } };
+        if (effect.enabled && (effect.uniforms.get('u_lightScene') ?? 0) > 0.5) return { type, effect, eye: { x: eye.x, y: eye.y, z: eye.z }, camera };
     }
     return null;
 };
@@ -482,9 +484,9 @@ export const postProcessVolumeSystem = defineSystem(
             }
             // Where the camera IS: a camera under a player has a local position near zero.
             const p = cameraTransform.worldPosition ?? cameraTransform.position;
-            const effects = effectsAt(volumes, p.x, p.y, p.z);
+            const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity));
             // The scene has one environment: the first camera's sky lights it.
-            if (first) { skies.game = lightingSky(effects, p); skies.gameRain = rainOf(effects, p); first = false; }
+            if (first) { skies.game = lightingSky(effects, p, cameraEntity); skies.gameRain = rainOf(effects, p); first = false; }
             applyBlendedEffects(api, cameraEntity, effects, cameraData.projectionType !== ProjectionType.Orthographic);
         }
     },
@@ -512,8 +514,8 @@ export function editorViewVolumeSystem(app: App) {
                 volumes.push({ data: volumeData, tx: { x: transform.position.x, y: transform.position.y, z: transform.position.z } });
             }
             const at = view.perspective ? editorViewEye(view) : { x: view.x, y: view.y, z: view.z };
-            const effects = effectsAt(volumes, at.x, at.y, at.z);
-            skiesOf(api).editor = lightingSky(effects, at);
+            const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye));
+            skiesOf(api).editor = lightingSky(effects, at, eye);
             skiesOf(api).editorRain = rainOf(effects, at);
             applyBlendedEffects(api, eye, effects, view.perspective);
         },

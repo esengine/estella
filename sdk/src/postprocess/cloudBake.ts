@@ -60,7 +60,7 @@ let frame = 0;
 let bakedFrame = -1;
 let lightSun: [number, number, number] | null = null;
 
-/** Called once a frame with the sun the scene's lights give (the first directional light that shines, toward the sun). */
+/** Advances the bake clock and provides a sun for hosts that cannot report their rendered one. */
 export function noteCloudBakeFrame(sun: [number, number, number] | null): void {
     lightSun = sun;
     frame++;
@@ -83,7 +83,8 @@ function ready(): Baker | null {
     return baker;
 }
 
-function bakeStrip(b: Baker, sky: BlendedEffect, eye: { x: number; z: number }, resolve: ((ref: string) => number) | null): void {
+function bakeStrip(b: Baker, sky: BlendedEffect, eye: { x: number; z: number }, resolve: ((ref: string) => number) | null,
+    light: [number, number, number] | null): void {
     if (b.last && Renderer.bakeState(b.last) < 0) { b.failed = true; return; }
     const def = getEffectDef('skyAtmosphere');
     const params = skyParamsOf(sky);
@@ -99,7 +100,7 @@ function bakeStrip(b: Baker, sky: BlendedEffect, eye: { x: number; z: number }, 
         const id = ref && resolve ? resolve(ref) : 0;
         if (id) Material.setUniform(b.material, name, { __textureRef: true, textureId: id });
     }
-    const sun = skySunOf(params, lightSun);
+    const sun = skySunOf(params, light);
     const h = CLOUD_PANORAMA_SIZE / CLOUD_PANORAMA_STRIPS;
     b.last = Renderer.bakeMaterial(b.material, b.shader, b.target, 0, b.next * h, CLOUD_PANORAMA_SIZE, h,
         [sun[0], sun[1], sun[2], 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, 0, 0]);
@@ -112,7 +113,8 @@ function bakeStrip(b: Baker, sky: BlendedEffect, eye: { x: number; z: number }, 
  * Sky Atmosphere's Baked Clouds for the effects a view resolved: a strip of the panorama is drawn (once a frame, whichever view asks first)
  * and the cloud pass is told to read it, once every strip has been drawn. `eye` is the view's position, `resolve` turns a texture ref into a handle.
  */
-export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: number; z: number }, resolve: ((ref: string) => number) | null): void {
+export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: number; z: number }, resolve: ((ref: string) => number) | null,
+    sun?: [number, number, number] | null): void {
     const sky = effects.get('skyAtmosphere');
     if (!sky || !sky.enabled) return;
     if (emptyCloudView(sky.uniforms)) {
@@ -121,6 +123,10 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
         return;
     }
     const params = skyParamsOf(sky);
+    if (params('u_followSun') > 0.5 && sun === undefined && Renderer.hasPrimarySun()) {
+        sky.uniforms.set('u_cloudPanoramaOn', 0);
+        return;
+    }
     const b = params('u_bakedClouds') > 0.5 && params('u_planetRadius') <= 0 ? ready() : null;
     if (!b) {
         if (baker && baker.filled > 0) baker.filled = 0;
@@ -131,7 +137,7 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
         // A view can turn clear while another still needs clouds. Only a gap in baking makes the panorama stale.
         if (bakedFrame !== frame - 1) b.filled = 0;
         bakedFrame = frame;
-        bakeStrip(b, sky, eye, resolve);
+        bakeStrip(b, sky, eye, resolve, sun === undefined ? lightSun : sun);
     }
     // A strip asked for this frame is drawn before the next one's scene: the panorama is whole the frame after its last strip.
     const whole = !b.failed && b.filled > CLOUD_PANORAMA_STRIPS;

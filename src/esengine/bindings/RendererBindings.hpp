@@ -522,6 +522,7 @@ void renderer_setViewSkinWeights(u32 view, u32 entity, i32 joint);
  *          that refused none.
  */
 i32 renderer_lightStatus(u32 entity, uintptr_t outPtr);
+i32 renderer_primarySun(uintptr_t outPtr);
 
 /**
  * @brief What the shadow atlas gave @p entity last frame, into five floats at

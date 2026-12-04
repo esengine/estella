@@ -43,6 +43,7 @@ describe('the baked cloud panorama', () => {
     it('allocates a panorama only when the sky can see clouds', () => {
         registerAtmosphereEffectSources();
         const create = vi.spyOn(Renderer, 'createRenderTarget').mockReturnValue(0 as never);
+        const reportsSun = vi.spyOn(Renderer, 'hasPrimarySun').mockReturnValue(true);
         const sky: BlendedEffect = {
             enabled: true, uniforms: new Map([['u_bakedClouds', 1], ['u_clouds', 0], ['u_cloudPanoramaOn', 1]]),
             textures: new Map([['u_cloudPanorama', 'previous']]), colors: new Map(),
@@ -60,8 +61,12 @@ describe('the baked cloud panorama', () => {
             expect(create).not.toHaveBeenCalled();
             sky.uniforms.set('u_altitude', 5);
             applyCloudBake(effects, { x: 0, z: 0 }, null);
+            expect(create).not.toHaveBeenCalled();
+            // A rendered view with no scene sun uses the authored angles.
+            applyCloudBake(effects, { x: 0, z: 0 }, null, null);
             expect(create).toHaveBeenCalledTimes(1);
         } finally {
+            reportsSun.mockRestore();
             create.mockRestore();
         }
     });

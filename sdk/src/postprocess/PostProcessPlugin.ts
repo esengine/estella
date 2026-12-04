@@ -22,6 +22,7 @@ import { noteSkyStillFrame, stillSkyKey } from './skyStill';
 import { probeCaptureSystem } from './probeCapture';
 import { dynamicGISystem } from '../gi/dynamicGISystem';
 import { rainDropsSystem } from './rainDrops';
+import { Renderer } from '../render/renderer';
 
 /** Toward the sun from the first directional light that shines: the way the sky's shader finds it (the light's aim reversed). */
 function sunFromLights(lights: Iterable<[Entity, LightData, TransformData]>): [number, number, number] | null {
@@ -53,11 +54,12 @@ function skyEnvironmentSystem(app: App, sky: SkyEnvironment) {
     return defineSystem(
         [Query(Light, Transform)],
         (lights: Iterable<[Entity, LightData, TransformData]>) => {
-            noteCloudBakeFrame(sunFromLights(lights));
+            noteCloudBakeFrame(Renderer.hasPrimarySun() ? null : sunFromLights(lights));
             noteSkyStillFrame();
             if (!app.hasResource(PostProcess)) return;
             const view = app.hasResource(EditorView) ? app.getResource(EditorView) : null;
-            const lighting = resolvedLightingSky(app.getResource(PostProcess), !!view?.active);
+            const pp = app.getResource(PostProcess);
+            const lighting = resolvedLightingSky(pp, !!view?.active);
             if (!lighting) { sky.update(app.wasmModule, null, 0); return; }
             if (lighting.type !== 'skyAtmosphere') {
                 sky.updateCaptured(app.wasmModule, lighting.type, performance.now() / 1000, stillSkyKey(lighting.type, lighting.effect, sunsOf(lights)));
@@ -65,8 +67,12 @@ function skyEnvironmentSystem(app: App, sky: SkyEnvironment) {
             }
             const effect = lighting.effect;
             const params = skyParamsOf(effect);
-            sky.update(app.wasmModule, { sun: skySunOf(params, sunFromLights(lights)), params, linear: linearColorSpace(), eye: lighting.eye },
-                       performance.now() / 1000);
+            const renderedSun = pp._renderedSunOf(lighting.camera);
+            if (params('u_followSun') > 0.5 && renderedSun === undefined && Renderer.hasPrimarySun()) return;
+            sky.update(app.wasmModule, {
+                sun: skySunOf(params, renderedSun === undefined ? sunFromLights(lights) : renderedSun),
+                params, linear: linearColorSpace(), eye: lighting.eye,
+            }, performance.now() / 1000);
         },
         { name: 'SkyEnvironmentSystem', runWhenPaused: true },
     );

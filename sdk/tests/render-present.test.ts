@@ -16,6 +16,7 @@ vi.mock('../src/render/renderer', () => ({
         setViewport: vi.fn(), setCullingMask: vi.fn(), setViewId: vi.fn(),
         updateTransforms: vi.fn(),
         beginFrame: vi.fn(),
+        primarySun: vi.fn(),
     },
 }));
 
@@ -38,6 +39,7 @@ function fakePostProcess(hasStack: boolean) {
         end: vi.fn(),
         _applyForCamera: vi.fn(),
         _resetAfterCamera: vi.fn(),
+        _beginRenderedFrame: vi.fn(),
     };
 }
 

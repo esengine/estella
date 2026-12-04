@@ -131,6 +131,7 @@ export interface RendererBackend {
     setMeshEdgeBuffers(enabled: boolean): void;
     setViewSkinWeights(view: number, entity: number, joint: number): void;
     lightStatus(entity: number): LightStatus | null;
+    primarySun?(): [number, number, number] | null;
     shadowStatus(entity: number): ShadowStatus | null;
     getStats(): RenderStats;
 }
@@ -435,6 +436,11 @@ function wasmBackend(m: ESEngineModule): RendererBackend {
                 environmentSunAim: f[5] === 1 ? [f[6]!, f[7]!, f[8]!] : null,
             };
         },
+        primarySun: m.renderer_primarySun ? () => {
+            if (!lightStatusPtr || !m.renderer_primarySun!(lightStatusPtr)) return null;
+            const i = lightStatusPtr >> 2;
+            return [m.HEAPF32[i]!, m.HEAPF32[i + 1]!, m.HEAPF32[i + 2]!];
+        } : undefined,
         getStats: () => ({
             drawCalls: m.renderer_getDrawCalls(),
             gpuDraws: m.renderer_getGpuDrawCalls?.() ?? 0,
@@ -1130,6 +1136,14 @@ export const Renderer = {
      */
     lightStatus(entity: number): LightStatus | null {
         return backend?.lightStatus(entity) ?? null;
+    },
+
+    hasPrimarySun(): boolean {
+        return !!backend?.primarySun;
+    },
+
+    primarySun(): [number, number, number] | null | undefined {
+        return backend?.primarySun?.();
     },
 
     /**

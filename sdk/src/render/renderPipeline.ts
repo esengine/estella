@@ -204,6 +204,7 @@ export class RenderPipeline {
         this.quality_?.setLimitation('fixed-render-resolution', false);
         this.quality_?.setLimitation('resolution-present-unavailable', false);
         this.postProcess_?.setQualityFilter(this.quality_?.enabled ? this.quality_.profile : null);
+        this.postProcess_?._beginRenderedFrame();
         Renderer.beginFrame(elapsedSec);
     }
 
@@ -447,6 +448,10 @@ export class RenderPipeline {
         // this camera's answer, and the next camera must be free to disagree.
         Renderer.setViewId(cameraEntity ?? 0);
         this.submitScene(registry, viewProjection, scene, elapsed, replayed, presentsFrame, params.parallaxCenter);
+        if (pp && cameraEntity !== undefined) {
+            const sun = Renderer.primarySun();
+            if (sun !== undefined) pp._recordRenderedSun(cameraEntity, sun);
+        }
         Renderer.end();
         if (presentsFrame && overScreenCallbacks.entries.size > 0) {
             const origin = params.renderOrigin;

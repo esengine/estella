@@ -1961,6 +1961,17 @@ i32 renderer_lightStatus(u32 entity, uintptr_t outPtr) {
     return 1;
 }
 
+i32 renderer_primarySun(uintptr_t outPtr) {
+    auto* out = boundarySpanMut<f32>(outPtr, 3, "renderer_primarySun.out");
+    if (!out || !g_renderFrame) return 0;
+    const glm::vec4 sun = g_renderFrame->primarySun();
+    if (sun.w <= 0.5f) return 0;
+    out[0] = sun.x;
+    out[1] = sun.y;
+    out[2] = sun.z;
+    return 1;
+}
+
 i32 renderer_shadowStatus(u32 entity, uintptr_t outPtr) {
     auto* out = boundarySpanMut<f32>(outPtr, 5, "renderer_shadowStatus.out");
     if (!out) return 0;

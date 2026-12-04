@@ -865,6 +865,7 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_setMeshEdgeBuffers?(enabled: boolean): void;
     renderer_setViewSkinWeights?(view: number, entity: number, joint: number): void;
     renderer_lightStatus?(entity: number, outPtr: number): number;
+    renderer_primarySun?(outPtr: number): number;
     renderer_shadowStatus?(entity: number, outPtr: number): number;
     renderer_setColorSpace?(linear: number): void;
     /** Reseed the engine's randomness so a run reproduces (core/RandomSource.hpp). */

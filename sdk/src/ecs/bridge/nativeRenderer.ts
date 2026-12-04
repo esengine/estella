@@ -69,7 +69,15 @@ export function createNativeRendererBackend(
         lodScratch = { heap, ptr };
         return lodScratch;
     };
+    const primarySun = optional(scope, RENDERER_OPTIONAL_BINDINGS.primarySun);
     return {
+        primarySun: primarySun ? () => {
+            const buffer = lodHeap();
+            if (!buffer || !primarySun(buffer.ptr)) return null;
+            const f = buffer.heap.HEAPF32;
+            const i = buffer.ptr >> 2;
+            return [f[i]!, f[i + 1]!, f[i + 2]!];
+        } : undefined,
         // The renderer is already up: the host created the device and sized the
         // surface before the SDK booted. Resizing still matters (rotation).
         init: (): void => {},

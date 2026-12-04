@@ -228,6 +228,7 @@ export const RENDERER_OPTIONAL_BINDINGS = {
     setViewSkinWeights: 'es_renderer_setViewSkinWeights',
     /** Which lights the cap turned away — an editor's question, like the two above. */
     lightStatus: 'es_renderer_lightStatus',
+    primarySun: 'es_renderer_primarySun',
     shadowStatus: 'es_renderer_shadowStatus',
 } as const;
 
