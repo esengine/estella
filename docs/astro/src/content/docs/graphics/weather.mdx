@@ -135,5 +135,6 @@ weatherAt({ preset: WEATHER_CLEAR, target: WEATHER_NONE, progress: 0, duration: 
 | `weatherPresetId(name)` / `weatherPresetNames()` | A preset's id by name, and every preset name in id order. |
 
 Writing the component directly (as in [Transitions from code](#transitions-from-code)) starts a new run from the written
-values, so a script's transition and the clock agree. Clouds are placed where the sky's wind, integrated over the
-weather's changes of strength, would have carried them.
+values, so a script's transition and the clock agree. When Weather drives wind, seeking places the clouds using
+the authored sky wind up to the start of the current weather run and the weather's accumulated wind multiplier
+after that start. A seek before the current run uses the authored wind up to the requested time.

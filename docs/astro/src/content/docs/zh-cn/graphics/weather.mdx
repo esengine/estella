@@ -124,5 +124,6 @@ weatherAt({ preset: WEATHER_CLEAR, target: WEATHER_NONE, progress: 0, duration: 
 | `currentWeather()` | 当前帧所处的 `WeatherState`；没有 `Weather` 组件时为 `null`。 |
 | `weatherPresetId(name)` / `weatherPresetNames()` | 按名称查预设 id，以及按 id 顺序列出所有预设名称。 |
 
-直接写入组件（如[从代码过渡](#从代码过渡)）会从写入的值开始一次新的运行，因此脚本的过渡与时钟保持一致。云被放在天空的风
-（对天气强度变化积分）本应将其带到的位置。
+直接写入组件（如[从代码过渡](#从代码过渡)）会从写入的值开始一次新的运行，因此脚本的过渡与时钟保持一致。
+天气启用风力驱动时，跳转后的云位置分段计算。当前天气运行开始前使用天空设置的风速，开始后沿时间累计天气对风速的影响。
+如果跳转到当前天气运行开始前，只累计到目标时刻的天空风速。

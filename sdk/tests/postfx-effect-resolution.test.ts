@@ -391,6 +391,46 @@ describe('what the engine is told', () => {
         }
     });
 
+    it('rewinds both cloud layers before the start of an edited weather run', () => {
+        const system = weatherSystem as unknown as { _fn: (...args: unknown[]) => void };
+        const weather = { preset: WEATHER_CLEAR, target: WEATHER_NONE, progress: 0, duration: 10, sequence: '', hold: 8, drive: WeatherDrive.Wind };
+        const tick = (delta: number) => system._fn([[CAMERA, weather]], [], { delta }, api);
+        const draw = () => frame(api, ['skyAtmosphere'], { skyAtmosphere: {
+            u_clouds: 0.8, u_windSpeed: 0.25, u_windDirection: 90, u_cloud2Wind: 2,
+        } });
+        const seek = (seconds: number) => {
+            seekSceneClock(seconds);
+            tick(0.25);
+            draw();
+            expect(sceneClock()).toBe(seconds);
+        };
+        resetWeatherSystem();
+        try {
+            tick(0);
+            draw();
+            tick(12);
+            weather.target = WEATHER_STORM;
+            tick(0);
+            draw();
+
+            seek(2);
+            expect(weather.progress).toBe(0);
+            expect(skyClockState().driftX).toBeCloseTo(0.5);
+            expect(skyClockState().upperDriftX).toBeCloseTo(1);
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('sky_clouds', 'u_cloudDriftX', 0.5);
+
+            seek(0);
+            expect(skyClockState().driftX).toBe(0);
+            seek(12);
+            expect(skyClockState().driftX).toBeCloseTo(3);
+            seek(17);
+            expect(weather.progress).toBeCloseTo(0.5);
+            expect(skyClockState().driftX).toBeGreaterThan(4.25);
+        } finally {
+            resetWeatherSystem();
+        }
+    });
+
     it('resets the fog integral for a changed medium and keeps it when only the lighting mix changes', () => {
         const check = (density: number, start: number, inscatter: number, reset: number) => {
             mock.postprocess_setUniformFloat.mockClear();

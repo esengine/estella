@@ -353,7 +353,9 @@ export const weatherSystem = defineSystem(
 
         if (sought) {
             const run = found && (weatherDrive & WeatherDrive.Wind) ? runs.get(found[0]) : undefined;
-            queueSkyClockSeek(sceneTime, run ? run.t0 + windSecondsAt(run.start, sceneTime - run.t0) : sceneTime);
+            // The authored sky wind covers only the time reached before this weather run begins.
+            const windTime = run && sceneTime > run.t0 ? run.t0 + windSecondsAt(run.start, sceneTime - run.t0) : sceneTime;
+            queueSkyClockSeek(sceneTime, windTime);
         } else {
             advanceSkyClock(time.delta);
         }
