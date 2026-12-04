@@ -956,6 +956,52 @@ float waterWaveFoam(vec2 p) {
     if (inside <= 0.0) return 0.0;
     return textureLod(u_rippleMap, u_foamGridRect.xy + f * u_foamGridRect.zw, 0.0).r * smoothstep(0.0, 0.05, inside);
 }
+// The nearest and second-nearest of a jittered cell's points to p (Worley): their difference is small along the walls between cells.
+vec2 waterFoamCells(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    float d1 = 8.0, d2 = 8.0;
+    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+        vec2 g = vec2(float(x), float(y));
+        vec2 h = i + g;
+        vec2 o = fract(sin(vec2(dot(h, vec2(127.1, 311.7)), dot(h, vec2(269.5, 183.3)))) * 43758.5453);
+        vec2 r = g + o - f;
+        float d = dot(r, r);
+        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+    }
+    return sqrt(vec2(d1, d2));
+}
+// Smooth value noise, 0 to 1, for the foam's own shape.
+float waterFoamNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7)),
+                            dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7)))) * 43758.5453);
+    return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+}
+// How much of the swell's foam shows where it is \`c\` thick (0 to 1): foam is a web of bubbles, so as it thins it breaks into threads along
+// the bubbles' walls and then into flecks, rather than fading as a sheet. The web's cells are bent by noise (bubbles are not polygons),
+// its threads thicken and thin, and it gathers in clumps; \`size\` world units a cell, drifting with the foam. Where a cell is smaller than
+// a pixel can show (\`pixel\` world units), the web becomes the share of it a pixel would hold, so the far foam does not shimmer into lines.
+float waterFoamLace(vec2 p, float time, float size, float pixel, float c) {
+    if (c <= 0.0) return 0.0;
+    vec2 q = (p + u_foamFlow * time) / size;
+    vec2 bend = vec2(waterFoamNoise(q * 0.8), waterFoamNoise(q * 0.8 + 5.2)) - 0.5;
+    vec2 w = q + bend * 0.9;
+    vec2 a = waterFoamCells(w);
+    vec2 b = waterFoamCells(w * 2.6 + 3.7);
+    float vary = waterFoamNoise(q * 2.3 + 1.9);
+    // The threads break where the web has torn, so a thin foam is strands and flecks, not a net.
+    float torn = smoothstep(0.3, 0.7, waterFoamNoise(q * 1.7 + 11.3));
+    float coarse = (1.0 - smoothstep(0.0, 0.18 + 0.22 * vary, a.y - a.x)) * (0.6 + 0.3 * torn);
+    float fine = (1.0 - smoothstep(0.0, 0.25, b.y - b.x)) * (0.4 + 0.25 * torn);
+    // Clumps: where the foam gathers thick between the threads.
+    float clump = smoothstep(0.35, 0.85, waterFoamNoise(q * 1.3 + 7.1) * 0.65 + waterFoamNoise(q * 3.1) * 0.35);
+    float web = max(max(coarse, fine), clump * 0.95);
+    // Too fine for the pixel: what a pixel holds on average.
+    web = mix(web, 0.55, smoothstep(0.12, 0.5, pixel / size));
+    float edge = 1.0 - c;
+    return smoothstep(edge, edge + 0.35, web) * smoothstep(0.02, 0.18, c);
+}
 ${SURFACE_WAVES}
 ${CAUSTICS_GLSL}
 // The zone's water at p: its surface's height, its depth and how high its waves stand, each texel decoded before the four about p are blended
@@ -1260,7 +1306,9 @@ void main() {
                     * smoothstep(0.0, 0.04 * u_surfLength, surf.x));
             }
         }
-        foam = clamp(max(max(max(max(shore, onCrest * u_foamCrest), ripFoam * (0.55 + 0.45 * breakup)), surfFoam), waveFoam * (0.6 + 0.4 * breakup)), 0.0, 1.0);
+        // The swell's foam through its web of bubbles: a sheet where it is thick, threads where it thins.
+        float waveLace = waterFoamLace(wp, time, u_rippleLength * 1.2, max(length(dFdx(wp)), length(dFdy(wp))), waveFoam * (0.75 + 0.25 * breakup));
+        foam = clamp(max(max(max(max(shore, onCrest * u_foamCrest), ripFoam * (0.55 + 0.45 * breakup)), surfFoam), waveLace), 0.0, 1.0);
     }
     // The texture as coverage: a texel holding c of foam shows where the foam asked for is more than 1 - c, rising to full over the rest,
     // so thin foam keeps only the texture's densest marks and thick foam fills it. c = 1 leaves the foam as it was, and no foam stays none whatever c is.
@@ -1285,7 +1333,9 @@ void main() {
     vec3 Nbody = normalize(mix(Ngeo, N, u_bodyShading));
     SurfaceExt ext = surfaceExtNone(N);
     ext.misc.x = 0.0;
-    vec3 albedo = mix(scatterColor * murk, u_foamColor.rgb, foam);
+    // Under the swell's foam the water holds the bubbles it was churned with: a paler, brighter body that the foam on top lies over.
+    float bubbles = below ? 0.0 : waveFoam * 0.7;
+    vec3 albedo = mix(mix(scatterColor, mix(shallowColor, vec3(0.92, 0.98, 1.0), 0.45), bubbles) * mix(murk, 1.0, bubbles * 0.6), u_foamColor.rgb, foam);
     // Rain stipples the surface: where its rings are drawn only a little (what is finer than its grid), and where they are finer than a
     // pixel all of them, as a duller, softer reflection instead of rings that would shimmer.
     float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
