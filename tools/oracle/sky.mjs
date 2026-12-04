@@ -384,6 +384,24 @@ function renderedSunCut(baked) {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'Clouds show the direction of the current scene sun on the first frame' };
 }
 
+function cloudLightingCut(baked, skyIntensity = false) {
+  const id = `oracle-sky-${baked ? 'baked' : 'live'}-${skyIntensity ? 'sky-intensity' : 'brightness'}-cut`;
+  const { doc } = bakedUpperCloudAnchor();
+  doc.name = id;
+  const sky = doc.entities[1].components[1].data.effects[0];
+  sky.uniforms.u_bakedClouds = baked ? 1 : 0;
+  const edit = { entity: doc.entities[1].id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
+  const setField = [
+    { ...edit, value: { ...sky.uniforms }, steps: 24 },
+    { ...edit, value: { ...sky.uniforms, ...(skyIntensity ? { u_intensity: 2 } : { u_cloudBrightness: 0.05 }) }, steps: 1 },
+  ];
+  // References from the stabilized live render at the final lighting settings.
+  const colours = skyIntensity ? [[237, 239, 249], [158, 171, 199], [175, 186, 209], [182, 194, 219]]
+    : [[71, 81, 100], [55, 69, 92], [58, 72, 94], [62, 76, 99]];
+  const expect = [0.2, 0.4, 0.65, 0.8].map((x, i) => ({ x, y: 0.15, rgb: colours[i], tol: 4 }));
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'Clouds use the current atmosphere lighting immediately' };
+}
+
 function upperCloudCoverageCut(baked) {
   const id = `oracle-sky-${baked ? 'baked' : 'live'}-coverage-cut`;
   const { doc } = bakedUpperCloudAnchor();
@@ -467,6 +485,10 @@ export const SKY_SCENES = [
   cloudSunCut(true),
   renderedSunCut(false),
   renderedSunCut(true),
+  cloudLightingCut(false),
+  cloudLightingCut(true),
+  cloudLightingCut(false, true),
+  cloudLightingCut(true, true),
   upperCloudCoverageCut(false),
   upperCloudCoverageCut(true),
   skyAmbient('flat'),

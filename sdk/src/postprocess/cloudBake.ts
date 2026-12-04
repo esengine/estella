@@ -8,7 +8,7 @@
  *          Baked Clouds on, the same march is run for the texels of a 512 x 512 panorama of the dome above the horizon (stereographic:
  *          `dir.xz / (1 + dir.y)`), one sixteenth of it a frame, and the cloud pass looks each sky pixel up in it: some sixteen thousand rays
  *          a frame, the whole dome new every sixteen. Clouds drift a few metres a second kilometres away, which a refresh of a quarter of a
- *          second does not show. The panorama is eight bits a channel: light as L / (1 + L), the clouds' transmittance in the alpha.
+ *          second does not show. The eight-bit panorama stores direct scattering in red and transmittance in alpha; the composite lights it.
  *          While the panorama is whole the cloud pass draws with a shader that only reads it (effects.ts, the pass's alternate). Measured on
  *          Wilds at 3840 x 2160, ABBA: the cloud pass 3.9-4.4 ms marched, 1.2-2.1 ms baked, and 0.07 ms for the strip.
  *

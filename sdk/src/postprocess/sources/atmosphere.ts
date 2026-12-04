@@ -16,7 +16,8 @@ import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, RAY_START_GLSL } from
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
-const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps', 'cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join(String.fromCharCode(10));
+const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
+const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
 const FOG_LEVEL_PARAMS = ['fogVolumeSteps', 'fogCloudSamples'].map(qualityUniformParam).join(String.fromCharCode(10));
 // Functions more than one of this file's shaders is written with, once each in both languages.
 const SPHERE_HIT_GLSL = `vec2 sphereHit(vec3 o, vec3 d, float r) {
@@ -392,7 +393,9 @@ const SHELTERED_AT_GLSL = `float shelteredAt(vec3 W) {
     float here = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);
     return stored < here - u_shelterBias / (4.0 * u_shelterRange) ? 1.0 : 0.0;
 }`;
-/** The sky's clouds, as both of its passes draw them: the half-size pass that works them out, and the composite for the pixels it has no answer for. */
+// The optical energy approximation mixes direct and multiple scattering, with a maximum of 1 + 0.25.
+const CLOUD_SCATTER_MAX = 1.25;
+/** The cloud ray integration shared by the realtime pass, panorama bake, and composite fallback. */
 const CLOUD_GLSL = `const int CLOUD_STEPS_MAX = ${qualityUniformMax('cloudSteps')};
 const int CLOUD2_STEPS_MAX = ${qualityUniformMax('cloudUpperSteps')};
 const int CLOUD_SHADOW_SAMPLES_MAX = ${qualityUniformMax('cloudShadowSamples')};
@@ -403,12 +406,6 @@ ${CLOUD_FIELD_GLSL}
 ${cloudDensitySource(false)}
 
 ${UPPER_CLOUD_LIGHT_GLSL}
-
-/// How much of the sun's light goes on toward the eye: mostly the same whichever way, and a bright lobe near the sun that gives a cloud its silver edge.
-float cloudPhase(float cosS) {
-    const float G = 0.86;
-    return 0.42 + 0.018 * u_cloudSilver * (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * cosS, 1.5);
-}
 
 /// How much of the sun reaches a surface at @p world through the cloud layers: 1 is all of it. Only the part of each layer above
 /// the point contributes, using the same density as the sky. Ambient light is not shadowed.
@@ -456,10 +453,9 @@ float cloudBayer(vec2 p) {
     int b = ((q.x ^ q.y) & 1) * 8 + (q.y & 1) * 4 + (((q.x ^ q.y) >> 1) & 1) * 2 + ((q.y >> 1) & 1);
     return (float(b) + 0.5) / 16.0;
 }
-/// The cloud slab along @p dir as a map of what is behind it, colour * T + L: how much of it the clouds let through, and the light they add.
-/// A function of the direction alone, so it can be worked out small and read back big.
-void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float overcast, vec3 windDrift, out vec3 L, out float T) {
-    L = vec3(0.0);
+/// Integrate direct scattering and transmittance. Both layers share the same ambient light, and its integral is 1 - T.
+void cloudLayer(vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D, out float T) {
+    D = 0.0;
     T = 1.0;
     float coverage = max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE});
     if (cloudSlabAbove(coverage, u_cloudBase, u_cloudThickness)) {
@@ -473,12 +469,8 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
         float jitter = fract(cloudBayer(gl_FragCoord.xy) + cloudJitterShift);
         float sigma = 1.3 * (1.0 + overcast * 1.5);
         vec3 drift = windDrift;
-        float cosS = dot(dir, sun);
-        float phase = cloudPhase(cosS);
-        vec3 ambient = dome * 0.7 + lin(vec3(0.55, 0.65, 0.9)) * 0.015 * night;
-        vec3 sunLight = sunTrans * 1.2 * u_cloudBrightness;
         float trans = 1.0;
-        vec3 lit = vec3(0.0);
+        float scattered = 0.0;
         for (int i = 0; i < CLOUD_STEPS_MAX; ++i) {
             if (float(i) >= steps || trans < 0.02) break;
             float t = tb + (float(i) + jitter) * ds;
@@ -495,15 +487,14 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
             }
             // Beer's law, with the light that scatters on through a cloud many times; and a little less at the very skin, where little has scattered yet.
             float energy = (exp(-tau * 1.1) + 0.25 * exp(-tau * 0.25)) * mix(1.0, 1.0 - exp(-(d * sigma * ds + tau) * 3.0), 0.5);
-            vec3 S = sunLight * energy * phase * 2.0 + ambient;
             float ext = d * sigma * ds;
             float tr = exp(-ext);
-            lit += trans * (1.0 - tr) * S;
+            scattered += trans * (1.0 - tr) * energy;
             trans *= tr;
         }
         float fade = smoothstep(CLOUD_VIEW_MIN_Y, 0.14, dir.y);
         T = mix(1.0, trans, fade);
-        L = lit * fade;
+        D = scattered * fade;
     }
     if (cloudSlabAbove(u_cloud2Coverage, u_cloud2Base, u_cloud2Thickness)) {
         float tb = max(u_cloud2Base - u_altitude, 0.0) / dir.y;
@@ -513,11 +504,8 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
         float jitter = fract(cloudBayer(gl_FragCoord.xy) + 0.5);
         float sigma = 1.3 * (1.0 + overcast);
         vec3 drift = windDrift + vec3(u_cloud2DriftX - u_cloudDriftX, 0.0, u_cloud2DriftZ - u_cloudDriftZ);
-        vec3 ambient = dome * 0.7 + lin(vec3(0.55, 0.65, 0.9)) * 0.015 * night;
-        vec3 sunLight = sunTrans * 1.2 * u_cloudBrightness;
-        float phase = cloudPhase(dot(dir, sun));
         float trans = 1.0;
-        vec3 lit = vec3(0.0);
+        float scattered = 0.0;
         for (int i = 0; i < CLOUD2_STEPS_MAX; ++i) {
             if (float(i) >= steps) break;
             float t = tb + (float(i) + jitter) * ds;
@@ -525,16 +513,15 @@ void cloudLayer(vec3 dir, vec3 sun, vec3 dome, vec3 sunTrans, float night, float
             float d = cloud2Density(p, u_cloudEvolve);
             if (d < 0.002) continue;
             float tau = cloud2Density(p + sun * u_cloud2Thickness * 0.5, u_cloudEvolve) * u_cloud2Thickness * 0.5 * sigma;
-            vec3 S = sunLight * exp(-tau) * phase * 2.0 + ambient;
             float tr = exp(-d * sigma * ds);
-            lit += trans * (1.0 - tr) * S;
+            scattered += trans * (1.0 - tr) * exp(-tau);
             trans *= tr;
         }
         float fade = smoothstep(CLOUD_VIEW_MIN_Y, 0.14, dir.y);
         trans = mix(1.0, trans, fade);
-        lit *= fade;
-        // Colour * T + L for the nearer of the two, over the farther: seen from below, the lower is the nearer.
-        if (u_cloud2Base >= u_cloudBase) L += T * lit; else L = lit + trans * L;
+        scattered *= fade;
+        // The nearer layer transmits part of the scattering from the farther one.
+        if (u_cloud2Base >= u_cloudBase) D += T * scattered; else D = scattered + trans * D;
         T *= trans;
     }
 }
@@ -554,7 +541,7 @@ bool skySurface(vec2 uv, float alpha, float depth, ivec2 size, bool covered) {
 }
 `;
 
-/** Reads the light and transmittance of a sky direction from the panorama. */
+/** Reads the direct scattering and transmittance of a sky direction from the panorama. */
 const SKY_CLOUD_PANORAMA_READ_GLSL = `vec4 readCloudPanorama(vec3 dir) {
     if (dir.y <= 0.01) return vec4(0.0, 0.0, 0.0, 1.0);
     // Four bilinear reads a texel off each way: the march's jitter is baked into the panorama, and near the horizon one texel is drawn
@@ -563,7 +550,7 @@ const SKY_CLOUD_PANORAMA_READ_GLSL = `vec4 readCloudPanorama(vec3 dir) {
     vec2 px = vec2(1.0 / 512.0);
     vec4 baked = (texture(u_cloudPanorama, at - px) + texture(u_cloudPanorama, at + vec2(px.x, -px.y))
         + texture(u_cloudPanorama, at + vec2(-px.x, px.y)) + texture(u_cloudPanorama, at + px)) * 0.25;
-    return vec4(baked.rgb / max(1.0 - baked.rgb, vec3(1.0 / 255.0)), baked.a);
+    return vec4(baked.r * ${CLOUD_SCATTER_MAX}, 0.0, 0.0, baked.a);
 }`;
 
 /** The realtime cloud pass, or the baked variant with a realtime fallback for a sun cut. */
@@ -627,7 +614,7 @@ ${CLOUD_SUN_HISTORY_PARAM}
 #pragma param u_prevViewProjection1 color default(0,1,0,0)
 #pragma param u_prevViewProjection2 color default(0,0,1,0)
 #pragma param u_prevViewProjection3 color default(0,0,0,1)`}
-${SKY_LEVEL_PARAMS}
+${CLOUD_LEVEL_PARAMS}
 #pragma lights
 #pragma highprecision
 
@@ -639,17 +626,6 @@ uniform sampler2D u_texture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-const float R_E = 6360.0;
-const float R_A = 6420.0;
-const vec3 BETA_R = vec3(0.0058, 0.0135, 0.0331);
-const float BETA_M = 0.021;
-const float H_R = 8.0;
-const float H_M = 1.2;
-const float SUN_I = 22.0;
-const float SKY_GLOW = 0.03;
-/// Where a view ray starts: the near plane of a perspective eye. An orthographic eye's depth range runs from far BEHIND the camera to far ahead of it
-/// (the projection is built with near = -far), so depth 0 is that far-behind plane, kilometres above a camera that stands on the ground: the plane
-/// the camera stands in is mid-depth. The cloud layer is placed by this height, so a start behind the camera moves the clouds and their shadows.
 ${RAY_START_GLSL}
 ${SSAO_GLSL}
 ${SKY_SURFACE_GLSL}
@@ -658,24 +634,7 @@ ${HASH13_GLSL}
 ${IGN_GLSL}
 ${VALUE_NOISE3_GLSL}
 
-/// A colour written here as sRGB, as the light it stands for: the sky is worked out in light whatever frame it is drawn into.
-vec3 lin(vec3 c) {
-    return srgbToLinear(c);
-}
-
-/// Where a ray from o along d meets the sphere of radius r about the planet's centre: the two distances, or -1 for a miss.
-${SPHERE_HIT_GLSL}
-
-/// The turn that takes up to +Y by the shortest way: the sky is worked out where up is +Y, so on a round world it is worked out in the frame of the ground the camera stands on.
 ${planetSkyFrameSource()}
-
-/// The air between p and the top of the atmosphere along d, as (Rayleigh, Mie, ozone) optical depth; w is 0 where the planet is in the way.
-${LIGHT_DEPTH_GLSL}
-
-/// The sky's radiance along dir: single scattering, plus light scattered more than once as one even glow (SKY_GLOW of the sun's light
-/// where it scatters, half its colour and half grey) - without it a noon horizon is a dull olive, not white. @p sunTrans is the sun's
-/// light by the time it reaches the viewer.
-${SCATTER_GLSL}
 
 ${CLOUD_GLSL}
 ${panorama ? SKY_CLOUD_PANORAMA_READ_GLSL : ''}
@@ -687,8 +646,7 @@ void main() {
     // alpha is how much the sky shows through it, and that includes a pixel whose depth says surface because one sample of it is.
     bool covered = u_panorama <= 0.001;
     bool geometry = skySurface(v_texCoord, src.a, depth, size, covered);
-    // A texel stands for the pixels under it. A sky texel holds the cloud layer in front of it, colour * T + L, with T (never negative) in
-    // the alpha; a surface texel holds the cloud shadow it lies in, its light in the red and minus that in the alpha.
+    // A sky texel carries direct scattering in red and transmittance in alpha. A surface has a negative alpha marker.
     if (geometry) { fragColor = vec4(1.0, 0.0, 0.0, -1.0); return; }
 
     vec3 entry = rayStart(v_texCoord);
@@ -742,8 +700,6 @@ void main() {
         sun = frame * sun;
         entryWorld = planetCloudPosition(u_camera.w > 0.5 ? eye : entry, eye, frame);
     }
-    float se = sun.y;
-
     float overcast = clamp(u_overcast, 0.0, 1.0);
     if (!cloudsOnRay(dir, overcast)) {
         // Neither slab contributes on this ray. Preserve the cloud pass's history blend when clouds have just cleared.
@@ -751,27 +707,16 @@ void main() {
         fragColor = reused ? mix(past, clearAir, 0.2) : clearAir;
         return;
     }
-    float haze = u_haze * (1.0 + overcast * 2.0);
-
     // Clouds that cast shadows are in the world, not on the camera: the pattern is anchored to where the camera stands.
     bool shadowed = u_cloudShadow > 0.001;
     vec3 anchor = shadowed ? vec3(entryWorld.x, 0.0, entryWorld.z) / max(u_unitsPerKm, 1e-3) : vec3(0.0);
     vec3 windDrift = vec3(u_cloudDriftX, 0.0, u_cloudDriftZ) + anchor;
 
-    // The dome. Below the horizon there is no sky: the ray is flattened onto it so a camera that looks down sees the haze there.
-    vec3 sdir = normalize(vec3(dir.x, max(dir.y, 0.015), dir.z));
-    vec3 sunTrans;
-    vec3 col = scatter(sdir, sun, u_altitude, haze, sunTrans) * 0.55 * u_intensity;
-    // Below the horizon there is no sky, only the dimmer light the ground sends up.
-    col *= 1.0 - 0.75 * smoothstep(0.0, 0.3, -dir.y);
-    // What the air keeps of the night: a faint glow so the dome is not black where there is no moon.
-    float night = 1.0 - smoothstep(-0.10, 0.12, se);
-    col += mix(lin(vec3(0.003, 0.006, 0.02)), lin(vec3(0.016, 0.024, 0.06)), pow(1.0 - max(dir.y, 0.0), 3.0)) * night;
-    vec3 dome = col;
-    vec3 L;
+    float D;
     float T;
-    cloudLayer(dir, sun, dome, sunTrans, night, overcast, windDrift, L, T);
-    fragColor = reused ? mix(past, vec4(L, T), 0.2) : vec4(L, T);
+    cloudLayer(dir, sun, overcast, windDrift, D, T);
+    vec4 layer = vec4(D, 0.0, 0.0, T);
+    fragColor = reused ? mix(past, layer, 0.2) : layer;
 }
 #pragma end
 
@@ -833,8 +778,7 @@ ${CLOUD_UNITS_PARAM}
 #pragma param u_cloudPanorama texture default(black)
 #pragma param u_bakeA vec4 default(0,1,0,0)
 #pragma param u_bakeB vec4 default(512,512,0,0)
-${SKY_LEVEL_PARAMS}
-#pragma lights
+${CLOUD_LEVEL_PARAMS}
 #pragma highprecision
 
 #pragma fragment
@@ -845,41 +789,9 @@ uniform sampler2D u_texture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-const float R_E = 6360.0;
-const float R_A = 6420.0;
-const vec3 BETA_R = vec3(0.0058, 0.0135, 0.0331);
-const float BETA_M = 0.021;
-const float H_R = 8.0;
-const float H_M = 1.2;
-const float SUN_I = 22.0;
-const float SKY_GLOW = 0.03;
-/// Where a view ray starts: the near plane of a perspective eye. An orthographic eye's depth range runs from far BEHIND the camera to far ahead of it
-/// (the projection is built with near = -far), so depth 0 is that far-behind plane, kilometres above a camera that stands on the ground: the plane
-/// the camera stands in is mid-depth. The cloud layer is placed by this height, so a start behind the camera moves the clouds and their shadows.
-${RAY_START_GLSL}
-
 ${HASH13_GLSL}
 ${IGN_GLSL}
 ${VALUE_NOISE3_GLSL}
-
-/// A colour written here as sRGB, as the light it stands for: the sky is worked out in light whatever frame it is drawn into.
-vec3 lin(vec3 c) {
-    return srgbToLinear(c);
-}
-
-/// Where a ray from o along d meets the sphere of radius r about the planet's centre: the two distances, or -1 for a miss.
-${SPHERE_HIT_GLSL}
-
-/// The turn that takes up to +Y by the shortest way: the sky is worked out where up is +Y, so on a round world it is worked out in the frame of the ground the camera stands on.
-${UP_FRAME_GLSL}
-
-/// The air between p and the top of the atmosphere along d, as (Rayleigh, Mie, ozone) optical depth; w is 0 where the planet is in the way.
-${LIGHT_DEPTH_GLSL}
-
-/// The sky's radiance along dir: single scattering, plus light scattered more than once as one even glow (SKY_GLOW of the sun's light
-/// where it scatters, half its colour and half grey) - without it a noon horizon is a dull olive, not white. @p sunTrans is the sun's
-/// light by the time it reaches the viewer.
-${SCATTER_GLSL}
 
 ${CLOUD_GLSL}
 void main() {
@@ -895,19 +807,12 @@ void main() {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
-    float haze = u_haze * (1.0 + overcast * 2.0);
-    vec3 sdir = normalize(vec3(dir.x, max(dir.y, 0.015), dir.z));
-    vec3 sunTrans;
-    vec3 dome = scatter(sdir, sun, u_altitude, haze, sunTrans) * 0.55 * u_intensity;
-    float night = 1.0 - smoothstep(-0.10, 0.12, sun.y);
-    dome += mix(lin(vec3(0.003, 0.006, 0.02)), lin(vec3(0.016, 0.024, 0.06)), pow(1.0 - max(dir.y, 0.0), 3.0)) * night;
-    vec3 L;
+    float D;
     float T;
     // u_bakeB carries the panorama size in xy and the shared world anchor in zw.
     vec3 windDrift = vec3(u_cloudDriftX + u_bakeB.z, 0.0, u_cloudDriftZ + u_bakeB.w);
-    cloudLayer(dir, sun, dome, sunTrans, night, overcast, windDrift, L, T);
-    // Light past 1 kept in eight bits: L / (1 + L), undone where it is read.
-    fragColor = vec4(L / (1.0 + L), T);
+    cloudLayer(dir, sun, overcast, windDrift, D, T);
+    fragColor = vec4(D / ${CLOUD_SCATTER_MAX}, 0.0, 0.0, T);
 }
 #pragma end
 
@@ -1034,12 +939,12 @@ vec4 splineWeights(float f) {
     return vec4(1.0 - 3.0 * f + 3.0 * f2 - f3, 4.0 - 6.0 * f2 + 3.0 * f3, 1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3, f3) / 6.0;
 }
 
-bool upsampledClouds(out vec3 L, out float T) {
+bool upsampledClouds(out float D, out float T) {
     ivec2 hsize = textureSize(u_texture, 0);
     vec2 hf = v_texCoord * vec2(hsize) - 0.5;
     ivec2 base = ivec2(floor(hf));
     vec2 fr = hf - vec2(base);
-    vec4 sum = vec4(0.0);
+    vec2 sum = vec2(0.0);
     float wsum = 0.0;
     // Four texels a side and not two: the march's jitter is a pattern a couple of texels across, which a plain bilinear read shows as a halftone, and a cloud has no edge this softens.
     vec4 wx = splineWeights(fr.x), wy = splineWeights(fr.y);
@@ -1048,14 +953,14 @@ bool upsampledClouds(out vec3 L, out float T) {
             vec4 h = texelFetch(u_texture, clamp(base + ivec2(x - 1, y - 1), ivec2(0), hsize - ivec2(1)), 0);
             if (h.a < 0.0) continue;
             float bw = wx[x] * wy[y];
-            sum += h * bw;
+            sum += h.ra * bw;
             wsum += bw;
         }
     }
     if (wsum < UP_MIN_WEIGHT) return false;
     sum /= wsum;
-    L = sum.rgb;
-    T = sum.a;
+    D = sum.x;
+    T = sum.y;
     return true;
 }
 
@@ -1180,10 +1085,15 @@ void main() {
 
     // Clouds: read from the half-size pass, worked out here only where it has nothing for this pixel (a gap in a skyline).
     if (cloudsOnRay(dir, overcast)) {
-        vec3 L;
+        float D;
         float T;
-        if (!upsampledClouds(L, T)) cloudLayer(dir, sun, dome, sunTrans, night, overcast, windDrift, L, T);
-        col = col * T + L;
+        if (!upsampledClouds(D, T)) cloudLayer(dir, sun, overcast, windDrift, D, T);
+        // Light the filtered integral with the current atmosphere and this pixel's view direction.
+        const float G = 0.86;
+        float phase = 0.42 + 0.018 * u_cloudSilver * (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * cosd, 1.5);
+        vec3 ambient = dome * 0.7 + lin(vec3(0.55, 0.65, 0.9)) * (0.015 * night);
+        vec3 direct = sunTrans * (2.4 * u_cloudBrightness * phase * D);
+        col = col * T + ambient * (1.0 - T) + direct;
     }
 
     // An overcast sky is also a little greyer than the cloud-free one under it.
@@ -1210,8 +1120,7 @@ void main() {
     },
     /**
      * The sky's clouds and their shadow on the ground, at half size: pass 1 of 2. Each texel stands for the pixels under it and
-     * keeps either the cloud layer in front of a sky pixel (what it lets through, and the light it adds) or the light that
-     * reaches a surface, which of the two the depth says. The composite reads these back.
+     * keeps the cloud layer's scattering and transmittance or a surface marker. The composite applies the sky's current lighting.
      */
     createSkyClouds(): ShaderHandle {
         return Material.compileShader(skyCloudsSource());

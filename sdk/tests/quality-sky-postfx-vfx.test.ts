@@ -85,9 +85,9 @@ describe('the step and sample counts of the sky, fog and the lens effects', () =
     it('are read by each shader through a loop compiled for the most steps that stops at the level\'s count, defaulting to the most', () => {
         const fx = effectSourcesOf<Record<string, (...a: unknown[]) => unknown>>();
         const shaders: [string, string, string[]][] = [
-            ['createSkyClouds', 'skyAtmosphere', ['u_cloudSteps', 'u_cloud2Steps', 'u_scatterSteps', 'u_lightDepthSteps']],
+            ['createSkyClouds', 'skyAtmosphere', ['u_cloudSteps', 'u_cloud2Steps']],
             ['createSkyAtmosphere', 'skyAtmosphere', ['u_cloudSteps', 'u_cloudShadowSamples', 'u_scatterSteps', 'u_lightDepthSteps']],
-            ['createSkyCloudsBake', 'skyAtmosphere', ['u_cloudSteps', 'u_scatterSteps']],
+            ['createSkyCloudsBake', 'skyAtmosphere', ['u_cloudSteps', 'u_cloud2Steps']],
             ['createHeightFogVolume', 'heightFog', ['u_fogSteps', 'u_fogCloudSamples']],
             ['createHeightFog', 'heightFog', ['u_fogSteps']],
             ['createDofGather', 'depthOfField', ['u_dofTaps']],
