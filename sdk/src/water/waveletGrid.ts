@@ -30,6 +30,7 @@ import { WATER_ZONE_LAYER_GLSL } from '../render/waterCaustics';
 export const WAVELET_CELLS = 128;
 /** Headings each band keeps, every 360 / this degrees from its own wave's. */
 export const WAVELET_DIRECTIONS = 16;
+const WAVELET_HEADING_STEP = ((2 * Math.PI) / WAVELET_DIRECTIONS).toFixed(9);
 /** Tiles of the state to a row: a band is WAVELET_DIRECTIONS / 4 tiles of four headings, one to a channel. */
 export const WAVELET_COLUMNS = 8;
 
@@ -111,9 +112,12 @@ float waveletRead(vec4 at, int b, int j, vec2 p) {
     j = (j % ${WAVELET_DIRECTIONS} + ${WAVELET_DIRECTIONS}) % ${WAVELET_DIRECTIONS};
     return waveletRead4(at, b, j / 4, p)[j % 4];
 }
+float waveletBandAngle(int b) {
+    return radians(u_waveDirection + WAVELET_SET[b].x);
+}
 // Band b's heading j, as the summed waves name a heading: (sin, cos) of the wind's direction plus the wave's own turn plus j steps.
 vec2 waveletHeading(int b, int j) {
-    float a = radians(u_waveDirection + WAVELET_SET[b].x) + float(j) * ${(2 * Math.PI / WAVELET_DIRECTIONS).toFixed(9)};
+    float a = waveletBandAngle(b) + float(j) * ${WAVELET_HEADING_STEP};
     return vec2(sin(a), cos(a));
 }`;
 
@@ -169,9 +173,7 @@ float waveletBefore(int b, int j, vec2 p) {
     return waveletRead(u_bakeB, b, j, p);
 }
 // Band b's amplitude in heading j arriving at p this step.
-float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, float speed, float dt, float spread) {
-    int j = q * 4 + lane;
-    vec2 d = waveletHeading(b, j);
+float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, float base, float speed, float dt, float spread) {
     vec2 from = p - d * speed * dt;
     float cell = u_waveletAt.z;
     if (waveletDepth(from) <= 0.0) {
@@ -181,9 +183,8 @@ float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, float speed
         if (dot(g, g) < 1e-12) return 0.0;
         vec2 n = normalize(g);
         vec2 incoming = d - 2.0 * dot(d, n) * n;
-        float base = radians(u_waveDirection + WAVELET_SET[b].x);
         float turn = atan(incoming.x, incoming.y) - base;
-        float step = turn / ${(2 * Math.PI / WAVELET_DIRECTIONS).toFixed(9)};
+        float step = turn / ${WAVELET_HEADING_STEP};
         float j0 = floor(step);
         float w = step - j0;
         float a = mix(waveletBefore(b, int(j0), p), waveletBefore(b, int(j0) + 1, p), w);
@@ -197,6 +198,11 @@ float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, float speed
     // Only across the crests: an open swell of one heading does not spread into others, and spreading what a shore took (a deficit) into
     // the headings beside it made amplitudes below nothing that ran on into the open water and cancelled it. None is ever below nothing.
     return max(here + spread * sides, 0.0);
+}
+
+// Headings are stored as (sin, cos). Rotate the first heading by a fixed lane offset.
+vec2 waveletRotateHeading(vec2 first, vec2 offset) {
+    return vec2(first.x * offset.y + first.y * offset.x, first.y * offset.y - first.x * offset.x);
 }
 
 void main() {
@@ -227,8 +233,13 @@ void main() {
     float spread = min((speed / (2.0 * k)) * dt / (cell * cell), 0.25);
     // Forward transport and diffraction all sample this fragment's group of headings.
     vec2 tileOrigin = vec2(tileAt) * u_bakeB.w;
-    fragColor = vec4(waveletArrive(b, q, 0, p, tileOrigin, speed, dt, spread), waveletArrive(b, q, 1, p, tileOrigin, speed, dt, spread),
-                     waveletArrive(b, q, 2, p, tileOrigin, speed, dt, spread), waveletArrive(b, q, 3, p, tileOrigin, speed, dt, spread));
+    float base = waveletBandAngle(b);
+    vec2 first = waveletHeading(b, q * 4);
+    fragColor = vec4(${[0, 1, 2, 3].map(lane => {
+        const angle = lane * (2 * Math.PI / WAVELET_DIRECTIONS);
+        const direction = lane === 0 ? 'first' : `waveletRotateHeading(first, vec2(${Math.sin(angle).toFixed(9)}, ${Math.cos(angle).toFixed(9)}))`;
+        return `waveletArrive(b, q, ${lane}, p, tileOrigin, ${direction}, base, speed, dt, spread)`;
+    }).join(',\n                     ')});
 }
 #pragma end
 `;
