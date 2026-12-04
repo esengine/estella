@@ -7,7 +7,7 @@
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
-import { CLOUD_DEFAULT_COVERAGE, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
@@ -554,56 +554,21 @@ bool skySurface(vec2 uv, float alpha, float depth, ivec2 size, bool covered) {
 }
 `;
 
-/**
- * The cloud pass while Baked Clouds has a panorama (cloudBake.ts): what the marched pass writes, a sky texel's cloud light and transmittance or
- * a surface's mark, read from the panorama by direction. A shader of its own, not a branch of the march, so a pixel pays for no more than it runs.
- */
-function skyCloudsReadSource(): string {
-    return `#pragma shader "PP Sky Clouds Read"
-#pragma version 300 es
-#pragma domain PostProcess
-#pragma param u_panorama float default(0) range(0,1)
-#pragma param u_sceneCoverage float default(1) range(0,1)
-#pragma param u_cloudPanorama texture default(black)
-#pragma highprecision
-
-#pragma fragment
-precision highp float;
-in vec2 v_texCoord;
-uniform sampler2D u_texture;
-uniform highp sampler2D u_sceneDepth;
-out vec4 fragColor;
-
-${RAY_START_GLSL}
-${SSAO_GLSL}
-${SKY_SURFACE_GLSL}
-
-void main() {
-    vec4 src = texture(u_texture, v_texCoord);
-    ivec2 size = textureSize(u_sceneDepth, 0);
-    float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
-    bool covered = u_panorama <= 0.001;
-    bool geometry = skySurface(v_texCoord, src.a, depth, size, covered);
-    if (geometry) { fragColor = vec4(1.0, 0.0, 0.0, -1.0); return; }
-    vec3 entry = rayStart(v_texCoord);
-    vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
-    if (dir.y <= 0.01) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+/** Reads the light and transmittance of a sky direction from the panorama. */
+const SKY_CLOUD_PANORAMA_READ_GLSL = `vec4 readCloudPanorama(vec3 dir) {
+    if (dir.y <= 0.01) return vec4(0.0, 0.0, 0.0, 1.0);
     // Four bilinear reads a texel off each way: the march's jitter is baked into the panorama, and near the horizon one texel is drawn
     // over more pixels than the composite's own filter covers.
     vec2 at = dir.xz / (1.0 + dir.y) * 0.5 + 0.5;
     vec2 px = vec2(1.0 / 512.0);
     vec4 baked = (texture(u_cloudPanorama, at - px) + texture(u_cloudPanorama, at + vec2(px.x, -px.y))
         + texture(u_cloudPanorama, at + vec2(-px.x, px.y)) + texture(u_cloudPanorama, at + px)) * 0.25;
-    fragColor = vec4(baked.rgb / max(1.0 - baked.rgb, vec3(1.0 / 255.0)), baked.a);
-}
-#pragma end
+    return vec4(baked.rgb / max(1.0 - baked.rgb, vec3(1.0 / 255.0)), baked.a);
+}`;
 
-`;
-}
-
-/** The cloud pass's source: the march (a baked sky's pass is skyCloudsReadSource). */
-function skyCloudsSource(): string {
-    return `#pragma shader "PP Sky Clouds"
+/** The realtime cloud pass, or the baked variant with a realtime fallback for a sun cut. */
+function skyCloudsSource(panorama = false): string {
+    return `#pragma shader "${panorama ? 'PP Sky Clouds Read' : 'PP Sky Clouds'}"
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_intensity float default(1) range(0,8)
@@ -651,7 +616,8 @@ ${CLOUD_UNITS_PARAM}
 #pragma param u_cloud2DriftX float default(0) range(-100000000,100000000)
 #pragma param u_cloud2DriftZ float default(0) range(-100000000,100000000)
 #pragma param u_cloudEvolve float default(0) range(0,100000000)
-#pragma param u_temporal float default(1) range(0,1)
+${panorama ? `#pragma param u_cloudPanorama texture default(black)
+#pragma param u_cloudPanoramaSun vec4 default(0,1,0,0)` : `#pragma param u_temporal float default(1) range(0,1)
 #pragma param u_atmosphereHistoryReset float default(0) range(0,1)
 ${CLOUD_SUN_HISTORY_PARAM}
 // What the engine hands a pass that keeps its last frame (u_feedback): that frame, whether there is one, and the camera that saw it.
@@ -660,7 +626,7 @@ ${CLOUD_SUN_HISTORY_PARAM}
 #pragma param u_prevViewProjection0 color default(1,0,0,0)
 #pragma param u_prevViewProjection1 color default(0,1,0,0)
 #pragma param u_prevViewProjection2 color default(0,0,1,0)
-#pragma param u_prevViewProjection3 color default(0,0,0,1)
+#pragma param u_prevViewProjection3 color default(0,0,0,1)`}
 ${SKY_LEVEL_PARAMS}
 #pragma lights
 #pragma highprecision
@@ -712,6 +678,7 @@ ${LIGHT_DEPTH_GLSL}
 ${SCATTER_GLSL}
 
 ${CLOUD_GLSL}
+${panorama ? SKY_CLOUD_PANORAMA_READ_GLSL : ''}
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
     ivec2 size = textureSize(u_sceneDepth, 0);
@@ -727,12 +694,26 @@ void main() {
     vec3 entry = rayStart(v_texCoord);
     vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
 
+    vec4 lightDir, lightColor;
+    ivec2 tiles;
+    findSun(lightDir, lightColor, tiles);
+    bool follow = u_followSun > 0.5 && lightDir.w > 0.5;
+    float az = radians(u_sunAzimuth);
+    float el = radians(u_sunElevation);
+    vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
+
+    ${panorama ? `// The submitted light can have changed since the CPU saw the last frame's sun.
+    if (dot(sun, u_cloudPanoramaSun.xyz) >= ${CLOUD_SUN_HISTORY_COSINE}) {
+        fragColor = readCloudPanorama(dir);
+        return;
+    }` : ''}
+
     // Where this direction was on the screen a frame ago, and the slab worked out there then: the four texels around it, all of them sky.
     // Then half the slab's steps are walked, from a place in each step that moves every frame, and the frames average out into the full
     // walk; a direction with no such past (the first frame, a cut, sky just uncovered by a moving edge) walks every step.
     vec4 past = vec4(0.0);
     bool reused = false;
-    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_atmosphereHistoryReset < 0.5) {
+    ${panorama ? '' : `if (u_temporal > 0.5 && u_historyValid > 0.5 && u_atmosphereHistoryReset < 0.5) {
         vec4 prev = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3) * vec4(dir, 0.0);
         if (prev.w > 1e-6) {
             ivec2 hsize = textureSize(u_feedback, 0);
@@ -752,15 +733,7 @@ void main() {
     if (reused) {
         cloudStepShare = 0.5;
         cloudJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
-    }
-
-    vec4 lightDir, lightColor;
-    ivec2 tiles;
-    findSun(lightDir, lightColor, tiles);
-    bool follow = u_followSun > 0.5 && lightDir.w > 0.5;
-    float az = radians(u_sunAzimuth);
-    float el = radians(u_sunElevation);
-    vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
+    }`}
     vec3 entryWorld = entry + u_renderOrigin.xyz;
     if (u_planetRadius > 0.0) {
         vec3 eye = planetSkyEye();
@@ -1250,9 +1223,9 @@ void main() {
     createSkyCloudsBake(): ShaderHandle {
         return Material.compileShader(skyCloudsBakeSource());
     },
-    /** The cloud pass once Baked Clouds has a panorama: the read alone (skyCloudsReadSource). */
+    /** Reads the baked panorama when it agrees with the current sun. */
     createSkyCloudsRead(): ShaderHandle {
-        return Material.compileShader(skyCloudsReadSource());
+        return Material.compileShader(skyCloudsSource(true));
     },
     /**
      * Exponential height fog with the atmosphere's two tells: the sun's glow in the haze and a

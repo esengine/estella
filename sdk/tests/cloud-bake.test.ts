@@ -34,7 +34,7 @@ describe('the baked cloud panorama', () => {
         expect(Math.hypot(...corner)).toBeCloseTo(1, 12);
     });
 
-    it('draws the cloud pass with the read alone once the panorama is whole, and never for a sky on a planet', () => {
+    it('selects the panorama reader once the flat sky has a complete bake', () => {
         const pass = getEffectDef('skyAtmosphere')?.multiPass?.find((p) => p.name === 'sky_clouds');
         const when = pass?.alternate?.when;
         expect(pass?.alternate?.key).toBe('sky_clouds_read');
@@ -124,8 +124,11 @@ describe('the baked cloud panorama', () => {
             for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) draw(12500);
             sky.uniforms.set('u_sunElevation', 35.2);
             expect(draw(12500)).toBe(1);
+            const bakedSun = sky.colors.get('u_cloudPanoramaSun');
+            expect(bakedSun?.g).toBeCloseTo(Math.sin(35.2 * Math.PI / 180));
             sky.uniforms.set('u_sunElevation', -30);
             expect(draw(12500)).toBe(0);
+            expect(sky.colors.has('u_cloudPanoramaSun')).toBe(false);
             expect(bake.mock.lastCall?.[4]).toBe(0);
         } finally {
             resetCloudBake();

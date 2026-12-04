@@ -117,6 +117,7 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
     sun?: [number, number, number] | null): void {
     const sky = effects.get('skyAtmosphere');
     if (!sky || !sky.enabled) return;
+    sky.colors.delete('u_cloudPanoramaSun');
     if (emptyCloudView(sky.uniforms)) {
         sky.uniforms.set('u_cloudPanoramaOn', 0);
         sky.textures.delete('u_cloudPanorama');
@@ -163,6 +164,7 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
     const whole = !b.failed && b.filled > CLOUD_PANORAMA_STRIPS && (ownsUpdate || !stale);
     sky.textures.set('u_cloudPanorama', runtimeTextureRef('cloudPanorama', b.texture));
     sky.uniforms.set('u_cloudPanoramaOn', whole ? 1 : 0);
+    if (whole) sky.colors.set('u_cloudPanoramaSun', { r: b.sun[0], g: b.sun[1], b: b.sun[2], a: 0 });
 }
 
 /** Lets the panorama go: a device lost, an app shut down, a test. */

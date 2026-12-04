@@ -368,6 +368,22 @@ function cloudSunCut(baked) {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'An authored sunset uses night clouds on the first frame after a sun cut' };
 }
 
+function renderedSunCut(baked) {
+  const id = `oracle-sky-${baked ? 'baked' : 'live'}-scene-sun-cut`;
+  const { doc } = bakedUpperCloudAnchor();
+  doc.name = id;
+  const sky = doc.entities[1].components[1].data.effects[0];
+  sky.uniforms.u_bakedClouds = baked ? 1 : 0;
+  sky.uniforms.u_followSun = 1;
+  const before = sunAim(40, 30), after = sunAim(-30, 30);
+  const entity = doc.entities.length;
+  doc.entities.push({ ...sun(before, 1, undefined, { meshShadows: false }), id: entity });
+  const edit = { entity, component: 'Transform', key: 'rotation' };
+  const setField = [{ ...edit, value: before.rotation, steps: 24 }, { ...edit, value: after.rotation, steps: 1 }];
+  const expect = [0.2, 0.4, 0.65, 0.8].map(x => ({ x, y: 0.15, rgb: [13, 18, 29], tol: 6 }));
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'Clouds show the direction of the current scene sun on the first frame' };
+}
+
 function upperCloudCoverageCut(baked) {
   const id = `oracle-sky-${baked ? 'baked' : 'live'}-coverage-cut`;
   const { doc } = bakedUpperCloudAnchor();
@@ -449,6 +465,8 @@ export const SKY_SCENES = [
   bakedCloudMaskRemoval(true),
   cloudSunCut(false),
   cloudSunCut(true),
+  renderedSunCut(false),
+  renderedSunCut(true),
   upperCloudCoverageCut(false),
   upperCloudCoverageCut(true),
   skyAmbient('flat'),
