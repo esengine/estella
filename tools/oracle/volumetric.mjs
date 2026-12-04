@@ -189,7 +189,9 @@ function volumetricFogWithoutSceneSun() {
   });
   const amount = -Math.expm1(-density * distance);
   const rgb = encodeLinear8([amount, amount, amount]);
+  // The silhouette fills the view, so the whole frame is that one colour: declared, or a uniform frame reads as a bare clear.
   return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 3 }],
+    uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
     about: 'The authored sun still lights height fog when a scene has no directional light to march' };
 }
 
