@@ -98,8 +98,8 @@ function volumetricFog({ id, ortho, shadows, density = DENSITY }) {
     about: `Volumetric height fog, ${ortho ? 'orthographic' : 'perspective'}${shadows ? ', a ceiling shadowing part of the ray' : ''}: the sun scattered by the air, closed form` };
 }
 
-function volumetricFogHorizon() {
-  const id = 'oracle-volumetric-horizon';
+function volumetricFogHorizon(opacity = 1) {
+  const id = opacity === 1 ? 'oracle-volumetric-horizon' : 'oracle-volumetric-horizon-opacity';
   // Match the sky ray's length so that weighting by distance alone cannot separate the two.
   const distance = 100000, density = 0.00003, intensity = 0.35;
   const pixelWidth = 2 * HALF / SIZE;
@@ -120,6 +120,7 @@ function volumetricFogHorizon() {
     volume([{
       type: 'heightFog', enabled: true,
       uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1,
+        ...(opacity < 1 ? { u_maxOpacity: opacity } : {}),
         u_volumetric: 1, u_followSun: 1, u_volumeRange: distance },
       colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } },
     }]),
@@ -127,14 +128,18 @@ function volumetricFogHorizon() {
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
   });
-  const lit = (1 - Math.exp(-density * distance)) * phaseHG(1) * intensity * 0.5;
-  const foregroundLit = (1 - Math.exp(-density * foregroundDistance)) * phaseHG(1) * intensity * 0.5;
+  const lit = (1 - Math.exp(-density * distance)) * phaseHG(1) * intensity * 0.5 * opacity;
+  const foregroundLit = (1 - Math.exp(-density * foregroundDistance)) * phaseHG(1) * intensity * 0.5 * opacity;
   const expect = [
     ...[100, 127, 190, 195, 209, 211].map((x) => ({ x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8([lit, lit, lit]), tol: 3 })),
     { x: 210 / (SIZE - 1), y: 0.5, rgb: encodeLinear8([foregroundLit, foregroundLit, foregroundLit]), tol: 3 },
     ...[128, 189, 194, 220].map((x) => ({ x: x / (SIZE - 1), y: 0.5, rgb: black, tol: 2 })),
   ];
-  return { id, doc, colorSpace: 'linear', expect, about: 'Volumetric fog preserves pixel-wide ridges against sky and distant surfaces' };
+  return {
+    id, doc, colorSpace: 'linear', expect,
+    about: opacity === 1 ? 'Volumetric fog preserves pixel-wide ridges against sky and distant surfaces'
+      : 'Maximum fog opacity scales volumetric sunlight on distant ridges and the foreground fallback ray',
+  };
 }
 
 function volumetricFogSteepGradient() {
@@ -197,6 +202,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-dense', ortho: false, shadows: false, density: 0.05 }),
   volumetricFogHorizon(),
+  volumetricFogHorizon(0.25),
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];

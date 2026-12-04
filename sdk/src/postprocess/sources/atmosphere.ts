@@ -1309,7 +1309,8 @@ void main() {
     if (useVolume && u_inscatter != 0.0) {
         vec3 add;
         if (!upsampledVolume(len, sky, add)) add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
-        result += add;
+        // Apply the same opacity to both fog contributions, after history and depth-aware upsampling.
+        result += add * u_maxOpacity;
     }
     fragColor = vec4(result, src.a);
 }

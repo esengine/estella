@@ -174,7 +174,7 @@ long ray; Sky Haze sets how much of that haze the sky keeps. Looking toward the 
 | `u_heightFalloff` | Height Falloff | 0.003 | How fast the fog thins with height. 0 is uniform density. |
 | `u_baseHeight` | Base Height | 0 | World height of the reference density. |
 | `u_startDistance` | Start Distance | 0 | World distance from the camera before fog starts. |
-| `u_maxOpacity` | Max Opacity | 1 | Upper limit of fog opacity. |
+| `u_maxOpacity` | Max Opacity | 1 | Caps fog opacity and scales volumetric sunlight by the same amount. At 0 the effect is invisible. |
 | `u_followSun` | Follow Scene Sun | 1 | 1: direction and colour come from the first shining directional light. 0: the angles below. |
 | `u_sunAzimuth`, `u_sunElevation` | Sun Azimuth / Elevation | 40 / 25 | Sun direction in degrees, used when not following, or when the scene has no directional light. |
 | `u_inscatter` | Sun Glow | 0.6 | Strength of the haze toward the sun. |

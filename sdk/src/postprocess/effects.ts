@@ -700,6 +700,8 @@ registerEffect({
     ],
 });
 
+const heightFogHasOpacity = (u: ReadonlyMap<string, number>): boolean => (u.get('u_maxOpacity') ?? 1) > 0;
+
 registerEffect({
     type: 'heightFog',
     label: 'Height Fog',
@@ -710,11 +712,11 @@ registerEffect({
         {
             name: 'fog_volume', factory: () => postProcessEffects.createHeightFogVolume(), scale: 0.5, minScale: 0.125,
             // The composite only reads the volume when scene sunlight can contribute along the ray.
-            when: (u) => (u.get('u_volumetric') ?? 0) > 0 && (u.get('u_followSun') ?? 1) > 0.5
+            when: (u) => heightFogHasOpacity(u) && (u.get('u_volumetric') ?? 0) > 0 && (u.get('u_followSun') ?? 1) > 0.5
                 && (u.get('u_inscatter') ?? 0.6) !== 0
                 && (u.get('u_volumeRange') ?? 3000) > (u.get('u_startDistance') ?? 0),
         },
-        { name: 'fog_composite', factory: () => postProcessEffects.createHeightFog() },
+        { name: 'fog_composite', factory: () => postProcessEffects.createHeightFog(), when: heightFogHasOpacity },
     ],
     uniforms: [
         // Per WORLD unit at the base height: the share of light a unit of fog takes out.

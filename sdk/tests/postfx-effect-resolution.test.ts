@@ -223,6 +223,8 @@ describe('what the engine is told', () => {
         check({ u_volumetric: 0.5 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
         check({ u_volumetric: 0.5, u_followSun: 0 }, ['fog_composite'], []);
         check({ u_volumetric: 0.5, u_startDistance: 200, u_volumeRange: 100 }, ['fog_composite'], []);
+        check({ u_volumetric: 0.5, u_maxOpacity: 0 }, [], []);
+        check({ u_volumetric: 0.5, u_maxOpacity: 0.25 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
         check({ u_volumetric: 0.5 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
     });
 
