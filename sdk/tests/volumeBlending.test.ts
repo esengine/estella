@@ -260,6 +260,21 @@ describe('volumeBlending', () => {
             expect(result.size).toBe(0);
         });
 
+        it('fades bloom intensity without moving its bright-pass threshold or changing its radius', () => {
+            const bloom = (uniforms: Record<string, number>, factor: number, priority = 0) => ({
+                data: { ...volumeOf({}).data, priority, effects: [{ type: 'bloom', enabled: true, uniforms }] },
+                factor,
+            });
+            const blended = (...volumes: ReturnType<typeof bloom>[]) =>
+                Object.fromEntries(blendVolumeEffects(volumes).get('bloom')!.uniforms);
+
+            expect(blended(bloom({ u_threshold: 1.2, u_radius: 3, u_intensity: 2 }, 0.25)))
+                .toEqual({ u_threshold: 1.2, u_radius: 3, u_intensity: 0.5 });
+            expect(blended(bloom({}, 0.25))).toEqual({ u_threshold: 0.4, u_radius: 1, u_intensity: 0.375 });
+            expect(blended(bloom({}, 1), bloom({ u_threshold: 1.2, u_radius: 3 }, 0.5, 1)))
+                .toEqual({ u_threshold: 0.8, u_radius: 2, u_intensity: 1.5 });
+        });
+
         const distanceFog = (uniforms: Record<string, number>, factor: number, priority = 0) => ({
             data: {
                 effects: [{ type: 'distanceFog', enabled: true, uniforms }],
