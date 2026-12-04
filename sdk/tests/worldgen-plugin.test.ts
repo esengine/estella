@@ -185,6 +185,35 @@ describe('a generated world with no renderer', () => {
 });
 
 describe('a zone that levels its ground', () => {
+    it('levels to the unmodified triangle under a centre between grid points', async () => {
+        const app = boot();
+        try {
+            app.addPlugin(new TerrainPlugin());
+            const ground = app.world.spawn();
+            app.world.insert(ground, Transform, placed(4, 12, -2));
+            app.world.insert(ground, Terrain, {
+                ...Terrain._default, extent: TerrainExtent.Infinite, height: 80, sizeX: 600, cellSize: 8,
+            });
+            world(app);
+            await tick(app, 20);
+            const terrains = app.getResource(TerrainsRes);
+            const x = 31, z = -19;
+            const before = terrains.heightAt(x, z)!;
+            expect(before).toBeGreaterThan(12);
+            expect(terrains.heightBeneathAt(x, z)).toBeCloseTo(before, 9);
+
+            const plot = app.world.spawn();
+            app.world.insert(plot, Transform, placed(x, 0, z));
+            app.world.insert(plot, WorldZone, { radius: 16, falloff: 8, flatten: true });
+            await tick(app, 10);
+            expect(terrains.heightAt(x, z)).toBeCloseTo(before, 9);
+            expect(terrains.heightAt(28, -18)).toBeCloseTo(before, 9);
+            expect(terrains.heightBeneathAt(x, z)).toBeCloseTo(before, 9);
+        } finally {
+            app.quit({ keepRenderer: true });
+        }
+    });
+
     it('lays the terrain flat under it at the height the ground had at its centre, and gives it back when it goes', async () => {
         const app = boot();
         app.addPlugin(new TerrainPlugin());

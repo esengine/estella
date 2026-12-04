@@ -588,18 +588,20 @@ export class Terrains {
         return null;
     }
 
-    /** The world height of the ground at (x, z) as it was made, under every modifier laid over it: what a plot is levelled from. */
+    /** The world height on the unmodified surface triangle at (x, z): what a plot is levelled from. */
     heightBeneathAt(x: number, z: number): number | null {
         const world = this.app_?.world;
         if (!world) return null;
         for (const [entity, built] of this.built_) {
-            const source = built.source;
-            if (!source || !world.valid(entity)) continue;
+            const surface = built.surface;
+            if (!surface || !world.valid(entity)) continue;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
-            const base = source instanceof ModifiedSource ? source.base : source;
-            const h = base.height(x - t.worldPosition.x, z - t.worldPosition.z);
-            if (h !== null) return t.worldPosition.y + h;
+            const baseSurface = surface.source instanceof ModifiedSource
+                ? new TerrainSurface(surface.source.base, surface.cell)
+                : surface;
+            const height = groundHeightAt(baseSurface, t.worldPosition, x, z);
+            if (height !== null) return height;
         }
         return null;
     }
