@@ -142,7 +142,8 @@ float waveletBefore(int b, int j, vec2 p) {
     return waveletRead(u_waveletBefore, b, j, p);
 }
 // Band b's amplitude in heading j arriving at p this step.
-float waveletArrive(int b, int j, vec2 p, float dt) {
+float waveletArrive(int b, int q, int lane, vec2 p, float dt) {
+    int j = q * 4 + lane;
     float k = 6.2831853 / (u_waveLength * WAVELET_SET[b].y);
     float speed = 0.5 * sqrt(u_waveGravity * k) * u_waveSpeed * WAVELET_SET[b].w / k;
     vec2 d = waveletHeading(b, j);
@@ -165,12 +166,16 @@ float waveletArrive(int b, int j, vec2 p, float dt) {
     }
     // Spread across the crests (diffraction: D = c_g / 2k) and a little between headings.
     vec2 across = vec2(d.y, -d.x) * cell;
-    float here = waveletBefore(b, j, from);
+    vec4 amplitudes = waveletRead4(u_waveletBefore, b, q, from);
+    float here = amplitudes[lane];
     float spread = (speed / (2.0 * k)) * dt / (cell * cell);
     float sides = waveletBefore(b, j, from + across) + waveletBefore(b, j, from - across) - 2.0 * here;
     // Between headings only what differs from the open sea spreads: the open sea is one heading at its height and must stay so.
-    float turns = (waveletBefore(b, j + 1, from) - waveletAmbient(b, j + 1 - ${WAVELET_DIRECTIONS} * ((j + 1) / ${WAVELET_DIRECTIONS})))
-                + (waveletBefore(b, j - 1, from) - waveletAmbient(b, (j + ${WAVELET_DIRECTIONS} - 1) % ${WAVELET_DIRECTIONS}))
+    // Adjacent headings in this tile are already in the channels of the same filtered sample.
+    float next = lane < 3 ? amplitudes[lane + 1] : waveletBefore(b, j + 1, from);
+    float previous = lane > 0 ? amplitudes[lane - 1] : waveletBefore(b, j - 1, from);
+    float turns = (next - waveletAmbient(b, (j + 1) % ${WAVELET_DIRECTIONS}))
+                + (previous - waveletAmbient(b, (j + ${WAVELET_DIRECTIONS} - 1) % ${WAVELET_DIRECTIONS}))
                 - 2.0 * (here - waveletAmbient(b, j));
     return here + min(spread, 0.25) * sides + 0.002 * turns;
 }
@@ -185,9 +190,9 @@ void main() {
     ivec2 cellAt = texel - tileAt * n;
     vec2 p = u_waveletAt.xy + (vec2(cellAt) + 0.5) * u_waveletAt.z;
     if (waveletDepth(p) <= 0.0) { fragColor = vec4(0.0); return; }
-    int j0 = (tile % ${WAVELET_DIRECTIONS / 4}) * 4;
+    int q = tile % ${WAVELET_DIRECTIONS / 4};
     float dt = u_bakeA.x;
-    fragColor = vec4(waveletArrive(b, j0, p, dt), waveletArrive(b, j0 + 1, p, dt), waveletArrive(b, j0 + 2, p, dt), waveletArrive(b, j0 + 3, p, dt));
+    fragColor = vec4(waveletArrive(b, q, 0, p, dt), waveletArrive(b, q, 1, p, dt), waveletArrive(b, q, 2, p, dt), waveletArrive(b, q, 3, p, dt));
 }
 #pragma end
 `;
