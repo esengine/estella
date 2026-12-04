@@ -21,6 +21,7 @@ import type { GroundHost } from './groundEdit';
 
 /** What one stroke changed in one array of a tiled ground. */
 interface Arrays { heights: Piece<Float32Array> | null; splat: Piece<Uint8Array> | null; splat2: Piece<Uint8Array> | null }
+type PaintBank = 'splat' | 'splat2';
 
 /** What one stroke on a tiled ground changed: in each tile it reached, and in the overview. @experimental */
 export interface TiledGroundPatch { tiles: Map<string, Arrays>; overview: Arrays; bounds: [number, number, number, number] }
@@ -110,13 +111,16 @@ export class TiledGroundEdit {
         this.dab({ ...profile, x, z, radius, falloff }, 'paint', (win, sx, sz, brush) => {
             const second = layer > 3 || (settings?.weighted ?? 0) > 15 || win.tiles.some(({ tile }) => tile.splat2);
             for (const { tile, tx, tz } of win.tiles) this.source.ensureTileSplats(tile, tx, tz, second);
-            const a: Splat = { width: win.w, height: win.h, pixels: this.readWindow(win, (t) => t.splat!.pixels, 4) };
-            const b: Splat | null = second ? { width: win.w, height: win.h, pixels: this.readWindow(win, (t) => t.splat2!.pixels, 4) } : null;
+            const a: Splat = { width: win.w, height: win.h, pixels: this.readWindow(win, (t) => t.splat!.pixels, 4, 'splat') };
+            const b: Splat | null = second ? { width: win.w, height: win.h, pixels: this.readWindow(win, (t) => t.splat2!.pixels, 4, 'splat2') } : null;
+            const side = this.source.doc.tileSamples;
+            const beforeA = win.tiles.some(({ tile }) => !onTileGrid(tile.splat!, side)) ? a.pixels.slice() : undefined;
+            const beforeB = b && win.tiles.some(({ tile }) => !onTileGrid(tile.splat2!, side)) ? b.pixels.slice() : undefined;
             const hit = paintSplat(a, b, sx, sz, { layer, brush, strength, erase, settings, worldCenter: { x, z } });
             if (!hit) return null;
-            this.writeWindow(win, hit, a.pixels, 4, 'splat');
-            if (b) this.writeWindow(win, hit, b.pixels, 4, 'splat2');
-            return hit;
+            const primary = this.writeWindow(win, hit, a.pixels, 4, 'splat', beforeA);
+            const extra = b ? this.writeWindow(win, hit, b.pixels, 4, 'splat2', beforeB) : null;
+            return unionDirty(primary, extra);
         }, paintKernel(settings));
     }
 
@@ -391,26 +395,41 @@ export class TiledGroundEdit {
     }
 
     /** The window's values of one array, read from whichever tile holds each sample. */
-    private readWindow<T extends Float32Array | Uint8Array>(win: Window, of: (t: Tile) => T, stride: number): T {
+    private readWindow<T extends Float32Array | Uint8Array>(win: Window, of: (t: Tile) => T, stride: number, bank?: PaintBank): T {
         const n = this.source.doc.tileSamples - 1, t = n + 1;
+        const weights = bank ? [0, 0, 0, 0] : undefined;
         let out: T | null = null;
         for (const { tile, tx, tz } of win.tiles) {
             const src = of(tile);
             out ??= new (src.constructor as { new (k: number): T })(win.w * win.h * stride);
             const gi0 = Math.max(win.i0, tx * n), gi1 = Math.min(win.i1, tx * n + n), gj0 = Math.max(win.j0, tz * n), gj1 = Math.min(win.j1, tz * n + n);
+            const splat = bank && tile[bank];
+            const resample = splat && !onTileGrid(splat, t) ? splat : undefined;
             for (let gj = gj0; gj <= gj1; gj++) {
                 const from = ((gj - tz * n) * t + (gi0 - tx * n)) * stride;
-                out.set(src.subarray(from, from + (gi1 - gi0 + 1) * stride) as never, ((gj - win.j0) * win.w + (gi0 - win.i0)) * stride);
+                const to = ((gj - win.j0) * win.w + gi0 - win.i0) * stride;
+                if (resample) {
+                    for (let gi = gi0; gi <= gi1; gi++) {
+                        sampleSplat(weights!, 0, resample, (gi - tx * n) / n, (gj - tz * n) / n);
+                        for (let c = 0; c < 4; c++) out[to + (gi - gi0) * 4 + c] = Math.round(weights![c]! * 255);
+                    }
+                } else out.set(src.subarray(from, from + (gi1 - gi0 + 1) * stride) as never, to);
             }
         }
         return out!;
     }
 
     /** Writes the window's `hit` back into every tile that holds a sample of it, keeping each tile's values first for undo. */
-    private writeWindow(win: Window, hit: Dirty, values: Float32Array | Uint8Array, stride: number, which: 'heights' | 'splat' | 'splat2'): void {
+    private writeWindow(win: Window, hit: Dirty, values: Float32Array | Uint8Array, stride: number,
+                        which: 'heights' | PaintBank, previous?: Uint8Array): Dirty | null {
         const n = this.source.doc.tileSamples - 1, t = n + 1;
         const gi0 = hit.i0 + win.i0, gi1 = hit.i1 + win.i0, gj0 = hit.j0 + win.j0, gj1 = hit.j1 + win.j0;
+        let changed: Dirty | null = null;
         for (const { tile, tx, tz } of win.tiles) {
+            if (which !== 'heights' && previous && !onTileGrid(tile[which]!, t)) {
+                changed = unionDirty(changed, this.projectPaint(win, hit, values, previous, tile[which]!, which, tx, tz));
+                continue;
+            }
             const a0 = Math.max(gi0, tx * n), a1 = Math.min(gi1, tx * n + n), b0 = Math.max(gj0, tz * n), b1 = Math.min(gj1, tz * n + n);
             if (a0 > a1 || b0 > b1) continue;
             const into = which === 'heights' ? tile.field.data : which === 'splat' ? tile.splat!.pixels : tile.splat2!.pixels;
@@ -428,7 +447,57 @@ export class TiledGroundEdit {
                 into.set(values.subarray(from, from + (a1 - a0 + 1) * stride) as never, ((gj - tz * n) * t + (a0 - tx * n)) * stride);
             }
             this.source.markDirty(tx, tz);
+            if (which !== 'heights') changed = unionDirty(changed, hit);
         }
+        return changed;
+    }
+
+    /** Reprojects the brush's change, keeping the original pixels and resolution of authored maps. */
+    private projectPaint(win: Window, hit: Dirty, next: ArrayLike<number>, previous: Uint8Array,
+                         splat: Splat, bank: PaintBank, tx: number, tz: number): Dirty | null {
+        const n = this.source.doc.tileSamples - 1, ox = tx * n - win.i0, oz = tz * n - win.j0;
+        const x = filteredSamples(hit.i0 - ox, hit.i1 - ox, splat.width, n + 1);
+        const z = filteredSamples(hit.j0 - oz, hit.j1 - oz, splat.height, n + 1);
+        if (!x || !z) return null;
+        const local = { i0: x[0], i1: x[1], j0: z[0], j1: z[1] };
+        let changed = false;
+        for (let j = local.j0; j <= local.j1; j++) for (let i = local.i0; i <= local.i1; i++) {
+            const px = ox + gridFraction(i, splat.width) * n, pz = oz + gridFraction(j, splat.height) * n;
+            if (px < 0 || px > win.w - 1 || pz < 0 || pz > win.h - 1) continue;
+            const i0 = Math.floor(px), j0 = Math.floor(pz), fx = px - i0, fz = pz - j0;
+            const i1 = Math.min(i0 + 1, win.w - 1), j1 = Math.min(j0 + 1, win.h - 1);
+            const left = (j0 * win.w + i0) * 4, right = (j0 * win.w + i1) * 4;
+            const back = (j1 * win.w + i0) * 4, front = (j1 * win.w + i1) * 4;
+            const to = (j * splat.width + i) * 4;
+            for (let c = 0; c < 4; c++) {
+                const top = (next[left + c]! - previous[left + c]!) * (1 - fx) + (next[right + c]! - previous[right + c]!) * fx;
+                const bottom = (next[back + c]! - previous[back + c]!) * (1 - fx) + (next[front + c]! - previous[front + c]!) * fx;
+                const value = Math.min(255, Math.max(0, Math.round(splat.pixels[to + c]! + top * (1 - fz) + bottom * fz)));
+                if (value === splat.pixels[to + c]) continue;
+                if (!changed) this.keepPaint(splat, bank, local, tx, tz);
+                changed = true;
+                splat.pixels[to + c] = value;
+            }
+        }
+        if (!changed) return null;
+        this.source.markDirty(tx, tz);
+        // Each changed texel affects its neighbors' full filter footprint on the fine grid.
+        return {
+            i0: ox + Math.floor(gridFootprint(local.i0 - 1, splat.width) * n),
+            i1: ox + Math.ceil(gridFootprint(local.i1 + 1, splat.width) * n),
+            j0: oz + Math.floor(gridFootprint(local.j0 - 1, splat.height) * n),
+            j1: oz + Math.ceil(gridFootprint(local.j1 + 1, splat.height) * n),
+        };
+    }
+
+    private keepPaint(splat: Splat, bank: PaintBank, span: Dirty, tx: number, tz: number): void {
+        if (!this.open_) return;
+        const key = `${tx}:${tz}`;
+        let k = this.open_.tiles.get(key);
+        if (!k) this.open_.tiles.set(key, k = kept());
+        (k[bank] ??= new BeforeTiles(splat.width, splat.height, 4)).keep(splat.pixels, span);
+        if (bank === 'splat') k.s = unionDirty(k.s, span);
+        else k.s2 = unionDirty(k.s2, span);
     }
 
     private updateOverviewHeights(changed: Dirty, bounds: TiledGroundPatch['bounds']): void {
@@ -479,18 +548,18 @@ export class TiledGroundEdit {
 
     private overviewSpan(changed: Dirty, width: number, height: number): Dirty | null {
         const { samplesX, samplesZ } = this.source;
-        const x = overviewAxis(changed.i0, changed.i1, width, samplesX);
-        const z = overviewAxis(changed.j0, changed.j1, height, samplesZ);
+        const x = filteredSamples(changed.i0, changed.i1, width, samplesX);
+        const z = filteredSamples(changed.j0, changed.j1, height, samplesZ);
         return x && z ? { i0: x[0], i1: x[1], j0: z[0], j1: z[1] } : null;
     }
 
     private *overviewSamples(span: Dirty, width: number, height: number): Generator<{ at: number; tile: Tile; u: number; v: number }> {
         const s = this.source, n = s.doc.tileSamples - 1;
         for (let j = span.j0; j <= span.j1; j++) {
-            const gz = (height === 1 ? 0.5 : j / (height - 1)) * (s.samplesZ - 1);
+            const gz = gridFraction(j, height) * (s.samplesZ - 1);
             const tz = Math.min(Math.floor(gz / n), s.doc.tilesZ - 1);
             for (let i = span.i0; i <= span.i1; i++) {
-                const gx = (width === 1 ? 0.5 : i / (width - 1)) * (s.samplesX - 1);
+                const gx = gridFraction(i, width) * (s.samplesX - 1);
                 const tx = Math.min(Math.floor(gx / n), s.doc.tilesX - 1);
                 const tile = s.tileAt(tx, tz);
                 if (tile) yield { at: j * width + i, tile, u: gx / n - tx, v: gz / n - tz };
@@ -506,8 +575,12 @@ export class TiledGroundEdit {
 
 interface Window { i0: number; j0: number; i1: number; j1: number; w: number; h: number; tiles: Array<{ tile: Tile; tx: number; tz: number }> }
 
-/** The overview texels whose linear filter can read a changed fine sample. */
-function overviewAxis(first: number, last: number, count: number, samples: number): [number, number] | null {
+const onTileGrid = (splat: Splat, side: number): boolean => splat.width === side && splat.height === side;
+const gridFraction = (i: number, count: number): number => count === 1 ? 0.5 : i / (count - 1);
+const gridFootprint = (i: number, count: number): number => Math.min(1, Math.max(0, i / Math.max(count - 1, 1)));
+
+/** The output samples whose linear filter can read a changed fine sample. */
+function filteredSamples(first: number, last: number, count: number, samples: number): [number, number] | null {
     if (count === 1) {
         const centre = (samples - 1) / 2;
         return centre >= first - 1 && centre <= last + 1 ? [0, 0] : null;

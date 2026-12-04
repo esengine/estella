@@ -46,7 +46,7 @@ function tiled(budget?: number, missing?: 'entry' | 'image', beforeRead?: (path:
     const modified = new ModifiedSource(source, () => [], { x: 0, y: 0, z: 0 }, 1);
     const remade: number[][] = [];
     const edit = new TiledGroundEdit({ remake: (b) => remade.push([...b]) }, source, modified, SIZE, SIZE);
-    return { source, edit, reads, remade };
+    return { source, edit, reads, remade, files };
 }
 
 function whole() {
@@ -74,6 +74,37 @@ function stitched(source: TiledSource): Float32Array {
 const seam = -SIZE / 2 + (T - 1) * SIZE / (N - 1);
 
 describe('brushes on ground kept as tiles', () => {
+    it('paints both authored tile maps in place without dropping their resolution or undo data', async () => {
+        const { source, edit, files } = tiled();
+        const a = { width: 9, height: 5, pixels: Uint8Array.from({ length: 9 * 5 * 4 }, (_, i) => i % 4 === 0 ? 255 : 0) };
+        const b = { width: 33, height: 33, pixels: Uint8Array.from({ length: 33 * 33 * 4 }, (_, i) => i % 8 === 5 ? 200 : 0) };
+        Object.assign(source.doc.tiles[0]!, { splat: 'paint.png', splat2: 'overlay.png' });
+        files.set('paint.png', a);
+        files.set('overlay.png', b);
+        await source.readTile(0, 0);
+        const beforeA = a.pixels.slice(), beforeB = b.pixels.slice();
+
+        edit.begin();
+        edit.paint(1, -160, -160, 4, 0, 1, false, undefined, { weighted: 3 });
+        edit.paint(4, -160, -160, 4, 0, 1, false, undefined, { weighted: 3 });
+        const patch = edit.end()!;
+        const tile = source.tileAt(0, 0)!;
+        expect(tile.splat).toMatchObject({ width: 9, height: 5 });
+        expect(tile.splat2).toMatchObject({ width: 33, height: 33 });
+        expect([...tile.splat!.pixels.subarray(88, 92)]).toEqual([0, 255, 0, 0]);
+        expect(tile.splat2!.pixels[(16 * 33 + 16) * 4]).toBe(255);
+        expect(tile.splat2!.pixels[(16 * 33 + 17) * 4]).toBe(128);
+        expect(tile.splat2!.pixels[(16 * 33 + 17) * 4 + 1]).toBe(200);
+        expect(edit.saveImages().images.find(i => i.path === 'paint.png')).toMatchObject({ width: 9, height: 5 });
+        const afterA = a.pixels.slice(), afterB = b.pixels.slice();
+        edit.apply(patch, 'before');
+        expect(a.pixels).toEqual(beforeA);
+        expect(b.pixels).toEqual(beforeB);
+        edit.apply(patch, 'after');
+        expect(a.pixels).toEqual(afterA);
+        expect(b.pixels).toEqual(afterB);
+    });
+
     for (const [name, mode, amount] of [['raise', SculptMode.Raise, 12], ['clay', SculptMode.Clay, 12], ['carve', SculptMode.Clay, -12], ['smooth', SculptMode.Smooth, 0.8], ['flatten', SculptMode.Flatten, 0.6]] as const) {
         it(`${name} across a seam leaves the same ground as on one heightfield, and the seam one height`, async () => {
             const t = tiled(), w = whole();
