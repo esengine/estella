@@ -14,6 +14,7 @@ import {
 import { makePage, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { flattenModifier, ModifiedSource, type NoiseParams, type TerrainSource } from '../src/terrain/source';
 import { terrainNormal } from '../src/terrain/heightfield';
+import { TerrainSurface } from '../src/terrain/surface';
 
 // These scenes are written in metres: a project of one unit a metre, so the Terrain's own defaults are metres beside them.
 beforeAll(() => setWorldUnitsPerMeter(1));
@@ -285,6 +286,36 @@ describe('a Terrain with no renderer (a server)', () => {
 });
 
 describe('modifiers on the ground', () => {
+    it('extends modified edge heights into bounded page padding for both regional and point sampling', async () => {
+        const clamp = (value: number) => Math.max(0, Math.min(8, value));
+        const base: TerrainSource = {
+            infinite: false, bounds: [0, 0, 8, 8], minHeight: 0, maxHeight: 8,
+            height: (x, z) => x >= 0 && z >= 0 && x <= 8 && z <= 8 ? x : null,
+            normal: () => null, paint: (_x, _z, _h, ny) => ny > 0.99 ? [1, 0, 0, 0] : [0, 0, 0, 1],
+        };
+        const origin = { x: 100, y: 20, z: -30 };
+        const flatten = () => [{ id: 'plot', bounds: [100, -30, 108, -22] as const, heights: [24, 24] as const, apply: () => 24 }];
+        const point = new ModifiedSource(base, flatten, origin, 1);
+        const region = new ModifiedSource({
+            ...base,
+            async region(x, _z, step, side) {
+                return { heights: Float32Array.from({ length: side * side }, (_, i) => clamp(x + (i % side) * step)) };
+            },
+        }, flatten, origin, 1);
+        const surface = new TerrainSurface(region, 1);
+        expect(surface.height(0, 4)).toBe(4);
+        expect(surface.raycast(0, 10, 4, 0, -1, 0, 20)?.point).toEqual([0, 4, 4]);
+        const actual = await makePage(region, 0, 0, 8);
+        const expected = await makePage(point, 0, 0, 8);
+        for (const image of ['heights', 'paint', 'paint2'] as const) {
+            expect(actual[image].findIndex((value, i) => value !== expected[image][i]), image).toBe(-1);
+        }
+        expect([actual.min, actual.max]).toEqual([4, 4]);
+        // This request is outside the modifier's bounds until its samples are clamped to the terrain.
+        const padded = await region.region!(-3, 2, 1, 3);
+        expect([...padded.heights]).toEqual(new Array(9).fill(4));
+    });
+
     it('applies intersecting modifiers in order in a region and uses the full height range', async () => {
         const base: TerrainSource = {
             infinite: true, bounds: null, minHeight: 0, maxHeight: 40,

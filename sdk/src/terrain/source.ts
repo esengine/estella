@@ -400,17 +400,26 @@ export class ModifiedSource implements TerrainSource {
             const lay = (r: TerrainRegionSamples) => {
                 const { x: ox, z: oz } = this.origin;
                 const reach = spacing * (count - 1);
+                // Regional sources repeat the terrain edge into page padding. Apply edits at the same clamped positions.
+                const [left, back, right, front] = this.bounds ?? [-Infinity, -Infinity, Infinity, Infinity];
+                const clampX = (x: number) => Math.min(Math.max(x, left), right);
+                const clampZ = (z: number) => Math.min(Math.max(z, back), front);
+                const minX = clampX(x0) + ox, minZ = clampZ(z0) + oz;
+                const maxX = clampX(x0 + reach) + ox, maxZ = clampZ(z0 + reach) + oz;
                 const modifiers: TerrainModifier[] = [];
                 for (const m of this.modifiers()) {
-                    if (modifierTouches(m, x0 + ox, z0 + oz, x0 + reach + ox, z0 + reach + oz)) modifiers.push(m);
+                    if (modifierTouches(m, minX, minZ, maxX, maxZ)) modifiers.push(m);
                 }
                 if (!modifiers.length) return r;
                 const lo = this.minHeight, hi = this.maxHeight;
                 const heights = new Float32Array(r.heights);
-                for (let j = 0; j < count; j++) for (let i = 0; i < count; i++) {
-                    const k = j * count + i;
-                    const h = this.applyModifiers(x0 + i * spacing, z0 + j * spacing, heights[k]!, modifiers);
-                    heights[k] = Math.min(Math.max(h, lo), hi);
+                for (let j = 0; j < count; j++) {
+                    const z = clampZ(z0 + j * spacing);
+                    for (let i = 0; i < count; i++) {
+                        const k = j * count + i;
+                        const h = this.applyModifiers(clampX(x0 + i * spacing), z, heights[k]!, modifiers);
+                        heights[k] = Math.min(Math.max(h, lo), hi);
+                    }
                 }
                 return { ...r, heights };
             };
