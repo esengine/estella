@@ -165,9 +165,10 @@ vec3 envSky(vec3 R, float roughness) {
     return mix(a, b, lod - lo) * u_envTint.rgb;
 }`;
 
-/** Where a full-screen pass's view ray starts: the near plane of a perspective eye; for an orthographic eye (whose depth range runs from far behind the camera, near = -far) the plane the camera stands in, mid-depth. Needs worldFromDepth and the camera block. */
+/** The start of a depth-buffer ray and the origin of a camera ray. For orthographic cameras both are on the camera plane (mid-depth). */
 export const RAY_START_GLSL = `float rayStartDepth() { return u_camera.w > 0.5 ? 0.0 : 0.5; }
-vec3 rayStart(vec2 uv) { return worldFromDepth(uv, rayStartDepth()); }`;
+vec3 rayStart(vec2 uv) { return worldFromDepth(uv, rayStartDepth()); }
+vec3 viewRayOrigin(vec2 uv) { return u_camera.w > 0.5 ? u_camera.xyz : rayStart(uv); }`;
 /** One layer of falling rain streaks over the screen. Needs hash11 and the rain uniforms (u_wind, u_intensity, u_streakLength). */
 export const RAIN_STREAKS_GLSL = `float streaks(vec2 uv, float aspect, float cols, float speed, float seed, float T) {
     vec2 q = vec2(uv.x * aspect - uv.y * u_wind, uv.y);

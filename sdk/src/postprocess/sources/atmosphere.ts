@@ -93,8 +93,8 @@ const planetSkyFrameSource = (prefix = 'u_planet') => `${UP_FRAME_GLSL}
 vec3 planetSkyPosition(vec3 p) {
     return (u_renderOrigin.xyz - vec3(${prefix}X, ${prefix}Y, ${prefix}Z)) + p;
 }
-vec3 planetSkyEye() {
-    return u_camera.w > 0.5 ? u_camera.xyz : rayStart(vec2(0.5));
+vec3 skyEye() {
+    return viewRayOrigin(vec2(0.5));
 }
 mat3 planetSkyFrame(vec3 eye) {
     vec3 radial = planetSkyPosition(eye);
@@ -105,10 +105,6 @@ vec3 planetCloudPosition(vec3 p, vec3 eye, mat3 frame) {
     vec3 anchor = planetSkyPosition(eye);
     // Keep the cloud pattern's world phase as the eye moves. Its deltas and height use the local tangent plane.
     return vec3(anchor.x, 0.0, anchor.z) + frame * (p - eye);
-}
-vec3 cloudFieldEye(bool spherical) {
-    if (spherical) return planetSkyEye();
-    return rayStart(vec2(0.5));
 }
 vec3 cloudFieldPosition(vec3 p, vec3 eye, mat3 frame, bool spherical) {
     if (spherical) return planetCloudPosition(p, eye, frame);
@@ -256,11 +252,6 @@ float fogCloudTransmission(vec3 point, vec3 sun, vec3 drift) {
     tau += upperCloudOpticalDepth(p, sun, u_skyEvolve, u_skySigma);
     return exp(-tau);
 }`;
-const FOG_RAY_START_GLSL = `${RAY_START_GLSL}
-vec3 fogRayStart(vec2 uv) {
-    // The near clip plane can move independently of the camera or the fog.
-    return u_camera.w > 0.5 ? u_camera.xyz : rayStart(uv);
-}`;
 const FOG_DEPTH_TEXEL_GLSL = `ivec2 fogDepthTexel(vec2 uv, ivec2 size) {
     // Reduced-resolution pixel centers can land on full-resolution texel edges. Resolve the tie
     // the same way for interpolated UVs in the volume pass and reconstructed UVs in the composite.
@@ -288,7 +279,7 @@ bool fogHasSurfaceShadows(ivec2 tiles) {
 }
 mat3 fogCloudFrame() {
     // A planet's cloud fade depends on the sun in the local frame.
-    if (u_skyPlanetRadius > 0.0 && fogHasClouds()) return planetSkyFrame(planetSkyEye());
+    if (u_skyPlanetRadius > 0.0 && fogHasClouds()) return planetSkyFrame(skyEye());
     return mat3(1.0);
 }
 // Integrate surface-shadowed light with no cloud shade and with full cloud shade.
@@ -301,7 +292,7 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, mat3 cloudFrame
     vec3 cloudDir = dir;
     if (cloudShadowed) {
         bool spherical = u_skyPlanetRadius > 0.0;
-        cloudEntry = cloudFieldPosition(entry, cloudFieldEye(spherical), cloudFrame, spherical);
+        cloudEntry = cloudFieldPosition(entry, skyEye(), cloudFrame, spherical);
         cloudDir = cloudFrame * dir;
     }
     bool flatTerrain = u_planetRadius <= 0.0;
@@ -671,7 +662,7 @@ void main() {
     // A sky texel carries direct scattering in red and transmittance in alpha. A surface has a negative alpha marker.
     if (geometry) { fragColor = vec4(1.0, 0.0, 0.0, -1.0); return; }
 
-    vec3 entry = rayStart(v_texCoord);
+    vec3 entry = viewRayOrigin(v_texCoord);
     vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
 
     vec4 lightDir, lightColor;
@@ -716,11 +707,11 @@ void main() {
     }`}
     vec3 entryWorld = entry + u_renderOrigin.xyz;
     if (u_planetRadius > 0.0) {
-        vec3 eye = planetSkyEye();
+        vec3 eye = skyEye();
         mat3 frame = planetSkyFrame(eye);
         dir = frame * dir;
         sun = frame * sun;
-        entryWorld = planetCloudPosition(u_camera.w > 0.5 ? eye : entry, eye, frame);
+        entryWorld = planetCloudPosition(entry, eye, frame);
     }
     float overcast = clamp(u_overcast, 0.0, 1.0);
     if (!cloudsOnRay(dir, overcast)) {
@@ -1010,7 +1001,7 @@ void main() {
         vec3 sun = lightDir.xyz;
         vec3 point = at.xyz / at.w;
         bool spherical = u_planetRadius > 0.0;
-        vec3 eye = cloudFieldEye(spherical);
+        vec3 eye = skyEye();
         mat3 frame = mat3(1.0);
         if (spherical) {
             // The atlas coordinates locate a light ray. The camera defines the same tangent plane used by the visible sky.
@@ -1034,17 +1025,17 @@ void main() {
     // A surface is as the scene drew it: its cloud shadow is on the sun's light, which the sun's map dimmed where it was shaded.
     if (geometry && u_cloudShadowPass < 0.5) { fragColor = src; return; }
 
-    vec3 entry = rayStart(v_texCoord);
+    vec3 entry = viewRayOrigin(v_texCoord);
     vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
 
     vec3 sun = compositeSun();
     vec3 entryWorld = entry + u_renderOrigin.xyz;
     if (u_planetRadius > 0.0) {
-        vec3 eye = planetSkyEye();
+        vec3 eye = skyEye();
         mat3 frame = planetSkyFrame(eye);
         dir = frame * dir;
         sun = frame * sun;
-        entryWorld = planetCloudPosition(u_camera.w > 0.5 ? eye : entry, eye, frame);
+        entryWorld = planetCloudPosition(entry, eye, frame);
     }
     float se = sun.y;
 
@@ -1230,7 +1221,7 @@ ${SSAO_GLSL}
 /// Where a view ray starts: the near plane of a perspective eye. An orthographic eye's depth range runs from far BEHIND the camera to far ahead of it
 /// (the projection is built with near = -far, so 2D content behind the camera plane still draws), so depth 0 is that far-behind plane, and a ray measured
 /// from it carries a camera-length of air that is not in front of the camera. Mid-depth is the plane the camera stands in.
-${FOG_RAY_START_GLSL}
+${RAY_START_GLSL}
 
 ${IGN_GLSL}
 /// How much of a ray's light a particle scatters toward the viewer: forward, the way fog glows around the sun.
@@ -1290,7 +1281,7 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec2 sca
             vec2 uv = uvOfTexel(t, hsize);
             float dj = texelFetch(u_sceneDepth, fogDepthTexel(uv, dsize), 0).r;
             if (dj <= rayStartDepth()) continue;
-            float lj = length(worldFromDepth(uv, dj) - fogRayStart(uv));
+            float lj = length(worldFromDepth(uv, dj) - viewRayOrigin(uv));
             // Rays that end before the fog starts hold no light for the surface behind them.
             if (lj <= u_startDistance) continue;
             // A tap across a depth edge must contribute zero even if it is the only tap.
@@ -1314,7 +1305,7 @@ void main() {
     if (depth <= rayStartDepth() || (sky && u_skyFog == 0.0)) { fragColor = src; return; }
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
-    vec3 entry = fogRayStart(v_texCoord);
+    vec3 entry = viewRayOrigin(v_texCoord);
     vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
     vec3 dir = normalize(target - entry);
     float len = sky ? u_fogSkyDistance : length(target - entry);
@@ -1446,7 +1437,7 @@ out vec4 fragColor;
 /// Where a view ray starts: the near plane of a perspective eye. An orthographic eye's depth range runs from far BEHIND the camera to far ahead of it
 /// (the projection is built with near = -far, so 2D content behind the camera plane still draws), so depth 0 is that far-behind plane, and a ray measured
 /// from it carries a camera-length of air that is not in front of the camera. Mid-depth is the plane the camera stands in.
-${FOG_RAY_START_GLSL}
+${RAY_START_GLSL}
 
 ${IGN_GLSL}
 ${HASH13_GLSL}
@@ -1508,7 +1499,7 @@ void main() {
     if (sky && u_skyFog == 0.0) { fragColor = vec4(0.0); return; }
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
-    vec3 entry = fogRayStart(v_texCoord);
+    vec3 entry = viewRayOrigin(v_texCoord);
     vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
     vec3 dir = normalize(target - entry);
     float len = sky ? u_fogSkyDistance : length(target - entry);
@@ -1880,7 +1871,7 @@ uniform sampler2D u_texture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-${FOG_RAY_START_GLSL}
+${RAY_START_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
@@ -1890,7 +1881,7 @@ void main() {
     if (depth >= 1.0 || depth <= rayStartDepth()) { fragColor = src; return; }
 
     vec3 world = worldFromDepth(v_texCoord, depth);
-    vec3 entry = fogRayStart(v_texCoord);
+    vec3 entry = viewRayOrigin(v_texCoord);
     float dist = length(world - entry);
     float t = clamp((dist - u_fogNear) / max(u_fogFar - u_fogNear, 1e-4), 0.0, 1.0);
     // Authored as sRGB, like every colour: a linear frame takes it as light, not as a code.

@@ -345,6 +345,31 @@ function bakedUpperCloudAnchor(cut = false, baked = true) {
     : 'Baked upper clouds keep the realtime cloud phase after a camera move' };
 }
 
+function liveCloudNearPlane() {
+  const id = 'oracle-sky-live-cloud-near-plane';
+  const { doc } = bakedUpperCloudAnchor(true, false);
+  doc.name = id;
+  Object.assign(doc.entities[0].components[1].data, { nearPlane: 4500, farPlane: 20000 });
+  doc.entities[1].components[1].data.effects[0].uniforms.u_temporal = 0;
+  // Reference view with the same pose at a near clip of 1 and with frozen clouds.
+  const expect = [
+    [0.2, 0.15, [227, 220, 211]], [0.4, 0.15, [140, 140, 143]],
+    [0.8, 0.25, [172, 169, 168]], [0.2, 0.35, [190, 186, 184]],
+    [0.5, 0.2, [165, 162, 161]], [0.7, 0.35, [183, 180, 178]],
+  ].map(([x, y, rgb]) => ({ x, y, rgb, tol: 6 }));
+  return { id, doc, colorSpace: 'linear', expect, about: 'Moving the perspective near plane leaves world-anchored clouds in place' };
+}
+
+function cloudShadowNearPlane() {
+  const id = 'oracle-cloud-shadow-near-plane';
+  const { doc, expect: [shadow] } = cloudShadow({ id, ortho: false, altitude: 5, shadowed: true, height: 5500 });
+  Object.assign(doc.entities[0].components[1].data, { nearPlane: 4500, farPlane: 20000 });
+  doc.entities[1].components[0].data.scale = { x: 60, y: 0.1, z: 60 };
+  // The visible ground remains well below the thick cloud deck at either near clip.
+  const expect = [[0.48, 0.47], [0.5, 0.5], [0.52, 0.53]].map(([x, y]) => ({ x, y, rgb: shadow.rgb, tol: 6 }));
+  return { id, doc, colorSpace: 'linear', expect, about: 'Moving the perspective near plane keeps the cloud shadow on the ground' };
+}
+
 function mixedCloudViewports() {
   const id = 'oracle-sky-mixed-cloud-viewports';
   const { doc } = bakedUpperCloudAnchor();
@@ -577,6 +602,8 @@ export const SKY_SCENES = [
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),
+  liveCloudNearPlane(),
+  cloudShadowNearPlane(),
   mixedCloudViewports(),
   cloudWindViewports(),
   bakedCloudMaskRemoval(false),
