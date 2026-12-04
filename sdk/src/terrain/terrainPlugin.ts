@@ -609,7 +609,7 @@ export class Terrains {
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
             const baseSurface = surface.source instanceof ModifiedSource
-                ? new TerrainSurface(surface.source.base, surface.cell)
+                ? terrainSurfaceOf(surface.source.base, surface.cell)
                 : surface;
             const height = groundHeightAt(baseSurface, t.worldPosition, x, z);
             if (height !== null) return height;
@@ -648,7 +648,7 @@ export class Terrains {
                 continue;
             }
             const lx = x - t.worldPosition.x, lz = z - t.worldPosition.z;
-            if (built.surface.covers(lx, lz)) return built.surface.height(lx, lz) !== null;
+            if (built.surface.hasGroundCell(lx, lz)) return built.surface.height(lx, lz) !== null;
         }
         return true;
     }
@@ -695,7 +695,7 @@ export class Terrains {
         const chunks = app.getResource(ProceduralChunksRes);
         for (const [entity, built] of this.built_) {
             const t = app.world.valid(entity) ? app.world.tryGet(entity, Transform) as TransformData | null : null;
-            if (!t || !built.surface?.covers(x - t.worldPosition.x, z - t.worldPosition.z)) continue;
+            if (!t || !built.surface?.hasGroundCell(x - t.worldPosition.x, z - t.worldPosition.z)) continue;
             const state = chunks.stateAt(collisionLayerOf(entity), x, z);
             return state === 'ready' || state === 'stale';
         }
@@ -925,6 +925,11 @@ async function tiledSourceOf(app: App, data: TerrainData, doc: TerrainTilesDocum
     return new TiledSource(doc, data, overview.field, overview.splat, overview.splat2, read);
 }
 
+function terrainSurfaceOf(source: TerrainSource, cell: number): TerrainSurface {
+    const base = source instanceof ModifiedSource ? source.base : source;
+    return new TerrainSurface(source, cell, base instanceof TiledSource ? (x, z) => base.hasHeightSampleAt(x, z) : undefined);
+}
+
 /** The provider a terrain names, or why it cannot have it. */
 function providerOf(data: TerrainData): TerrainProvider {
     const provider = data.provider === NOISE_PROVIDER ? noiseProvider(() => data) : terrainProvider(data.provider);
@@ -1150,7 +1155,7 @@ export class TerrainPlugin implements Plugin {
             built.source = new ModifiedSource(built.source, () => terrains.modifiers_.values(), t.worldPosition, Math.max(data.cellSize, 1e-3));
             built.range = `${built.source.minHeight}:${built.source.maxHeight}`;
             this.updatePaintLayers(app, built);
-            built.surface = new TerrainSurface(built.source, Math.max(data.cellSize, 1e-3));
+            built.surface = terrainSurfaceOf(built.source, Math.max(data.cellSize, 1e-3));
             app.getResource(TerrainsRes).revision_++;
         } catch (e) {
             if (built.epoch === epoch) {
@@ -1379,8 +1384,7 @@ export class TerrainPlugin implements Plugin {
             if (bounds && (lx < bounds[0] || lz < bounds[1] || lx >= bounds[2] || lz >= bounds[3])) return false;
             const state = chunks.stateAt(id, x, z);
             if (state === 'ready' || state === 'stale' || state === 'failed') return false;
-            const base = built.source instanceof ModifiedSource ? built.source.base : built.source;
-            return !(base instanceof TiledSource) || base.hasTileAt(lx, lz);
+            return built.surface?.hasGroundCell(lx, lz) ?? true;
         });
         chunks.set<{ key: string; tile: SurfaceTile; pieces: string[] }>(id, {
             label: 'Building the ground\'s collision',
@@ -1876,7 +1880,7 @@ export class TerrainPlugin implements Plugin {
                 chunksOf(app).remove(collisionLayerOf(entity));
             }
             built.source = modified;
-            built.surface = new TerrainSurface(modified, cell);
+            built.surface = terrainSurfaceOf(modified, cell);
             const [x0, z0, x1, z1] = next.bounds, { x, z } = modified.origin;
             terrains.remake_([x0 + x, z0 + z, x1 + x, z1 + z], entity);
         } catch (error) {

@@ -386,6 +386,17 @@ export class TiledSource implements TerrainSource {
         return this.containsPoint(x, z) && this.entries_.has(this.locate(x, z).key);
     }
 
+    /** @internal Whether this sample is named, including shared samples and the clamped outer apron. */
+    hasHeightSampleAt(x: number, z: number): boolean {
+        const at = this.locate(x, z);
+        if (this.entries_.has(at.key)) return true;
+        const n = this.doc.tileSamples - 1;
+        const dx = sharedTileOffset(at.lx, n), dz = sharedTileOffset(at.lz, n);
+        return (dx !== 0 && this.hasTile(at.tx + dx, at.tz))
+            || (dz !== 0 && this.hasTile(at.tx, at.tz + dz))
+            || (dx !== 0 && dz !== 0 && this.hasTile(at.tx + dx, at.tz + dz));
+    }
+
     /** @internal Keeps a changed tile in memory until {@link markSaved}: a tile let go with changes in it would lose them. */
     markDirty(tx: number, tz: number): void {
         const key = `${tx}:${tz}`;
@@ -582,10 +593,7 @@ export class TiledSource implements TerrainSource {
         if (loadMissing) void this.readInBackground(at.key);
 
         const n = this.doc.tileSamples - 1;
-        // Round-off can put a coordinate a fraction of a sample on either side of the seam.
-        const epsilon = 1e-9;
-        const dx = at.lx <= epsilon ? -1 : at.lx >= n - epsilon ? 1 : 0;
-        const dz = at.lz <= epsilon ? -1 : at.lz >= n - epsilon ? 1 : 0;
+        const dx = sharedTileOffset(at.lx, n), dz = sharedTileOffset(at.lz, n);
         let x = dx, z = 0;
         let tile = dx ? this.tiles_.get(`${at.tx + dx}:${at.tz}`) : undefined;
         if (!tile && dz) {
@@ -681,6 +689,12 @@ export class TiledSource implements TerrainSource {
 }
 
 const clamp = (v: number, a: number, b: number): number => Math.min(Math.max(v, a), b);
+
+function sharedTileOffset(at: number, steps: number): number {
+    // Round-off can put a coordinate a fraction of a sample on either side of the seam.
+    const epsilon = 1e-9;
+    return at <= epsilon ? -1 : at >= steps - epsilon ? 1 : 0;
+}
 
 function bilinear(data: Float32Array, width: number, fx: number, fz: number): number {
     const height = data.length / width;

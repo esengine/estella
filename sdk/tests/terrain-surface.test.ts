@@ -811,6 +811,50 @@ describe('collision tiles', () => {
             assets.releaseAll();
         }
     });
+
+    it('builds collision on the authored side of a chunk that also spans a hole', async () => {
+        const app = boot();
+        const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAF0lEQVR4AWNsYGD4zwAFTAxIgIkBCQAANnkBhdw8mdEAAAAASUVORK5CYII=', 'base64'));
+        const detail = reservePromise<ArrayBuffer>();
+        const assets = AssetRealm.create({ module: app.wasmModule!, backend: {
+            resolveUrl: path => path,
+            fetchText: async () => JSON.stringify({ version: 1, tilesX: 4, tilesZ: 4, tileSamples: 3, format: 0,
+                overview: 'overview.png', tiles: [{ x: 2, z: 2, height: 'detail.png' }] }),
+            fetchBinary: async path => path === 'detail.png' ? detail.promise : png.buffer,
+        } });
+        vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
+        app.insertResource(Assets, assets);
+        try {
+            spawn(app, { extent: TerrainExtent.Area, sizeX: 64, sizeZ: 64, height: 8, cellSize: 1, tiles: 'sparse.esterrain' });
+            mover(app, 8, 8);
+            const terrains = app.getResource(TerrainsRes);
+            const collision = (x: number, z: number) => pieces(app).map(([, piece]) => onPiece(piece, x, z)).find(value => value !== null);
+            await tick(app, 8);
+            expect(terrains.heightAt(8, 8)).toBeNull();
+            expect(terrains.groundKnownAt(8, 8)).toBe(false);
+            expect(collision(8, 8)).toBeUndefined();
+            expect(app.getResource(CollisionGeometryRes).owedAt(8, 0, 8)).toBe(true);
+            expect(terrains.groundKnownAt(24, 8)).toBe(true);
+
+            detail.resolve(png.buffer);
+            await tick(app, 12);
+            const height = 8 * 128 / 255;
+            expect(terrains.heightAt(8, 8)).toBeCloseTo(height, 5);
+            expect(collision(8, 8)).toBeCloseTo(height, 5);
+            expect(terrains.collisionReadyAt(8, 8)).toBe(true);
+            expect(terrains.heightAt(24, 8)).toBeNull();
+            expect(collision(24, 8)).toBeUndefined();
+            expect(terrains.collisionReadyAt(24, 8)).toBe(false);
+            expect(app.getResource(CollisionGeometryRes).owedAt(24, 0, 8)).toBe(false);
+            const hit = terrains.raycast({ x: 24, y: 5, z: 8 }, { x: -1, y: -0.1, z: 0 }, 30);
+            expect(hit?.point.y).toBeCloseTo(height, 5);
+            expect(hit?.point.x).toBeCloseTo(24 - (5 - height) / 0.1, 5);
+        } finally {
+            detail.resolve(png.buffer);
+            app.quit();
+            assets.releaseAll();
+        }
+    });
 });
 
 it('samples one-row, one-column and one-pixel height fields without changing their dimensions', () => {

@@ -13851,6 +13851,7 @@ title: number
 @internal dirtyTiles: () => string[]
 @internal documentDirty: boolean
 @internal ensureTileSplats: (tile: Tile, tx: number, tz: number, second: boolean) => void
+@internal hasHeightSampleAt: (x: number, z: number) => boolean
 @internal hasLocalEdits: boolean
 @internal hasTile: (tx: number, tz: number) => boolean
 @internal hasTileAt: (x: number, z: number) => boolean

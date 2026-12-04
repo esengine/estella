@@ -51,7 +51,8 @@ function triangleNormal([a, b, c, d, fx, fz]: CellSample, cell: number): [number
 }
 
 export class TerrainSurface {
-    constructor(readonly source: TerrainSource, readonly cell: number) {}
+    constructor(readonly source: TerrainSource, readonly cell: number,
+        private readonly hasHeightSample?: (x: number, z: number) => boolean) {}
 
     /** The height of lattice node (i, k), or null where the source has not answered. Off an area it is its nearest edge's, as the pages have it. */
     node(i: number, k: number): number | null {
@@ -68,6 +69,22 @@ export class TerrainSurface {
     covers(x: number, z: number): boolean {
         const b = this.source.bounds;
         return !b || (x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3]);
+    }
+
+    /** Whether a surface triangle can exist here, even if its heights are still loading. */
+    hasGroundCell(x: number, z: number): boolean {
+        if (!this.covers(x, z)) return false;
+        const bounds = this.source.bounds, cell = this.cell;
+        return !this.cellHasHole(cellIndex(x, cell, bounds?.[2]), cellIndex(z, cell, bounds?.[3]));
+    }
+
+    private nodeIsMissing(i: number, k: number): boolean {
+        return this.hasHeightSample?.(i * this.cell, k * this.cell) === false;
+    }
+
+    private cellHasHole(i: number, k: number): boolean {
+        return !!this.hasHeightSample && (this.nodeIsMissing(i, k) || this.nodeIsMissing(i + 1, k) ||
+            this.nodeIsMissing(i, k + 1) || this.nodeIsMissing(i + 1, k + 1));
     }
 
     /** The height at (x, z) on its cell's triangle, or null off the ground or where a corner is not known yet. */
@@ -95,15 +112,33 @@ export class TerrainSurface {
         const bounds = this.source.bounds;
         if (bounds && (x0 >= bounds[2] || x0 + span <= bounds[0] || z0 >= bounds[3] || z0 + span <= bounds[1])) return null;
         const positions = new Float32Array(side * side * 3);
+        let missing: Uint8Array | undefined;
         for (let k = 0; k <= n; k++) for (let i = 0; i <= n; i++) {
-            const h = this.node(tx * n + i, tz * n + k);
-            if (h === null) return null;
-            const at = (k * side + i) * 3;
-            positions[at] = i * this.cell;
-            positions[at + 1] = h;
-            positions[at + 2] = k * this.cell;
+            const ix = tx * n + i, iz = tz * n + k, index = k * side + i;
+            const h = this.node(ix, iz);
+            if (h === null) {
+                if (!this.nodeIsMissing(ix, iz)) return null;
+                missing ??= new Uint8Array(side * side);
+                missing[index] = 1;
+                continue;
+            }
+            positions[index * 3] = i * this.cell;
+            positions[index * 3 + 1] = h;
+            positions[index * 3 + 2] = k * this.cell;
         }
-        const tile = { x0, z0, positions, indices: copyCollisionPatchIndices() };
+        let indices = copyCollisionPatchIndices();
+        if (missing) {
+            // Queries need all four heights of a cell, so omit both triangles at a hole.
+            let kept = 0;
+            for (let i = 0; i < indices.length; i += 6) {
+                if (missing[indices[i]!] || missing[indices[i + 1]!] || missing[indices[i + 2]!] || missing[indices[i + 5]!]) continue;
+                indices.copyWithin(kept, i, i + 6);
+                kept += 6;
+            }
+            if (!kept) return null;
+            indices = indices.subarray(0, kept);
+        }
+        const tile = { x0, z0, positions, indices };
         return bounds && (x0 < bounds[0] || x0 + span > bounds[2] || z0 < bounds[1] || z0 + span > bounds[3])
             ? clipSurfaceTile(tile, bounds) : tile;
     }
@@ -160,12 +195,13 @@ export class TerrainSurface {
         const originYMagnitude = Math.abs(oy);
         let entryY = oy + dy * entry;
         for (let steps = 1; ; steps++) {
-            if (a === null || b === null || cc === null || d === null) return null;
+            if ((a === null || b === null || cc === null || d === null) && !this.cellHasHole(i, k)) return null;
             const next = Math.min(ti, tk);
             // A ray ending in this cell can go straight to the triangle test.
             const crossesEdge = next < exit;
             const nextY = crossesEdge && dy !== 0 ? oy + dy * next : entryY;
-            if (!crossesEdge || rayOverlapsCellHeight(entryY, nextY, originYMagnitude, a, b, cc, d)) {
+            if (a !== null && b !== null && cc !== null && d !== null &&
+                (!crossesEdge || rayOverlapsCellHeight(entryY, nextY, originYMagnitude, a, b, cc, d))) {
                 const x0 = i * c, z0 = k * c;
                 // The cell's two triangles, cut from its (1, 0) corner to its (0, 1) corner, as the patch is.
                 p00[0] = p01[0] = x0;
