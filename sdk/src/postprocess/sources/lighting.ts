@@ -1156,18 +1156,21 @@ out vec4 fragColor;
 
 void main() {
     vec2 sampleStep = 0.25 / vec2(u_targetWidth, u_targetHeight);
-    // Zoom into a small spot and mask each tap before packing. A mask on the
-    // reduction taps would still include the light outside the spot in those blocks.
-    float radius = u_metering >= 1.5 ? max(u_meterSize, 0.02) : 1.0;
-    float extent = min(2.0 * radius, 1.0);
+    bool centerWeighted = u_metering >= 0.5 && u_metering < 1.5;
+    bool spot = u_metering >= 1.5;
+    float radius = max(u_meterSize, 0.02);
+    // Sample the metered region directly, before bright surroundings can mix
+    // with the subject in the measurement grid.
+    float extent = centerWeighted ? clamp(radius * 2.4, 0.1, 1.0) : (spot ? min(2.0 * radius, 1.0) : 1.0);
     float sum = 0.0;
-    float counted = 0.0;
+    float weight = 0.0;
     // Stratify the samples over the region that this measurement texel represents.
     // The pattern spans the same part of the view at every render resolution.
     for (int j = 0; j < 4; ++j) {
         for (int i = 0; i < 4; ++i) {
             vec2 offset = (v_texCoord - 0.5 + (vec2(float(i), float(j)) - 1.5) * sampleStep) * extent;
-            if (dot(offset, offset) >= radius * radius) continue;
+            float distanceSquared = dot(offset, offset);
+            if (spot && distanceSquared >= radius * radius) continue;
             vec3 c = texture(u_texture, 0.5 + offset).rgb;
 #ifdef ES_LINEAR
 #else
@@ -1175,13 +1178,18 @@ void main() {
             c = srgbToLinear(c);
 #endif
             float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-            if (lum > 0.0039) { sum += log2(lum); counted += 1.0; }
+            if (lum > 0.0039) {
+                float w = centerWeighted ? (exp(-2.0 * distanceSquared / (radius * radius)) + 0.04) / 1.04 : 1.0;
+                sum += log2(lum) * w;
+                weight += w;
+            }
         }
     }
-    // Filter the weighted measurement and its count together. Keep the count exact on
-    // UNORM8 and split the moment across two channels for blocks with few valid taps.
-    float moment = clamp((sum + 12.0 * counted) / 20.0, 0.0, counted) * (255.0 / 16.0);
-    fragColor = vec4(floor(moment) / 255.0, counted / 255.0, fract(moment), 1.0);
+    // The next pass filters both values together. The low parts keep thinly
+    // weighted blocks precise even on UNORM8.
+    float moment = clamp((sum + 12.0 * weight) / 20.0, 0.0, weight);
+    vec2 packed = vec2(moment, weight) * (255.0 / 16.0);
+    fragColor = vec4(floor(packed) / 255.0, fract(packed));
 }
 #pragma end
 
@@ -1203,8 +1211,6 @@ void main() {
 #pragma param u_speedDown float default(1) range(0.1,20)
 #pragma param u_minEV float default(-4) range(-10,0)
 #pragma param u_maxEV float default(4) range(0,10)
-#pragma param u_metering float default(0) range(0,2)
-#pragma param u_meterSize float default(0.35) range(0.02,1)
 #pragma param u_historyValid float default(0) range(0,1)
 #pragma param u_feedback texture default(black)
 #pragma highprecision
@@ -1219,31 +1225,19 @@ out vec4 fragColor;
 
 ${AUTO_EXPOSURE_HISTORY_GLSL}
 
-/// Only centre-weighted mode weights the measurement grid. Spot mode already masked its source taps.
-float meterWeight(vec2 uv) {
-    if (u_metering < 0.5 || u_metering >= 1.5) return 1.0;
-    float r = length(uv - 0.5) / max(u_meterSize, 0.02);
-    return exp(-2.0 * r * r) + 0.04;
-}
-
 void main() {
-    float sum = 0.0;
-    float weight = 0.0;
-    // Centre-weighted metering puts more reduction taps around the centre of its full-frame grid.
-    float extent = u_metering >= 0.5 && u_metering < 1.5 ? clamp(u_meterSize * 2.4, 0.1, 1.0) : 1.0;
+    vec2 totals = vec2(0.0);
+    // Each bilinear read combines one group of four cells in the 16x16 grid.
     for (int j = 0; j < 8; ++j) {
         for (int i = 0; i < 8; ++i) {
-            vec2 at = 0.5 + ((vec2(float(i), float(j)) + 0.5) / 8.0 - 0.5) * extent;
-            vec3 m = texture(u_texture, at).rgb;
-            float w = meterWeight(at);
-            sum += (m.r + m.b / 255.0) * w;
-            weight += m.g * w;
+            vec2 at = (vec2(float(i), float(j)) + 0.5) / 8.0;
+            vec4 m = texture(u_texture, at);
+            totals += m.rg + m.ba / 255.0;
         }
     }
-    weight *= 255.0 / 16.0;
     // Weighted by how much of each block counted; a picture with nothing to measure
     // is left at the exposure the author's compensation alone asks for.
-    float meanLog = weight > 1e-3 ? (sum / weight) * 20.0 - 12.0 : log2(0.18);
+    float meanLog = totals.y > 1e-3 ? (totals.x / totals.y) * 20.0 - 12.0 : log2(0.18);
     // The exposure that takes the scene's mean to 18% grey, plus what the author asked for.
     float target = clamp(log2(0.18) - meanLog + u_bias, u_minEV, u_maxEV);
     float prev = decodeExposureEV(texture(u_feedback, vec2(0.5)).rgb);

@@ -196,6 +196,35 @@ function exposureSpotDisc() {
     about: 'Spot exposure meters a disk and excludes the bright corners of its measurement grid' };
 }
 
+function exposureCentreSmall() {
+  const id = 'oracle-exposure-centre-small';
+  const meterSize = 0.02, halfPatch = 0.03125;
+  const dark = 0.04, bright = 0.64;
+  // Integrate the soft meter over its 10% window. Its center is dark, with
+  // bright surroundings inside the window contributing at lower weight.
+  let sum = 0, total = 0;
+  const steps = 256;
+  for (let y = 0; y < steps; y++) for (let x = 0; x < steps; x++) {
+    const dx = ((x + 0.5) / steps - 0.5) * 0.1;
+    const dy = ((y + 0.5) / steps - 0.5) * 0.1;
+    const w = Math.exp(-2 * (dx * dx + dy * dy) / meterSize ** 2) + 0.04;
+    const inside = Math.abs(dx) < halfPatch && Math.abs(dy) < halfPatch;
+    sum += Math.log2(inside ? dark : bright) * w;
+    total += w;
+  }
+  const gain = 2 ** settledEv(2 ** (sum / total), {});
+  const expected = dark * gain;
+  const doc = scene(id, () => [
+    camera(), floor([bright, bright, bright]),
+    mesh('Shaded clearing', 'cube', [0, 0, 0], [halfPatch * 4, 0.15, halfPatch * 4],
+      [dark, dark, dark], { lit: false }),
+    volume([fx('autoExposure', { u_metering: 1, u_meterSize: meterSize })]),
+  ]);
+  return { id, doc, size: 512, colorSpace: 'linear',
+    expect: [{ x: 0.5, y: 0.5, rgb: encodeLinear8([expected, expected, expected]), tol: 4 }],
+    about: 'A narrow center-weighted meter preserves the soft falloff around a small shaded subject' };
+}
+
 
 /**
  * A bright square in the middle of a dark frame. The glow round it has no short closed form (it is five levels of a pyramid), but it has
@@ -234,6 +263,7 @@ export const EXPOSURE_SCENES = [
   exposureMetered({ id: 'oracle-exposure-average', metering: 0 }),
   exposureBrightStripes(),
   exposureMetered({ id: 'oracle-exposure-centre', metering: 1, meterSize: 0.3 }),
+  exposureCentreSmall(),
   exposureMetered({ id: 'oracle-exposure-spot', metering: 2, meterSize: 0.2 }),
   exposureMetered({ id: 'oracle-exposure-spot-small', metering: 2, meterSize: 0.02, halfPatch: 6, bright: 0.22, dark: 0.08 }),
   exposureSpotDisc(),

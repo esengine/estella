@@ -489,17 +489,17 @@ describe('PostProcess API', () => {
             expect(withWgslTwin(linear)).toContain('max(c, vec3f(0.0))');
         });
 
-        it('filters auto-exposure moments and sample counts separately', () => {
+        it('filters auto-exposure moments and weights separately', () => {
             postProcessEffects.createAutoExposureMeasure();
             const measure = lastSource();
-            expect(measure).toContain('floor(moment) / 255.0, counted / 255.0, fract(moment)');
-            expect(withWgslTwin(measure)).toContain('counted / 255.0');
+            expect(measure).toContain('vec2 packed = vec2(moment, weight) * (255.0 / 16.0);');
+            expect(measure).toContain('vec4(floor(packed) / 255.0, fract(packed))');
+            expect(withWgslTwin(measure)).toContain('vec4f(floor(packed) / 255.0, fract(packed))');
 
             postProcessEffects.createAutoExposureAdapt();
             const adapt = lastSource();
-            expect(adapt).toContain('sum += (m.r + m.b / 255.0) * w;');
-            expect(adapt).toContain('weight *= 255.0 / 16.0;');
-            expect(withWgslTwin(adapt)).toContain('m.b / 255.0');
+            expect(adapt).toContain('totals += m.rg + m.ba / 255.0;');
+            expect(withWgslTwin(adapt)).toContain('m.rg + m.ba / 255.0');
         });
 
         it('uses the same packed EV history in the adaptation and apply passes', () => {
