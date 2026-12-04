@@ -1639,8 +1639,17 @@ const char* kFrameHeaderWGSL =
     "    return frame.camera.xyz;\n"
     "}\n"
     // This device clips z to [0, 1]; the uv runs up the screen, as in GL.
+    // At the last 16 float steps before clear, perspective depth is sensitive
+    // to rounding in the inverse projection. Combine the far-plane columns
+    // before applying the small depth delta, so it survives cancellation.
     "fn worldFromDepth(uv : vec2f, depth : f32) -> vec3f {\n"
     "    let clip = vec4f(uv * 2.0 - 1.0, depth, 1.0);\n"
+    "    if (frame.camera.w > 0.5 && depth >= 1.0 - 1.0 / 1048576.0) {\n"
+    "        let inv = frame.inverseViewProjection;\n"
+    "        let ray = inv[0] * clip.x + inv[1] * clip.y + (inv[2] + inv[3]);\n"
+    "        let point = ray - inv[2] * (1.0 - depth);\n"
+    "        return point.xyz / point.w;\n"
+    "    }\n"
     "    let world = frame.inverseViewProjection * clip;\n"
     "    return world.xyz / world.w;\n"
     "}\n"
@@ -3387,6 +3396,13 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "}\n"
         "highp vec3 worldFromDepth(in highp vec2 uv, in highp float depth) {\n"
         "    highp vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);\n"
+        "    if (u_camera.w > 0.5 && depth >= 1.0 - 1.0 / 1048576.0) {\n"
+        "        highp mat4 inv = u_inverseViewProjection;\n"
+        "        highp vec4 ray = inv[0] * clip.x + inv[1] * clip.y + (inv[2] + inv[3]);\n"
+        // The GLSL clip range is [-1, 1], so the clip-space delta is twice the depth delta.
+        "        highp vec4 point = ray - inv[2] * (2.0 * (1.0 - depth));\n"
+        "        return point.xyz / point.w;\n"
+        "    }\n"
         "    highp vec4 world = u_inverseViewProjection * clip;\n"
         "    return world.xyz / world.w;\n"
         "}\n"

@@ -8,7 +8,7 @@
  * engine's own effects, the formula their shader source states) to the patch colour; no frame was read to write it.
  */
 import { scene, camera, mesh, volume, ambient, probe, probeFrom, SIZE } from './scene.mjs';
-import { encodeLinear8, encodeGamma8, clamp01, acesNarkowicz, pbrNeutral, srgbDecode, scale, smoothstep } from './formulas.mjs';
+import { encodeLinear8, encodeGamma8, clamp01, acesNarkowicz, pbrNeutral, srgbDecode, scale, smoothstep, axisAngle } from './formulas.mjs';
 
 const SLOTS = [[-75, -50], [-25, -50], [25, -50], [75, -50], [-75, 50], [-25, 50], [25, 50], [75, 50]];
 
@@ -159,7 +159,24 @@ const vignetteAt = (slot) => {
   return 1 - smoothstep(1 - VIGNETTE.softness, 1, r) * VIGNETTE.intensity;
 };
 
+function preciseFarDepth() {
+  const id = 'oracle-precise-far-depth', near = 0.37;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 50, nearPlane: near, farPlane: 1e9 }),
+    volume([{ type: 'oracleUnproject', enabled: true, uniforms: { u_nearRef: near } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 13, y: 230, z: 280 }, rotation: axisAngle([1, 0, 0], -35),
+  });
+  // The projection's far plane has rounded to infinity. Distance times the
+  // depth's gap to 1 equals the near plane, so all three channels read 0.5.
+  const rgb = encodeLinear8([0.5, 0.5, 0.5]);
+  return { id, doc, colorSpace: 'linear', uniform: true,
+    expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }], count: [{ rgb, tol: 2, atLeast: SIZE * SIZE }] };
+}
+
 export const POST_SCENES = [
+  preciseFarDepth(),
   patches({ id: 'oracle-encode-linear', colours: GREYS, out: perChannel(clamp01), about: 'No tone map: the linear value is sRGB-encoded as it is, clamped at 1' }),
   patches({ id: 'oracle-output-aces', colours: GREYS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'Output transform ACES: Narkowicz fit, then the sRGB encode' }),
   patches({ id: 'oracle-output-aces-colour', colours: COLOURS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'ACES acts per channel: saturated colours shift hue' }),

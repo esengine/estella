@@ -114,6 +114,28 @@ defineSkyEffect({
 }`,
 });
 
+// The depth oracle encodes three reconstructed distances as channels. With
+// an infinite perspective far plane, distance times (1 - depth) is the near plane.
+defineSkyEffect({
+    type: 'oracleUnproject',
+    label: 'Oracle Unprojection',
+    uniforms: [{ name: 'u_nearRef', label: 'Near reference', min: 0.001, max: 10, step: 0.001, defaultValue: 0.37 }],
+    glsl: `float depthChannel(float delta) {
+        vec3 point = worldFromDepth(vec2(0.5), 1.0 - delta);
+        return 0.5 + 2.0 * (distanceToEye(point) * delta / u_nearRef - 1.0);
+    }
+    vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) {
+        return vec3(depthChannel(1.0 / 1048576.0), depthChannel(1.0 / 4194304.0), depthChannel(1.0 / 16777216.0));
+    }`,
+    wgsl: `fn depthChannel(delta : f32) -> f32 {
+        let point = worldFromDepth(vec2f(0.5), 1.0 - delta);
+        return 0.5 + 2.0 * (distanceToEye(point) * delta / mc.u_nearRef - 1.0);
+    }
+    fn skyRadiance(dir : vec3f, sun : vec3f, sunColor : vec3f, env : f32) -> vec3f {
+        return vec3f(depthChannel(1.0 / 1048576.0), depthChannel(1.0 / 4194304.0), depthChannel(1.0 / 16777216.0));
+    }`,
+});
+
 async function boot(): Promise<void> {
     canvas = document.createElement('canvas');
     canvas.id = 'canvas';
