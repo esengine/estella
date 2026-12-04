@@ -291,6 +291,30 @@ describe('volumeBlending', () => {
                 .toEqual({ u_threshold: 0.8, u_radius: 2, u_intensity: 1.5 });
         });
 
+        it('fades the strength of a lens flare while preserving its shape and tint', () => {
+            const tint = { r: 0.25, g: 0.5, b: 1, a: 1 };
+            const style = { u_threshold: 1.4, u_ghosts: 2, u_dispersal: 0.9, u_haloWidth: 0.32, u_chromatic: 0.03 };
+            const flare = (uniforms: Record<string, number>, factor: number, priority = 0, color?: typeof tint) => ({
+                data: {
+                    ...volumeOf({}).data, priority,
+                    effects: [{ type: 'lensFlare', enabled: true, uniforms, colors: color && { u_tint: color } }],
+                },
+                factor,
+            });
+            const blended = (...volumes: ReturnType<typeof flare>[]) => blendVolumeEffects(volumes).get('lensFlare')!;
+            const partial = blended(flare({ ...style, u_intensity: 2 }, 0.25, 0, tint));
+            expect(Object.fromEntries(partial.uniforms)).toEqual({ ...style, u_intensity: 0.5 });
+            expect(partial.colors.get('u_tint')).toEqual(tint);
+
+            const implicit = blended(flare({}, 0.25));
+            expect(implicit.uniforms.get('u_intensity')).toBe(0.1);
+            expect(implicit.uniforms.get('u_ghosts')).toBe(5);
+            const overlapping = blended(flare({ u_ghosts: 2 }, 1, 0, tint),
+                flare({ u_ghosts: 3 }, 0.5, 1, { r: 0.75, g: 0.5, b: 0, a: 1 }));
+            expect(overlapping.uniforms.get('u_ghosts')).toBe(2.5);
+            expect(overlapping.colors.get('u_tint')).toEqual({ r: 0.5, g: 0.5, b: 0.5, a: 1 });
+        });
+
         const distanceFog = (uniforms: Record<string, number>, factor: number, priority = 0) => ({
             data: {
                 effects: [{ type: 'distanceFog', enabled: true, uniforms }],

@@ -194,28 +194,54 @@ function flareEdge() {
   ], about: 'Lens ghosts leave the frame without wrapping to highlights across the opposite edge' };
 }
 
-function flareHalo(width, height) {
-  const id = `oracle-lens-flare-halo-${width > height ? 'wide' : 'tall'}`;
+function flareHalo(width, height, weight = 1) {
+  const id = weight < 1 ? 'oracle-lens-flare-volume-fade' : `oracle-lens-flare-halo-${width > height ? 'wide' : 'tall'}`;
   const radius = 0.32, shortSide = Math.min(width, height);
+  const tint = weight < 1 ? { r: 0.25, g: 0.5, b: 1, a: 1 } : { r: 1, g: 1, b: 1, a: 1 };
   const doc = scene(id, () => [
     camera(), mesh('Central highlight', 'cube', [0, 0, 0], [0.12, 0.1, 0.12], [1, 1, 1], { lit: false }),
     volume([fx('lensFlare', { u_threshold: 0.5, u_intensity: 0.5, u_ghosts: 1, u_haloWidth: radius, u_chromatic: 0 },
-      { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+      { u_tint: tint })]),
   ]);
+  if (weight < 1) {
+    // The camera is 50 units beyond the top of the box, in the middle of its fade.
+    Object.assign(doc.entities.at(-1).components[1].data, {
+      isGlobal: false, shape: 'box', size: { x: 1, y: 350, z: 1 }, blendDistance: 100,
+    });
+  }
   // Only the shifted halo samples the central highlight. Its strength there is
   // (1 - threshold) × halo gain 2 × intensity. Both axes use the same pixel radius.
-  const lit = encodeLinear8([0.5, 0.5, 0.5]);
+  const lit = encodeLinear8([tint.r, tint.g, tint.b].map(channel => 0.5 * weight * channel));
   return { id, doc, width, height, colorSpace: 'linear', expect: [
     { x: 0.5 + radius * shortSide / width, y: 0.5, rgb: lit, tol: 7 },
     { x: 0.5, y: 0.5 + radius * shortSide / height, rgb: lit, tol: 7 },
     { x: width > height ? 0.5 + radius : 0.5, y: height > width ? 0.5 + radius : 0.5, rgb: [0, 0, 0], tol: 2 },
-  ], about: 'The lens halo has equal horizontal and vertical radii in pixels on a rectangular viewport' };
+  ], about: weight < 1 ? 'A partially weighted lens flare preserves the authored radius and tint'
+    : 'The lens halo has equal horizontal and vertical radii in pixels on a rectangular viewport' };
+}
+
+function flareGhostOverlap() {
+  const id = 'oracle-lens-flare-ghost-overlap';
+  const doc = scene(id, () => [
+    camera(), mesh('Left highlight', 'cube', [-95, 0, 0], [0.22, 0.1, 2], [1, 1, 1], { lit: false }),
+    volume([fx('lensFlare', { u_threshold: 0.5, u_intensity: 1, u_ghosts: 3, u_dispersal: 0.9, u_haloWidth: 0, u_chromatic: 0 },
+      { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+    volume([fx('lensFlare', { u_ghosts: 4 })]),
+  ]);
+  Object.assign(doc.entities.at(-1).components[1].data, { priority: 1, weight: 0.5 });
+  // Only the fourth ghost reaches this pixel. At half weight it contributes half its full intensity.
+  const ghost = 0.25 * (1 - 0.459 / Math.SQRT1_2) ** 3;
+  return { id, doc, colorSpace: 'linear', expect: [
+    { x: 0.23, y: 0.5, rgb: encodeLinear8([ghost, ghost, ghost]), tol: 5 },
+  ], about: 'Overlapping flare volumes fade the additional ghost instead of switching it on in one frame' };
 }
 
 export const LENS_SCENES = [
   flareEdge(),
   flareHalo(512, 256),
   flareHalo(256, 512),
+  flareHalo(512, 256, 0.5),
+  flareGhostOverlap(),
   rainWet({ id: 'oracle-rain-wet-ortho', ortho: true }),
   rainWet({ id: 'oracle-rain-wet-perspective', ortho: false }),
   rainHidden({ id: 'oracle-rain-hidden-perspective' }),

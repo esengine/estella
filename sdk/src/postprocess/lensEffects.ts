@@ -182,10 +182,12 @@ void main() {
     vec2 spread = 2.0 * u_viewport.zw;
     vec3 flare = vec3(0.0);
     for (int i = 0; i < 8; ++i) {
-        if (float(i) >= u_ghosts) break;
+        // Overlapping volumes can blend between two ghost counts.
+        float weight = clamp(u_ghosts - float(i), 0.0, 1.0);
+        if (weight <= 0.0) break;
         vec2 at = uv + ghostStep * float(i);
         float edge = 1.0 - clamp(length(vec2(0.5) - at) / 0.7071, 0.0, 1.0);
-        if (edge > 0.0) flare += fringed(at, direction, spread) * (edge * edge * edge);
+        if (edge > 0.0) flare += fringed(at, direction, spread) * (edge * edge * edge * weight);
     }
     vec2 haloDir = direction * u_haloWidth;
     float haloEdge = 1.0 - clamp(length(vec2(0.5) - (uv + haloDir)) / 0.7071, 0.0, 1.0);

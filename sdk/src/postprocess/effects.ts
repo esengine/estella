@@ -100,6 +100,8 @@ export interface EffectColorDef {
     name: string;
     label: string;
     defaultValue: { r: number; g: number; b: number; a: number };
+    /** Keep the first contributing volume's tint while the effect's strength fades. */
+    volumeBlend?: 'setting';
 }
 
 export interface EffectSubPass {
@@ -1174,16 +1176,16 @@ registerEffect({
         { name: 'lensflare_composite', factory: () => lensEffects.createLensFlareComposite() },
     ],
     uniforms: [
-        { name: 'u_intensity', label: 'Intensity', min: 0, max: 4, step: 0.01, defaultValue: 0.4, neutralValue: 0 },
+        { name: 'u_intensity', label: 'Intensity', min: 0, max: 4, step: 0.01, defaultValue: 0.4, volumeBlend: 'strength' },
         // Only what is brighter than this (in the picture's own units, HDR included) throws a flare.
-        { name: 'u_threshold', label: 'Threshold', min: 0, max: 8, step: 0.05, defaultValue: 1.2 },
-        { name: 'u_ghosts', label: 'Ghosts', min: 1, max: 8, step: 1, defaultValue: 5 },
-        { name: 'u_dispersal', label: 'Dispersal', min: 0.05, max: 1, step: 0.01, defaultValue: 0.35 },
-        { name: 'u_haloWidth', label: 'Halo Width', min: 0, max: 1, step: 0.01, defaultValue: 0.45 },
-        { name: 'u_chromatic', label: 'Colour Fringe', min: 0, max: 0.05, step: 0.001, defaultValue: 0.012 },
+        { name: 'u_threshold', label: 'Threshold', min: 0, max: 8, step: 0.05, defaultValue: 1.2, volumeBlend: 'setting' },
+        { name: 'u_ghosts', label: 'Ghosts', min: 1, max: 8, step: 1, defaultValue: 5, volumeBlend: 'setting' },
+        { name: 'u_dispersal', label: 'Dispersal', min: 0.05, max: 1, step: 0.01, defaultValue: 0.35, volumeBlend: 'setting' },
+        { name: 'u_haloWidth', label: 'Halo Width', min: 0, max: 1, step: 0.01, defaultValue: 0.45, volumeBlend: 'setting' },
+        { name: 'u_chromatic', label: 'Colour Fringe', min: 0, max: 0.05, step: 0.001, defaultValue: 0.012, volumeBlend: 'setting' },
     ],
     colors: [
-        { name: 'u_tint', label: 'Tint', defaultValue: { r: 1, g: 0.85, b: 0.7, a: 1 } },
+        { name: 'u_tint', label: 'Tint', defaultValue: { r: 1, g: 0.85, b: 0.7, a: 1 }, volumeBlend: 'setting' },
     ],
 });
 

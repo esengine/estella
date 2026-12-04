@@ -176,12 +176,11 @@ export function blendVolumeEffects(
                         if (ref) textures.set(key, ref);
                     }
                 }
-                // A colour fades from the effect's declared default, as a float fades
-                // from its neutral: a half-weight volume is half the way to its colour.
                 const colors = new Map<string, Rgba>();
                 for (const [key, value] of params.colors) {
-                    const base = def?.colors?.find((c) => c.name === key)?.defaultValue ?? value;
-                    colors.set(key, lerpRgba(base, value, factor));
+                    const color = def?.colors?.find((c) => c.name === key);
+                    colors.set(key, color?.volumeBlend === 'setting'
+                        ? value : lerpRgba(color?.defaultValue ?? value, value, factor));
                 }
                 result.set(effect.type, { enabled: true, uniforms, textures, colors });
             } else {
