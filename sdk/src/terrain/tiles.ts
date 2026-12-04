@@ -53,8 +53,10 @@ export class TiledSource implements TerrainSource {
     private readonly entries_ = new Map<string, TerrainTileEntry>();
     private readonly tiles_ = new Map<string, Tile>();
     private readonly reading_ = new Map<string, Promise<Tile | null>>();
+    private readonly refreshQueued_ = new Set<string>();
+    private readonly preserveDuringRead_ = new Set<string>();
     private readonly failedReads_ = new Set<string>();
-    private recovered_: TerrainTileEntry[] | null = null;
+    private changed_: Set<TerrainTileEntry> | null = null;
     private readonly importedHeights_ = new Map<string, Heightfield>();
     private readonly dirty_ = new Set<string>();
     private readonly pins_ = new Map<string, number>();
@@ -240,34 +242,37 @@ export class TiledSource implements TerrainSource {
         void this.readInBackground(`${tx}:${tz}`);
     }
 
-    /** @internal Retries failed reads for an asset that changed, without replacing any resident or edited tile. */
-    retryFailedTiles(matches: (ref: string) => boolean): void {
-        const candidates = new Set([...this.failedReads_, ...this.reading_.keys()]);
+    /** @internal Refreshes tiles that use a changed asset and are resident, in flight, or failed. */
+    refreshTileImages(matches: (ref: string) => boolean): void {
+        const candidates = new Set([...this.failedReads_, ...this.reading_.keys(), ...this.tiles_.keys()]);
         for (const key of candidates) {
+            if (this.dirty_.has(key)) continue;
             const entry = this.entries_.get(key)!;
             if (matches(entry.height) || (entry.splat && matches(entry.splat)) || (entry.splat2 && matches(entry.splat2))) {
                 // A pending read may have opened the previous file before the source changed.
-                const reading = this.reading_.get(key);
-                if (reading) void reading.catch(() => this.readInBackground(key, true));
+                if (this.reading_.has(key)) this.refreshQueued_.add(key);
                 else void this.readInBackground(key, true);
             }
         }
     }
 
-    /** @internal Local bounds of the tiles that have recovered since the last terrain update. */
-    takeRecoveredBounds(): [number, number, number, number][] | null {
-        const recovered = this.recovered_;
-        if (!recovered) return null;
-        this.recovered_ = null;
+    /** @internal Local bounds of the tiles refreshed since the last terrain update. */
+    takeChangedBounds(): [number, number, number, number][] | null {
+        const changed = this.changed_;
+        if (!changed) return null;
+        this.changed_ = null;
         const [x0, z0] = this.bounds;
         const sx = this.params.sizeX / this.doc.tilesX, sz = this.params.sizeZ / this.doc.tilesZ;
-        return recovered.map(({ x, z }) => [x0 + x * sx, z0 + z * sz, x0 + (x + 1) * sx, z0 + (z + 1) * sz]);
+        return [...changed].map(({ x, z }) => [x0 + x * sx, z0 + z * sz, x0 + (x + 1) * sx, z0 + (z + 1) * sz]);
     }
 
     /** @internal Publish committed heights to resident tiles and to reads that can still return the previous file. */
     applyImportedHeights(tx: number, tz: number, samples: () => Float32Array): void {
         const key = `${tx}:${tz}`, tile = this.tile(key);
-        if (tile) tile.field.data.set(samples());
+        if (tile) {
+            if (this.reading_.has(key)) this.preserveDuringRead_.add(key);
+            tile.field.data.set(samples());
+        }
         else if (this.reading_.has(key)) {
             const side = this.doc.tileSamples;
             this.importedHeights_.set(key, { width: side, height: side, data: samples() });
@@ -281,7 +286,9 @@ export class TiledSource implements TerrainSource {
 
     /** @internal Keeps a changed tile in memory until {@link markSaved}: a tile let go with changes in it would lose them. */
     markDirty(tx: number, tz: number): void {
-        this.dirty_.add(`${tx}:${tz}`);
+        const key = `${tx}:${tz}`;
+        this.dirty_.add(key);
+        if (this.reading_.has(key)) this.preserveDuringRead_.add(key);
     }
 
     /** @internal The tiles changed since they were read or last saved. */
@@ -367,7 +374,7 @@ export class TiledSource implements TerrainSource {
 
     private readInBackground(key: string, retry = false): Promise<Tile | null> {
         if (!retry && this.failedReads_.has(key)) return Promise.resolve(null);
-        return this.ensure(key).catch((error) => {
+        return this.ensure(key, retry).catch((error) => {
             if (!this.failedReads_.has(key)) {
                 this.failedReads_.add(key);
                 log.warn('terrain', `Could not stream tile ${key} (${this.entries_.get(key)?.height})`, error);
@@ -376,38 +383,67 @@ export class TiledSource implements TerrainSource {
         });
     }
 
-    private ensure(key: string): Promise<Tile | null> {
+    private ensure(key: string, refresh = false): Promise<Tile | null> {
         const have = this.tiles_.get(key);
-        if (have) return Promise.resolve(have);
+        if (have && !refresh) return Promise.resolve(have);
         const reading = this.reading_.get(key);
         if (reading) return reading;
         const entry = this.entries_.get(key);
         if (!entry) return Promise.resolve(null);
+        const release = have && this.pinTiles([key]);
         const job = (async (): Promise<Tile | null> => {
-            const [h, a, b] = await Promise.all([this.read(entry.height), entry.splat ? this.read(entry.splat) : null, entry.splat2 ? this.read(entry.splat2) : null]);
-            let field = this.importedHeights_.get(key);
-            if (!field) {
-                if (!h) throw new Error(`the heights of terrain tile ${key} (${entry.height}) could not be read`);
-                const sizeError = terrainTileSizeError(key, entry.height, this.doc.tileSamples, h);
-                if (sizeError) throw new Error(sizeError);
-                field = heightfieldFromPixels(h.width, h.height, h.pixels, this.doc.format, h.wide);
+            let next: Tile;
+            for (;;) {
+                try {
+                    next = await this.decodeTile(key, entry, have);
+                } catch (error) {
+                    if (have && this.preserveDuringRead_.has(key)) return have;
+                    if (!this.refreshQueued_.delete(key)) throw error;
+                    refresh = true;
+                    continue;
+                }
+                if (have && this.preserveDuringRead_.has(key)) return have;
+                if (!this.refreshQueued_.delete(key)) break;
+                refresh = true;
             }
-            const splat = a && { width: a.width, height: a.height, pixels: a.pixels };
-            const splat2 = b && { width: b.width, height: b.height, pixels: b.pixels };
-            const tile: Tile = { field, splat, splat2, used: ++this.clock_,
-                bytes: field.data.byteLength + (splat?.pixels.byteLength ?? 0) + (splat2?.pixels.byteLength ?? 0) };
+            const imported = this.importedHeights_.get(key);
+            if (imported && imported !== next.field) {
+                next.bytes += imported.data.byteLength - next.field.data.byteLength;
+                next.field = imported;
+            }
+            this.bytes_ += next.bytes - (have?.bytes ?? 0);
+            const tile = have ? Object.assign(have, next) : next;
+            tile.used = ++this.clock_;
             this.tiles_.set(key, tile);
-            if (this.failedReads_.delete(key)) (this.recovered_ ??= []).push(entry);
-            this.bytes_ += tile.bytes;
+            if (this.failedReads_.delete(key) || refresh) (this.changed_ ??= new Set()).add(entry);
             this.reads_++;
             this.trim(new Set([key]));
             return tile;
         })().finally(() => {
+            release?.();
             this.reading_.delete(key);
             this.importedHeights_.delete(key);
+            const queued = this.refreshQueued_.delete(key);
+            const preserved = this.preserveDuringRead_.delete(key);
+            if (queued && !preserved && !this.dirty_.has(key)) void this.readInBackground(key, true);
         });
         this.reading_.set(key, job);
         return job;
+    }
+
+    private async decodeTile(key: string, entry: TerrainTileEntry, previous?: Tile): Promise<Tile> {
+        const [h, a, b] = await Promise.all([this.read(entry.height), entry.splat ? this.read(entry.splat) : null, entry.splat2 ? this.read(entry.splat2) : null]);
+        let field = this.importedHeights_.get(key);
+        if (!field) {
+            if (!h) throw new Error(`the heights of terrain tile ${key} (${entry.height}) could not be read`);
+            const sizeError = terrainTileSizeError(key, entry.height, this.doc.tileSamples, h);
+            if (sizeError) throw new Error(sizeError);
+            field = heightfieldFromPixels(h.width, h.height, h.pixels, this.doc.format, h.wide);
+        }
+        // An unavailable paint image can be transient during a write. Keep the last paint until its new pixels are ready.
+        const splat = a ? { width: a.width, height: a.height, pixels: a.pixels } : previous?.splat ?? null;
+        const splat2 = b ? { width: b.width, height: b.height, pixels: b.pixels } : previous?.splat2 ?? null;
+        return { field, splat, splat2, used: 0, bytes: field.data.byteLength + (splat?.pixels.byteLength ?? 0) + (splat2?.pixels.byteLength ?? 0) };
     }
 
     /** Whether this local position belongs to a currently loaded terrain tile. */

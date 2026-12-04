@@ -230,22 +230,22 @@ describe('ground kept as tiles', () => {
         files.set('t0_0.png', missing);
         await source.readTile(0, 0);
         expect(source.height(-300, -300)).toBeCloseTo(exact(-300, -300), 6);
-        expect(source.takeRecoveredBounds()).toEqual([[-320, -320, -160, -160]]);
-        expect(source.takeRecoveredBounds()).toBeNull();
+        expect(source.takeChangedBounds()).toEqual([[-320, -320, -160, -160]]);
+        expect(source.takeChangedBounds()).toBeNull();
     });
 
-    it('retries only failed tiles that depend on the changed asset', async () => {
+    it('retries matching failed tiles without loading untouched tiles', async () => {
         const { source, files, reads } = world();
         const missing = files.get('t0_0.png')!;
         files.delete('t0_0.png');
         const overview = await makePage(source, -300, -300, 32);
         const resident = await source.readTile(1, 0);
-        expect(source.takeRecoveredBounds()).toBeNull();
+        expect(source.takeChangedBounds()).toBeNull();
 
         files.set('t0_0.png', missing);
-        source.retryFailedTiles(ref => ref === 't1_0.png');
+        source.refreshTileImages(ref => ref === 't2_0.png');
         expect(reads).toEqual(['t0_0.png', 't1_0.png']);
-        source.retryFailedTiles(ref => ref === 't0_0.png');
+        source.refreshTileImages(ref => ref === 't0_0.png');
         expect(reads).toEqual(['t0_0.png', 't1_0.png', 't0_0.png']);
         await source.readTile(0, 0);
         const page = await makePage(source, -300, -300, 32);
@@ -253,7 +253,80 @@ describe('ground kept as tiles', () => {
         expect(reads).toHaveLength(3);
         expect(source.tileAt(1, 0)).toBe(resident);
         expect(source.height(-300, -300)).toBeCloseTo(exact(-300, -300), 6);
-        expect(source.takeRecoveredBounds()).toEqual([[-320, -320, -160, -160]]);
+        expect(source.takeChangedBounds()).toEqual([[-320, -320, -160, -160]]);
+    });
+
+    it('reloads a changed resident tile while leaving its current detail visible until the replacement is ready', async () => {
+        const { source, files, reads } = world();
+        const x = -300, z = -300;
+        const old = await source.readTile(0, 0);
+        const neighbor = await source.readTile(1, 0);
+        const original = source.height(x, z);
+        files.set('t0_0.png', image(T, T, () => 0.75));
+        source.refreshTileImages(ref => ref === 't0_0.png');
+        expect(source.height(x, z)).toBe(original);
+        expect(source.tileAt(0, 0)).toBe(old);
+        await vi.waitFor(() => expect(source.height(x, z)).toBeCloseTo(75, 2));
+        expect(source.tileAt(1, 0)).toBe(neighbor);
+        expect(source.stats()).toMatchObject({ reads: 3, resident: 2, bytes: 2 * T * T * 4 });
+        expect(reads).toEqual(['t0_0.png', 't1_0.png', 't0_0.png']);
+        expect(source.takeChangedBounds()).toEqual([[-320, -320, -160, -160]]);
+    });
+
+    it('keeps the last working tile through an invalid replacement and reloads its changed paint', async () => {
+        const { source: original, files } = world();
+        original.doc.tiles[0].splat = 'paint.png';
+        const solidPaint = (pixels: number[]) => ({ width: 1, height: 1, pixels: Uint8Array.from(pixels) });
+        files.set('paint.png', solidPaint([255, 0, 0, 0]));
+        const source = new TiledSource(original.doc, params, original.overview, null, null, async path => files.get(path) ?? null);
+        const tile = (await source.readTile(0, 0))!;
+        const height = source.height(-300, -300);
+        const valid = files.get('t0_0.png')!;
+        files.set('t0_0.png', image(T - 1, T, () => 0));
+        source.refreshTileImages(ref => ref === 't0_0.png');
+        await vi.waitFor(() => expect(source.stats().reading).toBe(0));
+        expect(source.height(-300, -300)).toBe(height);
+        expect(source.takeChangedBounds()).toBeNull();
+
+        files.set('t0_0.png', valid);
+        files.set('paint.png', solidPaint([0, 0, 255, 0]));
+        source.refreshTileImages(ref => ref === 'paint.png');
+        await vi.waitFor(() => expect(source.paint(-300, -300, height!, 1)).toEqual([0, 0, 1, 0]));
+        expect(source.tileAt(0, 0)).toBe(tile);
+        expect(source.takeChangedBounds()).toEqual([[-320, -320, -160, -160]]);
+    });
+
+    it('does not publish a superseded asset read or overwrite an edit made during a refresh', async () => {
+        const { source: original, files } = world();
+        let finish: ((image: TerrainImage) => void) | undefined;
+        let stall = false;
+        const source = new TiledSource(original.doc, params, original.overview, null, null, async path => {
+            if (stall) {
+                stall = false;
+                return new Promise(resolve => { finish = resolve; });
+            }
+            return files.get(path) ?? null;
+        });
+        const tile = (await source.readTile(0, 0))!;
+        stall = true;
+        source.refreshTileImages(ref => ref === 't0_0.png');
+        files.set('t0_0.png', image(T, T, () => 0.6));
+        source.refreshTileImages(ref => ref === 't0_0.png');
+        finish!(image(T, T, () => 0.2));
+        await vi.waitFor(() => expect(source.height(-300, -300)).toBeCloseTo(60, 2));
+        expect(source.stats().reads).toBe(2);
+        expect(source.takeChangedBounds()).toHaveLength(1);
+
+        stall = true;
+        source.refreshTileImages(ref => ref === 't0_0.png');
+        tile.field.data.fill(0.8);
+        source.markDirty(0, 0);
+        source.markSaved();
+        finish!(image(T, T, () => 0.2));
+        await vi.waitFor(() => expect(source.stats().reading).toBe(0));
+        expect(source.height(-300, -300)).toBeCloseTo(80, 2);
+        expect(source.stats().reads).toBe(2);
+        expect(source.takeChangedBounds()).toBeNull();
     });
 
     it('retries a pending read that fails after the tile file has changed', async () => {
@@ -264,12 +337,12 @@ describe('ground kept as tiles', () => {
         expect(reads).toEqual(['t0_0.png']);
 
         files.set('t0_0.png', missing);
-        source.retryFailedTiles(ref => ref === 't0_0.png');
+        source.refreshTileImages(ref => ref === 't0_0.png');
         await overview;
         await vi.waitFor(() => expect(source.stats().resident).toBe(1));
         expect(source.height(-300, -300)).toBeCloseTo(exact(-300, -300), 6);
         expect(reads).toEqual(['t0_0.png', 't0_0.png']);
-        expect(source.takeRecoveredBounds()).toEqual([[-320, -320, -160, -160]]);
+        expect(source.takeChangedBounds()).toEqual([[-320, -320, -160, -160]]);
     });
 
     it('keeps all tiles needed by a region until its fine samples have been copied', async () => {

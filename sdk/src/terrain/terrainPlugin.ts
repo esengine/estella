@@ -999,10 +999,10 @@ export class TerrainPlugin implements Plugin {
                         for (const m of terrains.modifiers_.values()) terrains.remake_(m.bounds);
                     }
                     if (tiled instanceof TiledSource) {
-                        const recovered = tiled.takeRecoveredBounds();
+                        const changed = tiled.takeChangedBounds();
                         const { x, z } = built.source.origin;
-                        if (recovered) {
-                            for (const [x0, z0, x1, z1] of recovered) {
+                        if (changed) {
+                            for (const [x0, z0, x1, z1] of changed) {
                                 terrains.remake_([x0 + x, z0 + z, x1 + x, z1 + z], entity);
                             }
                         }
@@ -1799,7 +1799,7 @@ export class TerrainPlugin implements Plugin {
         this.watchingTiles_ = assets.onSourceChanged(path => {
             for (const { source } of terrains.built_.values()) {
                 if (source instanceof ModifiedSource && source.base instanceof TiledSource) {
-                    source.base.retryFailedTiles(ref => assets.sourceIdentity(ref) === path);
+                    source.base.refreshTileImages(ref => assets.sourceIdentity(ref) === path);
                 }
             }
         });

@@ -13856,11 +13856,11 @@ title: number
 @internal markSaved: () => void
 @internal overviewDirty: boolean
 @internal overviewSplats: (make: boolean, second: boolean) => { a: Splat | null; b: Splat | null; }
+@internal refreshTileImages: (matches: (ref: string) => boolean) => void
 @internal requestTile: (tx: number, tz: number) => void
 @internal residentDirtyTiles: () => Iterable<{ tile: Tile; entry: TerrainTileEntry; }>
 @internal restoreTiles: (keys: Set<string>, apply: () => void) => void | Promise<void>
-@internal retryFailedTiles: (matches: (ref: string) => boolean) => void
-@internal takeRecoveredBounds: () => [number, number, number, number][] | null
+@internal takeChangedBounds: () => [number, number, number, number][] | null
 @internal tileAt: (tx: number, tz: number) => Tile | undefined
 bounds: readonly [number, number, number, number]
 budget: number
