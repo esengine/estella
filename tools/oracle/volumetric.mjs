@@ -435,6 +435,28 @@ function volumetricFogUnderUpperCloud(elevation = 15, planet) {
     : `Volumetric light under an upper cloud layer with the sun at ${elevation}° elevation` };
 }
 
+function volumetricFogCloudCoverageCut() {
+  const id = 'oracle-volumetric-cloud-coverage-cut';
+  const { doc } = volumetricFogUnderUpperCloud();
+  doc.name = id;
+  doc.entities[1].components[1].data.castShadows = false;
+  Object.assign(doc.entities[2].components[1].data, { meshShadows: true, shadowExtent: 1000 });
+  const look = doc.entities[3];
+  const [sky, fog] = look.components[1].data.effects;
+  fog.uniforms.u_temporal = 1;
+  // The off-axis caster keeps the shadowed volume path active when there are no clouds.
+  const caster = mesh('Off-axis shadow caster', 'cube', [0, 220, -200], [0.1, 0.1, 0.1], [0, 0, 0], { lit: false });
+  doc.entities.push({ ...caster, id: doc.entities.length });
+  const edit = { entity: look.id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
+  const setField = [{ ...edit, value: { ...sky.uniforms }, steps: 24 },
+    { ...edit, value: { ...sky.uniforms, u_cloud2Coverage: 0 }, steps: 1 }];
+  const lit = -Math.expm1(-fog.uniforms.u_density * 600) * phaseHG(Math.cos(15 * Math.PI / 180)) * 0.5;
+  const rgb = encodeLinear8([lit, lit, lit]);
+  const expect = [0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
+  return { id, doc, colorSpace: 'linear', expect, setField, uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
+    about: 'Fog responds on the first frame a cloud shadow disappears' };
+}
+
 export const VOLUMETRIC_SCENES = [
   fogCameraPlane(true),
   fogCameraPlane(false),
@@ -444,6 +466,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogUnderUpperCloud(1),
   volumetricFogUnderUpperCloud(15, 'south'),
   volumetricFogUnderUpperCloud(15, 'side'),
+  volumetricFogCloudCoverageCut(),
   volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),

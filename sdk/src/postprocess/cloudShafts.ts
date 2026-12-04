@@ -10,7 +10,7 @@
  *          with the camera has no place a shaft could stand.
  */
 import { getEffectDef } from './effects';
-import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, skyCloudCoverage } from './cloudShadowParams';
 import { skyParamsOf } from './skyEnvironment';
 import type { BlendedEffect } from './volumeBlending';
 
@@ -34,8 +34,9 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
         return;
     }
     const overcast = Math.min(Math.max(value(sky, 'skyAtmosphere', 'u_overcast'), 0), 1);
+    const [lowerCoverage, upperCoverage] = skyCloudCoverage(sky.uniforms);
     const set = (name: string, v: number): void => { fog.uniforms.set(name, v); };
-    set('u_skyCover', Math.max(value(sky, 'skyAtmosphere', 'u_clouds'), overcast * OVERCAST_CLOUD_COVERAGE));
+    set('u_skyCover', lowerCoverage);
     set('u_skyBase', value(sky, 'skyAtmosphere', 'u_cloudBase'));
     set('u_skyThickness', value(sky, 'skyAtmosphere', 'u_cloudThickness'));
     set('u_skyAltitude', value(sky, 'skyAtmosphere', 'u_altitude'));
@@ -53,7 +54,6 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
     set('u_skyEvolve', value(sky, 'skyAtmosphere', 'u_cloudEvolve'));
     set('u_skyScale', value(sky, 'skyAtmosphere', 'u_cloudScale'));
     set('u_skySoftness', value(sky, 'skyAtmosphere', 'u_cloudSoftness'));
-    const upperCoverage = value(sky, 'skyAtmosphere', 'u_cloud2Coverage');
     set('u_cloud2Coverage', upperCoverage);
     if (upperCoverage > CLOUD_MIN_COVERAGE) {
         for (const name of ['u_cloud2Base', 'u_cloud2Thickness', 'u_cloud2Scale', 'u_cloud2DriftX', 'u_cloud2DriftZ']) {

@@ -11,6 +11,7 @@
  *          real cloud. `u_castCloudShadows` says the sky casts any; `u_cloudShadowExtentKm` how far the square reaches each way.
  */
 export const CLOUD_MIN_COVERAGE = 0.01;
+export const CLOUD_DEFAULT_COVERAGE = 0.45;
 export const CLOUD_SHADOW_MIN_SUN_HEIGHT = 0.02;
 /** Angular changes beyond five degrees can move the bright lobe across cloud and fog history. */
 export const CLOUD_SUN_HISTORY_COSINE = Math.cos(5 * Math.PI / 180);
@@ -31,19 +32,26 @@ const overcastCoverageFactor = Math.fround(OVERCAST_CLOUD_COVERAGE);
 // Leave room for GPU rounding when converting the authored elevation to a direction.
 const zeroShadowElevation = Math.asin(CLOUD_SHADOW_MIN_SUN_HEIGHT - 1e-5) * 180 / Math.PI;
 
-function emptyLowerCloudCoverage(uniforms: ReadonlyMap<string, number>): boolean {
-    const lower = uniforms.get('u_clouds');
-    // Match the shader's float uniforms and overcast multiplier at the cutoff.
-    if (lower !== undefined && Math.fround(lower) <= minCoverage) {
-        const overcast = Math.min(Math.max(Math.fround(uniforms.get('u_overcast') ?? 0), 0), 1);
-        return Math.fround(overcast * overcastCoverageFactor) <= minCoverage;
-    }
-    return false;
+export type CloudCoverage = readonly [lower: number, upper: number];
+
+/** Effective layer coverage as evaluated by the sky shaders, including the overcast floor. */
+export function skyCloudCoverage(uniforms: ReadonlyMap<string, number>): CloudCoverage {
+    const lower = Math.fround(uniforms.get('u_clouds') ?? CLOUD_DEFAULT_COVERAGE);
+    const overcast = Math.min(Math.max(Math.fround(uniforms.get('u_overcast') ?? 0), 0), 1);
+    return [Math.max(lower, Math.fround(overcast * overcastCoverageFactor)), Math.fround(uniforms.get('u_cloud2Coverage') ?? 0)];
+}
+
+/** Disappearing layers and jumps over ten percentage points replace history. Keep it through gradual weather blends. */
+export function cloudCoverageCut(previous: CloudCoverage, current: CloudCoverage): boolean {
+    return previous.some((before, i) => {
+        const after = current[i]!;
+        return (before <= minCoverage) !== (after <= minCoverage) || Math.abs(before - after) > 0.1;
+    });
 }
 
 /** True when neither cloud layer can shade the sky or the sun. */
 export function emptyCloudCoverage(uniforms: ReadonlyMap<string, number>): boolean {
-    return Math.fround(uniforms.get('u_cloud2Coverage') ?? 0) <= minCoverage && emptyLowerCloudCoverage(uniforms);
+    return skyCloudCoverage(uniforms).every(coverage => coverage <= minCoverage);
 }
 
 function cloudTop(base: number, thickness: number): number {
@@ -54,9 +62,10 @@ function cloudTop(base: number, thickness: number): number {
 export function emptyCloudView(uniforms: ReadonlyMap<string, number>): boolean {
     const defaults = CLOUD_VERTICAL_DEFAULTS;
     const altitude = Math.fround(uniforms.get('u_altitude') ?? defaults.altitude);
-    const lowerHidden = emptyLowerCloudCoverage(uniforms) || altitude >= cloudTop(
+    const [lower, upper] = skyCloudCoverage(uniforms);
+    const lowerHidden = lower <= minCoverage || altitude >= cloudTop(
         uniforms.get('u_cloudBase') ?? defaults.base, uniforms.get('u_cloudThickness') ?? defaults.thickness);
-    return lowerHidden && (Math.fround(uniforms.get('u_cloud2Coverage') ?? 0) <= minCoverage || altitude >= cloudTop(
+    return lowerHidden && (upper <= minCoverage || altitude >= cloudTop(
         uniforms.get('u_cloud2Base') ?? defaults.upperBase, uniforms.get('u_cloud2Thickness') ?? defaults.upperThickness));
 }
 

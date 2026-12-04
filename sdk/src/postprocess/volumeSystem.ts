@@ -18,7 +18,7 @@ import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
 import { applyCloudsToFog } from './cloudShafts';
-import { CLOUD_MASKS, emptyCloudShadow } from './cloudShadowParams';
+import { CLOUD_MASKS, cloudCoverageCut, emptyCloudShadow, skyCloudCoverage, type CloudCoverage } from './cloudShadowParams';
 import { applySkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { applyRainSheltersToRain } from '../render/rainShelter';
@@ -130,7 +130,7 @@ const lastEffectSig = new WeakMap<object, string>();
 // And of its SHAPE alone — which effects, which parameters, which textures — so a frame that only moved numbers
 // (a weather in transition, a fading volume) writes them into the passes it has instead of building them again.
 const lastShapeSig = new WeakMap<object, string>();
-const lastAtmosphereInputs = new WeakMap<object, Map<string, string>>();
+const lastAtmosphereInputs = new WeakMap<object, Map<string, { key: string; coverage: CloudCoverage }>>();
 
 // These values change the integral that fog feedback holds. Colour and light intensity are applied afterwards.
 const FOG_MEDIUM_UNIFORMS = [
@@ -140,15 +140,18 @@ const FOG_MEDIUM_UNIFORMS = [
 
 function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects): void {
     const previous = lastAtmosphereInputs.get(stack);
-    const keys = previous ?? new Map<string, string>();
+    const inputs = previous ?? new Map<string, { key: string; coverage: CloudCoverage }>();
     for (const type of ['skyAtmosphere', 'heightFog']) {
         const effect = effects.get(type);
         if (!effect?.enabled) {
-            keys.delete(type);
+            inputs.delete(type);
             continue;
         }
         let key = CLOUD_MASKS.map(([texture, tile]) =>
             `${effect.textures.get(texture) ?? ''}:${effect.uniforms.get(tile) ?? 0}`).join('|');
+        const coverage: CloudCoverage = type === 'heightFog'
+            ? [Math.fround(effect.uniforms.get('u_skyCover') ?? 0), Math.fround(effect.uniforms.get('u_cloud2Coverage') ?? 0)]
+            : skyCloudCoverage(effect.uniforms);
         if (type === 'heightFog') {
             // Compare the values the renderer receives, at its float precision.
             for (const uniform of FOG_MEDIUM_UNIFORMS) {
@@ -156,11 +159,12 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects): 
                 key += `|${value === undefined ? '' : Math.fround(value)}`;
             }
         }
-        const last = keys.get(type);
-        effect.uniforms.set('u_atmosphereHistoryReset', last !== undefined && last !== key ? 1 : 0);
-        keys.set(type, key);
+        const last = inputs.get(type);
+        const reset = last !== undefined && (last.key !== key || cloudCoverageCut(last.coverage, coverage));
+        effect.uniforms.set('u_atmosphereHistoryReset', reset ? 1 : 0);
+        inputs.set(type, { key, coverage });
     }
-    if (!previous) lastAtmosphereInputs.set(stack, keys);
+    if (!previous) lastAtmosphereInputs.set(stack, inputs);
 }
 
 function shapeSignature(effects: ResolvedEffects): string {

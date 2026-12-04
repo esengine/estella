@@ -368,6 +368,27 @@ function cloudSunCut(baked) {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'An authored sunset uses night clouds on the first frame after a sun cut' };
 }
 
+function upperCloudCoverageCut(baked) {
+  const id = `oracle-sky-${baked ? 'baked' : 'live'}-coverage-cut`;
+  const { doc } = bakedUpperCloudAnchor();
+  doc.name = id;
+  const sky = doc.entities[1].components[1].data.effects[0];
+  sky.uniforms.u_bakedClouds = baked ? 1 : 0;
+  const edit = { entity: doc.entities[1].id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
+  const setField = [
+    { ...edit, value: { ...sky.uniforms }, steps: 24 },
+    { ...edit, value: { ...sky.uniforms, u_cloud2Coverage: 0.04 }, steps: 1 },
+  ];
+  // Reference colours from the settled realtime march at the new coverage.
+  const expect = [
+    { x: 0.2, y: 0.15, rgb: [54, 74, 103], tol: 4 },
+    { x: 0.4, y: 0.15, rgb: [52, 72, 101], tol: 4 },
+    { x: 0.65, y: 0.15, rgb: [53, 73, 102], tol: 4 },
+    { x: 0.8, y: 0.15, rgb: [55, 76, 105], tol: 4 },
+  ];
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'Upper clouds thin on the first frame after a large coverage change' };
+}
+
 
 /**
  * A custom sky is the user's own radiance function of the view direction, laid under the scene the way the built-in dome is. The host's
@@ -428,6 +449,8 @@ export const SKY_SCENES = [
   bakedCloudMaskRemoval(true),
   cloudSunCut(false),
   cloudSunCut(true),
+  upperCloudCoverageCut(false),
+  upperCloudCoverageCut(true),
   skyAmbient('flat'),
   skyAmbient('south'),
   skyAmbient('side'),

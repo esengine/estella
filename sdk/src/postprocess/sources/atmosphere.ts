@@ -7,7 +7,7 @@
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
-import { CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
@@ -618,7 +618,7 @@ function skyCloudsSource(): string {
 #pragma param u_sunBrightness float default(40) range(0,400)
 #pragma param u_moon float default(1) range(0,4)
 #pragma param u_stars float default(1) range(0,4)
-#pragma param u_clouds float default(0.45) range(0,1)
+#pragma param u_clouds float default(${CLOUD_DEFAULT_COVERAGE}) range(0,1)
 #pragma param u_cloudBase float default(${CLOUD_VERTICAL_DEFAULTS.base}) range(0.2,10)
 #pragma param u_cloudThickness float default(${CLOUD_VERTICAL_DEFAULTS.thickness}) range(0.2,8)
 #pragma param u_cloudBrightness float default(1) range(0,4)
@@ -822,7 +822,7 @@ function skyCloudsBakeSource(): string {
 #pragma param u_sunBrightness float default(40) range(0,400)
 #pragma param u_moon float default(1) range(0,4)
 #pragma param u_stars float default(1) range(0,4)
-#pragma param u_clouds float default(0.45) range(0,1)
+#pragma param u_clouds float default(${CLOUD_DEFAULT_COVERAGE}) range(0,1)
 #pragma param u_cloudBase float default(${CLOUD_VERTICAL_DEFAULTS.base}) range(0.2,10)
 #pragma param u_cloudThickness float default(${CLOUD_VERTICAL_DEFAULTS.thickness}) range(0.2,8)
 #pragma param u_cloudBrightness float default(1) range(0,4)
@@ -967,7 +967,7 @@ export const atmosphereEffects = {
 #pragma param u_sunBrightness float default(40) range(0,400)
 #pragma param u_moon float default(1) range(0,4)
 #pragma param u_stars float default(1) range(0,4)
-#pragma param u_clouds float default(0.45) range(0,1)
+#pragma param u_clouds float default(${CLOUD_DEFAULT_COVERAGE}) range(0,1)
 #pragma param u_cloudBase float default(${CLOUD_VERTICAL_DEFAULTS.base}) range(0.2,10)
 #pragma param u_cloudThickness float default(${CLOUD_VERTICAL_DEFAULTS.thickness}) range(0.2,8)
 #pragma param u_cloudBrightness float default(1) range(0,4)

@@ -5,7 +5,7 @@ import { worldUnitScale } from '../ecs/worldUnits';
 import { FOG_UNIFORMS, FOG_EXPLORED_TEXTURE, FOG_VISIBLE_TEXTURE } from './fogOfWarMask';
 import { RAIN_SHELTER_UNIFORMS, RAIN_SHELTER_MASK_TEXTURE, RAIN_SHELTER_MASK_SIZE, RAIN_SHELTER_MASK_MIN, RAIN_SHELTER_MASK_MAX } from './rainShelterMask';
 import { effectSourcesOf, computeSourceOf } from './effectSources';
-import { CLOUD_UNITS_PER_KM, CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_UNITS_PER_KM, CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
 import type { EffectStage } from './effectStage';
 import type { QualitySettingGroup } from '../render/qualitySettings/types';
 import type { basicEffects } from './sources/basic';
@@ -552,7 +552,7 @@ registerEffect({
         { name: 'u_moon', label: 'Moon', min: 0, max: 4, step: 0.05, defaultValue: 1 },
         { name: 'u_stars', label: 'Stars', min: 0, max: 4, step: 0.05, defaultValue: 1 },
         // How much of the sky the clouds cover, 0 to 1. A weather raises it.
-        { name: 'u_clouds', label: 'Cloud Coverage', min: 0, max: 1, step: 0.01, defaultValue: 0.45, neutralValue: 0 },
+        { name: 'u_clouds', label: 'Cloud Coverage', min: 0, max: 1, step: 0.01, defaultValue: CLOUD_DEFAULT_COVERAGE, neutralValue: 0 },
         // Where the cloud layer starts and how deep it is, in kilometres above the ground.
         { name: 'u_cloudBase', label: 'Cloud Base', min: 0.2, max: 10, step: 0.1, defaultValue: CLOUD_VERTICAL_DEFAULTS.base },
         { name: 'u_cloudThickness', label: 'Cloud Thickness', min: 0.2, max: 8, step: 0.1, defaultValue: CLOUD_VERTICAL_DEFAULTS.thickness },

@@ -116,6 +116,12 @@ describe('the baked cloud panorama', () => {
             expect(bake.mock.lastCall?.[4]).toBe(0);
             expect(setUniform).toHaveBeenCalledWith(4, 'u_cloudMask', { __textureRef: true, textureId: 0 });
             for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) draw(12500);
+            sky.uniforms.set('u_clouds', 0.79);
+            expect(draw(12500)).toBe(1);
+            sky.uniforms.set('u_clouds', 0.30);
+            expect(draw(12500)).toBe(0);
+            expect(bake.mock.lastCall?.[4]).toBe(0);
+            for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) draw(12500);
             sky.uniforms.set('u_sunElevation', 35.2);
             expect(draw(12500)).toBe(1);
             sky.uniforms.set('u_sunElevation', -30);

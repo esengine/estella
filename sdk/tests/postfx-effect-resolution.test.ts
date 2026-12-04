@@ -267,6 +267,24 @@ describe('what the engine is told', () => {
         check(0.0008, 450, 0.5, 0);
     });
 
+    it('shares cloud coverage cuts between the sky and the fog that receives cloud shadows', () => {
+        const check = (upper: number, reset: number) => {
+            mock.postprocess_setUniformFloat.mockClear();
+            frame(api, ['skyAtmosphere', 'heightFog'], {
+                skyAtmosphere: { u_clouds: 0.45, u_cloud2Coverage: upper, u_cloudShadow: 1 },
+                heightFog: { u_cloudShade: 1, u_volumetric: 1 },
+            });
+            for (const pass of ['sky_clouds', 'fog_volume']) {
+                expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith(pass, 'u_atmosphereHistoryReset', reset);
+            }
+        };
+        check(0.75, 0);
+        check(0.70, 0);
+        check(0.10, 1);
+        check(0.02, 0);
+        check(0, 1);
+    });
+
     it('keeps the sky composite while rebuilding the cloud pass as visible clouds change', () => {
         const check = (settings: Record<string, number>, cloudy: boolean): void => {
             mock.postprocess_addPass.mockClear();
