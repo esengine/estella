@@ -408,6 +408,8 @@ export class Waters {
     rainRipples_: GpuRipples | null = null;
     /** The material instance the surface is drawn with, for what draws the same water (the underwater effect). @internal */
     instance_ = 0;
+    /** @internal What a check turns on or off over the quality level's water (tools/render-host: a setting off at every level, tried). */
+    qualityOverrides_: Partial<WaterQuality> = {};
     /** Water inspection: shaded, displaced wire, or rest-height wire. @experimental */
     meshView: 0 | 1 | 2 = 0;
     /** Tiles and triangles submitted for this water view. @experimental */
@@ -907,7 +909,7 @@ export class WaterPlugin implements Plugin {
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             const policy = app.hasResource(Quality) ? app.getResource(Quality) : null;
-            waters.quality = waterQualityOf(policy && policy.enabled ? policy.profile : null, isMiniGame());
+            waters.quality = { ...waterQualityOf(policy && policy.enabled ? policy.profile : null, isMiniGame()), ...waters.qualityOverrides_ };
             // What the water IS (the baked field) needs no renderer: it is baked here whether or not anything is drawn, so a server or a test
             // that never draws can still ask the surface where it is. What is DRAWN waits for the asset layer.
             const inputs = this.gather(app);

@@ -85,6 +85,7 @@ try {
           ESTELLA_VERIFY_HOST: 'engine', ESTELLA_VERIFY_TIMEOUT_MS: '280000', ESTELLA_VERIFY_BACKEND: backend,
           ESTELLA_VERIFY_SCENE: `/scenes/water-wavelets/${sc.name}${camX}.esscene`, ESTELLA_VERIFY_W: String(W), ESTELLA_VERIFY_H: String(H),
           ESTELLA_VERIFY_STEPS: String(steps), ESTELLA_VERIFY_WARM: '1', ESTELLA_VERIFY_OUT: out,
+          ESTELLA_VERIFY_WATER_WAVELETS: '1',
           ESTELLA_VERIFY_WATER_PROBE: JSON.stringify(columns.map((c) => [worldX(c), sc.z0])) } });
         const text = `${r.stdout}${r.stderr}`;
         const probe = text.match(/\[verify:water\] (.*)/);
