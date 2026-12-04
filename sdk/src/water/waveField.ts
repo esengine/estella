@@ -5,8 +5,9 @@
  * @brief   The waves of a water zone baked on the GPU into a stack of levels about the eye, which the Water shader reads instead of summing them.
  *
  * @details Each level is a square of `WAVE_FIELD_TEXELS` texels, its texel twice the one inside it, about the eye. A texel holds the height of
- *          the waves at its centre, their slope along x and z and how near a crest it is, each frame, from the one table Waters.sample sums
- *          (waves.ts) and with the same arithmetic. A level holds only the waves a cell of WAVE_FIELD_OVERSAMPLE of its texels can hold (at
+ *          the waves at its centre, the slope along x and z that what stands in the water adds to them (waveletGrid.ts) and how tall the swell
+ *          stands there over the open sea's (1 where nothing acts), each frame, from the one table Waters.sample sums (waves.ts) and with the
+ *          same arithmetic. A level holds only the waves a cell of WAVE_FIELD_OVERSAMPLE of its texels can hold (at
  *          least three such cells long, fading in to six), as the mesh fades what its cells cannot hold; so a vertex reads the level whose
  *          texel is its cell over that. The shading still sums the waves per pixel: a far pixel lies only in a coarse level, whose texel is
  *          many times what the pixel spans across, and seen low toward the horizon its crests would be filtered away.

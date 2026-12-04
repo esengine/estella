@@ -201,8 +201,6 @@ float waterRippleHeight(vec2 p, float cell) {
     return textureLod(u_rippleMap, rippleAt(ru, u_rippleRect, u_rippleTexel), 0.0).r * smoothstep(0.0, 0.15, min(edge.x, edge.y)) * fade;
 }`;
 
-/** The mean of a peaked sine, exp(sin t - 1), over its phase (I0(1) / e): what a wave too short for a level of the field adds to its crest. */
-const PEAK_MEAN = 0.465759607;
 /**
  * How many of a level's texels stand for one cell of what reads it: a level keeps the waves a cell of WAVE_FIELD_OVERSAMPLE of its texels
  * can hold, so they are sampled that many times finer than they are drawn and linear filtering does not shave the crests (waveField.ts).
@@ -231,9 +229,10 @@ vec4 waveFieldLevel(vec2 p, float l) {
     return textureLod(u_rippleMap, (tile + uv) * u_waveField.xy, 0.0);
 }
 /// The waves at p for a mesh cell of \`cell\`, read from the level made for it (a level holds only the waves at least three of its
-/// cells long, fading in to six) or the first after it that holds p: height, the slope along x and z, how near a crest. Past the field the water is calm.
+/// cells long, fading in to six) or the first after it that holds p: height, the slope along x and z, and how tall the swell stands there
+/// over the open sea's (1 where nothing in the water acts). Past the field the water is calm.
 vec4 waveField(vec2 p, float cell) {
-    if (u_waveFieldOn < 0.5) return vec4(0.0, 0.0, 0.0, ${PEAK_MEAN});
+    if (u_waveFieldOn < 0.5) return vec4(0.0, 0.0, 0.0, 1.0);
     float top = u_waveField.z - 1.0;
     vec2 d = abs(p - u_waveFieldAt.xy);
     // How many levels out p lies: level l holds p while this is under l (a texel of margin each side).
@@ -241,7 +240,7 @@ vec4 waveField(vec2 p, float cell) {
     float l = max(log2(max(cell, 1e-6) / (${WAVE_FIELD_OVERSAMPLE}.0 * u_waveFieldAt.z)), max(reach, -1.0) + 1.0);
     l = max(l, 0.0);
     if (l > top) {
-        if (reach > top) return vec4(0.0, 0.0, 0.0, ${PEAK_MEAN});
+        if (reach > top) return vec4(0.0, 0.0, 0.0, 1.0);
         return waveFieldLevel(p, top);
     }
     float l0 = floor(l);
@@ -280,7 +279,7 @@ out vec4 fragColor;
 ${WATER_BEND_GLSL}
 ${WAVELET_READ_GLSL}
 void main() {
-    if (u_bakeB.y > 0.5) { fragColor = vec4(0.0, 0.0, 0.0, ${PEAK_MEAN}); return; }
+    if (u_bakeB.y > 0.5) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vec2 texel = gl_FragCoord.xy - vec2(u_bakeA.w, u_bakeB.x);
     float cell = u_bakeA.z;
     vec2 p = u_bakeA.xy + texel * cell;
@@ -288,13 +287,11 @@ void main() {
     float time = u_time.x;
     ${WAVES_GLSL}
     float base = radians(u_waveDirection);
-    float height = 0.0, crest = 0.0, weight = 0.0;
+    float height = 0.0;
     for (int i = 0; i < ${WAVE_SET_SIZE}; ++i) {
         if (float(i) >= u_waveCount) break;
         float length_ = u_waveLength * SET[i].y;
         float fade = clamp((length_ / (${WAVE_FIELD_OVERSAMPLE}.0 * cell) - ${WAVE_FADE_CELLS}.0) / ${WAVE_FADE_CELLS}.0, 0.0, 1.0);
-        // A band below this level's resolution contributes only its mean crest value.
-        float peak = ${PEAK_MEAN};
         if (fade > 0.0) {
             float k = 6.2831853 / length_;
             float a = base + radians(SET[i].x);
@@ -302,22 +299,23 @@ void main() {
             float theta = k * dot(d, bend.xy) - sqrt(u_waveGravity * k) * u_waveSpeed * SET[i].w * time;
             float e = exp(sin(theta) - 1.0);
             height += u_waveHeight * SET[i].z * e * fade;
-            peak = mix(${PEAK_MEAN}, e, fade);
         }
-        crest += SET[i].z * peak;
-        weight += SET[i].z;
     }
     // What stands in the water makes of the waves (waveletGrid.ts): each band's headings at their amplitudes, less the open sea's, with the
     // same shape and bent place as the waves summed above. Near the eye the live grid, past it the zone's settled one where it has been
-    // baked; nothing past them, fading out over the last tenth.
+    // baked; nothing past them, fading out over the last tenth. Alpha: how tall the swell stands here over the open sea's, the square root of
+    // its energy over the open sea's in the bands this level holds (1 where nothing acts), which the Water fragment calms the small
+    // ripples the wind raises by: behind a breakwater the water is still, not only lower.
     float moreHeight = 0.0;
     vec2 more = vec2(0.0);
+    float share = 1.0;
     if (u_waveletOn > 0.5) {
         bool settled = u_waveletFarTiles.z > 0.5;
         vec2 rel = (p - (settled ? u_waveletFarAt.xy : u_waveletAt.xy)) / (settled ? u_waveletFarAt.z * u_waveletFarAt.w : u_waveletAt.z * u_waveletAt.w);
         float inside = min(min(rel.x, rel.y), min(1.0 - rel.x, 1.0 - rel.y));
         if (inside > 0.0) {
             float edge = smoothstep(0.0, 0.1, inside);
+            float energy = 0.0, openEnergy = 0.0;
             for (int b = 0; b < ${WAVE_SET_SIZE}; ++b) {
                 if (float(b) >= min(u_waveCount, u_waveletTiles.z)) break;
                 float length_ = u_waveLength * SET[b].y;
@@ -326,7 +324,11 @@ void main() {
                 float k = 6.2831853 / length_;
                 float omega = sqrt(u_waveGravity * k) * u_waveSpeed * SET[b].w;
                 for (int q = 0; q < ${WAVELET_DIRECTIONS / 4}; ++q) {
-                    vec4 a = (waveletRead4(u_waveletAt, b, q, p) - waveletAmbient4(b, q)) * u_waveHeight;
+                    vec4 open = waveletAmbient4(b, q);
+                    vec4 here = waveletRead4(u_waveletAt, b, q, p);
+                    energy += dot(here, here);
+                    openEnergy += dot(open, open);
+                    vec4 a = (here - open) * u_waveHeight;
                     if (dot(a, a) < 1e-10 * u_waveHeight * u_waveHeight) continue;
                     for (int c = 0; c < 4; ++c) {
                         vec2 d = waveletHeading(b, q * 4 + c);
@@ -339,11 +341,12 @@ void main() {
             }
             moreHeight *= edge;
             more *= edge;
+            share = mix(1.0, sqrt(energy / max(openEnergy, 1e-12)), edge * step(1e-12, openEnergy));
         }
     }
     // Read at the bent place: the slope at the true one is the chain rule through the bend (waves.ts waveBend). The summed waves' slope is
     // the Water shader's own; green and blue carry only what the wavelets add to it.
-    fragColor = vec4(height + moreHeight, more.x + more.y * bend.w, more.y + more.x * bend.z, crest / max(weight, 1e-6));
+    fragColor = vec4(height + moreHeight, more.x + more.y * bend.w, more.y + more.x * bend.z, share);
 }
 #pragma end
 `;
@@ -448,17 +451,22 @@ vec2 detailSlope(vec2 p, float time) {
 
 /// The slope of the surface at p and how near it is to a crest: the waves, amp times as high as u_waveHeight says, and the ripples they carry,
 /// calm of their strength, flattened with distance.
-/// The slope what stands in the water adds to the waves at p (waveletGrid.ts), as the wave field holds it: none outside the grid.
-vec2 waveletSlope(vec2 p, vec4 px) {
-    if (u_waveletRect.w < 0.5) return vec2(0.0);
+/// What stands in the water makes of the waves at p (waveletGrid.ts), as the wave field holds it: xy the slope it adds, z how tall the swell
+/// stands over the open sea's. Outside the grid nothing, and the open sea's swell.
+vec3 waveletSlope(vec2 p, vec4 px) {
+    if (u_waveletRect.w < 0.5) return vec3(0.0, 0.0, 1.0);
     vec2 rel = (p - u_waveletRect.xy) / u_waveletRect.z;
-    if (any(lessThan(rel, vec2(0.0))) || any(greaterThan(rel, vec2(1.0)))) return vec2(0.0);
-    return waveField(p, 0.5 * min(length(px.xy), length(px.zw))).gb;
+    if (any(lessThan(rel, vec2(0.0))) || any(greaterThan(rel, vec2(1.0)))) return vec3(0.0, 0.0, 1.0);
+    return waveField(p, 0.5 * min(length(px.xy), length(px.zw))).gba;
 }
 vec2 waterSurface(vec2 p, float time, float dist, vec4 px, float amp, float calm, out float crest) {
-    vec2 slope = (waveSlope(p, time, dist, crest) + waveletSlope(p, px)) * amp;
-    crest *= calm;
-    return slope + rippleSlope(p, time, px) * calm;
+    vec3 wavelet = waveletSlope(p, px);
+    vec2 slope = (waveSlope(p, time, dist, crest) + wavelet.xy) * amp;
+    // Where something stands in the swell's way, the ripples on it and its crests go with it: the water in a breakwater's shadow is still,
+    // not only lower. Where the shallows lift the swell they stay as the open sea's.
+    float sheltered = calm * clamp(wavelet.z, 0.0, 1.0);
+    crest *= sheltered;
+    return slope + rippleSlope(p, time, px) * sheltered;
 }`;
 
 const ZONE_SAMPLE = `    vec2 zoneUv = (wp - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
@@ -806,13 +814,13 @@ fn waveFieldLevel(p : vec2f, l : f32) -> vec4f {
 }
 // The GLSL waveField (WAVE_FIELD_GLSL), for the vertex stage.
 fn waveField(p : vec2f, cell : f32) -> vec4f {
-    if (mc.u_waveFieldOn < 0.5) { return vec4f(0.0, 0.0, 0.0, ${PEAK_MEAN}); }
+    if (mc.u_waveFieldOn < 0.5) { return vec4f(0.0, 0.0, 0.0, 1.0); }
     let top = mc.u_waveField.z - 1.0;
     let d = abs(p - mc.u_waveFieldAt.xy);
     let reach = log2(max(max(d.x, d.y) / ((0.5 * mc.u_waveFieldAt.w - 2.0) * mc.u_waveFieldAt.z), 1e-6));
     let l = max(max(log2(max(cell, 1e-6) / (${WAVE_FIELD_OVERSAMPLE}.0 * mc.u_waveFieldAt.z)), max(reach, -1.0) + 1.0), 0.0);
     if (l > top) {
-        if (reach > top) { return vec4f(0.0, 0.0, 0.0, ${PEAK_MEAN}); }
+        if (reach > top) { return vec4f(0.0, 0.0, 0.0, 1.0); }
         return waveFieldLevel(p, top);
     }
     let l0 = floor(l);
