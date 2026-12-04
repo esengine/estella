@@ -1654,7 +1654,8 @@ const char* kFrameHeaderWGSL =
     "    return clamp(clip.xy / w * 0.5 + 0.5, vec2f(0.001), vec2f(0.999));\n"
     "}\n"
     "fn sceneDistance(texel : vec4f) -> f32 {\n"
-    "    return select(texel.b * 1024.0, texel.r, texel.r < 65000.0);\n"
+    "    let base = select(texel.b * 1024.0, texel.r, abs(texel.r) < 65000.0);\n"
+    "    return base + (texel.a - 0.5) * (max(abs(base), 1.0) / 256.0);\n"
     "}\n";
 
 const char* kTimeHeaderWGSL =
@@ -3375,7 +3376,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "    return clamp(clip.xy / max(clip.w, 1e-4) * 0.5 + 0.5, vec2(0.001), vec2(0.999));\n"
         "}\n"
         "highp float sceneDistance(in highp vec4 texel) {\n"
-        "    return texel.r < 65000.0 ? texel.r : texel.b * 1024.0;\n"
+        "    highp float base = abs(texel.r) < 65000.0 ? texel.r : texel.b * 1024.0;\n"
+        "    return base + (texel.a - 0.5) * (max(abs(base), 1.0) / 256.0);\n"
         "}\n";
     assembled << kFrameHeader;
     headerLines += countNewlines(kFrameHeader);

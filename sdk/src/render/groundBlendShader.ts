@@ -52,12 +52,9 @@ const GLSL_SURFACE = `    float groundFade = 1.0;
 #ifdef MESH_NORMALS
     if (texture(u_sceneDepthMap, vec2(0.5)).a < 0.75 && texture(u_sceneColor, vec2(0.5)).a < 0.75) {
         highp vec3 W = v_worldXYZ;
-        vec4 onScreen = u_projection * vec4(W, 1.0);
-        vec2 groundUv = clamp(onScreen.xy / max(onScreen.w, 1e-4) * 0.5 + 0.5, vec2(0.001), vec2(0.999));
-        highp float own = u_camera.w > 0.5 ? length(W - u_camera.xyz) : -dot(W, u_camera.xyz);
-        // r while a 16-bit float holds the distance, b (the same in units of 1024) past that.
+        vec2 groundUv = sceneUv(W);
         highp vec4 behindAt = texture(u_sceneDepthMap, groundUv);
-        highp float along = (behindAt.r < 65000.0 ? behindAt.r : behindAt.b * 1024.0) - own;
+        highp float along = sceneDistance(behindAt) - distanceToEye(W);
         // Height above what is behind, which is the ray's fall: it does not change as the camera tilts. Past a dozen times the
         // band along the ray, what is behind is some other surface beyond, however level with this one it happens to be.
         highp float above = abs(viewDirection(W).y) * max(along, 0.0);

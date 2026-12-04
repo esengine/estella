@@ -106,8 +106,8 @@ function waterRefractionBank(absorption = false) {
       : 'Water refraction rejects a dry bank but keeps a submerged shelf at the same side of the frame' };
 }
 
-function planetSeaDepth() {
-  const id = 'oracle-planet-sea-depth';
+function planetSeaDepth(offset = 0) {
+  const id = offset ? 'oracle-planet-sea-offset-depth' : 'oracle-planet-sea-depth';
   const materialName = `${id}_m0.esmaterial`;
   const doc = scene(id, () => [
     camera({ farPlane: 8192 }),
@@ -117,6 +117,9 @@ function planetSeaDepth() {
     mesh('Sea surface', 'cube', [0, -1, 0], [3, 0.02, 3], [1, 1, 1],
       { material: `/scenes/${materialName}`, opaque: false, castShadows: false }),
   ]);
+  // Translate the camera and geometry together. Orthographic depth encodes
+  // signed world distances, so a large offset can expose lost precision.
+  for (const entity of doc.entities) entity.components[0].data.position.y += offset;
   const files = {
     [materialName]: {
       version: '1.0', type: 'material', shader: 'builtin:planet-sea', blendMode: 0, depthTest: true, depthWrite: false, cull: 0,
@@ -129,7 +132,8 @@ function planetSeaDepth() {
     [55, [102, 93, 67]], [100, [102, 93, 67]], [150, [98, 151, 161]], [177, [98, 151, 161]], [225, [87, 118, 136]],
   ].map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 4 }));
   return { id, doc, files, colorSpace: 'gamma', warm: true, expect,
-    about: 'Planet Sea uses scene depth on its own, with shallow, deeper, and open water in a gamma frame' };
+    about: offset ? 'Moving an orthographic scene away from the origin preserves the colors of its shallow and deep water'
+      : 'Planet Sea uses scene depth on its own, with shallow, deeper, and open water in a gamma frame' };
 }
 
 export const WATER_SCENES = [
@@ -143,4 +147,5 @@ export const WATER_SCENES = [
   waterRefractionBank(),
   waterRefractionBank(true),
   planetSeaDepth(),
+  planetSeaDepth(4096),
 ];

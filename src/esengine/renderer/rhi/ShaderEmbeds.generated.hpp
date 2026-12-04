@@ -486,13 +486,20 @@ void main() {
 
 
 
-
     ivec2 depthSize = textureSize(u_sceneDepth, 0);
     float rawDepth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(depthSize)), ivec2(0), depthSize - ivec2(1)), 0).r;
     vec3 scenePoint = worldFromDepth(v_texCoord, rawDepth);
     float eyeDistance = u_camera.w > 0.5 ? length(scenePoint - u_camera.xyz) : -dot(scenePoint, u_camera.xyz);
     bool sky = rawDepth >= 1.0;
-    fragColor = vec4(sky ? 65504.0 : min(eyeDistance, 65504.0), sky ? 1.0 : 0.0, sky ? 65504.0 : min(eyeDistance / 1024.0, 65504.0), 0.5);
+    if (sky) {
+        fragColor = vec4(65504.0, 1.0, 65504.0, 0.5);
+        return;
+    }
+    eyeDistance = clamp(eyeDistance, -65504.0 * 1024.0, 65504.0 * 1024.0);
+    vec2 rounded = unpackHalf2x16(packHalf2x16(clamp(vec2(eyeDistance, eyeDistance / 1024.0), -65504.0, 65504.0)));
+    float base = abs(rounded.x) < 65000.0 ? rounded.x : rounded.y * 1024.0;
+    float residual = (eyeDistance - base) / (max(abs(base), 1.0) / 256.0);
+    fragColor = vec4(rounded.x, 0.0, rounded.y, 0.5 + residual);
     return;
 #endif
 #ifdef ES_UPSCALE
@@ -637,7 +644,12 @@ fn displayLookup(c : vec3f) -> vec3f {
     var eyeDistance = -dot(scenePoint, frame.camera.xyz);
     if (frame.camera.w > 0.5) { eyeDistance = length(scenePoint - frame.camera.xyz); }
     let sky = rawDepth >= 1.0;
-    return vec4f(select(min(eyeDistance, 65504.0), 65504.0, sky), select(0.0, 1.0, sky), select(min(eyeDistance / 1024.0, 65504.0), 65504.0, sky), 0.5);
+    if (sky) { return vec4f(65504.0, 1.0, 65504.0, 0.5); }
+    eyeDistance = clamp(eyeDistance, -65504.0 * 1024.0, 65504.0 * 1024.0);
+    let rounded = unpack2x16float(pack2x16float(clamp(vec2f(eyeDistance, eyeDistance / 1024.0), vec2f(-65504.0), vec2f(65504.0))));
+    let base = select(rounded.y * 1024.0, rounded.x, abs(rounded.x) < 65000.0);
+    let residual = (eyeDistance - base) / (max(abs(base), 1.0) / 256.0);
+    return vec4f(rounded.x, 0.0, rounded.y, 0.5 + residual);
 #endif
 #ifdef ES_UPSCALE
     var c = upscale(v.v_texCoord);

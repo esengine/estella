@@ -933,8 +933,6 @@ out vec4 fragColor;
 // sine an axis: this runs for every pixel of the water, and with a term more a phone paid 11 ms a frame for it.
 ${WATER_ZONE_LAYER_GLSL}
 ${WATER_BEND_GLSL}
-/// How far the opaque scene is at a texel of the frame's copy of it: r while a 16-bit float holds the distance, b (the same in units of 1024) past that.
-float sceneFar(vec4 t) { return t.r < 65000.0 ? t.r : t.b * 1024.0; }
 // The copy of the scene's distances, read texel by texel: filtered, a texel on the edge of something against the sky blends a distance
 // and a sky flag that are neither (a 'far' bed that never was), and the water there turns deep in single pixels.
 vec4 sceneDepthAt(vec2 uv) {
@@ -1073,7 +1071,7 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
         float qDist = u_camera.w > 0.5 ? length(q - u_camera.xyz) : -dot(q, u_camera.xyz);
         // r how far the picture is, g whether it holds nothing there (the sky, painted after this copy was taken): nothing to meet, and the sky the lighting gave stays.
         vec4 scene = sceneDepthAt(uv);
-        float sceneDist = sceneFar(scene);
+        float sceneDist = sceneDistance(scene);
         // The ray has gone behind something the picture holds: that is what it met, if it did not skip clean through a thin one.
         // Fading toward the picture's edge: a reflection that runs off screen thins away instead of stopping on a line.
         vec2 edge = min(uv, 1.0 - uv);
@@ -1163,7 +1161,7 @@ void main() {
     vec2 uv0 = clip0.xy / max(clip0.w, 1e-4) * 0.5 + 0.5;
     vec2 straightUv = clamp(uv0, vec2(0.001), vec2(0.999));
     vec4 straightDepth = haveDepth ? sceneDepthAt(straightUv) : vec4(0.0);
-    float behindDist = haveDepth ? sceneFar(straightDepth) : waterDist + u_fallbackDepth;
+    float behindDist = haveDepth ? sceneDistance(straightDepth) : waterDist + u_fallbackDepth;
     float column0 = max(behindDist - waterDist, 0.0);
     // Past the shore only the surf's film is water: over ground no lower than the water, within its height of the rest level (further off
     // it is the mesh stretched between two waters' heights); the depth test cuts it where the ground rises above it. Asked here, before the
@@ -1225,7 +1223,7 @@ void main() {
     if (haveColor) {
         uv1 = clamp(uv1, vec2(0.001), vec2(0.999));
         vec4 depthSample = haveDepth ? sceneDepthAt(uv1) : vec4(0.0);
-        float dist1 = haveDepth ? sceneFar(depthSample) : behindDist;
+        float dist1 = haveDepth ? sceneDistance(depthSample) : behindDist;
         vec3 receiver = farPoint;
         if (haveDepth && any(notEqual(uv1, straightUv))) {
             receiver = waterReceiverAt(uv1, dist1);
