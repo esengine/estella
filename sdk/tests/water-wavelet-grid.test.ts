@@ -55,21 +55,35 @@ describe('the wavelet grid', () => {
         const release = vi.spyOn(RenderTexture, 'release').mockImplementation(() => {});
         const compile = vi.spyOn(Material, 'compileShader').mockReturnValue(1);
         vi.spyOn(Material, 'create').mockImplementation(() => ++id);
-        vi.spyOn(Material, 'getUniform').mockReturnValue(undefined);
-        vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        const get = vi.spyOn(Material, 'getUniform').mockReturnValue(1);
+        const set = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
         const bake = vi.spyOn(Renderer, 'bakeMaterial').mockReturnValue(1);
         const grid = new WaveletGrid();
         const plan = waveletPlan(1400, WAVE_SET_SIZE, 0, 0);
         expect(grid.settle(1, plan, 2)).toBe(true);
+        const copied = get.mock.calls.length;
 
         grid.restart();
         expect(grid.plan).toBeNull();
-        expect(grid.settle(1, plan, 2)).toBe(true);
+        const writeCount = set.mock.calls.length;
+        get.mockClear();
+        expect(grid.settle(1, plan, 6)).toBe(true);
 
         expect(create).toHaveBeenCalledTimes(2);
         expect(compile).toHaveBeenCalledTimes(1);
         expect(release).not.toHaveBeenCalled();
+        expect(get.mock.calls).toHaveLength(copied);
+        expect(new Set(get.mock.calls.map(([, name]) => name)).size).toBe(copied);
+        expect(set.mock.calls.slice(writeCount)).toHaveLength(2 * (copied + 3));
+        expect(bake.mock.calls.slice(2).map(([, , target]) => target)).toEqual([12, 11, 12, 11, 12, 11]);
         expect(bake.mock.calls[2]?.[8]).toEqual([plan.x + 1e9, plan.z + 1e9, plan.cell, plan.cells]);
-        expect(bake.mock.calls[3]?.[8]).toEqual([plan.x, plan.z, plan.cell, plan.cells]);
+        for (const pass of bake.mock.calls.slice(3)) expect(pass[8]).toEqual([plan.x, plan.z, plan.cell, plan.cells]);
+
+        const shifted = { ...plan, x: plan.x + plan.cell };
+        bake.mockReturnValueOnce(1).mockReturnValueOnce(0);
+        expect(grid.settle(1, shifted, 6)).toBe(false);
+        expect(bake.mock.calls.slice(8).map(([, , target]) => target)).toEqual([12, 11]);
+        expect(grid.texture).toBe(12);
+        expect(grid.plan).toBe(shifted);
     });
 });

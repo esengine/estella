@@ -298,7 +298,7 @@ export class WaveletGrid {
      * float target), and then for good.
      */
     step(water: number, plan: WaveletPlan, dt: number, settled: WaveletInputState | null = null): boolean {
-        return this.pass(water, plan, [Math.min(Math.max(dt, 0), 0.1), 0, 0, 0], settled);
+        return this.advance(water, plan, [Math.min(Math.max(dt, 0), 0.1), 0, 0, 0], settled, 1);
     }
 
     /**
@@ -306,8 +306,7 @@ export class WaveletGrid {
      * after enough of them (twice across it, for what a shore sends back to cross it again) it holds the swell as the shores have made it.
      */
     settle(water: number, plan: WaveletPlan, count: number): boolean {
-        for (let i = 0; i < count; i++) if (!this.pass(water, plan, [0, 2, 0, 0], null)) return false;
-        return true;
+        return this.advance(water, plan, [0, 2, 0, 0], null, count);
     }
 
     /** Starts again from the boundary state. A valid grid can overwrite its existing targets. */
@@ -316,7 +315,8 @@ export class WaveletGrid {
         else this.before = null;
     }
 
-    private pass(water: number, plan: WaveletPlan, a: [number, number, number, number], settled: WaveletInputState | null): boolean {
+    private advance(water: number, plan: WaveletPlan, a: [number, number, number, number], settled: WaveletInputState | null, count: number): boolean {
+        if (!(count > 0)) return true;
         if (this.failed || !water) return false;
         const [w, h] = waveletExtent(plan);
         if (!this.shader) this.shader = Material.compileShader(WAVELET_STEP_SHADER);
@@ -332,24 +332,32 @@ export class WaveletGrid {
                 Material.setUniform(this.materials[i]!, 'u_waveletState', Material.tex(this.states[i]!.texture));
             }
         }
-        // A grid made just now holds nothing: the step starts it from what lies past it (its window "before" lies far away).
-        const before = this.before ?? { ...plan, x: plan.x + 1e9, z: plan.z + 1e9 };
-        const from = this.current, to = 1 - this.current;
-        const m = this.materials[from]!;
+        // Within a batch both ping-pong materials use the same water inputs and destination window.
+        const materials = count > 1 ? this.materials : [this.materials[this.current]!];
         for (const name of COPIED) {
             const value = Material.getUniform(water, name);
-            if (value !== undefined) Material.setUniform(m, name, value);
+            if (value !== undefined) for (const material of materials) Material.setUniform(material, name, value);
         }
-        Material.setUniform(m, 'u_waveletAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.cells });
-        Material.setUniform(m, 'u_waveletTiles', { x: w, y: h, z: plan.bands, w: WAVELET_COLUMNS });
-        setSettled(m, settled);
-        // The window the state was last stepped on goes with the pass, not the material: the passes of a frame are drawn after all of them
-        // are queued, and the two materials they take turns with would each hold only the last pass's values (the first pass of a grid,
-        // which starts from what lies past it, read the grid's own empty state instead).
-        const ticket = Renderer.bakeMaterial(m, this.shader, this.states[to]!.target, 0, 0, w, h, a, [before.x, before.z, before.cell, before.cells]);
-        if (!ticket) { this.failed = true; return false; }
-        this.current = to;
-        this.before = plan;
+        const at = { x: plan.x, y: plan.z, z: plan.cell, w: plan.cells };
+        const tiles = { x: w, y: h, z: plan.bands, w: WAVELET_COLUMNS };
+        for (const material of materials) {
+            Material.setUniform(material, 'u_waveletAt', at);
+            Material.setUniform(material, 'u_waveletTiles', tiles);
+            setSettled(material, settled);
+        }
+        // Each deferred pass snapshots its source window. A new grid starts from the boundary, with its first source window far away.
+        const window: [number, number, number, number] = [plan.x, plan.z, plan.cell, plan.cells];
+        let source: typeof window = this.before
+            ? [this.before.x, this.before.z, this.before.cell, this.before.cells]
+            : [plan.x + 1e9, plan.z + 1e9, plan.cell, plan.cells];
+        for (let i = 0; i < count; i++) {
+            const to = 1 - this.current;
+            const ticket = Renderer.bakeMaterial(this.materials[this.current]!, this.shader, this.states[to]!.target, 0, 0, w, h, a, source);
+            if (!ticket) { this.failed = true; return false; }
+            this.current = to;
+            this.before = plan;
+            source = window;
+        }
         return true;
     }
 
