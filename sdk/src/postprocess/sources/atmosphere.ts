@@ -1353,9 +1353,17 @@ ${FOG_DEPTH_TEXEL_GLSL}
 
 /// Keep taps on the same side of a silhouette, including edges between two surfaces.
 /// Sky rays have the same fixed length, so only surface taps need depth reconstruction.
-bool upsampledVolume(float len, bool sky, out vec3 add) {
+bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec3 add) {
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     ivec2 hsize = textureSize(u_texture, 0);
+    float depthReach = 0.0;
+    if (!sky) {
+        // The same percentage of ray length can span a large gap at a distant silhouette.
+        // Allow for the reconstruction footprint at this depth and one depth-buffer step.
+        float footprint = length(worldFromDepth(v_texCoord + 1.0 / vec2(hsize), depth) - target);
+        float depthStep = length(worldFromDepth(v_texCoord, min(depth + 1.0 / 16777216.0, 1.0)) - target);
+        depthReach = max(2.0 * footprint + depthStep, 1e-5);
+    }
     vec2 hf = v_texCoord * vec2(hsize) - 0.5;
     ivec2 base = ivec2(floor(hf));
     vec2 fr = hf - vec2(base);
@@ -1374,10 +1382,8 @@ bool upsampledVolume(float len, bool sky, out vec3 add) {
             float lj = length(worldFromDepth(uv, dj) - rayStart(uv));
             // Rays that end before the fog starts hold no light for the surface behind them.
             if (lj <= u_startDistance) continue;
-            float rel = abs(lj - len) / max(len, 1.0);
-            // Attenuation alone cancels out on normalization when all taps are on another surface.
-            if (rel > 0.25) continue;
-            w /= 1.0 + 400.0 * rel * rel;
+            // A tap across a depth edge must contribute zero even if it is the only tap.
+            w *= 1.0 - smoothstep(0.0, depthReach, abs(lj - len));
         }
         sum += tap.rgb * w;
         wsum += w;
@@ -1439,7 +1445,7 @@ void main() {
     if (useVolume && u_inscatter != 0.0) {
         vec3 add;
         // Evaluate unoccluded light at the current depth so a thin ridge never borrows the light of a longer ray.
-        if (!fogMayBeShadowed(tiles, sun) || !upsampledVolume(len, sky, add)) {
+        if (!fogMayBeShadowed(tiles, sun) || !upsampledVolume(len, depth, target, sky, add)) {
             add = volumeLight(entry, dir, len, sky, sun, lightColor, tiles, sunTint);
         }
         // Apply the same opacity to both fog contributions, after history and depth-aware upsampling.

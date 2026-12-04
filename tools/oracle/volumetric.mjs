@@ -167,18 +167,21 @@ function volumetricFogSunCut() {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'Volumetric fog rejects history when the submitted scene light turns away' };
 }
 
-function volumetricFogRidgeDepth() {
-  const id = 'oracle-volumetric-ridge-depth';
+function volumetricFogRidgeDepth(shadows = false) {
+  const id = shadows ? 'oracle-volumetric-shadow-ridge-depth' : 'oracle-volumetric-ridge-depth';
   const near = 750, far = 900, density = 0.001, intensity = 0.8;
   const pixelWidth = 2 * HALF / SIZE;
   const pixelCentre = (x) => (x + 0.5 - SIZE / 2) * pixelWidth;
   const black = [0, 0, 0];
+  const surface = shadows ? { lit: false, castShadows: false } : { lit: false };
   const doc = scene(id, () => [
     camera(),
-    mesh('Distant slope', 'cube', [0, 0, -far - 1], [2.1, 1, 0.02], black, { lit: false }),
-    mesh('Thin ridge', 'cube', [pixelCentre(128), 0, -near - 1], [0.8 * pixelWidth / 100, 1, 0.02], black, { lit: false }),
-    mesh('Wide ridge', 'cube', [pixelCentre(191), 0, -near - 1], [12 * pixelWidth / 100, 1, 0.02], black, { lit: false }),
-    sun(sunAim(0, 180), intensity, undefined, { meshShadows: false }),
+    mesh('Distant slope', 'cube', [0, 0, -far - 1], [2.1, 1, 0.02], black, surface),
+    mesh('Thin ridge', 'cube', [pixelCentre(128), 0, -near - 1], [0.8 * pixelWidth / 100, 1, 0.02], black, surface),
+    mesh('Wide ridge', 'cube', [pixelCentre(191), 0, -near - 1], [12 * pixelWidth / 100, 1, 0.02], black, surface),
+    sun(sunAim(0, 180), intensity, undefined, shadows ? { meshShadows: true, shadowExtent: 1000 } : { meshShadows: false }),
+    // Shadow the left edge of the slope while the two ridge probes remain in direct light.
+    ...(shadows ? [mesh('Caster', 'cube', [-70, 0, -950], [0.5, 1, 0.2], black, { lit: false })] : []),
     volume([{ type: 'heightFog', enabled: true, uniforms: {
       u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1, u_followSun: 1,
     }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
@@ -190,7 +193,10 @@ function volumetricFogRidgeDepth() {
     const lit = -Math.expm1(-density * distance) * phaseHG(1) * intensity * 0.5;
     return { x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8([lit, lit, lit]), tol: 2 };
   });
-  return { id, doc, colorSpace: 'linear', expect, about: 'A thin and a wide ridge at the same depth receive the same unoccluded fog light' };
+  if (shadows) expect.push({ x: 32 / (SIZE - 1), y: 0.5, rgb: black, tol: 3 });
+  return { id, doc, colorSpace: 'linear', expect, about: shadows
+    ? 'A narrow ridge retains its depth against a nearby slope when the shadow atlas is active'
+    : 'A thin and a wide ridge at the same depth receive the same unoccluded fog light' };
 }
 
 function volumetricFogStartEdge() {
@@ -405,6 +411,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogHorizon(0.25),
   volumetricFogSunCut(),
   volumetricFogRidgeDepth(),
+  volumetricFogRidgeDepth(true),
   volumetricFogStartEdge(),
   volumetricFogStartHistory(),
   planetFogTangent(),
