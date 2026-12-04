@@ -127,7 +127,16 @@ water beside it (checked on WebGL2 and WebGPU).
 The grid about the eye covers about 160 m. Past it, a second grid over the zone's whole rectangle (at most 256 cells a side,
 coarser where the zone is large) holds the sea as its shores make it: it is settled once, a few passes a frame, in about four
 seconds after the zone's water is baked, and again when the zone or its waves change. Until it has settled, obstacles past the
-eye's grid cast no shadow; once it has, a 600 m breakwater leaves the water 120 m behind it still (checked on both backends). Not yet: shallow water slowing and turning the waves, and `Waters.sample` of
+eye's grid cast no shadow; once it has, a 600 m breakwater leaves the water 120 m behind it still (checked on both backends).
+
+Over shoaling ground each band slows to the group speed of the depth under it, and the energy its crests carry is held, so they
+stand taller as the water shallows; the side of a crest in shallower water is slower, so the swell turns to meet the shore square
+on; and no crest stands taller than 0.78 of the depth, where real swell breaks. On a beach 20 m deep at the zone's edge, 80 m
+waves 1 m deep stand 1.31 times as tall as at the edge, against 1.28 from linear theory (checked on both backends). Each heading is
+drawn as a wave of its own, so a band turned between two of them crosses itself into short crests along the shore, as the
+original method does.
+
+Not yet: `Waters.sample` of
 what the grid adds (a floating body behind a breakwater still rides the summed waves). It costs about 0.5 ms of GPU a frame on an
 RTX 3060.
 

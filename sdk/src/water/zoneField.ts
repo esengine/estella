@@ -9,6 +9,13 @@
 import { DEEP, WaterQuery, type ZoneGrid } from './waterQuery';
 import { polygonSdf, shoreDamp, type Point2 } from './shore';
 import type { Placement } from './zonePlacement';
+import { worldUnitsPerMeter } from '../ecs/worldUnits';
+
+/**
+ * The most the encoded depth spans, in metres. Deeper than this a wave up to about 128 m long is a deep-water wave (its depth a half of
+ * its length or more), so the encoding's top stands for all of it; the square-root encoding keeps the shallows within centimetres.
+ */
+const DEPTH_SPAN_MOST = 64;
 
 /**
  * An ocean, as the zone takes it: at `level` wherever the ground is below it and joined to the open sea, which is past the region's
@@ -550,7 +557,12 @@ export class WaterField {
         if (this.ocean) { lo = Math.min(lo, this.ocean.level); hi = Math.max(hi, this.ocean.level); amp = Math.max(amp, this.ocean.waveHeight); }
         if (!Number.isFinite(lo)) { lo = 0; hi = 0; }
         const texel = Math.max(this.grid.sizeX / Math.max(this.grid.nx - 1, 1), this.grid.sizeZ / Math.max(this.grid.nz - 1, 1));
-        return { heightMin: lo, heightSpan: Math.max(hi - lo, 1e-3), shore: texel * 16, amp: Math.max(amp, 1e-3), flow: Math.max(flow, 1e-3), depth: texel * 16 };
+        // The depth spans the deepest water over ground, up to DEPTH_SPAN_MOST: the wave grid (waveletGrid.ts) slows the swell by the
+        // depth it reads, and takes the top of the range (where there is no ground, or deeper than this) for the open sea's.
+        let deepest = 0;
+        for (let k = 0; k < this.depth.length; k++) if (this.depth[k]! < DEEP) deepest = Math.max(deepest, this.depth[k]!);
+        const depth = Math.max(texel * 16, Math.min(deepest * 1.05, DEPTH_SPAN_MOST * worldUnitsPerMeter()));
+        return { heightMin: lo, heightSpan: Math.max(hi - lo, 1e-3), shore: texel * 16, amp: Math.max(amp, 1e-3), flow: Math.max(flow, 1e-3), depth };
     }
 
     /**

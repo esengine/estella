@@ -189,6 +189,22 @@ describe('the field as the shader reads it', () => {
         expect(Math.abs(e * Math.abs(e) * r.shore - want)).toBeLessThanOrEqual(r.shore * (2 * Math.sqrt(Math.abs(want) / r.shore) / 255 + 1 / 65025) + 1e-6);
     });
 
+    it('spans the deepest water over ground with the depth, up to 64 m, and holds its top for water with no ground under it', () => {
+        const depthByte = (field: WaterField, x: number, z: number): number => {
+            const k = Math.round((z - grid.minZ) / grid.sizeZ * (grid.nz - 1)) * grid.nx + Math.round((x - grid.minX) / grid.sizeX * (grid.nx - 1));
+            return field.encode(field.ranges()).heights[k * 4 + 2]!;
+        };
+        // 15 deep over ground: past the 16 texels (8) the range used to stop at, so the depth there is read back, not clipped to the range.
+        const over = bake([ocean(-5)], (x) => (x > 0 ? 5 : -20));
+        expect(over.ranges().depth).toBeGreaterThanOrEqual(15);
+        const t = depthByte(over, -30, 0) / 255;
+        expect(t * t * over.ranges().depth).toBeCloseTo(15, 0);
+        // No ground: the top of the encoding, which the wave grid reads as the open sea.
+        expect(depthByte(bake([ocean(-5)], () => null), -30, 0)).toBe(255);
+        // A trench far deeper than any wave reaches: the range stops at 64 m.
+        expect(bake([ocean(-5)], () => -100000).ranges().depth).toBeCloseTo(64 * 100, 3);
+    });
+
     it('is nothing over an ocean alone: there is no region, and every point is the ocean', () => {
         const field = WaterField.bake({ minX: 0, minZ: 0, sizeX: 0, sizeZ: 0, nx: 0, nz: 0 }, [ocean(1)]);
         expect(field.at(0, 0)).toBeNull();

@@ -195,8 +195,9 @@ async function boot(): Promise<void> {
     module.renderer_setMeshEdgeBuffers?.(true);
     if (depthPrepass) module.renderer_setDepthPrepass?.(true);
     if (probesPerObject) module.renderer_setProbesPerPixel?.(false);
-    // A water setting off at every quality level, tried: the wavelet grid (tools/water-wavelets.mjs).
-    if (params.get('waterWavelets') === '1' && app.hasResource(WatersRes)) app.getResource(WatersRes).qualityOverrides_ = { wavelets: true };
+    // The water's wavelet grid on (1) or off (0) whatever the quality level says (tools/water-wavelets.mjs, water-shoaling.mjs).
+    const wavelets = params.get('waterWavelets');
+    if ((wavelets === '1' || wavelets === '0') && app.hasResource(WatersRes)) app.getResource(WatersRes).qualityOverrides_ = { wavelets: wavelets === '1' };
     if (runtimeTextures) {
         app.getResource(Assets).getTextureLoader().setPixelDecoder(async (path) => {
             const res = await fetch(path);

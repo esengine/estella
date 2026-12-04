@@ -90,8 +90,8 @@ vec4 waveletOpen4(int b, int q, vec2 p) {
     if (u_waveletFarTiles.z > 0.5) {
         float n = u_waveletFarAt.w;
         vec2 f = (p - u_waveletFarAt.xy) / u_waveletFarAt.z;
-        if (all(greaterThanEqual(f, vec2(0.0))) && all(lessThanEqual(f, vec2(n)))) {
-            vec2 uv = (waveletTileOrigin(u_waveletFarTiles, b, q, n) + clamp(f, vec2(0.5), vec2(n - 0.5))) / u_waveletFarTiles.xy;
+        if (all(greaterThanEqual(f, vec2(0.5))) && all(lessThanEqual(f, vec2(n - 0.5)))) {
+            vec2 uv = (waveletTileOrigin(u_waveletFarTiles, b, q, n) + f) / u_waveletFarTiles.xy;
             return textureLod(u_waveletFar, uv, 0.0);
         }
     }
@@ -103,8 +103,9 @@ vec4 waveletReadTile4(vec4 at, int b, int q, vec2 p, vec2 origin, bool interior)
     float n = at.w;
     vec2 f = (p - at.xy) / at.z;
     if (!interior) {
-        if (any(lessThan(f, vec2(0.0))) || any(greaterThan(f, vec2(n)))) return waveletOpen4(b, q, p);
-        f = clamp(f, vec2(0.5), vec2(n - 0.5));
+        // Between the edge and the first cell's middle is past the grid too: clamped to that cell, the first cell read itself, so a wave
+        // that lost height on its way in (shoaling) never took up the open sea again, and the loss ran down the whole grid.
+        if (any(lessThan(f, vec2(0.5))) || any(greaterThan(f, vec2(n - 0.5)))) return waveletOpen4(b, q, p);
     }
     vec2 uv = (origin + f) / u_waveletTiles.xy;
     return textureLod(u_waveletState, uv, 0.0);
@@ -141,6 +142,7 @@ export const WAVELET_STEP_SHADER = `#pragma shader "Water Wavelets"
 #pragma param u_waveSpeed float default(1)
 #pragma param u_waveGravity float default(981)
 #pragma param u_zoneSurfaceData texture default(white) texel(data)
+#pragma param u_zoneHeights texture default(white) texel(data)
 #pragma param u_zoneExposure texture default(white) texel(data)
 #pragma param u_zoneOrigin vec2 default(0,0)
 #pragma param u_zoneSize vec2 default(1,1)
@@ -179,9 +181,68 @@ float waveletReflected(int b, int j, float fraction, vec2 p) {
     int next = (j + 1) % ${WAVELET_DIRECTIONS};
     return mix(a[3], waveletRead4(u_bakeB, b, next / 4, p)[0], fraction);
 }
+// How deep the water is at p (the zone's depth, as the Water shader decodes it); past the zone, and where the zone holds no ground, deep.
+float waveletWaterDepth(vec2 p) {
+    if (u_zoneOn < 0.5) return 1e6;
+    vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1e6;
+    float t = textureLod(u_zoneHeights, uv, 0.0).b;
+    // The top of the encoding is no ground under the water, or deeper than its range (zoneField.ts measure), which is deep water for
+    // every wave the set draws: the open sea's, not a sea as deep as the range.
+    if (t > 254.5 / 255.0) return 1e6;
+    return t * t * u_zoneRange.w;
+}
+// How high the waves stand at p for one unit of amplitude: the weather's height times the body's there (waterZoneAt's z, times
+// u_waveHeight); the open sea past the zone, the weather's alone.
+float waveletWaveHeightAt(vec2 p) {
+    vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+    if (u_zoneOn < 0.5 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return u_waveHeight;
+    float e = textureLod(u_zoneExposure, uv, 0.0).r;
+    return textureLod(u_zoneHeights, uv, 0.0).a * u_zoneRange.y * mix(1.0, u_waveHeight, e);
+}
+// A band's wave number where the water is d deep, its frequency held: omega^2 = g k tanh(k d) with omega^2 = g k0 in deep water, so
+// k tanh(k d) = k0 (Newton's method from the shallow-water guess). Deep water, k0 itself.
+float waveletLocalK(float k0, float d) {
+    if (k0 * d > 4.0) return k0;
+    float k = k0 / sqrt(max(tanh(k0 * max(d, 1e-3)), 1e-4));
+    for (int i = 0; i < 4; ++i) {
+        float t = tanh(k * d);
+        k -= (k * t - k0) / max(t + k * d * (1.0 - t * t), 1e-6);
+    }
+    return max(k, k0);
+}
+// The group velocity's share of the phase velocity: a half in deep water, all of it in shallow.
+float waveletGroupShare(float k, float d) {
+    float x = min(2.0 * k * d, 40.0);
+    return 0.5 * (1.0 + x / max(sinh(x), 1e-6));
+}
+// How fast heading j of band b turns where it is (radians a second): a crest turns toward the shallows, the end of it in shallower water
+// running slower (rays: d theta / dt = -(1/k) d omega / d depth, along the crest). k0 and omega its deep-water wave number and frequency.
+float waveletTurn(int b, int j, vec2 p, float k0, float omega, float d) {
+    vec2 h = waveletHeading(b, j);
+    vec2 side = vec2(h.y, -h.x);
+    float cell = u_waveletAt.z;
+    // Depths past this band's deep water (k0 d = 4) all run it at one speed: held there, so neither the open sea nor the jump to the deep
+    // sea past the zone's edge turns it (a gradient of a million units there turned every heading a step, and sent swell back out to sea).
+    float deep = 4.0 / k0;
+    float slope = (min(waveletWaterDepth(p + side * cell), deep) - min(waveletWaterDepth(p - side * cell), deep)) / (2.0 * cell);
+    float k = waveletLocalK(k0, d);
+    float sech = 1.0 / cosh(min(k * d, 40.0));
+    float omegaByDepth = omega * omega / k0 * k * k * sech * sech / (2.0 * omega);
+    return -omegaByDepth / k * slope;
+}
 // Band b's amplitude in heading j arriving at p this step.
 float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, float base, float speed, float dt, float spread, bool interior) {
-    vec2 from = p - d * speed * dt;
+    int j = q * 4 + lane;
+    float k = 6.2831853 / (u_waveLength * WAVELET_SET[b].y);
+    // Where the water is shallow the waves slow or, at middling depths, run a little faster (the group velocity at the local wave number,
+    // a share of the deep water's), and what comes in from elsewhere stands as tall as the energy it carries across a crest says
+    // (shoaling: A^2 c_g kept along the ray). speed * dt is how far a deep-water crest goes this step.
+    float depth = waveletWaterDepth(p);
+    float kHere = waveletLocalK(k, depth);
+    float share = 2.0 * k / kHere * waveletGroupShare(kHere, depth);
+    float travel = speed * dt;
+    vec2 from = p - d * travel * share;
     float cell = u_waveletAt.z;
     if (waveletDepth(from) <= 0.0) {
         float reflection = waveletShore(from);
@@ -201,12 +262,37 @@ float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, flo
     }
     // Spread across the crests (diffraction: D = c_g / 2k) and a little between headings.
     vec2 across = vec2(d.y, -d.x) * cell;
-    float here = waveletReadTile4(u_bakeB, b, q, from, tileOrigin, interior)[lane];
-    float sides = waveletReadTile4(u_bakeB, b, q, from + across, tileOrigin, interior)[lane]
-                + waveletReadTile4(u_bakeB, b, q, from - across, tileOrigin, interior)[lane] - 2.0 * here;
+    vec4 amplitudes = waveletReadTile4(u_bakeB, b, q, from, tileOrigin, interior);
+    float here = amplitudes[lane];
+    // Land beside a crest takes nothing from it: a neighbour ashore counts as this cell (no flux), or an oblique crest meeting a beach
+    // would leak its height into the land it runs along. Shallow water spreads it by its own D = c_g / 2k.
+    float left = waveletDepth(from + across) > 0.0 ? waveletReadTile4(u_bakeB, b, q, from + across, tileOrigin, interior)[lane] : here;
+    float right = waveletDepth(from - across) > 0.0 ? waveletReadTile4(u_bakeB, b, q, from - across, tileOrigin, interior)[lane] : here;
+    float sides = left + right - 2.0 * here;
     // Only across the crests: an open swell of one heading does not spread into others, and spreading what a shore took (a deficit) into
     // the headings beside it made amplitudes below nothing that ran on into the open water and cancelled it. None is ever below nothing.
-    return max(here + spread * sides, 0.0);
+    float a = max(here + min(spread * share * k / kHere, 0.25) * sides, 0.0);
+    float depthFrom = waveletWaterDepth(from);
+    if (depthFrom < 1e5 || depth < 1e5) {
+        float kFrom = waveletLocalK(k, depthFrom);
+        a *= sqrt(max(2.0 * k / kFrom * waveletGroupShare(kFrom, depthFrom), 1e-6) / max(share, 1e-6));
+        // Refraction: the share of each heading that turns into the next this step, upwind (at most half of it a step). How far a heading
+        // turns is set by the distance it runs (the rate over the deep group speed, omega / 2k, times the distance), whatever the speed.
+        float omega = sqrt(u_waveGravity * k);
+        float seconds = travel * share / max(omega / (2.0 * k) * share, 1e-6);
+        float out_ = clamp(waveletTurn(b, j, p, k, omega, depth) * seconds / ${WAVELET_HEADING_STEP}, -0.5, 0.5);
+        float fromBelow = clamp(waveletTurn(b, j - 1, p, k, omega, depth) * seconds / ${WAVELET_HEADING_STEP}, -0.5, 0.5);
+        float fromAbove = clamp(waveletTurn(b, j + 1, p, k, omega, depth) * seconds / ${WAVELET_HEADING_STEP}, -0.5, 0.5);
+        int jb = (j + ${WAVELET_DIRECTIONS - 1}) % ${WAVELET_DIRECTIONS}, ja = (j + 1) % ${WAVELET_DIRECTIONS};
+        float below = lane > 0 ? amplitudes[lane - 1] : waveletRead4(u_bakeB, b, jb / 4, from)[jb % 4];
+        float above = lane < 3 ? amplitudes[lane + 1] : waveletRead4(u_bakeB, b, ja / 4, from)[ja % 4];
+        // Energy (the square) moves between headings, not amplitude: splitting an amplitude between two headings lost what (1 - f)^2 + f^2
+        // falls short of 1, a tenth of an oblique swell's height by 2 m deep.
+        a = sqrt(a * a * (1.0 - abs(out_)) + max(fromBelow, 0.0) * below * below + max(-fromAbove, 0.0) * above * above);
+        // Breaking: the crests of all the bands stand at most 0.78 of the depth, each band its share of that.
+        a = min(a, WAVELET_SET[b].z * 0.39 * depth / max(waveletWaveHeightAt(p), 1e-3));
+    }
+    return a;
 }
 
 // Headings are stored as (sin, cos). Rotate the first heading by a fixed lane offset.
@@ -257,7 +343,8 @@ void main() {
     float spread = min((speed / (2.0 * k)) * dt / (cell * cell), 0.25);
     // Each component of a unit heading is at most one. Bound both offsets with
     // a little headroom for rotation rounding and keep the same order of world-space additions as the samples.
-    vec2 travel = vec2(abs(speed * dt) * 1.01);
+    // Over middling depths the group velocity runs up to a fifth past the deep water's (waveletArrive): a quarter's headroom.
+    vec2 travel = vec2(abs(speed * dt) * 1.25);
     vec2 side = vec2(cell * 1.01);
     vec2 lo = (p - travel - side - u_bakeB.xy) / u_bakeB.z;
     vec2 hi = (p + travel + side - u_bakeB.xy) / u_bakeB.z;
@@ -316,7 +403,7 @@ export function waveletZonePlan(length: number, count: number, x: number, z: num
 }
 
 /** The names the step reads from the zone's Water instance, copied to its own material each frame (the Water material has no texture unit to spare). */
-const COPIED = ['u_waveLength', 'u_waveHeight', 'u_waveDirection', 'u_waveSpeed', 'u_waveGravity', 'u_zoneSurfaceData', 'u_zoneExposure', 'u_zoneOrigin',
+const COPIED = ['u_waveLength', 'u_waveHeight', 'u_waveDirection', 'u_waveSpeed', 'u_waveGravity', 'u_zoneSurfaceData', 'u_zoneHeights', 'u_zoneExposure', 'u_zoneOrigin',
     'u_zoneSize', 'u_zoneRange', 'u_zoneOn', 'u_oceanOn'] as const;
 
 /** The amplitude grid: two states it steps between, and the material it steps through. */
@@ -348,7 +435,11 @@ export class WaveletGrid {
      */
     step(water: number, plan: WaveletPlan, dt: number, settled: WaveletInputState | null = null): boolean {
         if (this.mode === 'settling') return false;
-        return this.advance(water, plan, [Math.min(Math.max(dt, 0), 0.1), 0, 0, 0], settled, 1);
+        // Not dt's worth of travel: a step of a frame moved a wave a hundredth of a cell, which the half-float state and the filtering's
+        // weights round away (open water beside a shoaling beach fell a fifth short). The grid holds an envelope, which is only ever wanted
+        // settled (what stands in the water does not move), so each frame takes one settling step, two cells a band, from wherever it is.
+        void dt;
+        return this.advance(water, plan, [0, 2, 0, 0], settled, 1);
     }
 
     /**
