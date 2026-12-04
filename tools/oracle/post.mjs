@@ -121,13 +121,13 @@ function highAltitudeFog() {
 
 
 /**
- * The same fog under a perspective camera 400 units up with its near plane at 1: the ray starts on the near plane (y = 399) and
- * climbs by dirY over len, and tau = density(start) * len * (1 - exp(-falloff * dirY * len)) / (falloff * dirY * len).
+ * The same fog under a perspective camera 400 units up. The ray starts at the eye
+ * and follows the same exponential density integral as the orthographic ray.
  */
 function heightFogPerspective(c, top, [x, z]) {
   const eye = [0, 400, 0], p = [x, top, z], toP = [p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]];
-  const full = Math.hypot(...toP), s = 1 / (400 - top), len = (1 - s) * full, dirY = toP[1] / full, startY = 400 - s * (400 - top);
-  const dens = HEIGHT_FOG.density * Math.exp(-HEIGHT_FOG.falloff * (startY - HEIGHT_FOG.base));
+  const len = Math.hypot(...toP), dirY = toP[1] / len;
+  const dens = HEIGHT_FOG.density * Math.exp(-HEIGHT_FOG.falloff * (eye[1] - HEIGHT_FOG.base));
   const kd = HEIGHT_FOG.falloff * dirY * len;
   const tau = dens * len * (Math.abs(kd) < 1e-4 ? 1 : (1 - Math.exp(-kd)) / kd);
   const amount = 1 - Math.exp(-tau), fog = HEIGHT_FOG.colour.map(srgbDecode);
@@ -206,7 +206,7 @@ export const POST_SCENES = [
     id: 'oracle-height-fog-perspective', perspective: true, colours: GREYS.map((g) => g.map((v) => Math.min(v, 1) * 0.8 + 0.1)), tops: FOG_TOPS, tol: 4,
     effects: [fx('heightFog', { u_density: HEIGHT_FOG.density, u_heightFalloff: HEIGHT_FOG.falloff, u_baseHeight: HEIGHT_FOG.base, u_inscatter: 0, u_skyFog: 0.8 }, { u_fogColor: { r: HEIGHT_FOG.colour[0], g: HEIGHT_FOG.colour[1], b: HEIGHT_FOG.colour[2], a: 1 } })],
     out: (c, i, slot) => heightFogPerspective(c, FOG_TOPS[i], slot).map(clamp01),
-    about: 'Height fog under a perspective camera: the ray starts on the near plane',
+    about: 'Height fog under a perspective camera: the ray starts at the eye',
   }),
   underwater('oracle-underwater', 0),
   underwater('oracle-underwater-ambient', 0.75),

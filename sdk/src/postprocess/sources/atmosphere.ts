@@ -256,6 +256,11 @@ float fogCloudTransmission(vec3 point, vec3 sun, vec3 drift) {
     tau += upperCloudOpticalDepth(p, sun, u_skyEvolve, u_skySigma);
     return exp(-tau);
 }`;
+const FOG_RAY_START_GLSL = `${RAY_START_GLSL}
+vec3 fogRayStart(vec2 uv) {
+    // The near clip plane can move independently of the camera or the fog.
+    return u_camera.w > 0.5 ? u_camera.xyz : rayStart(uv);
+}`;
 const FOG_DEPTH_TEXEL_GLSL = `ivec2 fogDepthTexel(vec2 uv, ivec2 size) {
     // Reduced-resolution pixel centers can land on full-resolution texel edges. Resolve the tie
     // the same way for interpolated UVs in the volume pass and reconstructed UVs in the composite.
@@ -1218,7 +1223,7 @@ ${SSAO_GLSL}
 /// Where a view ray starts: the near plane of a perspective eye. An orthographic eye's depth range runs from far BEHIND the camera to far ahead of it
 /// (the projection is built with near = -far, so 2D content behind the camera plane still draws), so depth 0 is that far-behind plane, and a ray measured
 /// from it carries a camera-length of air that is not in front of the camera. Mid-depth is the plane the camera stands in.
-${RAY_START_GLSL}
+${FOG_RAY_START_GLSL}
 
 ${IGN_GLSL}
 /// How much of a ray's light a particle scatters toward the viewer: forward, the way fog glows around the sun.
@@ -1278,7 +1283,7 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec2 sca
             vec2 uv = uvOfTexel(t, hsize);
             float dj = texelFetch(u_sceneDepth, fogDepthTexel(uv, dsize), 0).r;
             if (dj <= rayStartDepth()) continue;
-            float lj = length(worldFromDepth(uv, dj) - rayStart(uv));
+            float lj = length(worldFromDepth(uv, dj) - fogRayStart(uv));
             // Rays that end before the fog starts hold no light for the surface behind them.
             if (lj <= u_startDistance) continue;
             // A tap across a depth edge must contribute zero even if it is the only tap.
@@ -1303,7 +1308,7 @@ void main() {
     if (depth <= rayStartDepth() || (sky && u_skyFog == 0.0)) { fragColor = src; return; }
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
-    vec3 entry = rayStart(v_texCoord);
+    vec3 entry = fogRayStart(v_texCoord);
     vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
     vec3 dir = normalize(target - entry);
     float len = sky ? u_fogSkyDistance : length(target - entry);
@@ -1434,7 +1439,7 @@ out vec4 fragColor;
 /// Where a view ray starts: the near plane of a perspective eye. An orthographic eye's depth range runs from far BEHIND the camera to far ahead of it
 /// (the projection is built with near = -far, so 2D content behind the camera plane still draws), so depth 0 is that far-behind plane, and a ray measured
 /// from it carries a camera-length of air that is not in front of the camera. Mid-depth is the plane the camera stands in.
-${RAY_START_GLSL}
+${FOG_RAY_START_GLSL}
 
 ${IGN_GLSL}
 ${HASH13_GLSL}
@@ -1497,7 +1502,7 @@ void main() {
     if (sky && u_skyFog == 0.0) { fragColor = vec4(0.0); return; }
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
-    vec3 entry = rayStart(v_texCoord);
+    vec3 entry = fogRayStart(v_texCoord);
     vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
     vec3 dir = normalize(target - entry);
     float len = sky ? u_fogSkyDistance : length(target - entry);
@@ -1869,7 +1874,7 @@ uniform sampler2D u_texture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-${RAY_START_GLSL}
+${FOG_RAY_START_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
@@ -1879,7 +1884,7 @@ void main() {
     if (depth >= 1.0 || depth <= rayStartDepth()) { fragColor = src; return; }
 
     vec3 world = worldFromDepth(v_texCoord, depth);
-    vec3 entry = rayStart(v_texCoord);
+    vec3 entry = fogRayStart(v_texCoord);
     float dist = length(world - entry);
     float t = clamp((dist - u_fogNear) / max(u_fogFar - u_fogNear, 1e-4), 0.0, 1.0);
     // Authored as sRGB, like every colour: a linear frame takes it as light, not as a code.

@@ -69,8 +69,8 @@ function volumetricFog({ id, ortho, shadows, density = DENSITY }) {
     let dir, entry, len;
     if (ortho) { dir = [0, 0, -1]; entry = [patch.x, 0, 0]; len = patch.d; }
     else {
-      const toP = sub(target, eye), full = Math.hypot(...toP), s = NEAR / patch.d;
-      dir = toP.map((v) => v / full); entry = toP.map((v) => v * s); len = (1 - s) * full;
+      const toP = sub(target, eye);
+      len = Math.hypot(...toP); dir = toP.map((v) => v / len); entry = eye;
     }
     const tau = density * len, amount = 1 - Math.exp(-tau);
     const glow = Math.pow(Math.max(dot(dir, aim.toLight), 0), SUN_EXPONENT), shaped = glow * (1 - VOLUMETRIC);
@@ -293,7 +293,7 @@ function volumetricFogStartHistory({ closeSurfaces = false, perspective = false 
   const expect = [outer, 0.45, 0.5, 0.55, 1 - outer].map(x => {
     const slope = perspective ? (2 * x - 1) * Math.tan(fov * Math.PI / 360) : 0;
     const rayScale = Math.hypot(1, slope);
-    const len = (far - (perspective ? nearPlane : 0)) * rayScale;
+    const len = far * rayScale;
     const lit = -Math.expm1(-density * (len - start)) * phaseHG(1 / rayScale) * intensity * 0.5;
     return { x, y: 0.5, rgb: encodeLinear8([lit, lit, lit]), tol: 3 };
   });
@@ -530,6 +530,8 @@ function volumetricFogOvercastCut() {
 }
 
 export const VOLUMETRIC_SCENES = [
+  fogPerspectiveNearPlane(false),
+  fogPerspectiveNearPlane(true),
   fogCameraPlane(true),
   fogCameraPlane(false),
   distanceFogAfterUpscaling(),
@@ -573,6 +575,41 @@ export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];
+
+function fogPerspectiveNearPlane(volumetric) {
+  const id = volumetric ? 'oracle-volumetric-perspective-near-plane' : 'oracle-distance-fog-perspective-near-plane';
+  const distance = 600, start = 300, density = 0.004, intensity = 0.35;
+  const black = [0, 0, 0], fog = { r: 0.4, g: 0.4, b: 0.4, a: 1 };
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 40, nearPlane: 400, farPlane: 2000 }),
+    mesh('Distant ridge', 'cube', [0, 0, -distance - 1], [3, 3, 0.02], black, { lit: false, castShadows: false }),
+    sun(sunAim(0, 180), intensity, undefined, { meshShadows: volumetric, shadowExtent: 1000 }),
+    volume([volumetric ? {
+      type: 'heightFog', enabled: true,
+      uniforms: { u_startDistance: start, u_density: density, u_heightFalloff: 0, u_skyFog: 0,
+        u_inscatter: 1, u_volumetric: 1, u_followSun: 1 },
+      colors: { u_fogColor: fog },
+    } : {
+      type: 'distanceFog', enabled: true,
+      uniforms: { u_fogNear: start, u_fogFar: 500 },
+      colors: { u_fogColor: fog },
+    }]),
+    // Keep the reduced-resolution shadowed volume pass active with a caster
+    // that sits above the camera and sample rays.
+    ...(volumetric ? [mesh('Off-axis shadow caster', 'cube', [0, 190, -450], [0.1, 0.1, 0.1], black, { lit: false })] : []),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  // At the ridge's centre the camera ray has 300 units of fog. Measuring
+  // from the near clip instead would leave less than the start distance.
+  const light = volumetric
+    ? -Math.expm1(-density * (distance - start)) * (srgbDecode(fog.r) + phaseHG(1) * intensity * 0.5)
+    : srgbDecode(fog.r);
+  const rgb = encodeLinear8([light, light, light]);
+  return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 3 }],
+    about: 'Perspective fog measures from the eye even when the near clip plane is beyond the fog start' };
+}
 
 function distanceFogAfterUpscaling() {
   const id = 'oracle-distance-fog-after-upscaling';
