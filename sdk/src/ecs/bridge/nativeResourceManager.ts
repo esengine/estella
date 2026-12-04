@@ -109,6 +109,10 @@ export function createNativeResourceManager(
             hostCallOpt(scope, RESOURCE_BINDINGS.releaseTexture, [handle]);
         },
 
+        releaseShader: (handle): void => {
+            hostCall(scope, 'es_rm_releaseShader', [handle]);
+        },
+
         wrapDeviceTexture: (textureId, width, height): number =>
             (hostCallOpt(scope, RESOURCE_BINDINGS.wrapDeviceTexture, [textureId, width, height]) as number | undefined) ?? 0,
 

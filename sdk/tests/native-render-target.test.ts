@@ -6,6 +6,7 @@ import { createNativeResourceManager } from '../src/ecs/bridge/nativeResourceMan
 import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
 import { RenderTexture } from '../src/render/renderTexture';
 import { Renderer } from '../src/render/renderer';
+import { Material } from '../src/render/material';
 
 afterEach(() => {
     setNativeEngineApi(null);
@@ -43,5 +44,14 @@ describe('render targets on a native core', () => {
         Renderer.setTextureParams(9, 1, 1, 0, 0);
         expect(api.renderer_setClearColor).toHaveBeenCalledWith(0.1, 0.2, 0.3, 1);
         expect(api.renderer_setTextureParams).toHaveBeenCalledWith(9, 1, 1, 0, 0);
+    });
+
+    it('releases material shaders through the native resource manager', () => {
+        const release = vi.fn();
+        initResourceManager(createNativeResourceManager({ es_rm_releaseShader: release }));
+
+        Material.releaseShader(17);
+
+        expect(release.mock.calls).toEqual([[17]]);
     });
 });
