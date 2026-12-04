@@ -115,6 +115,26 @@ export class TiledSource implements TerrainSource {
 
     get overview(): Heightfield { return this.overview_; }
 
+    /** @internal Whether replacing this source would discard edits. */
+    get hasLocalEdits(): boolean {
+        return this.dirty_.size > 0 || this.overviewDirty_ || this.documentDirty || this.restoringEdits;
+    }
+
+    /** @internal Prepare the new detail under the resident tiles before switching sources. */
+    async warmResidentTiles(previous: TiledSource, current: () => boolean): Promise<void> {
+        const keys = new Set<string>();
+        for (const key of previous.tiles_.keys()) {
+            const tile = previous.entries_.get(key)!;
+            const x = ((tile.x + 0.5) / previous.doc.tilesX - 0.5) * this.params.sizeX;
+            const z = ((tile.z + 0.5) / previous.doc.tilesZ - 0.5) * this.params.sizeZ;
+            keys.add(this.locate(x, z).key);
+        }
+        for (const key of keys) {
+            if (!current()) return;
+            await this.ensure(key);
+        }
+    }
+
     /** Bytes the overview holds, which stay for as long as the ground does. */
     get overviewBytes(): number {
         return this.overview.data.byteLength + (this.overviewSplat?.pixels.byteLength ?? 0) + (this.overviewSplat2?.pixels.byteLength ?? 0);
@@ -344,6 +364,11 @@ export class TiledSource implements TerrainSource {
     /** @internal Whether the document has a tile at (tx, tz). */
     hasTile(tx: number, tz: number): boolean {
         return this.entries_.has(`${tx}:${tz}`);
+    }
+
+    /** @internal Whether the document names any detail at the given local point. */
+    hasTileAt(x: number, z: number): boolean {
+        return this.containsPoint(x, z) && this.entries_.has(this.locate(x, z).key);
     }
 
     /** @internal Keeps a changed tile in memory until {@link markSaved}: a tile let go with changes in it would lose them. */

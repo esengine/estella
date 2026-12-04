@@ -66,6 +66,13 @@ export function terrainTileImageRefs(doc: TerrainTilesDocument): Set<string> {
     return refs;
 }
 
+/** @internal The terrain layout and image bindings, independent of JSON field and tile order. */
+export function terrainTileDocumentKey(doc: TerrainTilesDocument): string {
+    const tiles = [...doc.tiles].sort((a, b) => a.z - b.z || a.x - b.x);
+    return JSON.stringify([doc.tileSamples, doc.tilesX, doc.tilesZ, doc.format, doc.overview, doc.overviewSplat, doc.overviewSplat2,
+        tiles.map(t => [t.x, t.z, t.height, t.splat, t.splat2])]);
+}
+
 /** @internal The size required of a full-detail height tile, in a diagnostic shared by loading and cooking. */
 export function terrainTileSizeError(key: string, path: string, side: number, image: { width: number; height: number }): string | null {
     if (image.width === side && image.height === side) return null;

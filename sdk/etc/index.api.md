@@ -13857,7 +13857,9 @@ title: number
 @internal dirtyTiles: () => string[]
 @internal documentDirty: boolean
 @internal ensureTileSplats: (tile: Tile, tx: number, tz: number, second: boolean) => void
+@internal hasLocalEdits: boolean
 @internal hasTile: (tx: number, tz: number) => boolean
+@internal hasTileAt: (x: number, z: number) => boolean
 @internal holdForEdit: (keys: Set<string>) => Promise<() => void>
 @internal markDirty: (tx: number, tz: number) => void
 @internal markOverviewDirty: () => void
@@ -13870,6 +13872,7 @@ title: number
 @internal restoreTiles: (keys: Set<string>, apply: () => void) => void | Promise<void>
 @internal takeChangedBounds: () => [number, number, number, number][] | null
 @internal tileAt: (tx: number, tz: number) => Tile | undefined
+@internal warmResidentTiles: (previous: TiledSource, current: () => boolean) => Promise<void>
 bounds: readonly [number, number, number, number]
 budget: number
 doc: TerrainTilesDocument

@@ -67,6 +67,7 @@ import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
 import { createPageAtlases } from './atlases';
 import { parseTerrainTiles, readTileOverview, TiledSource } from './tiles';
+import { terrainTileDocumentKey, terrainTileImageRefs, type TerrainTilesDocument } from './tileDocument';
 import { TiledGroundEdit } from './tiledGroundEdit';
 import type { Brush, BrushMask } from './sculpt';
 import { brushShapeId, brushCurveId } from './brushPreview';
@@ -288,6 +289,7 @@ interface Built {
     source: TerrainSource | null;
     /** Images needed to prepare the tiled source, recorded before its first pixel read. */
     tileOverviewRefs?: readonly string[];
+    tileRefresh?: { inputs?: ReadonlySet<string> };
     /** The triangles of the finest level, which queries and collision read. */
     surface: TerrainSurface | null;
     /** Bumped on every rebuild so an answer that arrives for an older one is thrown away. */
@@ -911,11 +913,12 @@ async function resolvePaintInfo(app: App, targets: TerrainPaintTarget[]): Promis
     }));
 }
 
-async function tiledSourceOf(app: App, built: Built): Promise<TiledSource> {
-    const { data } = built;
+async function readTileDocument(app: App, ref: string): Promise<TerrainTilesDocument> {
     const assets = app.getResource(Assets);
-    const doc = parseTerrainTiles(JSON.parse(await assets.fetchText(data.tiles)), data.tiles);
-    built.tileOverviewRefs = [doc.overview, doc.overviewSplat, doc.overviewSplat2].filter(ref => ref !== undefined);
+    return parseTerrainTiles(JSON.parse(await assets.fetchText(ref)), ref);
+}
+
+async function tiledSourceOf(app: App, data: TerrainData, doc: TerrainTilesDocument): Promise<TiledSource> {
     const read = (path: string) => imagePixelsAt(app, path);
     const overview = await readTileOverview(doc, read);
     if (!overview) throw new TerrainUnavailable(`the overview of ${data.tiles} (${doc.overview}) could not be read`);
@@ -1089,7 +1092,10 @@ export class TerrainPlugin implements Plugin {
                     Math.max(data.cellSize, 1e-3), paintBy(provider, data));
             } else if (data.tiles) {
                 this.watchTileImages(app);
-                const source = await tiledSourceOf(app, built);
+                const doc = await readTileDocument(app, data.tiles);
+                if (built.epoch !== epoch || !app.world.valid(entity)) return;
+                built.tileOverviewRefs = [doc.overview, doc.overviewSplat, doc.overviewSplat2].filter(ref => ref !== undefined);
+                const source = await tiledSourceOf(app, data, doc);
                 if (built.epoch !== epoch || !app.world.valid(entity)) return;
                 built.source = source;
             } else {
@@ -1372,7 +1378,9 @@ export class TerrainPlugin implements Plugin {
             const lx = x - at.x, lz = z - at.z;
             if (bounds && (lx < bounds[0] || lz < bounds[1] || lx >= bounds[2] || lz >= bounds[3])) return false;
             const state = chunks.stateAt(id, x, z);
-            return state !== 'ready' && state !== 'stale' && state !== 'failed';
+            if (state === 'ready' || state === 'stale' || state === 'failed') return false;
+            const base = built.source instanceof ModifiedSource ? built.source.base : built.source;
+            return !(base instanceof TiledSource) || base.hasTileAt(lx, lz);
         });
         chunks.set<{ key: string; tile: SurfaceTile; pieces: string[] }>(id, {
             label: 'Building the ground\'s collision',
@@ -1827,10 +1835,13 @@ export class TerrainPlugin implements Plugin {
         const assets = app.getResource(Assets), terrains = app.getResource(TerrainsRes);
         this.watchingTiles_ = assets.onSourceChanged(path => {
             const matches = (ref: string) => assets.sourceIdentity(ref) === path;
-            for (const built of terrains.built_.values()) {
+            for (const [entity, built] of terrains.built_) {
                 const { source, data } = built;
                 if (source instanceof ModifiedSource && source.base instanceof TiledSource) {
                     source.base.refreshTileImages(matches);
+                    if (matches(data.tiles) || built.tileRefresh?.inputs?.has(path)) {
+                        void this.refreshTileDocument(app, entity, built, source, source.base);
+                    }
                 } else if (data.extent === TerrainExtent.Area && data.tiles &&
                     (matches(data.tiles) || built.tileOverviewRefs?.some(matches))) {
                     // The next terrain update restarts this build. An older read may still complete before then.
@@ -1839,6 +1850,41 @@ export class TerrainPlugin implements Plugin {
                 }
             }
         });
+    }
+
+    private async refreshTileDocument(app: App, entity: Entity, built: Built, source: ModifiedSource, previous: TiledSource): Promise<void> {
+        const terrains = app.getResource(TerrainsRes);
+        const assets = app.getResource(Assets);
+        const pending: NonNullable<Built['tileRefresh']> = {};
+        built.tileRefresh = pending;
+        const current = () => built.tileRefresh === pending && built.source === source && app.world.valid(entity) && !previous.hasLocalEdits;
+        try {
+            if (!current()) return;
+            const doc = await readTileDocument(app, built.data.tiles);
+            if (!current() || terrainTileDocumentKey(doc) === terrainTileDocumentKey(previous.doc)) return;
+            pending.inputs = new Set([...terrainTileImageRefs(doc)].map(ref => assets.sourceIdentity(ref)));
+            const next = await tiledSourceOf(app, built.data, doc);
+            next.budget = previous.budget;
+            await next.warmResidentTiles(previous, current);
+            if (!current()) return;
+
+            next.paintLayout = previous.paintLayout;
+            const cell = Math.max(built.data.cellSize, 1e-3);
+            const modified = new ModifiedSource(next, () => terrains.modifiers_.values(), source.origin, cell);
+            // A removed tile can never supply a replacement for its old collision.
+            if (doc.tilesX !== previous.doc.tilesX || doc.tilesZ !== previous.doc.tilesZ ||
+                previous.doc.tiles.some(tile => !next.hasTile(tile.x, tile.z))) {
+                chunksOf(app).remove(collisionLayerOf(entity));
+            }
+            built.source = modified;
+            built.surface = new TerrainSurface(modified, cell);
+            const [x0, z0, x1, z1] = next.bounds, { x, z } = modified.origin;
+            terrains.remake_([x0 + x, z0 + z, x1 + x, z1 + z], entity);
+        } catch (error) {
+            if (current()) log.warn('terrain', `Could not refresh ${built.data.tiles}`, error);
+        } finally {
+            if (built.tileRefresh === pending) built.tileRefresh = undefined;
+        }
     }
 
     /** Releases the nodes of a terrain whose entity is gone. */

@@ -666,6 +666,94 @@ describe('collision tiles', () => {
             assets.releaseAll();
         }
     });
+
+    it('replaces a live tiled manifest only after its new terrain is ready', async () => {
+        const app = boot();
+        const manifest = 'ground.esterrain';
+        const oldPng = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAF0lEQVR4AWNsYGD4zwAFTAxIgIkBCQAANnkBhdw8mdEAAAAASUVORK5CYII=', 'base64'));
+        const nextPng = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAF0lEQVR4AWN8wMDwnwEKmBiQABMDEgAARLkB5eLWHI8AAAAASUVORK5CYII=', 'base64'));
+        const nextTile = reservePromise<ArrayBuffer>();
+        let current = 'old';
+        let corrupt = false;
+        let removed = false;
+        let nextReads = 0;
+        const fetchText = vi.fn(async () => {
+            if (corrupt) return '{';
+            return JSON.stringify({ version: 1, tilesX: 1, tilesZ: 1, tileSamples: 3, format: 0,
+                overview: current + '-overview.png', tiles: removed ? [] : [{ x: 0, z: 0, height: current + '.png' }] });
+        });
+        const assets = AssetRealm.create({ module: app.wasmModule!, backend: {
+            resolveUrl: path => path, fetchText,
+            fetchBinary: async path => {
+                if (path === 'next.png') return ++nextReads === 1 ? nextTile.promise : nextPng.buffer;
+                return path === 'next-overview.png' ? nextPng.buffer : oldPng.buffer;
+            },
+        } });
+        vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
+        app.insertResource(Assets, assets);
+        const collision = () => pieces(app).map(([, piece]) => onPiece(piece, 0, 0)).find(value => value !== null);
+        try {
+            const entity = spawn(app, { extent: TerrainExtent.Area, sizeX: 32, sizeZ: 32, height: 8, tiles: manifest });
+            mover(app, 0, 0);
+            await tick(app, 12);
+            const terrains = app.getResource(TerrainsRes);
+            const before = 8 * 128 / 255, after = 8 * 224 / 255;
+            expect(terrains.heightAt(0, 0)).toBeCloseTo(before, 5);
+            expect(collision()).toBeCloseTo(before, 5);
+            corrupt = true;
+            assets.invalidate(manifest);
+            await tick(app, 5);
+            expect(terrains.status(entity)?.state).toBe('ready');
+            expect(terrains.heightAt(0, 0)).toBeCloseTo(before, 5);
+
+            current = 'next';
+            corrupt = false;
+            assets.invalidate(manifest);
+            await tick(app, 5);
+            expect(terrains.heightAt(0, 0)).toBeCloseTo(before, 5);
+            expect(collision()).toBeCloseTo(before, 5);
+            expect(nextReads).toBe(1);
+            assets.invalidate('next.png');
+            await tick(app, 12);
+            expect(terrains.heightAt(0, 0)).toBeCloseTo(after, 5);
+            expect(collision()).toBeCloseTo(after, 5);
+            nextTile.resolve(oldPng.buffer);
+            await tick(app, 5);
+            expect(terrains.heightAt(0, 0)).toBeCloseTo(after, 5);
+
+            const edit = terrains.groundEdit(entity);
+            if (!edit || !('tiled' in edit)) throw new Error('Expected an editable tiled ground');
+            assets.invalidate(manifest);
+            await tick(app, 5);
+            const unchanged = terrains.groundEdit(entity);
+            expect(unchanged && 'tiled' in unchanged && edit.sameSource(unchanged)).toBe(true);
+
+            const release = await edit.prepareBrushes([{ x: 0, z: 0, radius: 4, falloff: 1 }]);
+            try {
+                edit.begin();
+                edit.sculpt(SculptMode.Raise, 0, 0, 4, 1, 0.5);
+                expect(edit.end()).not.toBeNull();
+            } finally { release(); }
+            const edited = terrains.heightAt(0, 0)!;
+            expect(edited).toBeGreaterThan(after);
+            current = 'old';
+            assets.invalidate(manifest);
+            await tick(app, 8);
+            expect(terrains.heightAt(0, 0)).toBeCloseTo(edited, 5);
+
+            edit.saved();
+            removed = true;
+            assets.invalidate(manifest);
+            await tick(app, 12);
+            expect(terrains.heightAt(0, 0)).toBeNull();
+            expect(collision()).toBeUndefined();
+            expect(app.getResource(CollisionGeometryRes).owedAt(0, 0, 0)).toBe(false);
+        } finally {
+            nextTile.resolve(nextPng.buffer);
+            app.quit();
+            assets.releaseAll();
+        }
+    });
 });
 
 it('samples one-row, one-column and one-pixel height fields without changing their dimensions', () => {
