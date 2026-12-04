@@ -556,7 +556,7 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
         uniforms.u_sunElevation = 1;
         expect(casts()).toBe(1);
         uniforms.u_followSun = 0;
-        expect(casts()).toBe(0);
+        expect(casts()).toBe(1);
         uniforms.u_planetRadius = 1000;
         expect(casts()).toBe(1);
         uniforms.u_planetRadius = 0;

@@ -277,6 +277,23 @@ function cloudShadow({ id, ortho, altitude, shadowed, lit = true, upper = false,
     about: `Cloud shadow on the sun, ${ortho ? 'orthographic' : 'perspective'} camera, ${placement}${lit ? '' : ', a floor the sun does not light'}` };
 }
 
+function independentSkySunShadow() {
+  const id = 'oracle-cloud-shadow-independent-sky-sun';
+  const oracle = cloudShadow({ id, ortho: true, altitude: 5, shadowed: true, upper: true });
+  const { doc } = oracle;
+  const look = doc.entities[3];
+  const sky = look.components[1].data.effects[0];
+  Object.assign(sky.uniforms, { u_followSun: 1, u_sunElevation: -20, u_clouds: 0, u_overcast: 0 });
+  const edit = { entity: look.id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
+  const setField = [
+    { ...edit, value: { ...sky.uniforms }, steps: 24 },
+    { ...edit, value: { ...sky.uniforms, u_followSun: 0 }, steps: 1 },
+  ];
+  const expect = oracle.expect.map(sample => ({ ...sample, tol: 6 }));
+  return { id, doc, colorSpace: oracle.colorSpace, expect, setField,
+    about: 'Turning off Follow Sun for the sky leaves cloud shadows on the submitted directional light' };
+}
+
 function movingPlanetCloudShadow(ortho) {
   const id = 'oracle-cloud-shadow-planet-move' + (ortho ? '-ortho' : '');
   const aim = sunAim(12, 0);
@@ -544,6 +561,7 @@ export const SKY_SCENES = [
   cloudShadow({ id: 'oracle-cloud-shadow-under-ortho', ortho: true, altitude: 2.2, shadowed: true }),
   cloudShadow({ id: 'oracle-cloud-shadow-under-perspective', ortho: false, altitude: 2.2, shadowed: true }),
   cloudShadow({ id: 'oracle-cloud-shadow-between-layers', ortho: false, altitude: 5, shadowed: true, upper: true }),
+  independentSkySunShadow(),
   // The camera is above the upper deck, but the floor lies under it along the planet's local vertical.
   cloudShadow({ id: 'oracle-cloud-shadow-planet-side', ortho: true, altitude: 16.3, shadowed: true, upper: true,
     planetTurn: axisAngle([0, 0, 1], -90), height: 5500, azimuth: 0 }),

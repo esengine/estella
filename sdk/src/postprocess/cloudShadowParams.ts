@@ -29,8 +29,6 @@ export const CLOUD_VERTICAL_DEFAULTS = {
 
 const minCoverage = Math.fround(CLOUD_MIN_COVERAGE);
 const overcastCoverageFactor = Math.fround(OVERCAST_CLOUD_COVERAGE);
-// Leave room for GPU rounding when converting the authored elevation to a direction.
-const zeroShadowElevation = Math.asin(CLOUD_SHADOW_MIN_SUN_HEIGHT - 1e-5) * 180 / Math.PI;
 
 export type CloudCoverage = readonly [lower: number, upper: number];
 export type CloudAnchor = Readonly<{ x: number; z: number }>;
@@ -104,16 +102,6 @@ export function emptyCloudView(uniforms: ReadonlyMap<string, number>): boolean {
         uniforms.get('u_cloudBase') ?? defaults.base, uniforms.get('u_cloudThickness') ?? defaults.thickness);
     return lowerHidden && (upper <= minCoverage || altitude >= cloudTop(
         uniforms.get('u_cloud2Base') ?? defaults.upperBase, uniforms.get('u_cloud2Thickness') ?? defaults.upperThickness));
-}
-
-/** True when the stock sky would write a fully lit cloud shadow tile. */
-export function emptyCloudShadow(uniforms: ReadonlyMap<string, number>): boolean {
-    if (emptyCloudCoverage(uniforms)) return true;
-    if ((uniforms.get('u_followSun') ?? 1) <= 0.5 && (uniforms.get('u_planetRadius') ?? 0) <= 0) {
-        const elevation = uniforms.get('u_sunElevation') ?? 35;
-        return elevation >= -90 && elevation <= zeroShadowElevation;
-    }
-    return false;
 }
 
 export const CLOUD_SHADOW_PARAMS: readonly string[] = [

@@ -116,6 +116,7 @@ With **Cloud Shadows** (`u_cloudShadow`) above 0, the sky draws a cloud shadow m
 each way around the camera, the share of sunlight left after its ray crosses the cloud layer, against the same density the sky
 draws. The first directional light reads it when shading each surface, so the ground is darker and patchy under clouds and lit
 where the sky is open. **Cloud Shadow Reach (km)** (`u_cloudShadowExtentKm`, 16 by default) sets how far the square reaches.
+The shadow map follows the scene's directional light when **Follow Sun** is off and the visible sun uses the authored angles.
 
 - Only the sun's direct light is reduced. Sky light (ambient and reflections), other lights and emission are not, so a shaded
   field keeps its sky colour and unlit or emissive objects are unchanged.

@@ -989,7 +989,12 @@ void main() {
         vec2 inTile = (v_texCoord - u_cloudShadowRect.xy) / u_cloudShadowRect.z;
         if (any(lessThan(inTile, vec2(0.0))) || any(greaterThan(inTile, vec2(1.0)))) discard;
         vec4 at = mat4(u_cloudShadowInv0, u_cloudShadowInv1, u_cloudShadowInv2, u_cloudShadowInv3) * vec4(inTile * 2.0 - 1.0, 0.5, 1.0);
-        vec3 sun = compositeSun();
+        // Project through the same submitted light that owns and reads this atlas tile.
+        vec4 lightDir, lightColor;
+        ivec2 tiles;
+        findSun(lightDir, lightColor, tiles);
+        if (lightDir.w <= 0.5) { fragColor = vec4(1.0); return; }
+        vec3 sun = lightDir.xyz;
         vec3 point = at.xyz / at.w;
         bool spherical = u_planetRadius > 0.0;
         vec3 eye = cloudFieldEye(spherical);

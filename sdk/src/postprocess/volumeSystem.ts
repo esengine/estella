@@ -18,7 +18,7 @@ import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
 import { applyCloudsToFog } from './cloudShafts';
-import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudAnchorCut, cloudAnchorOf, cloudWeatherCut, cloudGeometryKey, emptyCloudShadow, skyCloudCoverage, skyCloudOvercast, type CloudAnchor, type CloudCoverage, type CloudWeather } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudAnchorCut, cloudAnchorOf, cloudWeatherCut, cloudGeometryKey, emptyCloudCoverage, skyCloudCoverage, skyCloudOvercast, type CloudAnchor, type CloudCoverage, type CloudWeather } from './cloudShadowParams';
 import { applySkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { skyParamsOf } from './skyEnvironment';
@@ -467,7 +467,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     if (sky) {
         const values = sky.uniforms;
         // Keep the same pass parameters as the sky passes through clear weather and back into clouds.
-        values.set('u_castCloudShadows', emptyCloudShadow(values) ? 0 : (values.get('u_castCloudShadows') ?? 1));
+        values.set('u_castCloudShadows', emptyCloudCoverage(values) ? 0 : (values.get('u_castCloudShadows') ?? 1));
     }
     return blended;
 }
