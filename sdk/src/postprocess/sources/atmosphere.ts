@@ -1489,7 +1489,8 @@ void main() {
                 } else if (h.a < 0.5) {
                     float x = clamp(h.a * 2.0, 0.0, 0.999);
                     float before = u_volumeRange * x / (1.0 - x);
-                    reused = abs(before - len) <= 0.1 * len;
+                    // A ray that stopped before the fog starts has no light history for an uncovered surface.
+                    reused = before > u_startDistance && abs(before - len) <= 0.1 * len;
                 }
                 past = h.rgb;
             }

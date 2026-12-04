@@ -177,6 +177,32 @@ function volumetricFogStartEdge() {
   return { id, doc, colorSpace: 'linear', expect, about: 'Foreground before the fog starts cannot hide fog on a distant slope in a one-pixel gap' };
 }
 
+function volumetricFogStartHistory() {
+  const id = 'oracle-volumetric-start-history';
+  const near = 490, far = 530, start = 500, density = 0.02, intensity = 0.35;
+  const black = [0, 0, 0];
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Distant slope', 'cube', [0, 0, -far - 1], [2, 2, 0.02], black, { lit: false }),
+    mesh('Moving foreground', 'cube', [0, 0, -near - 1], [0.8, 2, 0.02], black, { lit: false }),
+    sun(sunAim(0, 180), intensity, undefined, { meshShadows: false }),
+    volume([{
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: density, u_heightFalloff: 0, u_startDistance: start, u_skyFog: 0, u_inscatter: 1,
+        u_volumetric: 1, u_followSun: 1, u_volumeRange: 1000, u_temporal: 1 },
+      colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } },
+    }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const lit = -Math.expm1(-density * (far - start)) * phaseHG(1) * intensity * 0.5;
+  const rgb = encodeLinear8([lit, lit, lit]);
+  const expect = [0.2, 0.45, 0.5, 0.55, 0.8].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
+  const setField = { entity: doc.entities[2].id, component: 'Transform', key: 'position.x', value: 300, steps: 1 };
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'An uncovered distant surface receives fog on the first frame after a foreground object moves away' };
+}
+
 function volumetricFogSteepGradient() {
   const id = 'oracle-volumetric-steep-gradient';
   const angle = 15 * Math.PI / 180, distance = 1500, start = 12;
@@ -276,6 +302,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogHorizon(),
   volumetricFogHorizon(0.25),
   volumetricFogStartEdge(),
+  volumetricFogStartHistory(),
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];
