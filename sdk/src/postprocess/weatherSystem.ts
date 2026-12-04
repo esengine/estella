@@ -129,20 +129,33 @@ function aimQuaternion(f: [number, number, number]): { x: number; y: number; z: 
     };
 }
 
+/** Prefer authored suns. Otherwise the first directional light capable of lighting the scene takes the clock's aim. */
+function clockSuns(world: World, lights: Iterable<Entity>): Set<Entity> {
+    const suns = new Set<Entity>();
+    let fallback: Entity | null = null;
+    for (const entity of lights) {
+        const data = world.get(entity, Light) as LightData;
+        // The previous hour or weather can temporarily send a working light to zero.
+        const intensity = bases.get(entity)?.intensity ?? data.intensity;
+        if (data.type !== LIGHT_DIRECTIONAL || !data.enabled || intensity <= 0 || !world.has(entity, Transform)) continue;
+        fallback ??= entity;
+        if (data.followEnvironmentSun || data.meshShadows) suns.add(entity);
+    }
+    if (suns.size === 0 && fallback !== null) suns.add(fallback);
+    return suns;
+}
+
 /**
  * Whether the scene's key light already shines the way the clock says: the case in the editor when something other than the
  * clock (a script, a hand) has set the lights to the hour, and the effects that follow the sun should follow that light.
  */
 function keyLightAgrees(world: World, time: TimeOfDayState): boolean {
-    for (const entity of world.getEntitiesWithComponents([Light])) {
-        const data = world.get(entity, Light) as LightData;
-        if (data.type !== LIGHT_DIRECTIONAL || !(data.followEnvironmentSun || data.meshShadows) || !world.has(entity, Transform)) continue;
-        const q = (world.get(entity, Transform) as TransformData).rotation;
-        const f: [number, number, number] = [-2 * (q.x * q.z + q.w * q.y), -2 * (q.y * q.z - q.w * q.x), -(1 - 2 * (q.x * q.x + q.y * q.y))];
-        const l = time.lightDir;
-        return -(f[0] * l[0] + f[1] * l[1] + f[2] * l[2]) > 0.9985;
-    }
-    return false;
+    const entity = clockSuns(world, world.getEntitiesWithComponents([Light])).values().next().value;
+    if (entity === undefined) return false;
+    const q = (world.get(entity, Transform) as TransformData).rotation;
+    const f: [number, number, number] = [-2 * (q.x * q.z + q.w * q.y), -2 * (q.y * q.z - q.w * q.x), -(1 - 2 * (q.x * q.x + q.y * q.y))];
+    const l = time.lightDir;
+    return -(f[0] * l[0] + f[1] * l[1] + f[2] * l[2]) > 0.9985;
 }
 
 /** What is scaling the lights this frame: a weather, a time of day, either, both. */
@@ -162,16 +175,7 @@ export function applyLights(world: World, rig: LightRig): void {
     const reflectionsByTime = !!time && (rig.timeDrive & TimeDrive.Reflections) !== 0;
 
     const lights = world.getEntitiesWithComponents([Light]);
-    // The sun of the scene, for the clock to aim: the lights that follow a panorama's sun or cast shadows, else the first directional.
-    const suns = new Set<Entity>();
-    let firstDirectional: Entity | null = null;
-    for (const entity of lights) {
-        const data = world.get(entity, Light) as LightData;
-        if (data.type !== LIGHT_DIRECTIONAL) continue;
-        if (firstDirectional === null) firstDirectional = entity;
-        if (data.followEnvironmentSun || data.meshShadows) suns.add(entity);
-    }
-    if (suns.size === 0 && firstDirectional !== null) suns.add(firstDirectional);
+    const suns = lightsByTime ? clockSuns(world, lights) : null;
 
     for (const entity of lights) {
         const data = world.get(entity, Light) as LightData;
@@ -197,7 +201,7 @@ export function applyLights(world: World, rig: LightRig): void {
         const reflections = !sun && (reflectionsByWeather || reflectionsByTime);
         const refl = (reflectionsByWeather ? weather!.reflection : 1) * (reflectionsByTime ? time!.reflection : 1);
         const reflSat = (reflectionsByWeather ? weather!.reflectionSaturation : 1) * (reflectionsByTime ? time!.reflectionSaturation : 1);
-        const aimed = lightsByTime && sun && suns.has(entity);
+        const aimed = suns?.has(entity) ?? false;
         // A bake holds one moment's light, so the ambient light's scale and tint are laid over it too.
         const bake = !sun && (lightsByWeather || lightsByTime);
         // The key is what the light would be told: nothing is written for a frame that would say the same again.
