@@ -844,7 +844,7 @@ static void testLightingDirect() {
     const std::string glslOff = ShaderParser::assembleStage(full, ShaderStage::Fragment, "", mesh, ShaderTargetLanguage::GLSL_ES300);
     CHECK(glslOn.find("#define ES_LIGHT_DIRECT") != std::string::npos, "GLSL is compiled with the define");
     CHECK(glslOff.find("#define ES_LIGHT_DIRECT") == std::string::npos, "GLSL that did not ask is not");
-    for (const char* guarded : {"tiledCount", "atten *= shapeFactor2D", "atten *= mix(1.0, shadowFactor2D", "kShadowTaps[softAt + n]", "reachHair"}) {
+    for (const char* guarded : {"tiledCount", "atten *= shapeFactor2D", "atten *= mix(1.0, shadowFactor2D", "u_shadowTaps[softAt + n]", "reachHair"}) {
         const size_t at = glslOn.find(guarded);
         CHECK(at != std::string::npos && glslOn.rfind("#ifndef ES_LIGHT_DIRECT", at) != std::string::npos
               && glslOn.rfind("#ifndef ES_LIGHT_DIRECT", at) > glslOn.rfind("#endif", at), guarded);
@@ -852,7 +852,7 @@ static void testLightingDirect() {
     // WGSL has no preprocessor: what the directive removes is gone from the text.
     const std::string on = ShaderParser::assembleStage(direct, ShaderStage::Fragment, "", mesh, ShaderTargetLanguage::WGSL);
     const std::string off = ShaderParser::assembleStage(full, ShaderStage::Fragment, "", mesh, ShaderTargetLanguage::WGSL);
-    for (const char* gone : {"tiledCount", "atten *= shapeFactor2D", "atten *= mix(1.0, shadowFactor2D", "kShadowTaps[softAt + n]", "reachHair"}) {
+    for (const char* gone : {"tiledCount", "atten *= shapeFactor2D", "atten *= mix(1.0, shadowFactor2D", "u_shadowTaps[softAt + n]", "reachHair"}) {
         CHECK(off.find(gone) != std::string::npos, gone);
         CHECK(on.find(gone) == std::string::npos, gone);
     }
