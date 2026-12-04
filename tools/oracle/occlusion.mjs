@@ -83,6 +83,26 @@ function flatFloor({ id, effect }) {
   return { id, doc, colorSpace: 'linear', expect, about: `${effect.toUpperCase()}: an open floor seen 32 degrees down is not darkened` };
 }
 
+function thinForeground(effect, floorShade) {
+  const id = `oracle-${effect}-thin-foreground`;
+  // The strand fits wholly inside even pixel 158. A half-size AO pass samples
+  // odd depth texels, so the strand must get its own full-size evaluation.
+  const x = ((158.5 / SIZE) - 0.5) * 2 * HALF;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Floor', 'cube', [0, 0, 0], [4, 0.1, 4], [FLOOR, FLOOR, FLOOR], { lit: false }),
+    mesh('Occluder', 'cube', [0, 25, 0], [0.4, 0.4, 1.5], [1, 1, 1], { lit: false }),
+    mesh('Foreground strand', 'cube', [x, 140, 0], [0.0072, 0.01, 1.4], [1, 1, 1], { lit: false }),
+    volume([fx(effect, { u_intensity: 2, u_radius: 75, u_power: 2.5,
+      ...(effect === 'ssao' ? { u_bias: 0.03 } : { u_thickness: 0 }) })]),
+  ]);
+  const expect = [100, 128, 142].flatMap(y => [
+    { x: 158 / (SIZE - 1), y: y / (SIZE - 1), rgb: [255, 255, 255], tol: 3 },
+    { x: 157 / (SIZE - 1), y: y / (SIZE - 1), rgb: [floorShade, floorShade, floorShade], tol: 25 },
+  ]);
+  return { id, doc, colorSpace: 'linear', expect, about: `${effect.toUpperCase()} preserves an open strand in front of an occluded floor` };
+}
+
 export const OCCLUSION_SCENES = [
   flatFloor({ id: 'oracle-ssao-flat', effect: 'ssao' }),
   flatFloor({ id: 'oracle-gtao-flat', effect: 'gtao' }),
@@ -90,6 +110,8 @@ export const OCCLUSION_SCENES = [
   radiusTest({ id: 'oracle-ssao-radius-small', effect: 'ssao', radius: 12 }),
   radiusTest({ id: 'oracle-gtao-radius', effect: 'gtao', radius: 30 }),
   radiusTest({ id: 'oracle-gtao-radius-small', effect: 'gtao', radius: 12 }),
+  thinForeground('ssao', 130),
+  thinForeground('gtao', 73),
   giAfterUpscaling({ id: 'oracle-voxel-gi-after-upscaling', effect: 'voxelGI',
     uniforms: { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 } }),
   giAfterUpscaling({ id: 'oracle-dynamic-gi-after-upscaling', effect: 'dynamicGI',

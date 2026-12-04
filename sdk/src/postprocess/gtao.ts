@@ -8,34 +8,20 @@
  *          climbs on each side (a march over the depth buffer) and integrates the visible arc under it, cosine-weighted by
  *          the surface's own normal (Jimenez et al., "Practical Realtime Strategies for Accurate Indirect Occlusion"). The
  *          result has no tuning constant standing in for a bias, which is the visible difference: a flat floor stays white
- *          and a crease darkens by how closed it actually is. The blur and the composite are the `ssao` effect's own.
+ *          and a crease darkens by how closed it actually is. Both effects use the same blur and depth-aware composite.
  */
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
-import { SSAO_GLSL } from './sources/shared';
+import { AO_GRID_GLSL, SSAO_GLSL } from './sources/shared';
 
-export const gtaoPasses = {
-    createGtaoAo(): ShaderHandle {
-        const source = `#pragma shader "PP GTAO"
-#pragma version 300 es
-#pragma domain PostProcess
-#pragma param u_radius float default(80) range(0.01,500)
+export const GTAO_AO_PARAMS = `#pragma param u_radius float default(80) range(0.01,500)
 #pragma param u_intensity float default(1) range(0,2)
 #pragma param u_power float default(1.4) range(0.5,4)
 #pragma param u_thickness float default(0.5) range(0,1)
 #pragma param u_gtaoSlices float default(3) range(1,3)
-#pragma param u_gtaoSteps float default(6) range(1,6)
+#pragma param u_gtaoSteps float default(6) range(1,6)`;
 
-#pragma fragment
-precision highp float;
-
-in vec2 v_texCoord;
-uniform highp sampler2D u_sceneDepth;
-out vec4 fragColor;
-
-${SSAO_GLSL}
-
-const int GTAO_SLICES_MAX = 3;
+export const GTAO_AO_ESTIMATOR = `const int GTAO_SLICES_MAX = 3;
 const int GTAO_STEPS_MAX = 6;
 const float PI = 3.14159265359;
 const float HALF_PI = 1.57079632679;
@@ -44,14 +30,7 @@ const float FALL_BACK = 0.6;
 
 float fastAcos(float x) { return acos(clamp(x, -1.0, 1.0)); }
 
-void main() {
-    ivec2 size = textureSize(u_sceneDepth, 0);
-    ivec2 c = screenTexel(v_texCoord, size);
-    float d = depthAt(c, size);
-    if (d >= 1.0) { fragColor = vec4(1.0); return; }
-    vec2 cuv = uvOfTexel(c, size);
-    vec3 P = worldFromDepth(cuv, d);
-
+float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
     // The nearer neighbour on each axis, as the SSAO normal is built: across a silhouette the far side is another surface.
     float dl = depthAt(c + ivec2(-1, 0), size);
     float dr = depthAt(c + ivec2( 1, 0), size);
@@ -79,7 +58,7 @@ void main() {
     // the surface boils (a planet seen from space, whose near face is still a few texels to the radius).
     float depthStep = length(worldFromDepth(cuv, min(d + 1.0 / 16777216.0, 1.0)) - P);
     float reach = smoothstep(1.5, 3.5, u_radius / worldPerTexel) * (1.0 - smoothstep(0.25, 1.0, depthStep / max(0.1 * u_radius, 1e-6)));
-    if (reach <= 0.0) { fragColor = vec4(1.0); return; }
+    if (reach <= 0.0) return 1.0;
 
     // A 4x4 pattern of slice angles and march offsets, keyed to this pass's own pixel (c counts full-resolution texels).
     ivec2 rp = c / 2;
@@ -147,7 +126,36 @@ void main() {
     }
     visibility /= slices;
     float ao = 1.0 - clamp((1.0 - clamp(visibility, 0.0, 1.0)) * u_intensity, 0.0, 1.0) * reach;
-    fragColor = vec4(vec3(pow(ao, u_power)), 1.0);
+    return pow(ao, u_power);
+}`;
+
+export const gtaoPasses = {
+    createGtaoAo(): ShaderHandle {
+        const source = `#pragma shader "PP GTAO"
+#pragma version 300 es
+#pragma domain PostProcess
+${GTAO_AO_PARAMS}
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform highp sampler2D u_sceneDepth;
+out vec4 fragColor;
+
+${SSAO_GLSL}
+
+${AO_GRID_GLSL}
+${GTAO_AO_ESTIMATOR}
+
+void main() {
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    ivec2 c = aoDepthTexel(v_texCoord, size);
+    float d = depthAt(c, size);
+    if (d >= 1.0) { fragColor = vec4(1.0); return; }
+    vec2 cuv = uvOfTexel(c, size);
+    vec3 P = worldFromDepth(cuv, d);
+    fragColor = vec4(vec3(estimateAO(c, size, d, cuv, P)), 1.0);
 }
 #pragma end
 

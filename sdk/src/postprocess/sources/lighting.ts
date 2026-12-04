@@ -7,10 +7,10 @@
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
-import { gtaoPasses } from '../gtao';
+import { GTAO_AO_ESTIMATOR, GTAO_AO_PARAMS, gtaoPasses } from '../gtao';
 import { subsurfacePasses } from '../subsurface';
 import { voxelGIFallback } from '../voxelGIFallback';
-import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, ENV_GLSL } from './shared';
+import { AO_GRID_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, ENV_GLSL } from './shared';
 import { IGN_GLSL } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
@@ -29,6 +29,86 @@ float decodeExposureEV(vec3 channels) {
     return dot(bytes, vec3(65536.0, 256.0, 1.0)) * (20.0 / EXPOSURE_CODE_MAX) - 10.0;
 }
 `;
+
+const SSAO_AO_PARAMS = `#pragma param u_radius float default(60) range(0.01,400)
+#pragma param u_intensity float default(1) range(0,2)
+#pragma param u_bias float default(0.12) range(0,0.6)
+#pragma param u_power float default(1.6) range(0.5,4)
+#pragma param u_aoSamples float default(12) range(1,12)`;
+
+const SSAO_AO_ESTIMATOR = `const int SSAO_SAMPLES_MAX = 12;
+const float TAU = 6.28318530718;
+
+float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
+    // The NEARER neighbour on each axis. Across a silhouette the far side is a
+    // different surface, and a centred derivative would average the two into a
+    // normal facing neither — the smeared ring a naive reconstruction leaves.
+    float dl = depthAt(c + ivec2(-1, 0), size);
+    float dr = depthAt(c + ivec2( 1, 0), size);
+    float dd = depthAt(c + ivec2(0, -1), size);
+    float du = depthAt(c + ivec2(0,  1), size);
+    vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P
+                                        : P - worldAt(c + ivec2(-1, 0), size);
+    vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P
+                                        : P - worldAt(c + ivec2(0, -1), size);
+    vec3 N = normalize(cross(ax, ay));
+    // Which side each pick came from decides the sign of the cross; the camera
+    // settles it, because a visible surface faces the eye.
+    if (dot(N, viewDirection(P)) < 0.0) N = -N;
+
+    // A world radius spans different pixel counts near and far. One texel step
+    // un-projected AT THIS DEPTH measures that scale without a projection matrix
+    // or a neighbour's geometry. The ceiling is the bandwidth budget.
+    float worldPerTexel = max(length(worldFromDepth(cuv + vec2(1.0 / float(size.x), 0.0), d) - P), 1e-6);
+    float radiusTexels = clamp(u_radius / worldPerTexel, 2.0, 96.0);
+    // A surface too far off for this pass to measure is left open, faded out and not cut. Two things say so. Its radius is under a texel or two: its
+    // samples are then the texels beside it, where the radius was clamped up to a size it was never asked for. And one step of the depth buffer there
+    // is longer than the bias that keeps a flat surface from shading itself: the samples then vote occluded at random, differently each frame, and
+    // the surface boils (a planet seen from space, whose near face is still a few texels to the radius).
+    float depthStep = length(worldFromDepth(cuv, min(d + 1.0 / 16777216.0, 1.0)) - P);
+    float reach = smoothstep(1.0, 2.5, u_radius / worldPerTexel) * (1.0 - smoothstep(0.25, 1.0, depthStep / max(u_bias * u_radius, 1e-6)));
+    if (reach <= 0.0) return 1.0;
+
+    // A 4x4 rotation scrambled by a factor coprime to 16, so the blur averages a
+    // pattern and not a band. Keyed to THIS pass's pixel — c counts full-res
+    // texels, and raw it would give a half-res pass every other phase.
+    ivec2 rp = c / 2;
+    int idx = ((rp.x & 3) * 4 + (rp.y & 3)) * 7;
+    float rot = float(idx - (idx / 16) * 16) * (TAU / 16.0);
+
+    // Every sample votes equally: the result is the fraction of the
+    // neighbourhood closed off. Weighting near taps louder is the tempting
+    // mistake — they land back on this surface and would vote OPEN loudest.
+    float occl = 0.0;
+    float samples = clamp(floor(u_aoSamples + 0.5), 1.0, float(SSAO_SAMPLES_MAX));
+    for (int i = 0; i < SSAO_SAMPLES_MAX; ++i) {
+        if (float(i) >= samples) break;
+        float a = (float(i) + 0.5) / samples;
+        float ang = a * 7.0 * TAU + rot;
+        vec2 off = vec2(cos(ang), sin(ang)) * (a * radiusTexels);
+        ivec2 st = c + ivec2(floor(off + 0.5));
+        float ds = depthAt(st, size);
+        // Sky: nothing in that direction, so it votes OPEN by contributing
+        // nothing. This is what lightens the top of a wall toward its edge.
+        if (ds >= 1.0) continue;
+
+        // Measured in radii, so the estimator keeps its shape when the radius
+        // changes and u_bias keeps one meaning.
+        vec3 u = (worldAt(st, size) - P) / max(u_radius, 1e-4);
+        float uu = dot(u, u);
+        // Elevation above the tangent plane, less the bias that stops a flat
+        // surface from occluding itself into grey.
+        float sinE = dot(u, N) / max(sqrt(uu), 1e-6);
+        // Beyond the radius a sample is a different surface, not an occluder:
+        // this is what stops a silhouette haloing what is behind it. Faded, not
+        // cut, or the term pops as geometry crosses the edge under camera motion.
+        float range = 1.0 - smoothstep(0.6, 1.0, uu);
+        occl += max(sinE - u_bias, 0.0) * range;
+    }
+
+    float ao = 1.0 - clamp(occl / samples * u_intensity, 0.0, 1.0) * reach;
+    return pow(ao, u_power);
+}`;
 
 export const lightingEffects = {
     /**
@@ -1361,11 +1441,7 @@ void main() {
         const source = `#pragma shader "PP SSAO"
 #pragma version 300 es
 #pragma domain PostProcess
-#pragma param u_radius float default(60) range(0.01,400)
-#pragma param u_intensity float default(1) range(0,2)
-#pragma param u_bias float default(0.12) range(0,0.6)
-#pragma param u_power float default(1.6) range(0.5,4)
-#pragma param u_aoSamples float default(12) range(1,12)
+${SSAO_AO_PARAMS}
 
 #pragma fragment
 precision highp float;
@@ -1376,93 +1452,17 @@ out vec4 fragColor;
 
 ${SSAO_GLSL}
 
-const int SSAO_SAMPLES_MAX = 12;
-const float TAU = 6.28318530718;
+${AO_GRID_GLSL}
+${SSAO_AO_ESTIMATOR}
 
 void main() {
-    // Depth is full resolution and this pass is not, so the texel comes from the
-    // uv — gl_FragCoord here counts THIS pass's smaller grid.
     ivec2 size = textureSize(u_sceneDepth, 0);
-    ivec2 c = screenTexel(v_texCoord, size);
+    ivec2 c = aoDepthTexel(v_texCoord, size);
     float d = depthAt(c, size);
-    // The cleared far plane is the absence of a surface: nothing there is
-    // occluded, and shading it would ring the sky in grey.
     if (d >= 1.0) { fragColor = vec4(1.0); return; }
-
-    // The TEXEL CENTRE, not this pass's uv: at half resolution they differ by
-    // half a depth texel, and the tangents below are one texel long. Mixing the
-    // two conventions reconstructs noise instead of a normal.
     vec2 cuv = uvOfTexel(c, size);
     vec3 P = worldFromDepth(cuv, d);
-
-    // The NEARER neighbour on each axis. Across a silhouette the far side is a
-    // different surface, and a centred derivative would average the two into a
-    // normal facing neither — the smeared ring a naive reconstruction leaves.
-    float dl = depthAt(c + ivec2(-1, 0), size);
-    float dr = depthAt(c + ivec2( 1, 0), size);
-    float dd = depthAt(c + ivec2(0, -1), size);
-    float du = depthAt(c + ivec2(0,  1), size);
-    vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P
-                                        : P - worldAt(c + ivec2(-1, 0), size);
-    vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P
-                                        : P - worldAt(c + ivec2(0, -1), size);
-    vec3 N = normalize(cross(ax, ay));
-    // Which side each pick came from decides the sign of the cross; the camera
-    // settles it, because a visible surface faces the eye.
-    if (dot(N, viewDirection(P)) < 0.0) N = -N;
-
-    // A world radius spans different pixel counts near and far. One texel step
-    // un-projected AT THIS DEPTH measures that scale without a projection matrix
-    // or a neighbour's geometry. The ceiling is the bandwidth budget.
-    float worldPerTexel = max(length(worldFromDepth(cuv + vec2(1.0 / float(size.x), 0.0), d) - P), 1e-6);
-    float radiusTexels = clamp(u_radius / worldPerTexel, 2.0, 96.0);
-    // A surface too far off for this pass to measure is left open, faded out and not cut. Two things say so. Its radius is under a texel or two: its
-    // samples are then the texels beside it, where the radius was clamped up to a size it was never asked for. And one step of the depth buffer there
-    // is longer than the bias that keeps a flat surface from shading itself: the samples then vote occluded at random, differently each frame, and
-    // the surface boils (a planet seen from space, whose near face is still a few texels to the radius).
-    float depthStep = length(worldFromDepth(cuv, min(d + 1.0 / 16777216.0, 1.0)) - P);
-    float reach = smoothstep(1.0, 2.5, u_radius / worldPerTexel) * (1.0 - smoothstep(0.25, 1.0, depthStep / max(u_bias * u_radius, 1e-6)));
-    if (reach <= 0.0) { fragColor = vec4(1.0); return; }
-
-    // A 4x4 rotation scrambled by a factor coprime to 16, so the blur averages a
-    // pattern and not a band. Keyed to THIS pass's pixel — c counts full-res
-    // texels, and raw it would give a half-res pass every other phase.
-    ivec2 rp = c / 2;
-    int idx = ((rp.x & 3) * 4 + (rp.y & 3)) * 7;
-    float rot = float(idx - (idx / 16) * 16) * (TAU / 16.0);
-
-    // Every sample votes equally: the result is the fraction of the
-    // neighbourhood closed off. Weighting near taps louder is the tempting
-    // mistake — they land back on this surface and would vote OPEN loudest.
-    float occl = 0.0;
-    float samples = clamp(floor(u_aoSamples + 0.5), 1.0, float(SSAO_SAMPLES_MAX));
-    for (int i = 0; i < SSAO_SAMPLES_MAX; ++i) {
-        if (float(i) >= samples) break;
-        float a = (float(i) + 0.5) / samples;
-        float ang = a * 7.0 * TAU + rot;
-        vec2 off = vec2(cos(ang), sin(ang)) * (a * radiusTexels);
-        ivec2 st = c + ivec2(floor(off + 0.5));
-        float ds = depthAt(st, size);
-        // Sky: nothing in that direction, so it votes OPEN by contributing
-        // nothing. This is what lightens the top of a wall toward its edge.
-        if (ds >= 1.0) continue;
-
-        // Measured in radii, so the estimator keeps its shape when the radius
-        // changes and u_bias keeps one meaning.
-        vec3 u = (worldAt(st, size) - P) / max(u_radius, 1e-4);
-        float uu = dot(u, u);
-        // Elevation above the tangent plane, less the bias that stops a flat
-        // surface from occluding itself into grey.
-        float sinE = dot(u, N) / max(sqrt(uu), 1e-6);
-        // Beyond the radius a sample is a different surface, not an occluder:
-        // this is what stops a silhouette haloing what is behind it. Faded, not
-        // cut, or the term pops as geometry crosses the edge under camera motion.
-        float range = 1.0 - smoothstep(0.6, 1.0, uu);
-        occl += max(sinE - u_bias, 0.0) * range;
-    }
-
-    float ao = 1.0 - clamp(occl / samples * u_intensity, 0.0, 1.0) * reach;
-    fragColor = vec4(vec3(pow(ao, u_power)), 1.0);
+    fragColor = vec4(vec3(estimateAO(c, size, d, cuv, P)), 1.0);
 }
 #pragma end
 
@@ -1476,7 +1476,7 @@ void main() {
      * so one constant holds near and far where a raw depth compare would not.
      */
     createSsaoBlur(axis: 0 | 1): ShaderHandle {
-        const step = axis === 0 ? 'vec2(1.0, 0.0)' : 'vec2(0.0, 1.0)';
+        const step = axis === 0 ? 'ivec2(1, 0)' : 'ivec2(0, 1)';
         const source = `#pragma shader "PP SSAO Blur ${axis.toFixed(0)}"
 #pragma version 300 es
 #pragma domain PostProcess
@@ -1491,6 +1491,7 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${SSAO_GLSL}
+${AO_GRID_GLSL}
 
 const int AO_BLUR_RADIUS_MAX = 3;
 /// A tap whose view-ray gap exceeds this many texel-widths is another surface.
@@ -1499,9 +1500,10 @@ const float SLOPE = 4.0;
 void main() {
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     ivec2 hsize = textureSize(u_texture, 0);
-    ivec2 dc = screenTexel(v_texCoord, dsize);
+    ivec2 centre = screenTexel(v_texCoord, hsize);
+    ivec2 dc = aoDepthTexel(uvOfTexel(centre, hsize), dsize);
     float d = depthAt(dc, dsize);
-    if (d >= 1.0) { fragColor = texture(u_texture, v_texCoord); return; }
+    if (d >= 1.0) { fragColor = texelFetch(u_texture, centre, 0); return; }
 
     vec2 cuv = uvOfTexel(dc, dsize);
     vec3 P = worldFromDepth(cuv, d);
@@ -1511,28 +1513,27 @@ void main() {
     float tol = worldPerTexel * SLOPE * max(1.0, float(dsize.x) / (2.0 * float(hsize.x)));
     float perDepth = worldPerDepth(cuv, d, P);
 
-    vec2 stepUv = ${step} / vec2(hsize);
     float sum = 0.0;
     float wsum = 0.0;
     int radius = int(clamp(floor(u_aoBlurRadius + 0.5), 0.0, float(AO_BLUR_RADIUS_MAX)));
     for (int i = -AO_BLUR_RADIUS_MAX; i <= AO_BLUR_RADIUS_MAX; ++i) {
         if (i < -radius) continue;
         if (i > radius) break;
-        vec2 uv = v_texCoord + stepUv * float(i);
+        ivec2 t = clamp(centre + ${step} * i, ivec2(0), hsize - ivec2(1));
         float g = exp(-float(i * i) / 8.0);
 
-        ivec2 dt = screenTexel(uv, dsize);
+        ivec2 dt = aoDepthTexel(uvOfTexel(t, hsize), dsize);
         float dj = depthAt(dt, dsize);
         // Off the far plane there is no surface to agree with; the Gaussian
         // alone would let the sky pull the edge of a silhouette toward white.
         float w = dj >= 1.0 ? 0.0
                             : g * (1.0 - clamp(abs(dj - d) * perDepth / tol, 0.0, 1.0));
-        sum += texture(u_texture, uv).r * w;
+        sum += texelFetch(u_texture, t, 0).r * w;
         wsum += w;
     }
     // Every neighbour rejected (a one-pixel sliver): keep this pixel's own value
     // rather than dividing by nothing.
-    float ao = wsum > 1e-5 ? sum / wsum : texture(u_texture, v_texCoord).r;
+    float ao = wsum > 1e-5 ? sum / wsum : texelFetch(u_texture, centre, 0).r;
     fragColor = vec4(vec3(ao), 1.0);
 }
 #pragma end
@@ -1546,10 +1547,12 @@ void main() {
      * silhouette bleeds back across it — so the four candidates carry the same
      * view-ray gap weight. The scene arrives at unit 1, as bloom's composite.
      */
-    createSsaoComposite(): ShaderHandle {
-        const source = `#pragma shader "PP SSAO Composite"
+    createSsaoComposite(algorithm: 'ssao' | 'gtao' = 'ssao'): ShaderHandle {
+        const gtao = algorithm === 'gtao';
+        const source = `#pragma shader "PP ${gtao ? 'GTAO' : 'SSAO'} Composite"
 #pragma version 300 es
 #pragma domain PostProcess
+${gtao ? GTAO_AO_PARAMS : SSAO_AO_PARAMS}
 
 #pragma fragment
 precision highp float;
@@ -1561,6 +1564,8 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${SSAO_GLSL}
+${AO_GRID_GLSL}
+${gtao ? GTAO_AO_ESTIMATOR : SSAO_AO_ESTIMATOR}
 
 const float SLOPE = 4.0;
 
@@ -1592,16 +1597,15 @@ void main() {
         vec2 uv = uvOfTexel(t, hsize);
         float bw = (o.x == 1 ? frac.x : 1.0 - frac.x) * (o.y == 1 ? frac.y : 1.0 - frac.y);
 
-        ivec2 dt = screenTexel(uv, dsize);
+        ivec2 dt = aoDepthTexel(uv, dsize);
         float dj = depthAt(dt, dsize);
         float w = dj >= 1.0 ? 0.0
                             : bw * (1.0 - clamp(abs(dj - d) * perDepth / tol, 0.0, 1.0));
-        sum += texture(u_texture, uv).r * w;
+        sum += texelFetch(u_texture, t, 0).r * w;
         wsum += w;
     }
-    // No candidate agreed: this pixel is its own sliver, so take the term
-    // straight rather than leaving it unshaded.
-    float ao = wsum > 1e-5 ? sum / wsum : texture(u_texture, v_texCoord).r;
+    // The reduced grid can miss a thin surface; evaluate it at its own depth.
+    float ao = wsum > 1e-5 ? sum / wsum : estimateAO(dc, dsize, d, cuv, P);
     fragColor = vec4(scene.rgb * ao, scene.a);
 }
 #pragma end

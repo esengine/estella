@@ -37,6 +37,12 @@ float worldPerDepth(vec2 uv, float d, vec3 P) {
     return length(worldFromDepth(uv, d + de) - P) / abs(de);
 }`;
 
+// Reduced AO texel centres can land exactly between scene depth texels. Resolve
+// that tie identically when drawing the gather and when reconstructing its taps.
+export const AO_GRID_GLSL = `ivec2 aoDepthTexel(vec2 uv, ivec2 size) {
+    return screenTexel(uv + vec2(2e-7), size);
+}`;
+
 /**
  * Where puddles lie, in both languages: a value-noise field over the ground's world xz, cut at a level the
  * coverage sets. A function of the WORLD position alone, so the rain effect (which darkens a puddle and

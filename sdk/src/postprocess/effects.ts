@@ -1059,7 +1059,7 @@ registerEffect({
     label: 'Ground-Truth Ambient Occlusion',
     factory: () => gtaoPasses.createGtaoAo(),
     // The horizon-based estimator in place of the ring of samples: no bias to tune against a surface occluding itself,
-    // so a flat floor stays white and a crease darkens by how closed it really is. The blur and the composite are SSAO's.
+    // so a flat floor stays white and a crease darkens by how closed it really is. It shares SSAO's depth-aware filters.
     uniforms: [
         { name: 'u_radius', label: 'Radius', min: 0.01, max: 500, step: 0.01, defaultValue: 80, worldUnits: 1 },
         { name: 'u_intensity', label: 'Intensity', min: 0, max: 2, step: 0.01, defaultValue: 1 },
@@ -1071,7 +1071,7 @@ registerEffect({
         { name: 'gtao_ao', factory: () => gtaoPasses.createGtaoAo(), scale: 0.5, minScale: 0.25 },
         { name: 'gtao_blur_x', factory: () => postProcessEffects.createSsaoBlur(0), scale: 0.5, minScale: 0.25 },
         { name: 'gtao_blur_y', factory: () => postProcessEffects.createSsaoBlur(1), scale: 0.5, minScale: 0.25 },
-        { name: 'gtao_composite', factory: () => postProcessEffects.createSsaoComposite() },
+        { name: 'gtao_composite', factory: () => postProcessEffects.createSsaoComposite('gtao') },
     ],
 });
 
