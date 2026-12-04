@@ -5,6 +5,18 @@ import { TERRAIN_SHADER_TEMPLATE, TERRAIN_LAYERS_SHADER_TEMPLATE, TERRAIN_SURFAC
 import { PLANET_SHADER_TEMPLATE } from '../src/terrain/planetShader';
 import { LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL } from '../src/terrain/layerSurfaceShader';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
+import { BRUSH_GLSL } from '../src/terrain/brushPreview';
+
+// The vec4 / ivec4 names a GLSL piece declares or takes, and every place it indexes one by anything but a literal.
+function dynamicVectorIndexes(glsl: string): string[] {
+    const vectors = new Set([...glsl.matchAll(/\b(?:i|u|b)?vec4\s+(\w+)\b(?!\s*\()/g)].map((m) => m[1]!));
+    for (const m of glsl.matchAll(/#pragma param (\w+) vec4\b/g)) vectors.add(m[1]!);
+    // A name also declared as an array in another function (vec3 mask[4] beside the brush's vec4 mask) is read as the array.
+    for (const m of glsl.matchAll(/\b(?:vec[234]|float|int)\s+(\w+)\[\d+\]/g)) vectors.delete(m[1]!);
+    return [...glsl.matchAll(/\b(\w+)\[([^\]]+)\]/g)]
+        .filter((m) => vectors.has(m[1]!) && !/^\d+$/.test(m[2]!.trim()))
+        .map((m) => m[0]);
+}
 
 describe('the ground\'s layers are one piece of shader code', () => {
     it('projects the brush on the lit ground in both shader languages and leaves baked surface pages clean', () => {
@@ -31,6 +43,17 @@ describe('the ground\'s layers are one piece of shader code', () => {
         }
         // The Planet keeps its hand-written WGSL, which takes the layer code from the shared piece.
         expect(PLANET_SHADER_TEMPLATE.source).toContain(LAYER_SURFACE_WGSL);
+    });
+
+    it('never indexes a vector by a loop counter or a uniform in GLSL, which ANGLE D3D11 fails to compile', () => {
+        // The check itself: a param and a local vector indexed by a variable are found, a literal index and an array are not.
+        const probe = '#pragma param u_tiles0 vec4 default(4,4,4,4)\nvec4 paintA; ivec4 id; vec3 mask[4]; vec4 mask2;\n'
+            + 'float a = u_tiles0[i] + paintA[i - 4] + paintA[2]; int b = id[k]; vec3 c = mask[k];';
+        expect(dynamicVectorIndexes(probe)).toEqual(['u_tiles0[i]', 'paintA[i - 4]', 'id[k]']);
+        for (const glsl of [LAYER_SURFACE_GLSL, BRUSH_GLSL, TERRAIN_LAYERS_SHADER_TEMPLATE.source.split('#pragma fragment wgsl')[0]!]) {
+            expect(dynamicVectorIndexes(glsl)).toEqual([]);
+        }
+        expect(LAYER_SURFACE_GLSL).toContain('tnPick(wt, k)');
     });
 
     it('reads the four layers with the most say at a pixel, not all eight', () => {

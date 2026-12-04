@@ -36,7 +36,9 @@ export const BRUSH_GLSL = `vec3 tnBrush(vec3 lit, vec2 worldXZ) {
         vec2 sampleUV = uv;
         if (kind == 1.0) sampleUV = clamp(uv, u_sculptDetail.zw, vec2(1.0) - u_sculptDetail.zw);
         vec4 mask = textureLod(u_sculptMask, sampleUV, 0.0);
-        weight *= mask[int(u_sculptDetail.y)];
+        // Not mask[int(...)]: ANGLE's D3D11 backend fails on a vector indexed by a uniform (issue 253).
+        int channel = int(u_sculptDetail.y);
+        weight *= channel == 0 ? mask.r : (channel == 1 ? mask.g : (channel == 2 ? mask.b : mask.a));
     }
     float gap = abs(d - 1.0);
     if (core > 0.0 && core < 1.0) gap = min(gap, abs(d - core));

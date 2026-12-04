@@ -110,8 +110,12 @@ export const LAYER_SURFACE_GLSL = `float tnHash(vec2 p) {
 }
 ${TN_NOISE_GLSL}
 ${TN_HASH2_GLSL}
-float tnTile(int i) { return i < 4 ? u_tiles0[i] : u_tiles1[i - 4]; }
-float tnHeightBlend(int i) { float b = i < 4 ? u_heightBlends0[i] : u_heightBlends1[i - 4]; return b < 0.0 ? u_heightBlend : b; }
+// A vector's component by a number known only as the shader runs. Never v[i]: ANGLE's D3D11 backend (Chrome and Edge on Windows)
+// fails to recompile a pixel shader that indexes a vector by a loop counter or a uniform and loses the WebGL context (issue 253).
+float tnPick(vec4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
+int tnPickId(ivec4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
+float tnTile(int i) { return i < 4 ? tnPick(u_tiles0, i) : tnPick(u_tiles1, i - 4); }
+float tnHeightBlend(int i) { float b = i < 4 ? tnPick(u_heightBlends0, i) : tnPick(u_heightBlends1, i - 4); return b < 0.0 ? u_heightBlend : b; }
 
 // One layer read at uv (in repeats) on one plane: its albedo, its tangent normal's slope (x, y) and its mask, from the gradients given.
 struct TnTap { vec3 albedo; vec2 slope; vec3 mask; };
@@ -216,7 +220,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
     } else {
         for (int i = 0; i < 8; i++) {
             if (i >= count) break;
-            float raw = i < 4 ? paintA[i] : paintB[i - 4];
+            float raw = i < 4 ? tnPick(paintA, i) : tnPick(paintB, i - 4);
             if (raw <= 0.0) continue;
             float v = raw;
             if (u_blendNoise != 0.0) {
@@ -246,8 +250,8 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
     vec3 mask[4];
     for (int k = 0; k < 4; k++) {
         albedo[k] = vec3(0.0); bend[k] = vec3(0.0); mask[k] = vec3(1.0, 1.0, 0.0);
-        if (wt[k] <= 1e-3) continue;
-        int i = id[k];
+        if (tnPick(wt, k) <= 1e-3) continue;
+        int i = tnPickId(id, k);
         float layer = float(i), tile = tnTile(i);
         if (planes.y > 0.0) {
             // WebGL takes no ?: between structures.
@@ -302,7 +306,8 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
     // through grass by their heights, with no one number for the whole ground.
     float byHeight = 0.0;
     for (int k = 0; k < 4; k++) {
-        if (wt[k] > 1e-3) byHeight += wt[k] * tnHeightBlend(id[k]);
+        float w = tnPick(wt, k);
+        if (w > 1e-3) byHeight += w * tnHeightBlend(tnPickId(id, k));
     }
     vec4 weights = wt;
     if (byHeight != 0.0) {
@@ -317,7 +322,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
     TnSurface s;
     s.albedo = vec3(0.0); s.slope = vec3(0.0); s.mask = vec3(0.0);
     for (int k = 0; k < 4; k++) {
-        float f = weights[k];
+        float f = tnPick(weights, k);
         s.albedo += albedo[k] * f; s.slope += bend[k] * f; s.mask += mask[k] * f;
     }
     return s;
