@@ -21,6 +21,8 @@ import { collisionMaterialGroups } from '../src/terrain/collisionMaterials';
 import { NoiseSource, type NoiseParams } from '../src/terrain/source';
 import { makePage, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { buildPatchMesh } from '../src/terrain/patch';
+import { sampleHeight, terrainNormal } from '../src/terrain/heightfield';
+import { SculptMode } from '../src/terrain/sculpt';
 import { CollisionGeometryRes, type CollisionPiece } from '../src/runtime/collisionGeometry';
 import { RigidBody3D, SphereCollider3D } from '../src/physics3d/Physics3DComponents';
 import { Physics3D, Physics3DPlugin, Physics3DRuntime } from '../src/physics3d/Physics3DPlugin';
@@ -575,6 +577,53 @@ describe('collision tiles', () => {
             expect(collision(x, z)).toBeUndefined();
         }
     });
+
+    it('loads a one-column heightmap as a slope with matching queries and collision', async () => {
+        const app = boot();
+        // Grayscale 1×3 PNG, from low to high along Z.
+        const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAADCAAAAAB3tjpeAAAADklEQVR4nGNgYGhg+A8AAoUBgC71XtkAAAAASUVORK5CYII=', 'base64'));
+        const assets = AssetRealm.create({ module: app.wasmModule!, backend: {
+            resolveUrl: path => path,
+            fetchBinary: async () => png.buffer,
+            fetchText: async () => { throw new Error('Unexpected text asset'); },
+        } });
+        vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
+        app.insertResource(Assets, assets);
+        const entity = spawn(app, { extent: TerrainExtent.Area, sizeX: 32, sizeZ: 32, height: 8, cellSize: 1, heightmap: 'slope.png', erosion: 1 });
+        mover(app, 0, 0);
+        await tick(app, 12);
+        const terrains = app.getResource(TerrainsRes);
+        const ground = pieces(app);
+        for (const x of [-8, 8]) {
+            const point = terrains.sampleAt(x, -8);
+            expect(point?.height).toBeCloseTo(8 * 64 / 255, 5);
+            expect(Math.abs(point!.normal[0])).toBeLessThan(1e-9);
+            expect(point!.normal[2]).toBeLessThan(0);
+            const height = ground.map(([, piece]) => onPiece(piece, x, -8)).find(value => value !== null);
+            expect(height).toBeCloseTo(point!.height, 5);
+        }
+        const edit = terrains.groundEdit(entity);
+        expect(edit?.samplesX).toBe(2);
+        await edit!.sculpt(SculptMode.Raise, -16, 0, 4, 0.5, 1);
+        await tick(app, 8);
+        const raised = 8 * 128 / 255 + 0.75;
+        expect(terrains.heightAt(-8, 0)).toBeCloseTo(raised, 5);
+        expect(pieces(app).map(([, piece]) => onPiece(piece, -8, 0)).find(value => value !== null)).toBeCloseTo(raised, 5);
+        app.quit();
+        assets.releaseAll();
+    });
+});
+
+it('samples one-row, one-column and one-pixel height fields without changing their dimensions', () => {
+    const column = { width: 1, height: 3, data: Float32Array.of(0, 0.5, 1) };
+    const row = { width: 3, height: 1, data: column.data };
+    const pixel = { width: 1, height: 1, data: Float32Array.of(0.5) };
+    expect(sampleHeight(column, 1, 0.25)).toBe(0.25);
+    expect(sampleHeight(row, 0.75, 0)).toBe(0.75);
+    expect(sampleHeight(pixel, 1, 1)).toBe(0.5);
+    expect(Math.abs(terrainNormal(column, 1, 0.5, 32, 32, 8)[0])).toBe(0);
+    expect(Math.abs(terrainNormal(row, 0.5, 0, 32, 32, 8)[2])).toBe(0);
+    expect(terrainNormal(pixel, 1, 1, 32, 32, 8)[1]).toBe(1);
 });
 
 let engine: ESEngineModule;

@@ -36,7 +36,7 @@ import { EditorView, editorViewpoint } from '../camera/EditorView';
 import { log } from '../util/logger';
 import { bakesOf } from '../runtime/bakes';
 import type { Color, Entity } from '../types';
-import { erosionJob, heightfieldFromPixels, HeightmapFormat, type Heightfield } from './heightfield';
+import { erosionJob, heightfieldFromPixels, heightfieldWithCells, HeightmapFormat, type Heightfield } from './heightfield';
 import { findGroundPath, type ReachOptions, type ReachResult } from './reach';
 import { paintWeights } from './paint';
 
@@ -890,7 +890,7 @@ async function tiledSourceOf(app: App, data: TerrainData): Promise<TiledSource> 
     const read = (path: string) => imagePixelsAt(app, path);
     const [overview, s1, s2] = await Promise.all([read(doc.overview), doc.overviewSplat ? read(doc.overviewSplat) : null, doc.overviewSplat2 ? read(doc.overviewSplat2) : null]);
     if (!overview) throw new TerrainUnavailable(`the overview of ${data.tiles} (${doc.overview}) could not be read`);
-    const field = heightfieldFromPixels(overview.width, overview.height, overview.pixels, doc.format, overview.wide);
+    const field = heightfieldWithCells(heightfieldFromPixels(overview.width, overview.height, overview.pixels, doc.format, overview.wide));
     const splat = (s: typeof s1) => s && { width: s.width, height: s.height, pixels: s.pixels };
     return new TiledSource(doc, data, field, splat(s1), splat(s2), read);
 }
@@ -1063,7 +1063,7 @@ export class TerrainPlugin implements Plugin {
                 let range: [number, number] = [0, data.height];
                 let made: Heightfield;
                 if (height) {
-                    made = heightfieldFromPixels(height.width, height.height, height.pixels, data.heightmapFormat, height.wide);
+                    made = heightfieldWithCells(heightfieldFromPixels(height.width, height.height, height.pixels, data.heightmapFormat, height.wide));
                 } else {
                     const provider = providerOf({ ...data, erosion: 0 });
                     const checked = new ProviderSource(provider, data.world, data.seed, data.generatorVersion, 0, 0, 1, paintBy(provider, data));

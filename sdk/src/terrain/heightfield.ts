@@ -42,6 +42,18 @@ export function heightfieldFromPixels(width: number, height: number, pixels: Arr
     return { width, height, data };
 }
 
+/** Gives terrain meshes and brushes a cell on each axis, duplicating a lone sample across that axis. */
+export function heightfieldWithCells(field: Heightfield): Heightfield {
+    if (field.width > 1 && field.height > 1) return field;
+    const width = Math.max(2, field.width), height = Math.max(2, field.height);
+    const data = new Float32Array(width * height);
+    for (let z = 0; z < height; z++) {
+        const row = Math.min(z, field.height - 1) * field.width;
+        for (let x = 0; x < width; x++) data[z * width + x] = field.data[row + Math.min(x, field.width - 1)]!;
+    }
+    return { width, height, data };
+}
+
 /** A 32-bit integer hash, stable across hosts, so a seed makes the same ground everywhere. */
 function hash2(x: number, y: number, seed: number): number {
     let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed | 0, 2147483647)) | 0;
@@ -114,6 +126,14 @@ export function proceduralHeightfield(p: ProceduralParams): Heightfield {
 
 /** The height at (u, v), each 0 to 1 across the field, bilinear between the four samples it falls among. */
 export function sampleHeight(field: Heightfield, u: number, v: number): number {
+    if (field.width === 1 || field.height === 1) {
+        const t = field.width === 1 ? v : u;
+        const last = Math.max(field.width, field.height) - 1;
+        const along = Math.min(Math.max(t, 0), 1) * last;
+        const i = Math.floor(along);
+        const a = field.data[i]!, b = field.data[Math.min(i + 1, last)]!;
+        return a + (b - a) * (along - i);
+    }
     const x = Math.min(Math.max(u, 0), 1) * (field.width - 1);
     const y = Math.min(Math.max(v, 0), 1) * (field.height - 1);
     const x0 = Math.min(Math.floor(x), field.width - 2), y0 = Math.min(Math.floor(y), field.height - 2);
@@ -128,7 +148,7 @@ export function sampleHeight(field: Heightfield, u: number, v: number): number {
 export function terrainNormal(
     field: Heightfield, u: number, v: number, sizeX: number, sizeZ: number, heightScale: number,
 ): [number, number, number] {
-    const du = 1 / (field.width - 1), dv = 1 / (field.height - 1);
+    const du = 1 / Math.max(field.width - 1, 1), dv = 1 / Math.max(field.height - 1, 1);
     const dx = (sampleHeight(field, u + du, v) - sampleHeight(field, u - du, v)) * heightScale / (2 * du * sizeX);
     const dz = (sampleHeight(field, u, v + dv) - sampleHeight(field, u, v - dv)) * heightScale / (2 * dv * sizeZ);
     const len = Math.hypot(dx, 1, dz);
