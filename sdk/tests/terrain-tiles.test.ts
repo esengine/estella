@@ -170,6 +170,29 @@ describe('ground kept as tiles', () => {
         for (const x of [seam - 1e-3, seam, seam + 1e-3]) expect(source.height(x, 3)).toBeCloseTo(exact(x, 3), 4);
     });
 
+    it('answers point queries on the boundary but leaves ground beyond it to other terrains', async () => {
+        const { source, reads } = world();
+        const edge = SIZE / 2, inside = -SIZE / 2 + 40;
+        const outside = [[-edge - 1, inside], [edge + 1, inside], [inside, -edge - 1], [inside, edge + 1]] as const;
+        for (const [x, z] of outside) expect(source.height(x, z)).toBeNull();
+        expect(reads).toEqual([]);
+
+        for (const [tx, tz] of [[0, 0], [TILES - 1, 0], [0, TILES - 1]] as const) await source.readTile(tx, tz);
+        for (const [x, z] of [[-edge, inside], [edge, inside], [inside, -edge], [inside, edge]] as const) {
+            expect(source.height(x, z)).toBeCloseTo(exact(x, z), 6);
+            expect(source.normal(x, z)).not.toBeNull();
+            expect(source.residentAt(x, z)).toBe(true);
+        }
+        for (const [x, z] of outside) {
+            expect(source.height(x, z)).toBeNull();
+            expect(source.normal(x, z)).toBeNull();
+            expect(source.residentAt(x, z)).toBe(false);
+        }
+        // Pages still extend the edge height into their filtering apron.
+        const page = await source.region(-edge - 1, inside, 1, 2);
+        expect(page.heights[0]).toBeCloseTo(page.heights[1]!, 6);
+    });
+
     it('retains the height and paint of a resident tile at shared edges and corners', async () => {
         const { source: base, files } = world();
         base.doc.tiles[0].splat = 'detail-paint.png';

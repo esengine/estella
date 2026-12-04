@@ -125,8 +125,13 @@ export class TiledSource implements TerrainSource {
         return this.params.sizeX / Math.max(this.overview.width - 1, 1);
     }
 
+    private containsPoint(x: number, z: number): boolean {
+        const [minX, minZ, maxX, maxZ] = this.bounds;
+        return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+    }
+
     height(x: number, z: number): number | null {
-        return this.sampleHeightAt(x, z, true);
+        return this.containsPoint(x, z) ? this.sampleHeightAt(x, z, true) : null;
     }
 
     private sampleHeightAt(x: number, z: number, loadMissing: boolean): number | null {
@@ -137,7 +142,7 @@ export class TiledSource implements TerrainSource {
     }
 
     normal(x: number, z: number): [number, number, number] | null {
-        return this.sampleNormalAt(x, z, true);
+        return this.containsPoint(x, z) ? this.sampleNormalAt(x, z, true) : null;
     }
 
     private sampleNormalAt(x: number, z: number, loadMissing: boolean): [number, number, number] | null {
@@ -518,9 +523,11 @@ export class TiledSource implements TerrainSource {
     }
 
     /** Whether this local position belongs to a currently loaded terrain tile. */
-    residentAt(x: number, z: number): boolean { return this.tiles_.has(this.locate(x, z).key); }
+    residentAt(x: number, z: number): boolean {
+        return this.containsPoint(x, z) && this.tiles_.has(this.locate(x, z).key);
+    }
 
-    /** Where (x, z) falls: its tile's key, and its place in that tile in samples. */
+    /** The tile and local sample coordinates, clamped to the edge for a render page's padding. */
     private locate(x: number, z: number): TileSample {
         const n = this.doc.tileSamples - 1;
         const gx = clamp(x / this.params.sizeX + 0.5, 0, 1) * (this.samplesX - 1), gz = clamp(z / this.params.sizeZ + 0.5, 0, 1) * (this.samplesZ - 1);
