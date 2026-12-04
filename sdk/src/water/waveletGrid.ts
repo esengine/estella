@@ -164,13 +164,8 @@ float waveletBefore(int b, int j, vec2 p) {
     return waveletRead(u_bakeB, b, j, p);
 }
 // Band b's amplitude in heading j arriving at p this step.
-float waveletArrive(int b, int q, int lane, vec2 p, float frame) {
+float waveletArrive(int b, int q, int lane, vec2 p, float speed, float dt, float spread) {
     int j = q * 4 + lane;
-    float k = 6.2831853 / (u_waveLength * WAVELET_SET[b].y);
-    float speed = 0.5 * sqrt(u_waveGravity * k) * u_waveSpeed * WAVELET_SET[b].w / k;
-    // Settling a zone's grid, each band steps u_bakeA.y cells at a time (the slow short waves cross it as soon as the long ones), but a
-    // long wave no more than its spreading across the crests can take in one step (k cell / 2: D dt / cell^2 stays a quarter).
-    float dt = u_bakeA.y > 0.0 ? min(u_bakeA.y, 0.5 * k * u_waveletAt.z) * u_waveletAt.z / speed : frame;
     vec2 d = waveletHeading(b, j);
     vec2 from = p - d * speed * dt;
     float cell = u_waveletAt.z;
@@ -193,11 +188,10 @@ float waveletArrive(int b, int q, int lane, vec2 p, float frame) {
     vec2 across = vec2(d.y, -d.x) * cell;
     vec4 amplitudes = waveletRead4(u_bakeB, b, q, from);
     float here = amplitudes[lane];
-    float spread = (speed / (2.0 * k)) * dt / (cell * cell);
     float sides = waveletBefore(b, j, from + across) + waveletBefore(b, j, from - across) - 2.0 * here;
     // Only across the crests: an open swell of one heading does not spread into others, and spreading what a shore took (a deficit) into
     // the headings beside it made amplitudes below nothing that ran on into the open water and cancelled it. None is ever below nothing.
-    return max(here + min(spread, 0.25) * sides, 0.0);
+    return max(here + spread * sides, 0.0);
 }
 
 void main() {
@@ -212,8 +206,22 @@ void main() {
     vec2 p = u_waveletAt.xy + (vec2(cellAt) + 0.5) * u_waveletAt.z;
     if (waveletDepth(p) <= 0.0) { fragColor = vec4(0.0); return; }
     int q = tile % ${WAVELET_DIRECTIONS / 4};
-    float dt = u_bakeA.x;
-    fragColor = vec4(waveletArrive(b, q, 0, p, dt), waveletArrive(b, q, 1, p, dt), waveletArrive(b, q, 2, p, dt), waveletArrive(b, q, 3, p, dt));
+    float k = 6.2831853 / (u_waveLength * WAVELET_SET[b].y);
+    float cell = u_waveletAt.z;
+    float speed;
+    float dt;
+    if (u_bakeA.y > 0.0) {
+        // The steady grid steps by distance. Cancel the wave speed before dividing,
+        // so stationary waves still get a settled shoreline and its diffraction.
+        speed = 1.0;
+        dt = min(u_bakeA.y, 0.5 * k * cell) * cell;
+    } else {
+        speed = 0.5 * sqrt(u_waveGravity * k) * u_waveSpeed * WAVELET_SET[b].w / k;
+        dt = u_bakeA.x;
+    }
+    float spread = min((speed / (2.0 * k)) * dt / (cell * cell), 0.25);
+    fragColor = vec4(waveletArrive(b, q, 0, p, speed, dt, spread), waveletArrive(b, q, 1, p, speed, dt, spread),
+                     waveletArrive(b, q, 2, p, speed, dt, spread), waveletArrive(b, q, 3, p, speed, dt, spread));
 }
 #pragma end
 `;
@@ -302,9 +310,10 @@ export class WaveletGrid {
         return true;
     }
 
-    /** Forgets the state: the next step starts the grid again from what lies past it (the zone's settled grid, once there is one). */
+    /** Starts again from the boundary state. A valid grid can overwrite its existing targets. */
     restart(): void {
-        this.before = null;
+        if (this.failed) this.release();
+        else this.before = null;
     }
 
     private pass(water: number, plan: WaveletPlan, a: [number, number, number, number], settled: WaveletInputState | null): boolean {

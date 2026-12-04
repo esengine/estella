@@ -5,9 +5,14 @@
  *        own cells, and each band's amplitude all in its own wave's heading. What it does to the drawn water (a breakwater's shadow, the
  *        open sea left as it was) is tools/water-wavelets.mjs and tools/water-surface-height.mjs, on the GPU.
  */
-import { describe, expect, it } from 'vitest';
-import { WAVELET_CELLS, WAVELET_DIRECTIONS, waveletAmbient, waveletExtent, waveletPlan } from '../src/water/waveletGrid';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WAVELET_CELLS, WAVELET_DIRECTIONS, WaveletGrid, waveletAmbient, waveletExtent, waveletPlan } from '../src/water/waveletGrid';
 import { WAVE_SET, WAVE_SET_SIZE } from '../src/water/waves';
+import { Material } from '../src/render/material';
+import { Renderer, type RenderTargetHandle } from '../src/render/renderer';
+import { RenderTexture } from '../src/render/renderTexture';
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('the wavelet grid', () => {
     it('has a cell half the shortest wave summed, one band to a summed wave', () => {
@@ -39,5 +44,32 @@ describe('the wavelet grid', () => {
             expect(waveletAmbient(b, 0)).toBeCloseTo(WAVE_SET[b]![2], 12);
             for (let j = 1; j < WAVELET_DIRECTIONS; j++) expect(waveletAmbient(b, j)).toBe(0);
         }
+    });
+
+    it('restarts from the boundary without recreating compatible GPU resources', () => {
+        let id = 10;
+        const create = vi.spyOn(RenderTexture, 'create').mockImplementation(({ width, height }) => {
+            const target = ++id as RenderTargetHandle;
+            return { target, _handle: target, textureId: id, texture: id, width, height, _depth: false, _filter: 'linear', _generation: 0 };
+        });
+        const release = vi.spyOn(RenderTexture, 'release').mockImplementation(() => {});
+        const compile = vi.spyOn(Material, 'compileShader').mockReturnValue(1);
+        vi.spyOn(Material, 'create').mockImplementation(() => ++id);
+        vi.spyOn(Material, 'getUniform').mockReturnValue(undefined);
+        vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        const bake = vi.spyOn(Renderer, 'bakeMaterial').mockReturnValue(1);
+        const grid = new WaveletGrid();
+        const plan = waveletPlan(1400, WAVE_SET_SIZE, 0, 0);
+        expect(grid.settle(1, plan, 2)).toBe(true);
+
+        grid.restart();
+        expect(grid.plan).toBeNull();
+        expect(grid.settle(1, plan, 2)).toBe(true);
+
+        expect(create).toHaveBeenCalledTimes(2);
+        expect(compile).toHaveBeenCalledTimes(1);
+        expect(release).not.toHaveBeenCalled();
+        expect(bake.mock.calls[2]?.[8]).toEqual([plan.x + 1e9, plan.z + 1e9, plan.cell, plan.cells]);
+        expect(bake.mock.calls[3]?.[8]).toEqual([plan.x, plan.z, plan.cell, plan.cells]);
     });
 });

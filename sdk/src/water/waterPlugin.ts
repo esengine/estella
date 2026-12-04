@@ -1604,19 +1604,21 @@ export class WaterPlugin implements Plugin {
      * Settles the zone's wavelet grid toward the sea its shores make, a few steps a frame, from the start again when the zone's field or
      * its waves change; the grid once settled (twice across it), else null.
      */
-    private settle(s: Surface, zoneData: WaterZoneData): WaveletInputState | null {
+    private settle(s: Surface, zoneData: WaterZoneData, length: number): WaveletInputState | null {
         const field = this.waters_.field_;
         if (!field || !s.instance) return null;
-        const waves = waveParamsOf(zoneData);
+        const materialDirection = Material.getUniform(s.instance, 'u_waveDirection');
+        const direction = typeof materialDirection === 'number' ? materialDirection : zoneData.waveDirection;
         const { minX, minZ, sizeX, sizeZ } = field.grid;
-        const plan = waveletZonePlan(waves.length, this.waters_.quality.waves, minX, minZ, Math.max(sizeX, sizeZ));
-        const key = [this.waters_.revision_, waves.length, waves.direction, waves.speed, waterGravity(), this.waters_.quality.waves, minX, minZ, sizeX, sizeZ].join(',');
+        const plan = waveletZonePlan(length, this.waters_.quality.waves, minX, minZ, Math.max(sizeX, sizeZ));
+        // Settling steps by distance, so playback speed and gravity do not change the finished grid.
+        const key = [this.waters_.revision_, length, direction, this.waters_.quality.waves, minX, minZ, sizeX, sizeZ].join(',');
         if (key !== this.settledKey_) {
-            this.settled_.release();
+            this.settled_.restart();
             this.settledKey_ = key;
             this.settledSteps_ = 0;
         }
-        const total = waveletSettleSteps(plan, waves.length);
+        const total = waveletSettleSteps(plan, length);
         if (this.settledSteps_ < total) {
             const count = Math.min(SETTLE_STEPS_A_FRAME, total - this.settledSteps_);
             if (!this.settled_.settle(s.instance, plan, count)) return null;
@@ -1664,11 +1666,11 @@ export class WaterPlugin implements Plugin {
             // past its window from it.
             let wavelets: WaveletInput | null = null;
             if (this.waters_.quality.wavelets) {
-                const settled = this.settle(s, zoneData);
+                const settled = this.settle(s, zoneData, length);
                 // The live grid started before the zone settled holds the open sea: start it again from the settled one, which a
                 // shadow far up the swell would otherwise take minutes to cross the window from.
                 if (!!settled !== this.liveOnSettled_) { this.wavelets_.restart(); this.liveOnSettled_ = !!settled; }
-                const near = waveletPlan(waveParamsOf(zoneData).length, this.waters_.quality.waves, eye[0], eye[2]);
+                const near = waveletPlan(length, this.waters_.quality.waves, eye[0], eye[2]);
                 const live = this.wavelets_.step(s.instance, near, dt, settled) ? { texture: this.wavelets_.texture, plan: near } : null;
                 if (live || settled) wavelets = { near: live, settled };
             } else {
