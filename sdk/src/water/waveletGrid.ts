@@ -112,11 +112,6 @@ vec4 waveletReadTile4(vec4 at, int b, int q, vec2 p, vec2 origin, bool interior)
 vec4 waveletRead4(vec4 at, int b, int q, vec2 p) {
     return waveletReadTile4(at, b, q, p, waveletTileOrigin(u_waveletTiles, b, q, at.w), false);
 }
-// Heading j of band b (any integer, wrapped round).
-float waveletRead(vec4 at, int b, int j, vec2 p) {
-    j = (j % ${WAVELET_DIRECTIONS} + ${WAVELET_DIRECTIONS}) % ${WAVELET_DIRECTIONS};
-    return waveletRead4(at, b, j / 4, p)[j % 4];
-}
 float waveletBandAngle(int b) {
     return radians(u_waveDirection + WAVELET_SET[b].x);
 }
@@ -175,8 +170,14 @@ float waveletShore(vec2 p) {
     vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
     return textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).a;
 }
-float waveletBefore(int b, int j, vec2 p) {
-    return waveletRead(u_bakeB, b, j, p);
+// Interpolate the two headings of the reflected wave. A packed texel already holds the next heading unless this one is in its last lane.
+float waveletReflected(int b, int j, float fraction, vec2 p) {
+    j = (j % ${WAVELET_DIRECTIONS} + ${WAVELET_DIRECTIONS}) % ${WAVELET_DIRECTIONS};
+    int lane = j % 4;
+    vec4 a = waveletRead4(u_bakeB, b, j / 4, p);
+    if (lane < 3) return mix(a[lane], a[lane + 1], fraction);
+    int next = (j + 1) % ${WAVELET_DIRECTIONS};
+    return mix(a[3], waveletRead4(u_bakeB, b, next / 4, p)[0], fraction);
 }
 // Band b's amplitude in heading j arriving at p this step.
 float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, float base, float speed, float dt, float spread, bool interior) {
@@ -193,7 +194,7 @@ float waveletArrive(int b, int q, int lane, vec2 p, vec2 tileOrigin, vec2 d, flo
         float step = turn / ${WAVELET_HEADING_STEP};
         float j0 = floor(step);
         float w = step - j0;
-        float a = mix(waveletBefore(b, int(j0), p), waveletBefore(b, int(j0) + 1, p), w);
+        float a = waveletReflected(b, int(j0), w, p);
         return a * waveletShore(from);
     }
     // Spread across the crests (diffraction: D = c_g / 2k) and a little between headings.
