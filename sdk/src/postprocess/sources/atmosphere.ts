@@ -421,7 +421,7 @@ ${UPPER_CLOUD_LIGHT_GLSL}
 
 /// Store each layer's transmission, the shadow strength, and the combined
 /// transmission below both layers. The receiver supplies its own height.
-vec4 cloudShadowOnRay(vec3 point, vec3 sun, float coverage, float overcast, vec3 drift) {
+vec4 cloudShadowOnRay(vec3 point, vec3 sun, float coverage, float overcast, vec3 drift, float jitter) {
     float strength = u_cloudShadow * cloudShadowFade(sun.y) * 0.8;
     if (strength <= 0.0008 || (coverage <= ${CLOUD_MIN_COVERAGE} && u_cloud2Coverage <= ${CLOUD_MIN_COVERAGE})) return vec4(1.0, 1.0, 0.0, 1.0);
     float k = 1.0 / max(u_unitsPerKm, 1e-3);
@@ -434,7 +434,6 @@ vec4 cloudShadowOnRay(vec3 point, vec3 sun, float coverage, float overcast, vec3
         float tb = (u_cloudBase - p.y) / sun.y;
         float N = clamp(floor(u_cloudShadowSamples), 1.0, float(CLOUD_SHADOW_SAMPLES_MAX));
         float ds = u_cloudThickness / (sun.y * N);
-        float jitter = ign(gl_FragCoord.xy);
         for (int i = 0; i < CLOUD_SHADOW_SAMPLES_MAX; ++i) {
             if (float(i) >= N) break;
             float t = tb + (float(i) + jitter) * ds;
@@ -875,6 +874,7 @@ export const atmosphereEffects = {
 ${CLOUD_UNITS_PARAM}
 ${CLOUD_SHADOW_PARAMS.join(String.fromCharCode(10))}
 #pragma param u_layeredCloudShadow float default(1) ui(hidden)
+#pragma param u_cloudShadowGrid color default(0,0,0,256) ui(hidden)
 #pragma param u_cloudMask texture default(black)
 #pragma param u_cloudMaskTile float default(0) range(0,100)
 #pragma param u_cloudMask2 texture default(black)
@@ -1011,8 +1011,11 @@ void main() {
         }
         vec3 cloudPoint = cloudFieldPosition(point, eye, frame, spherical);
         float overcast = clamp(u_overcast, 0.0, 1.0);
+        // The atlas and staging target share the same dither for a world texel.
+        vec2 grid = u_cloudShadowGrid.xy + floor(inTile * u_cloudShadowGrid.z);
+        float jitter = ign(u_cloudShadowGrid.z > 0.0 ? mod(grid, u_cloudShadowGrid.w) : gl_FragCoord.xy);
         fragColor = cloudShadowOnRay(cloudPoint, sun, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}),
-                                     overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
+                                     overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ), jitter);
         return;
     }
 

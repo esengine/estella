@@ -376,6 +376,24 @@ function cloudShadowMapEdge(moving = false) {
       : 'Dense cloud shade fades smoothly into sunlight at the edge of the shadow map' };
 }
 
+function cloudShadowGrid() {
+  const id = 'oracle-cloud-shadow-world-grid';
+  const { doc, setField } = cloudShadowMapEdge(true);
+  doc.name = id;
+  const sky = doc.entities[3].components[1].data.effects[0];
+  Object.assign(sky.uniforms, {
+    u_clouds: 0.68, u_overcast: 0, u_cloudChange: 0,
+    u_cloudScale: 4, u_cloudShadowSamples: 3, u_sunBrightness: 0,
+  });
+  setField.steps = 5; // Four staged strips, then the frame that adopts their map.
+  // These shaded patches are sampled from the atlas before the swap. The
+  // weather is stationary, so the new atlas must produce the same image.
+  const expect = [[80, 80, 160], [100, 80, 167], [100, 100, 185], [120, 100, 154], [100, 120, 148], [80, 160, 140]]
+    .map(([x, y, value]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: [value, value, value], tol: 3 }));
+  return { id, doc, colorSpace: 'linear', expect, setField,
+    about: 'Replacing a staged atlas preserves the pattern of a still cloud shadow' };
+}
+
 function movingPlanetCloudShadow(ortho) {
   const id = 'oracle-cloud-shadow-planet-move' + (ortho ? '-ortho' : '');
   const aim = sunAim(12, 0);
@@ -721,6 +739,7 @@ export const SKY_SCENES = [
   cloudShadowCameraWeatherCut(),
   cloudShadowMapEdge(),
   cloudShadowMapEdge(true),
+  cloudShadowGrid(),
   cloudShadow({ id: 'oracle-cloud-shadow-under-perspective', ortho: false, altitude: 2.2, shadowed: true }),
   cloudShadow({ id: 'oracle-cloud-shadow-between-layers', ortho: false, altitude: 5, shadowed: true, upper: true }),
   independentSkySunShadow(),

@@ -835,6 +835,23 @@ void PostProcessPipeline::drawCloudShadow(const glm::mat4& inverse, const glm::v
         cloud_shadow_copy_.vec4Uniforms["u_cloudShadowInv" + std::to_string(c)] = glm::vec4(inverse[c]);
     }
     cloud_shadow_copy_.vec4Uniforms["u_cloudShadowRect"] = rect;
+    const MaterialUniformLayout* layout = context_.materials().layoutFor(caster->shader);
+    if (layout && layout->find("u_cloudShadowGrid")) {
+        // Recover the snapped texel grid from the light projection. Wrap it
+        // before passing it to the GPU so large world coordinates keep their phase.
+        constexpr f64 period = 256.0;
+        const f64 side = static_cast<f64>(ctx.width) * rect.z;
+        const f64 halfSide = 0.5 * side;
+        const glm::dvec3 center = renderOrigin() + glm::dvec3(inverse[3]);
+        const auto firstTexel = [&](const glm::dvec3& axis) {
+            const f64 first = glm::dot(center, axis) / glm::dot(axis, axis) * halfSide - halfSide;
+            return static_cast<f32>(std::fmod(std::round(first), period));
+        };
+        cloud_shadow_copy_.vec4Uniforms["u_cloudShadowGrid"] = {
+            firstTexel(glm::dvec3(inverse[0])), firstTexel(glm::dvec3(inverse[1])),
+            static_cast<f32>(side), static_cast<f32>(period),
+        };
+    }
     cloud_shadow_copy_.paramDirty = true;
     drawing_cloud_shadow_ = true;
     // Nothing of a scene on the input units either: the pass reads none, and the last bound may be a target of this frame's.
