@@ -621,13 +621,12 @@ registerEffect({
 });
 
 // Diffuse global illumination from a world-space voxel cache the frame seeds and the camera remembers: light a surface
-// that has left the screen still gives is kept. Compute passes the engine declares itself, so WebGPU only; on WebGL2
-// the picture goes through as it was (use Screen Space GI there).
+// that has left the screen still gives is kept. Compute passes run on WebGPU; WebGL2 uses a fragment atlas.
 registerEffect({
     type: 'voxelGI',
     label: 'Voxel GI',
     native: 'voxelGI',
-    // WebGL2 has no compute: the same cache built by fragment passes, at a fixed half-size gather.
+    // WebGL2 gathers at half size by default. Render quality can lower it to quarter size.
     fallback: [
         { name: 'gi_voxels', factory: () => voxelGIFallback.createVoxels(), uniforms: { u_feedbackWidth: VOXEL_ATLAS.width, u_feedbackHeight: VOXEL_ATLAS.height } },
         { name: 'gi_gather', factory: () => voxelGIFallback.createGather(), scale: 0.5, minScale: 0.25 },

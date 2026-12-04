@@ -10,7 +10,7 @@
  *          What it held last frame is carried over, shifted when the window moved with the camera, and faded.
  *
  *          Three passes: `gi_voxels` (the atlas, which the engine keeps from frame to frame), `gi_gather` (rays marched through the
- *          atlas from each visible surface, at half size, blended with the last frames) and `gi_apply` (the gathered light over the
+ *          atlas from each visible surface, on a reduced grid, blended with the last frames) and `gi_apply` (the gathered light over the
  *          picture, upsampled with the depth). The gather and the apply are the compute kernels' own, in GLSL.
  *
  *          The atlas is 2048 x 1024 half floats: 128 slices of 128 x 64 voxels laid out 16 across and 8 down, radiance and a sample
@@ -41,6 +41,15 @@ float hash1(vec3 p) {
     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yxz + 33.33);
     return fract((p.x + p.y) * p.z);
+}`;
+
+// A gather texel covers a block of scene pixels. The actual target sizes define its
+// extent, including at odd dimensions. Both passes use the same rotating sample.
+const GATHER_TEXEL = `ivec2 gatherSceneTexel(ivec2 p, ivec2 gatherSize, ivec2 sceneSize, int frame) {
+    ivec2 first = p * sceneSize / gatherSize;
+    ivec2 span = max((p + ivec2(1)) * sceneSize / gatherSize - first, ivec2(1));
+    ivec2 offset = ivec2(frame % span.x, (frame / span.x) % span.y);
+    return first + offset;
 }`;
 
 export const voxelGIFallback = {
@@ -230,7 +239,8 @@ void main() {
                     vec3 world = worldAt(tp, size);
                     if (any(notEqual(ivec3(floor(world / vs)), cell))) continue;
                     if (region == 0) {
-                        sum += clamp(texelFetch(u_texture, tp, 0).rgb, vec3(0.0), vec3(u_maxBounce));
+                        ivec2 colourTexel = screenTexel(uvOfTexel(tp, size), textureSize(u_texture, 0));
+                        sum += clamp(texelFetch(u_texture, colourTexel, 0).rgb, vec3(0.0), vec3(u_maxBounce));
                         vec4 al = texelFetch(u_sceneAlbedo, min(tp, textureSize(u_sceneAlbedo, 0) - ivec2(1)), 0);
                         if (al.a > 0.5) { albedoSum += al.rgb; albedoCount += 1.0; }
                     } else {
@@ -293,7 +303,7 @@ void main() {
         return Material.compileShader(source);
     },
 
-    /** Rays from each visible surface through the atlas, at half the picture's size, blended with the last frames' gathers. */
+    /** Rays from each visible surface through the atlas, on the reduced grid, blended with the last frames' gathers. */
     createGather(): ShaderHandle {
         const source = `#pragma shader "PP VoxelGI Gather"
 #pragma version 300 es
@@ -309,6 +319,8 @@ void main() {
 #pragma param u_prevViewProjection1 color default(0,1,0,0)
 #pragma param u_prevViewProjection2 color default(0,0,1,0)
 #pragma param u_prevViewProjection3 color default(0,0,0,1)
+#pragma param u_historyValid float default(0) range(0,1)
+#pragma param u_passSize color default(1,1,0,0)
 #pragma param u_feedback texture default(black)
 
 #pragma fragment
@@ -324,6 +336,7 @@ out vec4 fragColor;
 ${SSAO_GLSL}
 ${GBUFFER_GLSL}
 ${COMMON}
+${GATHER_TEXEL}
 
 ${IGN_GLSL}
 vec3 cosineDirection(vec3 n, float u, float v) {
@@ -365,11 +378,11 @@ vec3 trace(vec3 origin, vec3 dir, ivec3 window, float vs) {
 }
 
 void main() {
-    ivec2 p = ivec2(gl_FragCoord.xy);
+    ivec2 gatherSize = ivec2(u_passSize.xy);
+    ivec2 p = screenTexel(v_texCoord, gatherSize);
     ivec2 size = textureSize(u_sceneDepth, 0);
-    ivec2 low = textureSize(u_feedback, 0);
     int frame = int(u_time.x * 60.0);
-    ivec2 t = min(p * 2 + ivec2(frame % 2, (frame / 2) % 2), size - ivec2(1));
+    ivec2 t = gatherSceneTexel(p, gatherSize, size, frame);
     float d = depthAt(t, size);
     Surface s = readSurface(t);
     if (d >= 1.0 || !s.known) { fragColor = vec4(0.0); return; }
@@ -395,11 +408,11 @@ void main() {
     // What the last frames agreed on, found where this surface was in the last frame's picture.
     mat4 prevVP = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
     vec4 prev = prevVP * vec4(world, 1.0);
-    if (prev.w > 1e-4) {
+    if (u_historyValid > 0.5 && prev.w > 1e-4) {
         vec2 uv = prev.xy / prev.w * 0.5 + 0.5;
         if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-            ivec2 q = clamp(ivec2(uv * vec2(low)), ivec2(0), low - ivec2(1));
-            light = mix(texelFetch(u_feedback, q, 0).rgb, light, u_blend);
+            vec4 previous = texelFetch(u_feedback, screenTexel(uv, textureSize(u_feedback, 0)), 0);
+            if (previous.a > 0.0) light = mix(previous.rgb, light, u_blend);
         }
     }
     fragColor = vec4(light, 1.0);
@@ -430,31 +443,35 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${SSAO_GLSL}
+${GATHER_TEXEL}
 
 void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 t = screenTexel(v_texCoord, size);
-    vec4 src = texelFetch(u_sceneTexture, ivec2(gl_FragCoord.xy), 0);
+    vec4 src = texelFetch(u_sceneTexture, screenTexel(v_texCoord, textureSize(u_sceneTexture, 0)), 0);
     ivec2 low = textureSize(u_texture, 0);
-    const int DIV = 2;
+    int frame = int(u_time.x * 60.0);
     float depth = depthAt(t, size);
     vec3 light = vec3(0.0);
     if (depth < 1.0) {
         // A depth-weighted blend of the low-resolution texels around the pixel: the ones on the same surface count, the ones across an
         // edge do not. The window is wider than the bilinear four, which is what smooths the rays' noise.
-        ivec2 centre = ivec2(floor((vec2(t) + 0.5) / float(DIV) - 0.5));
+        vec2 gatherPosition = v_texCoord * vec2(low) - 0.5;
+        ivec2 centre = ivec2(floor(gatherPosition));
         float total = 0.0;
         vec3 acc = vec3(0.0);
         for (int dy = -1; dy <= 2; ++dy) {
             for (int dx = -1; dx <= 2; ++dx) {
                 ivec2 q = clamp(centre + ivec2(dx, dy), ivec2(0), low - ivec2(1));
-                float qd = depthAt(min(q * DIV, size - ivec2(1)), size);
+                vec4 sampleLight = texelFetch(u_texture, q, 0);
+                if (sampleLight.a <= 0.0) continue;
+                float qd = depthAt(gatherSceneTexel(q, low, size, frame), size);
                 if (qd >= 1.0) continue;
-                vec2 nearv = abs(vec2(t) / float(DIV) - 0.5 - vec2(q));
+                vec2 nearv = abs(gatherPosition - vec2(q));
                 float spatial = max(1.0 - 0.4 * (nearv.x + nearv.y), 0.05);
                 // Depth is nonlinear: it is the ratio of what is left to the far plane that says how far apart two surfaces are.
                 float w = spatial * exp(-abs(log((1.0 - qd + 1e-6) / (1.0 - depth + 1e-6))) * 24.0);
-                acc += texelFetch(u_texture, q, 0).rgb * w;
+                acc += sampleLight.rgb * w;
                 total += w;
             }
         }

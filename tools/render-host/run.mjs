@@ -52,6 +52,7 @@
  *   ESTELLA_VERIFY_PREPASS   1: draw the opaque scene twice, depth alone first (what a quality level does)
  *   ESTELLA_VERIFY_PROBES_PER_OBJECT  1: read probe volumes one value per object, holding no atlas (the low quality level)
  *   ESTELLA_VERIFY_WATER_WAVELETS  1 / 0: the water's wavelet grid on or off, whatever the quality level says
+ *   ESTELLA_VERIFY_QUALITY  project render-quality configuration (JSON)
  *   ESTELLA_VERIFY_TEXTURES  "runtime": images upload through the engine, as a shipped game's do
  *   ESTELLA_VERIFY_PROFILE   record N further frames and report the TS/C++ cost split
  *   ESTELLA_VERIFY_WATER_PROBE  the water's CPU surface height at points (JSON [[x,z],...]), printed at the captured frame
@@ -126,6 +127,7 @@ const DEPTH_LAYERS = process.env.ESTELLA_VERIFY_DEPTH_LAYERS ?? '';
 // ESTELLA_VERIFY_RENDER_RESOLUTION=<RenderResolution> renders the scene at its own
 // resolution and scales the finished image to the surface (1 = design, 2 = integer).
 const RENDER_RESOLUTION = process.env.ESTELLA_VERIFY_RENDER_RESOLUTION ?? '';
+const QUALITY = process.env.ESTELLA_VERIFY_QUALITY;
 
 // Headless / GPU-less (CI) WebGL2 falls back to SwiftShader; harmless with a GPU.
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
@@ -293,7 +295,7 @@ app.whenReady().then(async () => {
       if (process.env.ESTELLA_VERIFY_CONSOLE === 'all') { console.log('[renderer]', msg); return; }
       if (/error|fail|unwind|exception|webgl|webgpu|adapter|recovery|placeholder/i.test(msg)) console.log('[renderer]', msg.slice(0, 240));
     });
-    await win.loadURL(url);
+    await win.loadURL(QUALITY ? url + '&quality=' + encodeURIComponent(QUALITY) : url);
 
     const exec = (code) => win.webContents.executeJavaScript(code, true);
     let deviceLoss = null;

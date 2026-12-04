@@ -1155,8 +1155,8 @@ void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContex
 
     // #pragma-param effects: params ride the reflected MaterialConstants block
     // (binding 1) exactly like a material's — compileEsshader registered the
-    // layout when the effect compiled. Resolution-style inputs come from the
-    // injected u_viewport, so nothing per-pass remains loose.
+    // layout when the effect compiled. u_viewport describes the scene, and a
+    // pass can declare u_passSize to read the size of its own target.
     const MaterialUniformLayout* layout = context_.materials().layoutFor(pass.shader);
     TemporalState* temporal = nullptr;
     if (pass.temporal) {
@@ -1169,6 +1169,15 @@ void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContex
         const auto [held, added] = pass.floatUniforms.try_emplace("u_backgroundSky", behind);
         if (added || held->second != behind) {
             held->second = behind;
+            pass.paramDirty = true;
+        }
+    }
+    // A pass can have a different size from the scene viewport or any of its inputs.
+    if (layout && layout->find("u_passSize")) {
+        const glm::vec4 size(static_cast<f32>(ctx.width), static_cast<f32>(ctx.height), 0.0f, 0.0f);
+        const auto [held, added] = pass.vec4Uniforms.try_emplace("u_passSize", size);
+        if (added || held->second != size) {
+            held->second = size;
             pass.paramDirty = true;
         }
     }
