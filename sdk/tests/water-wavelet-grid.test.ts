@@ -58,8 +58,9 @@ describe('the wavelet grid', () => {
         const get = vi.spyOn(Material, 'getUniform').mockReturnValue(1);
         const set = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
         const bake = vi.spyOn(Renderer, 'bakeMaterial').mockReturnValue(1);
-        const grid = new WaveletGrid();
+        const grid = new WaveletGrid('settling');
         const plan = waveletPlan(1400, WAVE_SET_SIZE, 0, 0);
+        expect(grid.step(1, plan, 1 / 60)).toBe(false);
         expect(grid.settle(1, plan, 2)).toBe(true);
         const copied = get.mock.calls.length;
 
@@ -71,6 +72,7 @@ describe('the wavelet grid', () => {
 
         expect(create).toHaveBeenCalledTimes(2);
         expect(compile).toHaveBeenCalledTimes(1);
+        expect(compile.mock.calls[0]?.[1]).toEqual(['WAVELET_SETTLING']);
         expect(release).not.toHaveBeenCalled();
         expect(get.mock.calls).toHaveLength(copied);
         expect(new Set(get.mock.calls.map(([, name]) => name)).size).toBe(copied);

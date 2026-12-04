@@ -1594,7 +1594,7 @@ export class WaterPlugin implements Plugin {
     private readonly waveField_ = new WaveField();
     private readonly wavelets_ = new WaveletGrid();
     /** The zone's settled wavelet grid, what it was settled for, and how many of its steps are done. */
-    private readonly settled_ = new WaveletGrid();
+    private readonly settled_ = new WaveletGrid('settling');
     private settledKey_ = '';
     private settledSteps_ = 0;
     /** Whether the live grid was last started from the settled one. */

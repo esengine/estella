@@ -86,6 +86,7 @@ vec2 waveletTileOrigin(vec4 tiles, int b, int q, float n) {
 }
 // What lies past the grid being read: the zone's settled sea (u_waveletFar, baked over the whole zone) where it lies, else the open sea.
 vec4 waveletOpen4(int b, int q, vec2 p) {
+#ifndef WAVELET_SETTLING
     if (u_waveletFarTiles.z > 0.5) {
         float n = u_waveletFarAt.w;
         vec2 f = (p - u_waveletFarAt.xy) / u_waveletFarAt.z;
@@ -94,6 +95,7 @@ vec4 waveletOpen4(int b, int q, vec2 p) {
             return textureLod(u_waveletFar, uv, 0.0);
         }
     }
+#endif
     return waveletAmbient4(b, q);
 }
 // Band b's headings 4q to 4q + 3 at p, in the state u_waveletState laid on the window \`at\`; what lies past it beyond.
@@ -131,6 +133,7 @@ vec2 waveletHeading(int b, int j) {
 export const WAVELET_STEP_SHADER = `#pragma shader "Water Wavelets"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma switch WAVELET_SETTLING
 #pragma param u_waveletState texture default(black) texel(data)
 #pragma param u_waveletAt vec4 default(0,0,1,128)
 #pragma param u_waveletTiles vec4 default(1024,512,8,8)
@@ -222,6 +225,11 @@ void main() {
     int q = tile % ${WAVELET_DIRECTIONS / 4};
     float k = 6.2831853 / (u_waveLength * WAVELET_SET[b].y);
     float cell = u_waveletAt.z;
+#ifdef WAVELET_SETTLING
+    // The steady grid steps by distance, even when playback speed is zero.
+    float speed = 1.0;
+    float dt = min(u_bakeA.y, 0.5 * k * cell) * cell;
+#else
     float speed;
     float dt;
     if (u_bakeA.y > 0.0) {
@@ -233,6 +241,7 @@ void main() {
         speed = 0.5 * sqrt(u_waveGravity * k) * u_waveSpeed * WAVELET_SET[b].w / k;
         dt = u_bakeA.x;
     }
+#endif
     float spread = min((speed / (2.0 * k)) * dt / (cell * cell), 0.25);
     // Forward transport and diffraction all sample this fragment's group of headings.
     vec2 tileOrigin = vec2(tileAt) * u_bakeB.w;
@@ -310,6 +319,8 @@ export class WaveletGrid {
     private before: WaveletPlan | null = null;
     private failed = false;
 
+    constructor(private readonly mode: 'live' | 'settling' = 'live') {}
+
     /** The state the last step ended on, 0 before any. */
     get texture(): number {
         return this.states[this.current]?.texture ?? 0;
@@ -322,10 +333,11 @@ export class WaveletGrid {
 
     /**
      * Queues this frame's step: `dt` seconds of the waves of `water` (the zone's Water instance, whose wave and zone values are copied)
-     * over the window `plan`, what lies past it read from `settled` (the zone's settled grid) where given. False where it cannot run (no
-     * float target), and then for good.
+     * over the window `plan`, what lies past it read from `settled` (the zone's settled grid) where given. A grid in settling mode
+     * only accepts distance steps. A failed GPU step disables the grid until restart.
      */
     step(water: number, plan: WaveletPlan, dt: number, settled: WaveletInputState | null = null): boolean {
+        if (this.mode === 'settling') return false;
         return this.advance(water, plan, [Math.min(Math.max(dt, 0), 0.1), 0, 0, 0], settled, 1);
     }
 
@@ -347,7 +359,7 @@ export class WaveletGrid {
         if (!(count > 0)) return true;
         if (this.failed || !water) return false;
         const [w, h] = waveletExtent(plan);
-        if (!this.shader) this.shader = Material.compileShader(WAVELET_STEP_SHADER);
+        if (!this.shader) this.shader = Material.compileShader(WAVELET_STEP_SHADER, this.mode === 'settling' ? ['WAVELET_SETTLING'] : []);
         if (!this.shader) { this.failed = true; return false; }
         if (w !== this.size[0] || h !== this.size[1] || !this.states[0]) {
             this.releaseTargets();
