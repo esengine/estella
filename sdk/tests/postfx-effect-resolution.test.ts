@@ -7,6 +7,7 @@ vi.mock('../src/render/material', () => {
             createShader: vi.fn(() => ++next),
             compileShader: vi.fn(() => ++next),
             releaseShader: vi.fn(),
+            materialsDeclaring: vi.fn(() => []),
         },
     };
 });
@@ -22,6 +23,8 @@ import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
 import { registerLightingEffectSources } from '../src/postprocess/sources/lighting';
 import { registerAtmosphereEffectSources } from '../src/postprocess/sources/atmosphere';
 import { advanceSkyClock, seekSkyClock, setSkyClockState, skyClockState } from '../src/postprocess/skyClock';
+import { resetWeatherSystem, sceneClock, seekSceneClock, weatherSystem } from '../src/postprocess/weatherSystem';
+import { WEATHER_NONE, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
 import type { ESEngineModule } from '../src/wasm';
 import type { Entity } from '../src/types';
 
@@ -288,6 +291,72 @@ describe('what the engine is told', () => {
             expect(skyClockState().driftZ).toBeCloseTo(0);
         } finally {
             setSkyClockState(null);
+        }
+    });
+
+    it('seeks the shared cloud field from the resolved sky without Weather or TimeOfDay', () => {
+        const system = weatherSystem as unknown as { _fn: (...args: unknown[]) => void };
+        const tick = () => system._fn([], [], { delta: 0.25 }, api);
+        const draw = (speed: number, direction: number) => {
+            mock.postprocess_setUniformFloat.mockClear();
+            frame(api, ['skyAtmosphere'], { skyAtmosphere: {
+                u_clouds: 0.8, u_windSpeed: speed, u_windDirection: direction, u_cloud2Wind: 2, u_cloudChange: 0.1,
+            } });
+        };
+        resetWeatherSystem();
+        try {
+            seekSceneClock(10);
+            tick();
+            draw(0.25, 90);
+            expect(sceneClock()).toBe(10);
+            expect(skyClockState().driftX).toBeCloseTo(2.5);
+            expect(skyClockState().upperDriftX).toBeCloseTo(5);
+            expect(skyClockState().evolve).toBeCloseTo(1);
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('sky_clouds', 'u_cloudDriftX', 2.5);
+
+            tick();
+            draw(0.25, 90);
+            expect(sceneClock()).toBe(10.25);
+            expect(skyClockState().driftX).toBeCloseTo(2.5625);
+
+            seekSceneClock(20);
+            tick();
+            draw(0.5, 0);
+            expect(skyClockState().driftX).toBe(0);
+            expect(skyClockState().driftZ).toBe(10);
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('sky_clouds', 'u_cloudDriftZ', 10);
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('sky_clouds', 'u_atmosphereHistoryReset', 1);
+
+            tick();
+            draw(0.5, 0);
+            expect(skyClockState().driftZ).toBe(10.125);
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('sky_clouds', 'u_atmosphereHistoryReset', 0);
+        } finally {
+            resetWeatherSystem();
+        }
+    });
+
+    it('sums the weather wind for a cloud seek only when Weather drives wind', () => {
+        const system = weatherSystem as unknown as { _fn: (...args: unknown[]) => void };
+        const storm = { preset: WEATHER_STORM, target: WEATHER_NONE, progress: 0, duration: 10, sequence: '', hold: 8, drive: 0 };
+        const tick = (delta: number) => system._fn([[CAMERA, storm]], [], { delta }, api);
+        const draw = () => frame(api, ['skyAtmosphere'], { skyAtmosphere: { u_clouds: 0.8, u_windSpeed: 0.25, u_windDirection: 90 } });
+        resetWeatherSystem();
+        try {
+            tick(0);
+            draw();
+            seekSceneClock(10);
+            tick(0.25);
+            draw();
+            expect(skyClockState().driftX).toBeCloseTo(2.5);
+
+            storm.drive = WeatherDrive.Wind;
+            seekSceneClock(10);
+            tick(0.25);
+            draw();
+            expect(skyClockState().driftX).toBeGreaterThan(2.5);
+        } finally {
+            resetWeatherSystem();
         }
     });
 

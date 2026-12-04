@@ -27,6 +27,7 @@ export interface SkyClockState {
 const state: SkyClockState = { driftX: 0, driftZ: 0, upperDriftX: 0, upperDriftZ: 0, evolve: 0 };
 const stateFields = Object.keys(state) as (keyof SkyClockState)[];
 let revision = 0;
+let pendingSeek: { seconds: number; windSeconds: number } | undefined;
 /** Kilometres a second each way, and the change a second, as the sky last said. */
 const velocity = { x: 0, z: 0, upperX: 0, upperZ: 0, evolve: 0 };
 /** The same with the weather's wind at 1: what a run's summed wind multiplies when the clock is moved to a moment. */
@@ -69,6 +70,12 @@ export function setSkyClockWind(sky: BlendedEffect | undefined, wind: number): v
     still.upperX = still.x * value(sky, 'u_cloud2Wind');
     still.upperZ = still.z * value(sky, 'u_cloud2Wind');
     velocity.evolve = value(sky, 'u_cloudChange');
+    if (pendingSeek) seekSkyClock(pendingSeek.seconds, pendingSeek.windSeconds);
+}
+
+/** Waits for the driving view to resolve its sky before sampling the new cloud positions. */
+export function queueSkyClockSeek(seconds: number, windSeconds: number): void {
+    pendingSeek = { seconds, windSeconds };
 }
 
 /** Each view reads the same cloud position without changing the scene wind. */
@@ -99,6 +106,7 @@ export function setSkyClockState(next: Partial<SkyClockState> | null): void {
 
 /** Clears the old scene's cloud position and wind before a new sky has been resolved. */
 export function resetSkyClock(): void {
+    pendingSeek = undefined;
     setSkyClockState(null);
     setSkyClockWind(undefined, 1);
 }
@@ -110,6 +118,7 @@ export function resetSkyClock(): void {
  * @experimental
  */
 export function seekSkyClock(seconds: number, windSeconds: number): void {
+    pendingSeek = undefined;
     setSkyClockState({
         driftX: still.x * windSeconds,
         driftZ: still.z * windSeconds,

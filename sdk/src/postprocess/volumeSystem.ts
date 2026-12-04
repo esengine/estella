@@ -428,7 +428,7 @@ function applyBlendedEffects(
 
 /** The effects the scene's volumes resolve to for an eye at (x, y, z): blended, then moved by the weather, the time of day, the clouds and the water. */
 export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[], x: number, y: number, z: number,
-    sun?: [number, number, number] | null): ResolvedEffects {
+    sun?: [number, number, number] | null, drivesCloudClock = false): ResolvedEffects {
     const activeVolumes: ActiveVolume[] = [];
     for (const { data, tx } of volumes) {
         const factor = computeVolumeFactor(data, tx, x, y, z);
@@ -437,10 +437,12 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     const blended = activeVolumes.length > 0 ? blendVolumeEffects(activeVolumes) : new Map() as ResolvedEffects;
     // The weather, if a Weather component is in the scene: scales and tints what the volumes resolved, and brings the effects a weather implies.
     const weather = currentWeather();
-    if (weather) applyWeatherToEffects(blended, weather, currentWeatherDrive());
+    const weatherDrive = currentWeatherDrive();
+    if (weather) applyWeatherToEffects(blended, weather, weatherDrive);
     const clock = currentTimeOfDay();
     if (clock) applyTimeToEffects(blended, clock, currentTimeDrive(), timeLightsApplied());
     const sky = blended.get('skyAtmosphere');
+    if (drivesCloudClock) setSkyClockWind(sky, weather && (weatherDrive & WeatherDrive.Wind) ? weather.wind : 1);
     writeSkyClock(sky);
     const masks: [number, number] = [0, 0];
     if (sky?.enabled) {
@@ -533,11 +535,6 @@ const rainOf = (effects: ResolvedEffects, eye: { x: number; y: number; z: number
     return effect && effect.enabled ? { effect, eye: { x: eye.x, y: eye.y, z: eye.z }, windDirection } : null;
 };
 
-function cloudWindMultiplier(): number {
-    const weather = currentWeather();
-    return weather && (currentWeatherDrive() & WeatherDrive.Wind) ? weather.wind : 1;
-}
-
 export const postProcessVolumeSystem = defineSystem(
     [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform)],
     (
@@ -569,13 +566,12 @@ export const postProcessVolumeSystem = defineSystem(
             }
             // Where the camera IS: a camera under a player has a local position near zero.
             const p = cameraTransform.worldPosition ?? cameraTransform.position;
-            const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity));
+            const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity), !skies.hasGameView);
             if (!skies.hasGameView) {
                 // The first scene camera supplies the environment and advances the shared cloud field.
                 skies.game = lightingSky(effects, p, cameraEntity);
                 skies.gameRain = rainOf(effects, p);
                 skies.hasGameView = true;
-                setSkyClockWind(effects.get('skyAtmosphere'), cloudWindMultiplier());
             }
             applyBlendedEffects(api, cameraEntity, effects, cameraData.projectionType !== ProjectionType.Orthographic, p);
         }
@@ -605,11 +601,10 @@ export function editorViewVolumeSystem(app: App) {
                 volumes.push({ data: volumeData, tx: { x: transform.position.x, y: transform.position.y, z: transform.position.z } });
             }
             const at = view.perspective ? editorViewEye(view) : { x: view.x, y: view.y, z: view.z };
-            const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye));
             const skies = skiesOf(api);
+            const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye), !skies.hasGameView);
             skies.editor = lightingSky(effects, at, eye);
             skies.editorRain = rainOf(effects, at);
-            if (!skies.hasGameView) setSkyClockWind(effects.get('skyAtmosphere'), cloudWindMultiplier());
             applyBlendedEffects(api, eye, effects, view.perspective, at);
         },
         { name: 'EditorViewVolumeSystem', runWhenPaused: true },

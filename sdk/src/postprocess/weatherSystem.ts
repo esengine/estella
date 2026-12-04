@@ -25,7 +25,7 @@ import { isEditor, isPlayMode } from '../ecs/env';
 import { blendWeather, setCurrentWeather, WeatherDrive, type WeatherState } from './weather';
 import { hourAt, weatherAt, windSecondsAt, type WeatherMoment, type WeatherStart } from './weatherClock';
 import { Material } from '../render/material';
-import { advanceSkyClock, resetSkyClock, seekSkyClock } from './skyClock';
+import { advanceSkyClock, queueSkyClockSeek, resetSkyClock } from './skyClock';
 import { timeOfDayAt, setCurrentTimeOfDay, timeScaleOfLight, TimeDrive, type TimeOfDayState } from './timeOfDay';
 import { PostProcess, type PostProcessAPI } from './PostProcessAPI';
 import { resolvedLightingSky } from './volumeSystem';
@@ -306,15 +306,8 @@ export const weatherSystem = defineSystem(
         let clock: [Entity, TimeOfDayData] | null = null;
         for (const entry of times) { clock = entry; break; }
         if (!found && !clock) {
-            blowSprites(1);
-            if (bases.size > 0) restoreLights(world);
-            if (soundBases.size > 0) restoreSound(world);
             runs.clear();
             days.clear();
-            setCurrentWeather(null);
-            setCurrentTimeOfDay(null);
-            advanceSkyClock(time.delta);
-            return;
         }
         const playing = !isEditor() || isPlayMode();
         let sought = false;
@@ -356,8 +349,8 @@ export const weatherSystem = defineSystem(
         }
 
         if (sought) {
-            const run = found ? runs.get(found[0]) : undefined;
-            seekSkyClock(sceneTime, run ? run.t0 + windSecondsAt(run.start, sceneTime - run.t0) : sceneTime);
+            const run = found && (weatherDrive & WeatherDrive.Wind) ? runs.get(found[0]) : undefined;
+            queueSkyClockSeek(sceneTime, run ? run.t0 + windSecondsAt(run.start, sceneTime - run.t0) : sceneTime);
         } else {
             advanceSkyClock(time.delta);
         }
