@@ -83,8 +83,8 @@ describe.each(['wechat', 'douyin'] as const)('%s 3D solver artifacts', (platform
         hostsDir: HOSTS, packagesDir: OFFICIAL_PACKAGES, sdkDistDir: path.join(f.root, '_sdk'), wasmDir,
         features: { physics: { backend3d } },
       });
-      // Douyin's runtime is the build without wasm SIMD (its iOS host refuses it), so its hint names that build.
-      const command = `node build-tools/cli.js build -t ${file}-${platform === 'douyin' ? 'quickgame' : 'wechat'}`;
+      // Both export the runtime built without wasm SIMD (their phones refuse it), so the hint names that build.
+      const command = `node build-tools/cli.js build -t ${file}-quickgame`;
       const wrongFormat = await build();
       expect(wrongFormat.ok).toBe(false);
       expect(wrongFormat.errors.join('\n')).toContain(`${file}.js is an ES module`);
