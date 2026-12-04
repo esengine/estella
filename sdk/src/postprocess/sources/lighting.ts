@@ -1026,6 +1026,8 @@ void main() {
         const source = `#pragma shader "PP Auto Exposure Measure"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma param u_targetWidth float default(16)
+#pragma param u_targetHeight float default(16)
 #pragma highprecision
 
 #pragma fragment
@@ -1036,14 +1038,14 @@ uniform sampler2D u_texture;
 out vec4 fragColor;
 
 void main() {
-    vec2 texel = 1.0 / vec2(textureSize(u_texture, 0));
+    vec2 sampleStep = 0.25 / vec2(u_targetWidth, u_targetHeight);
     float sum = 0.0;
     float counted = 0.0;
-    // Sixteen bilinear taps, four pixels apart: each reads 2x2 pixels and together they
-    // cover the 16x16 block this texel stands for.
+    // Stratify the samples over the region that this measurement texel represents.
+    // The pattern spans the same part of the view at every render resolution.
     for (int j = 0; j < 4; ++j) {
         for (int i = 0; i < 4; ++i) {
-            vec3 c = texture(u_texture, v_texCoord + (vec2(float(i), float(j)) - 1.5) * 4.0 * texel).rgb;
+            vec3 c = texture(u_texture, v_texCoord + (vec2(float(i), float(j)) - 1.5) * sampleStep).rgb;
 #ifdef ES_LINEAR
 #else
             // A gamma frame holds codes: the light they stand for is what is metered, or 18% grey would be sought as a code (46 of 255).

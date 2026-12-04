@@ -1637,6 +1637,16 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         // chain's size — so it draws full-size whatever fraction it asked for.
         rg::TargetDesc writeDesc = (i == lastEnabled) ? blitDesc : desc;
         writeDesc.scale = (i != lastEnabled ? pass.scale : 1.0f) * chainScale;
+        const auto dimension = [&pass](const char* name, u32 fallback) {
+            const auto it = pass.floatUniforms.find(name);
+            return it != pass.floatUniforms.end() && it->second >= 1.0f
+                ? static_cast<u32>(std::min(it->second, 4096.0f)) : fallback;
+        };
+        // Measurement grids can cover a fixed set of screen regions as the chain resizes.
+        if (i != lastEnabled && !pass.isCompute && pass.nativeKind.empty()) {
+            writeDesc.width = dimension("u_targetWidth", writeDesc.width);
+            writeDesc.height = dimension("u_targetHeight", writeDesc.height);
+        }
         if (passIsHighPrecision(pass)) writeDesc.format = GfxPixelFormat::RGBA16F;
         if (!pass.nativeKind.empty()) {
             // A pass the engine implements itself, in compute passes of its own that it declares onto the graph.
@@ -1749,12 +1759,8 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                 u32 fw = static_cast<u32>(static_cast<f32>(width_) * pass.scale);
                 u32 fh = static_cast<u32>(static_cast<f32>(height_) * pass.scale);
                 // A memory that is not a picture (the voxel cache laid out as an atlas) names its own size, in texels.
-                const auto sized = [&pass](const char* name, u32 fallback) {
-                    const auto it = pass.floatUniforms.find(name);
-                    return it != pass.floatUniforms.end() && it->second >= 1.0f ? std::min(static_cast<u32>(it->second), 4096u) : fallback;
-                };
-                fw = sized("u_feedbackWidth", fw);
-                fh = sized("u_feedbackHeight", fh);
+                fw = dimension("u_feedbackWidth", fw);
+                fh = dimension("u_feedbackHeight", fh);
                 // What it remembers is a measurement: kept in a float even where the picture is 8 bits a channel.
                 temporal = prepareHistory(feedback_[pass.historyKey], fw, fh,
                                           passIsHighPrecision(pass) ? GfxPixelFormat::RGBA16F : interFormat());

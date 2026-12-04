@@ -109,6 +109,26 @@ function exposureTransition({ id, darkenSpeed = 1, frames, limit }) {
     count: [{ rgb, tol, atLeast: SIZE * SIZE }], about: 'Moving from a dark scene into a bright scene with retained exposure history' };
 }
 
+function exposureBrightStripes() {
+  const id = 'oracle-exposure-bright-stripes';
+  const dark = 0.04, bright = 0.64;
+  const size = 1024;
+  const doc = scene(id, () => [
+    camera(), floor([dark, dark, dark]),
+    ...Array.from({ length: 8 }, (_, i) =>
+      mesh(`Bright clearing ${i}`, 'cube', [-87.5 + i * 25, 6, 0], [0.125, 0.01, 2],
+        [bright, bright, bright], { lit: false })),
+    volume([fx('autoExposure', {})]),
+  ]);
+  // Equal areas make the log mean the geometric mean. The bright stripes lie on
+  // the eight old reduction columns, where a sparse measurement missed the dark.
+  const gain = 0.18 / Math.sqrt(bright * dark);
+  const expect = [[0.125, dark], [0.1875, bright]].map(([x, value]) => ({
+    x, y: 0.5, rgb: encodeLinear8([value * gain, value * gain, value * gain]), tol: 3,
+  }));
+  return { id, doc, colorSpace: 'linear', size, expect, about: 'Average exposure meters both halves of a high-contrast frame at high resolution' };
+}
+
 /**
  * A bright frame with a dark square in the middle, metered three ways. What the meter sees is worked out the way the passes do: 16x16
  * blocks of the frame each averaged in log luminance over 16 taps, then 8x8 taps over those blocks, weighted by the metering mode.
@@ -195,6 +215,7 @@ export const EXPOSURE_SCENES = [
   exposureTransition({ id: 'oracle-exposure-darken-fast', frames: 30, darkenSpeed: 3 }),
   exposureTransition({ id: 'oracle-exposure-volume-bound', frames: 1, limit: 0 }),
   exposureMetered({ id: 'oracle-exposure-average', metering: 0 }),
+  exposureBrightStripes(),
   exposureMetered({ id: 'oracle-exposure-centre', metering: 1, meterSize: 0.3 }),
   exposureMetered({ id: 'oracle-exposure-spot', metering: 2, meterSize: 0.2 }),
   bloomSpot({ id: 'oracle-bloom-spot' }),

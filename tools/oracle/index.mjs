@@ -25,7 +25,7 @@ export const oracleEntry = (o) => ({
   id: o.id, tier: 'pr', webgpu: true,
   env: {
     ESTELLA_VERIFY_SCENE: `/scenes/${o.id}.esscene`,
-    ESTELLA_VERIFY_W: String(SIZE), ESTELLA_VERIFY_H: String(SIZE), ESTELLA_VERIFY_STEPS: '3',
+    ESTELLA_VERIFY_W: String(o.size ?? SIZE), ESTELLA_VERIFY_H: String(o.size ?? SIZE), ESTELLA_VERIFY_STEPS: '3',
     ...(o.colorSpace === 'linear' ? { ESTELLA_VERIFY_COLORSPACE: 'linear' } : {}),
     ...(o.outputTransform ? { ESTELLA_VERIFY_OUTPUT_TRANSFORM: o.outputTransform } : {}),
     ...(o.setField ? { ESTELLA_VERIFY_SET_FIELD: JSON.stringify(o.setField) } : {}),

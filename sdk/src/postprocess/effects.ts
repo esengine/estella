@@ -107,7 +107,10 @@ export interface EffectSubPass {
     scale?: number;
     minScale?: number;
     levelStep?: { key: string; atLeast: number };
-    /** Uniforms this pass always carries, whatever the volume says: constants of its design (the voxel atlas's size). */
+    /**
+     * Uniforms this pass always carries, whatever the volume says. An intermediate draw pass
+     * without history can set `u_targetWidth` and `u_targetHeight` to size its target in texels.
+     */
     uniforms?: Record<string, number>;
     /** @internal Whether this pass participates in the effect for the resolved volume. */
     when?: (uniforms: ReadonlyMap<string, number>) => boolean;
@@ -861,7 +864,8 @@ registerEffect({
     // A few texels measure the picture, one texel keeps the exposure from frame to frame,
     // and the last pass applies it to the scene.
     multiPass: [
-        { name: 'ae_measure', factory: () => postProcessEffects.createAutoExposureMeasure(), scale: 0.0625 },
+        { name: 'ae_measure', factory: () => postProcessEffects.createAutoExposureMeasure(), scale: 0.0625,
+            uniforms: { u_targetWidth: 16, u_targetHeight: 16 } },
         { name: 'ae_adapt', factory: () => postProcessEffects.createAutoExposureAdapt(), scale: 0.01, uniforms: { u_feedbackWidth: 1, u_feedbackHeight: 1 } },
         { name: 'ae_apply', factory: () => postProcessEffects.createAutoExposureApply() },
     ],
