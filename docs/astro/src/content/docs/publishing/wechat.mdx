@@ -10,24 +10,27 @@ WeChat DevTools.
 
 ## WeChat runtime
 
-WeChat loads WebAssembly through `WXWebAssembly`, so it uses a separate engine build with WeChat shims, plus WeChat
-builds of the side modules. The editor download includes them. In an engine source checkout, build them once:
+WeChat loads WebAssembly through `WXWebAssembly`, so it uses a separate engine build with WeChat shims, plus matching
+builds of the side modules. WeChat ships the mini-game build without WASM SIMD: on a phone, WeChat compiles wasm with
+an interpreter that has no SIMD opcodes, and the first call into a function that uses one fails with `compiling
+function underran the stack` (the developer tool runs V8 and does not show it). The editor download includes these
+builds. In an engine source checkout, build them once:
 
 ```bash
-node build-tools/cli.js build -t wechat
+node build-tools/cli.js build -t quickgame
 # side modules, only if the game uses them:
-node build-tools/cli.js build -t physics-wechat     # 2D physics (Box2D)
-node build-tools/cli.js build -t physics3d-wechat   # 3D physics (Jolt)
-node build-tools/cli.js build -t physics3d-physx-wechat # 3D physics (PhysX)
-node build-tools/cli.js build -t spine-wechat       # Spine (builds 2.1 + 3.8 + 4.1 + 4.2 + 4.3)
-node build-tools/cli.js build -t dragonbones-wechat # DragonBones
-node build-tools/cli.js build -t basis-wechat       # KTX2 / compressed textures
-node build-tools/cli.js build -t videodec-wechat    # video (MPEG-1 wasm decoder)
+node build-tools/cli.js build -t physics-quickgame     # 2D physics (Box2D)
+node build-tools/cli.js build -t physics3d-quickgame   # 3D physics (Jolt)
+node build-tools/cli.js build -t physics3d-physx-quickgame # 3D physics (PhysX)
+node build-tools/cli.js build -t spine-quickgame       # Spine (builds 2.1 + 3.8 + 4.1 + 4.2 + 4.3)
+node build-tools/cli.js build -t dragonbones-quickgame # DragonBones
+node build-tools/cli.js build -t basis-quickgame       # KTX2 / compressed textures
+node build-tools/cli.js build -t videodec-quickgame    # video (MPEG-1 wasm decoder)
 ```
 
 <Aside type="note">
   **A missing runtime is an export error.** If a scene uses physics or Spine, or the build ships KTX2 textures, and the
-  matching `*-wechat` module is not built, the export stops and names the build command. Only the side modules the
+  matching `*-quickgame` module is not built, the export stops and names the build command. Only the side modules the
   scenes need are staged into the package.
 </Aside>
 
@@ -78,7 +81,7 @@ node build-tools/cli.js build -t videodec-wechat    # video (MPEG-1 wasm decoder
 With **Textures by import settings** ticked under Compression, textures cook to KTX2 according to their
 **Compression** import setting (Auto, GPU compressed or Original image). WeChat-specific handling:
 
-- The Basis transcoder ships as the `basis-wechat` side module; without it the export fails with the build command.
+- The Basis transcoder ships as the `basis-quickgame` side module; without it the export fails with the build command.
 - WeChat's code package accepts only whitelisted file suffixes, and `ktx2` is not one. The exporter stages each
   `.ktx2` as `.ktx2.bin`, and the runtime resolves both spellings. The exporter also writes `packOptions.include`
   rules in `project.config.json` for every staged custom extension (`.skel`, `.atlas`, `.bin`, …) so DevTools packs
@@ -105,7 +108,8 @@ node build-tools/cli.js build -t wechat-glx
 ```
 
 The build downloads WeChat's library at a pinned version, checks its hash, and uses emsdk 4.0.10 (installed into
-`tools/emsdk-glx` on first use), the version the library is published for. It adds about 310 KB of wasm.
+`tools/emsdk-glx` on first use), the version the library is published for. It adds about 310 KB of wasm. Like the
+plain engine it is built without WASM SIMD, into `build/wasm/wechat-glx`.
 
 It takes effect on Android with base library 3.8.12 or later, and on iOS in 高性能+ mode. Other hosts, including
 DevTools, render through WebGL2. The log's `rendering through …` line states which path a device used.

@@ -99,7 +99,7 @@ describe('exportGame (quickgame)', () => {
 
   it('runs on the engine build without SIMD, judged against the alliance\'s tightest caps', () => {
     expect(engineBuildFor('quickgame')).toBe('quickgame');
-    expect(engineBuildFor('wechat')).toBe('minigame');
+    expect(engineBuildFor('kuaishou')).toBe('minigame');
     expect(builtinSizeBudgets('quickgame').map((b) => [b.scope, b.maxBytes / (1024 * 1024)]))
       .toEqual([['initial', 4], ['total', 20]]);
     expect(existsSync(path.join(root, 'dist', 'project.config.json'))).toBe(false);

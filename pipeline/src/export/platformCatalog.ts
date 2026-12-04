@@ -120,8 +120,6 @@ function builtinReadiness(
         ? { ready: true }
         : { ready: false, prereq: { kind: 'runtime-missing', dir: posix(dirs.web), looked: ['esengine.js'], command: 'node build-tools/cli.js build -t web' } };
 
-    case 'wechat':
-    case 'douyin':
     case 'kuaishou':
     case 'bilibili':
       // One probe for the family: they run the same engine build, so a machine
@@ -131,6 +129,9 @@ function builtinReadiness(
         ? { ready: true }
         : { ready: false, prereq: { kind: 'runtime-missing', dir: posix(dirs.minigame), looked: [...MINIGAME_ENGINE_GLUE], command: `node build-tools/cli.js build -t ${MINIGAME_ENGINE_BUILD}` } };
 
+    // The engine without wasm SIMD (engineBuildFor), what these export.
+    case 'wechat':
+    case 'douyin':
     case 'quickgame':
     case 'alipay':
     case 'huawei':

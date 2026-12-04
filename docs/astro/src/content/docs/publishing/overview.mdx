@@ -192,15 +192,15 @@ After a **Web** or **Playable** build, **Preview over http** serves the output f
 
 ```bash
 # source checkout only, before the first WeChat export
-node build-tools/cli.js build -t wechat
+node build-tools/cli.js build -t quickgame
 ```
 
 The dialog distinguishes two kinds of missing prerequisite:
 
 - A missing **engine runtime** (Web, Playable, WeChat) blocks the export. A WeChat export stops and names the build
-  command to run. WeChat uses `physics-wechat` for Box2D and either `physics3d-wechat` (Jolt)
-  or `physics3d-physx-wechat` (PhysX) for a 3D physics scene. Douyin ships the runtime built without WASM SIMD, which its
-  iOS host refuses: the same modules with a `-quickgame` suffix (`physics-quickgame`, `physics3d-quickgame`, …).
+  command to run. WeChat and Douyin ship the runtime built without WASM SIMD, which their phones refuse, so their side
+  modules carry a `-quickgame` suffix: `physics-quickgame` for Box2D and either `physics3d-quickgame` (Jolt) or
+  `physics3d-physx-quickgame` (PhysX) for a 3D physics scene.
   Other optional builds are listed in [WeChat MiniGame](/docs/publishing/wechat/).
 - A missing **native toolchain** (iOS) does not block the export. The content is written; only the final assembly
   into an installable app needs the toolchain, and that step can run on another machine.
@@ -231,7 +231,7 @@ loaded on demand:
 |---|---|
 | Web, Desktop | Loose files next to `esengine.wasm`, fetched from `wasmBaseUrl` (the directory the engine was loaded from). |
 | Playable | Inlined as base64 in the HTML; `initPlayableRuntime` receives an embedded side-module host. |
-| WeChat | WeChat-precompiled module factories, hence one `*-wechat` runtime build per feature. |
+| WeChat | WeChat-precompiled module factories, hence one `*-quickgame` runtime build (without WASM SIMD) per feature. |
 | Android, iOS, desktop apps | Compiled into the app binary. |
 
 The editor's Play mode boots through the same runtime (`initPlayRealmRuntime`) and fetches side modules from the
@@ -278,7 +278,7 @@ in a source checkout, for engine development, and to assemble native apps:
 
 ```bash
 node build-tools/cli.js build -t web        # build the engine (web target)
-node build-tools/cli.js build -t wechat     # the WeChat runtime
+node build-tools/cli.js build -t quickgame  # the WeChat runtime (without WASM SIMD)
 node build-tools/cli.js sdk                 # build the SDK only
 node build-tools/cli.js watch               # rebuild on change (engine development)
 node build-tools/cli.js native --target ios # the native mobile host

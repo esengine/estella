@@ -398,7 +398,7 @@ describe('exportGame (wechat)', () => {
     rmSync(path.join(root, '.esengine'), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }, 60_000);
 
-  it('fails fast when the -t wechat engine runtime is missing', async () => {
+  it('fails fast when the engine runtime (-t quickgame, without SIMD) is missing', async () => {
     const outMissing = path.join(root, 'dist-wechat-missing');
     const res = await exportGame({
       minifyScripts: false,
@@ -412,7 +412,7 @@ describe('exportGame (wechat)', () => {
       platform: 'wechat',
     });
     expect(res.ok).toBe(false);
-    expect(res.errors[0]).toContain('build -t wechat');
+    expect(res.errors[0]).toContain('build -t quickgame');
     // Failed before cooking — no half-assembled package left behind.
     expect(existsSync(outMissing)).toBe(false);
   }, 60_000);
@@ -477,7 +477,7 @@ describe('exportGame (wechat)', () => {
       platform: 'wechat',
     });
     expect(res.ok).toBe(false);
-    expect(res.errors.some((e) => e.includes('spine-wechat'))).toBe(true);
+    expect(res.errors.some((e) => e.includes('spine-quickgame'))).toBe(true);
   }, 60_000);
 
   it('a staged .ktx2 texture ships the Basis transcoder module', async () => {
@@ -526,7 +526,7 @@ describe('exportGame (wechat)', () => {
     expect(pcfg.packOptions.include).not.toContainEqual({ type: 'suffix', value: '.ktx2' });
   }, 60_000);
 
-  it('a .ktx2 texture without a wechat basis build fails the export', async () => {
+  it('a .ktx2 texture without a basis build for the engine WeChat exports fails the export', async () => {
     const outNoBasis = path.join(root, 'dist-wechat-ktx2-missing');
     const res = await exportGame({
       minifyScripts: false,
@@ -540,7 +540,7 @@ describe('exportGame (wechat)', () => {
       platform: 'wechat',
     });
     expect(res.ok).toBe(false);
-    expect(res.errors.some((e) => e.includes('basis-wechat'))).toBe(true);
+    expect(res.errors.some((e) => e.includes('basis-quickgame'))).toBe(true);
   }, 60_000);
 
   it('re-exporting into a populated dir rematerializes wasm/, dropping a stale side module', async () => {
@@ -825,6 +825,16 @@ describe('exportGame (wechat)', () => {
     const missing = await exportWith(path.join(root, '_wxwasm'));
     expect(missing.ok).toBe(false);
     expect(missing.errors.join('\n')).toContain('build -t wechat-glx');
+
+    // The engine WeChat exports is the one without SIMD (build/wasm/quickgame); the GLX engine keeps WeChat's name beside it.
+    const tree = path.join(root, '_wasmtree');
+    for (const [dir, bytes] of [['quickgame', 'plainbytes'], ['wechat-glx', 'glxbytes2']] as const) {
+      mkdirSync(path.join(tree, dir), { recursive: true });
+      writeFileSync(path.join(tree, dir, 'esengine.js'), 'module.exports = () => Promise.resolve({});');
+      writeFileSync(path.join(tree, dir, 'esengine.wasm'), bytes);
+    }
+    expect((await exportWith(path.join(tree, 'quickgame'))).ok).toBe(true);
+    expect(readFileSync(path.join(o, 'wasm', 'esengine.wasm'), 'utf8')).toBe('glxbytes2');
   }, 60_000);
 
   // The lite engine is the plain one without particles, post-processing and tilemaps, and it is only right for content

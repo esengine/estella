@@ -160,10 +160,11 @@ export default {
         },
         // The WeChat engine with EmscriptenGLX linked in, for a project that turns it
         // on: WeChat publishes the library for emsdk 4.0.10, so this one target
-        // builds with that emsdk (build-tools/toolchain/glx.js).
+        // builds with that emsdk (build-tools/toolchain/glx.js). Without wasm SIMD, as
+        // the engine WeChat exports is: its phones' wasm interpreter knows no SIMD opcode.
         'wechat-glx': {
             buildDir: 'build/cmake/wxgame-glx',
-            cmakeFlags: ['-DES_BUILD_WXGAME=ON', '-DES_BUILD_TESTS=OFF'],
+            cmakeFlags: ['-DES_BUILD_WXGAME=ON', '-DES_BUILD_TESTS=OFF', '-DES_MAIN_DISABLE_SIMD=ON'],
             targets: ['esengine_wxgame'],
             emsdk: '4.0.10',
             glx: true,

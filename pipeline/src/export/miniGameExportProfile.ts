@@ -11,7 +11,7 @@
  *
  * Adding a vendor = one profile object, not a fork of the pipeline.
  */
-import { QUICKGAME_MODULE_BUILD_TARGET, WECHAT_MODULE_BUILD_TARGET } from '../bundle/sideModuleScan';
+import { QUICKGAME_MODULE_BUILD_TARGET } from '../bundle/sideModuleScan';
 import { hasMiniGameFeature } from '../project/miniGameFeatures';
 import type { RuntimeHost } from '../bundle/runtimeHosts';
 import type { SizeBudget } from '../project/sizeBudget';
@@ -409,9 +409,11 @@ export const wechatExportProfile: MiniGameExportProfile = {
     // Real-device WeChat rejects es2020 syntax (`??`, `?.`) even though devtools
     // accepts it; es2017 down-levels those while keeping async/await.
     esTarget: 'es2017',
-    wasmBuildHint: MINIGAME_ENGINE_BUILD,
+    // The family's mini-game engine without wasm SIMD (engineBuildFor): the phones'
+    // wasm interpreter fails the first call into a function with a SIMD opcode.
+    wasmBuildHint: 'quickgame',
     hostGlobal: 'wx',
-    sideModuleBuildTargets: WECHAT_MODULE_BUILD_TARGET,
+    sideModuleBuildTargets: QUICKGAME_MODULE_BUILD_TARGET,
     // Script + config WeChat's packer compiles itself; every OTHER staged custom
     // extension needs a packOptions.include rule (fs reads are otherwise denied).
     nativeSuffixes: new Set(['.js', '.json']),

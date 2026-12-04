@@ -357,7 +357,11 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   // 0. The generated entry unconditionally requires the engine glue, so a
   //    missing vendor runtime cannot produce a runnable package — fail before
   //    cooking. By its ACTUAL name in the wasm dir; see MINIGAME_ENGINE_GLUE.
-  const glxDir = `${opts.wasmDir.replace(/[\\/]+$/, '')}-glx`;
+  // The GLX engine is WeChat's alone and keeps WeChat's name beside the engine WeChat exports (`…/quickgame` → `…/wechat-glx`,
+  // `wasm-quickgame` → `wasm-wechat-glx`); a runtime dir given with its own `-glx` beside it uses that.
+  const wasmBase = opts.wasmDir.replace(/[\\/]+$/, '');
+  const glxDir = [`${wasmBase}-glx`, `${wasmBase.replace(/quickgame$/, 'wechat')}-glx`]
+    .find((dir) => profile.engineGlueCandidates.some((f) => existsSync(path.join(dir, f)))) ?? `${wasmBase}-glx`;
   const glx = opts.engineGlx === true && profile.emscriptenGLX === true;
   if (glx && !profile.engineGlueCandidates.some((f) => existsSync(path.join(glxDir, f)))) {
     errors.push(`this project renders through EmscriptenGLX, and there is no GLX engine in ${glxDir} — `

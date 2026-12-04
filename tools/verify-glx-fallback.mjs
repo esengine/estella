@@ -11,7 +11,7 @@
  * engine rather than the plain one, and boots it: the engine has to say it saw
  * no GLX, and the frame has to be drawn.
  *
- *   node tools/verify-glx-fallback.mjs   (needs build/wasm/wechat and build/wasm/wechat-glx)
+ *   node tools/verify-glx-fallback.mjs   (needs build/wasm/quickgame, the engine WeChat exports, and build/wasm/wechat-glx)
  */
 import { spawnSync } from 'node:child_process';
 import { cpSync, readFileSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
@@ -42,7 +42,7 @@ try {
 
   const exported = spawnSync(process.execPath, [
     path.join(ROOT, 'pipeline', 'bin', 'estella.mjs'), 'export', project,
-    '--platform', 'wechat', '--wasm', path.join(ROOT, 'build', 'wasm', 'wechat'), '--out', out,
+    '--platform', 'wechat', '--wasm', path.join(ROOT, 'build', 'wasm', 'quickgame'), '--out', out,
   ], { encoding: 'utf8', cwd: ROOT });
   if (exported.status !== 0) {
     console.error(`${exported.stdout}${exported.stderr}`.trim().split('\n').slice(-8).join('\n'));

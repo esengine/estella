@@ -156,12 +156,12 @@ which a block-compressed texture must be
 
 ```bash
 # source checkout only, before the first WeChat export
-node build-tools/cli.js build -t wechat
+node build-tools/cli.js build -t quickgame
 ```
 
 对话框区分两类缺失的前置条件：
 
-- 缺少**引擎运行时**（网页、Playable、微信）会阻止导出。微信导出会给出需要运行的构建命令。微信小游戏使用 `physics-wechat` 构建 Box2D。使用 3D 物理时，按项目选择构建 `physics3d-wechat`（Jolt）或 `physics3d-physx-wechat`（PhysX）。抖音的 iOS 宿主不支持 WASM SIMD，所以抖音包使用不带 SIMD 的运行时：同样的模块，名字后缀为 `-quickgame`（`physics-quickgame`、`physics3d-quickgame` 等）。其他可选模块见[微信小游戏](/docs/zh-cn/publishing/wechat/)。
+- 缺少**引擎运行时**（网页、Playable、微信）会阻止导出。微信导出会给出需要运行的构建命令。微信和抖音的手机端都不支持 WASM SIMD，所以这两个平台的包使用不带 SIMD 的运行时，侧模块名字后缀为 `-quickgame`：Box2D 用 `physics-quickgame`，3D 物理按项目选择 `physics3d-quickgame`（Jolt）或 `physics3d-physx-quickgame`（PhysX）。其他可选模块见[微信小游戏](/docs/zh-cn/publishing/wechat/)。
 - 缺少**原生工具链**（iOS）不会阻止导出。应用内容照常写出；只有装配为可安装应用的最后一步需要工具链，且这一步可以在另一台机器上完成。
 
 <Aside type="caution" title="原生目标需要运行时模板">
@@ -186,7 +186,7 @@ node build-tools/cli.js build -t wechat
 |---|---|
 | 网页、桌面 | 作为独立文件放在 `esengine.wasm` 旁，从 `wasmBaseUrl`（引擎加载所在的目录）获取。 |
 | Playable | 以 base64 内联到 HTML 中；`initPlayableRuntime` 接收一个内嵌的侧模块宿主。 |
-| 微信 | 微信预编译的模块工厂，因此每个功能需要一个 `*-wechat` 运行时构建。 |
+| 微信 | 微信预编译的模块工厂，因此每个功能需要一个 `*-quickgame` 运行时构建（不带 WASM SIMD）。 |
 | Android、iOS、桌面应用 | 编译进应用二进制。 |
 
 编辑器的运行模式通过同一运行时（`initPlayRealmRuntime`）启动，从编辑器源获取侧模块。运行时 API 见[应用初始化与生命周期](/docs/zh-cn/core-concepts/app/overview/#侧模块)。
@@ -222,7 +222,7 @@ JavaScript 引擎不支持：
 
 ```bash
 node build-tools/cli.js build -t web        # build the engine (web target)
-node build-tools/cli.js build -t wechat     # the WeChat runtime
+node build-tools/cli.js build -t quickgame  # the WeChat runtime (without WASM SIMD)
 node build-tools/cli.js sdk                 # build the SDK only
 node build-tools/cli.js watch               # rebuild on change (engine development)
 node build-tools/cli.js native --target ios # the native mobile host

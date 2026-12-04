@@ -22,12 +22,14 @@ import { BUILTIN_PLATFORMS, compileTargetFor } from '../src/project/platforms';
 let root: string;
 let webDir: string;
 let wxDir: string;
+/** The mini-game engine without wasm SIMD: what WeChat, Douyin and the quick-game hosts export. */
+let qgDir: string;
 
 /** The editor version the probes run as. A native runtime template is matched
  *  against it exactly, so the tests own both ends of that comparison. */
 const VERSION = '9.9.9';
 
-const dirs = () => ({ web: webDir, minigame: wxDir, quickgame: path.join(wxDir, '..', 'qg') });
+const dirs = () => ({ web: webDir, minigame: wxDir, quickgame: qgDir });
 
 /** The catalog with the machine facts this file owns. A machine with NEITHER
  *  compiler is deliberate: a project that marks nothing `@compiled` must be
@@ -46,8 +48,10 @@ beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), 'es-platcat-'));
   webDir = path.join(root, 'rt-web');
   wxDir = path.join(root, 'rt-wechat');
+  qgDir = path.join(root, 'rt-quickgame');
   mkdirSync(webDir, { recursive: true });
   mkdirSync(wxDir, { recursive: true });
+  mkdirSync(qgDir, { recursive: true });
   // The native probes read the machine's template store; point it at this test's
   // own empty one, or the result would depend on what the developer has installed.
   process.env.ESTELLA_NATIVE_TEMPLATES = path.join(root, 'templates');
@@ -77,28 +81,33 @@ describe('listPlatforms — built-in readiness is probed', () => {
     expect(byId.web.ready).toBe(true);
     expect(byId.playable.ready).toBe(true);
     expect(byId.playable.prereq).toBeUndefined();
-    // WeChat has its own runtime and is unaffected by the web one.
+    // WeChat has its own runtime (the mini-game engine without SIMD) and is unaffected by the web one.
     expect(byId.wechat.ready).toBe(false);
-    expect((byId.wechat.prereq as { command?: string } | undefined)?.command).toContain('build -t wechat');
+    expect((byId.wechat.prereq as { command?: string } | undefined)?.command).toContain('build -t quickgame');
   });
 
   it('WeChat accepts either its own glue or a web-aligned one', async () => {
-    writeFileSync(path.join(wxDir, 'esengine.wxgame.js'), '//');
+    writeFileSync(path.join(qgDir, 'esengine.wxgame.js'), '//');
     expect((await platforms(root)).find((r) => r.id === 'wechat')?.ready).toBe(true);
 
-    rmSync(path.join(wxDir, 'esengine.wxgame.js'));
-    writeFileSync(path.join(wxDir, 'esengine.js'), '//');
+    rmSync(path.join(qgDir, 'esengine.wxgame.js'));
+    writeFileSync(path.join(qgDir, 'esengine.js'), '//');
     expect((await platforms(root)).find((r) => r.id === 'wechat')?.ready).toBe(true);
   });
 
-  it('answers for every mini-game vendor from the one engine build they share', async () => {
+  it('answers for the mini-game vendors from the engine build each exports', async () => {
     // One build, one probe: a vendor with no probe of its own reports ready and
-    // then exports a package with an engine it cannot load.
+    // then exports a package with an engine it cannot load. WeChat and Douyin
+    // export the engine without SIMD (their phones refuse it), Kuaishou the other.
     expect((await platforms(root)).find((r) => r.id === 'douyin')?.ready).toBe(false);
-    writeFileSync(path.join(wxDir, 'esengine.wxgame.js'), '//');
-    const rows = await platforms(root);
+    writeFileSync(path.join(qgDir, 'esengine.wxgame.js'), '//');
+    let rows = await platforms(root);
     expect(rows.find((r) => r.id === 'douyin')?.ready).toBe(true);
     expect(rows.find((r) => r.id === 'wechat')?.ready).toBe(true);
+    expect(rows.find((r) => r.id === 'kuaishou')?.ready).toBe(false);
+    writeFileSync(path.join(wxDir, 'esengine.wxgame.js'), '//');
+    rows = await platforms(root);
+    expect(rows.find((r) => r.id === 'kuaishou')?.ready).toBe(true);
   });
 
   it('reports paths with forward slashes, whatever the platform separator', async () => {
@@ -499,6 +508,7 @@ describe('listPlatforms — the AOT toolchain, only where it is owed', () => {
     writeFileSync(path.join(root, 'src', 'move.ts'), '/** @compiled */ export const x = 1;');
     writeFileSync(path.join(webDir, 'esengine.js'), '//');
     writeFileSync(path.join(wxDir, 'esengine.wxgame.js'), '//');
+    writeFileSync(path.join(qgDir, 'esengine.wxgame.js'), '//');
   };
   const rows = (t: { emcc: string | null; cc: string | null }) =>
     listPlatforms(root, dirs(), VERSION, t);
