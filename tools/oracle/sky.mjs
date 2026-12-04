@@ -144,6 +144,32 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ha
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
 }
 
+function backlitRidge() {
+  const id = 'oracle-sky-backlit-ridge';
+  const elevation = 12, distance = 100000;
+  const rotation = cameraQuat(elevation, 0);
+  const patches = [
+    { name: 'Shaded slope', x: -25, value: 0.04 },
+    { name: 'Exposed rock', x: 25, value: 0.16 },
+  ];
+  const doc = scene(id, () => [
+    camera({ farPlane: 200000 }),
+    ...patches.map(({ name, x, value }) =>
+      mesh(name, 'cube', rotate(rotation, [x, -20, -distance]), [0.5, 0.4, 0.02], [value, value, value], { lit: false })),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: 180, u_haze: 0.3, u_sunBrightness: 400,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation });
+  return { id, doc, colorSpace: 'linear', expect: [
+    { x: 0.5, y: 0.36, rgb: [255, 255, 255], tol: 2 },
+    ...patches.map(({ x, value }) => {
+      const point = probe(x, 20);
+      return { x: point.x, y: point.y, rgb: encodeLinear8([value, value, value]), tol: 2 };
+    }),
+  ], about: 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
+}
+
 
 /**
  * Cloud shadows on a floor. The slab stands by `u_altitude` (km) and the floor's drop below the eye: floor altitude = u_altitude - drop /
@@ -232,6 +258,7 @@ export const SKY_SCENES = [
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
+  backlitRidge(),
   skyDome({ id: 'oracle-sky-hazy', elevation: 35, azimuth: 40, pitch: 30, yaw: 140, haze: 3, intensity: 0.4 }),
   // Slab 1.5 to 4.0 km. A floor at altitude 5 - 0.395 is above it, a floor at 1 - 0.395 is below its base.
   cloudShadow({ id: 'oracle-cloud-shadow-clear-ortho', ortho: true, altitude: 5, shadowed: false }),
