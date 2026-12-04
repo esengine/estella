@@ -2157,6 +2157,66 @@ TEST_CASE("bitmap text: UTF-8 strings retain every glyph beyond 64 KiB") {
     }
 }
 
+#ifdef ES_ENABLE_POSTPROCESS
+TEST_CASE("a dark optical bake completes without waiting for the caustic projection program") {
+    MockGfxDevice device;
+    RenderContext context(device);
+    context.init();
+    resource::ResourceManager resources;
+    resources.init(device);
+    ecs::Registry registry;
+    RenderFrame frame(device, context, resources);
+    frame.init(64, 64);
+    const auto source = resources.createShader("vertex", "fragment", false);
+    const auto projection = resources.createShader("vertex", "fragment", false);
+    auto& materials = context.materials();
+    materials.registerLayout(source, {});
+    MaterialUniformLayout projectedLayout;
+    projectedLayout.textures.push_back({"u_bakeReceiverDepth", 0});
+    materials.registerLayout(projection, std::move(projectedLayout));
+    MaterialRecord sourceMaterial, projectedMaterial;
+    sourceMaterial.shaderRef = source;
+    projectedMaterial.shaderRef = projection;
+    materials.define(1, sourceMaterial);
+    materials.define(2, projectedMaterial);
+    const u32 surface = frame.targetManager().create(16, 16, false);
+    const u32 receiver = frame.targetManager().create(48, 16, false);
+    const auto projectorProgram = resources.getShader(projection)->handle();
+    bool projectorReady = false;
+    device.checkProgramReady = [&](u32 handle) {
+        return ShaderHandle{handle} != projectorProgram || projectorReady;
+    };
+    const auto queue = [&]() {
+        const u32 ticket = frame.queueMaterialBake(1, source.id(), surface, 0, 0, 16, 16,
+                                                  glm::vec4(0, 0, 64, 0), glm::vec4(0, 1, 0, 80));
+        REQUIRE(frame.projectMaterialBake(ticket, 2, receiver, 1));
+        return ticket;
+    };
+    const auto render = [&]() {
+        frame.beginFrame();
+        frame.begin(glm::ortho(-32.0f, 32.0f, -32.0f, 32.0f));
+        frame.collectAll(registry);
+        frame.flush();
+        frame.end();
+        frame.endFrame();
+    };
+    const u32 dark = queue();
+    render();
+    CHECK(frame.materialBakeState(dark) == 1);
+    const auto atlas = frame.targetManager().get(receiver)->getFramebuffer();
+    CHECK(std::any_of(device.passLog.begin(), device.passLog.end(), [atlas](const RenderPassDesc& pass) {
+        return pass.target == atlas && pass.clearColor && pass.clearColorValue[3] == 0.0f;
+    }));
+    frame.setViewLighting({.studio = true});
+    const u32 lit = queue();
+    render();
+    CHECK(frame.materialBakeState(lit) == 0);
+    projectorReady = true;
+    render();
+    CHECK(frame.materialBakeState(lit) == 1);
+}
+#endif
+
 TEST_CASE("a fully dimmed directional light gives its shadow tiles to the next active caster") {
     MockGfxDevice device;
     RenderContext context(device);

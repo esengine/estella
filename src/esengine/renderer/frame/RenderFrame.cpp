@@ -3377,43 +3377,43 @@ void RenderFrame::declareMaterialBakes(ecs::Registry& registry) {
         RenderTarget* target = target_manager_.get(bake.target);
         Shader* shader = resource_manager_.getShader(resource::ShaderHandle(bake.shader));
         RenderTarget* receiver = bake.projection ? target_manager_.get(bake.receiver) : nullptr;
-        Shader* projector = bake.projection ? resource_manager_.getShader(context_.materials().shaderOf(bake.projection)) : nullptr;
+        const auto projectionShader = bake.projection ? context_.materials().shaderOf(bake.projection) : resource::ShaderHandle{};
+        Shader* projector = projectionShader.isValid() ? resource_manager_.getShader(projectionShader) : nullptr;
         if (!target || !shader || bake.w == 0 || bake.h == 0 || (bake.projection && (!receiver || !projector))) {
             material_bake_states_[bake.ticket] = -1;
             continue;
         }
-        // A program still compiling draws nothing: the bake waits a frame for it rather than leaving its rect as it was and saying done.
-        if (!device_.programReady(shader->handle()) || (projector && !device_.programReady(projector->handle()))) {
+        const glm::vec4 sun = receiver ? context_.lights().primarySun() : glm::vec4(0.0f);
+        const auto* layout = projector ? context_.materials().layoutFor(projectionShader) : nullptr;
+        const bool caustics = layout && layout->findTexture("u_bakeReceiverDepth");
+        const bool clearCaustics = caustics && !(sun.y > 0.0f);
+        // The optical surface still locates the underwater lens. An empty receiver only needs a clear.
+        if (!device_.programReady(shader->handle()) || (projector && !clearCaustics && !device_.programReady(projector->handle()))) {
             waiting.push_back(bake);
             continue;
         }
-        glm::vec4 sun(0);
         ReceiverMaps maps;
         WaterSunField field;
-        if (receiver) {
-            sun = context_.lights().primarySun();
-            const auto* layout = context_.materials().layoutFor(context_.materials().shaderOf(bake.projection));
-            if (layout && layout->findTexture("u_bakeReceiverDepth") && sun.y > 0.0f) {
-                maps = declareCausticReceivers(registry, bake, sun, captureIndex++);
-                const glm::vec3 ray = -glm::refract(-glm::vec3(sun), glm::vec3(0,1,0), 1.0f / 1.333f);
-                const f32 top = std::max(bake.b.x + bake.b.y - bake.b.z, 0.0f) + 0.01f * bake.b.w;
-                field.texture = receiver->getColorTexture();
-                field.target = bake.receiver;
-                field.sunDirection = glm::vec3(sun);
-                field.rect = {bake.a.x, bake.a.y, bake.a.z, bake.a.z / bake.w};
-                field.depth = {bake.b.z, top, top + bake.b.w, bake.b.w / 15.0f};
-                // w: how strongly the receivers past the measured window take the procedural pattern: the material's caustic strength
-                // times the contrast the water module matched to the baked field's for these waves (u_farContrast).
-                f32 strength = 1.0f, contrast = 1.24f;
-                const auto& materials = context_.materials();
-                if (const auto* record = materials.find(bake.projection)) {
-                    for (usize p = 0; p < layout->params.size(); ++p) {
-                        if (layout->params[p].name == "u_causticStrength") strength = materials.paramValue(*record, *layout, static_cast<i32>(p));
-                        else if (layout->params[p].name == "u_farContrast") contrast = materials.paramValue(*record, *layout, static_cast<i32>(p));
-                    }
+        if (caustics && !clearCaustics) {
+            maps = declareCausticReceivers(registry, bake, sun, captureIndex++);
+            const glm::vec3 ray = -glm::refract(-glm::vec3(sun), glm::vec3(0,1,0), 1.0f / 1.333f);
+            const f32 top = std::max(bake.b.x + bake.b.y - bake.b.z, 0.0f) + 0.01f * bake.b.w;
+            field.texture = receiver->getColorTexture();
+            field.target = bake.receiver;
+            field.sunDirection = glm::vec3(sun);
+            field.rect = {bake.a.x, bake.a.y, bake.a.z, bake.a.z / bake.w};
+            field.depth = {bake.b.z, top, top + bake.b.w, bake.b.w / 15.0f};
+            // w: how strongly the receivers past the measured window take the procedural pattern: the material's caustic strength
+            // times the contrast the water module matched to the baked field's for these waves (u_farContrast).
+            f32 strength = 1.0f, contrast = 1.24f;
+            const auto& materials = context_.materials();
+            if (const auto* record = materials.find(bake.projection)) {
+                for (usize p = 0; p < layout->params.size(); ++p) {
+                    if (layout->params[p].name == "u_causticStrength") strength = materials.paramValue(*record, *layout, static_cast<i32>(p));
+                    else if (layout->params[p].name == "u_farContrast") contrast = materials.paramValue(*record, *layout, static_cast<i32>(p));
                 }
-                field.sun = {ray.x / ray.y, ray.z / ray.y, 0, strength * contrast};
             }
+            field.sun = {ray.x / ray.y, ray.z / ray.y, 0, strength * contrast};
         }
         rg::PassDesc pass;
         pass.name = "material-bake";
@@ -3445,14 +3445,20 @@ void RenderFrame::declareMaterialBakes(ecs::Registry& registry) {
             projected_bake_resources_.push_back(projection.write);
             projection.clear = true;
             projection.clearColor[3] = 0.0f;
-            const u32 projectionSlot = scratch++;
-            projection.execute = [this, bake, projectionSlot, sun, maps, field](const rg::PassContext&) {
-                if (material_bake_states_[bake.ticket] > 0)
-                    material_bake_states_[bake.ticket] = post_process_->drawProjectedMaterial(bake.projection, bake.instances, projectionSlot, sun,
-                        maps.window, graph_.textureOf(maps.fixed), graph_.textureOf(maps.moving)) ? 1 : -1;
-                if (field.target || water_sun_.target == bake.receiver)
-                    water_sun_ = material_bake_states_[bake.ticket] > 0 ? field : WaterSunField{};
-            };
+            if (clearCaustics) {
+                projection.execute = [this, target = bake.receiver](const rg::PassContext&) {
+                    if (water_sun_.target == target) water_sun_ = {};
+                };
+            } else {
+                const u32 projectionSlot = scratch++;
+                projection.execute = [this, bake, projectionSlot, sun, maps, field](const rg::PassContext&) {
+                    if (material_bake_states_[bake.ticket] > 0)
+                        material_bake_states_[bake.ticket] = post_process_->drawProjectedMaterial(bake.projection, bake.instances, projectionSlot, sun,
+                            maps.window, graph_.textureOf(maps.fixed), graph_.textureOf(maps.moving)) ? 1 : -1;
+                    if (field.target || water_sun_.target == bake.receiver)
+                        water_sun_ = material_bake_states_[bake.ticket] > 0 ? field : WaterSunField{};
+                };
+            }
             graph_.addPass(std::move(projection));
         }
     }

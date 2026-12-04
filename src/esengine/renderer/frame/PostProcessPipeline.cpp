@@ -1005,7 +1005,6 @@ bool PostProcessPipeline::drawProjectedMaterial(u32 material, u32 instances, u32
     Shader* shader = resourceManager_.getShader(ref);
     const auto* layout = context_.materials().layoutFor(ref);
     if (!shader || !layout) return false;
-    if (layout->findTexture("u_bakeReceiverDepth") && sun.y <= 0.0f) return true;
     if (projected_triangle_indices_ == BufferHandle::Invalid) {
         const u16 triangle[] = {0, 1, 2};
         projected_triangle_indices_ = device_.createBuffer({GfxBufferUsage::Index, sizeof(triangle), false},
