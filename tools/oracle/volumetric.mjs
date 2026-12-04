@@ -570,6 +570,7 @@ function volumetricFogOvercastCut() {
 
 export const VOLUMETRIC_SCENES = [
   fogPureSky(),
+  fogPureSky(true),
   fogPerspectiveNearPlane(false),
   fogPerspectiveNearPlane(true),
   fogCameraPlane(true),
@@ -618,11 +619,11 @@ export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];
 
-function fogPureSky() {
-  const id = 'oracle-height-fog-no-depth';
+function fogPureSky(distantFarPlane = false) {
+  const id = distantFarPlane ? 'oracle-height-fog-distant-far-plane' : 'oracle-height-fog-no-depth';
   const fog = 0.5;
   const doc = scene(id, () => [
-    camera(),
+    camera(distantFarPlane ? { projectionType: 0, fov: FOV, nearPlane: 1, farPlane: 1e9 } : {}),
     volume([{
       type: 'heightFog', enabled: true,
       uniforms: { u_density: Math.log(2) / 100000, u_heightFalloff: 0, u_skyFog: 1, u_inscatter: 0, u_volumetric: 0 },

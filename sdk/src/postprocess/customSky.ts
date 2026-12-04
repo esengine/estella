@@ -27,6 +27,7 @@ import { Material } from '../render/material';
 import { SCENE_FULL_COVERAGE_ALPHA } from '../render/shaderLib';
 import { registerEffect, type EffectColorDef, type EffectUniformDef } from './effects';
 import { CLOUD_SHADOW_PARAMS } from './cloudShadowParams';
+import { VIEW_RAY_DIRECTION_GLSL, VIEW_RAY_DIRECTION_WGSL } from './sources/shared';
 import type { BuiltinTexture } from './effects';
 
 export interface SkyEffectSource {
@@ -226,6 +227,8 @@ float esSkyPixel;
 
 ${src.glsl}
 
+${VIEW_RAY_DIRECTION_GLSL}
+
 vec3 esSkyPanoramaDir(vec2 uv) {
     float phi = (uv.x - 0.5) * 6.28318531;
     float theta = (1.0 - uv.y) * 3.14159265;
@@ -262,10 +265,9 @@ ${src.groundShadow ? `    if (u_cloudShadowPass > 0.5) {
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
     bool surfaceAround = abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(1, 0), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(-1, 0), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(0, 1), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5 && abs(texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)) + ivec2(0, -1), ivec2(0), size - ivec2(1)), 0).r - 0.5) < 0.5;
     if (depth < 1.0 && (src.a >= ${SCENE_FULL_COVERAGE_ALPHA} || surfaceAround)) { fragColor = src; return; }
-    vec3 entry = worldFromDepth(v_texCoord, 0.0);
-    vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
+    vec3 dir = esViewRayDirection(v_texCoord);
     vec2 beside = v_texCoord + vec2(1.0 / float(size.x), 0.0);
-    esSkyPixel = length(normalize(worldFromDepth(beside, 1.0) - worldFromDepth(beside, 0.0)) - dir);
+    esSkyPixel = length(esViewRayDirection(beside) - dir);
     vec3 col = ${src.still ? 'u_skyStillOn > 0.5 ? esStillRadiance(dir) * u_intensity : ' : ''}skyRadiance(dir, sun, sunColor, 0.0) * u_intensity;
     float room = ${src.over ? 'u_backgroundSky > 0.5 ? (depth >= 1.0 ? 1.0 : 1.0 - src.a) : 1.0 - texture(u_sceneColor, v_texCoord).a' : '1.0 - src.a'};
     fragColor = vec4(src.rgb + room * col, src.a > 0.99 ? src.a : 1.0);
@@ -276,6 +278,8 @@ ${src.groundShadow ? `    if (u_cloudShadowPass > 0.5) {
 var<private> esSkyPixel : f32;
 
 ${src.wgsl}
+
+${VIEW_RAY_DIRECTION_WGSL}
 
 fn esSkyPanoramaDir(uv : vec2f) -> vec3f {
     let phi = (uv.x - 0.5) * 6.28318531;
@@ -309,10 +313,9 @@ ${src.groundShadow ? `    if (mc.u_cloudShadowPass > 0.5) {
     let depth = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)), vec2i(0), size - vec2i(1)), 0);
     let surfaceAround = abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(1, 0), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5 && abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(-1, 0), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5 && abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(0, 1), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5 && abs(textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)) + vec2i(0, -1), vec2i(0), size - vec2i(1)), 0) - 0.5) < 0.5;
     if (depth < 1.0 && (src.a >= ${SCENE_FULL_COVERAGE_ALPHA} || surfaceAround)) { return src; }
-    let entry = worldFromDepth(v.v_texCoord, 0.0);
-    let dir = normalize(worldFromDepth(v.v_texCoord, 1.0) - entry);
+    let dir = esViewRayDirection(v.v_texCoord);
     let beside = v.v_texCoord + vec2f(1.0 / f32(size.x), 0.0);
-    esSkyPixel = length(normalize(worldFromDepth(beside, 1.0) - worldFromDepth(beside, 0.0)) - dir);
+    esSkyPixel = length(esViewRayDirection(beside) - dir);
     ${src.still ? `var col : vec3f;
     if (mc.u_skyStillOn > 0.5) { col = esStillRadiance(dir) * mc.u_intensity; } else { col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity; }` : 'let col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity;'}
     var a = 1.0;

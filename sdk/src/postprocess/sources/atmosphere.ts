@@ -13,7 +13,7 @@ import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
-import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, RAY_START_GLSL } from './shared';
+import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, RAY_START_GLSL, VIEW_RAY_DIRECTION_GLSL } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
@@ -639,6 +639,7 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${RAY_START_GLSL}
+${VIEW_RAY_DIRECTION_GLSL}
 ${SSAO_GLSL}
 ${SKY_SURFACE_GLSL}
 
@@ -662,7 +663,7 @@ void main() {
     if (geometry) { fragColor = vec4(1.0, 0.0, 0.0, -1.0); return; }
 
     vec3 entry = viewRayOrigin(v_texCoord);
-    vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
+    vec3 dir = esViewRayDirection(v_texCoord);
 
     vec4 lightDir, lightColor;
     ivec2 tiles;
@@ -917,6 +918,7 @@ const float SKY_GLOW = 0.03;
 /// (the projection is built with near = -far), so depth 0 is that far-behind plane, kilometres above a camera that stands on the ground: the plane
 /// the camera stands in is mid-depth. The cloud layer is placed by this height, so a start behind the camera moves the clouds and their shadows.
 ${RAY_START_GLSL}
+${VIEW_RAY_DIRECTION_GLSL}
 
 ${HASH13_GLSL}
 ${IGN_GLSL}
@@ -1030,7 +1032,7 @@ void main() {
     if (geometry && u_cloudShadowPass < 0.5) { fragColor = src; return; }
 
     vec3 entry = viewRayOrigin(v_texCoord);
-    vec3 dir = normalize(worldFromDepth(v_texCoord, 1.0) - entry);
+    vec3 dir = esViewRayDirection(v_texCoord);
 
     vec3 sun = compositeSun();
     vec3 entryWorld = entry + u_renderOrigin.xyz;
@@ -1226,6 +1228,7 @@ ${SSAO_GLSL}
 /// (the projection is built with near = -far, so 2D content behind the camera plane still draws), so depth 0 is that far-behind plane, and a ray measured
 /// from it carries a camera-length of air that is not in front of the camera. Mid-depth is the plane the camera stands in.
 ${RAY_START_GLSL}
+${VIEW_RAY_DIRECTION_GLSL}
 
 ${IGN_GLSL}
 /// How much of a ray's light a particle scatters toward the viewer: forward, the way fog glows around the sun.
@@ -1310,8 +1313,8 @@ void main() {
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
     vec3 entry = viewRayOrigin(v_texCoord);
-    vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
-    vec3 dir = normalize(target - entry);
+    vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
+    vec3 dir = normalize(sky ? esViewRayDirection(v_texCoord) : target - entry);
     float len = sky ? u_fogSkyDistance : length(target - entry);
     float effective = max(len - u_startDistance, 0.0);
     if (effective <= 0.0) { fragColor = src; return; }
@@ -1442,6 +1445,7 @@ out vec4 fragColor;
 /// (the projection is built with near = -far, so 2D content behind the camera plane still draws), so depth 0 is that far-behind plane, and a ray measured
 /// from it carries a camera-length of air that is not in front of the camera. Mid-depth is the plane the camera stands in.
 ${RAY_START_GLSL}
+${VIEW_RAY_DIRECTION_GLSL}
 
 ${IGN_GLSL}
 ${HASH13_GLSL}
@@ -1504,8 +1508,8 @@ void main() {
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
     vec3 entry = viewRayOrigin(v_texCoord);
-    vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
-    vec3 dir = normalize(target - entry);
+    vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
+    vec3 dir = normalize(sky ? esViewRayDirection(v_texCoord) : target - entry);
     float len = sky ? u_fogSkyDistance : length(target - entry);
     if (u_volumetric <= 0.0 || u_inscatter == 0.0 || len <= u_startDistance) { fragColor = vec4(0.0); return; }
     bool perspective = u_camera.w > 0.5;

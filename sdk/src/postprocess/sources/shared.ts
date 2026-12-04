@@ -169,6 +169,20 @@ vec3 envSky(vec3 R, float roughness) {
 export const RAY_START_GLSL = `float rayStartDepth() { return u_camera.w > 0.5 ? 0.0 : 0.5; }
 vec3 rayStart(vec2 uv) { return worldFromDepth(uv, rayStartDepth()); }
 vec3 viewRayOrigin(vec2 uv) { return u_camera.w > 0.5 ? u_camera.xyz : rayStart(uv); }`;
+
+/** The direction from the eye through the pixel, even when the far point is at infinity. */
+export const VIEW_RAY_DIRECTION_GLSL = `vec3 esViewRayDirection(vec2 uv) {
+    if (u_camera.w <= 0.5) return -u_camera.xyz;
+    // Subtract the eye in homogeneous coordinates, before any division by w.
+    vec4 farPoint = u_inverseViewProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    return normalize(farPoint.xyz - u_camera.xyz * farPoint.w);
+}`;
+export const VIEW_RAY_DIRECTION_WGSL = `fn esViewRayDirection(uv : vec2f) -> vec3f {
+    if (frame.camera.w <= 0.5) { return -frame.camera.xyz; }
+    let farPoint = frame.inverseViewProjection * vec4f(uv * 2.0 - 1.0, 1.0, 1.0);
+    return normalize(farPoint.xyz - frame.camera.xyz * farPoint.w);
+}`;
+
 /** One layer of falling rain streaks over the screen. Needs hash11 and the rain uniforms (u_wind, u_intensity, u_streakLength). */
 export const RAIN_STREAKS_GLSL = `float streaks(vec2 uv, float aspect, float cols, float speed, float seed, float T) {
     vec2 q = vec2(uv.x * aspect - uv.y * u_wind, uv.y);

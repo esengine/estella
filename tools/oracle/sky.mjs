@@ -104,11 +104,11 @@ function sunTransmittance(sun, alt, haze) {
   return BETA_R.map((b, k) => Math.exp(-(b * od[0] + BETA_M * haze * 1.1 * od[1] + BETA_O[k] * od[2])));
 }
 
-function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, haze = 1, intensity = 0.5, tol = 18, grid = 5,
+function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, farPlane = 2000, haze = 1, intensity = 0.5, tol = 18, grid = 5,
   glow = false, sunBrightness = 40, disc = glow, minElevation = 10, maxElevation = 90, twilight = false }) {
   const sun = sunVector(elevation, azimuth);
   const doc = scene(id, () => [
-    camera({ projectionType: 0, fov: FOV, nearPlane: 1, farPlane: 2000 }),
+    camera({ projectionType: 0, fov: FOV, nearPlane: 1, farPlane }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: azimuth, u_haze: haze, u_intensity: intensity, u_altitude: 0.1, u_sunBrightness: sunBrightness,
       ...(twilight ? { u_moon: 0, u_stars: 0 } : {}) } }]),
   ]);
@@ -493,11 +493,13 @@ function bakedUpperCloudAnchor(cut = false, baked = true) {
     : 'Baked upper clouds keep the realtime cloud phase after a camera move' };
 }
 
-function liveCloudNearPlane() {
-  const id = 'oracle-sky-live-cloud-near-plane';
+function liveCloudClipPlane(distantFarPlane = false) {
+  const id = distantFarPlane ? 'oracle-sky-live-cloud-distant-far-plane' : 'oracle-sky-live-cloud-near-plane';
   const { doc } = bakedUpperCloudAnchor(true, false);
   doc.name = id;
-  Object.assign(doc.entities[0].components[1].data, { nearPlane: 4500, farPlane: 20000 });
+  Object.assign(doc.entities[0].components[1].data, distantFarPlane
+    ? { nearPlane: 1, farPlane: 1e9 }
+    : { nearPlane: 4500, farPlane: 20000 });
   doc.entities[1].components[1].data.effects[0].uniforms.u_temporal = 0;
   // Reference view with the same pose at a near clip of 1 and with frozen clouds.
   const expect = [
@@ -505,7 +507,7 @@ function liveCloudNearPlane() {
     [0.8, 0.25, [172, 169, 168]], [0.2, 0.35, [190, 186, 184]],
     [0.5, 0.2, [165, 162, 161]], [0.7, 0.35, [183, 180, 178]],
   ].map(([x, y, rgb]) => ({ x, y, rgb, tol: 6 }));
-  return { id, doc, colorSpace: 'linear', expect, about: 'Moving the perspective near plane leaves world-anchored clouds in place' };
+  return { id, doc, colorSpace: 'linear', expect, about: 'Moving a perspective clip plane leaves world-anchored clouds in place' };
 }
 
 function cloudShadowNearPlane() {
@@ -699,10 +701,10 @@ function cloudOvercastCut(baked) {
  * `oracleSky` is a gradient by height plus the sun's light in a lobe round the sun, so a pixel is that sum exactly. An orthographic camera's
  * rays are parallel, so all of its pixels look along one direction and must be one colour.
  */
-function customSky({ id, ortho, pitch, yaw, sunPitch, sunYaw, intensity = 0.9 }) {
+function customSky({ id, ortho, pitch, yaw, sunPitch, sunYaw, farPlane = 2000, intensity = 0.9 }) {
   const aim = sunAim(sunPitch, sunYaw), sunColour = [1, 0.5, 0.25], sunI = 1;
   const doc = scene(id, () => [
-    camera(ortho ? {} : { projectionType: 0, fov: FOV, nearPlane: 1, farPlane: 2000 }),
+    camera(ortho ? {} : { projectionType: 0, fov: FOV, nearPlane: 1, farPlane }),
     sun(aim, sunI, sunColour),
     volume([{ type: 'oracleSky', enabled: true, uniforms: { u_intensity: intensity } }]),
   ]);
@@ -732,6 +734,9 @@ const pixelDirOrtho = (pitch, yaw) => norm(rotate(axisAngle([0, 1, 0], yaw), rot
 
 export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-noon', elevation: 65, azimuth: 40, pitch: 35, yaw: 200 }),
+  // A very distant far plane can round to infinity. The same directions still see the same sky.
+  skyDome({ id: 'oracle-sky-distant-far-plane', elevation: 65, azimuth: 40, pitch: 35, yaw: 200, farPlane: 1e9 }),
+  customSky({ id: 'oracle-custom-sky-distant-far-plane', ortho: false, pitch: 12, yaw: 10, sunPitch: 20, sunYaw: 180, farPlane: 1e9 }),
   // The sky is light, whatever frame it is drawn into: a gamma project shows the codes a linear one does.
   skyDome({ id: 'oracle-sky-noon-gamma', colorSpace: 'gamma', elevation: 65, azimuth: 40, pitch: 35, yaw: 200 }),
   skyDome({ id: 'oracle-sky-low-sun-gamma', colorSpace: 'gamma', elevation: 8, azimuth: 40, pitch: 25, yaw: 215 }),
@@ -753,7 +758,8 @@ export const SKY_SCENES = [
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),
-  liveCloudNearPlane(),
+  liveCloudClipPlane(),
+  liveCloudClipPlane(true),
   cloudShadowNearPlane(),
   mixedCloudViewports(),
   cloudWindViewports(),
