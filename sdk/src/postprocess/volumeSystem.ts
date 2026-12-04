@@ -130,10 +130,16 @@ const lastEffectSig = new WeakMap<object, string>();
 // And of its SHAPE alone — which effects, which parameters, which textures — so a frame that only moved numbers
 // (a weather in transition, a fading volume) writes them into the passes it has instead of building them again.
 const lastShapeSig = new WeakMap<object, string>();
-const lastCloudMasks = new WeakMap<object, Map<string, string>>();
+const lastAtmosphereInputs = new WeakMap<object, Map<string, string>>();
 
-function rejectOldCloudHistory(stack: object, effects: ResolvedEffects): void {
-    const previous = lastCloudMasks.get(stack);
+// These values change the integral that fog feedback holds. Colour and light intensity are applied afterwards.
+const FOG_MEDIUM_UNIFORMS = [
+    'u_density', 'u_heightFalloff', 'u_baseHeight', 'u_planetRadius', 'u_planetX', 'u_planetY', 'u_planetZ',
+    'u_startDistance', 'u_volumeRange',
+] as const;
+
+function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects): void {
+    const previous = lastAtmosphereInputs.get(stack);
     const keys = previous ?? new Map<string, string>();
     for (const type of ['skyAtmosphere', 'heightFog']) {
         const effect = effects.get(type);
@@ -141,13 +147,20 @@ function rejectOldCloudHistory(stack: object, effects: ResolvedEffects): void {
             keys.delete(type);
             continue;
         }
-        const key = CLOUD_MASKS.map(([texture, tile]) =>
+        let key = CLOUD_MASKS.map(([texture, tile]) =>
             `${effect.textures.get(texture) ?? ''}:${effect.uniforms.get(tile) ?? 0}`).join('|');
+        if (type === 'heightFog') {
+            // Compare the values the renderer receives, at its float precision.
+            for (const uniform of FOG_MEDIUM_UNIFORMS) {
+                const value = effect.uniforms.get(uniform);
+                key += `|${value === undefined ? '' : Math.fround(value)}`;
+            }
+        }
         const last = keys.get(type);
-        effect.uniforms.set('u_cloudHistoryReset', last !== undefined && last !== key ? 1 : 0);
+        effect.uniforms.set('u_atmosphereHistoryReset', last !== undefined && last !== key ? 1 : 0);
         keys.set(type, key);
     }
-    if (!previous) lastCloudMasks.set(stack, keys);
+    if (!previous) lastAtmosphereInputs.set(stack, keys);
 }
 
 function shapeSignature(effects: ResolvedEffects): string {
@@ -305,7 +318,7 @@ function applyBlendedEffects(
         stack = api.createStack();
         api.volumeStacks.set(camera, stack);
     }
-    rejectOldCloudHistory(stack, effects);
+    rejectStaleAtmosphereHistory(stack, effects);
 
     // The rebuild below re-uploads the whole pass list + uniforms across the wasm
     // boundary; skip it when the resolved effect set is identical to last frame

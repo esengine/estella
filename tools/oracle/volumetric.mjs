@@ -142,36 +142,59 @@ function volumetricFogHorizon(opacity = 1) {
   };
 }
 
-function volumetricFogSunCut(change = 'direction') {
-  const id = change === 'direction' ? 'oracle-volumetric-sun-cut' : `oracle-volumetric-sun-${change}-cut`;
-  const distance = 600, density = 0.004;
-  const before = sunAim(0, 180), after = sunAim(0, 0);
+const FOG_CUT_DISTANCE = 600, FOG_CUT_DENSITY = 0.004;
+const FOG_CUT_SUN = sunAim(0, 180);
+
+function fogCutScene(id) {
   const doc = scene(id, () => [
     camera(),
-    mesh('Black backdrop', 'cube', [0, 0, -distance - 1], [2.1, 2.1, 0.02], [0, 0, 0], { lit: false, castShadows: false }),
-    sun(before, 1, undefined, { meshShadows: true, shadowExtent: 1000 }),
+    mesh('Black backdrop', 'cube', [0, 0, -FOG_CUT_DISTANCE - 1], [2.1, 2.1, 0.02], [0, 0, 0], { lit: false, castShadows: false }),
+    sun(FOG_CUT_SUN, 1, undefined, { meshShadows: true, shadowExtent: 1000 }),
     // Keep the shadowed volume path active without occluding any sampled ray.
     mesh('Off-axis shadow caster', 'cube', [0, 140, -200], [0.1, 0.1, 0.1], [0, 0, 0], { lit: false }),
     volume([{ type: 'heightFog', enabled: true, uniforms: {
-      u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1, u_followSun: 1,
+      u_density: FOG_CUT_DENSITY, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1, u_followSun: 1,
     }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
   ]);
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
   });
+  return doc;
+}
+
+function volumetricFogSunCut(change = 'direction') {
+  const id = change === 'direction' ? 'oracle-volumetric-sun-cut' : `oracle-volumetric-sun-${change}-cut`;
+  const doc = fogCutScene(id);
   const intensity = change === 'intensity' ? 0.2 : 1;
   const colour = change === 'colour' ? [1, 0.5, 0.25] : [1, 1, 1];
-  const lit = -Math.expm1(-density * distance) * phaseHG(change === 'direction' ? -1 : 1) * intensity * 0.5;
+  const lit = -Math.expm1(-FOG_CUT_DENSITY * FOG_CUT_DISTANCE) * phaseHG(change === 'direction' ? -1 : 1) * intensity * 0.5;
   const rgb = encodeLinear8(colour.map(c => srgbDecode(c) * lit));
   const expect = [0.3, 0.5, 0.7].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
   const entity = doc.entities[2].id;
-  const warm = { entity, component: 'Transform', key: 'rotation', value: before.rotation, steps: 16 };
-  const edit = change === 'direction' ? { ...warm, value: after.rotation }
+  const warm = { entity, component: 'Transform', key: 'rotation', value: FOG_CUT_SUN.rotation, steps: 16 };
+  const edit = change === 'direction' ? { ...warm, value: sunAim(0, 0).rotation }
     : change === 'intensity' ? { entity, component: 'Light', key: 'intensity', value: intensity }
       : { entity, component: 'Light', key: 'color', value: { r: colour[0], g: colour[1], b: colour[2], a: 1 } };
   const setField = [warm, { ...edit, steps: 1 }];
   return { id, doc, colorSpace: 'linear', expect, setField, uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
     about: `Volumetric fog uses the submitted sun ${change} on the first frame` };
+}
+
+function volumetricFogMediumCut(change) {
+  const id = `oracle-volumetric-medium-${change}-cut`;
+  const doc = fogCutScene(id);
+  const entity = doc.entities.find(e => e.components.some(c => c.type === 'PostProcessVolume'));
+  const original = entity.components.find(c => c.type === 'PostProcessVolume').data.effects[0].uniforms;
+  const density = change === 'density' ? 0.0008 : FOG_CUT_DENSITY;
+  const start = change === 'start' ? 450 : 0;
+  const updated = { ...original, u_density: density, u_startDistance: start };
+  const write = { entity: entity.id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
+  const setField = [{ ...write, value: original, steps: 16 }, { ...write, value: updated, steps: 1 }];
+  const lit = -Math.expm1(-density * (FOG_CUT_DISTANCE - start)) * phaseHG(1) * 0.5;
+  const rgb = encodeLinear8([lit, lit, lit]);
+  const expect = [0.3, 0.5, 0.7].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
+  return { id, doc, colorSpace: 'linear', expect, setField, uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
+    about: `Volumetric fog uses its updated medium ${change} on the first frame` };
 }
 
 function volumetricFogRidgeDepth(shadows = false) {
@@ -430,6 +453,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogSunCut(),
   volumetricFogSunCut('intensity'),
   volumetricFogSunCut('colour'),
+  volumetricFogMediumCut('density'),
+  volumetricFogMediumCut('start'),
   volumetricFogRidgeDepth(),
   volumetricFogRidgeDepth(true),
   volumetricFogStartEdge(),

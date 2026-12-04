@@ -652,7 +652,7 @@ ${CLOUD_UNITS_PARAM}
 #pragma param u_cloud2DriftZ float default(0) range(-100000000,100000000)
 #pragma param u_cloudEvolve float default(0) range(0,100000000)
 #pragma param u_temporal float default(1) range(0,1)
-#pragma param u_cloudHistoryReset float default(0) range(0,1)
+#pragma param u_atmosphereHistoryReset float default(0) range(0,1)
 ${CLOUD_SUN_HISTORY_PARAM}
 // What the engine hands a pass that keeps its last frame (u_feedback): that frame, whether there is one, and the camera that saw it.
 #pragma param u_feedback texture default(black)
@@ -732,7 +732,7 @@ void main() {
     // walk; a direction with no such past (the first frame, a cut, sky just uncovered by a moving edge) walks every step.
     vec4 past = vec4(0.0);
     bool reused = false;
-    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_cloudHistoryReset < 0.5) {
+    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_atmosphereHistoryReset < 0.5) {
         vec4 prev = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3) * vec4(dir, 0.0);
         if (prev.w > 1e-6) {
             ivec2 hsize = textureSize(u_feedback, 0);
@@ -1505,7 +1505,7 @@ ${FOG_UPPER_CLOUD_PARAMS}
 #pragma param u_cloudMask2 texture default(black)
 #pragma param u_cloudMask2Tile float default(0) range(0,100)
 #pragma param u_temporal float default(1) range(0,1)
-#pragma param u_cloudHistoryReset float default(0) range(0,1)
+#pragma param u_atmosphereHistoryReset float default(0) range(0,1)
 ${CLOUD_SUN_HISTORY_PARAM}
 // What the engine hands a pass that keeps its last frame (u_feedback): that frame, whether there is one, and the camera that saw it.
 #pragma param u_feedback texture default(black)
@@ -1611,7 +1611,7 @@ void main() {
     // Valid history lets the ray march alternate sample positions and walk half the steps.
     float past = 0.0;
     bool reused = false;
-    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_cloudHistoryReset < 0.5 && fogMayBeShadowed(tiles, sun)) {
+    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_atmosphereHistoryReset < 0.5 && fogMayBeShadowed(tiles, sun)) {
         mat4 prevVP = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
         bool previousPerspective = length(vec3(prevVP[0].w, prevVP[1].w, prevVP[2].w)) > 0.5;
         vec4 prev = sky ? prevVP * vec4(dir, 0.0) : prevVP * vec4(target, 1.0);

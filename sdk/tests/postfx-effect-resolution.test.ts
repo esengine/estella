@@ -240,7 +240,7 @@ describe('what the engine is told', () => {
             mock.postprocess_setUniformFloat.mockClear();
             frame(api, ['skyAtmosphere', 'heightFog'], uniforms, mask ? { skyAtmosphere: { u_cloudMask: mask } } : {});
             for (const pass of ['sky_clouds', 'fog_volume']) {
-                expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith(pass, 'u_cloudHistoryReset', reset);
+                expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith(pass, 'u_atmosphereHistoryReset', reset);
             }
         };
         check(undefined, 0);
@@ -248,6 +248,23 @@ describe('what the engine is told', () => {
         check('@runtime:mask#7', 0);
         check(undefined, 1);
         check(undefined, 0);
+    });
+
+    it('resets the fog integral for a changed medium and keeps it when only the lighting mix changes', () => {
+        const check = (density: number, start: number, inscatter: number, reset: number) => {
+            mock.postprocess_setUniformFloat.mockClear();
+            frame(api, ['skyAtmosphere', 'heightFog'], {
+                skyAtmosphere: { u_clouds: 0.8 },
+                heightFog: { u_volumetric: 1, u_density: density, u_startDistance: start, u_inscatter: inscatter },
+            });
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('fog_volume', 'u_atmosphereHistoryReset', reset);
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('sky_clouds', 'u_atmosphereHistoryReset', 0);
+        };
+        check(0.004, 0, 1, 0);
+        check(0.0008, 0, 1, 1);
+        check(0.0008, 0, 1, 0);
+        check(0.0008, 450, 1, 1);
+        check(0.0008, 450, 0.5, 0);
     });
 
     it('keeps the sky composite while rebuilding the cloud pass as visible clouds change', () => {
