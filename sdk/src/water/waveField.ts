@@ -24,6 +24,7 @@ import { Renderer } from '../render/renderer';
 import { Material } from '../render/material';
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
 import { WAVE_FIELD_OVERSAMPLE, WAVE_FIELD_SHADER } from './waterShader';
+import { WAVELET_COLUMNS, waveletExtent, type WaveletPlan } from './waveletGrid';
 
 /** Texels along a level's side. */
 export const WAVE_FIELD_TEXELS = 256;
@@ -80,9 +81,22 @@ export function waveFieldExtent(plan: WaveFieldPlan): [number, number] {
     return [Math.min(plan.levels, WAVE_FIELD_COLUMNS) * plan.texels, Math.ceil(plan.levels / WAVE_FIELD_COLUMNS) * plan.texels];
 }
 
-/** Bakes a zone's field each frame through its Water material, and says when one has been drawn. */
+/** The wave values the bake reads from the zone's Water instance, copied to its own material each frame. */
+const COPIED = ['u_waveLength', 'u_waveHeight', 'u_waveDirection', 'u_waveSpeed', 'u_waveGravity', 'u_waveCount'] as const;
+
+/** What the wavelet grid adds this frame (waveletGrid.ts): its state, the window it lies on and how it is tiled. */
+export interface WaveletInput {
+    texture: number;
+    plan: WaveletPlan;
+}
+
+/**
+ * Bakes a zone's field each frame, the waves taken from its Water instance, and says when one has been drawn. Through a material of its own:
+ * the wavelet state is a texture the Water material has no unit to spare for.
+ */
 export class WaveField {
     private shader = 0;
+    private material = 0;
     private ticket = 0;
     private drawn = false;
 
@@ -97,12 +111,25 @@ export class WaveField {
     }
 
     /**
-     * Queues this frame's levels into the tiles of `target` from its corner, the waves taken from `material` (the zone's Water instance: its
-     * wave length, height, direction, speed and count, by name). False where nothing could be queued.
+     * Queues this frame's levels into the tiles of `target` from its corner, the waves taken from `water` (the zone's Water instance: its
+     * wave length, height, direction, speed and count, by name), and what `wavelets` adds where it lies. False where nothing could be queued.
      */
-    bake(material: number, target: number, plan: WaveFieldPlan): boolean {
+    bake(water: number, target: number, plan: WaveFieldPlan, wavelets: WaveletInput | null = null): boolean {
         if (!this.shader) this.shader = Material.compileShader(WAVE_FIELD_SHADER);
-        if (!this.shader || !material || !target) return false;
+        if (!this.shader || !water || !target) return false;
+        if (!this.material) this.material = Material.create({ shader: this.shader });
+        const material = this.material;
+        for (const name of COPIED) {
+            const value = Material.getUniform(water, name);
+            if (value !== undefined) Material.setUniform(material, name, value);
+        }
+        Material.setUniform(material, 'u_waveletOn', wavelets ? 1 : 0);
+        if (wavelets) {
+            const [w, h] = waveletExtent(wavelets.plan);
+            Material.setUniform(material, 'u_waveletState', Material.tex(wavelets.texture));
+            Material.setUniform(material, 'u_waveletAt', { x: wavelets.plan.x, y: wavelets.plan.z, z: wavelets.plan.cell, w: wavelets.plan.cells });
+            Material.setUniform(material, 'u_waveletTiles', { x: w, y: h, z: wavelets.plan.bands, w: WAVELET_COLUMNS });
+        }
         let last = 0;
         for (let l = 0; l < plan.levels; l++) {
             const [ox, oz] = waveFieldOrigin(plan, l);
@@ -116,6 +143,8 @@ export class WaveField {
     }
 
     release(): void {
+        if (this.material) Material.release(this.material);
+        this.material = 0;
         if (this.shader) Material.releaseShader(this.shader);
         this.shader = 0;
         this.ticket = 0;

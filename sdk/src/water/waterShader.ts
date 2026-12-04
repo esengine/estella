@@ -27,6 +27,7 @@ export function waterReflectionGrowth(steps: number): number {
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
 import { PACK_NORMAL_GLSL } from '../render/shaderLib';
+import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
 const WATER_ZONE_AT_GLSL = `vec4 waterZoneAt(vec2 p) {
@@ -260,12 +261,17 @@ export const WAVE_FIELD_SHADER = `#pragma shader "Water Wave Field"
 #pragma param u_waveSpeed float default(1)
 #pragma param u_waveGravity float default(981)
 #pragma param u_waveCount float default(${WAVE_SET_SIZE})
+#pragma param u_waveletState texture default(black) texel(data)
+#pragma param u_waveletAt vec4 default(0,0,1,128)
+#pragma param u_waveletTiles vec4 default(1024,512,8,8)
+#pragma param u_waveletOn float default(0)
 #pragma param u_bakeA vec4 default(0,0,1,0)
 #pragma param u_bakeB vec4 default(0,0,0,0)
 #pragma fragment
 precision highp float;
 out vec4 fragColor;
 ${WATER_BEND_GLSL}
+${WAVELET_READ_GLSL}
 void main() {
     vec2 texel = gl_FragCoord.xy - vec2(u_bakeA.w, u_bakeB.x);
     float cell = u_bakeA.z;
@@ -290,8 +296,41 @@ void main() {
         crest += SET[i].z * mix(${PEAK_MEAN}, e, fade);
         weight += SET[i].z;
     }
-    // Read at the bent place: the slope at the true one is the chain rule through the bend (waves.ts waveBend).
-    fragColor = vec4(height, slope.x + slope.y * bend.w, slope.y + slope.x * bend.z, crest / max(weight, 1e-6));
+    // What stands in the water makes of the waves (waveletGrid.ts): each band's headings at their amplitudes, less the open sea's, with the
+    // same shape and bent place as the waves summed above; nothing past the grid, and fading out over its last tenth.
+    float moreHeight = 0.0;
+    vec2 more = vec2(0.0);
+    if (u_waveletOn > 0.5) {
+        vec2 rel = (p - u_waveletAt.xy) / (u_waveletAt.z * u_waveletAt.w);
+        float inside = min(min(rel.x, rel.y), min(1.0 - rel.x, 1.0 - rel.y));
+        if (inside > 0.0) {
+            float edge = smoothstep(0.0, 0.1, inside);
+            for (int b = 0; b < ${WAVE_SET_SIZE}; ++b) {
+                if (float(b) >= min(u_waveCount, u_waveletTiles.z)) break;
+                float length_ = u_waveLength * SET[b].y;
+                float fade = clamp((length_ / (${WAVE_FIELD_OVERSAMPLE}.0 * cell) - 3.0) / 3.0, 0.0, 1.0);
+                if (fade <= 0.0) continue;
+                float k = 6.2831853 / length_;
+                float omega = sqrt(u_waveGravity * k) * u_waveSpeed * SET[b].w;
+                for (int q = 0; q < ${WAVELET_DIRECTIONS / 4}; ++q) {
+                    vec4 a = waveletRead4(u_waveletAt, b, q, p) - waveletAmbient4(b, q);
+                    if (dot(a, a) < 1e-10 * u_waveHeight * u_waveHeight) continue;
+                    for (int c = 0; c < 4; ++c) {
+                        vec2 d = waveletHeading(b, q * 4 + c);
+                        float theta = k * dot(d, bend.xy) - omega * time;
+                        float e = exp(sin(theta) - 1.0);
+                        moreHeight += a[c] * e * fade;
+                        more += d * (a[c] * e * cos(theta) * k * fade);
+                    }
+                }
+            }
+            moreHeight *= edge;
+            more *= edge;
+        }
+    }
+    // Read at the bent place: the slope at the true one is the chain rule through the bend (waves.ts waveBend). The summed waves' slope is
+    // the Water shader's own; green and blue carry only what the wavelets add to it.
+    fragColor = vec4(height + moreHeight, more.x + more.y * bend.w, more.y + more.x * bend.z, crest / max(weight, 1e-6));
 }
 #pragma end
 `;
@@ -396,8 +435,15 @@ vec2 detailSlope(vec2 p, float time) {
 
 /// The slope of the surface at p and how near it is to a crest: the waves, amp times as high as u_waveHeight says, and the ripples they carry,
 /// calm of their strength, flattened with distance.
+/// The slope what stands in the water adds to the waves at p (waveletGrid.ts), as the wave field holds it: none outside the grid.
+vec2 waveletSlope(vec2 p, vec4 px) {
+    if (u_waveletRect.w < 0.5) return vec2(0.0);
+    vec2 rel = (p - u_waveletRect.xy) / u_waveletRect.z;
+    if (any(lessThan(rel, vec2(0.0))) || any(greaterThan(rel, vec2(1.0)))) return vec2(0.0);
+    return waveField(p, 0.5 * min(length(px.xy), length(px.zw))).gb;
+}
 vec2 waterSurface(vec2 p, float time, float dist, vec4 px, float amp, float calm, out float crest) {
-    vec2 slope = waveSlope(p, time, dist, crest) * amp;
+    vec2 slope = (waveSlope(p, time, dist, crest) + waveletSlope(p, px)) * amp;
     crest *= calm;
     return slope + rippleSlope(p, time, px) * calm;
 }`;
@@ -658,6 +704,8 @@ ${CAUSTIC_PARAMS}
 #pragma param u_waveField vec4 default(1,1,1,1) ui(hidden)
 #pragma param u_waveFieldAt vec4 default(0,0,1,256) ui(hidden)
 #pragma param u_waveFieldPhase vec4 default(0,0,0,0) ui(hidden)
+// The wavelet grid's window (waveletGrid.ts): corner x, z, side, 1 where it adds to the waves.
+#pragma param u_waveletRect vec4 default(0,0,1,0) ui(hidden)
 #pragma param u_waveFieldOn float default(0) ui(hidden)
 #pragma param u_rippleOrigin vec2 default(0,0) ui(hidden)
 #pragma param u_rippleSize float default(64) range(0.01,100000) ui(hidden)
@@ -872,6 +920,7 @@ vec3 waterReceiverAt(vec2 uv, float distance_) {
     return point - viewDirection(point) * (distance_ - distanceToEye(point));
 }
 
+${WAVE_FIELD_GLSL}
 ${SURFACE_WAVES}
 ${CAUSTICS_GLSL}
 // The zone's water at p: its surface's height, its depth and how high its waves stand, each texel decoded before the four about p are blended

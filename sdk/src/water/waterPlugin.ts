@@ -46,7 +46,8 @@ import { ZONE_BAKE_WORKER_SOURCE } from './zoneBakeWorkerBundle.generated';
 import type { Entity } from '../types';
 import { breakingCrest, surfHeight, surfPhase, waveHeight, waveSlope, waterGravity, WAVE_SET_SIZE, type WaveParams } from './waves';
 import { oceanReach } from './waterMesh';
-import { WAVE_FIELD_COLUMNS, WaveField, waveFieldExtent, waveFieldPlan } from './waveField';
+import { WAVE_FIELD_COLUMNS, WaveField, waveFieldExtent, waveFieldPlan, type WaveletInput } from './waveField';
+import { WaveletGrid, waveletPlan } from './waveletGrid';
 import { waterTileLayout, waterCoverage, waterViewPlanes, selectWaterTiles, buildWaterTiles, buildWaterApron, waterMaterialMeshes, waterTileIsDistant, waterTileAt, type TileLayout, type WaterRect } from './waterTiles';
 import { worldUnitScale, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { UICameraInfo } from '../ui/core/ui-camera-info';
@@ -330,6 +331,8 @@ export interface WaterQuality {
     nearDistance: number;
     /** Reflection steps there, at most `reflectionSteps`. */
     farReflectionSteps: number;
+    /** Whether the waves near the eye meet what stands in the water (waveletGrid.ts). */
+    wavelets: boolean;
 }
 
 /** Everything on: a project with no quality policy, off a minigame. */
@@ -337,7 +340,7 @@ export const FULL_WATER: WaterQuality = {
     waves: WAVE_SET_SIZE, rippleCells: 256, displacement: true, mirror: true, caustics: true,
     reflectionSteps: MOST_WATER_REFLECTION_STEPS, causticLayers: MOST_WATER_CAUSTIC_LAYERS, causticFieldSize: 256,
     // The distant program leaves out only what is never drawn there, and every step is kept: the same water, for less.
-    nearDistance: 128, farReflectionSteps: MOST_WATER_REFLECTION_STEPS,
+    nearDistance: 128, farReflectionSteps: MOST_WATER_REFLECTION_STEPS, wavelets: true,
 };
 
 /**
@@ -350,7 +353,7 @@ export function waterQualityOf(profile: Readonly<QualityProfile> | null, miniGam
     return {
         waves: p.waterWaves, rippleCells: p.waterRippleCells, displacement: p.waterDisplacement, mirror: p.waterMirror, caustics: p.waterCaustics,
         reflectionSteps: p.waterReflectionSteps, causticLayers: p.waterCausticLayers, causticFieldSize: p.waterCausticFieldSize,
-        nearDistance: p.waterNearDistance, farReflectionSteps: p.waterFarReflectionSteps,
+        nearDistance: p.waterNearDistance, farReflectionSteps: p.waterFarReflectionSteps, wavelets: p.waterWavelets,
     };
 }
 
@@ -958,7 +961,7 @@ export class WaterPlugin implements Plugin {
             const eye = this.eye(app);
             const zoneRipples = this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
             const rainRipples = this.rainRipple(app, eye, app.getResource(Time).delta);
-            this.shareSurface(zoneRipples, rainRipples, inputs.zone, eye ?? this.middle(inputs.grid));
+            this.shareSurface(zoneRipples, rainRipples, inputs.zone, eye ?? this.middle(inputs.grid), app.getResource(Time).delta);
             if (!app.hasResource(Assets)) return;
             const surface = this.surface(app, inputs.zone, inputs.bodies.some((b) => b.kind === 'ocean'));
             if (surface.failure) this.prepared_ = null;
@@ -1584,6 +1587,7 @@ export class WaterPlugin implements Plugin {
     private rainOwed_ = 0;
     private readonly rippleAtlas_ = new RippleAtlas();
     private readonly waveField_ = new WaveField();
+    private readonly wavelets_ = new WaveletGrid();
     /** The device could not make the surface atlas: the Water shader sums the waves itself (WATER_ANALYTIC_WAVES). */
     private analyticWaves_ = false;
 
@@ -1592,7 +1596,7 @@ export class WaterPlugin implements Plugin {
      * then the grids stepped this frame (the zone's ripples, the rain's) side by side, and tells every material where each lies. Every
      * frame: the passes end on either of a grid's targets, and a material made since (a body's own) has not been told.
      */
-    private shareSurface(zone: boolean, rain: boolean, zoneData: WaterZoneData, eye: readonly [number, number, number]): void {
+    private shareSurface(zone: boolean, rain: boolean, zoneData: WaterZoneData, eye: readonly [number, number, number], dt: number): void {
         const s = this.surface_;
         if (!s) return;
         const set = (name: string, value: number | { x: number; y: number; z: number; w: number }): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
@@ -1615,7 +1619,16 @@ export class WaterPlugin implements Plugin {
         if (rects.length > 0 || plan) for (const i of drawnWith(s)) Material.setUniform(i, 'u_rippleMap', Material.tex(this.rippleAtlas_.texture));
         if (plan && s.instance) {
             const [width, height] = this.rippleAtlas_.size;
-            const baked = this.waveField_.bake(s.instance, this.rippleAtlas_.renderTarget, plan);
+            // The swell meeting what stands in the water, stepped first so the field bakes what it makes this frame.
+            let wavelets: WaveletInput | null = null;
+            if (this.waters_.quality.wavelets) {
+                const near = waveletPlan(waveParamsOf(zoneData).length, this.waters_.quality.waves, eye[0], eye[2]);
+                if (this.wavelets_.step(s.instance, near, dt)) wavelets = { texture: this.wavelets_.texture, plan: near };
+            } else this.wavelets_.release();
+            set('u_waveletRect', wavelets
+                ? { x: wavelets.plan.x, y: wavelets.plan.z, z: wavelets.plan.cell * wavelets.plan.cells, w: 1 }
+                : { x: 0, y: 0, z: 1, w: 0 });
+            const baked = this.waveField_.bake(s.instance, this.rippleAtlas_.renderTarget, plan, wavelets);
             set('u_waveField', { x: plan.texels / width, y: plan.texels / height, z: plan.levels, w: WAVE_FIELD_COLUMNS });
             set('u_waveFieldAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.texels });
             set('u_waveFieldPhase', { x: plan.phaseX, y: plan.phaseZ, z: 0, w: 0 });
@@ -1727,6 +1740,7 @@ export class WaterPlugin implements Plugin {
         this.waters_.rainRipples_ = null;
         this.rippleAtlas_.release();
         this.waveField_.release();
+        this.wavelets_.release();
         this.dropFieldTextures(s);
         for (const group of [...s.groups.values(), ...s.distant.values()]) releaseDrawn(app, group);
         s.distant.clear();

@@ -100,6 +100,18 @@ export const WATER_SETTINGS = [
         },
     },
     {
+        key: 'waterWavelets',
+        type: 'boolean',
+        defaults: { low: false, medium: false, high: true },
+        group: 'water',
+        preference: false,
+        label: { en: 'Water wavelets', zh: '水面波小波' },
+        description: {
+            en: 'Whether the waves near the eye meet what stands in the water: a grid of wave amplitudes by heading and length, stepped on the GPU, that casts the shadow of a rock, gives the swell back off a cliff and lets a beach take it.',
+            zh: '视点附近的波浪是否与水中的障碍相互作用：在 GPU 上推进的、按方向和波长记录振幅的网格，让礁石投下波影、崖壁把涌浪反射回来、沙滩把它吸收。',
+        },
+    },
+    {
         key: 'waterNearDistance',
         type: 'number',
         defaults: { low: 32, medium: 64, high: 128 },

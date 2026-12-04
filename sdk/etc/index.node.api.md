@@ -9892,6 +9892,7 @@ waterNearDistance: number
 waterReflectionSteps: number
 waterRippleCells: number
 waterShaftSteps: number
+waterWavelets: boolean
 waterWaves: number
 ```
 

@@ -186,6 +186,7 @@ excludes the water module.
 | `waterReflectionSteps` | 8 | 12 | 20 | Steps of the reflection march, above and below the surface. Fewer, longer steps reach as far with less precision. |
 | `waterNearDistance` | 32 | 64 | 128 | Metres from the eye within which the surface is drawn with everything it has. Whole tiles past it use a program without the ripple and rain windows (they are only ever near) and the distant reflection steps. 0 draws all of it as near. |
 | `waterFarReflectionSteps` | 4 | 6 | 8 | Reflection steps past the near distance, at most `waterReflectionSteps`. |
+| `waterWavelets` | off | off | on | Whether the waves near the eye meet what stands in the water (see [Waves meeting what stands in the water](/docs/graphics/water/interaction-and-shader/#waves-meeting-what-stands-in-the-water)). |
 | `waterCaustics` | off | on | on | Whether caustics are drawn on what lies under the water and, from below, light shafts. |
 | `waterCausticFieldSize` | 0 | 128 | 256 | Samples per side of the projected wave field. 0 uses the procedural approximation. |
 | `waterCausticLayers` | 2 | 3 | 3 | Noise scales of the procedural approximation (field size 0). |
