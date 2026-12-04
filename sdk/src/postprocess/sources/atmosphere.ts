@@ -1252,6 +1252,8 @@ bool upsampledVolume(float len, bool sky, out vec3 add) {
             float dj = texelFetch(u_sceneDepth, fogDepthTexel(uv, dsize), 0).r;
             if (dj <= rayStartDepth()) continue;
             float lj = length(worldFromDepth(uv, dj) - rayStart(uv));
+            // Rays that end before the fog starts hold no light for the surface behind them.
+            if (lj <= u_startDistance) continue;
             float rel = abs(lj - len) / max(len, 1.0);
             // Attenuation alone cancels out on normalization when all taps are on another surface.
             if (rel > 0.25) continue;

@@ -142,6 +142,41 @@ function volumetricFogHorizon(opacity = 1) {
   };
 }
 
+function volumetricFogStartEdge() {
+  const id = 'oracle-volumetric-start-edge';
+  const near = 490, far = 550, start = 500, density = 0.02, intensity = 0.35;
+  const pixelWidth = 2 * HALF / SIZE;
+  const center = x => (x + 0.5 - SIZE / 2) * pixelWidth;
+  const black = [0, 0, 0];
+  const patch = (name, first, last, distance) => mesh(name, 'cube',
+    [(center(first) + center(last)) * 0.5, 0, -distance - 1],
+    [(last - first + 1) * pixelWidth / 100, 0.8, 0.02], black, { lit: false });
+  const doc = scene(id, () => [
+    camera(),
+    patch('Distant slope', 60, 239, far),
+    patch('Left foreground', 190, 209, near),
+    patch('Right foreground', 211, 239, near),
+    sun(sunAim(0, 180), intensity, undefined, { meshShadows: false }),
+    volume([{
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: density, u_heightFalloff: 0, u_startDistance: start, u_skyFog: 0, u_inscatter: 1,
+        u_volumetric: 1, u_followSun: 1, u_volumeRange: 1000, u_temporal: 0 },
+      colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } },
+    }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const lit = -Math.expm1(-density * (far - start)) * phaseHG(1) * intensity * 0.5;
+  const rgb = encodeLinear8([lit, lit, lit]);
+  // The reduced-resolution pass sees the foreground on either side of column 210, but misses the column itself.
+  const expect = [
+    ...[100, 210].map(x => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 3 })),
+    ...[209, 211].map(x => ({ x: x / (SIZE - 1), y: 0.5, rgb: black, tol: 2 })),
+  ];
+  return { id, doc, colorSpace: 'linear', expect, about: 'Foreground before the fog starts cannot hide fog on a distant slope in a one-pixel gap' };
+}
+
 function volumetricFogSteepGradient() {
   const id = 'oracle-volumetric-steep-gradient';
   const angle = 15 * Math.PI / 180, distance = 1500, start = 12;
@@ -240,6 +275,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFog({ id: 'oracle-volumetric-dense', ortho: false, shadows: false, density: 0.05 }),
   volumetricFogHorizon(),
   volumetricFogHorizon(0.25),
+  volumetricFogStartEdge(),
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];
