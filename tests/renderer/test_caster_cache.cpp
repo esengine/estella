@@ -765,6 +765,8 @@ void testLargePlacementViewSelection() {
     registry.patch<ecs::MeshInstances>(placed).drawDistance = 1.0f;
     drawFrame(frame, registry, perspective);
     CHECK(frame.stats().triangles == 0, "changing the distance limit discards the old selection");
+    CHECK(counter("render.mesh.emptyPlacementSets") == 1.0, "the group reached per-placement culling");
+    CHECK(counter("render.mesh.programAsks") == 0.0, "an empty placement set does not ask for a draw program");
 
     const auto coarse = makeBox(resources, true, 3);
     auto& instances = registry.patch<ecs::MeshInstances>(placed);
@@ -774,6 +776,7 @@ void testLargePlacementViewSelection() {
     drawFrame(frame, registry, perspective);
     const auto coarseTriangles = frame.stats().triangles;
     CHECK(coarseTriangles > 0, "the placement set draws its coarse mesh past the LOD distance");
+    CHECK(counter("render.mesh.programAsks") == 1.0, "a visible placement set asks for a draw program again");
     CHECK(counter("render.placements.lod1Triangles") == coarseTriangles,
           "the scene counts the coarse mesh's triangles at LOD 1");
     auto& coarseInstance = registry.patch<ecs::MeshInstances>(placed);

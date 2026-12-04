@@ -1928,6 +1928,17 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // Placements are measured one by one where they are walked (emitPlacements), and asked for below.
         const bool wantsTextures = collectTextureDemand && (mesh.texture.isValid() || mesh.normalMap.isValid()
             || (material && !material->textures.empty()));
+        // A retained set can pass its shared bounds test without any placement surviving. Decide
+        // that before resolving the program and other draw inputs, which only a surviving set uses.
+        PlacementReach placementReach{};
+        const auto* placementSelection = kept && placements && mesh_programs_[0] != 0 && resident->isDrawable()
+            ? selectKeptPlacements(ctx, collect_ctx, *placements, *kept, placementGeometry, wantsTextures, placementReach)
+            : nullptr;
+        if (placementSelection && std::ranges::all_of(placementSelection->lists, [](const auto& list) { return list.empty(); })) {
+            ++emptyPlacementSets;
+            tick(4);
+            continue;
+        }
         if (wantsTextures && resident && !placements) {
             glm::vec3 centre(0.0f);
             f32 radius = 0.0f;
@@ -2078,15 +2089,6 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             const u32 residentShader = meshProgram(ctx, drawVariant & ~256u);
             tick(3);
             if (resident->isDrawable() && residentShader != 0) {
-                PlacementReach placementReach{};
-                const auto* placementSelection = kept && placements
-                    ? selectKeptPlacements(ctx, collect_ctx, *placements, *kept, placementGeometry, wantsTextures, placementReach)
-                    : nullptr;
-                if (placementSelection && std::ranges::all_of(placementSelection->lists, [](const auto& list) { return list.empty(); })) {
-                    ++emptyPlacementSets;
-                    tick(4);
-                    continue;
-                }
                 // The shape the mesh was REALIZED in, not a second derivation:
                 // the record is read through that layout, so the fact that built
                 // it must pack it. (It already excludes a skinned mesh.)
