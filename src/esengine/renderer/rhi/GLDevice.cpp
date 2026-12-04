@@ -2197,6 +2197,15 @@ void GLDevice::prepareCheckpointDraw(bool writesColor) {
     if (writesColor && !checkpoint_program_bound_) current_checkpoint_->complete = false;
 }
 
+bool GLDevice::colorCheckpointComplete(FramebufferHandle target) const {
+    const auto it = color_checkpoints_.find(static_cast<u32>(target));
+    return it != color_checkpoints_.end() && it->second.recording && it->second.complete;
+}
+
+bool GLDevice::programWritesColorCheckpoint(ShaderHandle program) const {
+    return checkpoint_programs_.contains(static_cast<u32>(program));
+}
+
 void GLDevice::sealColorCheckpoint(FramebufferHandle target) {
     if (auto it = color_checkpoints_.find(static_cast<u32>(target)); it != color_checkpoints_.end()) {
         it->second.recording = false;

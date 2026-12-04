@@ -859,6 +859,7 @@ app.whenReady().then(async () => {
     }
     // Optional color/orientation assertion: ESTELLA_VERIFY_EXPECT is a JSON array of
     // { x, y, rgb:[r,g,b], tol? } where x,y are normalized [0,1] from the TOP-LEFT.
+    // A WebGL probe can declare webglExtension and the RGB expected without it.
     // This is the guard the all-textures-upside-down upload bug would have tripped
     // (TextureLoader imageOrientation) — `rendered` (color variation) alone misses it.
     let expect = null;
@@ -871,8 +872,10 @@ app.whenReady().then(async () => {
           const i = (row * w + pxX) * 4;
           const got = [px[i], px[i + 1], px[i + 2]];
           const tol = p.tol ?? 24;
-          const ok = got.every((g, k) => Math.abs(g - p.rgb[k]) <= tol);
-          return { x: p.x, y: p.y, want: p.rgb, got, ok };
+          const hasExtension = !p.webglExtension || window.__estellaHeadless.api.hasWebglExtension(p.webglExtension);
+          const expected = hasExtension ? p.rgb : p.withoutExtensionRgb;
+          const ok = got.every((g, k) => Math.abs(g - expected[k]) <= tol);
+          return { x: p.x, y: p.y, want: expected, got, ok };
         });
         return { points: out, ok: out.every((o) => o.ok) };
       `);

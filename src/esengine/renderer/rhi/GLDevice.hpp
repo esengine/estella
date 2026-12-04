@@ -108,6 +108,8 @@ public:
     bool supportsColorCheckpoint() const override { return color_checkpoints_supported_; }
     void beginColorCheckpoint(FramebufferHandle target, const f32 clear[4]) override;
     void sealColorCheckpoint(FramebufferHandle target) override;
+    bool colorCheckpointComplete(FramebufferHandle target) const override;
+    bool programWritesColorCheckpoint(ShaderHandle program) const override;
     bool restoreColorCheckpoint(FramebufferHandle target) override;
     void endColorCheckpoint(FramebufferHandle target) override;
     /// What is on the canvas now, read at once: a capture asks for the frame it is looking at and waits for it anyway, and a fence

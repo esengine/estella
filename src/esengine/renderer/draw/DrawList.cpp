@@ -573,7 +573,13 @@ static bool usesAlphaToCoverage(const DrawCommand& cmd, const MaterialStore& mat
     return cmd.blend_mode == BlendMode::None && materials.alphaIsCoverage(cmd.material_id);
 }
 
-bool DrawList::prepareSampleCoverage(GfxDevice& device, const MaterialStore& materials, bool allowMask, bool surfacePass) {
+static std::pair<bool, bool> colorOutputTransforms(const DrawCommand& cmd) {
+    return {cmd.blend_mode == BlendMode::Multiply || cmd.blend_mode == BlendMode::Screen,
+            cmd.clip_index != 0 && cmd.material_id != 0};
+}
+
+bool DrawList::prepareSampleCoverage(GfxDevice& device, const MaterialStore& materials, bool allowMask,
+                                     bool surfacePass, bool requireColorCheckpoint) {
     explicit_sample_coverage_ = false;
     const bool available = allowMask && device.supportsProgrammableSampleMask();
     const auto ready = [&](u32 program) {
@@ -594,6 +600,20 @@ bool DrawList::prepareSampleCoverage(GfxDevice& device, const MaterialStore& mat
         if (surfacePass && cmd.surface_shader_id != 0 && cmd.depth_test
             && stencilModeOf(cmd.state_flags) == GfxStencilMode::Off) {
             allReady = ready(cmd.surface_shader_id) && allReady;
+        }
+    }
+    if (needsMask && allReady && requireColorCheckpoint) {
+        // The backup must receive every opaque colour write. Check the same
+        // programs the pass will select, including newly linked cut-out variants.
+        for (u32 i = 0; i < merged_draw_calls_; ++i) {
+            const auto& cmd = commands_[i];
+            if (isBlendedStage(cmd.stage) || materials.usesSceneColor(cmd.material_id) ||
+                (defer_screen_color_ && materials.usesScreenColor(cmd.material_id))) continue;
+            const auto [premultiply, softClip] = colorOutputTransforms(cmd);
+            u32 program = materials.outputProgram(cmd.shader_id, premultiply, softClip);
+            if (usesAlphaToCoverage(cmd, materials)) program = materials.sampleCoverageProgram(program);
+            if (!device.programReady(ShaderHandle{program}) ||
+                !device.programWritesColorCheckpoint(ShaderHandle{program})) return false;
         }
     }
     explicit_sample_coverage_ = needsMask && allReady;
@@ -720,8 +740,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         // Multiply and Screen take the source's colour as it is, which is right only for a premultiplied one: from the engine's
         // straight-alpha shaders a clear white texel would whiten what is behind it. Their programs' premultiplying twin draws it.
         // A material's own shader under a soft UI mask is drawn by its twin that fades as the batch shader does.
-        const bool premultiply = cmd.blend_mode == BlendMode::Multiply || cmd.blend_mode == BlendMode::Screen;
-        const bool softClip = cmd.clip_index != 0 && cmd.material_id != 0;
+        const auto [premultiply, softClip] = colorOutputTransforms(cmd);
         if (premultiply || softClip) {
             // Resolving a variant can seed sampler uniforms as it links.
             boundPipeline = PipelineHandle::Invalid;

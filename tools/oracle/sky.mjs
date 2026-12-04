@@ -341,8 +341,11 @@ function distanceFogWithAlphaCoverage() {
   };
 }
 
-function skyBehindCutoutAndBackdrop(refraction = false) {
-  const id = refraction ? 'oracle-sky-cutout-refraction' : 'oracle-sky-cutout-backdrop';
+function skyBehindCutoutAndBackdrop(kind = 'backdrop') {
+  const layered = kind === 'layered';
+  const refraction = layered || kind === 'refraction';
+  const id = layered ? 'oracle-sky-cutout-layered-refraction'
+    : refraction ? 'oracle-sky-cutout-refraction' : 'oracle-sky-cutout-backdrop';
   const material = `${id}.esmaterial`;
   const { doc } = distanceFogOnPartialDepth();
   doc.name = id;
@@ -378,6 +381,16 @@ function skyBehindCutoutAndBackdrop(refraction = false) {
     });
     doc.entities.push(glass);
   }
+  if (layered) {
+    const pane = structuredClone(doc.entities[2]);
+    pane.id = doc.entities.length;
+    pane.name = 'Transparent panel away from the probes';
+    const [px, py, pz] = rotate(cameraRotation, [-24, 31, -500]);
+    Object.assign(pane.components[0].data, { position: { x: px, y: py, z: pz }, scale: { x: 0.08, y: 0.08, z: 0.01 } });
+    Object.assign(pane.components[1].data, { opaque: false, material: '/scenes/refraction-coverage-pane.esmaterial' });
+    doc.entities.push(pane);
+  }
+  const skyThroughAlpha = { x: 190 / (SIZE - 1), y: 0.6, rgb: encodeLinear8([0.05, 0.1, 0.45]), tol: 3 };
   return {
     id, doc, colorSpace: 'linear', msaa: 4, prepass: true, warm: true, steps: 8,
     files: { [material]: {
@@ -388,8 +401,10 @@ function skyBehindCutoutAndBackdrop(refraction = false) {
     expect: [[62, [1, 0, 0]], [80, [0.5, 0, 0]], [126, [0.5, 0, 0]]].map(([pixel, rgb]) => ({
       x: pixel / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3,
     })),
-    // WebGL devices without programmable sample masks keep the legacy cut-out path.
-    webgpuExpect: [{ x: 190 / (SIZE - 1), y: 0.6, rgb: encodeLinear8([0.05, 0.1, 0.45]), tol: 3 }],
+    webgpuExpect: [skyThroughAlpha],
+    ...(layered ? { webglExpect: [{
+      ...skyThroughAlpha, webglExtension: 'OES_sample_variables', withoutExtensionRgb: [0, 0, 0],
+    }] } : {}),
   };
 }
 
@@ -955,7 +970,8 @@ export const SKY_SCENES = [
   distanceFogBehindTransparency(),
   distanceFogWithAlphaCoverage(),
   skyBehindCutoutAndBackdrop(),
-  skyBehindCutoutAndBackdrop(true),
+  skyBehindCutoutAndBackdrop('refraction'),
+  skyBehindCutoutAndBackdrop('layered'),
   skyBehindLayeredRefraction(),
   skyBehindLayeredRefraction(true),
   bakedUpperCloudAnchor(),

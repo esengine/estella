@@ -968,9 +968,12 @@ void RenderFrame::end() {
         // intact. Restoring a resolved image for layered refraction loses the
         // association between its original colour and depth samples.
         if (usePostProcess && scene_clears_depth_ && post_process_->sceneCoverageWanted()) {
+            const bool useColorCheckpoint = layered && opaqueSamples == rg::kNoResource &&
+                device_.colorCheckpointComplete(scene_fbo_);
             sceneAlphaIsCoverage = post_process_->sceneSamples() == 1
                 || draw_list_.prepareSampleCoverage(device_, context_.materials(),
-                    !layered || opaqueSamples != rg::kNoResource, post_process_->sceneHasGBuffer());
+                    !layered || opaqueSamples != rg::kNoResource || useColorCheckpoint,
+                    post_process_->sceneHasGBuffer(), useColorCheckpoint);
         }
         if (usePostProcess && scene_clears_depth_ && !glass && !screen && !depthFade) {
             SceneDistanceFog fog = post_process_->sceneDistanceFog();

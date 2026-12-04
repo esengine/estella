@@ -159,6 +159,8 @@ public:
     virtual bool supportsColorCheckpoint() const { return false; }
     virtual void beginColorCheckpoint(FramebufferHandle, const f32[4]) {}
     virtual void sealColorCheckpoint(FramebufferHandle) {}
+    virtual bool colorCheckpointComplete(FramebufferHandle) const { return false; }
+    virtual bool programWritesColorCheckpoint(ShaderHandle) const { return false; }
     virtual bool restoreColorCheckpoint(FramebufferHandle) { return false; }
     virtual void endColorCheckpoint(FramebufferHandle) {}
 

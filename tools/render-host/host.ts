@@ -634,6 +634,10 @@ const api = {
         return captureFramePixels(module, canvas.width, canvas.height);
     },
 
+    hasWebglExtension(name: string): boolean {
+        return backend === 'webgl2' && Boolean(canvas?.getContext('webgl2')?.getExtension(name));
+    },
+
     captureViewport(): { rgba: Uint8Array; width: number; height: number } {
         if (!canvas) throw new Error('captureViewport before boot');
         const w = canvas.width, h = canvas.height;
