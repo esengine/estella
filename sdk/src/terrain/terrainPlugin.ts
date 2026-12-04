@@ -66,7 +66,7 @@ import { Quality, qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
 import { createPageAtlases } from './atlases';
-import { parseTerrainTiles, TiledSource } from './tiles';
+import { parseTerrainTiles, readTileOverview, TiledSource } from './tiles';
 import { TiledGroundEdit } from './tiledGroundEdit';
 import type { Brush, BrushMask } from './sculpt';
 import { brushShapeId, brushCurveId } from './brushPreview';
@@ -889,11 +889,9 @@ async function tiledSourceOf(app: App, data: TerrainData): Promise<TiledSource> 
     const assets = app.getResource(Assets);
     const doc = parseTerrainTiles(JSON.parse(await assets.fetchText(data.tiles)), data.tiles);
     const read = (path: string) => imagePixelsAt(app, path);
-    const [overview, s1, s2] = await Promise.all([read(doc.overview), doc.overviewSplat ? read(doc.overviewSplat) : null, doc.overviewSplat2 ? read(doc.overviewSplat2) : null]);
+    const overview = await readTileOverview(doc, read);
     if (!overview) throw new TerrainUnavailable(`the overview of ${data.tiles} (${doc.overview}) could not be read`);
-    const field = heightfieldWithCells(heightfieldFromPixels(overview.width, overview.height, overview.pixels, doc.format, overview.wide));
-    const splat = (s: typeof s1) => s && { width: s.width, height: s.height, pixels: s.pixels };
-    return new TiledSource(doc, data, field, splat(s1), splat(s2), read);
+    return new TiledSource(doc, data, overview.field, overview.splat, overview.splat2, read);
 }
 
 /** The provider a terrain names, or why it cannot have it. */

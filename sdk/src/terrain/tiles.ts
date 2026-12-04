@@ -12,7 +12,7 @@
  */
 import { normalizeLegacyPaint, paintWeights, sampleSplat, sampleSplatBanks } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
-import { heightfieldFromPixels, terrainNormal, type Heightfield } from './heightfield';
+import { heightfieldFromPixels, heightfieldWithCells, terrainNormal, type Heightfield } from './heightfield';
 import { terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
 import type { TerrainData } from './terrainPlugin';
 import type { LayerWeights, Splat, TerrainRegionOptions, TerrainRegionSamples, TerrainSource } from './source';
@@ -22,6 +22,24 @@ export { parseTerrainTiles, type TerrainTileEntry, type TerrainTilesDocument } f
 
 /** An image's pixels as the terrain reads them. */
 export interface TerrainImage { width: number; height: number; pixels: Uint8Array; wide?: Uint16Array }
+
+type ReadTerrainImage = (path: string) => Promise<TerrainImage | null>;
+
+function asSplat(image: TerrainImage | null): Splat | null {
+    return image && { width: image.width, height: image.height, pixels: image.pixels };
+}
+
+/** @internal Reads the overview's height and paint together, for initial load and asset refresh. */
+export async function readTileOverview(
+    doc: TerrainTilesDocument, read: ReadTerrainImage,
+): Promise<{ field: Heightfield; splat: Splat | null; splat2: Splat | null } | null> {
+    const [height, a, b] = await Promise.all([
+        read(doc.overview), doc.overviewSplat ? read(doc.overviewSplat) : null, doc.overviewSplat2 ? read(doc.overviewSplat2) : null,
+    ]);
+    if (!height) return null;
+    const field = heightfieldWithCells(heightfieldFromPixels(height.width, height.height, height.pixels, doc.format, height.wide));
+    return { field, splat: asSplat(a), splat2: asSplat(b) };
+}
 
 /** What a tiled ground holds in memory and is reading. @experimental */
 export interface TerrainTileStats { resident: number; reading: number; bytes: number; reads: number; evictions: number }
@@ -61,7 +79,12 @@ export class TiledSource implements TerrainSource {
     private readonly dirty_ = new Set<string>();
     private readonly pins_ = new Map<string, number>();
     private restoration_: Promise<void> | null = null;
+    private overview_: Heightfield;
     private overviewDirty_ = false;
+    private overviewChanged_ = false;
+    private overviewEditRevision_ = 0;
+    private overviewRefreshPending_ = false;
+    private readingOverview_ = false;
     /** @internal Whether newly named images still need to be written to the manifest. */
     documentDirty = false;
     private clock_ = 0;
@@ -72,13 +95,14 @@ export class TiledSource implements TerrainSource {
     constructor(
         readonly doc: TerrainTilesDocument,
         private readonly params: Params,
-        readonly overview: Heightfield,
+        overview: Heightfield,
         private overviewSplat: Splat | null,
         private overviewSplat2: Splat | null,
         private readonly read: (path: string) => Promise<TerrainImage | null>,
         public budget = TERRAIN_TILE_BUDGET,
     ) {
         this.bounds = [-params.sizeX / 2, -params.sizeZ / 2, params.sizeX / 2, params.sizeZ / 2];
+        this.overview_ = overview;
         this.maxHeight = params.height;
         this.samplesX = doc.tilesX * (doc.tileSamples - 1) + 1;
         this.samplesZ = doc.tilesZ * (doc.tileSamples - 1) + 1;
@@ -88,6 +112,8 @@ export class TiledSource implements TerrainSource {
     stats(): TerrainTileStats {
         return { resident: this.tiles_.size, reading: this.reading_.size, bytes: this.bytes_, reads: this.reads_, evictions: this.evictions_ };
     }
+
+    get overview(): Heightfield { return this.overview_; }
 
     /** Bytes the overview holds, which stay for as long as the ground does. */
     get overviewBytes(): number {
@@ -242,8 +268,14 @@ export class TiledSource implements TerrainSource {
         void this.readInBackground(`${tx}:${tz}`);
     }
 
-    /** @internal Refreshes tiles that use a changed asset and are resident, in flight, or failed. */
+    /** @internal Refreshes matching overview images and tiles that are resident, in flight, or failed. */
     refreshTileImages(matches: (ref: string) => boolean): void {
+        const doc = this.doc;
+        if (!this.overviewDirty_ && (matches(doc.overview)
+            || (doc.overviewSplat && matches(doc.overviewSplat)) || (doc.overviewSplat2 && matches(doc.overviewSplat2)))) {
+            this.overviewRefreshPending_ = true;
+            if (!this.readingOverview_) void this.refreshOverview();
+        }
         const candidates = new Set([...this.failedReads_, ...this.reading_.keys(), ...this.tiles_.keys()]);
         for (const key of candidates) {
             if (this.dirty_.has(key)) continue;
@@ -256,11 +288,36 @@ export class TiledSource implements TerrainSource {
         }
     }
 
+    private async refreshOverview(): Promise<void> {
+        this.readingOverview_ = true;
+        try {
+            while (this.overviewRefreshPending_) {
+                this.overviewRefreshPending_ = false;
+                const revision = this.overviewEditRevision_;
+                try {
+                    const next = await readTileOverview(this.doc, this.read);
+                    if (this.overviewRefreshPending_ || revision !== this.overviewEditRevision_) continue;
+                    if (!next) continue;
+                    this.replaceOverview(next.field);
+                    this.overviewSplat = next.splat ?? this.overviewSplat;
+                    this.overviewSplat2 = next.splat2 ?? this.overviewSplat2;
+                    this.overviewChanged_ = true;
+                } catch (error) {
+                    log.warn('terrain', `Could not refresh overview ${this.doc.overview}`, error);
+                }
+            }
+        } finally { this.readingOverview_ = false; }
+    }
+
     /** @internal Local bounds of the tiles refreshed since the last terrain update. */
     takeChangedBounds(): [number, number, number, number][] | null {
         const changed = this.changed_;
-        if (!changed) return null;
         this.changed_ = null;
+        if (this.overviewChanged_) {
+            this.overviewChanged_ = false;
+            return [[...this.bounds]];
+        }
+        if (!changed) return null;
         const [x0, z0] = this.bounds;
         const sx = this.params.sizeX / this.doc.tilesX, sz = this.params.sizeZ / this.doc.tilesZ;
         return [...changed].map(({ x, z }) => [x0 + x * sx, z0 + z * sz, x0 + (x + 1) * sx, z0 + (z + 1) * sz]);
@@ -312,6 +369,20 @@ export class TiledSource implements TerrainSource {
     /** @internal */
     markOverviewDirty(): void {
         this.overviewDirty_ = true;
+        this.overviewEditRevision_++;
+        this.overviewRefreshPending_ = false;
+    }
+
+    /** @internal Publish the overview produced by a committed height import. */
+    applyImportedOverview(field: Heightfield): void {
+        this.overviewEditRevision_++;
+        this.overviewRefreshPending_ = false;
+        this.replaceOverview(field);
+    }
+
+    private replaceOverview(field: Heightfield): void {
+        if (field.width === this.overview_.width && field.height === this.overview_.height) this.overview_.data.set(field.data);
+        else this.overview_ = field;
     }
 
     /** @internal Lets saved tiles go again. */
@@ -441,8 +512,8 @@ export class TiledSource implements TerrainSource {
             field = heightfieldFromPixels(h.width, h.height, h.pixels, this.doc.format, h.wide);
         }
         // An unavailable paint image can be transient during a write. Keep the last paint until its new pixels are ready.
-        const splat = a ? { width: a.width, height: a.height, pixels: a.pixels } : previous?.splat ?? null;
-        const splat2 = b ? { width: b.width, height: b.height, pixels: b.pixels } : previous?.splat2 ?? null;
+        const splat = asSplat(a) ?? previous?.splat ?? null;
+        const splat2 = asSplat(b) ?? previous?.splat2 ?? null;
         return { field, splat, splat2, used: 0, bytes: field.data.byteLength + (splat?.pixels.byteLength ?? 0) + (splat2?.pixels.byteLength ?? 0) };
     }
 

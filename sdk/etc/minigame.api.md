@@ -14144,6 +14144,7 @@ title: number
 ## TiledSource — class @experimental
 ```
 @internal applyImportedHeights: (tx: number, tz: number, samples: () => Float32Array) => void
+@internal applyImportedOverview: (field: Heightfield) => void
 @internal dirtyTiles: () => string[]
 @internal documentDirty: boolean
 @internal ensureTileSplats: (tile: Tile, tx: number, tz: number, second: boolean) => void

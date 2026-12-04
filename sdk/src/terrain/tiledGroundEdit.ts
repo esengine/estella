@@ -343,7 +343,7 @@ export class TiledGroundEdit {
                     s.applyImportedHeights(entry.x, entry.z, () =>
                         preparedResident.get(i) ?? heightfieldFromPixels(t, t, images[i]!.pixels, HeightmapFormat.RedGreen16).data);
                 }
-                s.overview.data.set(ov.data);
+                s.applyImportedOverview(ov);
                 applied = true;
                 this.host.remake(this.world([-this.sizeX / 2, -this.sizeZ / 2, this.sizeX / 2, this.sizeZ / 2]));
             },

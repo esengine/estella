@@ -329,6 +329,67 @@ describe('ground kept as tiles', () => {
         expect(source.takeChangedBounds()).toBeNull();
     });
 
+    it('replaces the overview images without reloading resident detail', async () => {
+        const { source: original, files } = world();
+        original.doc.overviewSplat = 'overview-paint.png';
+        const map = (pixels: number[]) => ({ width: 1, height: 1, pixels: Uint8Array.from(pixels) });
+        const source = new TiledSource(original.doc, params, original.overview, map([255, 0, 0, 0]), null,
+            async path => files.get(path) ?? null);
+        const detail = await source.readTile(0, 0);
+        const old = await source.region(-300, -300, 320, 1);
+        files.set(source.doc.overview, image(3, 2, () => 0.75));
+        files.set('overview-paint.png', map([0, 255, 0, 0]));
+        source.refreshTileImages(ref => ref === source.doc.overview);
+        expect((await source.region(-300, -300, 640, 1)).heights).toEqual(old.heights);
+        await vi.waitFor(async () => {
+            const fresh = await source.region(-300, -300, 640, 1);
+            expect(fresh.heights[0]).toBeCloseTo(75, 2);
+            expect(Array.from(fresh.paint!)).toEqual([0, 1, 0, 0]);
+        });
+        expect(source.overview).toMatchObject({ width: 3, height: 2 });
+        expect(source.tileAt(0, 0)).toBe(detail);
+        expect(source.stats().reads).toBe(1);
+        expect(source.takeChangedBounds()).toEqual([source.bounds]);
+    });
+
+    it('keeps the newest overview through overlapping refreshes and discards reads superseded by an edit', async () => {
+        const { source: original, files } = world();
+        const path = original.doc.overview;
+        let finish: ((pixels: TerrainImage | null) => void) | undefined;
+        let pause = false;
+        const source = new TiledSource(original.doc, params, original.overview, null, null, async path => {
+            if (pause) {
+                pause = false;
+                return new Promise(resolve => { finish = resolve; });
+            }
+            return files.get(path) ?? null;
+        });
+        const refresh = () => source.refreshTileImages(ref => ref === path);
+        pause = true;
+        refresh();
+        files.set(path, image(5, 5, () => 0.6));
+        refresh();
+        finish!(image(5, 5, () => 0.2));
+        await vi.waitFor(() => expect(source.overview.data[0]).toBeCloseTo(0.6));
+        expect(source.takeChangedBounds()).toEqual([source.bounds]);
+
+        pause = true;
+        refresh();
+        source.overview.data.fill(0.8);
+        source.markOverviewDirty();
+        source.markSaved();
+        finish!(image(5, 5, () => 0.2));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(source.overview.data[0]).toBeCloseTo(0.8);
+        expect(source.takeChangedBounds()).toBeNull();
+
+        files.delete(path);
+        refresh();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(source.overview.data[0]).toBeCloseTo(0.8);
+        expect(source.takeChangedBounds()).toBeNull();
+    });
+
     it('retries a pending read that fails after the tile file has changed', async () => {
         const { source, files, reads } = world();
         const missing = files.get('t0_0.png')!;
