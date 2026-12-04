@@ -487,6 +487,12 @@ vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
     return total > 1e-5 ? vec4(sum / total, 1.0) : vec4(0.0);
 }
 
+// Environment light fills the portion of a reflection that the screen cannot supply.
+vec3 reflectionWithSky(vec3 colour, vec3 dir, float roughness, float remainingWeight) {
+    if (u_envParams.x <= 0.5 || u_skyReflection <= 0.0) return colour;
+    return mix(colour, envSky(dir, roughness), clamp(remainingWeight * u_skyReflection, 0.0, 1.0));
+}
+
 /// 1 under a roof, an awning, a tree — the rain's own map of what stands over each place (see the Rain effect) — and 0 in the
 /// open. The ground there is as dry as the rain left it: no film of water, no pools. Without a Rain effect there is no map, and
 /// everything is open. The reach and the bias are the Rain effect's, handed over with its map.
@@ -554,7 +560,7 @@ void main() {
 
     vec3 R = reflect(-V, N);
     // A ray heading back at the camera has nothing on screen to find.
-    if (dot(R, V) > 0.97) { fragColor = scene; return; }
+    if (dot(R, V) > 0.97) { fragColor = vec4(reflectionWithSky(scene.rgb, R, rough, weight), scene.a); return; }
 
     // The ray as far as the picture can show it: from P until it leaves the view (a side of the frustum, or the plane the eye
     // stands in), or u_maxDistance if that comes first. Its steps are then spread evenly over the SCREEN, not over the world:
@@ -570,7 +576,7 @@ void main() {
     }
     // In front of the eye, with room to spare: a perspective w falls toward zero as the ray turns back at the camera.
     if (dc.w < 0.0) tEnd = min(tEnd, max(c0.w * 0.9, 0.0) / -dc.w);
-    if (tEnd <= 0.0) { fragColor = scene; return; }
+    if (tEnd <= 0.0) { fragColor = vec4(reflectionWithSky(scene.rgb, R, rough, weight), scene.a); return; }
     float w0 = c0.w;
     float w1 = max(c0.w + dc.w * tEnd, 1e-4);
 
@@ -640,14 +646,7 @@ void main() {
         frontT = t;
     }
     vec3 result = mix(scene.rgb, hitColor, clamp(weight * hit, 0.0, 1.0));
-    // Where the ray found nothing on screen — it left the picture, or went on to the sky — the surface still
-    // reflects what is there: the environment, at the sharpness its roughness gives. Without it a mirror
-    // (a puddle) would show the sky only where the scene had already painted a blurred copy of it.
-    if (u_envParams.x > 0.5 && u_skyReflection > 0.0) {
-        vec3 sky = envSky(R, rough);
-        result = mix(result, sky, clamp(weight * (1.0 - hit) * u_skyReflection, 0.0, 1.0));
-    }
-    fragColor = vec4(result, scene.a);
+    fragColor = vec4(reflectionWithSky(result, R, rough, weight * (1.0 - hit)), scene.a);
 }
 #pragma end
 

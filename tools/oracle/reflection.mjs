@@ -16,7 +16,7 @@
  * times that weight. Probes are taken where the ray meets the middle of the box's near face, clear of its edges (the reflection is a
  * five-tap blur of the picture there).
  */
-import { scene, camera, mesh, volume, SIZE } from './scene.mjs';
+import { scene, camera, mesh, ambient, volume, SIZE } from './scene.mjs';
 import { encodeLinear8, axisAngle, rotate, norm, dot, sub, smoothstep, clamp01 } from './formulas.mjs';
 
 const FOV = 50, PITCH = -35, EYE = [0, 230, 280], FLOOR_TOP = 5;
@@ -140,6 +140,26 @@ function orthographicDepth() {
   return oracle;
 }
 
+function faceOnEnvironment(enabled) {
+  const id = `oracle-ssr-face-on-environment-${enabled ? 'on' : 'off'}`;
+  const materialName = 'oracle-ssr-face-on-environment.esmaterial';
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Mirror', 'cube', [0, 0, 0], [1.6, 0.1, 1.6], [0, 0, 0], { material: `/scenes/${materialName}` }),
+    ambient(1, [1, 1, 1], { environment: '/scenes/studio.esenv' }),
+    volume([{ type: 'ssr', enabled: true, uniforms: { u_skyReflection: enabled ? 1 : 0, u_maxDistance: 400 } }]),
+  ]);
+  // The orthographic mirror faces the eye, and its black base leaves the
+  // post-process environment sample as the only colour.
+  const rgb = enabled ? [0, 1, 185] : [0, 0, 0];
+  const expect = [[96, 100], [128, 128], [160, 150]].map(([x, y]) => ({
+    x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4,
+  }));
+  return { id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, msaa: 1, steps: 8, expect,
+    ...(enabled ? {} : { uniform: true, count: [{ rgb, tol: 0, atLeast: SIZE * SIZE }] }),
+    files: { [materialName]: material(1, 0.05) } };
+}
+
 export const REFLECTION_SCENES = [
   mirrorFloor({ id: 'oracle-ssr-mirror', metallic: 1, roughness: 0.05 }),
   mirrorFloor({ id: 'oracle-ssr-glossy', metallic: 1, roughness: 0.4 }),
@@ -149,4 +169,6 @@ export const REFLECTION_SCENES = [
   glossyDepthEdge(),
   glossyDepthEdge(true),
   orthographicDepth(),
+  faceOnEnvironment(true),
+  faceOnEnvironment(false),
 ];
