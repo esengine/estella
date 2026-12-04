@@ -3,6 +3,7 @@
 #include "./VoxelGI.hpp"
 #include "./FrameConstants.hpp"
 #include "./RenderContext.hpp"
+#include "./ScreenTexelWGSL.hpp"
 #include "../RenderOrigin.hpp"
 #include <glm/gtc/type_ptr.hpp>
 #include "../rhi/GfxDevice.hpp"
@@ -76,10 +77,6 @@ fn inWindow(cell : vec3i) -> bool {
     let o = gi.origin.xyz;
     let d = vec3i(gi.dims.xyz);
     return all(cell >= o) && all(cell < o + d);
-}
-// The destination texel that contains the same pixel centre in screen space.
-fn mapScreenTexel(p : vec2i, sourceSize : vec2i, destinationSize : vec2i) -> vec2i {
-    return ((p * 2 + vec2i(1)) * destinationSize) / (sourceSize * 2);
 }
 )WGSL";
 
@@ -561,8 +558,10 @@ bool VoxelGI::ensure(u32 gridSize) {
         }
         return true;
     };
-    return make(maintain_, readWriteCache(join(kCommon, kMaintain)), "maintain") && make(inject_, join(kCommon, kSurface, kInject), "inject")
-        && make(gather_, readOnlyCache(join(kCommon, kSurface, kGather)), "gather") && make(apply_, join(kCommon, kApply), "apply")
+    return make(maintain_, readWriteCache(join(kCommon, kMaintain)), "maintain")
+        && make(inject_, join(kCommon, kMapScreenTexelWGSL, kSurface) + kInject, "inject")
+        && make(gather_, readOnlyCache(join(kCommon, kSurface, kGather)), "gather")
+        && make(apply_, join(kCommon, kMapScreenTexelWGSL, kApply), "apply")
         && make(sunInject_, join(kCommon, kSun), "sun");
 }
 

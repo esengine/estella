@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 #include "./DynamicGI.hpp"
 #include "./RenderContext.hpp"
+#include "./ScreenTexelWGSL.hpp"
 #include "../rhi/GfxDevice.hpp"
 #include "../../core/Log.hpp"
 
@@ -618,16 +619,18 @@ fn irradiance(p : vec2i, size : vec2i, depth : f32, g : vec4f) -> vec4f {
 const char* kApplyFull = R"WGSL(
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id : vec3u) {
+    let outputSize = vec2i(textureDimensions(outTex));
+    let pixel = vec2i(id.xy);
+    if (any(pixel >= outputSize)) { return; }
     let size = vec2i(textureDimensions(depthTex));
-    let p = vec2i(id.xy);
-    if (p.x >= size.x || p.y >= size.y) { return; }
-    let scene = textureLoad(sceneTex, p, 0);
+    let p = mapScreenTexel(pixel, outputSize, size);
+    let scene = textureLoad(sceneTex, pixel, 0);
     let depth = textureLoad(depthTex, p, 0);
     let g = textureLoad(gbuffer, p, 0);
     let albedo = textureLoad(albedoTex, p, 0);
-    if (depth >= 1.0 || g.a <= 0.7 || albedo.a <= 0.5) { textureStore(outTex, p, scene); return; }
+    if (depth >= 1.0 || g.a <= 0.7 || albedo.a <= 0.5) { textureStore(outTex, pixel, scene); return; }
     let E = irradiance(p, size, depth, g).rgb;
-    textureStore(outTex, p, vec4f(scene.rgb + albedo.rgb * E * gi.sdf.w, scene.a));
+    textureStore(outTex, pixel, vec4f(scene.rgb + albedo.rgb * E * gi.sdf.w, scene.a));
 }
 )WGSL";
 
@@ -659,13 +662,15 @@ const char* kComposite = R"WGSL(
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id : vec3u) {
+    let outputSize = vec2i(textureDimensions(outTex));
+    let pixel = vec2i(id.xy);
+    if (any(pixel >= outputSize)) { return; }
     let size = vec2i(textureDimensions(depthTex));
-    let p = vec2i(id.xy);
-    if (p.x >= size.x || p.y >= size.y) { return; }
-    let scene = textureLoad(sceneTex, p, 0);
+    let p = mapScreenTexel(pixel, outputSize, size);
+    let scene = textureLoad(sceneTex, pixel, 0);
     let depth = textureLoad(depthTex, p, 0);
     let albedo = textureLoad(albedoTex, p, 0);
-    if (depth >= 1.0 || albedo.a <= 0.5) { textureStore(outTex, p, scene); return; }
+    if (depth >= 1.0 || albedo.a <= 0.5) { textureStore(outTex, pixel, scene); return; }
     let pos = worldFromDepth((vec2f(p) + 0.5) / vec2f(size), depth);
     let eye = max(length(pos - frame.camera.xyz), 1.0);
     let hs = vec2i(textureDimensions(gathered));
@@ -685,7 +690,7 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
         plain = plain + v.rgb; count = count + 1.0;
     }
     if (total > 0.02) { E = E / total; } else if (count > 0.0) { E = plain / count; } else { E = vec3f(0.0); }
-    textureStore(outTex, p, vec4f(scene.rgb + albedo.rgb * E * gi.sdf.w, scene.a));
+    textureStore(outTex, pixel, vec4f(scene.rgb + albedo.rgb * E * gi.sdf.w, scene.a));
 }
 )WGSL";
 #else
@@ -759,8 +764,9 @@ bool DynamicGI::ensure() {
         return true;
     };
     return make(cardLight_, readWriteCards(join(kCommon, kCardLight)), "card light") && make(probe_, join(kCommon, kSurface, kProbe), "probe")
-        && make(apply_, join(kCommon, kSurface, (std::string(kApply) + kApplyFull).c_str()), "apply")
-        && make(gather_, join(kCommon, kSurface, (std::string(kApply) + kGather).c_str()), "gather") && make(composite_, join(kCommon, kSurface, kComposite), "composite");
+        && make(apply_, join(kCommon, kSurface, kApply) + kMapScreenTexelWGSL + kApplyFull, "apply")
+        && make(gather_, join(kCommon, kSurface, kApply) + kGather, "gather")
+        && make(composite_, join(kCommon, kSurface, kMapScreenTexelWGSL) + kComposite, "composite");
 }
 
 bool DynamicGI::upload() {
@@ -843,8 +849,7 @@ bool DynamicGI::ensureProbes(u32 tilesX, u32 tilesY) {
     return true;
 }
 
-rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, rg::ResourceId scene, const DynamicGIParams& params,
-                                  u32 width, u32 height) {
+rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, rg::ResourceId scene, const DynamicGIParams& params) {
     if (context_.dynamicGI().scene.header.empty()) {
         if (uploadedVersion_ != 0) release();
         return input;
@@ -852,6 +857,7 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
     if (!ensure() || input == rg::kNoResource || scene == rg::kNoResource) return input;
     if (!upload()) return input;
     if (params.skip & 8u) return input;  // measuring: nothing declared at all
+    const auto [width, height] = graph.extentOf(scene);
     const u32 probeRows = std::clamp(params.probeRows, 8u, 90u);
     const u32 rows = std::max(static_cast<u32>(static_cast<f32>(probeRows) * std::clamp(params.probeDensity, 0.25f, 1.0f) + 0.5f), 8u);
     probeSpacing_ = params.probeSpacing > 0 ? std::clamp(params.probeSpacing, 4u, 64u)
@@ -977,7 +983,8 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
     rg::ResourceId gathered = rg::kNoResource;
     if (params.halfRes) {
         rg::TargetDesc half;
-        half.scale = 0.5f;
+        half.width = std::max(width / 2, 1u);
+        half.height = std::max(height / 2, 1u);
         half.format = GfxPixelFormat::RGBA16F;
         half.storage = true;
         half.linearFilter = false;
@@ -1010,6 +1017,10 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
         graph.addPass(std::move(pass));
     }
     rg::TargetDesc full;
+    // Probes and depth follow the scene; the colour may already have been upscaled.
+    const auto [colourWidth, colourHeight] = graph.extentOf(input);
+    full.width = colourWidth;
+    full.height = colourHeight;
     full.format = GfxPixelFormat::RGBA16F;
     full.storage = true;
     full.linearFilter = true;
@@ -1021,16 +1032,20 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
         pass.reads = gathered != rg::kNoResource ? std::vector<rg::ResourceId>{input, gathered} : std::vector<rg::ResourceId>{input};
         pass.dependencies = {scene, probed};
         pass.write = result;
-        pass.execute = [this, &graph, scene, p](const rg::PassContext& ctx) {
+        pass.execute = [this, &graph, scene, p, width, height, gathered](const rg::PassContext& ctx) {
             // A pixel reads the scene, the depth, the G-buffer and the albedo, and from each of the four nearest probes two geometry texels and three of light.
             auto& stats = context_.dynamicGI().stats;
-            stats.applyPixels = (p.skip & 4u) ? 0.0f : static_cast<f32>(ctx.width) * static_cast<f32>(ctx.height);
-            // Half resolution: a pixel reads the scene, the depth, the albedo and four gathered pixels, and a quarter of what a gathering pixel reads
-            // (the depth, the G-buffer, and the probes as above).
-            stats.applyLoadsPerPixel = p.halfRes ? 3.0f + 4.0f + (2.0f + 4.0f * 5.0f) / 4.0f : 4.0f + 4.0f * 5.0f;
+            const f32 applyPixels = static_cast<f32>(ctx.width) * static_cast<f32>(ctx.height);
+            stats.applyPixels = (p.skip & 4u) ? 0.0f : applyPixels;
+            // The half-resolution composite reads scene colour, depth, albedo and four gathers.
+            // Charge the gather's depth, G-buffer and probe reads across the actual number of output pixels.
+            const auto [gatherWidth, gatherHeight] = graph.extentOf(gathered);
+            const f32 gatherPixels = static_cast<f32>(gatherWidth) * static_cast<f32>(gatherHeight);
+            stats.applyLoadsPerPixel = p.halfRes
+                ? 3.0f + 4.0f + (2.0f + 4.0f * 5.0f) * gatherPixels / applyPixels : 4.0f + 4.0f * 5.0f;
             stats.width = static_cast<f32>(ctx.width);
             stats.height = static_cast<f32>(ctx.height);
-            stats.forcedAttachmentBytes = static_cast<f32>(ctx.width) * static_cast<f32>(ctx.height) * 12.0f;
+            stats.forcedAttachmentBytes = static_cast<f32>(width) * static_cast<f32>(height) * 12.0f;
             stats.residentBytes = static_cast<f32>(sdfBytes_ + instanceBytes_ + pixelBytes_ + radianceBytes_)
                                     + static_cast<f32>(probeTilesX_) * static_cast<f32>(probeTilesY_) * (3.0f * 8.0f * 2.0f + 2.0f * 16.0f);
             const DynamicGIScene& sc = context_.dynamicGI().scene;

@@ -1693,7 +1693,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                     }
                     dynamic_gis_[temporalKey_] = makeUnique<DynamicGI>(device_, context_);
                 }
-                input = dynamic_gis_[temporalKey_]->declare(*graph_, input, scene, gi, width_, height_);
+                input = dynamic_gis_[temporalKey_]->declare(*graph_, input, scene, gi);
             }
             if (pass.nativeKind == "voxelGI" && &passes == &passes_ && (scene_needs_depth_ || scene_gbuffer_) && scene_gbuffer_) {
                 const auto get = [&pass](const char* name, f32 fallback) {

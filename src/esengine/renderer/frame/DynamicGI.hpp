@@ -61,7 +61,7 @@ public:
     DynamicGI& operator=(const DynamicGI&) = delete;
 
     /** Declares the passes onto @p graph; returns the picture with the light added, or @p input when there is nothing to do. */
-    rg::ResourceId declare(rg::RenderGraph& graph, rg::ResourceId input, rg::ResourceId scene, const DynamicGIParams& params, u32 width, u32 height);
+    rg::ResourceId declare(rg::RenderGraph& graph, rg::ResourceId input, rg::ResourceId scene, const DynamicGIParams& params);
 
     void release();
 

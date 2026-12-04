@@ -90,11 +90,15 @@ export const OCCLUSION_SCENES = [
   radiusTest({ id: 'oracle-ssao-radius-small', effect: 'ssao', radius: 12 }),
   radiusTest({ id: 'oracle-gtao-radius', effect: 'gtao', radius: 30 }),
   radiusTest({ id: 'oracle-gtao-radius-small', effect: 'gtao', radius: 12 }),
-  voxelGIAfterUpscaling(),
+  giAfterUpscaling({ id: 'oracle-voxel-gi-after-upscaling', effect: 'voxelGI',
+    uniforms: { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 } }),
+  giAfterUpscaling({ id: 'oracle-dynamic-gi-after-upscaling', effect: 'dynamicGI',
+    uniforms: { u_halfRes: 0, u_probeSpacing: 32, u_probeStride: 8 } }),
+  giAfterUpscaling({ id: 'oracle-dynamic-gi-half-after-upscaling', effect: 'dynamicGI',
+    uniforms: { u_halfRes: 1, u_probeSpacing: 32, u_probeStride: 8 } }),
 ];
 
-function voxelGIAfterUpscaling() {
-  const id = 'oracle-voxel-gi-after-upscaling';
+function giAfterUpscaling({ id, effect, uniforms }) {
   const near = [0.65, 0.25, 0], far = [0, 0.75, 0.25];
   const doc = scene(id, () => [
     camera({ orthoSize: 64 }),
@@ -102,7 +106,7 @@ function voxelGIAfterUpscaling() {
     mesh('Distant face', 'cube', [32, 0, -201], [0.64, 1, 0.02], far, { lit: false, castShadows: false }),
     volume([
       fx('tsr', { u_blend: 1, u_objectMotion: 0 }),
-      fx('voxelGI', { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 }),
+      fx(effect, uniforms),
     ]),
   ]);
   Object.assign(doc.entities[0].components[0].data, {
@@ -114,6 +118,8 @@ function voxelGIAfterUpscaling() {
     { x: 0.75, y, rgb: encodeLinear8(far), tol: 4 },
   ]);
   expect.push({ x: 0.75, y: 0.05, rgb: [0, 0, 0], tol: 2 });
-  return { id, doc, colorSpace: 'linear', renderResolution: 1, expect,
-    about: 'Voxel GI keeps the entire colour input after temporal upscaling while using lower-resolution depth' };
+  // Dynamic GI composes and submits the scene's distance field over several play frames.
+  const warmup = effect === 'dynamicGI' ? { play: true, steps: 60 } : {};
+  return { id, doc, colorSpace: 'linear', renderResolution: 1, expect, ...warmup,
+    about: `${effect} keeps the entire colour input after temporal upscaling while using lower-resolution depth` };
 }
