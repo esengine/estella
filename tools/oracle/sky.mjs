@@ -345,6 +345,37 @@ function bakedUpperCloudAnchor(cut = false, baked = true) {
     : 'Baked upper clouds keep the realtime cloud phase after a camera move' };
 }
 
+function mixedCloudViewports() {
+  const id = 'oracle-sky-mixed-cloud-viewports';
+  const { doc } = bakedUpperCloudAnchor();
+  doc.name = id;
+  const [bakedCamera, globalLook] = doc.entities;
+  Object.assign(bakedCamera.components[1].data, {
+    clearFlags: 3, viewport: { x: 0, y: 0, z: 0.5, w: 1 },
+  });
+  const liveCamera = structuredClone(bakedCamera);
+  liveCamera.id = 2;
+  liveCamera.name = 'Realtime Camera';
+  liveCamera.components[0].data.position.x = 12500;
+  liveCamera.components[1].data.viewport.x = 0.5;
+  const localLook = structuredClone(globalLook);
+  localLook.id = 3;
+  localLook.name = 'Realtime Clouds';
+  localLook.components[0].data.position.x = 12500;
+  Object.assign(localLook.components[1].data, {
+    isGlobal: false, shape: 'box', size: { x: 1000, y: 1000, z: 1000 }, priority: 1,
+  });
+  Object.assign(localLook.components[1].data.effects[0].uniforms, { u_bakedClouds: 0, u_temporal: 0 });
+  doc.entities.push(liveCamera, localLook);
+  // Let the panorama fill. The left probes distinguish it from a realtime march; the right probes match the live view.
+  const setField = { entity: bakedCamera.id, component: 'Camera', key: 'isActive', value: true, steps: 40 };
+  const expect = [
+    [47, 179, [164, 173, 182]], [59, 95, [151, 152, 157]], [88, 147, [147, 152, 161]], [119, 123, [219, 214, 209]],
+    [190, 90, [210, 205, 201]], [220, 160, [153, 159, 169]],
+  ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
+  return { id, doc, colorSpace: 'linear', expect, setField, about: 'A baked sky and a realtime sky can share a frame' };
+}
+
 function bakedCloudMaskRemoval(filled) {
   const id = filled ? 'oracle-sky-cloud-mask-removed' : 'oracle-sky-cloud-mask-removal';
   const { doc } = bakedUpperCloudAnchor(true);
@@ -530,6 +561,7 @@ export const SKY_SCENES = [
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),
+  mixedCloudViewports(),
   bakedCloudMaskRemoval(false),
   bakedCloudMaskRemoval(true),
   cloudSunCut(false),

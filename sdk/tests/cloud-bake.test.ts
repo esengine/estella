@@ -90,14 +90,24 @@ describe('the baked cloud panorama', () => {
             textures: new Map(), colors: new Map(),
         };
         const effects = new Map([['skyAtmosphere', sky]]);
+        const liveSky: BlendedEffect = {
+            enabled: true, uniforms: new Map([['u_bakedClouds', 0], ['u_clouds', 0.8]]),
+            textures: new Map(), colors: new Map(),
+        };
+        const liveEffects = new Map([['skyAtmosphere', liveSky]]);
         const draw = (x: number, advance = true, masks: [number, number] = [0, 0]) => {
             if (advance) noteCloudBakeFrame(null);
             applyCloudBake(effects, { x, z: 0 }, masks, null);
             return sky.uniforms.get('u_cloudPanoramaOn');
         };
         try {
-            for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) expect(draw(0)).toBe(0);
+            for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) {
+                expect(draw(0)).toBe(0);
+                applyCloudBake(liveEffects, { x: 12500, z: 0 }, [0, 0], null);
+                expect(liveSky.uniforms.get('u_cloudPanoramaOn')).toBe(0);
+            }
             expect(draw(10)).toBe(1);
+            expect(bake).toHaveBeenCalledTimes(CLOUD_PANORAMA_STRIPS + 1);
             expect(draw(12500, false)).toBe(0);
             expect(draw(20)).toBe(1);
             expect(draw(12500)).toBe(0);
@@ -135,6 +145,12 @@ describe('the baked cloud panorama', () => {
             sky.uniforms.set('u_sunElevation', -30);
             expect(draw(12500)).toBe(0);
             expect(sky.colors.has('u_cloudPanoramaSun')).toBe(false);
+            expect(bake.mock.lastCall?.[4]).toBe(0);
+            for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) draw(12500);
+            expect(draw(12500)).toBe(1);
+            noteCloudBakeFrame(null);
+            applyCloudBake(liveEffects, { x: 12500, z: 0 }, [0, 0], null);
+            expect(draw(12500)).toBe(0);
             expect(bake.mock.lastCall?.[4]).toBe(0);
         } finally {
             resetCloudBake();

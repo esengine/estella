@@ -117,20 +117,18 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonl
     const sky = effects.get('skyAtmosphere');
     if (!sky || !sky.enabled) return;
     sky.colors.delete('u_cloudPanoramaSun');
-    if (emptyCloudView(sky.uniforms)) {
+    const params = skyParamsOf(sky);
+    if (params('u_bakedClouds') <= 0.5 || params('u_planetRadius') > 0 || emptyCloudView(sky.uniforms)
+        || (params('u_followSun') > 0.5 && sun === undefined && Renderer.hasPrimarySun())) {
+        // A realtime view may share the frame with a baking view. A frame without an owner is handled by bakedFrame.
         sky.uniforms.set('u_cloudPanoramaOn', 0);
         sky.textures.delete('u_cloudPanorama');
         return;
     }
-    const params = skyParamsOf(sky);
-    if (params('u_followSun') > 0.5 && sun === undefined && Renderer.hasPrimarySun()) {
-        sky.uniforms.set('u_cloudPanoramaOn', 0);
-        return;
-    }
-    const b = params('u_bakedClouds') > 0.5 && params('u_planetRadius') <= 0 ? ready() : null;
+    const b = ready();
     if (!b) {
-        if (baker && baker.filled > 0) baker.filled = 0;
         sky.uniforms.set('u_cloudPanoramaOn', 0);
+        sky.textures.delete('u_cloudPanorama');
         return;
     }
     const anchor = cloudAnchorOf(eye, params);
