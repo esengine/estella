@@ -485,6 +485,25 @@ function volumetricFogSunriseCut(before, planet) {
   return { ...oracle, id, setField, about: 'Volumetric fog uses the current local horizon fade on the first frame' };
 }
 
+function volumetricFogCloudPlane() {
+  const id = 'oracle-volumetric-cloud-plane-ortho';
+  const { doc } = volumetricFogUnderUpperCloud();
+  doc.name = id;
+  doc.entities[0].components[1].data.orthoSize = 10000;
+  doc.entities[1].components[0].data.scale = { x: 220, y: 220, z: 0.02 };
+  const [sky, fog] = doc.entities[3].components[1].data.effects;
+  Object.assign(sky.uniforms, { u_altitude: 14, u_unitsPerKm: 1000 });
+
+  // Horizontal rays above the slab are unshaded. Low rays cross most of the thick slab toward the sun.
+  const lit = -Math.expm1(-fog.uniforms.u_density * 600) * phaseHG(Math.cos(15 * Math.PI / 180)) * 0.5;
+  const expect = [0.2, 0.8].flatMap(y => {
+    const light = y < 0.5 ? lit : lit * (1 - fog.uniforms.u_cloudShade);
+    const rgb = encodeLinear8([light, light, light]);
+    return [0.25, 0.5, 0.75].map(x => ({ x, y, rgb, tol: 4 }));
+  });
+  return { id, doc, colorSpace: 'linear', expect, about: 'Orthographic fog rays see one cloud slab at a fixed altitude' };
+}
+
 export const VOLUMETRIC_SCENES = [
   fogCameraPlane(true),
   fogCameraPlane(false),
@@ -500,6 +519,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogSunriseCut(1),
   volumetricFogSunriseCut(2),
   volumetricFogSunriseCut(1, 'side'),
+  volumetricFogCloudPlane(),
   volumetricFogSteepGradient(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),

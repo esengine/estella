@@ -103,6 +103,15 @@ vec3 planetCloudPosition(vec3 p, vec3 eye, mat3 frame) {
     vec3 anchor = planetSkyPosition(eye);
     // Keep the cloud pattern's world phase as the eye moves. Its deltas and height use the local tangent plane.
     return vec3(anchor.x, 0.0, anchor.z) + frame * (p - eye);
+}
+vec3 cloudFieldEye(bool spherical) {
+    if (spherical) return planetSkyEye();
+    return rayStart(vec2(0.5));
+}
+vec3 cloudFieldPosition(vec3 p, vec3 eye, mat3 frame, bool spherical) {
+    if (spherical) return planetCloudPosition(p, eye, frame);
+    // Altitude is measured from the center of the camera plane. Orthographic pixels have different ray origins.
+    return vec3(p.x + u_renderOrigin.x, p.y - eye.y, p.z + u_renderOrigin.z);
 }`;
 const SCATTER_GLSL = `const int SCATTER_STEPS_MAX = ${qualityUniformMax('skyScatterSteps')};
 vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
@@ -224,10 +233,10 @@ float fogCloudFade(float sunHeight) {
     float fade = fogHasClouds() ? cloudShadowFade(sunHeight) : 0.0;
     return fade > 0.001 ? fade : 0.0;
 }
-float fogCloudTransmission(vec3 world, float camY, vec3 sun, vec3 drift) {
+float fogCloudTransmission(vec3 point, vec3 sun, vec3 drift) {
     float k = 1.0 / max(u_skyUnits, 1e-3);
-    float h = u_skyAltitude + (world.y - camY) * k;
-    vec3 p = vec3(world.x * k, h, world.z * k);
+    vec3 p = point * k + vec3(0.0, u_skyAltitude, 0.0);
+    float h = p.y;
     float tau = 0.0;
     float top = u_skyBase + u_skyThickness;
     if (u_skyCover > ${CLOUD_MIN_COVERAGE} && h < top) {
@@ -275,15 +284,12 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, mat3 cloudFrame
     float range = min(len, u_volumeRange);
     float span = max(range - u_startDistance, 0.0);
     if (span <= 0.0) return vec2(0.0);
-    vec3 cloudEntry = entry + u_renderOrigin.xyz;
+    vec3 cloudEntry = vec3(0.0);
     vec3 cloudDir = dir;
-    float cloudCameraY = cloudEntry.y;
-    if (u_skyPlanetRadius > 0.0 && cloudShadowed) {
-        // Project the ray into the same cloud slab the sky and ground shadows use.
-        vec3 eye = planetSkyEye();
+    if (cloudShadowed) {
+        bool spherical = u_skyPlanetRadius > 0.0;
+        cloudEntry = cloudFieldPosition(entry, cloudFieldEye(spherical), cloudFrame, spherical);
         cloudDir = cloudFrame * dir;
-        cloudEntry = planetCloudPosition(entry, eye, cloudFrame);
-        cloudCameraY = 0.0;
     }
     bool flatTerrain = u_planetRadius <= 0.0;
     bool shadowed = fogHasSurfaceShadows(tiles) || cloudShadowed;
@@ -310,7 +316,7 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, mat3 cloudFrame
         float t = u_startDistance + (float(i) + jitter) * ds;
         vec3 p = entry + dir * t;
         if (i % 3 == 0 && cloudShadowed) {
-            cloudTransmission = fogCloudTransmission(cloudEntry + cloudDir * t, cloudCameraY, cloudSun, drift);
+            cloudTransmission = fogCloudTransmission(cloudEntry + cloudDir * t, cloudSun, drift);
         }
         // Integrate density over the step. Only shadow visibility is sampled at the jittered point.
         float tau = flatTerrain ? fogDensityAtHeight(firstLower + float(i) * stepRise) * flatSpan
@@ -411,11 +417,12 @@ ${UPPER_CLOUD_LIGHT_GLSL}
 
 /// How much of the sun reaches a surface at @p world through the cloud layers: 1 is all of it. Only the part of each layer above
 /// the point contributes, using the same density as the sky. Ambient light is not shadowed.
-float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overcast, vec3 drift) {
+float cloudShadowAt(vec3 point, vec3 sun, float coverage, float overcast, vec3 drift) {
     float strength = u_cloudShadow * cloudShadowFade(sun.y);
     if (strength <= 0.001 || (coverage <= ${CLOUD_MIN_COVERAGE} && u_cloud2Coverage <= ${CLOUD_MIN_COVERAGE})) return 1.0;
     float k = 1.0 / max(u_unitsPerKm, 1e-3);
-    float h = u_altitude + (world.y - cam.y) * k;
+    vec3 p = point * k + vec3(0.0, u_altitude, 0.0);
+    float h = p.y;
     float sigma = 1.3 * (1.0 + overcast * 1.5);
     float tau = 0.0;
     float lowerTop = u_cloudBase + u_cloudThickness;
@@ -428,11 +435,11 @@ float cloudShadowAt(vec3 world, vec3 cam, vec3 sun, float coverage, float overca
         for (int i = 0; i < CLOUD_SHADOW_SAMPLES_MAX; ++i) {
             if (float(i) >= N) break;
             float t = tb + (float(i) + jitter) * ds;
-            vec3 p = vec3(world.x * k + sun.x * t, h + sun.y * t, world.z * k + sun.z * t) + drift;
-            tau += cloudDensity(p, coverage, u_cloudBase, u_cloudThickness, 2) * sigma * ds;
+            vec3 q = p + sun * t + drift;
+            tau += cloudDensity(q, coverage, u_cloudBase, u_cloudThickness, 2) * sigma * ds;
         }
     }
-    tau += upperCloudOpticalDepth(vec3(world.x * k, h, world.z * k), sun, u_cloudEvolve, sigma);
+    tau += upperCloudOpticalDepth(p, sun, u_cloudEvolve, sigma);
     return 1.0 - strength * 0.8 * (1.0 - exp(-tau));
 }
 /// A pass that keeps its last frame (the cloud pass, see skyCloudsSource) walks a share of the slab's steps and moves where in each step it
@@ -984,18 +991,17 @@ void main() {
         vec4 at = mat4(u_cloudShadowInv0, u_cloudShadowInv1, u_cloudShadowInv2, u_cloudShadowInv3) * vec4(inTile * 2.0 - 1.0, 0.5, 1.0);
         vec3 sun = compositeSun();
         vec3 point = at.xyz / at.w;
-        vec3 eye = u_planetRadius > 0.0 ? planetSkyEye() : rayStart(vec2(0.5));
-        vec3 world = point + u_renderOrigin.xyz;
-        vec3 camera = eye + u_renderOrigin.xyz;
-        if (u_planetRadius > 0.0) {
+        bool spherical = u_planetRadius > 0.0;
+        vec3 eye = cloudFieldEye(spherical);
+        mat3 frame = mat3(1.0);
+        if (spherical) {
             // The atlas coordinates locate a light ray. The camera defines the same tangent plane used by the visible sky.
-            mat3 frame = planetSkyFrame(eye);
+            frame = planetSkyFrame(eye);
             sun = frame * sun;
-            world = planetCloudPosition(point, eye, frame);
-            camera = planetCloudPosition(eye, eye, frame);
         }
+        vec3 cloudPoint = cloudFieldPosition(point, eye, frame, spherical);
         float overcast = clamp(u_overcast, 0.0, 1.0);
-        float lit = cloudShadowAt(world, camera, sun, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
+        float lit = cloudShadowAt(cloudPoint, sun, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ));
         fragColor = vec4(1.0, 1.0, 1.0, clamp(lit, 0.0, 1.0));
         return;
     }
