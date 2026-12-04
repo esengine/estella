@@ -53,7 +53,7 @@ int main() {
         point.color.a = 1.0f;
         lights.addLight(point);
         GpuLight sun;
-        sun.posDir.z = 1.0f;
+        sun.posDir = glm::vec4(0.0f, -1.0f, 1.0f, 0.0f);
         lights.addLight(sun);
         CHECK(lights.data().shadowParams.z == 0.0f, "positional and dark lights are not the sun");
         sun.color.a = 1.0f;
@@ -61,10 +61,13 @@ int main() {
         sun.color.a = 2.0f;
         lights.addLight(sun);
         CHECK(lights.data().shadowParams.z == 3.0f, "the first shining directional light owns the sun slot");
+        CHECK(lights.primarySunSlot() == 2 && lights.primarySun() == glm::vec4(0, 1, 0, 1),
+              "CPU light consumers read the same slot and direction as the shader");
         lights.setShadowTiles(nullptr, nullptr, 0, glm::vec4(0.0f));
         CHECK(lights.data().shadowParams.z == 3.0f, "the sun can light the scene without shadow tiles");
         lights.clear();
-        CHECK(lights.data().shadowParams.z == 0.0f, "a new frame clears the previous sun slot");
+        CHECK(lights.primarySunSlot() == -1 && lights.primarySun() == glm::vec4(0),
+              "a new frame clears the previous sun slot and direction");
     }
 
     {

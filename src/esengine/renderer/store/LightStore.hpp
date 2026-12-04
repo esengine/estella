@@ -167,6 +167,16 @@ public:
     /// The tiles the loop's lights reach a 3D surface on, summed over lights (the masks' upper half).
     u32 loopTileBits3D() const { return loopTileBits3D_; }
 
+    i32 primarySunSlot() const { return static_cast<i32>(data_.shadowParams.z) - 1; }
+
+    /// The direction toward the scene's primary sun, with w marking whether one is present.
+    glm::vec4 primarySun() const {
+        const i32 slot = primarySunSlot();
+        if (slot < 0) return glm::vec4(0.0f);
+        const glm::vec4& direction = data_.lights[slot].posDir;
+        return glm::vec4(-glm::normalize(glm::vec3(direction.x, direction.y, direction.w)), 1.0f);
+    }
+
     /// Hands over the shadow tiles a frame rendered: per tile a world -> clip matrix
     /// and the atlas rect it was drawn into (bias in w), plus the params whose x is
     /// the master switch. Zeroed when nothing cast, so no matrix outlives its map.

@@ -20,6 +20,7 @@
 #include "esengine/renderer/rhi/ParticleInstanceData.hpp"
 #include "esengine/renderer/frame/RenderFrame.hpp"
 #include "esengine/renderer/frame/RenderContext.hpp"
+#include "esengine/renderer/LightPulse.hpp"
 #include "esengine/resource/ResourceManager.hpp"
 #include "esengine/resource/ShaderParser.hpp"
 #include "esengine/renderer/plugins/UIElementPlugin.hpp"
@@ -2154,6 +2155,50 @@ TEST_CASE("bitmap text: UTF-8 strings retain every glyph beyond 64 KiB") {
         }
         resources.shutdown();
     }
+}
+
+TEST_CASE("a fully dimmed directional light gives its shadow tiles to the next active caster") {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    resources.init(device);
+    ecs::Registry registry;
+    RenderFrame frame(device, context, resources);
+    frame.init(64, 64);
+
+    const auto addSun = [&]() {
+        const Entity entity = registry.create();
+        auto& light = registry.emplace<ecs::Light>(entity);
+        light.type = static_cast<i32>(ecs::LightType::Directional);
+        light.meshShadows = true;
+        light.shadowExtent = 100.0f;
+        return entity;
+    };
+    const Entity first = addSun();
+    const Entity second = addSun();
+    auto& pulsing = registry.get<ecs::Light>(first);
+    pulsing.pulse = static_cast<i32>(ecs::LightPulse::Sine);
+    pulsing.pulseRate = 1.0f;
+    pulsing.pulseDepth = 1.0f;
+    const f32 trough = 1.5f - light_pulse_detail::hashUnit(first.raw);
+    REQUIRE(lightPulseFactor(pulsing, trough, first.raw) == 0.0f);
+
+    const auto checkFrame = [&](f32 time, Entity caster, Entity other, i32 primary) {
+        frame.setElapsed(time);
+        frame.beginFrame();
+        frame.begin(glm::ortho(-32.0f, 32.0f, -32.0f, 32.0f));
+        frame.collectAll(registry);
+        CHECK(context.lights().primarySunSlot() == primary);
+        const auto* grant = frame.shadowPlan().grantFor(caster);
+        CHECK(grant != nullptr);
+        if (grant) CHECK(grant->granted == 1);
+        CHECK(frame.shadowPlan().grantFor(other) == nullptr);
+        frame.flush();
+        frame.end();
+        frame.endFrame();
+    };
+    checkFrame(trough, second, first, 1);
+    checkFrame(trough + 0.5f, first, second, 0);
 }
 
 TEST_CASE("UI masks: deep grouping hierarchies reach their leaf without call-stack recursion") {

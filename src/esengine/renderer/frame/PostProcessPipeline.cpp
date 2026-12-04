@@ -999,18 +999,6 @@ void PostProcessPipeline::drawScreenQuad() {
     device_.drawArrays(0, 3);
 }
 
-glm::vec4 PostProcessPipeline::bakeSun() const {
-    // The collected light list includes environment-following suns, visibility and the view's light selection.
-    glm::vec4 sun(0.0f);
-    for (const auto& light : context_.lights().data().lights) {
-        if (light.posDir.z > 0.5f && light.posDir.z < 1.5f && light.color.a > 0.0f) {
-            sun = glm::vec4(-glm::normalize(glm::vec3(light.posDir.x, light.posDir.y, light.posDir.w)), 1.0f);
-            break;
-        }
-    }
-    return sun;
-}
-
 bool PostProcessPipeline::drawProjectedMaterial(u32 material, u32 instances, u32 scratch, const glm::vec4& sun,
                                const glm::vec4& receiverWindow, TextureHandle receiverDepth, TextureHandle movingDepth) {
     const auto ref = context_.materials().shaderOf(material);

@@ -2081,8 +2081,6 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
     // whichever happened to come last in iteration order. Ambient lights sum without a cap.
     std::vector<CollectedLight>& collected = light_scratch_;
     collected.clear();
-    bool haveSun = false;
-
     // A light's Transform need is type-dependent. Ambient is a flat scene-wide term and
     // reads none of it; Directional takes only the rotation, so it works without one and
     // aims into the screen; Point/Spot need a position and are skipped without one.
@@ -2156,10 +2154,7 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
             // which is what the penumbra is made of either way.
             gpu.shadowMap.z = std::tan(glm::radians(
                 std::clamp(light.sourceAngle, 0.0f, 179.0f) * 0.5f));
-            // One sun: a second set of cascades would claim the atlas a first one is
-            // already spending, and two suns is not a scene anybody authors.
-            if (light.meshShadows && !haveSun) {
-                haveSun = true;
+            if (light.meshShadows && intensity > 0.0f) {
                 castsMeshShadow = true;
                 caster.shape = ShadowShape::Box;
                 caster.dir = aim;
@@ -2242,23 +2237,23 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
         }
     }
     light_cap_.accepted = loopCount + lights.tiledCount();
+    bool haveShadowSun = false;
     for (u32 slot = 0; slot < loopCount; ++slot) {
         const auto& item = collected[overflow ? order[slot].index : slot];
-        if (item.castsMeshShadow) {
+        const bool directionalShadow = item.caster.shape == ShadowShape::Box;
+        // Only a retained, shining directional light can claim the sun's one set of cascades.
+        if (item.castsMeshShadow && (!directionalShadow || !haveShadowSun)) {
             ShadowCaster caster = item.caster;
             caster.slot = slot;
             shadow_casters_.push_back(caster);
-        }
-        // The sun a sky's clouds shade is the first directional light, as the sky's own findSun takes it.
-        const glm::vec4& pd = item.gpu.posDir;
-        if (cloud_sun_slot_ < 0 && pd.z > 0.5f && pd.z < 1.5f) {
-            const glm::vec3 aim(pd.x, pd.y, pd.w);
-            if (glm::length(aim) > 1e-6f) {
-                cloud_sun_slot_ = static_cast<i32>(slot);
-                cloud_sun_aim_ = glm::normalize(aim);
-            }
+            haveShadowSun |= directionalShadow;
         }
         lights.addLight(item.gpu);
+    }
+    const glm::vec4 sun = lights.primarySun();
+    if (sun.w > 0.5f && glm::length(glm::vec3(sun)) > 1e-6f) {
+        cloud_sun_slot_ = lights.primarySunSlot();
+        cloud_sun_aim_ = -glm::vec3(sun);
     }
     // ...and which screen tiles each of the loop's own lights can reach, for the flat lit surfaces (sprites, tilemap layers).
     lights.markLoopLights(view_projection_);
@@ -3396,7 +3391,7 @@ void RenderFrame::declareMaterialBakes(ecs::Registry& registry) {
         ReceiverMaps maps;
         WaterSunField field;
         if (receiver) {
-            sun = post_process_->bakeSun();
+            sun = context_.lights().primarySun();
             const auto* layout = context_.materials().layoutFor(context_.materials().shaderOf(bake.projection));
             if (layout && layout->findTexture("u_bakeReceiverDepth") && sun.y > 0.0f) {
                 maps = declareCausticReceivers(registry, bake, sun, captureIndex++);
