@@ -124,36 +124,44 @@ const CLOUD_FIELD_GLSL = `float cloudMaskAt(vec2 xz) {
 float maskedCloudField(float mask, float noise, float h) {
     // A mask knows nothing of height, and a column of it seen along the slab is a streak: the cloud's top stands only over the mask's core, a dome.
     return mix(mask, noise, 0.5) - 0.35 * (h - 0.35);
-}
-float cloudField(vec2 xz, float noise, float h) {
-    if (u_cloudMaskTile <= 0.0) return noise;
-    return maskedCloudField(cloudMaskAt(xz), noise, h);
 }`;
-const FOG_CLOUD_BROAD_WEIGHT = 0.58;
-const FOG_CLOUD_DETAIL_WEIGHT = 0.28;
-const FOG_CLOUD_NOISE_OFFSET = 0.07;
-const CLOUD_DENSITY_GLSL = `float cloudDensity(vec3 p, float coverage, float base, float thick) {
+function cloudDensitySource(fog: boolean): string {
+    const scale = fog ? 'u_skyScale' : 'u_cloudScale';
+    const evolve = fog ? 'u_skyEvolve' : 'u_cloudEvolve';
+    const softness = fog ? 'u_skySoftness' : 'u_cloudSoftness';
+    const broad = 0.58;
+    const detail = 0.28;
+    const fine = 0.14;
+    const offset = 0.07;
+    return `float cloudDensity(vec3 p, float coverage, float base, float thick${fog ? '' : ', int octaves'}) {
     float h = clamp((p.y - base) / thick, 0.0, 1.0);
-    // Fade toward the slab top on a negated height so both ramps have ascending edges.
-    float shape = smoothstep(0.0, 0.14, h) * smoothstep(-1.0, -0.55, -h);
     float threshold = 1.0 - coverage;
     bool masked = u_cloudMaskTile > 0.0;
     float mask = 0.0;
     // Value noise is bounded by 1. Leave room for rounding near the density threshold.
     const float margin = 1e-5;
+    float fineLimit = ${fog ? offset : `octaves > 2 ? ${fine} : ${offset}`};
     if (masked) {
         mask = cloudMaskAt(p.xz);
-        if (maskedCloudField(mask, ${FOG_CLOUD_BROAD_WEIGHT} + ${FOG_CLOUD_DETAIL_WEIGHT} + ${FOG_CLOUD_NOISE_OFFSET}, h) < threshold - margin) return 0.0;
+        if (maskedCloudField(mask, ${broad} + ${detail} + fineLimit, h) < threshold - margin) return 0.0;
     }
-    vec3 q = vec3(p.x, p.y * 1.8 + u_skyEvolve, p.z) * 0.32 * u_skyScale;
-    float broad = vnoise(q) * ${FOG_CLOUD_BROAD_WEIGHT};
-    float noiseLimit = broad + (${FOG_CLOUD_DETAIL_WEIGHT} + ${FOG_CLOUD_NOISE_OFFSET});
+    vec3 q = vec3(p.x, p.y * 1.8 + ${evolve}, p.z) * 0.32 * ${scale};
+    float broad = vnoise(q) * ${broad};
+    float noiseLimit = broad + (${detail} + fineLimit);
     float fieldLimit = masked ? maskedCloudField(mask, noiseLimit, h) : noiseLimit;
     if (fieldLimit < threshold - margin) return 0.0;
-    float n = broad + vnoise(q * 2.13) * ${FOG_CLOUD_DETAIL_WEIGHT} + ${FOG_CLOUD_NOISE_OFFSET};
+    float n = broad + vnoise(q * 2.13) * ${detail};
+    n += ${fog ? offset : `octaves > 2 ? vnoise(q * 4.7) * ${fine} : ${offset}`};
     if (masked) n = maskedCloudField(mask, n, h);
-    return smoothstep(threshold, threshold + u_skySoftness, n) * shape;
+    // Fade toward the slab top on a negated height so both ramps have ascending edges.
+    float shape = smoothstep(0.0, 0.14, h) * smoothstep(-1.0, -0.55, -h);
+    float density = smoothstep(threshold, threshold + ${softness}, n) * shape;${fog ? '' : `
+    // Near the eye fine noise erodes only the cloud's edges.
+    if (octaves > 2 && density > 0.0 && density < 0.9) density = max(density - (1.0 - density) * vnoise(q * 11.0) * 0.55, 0.0);`}
+    return density;
 }`;
+}
+const FOG_CLOUD_DENSITY_GLSL = cloudDensitySource(true);
 const CLOUD_LIGHT_GLSL = `const int FOG_CLOUD_SAMPLES_MAX = ${qualityUniformMax('fogCloudSamples')};
 float cloudLight(vec3 world, float camY, vec3 sun, vec3 drift) {
     if (u_cloudShade <= 0.001 || u_skyCover <= 0.01 || sun.y <= 0.02) return 1.0;
@@ -253,19 +261,7 @@ const int CLOUD_SHADOW_SAMPLES_MAX = ${qualityUniformMax('cloudShadowSamples')};
 /// of the cloud plane, the second a softer, higher one folded in.
 ${CLOUD_FIELD_GLSL}
 
-float cloudDensity(vec3 p, float coverage, float base, float thick, int octaves) {
-    float h = clamp((p.y - base) / thick, 0.0, 1.0);
-    float shape = smoothstep(0.0, 0.14, h) * smoothstep(-1.0, -0.55, -h);
-    vec3 q = vec3(p.x, p.y * 1.8 + u_cloudEvolve, p.z) * 0.32 * u_cloudScale;
-    float n = vnoise(q) * 0.58 + vnoise(q * 2.13) * 0.28;
-    if (octaves > 2) n += vnoise(q * 4.7) * 0.14;
-    else n += 0.07;
-    n = cloudField(p.xz, n, h);
-    float d = smoothstep(1.0 - coverage, 1.0 - coverage + u_cloudSoftness, n) * shape;
-    // Finer noise bites only where the cloud is thin, so its middle stays whole and its edge is worn into billows. Near the eye only the sky's own march asks.
-    if (octaves > 2 && d > 0.0 && d < 0.9) d = max(d - (1.0 - d) * vnoise(q * 11.0) * 0.55, 0.0);
-    return d;
-}
+${cloudDensitySource(false)}
 
 /// The upper layer: its own height and grain, and thinner, so a few steps see it. No mask: that is the main layer's.
 float cloud2Density(vec3 p) {
@@ -1202,7 +1198,7 @@ ${VALUE_NOISE3_GLSL}
 ${CLOUD_FIELD_GLSL}
 
 /// The sky's cloud density, the same one the dome draws (see skyAtmosphere), at a point in kilometres.
-${CLOUD_DENSITY_GLSL}
+${FOG_CLOUD_DENSITY_GLSL}
 /// How much of the sun reaches the air at @p world through the cloud layer, 1 being all of it: the sun's ray marched up through the slab.
 ${CLOUD_LIGHT_GLSL}
 
@@ -1397,7 +1393,7 @@ ${VALUE_NOISE3_GLSL}
 ${CLOUD_FIELD_GLSL}
 
 /// The sky's cloud density, the same one the dome draws (see skyAtmosphere), at a point in kilometres.
-${CLOUD_DENSITY_GLSL}
+${FOG_CLOUD_DENSITY_GLSL}
 /// How much of the sun reaches the air at @p world through the cloud layer, 1 being all of it: the sun's ray marched up through the slab.
 ${CLOUD_LIGHT_GLSL}
 
