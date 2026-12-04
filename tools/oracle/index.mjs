@@ -21,9 +21,17 @@ import { TERRAIN_SCENES } from './terrain.mjs';
 
 export const ORACLE = [...LIGHT_SCENES, ...SHADOW_SCENES, ...POST_SCENES, ...SKY_SCENES, ...LENS_SCENES, ...VOLUMETRIC_SCENES, ...EXPOSURE_SCENES, ...OCCLUSION_SCENES, ...REFLECTION_SCENES, ...AGX_SCENES, ...SOFT_LIGHT_SCENES, ...PBR_SCENES, ...WATER_SCENES, ...TERRAIN_SCENES];
 
+// ORACLE_PROBES='[[x,y],...]' adds failing probes so the runner prints those pixels.
+const expectedPixels = (points) => JSON.stringify([
+  ...points, ...JSON.parse(process.env.ORACLE_PROBES ?? '[]').map(([x, y]) => ({ x, y, rgb: [1, 2, 3], tol: 0 })),
+]);
+
 /** The renderScenes.mjs entry for one oracle scene. */
 export const oracleEntry = (o) => ({
-  id: o.id, tier: 'pr', webgpu: true,
+  id: o.id, tier: 'pr',
+  webgpu: o.webgpuExpect ? {
+    ESTELLA_VERIFY_EXPECT: expectedPixels([...(o.expect ?? []), ...o.webgpuExpect]),
+  } : true,
   env: {
     ESTELLA_VERIFY_SCENE: `/scenes/${o.id}.esscene`,
     ESTELLA_VERIFY_W: String(o.width ?? o.size ?? SIZE), ESTELLA_VERIFY_H: String(o.height ?? o.size ?? SIZE), ESTELLA_VERIFY_STEPS: String(o.steps ?? 3),
@@ -33,8 +41,7 @@ export const oracleEntry = (o) => ({
     ...(o.msaa ? { ESTELLA_VERIFY_MSAA: String(o.msaa) } : {}),
     ...(o.runtimeTextures ? { ESTELLA_VERIFY_TEXTURES: 'runtime' } : {}),
     ...(o.setField ? { ESTELLA_VERIFY_SET_FIELD: JSON.stringify(o.setField), ESTELLA_VERIFY_SET_FIELD_FRAME: '1' } : {}),
-    // ORACLE_PROBES='[[x,y],...]' (frame fractions from the top-left) reads those pixels too, as failing probes, so their values print.
-    ...(o.expect || process.env.ORACLE_PROBES ? { ESTELLA_VERIFY_EXPECT: JSON.stringify([...(o.expect ?? []), ...JSON.parse(process.env.ORACLE_PROBES ?? '[]').map(([x, y]) => ({ x, y, rgb: [1, 2, 3], tol: 0 }))]) } : {}),
+    ...(o.expect || process.env.ORACLE_PROBES ? { ESTELLA_VERIFY_EXPECT: expectedPixels(o.expect ?? []) } : {}),
     // ORACLE_DUMP=1 adds a count that cannot hold, so the run fails and prints what every count measured (and every probe read).
     ...(o.count || process.env.ORACLE_DUMP ? { ESTELLA_VERIFY_COUNT: JSON.stringify([...(o.count ?? []), ...(process.env.ORACLE_DUMP ? [{ rgb: [1, 2, 3], tol: 0, atLeast: SIZE * SIZE + 1 }] : [])]) } : {}),
     ...(o.uniform ? { ESTELLA_VERIFY_UNIFORM: '1' } : {}),

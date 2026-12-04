@@ -1675,8 +1675,10 @@ WGPUSampler WebGPUDevice::samplerFor(u8 key) {
 
 // =============================================================================
 // Depth resolve — the half WebGPU does not do: a depth attachment has no
-// resolveTarget, so a fullscreen pass writes sample 0 into the single-sample
-// twin. Stencil does not come along; a shader cannot write it.
+// resolveTarget, so a fullscreen pass writes the nearest covered sample into
+// the single-sample twin. The clear value is farthest, so a partially covered
+// pixel keeps a surface depth regardless of which samples were covered.
+// Stencil does not come along; a shader cannot write it.
 // =============================================================================
 
 WGPURenderPipeline WebGPUDevice::ensureDepthResolvePipeline(WGPUTextureFormat format) {
@@ -1694,7 +1696,13 @@ WGPURenderPipeline WebGPUDevice::ensureDepthResolvePipeline(WGPUTextureFormat fo
     static const char* kFS = R"(
 @group(0) @binding(0) var src : texture_depth_multisampled_2d;
 @fragment fn fs_main(@builtin(position) pos : vec4f) -> @builtin(frag_depth) f32 {
-    return textureLoad(src, vec2i(i32(pos.x), i32(pos.y)), 0);
+    let pixel = vec2i(pos.xy);
+    var depth = textureLoad(src, pixel, 0);
+    let samples = textureNumSamples(src);
+    for (var sample = 1u; sample < samples; sample += 1u) {
+        depth = min(depth, textureLoad(src, pixel, i32(sample)));
+    }
+    return depth;
 }
 )";
     auto makeModule = [&](const char* code) {

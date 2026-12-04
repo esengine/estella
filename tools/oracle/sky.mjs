@@ -284,6 +284,43 @@ function distanceFogSkyEdge(fogFirst) {
   };
 }
 
+function distanceFogOnPartialDepth(overlapping = false) {
+  const id = overlapping ? 'oracle-distance-fog-overlapping-depth' : 'oracle-distance-fog-partial-depth';
+  const { doc, expect } = distanceFogSkyEdge(false);
+  doc.name = id;
+  // Half a pixel over leaves two covered samples and sample zero uncovered.
+  doc.entities[1].components[0].data.position.x += 0.2;
+  const surface = doc.entities[1].components[1].data;
+  delete surface.material;
+  surface.lit = false;
+  const blue = [0.1, 0.2, 0.9];
+  const red = [1, 0, 0];
+  let edge = blue.map((value, i) => (value + red[i]) * 0.5);
+  let left = expect[0];
+  let right = expect[2];
+  if (overlapping) {
+    // All four samples have geometry here. The nearest samples are in front
+    // of the fog, while the sample to their left is on the distant panel.
+    const foreground = doc.entities[1].components[0].data;
+    const background = structuredClone(doc.entities[1]);
+    background.id = doc.entities.length;
+    background.name = 'Distant panel behind foreground';
+    background.components[0].data.scale.x *= 2;
+    doc.entities.push(background);
+    const [x, y, z] = rotate(doc.entities[0].components[0].data.rotation, [foreground.position.x, -20, -100]);
+    foreground.position = { x, y, z };
+    doc.entities[3].components[1].data.effects[1].uniforms.u_fogNear = 200;
+    edge = [0, 0, 0];
+    left = { ...left, rgb: [255, 0, 0] };
+    right = { ...right, rgb: [0, 0, 0] };
+  }
+  return {
+    id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    expect: [left, right],
+    webgpuExpect: [{ x: 64 / (SIZE - 1), y: 0.6, rgb: encodeLinear8(edge), tol: 3 }],
+  };
+}
+
 
 /**
  * Cloud shadows on a floor. The slab stands by `u_altitude` (km) and the floor's drop below the eye: floor altitude = u_altitude - drop /
@@ -755,6 +792,8 @@ export const SKY_SCENES = [
   backlitSubsurface(),
   distanceFogSkyEdge(true),
   distanceFogSkyEdge(false),
+  distanceFogOnPartialDepth(),
+  distanceFogOnPartialDepth(true),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),
