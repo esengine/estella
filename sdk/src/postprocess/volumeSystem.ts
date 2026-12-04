@@ -18,7 +18,7 @@ import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
 import { applyCloudsToFog } from './cloudShafts';
-import { CLOUD_MASKS, cloudCoverageCut, cloudGeometryKey, emptyCloudShadow, skyCloudCoverage, type CloudCoverage } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudCoverageCut, cloudGeometryKey, emptyCloudShadow, skyCloudCoverage, type CloudCoverage } from './cloudShadowParams';
 import { applySkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { skyParamsOf } from './skyEnvironment';
@@ -142,6 +142,8 @@ const FOG_MEDIUM_UNIFORMS = [
 function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects): void {
     const previous = lastAtmosphereInputs.get(stack);
     const inputs = previous ?? new Map<string, { key: string; coverage: CloudCoverage }>();
+    const sky = effects.get('skyAtmosphere');
+    const geometry = sky?.enabled ? cloudGeometryKey(skyParamsOf(sky)) : '';
     for (const type of ['skyAtmosphere', 'heightFog']) {
         const effect = effects.get(type);
         if (!effect?.enabled) {
@@ -159,8 +161,12 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects): 
                 const value = effect.uniforms.get(uniform);
                 key += `|${value === undefined ? '' : Math.fround(value)}`;
             }
+            // The fog integrates the resolved sky's cloud field through applyCloudsToFog.
+            if (coverage.some(value => value > CLOUD_MIN_COVERAGE)) {
+                key += `|${geometry}`;
+            }
         } else {
-            key += `|${cloudGeometryKey(skyParamsOf(effect))}`;
+            key += `|${geometry}`;
         }
         const last = inputs.get(type);
         const reset = last !== undefined && (last.key !== key || cloudCoverageCut(last.coverage, coverage));

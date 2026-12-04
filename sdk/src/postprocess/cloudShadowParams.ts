@@ -49,7 +49,7 @@ export function cloudCoverageCut(previous: CloudCoverage, current: CloudCoverage
     });
 }
 
-/** Parameters that move or reshape the cloud field integrated by the realtime pass and the panorama. */
+/** Parameters that move or reshape the cloud field integrated by the sky and the fog. */
 export function cloudGeometryKey(params: (name: string) => number): string {
     const anchored = params('u_cloudShadow') > 0.001;
     const planet = params('u_planetRadius');
@@ -57,9 +57,8 @@ export function cloudGeometryKey(params: (name: string) => number): string {
         params('u_altitude'), params('u_cloudBase'), params('u_cloudThickness'),
         params('u_cloudScale'), params('u_cloudSoftness'),
         params('u_cloud2Base'), params('u_cloud2Thickness'), params('u_cloud2Scale'),
-        Number(anchored), planet,
+        Number(anchored), params('u_unitsPerKm'), planet,
     ];
-    if (anchored) key.push(params('u_unitsPerKm'));
     if (planet > 0) key.push(params('u_planetX'), params('u_planetY'), params('u_planetZ'));
     return key.map(Math.fround).join('|');
 }
