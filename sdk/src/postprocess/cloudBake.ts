@@ -27,6 +27,8 @@ import { emptyCloudView } from './cloudShadowParams';
 export const CLOUD_PANORAMA_SIZE = 512;
 /** Strips the panorama is drawn in, one a frame. */
 export const CLOUD_PANORAMA_STRIPS = 16;
+// A cut can expose a different part of the cloud field. Keep strip-by-strip updates for ordinary motion.
+const CLOUD_PANORAMA_MAX_ANCHOR_SHIFT_KM = 0.5;
 
 /** The panorama texel a direction above the horizon is read from, as the shaders take it (0..1 each way). */
 export function cloudPanoramaUv(dir: readonly [number, number, number]): [number, number] {
@@ -53,6 +55,8 @@ interface Baker {
     filled: number;
     last: number;
     failed: boolean;
+    anchorX: number;
+    anchorZ: number;
 }
 
 let baker: Baker | null = null;
@@ -79,21 +83,19 @@ function ready(): Baker | null {
         if (target) Renderer.releaseRenderTarget(target);
         return null;
     }
-    baker = { target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader, next: 0, filled: 0, last: 0, failed: false };
+    baker = {
+        target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader,
+        next: 0, filled: 0, last: 0, failed: false, anchorX: 0, anchorZ: 0,
+    };
     return baker;
 }
 
-function bakeStrip(b: Baker, sky: BlendedEffect, eye: { x: number; z: number }, resolve: ((ref: string) => number) | null,
+function bakeStrip(b: Baker, sky: BlendedEffect, resolve: ((ref: string) => number) | null,
     light: [number, number, number] | null): void {
     if (b.last && Renderer.bakeState(b.last) < 0) { b.failed = true; return; }
     const def = getEffectDef('skyAtmosphere');
     const params = skyParamsOf(sky);
     for (const u of def?.uniforms ?? []) Material.setUniform(b.material, u.name, params(u.name));
-    // Both decks use the eye's world anchor. Their authored wind offsets stay relative to that common point.
-    const anchored = params('u_cloudShadow') > 0.001;
-    const km = Math.max(params('u_unitsPerKm'), 1e-3);
-    const anchorX = anchored ? eye.x / km : 0;
-    const anchorZ = anchored ? eye.z / km : 0;
     for (const name of ['u_cloudMask', 'u_cloudMask2']) {
         const ref = sky.textures.get(name);
         const id = ref && resolve ? resolve(ref) : 0;
@@ -102,7 +104,7 @@ function bakeStrip(b: Baker, sky: BlendedEffect, eye: { x: number; z: number }, 
     const sun = skySunOf(params, light);
     const h = CLOUD_PANORAMA_SIZE / CLOUD_PANORAMA_STRIPS;
     b.last = Renderer.bakeMaterial(b.material, b.shader, b.target, 0, b.next * h, CLOUD_PANORAMA_SIZE, h,
-        [sun[0], sun[1], sun[2], 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, anchorX, anchorZ]);
+        [sun[0], sun[1], sun[2], 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, b.anchorX, b.anchorZ]);
     if (!b.last) { b.failed = true; return; }
     b.next = (b.next + 1) % CLOUD_PANORAMA_STRIPS;
     b.filled = Math.min(b.filled + 1, CLOUD_PANORAMA_STRIPS + 1);
@@ -132,14 +134,26 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: { x: nu
         sky.uniforms.set('u_cloudPanoramaOn', 0);
         return;
     }
-    if (bakedFrame !== frame) {
-        // A view can turn clear while another still needs clouds. Only a gap in baking makes the panorama stale.
-        if (bakedFrame !== frame - 1) b.filled = 0;
+    // Both layers use the same world position, with their individual wind offsets applied in the shader.
+    const anchored = params('u_cloudShadow') > 0.001;
+    const km = Math.max(params('u_unitsPerKm'), 1e-3);
+    const anchorX = anchored ? eye.x / km : 0;
+    const anchorZ = anchored ? eye.z / km : 0;
+    const cut = Math.hypot(anchorX - b.anchorX, anchorZ - b.anchorZ) > CLOUD_PANORAMA_MAX_ANCHOR_SHIFT_KM;
+    const ownsUpdate = bakedFrame !== frame;
+    if (ownsUpdate) {
+        // The current view marches until all the strips after a gap or camera cut have been drawn.
+        if (cut || bakedFrame !== frame - 1) {
+            b.filled = 0;
+            b.next = 0;
+        }
+        b.anchorX = anchorX;
+        b.anchorZ = anchorZ;
         bakedFrame = frame;
-        bakeStrip(b, sky, eye, resolve, sun === undefined ? lightSun : sun);
+        bakeStrip(b, sky, resolve, sun === undefined ? lightSun : sun);
     }
     // A strip asked for this frame is drawn before the next one's scene: the panorama is whole the frame after its last strip.
-    const whole = !b.failed && b.filled > CLOUD_PANORAMA_STRIPS;
+    const whole = !b.failed && b.filled > CLOUD_PANORAMA_STRIPS && (ownsUpdate || !cut);
     sky.textures.set('u_cloudPanorama', runtimeTextureRef('cloudPanorama', b.texture));
     sky.uniforms.set('u_cloudPanoramaOn', whole ? 1 : 0);
 }

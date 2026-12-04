@@ -107,6 +107,7 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 The two produce matching skies on both backends (render checks `sky-clouds-marched` and `sky-clouds-baked`). The panorama is
 8 bits per channel and read through a small blur, so baked clouds are slightly softer. With Cloud Shadows enabled, both
 decks use the camera's world offset as the panorama refreshes.
+If that offset jumps more than 0.5 km between frames, the sky draws realtime clouds while a panorama fills at the new position.
 
 ### Cloud shadows
 

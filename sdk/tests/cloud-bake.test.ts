@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, vi } from 'vitest';
-import { applyCloudBake, cloudPanoramaDir, cloudPanoramaUv } from '../src/postprocess/cloudBake';
+import { applyCloudBake, cloudPanoramaDir, cloudPanoramaUv, CLOUD_PANORAMA_STRIPS, noteCloudBakeFrame, resetCloudBake } from '../src/postprocess/cloudBake';
 import { getEffectDef } from '../src/postprocess/effects';
 import { registerAtmosphereEffectSources } from '../src/postprocess/sources/atmosphere';
 import { Renderer } from '../src/render/renderer';
+import { Material } from '../src/render/material';
+import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
+import type { CppResourceManager } from '../src/wasm';
 import type { BlendedEffect } from '../src/postprocess/volumeBlending';
 
 describe('the baked cloud panorama', () => {
@@ -68,6 +71,43 @@ describe('the baked cloud panorama', () => {
         } finally {
             reportsSun.mockRestore();
             create.mockRestore();
+        }
+    });
+
+    it('restarts a cut panorama and keeps it out of a second view at a distant anchor', () => {
+        registerAtmosphereEffectSources();
+        initResourceManager({ wrapDeviceTexture: () => 2 } as unknown as CppResourceManager);
+        vi.spyOn(Renderer, 'createRenderTarget').mockReturnValue(1 as never);
+        vi.spyOn(Renderer, 'getTargetTexture').mockReturnValue(1);
+        vi.spyOn(Renderer, 'releaseRenderTarget').mockImplementation(() => {});
+        vi.spyOn(Renderer, 'bakeState').mockReturnValue(1);
+        const bake = vi.spyOn(Renderer, 'bakeMaterial').mockReturnValue(1);
+        vi.spyOn(Material, 'compileShader').mockReturnValue(3 as never);
+        vi.spyOn(Material, 'create').mockReturnValue(4 as never);
+        vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        const sky: BlendedEffect = {
+            enabled: true, uniforms: new Map([['u_bakedClouds', 1], ['u_clouds', 0.8], ['u_cloudShadow', 1], ['u_unitsPerKm', 1000]]),
+            textures: new Map(), colors: new Map(),
+        };
+        const effects = new Map([['skyAtmosphere', sky]]);
+        const draw = (x: number, advance = true) => {
+            if (advance) noteCloudBakeFrame(null);
+            applyCloudBake(effects, { x, z: 0 }, null, null);
+            return sky.uniforms.get('u_cloudPanoramaOn');
+        };
+        try {
+            for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) expect(draw(0)).toBe(0);
+            expect(draw(10)).toBe(1);
+            expect(draw(12500, false)).toBe(0);
+            expect(draw(20)).toBe(1);
+            expect(draw(12500)).toBe(0);
+            expect(bake.mock.lastCall?.[4]).toBe(0);
+            for (let i = 1; i < CLOUD_PANORAMA_STRIPS; i++) expect(draw(12500)).toBe(0);
+            expect(draw(12500)).toBe(1);
+        } finally {
+            resetCloudBake();
+            shutdownResourceManager();
+            vi.restoreAllMocks();
         }
     });
 });

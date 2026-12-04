@@ -298,8 +298,8 @@ function movingPlanetCloudShadow(ortho) {
     about: 'A camera move at constant world height updates the cloud shadow when the sun sets on the local horizon' };
 }
 
-function bakedUpperCloudAnchor() {
-  const id = 'oracle-sky-baked-upper-cloud-anchor';
+function bakedUpperCloudAnchor(cut = false) {
+  const id = cut ? 'oracle-sky-baked-upper-cloud-cut' : 'oracle-sky-baked-upper-cloud-anchor';
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: 70 }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
@@ -312,15 +312,19 @@ function bakedUpperCloudAnchor() {
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(25, 0),
   });
-  // The high deck moves across the image as in the realtime march, after the panorama has filled.
+  // At the cut, test the new ray march before any history accumulates. In the other case test the filled panorama.
+  if (cut) doc.entities[1].components[1].data.effects[0].uniforms.u_temporal = 0;
   const expect = [
     { x: 0.2, y: 0.15, rgb: [160, 158, 158], tol: 6 },
     { x: 0.4, y: 0.15, rgb: [169, 166, 165], tol: 6 },
     { x: 0.8, y: 0.25, rgb: [154, 152, 155], tol: 6 },
     { x: 0.2, y: 0.35, rgb: [159, 158, 161], tol: 6 },
   ];
-  const setField = { entity: doc.entities[0].id, component: 'Transform', key: 'position.x', value: 12500, steps: 28 };
-  return { id, doc, colorSpace: 'linear', expect, setField, about: 'Baked upper clouds keep the realtime cloud phase after a camera move' };
+  const move = { entity: doc.entities[0].id, component: 'Transform', key: 'position.x', value: 12500, steps: cut ? 1 : 28 };
+  const setField = cut ? [{ ...move, value: 0, steps: 24 }, move] : move;
+  return { id, doc, colorSpace: 'linear', expect, setField, about: cut
+    ? 'A camera cut shows fresh upper clouds before its bake has refilled'
+    : 'Baked upper clouds keep the realtime cloud phase after a camera move' };
 }
 
 
@@ -378,6 +382,7 @@ export const SKY_SCENES = [
   backlitRidge(),
   backlitRidge(true),
   bakedUpperCloudAnchor(),
+  bakedUpperCloudAnchor(true),
   skyAmbient('flat'),
   skyAmbient('south'),
   skyAmbient('side'),
