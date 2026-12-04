@@ -87,17 +87,24 @@ function mirrorFloor({ id, metallic, roughness, intensity = 1, floorBias = 0, ss
     about: `SSR on a floor of metallic ${metallic}, roughness ${roughness}: the box's reflection is its colour x fresnel x gloss` };
 }
 
-function glossyDepthEdge() {
+function glossyDepthEdge(wideDepthRange = false) {
   const boxRed = 0.9, roughness = 0.4;
-  const oracle = mirrorFloor({ id: 'oracle-ssr-glossy-depth-edge', metallic: 1, roughness, floorBias: 1 });
+  const id = wideDepthRange ? 'oracle-ssr-glossy-wide-depth-range' : 'oracle-ssr-glossy-depth-edge';
+  const oracle = mirrorFloor({ id, metallic: 1, roughness, floorBias: 1 });
   const box = oracle.doc.entities.find(e => e.name === 'Box').components.find(c => c.type === 'MeshRenderer');
   box.data.color = { r: boxRed, g: 0, b: 0, a: 1 };
   oracle.doc.entities.push(mesh('Green backdrop', 'cube', [0, 70, -265], [3, 1.3, 0.1], [0, 1, 0], { lit: false }));
   const rotation = axisAngle([1, 0, 0], PITCH);
   const tan = Math.tan(FOV * Math.PI / 360);
+  const probes = [[98, 127], [99, 127], [100, 127], [99, 131], [100, 131], [128, 127]];
+  if (wideDepthRange) {
+    Object.assign(oracle.doc.entities[0].components[1].data, { nearPlane: 0.002, farPlane: 200000 });
+    probes.push([96, 126], [95, 121]);
+    oracle.msaa = 1;
+  }
   // These reflected rays meet the red box's front face, close enough to its left
   // edge that the roughness footprint spans the green wall at another depth.
-  oracle.expect = [[98, 127], [99, 127], [100, 127], [99, 131], [100, 131], [128, 127]].map(([x, y]) => {
+  oracle.expect = probes.map(([x, y]) => {
     const ray = rotate(rotation, norm([(2 * (x + 0.5) / SIZE - 1) * tan, (1 - 2 * (y + 0.5) / SIZE) * tan, -1]));
     const fresnel = 0.9 + 0.1 * Math.pow(1 - clamp01(-ray[1]), 5);
     return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8([boxRed * fresnel * (1 - roughness) ** 2, 0, 0]), tol: 5 };
@@ -140,5 +147,6 @@ export const REFLECTION_SCENES = [
   mirrorFloor({ id: 'oracle-ssr-half', metallic: 1, roughness: 0.05, ssrIntensity: 0.5 }),
   mirrorFloor({ id: 'oracle-ssr-rough', metallic: 1, roughness: 0.9 }),
   glossyDepthEdge(),
+  glossyDepthEdge(true),
   orthographicDepth(),
 ];

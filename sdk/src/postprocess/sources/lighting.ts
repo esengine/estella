@@ -453,8 +453,8 @@ vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
     float hitDepth = depthAt(hitTexel, depthSize);
     vec2 depthUv = uvOfTexel(hitTexel, depthSize);
     vec3 surface = worldFromDepth(depthUv, hitDepth);
-    float perDepth = worldPerDepth(depthUv, hitDepth, surface);
-    float footprint = max(length(worldFromDepth(depthUv + 1.0 / vec2(depthSize), hitDepth) - surface), 1e-6);
+    vec3 footprint = worldFromDepth(depthUv + 1.0 / vec2(depthSize), hitDepth) - surface;
+    float reachPerTexelSquared = 4.0 * max(dot(footprint, footprint), 1e-12);
     ivec2 colourSize = textureSize(u_texture, 0);
     vec2 hitColourTexel = hitUv * vec2(colourSize) - 0.5;
     const vec2 offsets[5] = vec2[5](vec2(0.0), vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
@@ -469,8 +469,15 @@ vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
             ivec2 t = clamp(base + o, ivec2(0), colourSize - ivec2(1));
             ivec2 sampleDepthTexel = screenTexel(uvOfTexel(t, colourSize), depthSize);
             float tapDepth = depthAt(sampleDepthTexel, depthSize);
-            float reach = 2.0 * footprint * max(length(vec2(sampleDepthTexel - hitTexel)), 1.0);
-            if (tapDepth >= 1.0 || abs(tapDepth - hitDepth) * perDepth > reach) continue;
+            if (tapDepth >= 1.0) continue;
+            if (tapDepth != hitDepth) {
+                // Compare both depths on the hit ray. A linear approximation
+                // of perspective depth can make a distant background look adjacent.
+                vec3 separation = worldFromDepth(depthUv, tapDepth) - surface;
+                vec2 offset = vec2(sampleDepthTexel - hitTexel);
+                float reachSquared = reachPerTexelSquared * max(dot(offset, offset), 1.0);
+                if (!(dot(separation, separation) <= reachSquared)) continue;
+            }
             float w = (o.x == 1 ? blend.x : 1.0 - blend.x) * (o.y == 1 ? blend.y : 1.0 - blend.y);
             w *= i == 0 ? 0.4 : 0.15;
             sum += texelFetch(u_texture, t, 0).rgb * w;
