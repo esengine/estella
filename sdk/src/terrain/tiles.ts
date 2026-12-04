@@ -92,7 +92,7 @@ export class TiledSource implements TerrainSource {
         return this.overview.data.byteLength + (this.overviewSplat?.pixels.byteLength ?? 0) + (this.overviewSplat2?.pixels.byteLength ?? 0);
     }
 
-    /** The world-unit spacing of the overview's samples along x: pages this coarse or coarser are made from it alone. */
+    /** The world-unit spacing of the overview's samples along x. */
     get overviewSpacing(): number {
         return this.params.sizeX / Math.max(this.overview.width - 1, 1);
     }
@@ -149,7 +149,9 @@ export class TiledSource implements TerrainSource {
     }
 
     region(x0: number, z0: number, spacing: number, count: number, options?: TerrainRegionOptions): TerrainRegionSamples | Promise<TerrainRegionSamples> {
-        if (spacing >= this.overviewSpacing * 0.999) return this.fromOverview(x0, z0, spacing, count);
+        // A square sample grid can use the overview alone once it is coarse enough on both axes.
+        const overviewSpacingZ = this.params.sizeZ / Math.max(this.overview.height - 1, 1);
+        if (spacing >= Math.max(this.overviewSpacing, overviewSpacingZ) * 0.999) return this.fromOverview(x0, z0, spacing, count);
         const far = x0 + spacing * (count - 1), farZ = z0 + spacing * (count - 1);
         const keys = this.keysOver(x0, z0, far, farZ);
         const missing = keys.filter((k) =>

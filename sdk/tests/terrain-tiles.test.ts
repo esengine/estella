@@ -291,6 +291,29 @@ describe('ground kept as tiles', () => {
         expect(source.region(-320, -320, 30, 9)).not.toBeInstanceOf(Promise);
     });
 
+    it('retains detailed heights and paint while either axis is finer than a rectangular overview', async () => {
+        const doc: TerrainTilesDocument = { version: 1, tilesX: 1, tilesZ: 1, tileSamples: T,
+            format: HeightmapFormat.RedGreen16, overview: 'overview.png', tiles: [{ x: 0, z: 0, height: 'detail.png', splat: 'detail-paint.png' }] };
+        const overview = { width: 5, height: 3, data: new Float32Array(15) };
+        const overviewPaint = { width: 1, height: 1, pixels: Uint8Array.of(0, 255, 0, 0) };
+        const detailPaint = { width: 1, height: 1, pixels: Uint8Array.of(0, 0, 255, 0) };
+        const reads = vi.fn(async (path: string) => path === 'detail.png' ? image(T, T, (_i, j) => j / (T - 1)) : detailPaint);
+        const source = new TiledSource(doc, { ...params, sizeX: 64, sizeZ: 128 }, overview, overviewPaint, null, reads);
+        expect(source.overviewSpacing).toBe(16);
+
+        const coarse = source.region(-24, -48, 64, 2);
+        expect(coarse).not.toBeInstanceOf(Promise);
+        expect(reads).not.toHaveBeenCalled();
+        const fallback = await coarse;
+        expect(fallback.heights).toEqual(new Float32Array(4));
+        expect(Array.from(fallback.paint!.subarray(0, 4))).toEqual([0, 1, 0, 0]);
+
+        const detail = await source.region(-24, -48, 16, 2);
+        for (const [i, height] of detail.heights.entries()) expect(height).toBeCloseTo(i < 2 ? 12.5 : 25, 3);
+        expect(Array.from(detail.paint!.subarray(0, 4))).toEqual([0, 0, 1, 0]);
+        expect(reads.mock.calls.flat().sort()).toEqual(['detail-paint.png', 'detail.png']);
+    });
+
     it('uses a standalone second paint map in overview, detailed pages and point queries', async () => {
         const { source: base, files } = world();
         const overlay = (alpha: number): TerrainImage => ({ width: 2, height: 2,
