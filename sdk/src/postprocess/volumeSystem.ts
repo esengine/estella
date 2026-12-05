@@ -638,6 +638,8 @@ function collectVolumes(query: VolumeSource): { data: PostProcessVolumeData; tx:
     return volumes;
 }
 
+// system-access: the World composes the volumes' and cameras' transforms before they are read, and answers whether each camera's eye
+// is under the water the scene's water registered with it, which no query names.
 export const postProcessVolumeSystem = defineSystem(
     [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform), GetWorld()],
     (
