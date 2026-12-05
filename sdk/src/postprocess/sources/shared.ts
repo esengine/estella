@@ -290,7 +290,7 @@ fn skySurface(pixel : vec2i, size : vec2i, alpha : f32, depth : f32, covered : b
         && skyDepthCovers(pixel + vec2i(0, -1), size);
 }`;
 
-/** Beer–Lambert opacity, retaining the small difference from unity in thin media. */
+/** Beer–Lambert opacity, retaining the small difference from one in thin media. */
 export const FOG_OPACITY_GLSL = `float fogOpacity(float tau, float transmission) {
     return tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - transmission;
 }`;
