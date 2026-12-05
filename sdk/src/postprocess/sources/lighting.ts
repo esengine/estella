@@ -723,17 +723,68 @@ void main() {
 }`;
 
 /** The temporal pass: last frame's reflection, carried with the surface, held to what is about the pixel now, blended in. */
-const SSR_TEMPORAL_MAIN = `void main() {
+const SSR_TEMPORAL_MAIN = `
+// Positive square-root depth fits in half float; negative alpha still marks an absent reflection.
+float ssrHistoryDepth(mat4 vp, vec4 clip, bool perspective, float nearNdc) {
+    float depth = clip.w;
+    if (!perspective) {
+        float depthScale = length(vec3(vp[0].z, vp[1].z, vp[2].z));
+        depth = (clip.z - nearNdc * clip.w) / max(depthScale, 1e-12);
+    }
+    return sqrt(max(depth, 0.0));
+}
+
+bool ssrHistory(vec2 uv, float expected, out vec3 colour) {
+    ivec2 size = textureSize(u_feedback, 0);
+    vec2 pixel = uv * vec2(size) - 0.5;
+    ivec2 base = ivec2(floor(pixel));
+    vec2 f = fract(pixel);
+    float tolerance = max(expected / 1024.0, 1e-4);
+    colour = vec3(0.0);
+    float total = 0.0;
+    // Check each texel before interpolation so foreground colour cannot leak across its depth edge.
+    for (int i = 0; i < 4; ++i) {
+        ivec2 offset = ivec2(i % 2, i / 2);
+        vec4 sampleAt = texelFetch(u_feedback, clamp(base + offset, ivec2(0), size - 1), 0);
+        if (sampleAt.a < 0.0 || abs(sampleAt.a - expected) > tolerance) continue;
+        vec2 weights = mix(1.0 - f, f, vec2(offset));
+        float weight = weights.x * weights.y;
+        colour += sampleAt.rgb * weight;
+        total += weight;
+    }
+    if (total <= 1e-5) return false;
+    colour /= total;
+    return true;
+}
+
+void main() {
     vec4 current = texture(u_texture, v_texCoord);
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 c = screenTexel(v_texCoord, size);
     float d = depthAt(c, size);
-    if (u_historyValid < 0.5 || current.a < 0.0 || d >= 1.0) { fragColor = current; return; }
-    // Where this surface point stood on last frame's picture: a reflection seen there then is near what is seen here now.
-    vec3 P = worldFromDepth(uvOfTexel(c, size), d);
-    vec4 prev = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3) * vec4(P, 1.0);
+    if (current.a < 0.0 || d >= 1.0) { fragColor = vec4(current.rgb, -1.0); return; }
+    vec2 cuv = uvOfTexel(c, size);
+    vec3 P = worldFromDepth(cuv, d);
+    bool perspective = u_camera.w > 0.5;
+    vec4 clip = u_projection * vec4(P, 1.0);
+    float nearNdc = 0.0;
+    if (!perspective) {
+        // OpenGL starts at -1; WebGPU uses a zero-to-one clip range.
+        vec4 halfway = u_projection * vec4(worldFromDepth(cuv, 0.5), 1.0);
+        nearNdc = halfway.z < halfway.w * 0.25 ? -1.0 : 0.0;
+    }
+    float depthMark = ssrHistoryDepth(u_projection, clip, perspective, nearNdc);
+    fragColor = vec4(current.rgb, depthMark);
+    if (u_historyValid < 0.5) return;
+
+    mat4 prevVP = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
+    bool prevPerspective = length(vec3(prevVP[0].w, prevVP[1].w, prevVP[2].w)) > 0.5;
+    if (prevPerspective != perspective) return;
+    vec4 prev = prevVP * vec4(P, 1.0);
     vec2 back = prev.xy / max(prev.w, 1e-6) * 0.5 + 0.5;
-    if (prev.w <= 0.0 || any(lessThan(back, vec2(0.0))) || any(greaterThan(back, vec2(1.0)))) { fragColor = current; return; }
+    if (prev.w <= 0.0 || any(lessThan(back, vec2(0.0))) || any(greaterThan(back, vec2(1.0)))) return;
+    vec3 past;
+    if (!ssrHistory(back, ssrHistoryDepth(prevVP, prev, perspective, nearNdc), past)) return;
     // Held to what is about the pixel now, so a reflection that moved or was uncovered does not leave a ghost: within so many spreads
     // of the mean of the 3 x 3 about it (variance clipping, Salvi 2016). Not between its least and most: a rough surface's rays are
     // noisy, a bright one lands now here, now there, and a box spanned by its neighbours would drag the settled history up to it.
@@ -751,18 +802,16 @@ const SSR_TEMPORAL_MAIN = `void main() {
     mean /= max(count, 1.0);
     vec3 spread = sqrt(max(square / max(count, 1.0) - mean * mean, 0.0)) * mix(1.25, 3.0, smoothstep(0.04, 0.25, current.a));
     vec3 lo = mean - spread, hi = mean + spread;
-    vec4 past = texture(u_feedback, back);
-    if (past.a < 0.0) { fragColor = current; return; }
     // Only as far as the surface moved on the picture. A still view's history is this same point's reflection, and clipping it to
     // one frame's neighbours wipes out what only some of its rays find: on a glossy floor beside a box, the wall behind the box that
     // a few of each pixel's rays reach went missing from the reflection whenever a frame's 3 x 3 happened to have none. Past half a
     // pixel (a temporal anti-aliasing shift is less) the view has moved, and from two the history is held to the neighbours fully.
     float moved = length((back - v_texCoord) * vec2(size));
-    vec3 history = mix(past.rgb, clamp(past.rgb, lo, hi), smoothstep(0.5, 2.0, moved));
+    vec3 history = mix(past, clamp(past, lo, hi), smoothstep(0.5, 2.0, moved));
     // A rough surface's ray is one sample of its lobe, and the frames add up. A polished one's is the answer but for the start each
     // pixel's march is given, which breaks its steps' banding into noise: half of each frame is enough to average that away.
     float fresh = mix(0.5, 0.06, smoothstep(0.04, 0.25, current.a));
-    fragColor = vec4(mix(history, current.rgb, fresh), current.a);
+    fragColor = vec4(mix(history, current.rgb, fresh), depthMark);
 }`;
 
 /** The apply: the reflection laid over the picture by the share the surface reflects. */
