@@ -313,7 +313,8 @@ interface Built {
     /** The share of its detail's range the ground is drawn at, so its nodes fit the pages there are (see fitRange). */
     fit: number;
     fitSaid?: boolean;
-    cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams } & PageCutCache<TerrainNode>;
+    cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
+    pageCut?: PageCutCache<TerrainNode>;
     /** Pages owned by the current asynchronous requests, by key. */
     asked: Set<string>;
     /** Includes obsolete requests until their promises settle, to bound requests sent to providers. */
@@ -1535,9 +1536,9 @@ export class TerrainPlugin implements Plugin {
     }
 
     /** Resolve pages for the cut and request any missing or stale pages. */
-    private visiblePages({ table, wanted, cut }: Built, chosen: readonly TerrainNode[], tree: QuadtreeParams): ReadonlyMap<string, TerrainNode> {
-        return resolvePageCut(table, wanted, chosen, tree.levels,
-            node => nodeKey(node.level, node.ix, node.iz), node => parentOf(node, tree.leafSize), cut);
+    private visiblePages(built: Built, chosen: readonly TerrainNode[], tree: QuadtreeParams): ReadonlyMap<string, TerrainNode> {
+        return resolvePageCut(built.table, built.wanted, chosen, tree.levels,
+            node => nodeKey(node.level, node.ix, node.iz), node => parentOf(node, tree.leafSize), built.pageCut ??= {});
     }
 
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */

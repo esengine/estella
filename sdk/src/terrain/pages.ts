@@ -334,9 +334,10 @@ export class PageTable {
     }
 }
 
-/** Owned by a selected cut so a fully resident result can be reused while its atlas stays current. */
+/** Draw history shared across selections of the same terrain. */
 export interface PageCutCache<T> {
     resident?: { table: PageTable; revision: number; chosen: readonly T[]; levels: number; drawn: ReadonlyMap<string, T> };
+    lastDrawn?: { table: PageTable; drawn: ReadonlyMap<string, T> };
 }
 
 /** Select resident pages and request missing pages or replacements for stale ones. */
@@ -349,6 +350,8 @@ export function resolvePageCut<T extends { level: number }>(
     const resident = cache?.resident;
     if (resident?.table === table && resident.revision === revision && resident.chosen === chosen && resident.levels === levels) return resident.drawn;
     if (cache) cache.resident = undefined;
+    const previous = cache?.lastDrawn?.table === table ? cache.lastDrawn.drawn : undefined;
+    const missing = previous?.size ? new Map<string, T>() : undefined;
     const drawn = new Map<string, T>();
     let fallbacks: Set<string> | undefined;
     let coarsestFallback = -1;
@@ -369,7 +372,8 @@ export function resolvePageCut<T extends { level: number }>(
     };
     for (const node of chosen) {
         let n = node;
-        let key = keyOf(n);
+        const selectedKey = keyOf(n);
+        let key = selectedKey;
         let page = table.get(key);
         if (!page && n.level + 1 < levels) {
             wanted.set(key, n);
@@ -378,37 +382,56 @@ export function resolvePageCut<T extends { level: number }>(
             page = table.get(key);
             if (!page && n.level + 1 < levels) {
                 const fallback = findFallback(n, key);
-                if (!fallback) continue;
+                if (!fallback) { missing?.set(selectedKey, node); continue; }
                 ({ key, node: n, page } = fallback);
             }
         }
         if (!page || page.stale === true) wanted.set(key, n);
-        if (!page) continue;
+        if (!page) { missing?.set(selectedKey, node); continue; }
         if (n !== node) {
             (fallbacks ??= new Set()).add(key);
             coarsestFallback = Math.max(coarsestFallback, n.level);
         }
         drawn.set(key, n);
     }
-    if (!fallbacks) {
-        if (cache && wanted.size === 0) cache.resident = { table, revision, chosen, levels, drawn };
-        return drawn;
-    }
-
     // Siblings share the same ancestors. Probe each branch only as far as a fallback can cover it.
-    const covered = new Map<string, boolean>();
+    let covered: Map<string, boolean> | undefined;
     const underFallback = (node: T): boolean => {
         if (node.level >= coarsestFallback) return false;
         const parent = parentOf(node);
         const key = keyOf(parent);
-        const previous = covered.get(key);
+        const previous = covered?.get(key);
         if (previous !== undefined) return previous;
-        const result = fallbacks.has(key) || underFallback(parent);
-        covered.set(key, result);
+        const result = fallbacks?.has(key) === true || underFallback(parent);
+        (covered ??= new Map()).set(key, result);
         return result;
     };
-    for (const [key, node] of drawn) if (underFallback(node)) drawn.delete(key);
+    if (fallbacks) for (const [key, node] of drawn) if (underFallback(node)) drawn.delete(key);
+    if (missing?.size && previous) {
+        for (const [key, node] of missing) if (underFallback(node)) missing.delete(key);
+        if (missing.size) retainUncoveredPages(table, drawn, previous, missing, keyOf, parentOf);
+    }
+    if (cache) {
+        cache.lastDrawn = { table, drawn };
+        if (wanted.size === 0) cache.resident = { table, revision, chosen, levels, drawn };
+    }
     return drawn;
+}
+
+function retainUncoveredPages<T extends { level: number }>(table: PageTable, drawn: Map<string, T>, previous: ReadonlyMap<string, T>,
+    missing: ReadonlyMap<string, T>, keyOf: (node: T) => string, parentOf: (node: T) => T): void {
+    let coarsest = -1;
+    for (const node of missing.values()) coarsest = Math.max(coarsest, node.level);
+    // Keep a slot open for a missing page even if the previous cut filled the atlas.
+    for (const [key, node] of previous) {
+        if (drawn.size >= table.capacity - 1) break;
+        if (node.level >= coarsest || !table.get(key)) continue;
+        for (let ancestor = parentOf(node); ancestor.level <= coarsest; ancestor = parentOf(ancestor)) {
+            if (!missing.has(keyOf(ancestor))) continue;
+            drawn.set(key, node);
+            break;
+        }
+    }
 }
 
 /** Queue coarser pages first. Only measure and sort a level once it is reached. */

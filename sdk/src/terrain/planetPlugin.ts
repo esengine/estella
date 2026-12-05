@@ -163,7 +163,8 @@ interface Built {
     requestCentres?: { radius: number; levels: number; points: Map<string, [number, number, number]> };
     pageWork?: { key: string; job: WorkJob<PageImage>; image?: PageImage };
     fit: number;
-    cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] } & PageCutCache<SphereNode>;
+    cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] };
+    pageCut?: PageCutCache<SphereNode>;
     asked: Set<string>;
     pending: boolean;
     failure: string | null;
@@ -416,7 +417,7 @@ export class PlanetPlugin implements Plugin {
         table.tick();
 
         const drawn = resolvePageCut(table, built.wanted, chosen, src.levels, sphereNodeKey,
-            n => ({ face: n.face, level: n.level + 1, ix: n.ix >> 1, iz: n.iz >> 1 }), cut);
+            n => ({ face: n.face, level: n.level + 1, ix: n.ix >> 1, iz: n.iz >> 1 }), built.pageCut ??= {});
         // The atlas must keep the pages this frame will place, including ancestor fallbacks.
         for (const key of drawn.keys()) table.touch(key);
         this.makePages(app, entity, built, eye, chosen.length);
