@@ -422,9 +422,8 @@ vec3 project(vec3 P) {
 #pragma param u_wetMapZ float default(0) range(-1000000000,1000000000)
 #pragma param u_wetMapSize float default(0) range(0,1000000000)
 #pragma param u_wetMapMetre float default(100) range(0.01,1000000)
-#pragma param u_envParams color default(0,0,0,0)
-#pragma param u_envTint color default(0,0,0,0)
-#pragma param u_reflParams color default(1,0,0,0)
+// The frame's light block: the environment's numbers and the reflection probes' boxes, what a ray that finds nothing falls back to.
+#pragma lights
 #pragma param u_environment texture default(black)
 #pragma param u_coverActive float default(0) range(0,1)
 #pragma param u_coverRange float default(3000) range(10,30000)
@@ -517,10 +516,12 @@ vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
     return inner.a > 0.0 ? inner : all;
 }
 
-// Environment light fills the portion of a reflection that the screen cannot supply.
-vec3 reflectionWithSky(vec3 colour, vec3 dir, float roughness, float remainingWeight) {
+// The environment fills the portion of a reflection that the screen cannot supply: the reflection probe the surface stands in,
+// as the surface's own shading reflects it, else the sky. Not the sky alone: in a room with a probe, a floor's reflection past the
+// picture's edge would turn to sky where the floor's own shading had the room.
+vec3 reflectionWithEnvironment(vec3 colour, vec3 P, vec3 dir, float roughness, float remainingWeight) {
     if (u_envParams.x <= 0.5 || u_skyReflection <= 0.0) return colour;
-    return mix(colour, envSky(dir, roughness), clamp(remainingWeight * u_skyReflection, 0.0, 1.0));
+    return mix(colour, envReflection(dir, roughness, P), clamp(remainingWeight * u_skyReflection, 0.0, 1.0));
 }
 
 /// 1 under a roof, an awning, a tree — the rain's own map of what stands over each place (see the Rain effect) — and 0 in the
@@ -595,7 +596,7 @@ void main() {
 
     vec3 R = reflect(-V, N);
     // A ray heading back at the camera has nothing on screen to find.
-    if (dot(R, V) > 0.97) { fragColor = vec4(reflectionWithSky(scene.rgb, R, rough, weight), scene.a); return; }
+    if (dot(R, V) > 0.97) { fragColor = vec4(reflectionWithEnvironment(scene.rgb, P, R, rough, weight), scene.a); return; }
 
     // With a wide depth range, a texel's reconstructed position can lie below
     // its surface. Clear the depth uncertainty along the surface normal before
@@ -619,7 +620,7 @@ void main() {
     }
     // In front of the eye, with room to spare: a perspective w falls toward zero as the ray turns back at the camera.
     if (dc.w < 0.0) tEnd = min(tEnd, max(c0.w * 0.9, 0.0) / -dc.w);
-    if (tEnd <= 0.0) { fragColor = vec4(reflectionWithSky(scene.rgb, R, rough, weight), scene.a); return; }
+    if (tEnd <= 0.0) { fragColor = vec4(reflectionWithEnvironment(scene.rgb, P, R, rough, weight), scene.a); return; }
     float w0 = c0.w;
     float w1 = max(c0.w + dc.w * tEnd, 1e-4);
 
@@ -690,7 +691,7 @@ void main() {
         frontT = t;
     }
     vec3 result = mix(scene.rgb, hitColor, clamp(weight * hit, 0.0, 1.0));
-    fragColor = vec4(reflectionWithSky(result, R, rough, weight * (1.0 - hit)), scene.a);
+    fragColor = vec4(reflectionWithEnvironment(result, P, R, rough, weight * (1.0 - hit)), scene.a);
 }
 #pragma end
 

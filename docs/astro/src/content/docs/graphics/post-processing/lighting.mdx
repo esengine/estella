@@ -162,8 +162,11 @@ and metalness. A rough surface reflects dimly and blurred; a surface rougher tha
 which removes most of the cost. A metal reflects nearly all it receives; a dielectric reflects 4% face-on. Where no surface
 record was written (sprites, blended or unlit surfaces, custom shaders) the pixel is left unchanged.
 
-Where the ray leaves the picture or reaches the sky, the surface reflects the environment the frame's meshes reflect, at the
-sharpness its roughness gives, scaled by `u_skyReflection`.
+Where the ray leaves the picture or reaches the sky, the surface reflects what its own shading would. Inside a
+[reflection probe](/docs/graphics/lighting/baked/#reflection-probes)'s box that is the probe's bake, box-projected, and where
+boxes overlap the smallest one wins, the same rule the meshes follow. Outside every box it is the environment's sky. Either
+is taken at the sharpness the surface's roughness gives and scaled by `u_skyReflection`, so a floor in a room with a probe
+keeps reflecting the room where the screen holds nothing, rather than turning to sky.
 
 | Parameter | Label | Default | Description |
 |---|---|---|---|
