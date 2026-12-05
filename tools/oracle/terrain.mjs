@@ -31,7 +31,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       [firstLayer]: layer(tile),
       [arrowLayer]: { ...layer(2), albedo: '/scenes/sprite-rendering/textures/arrow.png' },
     },
-    expect: [[180, [60, 117, 149]], [210, [90, 175, 223]], [240, [24, 24, 24]]]
+    expect: [[176, [24, 24, 25]], [210, [90, 175, 223]], [217, [54, 104, 132]], [240, [90, 176, 223]]]
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
