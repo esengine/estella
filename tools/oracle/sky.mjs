@@ -273,6 +273,29 @@ function overcastNightSky() {
     about: 'Full overcast hides direct moonlight and stars while keeping the night sky glow' };
 }
 
+function orthographicCloudSlab() {
+  const id = 'oracle-sky-orthographic-cloud-slab';
+  const doc = scene(id, () => [
+    camera({ orthoSize: 1000, farPlane: 5000, clearFlags: 3 }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_followSun: 0, u_sunElevation: 60, u_sunAzimuth: 40, u_sunBrightness: 0,
+      u_intensity: 0, u_moon: 0, u_stars: 0, u_overcast: 1, u_clouds: 1,
+      u_altitude: 1.25, u_cloudBase: 0.2, u_cloudThickness: 0.75, u_unitsPerKm: 1000,
+      u_windSpeed: 0, u_bakedClouds: 1,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 2 ** 28, z: 0 }, rotation: cameraQuat(35, 0),
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 512, warm: true, steps: 24,
+    expect: [
+      { x: 0.5, y: 0.2, rgb: [0, 0, 0], tol: 2 },
+      { x: 0.5, y: 0.85, rgb: [145, 142, 139], tol: 12 },
+    ],
+    about: 'Parallel rays from below a cloud slab can see it while rays starting above it stay clear',
+  };
+}
+
 function southPoleSky() {
   const o = skyDome({ id: 'oracle-sky-planet-south', elevation: 40, azimuth: 40, pitch: 30, yaw: 200 });
   o.doc.entities.push(sun(sunAim(40, 40), 1));
@@ -1284,6 +1307,7 @@ export const SKY_SCENES = [
   starsAtAltitude(true),
   starsAtAltitude(false),
   overcastNightSky(),
+  orthographicCloudSlab(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.

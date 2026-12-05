@@ -519,7 +519,8 @@ function applyBlendedEffects(
 
 /** The effects the scene's volumes resolve to for an eye at (x, y, z): blended, then moved by the weather, the time of day, the clouds and the water. */
 export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[], x: number, y: number, z: number,
-    sun?: [number, number, number] | null, drivesCloudClock = false, dryingGround = false, underwater: UnderwaterState | null = null): ResolvedEffects {
+    sun?: [number, number, number] | null, drivesCloudClock = false, dryingGround = false,
+    underwater: UnderwaterState | null = null, perspective = true): ResolvedEffects {
     const activeVolumes: ActiveVolume[] = [];
     for (const { data, tx } of volumes) {
         const factor = computeVolumeFactor(data, tx, x, y, z);
@@ -549,7 +550,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
             }
         }
     }
-    applyCloudBake(blended, { x, z }, masks, sun);
+    applyCloudBake(blended, { x, z }, masks, sun, perspective);
     applySkyStill(blended);
     applyCloudsToFog(blended);
     // A 2D rain is told where the ground under a roof is dry, by a mask drawn this frame.
@@ -677,14 +678,15 @@ export const postProcessVolumeSystem = defineSystem(
             // Where the camera IS: a camera under a player has a local position near zero.
             const p = cameraTransform.worldPosition ?? cameraTransform.position;
             const submerged = underwaterAt(world, p, cameraData.nearPlane);
-            const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity), !skies.hasGameView, hasWetGround(api), submerged);
+            const perspective = cameraData.projectionType !== ProjectionType.Orthographic;
+            const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity), !skies.hasGameView, hasWetGround(api), submerged, perspective);
             if (!skies.hasGameView) {
                 // The main scene camera supplies the environment and the wind of the shared cloud field.
                 skies.game = lightingSky(effects, p, cameraEntity);
                 skies.gameRain = rainOf(effects, p);
                 skies.hasGameView = true;
             }
-            applyBlendedEffects(api, cameraEntity, effects, cameraData.projectionType !== ProjectionType.Orthographic, p);
+            applyBlendedEffects(api, cameraEntity, effects, perspective, p);
         }
         if (!skies.hasGameView) setSkyClockWind(undefined, 1);
     },
@@ -712,7 +714,7 @@ export function editorViewVolumeSystem(app: App) {
             const at = view.perspective ? editorViewEye(view) : { x: view.x, y: view.y, z: view.z };
             const skies = skiesOf(api);
             const submerged = view.perspective ? underwaterAt(app.world, at, editorViewClipNear(view)) : null;
-            const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye), !skies.hasGameView, hasWetGround(api), submerged);
+            const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye), !skies.hasGameView, hasWetGround(api), submerged, view.perspective);
             skies.editor = lightingSky(effects, at, eye);
             skies.editorRain = rainOf(effects, at);
             applyBlendedEffects(api, eye, effects, view.perspective, at);

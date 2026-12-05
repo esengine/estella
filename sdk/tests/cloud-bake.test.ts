@@ -75,6 +75,20 @@ describe('the baked cloud panorama', () => {
         }
     });
 
+    it('marches orthographic rays without using a panorama from the view centre', () => {
+        const pass = getEffectDef('skyAtmosphere')?.multiPass?.find(p => p.name === 'sky_clouds');
+        const sky: BlendedEffect = {
+            enabled: true,
+            uniforms: new Map([['u_bakedClouds', 1], ['u_clouds', 1], ['u_altitude', 20], ['u_cloudPanoramaOn', 1]]),
+            textures: new Map([['u_cloudPanorama', 'previous']]), colors: new Map(),
+        };
+        expect(pass?.when?.(sky.uniforms)).toBe(false);
+        applyCloudBake(new Map([['skyAtmosphere', sky]]), { x: 0, z: 0 }, [0, 0], null, false);
+        expect(pass?.when?.(sky.uniforms)).toBe(true);
+        expect(pass?.alternate?.when(sky.uniforms)).toBe(false);
+        expect(sky.textures.has('u_cloudPanorama')).toBe(false);
+    });
+
     it('restarts a cut panorama and keeps it out of a view with a different anchor or cloud field', () => {
         registerAtmosphereEffectSources();
         initResourceManager({ wrapDeviceTexture: () => 2 } as unknown as CppResourceManager);

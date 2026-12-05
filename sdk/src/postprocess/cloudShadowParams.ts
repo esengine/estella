@@ -109,6 +109,8 @@ function cloudTop(base: number, thickness: number): number {
 
 /** True when neither slab can be seen on an upward ray. Cloud shadows have a separate test. */
 export function emptyCloudView(uniforms: ReadonlyMap<string, number>): boolean {
+    // Parallel rays can start below a slab even when the view's centre is above it.
+    if ((uniforms.get('u_cloudParallelRays') ?? 0) > 0.5) return emptyCloudCoverage(uniforms);
     const defaults = CLOUD_VERTICAL_DEFAULTS;
     const altitude = Math.fround(uniforms.get('u_altitude') ?? defaults.altitude);
     const [lower, upper] = skyCloudCoverage(uniforms);

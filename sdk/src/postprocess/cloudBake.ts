@@ -12,7 +12,7 @@
  *          While the panorama is whole the cloud pass draws with a shader that only reads it (effects.ts, the pass's alternate). Measured on
  *          Wilds at 3840 x 2160, ABBA: the cloud pass 3.9-4.4 ms marched, 1.2-2.1 ms baked, and 0.07 ms for the strip.
  *
- *          Until a panorama has been filled the clouds are marched as before, and a sky on a planet always is (its up is the camera's).
+ *          Planet skies and orthographic views use ray marching. A panorama has one origin and cannot represent parallel rays.
  */
 import { Renderer, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
@@ -115,12 +115,13 @@ function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number
  * and the cloud pass is told to read it, once every strip has been drawn. `eye` is the view's position, `masks` are the resolved texture handles.
  */
 export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonly<{ x: number; z: number }>, masks: readonly [number, number],
-    sun?: [number, number, number] | null): void {
+    sun?: [number, number, number] | null, perspective = true): void {
     const sky = effects.get('skyAtmosphere');
     if (!sky || !sky.enabled) return;
     sky.colors.delete('u_cloudPanoramaSun');
+    sky.uniforms.set('u_cloudParallelRays', perspective ? 0 : 1);
     const params = skyParamsOf(sky);
-    if (params('u_bakedClouds') <= 0.5 || params('u_planetRadius') > 0 || emptyCloudView(sky.uniforms)
+    if (!perspective || params('u_bakedClouds') <= 0.5 || params('u_planetRadius') > 0 || emptyCloudView(sky.uniforms)
         || (params('u_followSun') > 0.5 && sun === undefined && Renderer.hasPrimarySun())) {
         // A realtime view may share the frame with a baking view. A frame without an owner is handled by bakedFrame.
         sky.uniforms.set('u_cloudPanoramaOn', 0);

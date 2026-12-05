@@ -469,13 +469,13 @@ float cloudJitterShift = 0.0;
 const float CLOUD_COVERAGE_MIN = ${CLOUD_MIN_COVERAGE};
 const float CLOUD_VIEW_MIN_Y = 0.01;
 // The cloud colour pass follows upward rays. A slab below the eye can still shadow the ground.
-bool cloudSlabAbove(float coverage, float base, float thick) {
-    return coverage > CLOUD_COVERAGE_MIN && u_altitude < base + thick;
+bool cloudSlabAbove(float altitude, float coverage, float base, float thick) {
+    return coverage > CLOUD_COVERAGE_MIN && altitude < base + thick;
 }
-bool cloudsOnRay(vec3 dir, float overcast) {
+bool cloudsOnRay(vec3 dir, float altitude, float overcast) {
     return dir.y > CLOUD_VIEW_MIN_Y && (
-        cloudSlabAbove(max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), u_cloudBase, u_cloudThickness)
-        || cloudSlabAbove(u_cloud2Coverage, u_cloud2Base, u_cloud2Thickness));
+        cloudSlabAbove(altitude, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), u_cloudBase, u_cloudThickness)
+        || cloudSlabAbove(altitude, u_cloud2Coverage, u_cloud2Base, u_cloud2Thickness));
 }
 float cloudBayer(vec2 p) {
     ivec2 q = ivec2(p) & 3;
@@ -483,15 +483,15 @@ float cloudBayer(vec2 p) {
     return (float(b) + 0.5) / 16.0;
 }
 /// Integrate direct scattering and transmittance. Both layers share the same ambient light, and its integral is 1 - T.
-void cloudLayer(vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D, out float T) {
+void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D, out float T) {
     D = 0.0;
     T = 1.0;
     float coverage = max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE});
-    if (cloudSlabAbove(coverage, u_cloudBase, u_cloudThickness)) {
+    if (cloudSlabAbove(origin.y, coverage, u_cloudBase, u_cloudThickness)) {
         float base = u_cloudBase;
         float thick = u_cloudThickness;
-        float tb = max(base - u_altitude, 0.0) / dir.y;
-        float tt = min((base + thick - u_altitude) / dir.y, tb + thick * 6.0);
+        float tb = max(base - origin.y, 0.0) / dir.y;
+        float tt = min((base + thick - origin.y) / dir.y, tb + thick * 6.0);
         float steps = clamp(floor(u_cloudSteps), 1.0, float(CLOUD_STEPS_MAX));
         steps = max(floor(steps * cloudStepShare + 0.5), 1.0);
         float ds = (tt - tb) / steps;
@@ -503,7 +503,7 @@ void cloudLayer(vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D,
         for (int i = 0; i < CLOUD_STEPS_MAX; ++i) {
             if (float(i) >= steps || trans < 0.02) break;
             float t = tb + (float(i) + jitter) * ds;
-            vec3 p = vec3(dir.x * t, u_altitude + dir.y * t, dir.z * t) + drift;
+            vec3 p = origin + dir * t + drift;
             float d = cloudDensity(p, coverage, base, thick, 3);
             if (d < 0.002) continue;
             float tau = 0.0;
@@ -525,9 +525,9 @@ void cloudLayer(vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D,
         T = mix(1.0, trans, fade);
         D = scattered * fade;
     }
-    if (cloudSlabAbove(u_cloud2Coverage, u_cloud2Base, u_cloud2Thickness)) {
-        float tb = max(u_cloud2Base - u_altitude, 0.0) / dir.y;
-        float tt = max(u_cloud2Base + u_cloud2Thickness - u_altitude, 0.0) / dir.y;
+    if (cloudSlabAbove(origin.y, u_cloud2Coverage, u_cloud2Base, u_cloud2Thickness)) {
+        float tb = max(u_cloud2Base - origin.y, 0.0) / dir.y;
+        float tt = max(u_cloud2Base + u_cloud2Thickness - origin.y, 0.0) / dir.y;
         float steps = clamp(floor(u_cloud2Steps), 1.0, float(CLOUD2_STEPS_MAX));
         float ds = (tt - tb) / steps;
         float jitter = fract(cloudBayer(gl_FragCoord.xy) + 0.5);
@@ -538,7 +538,7 @@ void cloudLayer(vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D,
         for (int i = 0; i < CLOUD2_STEPS_MAX; ++i) {
             if (float(i) >= steps) break;
             float t = tb + (float(i) + jitter) * ds;
-            vec3 p = vec3(dir.x * t, u_altitude + dir.y * t, dir.z * t) + drift;
+            vec3 p = origin + dir * t + drift;
             float d = cloud2Density(p, u_cloudEvolve);
             if (d < 0.002) continue;
             float tau = cloud2Density(p + sun * u_cloud2Thickness * 0.5, u_cloudEvolve) * u_cloud2Thickness * 0.5 * sigma;
@@ -555,6 +555,13 @@ void cloudLayer(vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D,
     }
 }
 `;
+
+// Use the same tangent frame and per-ray height as the cloud shadows. Without shadows the cloud pattern moves with the eye.
+const CLOUD_VIEW_ORIGIN_GLSL = `vec3 cloudViewOrigin(vec3 entry, vec3 eye, mat3 frame, bool spherical) {
+    vec3 point = u_cloudShadow > ${CLOUD_SHADOW_MIN_STRENGTH}
+        ? cloudFieldPosition(entry, eye, frame, spherical) : frame * (entry - eye);
+    return point / max(u_unitsPerKm, 1e-3) + vec3(0.0, u_altitude, 0.0);
+}`;
 
 /** Reads the direct scattering and transmittance of a sky direction from the panorama. */
 const SKY_CLOUD_PANORAMA_READ_GLSL = `vec4 readCloudPanorama(vec3 dir) {
@@ -653,6 +660,7 @@ ${VALUE_NOISE3_GLSL}
 ${planetSkyFrameSource()}
 
 ${CLOUD_GLSL}
+${CLOUD_VIEW_ORIGIN_GLSL}
 ${panorama ? SKY_CLOUD_PANORAMA_READ_GLSL : ''}
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
@@ -677,7 +685,7 @@ void main() {
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
 
     ${panorama ? `// The submitted light can have changed since the CPU saw the last frame's sun.
-    if (dot(sun, u_cloudPanoramaSun.xyz) >= ${CLOUD_SUN_HISTORY_COSINE}) {
+    if (u_camera.w > 0.5 && dot(sun, u_cloudPanoramaSun.xyz) >= ${CLOUD_SUN_HISTORY_COSINE}) {
         fragColor = readCloudPanorama(dir);
         return;
     }` : ''}
@@ -708,29 +716,23 @@ void main() {
         cloudStepShare = 0.5;
         cloudJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
     }`}
-    vec3 entryWorld = entry + u_renderOrigin.xyz;
-    if (u_planetRadius > 0.0) {
-        vec3 eye = skyEye();
-        mat3 frame = planetSkyFrame(eye);
-        dir = frame * dir;
-        sun = frame * sun;
-        entryWorld = planetCloudPosition(entry, eye, frame);
-    }
+    vec3 eye = skyEye();
+    bool spherical = u_planetRadius > 0.0;
+    mat3 frame = mat3(1.0);
+    if (spherical) frame = planetSkyFrame(eye);
+    dir = frame * dir;
+    sun = frame * sun;
+    vec3 cloudOrigin = cloudViewOrigin(entry, eye, frame, spherical);
     float overcast = clamp(u_overcast, 0.0, 1.0);
-    if (!cloudsOnRay(dir, overcast)) {
+    if (!cloudsOnRay(dir, cloudOrigin.y, overcast)) {
         // Neither slab contributes on this ray. Preserve the cloud pass's history blend when clouds have just cleared.
         vec4 clearAir = vec4(0.0, 0.0, 0.0, 1.0);
         fragColor = reused ? mix(past, clearAir, 0.2) : clearAir;
         return;
     }
-    // Clouds that cast shadows are in the world, not on the camera: the pattern is anchored to where the camera stands.
-    bool shadowed = u_cloudShadow > ${CLOUD_SHADOW_MIN_STRENGTH};
-    vec3 anchor = shadowed ? vec3(entryWorld.x, 0.0, entryWorld.z) / max(u_unitsPerKm, 1e-3) : vec3(0.0);
-    vec3 windDrift = vec3(u_cloudDriftX, 0.0, u_cloudDriftZ) + anchor;
-
     float D;
     float T;
-    cloudLayer(dir, sun, overcast, windDrift, D, T);
+    cloudLayer(cloudOrigin, dir, sun, overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ), D, T);
     vec4 layer = vec4(D, 0.0, 0.0, T);
     fragColor = reused ? mix(past, layer, 0.2) : layer;
 }
@@ -819,15 +821,15 @@ void main() {
     vec3 dir = vec3(2.0 * p.x, 1.0 - r2, 2.0 * p.y) / (1.0 + r2);
     vec3 sun = normalize(u_bakeA.xyz);
     float overcast = clamp(u_overcast, 0.0, 1.0);
-    if (!cloudsOnRay(dir, overcast)) {
+    // u_bakeB carries the panorama size in xy and the shared world anchor in zw.
+    vec3 cloudOrigin = vec3(u_bakeB.z, u_altitude, u_bakeB.w);
+    if (!cloudsOnRay(dir, cloudOrigin.y, overcast)) {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
     float D;
     float T;
-    // u_bakeB carries the panorama size in xy and the shared world anchor in zw.
-    vec3 windDrift = vec3(u_cloudDriftX + u_bakeB.z, 0.0, u_cloudDriftZ + u_bakeB.w);
-    cloudLayer(dir, sun, overcast, windDrift, D, T);
+    cloudLayer(cloudOrigin, dir, sun, overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ), D, T);
     fragColor = vec4(D / ${CLOUD_SCATTER_MAX}, 0.0, 0.0, T);
 }
 #pragma end
@@ -948,7 +950,9 @@ ${LIGHT_DEPTH_GLSL}
 /// light by the time it reaches the viewer.
 ${SCATTER_GLSL}
 
-${CLOUD_GLSL}${SKY_SURFACE_GLSL}
+${CLOUD_GLSL}
+${CLOUD_VIEW_ORIGIN_GLSL}
+${SKY_SURFACE_GLSL}
 
 const float UP_MIN_WEIGHT = 0.15;
 
@@ -1039,24 +1043,18 @@ void main() {
     vec3 dir = esViewRayDirection(v_texCoord);
 
     vec3 sun = compositeSun();
-    vec3 entryWorld = entry + u_renderOrigin.xyz;
-    if (u_planetRadius > 0.0) {
-        vec3 eye = skyEye();
-        mat3 frame = planetSkyFrame(eye);
-        dir = frame * dir;
-        sun = frame * sun;
-        entryWorld = planetCloudPosition(entry, eye, frame);
-    }
+    vec3 eye = skyEye();
+    bool spherical = u_planetRadius > 0.0;
+    mat3 frame = mat3(1.0);
+    if (spherical) frame = planetSkyFrame(eye);
+    dir = frame * dir;
+    sun = frame * sun;
+    vec3 cloudOrigin = cloudViewOrigin(entry, eye, frame, spherical);
     float se = sun.y;
 
     float overcast = clamp(u_overcast, 0.0, 1.0);
     float celestialVisibility = 1.0 - overcast;
     float haze = u_haze * (1.0 + overcast * 2.0);
-
-    // Clouds that cast shadows are in the world, not on the camera: the pattern is anchored to where the camera stands.
-    bool shadowed = u_cloudShadow > ${CLOUD_SHADOW_MIN_STRENGTH};
-    vec3 anchor = shadowed ? vec3(entryWorld.x, 0.0, entryWorld.z) / max(u_unitsPerKm, 1e-3) : vec3(0.0);
-    vec3 windDrift = vec3(u_cloudDriftX, 0.0, u_cloudDriftZ) + anchor;
 
     // A ray above the geometric horizon can descend before it leaves the atmosphere.
     // For the ground-facing backdrop, extend the colour of the tangent ray.
@@ -1129,10 +1127,10 @@ void main() {
     }
 
     // Clouds: read from the half-size pass, worked out here only where it has nothing for this pixel (a gap in a skyline).
-    if (cloudsOnRay(dir, overcast)) {
+    if (cloudsOnRay(dir, cloudOrigin.y, overcast)) {
         float D;
         float T;
-        if (!upsampledClouds(D, T)) cloudLayer(dir, sun, overcast, windDrift, D, T);
+        if (!upsampledClouds(D, T)) cloudLayer(cloudOrigin, dir, sun, overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ), D, T);
         // Light the filtered integral with the current atmosphere and this pixel's view direction.
         const float G = 0.86;
         float phase = 0.42 + 0.018 * u_cloudSilver * (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * cosd, 1.5);
