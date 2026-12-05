@@ -6532,14 +6532,14 @@
           "key": "sizeX",
           "type": "number",
           "default": "256",
-          "doc": "World size along x, centred on this entity.",
+          "doc": "Size along the entity's local x axis, centred on this entity.",
           "range": "≥ 1"
         },
         {
           "key": "sizeZ",
           "type": "number",
           "default": "256",
-          "doc": "World size along z, centred on this entity.",
+          "doc": "Size along the entity's local z axis, centred on this entity.",
           "range": "≥ 1"
         },
         {
