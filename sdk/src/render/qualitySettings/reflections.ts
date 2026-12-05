@@ -43,6 +43,21 @@ export const REFLECTION_SETTINGS = [
         },
     },
     {
+        key: 'ssrResolution',
+        type: 'number',
+        defaults: { low: 0.25, medium: 0.5, high: 1 },
+        min: 0.125, max: 1, step: 0.125,
+        group: 'reflections',
+        preference: true,
+        requires: { postProcess: true },
+        scalesEffects: ['ssr'],
+        label: { en: 'SSR resolution', zh: 'SSR 分辨率' },
+        description: {
+            en: 'How large screen-space reflections trace their rays, as a share of their authored size (half the screen on a side), down to an eighth of the screen. The rays of the pixels about each one, and the frames before, fill in what a smaller trace leaves out; the reflection is laid over the picture at full size.',
+            zh: '屏幕空间反射追踪射线的尺寸，占原尺寸（屏幕边长的一半）的比例，最小到屏幕的八分之一。缩小后缺的部分由周围像素的射线和之前的帧补上；叠回画面的那一步始终全尺寸。',
+        },
+    },
+    {
         key: 'ssrSteps',
         type: 'number',
         defaults: { low: 16, medium: 32, high: 48 },

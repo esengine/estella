@@ -13,9 +13,71 @@
  *         the search distance).
  *
  * The box is unlit and one colour, and the floor is lit by nothing, so the floor itself is black and the reflection is the box's colour
- * times that weight. Probes are taken where the ray meets the middle of the box's near face, clear of its edges (the reflection is a
- * five-tap blur of the picture there).
+ * times that weight. Probes are taken where the ray meets the middle of the box's near face, clear of its edges.
+ *
+ * A floor rough enough (0.06 and over) reflects along its GGX lobe, not one direction: each pixel's ray is drawn from the lobe over the
+ * normals the eye can see (Heitz 2018), its tail past 0.8 of the way left out and the lobe no wider than alpha 0.1's, a new one each
+ * frame, and the neighbours' rays and the frames before are averaged in. A rougher ray goes less far: u_maxDistance x (1 - 0.7 x
+ * smoothstep(0.1, 0.5, roughness)). Its pixel is then  w x  the lobe's average of what its rays meet (the colour times that ray's hit
+ * ramp, black where it meets nothing), taken here over a 40 x 40 grid of the same draws, from a run long enough to settle.
  */
+
+/** A direction off a floor (normal +y) drawn from roughness `rough`'s GGX lobe over the visible normals, as the trace draws it. */
+function lobeDirection(view, rough, u1, u2) {
+  const alpha = Math.min(rough * rough, 0.1);
+  // The trace's frame for an up normal: T = +z, B = +x.
+  const Ve = [-view[2], -view[0], Math.max(-view[1], 1e-4)];
+  const Vh = norm([alpha * Ve[0], alpha * Ve[1], Ve[2]]);
+  const lensq = Vh[0] * Vh[0] + Vh[1] * Vh[1];
+  const T1 = lensq > 0 ? [-Vh[1] / Math.sqrt(lensq), Vh[0] / Math.sqrt(lensq), 0] : [1, 0, 0];
+  const T2 = [Vh[1] * T1[2] - Vh[2] * T1[1], Vh[2] * T1[0] - Vh[0] * T1[2], Vh[0] * T1[1] - Vh[1] * T1[0]];
+  const r = Math.sqrt(u1 * 0.8), phi = 2 * Math.PI * u2;
+  const t1 = r * Math.cos(phi), k = 0.5 * (1 + Vh[2]);
+  const t2 = (1 - k) * Math.sqrt(Math.max(1 - t1 * t1, 0)) + k * r * Math.sin(phi);
+  const n3 = Math.sqrt(Math.max(1 - t1 * t1 - t2 * t2, 0));
+  const Nh = [0, 1, 2].map((a) => t1 * T1[a] + t2 * T2[a] + n3 * Vh[a]);
+  const He = norm([alpha * Nh[0], alpha * Nh[1], Math.max(Nh[2], 0)]);
+  // Back to the world: tangent x along +z, y along +x, z along +y.
+  const H = [He[1], He[2], He[0]];
+  const vd = dot(view, H);
+  const R = [view[0] - 2 * vd * H[0], view[1] - 2 * vd * H[1], view[2] - 2 * vd * H[2]];
+  return R[1] > 0 ? R : [view[0], -view[1], view[2]];
+}
+
+/** Where the ray from `origin` along `dir` first enters `box`, or null. */
+function boxEntry(origin, dir, box) {
+  let t0 = 0, t1 = Infinity;
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(dir[a]) < 1e-9) { if (origin[a] < box.min[a] || origin[a] > box.max[a]) return null; continue; }
+    let ta = (box.min[a] - origin[a]) / dir[a], tb = (box.max[a] - origin[a]) / dir[a];
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+    if (t0 > t1) return null;
+  }
+  return t0;
+}
+
+/**
+ * The lobe's average of what the rays from floor point P meet: each box's colour where it is the first thing the ray enters and the
+ * eye can see that point (the screen holds nothing else), times the ray's hit ramp; black where it meets nothing.
+ */
+function lobeReflection({ P, view, rough, boxes, project, eye, maxDistance }) {
+  const n = 40, sum = [0, 0, 0];
+  const reach = maxDistance * (1 - 0.7 * smoothstep(0.1, 0.5, rough));
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+    const R = lobeDirection(view, rough, (a + 0.5) / n, (b + 0.5) / n);
+    let best = null;
+    for (const box of boxes) { const tb = boxEntry(P, R, box); if (tb !== null && (best === null || tb < best.t)) best = { t: tb, box }; }
+    if (!best || best.t > reach) continue;
+    const H = [P[0] + R[0] * best.t, P[1] + R[1] * best.t, P[2] + R[2] * best.t];
+    const toH = sub(H, eye), dist = Math.hypot(...toH), look = toH.map((c) => c / dist);
+    if (boxes.some((box) => { const te = boxEntry(eye, look, box); return te !== null && te < dist - 1; })) continue;
+    const [u, v] = project(H);
+    const ramp = smoothstep(0, 0.1, Math.min(u, 1 - u, v, 1 - v)) * (1 - smoothstep(0.6, 1, best.t / maxDistance));
+    for (let c = 0; c < 3; c++) sum[c] += best.box.colour[c] * ramp;
+  }
+  return sum.map((c) => c / (n * n));
+}
 import { scene, camera, mesh, ambient, volume, SIZE } from './scene.mjs';
 import { encodeLinear8, axisAngle, rotate, norm, dot, sub, smoothstep, clamp01 } from './formulas.mjs';
 
@@ -78,6 +140,23 @@ function mirrorFloor({ id, metallic, roughness, intensity = 1, floorBias = 0, ss
     }
   }
   const pick = (list, n) => list.filter((_, idx) => idx % Math.max(1, Math.floor(list.length / n)) === 0).slice(0, n);
+  if (roughness >= 0.06 && roughness <= 0.75) {
+    // A glossy floor: each probe the lobe's average, from a run that has settled.
+    const boxes = [{ min: BOX.min, max: BOX.max, colour: BOX_COLOUR }];
+    const glossyAt = ({ i, j }) => {
+      const nx = (2 * (i + 0.5)) / SIZE - 1, ny = 1 - (2 * (j + 0.5)) / SIZE;
+      const dir = norm([forward[0] + nx * t * right[0] + ny * t * up[0], forward[1] + nx * t * right[1] + ny * t * up[1], forward[2] + nx * t * right[2] + ny * t * up[2]]);
+      const s = (FLOOR_TOP - EYE[1]) / dir[1], P = [EYE[0] + dir[0] * s, FLOOR_TOP, EYE[2] + dir[2] * s];
+      const fresnel = f0 + (1 - f0) * Math.pow(1 - clamp01(-dir[1]), 5);
+      const w = fresnel * gloss * ssrIntensity;
+      const lobe = lobeReflection({ P, view: dir, rough: roughness, boxes, project, eye: EYE, maxDistance: MAX_DISTANCE });
+      return { x: i / (SIZE - 1), y: j / (SIZE - 1), rgb: encodeLinear8(lobe.map((c) => clamp01(c * w))), tol: 10 };
+    };
+    const expect = [...pick(reflected, 14).map(glossyAt), ...pick(clear.filter((c) => c.j > 150), 6).map(glossyAt)];
+    return { id, doc, colorSpace: 'linear', expect, steps: 60, files: { [materialName]: material(metallic, roughness) }, reflectedCount: reflected.length,
+      lobe: { boxes, project, forward, right, up, t, f0, gloss },
+      about: `SSR on a floor of metallic ${metallic}, roughness ${roughness}: each pixel the GGX lobe's average of the box, x fresnel x gloss` };
+  }
   const expect = [
     ...pick(reflected, 14).map(({ i, j, k }) => ({ x: i / (SIZE - 1), y: j / (SIZE - 1), rgb: encodeLinear8(BOX_COLOUR.map((c) => c * k)), tol: 5 })),
     // Where the reflected ray misses the box there is nothing on screen to find: the floor is what lit it, which is nothing.
@@ -102,19 +181,37 @@ function glossyDepthEdge(wideDepthRange = false) {
     probes.push([97, 126]);
     oracle.msaa = 1;
   }
-  // These reflected rays meet the red box's front face, close enough to its left
-  // edge that the roughness footprint spans the green wall at another depth.
+  // These reflected rays meet the red box's front face, close enough to its left edge that the lobe takes in the green wall behind it
+  // as well, as a glossy floor does: each probe is the lobe's average of the two, at the depths each stands at. Within a step of the
+  // box's outline the march takes a ray that passes beside the box for one that met it (a step's length behind a surface still
+  // counts, and the steps are long), so there the red runs up to a tenth over and the green as far under: the tolerance allows that,
+  // and still fails a lobe that took in no green at all, or nothing.
+  // A depth range of 1e8 puts its rounding on top of the march's. At that range the depth buffer barely tells the green wall's front
+  // from its back (it is ten units thick, 260 past the eye), and within a step of the box's outline the march loses it: there the
+  // lobe takes in a third of the green or none. The room allows that; the box's own share has to be right at that range all the same.
+  const silhouette = wideDepthRange ? 35 : 25;
+  const boxes = [
+    { min: BOX.min, max: BOX.max, colour: [boxRed, 0, 0] },
+    { min: [-150, 5, -270], max: [150, 135, -260], colour: [0, 1, 0] },
+  ];
   oracle.expect = probes.map(([x, y]) => {
     const ray = rotate(rotation, norm([(2 * (x + 0.5) / SIZE - 1) * tan, (1 - 2 * (y + 0.5) / SIZE) * tan, -1]));
+    const s = (FLOOR_TOP - EYE[1]) / ray[1], P = [EYE[0] + ray[0] * s, FLOOR_TOP, EYE[2] + ray[2] * s];
     const fresnel = 0.9 + 0.1 * Math.pow(1 - clamp01(-ray[1]), 5);
-    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8([boxRed * fresnel * (1 - roughness) ** 2, 0, 0]), tol: 5 };
+    const w = fresnel * (1 - roughness) ** 2;
+    const lobe = lobeReflection({ P, view: ray, rough: roughness, boxes, project: oracle.lobe.project, eye: EYE, maxDistance: MAX_DISTANCE });
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(lobe.map((c) => clamp01(c * w))), tol: silhouette };
   });
   if (wideDepthRange) {
-    // This ray clears the red box on the left and passes above the backdrop.
-    // Leave room for the depth buffer's quantization at the projected edge.
-    oracle.expect.push({ x: 92 / (SIZE - 1), y: 121 / (SIZE - 1), rgb: [0, 0, 0], tol: 2 });
+    // This mirror ray clears the red box on the left and passes above the backdrop; the lobe still takes in some of both.
+    const [x, y] = [92, 121];
+    const ray = rotate(rotation, norm([(2 * (x + 0.5) / SIZE - 1) * tan, (1 - 2 * (y + 0.5) / SIZE) * tan, -1]));
+    const s = (FLOOR_TOP - EYE[1]) / ray[1], P = [EYE[0] + ray[0] * s, FLOOR_TOP, EYE[2] + ray[2] * s];
+    const w = (0.9 + 0.1 * Math.pow(1 - clamp01(-ray[1]), 5)) * (1 - roughness) ** 2;
+    const lobe = lobeReflection({ P, view: ray, rough: roughness, boxes, project: oracle.lobe.project, eye: EYE, maxDistance: MAX_DISTANCE });
+    oracle.expect.push({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(lobe.map((c) => clamp01(c * w))), tol: silhouette });
   }
-  oracle.about = 'Glossy screen-space reflections filter the red box without blending in the green backdrop';
+  oracle.about = 'A glossy floor near the red box\'s edge reflects the lobe\'s share of the box and of the green wall behind it';
   return oracle;
 }
 

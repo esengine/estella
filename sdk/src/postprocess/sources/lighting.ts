@@ -111,6 +111,538 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
     return pow(ao, u_power);
 }`;
 
+/** The GLSL every SSR pass shares: its stepping constants, its noise and the screen position of a world point. */
+const SSR_GLSL = `
+const int SSR_STEPS_MAX = 48;
+const int SSR_REFINE_MAX = 6;
+
+/// Interleaved gradient noise: a different start offset per pixel, so the stepping
+/// bands dissolve into noise that a temporal pass then averages away.
+${IGN_GLSL}
+/// The screen uv a world point lands on, and whether it is in front of the camera.
+vec3 project(vec3 P) {
+    vec4 c = u_projection * vec4(P, 1.0);
+    return vec3(c.xy / max(c.w, 1e-6) * 0.5 + 0.5, c.w);
+}
+/// The roughest surface a ray is traced from; past it the environment answers alone.
+const float SSR_TRACE_ROUGHNESS = 0.5;
+/// Which frame this is, for noise that moves on from one frame to the next: the time, at sixty a second. A paused game holds it.
+float ssrFrame() { return mod(floor(u_time.x * 60.0), 64.0); }`;
+
+/** The params every SSR pass declares (a multi-pass effect hands each pass the ones it declares). */
+const SSR_PARAMS = `#pragma param u_intensity float default(1) range(0,2)
+#pragma param u_maxDistance float default(20000) range(10,100000)
+#pragma param u_thickness float default(12) range(1,200)
+#pragma param u_floorBias float default(0) range(0,1)
+#pragma param u_puddles float default(0) range(0,1)
+#pragma param u_puddleScale float default(350) range(40,2000)
+#pragma param u_maxRoughness float default(0.75) range(0.05,1)
+#pragma param u_wetness float default(0) range(0,1)
+#pragma param u_skyReflection float default(1) range(0,1)
+// How wet the ground about the eye has got and where its pools stand (wetGround.ts): the map, its low corner, side (0: none) and the
+// world units a metre.
+#pragma param u_wetMap texture default(black) texel(data)
+#pragma param u_wetMapX float default(0) range(-1000000000,1000000000)
+#pragma param u_wetMapZ float default(0) range(-1000000000,1000000000)
+#pragma param u_wetMapSize float default(0) range(0,1000000000)
+#pragma param u_wetMapMetre float default(100) range(0.01,1000000)
+// The frame's light block: the environment's numbers and the reflection probes' boxes, what a ray that finds nothing falls back to.
+#pragma lights
+#pragma param u_environment texture default(black)
+#pragma param u_coverActive float default(0) range(0,1)
+#pragma param u_coverRange float default(3000) range(10,30000)
+#pragma param u_coverBias float default(40) range(0,500)
+#pragma param u_coverMatrix0 color default(1,0,0,0)
+#pragma param u_coverMatrix1 color default(0,1,0,0)
+#pragma param u_coverMatrix2 color default(0,0,1,0)
+#pragma param u_coverMatrix3 color default(0,0,0,1)
+#pragma param u_rainCover texture default(white)
+#pragma param u_ssrSteps float default(48) range(1,48)
+#pragma param u_ssrRefine float default(6) range(0,6)
+#pragma gbuffer`;
+
+/** What the passes share past the params: reading what the ray met, the environment, the rain's shelter, and the surface itself. */
+const SSR_HELPERS = `struct HitSurface { ivec2 texel; float depth; vec2 uv; vec3 at; float reachPerTexelSquared; };
+
+bool onHitSurface(HitSurface hit, ivec2 texel, ivec2 depthSize) {
+    float depth = depthAt(texel, depthSize);
+    if (depth >= 1.0) return false;
+    if (depth == hit.depth) return true;
+    vec3 separation = worldFromDepth(hit.uv, depth) - hit.at;
+    vec2 offset = vec2(texel - hit.texel);
+    return dot(separation, separation) <= hit.reachPerTexelSquared * max(dot(offset, offset), 1.0);
+}
+
+bool insideHitSurface(HitSurface hit, ivec2 texel, ivec2 depthSize) {
+    ivec2 last = depthSize - ivec2(1);
+    return onHitSurface(hit, clamp(texel + ivec2(1, 0), ivec2(0), last), depthSize)
+        && onHitSurface(hit, clamp(texel - ivec2(1, 0), ivec2(0), last), depthSize)
+        && onHitSurface(hit, clamp(texel + ivec2(0, 1), ivec2(0), last), depthSize)
+        && onHitSurface(hit, clamp(texel - ivec2(0, 1), ivec2(0), last), depthSize);
+}
+
+vec4 gatherReflection(HitSurface hit, vec2 hitUv, ivec2 depthSize, float blur, bool interiorOnly, out bool crossed) {
+    ivec2 colourSize = textureSize(u_texture, 0);
+    vec2 hitColourTexel = hitUv * vec2(colourSize) - 0.5;
+    const vec2 offsets[5] = vec2[5](vec2(0.0), vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    crossed = false;
+    for (int i = 0; i < 5; ++i) {
+        vec2 at = hitColourTexel + offsets[i] * blur;
+        ivec2 base = ivec2(floor(at));
+        vec2 blend = fract(at);
+        for (int j = 0; j < 4; ++j) {
+            ivec2 o = ivec2(j & 1, j >> 1);
+            ivec2 t = clamp(base + o, ivec2(0), colourSize - ivec2(1));
+            ivec2 sampleDepthTexel = screenTexel(uvOfTexel(t, colourSize), depthSize);
+            if (!onHitSurface(hit, sampleDepthTexel, depthSize)) {
+                crossed = true;
+                continue;
+            }
+            if (interiorOnly && !insideHitSurface(hit, sampleDepthTexel, depthSize)) continue;
+            float w = (o.x == 1 ? blend.x : 1.0 - blend.x) * (o.y == 1 ? blend.y : 1.0 - blend.y);
+            w *= i == 0 ? 0.4 : 0.15;
+            sum += texelFetch(u_texture, t, 0).rgb * w;
+            total += w;
+        }
+    }
+    return total > 1e-5 ? vec4(sum / total, 1.0) : vec4(0.0);
+}
+
+vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
+    ivec2 hitTexel = screenTexel(hitUv, depthSize);
+    float hitDepth = depthAt(hitTexel, depthSize);
+    vec2 depthUv = uvOfTexel(hitTexel, depthSize);
+    vec3 surface = worldFromDepth(depthUv, hitDepth);
+    vec3 footprint = worldFromDepth(depthUv + 1.0 / vec2(depthSize), hitDepth) - surface;
+    HitSurface hit = HitSurface(hitTexel, hitDepth, depthUv, surface, 4.0 * max(dot(footprint, footprint), 1e-12));
+    bool crossed;
+    vec4 all = gatherReflection(hit, hitUv, depthSize, blur, false, crossed);
+    if (!crossed) return all;
+    vec4 inner = gatherReflection(hit, hitUv, depthSize, blur, true, crossed);
+    return inner.a > 0.0 ? inner : all;
+}
+
+// The environment fills the portion of a reflection that the screen cannot supply: the reflection probe the surface stands in,
+// as the surface's own shading reflects it, else the sky. Not the sky alone: in a room with a probe, a floor's reflection past the
+// picture's edge would turn to sky where the floor's own shading had the room.
+vec3 reflectionWithEnvironment(vec3 colour, vec3 P, vec3 dir, float roughness, float remainingWeight) {
+    if (u_envParams.x <= 0.5 || u_skyReflection <= 0.0) return colour;
+    return mix(colour, envReflection(dir, roughness, P), clamp(remainingWeight * u_skyReflection, 0.0, 1.0));
+}
+
+/// 1 under a roof, an awning, a tree — the rain's own map of what stands over each place (see the Rain effect) — and 0 in the
+/// open. The ground there is as dry as the rain left it: no film of water, no pools. Without a Rain effect there is no map, and
+/// everything is open. The reach and the bias are the Rain effect's, handed over with its map.
+float coveredAt(vec3 W) {
+    if (u_coverActive < 0.5) return 0.0;
+    vec4 c = mat4(u_coverMatrix0, u_coverMatrix1, u_coverMatrix2, u_coverMatrix3) * vec4(W, 1.0);
+    vec2 uv = c.xy / c.w * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
+    float stored = dot(texture(u_rainCover, uv).rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
+    float here = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);
+    return stored < here - u_coverBias / (4.0 * u_coverRange) ? 1.0 : 0.0;
+}
+
+
+struct SsrSurface { vec3 P; vec3 V; vec3 N; vec2 cuv; float d; float rough; float puddle; float weight; };
+/// The surface at texel c as the reflections see it: its place, its normal (flat on standing water), how rough it is (smoother wet),
+/// and the share of what it reflects that shows (Fresnel times gloss). False where it reflects nothing worth a ray.
+bool ssrSurface(ivec2 c, ivec2 size, out SsrSurface s) {
+    float d = depthAt(c, size);
+    if (d >= 1.0) return false;
+    Surface sf = readSurface(c);
+    if (!sf.known) return false;
+    vec2 cuv = uvOfTexel(c, size);
+    vec3 P = worldFromDepth(cuv, d);
+    vec3 V = viewDirection(P);
+    vec3 N = sf.normal;
+    if (dot(N, V) < 0.0) N = -N;
+    float rough = sf.roughness;
+    float metal = sf.metallic;
+
+    // Standing water is flat and mirror-like whatever the ground under it is: its normal is
+    // straight up, and a still surface reflects far more than the 4% a dry one does.
+    float flatUp = smoothstep(0.86, 0.95, N.y);
+    // Wet and pooled only where the rain reaches.
+    float wetUp = (u_puddles > 0.0 || u_wetness > 0.0 || u_wetMapSize > 0.0) ? flatUp * (1.0 - coveredAt(P)) : 0.0;
+    // How wet this place has got and where its pools stand, from the rain's map about the eye (wetGround.ts): the same as the rain draws.
+    vec4 ground = wetUp > 0.0 ? wetGroundAt(P.xz) : vec4(0.0);
+    float wetHere = u_wetness;
+    if (ground.w > 0.5) wetHere = wetSpots(P.xz, ground.r, u_wetness, length(worldAt(c + ivec2(1, 0), size) - P));
+    float puddle = 0.0;
+    if (u_puddles > 0.0 || ground.w > 0.5) {
+        if (wetUp > 0.0) {
+            float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
+            puddle = puddleMask(P.xz, coverage, u_puddleScale) * wetUp;
+        }
+        N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddle));
+    }
+    // Wet ground is smoother than dry: a film of water fills the pores a rough surface scatters from.
+    rough = mix(rough, rough * 0.35, wetHere * wetUp);
+    rough = mix(rough, 0.04, puddle);
+    // Too rough to show anything: skipped before the march, which is the whole cost.
+    if (rough > u_maxRoughness) return false;
+
+    // Fresnel at this angle, Schlick from the surface's own reflectance face-on: a dielectric's 4%, a
+    // metal's near-all. The floor mask keeps a surface nobody described from shining on every wall.
+    float cosT = clamp(dot(N, V), 0.0, 1.0);
+    float f0 = mix(0.04, 0.9, metal);
+    float fresnel = f0 + (1.0 - f0) * pow(1.0 - cosT, 5.0);
+    fresnel = mix(fresnel, max(fresnel, 0.55), puddle);
+    // A rough surface's reflection is spread over the lobe and dimmer for it.
+    float gloss = (1.0 - rough) * (1.0 - rough);
+    // Optionally only what faces up reflects: a wet street and not the walls beside it.
+    float up = mix(1.0, smoothstep(0.55, 0.9, N.y), u_floorBias);
+    float weight = fresnel * up * gloss * u_intensity;
+    if (weight < 0.002) return false;
+
+    s.P = P; s.V = V; s.N = N; s.cuv = cuv; s.d = d; s.rough = rough; s.puddle = puddle; s.weight = weight;
+    return true;
+}
+/// A direction off the surface, drawn from the GGX lobe its roughness gives over the normals the eye can see (Heitz 2018), new each
+/// frame: a polished surface (and standing water) reflects along the mirror direction exactly. The lobe's long tail is left out, as
+/// Frostbite does: its few far rays are most of the noise and little of the light. And it is drawn no wider than roughness 0.32's: a
+/// rougher surface's rays would scatter over the depth buffer and read it somewhere new every step, which is most of what a step
+/// costs; the neighbours' rays and the frames before spread what is left of the blur.
+vec3 ssrSampleDirection(vec3 N, vec3 V, float rough, vec2 pixel) {
+    vec3 R = reflect(-V, N);
+    if (rough < 0.06) return R;
+    // One draw for each 2 x 2 of pixels: their rays leave side by side, so their steps read the depth side by side and the cache keeps
+    // them. Each frame draws again, and the neighbours' rays and the frames before spread what is left of the blur.
+    // A hash, not the interleaved gradient: that one's pattern lines up from tile to tile, and the rays it draws would lay their hits
+    // out in a grid. Each frame moves every tile's draw on along the R2 sequence, so the frames together cover the lobe evenly.
+    vec2 tile = floor(pixel * 0.5);
+    vec3 h3 = fract(vec3(tile.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    h3 += dot(h3, h3.yzx + 33.33);
+    vec2 u = fract(fract((h3.xx + h3.yz) * h3.zy) + ssrFrame() * vec2(0.7548777, 0.5698403));
+    u.x *= 0.8;
+    float alpha = min(rough * rough, 0.1);
+    vec3 T = normalize(abs(N.y) < 0.99 ? cross(vec3(0.0, 1.0, 0.0), N) : cross(vec3(1.0, 0.0, 0.0), N));
+    vec3 B = cross(N, T);
+    vec3 Ve = vec3(dot(V, T), dot(V, B), max(dot(V, N), 1e-4));
+    vec3 Vh = normalize(vec3(alpha * Ve.x, alpha * Ve.y, Ve.z));
+    float lensq = Vh.x * Vh.x + Vh.y * Vh.y;
+    vec3 T1 = lensq > 0.0 ? vec3(-Vh.y, Vh.x, 0.0) * inversesqrt(lensq) : vec3(1.0, 0.0, 0.0);
+    vec3 T2 = cross(Vh, T1);
+    float r = sqrt(u.x), phi = 6.2831853 * u.y;
+    float t1 = r * cos(phi), t2 = r * sin(phi);
+    float k = 0.5 * (1.0 + Vh.z);
+    t2 = (1.0 - k) * sqrt(max(1.0 - t1 * t1, 0.0)) + k * t2;
+    vec3 Nh = t1 * T1 + t2 * T2 + sqrt(max(1.0 - t1 * t1 - t2 * t2, 0.0)) * Vh;
+    vec3 He = normalize(vec3(alpha * Nh.x, alpha * Nh.y, max(Nh.z, 0.0)));
+    vec3 Rs = reflect(-V, normalize(T * He.x + B * He.y + N * He.z));
+    return dot(Rs, N) > 0.0 ? Rs : R;
+}`;
+
+/**
+ * The trace: one ray a pixel, at half size. Out: the reflection the pixel shows, as the picture would look were it all reflection: what
+ * the ray met; where it met nothing, the environment as much as Sky Reflection says, and the picture itself for the rest. And in alpha
+ * the surface's roughness as the reflections see it (wet, pooled), which the passes after it spread and blend by; -1 where nothing
+ * reflects.
+ */
+const SSR_TRACE_MAIN = `void main() {
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    ivec2 c = screenTexel(v_texCoord, size);
+    SsrSurface surface;
+    if (u_intensity <= 0.0 || !ssrSurface(c, size, surface)) { fragColor = vec4(0.0, 0.0, 0.0, -1.0); return; }
+    vec3 P = surface.P, V = surface.V, N = surface.N;
+    vec2 cuv = surface.cuv;
+    float d = surface.d, rough = surface.rough, puddle = surface.puddle;
+    vec3 here = texture(u_texture, v_texCoord).rgb;
+    // Where the ray finds nothing: what the surface's own shading reflects (its probe's bake, else the sky), along the mirror
+    // direction at the blur its roughness gives, so the fallback carries no noise of its own.
+    float sky = u_envParams.x > 0.5 ? u_skyReflection : 0.0;
+    vec3 env = mix(here, sky > 0.0 ? envReflection(reflect(-V, N), rough, P) : here, sky);
+    // Rougher than this, what a ray would find is a blur the probe (or the sky) already holds, and the share of it that shows is a
+    // quarter or less: no ray, the environment alone, as Frostbite and HDRP do.
+    if (rough > SSR_TRACE_ROUGHNESS) { fragColor = vec4(env, rough); return; }
+    vec3 R = ssrSampleDirection(N, V, rough, gl_FragCoord.xy);
+    // A ray heading back at the camera has nothing on screen to find.
+    if (dot(R, V) > 0.97) { fragColor = vec4(env, rough); return; }
+
+    // With a wide depth range, a texel's reconstructed position can lie below
+    // its surface. Clear the depth uncertainty along the surface normal before
+    // accepting a hit, including when refining the first march interval.
+    const float depthQuantum = 1.0 / 16777216.0;
+    vec3 nearer = worldFromDepth(cuv, max(d - depthQuantum, 0.0));
+    float departure = 2.0 * abs(dot(nearer - P, N));
+    float departureRate = dot(R, N);
+
+    // The ray as far as the picture can show it: from P until it leaves the view (a side of the frustum, or the plane the eye
+    // stands in), or u_maxDistance if that comes first. Its steps are then spread evenly over the SCREEN, not over the world:
+    // a reflection of a wall forty metres off is as findable as one of a kerb a metre off, and no step is spent where a
+    // pixel is not. Each step's world position is the one the screen point stands for along the ray (1/w is linear on screen).
+    vec4 c0 = u_projection * vec4(P, 1.0);
+    vec4 dc = u_projection * vec4(R, 0.0);
+    // A rough surface's far reflection is a blur of what is far: its rays go a third as far, and past that the environment answers.
+    float tEnd = u_maxDistance * mix(1.0, 0.3, smoothstep(0.1, 0.5, rough));
+    vec4 inside = vec4(c0.w + c0.x, c0.w - c0.x, c0.w + c0.y, c0.w - c0.y);
+    vec4 change = vec4(dc.w + dc.x, dc.w - dc.x, dc.w + dc.y, dc.w - dc.y);
+    for (int k = 0; k < 4; ++k) {
+        if (change[k] < 0.0) tEnd = min(tEnd, max(inside[k], 0.0) / -change[k]);
+    }
+    // In front of the eye, with room to spare: a perspective w falls toward zero as the ray turns back at the camera.
+    if (dc.w < 0.0) tEnd = min(tEnd, max(c0.w * 0.9, 0.0) / -dc.w);
+    if (tEnd <= 0.0) { fragColor = vec4(env, rough); return; }
+    float w0 = c0.w;
+    float w1 = max(c0.w + dc.w * tEnd, 1e-4);
+
+    // A rough surface's reflection is a blur of many rays over the frames: each takes fewer, longer steps, a third of a polished one's
+    // at roughness 0.5. Its rays scatter, so every step reads the depth somewhere new, which is most of what a step costs.
+    float steps = clamp(floor(u_ssrSteps * mix(1.0, 0.35, smoothstep(0.06, 0.5, rough)) + 0.5), 1.0, float(SSR_STEPS_MAX));
+    float jitter = fract(ign(gl_FragCoord.xy) + ssrFrame() * 0.6180340);
+    vec3 hitColor = vec3(0.0);
+    float hit = 0.0;
+    float travelled = 0.0;
+    // The last sample over a surface. One over the sky says nothing (the sky has no depth to be behind): a ray that crossed the
+    // gap under a wall's foot and then met the wall is allowed the whole way from the last surface, not from the gap.
+    vec3 prevP = P;
+    float frontT = 0.0;
+    vec2 origin = project(P).xy;
+    for (int i = 0; i < SSR_STEPS_MAX; ++i) {
+        if (float(i) >= steps) break;
+        float f = (float(i) + jitter) / steps + 0.5 / steps;
+        float t = tEnd * (f / w1) / ((1.0 - f) / w0 + f / w1);
+        if (t * departureRate <= departure) continue;
+        float stepLen = t - frontT;
+        vec3 Q = P + R * t;
+        vec3 s = project(Q);
+        if (s.z <= 0.0 || s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
+        // Within a pixel or two of where it left, the ray reads the surface it left: depth's precision puts that a hair
+        // behind itself, and the floor's own colour came back as its reflection, freckling a mirror with dark dots.
+        if (length((s.xy - origin) * vec2(size)) < 1.5) continue;
+        float ds = depthAt(screenTexel(s.xy, size), size);
+        if (ds >= 1.0) continue;
+        vec3 S = worldFromDepth(uvOfTexel(screenTexel(s.xy, size), size), ds);
+        // How far the ray has gone past the surface the depth buffer shows there,
+        // measured along the view: positive is behind it. Orthographic depth is
+        // signed along the view axis, and has no eye point the ray can pass.
+        float behind = distanceToEye(Q) - distanceToEye(S);
+        if (behind > 0.0 && behind < u_thickness + stepLen) {
+            vec3 a = prevP;
+            vec3 b = Q;
+            for (int k = 0; k < SSR_REFINE_MAX; ++k) {
+                if (float(k) >= u_ssrRefine) break;
+                vec3 m = 0.5 * (a + b);
+                vec3 sm = project(m);
+                float dm = depthAt(screenTexel(sm.xy, size), size);
+                vec3 Sm = worldFromDepth(uvOfTexel(screenTexel(sm.xy, size), size), dm);
+                if (dot(m - P, N) > departure && dm < 1.0 && distanceToEye(m) > distanceToEye(Sm)) b = m; else a = m;
+            }
+            vec3 sh = project(b);
+            // The halving can settle across an outline, on what is behind it (the sky under a wall's foot, a farther
+            // surface): what it found there is not what the ray met. The step that first went behind a surface did meet
+            // one, so the search falls back to it, and a reflection's edge is not freckled with whatever lies past it.
+            float dh = depthAt(screenTexel(sh.xy, size), size);
+            vec3 Sh = worldFromDepth(uvOfTexel(screenTexel(sh.xy, size), size), dh);
+            float behindB = distanceToEye(b) - distanceToEye(Sh);
+            if (dh >= 1.0 || behindB < -stepLen || behindB > u_thickness + stepLen) {
+                sh = s;
+                b = Q;
+            }
+            vec2 e = min(sh.xy, 1.0 - sh.xy);
+            float edge = smoothstep(0.0, 0.1, min(e.x, e.y));
+            // A farther hit is a rougher reflection: blur it by how far it is, in pixels the hit is from where the ray left.
+            // Wider with the surface's own roughness, and with how far the ray went.
+            float far = length((sh.xy - origin) * vec2(size));
+            // The rays already spread over the surface's lobe; a texel or two more takes the edge off what one ray met. At least the
+            // texel the trace's own half-size pixel spans, or a far fine texture in a mirror would shimmer from one pixel to the next.
+            float blur = max(rough * 3.0 * (1.0 - 0.85 * puddle), 1.0);
+            vec4 col = reflectionColour(sh.xy, size, blur);
+            travelled = length(b - P);
+            hit = col.a * edge * (1.0 - smoothstep(0.6, 1.0, travelled / u_maxDistance));
+            hitColor = col.rgb;
+            break;
+        }
+        prevP = Q;
+        frontT = t;
+    }
+    fragColor = vec4(mix(env, hitColor, hit), rough);
+}`;
+
+/** The resolve: each pixel takes its neighbours' rays on the same surface, as far round as its roughness spreads them. */
+const SSR_RESOLVE_MAIN = `void main() {
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    ivec2 c = screenTexel(v_texCoord, size);
+    // The roughness the trace saw (its alpha), from the four of its texels about the pixel, not filtered between them: at an outline
+    // a filtered read would mix this surface's with the -1 of the one past it. Nothing where none of them reflects.
+    vec2 tracedSize = vec2(textureSize(u_texture, 0));
+    vec2 nearest = floor(v_texCoord * tracedSize - 0.5);
+    float rough = -1.0;
+    for (int i = 0; i < 4; ++i) {
+        vec2 o = vec2(float(i & 1), float(i >> 1));
+        rough = max(rough, texture(u_texture, (nearest + o + 0.5) / tracedSize).a);
+    }
+    float d = depthAt(c, size);
+    if (rough < 0.0 || d >= 1.0) { fragColor = vec4(0.0, 0.0, 0.0, -1.0); return; }
+    vec3 P = worldFromDepth(uvOfTexel(c, size), d);
+    vec3 N = readSurface(c).normal;
+    // A polished surface's rays all go one way: its own and the three about it, the half-size trace brought up to size. A rougher
+    // one's spread over its lobe, and the pixels round it saw the same lobe from nearly the same place.
+    float radius = mix(1.0, 9.0, smoothstep(0.06, SSR_TRACE_ROUGHNESS, rough));
+    // Off the surface's plane by more than this is another surface.
+    float plane = max(0.004 * abs(distanceToEye(P)), 1e-3);
+    if (radius < 1.5) {
+        // A polished surface: its rays all went one way, and the four of the trace's texels about the pixel, weighed as a bilinear
+        // read weighs them, bring the half-size trace up to size. No noise: a mirror shows none.
+        vec2 traced = vec2(textureSize(u_texture, 0));
+        vec2 at = v_texCoord * traced - 0.5;
+        vec2 base = floor(at), f = at - base;
+        vec4 sum = vec4(0.0);
+        float total = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            vec2 o = vec2(float(i & 1), float(i >> 1));
+            vec2 uv = (base + o + 0.5) / traced;
+            vec4 ray = texture(u_texture, uv);
+            if (ray.a < 0.0) continue;
+            ivec2 t = screenTexel(uv, size);
+            float dt = depthAt(t, size);
+            if (dt >= 1.0) continue;
+            vec3 Pt = worldFromDepth(uvOfTexel(t, size), dt);
+            float w = (o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y) * exp(-abs(dot(Pt - P, N)) / plane) + 1e-6;
+            sum += vec4(ray.rgb, 1.0) * w;
+            total += w;
+        }
+        if (total <= 1e-5) {
+            // At an outline the four can all have traced another surface (the half-size pixel landed on the wall past the floor's
+            // edge): the nearest of the sixteen about the pixel that traced this surface stands in.
+            for (int i = 0; i < 16; ++i) {
+                vec2 o = vec2(float(i & 3), float(i >> 2)) - 1.0;
+                vec2 uv = (base + o + 0.5) / traced;
+                vec4 ray = texture(u_texture, uv);
+                if (ray.a < 0.0) continue;
+                ivec2 t = screenTexel(uv, size);
+                float dt = depthAt(t, size);
+                if (dt >= 1.0) continue;
+                vec3 Pt = worldFromDepth(uvOfTexel(t, size), dt);
+                if (abs(dot(Pt - P, N)) > plane) continue;
+                vec2 gap = base + o - at;
+                float w = 1.0 / (1.0 + dot(gap, gap));
+                sum += vec4(ray.rgb, 1.0) * w;
+                total += w;
+            }
+        }
+        fragColor = total > 1e-5 ? vec4(sum.rgb / total, rough) : vec4(0.0, 0.0, 0.0, -1.0);
+        return;
+    }
+    float spin = 6.2831853 * fract(ign(gl_FragCoord.xy) + ssrFrame() * 0.6180340);
+    vec4 sum = vec4(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 9; ++i) {
+        // A Vogel disc: the first tap the pixel itself, the rest spread evenly out to the radius.
+        float r = i == 0 ? 0.0 : radius * sqrt(float(i) / 8.0);
+        float a = float(i) * 2.3999632 + spin;
+        vec2 offset = vec2(cos(a), sin(a)) * r;
+        vec2 uv = (vec2(c) + 0.5 + offset) / vec2(size);
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
+        ivec2 t = screenTexel(uv, size);
+        float dt = depthAt(t, size);
+        if (dt >= 1.0) continue;
+        Surface st = readSurface(t);
+        if (!st.known) continue;
+        vec3 Pt = worldFromDepth(uvOfTexel(t, size), dt);
+        float w = exp(-0.5 * dot(offset, offset) / max(radius * radius * 0.25, 0.25))
+                * exp(-abs(dot(Pt - P, N)) / plane) * pow(max(dot(N, st.normal), 0.0), 16.0);
+        vec4 ray = texture(u_texture, uv);
+        if (ray.a < 0.0) continue;
+        sum += vec4(ray.rgb, 1.0) * w;
+        total += w;
+    }
+    fragColor = total > 1e-5 ? vec4(sum.rgb / total, rough) : vec4(0.0, 0.0, 0.0, -1.0);
+}`;
+
+/** The temporal pass: last frame's reflection, carried with the surface, held to what is about the pixel now, blended in. */
+const SSR_TEMPORAL_MAIN = `void main() {
+    vec4 current = texture(u_texture, v_texCoord);
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    ivec2 c = screenTexel(v_texCoord, size);
+    float d = depthAt(c, size);
+    if (u_historyValid < 0.5 || current.a < 0.0 || d >= 1.0) { fragColor = current; return; }
+    // Where this surface point stood on last frame's picture: a reflection seen there then is near what is seen here now.
+    vec3 P = worldFromDepth(uvOfTexel(c, size), d);
+    vec4 prev = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3) * vec4(P, 1.0);
+    vec2 back = prev.xy / max(prev.w, 1e-6) * 0.5 + 0.5;
+    if (prev.w <= 0.0 || any(lessThan(back, vec2(0.0))) || any(greaterThan(back, vec2(1.0)))) { fragColor = current; return; }
+    // Held to what is about the pixel now, so a reflection that moved or was uncovered does not leave a ghost: within so many spreads
+    // of the mean of the 3 x 3 about it (variance clipping, Salvi 2016). Not between its least and most: a rough surface's rays are
+    // noisy, a bright one lands now here, now there, and a box spanned by its neighbours would drag the settled history up to it.
+    // So many: one and a quarter for a polished surface, whose rays are the answer; three for a rough one, whose frames add up.
+    vec2 px = 1.0 / vec2(textureSize(u_texture, 0));
+    vec3 mean = vec3(0.0), square = vec3(0.0);
+    float count = 0.0;
+    for (int i = 0; i < 9; ++i) {
+        vec4 n = texture(u_texture, v_texCoord + vec2(float(i % 3 - 1), float(i / 3 - 1)) * px);
+        if (n.a < 0.0) continue;
+        mean += n.rgb;
+        square += n.rgb * n.rgb;
+        count += 1.0;
+    }
+    mean /= max(count, 1.0);
+    vec3 spread = sqrt(max(square / max(count, 1.0) - mean * mean, 0.0)) * mix(1.25, 3.0, smoothstep(0.04, 0.25, current.a));
+    vec3 lo = mean - spread, hi = mean + spread;
+    vec4 past = texture(u_feedback, back);
+    if (past.a < 0.0) { fragColor = current; return; }
+    vec3 history = clamp(past.rgb, lo, hi);
+    // A rough surface's ray is one sample of its lobe, and the frames add up. A polished one's is the answer but for the start each
+    // pixel's march is given, which breaks its steps' banding into noise: half of each frame is enough to average that away.
+    float fresh = mix(0.5, 0.06, smoothstep(0.04, 0.25, current.a));
+    fragColor = vec4(mix(history, current.rgb, fresh), current.a);
+}`;
+
+/** The apply: the reflection laid over the picture by the share the surface reflects. */
+const SSR_APPLY_MAIN = `void main() {
+    vec4 scene = texture(u_sceneTexture, v_texCoord);
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    ivec2 c = screenTexel(v_texCoord, size);
+    SsrSurface surface;
+    if (u_intensity <= 0.0 || !ssrSurface(c, size, surface)) { fragColor = scene; return; }
+    // The reflection as the picture would look were it all reflection, laid over by the share the surface reflects.
+    vec4 found = texture(u_texture, v_texCoord);
+    if (found.a < 0.0) { fragColor = scene; return; }
+    fragColor = vec4(mix(scene.rgb, found.rgb, clamp(surface.weight, 0.0, 1.0)), scene.a);
+}`;
+
+/** One of the SSR passes: the shared params and helpers, and the pass's own main. */
+function ssrPass(kind: 'trace' | 'resolve' | 'temporal' | 'apply'): ShaderHandle {
+    const extra = kind === 'temporal' ? `
+#pragma param u_historyValid float default(0) range(0,1)
+#pragma param u_prevViewProjection0 color default(1,0,0,0)
+#pragma param u_prevViewProjection1 color default(0,1,0,0)
+#pragma param u_prevViewProjection2 color default(0,0,1,0)
+#pragma param u_prevViewProjection3 color default(0,0,0,1)
+#pragma param u_feedback texture default(black)` : '';
+    const main = kind === 'trace' ? SSR_TRACE_MAIN : kind === 'resolve' ? SSR_RESOLVE_MAIN : kind === 'temporal' ? SSR_TEMPORAL_MAIN : SSR_APPLY_MAIN;
+    const source = `#pragma shader "PP SSR ${kind}"
+#pragma version 300 es
+#pragma domain PostProcess
+${SSR_PARAMS}${kind === 'apply' ? '' : '\n#pragma highprecision'}${extra}
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform sampler2D u_texture;
+uniform sampler2D u_sceneTexture;
+uniform highp sampler2D u_sceneDepth;
+uniform highp sampler2D u_gbuffer;
+out vec4 fragColor;
+
+${SSAO_GLSL}
+${PUDDLE_GLSL}
+${BASIN_GLSL}
+${WET_MAP_GLSL}
+${GBUFFER_GLSL}
+${ENV_GLSL}
+${SSR_GLSL}
+${SSR_HELPERS}
+${main}
+#pragma end
+`;
+    return Material.compileShader(source);
+}
+
 export const lightingEffects = {
     /**
      * Temporal anti-aliasing. The engine shifts the picture by a sub-pixel amount each
@@ -385,319 +917,19 @@ void main() {
         return Material.compileShader(source);
     },
     /**
-     * Screen-space reflections. The surface normal is the G-buffer's (rebuilt from depth where it has none), the reflected ray
-     * is clipped to what the picture shows and marched in steps even on the screen, each projected back to the world, and a
-     * step that lands behind what the depth buffer shows by less than
-     * `u_thickness` is a hit. What the ray found is blended over the pixel by a Schlick
+     * Screen-space reflections, in four passes (Stochastic Screen-Space Reflections, Stachowiak 2015, as Frostbite, Unreal and HDRP trace
+     * them). TRACE, at half size: each pixel sends one ray off its surface, the mirror direction for a polished one and, for a rougher
+     * one, a direction drawn from its GGX lobe over the normals the eye can see, a different one each frame; the ray is clipped to what the
+     * picture shows and marched in steps even on the screen, and a step that lands behind what the depth buffer shows by less than
+     * `u_thickness` is a hit. A ray that finds nothing takes the environment the surface's own shading reflects. RESOLVE: each pixel
+     * takes the rays of its neighbours on the same surface, as far round as its roughness spreads them. TEMPORAL: what this pixel saw
+     * last frame, carried with the surface, held to the range of colours about it now, and blended in, the more the rougher it is.
+     * APPLY: laid over the picture by the share a surface reflects, a Schlick Fresnel times its gloss.
      */
-    createSsr(): ShaderHandle {
-        const GLSL = `
-const int SSR_STEPS_MAX = 48;
-const int SSR_REFINE_MAX = 6;
-
-/// Interleaved gradient noise: a different start offset per pixel, so the stepping
-/// bands dissolve into noise that a temporal pass then averages away.
-${IGN_GLSL}
-/// The screen uv a world point lands on, and whether it is in front of the camera.
-vec3 project(vec3 P) {
-    vec4 c = u_projection * vec4(P, 1.0);
-    return vec3(c.xy / max(c.w, 1e-6) * 0.5 + 0.5, c.w);
-}`;
-        const source = `#pragma shader "PP SSR"
-#pragma version 300 es
-#pragma domain PostProcess
-#pragma param u_intensity float default(1) range(0,2)
-#pragma param u_maxDistance float default(20000) range(10,100000)
-#pragma param u_thickness float default(12) range(1,200)
-#pragma param u_floorBias float default(0) range(0,1)
-#pragma param u_puddles float default(0) range(0,1)
-#pragma param u_puddleScale float default(350) range(40,2000)
-#pragma param u_maxRoughness float default(0.75) range(0.05,1)
-#pragma param u_wetness float default(0) range(0,1)
-#pragma param u_skyReflection float default(1) range(0,1)
-// How wet the ground about the eye has got and where its pools stand (wetGround.ts): the map, its low corner, side (0: none) and the
-// world units a metre.
-#pragma param u_wetMap texture default(black) texel(data)
-#pragma param u_wetMapX float default(0) range(-1000000000,1000000000)
-#pragma param u_wetMapZ float default(0) range(-1000000000,1000000000)
-#pragma param u_wetMapSize float default(0) range(0,1000000000)
-#pragma param u_wetMapMetre float default(100) range(0.01,1000000)
-// The frame's light block: the environment's numbers and the reflection probes' boxes, what a ray that finds nothing falls back to.
-#pragma lights
-#pragma param u_environment texture default(black)
-#pragma param u_coverActive float default(0) range(0,1)
-#pragma param u_coverRange float default(3000) range(10,30000)
-#pragma param u_coverBias float default(40) range(0,500)
-#pragma param u_coverMatrix0 color default(1,0,0,0)
-#pragma param u_coverMatrix1 color default(0,1,0,0)
-#pragma param u_coverMatrix2 color default(0,0,1,0)
-#pragma param u_coverMatrix3 color default(0,0,0,1)
-#pragma param u_rainCover texture default(white)
-#pragma param u_ssrSteps float default(48) range(1,48)
-#pragma param u_ssrRefine float default(6) range(0,6)
-#pragma gbuffer
-
-#pragma fragment
-precision highp float;
-
-in vec2 v_texCoord;
-uniform sampler2D u_texture;
-uniform highp sampler2D u_sceneDepth;
-uniform highp sampler2D u_gbuffer;
-out vec4 fragColor;
-
-${SSAO_GLSL}
-${PUDDLE_GLSL}
-${BASIN_GLSL}
-${WET_MAP_GLSL}
-${GBUFFER_GLSL}
-${ENV_GLSL}
-${GLSL}
-
-struct HitSurface { ivec2 texel; float depth; vec2 uv; vec3 at; float reachPerTexelSquared; };
-
-bool onHitSurface(HitSurface hit, ivec2 texel, ivec2 depthSize) {
-    float depth = depthAt(texel, depthSize);
-    if (depth >= 1.0) return false;
-    if (depth == hit.depth) return true;
-    vec3 separation = worldFromDepth(hit.uv, depth) - hit.at;
-    vec2 offset = vec2(texel - hit.texel);
-    return dot(separation, separation) <= hit.reachPerTexelSquared * max(dot(offset, offset), 1.0);
-}
-
-bool insideHitSurface(HitSurface hit, ivec2 texel, ivec2 depthSize) {
-    ivec2 last = depthSize - ivec2(1);
-    return onHitSurface(hit, clamp(texel + ivec2(1, 0), ivec2(0), last), depthSize)
-        && onHitSurface(hit, clamp(texel - ivec2(1, 0), ivec2(0), last), depthSize)
-        && onHitSurface(hit, clamp(texel + ivec2(0, 1), ivec2(0), last), depthSize)
-        && onHitSurface(hit, clamp(texel - ivec2(0, 1), ivec2(0), last), depthSize);
-}
-
-vec4 gatherReflection(HitSurface hit, vec2 hitUv, ivec2 depthSize, float blur, bool interiorOnly, out bool crossed) {
-    ivec2 colourSize = textureSize(u_texture, 0);
-    vec2 hitColourTexel = hitUv * vec2(colourSize) - 0.5;
-    const vec2 offsets[5] = vec2[5](vec2(0.0), vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
-    vec3 sum = vec3(0.0);
-    float total = 0.0;
-    crossed = false;
-    for (int i = 0; i < 5; ++i) {
-        vec2 at = hitColourTexel + offsets[i] * blur;
-        ivec2 base = ivec2(floor(at));
-        vec2 blend = fract(at);
-        for (int j = 0; j < 4; ++j) {
-            ivec2 o = ivec2(j & 1, j >> 1);
-            ivec2 t = clamp(base + o, ivec2(0), colourSize - ivec2(1));
-            ivec2 sampleDepthTexel = screenTexel(uvOfTexel(t, colourSize), depthSize);
-            if (!onHitSurface(hit, sampleDepthTexel, depthSize)) {
-                crossed = true;
-                continue;
-            }
-            if (interiorOnly && !insideHitSurface(hit, sampleDepthTexel, depthSize)) continue;
-            float w = (o.x == 1 ? blend.x : 1.0 - blend.x) * (o.y == 1 ? blend.y : 1.0 - blend.y);
-            w *= i == 0 ? 0.4 : 0.15;
-            sum += texelFetch(u_texture, t, 0).rgb * w;
-            total += w;
-        }
-    }
-    return total > 1e-5 ? vec4(sum / total, 1.0) : vec4(0.0);
-}
-
-vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
-    ivec2 hitTexel = screenTexel(hitUv, depthSize);
-    float hitDepth = depthAt(hitTexel, depthSize);
-    vec2 depthUv = uvOfTexel(hitTexel, depthSize);
-    vec3 surface = worldFromDepth(depthUv, hitDepth);
-    vec3 footprint = worldFromDepth(depthUv + 1.0 / vec2(depthSize), hitDepth) - surface;
-    HitSurface hit = HitSurface(hitTexel, hitDepth, depthUv, surface, 4.0 * max(dot(footprint, footprint), 1e-12));
-    bool crossed;
-    vec4 all = gatherReflection(hit, hitUv, depthSize, blur, false, crossed);
-    if (!crossed) return all;
-    vec4 inner = gatherReflection(hit, hitUv, depthSize, blur, true, crossed);
-    return inner.a > 0.0 ? inner : all;
-}
-
-// The environment fills the portion of a reflection that the screen cannot supply: the reflection probe the surface stands in,
-// as the surface's own shading reflects it, else the sky. Not the sky alone: in a room with a probe, a floor's reflection past the
-// picture's edge would turn to sky where the floor's own shading had the room.
-vec3 reflectionWithEnvironment(vec3 colour, vec3 P, vec3 dir, float roughness, float remainingWeight) {
-    if (u_envParams.x <= 0.5 || u_skyReflection <= 0.0) return colour;
-    return mix(colour, envReflection(dir, roughness, P), clamp(remainingWeight * u_skyReflection, 0.0, 1.0));
-}
-
-/// 1 under a roof, an awning, a tree — the rain's own map of what stands over each place (see the Rain effect) — and 0 in the
-/// open. The ground there is as dry as the rain left it: no film of water, no pools. Without a Rain effect there is no map, and
-/// everything is open. The reach and the bias are the Rain effect's, handed over with its map.
-float coveredAt(vec3 W) {
-    if (u_coverActive < 0.5) return 0.0;
-    vec4 c = mat4(u_coverMatrix0, u_coverMatrix1, u_coverMatrix2, u_coverMatrix3) * vec4(W, 1.0);
-    vec2 uv = c.xy / c.w * 0.5 + 0.5;
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
-    float stored = dot(texture(u_rainCover, uv).rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
-    float here = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);
-    return stored < here - u_coverBias / (4.0 * u_coverRange) ? 1.0 : 0.0;
-}
-
-void main() {
-    vec4 scene = texture(u_texture, v_texCoord);
-    if (u_intensity <= 0.0) { fragColor = scene; return; }
-    ivec2 size = textureSize(u_sceneDepth, 0);
-    ivec2 c = screenTexel(v_texCoord, size);
-    float d = depthAt(c, size);
-    if (d >= 1.0) { fragColor = scene; return; }
-
-    // What the surface is, as the scene wrote it: its own normal (a normal map's detail, which depth
-    // cannot see), how rough it is and whether it is metal. Where nothing wrote — a sprite, a draw whose
-    // shader has no record to give — nothing is known of it, and a reflection of a guess is worse than none.
-    Surface sf = readSurface(c);
-    if (!sf.known) { fragColor = scene; return; }
-    vec2 cuv = uvOfTexel(c, size);
-    vec3 P = worldFromDepth(cuv, d);
-    vec3 V = viewDirection(P);
-    vec3 N = sf.normal;
-    if (dot(N, V) < 0.0) N = -N;
-    float rough = sf.roughness;
-    float metal = sf.metallic;
-
-    // Standing water is flat and mirror-like whatever the ground under it is: its normal is
-    // straight up, and a still surface reflects far more than the 4% a dry one does.
-    float flatUp = smoothstep(0.86, 0.95, N.y);
-    // Wet and pooled only where the rain reaches.
-    float wetUp = (u_puddles > 0.0 || u_wetness > 0.0 || u_wetMapSize > 0.0) ? flatUp * (1.0 - coveredAt(P)) : 0.0;
-    // How wet this place has got and where its pools stand, from the rain's map about the eye (wetGround.ts): the same as the rain draws.
-    vec4 ground = wetUp > 0.0 ? wetGroundAt(P.xz) : vec4(0.0);
-    float wetHere = u_wetness;
-    if (ground.w > 0.5) wetHere = wetSpots(P.xz, ground.r, u_wetness, length(worldAt(c + ivec2(1, 0), size) - P));
-    float puddle = 0.0;
-    if (u_puddles > 0.0 || ground.w > 0.5) {
-        if (wetUp > 0.0) {
-            float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
-            puddle = puddleMask(P.xz, coverage, u_puddleScale) * wetUp;
-        }
-        N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddle));
-    }
-    // Wet ground is smoother than dry: a film of water fills the pores a rough surface scatters from.
-    rough = mix(rough, rough * 0.35, wetHere * wetUp);
-    rough = mix(rough, 0.04, puddle);
-    // Too rough to show anything: skipped before the march, which is the whole cost.
-    if (rough > u_maxRoughness) { fragColor = scene; return; }
-
-    // Fresnel at this angle, Schlick from the surface's own reflectance face-on: a dielectric's 4%, a
-    // metal's near-all. The floor mask keeps a surface nobody described from shining on every wall.
-    float cosT = clamp(dot(N, V), 0.0, 1.0);
-    float f0 = mix(0.04, 0.9, metal);
-    float fresnel = f0 + (1.0 - f0) * pow(1.0 - cosT, 5.0);
-    fresnel = mix(fresnel, max(fresnel, 0.55), puddle);
-    // A rough surface's reflection is spread over the lobe and dimmer for it.
-    float gloss = (1.0 - rough) * (1.0 - rough);
-    // Optionally only what faces up reflects: a wet street and not the walls beside it.
-    float up = mix(1.0, smoothstep(0.55, 0.9, N.y), u_floorBias);
-    float weight = fresnel * up * gloss * u_intensity;
-    if (weight < 0.002) { fragColor = scene; return; }
-
-    vec3 R = reflect(-V, N);
-    // A ray heading back at the camera has nothing on screen to find.
-    if (dot(R, V) > 0.97) { fragColor = vec4(reflectionWithEnvironment(scene.rgb, P, R, rough, weight), scene.a); return; }
-
-    // With a wide depth range, a texel's reconstructed position can lie below
-    // its surface. Clear the depth uncertainty along the surface normal before
-    // accepting a hit, including when refining the first march interval.
-    const float depthQuantum = 1.0 / 16777216.0;
-    vec3 nearer = worldFromDepth(cuv, max(d - depthQuantum, 0.0));
-    float departure = 2.0 * abs(dot(nearer - P, N));
-    float departureRate = dot(R, N);
-
-    // The ray as far as the picture can show it: from P until it leaves the view (a side of the frustum, or the plane the eye
-    // stands in), or u_maxDistance if that comes first. Its steps are then spread evenly over the SCREEN, not over the world:
-    // a reflection of a wall forty metres off is as findable as one of a kerb a metre off, and no step is spent where a
-    // pixel is not. Each step's world position is the one the screen point stands for along the ray (1/w is linear on screen).
-    vec4 c0 = u_projection * vec4(P, 1.0);
-    vec4 dc = u_projection * vec4(R, 0.0);
-    float tEnd = u_maxDistance;
-    vec4 inside = vec4(c0.w + c0.x, c0.w - c0.x, c0.w + c0.y, c0.w - c0.y);
-    vec4 change = vec4(dc.w + dc.x, dc.w - dc.x, dc.w + dc.y, dc.w - dc.y);
-    for (int k = 0; k < 4; ++k) {
-        if (change[k] < 0.0) tEnd = min(tEnd, max(inside[k], 0.0) / -change[k]);
-    }
-    // In front of the eye, with room to spare: a perspective w falls toward zero as the ray turns back at the camera.
-    if (dc.w < 0.0) tEnd = min(tEnd, max(c0.w * 0.9, 0.0) / -dc.w);
-    if (tEnd <= 0.0) { fragColor = vec4(reflectionWithEnvironment(scene.rgb, P, R, rough, weight), scene.a); return; }
-    float w0 = c0.w;
-    float w1 = max(c0.w + dc.w * tEnd, 1e-4);
-
-    float steps = clamp(floor(u_ssrSteps + 0.5), 1.0, float(SSR_STEPS_MAX));
-    float jitter = ign(gl_FragCoord.xy);
-    vec3 hitColor = vec3(0.0);
-    float hit = 0.0;
-    float travelled = 0.0;
-    // The last sample over a surface. One over the sky says nothing (the sky has no depth to be behind): a ray that crossed the
-    // gap under a wall's foot and then met the wall is allowed the whole way from the last surface, not from the gap.
-    vec3 prevP = P;
-    float frontT = 0.0;
-    vec2 origin = project(P).xy;
-    for (int i = 0; i < SSR_STEPS_MAX; ++i) {
-        if (float(i) >= steps) break;
-        float f = (float(i) + jitter) / steps + 0.5 / steps;
-        float t = tEnd * (f / w1) / ((1.0 - f) / w0 + f / w1);
-        if (t * departureRate <= departure) continue;
-        float stepLen = t - frontT;
-        vec3 Q = P + R * t;
-        vec3 s = project(Q);
-        if (s.z <= 0.0 || s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
-        // Within a pixel or two of where it left, the ray reads the surface it left: depth's precision puts that a hair
-        // behind itself, and the floor's own colour came back as its reflection, freckling a mirror with dark dots.
-        if (length((s.xy - origin) * vec2(size)) < 1.5) continue;
-        float ds = depthAt(screenTexel(s.xy, size), size);
-        if (ds >= 1.0) continue;
-        vec3 S = worldFromDepth(uvOfTexel(screenTexel(s.xy, size), size), ds);
-        // How far the ray has gone past the surface the depth buffer shows there,
-        // measured along the view: positive is behind it. Orthographic depth is
-        // signed along the view axis, and has no eye point the ray can pass.
-        float behind = distanceToEye(Q) - distanceToEye(S);
-        if (behind > 0.0 && behind < u_thickness + stepLen) {
-            vec3 a = prevP;
-            vec3 b = Q;
-            for (int k = 0; k < SSR_REFINE_MAX; ++k) {
-                if (float(k) >= u_ssrRefine) break;
-                vec3 m = 0.5 * (a + b);
-                vec3 sm = project(m);
-                float dm = depthAt(screenTexel(sm.xy, size), size);
-                vec3 Sm = worldFromDepth(uvOfTexel(screenTexel(sm.xy, size), size), dm);
-                if (dot(m - P, N) > departure && dm < 1.0 && distanceToEye(m) > distanceToEye(Sm)) b = m; else a = m;
-            }
-            vec3 sh = project(b);
-            // The halving can settle across an outline, on what is behind it (the sky under a wall's foot, a farther
-            // surface): what it found there is not what the ray met. The step that first went behind a surface did meet
-            // one, so the search falls back to it, and a reflection's edge is not freckled with whatever lies past it.
-            float dh = depthAt(screenTexel(sh.xy, size), size);
-            vec3 Sh = worldFromDepth(uvOfTexel(screenTexel(sh.xy, size), size), dh);
-            float behindB = distanceToEye(b) - distanceToEye(Sh);
-            if (dh >= 1.0 || behindB < -stepLen || behindB > u_thickness + stepLen) {
-                sh = s;
-                b = Q;
-            }
-            vec2 e = min(sh.xy, 1.0 - sh.xy);
-            float edge = smoothstep(0.0, 0.1, min(e.x, e.y));
-            // A farther hit is a rougher reflection: blur it by how far it is, in pixels the hit is from where the ray left.
-            // Wider with the surface's own roughness, and with how far the ray went.
-            float far = length((sh.xy - origin) * vec2(size));
-            float blur = (rough * 10.0 + rough * far * 0.05) * (1.0 - 0.85 * puddle);
-            vec4 col = reflectionColour(sh.xy, size, blur);
-            travelled = length(b - P);
-            hit = col.a * edge * (1.0 - smoothstep(0.6, 1.0, travelled / u_maxDistance));
-            hitColor = col.rgb;
-            break;
-        }
-        prevP = Q;
-        frontT = t;
-    }
-    vec3 result = mix(scene.rgb, hitColor, clamp(weight * hit, 0.0, 1.0));
-    fragColor = vec4(reflectionWithEnvironment(result, P, R, rough, weight * (1.0 - hit)), scene.a);
-}
-#pragma end
-
-`;
-        return Material.compileShader(source);
-    },
+    createSsrTrace(): ShaderHandle { return ssrPass('trace'); },
+    createSsrResolve(): ShaderHandle { return ssrPass('resolve'); },
+    createSsrTemporal(): ShaderHandle { return ssrPass('temporal'); },
+    createSsrApply(): ShaderHandle { return ssrPass('apply'); },
     /**
      * Screen-space global illumination, pass 1 of 2: what each surface receives from the others. From each surface a few
      * rays leave over its hemisphere (cosine weighted, around the normal the G-buffer holds), each is marched a short way in

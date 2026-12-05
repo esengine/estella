@@ -153,13 +153,27 @@ thinner in the cache, and the cost is higher. The `low` quality level leaves it 
 
 ## Screen Space Reflections
 
-`ssr` reflects what is on screen in reflective surfaces: wet streets, polished floors, a lake's edge. The reflected ray is
-marched through the world and projected back at each step; a step that lands just behind the visible surface is a hit. The
-hit colour is blended by a Schlick Fresnel term, faint face-on and strong at grazing angles. A farther hit is blurred more.
+`ssr` reflects what is on screen in reflective surfaces: wet streets, polished floors, a lake's edge. It follows
+Stochastic Screen-Space Reflections (Frostbite, as in Unreal and HDRP), in four passes:
+
+1. **Trace**, at half size (`ssrResolution`): each pixel sends one ray. A polished surface (roughness under 0.06) and
+   standing water send it along the mirror direction. A rougher one draws it from its GGX lobe over the normals the eye can
+   see, a new draw each frame, and no wider than roughness 0.32's. The ray is marched through the world and projected back at
+   each step; a step that lands just behind the visible surface is a hit. A rougher surface takes fewer, longer steps and goes
+   a third as far. Past roughness 0.5 no ray is traced, and the environment answers alone.
+2. **Resolve**: each pixel takes the rays of its neighbours on the same surface (close in depth, facing the same way), over a
+   radius that grows with roughness.
+3. **Temporal**: last frame's reflection, carried with the surface and held within a few spreads of the colours around the
+   pixel now (variance clipping), is blended in: half for a polished surface, nearly all for a rough one.
+4. **Apply**: the reflection is laid over the picture by a Schlick Fresnel term times the surface's gloss, faint face-on and
+   strong at grazing angles.
+
+A glossy reflection therefore blurs as its roughness says, and takes in what lies beside what it mirrors. Its first frames
+after a cut are noisy, and settle within about half a second. Rays that pass within a step of an object's outline can be
+taken for hits on it; a depth pyramid (Hi-Z) would remove that, and is not used yet.
 
 Surface data comes from the [G-buffer](#the-g-buffer): the surface's own normal (including normal-map detail), roughness
-and metalness. A rough surface reflects dimly and blurred; a surface rougher than `u_maxRoughness` is skipped before marching,
-which removes most of the cost. A metal reflects nearly all it receives; a dielectric reflects 4% face-on. Where no surface
+and metalness. A rough surface reflects dimly and blurred; a surface rougher than `u_maxRoughness` is skipped altogether. A metal reflects nearly all it receives; a dielectric reflects 4% face-on. Where no surface
 record was written (sprites, blended or unlit surfaces, custom shaders) the pixel is left unchanged.
 
 Where the ray leaves the picture or reaches the sky, the surface reflects what its own shading would. Inside a

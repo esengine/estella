@@ -53,6 +53,7 @@ always run at full size.
 | Voxel GI gather resolution | `voxelGIResolution` | Voxel GI gather on WebGL2 | Global Illumination & Occlusion | a quarter |
 | Fog volume resolution | `fogResolution` | Light in height fog | Sky & Volumetrics | an eighth |
 | Lens flare resolution | `lensFlareResolution` | Lens flare | Post-Processing | an eighth |
+| SSR resolution | `ssrResolution` | Screen-space reflections, the trace | Reflections | an eighth |
 
 Each defaults to 0.25 / 0.5 / 1. At Low, ambient occlusion and the voxel gather stop at a quarter and the others draw at an
 eighth; at Medium all draw at a quarter; at High as authored. Each can be overridden by a player preference, for example

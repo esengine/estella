@@ -41,8 +41,8 @@ const shaderOf = (make: () => unknown): string => {
 };
 
 const LOOPS: Array<{ key: string; make: () => unknown; max: string; uniform: string }> = [
-    { key: 'ssrSteps', make: () => lightingEffects.createSsr(), max: 'SSR_STEPS_MAX', uniform: 'u_ssrSteps' },
-    { key: 'ssrRefine', make: () => lightingEffects.createSsr(), max: 'SSR_REFINE_MAX', uniform: 'u_ssrRefine' },
+    { key: 'ssrSteps', make: () => lightingEffects.createSsrTrace(), max: 'SSR_STEPS_MAX', uniform: 'u_ssrSteps' },
+    { key: 'ssrRefine', make: () => lightingEffects.createSsrTrace(), max: 'SSR_REFINE_MAX', uniform: 'u_ssrRefine' },
     { key: 'ssgiRays', make: () => lightingEffects.createSsgiGather(), max: 'SSGI_RAYS_MAX', uniform: 'u_ssgiRays' },
     { key: 'ssgiSteps', make: () => lightingEffects.createSsgiGather(), max: 'SSGI_STEPS_MAX', uniform: 'u_ssgiSteps' },
     { key: 'ssaoSamples', make: () => lightingEffects.createSsaoAo(), max: 'SSAO_SAMPLES_MAX', uniform: 'u_aoSamples' },
@@ -123,7 +123,7 @@ describe('a level\'s GI and reflection counts reach the passes', () => {
     it('names every pass of an effect, the WebGL2 fallback and the engine\'s own pass alike', () => {
         const low = profile('low');
         const get = (pass: string) => Object.fromEntries(qualityPassUniforms(low, pass));
-        expect(get('ssr')).toMatchObject({ u_ssrSteps: 16, u_ssrRefine: 4 });
+        expect(get('ssr_trace')).toMatchObject({ u_ssrSteps: 16, u_ssrRefine: 4 });
         expect(get('ssao_ao')).toMatchObject({ u_aoSamples: 6, u_aoBlurRadius: 2 });
         expect(get('gtao_blur_y')).toMatchObject({ u_gtaoSlices: 2, u_gtaoSteps: 4, u_aoBlurRadius: 2 });
         expect(get('ssgi_gather')).toMatchObject({ u_ssgiRays: 4, u_ssgiSteps: 4, u_ssgiKernel: 3 });
@@ -131,7 +131,7 @@ describe('a level\'s GI and reflection counts reach the passes', () => {
         expect(get('voxelGI')).toMatchObject({ u_gridSize: 64, u_sunSamples: 64 });
         expect(get('dynamicGI')).toMatchObject({ u_probeRows: 30 });
         expect(get('ssao_ao').u_ssrSteps).toBeUndefined();
-        expect(qualityPassUniforms(null, 'ssr')).toEqual([]);
+        expect(qualityPassUniforms(null, 'ssr_trace')).toEqual([]);
     });
 
     function core() {
@@ -172,16 +172,16 @@ describe('a level\'s GI and reflection counts reach the passes', () => {
     it('tells the engine each level\'s count, changes it with the level and sends none without one', () => {
         api.setQualityFilter(profile('medium'));
         let sent = frame(['ssr', 'ssao', 'dynamicGI']);
-        expect(sent.ssr).toMatchObject({ u_ssrSteps: 32, u_ssrRefine: 5 });
+        expect(sent.ssr_trace).toMatchObject({ u_ssrSteps: 32, u_ssrRefine: 5 });
         expect(sent.ssao_ao).toMatchObject({ u_aoSamples: 8 });
         expect(sent.dynamicGI).toMatchObject({ u_probeRows: 45 });
         api.setQualityFilter(profile('medium', { ssrSteps: 20, dynamicGIProbeRows: 200 }));
         sent = frame(['ssr', 'ssao', 'dynamicGI']);
-        expect(sent.ssr?.u_ssrSteps).toBe(20);
+        expect(sent.ssr_trace?.u_ssrSteps).toBe(20);
         expect(sent.dynamicGI?.u_probeRows).toBe(90);
         api.setQualityFilter(null);
         sent = frame(['ssr', 'ssao', 'dynamicGI']);
-        expect(sent.ssr?.u_ssrSteps).toBeUndefined();
+        expect(sent.ssr_trace?.u_ssrSteps).toBeUndefined();
         expect(sent.dynamicGI?.u_probeRows).toBeUndefined();
     });
 

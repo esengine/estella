@@ -1136,7 +1136,15 @@ registerEffect({
 registerEffect({
     type: 'ssr',
     label: 'Screen Space Reflections',
-    factory: () => postProcessEffects.createSsr(),
+    factory: () => postProcessEffects.createSsrApply(),
+    // One ray a pixel at half size, drawn from each surface's roughness lobe; then the neighbours' rays on the same surface, the
+    // frames before carried with it, and the result laid over the picture.
+    multiPass: [
+        { name: 'ssr_trace', factory: () => postProcessEffects.createSsrTrace(), scale: 0.5, minScale: 0.125 },
+        { name: 'ssr_resolve', factory: () => postProcessEffects.createSsrResolve() },
+        { name: 'ssr_temporal', factory: () => postProcessEffects.createSsrTemporal() },
+        { name: 'ssr_apply', factory: () => postProcessEffects.createSsrApply() },
+    ],
     uniforms: [
         { name: 'u_intensity', label: 'Intensity', min: 0, max: 2, step: 0.01, defaultValue: 1, neutralValue: 0 },
         // A WORLD length: the farthest a reflected ray may find something. The steps are spread over the part of the ray the
