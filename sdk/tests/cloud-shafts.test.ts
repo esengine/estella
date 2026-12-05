@@ -70,6 +70,7 @@ describe('applyCloudsToFog', () => {
             [effect({ u_cloudShade: 0 }), effect({ u_cloudShadow: 0.6 })],
             [effect({ u_cloudShade: 1 }), undefined],
             [effect({ u_cloudShade: 1 }), effect({ u_cloudShadow: 0 })],
+            [effect({ u_cloudShade: 1 }), effect({ u_cloudShadow: 0.001, u_cloud2Coverage: 1 })],
             [effect({ u_cloudShade: 1 }), effect({ u_cloudShadow: 0.6 }, false)],
         ];
         for (const [fog, sky] of cases) {

@@ -735,8 +735,10 @@ function fogWithClockSun(mode) {
         : 'A clock with no scene sun gives fog an analytic glow at the low morning sun angle' };
 }
 
-function volumetricFogUnderUpperCloud(elevation = 15, planet) {
-  const id = 'oracle-volumetric-upper-cloud' + (planet ? '-planet-' + planet : elevation === 15 ? '' : '-sun-' + elevation);
+function volumetricFogUnderUpperCloud(elevation = 15, planet, cloudShadow = 1) {
+  const casts = cloudShadow > 0.001;
+  const id = casts ? 'oracle-volumetric-upper-cloud' + (planet ? '-planet-' + planet : elevation === 15 ? '' : '-sun-' + elevation)
+    : 'oracle-volumetric-cloud-shadow-cutoff';
   const distance = 600, density = 0.004, intensity = 1, cloudShade = 0.75;
   const aim = sunAim(elevation, 180);
   const doc = scene(id, () => [
@@ -745,7 +747,7 @@ function volumetricFogUnderUpperCloud(elevation = 15, planet) {
     sun(aim, intensity, undefined, { meshShadows: false }),
     volume([
       { type: 'skyAtmosphere', enabled: true, uniforms: {
-        u_clouds: 0, u_cloudShadow: 1, u_cloud2Coverage: 1, u_cloud2Base: 6, u_cloud2Thickness: 8,
+        u_clouds: 0, u_cloudShadow: cloudShadow, u_cloud2Coverage: 1, u_cloud2Base: 6, u_cloud2Thickness: 8,
         u_cloud2Scale: 0.1, u_windSpeed: 0, u_cloudChange: 0,
       } },
       { type: 'heightFog', enabled: true, uniforms: {
@@ -763,13 +765,15 @@ function volumetricFogUnderUpperCloud(elevation = 15, planet) {
   const sunHeight = aim.toLight[1];
   const t = clamp01((sunHeight - 0.02) / (0.14 - 0.02));
   const fade = t * t * (3 - 2 * t);
-  const lit = -Math.expm1(-density * distance) * phaseHG(dot([0, 0, -1], aim.toLight)) * intensity * 0.5 * (1 - cloudShade * fade);
+  const transmission = casts ? 1 - cloudShade * fade : 1;
+  const lit = -Math.expm1(-density * distance) * phaseHG(dot([0, 0, -1], aim.toLight)) * intensity * 0.5 * transmission;
   const rgb = encodeLinear8([lit, lit, lit]);
   const expect = [55, 97, 128, 159, 201].map(x => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 4 }));
+  const about = planet ? `Upper clouds shade the air along the local horizon on the planet's ${planet} face`
+    : `Volumetric light under an upper cloud layer with the sun at ${elevation}° elevation`;
   // The lit air fills the whole view: declared one colour, or a uniform frame reads as a bare clear.
-  return { id, doc, colorSpace: 'linear', expect, uniform: true, count: [{ rgb, tol: 4, atLeast: SIZE * SIZE }], about: planet
-    ? `Upper clouds shade the air along the local horizon on the planet's ${planet} face`
-    : `Volumetric light under an upper cloud layer with the sun at ${elevation}° elevation` };
+  return { id, doc, colorSpace: 'linear', expect, uniform: true, count: [{ rgb, tol: 4, atLeast: SIZE * SIZE }],
+    about: casts ? about : 'A cloud deck at the shadow cutoff leaves the fog in full sunlight' };
 }
 
 function volumetricFogBetweenOvercastLayers() {
@@ -1075,6 +1079,7 @@ export const VOLUMETRIC_SCENES = [
   fogWithClockSun('no-sun'),
   fogWithClockSun('authored-sun'),
   volumetricFogUnderUpperCloud(),
+  volumetricFogUnderUpperCloud(15, undefined, 0.001),
   volumetricFogBetweenOvercastLayers(),
   volumetricFogUnderUpperCloud(2),
   volumetricFogUnderUpperCloud(1),

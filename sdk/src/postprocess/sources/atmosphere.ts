@@ -8,7 +8,7 @@ import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
 import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
-import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
 import { rain2dEffects } from './rain2d';
@@ -717,7 +717,7 @@ void main() {
         return;
     }
     // Clouds that cast shadows are in the world, not on the camera: the pattern is anchored to where the camera stands.
-    bool shadowed = u_cloudShadow > 0.001;
+    bool shadowed = u_cloudShadow > ${CLOUD_SHADOW_MIN_STRENGTH};
     vec3 anchor = shadowed ? vec3(entryWorld.x, 0.0, entryWorld.z) / max(u_unitsPerKm, 1e-3) : vec3(0.0);
     vec3 windDrift = vec3(u_cloudDriftX, 0.0, u_cloudDriftZ) + anchor;
 
@@ -1047,7 +1047,7 @@ void main() {
     float haze = u_haze * (1.0 + overcast * 2.0);
 
     // Clouds that cast shadows are in the world, not on the camera: the pattern is anchored to where the camera stands.
-    bool shadowed = u_cloudShadow > 0.001;
+    bool shadowed = u_cloudShadow > ${CLOUD_SHADOW_MIN_STRENGTH};
     vec3 anchor = shadowed ? vec3(entryWorld.x, 0.0, entryWorld.z) / max(u_unitsPerKm, 1e-3) : vec3(0.0);
     vec3 windDrift = vec3(u_cloudDriftX, 0.0, u_cloudDriftZ) + anchor;
 

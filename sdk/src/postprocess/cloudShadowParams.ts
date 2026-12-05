@@ -12,6 +12,7 @@
  */
 export const CLOUD_MIN_COVERAGE = 0.01;
 export const CLOUD_DEFAULT_COVERAGE = 0.45;
+export const CLOUD_SHADOW_MIN_STRENGTH = 0.001;
 export const CLOUD_SHADOW_MIN_SUN_HEIGHT = 0.02;
 /** Angular changes beyond five degrees can move the bright lobe across cloud and fog history. */
 export const CLOUD_SUN_HISTORY_COSINE = Math.cos(5 * Math.PI / 180);
@@ -45,9 +46,14 @@ export interface CloudWeather {
     overcast: number;
 }
 
+/** The shadow atlas and sky shaders compare strength at GPU float precision. */
+export function cloudShadowsEnabled(strength: number): boolean {
+    return Math.fround(strength) > Math.fround(CLOUD_SHADOW_MIN_STRENGTH);
+}
+
 /** World-anchored clouds use the eye's position in kilometres. Other clouds move with the camera. */
 export function cloudAnchorOf(eye: Readonly<{ x: number; z: number }>, params: (name: string) => number): CloudAnchor {
-    if (params('u_cloudShadow') <= 0.001) return { x: 0, z: 0 };
+    if (!cloudShadowsEnabled(params('u_cloudShadow'))) return { x: 0, z: 0 };
     const km = Math.max(params('u_unitsPerKm'), 1e-3);
     return { x: eye.x / km, z: eye.z / km };
 }
@@ -80,7 +86,7 @@ export function cloudWeatherCut(previous: CloudWeather, current: CloudWeather): 
 
 /** Parameters that move or reshape the cloud field integrated by the sky and the fog. */
 export function cloudGeometryKey(params: (name: string) => number): string {
-    const anchored = params('u_cloudShadow') > 0.001;
+    const anchored = cloudShadowsEnabled(params('u_cloudShadow'));
     const planet = params('u_planetRadius');
     const key = [
         params('u_altitude'), params('u_cloudBase'), params('u_cloudThickness'),

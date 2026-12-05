@@ -95,7 +95,7 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 
 ### 云影
 
-**Cloud Shadows**（`u_cloudShadow`）大于 0 时，天空在场景之前绘制一张云影图：以相机为中心、每个方向 16 千米（**Cloud Shadow Reach (km)**，`u_cloudShadowExtentKm`）的方形范围内，太阳光线穿过云层后剩余的比例，使用与天空
+**Cloud Shadows**（`u_cloudShadow`）大于 0.001 时，天空在场景之前绘制一张云影图：以相机为中心、每个方向 16 千米（**Cloud Shadow Reach (km)**，`u_cloudShadowExtentKm`）的方形范围内，太阳光线穿过云层后剩余的比例，使用与天空
 绘制时相同的密度。第一盏平行光在为每个表面着色时读取它，因此云下的地面更暗、更斑驳，天空开阔处被照亮。
 云影在覆盖范围最外侧的八分之一逐渐淡出。阴影图更新时，淡出区域仍随相机移动。
 关闭 **Follow Sun** 后，可见太阳使用设定的角度，云影图继续跟随场景的平行光。
@@ -162,7 +162,7 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 
 **Volumetric Light** 使雾霾带上太阳的阴影。相机与表面之间的空气对照太阳阴影贴图分 24 步采样，平行光的 **Shadow Strength** 决定建筑阴影里的雾还能散射多少直射光。两栋建筑之间的缝隙可以形成明亮的光束。超出 Volumetric Range 后雾仍会压暗画面，但不再有光束。体积部分以半尺寸计算。
 
-**Cloud Shafts** 使光束跟随天空的云，因此云的间隙在任何视线方向下都是一道立于空气中的光束。雾沿太阳光线向上穿过 Cloud Shadows 大于 0 的 `skyAtmosphere` 的云层，
+**Cloud Shafts** 使光束跟随天空的云，因此云的间隙在任何视线方向下都是一道立于空气中的光束。雾沿太阳光线向上穿过 Cloud Shadows 大于 0.001 的 `skyAtmosphere` 的云层，
 使用与天空绘制相同的密度；云覆盖之处是暗的空气。光束的长度等于 Volumetric Range：要让光束穿过几千米高的云，需要较低的 Height Falloff 和几千米的 Volumetric Range。
 天空的覆盖率、高度、厚度、风和遮罩每帧复制到雾上，它们不是雾的设置。
 

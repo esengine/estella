@@ -114,7 +114,7 @@ The same refresh applies when a cloud mask changes. Removing a mask restores pro
 
 ### Cloud shadows
 
-With **Cloud Shadows** (`u_cloudShadow`) above 0, the sky draws a cloud shadow map before the scene: over a square of 16 km
+With **Cloud Shadows** (`u_cloudShadow`) above 0.001, the sky draws a cloud shadow map before the scene: over a square of 16 km
 each way around the camera, the share of sunlight left after its ray crosses the cloud layer, against the same density the sky
 draws. The first directional light reads it when shading each surface, so the ground is darker and patchy under clouds and lit
 where the sky is open. **Cloud Shadow Reach (km)** (`u_cloudShadowExtentKm`, 16 by default) sets how far the square reaches.
@@ -202,7 +202,7 @@ the fog in a building's shadow. The gap between two buildings can form a bright 
 still dims but has no shafts. The volumetric part is computed at half size.
 
 **Cloud Shafts** make the beams follow the sky's clouds, so a gap in the clouds is a shaft standing in the air in any view
-direction. With Cloud Shadows above 0, the fog checks both layers of the `skyAtmosphere` for clouds above each point.
+direction. With Cloud Shadows above 0.001, the fog checks both layers of the `skyAtmosphere` for clouds above each point.
 The upper layer can dim the beams on its own. Cloud shafts fade in near the horizon along with ground cloud shadows.
 On a spherical sky, both follow the local horizon at the camera.
 Beams through clouds kilometres up need a low Height Falloff and a Volumetric Range

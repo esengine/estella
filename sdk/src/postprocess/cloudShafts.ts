@@ -10,7 +10,7 @@
  *          with the camera has no place a shaft could stand.
  */
 import { getEffectDef } from './effects';
-import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudExtinction, skyCloudCoverage, skyCloudOvercast } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudExtinction, cloudShadowsEnabled, skyCloudCoverage, skyCloudOvercast } from './cloudShadowParams';
 import { skyParamsOf } from './skyEnvironment';
 import type { BlendedEffect } from './volumeBlending';
 
@@ -25,7 +25,8 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
     const fog = effects.get('heightFog');
     if (!fog || !fog.enabled) return;
     const sky = effects.get('skyAtmosphere');
-    if (value(fog, 'heightFog', 'u_cloudShade') <= 0 || !sky || !sky.enabled || value(sky, 'skyAtmosphere', 'u_cloudShadow') <= 0) {
+    if (value(fog, 'heightFog', 'u_cloudShade') <= 0 || !sky || !sky.enabled
+        || !cloudShadowsEnabled(value(sky, 'skyAtmosphere', 'u_cloudShadow'))) {
         fog.uniforms.set('u_skyCover', 0);
         fog.uniforms.set('u_skyPlanetRadius', 0);
         fog.uniforms.set('u_cloud2Coverage', 0);
