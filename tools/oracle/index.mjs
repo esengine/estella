@@ -45,6 +45,7 @@ export const oracleEntry = (o) => ({
     ...(o.prepass ? { ESTELLA_VERIFY_PREPASS: '1' } : {}),
     ...(o.countersMin ? { ESTELLA_VERIFY_COUNTERS_MIN: JSON.stringify(o.countersMin) } : {}),
     ...(o.textureWrites?.length ? { ESTELLA_VERIFY_TEXTURE_WRITES: JSON.stringify(o.textureWrites) } : {}),
+    ...(o.materialWrites?.length ? { ESTELLA_VERIFY_MATERIAL_WRITES: JSON.stringify(o.materialWrites) } : {}),
     ...(o.preSceneGuide ? { ESTELLA_VERIFY_PRE_SCENE_GUIDE: JSON.stringify(o.preSceneGuide) } : {}),
     ...(o.runtimeTextures ? { ESTELLA_VERIFY_TEXTURES: 'runtime' } : {}),
     ...(o.setField ? { ESTELLA_VERIFY_SET_FIELD: JSON.stringify(o.setField), ESTELLA_VERIFY_SET_FIELD_FRAME: '1' } : {}),

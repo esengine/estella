@@ -25,7 +25,7 @@ import {
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
-import { Material, MATERIAL_FORMAT_VERSION } from '../render/material';
+import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialRevision } from '../render/material';
 import { deviceGeneration } from '../render/renderer';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup } from '../render/shaderWarmup';
@@ -1596,20 +1596,34 @@ export class TerrainPlugin implements Plugin {
         set('u_terrainBounds', b ? { x: b[0], y: b[1], z: b[2], w: b[3] } : { x: -1e9, y: -1e9, z: 1e9, w: 1e9 });
         const wash = b && built.data.colorMap ? built.data.colorMapStrength : 0;
         const shade = b && built.data.occlusionMap ? built.data.occlusionStrength : 0;
+        const hasWash = wash > 0, hasShade = shade > 0;
+        if (hasWash !== built.washed || hasShade !== built.shaded) {
+            const restore: string[] = [];
+            if (!hasWash && built.washed) restore.push('u_colorMap', 'u_colorMapStrength');
+            if (!hasShade && built.shaded) restore.push('u_occlusionMap', 'u_occlusionStrength');
+            if (!hasWash && !hasShade) restore.push('u_colorMapArea');
+            if (restore.length) clearMaterialUniforms(built.instance, restore);
+            // A component and its material can use the same texture and strength over different areas.
+            built.surfaceGen++;
+        }
         // Both maps lie over the whole area.
-        if ((wash > 0 || shade > 0) && b) set('u_colorMapArea', { x: b[0], y: b[1], z: b[2] - b[0], w: b[3] - b[1] });
-        if (wash > 0) set('u_colorMap', Material.tex(built.data.colorMap));
-        if (shade > 0) set('u_occlusionMap', Material.tex(built.data.occlusionMap));
-        if (shade > 0 || built.shaded) set('u_occlusionStrength', shade);
-        built.shaded = shade > 0;
-        if (wash > 0 || built.washed) set('u_colorMapStrength', wash);
-        built.washed = wash > 0;
+        if ((hasWash || hasShade) && b) set('u_colorMapArea', { x: b[0], y: b[1], z: b[2] - b[0], w: b[3] - b[1] });
+        if (hasWash) {
+            set('u_colorMap', Material.tex(built.data.colorMap));
+            set('u_colorMapStrength', wash);
+        }
+        if (hasShade) {
+            set('u_occlusionMap', Material.tex(built.data.occlusionMap));
+            set('u_occlusionStrength', shade);
+        }
+        built.washed = hasWash;
+        built.shaded = hasShade;
         // The four layer colours are the Terrain shader's; ground with layers is drawn by another, which has no such params.
         if (!built.data.material && (built.data.layers?.length ?? 0) === 0) {
             const d = built.data;
             for (const [i, c] of [d.layerColor0, d.layerColor1, d.layerColor2, d.layerColor3].entries()) set(`u_tint${i}`, { x: c.r, y: c.g, z: c.b, w: c.a });
         }
-        this.place(app, drawRoot, built, drawn, this.surfaces(app, built, drawn, tree, eyeAt, eye?.perspective ?? true, wash, shade));
+        this.place(app, drawRoot, built, drawn, this.surfaces(app, built, drawn, tree, eyeAt, eye?.perspective ?? true));
     }
 
     /** The Terrain Surface Bake shader's handle, once it is compiled; 0 until then. */
@@ -1627,7 +1641,7 @@ export class TerrainPlugin implements Plugin {
      * the slot of each whose page is ready. Ground without layers, or with the setting off, reads none.
      */
     private surfaces(app: App, built: Built, drawn: ReadonlyMap<string, TerrainNode>, tree: QuadtreeParams,
-                     eye: [number, number, number], perspective: boolean, wash: number, shade: number): ReadonlyMap<string, number> {
+                     eye: [number, number, number], perspective: boolean): ReadonlyMap<string, number> {
         const d = built.data;
         const on = d.virtualTexture && (d.layers?.length ?? 0) > 0 && built.packed !== '' && !built.baked?.failed;
         const texels = on ? surfaceTexelsOf(app) : 0;
@@ -1662,12 +1676,20 @@ export class TerrainPlugin implements Plugin {
             built.surfacePerspective = perspective;
             built.surfaceOn = true;
         }
-        // A pixel upload or texture stream can replace the maps' contents without changing their handles.
+        // Read the same bindings as the bake. Either map can be inherited from the authored material or overridden by the component.
         const rm = getResourceManager();
-        const colourRevision = wash > 0 ? rm?.getTextureRevision?.(d.colorMap) ?? 0 : 0;
-        const occlusionRevision = shade > 0 ? rm?.getTextureRevision?.(d.occlusionMap) ?? 0 : 0;
+        const mapSource = (mapName: string, strengthName: string): string => {
+            const strength = Material.getUniform(built.instance, strengthName);
+            if (typeof strength !== 'number' || strength <= 0) return '0';
+            const texture = Material.getUniform(built.instance, mapName);
+            const handle = texture !== undefined && isTextureRef(texture) ? texture.textureId : 0;
+            return `${strength}:${handle}:${handle ? rm?.getTextureRevision?.(handle) ?? 0 : 0}`;
+        };
+        const colourSource = mapSource('u_colorMap', 'u_colorMapStrength');
+        const occlusionSource = mapSource('u_occlusionMap', 'u_occlusionStrength');
         // The bake also uses the terrain's position and representative distance.
-        const common = `${built.surfaceGen}:${perspective ? tree.range0 : 'ortho'}:${wash}:${shade}:${d.colorMap}:${colourRevision}:${d.occlusionMap}:${occlusionRevision}`;
+        // Track the authored parent. The terrain instance carries per-frame draw uniforms unrelated to its baked surface.
+        const common = `${built.surfaceGen}:${materialRevision(d.material)}:${perspective ? tree.range0 : 'ortho'}:${colourSource}:${occlusionSource}`;
         const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common, perspective);
         const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame);
         // Shown with the rest of the ground's making while pages are being baked: of the nodes there are pages for, how many are drawn
@@ -1940,6 +1962,7 @@ export class TerrainPlugin implements Plugin {
         built.baked = null;
         built.surfacePlan = undefined;
         built.surfaceOn = false;
+        built.washed = built.shaded = false;
         if (built.instance) Material.release(built.instance);
         built.instance = 0;
         if (built.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(built.mesh);

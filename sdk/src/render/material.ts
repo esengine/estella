@@ -146,6 +146,8 @@ export interface MaterialData {
     sent_?: Map<string, number[]>;
     /** The whole material has been defined and pushed once, so the engine holds the rest of it and one changed value may go alone. */
     pushed_?: boolean;
+    /** Last change submitted for this material's resolved state. */
+    revision_?: number;
 }
 
 // =============================================================================
@@ -170,7 +172,26 @@ class MaterialBridge extends WasmBridge<NonNullable<EngineApi>> {
 const bridge = new MaterialBridge();
 let module: MaterialCore | null = null;
 let nextMaterialId = 1;
+let nextMaterialRevision = 1;
 const materials = new Map<MaterialHandle, MaterialData>();
+
+/** @internal A reader that derives render data can keep this value beside its result. */
+export function materialRevision(material: MaterialHandle): number {
+    return materials.get(material)?.revision_ ?? 0;
+}
+
+/** @internal Remove only the named local uniforms, restoring inherited values or shader defaults. */
+export function clearMaterialUniforms(material: MaterialHandle, names: readonly string[]): void {
+    const data = materials.get(material);
+    if (!data || !names.some(name => data.uniforms.has(name))) return;
+    const previous = new Map<MaterialHandle, ResolvedMaterial>();
+    walkResolvedMaterials(material, (handle, state) => previous.set(handle, state));
+    for (const name of names) data.uniforms.delete(name);
+    const releasePrevious = replaceTextureOwnership(material, data.uniforms);
+    try { flushMaterial(material, previous); }
+    finally { releasePrevious(); }
+}
+
 type TextureLease = AssetLease<{ handle: number }>;
 const ownedTextures = new Map<MaterialHandle, Map<string, TextureLease>>();
 const ownedPrograms = new Map<MaterialHandle, AssetLease>();
@@ -338,10 +359,14 @@ function pushUniform(handle: MaterialHandle, data: MaterialData, name: string, p
     const arity = packed[0], x = packed[1], y = packed[2], z = packed[3], w = packed[4];
     const previous = data.sent_?.get(name);
     if (arity === 0) {
-        if (!skipUnchanged || previous?.[0] !== 0 || previous[1] !== x) module.material_setTexture(handle, name, x);
+        if (!skipUnchanged || previous?.[0] !== 0 || previous[1] !== x) {
+            module.material_setTexture(handle, name, x);
+            data.revision_ = nextMaterialRevision++;
+        }
     } else {
         if (skipUnchanged && matchesSent(previous, packed)) return;
         module.material_setUniform(handle, name, arity, x, y, z, w);
+        data.revision_ = nextMaterialRevision++;
     }
     if (previous) {
         previous[0] = arity; previous[1] = x; previous[2] = y; previous[3] = z; previous[4] = w;
@@ -442,6 +467,7 @@ function flushMaterial(handle: MaterialHandle, previous?: ReadonlyMap<MaterialHa
                 module.material_define(id, resolved.shader, resolved.blendMode,
                     materialFlags(resolved.depthTest, resolved.depthWrite, resolved.cull),
                     resolved.depthBias);
+                data.revision_ = nextMaterialRevision++;
             }
             for (const [name, value] of resolved.uniforms) pushUniform(id, data, name, packUniform(value), skipUnchanged);
             if (data) data.pushed_ = true;

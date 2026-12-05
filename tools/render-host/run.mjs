@@ -29,6 +29,7 @@
  *   ESTELLA_VERIFY_ORIGIN_STEP  rebase world positions on the given grid size
  *   ESTELLA_VERIFY_PREFAB    .esprefab instantiated into the scene after load
  *   ESTELLA_VERIFY_SET_FIELD one inspector field written after load (JSON)
+ *   ESTELLA_VERIFY_MATERIAL_WRITES numeric uniforms written into scene-bound materials after warmup (JSON)
  *   ESTELLA_VERIFY_SET_FIELD_FRAME  1: assert and save the final field write's exact frame
  *   ESTELLA_VERIFY_ANIMATOR  drive an animator to a point in time (JSON)
  *   ESTELLA_VERIFY_PICK      hit-test a viewport point, asserting the entity (JSON)
@@ -377,12 +378,14 @@ app.whenReady().then(async () => {
       const warmed = await exec(`window.__estellaHeadless.api.warm(${Number(process.env.ESTELLA_VERIFY_WARM) > 1 ? Number(process.env.ESTELLA_VERIFY_WARM) : 60000})`);
       if (warmed.timedOut) throw new Error(`warm: the scene was still being made after ${Math.round(warmed.ms)} ms (${warmed.pending} shader(s) compiling)`);
     }
-    if (process.env.ESTELLA_VERIFY_TEXTURE_WRITES) {
-      const writes = JSON.parse(process.env.ESTELLA_VERIFY_TEXTURE_WRITES);
+    if (process.env.ESTELLA_VERIFY_TEXTURE_WRITES || process.env.ESTELLA_VERIFY_MATERIAL_WRITES) {
+      const textures = JSON.parse(process.env.ESTELLA_VERIFY_TEXTURE_WRITES ?? '[]');
+      const materials = JSON.parse(process.env.ESTELLA_VERIFY_MATERIAL_WRITES ?? '[]');
       await exec(`(async () => {
         const api = window.__estellaHeadless.api;
         await api.step(24, 1 / 60);
-        for (const write of ${JSON.stringify(writes)}) api.fillBoundTexture(write.entity, write.component, write.field, write.rgba);
+        for (const write of ${JSON.stringify(textures)}) api.fillBoundTexture(write.entity, write.component, write.field, write.rgba);
+        for (const write of ${JSON.stringify(materials)}) api.writeBoundMaterialUniform(write.entity, write.component, write.field, write.name, write.value);
         await api.step(24, 1 / 60);
       })()`);
     }

@@ -103,13 +103,13 @@ export interface LayerSource { def: TerrainLayerDef; albedo: LayerImage | null; 
 /** The layers packed: one image a layer in each of the three arrays, all `size` by `size`. */
 export interface PackedLayers { size: number; albedo: Uint8Array[]; normal: Uint8Array[]; mask: Uint8Array[]; tiles: number[]; heightBlends: number[] }
 
-/** Wrap and sample to the common slice size. A tint means the source is sRGB albedo. */
-function resample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint']): Uint8Array {
-    if (!tint && image.width === size && image.height === size) return image.pixels;
-    if (image.width > size || image.height > size) return downsample(image, size, tint);
+/** Wrap and sample to the common slice size, decoding colour or packed normals before filtering. */
+function resample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint'], normals?: Uint32Array): Uint8Array {
+    if (!tint && !normals && image.width === size && image.height === size) return image.pixels;
+    if (image.width > size || image.height > size) return downsample(image, size, tint, normals);
     const out = new Uint8Array(size * size * 4);
     const { width: w, height: h, pixels: p } = image;
-    const channels = tint ? 3 : 4;
+    const channels = tint || normals ? 3 : 4;
     for (let y = 0; y < size; y++) {
         const fy = ((y + 0.5) / size) * h - 0.5, y0 = Math.floor(fy), ty = fy - y0;
         const ya = ((y0 % h) + h) % h, yb = (ya + 1) % h;
@@ -117,9 +117,14 @@ function resample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint'
             const fx = ((x + 0.5) / size) * w - 0.5, x0 = Math.floor(fx), tx = fx - x0;
             const xa = ((x0 % w) + w) % w, xb = (xa + 1) % w;
             const dst = (y * size + x) * 4;
+            const aa = (ya * w + xa) * 4, ab = (ya * w + xb) * 4;
+            const ba = (yb * w + xa) * 4, bb = (yb * w + xb) * 4;
+            const na = normals ? normalTexel(p, aa, normals) : 0, nb = normals ? normalTexel(p, ab, normals) : 0;
+            const nd = normals ? normalTexel(p, ba, normals) : 0, ne = normals ? normalTexel(p, bb, normals) : 0;
             for (let c = 0; c < channels; c++) {
-                let a = p[(ya * w + xa) * 4 + c]!, b = p[(ya * w + xb) * 4 + c]!;
-                let d = p[(yb * w + xa) * 4 + c]!, e = p[(yb * w + xb) * 4 + c]!;
+                const shift = c * 8;
+                let a = normals ? (na >>> shift) & 255 : p[aa + c]!, b = normals ? (nb >>> shift) & 255 : p[ab + c]!;
+                let d = normals ? (nd >>> shift) & 255 : p[ba + c]!, e = normals ? (ne >>> shift) & 255 : p[bb + c]!;
                 if (tint) {
                     a = SRGB_TO_LINEAR[a]!; b = SRGB_TO_LINEAR[b]!;
                     d = SRGB_TO_LINEAR[d]!; e = SRGB_TO_LINEAR[e]!;
@@ -127,7 +132,7 @@ function resample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint'
                 const value = (a + (b - a) * tx) * (1 - ty) + (d + (e - d) * tx) * ty;
                 out[dst + c] = tint ? encodeResampledAlbedo(value * tint[c]!) : Math.round(value);
             }
-            if (tint) out[dst + 3] = 255;
+            if (channels === 3) out[dst + 3] = 255;
         }
     }
     return out;
@@ -157,11 +162,11 @@ function axisWeights(sourceSize: number, size: number): SampleWeight[][] {
     });
 }
 
-function downsample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint']): Uint8Array {
+function downsample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint'], normals?: Uint32Array): Uint8Array {
     const { width, height, pixels } = image;
     const cols = axisWeights(width, size), rows = axisWeights(height, size);
     const out = new Uint8Array(size * size * 4);
-    const channels = tint ? 3 : 4;
+    const channels = tint || normals ? 3 : 4;
     const sums = new Float64Array(4);
     for (let y = 0; y < size; y++) {
         for (let x = 0; x < size; x++) {
@@ -171,8 +176,9 @@ function downsample(image: LayerImage, size: number, tint?: TerrainLayerDef['tin
                 for (const col of cols[x]!) {
                     const src = (offset + col.index) * 4;
                     const weight = row.weight * col.weight;
+                    const normal = normals ? normalTexel(pixels, src, normals) : 0;
                     for (let c = 0; c < channels; c++) {
-                        const byte = pixels[src + c]!;
+                        const byte = normals ? (normal >>> (c * 8)) & 255 : pixels[src + c]!;
                         sums[c] = sums[c]! + (tint ? SRGB_TO_LINEAR[byte]! : byte) * weight;
                     }
                 }
@@ -182,7 +188,7 @@ function downsample(image: LayerImage, size: number, tint?: TerrainLayerDef['tin
                 const value = sums[c]!;
                 out[dst + c] = tint ? encodeResampledAlbedo(value * tint[c]!) : Math.round(value);
             }
-            if (tint) out[dst + 3] = 255;
+            if (channels === 3) out[dst + 3] = 255;
         }
     }
     return out;
@@ -196,23 +202,38 @@ function solidLayer(n: number, r: number, g: number, b: number): Uint8Array {
     return out;
 }
 
-function normalSlice(image: LayerImage | null, size: number, strength: number): Uint8Array {
-    const n = size * size;
-    if (!image || strength === 0) return solidLayer(n, 128, 128, 255);
-
-    const src = resample(image, size);
-    const bend = new Uint8Array(n * 4);
-    for (let k = 0; k < n; k++) {
-        // Reconstruct the original direction from RG, then scale the tangent slope (xy / z).
-        const nx = src[k * 4]! / 255 * 2 - 1;
-        const ny = src[k * 4 + 1]! / 255 * 2 - 1;
+/** Decode and strengthen each possible RG normal once, without allocating a source-sized intermediate image. */
+function normalTexels(strength: number): Uint32Array {
+    return Uint32Array.from({ length: 65536 }, (_, i) => {
+        const nx = (i & 255) / 255 * 2 - 1, ny = (i >>> 8) / 255 * 2 - 1;
         const z = Math.sqrt(Math.max(1 - nx * nx - ny * ny, 0));
         const x = nx * strength, y = ny * strength;
         const len = Math.hypot(x, y, z) || 1;
-        bend[k * 4] = Math.round((x / len * 0.5 + 0.5) * 255);
-        bend[k * 4 + 1] = Math.round((y / len * 0.5 + 0.5) * 255);
-        bend[k * 4 + 2] = Math.round((z / len * 0.5 + 0.5) * 255);
-        bend[k * 4 + 3] = 255;
+        const encode = (v: number): number => Math.round((v / len * 0.5 + 0.5) * 255);
+        return encode(x) | (encode(y) << 8) | (encode(z) << 16);
+    });
+}
+
+function normalTexel(pixels: Uint8Array, offset: number, lookup: Uint32Array): number {
+    return lookup[pixels[offset]! | (pixels[offset + 1]! << 8)]!;
+}
+
+function normalSlice(image: LayerImage | null, size: number, strength: number, lookups: Map<number, Uint32Array>): Uint8Array {
+    if (!image || strength === 0) return solidLayer(size * size, 128, 128, 255);
+    let lookup = lookups.get(strength);
+    if (!lookup) {
+        lookup = normalTexels(strength);
+        lookups.set(strength, lookup);
+    }
+    // Filter Cartesian components like the GPU's sampler. Reconstructing Z from filtered RG flattens the resulting direction.
+    if (image.width !== size || image.height !== size) return resample(image, size, undefined, lookup);
+    const bend = new Uint8Array(size * size * 4);
+    for (let k = 0; k < bend.length; k += 4) {
+        const normal = normalTexel(image.pixels, k, lookup);
+        bend[k] = normal & 255;
+        bend[k + 1] = (normal >>> 8) & 255;
+        bend[k + 2] = normal >>> 16;
+        bend[k + 3] = 255;
     }
     return bend;
 }
@@ -265,10 +286,11 @@ export function packLayers(layers: readonly LayerSource[], maxSize = 1024): Pack
     const size = Math.min(2 ** Math.ceil(Math.log2(largest)), Math.max(maxSize, 16));
     const n = size * size;
     const albedo: Uint8Array[] = [], normal: Uint8Array[] = [], mask: Uint8Array[] = [];
+    const normalLookups = new Map<number, Uint32Array>();
     for (const { def, albedo: a, normal: nm, mask: m } of layers) {
         const colour = tintedAlbedo(a, size, def.tint);
         albedo.push(colour);
-        normal.push(normalSlice(nm, size, def.normalStrength));
+        normal.push(normalSlice(nm, size, def.normalStrength, normalLookups));
         const open = def.occlusion ?? 1;
         if (m) {
             const read = new Uint8Array(resample(m, size));

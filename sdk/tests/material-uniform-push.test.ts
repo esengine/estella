@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Material, initMaterialAPI, shutdownMaterialAPI } from '../src/render/material';
+import { Material, clearMaterialUniforms, initMaterialAPI, materialRevision, shutdownMaterialAPI } from '../src/render/material';
 import type { ESEngineModule } from '../src/wasm';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import { MaterialAssetLoader } from '../src/asset/loaders/MaterialAssetLoader';
@@ -54,6 +54,37 @@ describe('writing one uniform of a material', () => {
         Material.setUniform(m, 'u_a', 1);
         Material.setUniform(m, 'u_c', { x: 1, y: 2 });
         expect(mock.material_setUniform).not.toHaveBeenCalled();
+    });
+
+    it('changes resolved revisions only along branches that receive a new uniform value', () => {
+        const parent = made();
+        const inheriting = Material.createInstance(parent);
+        const overriding = Material.createInstance(parent);
+        Material.setUniform(overriding, 'u_a', 9);
+        const previous = [parent, inheriting, overriding].map(materialRevision);
+        Material.setUniform(parent, 'u_a', 1);
+        expect([parent, inheriting, overriding].map(materialRevision)).toEqual(previous);
+        Material.setUniform(parent, 'u_a', 2);
+        expect(materialRevision(parent)).toBeGreaterThan(previous[0]!);
+        expect(materialRevision(inheriting)).toBeGreaterThan(previous[1]!);
+        expect(materialRevision(overriding)).toBe(previous[2]);
+    });
+
+    it('restores inherited and default uniforms without clearing unrelated overrides', () => {
+        const parent = made({ u_a: 1 });
+        const child = Material.createInstance(parent);
+        const grandchild = Material.createInstance(child);
+        Material.setUniform(child, 'u_a', 4);
+        Material.setUniform(child, 'u_b', 5);
+        Material.setUniform(child, 'u_c', 6);
+        mock.material_undefine.mockClear();
+        clearMaterialUniforms(child, ['u_a', 'u_b']);
+        expect(mock.material_undefine.mock.calls).toEqual([[child], [grandchild]]);
+        expect(Material.getUniform(grandchild, 'u_a')).toBe(1);
+        expect(Material.getUniform(grandchild, 'u_b')).toBeUndefined();
+        expect(Material.getUniform(grandchild, 'u_c')).toBe(6);
+        Material.setUniform(parent, 'u_a', 9);
+        expect(Material.getUniform(grandchild, 'u_a')).toBe(9);
     });
 
     it('sees a reused object that was edited between two writes', () => {

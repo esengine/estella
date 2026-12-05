@@ -18,7 +18,7 @@
  */
 import {
     createWebApp, setEditorMode, setPlayMode, Assets, acquireWebGPUDevice,
-    loadSceneData, discoverSceneAssets, Renderer, instantiatePrefab, writeFieldPath, Transform, Name,
+    loadSceneData, discoverSceneAssets, Material, Renderer, instantiatePrefab, writeFieldPath, Transform, Name,
     getComponent, DeviceStatus, getDeviceStatus, getDeviceLostReport, recoverDevice,
     getContextLossGuardInfo, decodeImagePixels, captureFramePixels, captureFrame, replayDraw, BatchBreak,
     RenderTexture, Camera, Sprite, Time,
@@ -637,6 +637,16 @@ const api = {
             for (let offset = 0; offset < length; offset += 4) module.HEAPU8.set(rgba, pointer + offset);
             rm.updateTextureSubregion(handle, 0, 0, size.width, size.height, pointer, length);
         } finally { module._free(pointer); }
+    },
+
+    /** Edit a bound material without replacing the binding or any of its instances. */
+    writeBoundMaterialUniform(id: number, component: string, field: string, name: string, value: number): void {
+        const type = getComponent(component);
+        if (!app || !type) throw new Error(`No component ${component} available for material write`);
+        const data = app.world.get(requireEntity(id), type) as Record<string, number>;
+        const handle = data[field];
+        if (!handle || !Material.get(handle)) throw new Error(`${component}.${field} has no material to edit`);
+        Material.setUniform(handle, name, value);
     },
 
     /** Uploads the native row-major placement records used by foliage and composite batches. */

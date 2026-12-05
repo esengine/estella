@@ -347,6 +347,129 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-restore-material-maps';
+  const map = '/scenes/detail-black.png', soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
+  const filename = name => `${id}-${name}.esmaterial`;
+  const plots = [[-75, 'colorMap', true], [-25, 'colorMap', false], [25, 'occlusionMap', true], [75, 'occlusionMap', false]];
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1.2),
+    ...plots.map(([x, name, virtualTexture]) => entity(`${virtualTexture ? 'Baked' : 'Live'} ${name}`, [
+      transform([x, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 42, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${filename(name)}`, layers: [soil],
+        [name]: map, virtualTexture, virtualTextureFrom: 0,
+      } },
+    ])),
+  ]);
+  const material = (name, strength) => ({ version: '1.0', type: 'material', shader: 'builtin:terrain-layers',
+    blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, [name]: map, [strength]: 1,
+    },
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
+    files: { [filename('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
+      [filename('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
+    setField: plots.map(([, name], i) => ({ entity: doc.entities[i + 2].id, component: 'Terrain', key: name, value: 0, steps: 22 })),
+    countersMin: { 'render.bakes.drawn': 32 },
+    expect: plots.flatMap(([x, name]) => {
+      const dark = name === 'colorMap' ? 22 : 0;
+      return [{ ...probe(x, 0), rgb: [dark, dark, dark], tol: 5 }, { ...probe(x, 19), rgb: [255, 255, 255], tol: 4 }];
+    }),
+    about: 'Removing a terrain component map restores its material map and its smaller area on live and baked ground',
+  });
+}
+
+{
+  const id = 'oracle-terrain-baked-material-map-update';
+  const image = '/scenes/detail-black.png';
+  const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
+  const file = map => `${id}-${map}.esmaterial`;
+  const terrain = (x, map, virtualTexture) => entity(`${virtualTexture ? 'Baked' : 'Live'} ${map}`, [
+    transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 42, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${file(map)}`, layers: [soil],
+      // Keep a handle for the pixel write without overriding either of the inherited map bindings.
+      colorMap: image, colorMapStrength: 0, virtualTexture, virtualTextureFrom: 0,
+    } },
+  ]);
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1.2),
+    terrain(-75, 'colorMap', true), terrain(-25, 'colorMap', false),
+    terrain(25, 'occlusionMap', true), terrain(75, 'occlusionMap', false),
+  ]);
+  const material = (map, strength) => ({ version: '1.0', type: 'material', shader: 'builtin:terrain-layers',
+    blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_macroVariation: 0, u_colorMapArea: { x: -21, y: -26, z: 42, w: 52 }, [map]: image, [strength]: 1,
+    },
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12, softwareWatchdogMs: 120_000,
+    files: { [file('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
+      [file('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
+    textureWrites: [{ entity: doc.entities[2].id, component: 'Terrain', field: 'colorMap', rgba: [255, 255, 255, 255] }],
+    countersMin: { 'render.bakes.drawn': 32 },
+    expect: [-75, -25, 25, 75].map(x => ({ ...probe(x, 0), rgb: [255, 255, 255], tol: 4 })),
+    about: 'Changing pixels of inherited material maps updates the same distant surfaces as component maps',
+  });
+}
+
+{
+  const id = 'oracle-terrain-baked-material-edit';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const terrain = (x, virtualTexture) => entity(virtualTexture ? 'Baked ground' : 'Live ground', [
+    transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 42, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+      virtualTexture, virtualTextureFrom: 0,
+    } },
+  ]);
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1), terrain(-30, false), terrain(30, true)]);
+  TERRAIN_SCENES.push({ id, doc, runtimeTextures: true, warm: true, steps: 12, colorSpace: 'linear',
+    softwareWatchdogMs: 120_000,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true,
+        depthWrite: true, cull: 0, properties: { u_macroVariation: 0, u_wetBand: 10, u_wetLevel: -100 } },
+      [soil]: layer(4),
+    },
+    materialWrites: [{ entity: doc.entities[2].id, component: 'Terrain', field: 'material', name: 'u_wetLevel', value: 100 }],
+    countersMin: { 'render.bakes.drawn': 16 },
+    expect: [-30, 30].map(x => ({ ...probe(x, 0), rgb: encodeLinear8([0.55, 0.55, 0.55]), tol: 4 })),
+    about: 'An in-place material edit re-bakes distant terrain to match live ground',
+  });
+}
+
+{
+  const id = 'oracle-terrain-area-map-minification';
+  const image = `/scenes/${id}.png`, soil = `${id}.esterrainlayer`;
+  const layered = `${id}-layers.esmaterial`, rock = `${id}-rock.esmaterial`;
+  const terrain = (x, layers, baked, map = 'occlusionMap') => entity(baked ? 'Baked layered terrain' : layers ? 'Live layered terrain' : `Rock terrain with ${map}`, [
+    transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 42, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${layers ? layered : rock}`,
+      ...(layers ? { layers: [`/scenes/${soil}`] } : {}),
+      [map]: image, virtualTexture: baked, virtualTextureFrom: 0,
+    } },
+  ]);
+  const columns = [-75, -25, 25, 75];
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    terrain(columns[0], false, false), terrain(columns[1], true, false), terrain(columns[2], true, true),
+    terrain(columns[3], false, false, 'colorMap'),
+  ]);
+  const material = shader => ({ version: '1.0', type: 'material', shader, blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: { u_antiTile: 0, u_macroVariation: 0, u_blendNoise: 0 } });
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const standard = material('builtin:terrain');
+  Object.assign(standard.properties, { u_tint0: white, u_tint1: white, u_tint2: white, u_tint3: white, u_relief: 0 });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: { [rock]: standard, [layered]: material('builtin:terrain-layers'), [soil]: layer(4) },
+    countersMin: { 'render.bakes.drawn': 2 },
+    // The black and white checks cover equal areas, and each pixel
+    // spans multiple checks along both axes at this distance.
+    expect: columns.flatMap(x => [-6, 0, 6].map(dx => ({
+      ...probe(x + dx, 0), rgb: encodeLinear8([0.5, 0.5, 0.5]), tol: 5,
+    }))),
+    about: 'Area colour and occlusion maps keep their average contribution on distant live and baked terrain',
+  });
+}
+
+{
   const id = 'oracle-terrain-projection-brightness';
   const layered = `${id}-layers.esmaterial`, rock = `${id}-rock.esmaterial`;
   const white = { r: 1, g: 1, b: 1, a: 1 };
@@ -372,6 +495,29 @@ for (const layered of [false, true]) {
     files: { [layered]: material('builtin:terrain-layers', { u_layerCount: 1 }),
       [rock]: material('builtin:terrain', { u_tint3: white, u_relief: 0 }) },
     about: 'A uniform ground material stays equally bright as slopes begin to use side projections',
+  });
+}
+
+{
+  const id = 'oracle-terrain-normal-vector-resize';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(0.1), sun(sunAim(40, 270), 0.8, undefined, { meshShadows: false }),
+    entity('Ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 48, sizeZ: 48, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+    } }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0 } },
+      [soil]: { ...layer(12.5), tint: [0.5, 0.5, 0.5], normal: `/scenes/${id}.png`, normalStrength: 1, roughness: 1 },
+    },
+    // At the tile seam the first packed texel contains 9/16 steep and 7/16 flat.
+    // Its filtered slope exceeds tan(40 degrees), so the sun contributes no direct light.
+    expect: [{ ...probe(0.390625, 0), rgb: encodeLinear8([0.05, 0.05, 0.05]), tol: 4 }],
+    about: 'Filtering steep and flat normals during layer resize preserves where they face away from the sun',
   });
 }
 

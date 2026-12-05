@@ -16,6 +16,25 @@ import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL } from '../render/shaderLib';
 import { BRUSH_PARAMS, BRUSH_GLSL, BRUSH_WGSL } from './brushPreview';
 
+// Colour and occlusion share the same flipped area projection and screen footprint.
+const TERRAIN_AREA_MAP_GLSL = `
+struct TnAreaMap { vec2 uv; vec2 dx; vec2 dy; bool inside; };
+TnAreaMap tnAreaMap(vec3 world, vec3 dpx, vec3 dpy) {
+    vec2 size = max(u_colorMapArea.zw, vec2(1e-4));
+    vec2 over = (world.xz - u_terrainOrigin.xz - u_colorMapArea.xy) / size;
+    bool inside = all(greaterThanEqual(over, vec2(0.0))) && all(lessThanEqual(over, vec2(1.0)));
+    return TnAreaMap(vec2(over.x, 1.0 - over.y), vec2(dpx.x, -dpx.z) / size, vec2(dpy.x, -dpy.z) / size, inside);
+}
+`;
+const TERRAIN_AREA_MAP_WGSL = `
+struct TnAreaMap { uv : vec2f, dx : vec2f, dy : vec2f, inside : bool };
+fn tnAreaMap(world : vec3f, dpx : vec3f, dpy : vec3f) -> TnAreaMap {
+    let size = max(mc.u_colorMapArea.zw, vec2f(1e-4));
+    let over = (world.xz - mc.u_terrainOrigin.xz - mc.u_colorMapArea.xy) / size;
+    let inside = all(over >= vec2f(0.0)) && all(over <= vec2f(1.0));
+    return TnAreaMap(vec2f(over.x, 1.0 - over.y), vec2f(dpx.x, -dpx.z) / size, vec2f(dpy.x, -dpy.z) / size, inside);
+}
+`;
 
 const TERRAIN_PAGE_HEIGHT_GLSL = `
 float tnRangeFloat(ivec2 at) {
@@ -239,6 +258,7 @@ out vec4 fragColor;
 #endif
 
 ${BRUSH_GLSL}
+${TERRAIN_AREA_MAP_GLSL}
 float tnHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
     p += dot(p, p.yx + 33.33);
@@ -352,11 +372,11 @@ void main() {
     bool upright = abs(normalize(cross(dpx, dpy)).y) > 0.5;
     if (abs(det) > 1e-12 && u_relief > 0.0 && upright) N = Nb;
 
-    if (u_colorMapStrength > 0.0) {
-        vec2 over = (Pw.xz - u_terrainOrigin.xz - u_colorMapArea.xy) / max(u_colorMapArea.zw, vec2(1e-4));
-        vec4 wash = texture(u_colorMap, vec2(over.x, 1.0 - over.y));
-        bool on = all(greaterThanEqual(over, vec2(0.0))) && all(lessThanEqual(over, vec2(1.0)));
-        albedo = mix(albedo, wash.rgb, on ? wash.a * u_colorMapStrength : 0.0);
+    TnAreaMap area;
+    if (u_colorMapStrength > 0.0 || u_occlusionStrength > 0.0) area = tnAreaMap(Pw, dpx, dpy);
+    if (u_colorMapStrength > 0.0 && area.inside) {
+        vec4 wash = textureGrad(u_colorMap, area.uv, area.dx, area.dy);
+        albedo = mix(albedo, wash.rgb, wash.a * u_colorMapStrength);
     }
     // Wet at the water: darker, and smooth enough to shine.
     float wet = u_wetBand > 0.0 ? 1.0 - smoothstep(u_wetLevel, u_wetLevel + u_wetBand, Pw.y) : 0.0;
@@ -366,10 +386,7 @@ void main() {
     SurfaceExt ext = surfaceExtNone(N);
     vec3 viewDir = viewDirection(P);
     float open = 1.0;
-    if (u_occlusionStrength > 0.0) {
-        vec2 under = (Pw.xz - u_terrainOrigin.xz - u_colorMapArea.xy) / max(u_colorMapArea.zw, vec2(1e-4));
-        if (all(greaterThanEqual(under, vec2(0.0))) && all(lessThanEqual(under, vec2(1.0)))) open = mix(1.0, textureLod(u_occlusionMap, vec2(under.x, 1.0 - under.y), 0.0).r, u_occlusionStrength);
-    }
+    if (u_occlusionStrength > 0.0 && area.inside) open = mix(1.0, textureGrad(u_occlusionMap, area.uv, area.dx, area.dy).r, u_occlusionStrength);
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, open, ext);
     fragColor = vec4(tnBrush(lit, Pw.xz), 1.0);
 #ifdef ES_GBUFFER
@@ -381,6 +398,7 @@ void main() {
 
 #pragma fragment wgsl
 ${BRUSH_WGSL}
+${TERRAIN_AREA_MAP_WGSL}
 fn tnHash(p0 : vec2f) -> f32 {
     var p = fract(p0 * vec2f(0.1031, 0.1030));
     p = p + dot(p, p.yx + 33.33);
@@ -505,10 +523,11 @@ ${PACK_NORMAL_WGSL}
     let upright = abs(normalize(cross(dpx, dpy)).y) > 0.5;
     if (abs(det) > 1e-12 && mc.u_relief > 0.0 && upright) { Ns = Nb; }
 
-    if (mc.u_colorMapStrength > 0.0) {
-        let over = (Pw.xz - mc.u_terrainOrigin.xz - mc.u_colorMapArea.xy) / max(mc.u_colorMapArea.zw, vec2f(1e-4));
-        let wash = textureSampleLevel(u_colorMap, u_colorMap_s, vec2f(over.x, 1.0 - over.y), 0.0);
-        if (all(over >= vec2f(0.0)) && all(over <= vec2f(1.0))) { albedo = mix(albedo, wash.rgb, vec3f(wash.a * mc.u_colorMapStrength)); }
+    var area : TnAreaMap;
+    if (mc.u_colorMapStrength > 0.0 || mc.u_occlusionStrength > 0.0) { area = tnAreaMap(Pw, dpx, dpy); }
+    if (mc.u_colorMapStrength > 0.0 && area.inside) {
+        let wash = textureSampleGrad(u_colorMap, u_colorMap_s, area.uv, area.dx, area.dy);
+        albedo = mix(albedo, wash.rgb, vec3f(wash.a * mc.u_colorMapStrength));
     }
     var wet = 0.0;
     if (mc.u_wetBand > 0.0) { wet = 1.0 - smoothstep(mc.u_wetLevel, mc.u_wetLevel + mc.u_wetBand, Pw.y); }
@@ -518,10 +537,7 @@ ${PACK_NORMAL_WGSL}
     let ext = surfaceExtNone(Ns);
     let viewDir = viewDirection(P);
     var open = 1.0;
-    if (mc.u_occlusionStrength > 0.0) {
-        let under = (Pw.xz - mc.u_terrainOrigin.xz - mc.u_colorMapArea.xy) / max(mc.u_colorMapArea.zw, vec2f(1e-4));
-        if (all(under >= vec2f(0.0)) && all(under <= vec2f(1.0))) { open = mix(1.0, textureSampleLevel(u_occlusionMap, u_occlusionMap_s, vec2f(under.x, 1.0 - under.y), 0.0).r, mc.u_occlusionStrength); }
-    }
+    if (mc.u_occlusionStrength > 0.0 && area.inside) { open = mix(1.0, textureSampleGrad(u_occlusionMap, u_occlusionMap_s, area.uv, area.dx, area.dy).r, mc.u_occlusionStrength); }
     let lit = tnBrush(applyLightingSurface(albedo, Ns, P, viewDir, 0.0, roughness, 0.5, open, ext), Pw.xz);
 #ifdef ES_GBUFFER
     var frag : FragOut;
@@ -601,6 +617,7 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 // What the ground is at a point before it is lit (its colour, its normal with the layers' maps on it, its roughness and its occlusion),
 // from its paint and the normal of its page: what Terrain Layers shades, and what the bake writes into a node's surface page.
 const TERRAIN_GROUND_GLSL = `${TN_PROJECTION_WEIGHTS_GLSL}
+${TERRAIN_AREA_MAP_GLSL}
 // Broad variation can lift a white layer as high as 1.3 before lighting.
 const float TN_BAKED_ALBEDO_RANGE = 1.5;
 struct TnGround { vec3 colour; vec3 N; float roughness; float ao; };
@@ -626,22 +643,18 @@ TnGround tnGround(vec3 Pw, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy,
     float broad = tnNoise(Pw.xz / (scale * 7.3)) * 0.6 + tnNoise(Pw.xz / (scale * 29.0) + 5.0) * 0.4;
     g.colour *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
     g.N = normalize(N + layers.slope);
-    if (u_colorMapStrength > 0.0) {
-        vec2 size = max(u_colorMapArea.zw, vec2(1e-4));
-        vec2 over = (Pw.xz - u_terrainOrigin.xz - u_colorMapArea.xy) / size;
-        vec4 wash = textureGrad(u_colorMap, vec2(over.x, 1.0 - over.y), vec2(dpx.x, -dpx.z) / size, vec2(dpy.x, -dpy.z) / size);
-        bool on = all(greaterThanEqual(over, vec2(0.0))) && all(lessThanEqual(over, vec2(1.0)));
-        g.colour = mix(g.colour, wash.rgb, on ? wash.a * u_colorMapStrength : 0.0);
+    TnAreaMap area;
+    if (u_colorMapStrength > 0.0 || u_occlusionStrength > 0.0) area = tnAreaMap(Pw, dpx, dpy);
+    if (u_colorMapStrength > 0.0 && area.inside) {
+        vec4 wash = textureGrad(u_colorMap, area.uv, area.dx, area.dy);
+        g.colour = mix(g.colour, wash.rgb, wash.a * u_colorMapStrength);
     }
     // Wet at the water: darker, and smooth enough to shine.
     float wet = u_wetBand > 0.0 ? 1.0 - smoothstep(u_wetLevel, u_wetLevel + u_wetBand, Pw.y) : 0.0;
     g.colour *= mix(1.0, 0.55, wet);
     g.roughness = mix(layers.mask.g, 0.3, wet);
     float open = 1.0;
-    if (u_occlusionStrength > 0.0) {
-        vec2 under = (Pw.xz - u_terrainOrigin.xz - u_colorMapArea.xy) / max(u_colorMapArea.zw, vec2(1e-4));
-        if (all(greaterThanEqual(under, vec2(0.0))) && all(lessThanEqual(under, vec2(1.0)))) open = mix(1.0, textureLod(u_occlusionMap, vec2(under.x, 1.0 - under.y), 0.0).r, u_occlusionStrength);
-    }
+    if (u_occlusionStrength > 0.0 && area.inside) open = mix(1.0, textureGrad(u_occlusionMap, area.uv, area.dx, area.dy).r, u_occlusionStrength);
     g.ao = layers.mask.r * open;
     return g;
 }

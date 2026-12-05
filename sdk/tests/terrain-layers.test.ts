@@ -129,6 +129,18 @@ describe('packing layers', () => {
         expect(packed.mask[0]).toEqual(solid(16, [16, 16, 16, 255]).pixels);
     });
 
+    it('filters the full strengthened normal when enlarging or reducing a slice', () => {
+        const steep = [250, 128, 163, 255], flat = [128, 128, 255, 255];
+        const small = { width: 2, height: 1, pixels: new Uint8Array([...steep, ...flat]) };
+        const pixels = new Uint8Array(64 * 4);
+        for (let x = 0; x < 64; x++) pixels.set(x % 4 < 2 ? steep : flat, x * 4);
+        const large = { width: 64, height: 1, pixels };
+        const def = parseTerrainLayer({});
+        const packed = packLayers([small, large].map(normal => ({ def, albedo: null, normal, mask: null })), 16);
+        expect(Array.from(packed.normal[0]!.slice(0, 4))).toEqual([197, 128, 203, 255]);
+        expect(Array.from(packed.normal[1]!.slice(0, 4))).toEqual([189, 128, 209, 255]);
+    });
+
     it('weights partial texels along the shrinking axis and keeps wrapping on the other axis', () => {
         const pixels = new Uint8Array(17 * 2 * 4);
         for (let x = 0; x < 17; x++) for (let y = 0; y < 2; y++) {
