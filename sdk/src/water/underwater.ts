@@ -25,8 +25,8 @@ import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_G
 import { registerEffect } from '../postprocess/effects';
 import { setUnderwaterResolver, lensReach, type UnderwaterState } from '../postprocess/underwater';
 import { UnderwaterLook, WaterBody, WatersRes, type WaterBodyData } from './waterPlugin';
-import { IGN_GLSL, PHASE_HG_GLSL } from '../render/shaderLib';
-import { RAY_START_GLSL, SUN_MESH_SHADOW_GLSL, VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
+import { IGN_GLSL, PHASE_HG_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
+import { RAY_START_GLSL, VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_SHAFT_STEPS } from '../render/qualitySettings/water';
 
 export const UNDERWATER_SHADER = `#pragma shader "PP Underwater"

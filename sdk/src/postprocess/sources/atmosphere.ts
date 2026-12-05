@@ -15,9 +15,9 @@ import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
 import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
-    SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SUN_MESH_SHADOW_GLSL, VIEW_RAY_DIRECTION_GLSL } from './shared';
+    SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
-import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
+import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;

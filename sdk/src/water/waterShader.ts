@@ -26,7 +26,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { PACK_NORMAL_GLSL, SCENE_COPY_GLSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, SCENE_COPY_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
@@ -1121,13 +1121,16 @@ void waterSun(out vec4 dir, out vec4 color, out ivec2 tiles) {
     }
 }
 
-/// Whether the sun reaches a point: one tap of the shadow map, 1 where there is none.
-float waterSunVisibility(vec3 worldPos, int first, int count) {
+${SUN_MESH_SHADOW_GLSL}
+
+/// The share of direct sunlight that reaches a point after one shadow-map tap.
+float waterSunVisibility(vec3 worldPos, ivec2 tiles) {
 #ifdef ES_RECEIVE_SHADOW
-    if (u_shadowParams.x < 0.5 || count <= 0) return 1.0;
+    float strength = sunMeshShadowStrength(tiles);
+    if (strength <= 0.0) return 1.0;
     for (int k = 0; k < 16; ++k) {
-        if (k >= count) break;
-        int t = first + k;
+        if (k >= tiles.y) break;
+        int t = tiles.x + k;
         vec4 c = u_shadowMatrix[t] * vec4(worldPos, 1.0);
         if (c.w <= 0.0) continue;
         vec3 proj = c.xyz / c.w;
@@ -1138,7 +1141,7 @@ float waterSunVisibility(vec3 worldPos, int first, int count) {
         vec2 lo = rect.xy + u_shadowParams.y * 0.5;
         vec2 hi = rect.xy + rect.z - u_shadowParams.y * 0.5;
         float d = unpackDepth(textureLod(u_shadowMap, clamp(at, lo, hi), 0.0).rgb);
-        return d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - 0.0025 ? 0.0 : 1.0;
+        return d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - 0.0025 ? 1.0 - strength : 1.0;
     }
 #endif
     return 1.0;
@@ -1344,7 +1347,7 @@ void main() {
                 float depth = zoneOn ? waterZoneAt(absolute.xz).x - absolute.y : dot(P - receiver, Ngeo);
                 vec3 extinction = u_absorption.rgb * u_density;
                 vec3 light = waterReceiverLight(absolute, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction, u_causticStrength, time);
-                if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * waterSunVisibility(receiver, tiles.x, tiles.y);
+                if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * waterSunVisibility(receiver, tiles);
             }
         }
     }
@@ -1481,7 +1484,7 @@ void main() {
         if (sunAt.w > 0.5 && toward > 0.0) {
             float glow = toward * toward * toward * toward * smoothstep(0.25, 0.9, crest) * (1.0 - abs(viewDir.y))
                        * (1.0 - fresnel) * (1.0 - foam);
-            color += sunLight.rgb * sunLight.a * shallowColor * glow * u_crestScatter * waterSunVisibility(P, sunTiles.x, sunTiles.y);
+            color += sunLight.rgb * sunLight.a * shallowColor * glow * u_crestScatter * waterSunVisibility(P, sunTiles);
         }
     }
     // From above, what the surface mirrors is the world as well as the sky: the reflected ray followed through the picture. Where it meets

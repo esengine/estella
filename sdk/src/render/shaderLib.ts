@@ -14,6 +14,13 @@ export const SCENE_SUBSURFACE_ALPHA = 0.996;
 /** Fully covered depth-writing pixels include the subsurface marker, after target quantization. */
 export const SCENE_FULL_COVERAGE_ALPHA = 0.995;
 
+/** Mesh-shadow weight of the directional light selected in the frame's light block. */
+export const SUN_MESH_SHADOW_GLSL = `float sunMeshShadowStrength(ivec2 tiles) {
+    int sun = int(u_shadowParams.z) - 1;
+    if (sun < 0 || u_shadowParams.x < 0.5 || tiles.y <= 0) return 0.0;
+    return u_lights[sun].falloff.z;
+}`;
+
 /** Sample the scene copy at the projected pixel. Its depth stores a discrete receiver and sky flag. */
 export const SCENE_COPY_GLSL = `vec2 sceneCopyUv(vec3 worldPos) {
     vec4 clip = u_projection * vec4(worldPos, 1.0);

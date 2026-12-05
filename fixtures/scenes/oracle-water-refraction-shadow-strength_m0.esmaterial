@@ -1,0 +1,26 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:water",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_waveHeight": 0,
+    "u_rippleStrength": 0,
+    "u_detailStrength0": 0,
+    "u_detailStrength1": 0,
+    "u_refractionStrength": 0,
+    "u_density": 0,
+    "u_foamWidth": 0,
+    "u_foamCrest": 0,
+    "u_mirror": 0,
+    "u_reflectance": 0,
+    "u_edgeSoftness": 0,
+    "u_causticScale": 200000,
+    "u_causticSpeed": 0,
+    "u_causticStrength": 4,
+    "u_crestScatter": 0
+  }
+}

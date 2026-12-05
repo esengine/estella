@@ -147,6 +147,33 @@ function waterRefractionBank(absorption = false) {
       : 'Water refraction rejects a dry bank but keeps a submerged shelf at the same side of the frame' };
 }
 
+function waterRefractionShadowStrength() {
+  const id = 'oracle-water-refraction-shadow-strength';
+  const materialName = `${id}_m0.esmaterial`;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 30 }),
+    mesh('Bed', 'cube', [0, 0, 0], [3, 0.1, 3], [0.12, 0.12, 0.12], { lit: false }),
+    mesh('Roof', 'cube', [-50, 500, 0], [0.8, 0.02, 1.4], [0, 0, 0], { lit: false }),
+    sun(sunAim(90, 180), 2, undefined, { meshShadows: true, shadowExtent: 1600, shadowStrength: 0.25 }),
+    mesh('Water', 'cube', [0, 38, 0], [3, 0.02, 3], [1, 1, 1],
+      { material: `/scenes/${materialName}`, opaque: false, castShadows: false }),
+  ]);
+  const files = { [materialName]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+      u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_reflectance: 0, u_edgeSoftness: 0,
+      u_causticScale: 200000, u_causticSpeed: 0, u_causticStrength: 4, u_crestScatter: 0,
+    },
+  } };
+  // The two controls are the bare bed (97) and the caustic with the roof's shadow
+  // disabled (202). Apply the shadow strength to the boost in linear light.
+  return { id, doc, files, colorSpace: 'linear', warm: true, expect: [
+    { x: 0.25, y: 0.5, rgb: [183, 183, 183], tol: 4 },
+    { x: 0.75, y: 0.5, rgb: [202, 202, 202], tol: 4 },
+  ], about: 'A quarter-strength shadow leaves three quarters of the procedural caustic light seen through the water' };
+}
+
 function planetSeaDepth(offset = 0) {
   const id = offset ? 'oracle-planet-sea-offset-depth' : 'oracle-planet-sea-depth';
   const materialName = `${id}_m0.esmaterial`;
@@ -223,6 +250,7 @@ export const WATER_SCENES = [
   underwaterFarPlane(),
   waterRefractionBank(),
   waterRefractionBank(true),
+  waterRefractionShadowStrength(),
   planetSeaDepth(),
   planetSeaDepth(4096),
   waterDepthAtEdge(),
