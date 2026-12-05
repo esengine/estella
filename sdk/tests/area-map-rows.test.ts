@@ -18,7 +18,8 @@ describe('the rows of an image over an area', () => {
     });
 
     it('a map a shader samples is read with v turned, in both languages, and never straight', () => {
-        for (const [source, coords] of [[TERRAIN_SHADER_TEMPLATE.source, ['over', 'under']], [TERRAIN_LAYERS_SHADER_TEMPLATE.source, ['over', 'under']],
+        // Colour and occlusion share one area projection on the ground, so only its `over` is flipped.
+        for (const [source, coords] of [[TERRAIN_SHADER_TEMPLATE.source, ['over']], [TERRAIN_LAYERS_SHADER_TEMPLATE.source, ['over']],
                                         [FOLIAGE_SHADER_TEMPLATE.source, ['over']]] as const) {
             for (const at of coords) {
                 expect(source).toContain(`vec2(${at}.x, 1.0 - ${at}.y)`);
