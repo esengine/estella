@@ -222,6 +222,40 @@ function volumetricFogSunCut(change = 'direction', volumetric = true) {
     about: `${volumetric ? 'Volumetric' : 'Analytic'} fog uses the submitted sun ${change} on the first frame` };
 }
 
+function volumetricFogShadowToggle(enabled) {
+  const id = enabled ? 'oracle-volumetric-sun-shadow-enable' : 'oracle-volumetric-sun-shadow-disable';
+  const doc = fogCutScene(id);
+  const [view, , light, caster, look] = doc.entities;
+  Object.assign(view.components[1].data, { projectionType: 0, fov: 8, farPlane: 2000 });
+  light.components[1].data.meshShadows = !enabled;
+  const aim = sunAim(enabled ? 0 : 5, 180);
+  light.components[0].data.rotation = aim.rotation;
+  Object.assign(caster.components[0].data, {
+    position: { x: -100, y: 0, z: -700 },
+    scale: { x: 2, y: 2, z: 0.1 },
+  });
+  const effects = look.components[1].data.effects;
+  const start = 150;
+  effects[0].uniforms.u_startDistance = start;
+  if (!enabled) {
+    // Clouds keep temporal scattering active even after the surface shadow map is disabled.
+    effects[0].uniforms.u_cloudShade = 0.01;
+    effects.unshift({ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_clouds: 0, u_cloudShadow: 1, u_cloud2Coverage: 1, u_windSpeed: 0, u_cloudChange: 0,
+    } });
+  }
+  const edit = { entity: light.id, component: 'Light', key: 'meshShadows' };
+  const lit = -Math.expm1(-FOG_CUT_DENSITY * (FOG_CUT_DISTANCE - start)) * phaseHG(dot([0, 0, -1], aim.toLight)) * 0.5;
+  const clear = encodeLinear8([lit, lit, lit]);
+  return { id, doc, colorSpace: 'linear', setField: [
+    { ...edit, value: !enabled, steps: 24 }, { ...edit, value: enabled, steps: 1 },
+  ], expect: [
+    { x: 0.25, y: 0.5, rgb: enabled ? [0, 0, 0] : clear, tol: 3 },
+    { x: 0.75, y: 0.5, rgb: clear, tol: 3 },
+  ], about: enabled ? 'Enabling sun shadows immediately shadows the fog on the sheltered side of a ridge'
+    : 'Disabling sun shadows restores scattered light on the first frame while clouds still shade the fog' };
+}
+
 function volumetricFogMediumCut(change) {
   const id = `oracle-volumetric-medium-${change}-cut`;
   const doc = fogCutScene(id);
@@ -850,6 +884,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricLowRoof(),
   volumetricLowRoof(true),
   volumetricFogSunCut(),
+  volumetricFogShadowToggle(true),
+  volumetricFogShadowToggle(false),
   volumetricFogSunCut('intensity'),
   volumetricFogSunCut('colour'),
   volumetricFogSunCut('dim-colour'),

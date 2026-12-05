@@ -1371,7 +1371,7 @@ void main() {
 `;
         return Material.compileShader(source);
     },
-    /** RG holds light without and with full cloud shade, B marks a cloud trace, and alpha identifies the ray's endpoint. */
+    /** RG holds light without and with full cloud shade, B marks shadow inputs, and alpha identifies the ray's endpoint. */
     createHeightFogVolume(): ShaderHandle {
         const source = `#pragma shader "PP Height Fog Volume"
 #pragma version 300 es
@@ -1472,8 +1472,11 @@ ${VOLUME_SCATTER_GLSL}
 
 ${FOG_DEPTH_TEXEL_GLSL}
 
-// Filter history taps by depth before blending their scattering integrals.
-bool fogHistory(vec2 uv, bool sky, float expected, float reach, bool cloudShadowed, out vec2 past) {
+const int FOG_CLOUD_TRACE = 1;
+const int FOG_SURFACE_SHADOW = 2;
+
+// Filter history taps by depth and shadow inputs before blending their scattering integrals.
+bool fogHistory(vec2 uv, bool sky, float expected, float reach, int shadowInputs, out vec2 past) {
     ivec2 size = textureSize(u_feedback, 0);
     vec2 texel = uv * vec2(size) - 0.5;
     ivec2 base = ivec2(floor(texel));
@@ -1484,8 +1487,10 @@ bool fogHistory(vec2 uv, bool sky, float expected, float reach, bool cloudShadow
         ivec2 o = ivec2(i & 1, i >> 1);
         vec4 tap = texelFetch(u_feedback, clamp(base + o, ivec2(0), size - 1), 0);
         if (sky ? tap.a >= 0.0 : (tap.a <= 0.0 || abs(tap.a - expected) > reach)) continue;
-        // A ray marched before sunrise has no cloud transmission to reuse once the clouds can shadow it.
-        if (cloudShadowed && tap.b < 0.5) continue;
+        int previousInputs = int(tap.b);
+        if ((previousInputs & FOG_SURFACE_SHADOW) != (shadowInputs & FOG_SURFACE_SHADOW)) continue;
+        // Before sunrise the ray has no cloud transmission to reuse once clouds can shadow it.
+        if ((previousInputs & shadowInputs) != shadowInputs) continue;
         float weight = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
         past += tap.rg * weight;
         total += weight;
@@ -1520,12 +1525,14 @@ void main() {
     mat3 cloudFrame = fogCloudFrame();
     vec3 cloudSun = cloudFrame * lightDir.xyz;
     bool cloudShadowed = fogCloudFade(cloudSun.y) > 0.0;
+    int shadowInputs = (cloudShadowed ? FOG_CLOUD_TRACE : 0)
+                     | (fogHasSurfaceShadows(tiles) ? FOG_SURFACE_SHADOW : 0);
 
     // Reproject this endpoint and compare depths in the previous camera's coordinate system.
     // Valid history lets the ray march alternate sample positions and walk half the steps.
     vec2 past = vec2(0.0);
     bool reused = false;
-    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_atmosphereHistoryReset < 0.5 && (fogHasSurfaceShadows(tiles) || cloudShadowed)) {
+    if (u_temporal > 0.5 && u_historyValid > 0.5 && u_atmosphereHistoryReset < 0.5 && shadowInputs != 0) {
         mat4 prevVP = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
         bool previousPerspective = length(vec3(prevVP[0].w, prevVP[1].w, prevVP[2].w)) > 0.5;
         vec4 prev = sky ? prevVP * vec4(dir, 0.0) : prevVP * vec4(target, 1.0);
@@ -1533,7 +1540,7 @@ void main() {
             vec2 uv = prev.xy / prev.w * 0.5 + 0.5;
             if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
                 if (sky) {
-                    reused = fogHistory(uv, true, 0.0, 0.0, cloudShadowed, past);
+                    reused = fogHistory(uv, true, 0.0, 0.0, shadowInputs, past);
                 } else {
                     // The orthographic camera plane is at clip Z zero in the engine's previous matrix.
                     float before = perspective ? prev.w : prev.z / length(vec3(prevVP[0].z, prevVP[1].z, prevVP[2].z));
@@ -1542,7 +1549,7 @@ void main() {
                         float reach = fogDepthReach(v_texCoord, 1.0 / vec2(textureSize(u_feedback, 0)), depth, target);
                         // Convert the geometric reach into alpha units and include one half-float quantization step.
                         float tolerance = reach / (sqrt(before + reach) + expected) + expected / 1024.0;
-                        reused = fogHistory(uv, false, expected, tolerance, cloudShadowed, past);
+                        reused = fogHistory(uv, false, expected, tolerance, shadowInputs, past);
                     }
                 }
             }
@@ -1553,7 +1560,7 @@ void main() {
         volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
     }
     vec2 scatter = volumeScatter(entry, dir, len, tiles, cloudFrame, cloudSun, cloudShadowed);
-    fragColor = vec4(reused ? mix(past, scatter, 0.2) : scatter, cloudShadowed ? 1.0 : 0.0, mark);
+    fragColor = vec4(reused ? mix(past, scatter, 0.2) : scatter, float(shadowInputs), mark);
 }
 #pragma end
 
