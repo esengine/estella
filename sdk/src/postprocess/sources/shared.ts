@@ -207,6 +207,57 @@ fn skySurface(pixel : vec2i, size : vec2i, alpha : f32, depth : f32, covered : b
         && skyDepthCovers(pixel + vec2i(0, -1), size);
 }`;
 
+export const FOG_VIEW_DEPTH_GLSL = `ivec2 fogDepthTexel(vec2 uv, ivec2 size) {
+    // Resolve the same full-resolution texel when a reduced-resolution ray lands on an edge.
+    return clamp(ivec2((uv + vec2(2e-7)) * vec2(size)), ivec2(0), size - ivec2(1));
+}
+float readFogDepth(vec2 uv) {
+    if (u_hasSceneDepth < 0.5) return 1.0;
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    return texelFetch(u_sceneDepth, fogDepthTexel(uv, size), 0).r;
+}`;
+
+export const SKY_FOG_LAYERS_PARAMS = `#pragma param u_skySource texture default(black)
+#pragma param u_hasSkySource float default(0) ui(hidden)
+#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)
+#pragma param u_sampledDepthResolve float default(0) ui(hidden)
+#pragma param u_skyGeometryOnly float default(0) ui(hidden)`;
+
+/** What the sky filled and what the surface covered, for fog compositors that keep those layers separate. */
+export const SKY_FOG_LAYERS_GLSL = `${SKY_SURFACE_GLSL}
+
+float depthAtSilhouette(ivec2 pixel, ivec2 size, float coverage) {
+    // GL may resolve a clear sample even though colour has covered samples.
+    // Prefer the depth of the most covered adjacent pixel on the silhouette.
+    float depth = 1.0;
+    for (int i = 0; i < 4; ++i) {
+        ivec2 offset = i < 2 ? ivec2(i * 2 - 1, 0) : ivec2(0, i * 2 - 5);
+        ivec2 tap = clamp(pixel + offset, ivec2(0), size - 1);
+        float candidate = texelFetch(u_sceneDepth, tap, 0).r;
+        if (candidate <= rayStartDepth() || candidate >= 1.0) continue;
+        float alpha = texture(u_skySource, (vec2(tap) + 0.5) / vec2(size)).a;
+        if (alpha < coverage) continue;
+        depth = alpha > coverage ? candidate : min(depth, candidate);
+        coverage = alpha;
+    }
+    return depth;
+}
+
+bool skyFogLayers(vec2 uv, float depth, out vec4 geometry, out float surfaceDepth) {
+    geometry = vec4(0.0);
+    surfaceDepth = depth;
+    if (u_hasSkySource < 0.5 || u_hasSceneDepth < 0.5) return false;
+    geometry = texture(u_skySource, uv);
+    if (geometry.a <= 0.0 || geometry.a >= ${SCENE_FULL_COVERAGE_ALPHA}) return false;
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    ivec2 pixel = fogDepthTexel(uv, size);
+    if (skySurface(pixel, size, geometry.a, depth, true)) return false;
+    if (depth >= 1.0 && u_sampledDepthResolve > 0.5 && u_sceneAlphaIsCoverage > 0.5) {
+        surfaceDepth = depthAtSilhouette(pixel, size, geometry.a);
+    }
+    return true;
+}`;
+
 /** The direction from the eye through the pixel, even when the far point is at infinity. */
 export const VIEW_RAY_DIRECTION_GLSL = `vec3 esViewRayDirection(vec2 uv) {
     if (u_camera.w <= 0.5) return -u_camera.xyz;

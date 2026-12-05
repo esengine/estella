@@ -899,6 +899,10 @@ bool PostProcessPipeline::drawMaterialOver(u32 material) {
 }
 
 void PostProcessPipeline::releasePassResources(PostProcessPass& pass) {
+    if (pass.skyGeometryUbo != BufferHandle::Invalid) {
+        device_.deleteBuffer(pass.skyGeometryUbo);
+        pass.skyGeometryUbo = BufferHandle::Invalid;
+    }
     if (pass.paramUbo != BufferHandle::Invalid) {
         device_.deleteBuffer(pass.paramUbo);
         pass.paramUbo = BufferHandle::Invalid;
@@ -1193,7 +1197,7 @@ void PostProcessPipeline::chainDone() {
     present_required_ = false;
 }
 
-void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContext& ctx) {
+void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContext& ctx, bool skyGeometryOnly) {
     Shader* shader = resourceManager_.getShader(pass.shader);
     if (!shader) return;
 
@@ -1358,8 +1362,25 @@ void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContex
                                          static_cast<u32>(pass.paramBytes.size()));
                 }
             }
-            if (pass.paramUbo != BufferHandle::Invalid) {
-                device->setUniformBuffer(MATERIAL_CONSTANTS_BINDING, pass.paramUbo);
+            BufferHandle params = pass.paramUbo;
+            if (skyGeometryOnly) {
+                // The composite and its geometry draw can share a command encoder. They need
+                // independent buffers so neither draw reads the other's output selector.
+                const auto* selector = layout->find("u_skyGeometryOnly");
+                if (selector) {
+                    auto bytes = pass.paramBytes;
+                    const f32 geometryOnly = 1.0f;
+                    std::memcpy(bytes.data() + selector->offset, &geometryOnly, sizeof(f32));
+                    if (pass.skyGeometryUbo == BufferHandle::Invalid) {
+                        pass.skyGeometryUbo = takeParamUbo(layout->blockSize, bytes.data());
+                    } else if (!device->retainedUniformEquals(pass.skyGeometryUbo, bytes.data(), layout->blockSize)) {
+                        device->updateBuffer(pass.skyGeometryUbo, 0, bytes.data(), layout->blockSize);
+                    }
+                    params = pass.skyGeometryUbo;
+                }
+            }
+            if (params != BufferHandle::Invalid) {
+                device->setUniformBuffer(MATERIAL_CONSTANTS_BINDING, params);
             }
         }
     // WGSL declares the unit even when the pass doesn't read it. runChain keeps
@@ -1490,6 +1511,10 @@ void PostProcessPipeline::clearPasses() {
         spare_param_ubos_.pop_back();
     }
     for (auto& pass : passes_) {
+        if (pass.skyGeometryUbo != BufferHandle::Invalid) {
+            spare_param_ubos_.push_back({pass.skyGeometryUbo, pass.paramUboBytes, 0});
+            pass.skyGeometryUbo = BufferHandle::Invalid;
+        }
         if (pass.paramUbo == BufferHandle::Invalid) continue;
         if (pass.paramUboBytes > 0) spare_param_ubos_.push_back({pass.paramUbo, pass.paramUboBytes, 0});
         else device_.deleteBuffer(pass.paramUbo);
@@ -1684,6 +1709,18 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     for (usize i = passes.size(); i-- > 0;) {
         if (live[i]) { lastEnabled = i; break; }
     }
+    const auto followedBySkyFog = [&](usize first) {
+        for (usize end = first; end < passes.size();) {
+            const usize begin = end++;
+            while (end < passes.size() && passes[end].continuesEffect) ++end;
+            for (usize k = end; k-- > begin;) {
+                if (!live[k]) continue;
+                const auto* layout = context_.materials().layoutFor(passes[k].shader);
+                return layout && layout->find("u_skyGeometryOnly");
+            }
+        }
+        return false;
+    };
 
     rg::ResourceId input = scene;
     rg::ResourceId effectInput = scene;
@@ -1703,8 +1740,9 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             skySourceForEffect = skySource;
         }
         // The first effect after an underlaid sky can read the same geometry colour the sky saw.
-        // Once another effect has consumed that composite we cannot recover its two layers.
+        // A fog composite can keep the geometry separate for another fog effect to use.
         skySource = rg::kNoResource;
+        bool carrySkyGeometry = false;
         rg::PassDesc node;
         node.name = pass.name;
         pass.earlierInputs.clear();
@@ -1720,8 +1758,11 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             };
             setFlag("u_sceneAlphaIsCoverage", sceneAlphaIsCoverage);
             setFlag("u_hasSkySource", skySourceForEffect != rg::kNoResource);
+            setFlag("u_skyGeometryOnly", false);
             setFlag("u_sampledDepthResolve", scene_samples_ > 1
                 && device_.supportsShaderLanguage(GfxShaderLanguage::GLSL_ES300));
+            carrySkyGeometry = skySourceForEffect != rg::kNoResource
+                && layout->find("u_skyGeometryOnly") && followedBySkyFog(i + 1);
             if (layout->find("u_skyLayers")) {
                 const auto panorama = pass.floatUniforms.find("u_panorama");
                 if (panorama == pass.floatUniforms.end() || panorama->second <= 0.001f) skySource = effectInput;
@@ -1927,6 +1968,14 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         }
         input = node.write;
         effectOutputs.emplace_back(pass.name, input);
+        if (carrySkyGeometry) {
+            rg::PassDesc geometry = node;
+            geometry.name += "_geometry";
+            geometry.write = graph_->createTarget(writeDesc);
+            geometry.execute = [this, &pass](const rg::PassContext& ctx) { renderPass(pass, ctx, true); };
+            skySource = geometry.write;
+            graph_->addPass(std::move(geometry));
+        }
         graph_->addPass(std::move(node));
     }
 

@@ -110,6 +110,8 @@ struct PostProcessPass {
     /// Rebuilt from float/vec4Uniforms over the layout defaults when dirty.
     std::vector<u8> paramBytes;
     BufferHandle paramUbo = BufferHandle::Invalid;
+    /// The same params with the sky geometry output selected, for consecutive fog effects.
+    BufferHandle skyGeometryUbo = BufferHandle::Invalid;
     /** @brief The size paramUbo was made with: what lets the next chain's pass of the same size take it over. */
     u32 paramUboBytes = 0;
     bool paramDirty = true;
@@ -715,7 +717,7 @@ private:
     void drawScreenQuad();
     /// @p over: composite onto the target by the source's coverage (premultiplied) instead of replacing it.
     void applyPassPipeline(const Shader& shader, bool over = false, bool additive = false);
-    void renderPass(PostProcessPass& pass, const rg::PassContext& ctx);
+    void renderPass(PostProcessPass& pass, const rg::PassContext& ctx, bool skyGeometryOnly = false);
     /// A compute pass: its params and the size into a block each, the picture, the depth and the output bound, one dispatch over it.
     void computePass(PostProcessPass& pass, const rg::PassContext& ctx);
     /// Whether a pass has anything to run on this device: a drawn pass always, a compute one only where there is compute.

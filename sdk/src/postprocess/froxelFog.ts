@@ -3,7 +3,7 @@
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { qualityUniformMax, qualityUniformParam } from './qualityParams';
-import { RAY_START_GLSL, VIEW_RAY_DIRECTION_GLSL } from './sources/shared';
+import { FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './sources/shared';
 
 const PARAMS = `#pragma param u_density float default(0.0015) range(0,0.02)
 #pragma param u_intensity float default(1) range(0,16)
@@ -286,6 +286,7 @@ void main() {
 #pragma highprecision
 ${PARAMS}
 #pragma param u_hasSceneDepth float default(1)
+${SKY_FOG_LAYERS_PARAMS}
 
 #pragma fragment
 precision highp float;
@@ -297,6 +298,8 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 ${GRID}
 ${RAY_START_GLSL}
+${FOG_VIEW_DEPTH_GLSL}
+${SKY_FOG_LAYERS_GLSL}
 
 vec4 atBoundary(int i, ivec2 cell, ivec2 cells) {
     if (i <= 0) return vec4(0.0, 0.0, 0.0, 1.0);
@@ -307,14 +310,8 @@ vec4 atCell(int slice, float weight, ivec2 cell, ivec2 cells) {
     return mix(atBoundary(slice, cell, cells), atBoundary(slice + 1, cell, cells), weight);
 }
 
-void main() {
-    vec4 src = texture(u_sceneTexture, v_texCoord);
-    float depth = 1.0;
-    if (u_hasSceneDepth > 0.5) depth = texelFetch(u_sceneDepth, ivec2(v_texCoord * vec2(textureSize(u_sceneDepth, 0))), 0).r;
-    if (u_camera.w < 0.5 && depth <= rayStartDepth()) {
-        fragColor = src;
-        return;
-    }
+vec4 fogAtDepth(float depth) {
+    if (u_camera.w < 0.5 && depth <= rayStartDepth()) return vec4(0.0, 0.0, 0.0, 1.0);
     float far = max(u_far, u_near * 1.01);
     float d = depth >= 1.0 ? far : min(distance(worldFromDepth(v_texCoord, depth), viewRayOrigin(v_texCoord)), far);
     int slice = min(int(coordinate(d)), sliceCount() - 1);
@@ -329,8 +326,28 @@ void main() {
     ivec2 lo = ivec2(floor(c));
     ivec2 hi = min(lo + 1, cells - 1);
     vec2 f = c - vec2(lo);
-    vec4 fog = mix(mix(atCell(slice, weight, lo, cells), atCell(slice, weight, ivec2(hi.x, lo.y), cells), f.x),
-                   mix(atCell(slice, weight, ivec2(lo.x, hi.y), cells), atCell(slice, weight, hi, cells), f.x), f.y);
+    return mix(mix(atCell(slice, weight, lo, cells), atCell(slice, weight, ivec2(hi.x, lo.y), cells), f.x),
+               mix(atCell(slice, weight, ivec2(lo.x, hi.y), cells), atCell(slice, weight, hi, cells), f.x), f.y);
+}
+
+void main() {
+    vec4 src = texture(u_sceneTexture, v_texCoord);
+    float depth = readFogDepth(v_texCoord);
+    vec4 geometry;
+    float surfaceDepth;
+    if (skyFogLayers(v_texCoord, depth, geometry, surfaceDepth)) {
+        vec3 surface = geometry.rgb;
+        if (surfaceDepth < 1.0) {
+            vec4 fog = fogAtDepth(surfaceDepth);
+            surface = surface * fog.a + fog.rgb * geometry.a;
+        }
+        if (u_skyGeometryOnly > 0.5) { fragColor = vec4(surface, geometry.a); return; }
+        vec4 sky = fogAtDepth(1.0);
+        fragColor = vec4(surface + max(src.rgb - geometry.rgb, vec3(0.0)) * sky.a + sky.rgb * (1.0 - geometry.a), src.a);
+        return;
+    }
+    if (u_skyGeometryOnly > 0.5) { fragColor = geometry; return; }
+    vec4 fog = fogAtDepth(depth);
     fragColor = vec4(src.rgb * fog.a + fog.rgb, src.a);
 }
 #pragma end

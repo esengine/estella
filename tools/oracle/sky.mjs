@@ -425,6 +425,39 @@ function heightFogOnSkyEdge(skyHaze) {
     })), about: 'Height fog uses the distinct sky and ridge paths at a multisampled silhouette' };
 }
 
+function froxelFogOnSkyEdge(order) {
+  const id = `oracle-sky-edge-${order}`;
+  const { doc } = distanceFogOnPartialDepth();
+  doc.name = id;
+  const near = 200, far = 1000, density = 0.002, strength = 0.24;
+  const transform = doc.entities[1].components[0].data;
+  const rotation = doc.entities[0].components[0].data.rotation;
+  const [x, y, z] = rotate(rotation, [0, 0, 100000 - near]);
+  transform.position = { x: transform.position.x + x, y: transform.position.y + y, z: transform.position.z + z };
+  const light = lamp([0, 0, 0], strength, [1, 0, 0], { radius: 5000, innerRadius: 4000 });
+  doc.entities.push({ ...light, id: doc.entities.length });
+  const froxel = { type: 'froxelFog', enabled: true, uniforms: {
+    u_density: density, u_far: far, u_blend: 1, u_anisotropy: 0,
+  } };
+  const height = { type: 'heightFog', enabled: true, uniforms: {
+    u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 0,
+  }, colors: { u_fogColor: { r: 0, g: 1, b: 0, a: 1 } } };
+  const effects = order === 'froxel' ? [froxel] : order === 'height-froxel' ? [height, froxel] : [froxel, height];
+  doc.entities[3].components[1].data.effects.splice(1, 1, ...effects);
+  const fog = (rgb, distance, colour) => {
+    const transmission = Math.exp(-density * distance);
+    return rgb.map((v, i) => v * transmission + colour[i] * (1 - transmission));
+  };
+  const sky = fog([0.1, 0.2, 0.9], far, [strength, 0, 0]);
+  const ground = effects.reduce((rgb, effect) =>
+    fog(rgb, near, effect.type === 'froxelFog' ? [strength, 0, 0] : [0, 1, 0]), [0, 0, 0]);
+  const edge = sky.map((v, i) => (v + ground[i]) * 0.5);
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    expect: [[63, sky], [64, edge], [65, ground]].map(([x, rgb]) => ({
+      x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3,
+    })), about: 'Local-light fog keeps separate sky and surface colours, including when stacked with height fog' };
+}
+
 function distanceFogOnPartialDepth(overlapping = false) {
   const id = overlapping ? 'oracle-distance-fog-overlapping-depth' : 'oracle-distance-fog-partial-depth';
   const { doc, expect } = distanceFogSkyEdge(false);
@@ -1124,6 +1157,9 @@ export const SKY_SCENES = [
   distanceFogOnPartialDepth(true),
   heightFogOnSkyEdge(0),
   heightFogOnSkyEdge(0.5),
+  froxelFogOnSkyEdge('froxel'),
+  froxelFogOnSkyEdge('height-froxel'),
+  froxelFogOnSkyEdge('froxel-height'),
   distanceFogBehindTransparency(),
   distanceFogWithAlphaCoverage(),
   skyBehindCutoutAndBackdrop(),
