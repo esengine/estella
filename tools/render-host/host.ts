@@ -30,6 +30,7 @@ import {
     EditorViewLighting, EditorViewShading, EditorView, EditorGrid, installEditorGrid, editorViewHalfHeight, setEditorViewHalfHeight,
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
     textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerPreSceneDrawCallback,
+    setRenderOriginStep,
 } from 'esengine';
 import type { App, SceneData, SceneEntityData, PrefabData, RenderSurfaceSource } from 'esengine';
 import type { ESEngineModule } from 'esengine/wasm';
@@ -216,6 +217,8 @@ async function boot(): Promise<void> {
         wasmBaseUrl: '/wasm',
     });
     app.enableStats();
+    const originStep = Number(params.get('originStep'));
+    if (Number.isFinite(originStep) && originStep > 0) setRenderOriginStep(originStep);
     // The editor's engine asks for edge buffers before its assets load; so does this host.
     module.renderer_setMeshEdgeBuffers?.(true);
     if (depthPrepass) module.renderer_setDepthPrepass?.(true);

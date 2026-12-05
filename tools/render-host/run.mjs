@@ -26,6 +26,7 @@
  *   ESTELLA_VERIFY_DEPTH_LAYERS  bitmask of layers resolved by depth (2.5D)
  *   ESTELLA_VERIFY_RENDER_RESOLUTION  render at the scene's own resolution and
  *                                scale the finished image (1 = design, 2 = integer)
+ *   ESTELLA_VERIFY_ORIGIN_STEP  rebase world positions on the given grid size
  *   ESTELLA_VERIFY_PREFAB    .esprefab instantiated into the scene after load
  *   ESTELLA_VERIFY_SET_FIELD one inspector field written after load (JSON)
  *   ESTELLA_VERIFY_SET_FIELD_FRAME  1: assert and save the final field write's exact frame
@@ -296,7 +297,10 @@ app.whenReady().then(async () => {
       if (process.env.ESTELLA_VERIFY_CONSOLE === 'all') { console.log('[renderer]', msg); return; }
       if (/error|fail|unwind|exception|webgl|webgpu|adapter|recovery|placeholder/i.test(msg)) console.log('[renderer]', msg.slice(0, 240));
     });
-    await win.loadURL(QUALITY ? url + '&quality=' + encodeURIComponent(QUALITY) : url);
+    const options = new URLSearchParams();
+    if (QUALITY) options.set('quality', QUALITY);
+    if (process.env.ESTELLA_VERIFY_ORIGIN_STEP) options.set('originStep', process.env.ESTELLA_VERIFY_ORIGIN_STEP);
+    await win.loadURL(options.size > 0 ? `${url}&${options}` : url);
 
     const exec = (code) => win.webContents.executeJavaScript(code, true);
     let deviceLoss = null;

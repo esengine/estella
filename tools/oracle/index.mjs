@@ -38,6 +38,7 @@ export const oracleEntry = (o) => ({
     ...(o.colorSpace === 'linear' ? { ESTELLA_VERIFY_COLORSPACE: 'linear' } : {}),
     ...(o.outputTransform ? { ESTELLA_VERIFY_OUTPUT_TRANSFORM: o.outputTransform } : {}),
     ...(o.renderResolution ? { ESTELLA_VERIFY_RENDER_RESOLUTION: String(o.renderResolution) } : {}),
+    ...(o.originStep ? { ESTELLA_VERIFY_ORIGIN_STEP: String(o.originStep) } : {}),
     ...(o.msaa ? { ESTELLA_VERIFY_MSAA: String(o.msaa) } : {}),
     ...(o.prepass ? { ESTELLA_VERIFY_PREPASS: '1' } : {}),
     ...(o.preSceneGuide ? { ESTELLA_VERIFY_PRE_SCENE_GUIDE: JSON.stringify(o.preSceneGuide) } : {}),

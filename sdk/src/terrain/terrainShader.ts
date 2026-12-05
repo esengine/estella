@@ -29,10 +29,10 @@ vec2 tnPageRange(vec2 page) {
     ivec2 at = ivec2(2 * slot, int(u_atlasTexels) - 1);
     return vec2(tnRangeFloat(at), tnRangeFloat(at + ivec2(1, 0)));
 }
-// The node's page (pages.ts): its height decoded texel by texel and blended (a filtered pair of bytes is no number).
+// The node's height above the terrain base, decoded texel by texel and blended (a filtered pair of bytes is no number).
 ${PAGE_HEIGHT_GLSL}
 float tnPageHeight(vec2 texel, vec2 heights) {
-    return u_terrainOrigin.y + heights.x + samplePageHeight(texel) * heights.y;
+    return heights.x + samplePageHeight(texel) * heights.y;
 }
 `;
 
@@ -49,6 +49,9 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     mat4 model = esInstanceModel();
     float size = model[0][0], rise = max(model[1][1], 1e-6);
     vec3 corner = model[3].xyz;
+    // The instance translation already uses the render origin. Convert the terrain base and LOD eye to that space too.
+    float terrainY = u_terrainOrigin.y - u_renderOrigin.y;
+    vec3 eye = u_terrainEye.xyz - u_renderOrigin.xyz;
     float level = floor(tint.z * 64.0 + 0.5) - 1.0;
     // The tint holds the page's corner plus half a texel (so it is never zero); its first sample is one texel in, past the border.
     vec2 page = tint.xy * u_atlasTexels + 0.5;
@@ -58,14 +61,14 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 originalTexel = page + uv * u_pageTexels + 0.5;
     float h0 = tnPageHeight(originalTexel, heights);
     float range = u_lodRange0 * exp2(level);
-    float dist = distance(u_terrainEye.xyz, vec3(corner.x + uv.x * size, h0, corner.z + uv.y * size));
+    float dist = distance(eye, vec3(corner.x + uv.x * size, terrainY + h0, corner.z + uv.y * size));
     float k = clamp((dist - range * 0.7) / (range * 0.3), 0.0, 1.0);
     g -= fract(g * 0.5) * 2.0 * k;
     vec2 at = g / u_patchCells;
     vec2 texel = page + at * u_pageTexels + 0.5;
     float h = h0;
     if (any(notEqual(texel, originalTexel))) h = tnPageHeight(texel, heights);
-    local = vec3(at.x, (h - corner.y) / rise, at.y);
+    local = vec3(at.x, ((terrainY - corner.y) + h) / rise, at.y);
     vec2 nxz = textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba * 2.0 - 1.0;
     vec3 n = vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
     // The normal goes through the inverse transpose of the node's scale: put in what comes out as n.
@@ -98,7 +101,7 @@ fn tnPageRange(page : vec2f) -> vec2f {
 }
 ${PAGE_HEIGHT_WGSL}
 fn tnPageHeight(texel : vec2f, heights : vec2f) -> f32 {
-    return mc.u_terrainOrigin.y + heights.x + samplePageHeight(texel) * heights.y;
+    return heights.x + samplePageHeight(texel) * heights.y;
 }
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
     if (mc.u_terrainPages < 0.5) { return; }
@@ -107,6 +110,8 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let size = model[0][0];
     let rise = max(model[1][1], 1e-6);
     let corner = model[3].xyz;
+    let terrainY = mc.u_terrainOrigin.y - frame.renderOrigin.y;
+    let eye = mc.u_terrainEye.xyz - frame.renderOrigin.xyz;
     let level = floor(tint.z * 64.0 + 0.5) - 1.0;
     let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
     let heights = tnPageRange(page);
@@ -114,14 +119,14 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let originalTexel = page + uv * mc.u_pageTexels + vec2f(0.5);
     let h0 = tnPageHeight(originalTexel, heights);
     let range = mc.u_lodRange0 * exp2(level);
-    let dist = distance(mc.u_terrainEye.xyz, vec3f(corner.x + uv.x * size, h0, corner.z + uv.y * size));
+    let dist = distance(eye, vec3f(corner.x + uv.x * size, terrainY + h0, corner.z + uv.y * size));
     let k = clamp((dist - range * 0.7) / (range * 0.3), 0.0, 1.0);
     g = g - fract(g * 0.5) * 2.0 * k;
     let at = g / mc.u_patchCells;
     let texel = page + at * mc.u_pageTexels + vec2f(0.5);
     var h = h0;
     if (any(texel != originalTexel)) { h = tnPageHeight(texel, heights); }
-    *local = vec3f(at.x, (h - corner.y) / rise, at.y);
+    *local = vec3f(at.x, ((terrainY - corner.y) + h) / rise, at.y);
     let nxz = textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba * 2.0 - vec2f(1.0);
     let n = vec3f(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
     *localNormal = vec3f(n.x * size, n.y * rise, n.z * size);
@@ -347,7 +352,7 @@ void main() {
         albedo = mix(albedo, wash.rgb, on ? wash.a * u_colorMapStrength : 0.0);
     }
     // Wet at the water: darker, and smooth enough to shine.
-    float wet = u_wetBand > 0.0 ? 1.0 - smoothstep(u_wetLevel, u_wetLevel + u_wetBand, P.y) : 0.0;
+    float wet = u_wetBand > 0.0 ? 1.0 - smoothstep(u_wetLevel, u_wetLevel + u_wetBand, Pw.y) : 0.0;
     albedo *= mix(1.0, 0.55, wet);
     float roughness = mix(u_roughness, 0.3, wet);
 
@@ -498,7 +503,7 @@ ${PACK_NORMAL_WGSL}
         if (all(over >= vec2f(0.0)) && all(over <= vec2f(1.0))) { albedo = mix(albedo, wash.rgb, vec3f(wash.a * mc.u_colorMapStrength)); }
     }
     var wet = 0.0;
-    if (mc.u_wetBand > 0.0) { wet = 1.0 - smoothstep(mc.u_wetLevel, mc.u_wetLevel + mc.u_wetBand, P.y); }
+    if (mc.u_wetBand > 0.0) { wet = 1.0 - smoothstep(mc.u_wetLevel, mc.u_wetLevel + mc.u_wetBand, Pw.y); }
     albedo = albedo * mix(1.0, 0.55, wet);
     let roughness = mix(mc.u_roughness, 0.3, wet);
 
@@ -758,7 +763,8 @@ void main() {
     vec2 texel = u_bakeB.xy + 1.5 + t * u_pageTexels;
     vec2 uv = texel / u_atlasTexels;
     vec2 lp = u_bakeA.xy + t * u_bakeA.z;
-    vec3 Pw = vec3(lp.x + u_terrainOrigin.x, tnPageHeight(texel, tnPageRange(u_bakeB.xy)), lp.y + u_terrainOrigin.z);
+    float y = u_terrainOrigin.y + tnPageHeight(texel, tnPageRange(u_bakeB.xy));
+    vec3 Pw = vec3(lp.x + u_terrainOrigin.x, y, lp.y + u_terrainOrigin.z);
     vec2 nxz = textureLod(u_heightPages, uv, 0.0).ba * 2.0 - 1.0;
     vec3 N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     vec2 paintUV = uv;
