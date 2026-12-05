@@ -333,50 +333,71 @@ const FOG_ALTITUDE_GLSL = `vec2 planetFogRay(vec3 entry, vec3 dir) {
     vec3 p = (u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ)) + entry;
     float along = dot(p, dir);
     return vec2(length(p - along * dir), along);
-}
-float planetFogAltitude(float offset, float along) {
-    float r = u_planetRadius;
-    float dist = length(vec2(offset, along));
-    // Keep the altitude contributed by a small change along a ray tangent to a large planet.
-    float height = ((offset - r) * (offset + r) + along * along) / (dist + r);
-    return max(height, 0.0);
 }`;
-const PLANET_FOG_DEPTH_GLSL = `float planetFogReach(float offset, float altitude) {
+const PLANET_FOG_DEPTH_GLSL = `// Along the ray, distance to the centre, and unclamped altitude at the segment origin.
+vec3 planetFogOrigin(float offset, float anchor, float shift) {
+    // Rebase large shifts before evaluating altitude so a long march toward the closest point
+    // does not cancel two large squared distances. For local shifts use their exact contribution.
+    if (abs(shift) > 0.5 * abs(anchor)) {
+        anchor += shift;
+        shift = 0.0;
+    }
+    float along = anchor + shift;
+    float distance = length(vec2(offset, along));
     float r = u_planetRadius;
-    return sqrt(max(((r - offset) + altitude) * ((r + offset) + altitude), 0.0));
+    float radial = max(offset, abs(anchor));
+    float crosswise = min(offset, abs(anchor));
+    float altitude = ((radial - r) * (radial + r) + crosswise * crosswise + shift * (2.0 * anchor + shift)) / (distance + r);
+    return vec3(along, distance, altitude);
 }
-float planetFogSide(float offset, float start, float end) {
-    if (end <= start) return 0.0;
+float planetFogAltitude(float offset, vec3 origin, float t) {
+    float distance = length(vec2(offset, origin.x + t));
+    float rise = t * (2.0 * origin.x + t) / max(distance + origin.y, 1e-20);
+    return max(origin.z + rise, 0.0);
+}
+float planetFogReach(float offset, vec3 origin, float altitude) {
+    float r = u_planetRadius;
+    float along = sqrt(max(((r - offset) + altitude) * ((r + offset) + altitude), 0.0));
+    // Subtract the two radial distances before adding the planet radius. The difference of squares
+    // gives the distance from the segment origin without subtracting two rounded ray coordinates.
+    return (altitude - origin.z) * (2.0 * r + altitude + origin.z) / max(along + origin.x, 1e-20);
+}
+float planetFogSide(float offset, float anchor, float shift, float len) {
+    if (len <= 0.0) return 0.0;
+    vec3 origin = planetFogOrigin(offset, anchor, shift);
     // Below the surface, altitude is zero. Above it, height increases monotonically away from the closest point.
-    float ground = planetFogReach(offset, 0.0);
-    float depth = max(min(ground, end) - start, 0.0) * fogDensityAtHeight(0.0);
-    start = max(start, ground);
-    if (end <= start) return depth;
-    float base = max(planetFogAltitude(offset, start), u_baseHeight - 60.0 / u_heightFalloff);
+    float start = clamp(planetFogReach(offset, origin, 0.0), 0.0, len);
+    float depth = start * fogDensityAtHeight(0.0);
+    if (len <= start) return depth;
+    float base = max(planetFogAltitude(offset, origin, start), u_baseHeight - 60.0 / u_heightFalloff);
     // Spend samples close to the denser end, even when a ray travels far beyond the layer.
     const vec4 heights = vec4(1.0, 3.0, 8.0, 24.0);
     for (int i = 0; i < 4; ++i) {
-        float next = min(end, planetFogReach(offset, base + heights[i] / u_heightFalloff));
+        float next = min(len, planetFogReach(offset, origin, base + heights[i] / u_heightFalloff));
         float halfSpan = max(next - start, 0.0) * 0.5;
         float center = start + halfSpan;
-        float shift = halfSpan * 0.7745966692;
+        float nodeOffset = halfSpan * 0.7745966692;
         // Three-point Gauss–Legendre integration in each altitude band.
-        float a = fogDensityAtHeight(planetFogAltitude(offset, center - shift));
-        float b = fogDensityAtHeight(planetFogAltitude(offset, center));
-        float c = fogDensityAtHeight(planetFogAltitude(offset, center + shift));
+        float a = fogDensityAtHeight(planetFogAltitude(offset, origin, center - nodeOffset));
+        float b = fogDensityAtHeight(planetFogAltitude(offset, origin, center));
+        float c = fogDensityAtHeight(planetFogAltitude(offset, origin, center + nodeOffset));
         depth += halfSpan * ((5.0 / 9.0) * (a + c) + (8.0 / 9.0) * b);
-        if (next >= end) return depth;
+        if (next >= len) return depth;
         start = max(start, next);
     }
     // The thin tail still contributes on a long ray. Its endpoint heights bound a monotonic interval.
-    float tail = planetFogAltitude(offset, start);
-    return depth + fogDensityAtHeight(tail) * (end - start) * fogMeanDensityFactor(planetFogAltitude(offset, end) - tail);
+    float tail = planetFogAltitude(offset, origin, start);
+    return depth + fogDensityAtHeight(tail) * (len - start) * fogMeanDensityFactor(planetFogAltitude(offset, origin, len) - tail);
 }
 float planetOpticalDepth(vec2 ray, float start, float len) {
     if (u_heightFalloff <= 0.0) return u_density * len;
-    float begin = ray.y + start;
-    float end = begin + len;
-    return planetFogSide(ray.x, max(-end, 0.0), -begin) + planetFogSide(ray.x, max(begin, 0.0), end);
+    // Split at the closest point without adding the short segment to its planet-scale coordinate.
+    float toClosest = -ray.y - start;
+    float leftLength = clamp(toClosest, 0.0, len);
+    bool leftFromClosest = toClosest <= len;
+    bool rightFromClosest = toClosest > 0.0;
+    return planetFogSide(ray.x, leftFromClosest ? 0.0 : -ray.y, leftFromClosest ? 0.0 : -start - len, leftLength)
+         + planetFogSide(ray.x, rightFromClosest ? 0.0 : ray.y, rightFromClosest ? 0.0 : start, len - leftLength);
 }`;
 const SHELTERED_AT_GLSL = `float shelteredAt(vec3 W) {
     if (u_coverActive < 0.5) return 0.0;

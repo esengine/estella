@@ -498,6 +498,31 @@ function volumetricFogStartHistory({ closeSurfaces = false, perspective = false 
     : 'An uncovered distant surface receives fog on the first frame after a foreground object moves away' };
 }
 
+function planetFogNearSurface(inward = false) {
+  const id = `oracle-height-fog-planet-near-surface${inward ? '-inward' : ''}`;
+  const radius = 100000000, distance = 4, density = 0.05, falloff = 0.1;
+  const altitude = inward ? 16 : 0, start = inward ? 1 : 0;
+  const doc = scene(id, () => [
+    camera({ orthoSize: 1, farPlane: 30 }),
+    mesh('Nearby black surface', 'cube', [0, 0, -distance - 1], [0.04, 0.04, 0.02], [0, 0, 0], { lit: false }),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_planetRadius: radius, u_planetZ: inward ? -(radius + altitude) : radius,
+      u_startDistance: start, u_density: density, u_heightFalloff: falloff, u_skyFog: 0, u_inscatter: 0,
+    }, colors: { u_fogColor: { r: 1, g: 1, b: 1, a: 1 } } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  // All sampled rays are almost exactly radial, so altitude changes at the rate of one unit per unit travelled.
+  const lowerAltitude = inward ? altitude - distance : altitude + start;
+  const tau = density * Math.exp(-falloff * lowerAltitude) * -Math.expm1(-falloff * (distance - start)) / falloff;
+  const grey = -Math.expm1(-tau);
+  const rgb = encodeLinear8([grey, grey, grey]);
+  const expect = [0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb, tol: 2 }));
+  return { id, doc, colorSpace: 'linear', expect, uniform: true, count: [{ rgb, tol: 2, atLeast: SIZE * SIZE }],
+    about: 'A short ray above a large planet still integrates the nearby haze' };
+}
+
 function planetFogTangent({ volumetric = false, steep = false, shadowed = false } = {}) {
   const id = 'oracle-volumetric-planet-tangent' + (shadowed ? '-steep-shadow' : steep ? '-steep-light' : volumetric ? '-light' : '');
   const radius = 2000, closest = 1000, distance = steep ? 30000 : 2000, altitude = 2;
@@ -986,6 +1011,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogStartHistory(),
   volumetricFogStartHistory({ closeSurfaces: true }),
   volumetricFogStartHistory({ closeSurfaces: true, perspective: true }),
+  planetFogNearSurface(),
+  planetFogNearSurface(true),
   planetFogTangent(),
   planetFogTangent({ volumetric: true }),
   planetFogTangent({ volumetric: true, steep: true }),
