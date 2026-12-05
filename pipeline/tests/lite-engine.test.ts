@@ -20,10 +20,12 @@ describe('the lite engine', () => {
         }
     });
 
-    it('is not for a script that mentions one, or a project that asked for tilemaps', () => {
+    it('keeps the full engine when scripts or installed modules need its subsystems', () => {
         expect(liteEngineAnswer({ subsystems: [], scriptsMention: true })).toBe(false);
-        expect(liteEngineAnswer({ subsystems: [], scriptsMention: false, choices: { 'esengine/tilemap': 'include' } })).toBe(false);
-        expect(liteEngineAnswer({ subsystems: [], scriptsMention: false, choices: { 'esengine/tilemap': 'exclude' } })).toBe(true);
+        for (const module of ['esengine/tilemap', 'esengine/fx-basic', 'esengine/fx-atmosphere', 'esengine/fx-lighting', 'esengine/fx-agx', 'esengine/water']) {
+            expect(liteEngineAnswer({ subsystems: [], scriptsMention: false, plannedModules: [module] })).toBe(false);
+        }
+        expect(liteEngineAnswer({ subsystems: [], scriptsMention: false, plannedModules: ['esengine/physics'] })).toBe(true);
     });
 
     it('reads the scripts for the names of what it leaves out', async () => {

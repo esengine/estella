@@ -32,6 +32,7 @@ import type { DebugChannelConfig, MiniGameSideModuleBinary } from 'esengine';
 import { packagedDebugChannel } from './debugChannel';
 import { packagedHotUpdate } from './hotUpdateConfig';
 import { loadEsbuild } from '../bundle/esbuildRuntime';
+import type { Metafile } from 'esbuild';
 import { buildOpenDataContext, OPEN_DATA_DIR } from '../bundle/buildOpenData';
 import { liteEngineAnswer, scriptsMentionOmitted, scriptsMentionSkeletal } from './liteEngine';
 import type { ModuleChoice, ProjectFeatures, ProjectPackaging } from '../project/format';
@@ -595,8 +596,9 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   // Every mini-game vendor gives the runtime a GL context and nothing else, so
   // a WebGPU request cannot be honoured here — carrying it would be a config
   // field the runtime is guaranteed to ignore.
+  const runtime = opts.runtime ?? DEFAULT_RUNTIME_CONFIG;
   const { renderBackend: _webgpuNotHere, ...packaged } =
-    packagedRuntimeFields(withAudioLoadTypes(opts.runtime ?? DEFAULT_RUNTIME_CONFIG, cook.audioLoadTypes, cook.audioEncoded));
+    packagedRuntimeFields(withAudioLoadTypes(runtime, cook.audioLoadTypes, cook.audioEncoded));
   const themeColors = packaged.uiThemeColors;
   const runtimeArgs = Object.entries(packaged)
     .map(([k, v]) => (k === 'uiThemeColors'
@@ -655,17 +657,6 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     choices: moduleChoiceMap,
     debugChannel: !!debugChannel,
   });
-  // The lite engine, when this vendor has one and nothing in the content or the scripts reaches what it leaves out.
-  const canUseLite = !glx && liteEngineAnswer({
-    subsystems: usedSubsystems.keys(),
-    scriptsMention: await scriptsMentionOmitted(opts.root, opts.scriptsEntry),
-    choices: moduleChoiceMap,
-  });
-  // Keep the planned runtime filenames and switch only if both lite artifacts can be shipped together.
-  const liteEngine = canUseLite ? enginePairIn([`${wasmBase}-lite`], [engineGlueFile]) : null;
-  const engine = liteEngine && !isEsModule(await readFile(path.join(liteEngine.dir, liteEngine.glue), 'utf8'))
-    ? liteEngine : primaryEngine;
-  if (engine !== primaryEngine) progress({ phase: 'Choosing engine', detail: 'lite (no particles, post-processing or tilemaps in the content)' });
   // A package missing half a scene, with nothing saying which half, is worse than
   // one that refuses to be made.
   errors.push(...plan.refused.map(engineModuleRefusalMessage));
@@ -702,6 +693,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   progress({ phase: 'Bundling game' });
   /** What each subsystem costs in the bundle — empty if esbuild wrote no metafile. */
   let bundleModules: ModuleBytes[] = [];
+  let gameMetafile: Metafile | undefined;
   try {
     const { build } = await loadEsbuild();
     const res = await build({
@@ -726,11 +718,25 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       metafile: true,
     });
     errors.push(...explainBundleErrors(res.errors));
-    if (res.metafile) bundleModules = breakdownOf(res.metafile, 'game-bundle.js', opts.sdkDir);
+    gameMetafile = res.metafile;
+    if (gameMetafile) bundleModules = breakdownOf(gameMetafile, 'game-bundle.js', opts.sdkDir);
   } catch (err) {
     const e = err as { errors?: BundleMessage[]; message?: string };
     errors.push(...(e.errors ? explainBundleErrors(e.errors) : [String(e.message ?? err)]));
   }
+
+  // Use the actual bundle to see dependencies the source scan does not walk. The lite pair keeps the planned filenames.
+  // Linear-to-display conversion and tone mapping run in the full engine's output pass.
+  const needsOutputPass = runtime.colorSpace === 'linear' || runtime.outputTransform !== 'none';
+  const liteEngine = glx || needsOutputPass ? null : enginePairIn([`${wasmBase}-lite`], [engineGlueFile]);
+  const useLite = liteEngine && gameMetafile && liteEngineAnswer({
+    subsystems: usedSubsystems.keys(),
+    plannedModules: plan.subpaths,
+    bundle: gameMetafile,
+    scriptsMention: await scriptsMentionOmitted(opts.root, opts.scriptsEntry),
+  }) && !isEsModule(await readFile(path.join(liteEngine.dir, liteEngine.glue), 'utf8'));
+  const engine = useLite ? liteEngine : primaryEngine;
+  if (useLite) progress({ phase: 'Choosing engine', detail: 'lite (no particles, post-processing or tilemaps in use)' });
 
   // 4b. Share context discovery and validation with Play, using the vendor's syntax floor.
   const openData = await buildOpenDataContext(opts.root, {
