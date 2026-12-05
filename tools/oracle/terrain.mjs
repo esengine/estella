@@ -689,7 +689,7 @@ for (const layered of [false, true]) {
         colorMap: '/scenes/oracle-terrain-mixed-area-maps.png', colorMapStrength: 1, colorMapFrom: 0 },
     }]),
   ]);
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+  const oracle = { id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
     files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
       depthTest: true, depthWrite: true, cull: 0, properties: {
         u_baseColor: white, u_tipColor: white, u_windStrength: 0, u_flutter: 0, u_translucency: 0, u_specular: 0,
@@ -701,6 +701,19 @@ for (const layered of [false, true]) {
       { ...probe(2.7, 10), rgb: [0, 0, 0], tol: 2 },
     ],
     about: 'The colour map follows a plant on a turned and stretched foliage field',
+  };
+  TERRAIN_SCENES.push(oracle);
+
+  const rebasedId = 'oracle-foliage-rebased-field-map';
+  const rebased = structuredClone(doc);
+  rebased.name = rebasedId;
+  for (const item of rebased.entities) {
+    const { position } = item.components.find(c => c.type === 'Transform').data;
+    position.x += 2 ** 28;
+    position.z += 2 ** 28;
+  }
+  TERRAIN_SCENES.push({ ...oracle, id: rebasedId, doc: rebased, originStep: 512,
+    about: 'The colour map still follows the turned foliage field when its corner lies between world-space float values',
   });
 }
 

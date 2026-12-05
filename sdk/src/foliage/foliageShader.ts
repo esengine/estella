@@ -57,6 +57,7 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma param u_colorMapStrength float default(0) range(0,1) ui(slider)
 #pragma param u_colorMapFrom float default(0) range(0,1) ui(slider)
 #pragma param u_colorMapArea vec4 default(0,0,1,1)
+#pragma param u_colorMapFrameCorner vec3 default(0,0,0)
 #pragma param u_colorMapAxes vec4 default(1,0,0,1)
 #pragma param u_roughness float default(0.8) range(0,1) ui(slider)
 // Light that comes through a leaf from behind, and how thick the leaf is.
@@ -430,7 +431,9 @@ void main() {
 #endif
 #ifdef MESH_NORMALS
     if (u_colorMapStrength > 0.0) {
-        vec2 delta = P.xz + u_renderOrigin.xz - u_colorMapArea.xy;
+        vec2 corner = u_colorMapFrameCorner.z > 0.5
+            ? u_colorMapFrameCorner.xy : u_colorMapArea.xy - u_renderOrigin.xz;
+        vec2 delta = P.xz - corner;
         vec2 axisX = u_colorMapAxes.xy, axisZ = u_colorMapAxes.zw;
         vec2 field = vec2(dot(delta, axisX), dot(delta, axisZ));
         vec2 fieldDx = vec2(dot(mapDx, axisX), dot(mapDx, axisZ));

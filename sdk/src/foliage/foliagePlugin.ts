@@ -26,6 +26,7 @@ import type { Entity } from '../types';
 import { TerrainsRes } from '../terrain/terrainPlugin';
 import { Material, clearMaterialUniforms, materialDeclaresUniform, setRuntimeMaterialUniform } from '../render/material';
 import { holdShaderWarmup } from '../render/shaderWarmup';
+import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
 import { isEditor, isPlayMode } from '../ecs/env';
 import type { Zones } from '../worldgen/zones';
@@ -200,7 +201,7 @@ interface BuiltFoliage {
     away?: { key: string; grow: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null };
 }
 
-const COLOUR_MAP_UNIFORMS = ['u_colorMap', 'u_colorMapArea', 'u_colorMapAxes', 'u_colorMapFrom', 'u_colorMapStrength'] as const;
+const COLOUR_MAP_UNIFORMS = ['u_colorMap', 'u_colorMapArea', 'u_colorMapFrameCorner', 'u_colorMapAxes', 'u_colorMapFrom', 'u_colorMapStrength'] as const;
 const PALETTE_UNIFORMS = ['u_palette', 'u_paletteOn'] as const;
 /** Older Foliage shaders accept only a strength. Keep its weather override on the field's instance. */
 function applyLegacyWind(instance: number, wind: number): void {
@@ -321,7 +322,7 @@ export class FoliagePlugin implements Plugin {
     name = 'foliage';
     /** No foliage, no work; the frame after the last one goes still runs its sweep. */
     readonly activeWhen = [Foliage];
-    private clearContacts_: (() => void) | null = null;
+    private clearHooks_: (() => void) | null = null;
     private images_ = new ImageRevisions();
 
     build(app: App): void {
@@ -330,7 +331,13 @@ export class FoliagePlugin implements Plugin {
         app.insertResource(FoliageRes, field);
         // Cells still to be grown, or grown and not yet put in the world, draw with shaders nothing has asked for yet.
         holdShaderWarmup(app, () => (app.hasResource(Assets) ? field.pending + field.landed_.length : 0));
-        this.clearContacts_ = installFoliageContacts(app);
+        const clearContacts = installFoliageContacts(app);
+        const clearOrigin = onRenderOriginPushed(app.world, () => {
+            for (const [entity, built] of field.built_) {
+                if (built.data.colorMap && built.data.colorMapStrength > 0) this.wash(app, entity, built);
+            }
+        });
+        this.clearHooks_ = () => { clearContacts(); clearOrigin(); };
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             if (!app.hasResource(Assets)) return;
@@ -393,8 +400,8 @@ export class FoliagePlugin implements Plugin {
     }
 
     cleanup(app?: App): void {
-        this.clearContacts_?.();
-        this.clearContacts_ = null;
+        this.clearHooks_?.();
+        this.clearHooks_ = null;
         this.images_.stop();
         if (!app?.hasResource(FoliageRes)) return;
         const field = app.getResource(FoliageRes);
@@ -488,6 +495,11 @@ export class FoliagePlugin implements Plugin {
             const { originX, originZ, sizeX, sizeZ, gridAxes } = fieldArea(t, data.sizeX, data.sizeZ);
             Material.setUniform(material, 'u_colorMap', Material.tex(data.colorMap));
             Material.setUniform(material, 'u_colorMapArea', { x: originX, y: originZ, z: sizeX, w: sizeZ });
+            if (materialDeclaresUniform(material, 'u_colorMapFrameCorner')) {
+                // The field corner can lie between adjacent floats at large world coordinates.
+                const origin = renderOrigin();
+                Material.setUniform(material, 'u_colorMapFrameCorner', { x: originX - origin.x, y: originZ - origin.z, z: 1 });
+            }
             const [xx, xz, zx, zz] = gridAxes ?? [1, 0, 0, 1];
             Material.setUniform(material, 'u_colorMapAxes', { x: xx, y: xz, z: zx, w: zz });
             Material.setUniform(material, 'u_colorMapFrom', data.colorMapFrom);
