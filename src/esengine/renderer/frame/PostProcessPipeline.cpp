@@ -1687,6 +1687,8 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
 
     rg::ResourceId input = scene;
     rg::ResourceId effectInput = scene;
+    rg::ResourceId skySource = rg::kNoResource;
+    rg::ResourceId skySourceForEffect = rg::kNoResource;
     // After a temporal upscale, pass scales are relative to the output's exact dimensions.
     if (&passes == &passes_) tsr_resolved_ = false;
     bool chainUpscaled = false;
@@ -1698,20 +1700,38 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         if (!pass.continuesEffect) {
             effectInput = input;
             effectOutputs.clear();
+            skySourceForEffect = skySource;
         }
+        // The first effect after an underlaid sky can read the same geometry colour the sky saw.
+        // Once another effect has consumed that composite we cannot recover its two layers.
+        skySource = rg::kNoResource;
         rg::PassDesc node;
         node.name = pass.name;
         pass.earlierInputs.clear();
         if (const MaterialUniformLayout* layout = context_.materials().layoutFor(pass.shader)) {
-            if (layout->find("u_sceneAlphaIsCoverage")) {
-                const f32 coverage = sceneAlphaIsCoverage ? 1.0f : 0.0f;
-                const auto [held, added] = pass.floatUniforms.try_emplace("u_sceneAlphaIsCoverage", coverage);
-                if (added || held->second != coverage) {
-                    held->second = coverage;
+            const auto setFlag = [&](const char* name, bool enabled) {
+                if (!layout->find(name)) return;
+                const f32 value = enabled ? 1.0f : 0.0f;
+                const auto [held, added] = pass.floatUniforms.try_emplace(name, value);
+                if (added || held->second != value) {
+                    held->second = value;
                     pass.paramDirty = true;
                 }
+            };
+            setFlag("u_sceneAlphaIsCoverage", sceneAlphaIsCoverage);
+            setFlag("u_hasSkySource", skySourceForEffect != rg::kNoResource);
+            setFlag("u_sampledDepthResolve", scene_samples_ > 1
+                && device_.supportsShaderLanguage(GfxShaderLanguage::GLSL_ES300));
+            if (layout->find("u_skyLayers")) {
+                const auto panorama = pass.floatUniforms.find("u_panorama");
+                if (panorama == pass.floatUniforms.end() || panorama->second <= 0.001f) skySource = effectInput;
             }
             for (const auto& slot : layout->textures) {
+                if (slot.name == "u_skySource" && skySourceForEffect != rg::kNoResource) {
+                    pass.earlierInputs.emplace_back(slot.name, skySourceForEffect);
+                    node.dependencies.push_back(skySourceForEffect);
+                    continue;
+                }
                 if (slot.name == "u_sceneColor") {
                     pass.earlierInputs.emplace_back(slot.name, scene);
                     node.dependencies.push_back(scene);

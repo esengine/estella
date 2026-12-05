@@ -268,6 +268,13 @@ describe('what the engine is told', () => {
         check({ u_volumetric: 0.5 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
     });
 
+    it('occludes geometry before the sky and fog composite its uncovered samples', () => {
+        frame(api, ['skyAtmosphere', 'gtao', 'heightFog'], { skyAtmosphere: { u_clouds: 0 } });
+        const names = api.volumeStacks.get(CAMERA)!.passes.map(pass => pass.name);
+        expect(names).toContain('gtao_composite');
+        expect(names.slice(-3)).toEqual(['gtao_composite', 'sky_composite', 'fog_composite']);
+    });
+
     it('uses the current physical sky fog distance even if an older inspector saved one in a weighted volume', () => {
         try {
             for (const units of [1, 100, 1000]) {

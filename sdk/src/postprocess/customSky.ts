@@ -199,6 +199,7 @@ export function skyEffectSource(src: SkyEffectSource): string {
         // A marker the engine reads (see Sky Atmosphere): the scene is cleared to nothing, so its alpha is its coverage.
         '#pragma param u_sceneCoverage float default(1) range(0,1)',
         '#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)',
+        ...(!src.over ? ['#pragma param u_skyLayers float default(1) ui(hidden)'] : []),
         ...(src.uniforms ?? []).map(pragmaLine),
         ...(src.colors ?? []).map(colorPragma),
         ...Object.keys(src.textures ?? {}).map((name) => `#pragma param ${name} texture default(black)`),

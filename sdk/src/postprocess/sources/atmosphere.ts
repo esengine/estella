@@ -823,6 +823,7 @@ export const atmosphereEffects = {
         const source = `#pragma shader "PP Sky Atmosphere"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma param u_skyLayers float default(1) ui(hidden)
 #pragma param u_intensity float default(1) range(0,8)
 #pragma param u_panorama float default(0) range(0,1)
 // A marker the engine reads, not a setting: with it declared (and the background not kept) the scene is cleared to nothing, so its alpha
@@ -1150,6 +1151,10 @@ void main() {
         const source = `#pragma shader "PP Height Fog"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma param u_skySource texture default(black)
+#pragma param u_hasSkySource float default(0) ui(hidden)
+#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)
+#pragma param u_sampledDepthResolve float default(0) ui(hidden)
 #pragma param u_hasSceneDepth float default(1)
 #pragma param u_fogColor color default(0.62,0.7,0.8,1)
 #pragma param u_sunColor color default(1,0.82,0.55,1)
@@ -1242,6 +1247,7 @@ ${planetSkyFrameSource('u_skyPlanet')}
 ${VOLUME_SCATTER_GLSL}
 
 ${FOG_DEPTH_TEXEL_GLSL}
+${SKY_SURFACE_GLSL}
 
 /// Keep taps on the same side of a silhouette, including edges between two surfaces.
 /// Sky rays have the same fixed length, so only surface taps need depth reconstruction.
@@ -1285,11 +1291,8 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec2 sca
     return false;
 }
 
-void main() {
-    vec4 src = texture(u_sceneTexture, v_texCoord);
-    float depth = readFogDepth(v_texCoord);
-    bool sky = depth >= 1.0;
-    if (depth <= rayStartDepth() || (sky && u_skyFog == 0.0)) { fragColor = src; return; }
+vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
+    if (depth <= rayStartDepth() || (sky && u_skyFog == 0.0)) return src;
 
     // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
     vec3 entry = viewRayOrigin(v_texCoord);
@@ -1297,7 +1300,7 @@ void main() {
     vec3 dir = normalize(sky ? esViewRayDirection(v_texCoord) : target - entry);
     float len = sky ? u_fogSkyDistance : length(target - entry);
     float effective = max(len - u_startDistance, 0.0);
-    if (effective <= 0.0) { fragColor = src; return; }
+    if (effective <= 0.0) return src;
 
     vec3 fogStart = entry + dir * u_startDistance;
     float tau = u_planetRadius > 0.0
@@ -1333,7 +1336,7 @@ void main() {
     // Blend the resolved glow with marched light so a bright sun cannot saturate the analytic share again.
     if (useVolume) glowWeight *= 1.0 - u_volumetric;
     vec3 colour = mix(fog, sunTint, glowWeight);
-    vec3 result = mix(src.rgb, colour, clamp(amount, 0.0, 1.0));
+    vec3 result = mix(src, colour * coverage, clamp(amount, 0.0, 1.0));
 
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
     if (useVolume && u_inscatter != 0.0) {
@@ -1349,9 +1352,48 @@ void main() {
         // Light the filtered scattering with this frame's sun and this pixel's view direction.
         float phase = phaseHG(dot(dir, sun));
         float lit = mix(scatter.r, scatter.g, u_cloudShade * cloudFade);
-        result += sunlight * (lit * phase * u_inscatter * u_volumetric * u_maxOpacity * (sky ? u_skyFog : 1.0));
+        result += sunlight * (lit * phase * u_inscatter * u_volumetric * u_maxOpacity * (sky ? u_skyFog : 1.0) * coverage);
     }
-    fragColor = vec4(result, src.a);
+    return result;
+}
+
+float depthAtSilhouette(ivec2 pixel, ivec2 size, float coverage) {
+    // GL may resolve a clear sample even though colour has covered samples.
+    // Prefer the depth of the most covered adjacent pixel on the silhouette.
+    float depth = 1.0;
+    for (int i = 0; i < 4; ++i) {
+        ivec2 offset = i < 2 ? ivec2(i * 2 - 1, 0) : ivec2(0, i * 2 - 5);
+        ivec2 tap = clamp(pixel + offset, ivec2(0), size - 1);
+        float candidate = texelFetch(u_sceneDepth, tap, 0).r;
+        if (candidate <= rayStartDepth() || candidate >= 1.0) continue;
+        float alpha = texture(u_skySource, (vec2(tap) + 0.5) / vec2(size)).a;
+        if (alpha < coverage) continue;
+        depth = alpha > coverage ? candidate : min(depth, candidate);
+        coverage = alpha;
+    }
+    return depth;
+}
+
+void main() {
+    vec4 src = texture(u_sceneTexture, v_texCoord);
+    float depth = readFogDepth(v_texCoord);
+    if (u_hasSkySource > 0.5 && u_hasSceneDepth > 0.5) {
+        vec4 geometry = texture(u_skySource, v_texCoord);
+        if (geometry.a > 0.0 && geometry.a < ${SCENE_FULL_COVERAGE_ALPHA}) {
+            ivec2 size = textureSize(u_sceneDepth, 0);
+            ivec2 pixel = fogDepthTexel(v_texCoord, size);
+            if (!skySurface(pixel, size, geometry.a, depth, true)) {
+                if (depth >= 1.0 && u_sampledDepthResolve > 0.5 && u_sceneAlphaIsCoverage > 0.5) {
+                    depth = depthAtSilhouette(pixel, size, geometry.a);
+                }
+                vec3 surface = depth < 1.0 ? fogLayer(geometry.rgb, geometry.a, depth, false) : geometry.rgb;
+                vec3 sky = fogLayer(max(src.rgb - geometry.rgb, vec3(0.0)), 1.0 - geometry.a, 1.0, true);
+                fragColor = vec4(surface + sky, src.a);
+                return;
+            }
+        }
+    }
+    fragColor = vec4(fogLayer(src.rgb, 1.0, depth, depth >= 1.0), src.a);
 }
 #pragma end
 

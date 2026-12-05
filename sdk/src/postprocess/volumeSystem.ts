@@ -378,7 +378,7 @@ function withDistanceFogBeforeSky(effects: ResolvedEffects): ResolvedEffects {
     return new Map(entries);
 }
 
-/** Height fog and local light fog work on the composited scene, including its sky. */
+/** Surface occlusion shades geometry before the sky fills its uncovered samples. Volume fog reads both layers. */
 function withVolumeFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
     if (!effects.get('heightFog')?.enabled && !effects.get('froxelFog')?.enabled) return effects;
     const entries = [...effects];
@@ -389,11 +389,23 @@ function withVolumeFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
     if (sky < 0) return effects;
 
     const before = entries.slice(0, sky);
+    const after = entries.slice(sky + 1);
     const isFog = ([type, effect]: [string, BlendedEffect]): boolean =>
         effect.enabled && (type === 'heightFog' || type === 'froxelFog');
     const movedFog = before.filter(isFog);
-    if (movedFog.length === 0) return effects;
-    return new Map([...before.filter(entry => !isFog(entry)), entries[sky]!, ...movedFog, ...entries.slice(sky + 1)]);
+    const [skyType, skyEffect] = entries[sky]!;
+    const movedOcclusion = new Set<string>();
+    if (skyType !== 'skyAtmosphere' || (skyEffect.uniforms.get('u_panorama') ?? 0) <= 0.001) {
+        for (const [type, effect] of after) {
+            if (!effect.enabled) continue;
+            if (type !== 'gtao' && type !== 'ssao') break;
+            movedOcclusion.add(type);
+        }
+    }
+    if (movedFog.length === 0 && movedOcclusion.size === 0) return effects;
+    return new Map([...before.filter(entry => !isFog(entry)),
+        ...after.filter(([type]) => movedOcclusion.has(type)), entries[sky]!, ...movedFog,
+        ...after.filter(([type]) => !movedOcclusion.has(type))]);
 }
 
 function applyBlendedEffects(

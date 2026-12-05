@@ -386,6 +386,45 @@ function distanceFogSkyEdge(fogFirst) {
   };
 }
 
+function heightFogOnSkyEdge(skyHaze) {
+  const id = skyHaze ? 'oracle-height-fog-hazy-sky-edge' : 'oracle-height-fog-clear-sky-edge';
+  const { doc } = distanceFogSkyEdge(false);
+  doc.name = id;
+  // Half of this pixel sees the black ridge at 100,000 units and half sees the sky.
+  doc.entities[1].components[0].data.position.x += 0.2;
+  delete doc.entities[1].components[1].data.material;
+  doc.entities[1].components[1].data.lit = false;
+  const effects = doc.entities[3].components[1].data.effects;
+  const brightness = 0.35;
+  if (!skyHaze) effects[0] = { type: 'skyAtmosphere', enabled: true, uniforms: {
+    u_sunElevation: 12, u_sunAzimuth: 180, u_sunBrightness: brightness,
+    u_haze: 0, u_altitude: 0.1, u_intensity: 0, u_clouds: 0, u_moon: 0, u_stars: 0,
+  } };
+  effects[1] = {
+    type: 'heightFog', enabled: true,
+    uniforms: { u_density: Math.log(4) / 100000, u_heightFalloff: 0, u_skyFog: skyHaze,
+      u_fogSkyDistance: 100000, u_inscatter: 0 },
+    colors: { u_fogColor: { r: 1, g: 0, b: 0, a: 1 } },
+  };
+  const intensity = 0.25;
+  if (skyHaze) {
+    const light = sun(sunAim(12, 180), intensity, undefined, { meshShadows: false });
+    doc.entities.push({ ...light, id: doc.entities.length });
+    Object.assign(effects[1].uniforms, { u_volumetric: 1, u_inscatter: 1, u_volumeRange: 100000 });
+  }
+  const background = skyHaze ? [0.1, 0.2, 0.9] : sunTransmittance(sunVector(12, 180), 0.1, 0).map(v => v * brightness);
+  const phase = (1 + 0.55) / (4 * (1 - 0.55) ** 2);
+  const scatter = skyHaze ? intensity * 0.5 * phase : 0;
+  const ridge = [1, 0, 0].map(value => 0.75 * (value + scatter));
+  const sky = background.map((value, i) => value * (1 - 0.75 * skyHaze) + ridge[i] * skyHaze);
+  const edge = sky.map((value, i) => (value + ridge[i]) * 0.5);
+  if (!skyHaze) effects.splice(1, 0, { type: 'gtao', enabled: true, uniforms: {} });
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    expect: [[63, sky], [64, edge], [65, ridge]].map(([x, rgb]) => ({
+      x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: x === 63 && !skyHaze ? 5 : 3,
+    })), about: 'Height fog uses the distinct sky and ridge paths at a multisampled silhouette' };
+}
+
 function distanceFogOnPartialDepth(overlapping = false) {
   const id = overlapping ? 'oracle-distance-fog-overlapping-depth' : 'oracle-distance-fog-partial-depth';
   const { doc, expect } = distanceFogSkyEdge(false);
@@ -1083,6 +1122,8 @@ export const SKY_SCENES = [
   distanceFogSkyEdge(false),
   distanceFogOnPartialDepth(),
   distanceFogOnPartialDepth(true),
+  heightFogOnSkyEdge(0),
+  heightFogOnSkyEdge(0.5),
   distanceFogBehindTransparency(),
   distanceFogWithAlphaCoverage(),
   skyBehindCutoutAndBackdrop(),
