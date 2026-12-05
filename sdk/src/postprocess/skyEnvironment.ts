@@ -115,11 +115,8 @@ function sphereExit(oy: number, dy: number, r: number): number {
 function lightDepth(px: number, py: number, pz: number, dx: number, dy: number, dz: number): [number, number, number] | null {
     const b = px * dx + py * dy + pz * dz;
     const pp = px * px + py * py + pz * pz;
-    const discE = b * b - (pp - R_E * R_E);
-    if (discE >= 0) {
-        const s = Math.sqrt(discE);
-        if (-b - s > 0 && -b + s > 0) return null;
-    }
+    // Match the atmosphere shader: an inward ray starting on the surface hits at t = 0.
+    if (b < 0 && b * b >= pp - R_E * R_E) return null;
     const discA = b * b - (pp - R_A * R_A);
     const len = discA < 0 ? 0 : -b + Math.sqrt(discA);
     // Use the shader's high-quality spacing: the densest air is near the start of an outgoing ray.

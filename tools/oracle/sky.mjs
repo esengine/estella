@@ -144,6 +144,28 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, fa
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
 }
 
+function seaLevelSunset() {
+  const id = 'oracle-sky-sea-level-sunset';
+  const elevation = -0.5;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: FOV }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: 0, u_sunElevation: elevation, u_sunAzimuth: 180, u_sunSize: 8,
+      u_sunBrightness: 40, u_haze: 0, u_intensity: 0, u_clouds: 0, u_moon: 0, u_stars: 0,
+    } }]),
+  ]);
+  const cam = doc.entities.find((e) => e.name === 'Camera');
+  cam.components[0].data.position = { x: 0, y: 0, z: 0 };
+  cam.components[0].data.rotation = cameraQuat(elevation, 0);
+  // From the planet surface, the light ray enters the ground immediately.
+  // With dome scattering turned off, only the night background remains.
+  const night = 1 - smoothstep(-0.10, 0.12, sunVector(elevation, 180)[1]);
+  const rgb = encodeLinear8([0.016, 0.024, 0.06].map((c) => srgbDecode(c) * night));
+  return { id, doc, colorSpace: 'linear', uniform: true, count: [{ rgb, tol: 7, atLeast: SIZE * SIZE }],
+    expect: [0.47, 0.5, 0.53].map((x) => ({ x, y: 0.5, rgb, tol: 2 })),
+    about: 'At sea level the planet blocks direct sunlight just below the horizon' };
+}
+
 function southPoleSky() {
   const o = skyDome({ id: 'oracle-sky-planet-south', elevation: 40, azimuth: 40, pitch: 30, yaw: 200 });
   o.doc.entities.push(sun(sunAim(40, 40), 1));
@@ -956,6 +978,7 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-horizon-low-sun', elevation: 4, azimuth: 40, pitch: 1.5, yaw: 180, haze: 2, grid: 7, minElevation: 0, maxElevation: 10, tol: 15 }),
   // With the sun below the horizon, only the portions of the view ray that can still see it receive scattered sunlight.
   skyDome({ id: 'oracle-sky-horizon-twilight', elevation: -5, azimuth: 40, pitch: 6, yaw: 180, grid: 7, minElevation: 0, maxElevation: 19, tol: 12, twilight: true }),
+  seaLevelSunset(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.

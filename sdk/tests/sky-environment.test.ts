@@ -94,6 +94,15 @@ describe('sky environment', () => {
         });
     });
 
+    it('blocks below-horizon sunlight at sea level when baking cloud radiance', () => {
+        const clouds = { u_clouds: 1, u_cloudBase: 0.2, u_cloudThickness: 1, u_haze: 0, u_altitude: 0 };
+        const towardClouds: [number, number, number] = [0, 0.2, 1];
+        const radiance = (elevation: number, brightness: number) =>
+            at(clear(elevation, { ...clouds, u_cloudBrightness: brightness }), towardClouds);
+        expect(radiance(-0.5, 1)).toEqual(radiance(-0.5, 0));
+        expect(radiance(0.5, 1)[0]).toBeGreaterThan(radiance(0.5, 0)[0]!);
+    });
+
     it('greys and dims under an overcast', () => {
         const sky = at(clear(35), [0, 1, 0]);
         const grey = at(clear(35, { u_overcast: 1 }), [0, 1, 0]);

@@ -52,8 +52,8 @@ vec4 lightDepth(vec3 p, vec3 d) {
     float b2 = b * b;
     float radius2 = dot(p, p);
     float aboveGround = radius2 - R_E * R_E;
-    // Both ground intersections lie ahead when the ray points inward, starts outside, and its discriminant is nonnegative.
-    if (b < 0.0 && aboveGround > 0.0 && b2 >= aboveGround) return vec4(0.0);
+    // At the surface, an inward ray enters the ground at t = 0.
+    if (b < 0.0 && b2 >= aboveGround) return vec4(0.0);
     float len = -b + sqrt(max(0.0, b2 - (radius2 - R_A * R_A)));
     float n = clamp(floor(u_lightDepthSteps), 1.0, float(LIGHT_DEPTH_STEPS_MAX));
     // Outgoing rays start in their densest air. Bias samples toward that end and fade to uniform spacing for rays that initially descend.
