@@ -1764,8 +1764,9 @@ vec3 wetGlint(vec3 P, vec3 N, vec3 V, float rough) {
         }
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || atten <= 0.0) continue;
-        if (i == sun) {
-            atten *= sunVisibility(P + N * 2.0, int(lamp.shadowMap.x), int(mod(lamp.shadowMap.y, 8.0)));
+        if (i == sun && lamp.falloff.z > 0.0) {
+            float visibility = sunVisibility(P + N * 2.0, int(lamp.shadowMap.x), int(mod(lamp.shadowMap.y, 8.0)));
+            atten *= mix(1.0, visibility, lamp.falloff.z);
             if (atten <= 0.0) continue;
         }
         vec3 H = normalize(L + V);

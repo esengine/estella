@@ -59,16 +59,22 @@ function rainWet({ id, ortho }) {
  * film's GGX lobe, I x N.L x D x Vis x F x pi (the surface shading's own spelling of a light's lobe), with the film as rough as
  * u_wetGloss and a water's 2% face-on. Seen through a perspective camera, so each probe looks at the floor from its own angle.
  */
-function rainGlint({ id }) {
+function rainGlint({ id, shadowStrength }) {
   const drop = 400, rough = 0.5, intensity = 1.5;
   const aim = sunAim(50, 90);
+  const L = aim.toLight;
+  const roofY = FLOOR_TOP + drop + 60;
+  const roofOffset = (roofY - FLOOR_TOP) / L[1];
   const doc = scene(id, () => [
     eye(false), mesh('Floor', 'cube', [0, 0, 0], [16, 0.1, 16], [0, 0, 0], { lit: false }),
-    sun(aim, intensity),
+    sun(aim, intensity, undefined, shadowStrength === undefined ? {} : { meshShadows: true, shadowExtent: 1200, shadowStrength }),
+    ...(shadowStrength === undefined ? [] : [
+      mesh('Overhead caster', 'cube', [L[0] * roofOffset, roofY, L[2] * roofOffset], [1.6, 0.1, 1.6], [0, 0, 0]),
+    ]),
     volume([fx('rain', { u_intensity: 0, u_wetness: 1, u_puddles: 0, u_wetGloss: rough })]),
   ]);
   placeCamera(doc, drop);
-  const N = [0, 1, 0], L = aim.toLight, a = rough * rough, a2 = a * a;
+  const N = [0, 1, 0], a = rough * rough, a2 = a * a;
   const expect = [];
   for (const x of [-120, -60, 0, 60, 120]) {
     for (const z of [-60, 0, 60]) {
@@ -76,12 +82,18 @@ function rainGlint({ id }) {
       const nol = dot(N, L), nov = dot(N, V), noh = dot(N, H);
       const dd = noh * noh * (a2 - 1) + 1, D = a2 / (Math.PI * dd * dd);
       const vis = 0.5 / (nov * Math.sqrt(nol * nol * (1 - a2) + a2) + nol * Math.sqrt(nov * nov * (1 - a2) + a2));
-      const glint = intensity * nol * D * vis * waterFresnel(dot(V, H)) * Math.PI;
+      // Only sample well inside or well outside the caster's footprint.
+      if (shadowStrength !== undefined && Math.abs(x) === 60) continue;
+      const visibility = shadowStrength !== undefined && x === 0 ? 1 - shadowStrength : 1;
+      const glint = intensity * visibility * nol * D * vis * waterFresnel(dot(V, H)) * Math.PI;
       const p = probeFrom(x, z, drop, 40);
       expect.push({ x: p.x, y: p.y, rgb: encodeLinear8([glint, glint, glint]), tol: 3 });
     }
   }
-  return { id, doc, colorSpace: 'linear', expect, about: 'The sun glints off the film of water on wet ground: GGX at the roughness of the film, the Fresnel of water' };
+  const about = shadowStrength === undefined
+    ? 'The sun glints off the film of water on wet ground: GGX at the roughness of the film, the Fresnel of water'
+    : 'Wet ground in shadow reflects the fraction of the sun admitted by Shadow Strength';
+  return { id, doc, colorSpace: 'linear', expect, about };
 }
 
 /**
@@ -377,6 +389,7 @@ export const LENS_SCENES = [
   rainWet({ id: 'oracle-rain-wet-ortho', ortho: true }),
   rainWet({ id: 'oracle-rain-wet-perspective', ortho: false }),
   rainGlint({ id: 'oracle-rain-wet-glint' }),
+  rainGlint({ id: 'oracle-rain-wet-glint-soft-shadow', shadowStrength: 0.25 }),
   rainHidden({ id: 'oracle-rain-hidden-perspective' }),
   rainSheltered('oracle-rain-sheltered-ortho'),
   rainFalls({ id: 'oracle-rain-falls-perspective', ortho: false }),
