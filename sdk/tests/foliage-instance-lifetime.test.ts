@@ -23,6 +23,7 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
 import { WorldStreamingSource } from '../src/residency/components';
 import { Material } from '../src/render/material';
+import { blendWeather, setCurrentWeather, WEATHER_NONE, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
 import { createMockModule } from './mocks/wasm';
 
 const frames = async (app: App, n: number) => { for (let i = 0; i < n; i++) { app.tick(1 / 60); await new Promise((r) => setTimeout(r, 0)); } };
@@ -41,7 +42,7 @@ function boot() {
     return { app, entity };
 }
 
-afterEach(() => { held = null; vi.restoreAllMocks(); });
+afterEach(() => { held = null; setCurrentWeather(null); vi.restoreAllMocks(); });
 
 function spies() {
     let next = 100;
@@ -54,6 +55,27 @@ function spies() {
 }
 
 describe('a Foliage that changes its material', () => {
+    it('scales a legacy shader on the field instance and keeps edits to the authored wind strength', async () => {
+        const { app, entity } = boot();
+        const parent = Material.create({ shader: 1, uniforms: { u_windStrength: 2 } });
+        app.world.set(entity, Foliage, { ...app.world.get(entity, Foliage), material: parent });
+        setCurrentWeather(blendWeather(WEATHER_STORM, WEATHER_NONE, 0), WeatherDrive.Wind);
+        await frames(app, 16);
+        const cell = app.world.getEntitiesWithComponents([MeshRenderer])[0]!;
+        const instance = app.world.get(cell, MeshRenderer).material;
+        expect(Material.getUniform(parent, 'u_windStrength')).toBe(2);
+        expect(Material.getUniform(instance, 'u_windStrength')).toBeCloseTo(6.4);
+
+        Material.setUniform(parent, 'u_windStrength', 4);
+        await frames(app, 2);
+        expect(Material.getUniform(instance, 'u_windStrength')).toBeCloseTo(12.8);
+        setCurrentWeather(null);
+        await frames(app, 2);
+        expect(Material.getUniform(parent, 'u_windStrength')).toBe(4);
+        expect(Material.getUniform(instance, 'u_windStrength')).toBe(4);
+        expect(Material.get(instance)?.uniforms.has('u_windStrength')).toBe(false);
+    });
+
     it('inherits, overrides and restores the material maps on the cells already standing', async () => {
         const { app, entity } = boot();
         const parent = Material.create({ shader: 1, uniforms: {

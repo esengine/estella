@@ -471,6 +471,28 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-foliage-weather-wind';
+  const material = `${id}.esmaterial`, white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1),
+    entity('Wind only', [{ type: 'Weather', data: { preset: 4, target: -1, progress: 0, drive: 128 } }]),
+    mesh('Individually placed canopy', 'cube', [-40, 0, 0], [0.8, 0.02, 0.8], [1, 1, 1], { material: `/scenes/${material}` }),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', play: true, warm: true, steps: 24,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_baseColor: white, u_tipColor: white, u_translucency: 0, u_specular: 0, u_groundNormal: 1,
+        u_windStrength: 20, u_windSpeed: 0, u_windDirection: 90, u_gustScale: 0, u_flutter: 0 },
+    } },
+    // The constant half gust moves the 80-wide canopy right by 0.8 × 20 × 0.5 × 3.2 = 25.6 units.
+    expect: [[-64, 0], [0, 255], [20, 255], [31, 0]].map(([x, value]) => ({
+      ...probe(x, 0), rgb: [value, value, value], tol: 4,
+    })),
+    about: 'The weather wind multiplier bends individually placed foliage as well as scattered plants',
+  });
+}
+
+{
   const id = 'oracle-foliage-inherited-colours';
   const map = '/scenes/oracle-terrain-mixed-area-maps.png', black = '/scenes/detail-black.png';
   const wash = `${id}-wash.esmaterial`, palette = `${id}-palette.esmaterial`;

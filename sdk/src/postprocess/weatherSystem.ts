@@ -56,7 +56,7 @@ const blown = new Set<number>();
  * The weather's wind on sprites that sway: a material that declares `u_swayWind` (the Sway template) is told how hard it blows, as the Foliage
  * module tells its own. A value written per frame, not scaled from an authored one, so there is nothing to put back but the 1 it started at.
  */
-function blowSprites(wind: number): void {
+function applyMaterialWind(wind: number): void {
     if (wind === 1 && blown.size === 0) return;
     for (const material of Material.materialsDeclaring('u_swayWind')) {
         Material.setUniform(material, 'u_swayWind', wind);
@@ -383,7 +383,7 @@ export const weatherSystem = defineSystem(
             advanceSkyClock(time.delta);
         }
 
-        blowSprites(weatherState && playing && (weatherDrive & WeatherDrive.Wind) ? weatherState.wind : 1);
+        applyMaterialWind(weatherState && playing && (weatherDrive & WeatherDrive.Wind) ? weatherState.wind : 1);
 
         const lightWork = (weatherState !== null && (weatherDrive & (WeatherDrive.Lights | WeatherDrive.Reflections)) !== 0)
             || (timeState !== null && (timeDrive & (TimeDrive.Lights | TimeDrive.Reflections)) !== 0);
