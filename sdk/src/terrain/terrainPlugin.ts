@@ -391,6 +391,7 @@ function remakeGroundPages(built: Built, source: ModifiedSource, regions: readon
 export interface TerrainStatus { state: 'loading' | 'ready' | 'failed'; reason?: string }
 
 export interface TerrainLoad { loading: number; cpuBytes: number; tiles: number; unsaved: number }
+type TerrainMaterial = { ref: string; material: TerrainPhysicalMaterial; entity: Entity };
 
 /** Run-time access to the ground: how high it is anywhere, for putting things on it. */
 export class Terrains {
@@ -546,22 +547,43 @@ export class Terrains {
      * is, where the layer names none, or while the material is still loading (asked again later it answers). What a footstep or a ray reads.
      */
     materialAt(x: number, z: number): { ref: string; material: TerrainPhysicalMaterial; entity: Entity } | null {
+        return this.findMaterial(x, z, null);
+    }
+
+    /** @internal A contact names its terrain when known; a point alone uses the closest surface in height. */
+    contactMaterialAt(x: number, y: number, z: number, hit: Entity | null): TerrainMaterial | null {
+        return this.findMaterial(x, z, hit, y);
+    }
+
+    private findMaterial(x: number, z: number, hit: Entity | null, y?: number): TerrainMaterial | null {
         const world = this.app_?.world;
-        if (!world) return null;
+        if (!world || (hit !== null && !this.built_.has(hit))) return null;
+        const byHeight = hit === null && y !== undefined && Number.isFinite(y);
+        let best: { entity: Entity; built: Built; source: TerrainSource; x: number; z: number; sample: GroundSample } | undefined;
+        let distance = Infinity;
         for (const [entity, built] of this.built_) {
+            if (hit !== null && entity !== hit) continue;
             const source = built.source, surface = built.surface;
-            if (!source || !surface || !built.paintTargets || !world.isEntityActive(entity)) continue;
+            if (!source || !surface || (!byHeight && !built.paintTargets) || !world.isEntityActive(entity)) continue;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
-            const weights = groundPaintAt(source, surface, t.worldPosition, x, z);
-            if (!weights) continue;
-            const slot = dominantTerrainLayer(weights);
-            const ref = slot < 0 ? undefined : built.paintTargets.find(row => row.materialIndex === slot)?.physicalMaterial;
-            if (!ref) return null;
-            const material = built.physical?.get(ref);
-            return material ? { ref, material, entity } : null;
+            const lx = x - t.worldPosition.x, lz = z - t.worldPosition.z;
+            const sample = surface.sample(lx, lz);
+            if (!sample) continue;
+            const difference = byHeight ? Math.abs((y - t.worldPosition.y) - sample.height) : 0;
+            if (difference >= distance) continue;
+            best = { entity, built, source, x: lx, z: lz, sample };
+            distance = difference;
+            if (distance === 0) break;
         }
-        return null;
+        // Choose the terrain before reading its paint. A surface without a material must not borrow the one beneath it.
+        const targets = best?.built.paintTargets;
+        if (!best || !targets) return null;
+        const { entity, built, source, sample } = best;
+        const slot = dominantTerrainLayer(source.paint(best.x, best.z, sample.height, sample.normal[1]));
+        const ref = slot < 0 ? undefined : targets.find(row => row.materialIndex === slot)?.physicalMaterial;
+        const material = ref ? built.physical?.get(ref) : null;
+        return ref && material ? { ref, material, entity } : null;
     }
 
     /**
@@ -1038,7 +1060,7 @@ export class TerrainPlugin implements Plugin {
         this.ownerWatches_.set(app, app.world.onDespawn(entity => this.dropTerrain(app, terrains, entity)));
         // What a footstep or a ray reads on the ground is the layer painted under it: the surface module asks the terrain, not the other way.
         // Only for a point nobody touched an entity at, or for the terrain itself: a crate standing on the ground is made of what the crate is.
-        registerSurfaceResolver(app, (x, _y, z, hit) => (hit === null || terrains.built_.has(hit) ? terrains.materialAt(x, z) : null));
+        registerSurfaceResolver(app, (x, y, z, hit) => terrains.contactMaterialAt(x, y, z, hit));
         holdShaderWarmup(app, () => (app.hasResource(Assets) ? terrains.toPrepare : 0));
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {

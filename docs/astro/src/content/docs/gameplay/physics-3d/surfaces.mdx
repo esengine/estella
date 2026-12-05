@@ -65,6 +65,8 @@ where something touched and, if you know it, the entity it touched. The entity's
 the terrain under the point, then anything registered with `registerSurfaceResolver`, then, for a point nobody touched an entity
 at, the sprite floors. It answers with the material and where it came from, or `null`.
 
+If terrains overlap, a known hit selects that terrain. For a point alone, the terrain closest to the contact's `y` supplies the material.
+
 ```typescript
 const under = groundSurfaceAt(app, foot.x, foot.y, foot.z);
 ```

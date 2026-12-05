@@ -58,6 +58,8 @@ if (hit?.surface?.material.surface === 'metal') spawnSparks(hit);
 碰到的实体。先由实体自己的 `SurfaceMaterial` 回答，再由该点下的地形回答，再由 `registerSurfaceResolver` 注册的回答，
 最后（没有指定碰到的实体时）由当作地板的精灵回答。返回材质和它的来源，都不知道则返回 `null`。
 
+多块地形重叠时，已知命中实体就查询该地形。只提供接触点时，由地面高度最接近接触点 `y` 的地形提供材质。
+
 ```typescript
 const under = groundSurfaceAt(app, foot.x, foot.y, foot.z);
 ```

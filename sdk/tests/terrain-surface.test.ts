@@ -435,6 +435,26 @@ describe('collision tiles', () => {
         expect(groundSurfaceAt(app, 9999, 0, 9999)).toBeNull();
         // A hit on the terrain itself is the ground; a hit on something standing on it is that thing, which says nothing here.
         expect(groundSurfaceAt(app, 8, 0, 8, terrain)?.material.surface).toBe('grass');
+        const upper = spawn(app, { extent: TerrainExtent.Area, sizeX: 64, sizeZ: 64, resolution: 17, erosion: 0,
+            paintLayers: paintLayers.map(layer => ({ ...layer, physicalMaterial: 'steel.esphysmat' })) }, { x: 0, y: 40, z: 0 });
+        await tick(app, 12);
+        const terrains = app.getResource(TerrainsRes);
+        const at = terrains.raycast({ x: 8, y: 200, z: 8 }, { x: 0, y: -1, z: 0 }, 200);
+        expect(at?.entity).toBe(upper);
+        const upperHeight = at!.point.y;
+        const lowerHeight = terrains.heightAt(8, 8, terrain)!;
+        expect(groundSurfaceAt(app, 8, upperHeight, 8, upper)).toMatchObject({ entity: upper, material: { surface: 'metal', friction: 0.2 } });
+        expect(groundSurfaceAt(app, 8, upperHeight, 8)).toMatchObject({ entity: upper, material: { surface: 'metal' } });
+        expect(groundSurfaceAt(app, 8, lowerHeight, 8)).toMatchObject({ entity: terrain, material: { surface: 'grass' } });
+        expect(groundSurfaceAt(app, 8, upperHeight, 8, terrain)).toMatchObject({ entity: terrain, material: { surface: 'grass' } });
+        expect(pieces(app).filter(([, piece]) => piece.owner === upper).map(([, piece]) => piece.friction)).toContain(0.2);
+
+        const unpainted = spawn(app, { extent: TerrainExtent.Area, sizeX: 64, sizeZ: 64, resolution: 17, erosion: 0 }, { x: 0, y: 80, z: 0 });
+        await tick(app, 12);
+        const unpaintedHeight = terrains.heightAt(8, 8, unpainted)!;
+        expect(groundSurfaceAt(app, 8, unpaintedHeight, 8, unpainted)).toBeNull();
+        expect(groundSurfaceAt(app, 8, unpaintedHeight, 8)).toBeNull();
+
         const crate = app.world.spawn();
         expect(groundSurfaceAt(app, 8, 0, 8, crate)).toBeNull();
 
@@ -964,6 +984,35 @@ describe.skipIf(!HAS_WASM || !hasSideModule('physics3d'))('the ground in the 3D 
             expect(viaSurface.point.y).toBeCloseTo(viaPhysics.y, 2);
             expect(viaSurface.point.z).toBeCloseTo(viaPhysics.z, 2);
         }
+    });
+
+    it('reports the material of the terrain that the Jolt ray hits', async () => {
+        const { app, terrain } = await world();
+        const assets = AssetRealm.create({ module: engine, backend: {
+            resolveUrl: path => path,
+            fetchBinary: async path => { throw new Error(`Unexpected binary asset: ${path}`); },
+            fetchText: async path => JSON.stringify(path === 'deck.esphysmat'
+                ? { surface: 'metal', friction: 0.2, restitution: 0 }
+                : { surface: 'grass', friction: 0.5, restitution: 0 }),
+        } });
+        vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
+        app.insertResource(Assets, assets);
+        const layers = (physicalMaterial: string) => defaultTerrainLayers.map((name, slot) => ({
+            name, slot, info: `builtin:${name}`, blend: 'weight' as const, hardness: 0.5, physicalMaterial,
+        }));
+        const area = { extent: TerrainExtent.Area, sizeX: 160, sizeZ: 160, resolution: 33, erosion: 0 };
+        app.world.insert(terrain, Terrain, terrainOf({ ...area, paintLayers: layers('grass.esphysmat') }));
+        const deck = app.world.spawn();
+        app.world.insert(deck, Transform, { position: { x: 0, y: 100, z: 0 } });
+        app.world.insert(deck, Terrain, terrainOf({ ...area, paintLayers: layers('deck.esphysmat') }));
+        const body = app.world.spawn();
+        app.world.insert(body, Transform, { position: { x: 64, y: 180, z: 64 } });
+        app.world.insert(body, RigidBody3D, { bodyType: 1 });
+        await app.stepFrames(18, 1 / 60);
+        const hit = app.getResource(Physics3D)!.raycast({ x: 65, y: 200, z: 65 }, { x: 0, y: -200, z: 0 });
+        expect(hit).toMatchObject({ entity: deck, surface: { entity: deck, ref: 'deck.esphysmat', material: { surface: 'metal', friction: 0.2 } } });
+        app.quit();
+        assets.releaseAll();
     });
 
     it('removes disabled ground from queries and Jolt until its parent is re-enabled', async () => {
