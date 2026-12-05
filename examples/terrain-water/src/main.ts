@@ -6,8 +6,10 @@ import { addPlugin, defineSystem, GetWorld, Res, Query, Mut, Input, Time, Transf
     blendWeather, registerWeatherPreset, WEATHER_CLEAR, WEATHER_MIST, WEATHER_NONE, WEATHER_OVERCAST, WEATHER_RAIN, WEATHER_STORM } from 'esengine';
 import { WatersRes, Floating } from 'esengine/water';
 
-// The long sightlines in this showcase need lighter mist to keep the distant slopes visible.
-registerWeatherPreset('mist', { ...blendWeather(WEATHER_MIST, WEATHER_NONE, 0), fogDensity: 6 });
+// The long sightlines need lighter mist. Give slopes more direct light while keeping the strength of the sunlit haze.
+const mist = blendWeather(WEATHER_MIST, WEATHER_NONE, 0);
+const mistSun = 0.65;
+registerWeatherPreset('mist', { ...mist, fogDensity: 6, sun: mistSun, fogGlow: mist.fogGlow * mist.sun / mistSun });
 
 type Pose = { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number; w: number } };
 
