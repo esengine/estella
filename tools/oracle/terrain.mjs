@@ -347,6 +347,40 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-area-map-minification';
+  const image = `/scenes/${id}.png`, soil = `${id}.esterrainlayer`;
+  const layered = `${id}-layers.esmaterial`, rock = `${id}-rock.esmaterial`;
+  const terrain = (x, layers, baked, map = 'occlusionMap') => entity(baked ? 'Baked layered terrain' : layers ? 'Live layered terrain' : `Rock terrain with ${map}`, [
+    transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 42, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${layers ? layered : rock}`,
+      ...(layers ? { layers: [`/scenes/${soil}`] } : {}),
+      [map]: image, virtualTexture: baked, virtualTextureFrom: 0,
+    } },
+  ]);
+  const columns = [-75, -25, 25, 75];
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    terrain(columns[0], false, false), terrain(columns[1], true, false), terrain(columns[2], true, true),
+    terrain(columns[3], false, false, 'colorMap'),
+  ]);
+  const material = shader => ({ version: '1.0', type: 'material', shader, blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: { u_antiTile: 0, u_macroVariation: 0, u_blendNoise: 0 } });
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const standard = material('builtin:terrain');
+  Object.assign(standard.properties, { u_tint0: white, u_tint1: white, u_tint2: white, u_tint3: white, u_relief: 0 });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: { [rock]: standard, [layered]: material('builtin:terrain-layers'), [soil]: layer(4) },
+    countersMin: { 'render.bakes.drawn': 2 },
+    // The black and white checks cover equal areas, and each pixel
+    // spans multiple checks along both axes at this distance.
+    expect: columns.flatMap(x => [-6, 0, 6].map(dx => ({
+      ...probe(x + dx, 0), rgb: encodeLinear8([0.5, 0.5, 0.5]), tol: 5,
+    }))),
+    about: 'Area colour and occlusion maps keep their average contribution on distant live and baked terrain',
+  });
+}
+
+{
   const id = 'oracle-terrain-projection-brightness';
   const layered = `${id}-layers.esmaterial`, rock = `${id}-rock.esmaterial`;
   const white = { r: 1, g: 1, b: 1, a: 1 };
