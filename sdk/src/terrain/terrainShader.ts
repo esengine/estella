@@ -10,6 +10,7 @@ import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import {
     layerParams, LAYER_SURFACE_GLSL, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
     TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
+    TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL,
 } from './layerSurfaceShader';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
@@ -305,6 +306,7 @@ float tnLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 // so a layer can be read only where it is used.
 ${TN_HASH2_GLSL}
 ${TN_PROJECTION_WEIGHTS_GLSL}
+${TN_HEX_BLEND_GLSL}
 // One reading of a layer in a hex cell: shifted and turned by the cell's own random numbers (the gradients turn with it).
 vec3 tnHexTap(sampler2D layer, vec2 uv, vec2 cell, vec2 gx, vec2 gy) {
     vec2 r = tnHash2(cell);
@@ -324,7 +326,13 @@ ${tnHexWeightsGLSL('lum')}
     return c1 * w.x + c2 * w.y + c3 * w.z;
 }
 vec3 tnRead(sampler2D layer, vec2 p, float tile, float t, float far, vec2 gx, vec2 gy) {
-    vec3 c = t > 0.01 ? tnHex(layer, p / tile, gx / tile, gy / tile, t) : textureGrad(layer, p / tile, gx / tile, gy / tile).rgb;
+    vec2 uv = p / tile, dx = gx / tile, dy = gy / tile;
+    float hexBlend = tnHexBlend(t);
+    vec3 c;
+    if (hexBlend > 0.0) {
+        c = tnHex(layer, uv, dx, dy, t);
+        if (hexBlend < 1.0) c = mix(textureGrad(layer, uv, dx, dy).rgb, c, hexBlend);
+    } else c = textureGrad(layer, uv, dx, dy).rgb;
     if (far > 0.01) {
         float big = tile * u_farScale;
         c = mix(c, textureGrad(layer, p / big + 0.21, gx / big, gy / big).rgb, far);
@@ -436,6 +444,7 @@ fn tnTurned(p : vec2f, tile : f32) -> vec2f { return mat2x2f(0.8, -0.6, 0.6, 0.8
 fn tnLuma(c : vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
 ${TN_HASH2_WGSL}
 ${TN_PROJECTION_WEIGHTS_WGSL}
+${TN_HEX_BLEND_WGSL}
 fn tnHexTap(layer : texture_2d<f32>, smp : sampler, uv : vec2f, cell : vec2f, gx : vec2f, gy : vec2f) -> vec3f {
     let r = tnHash2(cell);
     let a = r.x * 6.2831853 * mc.u_antiTileTurn;
@@ -452,9 +461,15 @@ ${tnHexWeightsWGSL('lum')}
     return c1 * w.x + c2 * w.y + c3 * w.z;
 }
 fn tnRead(layer : texture_2d<f32>, smp : sampler, p : vec2f, tile : f32, t : f32, far : f32, gx : vec2f, gy : vec2f) -> vec3f {
-    var c = vec3f(0.0);
-    if (t > 0.01) { c = tnHex(layer, smp, p / tile, gx / tile, gy / tile, t); }
-    else { c = textureSampleGrad(layer, smp, p / tile, gx / tile, gy / tile).rgb; }
+    let uv = p / tile;
+    let dx = gx / tile;
+    let dy = gy / tile;
+    let hexBlend = tnHexBlend(t);
+    var c : vec3f;
+    if (hexBlend > 0.0) {
+        c = tnHex(layer, smp, uv, dx, dy, t);
+        if (hexBlend < 1.0) { c = mix(textureSampleGrad(layer, smp, uv, dx, dy).rgb, c, vec3f(hexBlend)); }
+    } else { c = textureSampleGrad(layer, smp, uv, dx, dy).rgb; }
     if (far > 0.01) {
         let big = tile * mc.u_farScale;
         c = mix(c, textureSampleGrad(layer, smp, p / big + vec2f(0.21), gx / big, gy / big).rgb, vec3f(far));

@@ -1838,12 +1838,17 @@ void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 c = screenTexel(v_texCoord, size);
     float d = depthAt(c, size);
-    if (d >= 1.0) { fragColor = src; return; }
 
     // Water is the surface here, not the ground the depth found under it: the water takes the rain in its own ripples, and a wet
     // floor and its puddles drawn over it were the bed of the lake showing through.
     Surface surface = readSurface(c);
-    if (surface.water) { fragColor = src; return; }
+    // Filter the film's narrow lobe by how much the stored normal turns across the pixel.
+    // Take derivatives before rejecting fragments; sky, water and unknown normals contribute no variance.
+    float hasFilmNormal = d < 1.0 && surface.known && !surface.water ? 1.0 : 0.0;
+    vec3 filmDx = dFdx(surface.normal) * (1.0 - abs(dFdx(hasFilmNormal)));
+    vec3 filmDy = dFdy(surface.normal) * (1.0 - abs(dFdy(hasFilmNormal)));
+    float filmKernel = hasFilmNormal * min(0.5 * (dot(filmDx, filmDx) + dot(filmDy, filmDy)), 0.18);
+    if (d >= 1.0 || surface.water) { fragColor = src; return; }
 
     vec2 uv = uvOfTexel(c, size);
     vec3 P = worldFromDepth(uv, d);
@@ -1918,7 +1923,12 @@ void main() {
         vec3 Nf = normalize(mix(Ns, vec3(0.0, 1.0, 0.0), puddle));
         float face = 0.02 + 0.98 * pow(1.0 - clamp(dot(Nf, V), 0.0, 1.0), 5.0);
         col *= 1.0 - face * film;
-        col += wetGlint(P, Nf, V, mix(u_wetGloss, u_puddleGloss, puddle)) * (film * u_wetGlint);
+        float rough = mix(u_wetGloss, u_puddleGloss, puddle);
+        float alpha = rough * rough;
+        // Standing water flattens the normal, so the underlying surface contributes less variance.
+        float groundNormalWeight = 1.0 - puddle;
+        rough = sqrt(sqrt(min(alpha * alpha + filmKernel * groundNormalWeight * groundNormalWeight, 1.0)));
+        col += wetGlint(P, Nf, V, rough) * (film * u_wetGlint);
     }
     // A rivulet is a rounded thread of water: its surface turns across it, smooth as standing water, so each light glints along it.
     // Only where a pixel can hold a rivulet: past that the threads are the wall's darkening, and their glints the wall film's.

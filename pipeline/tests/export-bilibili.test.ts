@@ -92,6 +92,23 @@ describe('exportGame (bilibili)', () => {
     expect(json.openDataContext).toBe('open-data');
   });
 
+  it('reports the declared root when an export profile nests the engine subpackage', async () => {
+    const outDir = path.join(root, 'dist-nested');
+    const subpackageDir = 'payload/binaries';
+    const res = await exportGame({
+      root, entryScene: 'scenes/main.esscene', hostsDir: path.resolve(__dirname, '../src/runtime'),
+      packagesDir: OFFICIAL_PACKAGES, sdkDistDir: path.join(root, '_sdk'),
+      wasmDir: path.join(root, '_wasm'), outDir, platform: 'bilibili',
+      miniGameProfile: { ...bilibiliExportProfile, subpackageDir },
+      engineSubpackage: true,
+    });
+    expect(res.ok, res.errors.join('\n')).toBe(true);
+    const config = JSON.parse(readFileSync(path.join(outDir, 'game.json'), 'utf8'));
+    expect(config.subpackages).toEqual([{ name: 'engine', root: `${subpackageDir}/engine` }]);
+    expect(res.size?.largestSubpackage?.root).toBe(config.subpackages[0].root);
+    expect(res.size?.verdicts.find(v => v.budget.scope === 'eachSubpackage')?.status).toBe('ok');
+  });
+
   it('is judged per subpackage as well as on the main package and the total', () => {
     expect(builtinSizeBudgets('bilibili').map((b) => [b.scope, b.maxBytes / (1024 * 1024)]))
       .toEqual([['initial', 4], ['eachSubpackage', 4], ['total', 30]]);

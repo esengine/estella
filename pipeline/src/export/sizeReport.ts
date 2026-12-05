@@ -82,6 +82,11 @@ export interface KindTotal {
   count: number;
 }
 
+/** A package limit and the largest files charged to it when it is exceeded. */
+export interface BuildSizeVerdict extends SizeVerdict {
+  largestFiles?: BuildSizeEntry[];
+}
+
 /** The measurement, as the export result carries it and the build dialog draws it. */
 export interface BuildSizeReport {
   /** Bytes a player downloads before the game is playable. */
@@ -109,7 +114,7 @@ export interface BuildSizeReport {
   byKind: KindTotal[];
   /** Every limit in force, judged. Empty when the target declares none and the
    *  project set no budget. */
-  verdicts: SizeVerdict[];
+  verdicts: BuildSizeVerdict[];
   /** This build against the last one of the same platform; absent for the first. */
   since?: SizeComparison;
   /** What the export's own compression bought, when it compressed anything. A
@@ -124,6 +129,7 @@ export interface BuildSizeReport {
 /** How many files the report names individually. Enough to find the offender,
  *  short enough to read at a glance. */
 export const LARGEST_FILES = 12;
+const LARGEST_BUDGET_FILES = 4;
 
 /** Build artifacts that are not shipped content and must not be counted: the
  *  intermediate flat manifest is deleted by the export, and sourcemaps are a
@@ -289,26 +295,36 @@ export function summarizeBuildFiles(
   return summarizeEntries(entriesOf(files, opts), opts);
 }
 
+function subpackageOf(file: string, subpackageByFile?: ReadonlyMap<string, string>): string {
+  return subpackageByFile?.get(file) ?? file.split('/').slice(0, 2).join('/');
+}
+
 /** The report over entries already counted — what {@link measureBuild} keeps, so the
  *  history record and the report are the same measurement. */
 export function summarizeEntries(
   entries: readonly BuildSizeEntry[],
   opts: {
     budgets?: readonly SizeBudget[];
+    /** Exact roots assigned by the mini-game export layout. */
+    subpackageByFile?: ReadonlyMap<string, string>;
     deliverableBytes?: number;
     deliverableName?: string;
   } = {},
 ): BuildSizeReport {
   let initialBytes = 0, lazyBytes = 0, remoteBytes = 0, totalBytes = 0;
   const kinds = new Map<SizeKind, KindTotal>();
+  const bySubpackage = new Map<string, number>();
 
   for (const file of entries) {
     const { bucket, kind } = file;
     totalBytes += file.bytes;
     if (bucket === 'remote') remoteBytes += file.bytes;
     else {
-      if (bucket === 'lazy') lazyBytes += file.bytes;
-      else initialBytes += file.bytes;
+      if (bucket === 'lazy') {
+        lazyBytes += file.bytes;
+        const root = subpackageOf(file.path, opts.subpackageByFile);
+        bySubpackage.set(root, (bySubpackage.get(root) ?? 0) + file.bytes);
+      } else initialBytes += file.bytes;
       // Composition answers "what fills the package", so CDN content is out.
       const total = kinds.get(kind) ?? { kind, bytes: 0, count: 0 };
       total.bytes += file.bytes;
@@ -318,16 +334,11 @@ export function summarizeEntries(
   }
 
   const packageBytes = initialBytes + lazyBytes;
-  const bySubpackage = new Map<string, number>();
-  for (const file of entries) {
-    if (file.bucket !== 'lazy') continue;
-    const root = file.path.split('/').slice(0, 2).join('/');
-    bySubpackage.set(root, (bySubpackage.get(root) ?? 0) + file.bytes);
-  }
+  const sortedFiles = [...entries].sort((a, b) => b.bytes - a.bytes);
   const report: BuildSizeReport = {
     initialBytes, lazyBytes, remoteBytes, packageBytes, totalBytes,
     fileCount: entries.length,
-    largest: [...entries].sort((a, b) => b.bytes - a.bytes).slice(0, LARGEST_FILES),
+    largest: sortedFiles.slice(0, LARGEST_FILES),
     byKind: [...kinds.values()].sort((a, b) => b.bytes - a.bytes),
     verdicts: [],
   };
@@ -348,7 +359,7 @@ export function summarizeEntries(
       fileCount: packed.length,
     };
   }
-  report.verdicts = judge(report, opts.budgets ?? []);
+  report.verdicts = judge(report, opts.budgets ?? [], sortedFiles, opts.subpackageByFile);
   return report;
 }
 
@@ -360,15 +371,25 @@ export function summarizeEntries(
  * content payload has not yet made the thing the limit applies to, and reporting
  * it as comfortably under would be a lie of the most reassuring kind.
  */
-function judge(report: BuildSizeReport, budgets: readonly SizeBudget[]): SizeVerdict[] {
-  const verdicts: SizeVerdict[] = [];
+function judge(
+  report: BuildSizeReport, budgets: readonly SizeBudget[], files: readonly BuildSizeEntry[],
+  subpackageByFile?: ReadonlyMap<string, string>,
+): BuildSizeVerdict[] {
+  const verdicts: BuildSizeVerdict[] = [];
   for (const budget of budgets) {
     const measured = budget.scope === 'initial' ? report.initialBytes
       : budget.scope === 'total' ? report.packageBytes
         : budget.scope === 'eachSubpackage' ? report.largestSubpackage?.bytes
           : report.deliverableBytes;
     if (measured == null) continue;
-    verdicts.push(evaluateSizeBudget(measured, budget));
+    const verdict: BuildSizeVerdict = evaluateSizeBudget(measured, budget);
+    if (verdict.status === 'over' && budget.scope !== 'deliverable') {
+      verdict.largestFiles = files.filter(file => budget.scope === 'initial' ? file.bucket === 'initial'
+        : budget.scope === 'eachSubpackage' ? file.bucket === 'lazy'
+          && subpackageOf(file.path, subpackageByFile) === report.largestSubpackage?.root
+          : file.bucket !== 'remote').slice(0, LARGEST_BUDGET_FILES);
+    }
+    verdicts.push(verdict);
   }
   return verdicts;
 }
@@ -500,13 +521,22 @@ export async function measureBuild(opts: {
   const { buckets, logical } = indexManifestFiles(manifest);
   // A mini-game's declared roots describe the physical upload. An empty list
   // is still a layout: all retained files ship in the main package.
+  const subpackageByFile = new Map<string, string>();
   if (opts.subPackageRoots !== undefined) {
     buckets.clear();
-    const roots = opts.subPackageRoots.map(normalizeRel);
+    const roots = opts.subPackageRoots.map(root => normalizeRel(root).replace(/\/+$/, ''))
+      .sort((a, b) => b.length - a.length);
     for (const f of files) {
       const rel = normalizeRel(f.path);
-      if (opts.separateCdn && rel.startsWith('remote/')) buckets.set(rel, 'remote');
-      else if (isUnder(rel, roots)) buckets.set(rel, 'lazy');
+      if (opts.separateCdn && rel.startsWith('remote/')) {
+        buckets.set(rel, 'remote');
+      } else {
+        const root = roots.find(candidate => rel.startsWith(`${candidate}/`));
+        if (root !== undefined) {
+          buckets.set(rel, 'lazy');
+          subpackageByFile.set(rel, root);
+        }
+      }
     }
   }
   const entries = entriesOf(files, {
@@ -516,6 +546,7 @@ export async function measureBuild(opts: {
     packedFrom: opts.packedFrom,
   });
   const report = summarizeEntries(entries, {
+    subpackageByFile,
     budgets: resolveSizeBudgets(opts.platform, {
       profile: opts.profileBudgets,
       projectMaxBytes: opts.projectMaxBytes,

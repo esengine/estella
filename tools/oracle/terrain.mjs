@@ -678,7 +678,7 @@ for (const layered of [false, true]) {
   const white = { r: 1, g: 1, b: 1, a: 1 };
   const standard = material('builtin:terrain');
   Object.assign(standard.properties, { u_tint0: white, u_tint1: white, u_tint2: white, u_tint3: white, u_relief: 0 });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
     files: { [rock]: standard, [layered]: material('builtin:terrain-layers'), [soil]: layer(4) },
     countersMin: { 'render.bakes.drawn': 2 },
     // The black and white checks cover equal areas, and each pixel

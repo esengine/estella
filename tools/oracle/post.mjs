@@ -42,7 +42,7 @@ function sharpenAfterUpscaling() {
  * @param tops  patch heights above the floor line; the camera looks down at each patch's top face
  * @param out   (linear rgb, slot index) -> linear rgb the frame should end as, before the sRGB encode
  */
-function patches({ id, colorSpace = 'linear', colours, tops, effects, outputTransform, out, tol = 3, about, perspective = false, ambientIntensity = 0 }) {
+function patches({ id, colorSpace = 'linear', colours, tops, effects, outputTransform, out, tol = 3, about, perspective = false, ambientIntensity = 0, uniform = false }) {
   const doc = scene(id, () => [
     camera(perspective ? { projectionType: 0, fov: 40 } : {}),
     ...colours.map((c, i) => {
@@ -57,7 +57,9 @@ function patches({ id, colorSpace = 'linear', colours, tops, effects, outputTran
     // A gamma frame holds codes, none over 1: a colour brighter than that is white before any effect sees it.
     return { x: p.x, y: p.y, rgb: colorSpace === 'linear' ? encodeLinear8(out(c, i, SLOTS[i])) : encodeGamma8(out(c.map(clamp01), i, SLOTS[i])), tol };
   });
-  return { id, doc, colorSpace, outputTransform, expect, about };
+  // A grade that sends every input to one value fills the frame with it: declared, or the frame reads as a bare clear.
+  const oneColour = uniform ? { uniform: true, count: [{ rgb: expect[0].rgb, tol, atLeast: SIZE * SIZE }] } : {};
+  return { id, doc, colorSpace, outputTransform, expect, ...oneColour, about };
 }
 
 const SIGNED_HDR = [[-0.2, -0.1, -0.05], [-0.2, 0.03, 0.18], [1.5, 0.6, 0.2]];
@@ -248,7 +250,7 @@ export const POST_SCENES = [
     out: perChannel(v => 0.18 * (v / 0.18) ** 0.2),
     about: 'Reducing linear contrast preserves black channels and separates deep shadow values' }),
   patches({ id: 'oracle-grade-contrast-zero', colours: [[0, 0, 0], [0, 0.006, 0.02], [0.18, 0.18, 0.18], [2, 1, 0.2]],
-    effects: [fx('colorGrade', { u_contrast: 0 })], out: () => [0.18, 0.18, 0.18],
+    effects: [fx('colorGrade', { u_contrast: 0 })], out: () => [0.18, 0.18, 0.18], uniform: true,
     about: 'Zero linear contrast flattens all input values to middle grey' }),
   patches({ id: 'oracle-grade-saturation', colours: COLOURS, effects: [fx('colorGrade', { u_saturation: 0.4 })], out: (c) => grade(c, { saturation: 0.4 }), about: 'Saturation about Rec.709 luma' }),
   patches({ id: 'oracle-grade-balance', colours: COLOURS, effects: [fx('colorGrade', { u_temperature: 0.6, u_tint: -0.5 })], out: (c) => grade(c, { temperature: 0.6, tint: -0.5 }), about: 'White balance: R and B by temperature, G by tint' }),

@@ -351,6 +351,35 @@ describe('measuring a build on disk', () => {
     expect(report.verdicts.find(v => v.budget.scope === 'initial')?.status).toBe('over');
   });
 
+  it('keeps subpackages under a shared parent separate for per-package limits', async () => {
+    await write('deliveries/terrain/coast/mesh.bin', 3 * MB);
+    await write('deliveries/terrain/ridge/material.bin', 2 * MB);
+    const report = await measureBuild({
+      root: dir, platform: 'project-vendor',
+      subPackageRoots: ['deliveries/terrain/coast', 'deliveries/terrain/ridge'],
+      profileBudgets: [{ scope: 'eachSubpackage', maxBytes: 4 * MB, note: 'subpackage limit' }],
+    });
+    expect(report.lazyBytes).toBe(5 * MB);
+    expect(report.largestSubpackage).toEqual({ root: 'deliveries/terrain/coast', bytes: 3 * MB });
+    expect(report.verdicts[0]).toMatchObject({ measuredBytes: 3 * MB, status: 'ok' });
+  });
+
+  it('weighs all directories under a single top-level subpackage together', async () => {
+    await write('chapter/models/frame.bin', 3 * MB);
+    await write('chapter/textures/frame.bin', 2 * MB);
+    await write('chapter-preview/thumb.bin', 1000);
+    const report = await measureBuild({
+      root: dir, platform: 'project-vendor', subPackageRoots: ['chapter'],
+      profileBudgets: [{ scope: 'eachSubpackage', maxBytes: 4 * MB, note: 'subpackage limit' }],
+    });
+    expect(report.initialBytes).toBe(1000);
+    expect(report.largestSubpackage).toEqual({ root: 'chapter', bytes: 5 * MB });
+    expect(report.verdicts[0]).toMatchObject({ measuredBytes: 5 * MB, status: 'over' });
+    expect(report.verdicts[0]?.largestFiles?.map(file => file.path)).toEqual([
+      'chapter/models/frame.bin', 'chapter/textures/frame.bin',
+    ]);
+  });
+
   it('never fails a build: an output dir that is not there measures as empty', async () => {
     const report = await measureBuild({ root: path.join(dir, 'nope'), platform: 'web' });
     expect(report.fileCount).toBe(0);
@@ -534,6 +563,23 @@ describe('what the export packed', () => {
     });
 });
 
+describe('files contributing to a budget', () => {
+  it('finds the main package contributors even when the global largest list is all CDN files', () => {
+    const cdn = Array.from({ length: 14 }, (_, i) => ({
+      path: `remote/plants/${i}.png`, bytes: 6 * MB, bucket: 'remote' as const, kind: 'texture' as const,
+    }));
+    const main = [
+      { path: 'game-bundle.js', bytes: 3 * MB, bucket: 'initial' as const, kind: 'scripts' as const },
+      { path: 'assets/sky.png', bytes: 2 * MB, bucket: 'initial' as const, kind: 'texture' as const },
+    ];
+    const report = summarizeEntries([...cdn, ...main], {
+      budgets: [{ scope: 'initial', maxBytes: 4 * MB, note: 'main package limit' }],
+    });
+    expect(report.largest.every(file => file.bucket === 'remote')).toBe(true);
+    expect(report.verdicts[0]?.largestFiles).toEqual(main);
+  });
+});
+
 describe('a cap on each subpackage', () => {
   const entry = (path: string, bytes: number, bucket: 'initial' | 'lazy') => ({ path, bytes, bucket, kind: 'other' as const });
 
@@ -548,6 +594,9 @@ describe('a cap on each subpackage', () => {
     expect(report.largestSubpackage).toEqual({ root: 'subpackages/a', bytes: 5 * MB });
     expect(report.verdicts).toHaveLength(1);
     expect(report.verdicts[0]).toMatchObject({ measuredBytes: 5 * MB, status: 'over' });
+    expect(report.verdicts[0]?.largestFiles?.map(file => file.path)).toEqual([
+      'subpackages/a/one.bin', 'subpackages/a/two.bin',
+    ]);
   });
 
   it('says nothing about a build with no subpackages', () => {
