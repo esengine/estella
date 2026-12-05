@@ -5,10 +5,10 @@
  * @brief A terrain's baked surface (a runtime virtual texture): one page per node of ground, of what the Terrain Layers shader would make
  *        of it before lighting, drawn once on the GPU and read by every frame after.
  *
- * A page is two squares side by side in one render target: the colour (its square root, so eight bits keep the dark steps) with the
- * roughness, and the normal (octahedral) with the occlusion. Each square is `texels` across with a texel of border all round, so a page
- * read bilinearly at its edge meets its neighbour. The squares are drawn by the Terrain Surface Bake shader through the ground's own
- * material (Renderer.bakeMaterial): the same params say the same thing to both.
+ * A page is two squares side by side in one render target: the square-root encoded colour with roughness, and the octahedral normal
+ * with occlusion and a flag for colours that fit in the atlas. Each square is `texels` across with a texel of border all round, so a
+ * page read bilinearly at its edge meets its neighbour. The Terrain Surface Bake shader reads the ground's own material parameters
+ * through Renderer.bakeMaterial.
  *
  * Pages are kept by node and by what they were made from (`source`): a node whose page of heights and paint was made again, or a ground
  * whose layers were packed again, gets a new source and its surface is drawn again. The least recently drawn page gives up its slot.

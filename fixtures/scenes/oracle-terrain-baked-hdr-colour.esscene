@@ -1,0 +1,112 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-baked-hdr-colour",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 800,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.5
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Ground",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 160,
+      "sizeZ": 160,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "material": "/scenes/oracle-terrain-baked-hdr-colour.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-baked-hdr-colour.esterrainlayer"
+      ],
+      "virtualTexture": true,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  }
+ ]
+}

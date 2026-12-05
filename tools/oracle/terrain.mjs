@@ -206,6 +206,33 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-baked-hdr-colour';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, farPlane: 800 }), ambient(0.5),
+    entity('Ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 160, sizeZ: 160, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+      virtualTexture: true, virtualTextureFrom: 0,
+    } }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 1, u_blendNoise: 0 } },
+      [soil]: layer(4),
+    },
+    countersMin: { 'render.bakes.drawn': 2 },
+    // The white layer's broad noise reaches 1.13 and 1.11 at the first two
+    // probes, and 0.78 at the third. Ambient light exposes that range on screen.
+    expect: [[60, 0, 1.13], [-2, 30, 1.11], [0, 0, 0.78]].map(([x, z, colour]) => ({
+      ...probe(x, z), rgb: encodeLinear8(Array(3).fill(0.5 * colour)), tol: 3,
+    })),
+    about: 'Baked terrain preserves the bright end of its live surface colour range',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-waterline-after-move';
   const material = `${id}.esmaterial`;
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';

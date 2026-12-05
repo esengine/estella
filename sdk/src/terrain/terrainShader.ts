@@ -601,6 +601,8 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 // What the ground is at a point before it is lit (its colour, its normal with the layers' maps on it, its roughness and its occlusion),
 // from its paint and the normal of its page: what Terrain Layers shades, and what the bake writes into a node's surface page.
 const TERRAIN_GROUND_GLSL = `${TN_PROJECTION_WEIGHTS_GLSL}
+// Broad variation can lift a white layer as high as 1.3 before lighting.
+const float TN_BAKED_ALBEDO_RANGE = 1.5;
 struct TnGround { vec3 colour; vec3 N; float roughness; float ao; };
 TnGround tnGround(vec3 Pw, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye) {
     // How much of each plane a slope is seen from: the top alone on gentle ground, the sides too from u_triplanarFrom.
@@ -714,14 +716,21 @@ void main() {
     // from above stretches down a cliff, and the layers are read on the cliff's own planes instead.
     // The atlas may be shared by views. Only sample a page baked for this projection.
     bool perspective = u_camera.w > 0.5;
-    if (u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp && perspective == (u_surfaceAtlas.w > 0.5)) {
-        vec4 a = textureLod(u_surfacePages, v_color.zw, 0.0);
+    bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
+        && perspective == (u_surfaceAtlas.w > 0.5);
+    if (baked) {
         vec4 b = textureLod(u_surfacePages, v_color.zw + vec2(u_surfaceAtlas.z, 0.0), 0.0);
-        g.colour = a.rgb * a.rgb;
-        g.roughness = a.a;
-        g.N = tnOctDecode(b.xy);
-        g.ao = b.z;
-    } else {
+        // A texel beyond the atlas range marks its bilinear footprint for live shading.
+        baked = b.a >= 1.0;
+        if (baked) {
+            vec4 a = textureLod(u_surfacePages, v_color.zw, 0.0);
+            g.colour = a.rgb * a.rgb * TN_BAKED_ALBEDO_RANGE;
+            g.roughness = a.a;
+            g.N = tnOctDecode(b.xy);
+            g.ao = b.z;
+        }
+    }
+    if (!baked) {
         // The baked page already includes the paint; only the live layers need its weights.
         vec4 paintA = v_color, paintB = vec4(0.0);
         if (u_terrainPages > 0.5) {
@@ -794,8 +803,13 @@ void main() {
     // The layers are read as far off as the node's level is drawn: without repeat close in, with the wider tile mixed in further out.
     float eye = u_bakeB.z < 0.0 ? 0.0 : u_lodRange0 * exp2(u_bakeB.z) * 0.75;
     TnGround g = tnGround(Pw, N, paintA, paintB, dFdx(Pw), dFdy(Pw), eye);
-    // The colour as its square root, so eight bits keep the dark steps a linear colour would lose.
-    fragColor = u_bakeA.w < 0.5 ? vec4(sqrt(max(g.colour, vec3(0.0))), g.roughness) : vec4(tnOctEncode(g.N), g.ao, 1.0);
+    // The square root retains dark steps in eight bits. Mark colours the atlas cannot represent for live shading.
+    if (u_bakeA.w < 0.5) {
+        fragColor = vec4(sqrt(clamp(g.colour / TN_BAKED_ALBEDO_RANGE, 0.0, 1.0)), g.roughness);
+    } else {
+        bool fits = all(greaterThanEqual(g.colour, vec3(0.0))) && all(lessThanEqual(g.colour, vec3(TN_BAKED_ALBEDO_RANGE)));
+        fragColor = vec4(tnOctEncode(g.N), g.ao, fits ? 1.0 : 0.0);
+    }
 }
 #pragma end
 
