@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
-import { ensureBuiltinComponentsRegistered, getComponent, Transform } from '../src/ecs/component';
+import { ensureBuiltinComponentsRegistered, getComponent, MeshRenderer, Transform } from '../src/ecs/component';
 import { Assets } from '../src/asset/AssetPlugin';
 import type { Assets as AssetsApi } from '../src/asset/Assets';
 import { ownedAssetLease } from '../src/asset/AssetLease';
@@ -17,6 +17,7 @@ import { WorldGen, WorldGenPlugin, WorldGenRes } from '../src/worldgen/worldgenP
 import type { WorldRules } from '../src/worldgen/rules';
 import { WorldStreamingSource } from '../src/residency/components';
 import { chunksOf } from '../src/residency/chunks';
+import { q } from '../src/math/quat';
 import { createMockModule } from './mocks/wasm';
 
 const kind: PlacedKind = {
@@ -213,6 +214,35 @@ describe('foliage resource lifetime', () => {
         f.hold(undefined);resume();await tick(app);
         expect(f.receipts.size).toBe(0);expect(f.generated.size).toBe(0);
     });
+    it('streams hand-placed plants at their rotated and mirrored position', async () => {
+        const fixture = assetFixture(), app = boot(fixture.api), world = app.world;
+        app.addPlugin(new PlacedFoliagePlugin());
+        const field = world.spawn();
+        world.insert(field, Transform);
+        world.insert(field, PlacedFoliage, {
+            sizeX: 160, sizeZ: 20, cellSize: 10,
+            kinds: [{ ...kind, drawDistance: 8, lodDistance: 4, far: kind.parts, farDistance: 16 }],
+            records: [0, 72, 0, 0, 0, 1],
+        });
+        const meshCount = () => world.getEntitiesWithComponents([MeshRenderer]).length;
+        const source = world.getEntitiesWithComponents([WorldStreamingSource])[0]!;
+        world.insert(source, Transform, { worldPosition: { x: 0, y: 0, z: -72 } });
+        await tick(app);
+        expect(meshCount()).toBe(0);
+
+        const turn = q.axis('y', Math.PI / 2);
+        world.insert(field, Transform, { worldRotation: turn, worldScale: { x: 1, y: 1, z: 1 } });
+        await tick(app);
+        expect(meshCount()).toBe(2);
+
+        world.insert(field, Transform, { worldRotation: turn, worldScale: { x: -1, y: 1, z: 1 } });
+        await tick(app);
+        expect(meshCount()).toBe(0);
+        world.insert(source, Transform, { worldPosition: { x: 0, y: 0, z: 72 } });
+        await tick(app);
+        expect(meshCount()).toBe(2);
+    });
+
     it('releases replaced placed-foliage generations after their cells have changed', async () => {
         const f=assetFixture(),app=boot(f.api);app.addPlugin(new PlacedFoliagePlugin());const e=app.world.spawn();
         app.world.insert(e,Transform,{});

@@ -3057,6 +3057,7 @@ async: boolean | undefined
 discard: ((value: T) => void) | undefined
 extent: readonly [number, number, number, number] | null
 generation: string | number
+gridAxes: readonly [number, number, number, number] | undefined
 label: string
 loadRadius: number
 make: (cx: number, cz: number, signal: AbortSignal) => ChunkAnswer<T> | ChunkWork<T>

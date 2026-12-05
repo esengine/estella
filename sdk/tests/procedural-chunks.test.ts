@@ -57,6 +57,28 @@ describe('procedural chunks', () => {
         expect(log.made.length).toBe(before);
     });
 
+    it('uses the turned grid for streaming, world queries and invalidation', () => {
+        const chunks = new ProceduralChunks();
+        chunks.sources_ = () => [{ x: 105, z: 35 }];
+        const { layer, live, log } = recording({
+            originX: 100, originZ: 50, gridAxes: [0, -1, 1, 0],
+            extent: [0, 0, 4, 1], loadRadius: 0, unloadRadius: 0,
+        });
+        chunks.set('l', layer);
+        chunks.step(always);
+        expect([...live.keys()]).toEqual(['1,0']);
+        expect(chunks.stateAt('l', 105, 35)).toBe('ready');
+
+        chunks.invalidate('l', 104, 34, 106, 36);
+        expect(chunks.stateAt('l', 105, 35)).toBe('stale');
+        chunks.step(always);
+        expect(log.made).toEqual(['1,0', '1,0']);
+
+        chunks.set('l', { ...layer, gridAxes: undefined });
+        chunks.step(always);
+        expect(live.size).toBe(0);
+    });
+
     it('make the chunk a source stands in at once, and the rest nearest first while there is time', () => {
         const chunks = new ProceduralChunks();
         chunks.sources_ = () => [{ x: 5, z: 5 }];

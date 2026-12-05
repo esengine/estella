@@ -565,6 +565,25 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-placed-foliage-rotated-streaming';
+  const component = { type: 'PlacedFoliage', data: {
+    sizeX: 160, sizeZ: 20, cellSize: 10,
+    kinds: [{ parts: [{ mesh: 'builtin:cube', lod1Mesh: '', material: '', texture: '', tint: [1, 1, 1, 1], opaque: true,
+      castShadows: false }], lodDistance: 128, drawDistance: 12, far: [], farDistance: 0 }],
+    records: [0, 72, 0, 0, 0, 0.06],
+  } };
+  const doc = scene(id, () => [camera({ clearFlags: 3, orthoSize: 10 }), ambient(1),
+    entity('Source by transformed plant', [transform([0, 0, -72]), { type: 'WorldStreamingSource', data: { enabled: true } }]),
+    entity('Turned planted strip', [transform([0, 0, 0], { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }), component]),
+  ]);
+  doc.entities[0].components[0].data.position = { x: 0, y: 8, z: -72 };
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 24, expect: [
+    { x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 5 },
+    { x: 0.85, y: 0.5, rgb: [0, 0, 0], tol: 2 },
+  ], about: 'A hand-placed plant loads near a source in its turned world position' });
+}
+
+{
   const id = 'oracle-foliage-scaled-distribution';
   const material = id + '.esmaterial';
   const white = { r: 1, g: 1, b: 1, a: 1 };

@@ -22,6 +22,7 @@ import { Assets } from '../asset/AssetPlugin';
 import { log } from '../util/logger';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import type { Entity } from '../types';
+import { q } from '../math/quat';
 import type { Plant } from './builder';
 import { PLACED_STRIDE, type PlacedKind, type PlacedPart } from './plantKind';
 import { plantGrowthOf, prepareKinds, releaseKinds, type GrownCell, type ReadyKinds } from './plantGrowth';
@@ -69,8 +70,8 @@ export const PlacedFoliage: ComponentDef<PlacedFoliageData> = defineComponent<Pl
         return refs;
     },
     fields: {
-        sizeX: { min: 1, category: 'Area', tooltip: 'World size along x, centred on this entity.' },
-        sizeZ: { min: 1, category: 'Area', tooltip: 'World size along z, centred on this entity.' },
+        sizeX: { min: 1, category: 'Area', tooltip: 'Size along the entity\'s local x axis, centred on this entity.' },
+        sizeZ: { min: 1, category: 'Area', tooltip: 'Size along the entity\'s local z axis, centred on this entity.' },
         cellSize: { min: 4, category: 'Area', tooltip: 'Side of the cells the area is cut into. Each kind in a cell is one mesh a part, culled whole.' },
         kinds: { category: 'Plants', tooltip: 'What each kind of plant is made of: its parts (mesh, cheaper mesh, material, texture, tint) and how far it is drawn.' },
         records: { category: 'Plants', tooltip: 'Where each plant stands: kind index, x, y, z, turn about the vertical in radians and scale, six numbers a plant, in this entity\'s space.' },
@@ -201,6 +202,12 @@ export class PlacedFoliagePlugin implements Plugin {
         const data = built.data, t = app.world.get(entity, Transform) as TransformData;
         const cells = this.cellsAcross(data);
         const sx = t.worldScale.x || 1, sz = t.worldScale.z || 1;
+        const xAxis = q.rotate(t.worldRotation, { x: 1, y: 0, z: 0 });
+        const yaw = Math.atan2(-xAxis.z, xAxis.x);
+        const cos = Math.cos(yaw), sin = Math.sin(yaw);
+        const width = data.sizeX * Math.abs(sx), depth = data.sizeZ * Math.abs(sz);
+        const gridAxes = [cos * Math.sign(sx), -sin * Math.sign(sx), sin * Math.sign(sz), cos * Math.sign(sz)] as const;
+        const [xx, xz, zx, zz] = gridAxes;
         const growth = plantGrowthOf(app), chunks = chunksOf(app);
         const interactive = data.kinds.some((k) => k.interaction);
         const sourceOf = (): string => {
@@ -210,22 +217,25 @@ export class PlacedFoliagePlugin implements Plugin {
         };
         let reach = 1, farReach = 0;
         for (const kind of data.kinds) { reach = Math.max(reach, kind.drawDistance); if ((kind.far?.length ?? 0) > 0) farReach = Math.max(farReach, kind.farDistance); }
-        const generation = `${built.epoch}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${sx}:${sz}`;
+        const generation = `${built.epoch}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${sx}:${sz}:${yaw}`;
         const area = {
-            originX: t.worldPosition.x - data.sizeX / 2 * sx, originZ: t.worldPosition.z - data.sizeZ / 2 * sz,
-            sizeX: data.sizeX / cells.x * sx, sizeZ: data.sizeZ / cells.z * sz, extent: [0, 0, cells.x, cells.z] as [number, number, number, number], generation,
+            originX: t.worldPosition.x - (width * xx + depth * zx) / 2,
+            originZ: t.worldPosition.z - (width * xz + depth * zz) / 2,
+            sizeX: width / cells.x, sizeZ: depth / cells.z,
+            gridAxes: yaw === 0 && sx > 0 && sz > 0 ? undefined : gridAxes,
+            extent: [0, 0, cells.x, cells.z] as const, generation,
         };
         /** A cell's entity at its centre, and where its plants stand relative to it. */
-        const spawn = (cx: number, cz: number, name: string): { cell: GrownCell; by: Map<number, Plant[]> | null; at: { x: number; z: number } } | null => {
+        const spawn = (cx: number, cz: number, name: string): { cell: GrownCell; by: Map<number, Plant[]> | null } | null => {
             const by = this.sort(built, cells).get(cz * 1000 + cx) ?? null;
-            if (!by) return { cell: { entity: null, handles: [], dead: false }, by: null, at: { x: 0, z: 0 } };
+            if (!by) return { cell: { entity: null, handles: [], dead: false }, by: null };
             const lx = -data.sizeX / 2 + (cx + 0.5) * (data.sizeX / cells.x), lz = -data.sizeZ / 2 + (cz + 0.5) * (data.sizeZ / cells.z);
             const e = app.world.spawn(`${name} ${cx},${cz}`);
             app.world.insert(e, Transform, { position: { x: lx, y: 0, z: lz } });
             app.world.insert(e, RuntimeOnly);
             const relative = new Map<number, Plant[]>();
             for (const [k, list] of by) relative.set(k, list.map((p) => ({ ...p, x: p.x - lx, z: p.z - lz })));
-            return { cell: { entity: e, handles: [], dead: false }, by: relative, at: { x: t.worldPosition.x + lx * sx, z: t.worldPosition.z + lz * sz } };
+            return { cell: { entity: e, handles: [], dead: false }, by: relative };
         };
         chunks.set<GrownCell>(layerOf(entity), {
             label: 'Growing the placed plants', ...area, loadRadius: reach, unloadRadius: reach + Math.max(1, data.cellSize) * 1.5,
@@ -235,7 +245,7 @@ export class PlacedFoliagePlugin implements Plugin {
                 if (made?.by) {
                     if (interactive) made.cell.sets = [];
                     growth.growCell(app, made.cell, data.kinds, built.ready, made.by);
-                    if (interactive) plantInteractionOf(app).addCell(made.cell, sourceOf(), data.kinds, built.ready, made.by, Math.max(data.sizeX / cells.x * sx, data.sizeZ / cells.z * sz) / 2);
+                    if (interactive) plantInteractionOf(app).addCell(made.cell, sourceOf(), data.kinds, built.ready, made.by, Math.max(area.sizeX, area.sizeZ) / 2);
                 }
                 return made?.cell ?? null;
             },
@@ -251,7 +261,7 @@ export class PlacedFoliagePlugin implements Plugin {
                 const made = spawn(cx, cz, 'FarCell');
                 if (made?.by) {
                     if (interactive) made.cell.sets = [];
-                    growth.growFar(app, made.cell, data.kinds, built.ready, made.by, made.at);
+                    growth.growFar(app, made.cell, data.kinds, built.ready, made.by);
                     if (interactive) plantInteractionOf(app).addFarCell(made.cell, sourceOf(), data.kinds, built.ready);
                 }
                 return made?.cell ?? null;

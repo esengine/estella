@@ -1,0 +1,165 @@
+{
+ "version": 4,
+ "name": "oracle-placed-foliage-rotated-streaming",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 8,
+       "z": -72
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 10,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Source by transformed plant",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": -72
+      }
+     }
+    },
+    {
+     "type": "WorldStreamingSource",
+     "data": {
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Turned planted strip",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0.7071067811865476,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "PlacedFoliage",
+     "data": {
+      "sizeX": 160,
+      "sizeZ": 20,
+      "cellSize": 10,
+      "kinds": [
+       {
+        "parts": [
+         {
+          "mesh": "builtin:cube",
+          "lod1Mesh": "",
+          "material": "",
+          "texture": "",
+          "tint": [
+           1,
+           1,
+           1,
+           1
+          ],
+          "opaque": true,
+          "castShadows": false
+         }
+        ],
+        "lodDistance": 128,
+        "drawDistance": 12,
+        "far": [],
+        "farDistance": 0
+       }
+      ],
+      "records": [
+       0,
+       72,
+       0,
+       0,
+       0,
+       0.06
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

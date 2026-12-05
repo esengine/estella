@@ -30,6 +30,14 @@ import { WorldStreamingSource, type WorldStreamingSourceData } from './component
 import { bakesOf } from '../runtime/bakes';
 import { log } from '../util/logger';
 
+/** Express a point along the grid axes, keeping the layer's corner as the coordinate origin. */
+function gridPoint(grid: Pick<ChunkLayer<unknown>, 'originX' | 'originZ' | 'gridAxes'>, point: ChunkSource): ChunkSource {
+    if (!grid.gridAxes) return point;
+    const [xx, xz, zx, zz] = grid.gridAxes;
+    const dx = point.x - grid.originX, dz = point.z - grid.originZ;
+    return { x: grid.originX + dx * xx + dz * xz, z: grid.originZ + dx * zx + dz * zz, y: point.y };
+}
+
 type ChunkAnswer<T> = T | null | Promise<T | null>;
 
 /** Main-thread work that can yield between bounded pieces before it answers with a complete chunk. */
@@ -55,6 +63,8 @@ export interface ChunkLayer<T> {
     originZ: number;
     sizeX: number;
     sizeZ: number;
+    /** Optional orthonormal grid axes in the layer's plane: the projected x axis (x, z), then its z axis (x, z). */
+    gridAxes?: readonly [number, number, number, number];
     /** The chunks there are, [x0, z0, x1, z1) in chunk coordinates; null for no end. */
     extent: readonly [number, number, number, number] | null;
     /** Chunks within this of a source are wanted; one is let go once past `unloadRadius` of every source. */
@@ -171,7 +181,8 @@ export class ProceduralChunks {
         const layer = this.layers_.get(id);
         if (!layer) return null;
         const d = layer.def;
-        const c = layer.chunks.get(keyOf(Math.floor((x - d.originX) / d.sizeX), Math.floor((z - d.originZ) / d.sizeZ)));
+        const at = gridPoint(d, { x, z });
+        const c = layer.chunks.get(keyOf(Math.floor((at.x - d.originX) / d.sizeX), Math.floor((at.z - d.originZ) / d.sizeZ)));
         return c ? stateOf(c, d.generation) : null;
     }
 
@@ -203,6 +214,13 @@ export class ProceduralChunks {
         const layer = this.layers_.get(id);
         if (!layer) return;
         const d = layer.def;
+        if (d.gridAxes) {
+            // The world rectangle may be turned in grid space. Enclose all four corners to invalidate every touched chunk.
+            const a = gridPoint(d, { x: x0, z: z0 }), b = gridPoint(d, { x: x0, z: z1 });
+            const c = gridPoint(d, { x: x1, z: z0 }), e = gridPoint(d, { x: x1, z: z1 });
+            x0 = Math.min(a.x, b.x, c.x, e.x); x1 = Math.max(a.x, b.x, c.x, e.x);
+            z0 = Math.min(a.z, b.z, c.z, e.z); z1 = Math.max(a.z, b.z, c.z, e.z);
+        }
         const cx0 = Math.floor((x0 - d.originX) / d.sizeX), cx1 = Math.floor((x1 - d.originX) / d.sizeX);
         const cz0 = Math.floor((z0 - d.originZ) / d.sizeZ), cz1 = Math.floor((z1 - d.originZ) / d.sizeZ);
         // What was settled is not any more: the layer is asked again from the next step.
@@ -230,9 +248,10 @@ export class ProceduralChunks {
         const wanted: { layer: Layer<unknown>; cx: number; cz: number; dist: number; work?: Chunk<unknown> }[] = [];
         for (const layer of this.layers_.values()) {
             const d = layer.def;
-            const sources = d.sources ? [...d.sources()] : d.plane === 'xy' ? world.map((s) => ({ x: s.x, z: s.y ?? 0 })) : world;
+            const worldSources = d.sources ? [...d.sources()] : d.plane === 'xy' ? world.map((s) => ({ x: s.x, z: s.y ?? 0 })) : world;
+            const sources = d.gridAxes ? worldSources.map(s => gridPoint(d, s)) : worldSources;
             // What decides the walk beside the sources: a layer that changes its reach or its cells is walked again.
-            const from = `${d.loadRadius},${d.unloadRadius},${d.sizeX},${d.sizeZ},${d.originX},${d.originZ},${d.extent ? d.extent.join(',') : ''}`;
+            const from = `${d.loadRadius},${d.unloadRadius},${d.sizeX},${d.sizeZ},${d.originX},${d.originZ},${d.extent ? d.extent.join(',') : ''}|${d.gridAxes?.join(',') ?? ''}`;
             const slack = Math.min(d.sizeX, d.sizeZ) * WALK_SLACK;
             const was = layer.walk;
             const stood = was !== undefined && was.from === from && was.at.length === sources.length && sources.every((s, i) => {
