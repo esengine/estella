@@ -377,6 +377,28 @@ function flareGhostOverlap() {
   ], about: 'Overlapping flare volumes fade the additional ghost instead of switching it on in one frame' };
 }
 
+function flareExpandedGhost(dispersal) {
+  const id = dispersal === 0.5 ? 'oracle-lens-flare-collapsed-ghost' : 'oracle-lens-flare-expanded-ghost';
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Dark ground', 'cube', [0, -4, 0], [2, 0.02, 2], [0.04, 0.04, 0.04], { lit: false }),
+    mesh('Distant ridge', 'cube', [80, -2, 0], [0.16, 0.02, 0.7], [0.06, 0.06, 0.06], { lit: false }),
+    mesh('Central highlight', 'cube', [0, 0, 0], [0.20, 0.02, 0.20], [4, 4, 4], { lit: false }),
+    volume([fx('lensFlare', {
+      u_threshold: 0.5, u_intensity: 1, u_ghosts: 3, u_dispersal: dispersal, u_haloWidth: 0, u_chromatic: 0,
+    }, { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  // The third ghost alone samples the highlight here. As its source footprint
+  // shrinks, the same light is spread over a larger area of the output.
+  const scale = 1 - 2 * dispersal;
+  const expect = [[0.8, 0.04], [0.9, 0.06]].map(([x, surface]) => {
+    const attenuation = (1 - (x - 0.5) * scale / Math.SQRT1_2) ** 3;
+    const light = surface + (4 - 0.5) * attenuation * scale ** 2;
+    return { x, y: 0.5, rgb: encodeLinear8([light, light, light]), tol: 2 };
+  });
+  return { id, doc, colorSpace: 'linear', expect, about: 'A central HDR highlight keeps its lens ghost from bleaching a distant ridge' };
+}
+
 function flareHaloFringe(radius) {
   const id = `oracle-lens-flare-halo-fringe-${radius === 0.25 ? 'inner' : 'outer'}`;
   const width = 512, height = 256, fringe = 0.05;
@@ -423,6 +445,8 @@ export const LENS_SCENES = [
   flareHaloFringe(0.25),
   flareHaloFringe(0.5),
   flareGhostOverlap(),
+  flareExpandedGhost(0.5),
+  flareExpandedGhost(0.48),
   flareSmallHalo(0),
   flareSmallHalo(1),
   rainWet({ id: 'oracle-rain-wet-ortho', ortho: true }),

@@ -174,7 +174,6 @@ vec3 fringed(vec2 uv, vec2 dir, vec2 spread) {
 void main() {
     vec2 uv = vec2(1.0) - v_texCoord;
     vec2 toCentre = vec2(0.5) - uv;
-    vec2 ghostStep = toCentre * u_dispersal;
     // The halo and colour fringe use the short side of the frame as their unit.
     float shortSidePixels = min(u_viewport.x, u_viewport.y);
     vec2 shortSide = shortSidePixels / u_viewport.xy;
@@ -186,7 +185,12 @@ void main() {
         // Overlapping volumes can blend between two ghost counts.
         float weight = clamp(u_ghosts - float(i), 0.0, 1.0);
         if (weight <= 0.0) break;
-        vec2 at = uv + ghostStep * float(i);
+        float scale = 1.0 - u_dispersal * float(i);
+        // An expanded ghost spreads its source over 1 / scale² as much screen area.
+        // Without attenuation, a zero-scale ghost samples the central highlight across the entire frame.
+        weight *= min(scale * scale, 1.0);
+        if (weight <= 0.0) continue;
+        vec2 at = vec2(0.5) - toCentre * scale;
         float edge = 1.0 - clamp(length(vec2(0.5) - at) / 0.7071, 0.0, 1.0);
         if (edge > 0.0) flare += fringed(at, direction, spread) * (edge * edge * edge * weight);
     }
