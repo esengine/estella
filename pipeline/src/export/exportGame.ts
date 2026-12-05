@@ -727,10 +727,10 @@ async function moveRemoteAssets(packageDir: string, target: string): Promise<voi
       await cp(path.join(source, name), path.join(target, name), { recursive: true, force: false, errorOnExist: true });
     }
   } catch (error) {
-    await rm(target, { recursive: true });
+    await rm(target, { recursive: true, maxRetries: 10, retryDelay: 50 });
     throw error;
   }
-  await rm(source, { recursive: true });
+  await rm(source, { recursive: true, maxRetries: 10, retryDelay: 50 });
 }
 
 /**

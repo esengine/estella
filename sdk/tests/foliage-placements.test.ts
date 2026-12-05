@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect } from 'vitest';
-import { buildPlacedMesh, buildPlacements, PLACEMENT_FLOATS, type Plant } from '../src/foliage/builder';
+import { buildBillboardMesh, buildPlacedMesh, buildPlacements, PLACEMENT_FLOATS, type Plant } from '../src/foliage/builder';
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../src/asset/meshFormat';
 
 /** One triangle with a vertex off every axis, so a turn, a scale or a lean moves each of them. */
@@ -24,6 +24,7 @@ describe('plant placements', () => {
     const plants: Plant[] = [
         { x: 3, y: 1, z: -2, yaw: 0.7, scale: 1.4, phase: 0, shade: 1 },
         { x: -5, y: 0.5, z: 4, yaw: 3.1, scale: 0.6, phase: 0, shade: 1, up: [0.3, 0.9, 0.1] },
+        { x: 2, y: -8, z: 1, yaw: 0.4, scale: 1, phase: 0, shade: 1, up: [0, -1, 0] },
     ];
 
     it('place a mesh where merging its copies would have put the vertices', () => {
@@ -49,5 +50,14 @@ describe('plant placements', () => {
         expect(rows[3]).toBe(3);
         expect(rows[7]).toBe(1);
         expect(rows[11]).toBe(-2);
+    });
+
+    it('points geometry and cards outward when the ground faces straight down', () => {
+        const plant = plants[2]!;
+        const tip = apply(buildPlacements([plant]), 0, [0, 2, 0]);
+        expect(tip).toEqual([plant.x, plant.y - 2, plant.z]);
+        const cards = buildBillboardMesh([plant], 1, 2, { u0: 0, v0: 0, u1: 1, v1: 1 });
+        expect(cards.aabbMin[1]).toBe(plant.y - 2);
+        expect(cards.aabbMax[1]).toBe(plant.y);
     });
 });

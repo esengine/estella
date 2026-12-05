@@ -39,7 +39,10 @@ const parser = readFileSync(path.join(ROOT, PARSER), 'utf8');
  * shader rather than a face both backends present, and pulling those in would
  * ask a vertex entry point to have a GLSL twin.
  */
-const HEADERS = ['kColorHelpers', 'kFrameHeader', 'kTimeHeader', 'kLitHeader', 'kLightmapHeader'];
+const HEADERS = ['kColorHelpers', 'kFrameHeader', 'kTimeHeader', 'kLightConstants', 'kLitHeader', 'kLightmapHeader'];
+
+/** Headers whose GLSL face carries a suffix too: the light block is injected on its own, ahead of kLitHeader. */
+const GLSL_NAMES = { kLightConstants: 'kLightConstantsGLSL' };
 
 /**
  * One header's text as the shader receives it: raw strings taken whole,
@@ -75,7 +78,7 @@ function headerText(symbol) {
     return out.join('');
 }
 
-const glslText = HEADERS.map(headerText).join('\n');
+const glslText = HEADERS.map((h) => headerText(GLSL_NAMES[h] ?? h)).join('\n');
 const wgslText = HEADERS.map((h) => headerText(`${h}WGSL`)).join('\n');
 const text = `${glslText}\n${wgslText}`;
 /**

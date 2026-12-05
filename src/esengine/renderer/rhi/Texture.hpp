@@ -88,10 +88,12 @@ struct TextureSpecification {
     TextureWrap wrapT = TextureWrap::Repeat;
     /** @brief Generate mipmaps automatically */
     bool generateMips = true;
-    /** @brief Above 1, a 2D texture array of this many layers (see TextureDesc::layers) */
+    /** @brief Number of layers in a texture array or volume (see TextureDesc::layers) */
     u32 layers = 1;
     /** @brief A 3D texture `layers` deep (see TextureDesc::volume) */
     bool volume = false;
+    /** @brief Request an array view when there is just one layer (see TextureDesc::array) */
+    bool array = false;
 };
 
 // =============================================================================

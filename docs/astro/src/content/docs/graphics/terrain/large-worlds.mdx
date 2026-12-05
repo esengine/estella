@@ -104,6 +104,7 @@ content stands along the planet's up.
 
 - Available fields: ground height, slope, three-dimensional noise (seamless across face edges), `paint.<layer>` for each
   planet layer, and fields the provider declares in `fields`.
+- Slope limits and ground-aligned objects use the physical surface normal on the sphere, including near face edges.
 - Biomes paint the ground (`paintGround`), so what is drawn and what grows come from one map.
 - `seaLevel` is the sea height; lower ground is under water.
 - `WorldZone`s stand at a world position and are kept on the face they fall on.
@@ -115,9 +116,10 @@ samples the ground is drawn from. A planet's transform is a position only: colli
 where the unrotated planet would be.
 
 Each layer is projected onto the planes of the world axes by how much the ground faces them, with a wider tile mixed in
-at a distance. Layers are drawn by the same code as the Terrain Layers shader, so a layer's mask darkens sky light on a
-planet as on flat ground (including its `occlusion`). The Planet material has the same `u_heightBlend`, `u_blendNoise`
-and `u_antiTile`; they default to 0.
+at a distance. Layers are drawn by the same code as the Terrain Layers shader. On a planet as on flat ground, the
+layer's occlusion darkens sky light and its roughness sets the spread of reflections from the sun. Colour-only planet
+ground uses the Planet material's `u_roughness`. The Planet material also has `u_heightBlend`, `u_blendNoise` and
+`u_antiTile`; they default to 0.
 
 ### Sea and sky
 

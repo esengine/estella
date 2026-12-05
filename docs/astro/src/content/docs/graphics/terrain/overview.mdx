@@ -139,7 +139,8 @@ The **Terrain Layers** shader (`builtin:terrain-layers`) draws layered ground:
 - Every layer is sampled by world position with no visible repeat near the eye, and with a wider tile mixed in at a
   distance.
 - Where layers meet, the layer whose mask height is higher shows (stones through grass, sand between stones).
-- On slopes each layer is also projected from the sides (triplanar), so cliffs are not stretched.
+- On slopes each layer is also projected from the sides (triplanar), so cliffs are not stretched. A normal map's detail
+  softens along texture axes that point away from the ground surface.
 - Normal maps and mask occlusion and roughness contribute to lighting.
 - Each point is drawn from the four layers with the most weight there; further layers would be a sliver of the blend
   after sharpening and would cost every ground pixel the texture reads of all eight.

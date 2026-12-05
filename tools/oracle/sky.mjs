@@ -13,7 +13,7 @@
  */
 import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
 import { volume } from './scene.mjs';
-import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim } from './formulas.mjs';
+import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim, scale, pbrNeutral, highlightCompression } from './formulas.mjs';
 
 const R_E = 6360, R_A = 6420;
 const BETA_R = [0.0058, 0.0135, 0.0331], BETA_M = 0.021, H_R = 8, H_M = 1.2, SUN_I = 22, G = 0.76, SKY_GLOW = 0.03;
@@ -224,7 +224,9 @@ function overcastNightSky() {
     const rgb = encodeLinear8(tint.map(value => (value + luma) * 0.5));
     return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
   });
-  return { id, doc, colorSpace: 'linear', expect, about: 'Full overcast hides direct moonlight and stars while keeping the night sky glow' };
+  // The night glow changes by less than one 8-bit step across this view: declared one colour, or it reads as a bare clear.
+  return { id, doc, colorSpace: 'linear', expect, uniform: true, count: [{ rgb: expect[0].rgb, tol: 3, atLeast: SIZE * SIZE }],
+    about: 'Full overcast hides direct moonlight and stars while keeping the night sky glow' };
 }
 
 function southPoleSky() {
@@ -296,27 +298,35 @@ function skyAmbientSceneSun(refused) {
     : 'Diffuse sky lighting uses the same retained directional light as the rendered sky when the loop fills' };
 }
 
-function backlitRidge(withFog = false) {
-  const id = withFog ? 'oracle-sky-backlit-ridge-fog' : 'oracle-sky-backlit-ridge';
-  const elevation = 12, distance = 100000;
+function backlitRidge(mode = 'clear') {
+  const id = `oracle-sky-backlit-ridge${mode === 'clear' ? '' : `-${mode}`}`;
+  const withShoulder = mode === 'shoulder';
+  const elevation = 12, azimuth = 180, altitude = 0.1, haze = 0.3, distance = 100000;
   const rotation = cameraQuat(elevation, 0);
   const patches = [
     { name: 'Shaded slope', x: -25, distance, value: 0.04 },
     { name: 'Exposed rock', x: 25, distance, value: 0.16 },
   ];
   const effects = [{ type: 'skyAtmosphere', enabled: true, uniforms: {
-    u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: 180, u_haze: 0.3, u_sunBrightness: 400,
+    u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: azimuth, u_haze: haze, u_sunBrightness: 400,
   } }];
   // Uniform mist lets the surface transmittance be predicted from distance alone.
-  const density = withFog ? -Math.log(0.65) / distance : 0;
+  const density = mode === 'clear' ? 0 : -Math.log(0.65) / distance;
   const fogGrey = 0.5;
-  if (withFog) {
+  if (density > 0) {
     patches.push({ name: 'Near rock', x: -75, distance: 1000, value: 0.16 });
     effects.push({
       type: 'heightFog', enabled: true,
       uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 0, u_volumetric: 0 },
       colors: { u_fogColor: { r: fogGrey, g: fogGrey, b: fogGrey, a: 1 } },
     });
+  }
+  const ev = 1, strength = 2, threshold = 0.45, sunBrightness = 2.5;
+  if (withShoulder) {
+    // Fix exposure so the reference isolates the order of the passes from the meter's scene response.
+    Object.assign(effects[0].uniforms, { u_altitude: altitude, u_intensity: 0, u_sunBrightness: sunBrightness, u_sunSize: 8 });
+    effects.push({ type: 'autoExposure', enabled: true, uniforms: { u_minEV: ev, u_maxEV: ev } },
+      { type: 'highlightCompression', enabled: true, uniforms: { u_intensity: strength, u_threshold: threshold } });
   }
   const doc = scene(id, () => [
     camera({ farPlane: 200000 }),
@@ -325,15 +335,23 @@ function backlitRidge(withFog = false) {
     volume(effects),
   ]);
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation });
-  return { id, doc, colorSpace: 'linear', expect: [
-    { x: 0.5, y: 0.36, rgb: [255, 255, 255], tol: 2 },
+  const output = rgb => encodeLinear8(withShoulder ? pbrNeutral(highlightCompression(scale(rgb, 2 ** ev), strength, threshold)) : rgb);
+  const sun = withShoulder
+    // Orthographic sky rays are parallel. Probe above the ridge to avoid its partially covered edge pixels.
+    // The real-time optical-depth integration uses fewer samples than the reference, especially near the horizon.
+    ? { x: 0.5, y: 0.36, rgb: output(scale(sunTransmittance(sunVector(elevation, azimuth), altitude, haze), sunBrightness)), tol: 7 }
+    : { x: 0.5, y: 0.36, rgb: [255, 255, 255], tol: 2 };
+  return { id, doc, colorSpace: 'linear', ...(withShoulder ? { outputTransform: 'neutral', warm: true } : {}), expect: [
+    sun,
     ...patches.map(({ x, distance, value }) => {
       const point = probe(x, 20);
       const transmission = Math.exp(-density * distance);
       const light = value * transmission + srgbDecode(fogGrey) * (1 - transmission);
-      return { x: point.x, y: point.y, rgb: encodeLinear8([light, light, light]), tol: 2 };
+      return { x: point.x, y: point.y, rgb: output([light, light, light]), tol: 2 };
     }),
-  ], about: withFog
+  ], about: withShoulder
+    ? 'Exposure and highlight compression retain the sun colour and distinct distant slope tones after fog'
+    : density > 0
     ? 'A clipped sun leaves distant slope contrast at the predicted fog transmittance and preserves a near reference'
     : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
@@ -1224,7 +1242,8 @@ export const SKY_SCENES = [
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
   backlitRidge(),
-  backlitRidge(true),
+  backlitRidge('fog'),
+  backlitRidge('shoulder'),
   fogAgainstSky(true),
   fogAgainstSky(false),
   fogAgainstSky(true, true),

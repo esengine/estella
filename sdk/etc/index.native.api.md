@@ -10014,6 +10014,7 @@ renderScale: number | undefined
 skipEffects: readonly string[] | undefined
 ssao: boolean | undefined
 ssgiResolution: number | undefined
+ssrResolution: number | undefined
 voxelGIResolution: number | undefined
 ```
 
@@ -10090,7 +10091,7 @@ ssgiDenoiseKernel: 3 | 5
 ssgiRays: number
 ssgiResolution: number
 ssgiSteps: number
-ssrRefine: number
+ssrResolution: number
 ssrSteps: number
 stillSky: boolean
 subsurfaceSamples: number
@@ -10311,7 +10312,7 @@ ReadonlyMap<string, string>
 
 ## RESOURCE_BINDINGS — const @experimental
 ```
-{ readonly createTexture: "es_rm_createTextureEx"; readonly createTextureBytes: "es_createTextureFromBytes"; readonly createTextureArray: "es_rm_createTextureArray"; readonly createTextureArrayBytes: "es_createTextureArrayFromBytes"; readonly createTextureKTX2: "es_createTextureKTX2"; readonly releaseTexture: "es_rm_releaseTexture"; readonly registerTextureWithPath: "es_rm_registerTextureWithPath"; readonly getTextureDimensions: "es_getTextureDimensions"; readonly setTextureMetadata: "es_rm_setTextureMetadata"; readonly wrapDeviceTexture: "es_rm_wrapDeviceTexture"; }
+{ readonly createTexture: "es_rm_createTextureEx"; readonly createTextureBytes: "es_createTextureFromBytes"; readonly createTextureArray: "es_rm_createTextureArray"; readonly createTextureArrayBytes: "es_createTextureArrayFromBytes"; readonly createTextureKTX2: "es_createTextureKTX2"; readonly releaseTexture: "es_rm_releaseTexture"; readonly registerTextureWithPath: "es_rm_registerTextureWithPath"; readonly getTextureDimensions: "es_getTextureDimensions"; readonly getTextureRevision: "es_rm_getTextureRevision"; readonly setTextureMetadata: "es_rm_setTextureMetadata"; readonly wrapDeviceTexture: "es_rm_wrapDeviceTexture"; }
 ```
 
 ## RETIRED_COMPONENT_TYPES — const @experimental
@@ -13600,11 +13601,14 @@ static prototype: TerrainUnavailable
 ```
 @internal app_: App | null
 @internal built_: Map<number, Built>
+@internal contactMaterialAt: (x: number, y: number, z: number, hit: Entity | null) => TerrainMaterial | null
+@internal hasActiveTerrain: boolean
 @internal modifiers_: Map<string, TerrainModifier>
+@internal moveSource_: (built: Built, source: ModifiedSource, at: Vec3) => void
 @internal pager_: TerrainPager | null
 @internal paint_: Repaint | null
 @internal releasePreview_: () => void
-@internal remake_: (b: readonly [number, number, number, number], only?: Entity) => void
+@internal remake_: (b: GroundBounds, only?: Entity) => void
 @internal revision_: number
 @internal sampleAt: (x: number, z: number) => GroundSample | null
 areaBounds: () => [number, number, number, number] | null
@@ -16262,6 +16266,7 @@ saturation: number
 shadowSoftness: number
 shadowStrength: number
 sky: number
+skyBrightness: number | undefined
 skyFog: number
 snow: number
 snowfall: number

@@ -7,8 +7,8 @@
  * @details The same three images a flat node's page holds (pages.ts), laid out the same way so the one atlas and the one page table serve both: a
  *          node's square of its face sampled `PAGE_TEXELS` times along each side with one more sample past each edge. What differs is the normal. Flat
  *          ground has one up for every sample; here up is the direction from the planet's centre, so the normal is stored in the frame at its own
- *          sample, x along the face's u direction made perpendicular to up, z along its v direction, y up; the shader builds the same frame from the
- *          direction and the face and turns it back.
+ *          sample. Its x axis follows the face's u direction projected perpendicular to radial up, its y axis is up, and its z axis
+ *          is perpendicular to both. The shader builds the same orthonormal frame and turns the normal back.
  */
 import { PAGE_SIDE, PAGE_TEXELS, type PageImage } from './pages';
 import { FACES, nodeDirections, type SphereNode } from './sphere';
@@ -35,6 +35,31 @@ export function tangentFrame(face: number, d: readonly [number, number, number],
     const f = FACES[face]!;
     projectTangent(f.a, d, eu);
     projectTangent(f.b, d, ev);
+}
+
+/** Orthonormal frame for a ground normal, matching the Planet shader. */
+export function planetNormalFrame(face: number, up: readonly [number, number, number],
+                                  eu: [number, number, number], ev: [number, number, number]): void {
+    projectTangent(FACES[face]!.a, up, eu);
+    ev[0] = up[1] * eu[2] - up[2] * eu[1];
+    ev[1] = up[2] * eu[0] - up[0] * eu[2];
+    ev[2] = up[0] * eu[1] - up[1] * eu[0];
+}
+
+/** Outward normal from the two tangents of a radial height surface. */
+export function planetSurfaceNormal(u: readonly [number, number, number], v: readonly [number, number, number],
+                                    up: readonly [number, number, number], out: [number, number, number]): void {
+    const x = u[1] * v[2] - u[2] * v[1], y = u[2] * v[0] - u[0] * v[2], z = u[0] * v[1] - u[1] * v[0];
+    const squared = x * x + y * y + z * z;
+    // Keep the scaled norm when squaring the cross product overflows or becomes subnormal.
+    const length = squared >= 2 ** -1022 && Number.isFinite(squared) ? Math.sqrt(squared) : Math.hypot(x, y, z);
+    if (!(length > 0) || !Number.isFinite(length)) {
+        out[0] = up[0]; out[1] = up[1]; out[2] = up[2];
+        return;
+    }
+    const nx = x / length, ny = y / length, nz = z / length;
+    const sign = nx * up[0] + ny * up[1] + nz * up[2] < 0 ? -1 : 1;
+    out[0] = nx * sign; out[1] = ny * sign; out[2] = nz * sign;
 }
 
 function projectTangent(axis: readonly [number, number, number], d: readonly [number, number, number], out: [number, number, number]): void {
@@ -83,7 +108,8 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
     };
     const eu: [number, number, number] = [0, 0, 0], ev: [number, number, number] = [0, 0, 0];
     const dir: [number, number, number] = [0, 0, 0];
-    const face = FACES[node.face]!;
+    const u: [number, number, number] = [0, 0, 0], v: [number, number, number] = [0, 0, 0];
+    const normal: [number, number, number] = [0, 0, 0];
     const painter = src.paint?.() ?? null;
     const lattice = painter ? yield* paintLattice(painter, dirs, given) : null;
     let above = new Float64Array(n * 3), row = new Float64Array(n * 3), below = new Float64Array(n * 3);
@@ -97,21 +123,18 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
             const enc = Math.round(Math.min(Math.max((h[k]! - src.minHeight) / span, 0), 1) * 65535);
             // The surface's tangents toward +u and +v from the samples either side, and the normal they make, outward.
             const centre = i * 3, left = i > 0 ? centre - 3 : centre, right = i < n - 1 ? centre + 3 : centre;
-            const ux = row[right]! - row[left]!, uy = row[right + 1]! - row[left + 1]!, uz = row[right + 2]! - row[left + 2]!;
-            const vx = back[centre]! - front[centre]!, vy = back[centre + 1]! - front[centre + 1]!, vz = back[centre + 2]! - front[centre + 2]!;
-            let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+            for (let axis = 0; axis < 3; axis++) {
+                u[axis] = row[right + axis]! - row[left + axis]!;
+                v[axis] = back[centre + axis]! - front[centre + axis]!;
+            }
             dir[0] = dirs[k * 3]!; dir[1] = dirs[k * 3 + 1]!; dir[2] = dirs[k * 3 + 2]!;
-            // The cross product is in world units. Keep the scaled norm if its square overflows or becomes subnormal.
-            const lengthSquared = nx * nx + ny * ny + nz * nz;
-            let len = lengthSquared >= 2 ** -1022 && Number.isFinite(lengthSquared)
-                ? Math.sqrt(lengthSquared) : Math.hypot(nx, ny, nz) || 1;
-            nx /= len; ny /= len; nz /= len;
-            if (nx * dir[0] + ny * dir[1] + nz * dir[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
-            projectTangent(face.a, dir, eu);
-            projectTangent(face.b, dir, ev);
-            const lx = nx * eu[0] + ny * eu[1] + nz * eu[2], lz = nx * ev[0] + ny * ev[1] + nz * ev[2];
+            planetSurfaceNormal(u, v, dir, normal);
+            planetNormalFrame(node.face, dir, eu, ev);
+            const [nx, ny, nz] = normal;
+            const lx = nx * eu[0] + ny * eu[1] + nz * eu[2];
+            const lz = nx * ev[0] + ny * ev[1] + nz * ev[2];
             const up = nx * dir[0] + ny * dir[1] + nz * dir[2];
-            len = Math.sqrt(lx * lx + up * up + lz * lz) || 1;
+            const len = Math.sqrt(lx * lx + up * up + lz * lz) || 1;
             heights[k * 4] = enc >> 8;
             heights[k * 4 + 1] = enc & 255;
             heights[k * 4 + 2] = Math.round((lx / len * 0.5 + 0.5) * 255);

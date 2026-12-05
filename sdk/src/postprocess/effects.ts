@@ -20,6 +20,7 @@ import type { subsurfacePasses as SubsurfacePasses } from './subsurface';
 import type { voxelGIFallback as VoxelGIFallback } from './voxelGIFallback';
 import type { froxelFogPasses as FroxelFogPasses } from './froxelFog';
 import { VOXEL_ATLAS } from './voxelAtlas';
+import { SSR_DEPTH_LEVELS } from './ssrPyramid';
 
 // The effect shaders are installed by group (see effectSources.ts). These read like the objects they stand for.
 /** The factories of the built-in effects' shaders. Calling one needs the group that carries it installed. */
@@ -1137,9 +1138,17 @@ registerEffect({
     type: 'ssr',
     label: 'Screen Space Reflections',
     factory: () => postProcessEffects.createSsrApply(),
-    // One ray a pixel at half size, drawn from each surface's roughness lobe; then the neighbours' rays on the same surface, the
-    // frames before carried with it, and the result laid over the picture.
+    // The depth's pyramid of nearest depths, which a ray skips empty screen through; one ray a pixel at half size, drawn from each
+    // surface's roughness lobe; then the neighbours' rays on the same surface, the frames before carried with it, and the result laid
+    // over the picture.
     multiPass: [
+        ...Array.from({ length: SSR_DEPTH_LEVELS }, (_, i) => ({
+            name: `ssr_depth${i + 1}`,
+            factory: () => postProcessEffects.createSsrDepthLevel(i === 0),
+            scale: 0.5 ** (i + 1),
+        })),
+        // The levels laid side by side in one texture, which is all of them the trace has a texture unit for.
+        { name: 'ssr_depth', factory: () => postProcessEffects.createSsrDepthAtlas(), scale: 0.75 },
         { name: 'ssr_trace', factory: () => postProcessEffects.createSsrTrace(), scale: 0.5, minScale: 0.125 },
         { name: 'ssr_resolve', factory: () => postProcessEffects.createSsrResolve() },
         { name: 'ssr_temporal', factory: () => postProcessEffects.createSsrTemporal() },
@@ -1147,9 +1156,9 @@ registerEffect({
     ],
     uniforms: [
         { name: 'u_intensity', label: 'Intensity', min: 0, max: 2, step: 0.01, defaultValue: 1, neutralValue: 0 },
-        // A WORLD length: the farthest a reflected ray may find something. The steps are spread over the part of the ray the
-        // picture shows, so a longer reach costs nothing and a wall across the street reflects in a puddle; this only stops
-        // a reflection of what is farther than it (200 m at 100 units a metre by default).
+        // A WORLD length: the farthest a reflected ray may find something. The ray skips empty screen a pyramid cell at a time,
+        // so a longer reach costs little and a wall across the street reflects in a puddle; this only stops a reflection of
+        // what is farther than it (200 m at 100 units a metre by default).
         { name: 'u_maxDistance', label: 'Max Distance', min: 10, max: 100000, step: 10, defaultValue: 20000, worldUnits: 1 },
         // How far behind a visible surface a ray may pass and still count as having hit it.
         { name: 'u_thickness', label: 'Thickness', min: 1, max: 200, step: 1, defaultValue: 12, worldUnits: 1 },

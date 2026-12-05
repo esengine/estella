@@ -600,7 +600,8 @@ describe('collision tiles', () => {
         expect(terrains.raycast({ x: seam + 2, y: 200, z }, { x: 0, y: -1, z: 0 }, 400)?.point.y).toBeCloseTo(target, 6);
         const source = terrains.built_.get(terrain)!.source!;
         const page = await makePage(source, seam - origin.x, z - origin.z, PATCH_CELLS * 2);
-        const [min, span] = page.heightRange;
+        expect(page.heightRange).toBeDefined();
+        const [min, span] = page.heightRange!;
         const sample = (PAGE_SIDE + 1) * 4;
         const code = 256 * page.heights[sample]! + page.heights[sample + 1]!;
         expect(origin.y + min + span * code / 65535).toBeCloseTo(target, 4);

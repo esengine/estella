@@ -75,9 +75,10 @@ where layer detail is most visible; `virtualTextureFrom` 0 bakes it too. Ground 
 material's `u_surfaceUp` (default 0.65, about 50°) is drawn live, because a page seen from above stretches down a cliff.
 A node whose page is not ready is drawn live, so nothing pops in.
 
-Pages are baked nearest first, listed as "Baking the ground's surface", and re-baked when the node's height-and-paint
-page is remade (sculpting, a modifier, a world painting the ground) or the layers are repacked. A script that changes a
-material parameter at run time calls `repaint()` on `TerrainsRes` so the pages follow. The atlas holds 63 pages (33 MB
+Pages are baked nearest first, listed as "Baking the ground's surface". Pages are re-baked when the terrain moves, its detail
+distance changes, the node's height and paint are remade, or the layers are repacked. Engine uploads to the terrain's
+colour and occlusion maps also refresh the pages, even when the texture handle stays the same. A script that changes
+a material parameter at run time calls `repaint()` on `TerrainsRes` so the pages follow. The atlas holds 63 pages (33 MB
 at 256 texels, 8 MB at 128); the least recently drawn are evicted.
 
 Measured on the Terrain & Water example (RTX 3060, 1080p, WebGL2): ground shading went from 2.1 to 0.8 ms and the frame

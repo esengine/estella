@@ -158,9 +158,12 @@ Stochastic Screen-Space Reflections (Frostbite, as in Unreal and HDRP), in four 
 
 1. **Trace**, at half size (`ssrResolution`): each pixel sends one ray. A polished surface (roughness under 0.06) and
    standing water send it along the mirror direction. A rougher one draws it from its GGX lobe over the normals the eye can
-   see, a new draw each frame, and no wider than roughness 0.32's. The ray is marched through the world and projected back at
-   each step; a step that lands just behind the visible surface is a hit. A rougher surface takes fewer, longer steps and goes
-   a third as far. Past roughness 0.5 no ray is traced, and the environment answers alone.
+   see, a new draw each frame, and no wider than roughness 0.32's. The ray runs across the screen through a pyramid of the
+   depth's nearest values (Hi-Z), six levels down to a 64th of the screen: over a cell it is in front of everything in, it
+   skips the whole cell and climbs a level; where it could meet something it looks a level closer. At the depth itself, the
+   first pixel whose surface it reaches is the hit, unless it is further behind that surface than `u_thickness` (it passed
+   behind a thin thing). `ssrSteps` caps the cells a ray visits. Past roughness
+   0.5 no ray is traced, and the environment answers alone.
 2. **Resolve**: each pixel takes the rays of its neighbours on the same surface (close in depth, facing the same way), over a
    radius that grows with roughness.
 3. **Temporal**: last frame's reflection, carried with the surface and held within a few spreads of the colours around the
@@ -169,8 +172,8 @@ Stochastic Screen-Space Reflections (Frostbite, as in Unreal and HDRP), in four 
    strong at grazing angles.
 
 A glossy reflection therefore blurs as its roughness says, and takes in what lies beside what it mirrors. Its first frames
-after a cut are noisy, and settle within about half a second. Rays that pass within a step of an object's outline can be
-taken for hits on it; a depth pyramid (Hi-Z) would remove that, and is not used yet.
+after a cut are noisy, and settle within about half a second. Hits are found to the pixel. Within a few pixels of an object's
+outline a glossy reflection still shows a little more of the object, and less of what is behind it, than its lobe holds.
 
 Surface data comes from the [G-buffer](#the-g-buffer): the surface's own normal (including normal-map detail), roughness
 and metalness. A rough surface reflects dimly and blurred; a surface rougher than `u_maxRoughness` is skipped altogether. A metal reflects nearly all it receives; a dielectric reflects 4% face-on. Where no surface
@@ -185,7 +188,7 @@ keeps reflecting the room where the screen holds nothing, rather than turning to
 | Parameter | Label | Default | Description |
 |---|---|---|---|
 | `u_intensity` | Intensity | 1 | Reflection strength. |
-| `u_maxDistance` | Max Distance | 400 | World length a ray may travel. The step count is fixed, so a longer reach is a coarser march. |
+| `u_maxDistance` | Max Distance | 400 | World length a ray may travel. The ray skips empty screen a cell at a time, so a longer reach costs little. |
 | `u_thickness` | Thickness | 12 | World depth behind a visible surface that still counts as a hit. |
 | `u_floorBias` | Floor Bias | 0 | 1: only up-facing surfaces reflect. 0: any surface smooth enough reflects. |
 | `u_maxRoughness` | Max Roughness | 0.75 | Surfaces rougher than this reflect nothing and cost nothing. |
@@ -193,7 +196,7 @@ keeps reflecting the room where the screen holds nothing, rather than turning to
 | `u_puddles`, `u_puddleScale` | Puddles / Puddle Size | 0 / 350 | Standing water: flat and mirror-like. The same values as the Rain effect reflect the same pools. |
 | `u_skyReflection` | Sky Reflection | 1 | Environment reflection where the ray finds nothing on screen. 0 disables it. |
 
-A per-pixel start offset hides banding from the fixed step count; `taa` averages it away. Use the two together. During rain,
+A glossy reflection's rays leave noise the temporal pass does not fully settle; `taa` averages the rest away. Use the two together. During rain,
 give `ssr` the [Rain](/docs/graphics/post-processing/sky-and-weather/#rain-and-snow) effect's `u_puddles`, `u_puddleScale`
 and `u_wetness`, and raise its intensity.
 

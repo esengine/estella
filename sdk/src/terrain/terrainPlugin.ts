@@ -855,6 +855,8 @@ export class Terrains {
         if (at.x === origin.x && at.y === origin.y && at.z === origin.z) return;
         const dx = at.x - origin.x, dz = at.z - origin.z;
         source.origin = { x: at.x, y: at.y, z: at.z };
+        // Baked wetness, layer projection and material noise use world coordinates.
+        built.surfaceGen++;
         this.revision_++;
         if (this.paint_) {
             remakeGroundPages(built, source, null);
@@ -1652,8 +1654,12 @@ export class TerrainPlugin implements Plugin {
             set('u_surfaceOn', 1);
             built.surfaceOn = true;
         }
-        // What a page is made from besides its own page of heights and paint: the layers (as packed), and the maps over the whole area.
-        const common = `${built.surfaceGen}:${wash}:${shade}:${d.colorMap}:${d.occlusionMap}`;
+        // A pixel upload or texture stream can replace the maps' contents without changing their handles.
+        const rm = getResourceManager();
+        const colourRevision = wash > 0 ? rm?.getTextureRevision?.(d.colorMap) ?? 0 : 0;
+        const occlusionRevision = shade > 0 ? rm?.getTextureRevision?.(d.occlusionMap) ?? 0 : 0;
+        // The bake also uses the terrain's position and representative distance.
+        const common = `${built.surfaceGen}:${tree.range0}:${wash}:${shade}:${d.colorMap}:${colourRevision}:${d.occlusionMap}:${occlusionRevision}`;
         const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common);
         const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame);
         // Shown with the rest of the ground's making while pages are being baked: of the nodes there are pages for, how many are drawn

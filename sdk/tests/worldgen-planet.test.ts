@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanetFacts } from '../src/terrain/planetQuery';
 import { Environment } from '../src/worldgen/fields';
+import { fitGroundFootprint } from '../src/worldgen/grounding';
 import { PlanetFace, FaceZones, faceHalf, planetFaces } from '../src/worldgen/planetSurface';
 import { WorldPlan } from '../src/worldgen/plan';
 import type { WorldRules } from '../src/worldgen/rules';
@@ -64,6 +65,47 @@ describe('a planet\'s face as a plane', () => {
         const tilted = planetOf((dx) => dx * 4000 * 0.5);
         const t = new PlanetFace(2, () => tilted).ground(0, 0)!;
         expect(t.up).toBeLessThan(0.95);
+    });
+
+    it('fits the same physical slope on either side of a planet face edge', () => {
+        // Radial heights of a sphere displaced along Z. Its actual normal is
+        // the direction away from that second centre, independent of the face.
+        const offset = 0.65 * radius;
+        const displaced = planetOf((_dx, _dy, dz) => {
+            const along = dz * offset;
+            return along + Math.sqrt(radius * radius - offset * offset + along * along) - radius;
+        });
+        const scale = Math.hypot(1, 1, 0.8);
+        const dir = [1 / scale, 1 / scale, 0.8 / scale] as const;
+        const distance = radius + displaced.height!(...dir)!;
+        const normal = [dir[0] * distance / radius, dir[1] * distance / radius, (dir[2] * distance - offset) / radius];
+        const radialUp = normal.reduce((sum, value, i) => sum + value * dir[i]!, 0);
+        const slopeRules: WorldRules = {
+            ...rules,
+            biomes: rules.biomes.map(biome => ({ ...biome, conditions: [] })),
+            recipes: rules.recipes.map(recipe => ({
+                ...recipe, anchor: { ...recipe.anchor, attach: 'align', minUp: radialUp - 0.01 },
+            })),
+        };
+        for (const id of [0, 2]) {
+            const face = new PlanetFace(id, () => displaced);
+            const { x, z } = face.planeOf(...dir)!;
+            const ground = face.ground(x, z)!;
+            expect(ground.up).toBeCloseTo(radialUp, 4);
+            const world = face.worldNormal(ground.normal, x, z);
+            for (let i = 0; i < 3; i++) expect(world[i]).toBeCloseTo(normal[i]!, 4);
+            const footprint = { size: [1, 1] as const, samples: 3 };
+            expect(fitGroundFootprint(face.environment(), x, z, 0, 1, footprint, { minUp: radialUp - 0.01 }).ok).toBe(true);
+            expect(fitGroundFootprint(face.environment(), x, z, 0, 1, footprint, { minUp: radialUp + 0.01 }))
+                .toEqual({ ok: false, reason: 'slope' });
+            const plan = new WorldPlan(slopeRules, new Environment({ seed: 9, ...face.environment() }), new Zones(), 9, `slope#${id}`);
+            const placements = plan.placementsIn(x - 9, z - 9, x + 9, z + 9, ['cover']);
+            expect(placements.length).toBeGreaterThan(0);
+            for (const placement of placements) {
+                const aligned = face.worldNormal(placement.normal, placement.x, placement.z);
+                expect(Math.hypot(...aligned)).toBeCloseTo(1, 9);
+            }
+        }
     });
 
     it('reads noise in three dimensions: a field has no seam where two faces meet', () => {

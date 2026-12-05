@@ -105,6 +105,9 @@ export function createNativeResourceManager(
         getTextureGLId: (handle): number =>
             hostCall(scope, TEXT_BINDINGS.getTextureRenderId, [handle]) as number,
 
+        getTextureRevision: (handle): number =>
+            (hostCallOpt(scope, RESOURCE_BINDINGS.getTextureRevision, [handle]) as number | undefined) ?? 0,
+
         releaseTexture: (handle): void => {
             hostCallOpt(scope, RESOURCE_BINDINGS.releaseTexture, [handle]);
         },

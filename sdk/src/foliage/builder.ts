@@ -16,6 +16,8 @@
  *          no material is painted in its own colours instead.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
+import { composeTRS } from '../math/mat4';
+import { q } from '../math/quat';
 
 /** One plant, in the space of the cell that holds it. */
 export interface Plant {
@@ -465,19 +467,15 @@ export function thinPlants(plants: readonly Plant[], keep: number, already = 1):
 
 /** The turn that takes up (0, 1, 0) to `n` the shortest way, applied to a vector in place; null when `n` is up. */
 function leanTo(n: readonly [number, number, number]): ((v: number[]) => void) | null {
-    const len = Math.hypot(n[0], n[1], n[2]) || 1;
-    const nx = n[0] / len, ny = n[1] / len, nz = n[2] / len;
-    // The axis is up crossed with n, (nz, 0, -nx); its length the sine of the angle, ny its cosine.
-    const s = Math.hypot(nz, nx);
-    if (s < 1e-6) return null;
-    const ax = nz / s, az = -nx / s, c = ny, k = 1 - c;
+    const tilt = q.rotationTo({ x: 0, y: 1, z: 0 }, { x: n[0], y: n[1], z: n[2] });
+    if (tilt.w === 1) return null;
+    // Compose once per plant so every vertex and normal uses the same turn.
+    const m = composeTRS({ x: 0, y: 0, z: 0 }, tilt, { x: 1, y: 1, z: 1 });
     return (v) => {
         const [x, y, z] = v as [number, number, number];
-        // Rodrigues: v cos + (axis x v) sin + axis (axis . v)(1 - cos), with the axis in the ground plane.
-        const dot = ax * x + az * z;
-        v[0] = x * c + (-az * y) * s + ax * dot * k;
-        v[1] = y * c + (az * x - ax * z) * s;
-        v[2] = z * c + (ax * y) * s + az * dot * k;
+        v[0] = m[0]! * x + m[4]! * y + m[8]! * z;
+        v[1] = m[1]! * x + m[5]! * y + m[9]! * z;
+        v[2] = m[2]! * x + m[6]! * y + m[10]! * z;
     };
 }
 

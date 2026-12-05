@@ -3,7 +3,7 @@
 /**
  * @file  lights.mjs — oracle scenes for lights: a sphere's brightness is a formula.
  */
-import { scene, camera, entity, transform, mesh, sun, ambient, lamp, probe } from './scene.mjs';
+import { scene, camera, entity, transform, mesh, sun, ambient, lamp, probe, SIZE } from './scene.mjs';
 import { sunAim, axisAngle, smoothstep, dot, norm, encodeLinear8, encodeGamma8, inverseSquare, linearFalloff, srgbDecode } from './formulas.mjs';
 
 /** A light's colour is authored as sRGB: a linear-light frame decodes it, a gamma frame uses it as it is. (MeshRenderer.color is linear already.) */
@@ -119,7 +119,9 @@ function parentedClockSun() {
   });
   // Equatorial noon at equinox: the sun is straight up, at full intensity, with the clock's daylight tint.
   const rgb = encodeLinear8(lightColour('linear', [1, 0.97, 0.94]).map((channel, i) => channel * albedo[i]));
+  // The lit floor fills the view: declared one colour, or a uniform frame reads as a bare clear.
   return { id, doc, colorSpace: 'linear', play: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 4 }],
+    uniform: true, count: [{ rgb, tol: 4, atLeast: SIZE * SIZE }],
     about: 'The clock aims a nested sun in world space through a rotated and nonuniformly scaled parent' };
 }
 

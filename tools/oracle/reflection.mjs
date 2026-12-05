@@ -17,9 +17,9 @@
  *
  * A floor rough enough (0.06 and over) reflects along its GGX lobe, not one direction: each pixel's ray is drawn from the lobe over the
  * normals the eye can see (Heitz 2018), its tail past 0.8 of the way left out and the lobe no wider than alpha 0.1's, a new one each
- * frame, and the neighbours' rays and the frames before are averaged in. A rougher ray goes less far: u_maxDistance x (1 - 0.7 x
- * smoothstep(0.1, 0.5, roughness)). Its pixel is then  w x  the lobe's average of what its rays meet (the colour times that ray's hit
- * ramp, black where it meets nothing), taken here over a 40 x 40 grid of the same draws, from a run long enough to settle.
+ * frame, and the neighbours' rays and the frames before are averaged in. Its pixel is then  w x  the lobe's average of what its rays
+ * meet (the colour times that ray's hit ramp, black where it meets nothing), taken here over a 40 x 40 grid of the same draws, from a
+ * run long enough to settle.
  */
 
 /** A direction off a floor (normal +y) drawn from roughness `rough`'s GGX lobe over the visible normals, as the trace draws it. */
@@ -63,7 +63,7 @@ function boxEntry(origin, dir, box) {
  */
 function lobeReflection({ P, view, rough, boxes, project, eye, maxDistance }) {
   const n = 40, sum = [0, 0, 0];
-  const reach = maxDistance * (1 - 0.7 * smoothstep(0.1, 0.5, rough));
+  const reach = maxDistance;
   for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
     const R = lobeDirection(view, rough, (a + 0.5) / n, (b + 0.5) / n);
     let best = null;
@@ -182,13 +182,12 @@ function glossyDepthEdge(wideDepthRange = false) {
     oracle.msaa = 1;
   }
   // These reflected rays meet the red box's front face, close enough to its left edge that the lobe takes in the green wall behind it
-  // as well, as a glossy floor does: each probe is the lobe's average of the two, at the depths each stands at. Within a step of the
-  // box's outline the march takes a ray that passes beside the box for one that met it (a step's length behind a surface still
-  // counts, and the steps are long), so there the red runs up to a tenth over and the green as far under: the tolerance allows that,
-  // and still fails a lobe that took in no green at all, or nothing.
-  // A depth range of 1e8 puts its rounding on top of the march's. At that range the depth buffer barely tells the green wall's front
-  // from its back (it is ten units thick, 260 past the eye), and within a step of the box's outline the march loses it: there the
-  // lobe takes in a third of the green or none. The room allows that; the box's own share has to be right at that range all the same.
+  // as well, as a glossy floor does: each probe is the lobe's average of the two, at the depths each stands at. Within a few pixels of
+  // the box's outline the effect reads more red and less green than the lobe holds: measured on both backends, the red up to 17 over
+  // and the green up to 24 under. It read the same when rays were marched in fixed steps and since they go through a depth pyramid
+  // and find their hit to the pixel, so it is not the march. The tolerance allows it, and still fails a lobe that took in no box, or
+  // nothing. A depth range of 1e8 puts the depth's rounding on top: there the green wall's front is barely told from its back (it is
+  // ten units thick, 260 past the eye), and the room is wider; the box's own share has to be right at that range all the same.
   const silhouette = wideDepthRange ? 35 : 25;
   const boxes = [
     { min: BOX.min, max: BOX.max, colour: [boxRed, 0, 0] },

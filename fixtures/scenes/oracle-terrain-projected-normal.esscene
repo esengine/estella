@@ -1,0 +1,219 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-projected-normal",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": -0.6979762349196629,
+       "x": 0.11326595025589795,
+       "y": 0.697976234919663,
+       "z": 0.11326595025589797
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.8,
+      "meshShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Flat mapped control",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -68,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 60,
+      "sizeZ": 56,
+      "height": 0,
+      "cellSize": 2,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/oracle-terrain-projected-normal-ramp.png",
+      "material": "/scenes/oracle-terrain-projected-normal.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-projected-normal.esterrainlayer"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Mapped slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 60,
+      "sizeZ": 56,
+      "height": 204.91071428571428,
+      "cellSize": 2,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/oracle-terrain-projected-normal-ramp.png",
+      "material": "/scenes/oracle-terrain-projected-normal.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-projected-normal.esterrainlayer"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Neutral slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 68,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 60,
+      "sizeZ": 56,
+      "height": 204.91071428571428,
+      "cellSize": 2,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/oracle-terrain-projected-normal-ramp.png",
+      "material": "/scenes/oracle-terrain-projected-normal.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-projected-normal-neutral.esterrainlayer"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

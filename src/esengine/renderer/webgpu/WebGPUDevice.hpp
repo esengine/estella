@@ -405,8 +405,9 @@ private:
         u32 mipLevels = 1;
         /// Created with StorageBinding: a compute shader may write it.
         bool storage = false;
-        /// Above 1 a 2D array: `view` and `sampleView` are then the one 2DArray view of every layer and level.
         u32 layers = 1;
+        /// A 2D array, with one view of every layer and mip level.
+        bool array = false;
         /// A 3D texture `layers` deep: `view` and `sampleView` are its one 3D view.
         bool volume = false;
     };
@@ -828,8 +829,7 @@ private:
     /// entry is a validation error, so a declared-but-unbound depth binding
     /// needs a depth texture to stand in.
     TextureRec dummy_depth_texture_;
-    /// The same for an array unit: white layers under a `texture_2d_array` declaration (two, since one layer
-    /// makes a plain 2D texture here).
+    /// The same for an array unit: white layers under a `texture_2d_array` declaration.
     TextureRec dummy_array_texture_;
     /// And for a `texture_3d` declaration: one white texel, a 1x1x1 volume.
     TextureRec dummy_volume_texture_;

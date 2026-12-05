@@ -1,0 +1,186 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-baked-waterline-after-move",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 450,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Moved baked ground",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -64,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 50,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "material": "/scenes/oracle-terrain-baked-waterline-after-move.esmaterial",
+      "layers": [
+       "/scenes/terrain-layer-occlusion/open.esterrainlayer"
+      ],
+      "virtualTexture": true,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Wet baked control",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 50,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "material": "/scenes/oracle-terrain-baked-waterline-after-move.esmaterial",
+      "layers": [
+       "/scenes/terrain-layer-occlusion/open.esterrainlayer"
+      ],
+      "virtualTexture": true,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Dry live control",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 64,
+       "y": 50,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 50,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "material": "/scenes/oracle-terrain-baked-waterline-after-move.esmaterial",
+      "layers": [
+       "/scenes/terrain-layer-occlusion/open.esterrainlayer"
+      ],
+      "virtualTexture": false,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  }
+ ]
+}

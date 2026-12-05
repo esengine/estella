@@ -291,6 +291,7 @@ getTextureDimensions: (handle: number) => { width: number; height: number; } | n
 getTextureGLId: (handle: number) => number
 getTextureNativeId: ((handle: number) => number) | undefined
 getTextureRefCount: (handle: number) => number
+getTextureRevision: ((handle: number) => number) | undefined
 invalidateTexturePath: (path: string) => boolean
 loadBitmapFont: (fntContent: string, textureHandle: number, texWidth: number, texHeight: number) => number
 measureBitmapText: (fontHandle: number, text: string, fontSize: number, spacing: number) => { width: number; height: number; }

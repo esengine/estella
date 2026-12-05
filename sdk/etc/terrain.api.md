@@ -842,11 +842,14 @@ static prototype: TerrainUnavailable
 ```
 @internal app_: App | null
 @internal built_: Map<number, Built>
+@internal contactMaterialAt: (x: number, y: number, z: number, hit: Entity | null) => TerrainMaterial | null
+@internal hasActiveTerrain: boolean
 @internal modifiers_: Map<string, TerrainModifier>
+@internal moveSource_: (built: Built, source: ModifiedSource, at: Vec3) => void
 @internal pager_: TerrainPager | null
 @internal paint_: Repaint | null
 @internal releasePreview_: () => void
-@internal remake_: (b: readonly [number, number, number, number], only?: Entity) => void
+@internal remake_: (b: GroundBounds, only?: Entity) => void
 @internal revision_: number
 @internal sampleAt: (x: number, z: number) => GroundSample | null
 areaBounds: () => [number, number, number, number] | null

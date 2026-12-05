@@ -42,6 +42,13 @@ export const norm = (a) => { const l = Math.hypot(...a); return a.map((v) => v /
 export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const scale = (a, s) => a.map((v) => v * s);
 
+/** Scene-linear highlight shoulder, preserving the ratio of the RGB channels. */
+export function highlightCompression(color, strength, threshold) {
+  const peak = Math.max(...color);
+  if (strength <= 0 || peak <= threshold) return color;
+  return scale(color, (threshold + Math.log1p(strength * (peak - threshold)) / strength) / peak);
+}
+
 /** Rotate a vector by a unit quaternion {x,y,z,w}. */
 export function rotate(q, v) {
   const { x, y, z, w } = q;

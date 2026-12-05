@@ -91,6 +91,7 @@ registerPlanetProvider({
 的上方向站立。
 
 - 可用字段：地面高度、坡度、三维噪声（跨面边缘无缝）、每个星球图层的 `paint.<layer>`，以及生成器在 `fields` 中声明的字段。
+- 坡度限制和贴地对齐都使用球面地形的实际法线，在面边缘同样适用。
 - 生物群系绘制地面（`paintGround`），因此绘制的内容与生长的内容来自同一张图。
 - `seaLevel` 为海面高度，更低的地面位于水下。
 - `WorldZone` 位于某个世界位置，并保持在其所在的面上。
@@ -100,9 +101,9 @@ registerPlanetProvider({
 每个运动 3D 刚体和角色周围 `collisionDistance` 内的最细节点，以绘制地面所用的同一组样本构建为碰撞几何。星球的变换只有位置：
 旋转或缩放的星球，其碰撞位于未旋转时的位置。
 
-每个图层按地面朝向各世界轴平面的程度投影到这些平面上，远处混入更宽的平铺。图层与 Terrain Layers 着色器使用相同代码绘制，
-因此图层遮罩在星球上同样减弱天光（包括其 `occlusion`）。Planet 材质具有相同的 `u_heightBlend`、`u_blendNoise` 和
-`u_antiTile`，默认均为 0。
+每个图层按地面朝向各世界轴平面的程度投影到这些平面上，远处混入更宽的平铺。与平面地形一样，星球图层的遮蔽减弱天光，
+粗糙度决定太阳反光的分布。只用颜色绘制的星球地面采用 Planet 材质的 `u_roughness`。Planet 材质还提供 `u_heightBlend`、
+`u_blendNoise` 和 `u_antiTile`，默认均为 0。
 
 ### 海洋与天空
 

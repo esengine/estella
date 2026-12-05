@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { ambient, camera, entity, probe, scene, SIZE, transform } from './scene.mjs';
-import { encodeLinear8, srgbDecode } from './formulas.mjs';
+import { ambient, camera, entity, mesh, probe, scene, SIZE, sun, transform } from './scene.mjs';
+import { axisAngle, encodeLinear8, norm, srgbDecode, sunAim } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
@@ -86,6 +86,30 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
   });
 }
 
+{
+  const id = 'oracle-planet-layer-roughness';
+  const smooth = `${id}-smooth.esterrainlayer`, rough = `${id}-rough.esterrainlayer`;
+  const black = { r: 0, g: 0, b: 0, a: 1 };
+  const planet = (name, x, layers) => entity(name, [transform([x, 0, 0]), { type: 'Planet', data: {
+    radius: 28, cellSize: 4, detail: 1, provider: 'verify-flat-planet', collision: false, macroVariation: 0,
+    layerColor0: black, layerColor1: black, layerColor2: black, layerColor3: black, layers,
+  } }]);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), sun(sunAim(90, 180), 0.65, undefined, { meshShadows: false }),
+    planet('Smooth layer', -64, [`/scenes/${smooth}`]),
+    planet('Colour only', 0, []),
+    planet('Rough layer', 64, [`/scenes/${rough}`]),
+  ]);
+  // Black albedo isolates the solar highlight. The colour-only planet keeps its material roughness.
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 30, runtimeTextures: true,
+    files: { [smooth]: { ...layer(4), tint: [0, 0, 0], roughness: 0.33 }, [rough]: { ...layer(4), tint: [0, 0, 0], roughness: 0.8 } },
+    expect: [[-64, 136], [0, 15], [64, 22]].map(([x, brightness]) => ({
+      ...probe(x, 0), rgb: [brightness, brightness, brightness], tol: 5,
+    })),
+    about: 'A planet lit by the sun shows the gloss of its terrain layers and keeps the default for colour-only ground',
+  });
+}
+
 // Adjacent plots use the same terrain material. One is below the waterline,
 // one is well above it. A vertical rebase must not move the wetness band.
 for (const layered of [false, true]) {
@@ -117,6 +141,149 @@ for (const layered of [false, true]) {
       ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: 4,
     })),
     about: 'The same world-space waterline shades terrain before and after a vertical render-origin shift',
+  });
+}
+
+{
+  const id = 'oracle-terrain-baked-waterline-after-move';
+  const material = `${id}.esmaterial`;
+  const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
+  const terrain = (name, x, y, virtualTexture) => entity(name, [transform([x, y, 0]), { type: 'Terrain', data: {
+    sizeX: 50, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+    heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [soil],
+    virtualTexture, virtualTextureFrom: 0,
+  } }]);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, farPlane: 450 }), ambient(1),
+    terrain('Moved baked ground', -64, 0, true), terrain('Wet baked control', 0, 0, true),
+    terrain('Dry live control', 64, 50, false),
+  ]);
+  const moved = doc.entities[2].id;
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_macroVariation: 0, u_wetLevel: 10, u_wetBand: 5 },
+    } },
+    setField: [
+      { entity: moved, component: 'Transform', key: 'position.y', value: 0, steps: 24 },
+      { entity: moved, component: 'Transform', key: 'position.y', value: 50, steps: 24 },
+      { entity: doc.entities[3].id, component: 'Terrain', key: 'detail', value: 0.5, steps: 24 },
+    ],
+    // Four pages per baked plot, each with a colour and a normal pass. The
+    // move and the detail change each bake one plot again after the initial bake.
+    countersMin: { 'render.bakes.drawn': 32 },
+    expect: [[-64, 1], [0, 0.55], [64, 1]].map(([x, light]) => ({
+      ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: 4,
+    })),
+    about: 'A baked terrain lifted out of the water keeps the same dry colour as live terrain at that height',
+  });
+}
+
+{
+  const id = 'oracle-terrain-baked-map-update';
+  const map = '/scenes/terrain-paint/height.png';
+  const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
+  const terrain = (x, field, virtualTexture) => entity(`${virtualTexture ? 'Baked' : 'Live'} ${field}`, [
+    transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 40, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false, heightmap: map, layers: [soil],
+      [field]: map, virtualTexture, virtualTextureFrom: 0,
+    } },
+  ]);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1.2),
+    terrain(-75, 'colorMap', true), terrain(-25, 'colorMap', false),
+    terrain(25, 'occlusionMap', true), terrain(75, 'occlusionMap', false),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    textureWrites: [2, 4].map(i => ({ entity: doc.entities[i].id, component: 'Terrain',
+      field: i === 2 ? 'colorMap' : 'occlusionMap', rgba: [255, 255, 255, 255] })),
+    countersMin: { 'render.bakes.drawn': 32 },
+    expect: [-75, -25, 25, 75].map(x => ({ ...probe(x, 0), rgb: [255, 255, 255], tol: 4 })),
+    about: 'Changing texture pixels behind the same handle updates the baked colour and occlusion maps',
+  });
+}
+
+{
+  const id = 'oracle-terrain-projection-brightness';
+  const layered = `${id}-layers.esmaterial`, rock = `${id}-rock.esmaterial`;
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const columns = [-75, -25, 25, 75];
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(0.5),
+    ...[[-42, layered, [0, 37, 38, 42]], [42, rock, [0, 28, 32, 36]]].flatMap(([z, material, angles]) => columns.map((x, i) => {
+      const angle = angles[i];
+      const plot = mesh(`Ground at ${angle} degrees`, 'cube', [x, 0, z], [0.42, 0.02, 0.42],
+        z < 0 ? [1, 1, 1] : [0, 0, 0], { material: `/scenes/${material}` });
+      plot.components[0].data.rotation = axisAngle([Math.SQRT1_2, 0, Math.SQRT1_2], angle);
+      return plot;
+    })),
+  ]);
+  const material = (shader, properties) => ({ version: '1.0', type: 'material', shader,
+    blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: { u_macroVariation: 0, u_antiTile: 0, u_blendNoise: 0, u_heightBlend: 0, ...properties },
+  });
+  const expect = [-42, 42].flatMap(z => columns.map(x => ({
+    ...probe(x, z), rgb: encodeLinear8([0.5, 0.5, 0.5]), tol: 1,
+  })));
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, expect,
+    files: { [layered]: material('builtin:terrain-layers', { u_layerCount: 1 }),
+      [rock]: material('builtin:terrain', { u_tint3: white, u_relief: 0 }) },
+    about: 'A uniform ground material stays equally bright as slopes begin to use side projections',
+  });
+}
+
+{
+  const id = 'oracle-terrain-projected-normal';
+  const material = `${id}.esmaterial`, mapped = `${id}.esterrainlayer`, neutral = `${id}-neutral.esterrainlayer`;
+  const normal = `/scenes/${id}-normal.png`;
+  // The ramp spans grey values 0 through 224 and rises three units per unit across.
+  const terrain = (name, x, slope, layerName) => entity(name, [transform([x, 0, 0]), { type: 'Terrain', data: {
+    sizeX: 60, sizeZ: 56, height: slope ? 180 * 255 / 224 : 0, cellSize: 2, detail: 1, collision: false,
+    heightmap: `/scenes/${id}-ramp.png`, material: `/scenes/${material}`, layers: [`/scenes/${layerName}`],
+  } }]);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(0.1), sun(sunAim(Math.atan(1 / 3) * 180 / Math.PI, 270), 0.8, undefined, { meshShadows: false }),
+    terrain('Flat mapped control', -68, false, mapped), terrain('Mapped slope', 0, true, mapped),
+    terrain('Neutral slope', 68, true, neutral),
+  ]);
+  const layerMaterial = { ...layer(4), tint: [0.5, 0.5, 0.5], roughness: 1, normal, normalStrength: 1 };
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+        properties: { u_antiTile: 0, u_macroVariation: 0, u_triplanarFrom: 1 } },
+      [mapped]: layerMaterial,
+      [neutral]: { ...layerMaterial, normalStrength: 0 },
+    },
+    // The flat and neutral controls keep their brightness. On the mapped
+    // slope, the texture's uphill axis keeps 1/sqrt(10) of its flat length.
+    expect: [[-68, 64], [0, 177], [68, 180]].map(([x, brightness]) => ({
+      ...probe(x, 0), rgb: [brightness, brightness, brightness], tol: 3,
+    })),
+    about: 'Top-projected normal detail in the uphill direction grows weaker on a steep slope',
+  });
+}
+
+{
+  const id = 'oracle-planet-sloped-face-seam';
+  const direction = norm([1, 1, 0.8]);
+  const aim = sunAim(Math.asin(direction[1]) * 180 / Math.PI, Math.atan2(direction[0], direction[2]) * 180 / Math.PI);
+  const grey = { r: 0.6, g: 0.6, b: 0.6, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 38, farPlane: 1600, clearFlags: 3 });
+    view.components[0] = transform(direction.map(v => v * 1000), aim.rotation);
+    return [view, sun(sunAim(0, 90), 0.75, undefined, { meshShadows: false }),
+      entity('Offset spherical ground', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius: 450, cellSize: 18, detail: 1, provider: 'verify-offset-sphere', collision: false, macroVariation: 0,
+        layerColor0: grey, layerColor1: grey, layerColor2: grey, layerColor3: grey,
+      } }])];
+  });
+  // The visible ground is a sphere centred on (0, 0, 292.5). Across the
+  // +Y/+X cube edge its true normal's x component rises gently through 0.70.
+  const expect = [[0.30, 0.696], [0.425, 0.701], [0.575, 0.707], [0.70, 0.712]].map(([x, normalX]) => ({
+    x, y: 0.5, rgb: encodeLinear8([grey.r, grey.g, grey.b].map(c => c * 0.75 * normalX)), tol: 4,
+  }));
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 30, expect,
+    about: 'The lit normals of continuous sloping planet ground agree on both sides of a cube face edge',
   });
 }
 

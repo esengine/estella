@@ -9,7 +9,7 @@
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import {
     layerParams, LAYER_SURFACE_GLSL, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
-    TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
+    TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
 } from './layerSurfaceShader';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL } from '../render/shaderLib';
@@ -245,6 +245,7 @@ float tnLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 // A layer at p on its tile, with the second turned reading mixed in by t. The gradients are the ones taken where every lane runs,
 // so a layer can be read only where it is used.
 ${TN_HASH2_GLSL}
+${TN_PROJECTION_WEIGHTS_GLSL}
 // One reading of a layer in a hex cell: shifted and turned by the cell's own random numbers (the gradients turn with it).
 vec3 tnHexTap(sampler2D layer, vec2 uv, vec2 cell, vec2 gx, vec2 gy) {
     vec2 r = tnHash2(cell);
@@ -316,10 +317,10 @@ void main() {
         // Rock is seen from three sides, in proportion to how the ground faces them, so a sheer face is not stretched; a side that
         // carries almost none of it is not read.
         vec3 axis = pow(abs(N), vec3(4.0));
-        axis /= dot(axis, vec3(1.0));
+        axis = tnProjectionWeights(axis / dot(axis, vec3(1.0)));
         s3 = tnRead(u_layer3, Pw.xz, u_tile3, near, far, dpx.xz, dpy.xz) * axis.y;
-        if (axis.x > 0.02) s3 += textureGrad(u_layer3, Pw.zy / u_tile3, dpx.zy / u_tile3, dpy.zy / u_tile3).rgb * axis.x;
-        if (axis.z > 0.02) s3 += textureGrad(u_layer3, Pw.xy / u_tile3, dpx.xy / u_tile3, dpy.xy / u_tile3).rgb * axis.z;
+        if (axis.x > 0.0) s3 += textureGrad(u_layer3, Pw.zy / u_tile3, dpx.zy / u_tile3, dpy.zy / u_tile3).rgb * axis.x;
+        if (axis.z > 0.0) s3 += textureGrad(u_layer3, Pw.xy / u_tile3, dpx.xy / u_tile3, dpy.xy / u_tile3).rgb * axis.z;
     }
     // Then by relief: each layer stands as high as it is bright, and where two meet the higher one shows.
     vec4 heights = vec4(tnLuma(s0), tnLuma(s1), tnLuma(s2), tnLuma(s3));
@@ -383,6 +384,7 @@ ${TN_NOISE_WGSL}
 fn tnTurned(p : vec2f, tile : f32) -> vec2f { return mat2x2f(0.8, -0.6, 0.6, 0.8) * p / (tile * 1.37) + vec2f(0.37, 0.71); }
 fn tnLuma(c : vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
 ${TN_HASH2_WGSL}
+${TN_PROJECTION_WEIGHTS_WGSL}
 fn tnHexTap(layer : texture_2d<f32>, smp : sampler, uv : vec2f, cell : vec2f, gx : vec2f, gy : vec2f) -> vec3f {
     let r = tnHash2(cell);
     let a = r.x * 6.2831853 * mc.u_antiTileTurn;
@@ -467,11 +469,11 @@ ${PACK_NORMAL_WGSL}
     if (w.y > 1e-3) { s1 = tnRead(u_layer1, u_layer1_s, Pw.xz, mc.u_tile1, near, far, dpx.xz, dpy.xz); }
     if (w.z > 1e-3) { s2 = tnRead(u_layer2, u_layer2_s, Pw.xz, mc.u_tile2, near, far, dpx.xz, dpy.xz); }
     if (w.w > 1e-3) {
-        var axis = pow(abs(N), vec3f(4.0));
-        axis = axis / dot(axis, vec3f(1.0));
+        let axisWeight = pow(abs(N), vec3f(4.0));
+        let axis = tnProjectionWeights(axisWeight / dot(axisWeight, vec3f(1.0)));
         s3 = tnRead(u_layer3, u_layer3_s, Pw.xz, mc.u_tile3, near, far, dpx.xz, dpy.xz) * axis.y;
-        if (axis.x > 0.02) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, Pw.zy / mc.u_tile3, dpx.zy / mc.u_tile3, dpy.zy / mc.u_tile3).rgb * axis.x; }
-        if (axis.z > 0.02) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, Pw.xy / mc.u_tile3, dpx.xy / mc.u_tile3, dpy.xy / mc.u_tile3).rgb * axis.z; }
+        if (axis.x > 0.0) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, Pw.zy / mc.u_tile3, dpx.zy / mc.u_tile3, dpy.zy / mc.u_tile3).rgb * axis.x; }
+        if (axis.z > 0.0) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, Pw.xy / mc.u_tile3, dpx.xy / mc.u_tile3, dpy.xy / mc.u_tile3).rgb * axis.z; }
     }
     let heights = vec4f(tnLuma(s0), tnLuma(s1), tnLuma(s2), tnLuma(s3));
     let stand = heights + w * 1.5;
@@ -589,18 +591,19 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 
 // What the ground is at a point before it is lit (its colour, its normal with the layers' maps on it, its roughness and its occlusion),
 // from its paint and the normal of its page: what Terrain Layers shades, and what the bake writes into a node's surface page.
-const TERRAIN_GROUND_GLSL = `struct TnGround { vec3 colour; vec3 N; float roughness; float ao; };
+const TERRAIN_GROUND_GLSL = `${TN_PROJECTION_WEIGHTS_GLSL}
+struct TnGround { vec3 colour; vec3 N; float roughness; float ao; };
 TnGround tnGround(vec3 Pw, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye) {
     // How much of each plane a slope is seen from: the top alone on gentle ground, the sides too from u_triplanarFrom.
     float side = smoothstep(u_triplanarFrom, u_triplanarFrom + 0.15, 1.0 - abs(N.y));
     vec3 planes = vec3(0.0, 1.0, 0.0);
     if (side > 0.0) {
         vec3 axis = pow(abs(N), vec3(4.0));
-        planes = mix(planes, axis / dot(axis, vec3(1.0)), side);
+        planes = tnProjectionWeights(mix(planes, axis / dot(axis, vec3(1.0)), side));
     }
-    // Rock beds vary by height, which tnLayers reads only for sides with weight above 0.02.
+    // Rock beds vary by height on the side projections.
     float bedY = Pw.y;
-    if (u_strataWarp > 0.0 && (planes.x > 0.02 || planes.z > 0.02)) {
+    if (u_strataWarp > 0.0 && (planes.x > 0.0 || planes.z > 0.0)) {
         bedY += (tnNoise(Pw.xz / u_strataSpan + 41.0) * 0.65 + tnNoise(Pw.xz / (u_strataSpan * 0.31) + 7.0) * 0.35 - 0.5) * 2.0 * u_strataWarp;
     }
     TnSurface layers = tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z), dpx, dpy, N, planes, eye);

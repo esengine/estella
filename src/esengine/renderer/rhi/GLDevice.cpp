@@ -1821,7 +1821,7 @@ bool GLDevice::backendCreateTexture(u32 id, const TextureDesc& desc, const void*
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, toGLWrap(desc.wrapT));
         return true;
     }
-    if (desc.layers > 1) {
+    if (desc.isArray()) {
         // WebGL2 refuses UNPACK_FLIP_Y for a 3D upload, so the layers go up in the rows given.
         array_names_.insert(name);
         bindTextureForEdit(name);
