@@ -13,7 +13,7 @@ import { decodePngData } from '../asset/pngData';
 import { isTextureRecipePath, renderTextureRecipe } from '../asset/textureRecipe';
 import { isMiniGame } from '../platform';
 import { createTextureArrayFromPixels } from '../runtime/runtimeAssets';
-import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
+import { getResourceManager, provideTextureContent, textureRefill, withdrawTextureContent, type TextureRefill } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
 import { log } from '../util/logger';
 import { Material } from '../render/material';
@@ -93,28 +93,33 @@ type LayerKind = 'albedo' | 'normal' | 'mask';
  */
 export function createLayerArrays(app: App, packed: PackedLayers, kinds: readonly LayerKind[],
                                   repack: () => Promise<PackedLayers>): number[] | null {
-    const make = (layers: Uint8Array[], kind: LayerKind, content: TextureContent): number => createTextureArrayFromPixels(app.wasmModule,
-        { width: packed.size, height: packed.size, layers }, content, { filterMode: 'linear', wrapMode: 'repeat', mipmaps: true, srgb: kind === 'albedo' });
-    const handles = kinds.map((kind) => make(packed[kind], kind, TextureContent.Composed));
+    const { size } = packed;
+    const make = (source: PackedLayers, kind: LayerKind, content: TextureContent): number => createTextureArrayFromPixels(app.wasmModule,
+        { width: size, height: size, layers: source[kind] }, content, { filterMode: 'linear', wrapMode: 'repeat', mipmaps: true, srgb: kind === 'albedo' });
+    const handles = kinds.map((kind) => make(packed, kind, TextureContent.Composed));
     if (handles.some((h) => !h)) {
         releaseLayerArrays(handles);
         return null;
     }
-    let again: Promise<PackedLayers> | null = null;
-    let waiting = 0;
-    handles.forEach((handle, i) => provideTextureContent(handle, async () => {
-        if (!again) { again = repack(); waiting = handles.length; }
-        try {
-            const fresh = make((await again)[kinds[i]!], kinds[i]!, TextureContent.Transient);
+    const packs = new WeakMap<object, Promise<PackedLayers>>();
+    handles.forEach((handle, i) => {
+        const refill: TextureRefill = async (pass = {}) => {
+            let loading = packs.get(pass);
+            if (!loading) {
+                loading = repack();
+                packs.set(pass, loading);
+            }
+            const source = await loading;
+            if (textureRefill(handle) !== refill) return false;
             const rm = getResourceManager();
-            if (!fresh || !rm?.adoptTextureContent) return false;
-            const moved = rm.adoptTextureContent(handle, fresh);
-            rm.releaseTexture(fresh);
-            return moved;
-        } finally {
-            if (--waiting === 0) again = null;
-        }
-    }));
+            if (!rm?.adoptTextureContent) return false;
+            const fresh = make(source, kinds[i]!, TextureContent.Transient);
+            if (!fresh) return false;
+            try { return rm.adoptTextureContent(handle, fresh); }
+            finally { rm.releaseTexture(fresh); }
+        };
+        provideTextureContent(handle, refill);
+    });
     return handles;
 }
 

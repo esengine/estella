@@ -685,6 +685,7 @@ export class Assets {
         const rm = requireResourceManager();
         if (!rm.adoptTextureContent) return 0;
 
+        const pass = {};
         let restored = 0;
         let discardCold = false;
         for (const { handle, content, path: poolKey } of this.owedTextureEntries_()) {
@@ -696,7 +697,7 @@ export class Assets {
             const refill = textureRefill(handle);
             if (refill) {
                 try {
-                    if (await refill()) restored++;
+                    if (await refill(pass)) restored++;
                 } catch (e) {
                     log.warn('assets', `Device recovery: refilling texture ${handle} (${textureContentName(content)}) failed`, e);
                 }
