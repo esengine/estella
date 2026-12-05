@@ -136,6 +136,26 @@ function exposureSplitViews(unequal = false) {
       : 'Split-screen cameras meter their own scene and keep separate exposure histories' };
 }
 
+function exposureReturnToView() {
+  const id = 'oracle-exposure-return-to-view';
+  const doc = scene(id, () => [
+    camera(), floor([0.64, 0.64, 0.64]),
+    mesh('Dark floor', 'cube', [600, 0, 0], [4, 0.1, 4], [0.04, 0.04, 0.04], { lit: false }),
+    volume([fx('autoExposure', {})]),
+  ]);
+  const edit = { entity: doc.entities[0].id, component: 'Camera', key: 'isActive' };
+  const setField = [
+    { ...edit, value: false, steps: 10 },
+    { entity: edit.entity, component: 'Transform', key: 'position.x', value: 600, steps: 0 },
+    { ...edit, value: true, steps: 1 },
+  ];
+  const rgb = encodeLinear8([0.18, 0.18, 0.18]);
+  const expect = [{ x: 0.5, y: 0.5, rgb, tol: 4 }];
+  const count = [{ rgb, tol: 4, atLeast: SIZE * SIZE }];
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 12, expect, count, uniform: true, setField,
+    about: 'A reactivated camera measures the current scene on its first frame after a gap' };
+}
+
 function exposureBrightStripes() {
   const id = 'oracle-exposure-bright-stripes';
   const dark = 0.04, bright = 0.64;
@@ -283,6 +303,7 @@ export const EXPOSURE_SCENES = [
   exposureUniform({ id: 'oracle-exposure-mid', colour: [0.5, 0.5, 0.5] }),
   exposureSplitViews(),
   exposureSplitViews(true),
+  exposureReturnToView(),
   exposureUniform({ id: 'oracle-exposure-bias', colour: [0.5, 0.5, 0.5], params: { bias: 1 } }),
   exposureUniform({ id: 'oracle-exposure-dark-clamp', colour: [0.01, 0.01, 0.01], params: { maxEV: 2 } }),
   exposureUniform({ id: 'oracle-exposure-bright-clamp', colour: [4, 4, 4] }),

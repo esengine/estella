@@ -457,6 +457,9 @@ void RenderFrame::beginFrame() {
     replay_ready_ = false;
     if (ui_data_) setUIRenderData(nullptr);
     ++planar_frame_;
+#ifdef ES_ENABLE_POSTPROCESS
+    if (post_process_) post_process_->setRenderFrame(planar_frame_);
+#endif
     if (skin_cache_) skin_cache_->beginFrame(planar_frame_);
     // An overlay left open by a host that never closed it gives the frame its pool and list back.
     swapOverlayOut();

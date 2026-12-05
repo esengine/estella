@@ -314,6 +314,8 @@ public:
 
     /// Selects the view for feedback passes that do not read the camera's previous matrix.
     void selectView(u64 key) { temporalKey_ = key; }
+    /// The renderer's frame number, shared by all views that render in it.
+    void setRenderFrame(u64 frame) { renderFrame_ = frame; }
 
     /// Records this frame's camera as the view @p key's current one, and last frame's as its previous. No shift.
     void trackView(const glm::mat4& viewProjection, u64 key);
@@ -840,6 +842,7 @@ private:
         /// The frame whose chain last wrote the history; a gap means the history
         /// is of a picture this one no longer follows.
         u32 writtenFrame = 0;
+        u64 writtenRenderFrame = 0;
         Unique<Framebuffer> history[2];
         u32 readIndex = 0;
         bool valid = false;
@@ -849,6 +852,10 @@ private:
     };
     std::unordered_map<u64, TemporalState> temporal_;
     u64 temporalKey_ = 0;
+    u64 renderFrame_ = 0;
+    bool historyFromPreviousRenderFrame(const TemporalState& state) const {
+        return renderFrame_ == 0 || state.writtenRenderFrame == renderFrame_ - 1;
+    }
     bool passIsTemporal(const PostProcessPass& pass);
     /// A temporal pass that also makes the picture bigger: its shader declares `u_upscale`. It resolves the frame drawn at the chain's size
     /// into a history the size of the output, and every pass after it runs at that size.

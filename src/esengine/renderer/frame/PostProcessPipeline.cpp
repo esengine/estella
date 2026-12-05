@@ -523,7 +523,7 @@ glm::vec2 PostProcessPipeline::beginTemporalView(const glm::mat4& viewProjection
     ++state.frame;
     // A chain that did not write last frame leaves history of a picture this one no
     // longer follows (a camera that was off, a frame the host skipped).
-    if (state.writtenFrame + 1 != state.frame) state.valid = false;
+    if (state.writtenFrame + 1 != state.frame || !historyFromPreviousRenderFrame(state)) state.valid = false;
     const u32 phase = (state.frame % jitterPhases()) + 1;
     const f32 jx = halton(phase, 2) - 0.5f;
     const f32 jy = halton(phase, 3) - 0.5f;
@@ -1886,6 +1886,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                 temporal = prepareHistory(feedback_[pass.historyKey], fw, fh,
                                           passIsHighPrecision(pass) ? GfxPixelFormat::RGBA16F : interFormat());
                 pass.feedback = temporal != nullptr;
+                if (temporal && !historyFromPreviousRenderFrame(*temporal)) temporal->valid = false;
             }
         }
         if (temporal) {
@@ -1898,6 +1899,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                 temporal->readIndex = write;
                 temporal->valid = true;
                 temporal->writtenFrame = temporal->frame;
+                temporal->writtenRenderFrame = renderFrame_;
             };
         } else {
             node.write = graph_->createTarget(writeDesc);
