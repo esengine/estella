@@ -1654,8 +1654,12 @@ export class TerrainPlugin implements Plugin {
             set('u_surfaceOn', 1);
             built.surfaceOn = true;
         }
-        // The bake also uses the terrain's position, representative distance and maps over the whole area.
-        const common = `${built.surfaceGen}:${tree.range0}:${wash}:${shade}:${d.colorMap}:${d.occlusionMap}`;
+        // A pixel upload or texture stream can replace the maps' contents without changing their handles.
+        const rm = getResourceManager();
+        const colourRevision = wash > 0 ? rm?.getTextureRevision?.(d.colorMap) ?? 0 : 0;
+        const occlusionRevision = shade > 0 ? rm?.getTextureRevision?.(d.occlusionMap) ?? 0 : 0;
+        // The bake also uses the terrain's position and representative distance.
+        const common = `${built.surfaceGen}:${tree.range0}:${wash}:${shade}:${d.colorMap}:${colourRevision}:${d.occlusionMap}:${occlusionRevision}`;
         const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common);
         const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame);
         // Shown with the rest of the ground's making while pages are being baked: of the nodes there are pages for, how many are drawn

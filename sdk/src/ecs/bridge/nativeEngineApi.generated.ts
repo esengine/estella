@@ -363,6 +363,7 @@ export interface NativeEngineApi {
     rm_getTextureGLId?(rm: unknown, handleId: number): number;
     rm_getTextureNativeId?(rm: unknown, handle: number): number;
     rm_getTextureRefCount?(rm: unknown, handleId: number): number;
+    rm_getTextureRevision?(rm: unknown, handleId: number): number;
     rm_invalidateTexturePath?(rm: unknown, path: string): boolean;
     rm_loadBitmapFont?(rm: unknown, fntContent: string, textureHandle: number, texWidth: number, texHeight: number): number;
     rm_meshRealizations?(rm: unknown): string;
@@ -846,6 +847,7 @@ export function createNativeEngineApi(
     bind('rm_getTextureGLId', 'es_rm_getTextureGLId', true);
     bind('rm_getTextureNativeId', 'es_rm_getTextureNativeId', true);
     bind('rm_getTextureRefCount', 'es_rm_getTextureRefCount', true);
+    bind('rm_getTextureRevision', 'es_rm_getTextureRevision', true);
     bind('rm_invalidateTexturePath', 'es_rm_invalidateTexturePath', true);
     bind('rm_loadBitmapFont', 'es_rm_loadBitmapFont', true);
     bind('rm_meshRealizations', 'es_rm_meshRealizations', true);

@@ -599,6 +599,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
         .function("releaseShader", ES_RENDER_BIND(rm_releaseShader))
         .function("getShaderRefCount", ES_RENDER_BIND(rm_getShaderRefCount))
         .function("getTextureGLId", ES_RENDER_BIND(rm_getTextureGLId))
+        .function("getTextureRevision", ES_RENDER_BIND(rm_getTextureRevision))
         .function("getTextureDimensions", ES_RENDER_BIND(rm_getTextureDimensions))
         .function("setTextureMetadata", ES_RENDER_BIND(rm_setTextureMetadata))
         .function("updateTextureSubregion", ES_RENDER_BIND(rm_updateTextureSubregion))

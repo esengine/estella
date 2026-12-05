@@ -180,6 +180,30 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-baked-map-update';
+  const map = '/scenes/terrain-paint/height.png';
+  const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
+  const terrain = (x, field, virtualTexture) => entity(`${virtualTexture ? 'Baked' : 'Live'} ${field}`, [
+    transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 40, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false, heightmap: map, layers: [soil],
+      [field]: map, virtualTexture, virtualTextureFrom: 0,
+    } },
+  ]);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1.2),
+    terrain(-75, 'colorMap', true), terrain(-25, 'colorMap', false),
+    terrain(25, 'occlusionMap', true), terrain(75, 'occlusionMap', false),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    textureWrites: [2, 4].map(i => ({ entity: doc.entities[i].id, component: 'Terrain',
+      field: i === 2 ? 'colorMap' : 'occlusionMap', rgba: [255, 255, 255, 255] })),
+    countersMin: { 'render.bakes.drawn': 32 },
+    expect: [-75, -25, 25, 75].map(x => ({ ...probe(x, 0), rgb: [255, 255, 255], tol: 4 })),
+    about: 'Changing texture pixels behind the same handle updates the baked colour and occlusion maps',
+  });
+}
+
+{
   const id = 'oracle-planet-cut-render-origin';
   const colour = { r: 0.8, g: 0.8, b: 0.8, a: 1 };
   const doc = scene(id, () => {

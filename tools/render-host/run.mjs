@@ -377,6 +377,15 @@ app.whenReady().then(async () => {
       const warmed = await exec(`window.__estellaHeadless.api.warm(${Number(process.env.ESTELLA_VERIFY_WARM) > 1 ? Number(process.env.ESTELLA_VERIFY_WARM) : 60000})`);
       if (warmed.timedOut) throw new Error(`warm: the scene was still being made after ${Math.round(warmed.ms)} ms (${warmed.pending} shader(s) compiling)`);
     }
+    if (process.env.ESTELLA_VERIFY_TEXTURE_WRITES) {
+      const writes = JSON.parse(process.env.ESTELLA_VERIFY_TEXTURE_WRITES);
+      await exec(`(async () => {
+        const api = window.__estellaHeadless.api;
+        await api.step(24, 1 / 60);
+        for (const write of ${JSON.stringify(writes)}) api.fillBoundTexture(write.entity, write.component, write.field, write.rgba);
+        await api.step(24, 1 / 60);
+      })()`);
+    }
     if (process.env.ESTELLA_VERIFY_TRAIL) {
       const trail = JSON.parse(process.env.ESTELLA_VERIFY_TRAIL);
       await exec(`(async () => {

@@ -293,6 +293,12 @@ u32 rm_getTextureGLId(resource::ResourceManager& rm, u32 handleId) {
     return tex ? tex->getId() : 0;
 }
 
+f64 rm_getTextureRevision(resource::ResourceManager& rm, u32 handleId) {
+    const auto* texture = rm.getTexture(resource::TextureHandle(handleId));
+    const auto* device = rm.device();
+    return texture && device ? static_cast<f64>(device->textureRevision(texture->handle())) : 0.0;
+}
+
 #ifdef __EMSCRIPTEN__
 emscripten::val rm_getTextureDimensions(resource::ResourceManager& rm, u32 handleId) {
     auto* tex = rm.getTexture(resource::TextureHandle(handleId));

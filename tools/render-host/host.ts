@@ -602,6 +602,25 @@ const api = {
         return warmShaders(app, { timeoutMs });
     },
 
+    /** Replace the pixels behind an existing texture binding without assigning a new asset. */
+    fillBoundTexture(id: number, component: string, field: string, rgba: [number, number, number, number]): void {
+        const type = getComponent(component);
+        if (!app || !module || !type) throw new Error(`No component ${component} available for texture write`);
+        const data = app.world.get(requireEntity(id), type) as Record<string, number>;
+        const handle = data[field];
+        if (!handle) throw new Error(`${component}.${field} has no texture to fill`);
+        const rm = module.getResourceManager();
+        const size = rm.getTextureDimensions(handle);
+        if (!size) throw new Error(`${component}.${field} has no texture to fill`);
+        const length = size.width * size.height * 4;
+        const pointer = module._malloc(length);
+        if (!pointer) throw new Error(`Could not allocate ${length} bytes for texture write`);
+        try {
+            for (let offset = 0; offset < length; offset += 4) module.HEAPU8.set(rgba, pointer + offset);
+            rm.updateTextureSubregion(handle, 0, 0, size.width, size.height, pointer, length);
+        } finally { module._free(pointer); }
+    },
+
     /** Uploads the native row-major placement records used by foliage and composite batches. */
     setMeshPlacements(id: number, values: number[]): void {
         if (!module?.meshInstances_set || values.length % 16 !== 0 || values.some(v => !Number.isFinite(v))) {

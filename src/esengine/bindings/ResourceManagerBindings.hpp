@@ -87,6 +87,7 @@ emscripten::val rm_getResourceStats(resource::ResourceManager& rm);
 void rm_releaseShader(resource::ResourceManager& rm, u32 handleId);
 u32 rm_getShaderRefCount(resource::ResourceManager& rm, u32 handleId);
 u32 rm_getTextureGLId(resource::ResourceManager& rm, u32 handleId);
+f64 rm_getTextureRevision(resource::ResourceManager& rm, u32 handleId);
 #ifdef __EMSCRIPTEN__
 emscripten::val rm_getTextureDimensions(resource::ResourceManager& rm, u32 handleId);
 #endif
