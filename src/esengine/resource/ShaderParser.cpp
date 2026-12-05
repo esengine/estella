@@ -1881,13 +1881,14 @@ const char* kColorHelpersWGSL = R"(fn srgbToLinear(c : vec3f) -> vec3f {
 fn linearToSrgb(c : vec3f) -> vec3f {
     return mix(c * 12.92, 1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, step(vec3f(0.0031308), c));
 }
-fn acesFilmic(x : vec3f) -> vec3f {
+fn acesFilmic(color : vec3f) -> vec3f {
+    let x = max(color, vec3f(0.0));
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
 }
 fn pbrNeutral(color : vec3f) -> vec3f {
     let startCompression = 0.8 - 0.04;
     let desaturation = 0.15;
-    var c = color;
+    var c = max(color, vec3f(0.0));
     let x = min(c.r, min(c.g, c.b));
     var offset = 0.04;
     if (x < 0.08) { offset = x - 6.25 * x * x; }
@@ -3452,11 +3453,13 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // Narkowicz ACES. A tonemap is the OUTPUT transform, so a chain that
             // carries one applies it once, in the pass that also encodes.
             "highp vec3 acesFilmic(highp vec3 x) {\n"
+            "    x = max(x, vec3(0.0));\n"
             "    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);\n"
             "}\n"
             // Khronos PBR Neutral (Apache-2.0, KhronosGroup/ToneMapping): hue and saturation
             // survive the curve, so a lit red stays red where ACES walks it to cream.
             "highp vec3 pbrNeutral(highp vec3 c) {\n"
+            "    c = max(c, vec3(0.0));\n"
             "    const highp float startCompression = 0.8 - 0.04;\n"
             "    const highp float desaturation = 0.15;\n"
             "    highp float x = min(c.r, min(c.g, c.b));\n"
