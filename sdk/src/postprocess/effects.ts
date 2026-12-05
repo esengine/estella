@@ -968,6 +968,15 @@ registerEffect({
         // The reflections effect draws the same pools when it is given the same two numbers.
         { name: 'u_puddles', label: 'Puddles', min: 0, max: 1, step: 0.01, defaultValue: 0.3, neutralValue: 0 },
         { name: 'u_puddleScale', label: 'Puddle Size', min: 40, max: 2000, step: 10, defaultValue: 350, worldUnits: 1 },
+        // What the water does to what it wets: how much a porous surface darkens and how much its colour deepens (a smooth, sealed
+        // surface and a metal barely change), how rough the film of water is on wet ground and on a puddle, and how strongly the
+        // lights glint off it. Every light glints, the sun in its shadows; the film's reflection of the scene is the reflections
+        // effect's.
+        { name: 'u_wetDarken', label: 'Wet Darkening', min: 0, max: 1, step: 0.01, defaultValue: 0.45 },
+        { name: 'u_wetSaturation', label: 'Wet Saturation', min: 0, max: 1, step: 0.01, defaultValue: 0.3 },
+        { name: 'u_wetGloss', label: 'Film Roughness', min: 0.02, max: 1, step: 0.01, defaultValue: 0.2 },
+        { name: 'u_puddleGloss', label: 'Puddle Roughness', min: 0.01, max: 1, step: 0.01, defaultValue: 0.05 },
+        { name: 'u_wetGlint', label: 'Wet Glint', min: 0, max: 4, step: 0.01, defaultValue: 1, neutralValue: 0 },
         // How much snow falls; 0 is none. Snow neither wets the ground nor rings it.
         { name: 'u_snowfall', label: 'Snowfall', min: 0, max: 2, step: 0.01, defaultValue: 0, neutralValue: 0 },
         // How the drops, flakes, splashes and rings look; metres and seconds, so a look holds at any world scale. The defaults are

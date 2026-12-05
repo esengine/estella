@@ -1605,6 +1605,15 @@ ${HASH21_GLSL}
 #pragma param u_puddles float default(0.3) range(0,1)
 #pragma param u_puddleScale float default(350) range(40,2000)
 #pragma param u_snowfall float default(0) range(0,2)
+// What the water does to what it wets (Lagarde, "Water drop 2b": a porous surface darkens and its colour deepens, a sealed one
+// barely), and the film of water on it that the lights glint off: its roughness on wet ground and on a puddle, and how strongly it
+// catches them. The film's reflection of the scene is the reflections effect's, which is given the same wetness.
+#pragma param u_wetDarken float default(0.45) range(0,1)
+#pragma param u_wetSaturation float default(0.3) range(0,1)
+#pragma param u_wetGloss float default(0.2) range(0.02,1)
+#pragma param u_puddleGloss float default(0.05) range(0.01,1)
+#pragma param u_wetGlint float default(1) range(0,4)
+#pragma lights
 #pragma param u_streakColor color default(0.78,0.82,0.9,1)
 // What the drops in the world are drawn with (rainDrops.ts reads them off the effect): declared so the effect's params are this shader's.
 #pragma param u_streakWidth float default(0.012) range(0.001,0.2)
@@ -1651,6 +1660,59 @@ ${SHELTERED_AT_GLSL}
 
 ${PRECIPITATION_GLSL}
 
+/// The light the film of water on a wet surface throws back from the scene's lights: each light's GGX lobe off the film (normal N,
+/// perceptual roughness rough, a water's 2% face-on), as the surface shading spells a light's lobe (shadeLight: radiance times F,
+/// D, V and pi). The sun is shadowed through the shadow atlas; the other lights reach as far as their falloff says, unshadowed.
+vec3 wetGlint(vec3 P, vec3 N, vec3 V, float rough) {
+    float a = max(rough * rough, 2e-3);
+    float a2 = a * a;
+    float NdotV = max(dot(N, V), 1e-4);
+    vec3 glint = vec3(0.0);
+    int lights = int(u_ambient.a);
+    int sun = int(u_shadowParams.z) - 1;
+    for (int i = 0; i < 16; ++i) {
+        if (i >= lights) break;
+        Light lamp = u_lights[i];
+        if (lamp.color.a <= 0.0) continue;
+        vec3 L;
+        float atten = 1.0;
+        if (lamp.posDir.z > 0.5 && lamp.posDir.z < 1.5) {
+            L = normalize(-vec3(lamp.posDir.x, lamp.posDir.y, lamp.posDir.w));
+        } else {
+            vec3 toL = vec3(lamp.posDir.xy, lamp.shadow.z) - P;
+            float dist = length(toL);
+            float reach = max(lamp.posDir.w, 1e-4);
+            vec4 fo = lamp.falloff;
+            float ramp = pow(clamp((reach - dist) / max(reach - fo.x, 1e-4), 0.0, 1.0), max(fo.y, 1e-3));
+            float q = dist / reach;
+            float w = clamp(1.0 - q * q * q * q, 0.0, 1.0);
+            float metres = dist / max(-fo.y, 1e-4);
+            atten = fo.y < 0.0 ? w * w / max(metres * metres, 0.01) : ramp;
+            L = dist > 1e-4 ? toL / dist : N;
+            if (lamp.posDir.z > 1.5) {
+                vec3 axis = normalize(vec3(lamp.spot.xy, lamp.shadow.w));
+                atten *= smoothstep(lamp.spot.w, lamp.spot.z, dot(axis, -L));
+            }
+        }
+        float NdotL = dot(N, L);
+        if (NdotL <= 0.0 || atten <= 0.0) continue;
+        if (i == sun) {
+            atten *= sunVisibility(P + N * 2.0, int(lamp.shadowMap.x), int(mod(lamp.shadowMap.y, 8.0)));
+            if (atten <= 0.0) continue;
+        }
+        vec3 H = normalize(L + V);
+        float NdotH = max(dot(N, H), 0.0);
+        float dd = NdotH * NdotH * (a2 - 1.0) + 1.0;
+        float D = a2 / (3.14159265 * dd * dd);
+        float gv = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+        float gl = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
+        float vis = 0.5 / max(gv + gl, 1e-5);
+        float F = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+        glint += lamp.color.rgb * (lamp.color.a * atten * NdotL * D * vis * F * 3.14159265);
+    }
+    return glint;
+}
+
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
     if (u_wetness <= 0.0) { fragColor = src; return; }
@@ -1694,10 +1756,28 @@ void main() {
         puddle = puddleMask(P.xz, basinCoverage(c, size, P, u_puddles, u_puddleScale), u_puddleScale) * up * wet * (1.0 - soaks);
     }
     // Wetness darkens slopes and leaves too. Use their own normal where available.
-    if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;
+    vec3 V = viewDirection(P);
+    if (dot(Ns, V) < 0.0) Ns = -Ns;
     float exposed = mix(0.6, 1.0, smoothstep(0.0, 0.9, Ns.y));
-    vec3 col = src.rgb * (1.0 - 0.32 * wet * exposed);
+    float damp = wet * exposed;
+    // Water fills the pores of a rough surface, which then scatters less of the light back out and keeps more of its colour: a porous
+    // surface darkens and deepens wet, a sealed one (smooth) and a metal barely. Not knowing the surface, the middle of the two.
+    float porous = surface.known ? (1.0 - surface.metallic) * mix(0.25, 1.0, smoothstep(0.25, 0.8, surface.roughness)) : 0.6;
+    float soak = damp * porous;
+    vec3 col = src.rgb * (1.0 - u_wetDarken * soak);
+    float grey = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = max(mix(vec3(grey), col, 1.0 + u_wetSaturation * soak), vec3(0.0));
     col *= 1.0 - 0.35 * puddle;
+    // The film of water over it: what it reflects face-on is taken from the light under it, and the lights glint off its surface,
+    // which is the surface's own on wet ground and flat on a puddle. Rough as u_wetGloss says on the film, smooth on standing water.
+    if (u_wetGlint > 0.0 && damp > 0.0) {
+        // A wall sheds the water a floor holds: its film is thinner.
+        float film = max(wet * mix(0.3, 1.0, smoothstep(0.0, 0.9, Ns.y)), puddle);
+        vec3 Nf = normalize(mix(Ns, vec3(0.0, 1.0, 0.0), puddle));
+        float face = 0.02 + 0.98 * pow(1.0 - clamp(dot(Nf, V), 0.0, 1.0), 5.0);
+        col *= 1.0 - face * film;
+        col += wetGlint(P, Nf, V, mix(u_wetGloss, u_puddleGloss, puddle)) * (film * u_wetGlint);
+    }
 
     // The same ring lattice as water, visible only where rain lands on a nearby pool.
     float pool = smoothstep(0.15, 0.6, puddle);

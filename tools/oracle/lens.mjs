@@ -4,8 +4,8 @@
  * @file  lens.mjs — oracle scenes for rain, depth of field, light shafts and lens flare.
  * Depth-dependent effects cover orthographic and perspective views. The flare probes cover the screen edges and aspect ratio.
  */
-import { scene, camera, mesh, volume, probe, probeFrom, SIZE } from './scene.mjs';
-import { encodeLinear8, clamp01, srgbDecode } from './formulas.mjs';
+import { scene, camera, mesh, sun, volume, probe, probeFrom, SIZE } from './scene.mjs';
+import { encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm } from './formulas.mjs';
 
 const FLOOR_TOP = 5;
 const FLOOR = 0.8;
@@ -19,9 +19,20 @@ function placeCamera(doc, drop) {
 
 // ---- rain ------------------------------------------------------------------------------------------------------------------------
 
+// What the rain effect does to what it wets (atmosphere.ts createRain), at its defaults: a porous surface darkens by u_wetDarken of its
+// wetness, a surface the effect knows nothing of (an unlit one writes no surface record) counting as 0.6 porous; and the film of water
+// over it takes a water's Fresnel reflectance (2% face-on) from the light under it.
+const WET_DARKEN = 0.45;
+const UNKNOWN_POROUS = 0.6;
+const WATER_F0 = 0.02;
+const waterFresnel = (cos) => WATER_F0 + (1 - WATER_F0) * Math.pow(1 - Math.max(cos, 0), 5);
+/** The unit vector from the floor point (x, z) to a camera `drop` over it, straight above the origin. */
+const toEye = (x, z, drop) => norm([-x, drop, -z]);
+
 /**
- * Wet ground. With no drops falling (intensity 0) and no puddles, rain darkens what faces up by 32% of its wetness:
- * colour x (1 - 0.32 x wetness). The floor looks straight up at the sky, so that is all that happens to it.
+ * Wet ground. With no drops falling (intensity 0), no puddles and no light, rain darkens what faces up by u_wetDarken of its wetness
+ * times its porosity, and the film over it takes the water's Fresnel reflectance from what lies under it:
+ * colour x (1 - 0.45 x 0.6 x wetness) x (1 - F(N.V) x wetness). The floor looks straight up at the sky, so that is all that happens to it.
  */
 function rainWet({ id, ortho }) {
   const drop = 400, wetness = 0.6;
@@ -30,15 +41,47 @@ function rainWet({ id, ortho }) {
     volume([fx('rain', { u_intensity: 0, u_wetness: wetness, u_puddles: 0 })]),
   ]);
   placeCamera(doc, drop);
-  const level = FLOOR * (1 - 0.32 * wetness);
   const expect = [];
   for (const x of [-60, -20, 20, 60]) {
     for (const z of [-60, -20, 20, 60]) {
       const p = ortho ? probe(x, z) : probeFrom(x, z, drop, 40);
+      const facing = ortho ? 1 : toEye(x, z, drop)[1];
+      const level = FLOOR * (1 - WET_DARKEN * UNKNOWN_POROUS * wetness) * (1 - waterFresnel(facing) * wetness);
       expect.push({ x: p.x, y: p.y, rgb: encodeLinear8([level, level, level]), tol: 3 });
     }
   }
-  return { id, doc, colorSpace: 'linear', expect, about: `Rain wets what faces up: colour x (1 - 0.32 x wetness), ${ortho ? 'orthographic' : 'perspective'}` };
+  return { id, doc, colorSpace: 'linear', expect,
+    about: `Rain wets what faces up: colour x (1 - 0.45 x 0.6 x wetness) x (1 - F x wetness), ${ortho ? 'orthographic' : 'perspective'}` };
+}
+
+/**
+ * The sun glinting off the film of water on wet ground. A black floor, so the frame is the glint alone: the sun's radiance off the
+ * film's GGX lobe, I x N.L x D x Vis x F x pi (the surface shading's own spelling of a light's lobe), with the film as rough as
+ * u_wetGloss and a water's 2% face-on. Seen through a perspective camera, so each probe looks at the floor from its own angle.
+ */
+function rainGlint({ id }) {
+  const drop = 400, rough = 0.5, intensity = 1.5;
+  const aim = sunAim(50, 90);
+  const doc = scene(id, () => [
+    eye(false), mesh('Floor', 'cube', [0, 0, 0], [16, 0.1, 16], [0, 0, 0], { lit: false }),
+    sun(aim, intensity),
+    volume([fx('rain', { u_intensity: 0, u_wetness: 1, u_puddles: 0, u_wetGloss: rough })]),
+  ]);
+  placeCamera(doc, drop);
+  const N = [0, 1, 0], L = aim.toLight, a = rough * rough, a2 = a * a;
+  const expect = [];
+  for (const x of [-120, -60, 0, 60, 120]) {
+    for (const z of [-60, 0, 60]) {
+      const V = toEye(x, z, drop), H = norm([L[0] + V[0], L[1] + V[1], L[2] + V[2]]);
+      const nol = dot(N, L), nov = dot(N, V), noh = dot(N, H);
+      const dd = noh * noh * (a2 - 1) + 1, D = a2 / (Math.PI * dd * dd);
+      const vis = 0.5 / (nov * Math.sqrt(nol * nol * (1 - a2) + a2) + nol * Math.sqrt(nov * nov * (1 - a2) + a2));
+      const glint = intensity * nol * D * vis * waterFresnel(dot(V, H)) * Math.PI;
+      const p = probeFrom(x, z, drop, 40);
+      expect.push({ x: p.x, y: p.y, rgb: encodeLinear8([glint, glint, glint]), tol: 3 });
+    }
+  }
+  return { id, doc, colorSpace: 'linear', expect, about: 'The sun glints off the film of water on wet ground: GGX at the roughness of the film, the Fresnel of water' };
 }
 
 /**
@@ -264,6 +307,7 @@ export const LENS_SCENES = [
   flareGhostOverlap(),
   rainWet({ id: 'oracle-rain-wet-ortho', ortho: true }),
   rainWet({ id: 'oracle-rain-wet-perspective', ortho: false }),
+  rainGlint({ id: 'oracle-rain-wet-glint' }),
   rainHidden({ id: 'oracle-rain-hidden-perspective' }),
   rainSheltered('oracle-rain-sheltered-ortho'),
   rainFalls({ id: 'oracle-rain-falls-perspective', ortho: false }),
