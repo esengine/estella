@@ -758,12 +758,34 @@ function froxelCrossedSpotCone() {
   ], about: 'Spot fog remains inside the authored outer cone when the inner angle is wider' };
 }
 
+function froxelDepthHistory() {
+  const id = 'oracle-froxel-depth-history';
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 40, farPlane: 3000 }),
+    lamp([0, 0, -415], 0.8, [1, 0, 0], { radius: 155, falloff: 1 }),
+    volume([{ type: 'froxelFog', enabled: true, uniforms: {
+      u_density: 0.002, u_near: 400, u_far: 2000, u_anisotropy: 0, u_blend: 0.1,
+    } }]),
+  ]);
+  const view = doc.entities[0];
+  const before = { x: 0, y: 0, z: 0 };
+  Object.assign(view.components[0].data, { position: before, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+  // The move places the first slice's centre near the previous first boundary.
+  const edit = { entity: view.id, component: 'Transform', key: 'position' };
+  const setField = [{ ...edit, value: before, steps: 120 }, { ...edit, value: { ...before, z: -205 }, steps: 1 }];
+  // Count the bright interior, allowing the exact boundary to move with the jitter.
+  const count = [{ rgb: [165, 0, 0], tol: 15, atLeast: 6000 }];
+  return { id, doc, colorSpace: 'linear', warm: true, setField, count,
+    about: 'Reprojected local fog looks up light between the previous depth slice centres' };
+}
+
 export const VOLUMETRIC_SCENES = [
   froxelTransmission(false),
   froxelTransmission(true),
   froxelGridCut(),
   froxelAfterUpscaling(),
   froxelCrossedSpotCone(),
+  froxelDepthHistory(),
   fogPureSky(),
   fogPureSky(true),
   fogPerspectiveNearPlane(false),

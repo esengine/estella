@@ -17,6 +17,7 @@ const int SLICES_MAX = ${qualityUniformMax('froxelFogSlices')};
 int sliceCount() { return clamp(int(u_slices + 0.5), COLUMNS, SLICES_MAX); }
 ivec2 cellsOf(ivec2 atlas) { return max(atlas / ivec2(COLUMNS, (sliceCount() + COLUMNS - 1) / COLUMNS), ivec2(1)); }
 float boundary(int i) { return i <= 0 ? 0.0 : u_near * pow(max(u_far, u_near * 1.01) / u_near, float(i) / float(sliceCount())); }
+float sliceCentre(int i) { return 0.5 * (boundary(i) + boundary(i + 1)); }
 float coordinate(float d) {
     float first = boundary(1);
     return d <= first ? d / first : log(d / u_near) / log(max(u_far, u_near * 1.01) / u_near) * float(sliceCount());
@@ -160,10 +161,18 @@ bool history(vec3 pos, ivec2 cells, out vec3 held) {
     float det = dot(rx, cross(ry, rw));
     if (abs(det) < 1e-12) return false;
     vec3 eye = -(m[3][0] * cross(ry, rw) + m[3][1] * cross(rw, rx) + m[3][3] * cross(rx, ry)) / det;
-    float s = coordinate(distance(pos, eye)) - 0.5;
-    if (s < -0.5 || s > float(sliceCount()) - 0.5) return false;
-    int i = int(floor(s));
-    held = mix(heldSlice(i, uv, cells), heldSlice(i + 1, uv, cells), s - float(i));
+    float depth = distance(pos, eye);
+    int last = sliceCount() - 1;
+    if (depth > boundary(last + 1)) return false;
+    int slice = min(int(coordinate(depth)), last);
+    // The atlas remembers light at slice centres in world distance.
+    // The first interval starts at the eye, so it is wider than its log-spaced neighbour.
+    int lo = max(slice - (depth < sliceCentre(slice) ? 1 : 0), 0);
+    int hi = min(lo + 1, last);
+    float start = sliceCentre(lo);
+    float end = sliceCentre(hi);
+    float weight = clamp((depth - start) / max(end - start, 1e-6), 0.0, 1.0);
+    held = mix(heldSlice(lo, uv, cells), heldSlice(hi, uv, cells), weight);
     return true;
 }
 
@@ -192,7 +201,7 @@ void main() {
     vec3 held;
     vec2 centreUv = (vec2(cell) + 0.5) / vec2(cells);
     vec3 eye = u_camera.xyz;
-    vec3 centre = eye + normalize(worldFromDepth(centreUv, 0.5) - eye) * (0.5 * (boundary(slice) + boundary(slice + 1)));
+    vec3 centre = eye + normalize(worldFromDepth(centreUv, 0.5) - eye) * sliceCentre(slice);
     if (u_blend < 1.0 && history(centre, cells, held)) {
         vec3 room = (hi - lo) * 0.25;
         light = mix(clamp(held, max(lo - room, vec3(0.0)), hi + room), current, u_blend);
