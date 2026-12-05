@@ -194,6 +194,7 @@ for (const layered of [false, true]) {
   }]);
   const doc = scene(id, () => [camera({ clearFlags: 3, farPlane: 800 }), ambient(1), ground(-50, false), ground(50, true)]);
   // The plots are exactly 128 screen pixels apart and share the phase of both texture scales.
+  // The source is already at the packed size, so only the live and baked sampling paths differ.
   const pairs = [62, 65, 71, 75, 78].map(x => [x / (SIZE - 1), 0.5, (x + SIZE / 2) / (SIZE - 1), 0.5]);
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
     files: {
@@ -203,6 +204,33 @@ for (const layered of [false, true]) {
     },
     countersMin: { 'render.bakes.drawn': 2 }, twins: { pairs, tol: 8 },
     about: 'Orthographic baked terrain keeps the same texture scale as the live layers' });
+}
+
+{
+  const id = 'oracle-terrain-layer-linear-resampling';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1),
+    entity('Ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 48, sizeZ: 48, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+    } }]),
+  ]);
+  const tint = [0.5, 1, 0.25];
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0, u_blendNoise: 0 } },
+      [soil]: { ...layer(12.5), tint, albedo: `/scenes/${id}.png` },
+    },
+    // The source has one black and one white texel. These screen pixels are
+    // centred on texels 0, 2, 8 and 12 of the 16-wide packed texture.
+    // Allow for the ground shader's small ambient specular term.
+    expect: [[0, 0.4375], [2, 0.1875], [8, 0.5625], [12, 0.9375]].map(([texel, white]) => ({
+      ...probe((texel + 0.5) * 0.78125, 0), rgb: encodeLinear8(tint.map(c => c * white)), tol: 5,
+    })),
+    about: 'Terrain albedo preserves linear colour through resampling before lighting',
+  });
 }
 
 {

@@ -95,6 +95,18 @@ describe('packing layers', () => {
         expect(Array.from(packed.albedo[2]!.slice(0, 4))).toEqual([255, 90, 10, 255]);
     });
 
+    it('resamples albedo in linear light across the tiling seam and applies tint before encoding', () => {
+        const edge: LayerImage = { width: 2, height: 1, pixels: new Uint8Array([0, 0, 0, 0, 255, 255, 255, 255]) };
+        const def = parseTerrainLayer({ tint: [0.5, 1, 0.25] });
+        const packed = packLayers([{ def, albedo: edge, normal: null, mask: edge }]);
+        expect(packed.size).toBe(16);
+        // The wrapped first texel is 43.75% of the white texel in linear light.
+        expect(Array.from(packed.albedo[0]!.slice(0, 4))).toEqual([129, 177, 93, 255]);
+        expect(Array.from(packed.albedo[0]!.slice(16, 20))).toEqual([49, 71, 34, 255]);
+        // The same RGB bytes used as mask data are interpolated directly.
+        expect(Array.from(packed.mask[0]!.slice(0, 4))).toEqual([112, 112, 112, 112]);
+    });
+
     it('scales the occlusion its mask holds by its sky occlusion, and leaves roughness and height alone', () => {
         const shaded = parseTerrainLayer({ occlusion: 0.5 });
         const packed = packLayers([
