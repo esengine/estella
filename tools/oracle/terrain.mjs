@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { ambient, camera, entity, probe, scene, SIZE, transform } from './scene.mjs';
-import { encodeLinear8 } from './formulas.mjs';
+import { encodeLinear8, srgbDecode } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
@@ -35,6 +35,34 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
+
+{
+  const id = 'oracle-terrain-dark-layer-tint';
+  // The reference PNG stores these bytes. A solid white layer tinted by their linear values should draw the same color.
+  const darkTint = [10, 25, 48].map(byte => srgbDecode(byte / 255));
+  const terrain = (name, x, soil) => entity(name, [transform([x, 0, 0]), { type: 'Terrain', data: {
+    sizeX: 70, sizeZ: 80, height: 1, cellSize: 3, detail: 1, collision: false,
+    heightmap: '/scenes/terrain-paint/height.png', splatmap: '/scenes/terrain-paint/splat.png',
+    layers: [`/scenes/${soil}`, `/scenes/${soil}`],
+  } }]);
+  const untinted = `${id}-reference.esterrainlayer`;
+  const tinted = `${id}-dark.esterrainlayer`;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, farPlane: 200 });
+    view.components[0].data.position.y = 40;
+    return [view, ambient(1), terrain('Textured reference', -48, untinted), terrain('Tinted layer', 48, tinted)];
+  });
+  const left = probe(-48, 0), right = probe(48, 0);
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    files: {
+      [untinted]: { ...layer(2), albedo: `/scenes/${id}.png` },
+      [tinted]: { ...layer(2), tint: darkTint },
+    },
+    twins: { pairs: [[left.x, left.y, right.x, right.y]], tol: 2 },
+    about: 'A dark terrain-layer tint is multiplied in linear light before the sRGB texture is uploaded',
+  });
+}
 
 // Adjacent plots use the same terrain material. One is below the waterline,
 // one is well above it. A vertical rebase must not move the wetness band.

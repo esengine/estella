@@ -151,6 +151,32 @@ function normalSlice(image: LayerImage | null, size: number, strength: number): 
     return bend;
 }
 
+function linearFromSrgb8(byte: number): number {
+    const c = byte / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function srgb8FromLinear(c: number): number {
+    const encoded = c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+    return Math.round(encoded * 255);
+}
+
+function tintedAlbedo(image: LayerImage | null, size: number, tint: TerrainLayerDef['tint']): Uint8Array {
+    const [r, g, b] = tint.map((channel) => Math.min(1, Math.max(0, channel))) as [number, number, number];
+    if (!image) return solidLayer(size * size, srgb8FromLinear(r), srgb8FromLinear(g), srgb8FromLinear(b));
+    // Albedo is stored as sRGB, so decode each possible authored channel, tint in linear light, then encode for upload.
+    const transfer = (channel: number) => Uint8Array.from({ length: 256 }, (_, byte) => srgb8FromLinear(linearFromSrgb8(byte) * channel));
+    const red = transfer(r), green = transfer(g), blue = transfer(b);
+    const colour = new Uint8Array(resample(image, size));
+    for (let i = 0; i < colour.length; i += 4) {
+        colour[i] = red[colour[i]!]!;
+        colour[i + 1] = green[colour[i + 1]!]!;
+        colour[i + 2] = blue[colour[i + 2]!]!;
+        colour[i + 3] = 255;
+    }
+    return colour;
+}
+
 /** Packs `layers` into the three arrays, at the size of their largest texture to a power of two no larger than `maxSize`. */
 export function packLayers(layers: readonly LayerSource[], maxSize = 1024): PackedLayers {
     let largest = 16;
@@ -159,16 +185,7 @@ export function packLayers(layers: readonly LayerSource[], maxSize = 1024): Pack
     const n = size * size;
     const albedo: Uint8Array[] = [], normal: Uint8Array[] = [], mask: Uint8Array[] = [];
     for (const { def, albedo: a, normal: nm, mask: m } of layers) {
-        // The tint is in linear light; the albedo bytes are sRGB, so it multiplies them through its own sRGB encoding.
-        const tint = def.tint.map((c) => Math.pow(Math.min(Math.max(c, 0), 1), 1 / 2.2));
-        const colour = a ? new Uint8Array(resample(a, size)) : solidLayer(n,
-            Math.round(255 * tint[0]!), Math.round(255 * tint[1]!), Math.round(255 * tint[2]!));
-        if (a) {
-            for (let k = 0; k < n; k++) {
-                for (let c = 0; c < 3; c++) colour[k * 4 + c] = Math.round(colour[k * 4 + c]! * tint[c]!);
-                colour[k * 4 + 3] = 255;
-            }
-        }
+        const colour = tintedAlbedo(a, size, def.tint);
         albedo.push(colour);
         normal.push(normalSlice(nm, size, def.normalStrength));
         const open = def.occlusion ?? 1;
