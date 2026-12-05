@@ -1511,6 +1511,10 @@ bool fogRayMatches(vec4 previousEntry, vec4 previousDirection, vec2 previousUv, 
     return dot(shift, shift) <= 1.0;
 }
 
+bool surfaceFogChanged(float current, float previous) {
+    return abs(current - previous) > max(1e-4, 0.5 * max(current, previous));
+}
+
 void main() {
     float depth = readFogDepth(v_texCoord);
     bool sky = depth >= 1.0;
@@ -1574,6 +1578,15 @@ void main() {
         volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
     }
     vec2 scatter = volumeScatter(entry, dir, len, tiles, cloudFrame, cloudSun, cloudShadowed);
+    if (reused && (shadowInputs & FOG_SURFACE_SHADOW) != 0 && surfaceFogChanged(scatter.r, past.r)) {
+        // Camera and depth can agree while a caster has moved. Use the surface-shadowed integral
+        // before cloud attenuation to detect a large change on this ray, then confirm it with
+        // a full march rather than settling on a sparsely sampled first frame.
+        volumeStepShare = 1.0;
+        volumeJitterShift = 0.0;
+        scatter = volumeScatter(entry, dir, len, tiles, cloudFrame, cloudSun, cloudShadowed);
+        reused = !surfaceFogChanged(scatter.r, past.r);
+    }
     fragColor = vec4(reused ? mix(past, scatter, 0.2) : scatter, float(shadowInputs), mark);
 }
 #pragma end
