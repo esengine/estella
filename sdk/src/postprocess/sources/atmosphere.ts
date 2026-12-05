@@ -1494,6 +1494,21 @@ bool fogHistory(vec2 uv, bool sky, float expected, float reach, int shadowInputs
     return true;
 }
 
+bool skyFogRayMatches(mat4 prevVP, vec3 entry, vec4 previousDirection, vec2 previousUv, float len) {
+    // Reprojecting the sky direction reaches the same point at infinity after a translation.
+    // The lit fog is finite. Its near samples must still be close to the old ray.
+    float span = min(len, u_volumeRange) - u_startDistance;
+    float stepLength = span / clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
+    float halfStep = 0.5 * stepLength;
+    vec4 origin = prevVP * vec4(entry, 1.0);
+    if (abs(origin.w) > halfStep * previousDirection.w) return false;
+    vec4 first = origin + previousDirection * (u_startDistance + halfStep);
+    if (first.w <= 1e-6) return false;
+    vec2 firstUv = first.xy / first.w * 0.5 + 0.5;
+    vec2 shift = (firstUv - previousUv) * vec2(textureSize(u_feedback, 0));
+    return dot(shift, shift) <= 1.0;
+}
+
 void main() {
     float depth = readFogDepth(v_texCoord);
     bool sky = depth >= 1.0;
@@ -1534,7 +1549,9 @@ void main() {
             vec2 uv = prev.xy / prev.w * 0.5 + 0.5;
             if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
                 if (sky) {
-                    reused = fogHistory(uv, true, 0.0, 0.0, shadowInputs, past);
+                    if (skyFogRayMatches(prevVP, entry, prev, uv, len)) {
+                        reused = fogHistory(uv, true, 0.0, 0.0, shadowInputs, past);
+                    }
                 } else {
                     // The orthographic camera plane is at clip Z zero in the engine's previous matrix.
                     float before = perspective ? prev.w : prev.z / length(vec3(prevVP[0].z, prevVP[1].z, prevVP[2].z));
