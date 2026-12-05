@@ -156,7 +156,10 @@ void main() {
         float texelsPerPixel = sqrt(0.5 * (dot(acrossX, acrossX) + dot(acrossY, acrossY)));
         float dist = texColor.a;
         float pixelsPerUnit = min(1.0 / max(distWidth, 1e-6), texColor.r * 255.0 / max(texelsPerPixel, 1e-6));
-        float screenPxDist = (dist - 0.5 + v_sdfBias) * pixelsPerUnit;
+
+
+        float bias = v_sdfBias > 0.0 ? min(v_sdfBias, max(0.5 - 0.5 / max(pixelsPerUnit, 1e-6), 0.0)) : v_sdfBias;
+        float screenPxDist = (dist - 0.5 + bias) * pixelsPerUnit;
         float coverage = v_sdfBias < -1.0 ? dist : clamp(screenPxDist + 0.5, 0.0, 1.0);
         fragColor = vec4(tint.rgb, tint.a * coverage);
     } else if (mode == 2) {
@@ -328,7 +331,9 @@ struct VSOut {
         let texelsPerPixel = sqrt(0.5 * (dot(acrossX, acrossX) + dot(acrossY, acrossY)));
         let dist = texColor.a;
         let pixelsPerUnit = min(1.0 / max(distWidth, 1e-6), texColor.r * 255.0 / max(texelsPerPixel, 1e-6));
-        let screenPxDist = (dist - 0.5 + v.v_sdfBias) * pixelsPerUnit;
+
+        let bias = select(v.v_sdfBias, min(v.v_sdfBias, max(0.5 - 0.5 / max(pixelsPerUnit, 1e-6), 0.0)), v.v_sdfBias > 0.0);
+        let screenPxDist = (dist - 0.5 + bias) * pixelsPerUnit;
         let coverage = select(clamp(screenPxDist + 0.5, 0.0, 1.0), dist, v.v_sdfBias < -1.0);
         shown = vec4f(tint.rgb, tint.a * coverage);
     } else if (mode == 2) {
@@ -1107,9 +1112,9 @@ highp vec2 coverageUv() {
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 highp float coverageAlpha() {
 #ifdef PREPASS_COVERAGE
-    highp float alpha = texture(u_texture, coverageUv()).a * v_coverageAlpha;
+    highp float alpha = texture(u_texture, coverageUv(), cutoutMipBias(u_alphaCutoff)).a * v_coverageAlpha;
 #else
-    highp float alpha = texture(u_texture, coverageUv()).a * v_color.a;
+    highp float alpha = texture(u_texture, coverageUv(), cutoutMipBias(u_alphaCutoff)).a * v_color.a;
 #endif
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_TINT_ALPHA)
     alpha *= u_tint.a;
@@ -1328,9 +1333,9 @@ fn esPrevBone(joint : u32) -> mat4x4f {
     out.v_lightmap = vec3f(v.a_texCoord1 * lmRect.xy + lmRect.zw,
                            select(0.0, 1.0, lmRect.x > 0.0));
 #endif
-#if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
 )esshader"
-    R"esshader(    out.v_shadowClip = out.pos;
+    R"esshader(#if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
+    out.v_shadowClip = out.pos;
 #endif
 #ifdef ES_VELOCITY
     {
@@ -1462,8 +1467,9 @@ fn coverageUv(uv0 : vec2f) -> vec2f {
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 fn coverageAlpha(v : VSOut) -> f32 {
     let uv = coverageUv(v.v_texCoord);
-    let duvx = dpdx(uv);
-    let duvy = dpdy(uv);
+    let sharpen = exp2(cutoutMipBias(mc.u_alphaCutoff));
+    let duvx = dpdx(uv) * sharpen;
+    let duvy = dpdy(uv) * sharpen;
 #ifdef PREPASS_COVERAGE
     var alpha = textureSampleGrad(t0, s0, uv, duvx, duvy).a * v.v_coverageAlpha;
 #else
