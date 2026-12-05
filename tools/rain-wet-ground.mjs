@@ -12,7 +12,8 @@
  * And a grey wall seen face-on in the rain: it is wet (a wall is not sheltered by its own top), and water runs down it in rivulets,
  * dark threads that take a share of it and change across the wall more than down it; with Rivulets at 0 there are none.
  * And a gentle slope (6 degrees) running down onto flat floor: 30 s of rain with Runoff Speed 0, then 30 s more at 0.5 m/s. Once the
- * water runs, the floor below the slope gathers the slope's water: its pools spread.
+ * water runs, the floor below the slope gathers the slope's water: its pools spread. Then 30 s at 2 m/s: running faster, less of it
+ * stands on the slope.
  * Each is measured as the floor's darkening over the darkening of fully wet ground. Without the map the floor follows Wetness the
  * frame it changes, and the crate's, the stopped rain's and the new shower's steps fail.
  *
@@ -182,6 +183,7 @@ try {
     ESTELLA_VERIFY_STEPS: '3', ESTELLA_VERIFY_WARM: '1', ESTELLA_VERIFY_SHOTS: JSON.stringify([
       { steps: 1800, out: path.join(work, 'slope-0.png') },
       { writes: [{ entity: 3, component: 'PostProcessVolume', key: 'effects', value: slopeRain(0.5) }], steps: 1800, out: path.join(work, 'slope-1.png') },
+      { writes: [{ entity: 3, component: 'PostProcessVolume', key: 'effects', value: slopeRain(2) }], steps: 1800, out: path.join(work, 'slope-2.png') },
     ]) } });
   const slopeShot = (i) => {
     try { return readPNG(readFileSync(path.join(work, `slope-${i}.png`))); } catch { throw new Error(`rain-wet-ground: the slope was not drawn:\n${`${sr.stdout}${sr.stderr}`.slice(-2000)}`); }
@@ -195,12 +197,13 @@ try {
     }
     return pool / n;
   };
-  const [standing, running] = [0, 1].map((i) => { const img = slopeShot(i); return { slope: pooled(img, -90, -30), floor: pooled(img, 10, 90) }; });
-  const slopeBad = !(running.floor > standing.floor + 0.2);
+  const [standing, running, fast] = [0, 1, 2].map((i) => { const img = slopeShot(i); return { slope: pooled(img, -90, -30), floor: pooled(img, 10, 90) }; });
+  const slopeBad = !(running.floor > standing.floor + 0.2 && fast.slope < running.slope - 0.05);
   failed ||= slopeBad;
   console.log(`${slopeBad ? '✗' : '✓'} rain-wet-ground (${backend}) runoff: pools cover ${(100 * standing.slope).toFixed(0)}% of the slope and`
     + ` ${(100 * standing.floor).toFixed(0)}% of the floor below it with the water standing still, ${(100 * running.slope).toFixed(0)}% and`
-    + ` ${(100 * running.floor).toFixed(0)}% once it runs (wanted the floor up by 20 or more)`);
+    + ` ${(100 * running.floor).toFixed(0)}% once it runs at 0.5 m/s (wanted the floor up by 20 or more), the slope ${(100 * fast.slope).toFixed(0)}%`
+    + ` at 2 m/s (wanted 5 under 0.5 m/s's: the faster it runs, the less stands on the slope)`);
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 }

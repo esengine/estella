@@ -42,6 +42,10 @@ const MIN_PATCH_DRY = 0.4;
 const HOLLOW_DRAIN_REDUCTION = 0.7;
 // Each render target write rounds the simulation state. A fixed cadence makes that rounding independent of the display's frame rate.
 const WET_STEP_SECONDS = 0.05;
+/** The most of its water a cell gives each neighbour in one exchange, whatever the step: more and the exchange would overshoot. */
+const WET_FLOW_SHARE = 0.2;
+/** The most runoff steps a fixed step is cut into: Runoff Speed holds up to this many times a share a cell a fixed step. */
+const WET_RUNOFF_STEPS_MOST = 16;
 /** Water deeper than this many centimetres runs off for good; a centimetre covers a place. */
 const WATER_MOST = 5;
 /** How far, in metres, the eye may rise or fall before heights are stored relative to a new level. */
@@ -141,7 +145,7 @@ void main() {
             // Runoff: water goes from a place to each neighbour whose water stands lower, half the difference in level at most and no
             // more than it holds, a share of it a step (as fast as u_wetRunoff, metres a second, crosses a cell). Both of a pair work
             // the same exchange out from the same last step, so water only moves: it runs down a slope and gathers in the low places.
-            float share = min(0.2, dt * u_wetRunoff * metre / u_wetAt.z);
+            float share = min(${WET_FLOW_SHARE}, dt * u_wetRunoff * metre / u_wetAt.z);
             if (share > 0.0 && before.b > NONE * 0.5) {
                 float level = before.b + water, moved = 0.0;
                 for (int i = 0; i < 4; ++i) {
@@ -172,6 +176,16 @@ void main() {
 `;
 
 interface WetPlan { x: number; z: number; cell: number; cells: number }
+
+/**
+ * How many steps a fixed step of `dt` seconds is cut into so the water runs at `runoff` metres a second over cells `cell` world units across
+ * (`metre` world units a metre): an exchange moves at most WET_FLOW_SHARE of a cell's water, so a faster run, or smaller cells, take more
+ * of them, up to WET_RUNOFF_STEPS_MOST.
+ */
+export function wetRunoffSteps(dt: number, runoff: number, metre: number, cell: number): number {
+    const share = (Math.max(dt, 0) * Math.max(runoff, 0) * metre) / Math.max(cell, 1e-6);
+    return Math.min(WET_RUNOFF_STEPS_MOST, Math.max(1, Math.ceil(share / WET_FLOW_SHARE - 1e-9)));
+}
 
 /** The slowest-drying texels bound how long the effect must keep running after rain. */
 export function wetGroundRemaining(previous: number, target: number, dt: number, time: number, puddle = false): number {
@@ -244,9 +258,11 @@ export class WetGround {
             Material.setUniform(material, 'u_wetRunoff', runoff);
             Material.setUniform(material, 'u_wetRef', this.ref);
         }
-        for (let i = 0; i < Math.max(steps, 1); i++) {
+        // Each fixed step cut into as many as the water's speed needs, so Runoff Speed is the speed it runs at.
+        const parts = steps ? wetRunoffSteps(WET_STEP_SECONDS, runoff, target[3], plan.cell) : 1;
+        for (let i = 0; i < Math.max(steps, 1) * parts; i++) {
             const heightOffset = i === 0 && previous ? previousRef - nextRef : 0;
-            if (!this.step(plan, steps ? WET_STEP_SECONDS : 0, startDry, heightOffset)) { this.failed = true; return null; }
+            if (!this.step(plan, steps ? WET_STEP_SECONDS / parts : 0, startDry, heightOffset)) { this.failed = true; return null; }
         }
         return this.copyOut() ? advanced : null;
     }
