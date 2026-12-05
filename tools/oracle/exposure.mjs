@@ -176,6 +176,29 @@ function exposureBrightStripes() {
   return { id, doc, colorSpace: 'linear', size, expect, about: 'Average exposure meters both halves of a high-contrast frame at high resolution' };
 }
 
+function exposureBacklitShadows() {
+  const id = 'oracle-exposure-backlit-shadows';
+  const patches = [
+    { name: 'Shaded rock', x: -75, light: 0.001 },
+    { name: 'Shaded slope', x: -25, light: 0.003 },
+    { name: 'Hazy horizon', x: 25, light: 0.04 },
+    { name: 'Bright sky', x: 75, light: 0.64 },
+  ];
+  const grey = (v) => [v, v, v];
+  const doc = scene(id, () => [
+    camera(),
+    ...patches.map(({ name, x, light }) => mesh(name, 'cube', [x, 0, 0], [0.5, 0.1, 2], grey(light), { lit: false })),
+    volume([fx('autoExposure', {})]),
+  ]);
+  const mean = Math.exp(patches.reduce((sum, { light }) => sum + Math.log(light), 0) / patches.length);
+  const gain = 2 ** settledEv(mean, {});
+  const expect = patches.map(({ x, light }) => ({
+    x: (x + 100) / 200, y: 0.5, rgb: encodeLinear8(grey(clamp01(light * gain))), tol: 3,
+  }));
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'A bright sky and low but nonzero luminance in shadowed terrain both contribute to average exposure' };
+}
+
 /**
  * A bright frame with a dark square in the middle. Average and centre metering reduce the full-frame grid of 16x16 blocks.
  * The spot fits entirely inside the dark square, so its expected luminance is simply dark.
@@ -191,7 +214,7 @@ function exposureMetered({ id, metering, meterSize = 0.35, bright = 0.8, dark = 
       let sum = 0, counted = 0;
       for (const oy of [1, 5, 9, 13]) for (const ox of [1, 5, 9, 13]) {
         const l = tap(tx * 16 + ox, ty * 16 + oy);
-        if (l > 0.0039) { sum += Math.log2(l); counted++; }
+        if (l > 0) { sum += Math.log2(Math.max(l, 2 ** -12)); counted++; }
       }
       blocks[ty].push({ code: counted ? clamp01((sum / counted + 12) / 20) : 0, share: counted / 16 });
     }
@@ -312,6 +335,7 @@ export const EXPOSURE_SCENES = [
   exposureTransition({ id: 'oracle-exposure-volume-bound', frames: 1, limit: 0 }),
   exposureMetered({ id: 'oracle-exposure-average', metering: 0 }),
   exposureBrightStripes(),
+  exposureBacklitShadows(),
   exposureMetered({ id: 'oracle-exposure-centre', metering: 1, meterSize: 0.3 }),
   exposureCentreSmall(),
   exposureMetered({ id: 'oracle-exposure-spot', metering: 2, meterSize: 0.2 }),

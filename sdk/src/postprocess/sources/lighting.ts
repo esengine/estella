@@ -1229,9 +1229,10 @@ void main() {
             c = srgbToLinear(c);
 #endif
             float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-            if (lum > 0.0039) {
+            if (lum > 0.0) {
                 float w = centerWeighted ? (exp(-2.0 * distanceSquared / (radius * radius)) + 0.04) / 1.04 : 1.0;
-                sum += log2(lum) * w;
+                // Keep dark surfaces in the meter and floor their moment at the packing limit of -12 EV.
+                sum += log2(max(lum, 1.0 / 4096.0)) * w;
                 weight += w;
             }
         }
