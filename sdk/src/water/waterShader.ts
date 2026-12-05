@@ -971,29 +971,26 @@ float waterFoamNoise(vec2 p) {
                             dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7)))) * 43758.5453);
     return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
-// How much of the swell's foam shows where it is \`c\` thick (0 to 1): foam is a web of bubbles, so as it thins it breaks into threads along
-// the bubbles' walls and then into flecks, rather than fading as a sheet. The web's cells are bent by noise (bubbles are not polygons),
-// its threads thicken and thin, and it gathers in clumps; \`size\` world units a cell, drifting with the foam. Where a cell is smaller than
-// a pixel can show (\`pixel\` world units), the web becomes the share of it a pixel would hold, so the far foam does not shimmer into lines.
+// How much of the swell's foam shows where it is \`c\` thick (0 to 1). Sea foam is white with round holes where its bubbles burst: as it
+// thins the holes grow and run together, and what is left is rounded bands and clumps, never thin lines (cell walls drawn as threads read as
+// lightning). So the foam is a density that falls toward each bubble's middle (the distance to the nearest of a jittered cell's points),
+// two sizes of bubble one inside the other, bent by noise and patchy at a larger scale; the foam shows where that density is more than
+// 1 - c, softly, and a little short of opaque. \`size\` world units a bubble cell, drifting with the foam. Where a cell is smaller than a
+// pixel can show (\`pixel\` world units), the density becomes its average, so far foam is an even film rather than a shimmer.
 float waterFoamLace(vec2 p, float time, float size, float pixel, float c) {
     if (c <= 0.0) return 0.0;
     vec2 q = (p + u_foamFlow * time) / size;
-    vec2 bend = vec2(waterFoamNoise(q * 0.8), waterFoamNoise(q * 0.8 + 5.2)) - 0.5;
-    vec2 w = q + bend * 0.9;
-    vec2 a = waterFoamCells(w);
-    vec2 b = waterFoamCells(w * 2.6 + 3.7);
-    float vary = waterFoamNoise(q * 2.3 + 1.9);
-    // The threads break where the web has torn, so a thin foam is strands and flecks, not a net.
-    float torn = smoothstep(0.3, 0.7, waterFoamNoise(q * 1.7 + 11.3));
-    float coarse = (1.0 - smoothstep(0.0, 0.18 + 0.22 * vary, a.y - a.x)) * (0.6 + 0.3 * torn);
-    float fine = (1.0 - smoothstep(0.0, 0.25, b.y - b.x)) * (0.4 + 0.25 * torn);
-    // Clumps: where the foam gathers thick between the threads.
-    float clump = smoothstep(0.35, 0.85, waterFoamNoise(q * 1.3 + 7.1) * 0.65 + waterFoamNoise(q * 3.1) * 0.35);
-    float web = max(max(coarse, fine), clump * 0.95);
+    vec2 bend = vec2(waterFoamNoise(q * 0.7), waterFoamNoise(q * 0.7 + 5.2)) - 0.5;
+    vec2 w = q + bend * 0.6;
+    float big = smoothstep(0.05, 0.5, waterFoamCells(w).x);
+    float small = smoothstep(0.0, 0.42, waterFoamCells(w * 2.7 + 3.7).x);
+    // Patches: thin foam lies in islands and streaks, not evenly.
+    float patchy = waterFoamNoise(q * 0.45 + 7.1) * 0.6 + waterFoamNoise(q * 1.1 + 1.3) * 0.4;
+    float density = (big * 0.65 + small * 0.35) * (0.55 + 0.45 * patchy);
     // Too fine for the pixel: what a pixel holds on average.
-    web = mix(web, 0.55, smoothstep(0.12, 0.5, pixel / size));
+    density = mix(density, 0.45, smoothstep(0.12, 0.5, pixel / size));
     float edge = 1.0 - c;
-    return smoothstep(edge, edge + 0.35, web) * smoothstep(0.02, 0.18, c);
+    return smoothstep(edge - 0.05, edge + 0.3, density) * smoothstep(0.02, 0.2, c) * 0.92;
 }
 ${SURFACE_WAVES}
 ${CAUSTICS_GLSL}
@@ -1308,8 +1305,8 @@ void main() {
                     * smoothstep(0.0, 0.04 * u_surfLength, surf.x));
             }
         }
-        // The swell's foam through its web of bubbles: a sheet where it is thick, threads where it thins.
-        float waveLace = waterFoamLace(wp, time, u_rippleLength * 1.2, max(length(dFdx(wp)), length(dFdy(wp))), waveFoam * (0.75 + 0.25 * breakup));
+        // The swell's foam through its bubbles: a sheet where it is thick, holed into rounded bands and clumps where it thins.
+        float waveLace = waterFoamLace(wp, time, u_rippleLength * 0.8, max(length(dFdx(wp)), length(dFdy(wp))), waveFoam * (0.75 + 0.25 * breakup));
         foam = clamp(max(max(max(max(shore, onCrest * u_foamCrest), ripFoam * (0.55 + 0.45 * breakup)), surfFoam), waveLace), 0.0, 1.0);
     }
     // The texture as coverage: a texel holding c of foam shows where the foam asked for is more than 1 - c, rising to full over the rest,
