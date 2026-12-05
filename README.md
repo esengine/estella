@@ -13,7 +13,7 @@ then ships it to the web, mini-game platforms, playable ads, desktop and native 
 [![MCP](https://img.shields.io/badge/MCP-181_tools-8A2BE2.svg)](https://estellaengine.com/docs/agents/mcp/)
 [![Platform](https://img.shields.io/badge/Platform-Web%20%7C%20Mini--games%20%7C%20Playable%20ads%20%7C%20Desktop%20%7C%20Android%20%7C%20iOS-green.svg)](https://estellaengine.com/docs/publishing/overview/)
 [![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-1f6feb.svg)](https://deepwiki.com/esengine/estella)
-[![AtomGitStars](https://atomgit.com/gh_mirrors/est/estella/star/new_badge.svg)](https://atomgit.com/gh_mirrors/est/estella)
+[![AtomGitStars](https://atomgit.com/esengine/estella/star/new_badge.svg)](https://atomgit.com/esengine/estella)
 
 <img src="docs/assets/icons/globe.svg" width="18" height="18" align="absmiddle" alt="" /> [Website](https://estellaengine.com) &nbsp;·&nbsp; <img src="docs/assets/icons/bot.svg" width="18" height="18" align="absmiddle" alt="" /> [Agent](#your-agent-drives-the-editor) &nbsp;·&nbsp; <img src="docs/assets/icons/rocket.svg" width="18" height="18" align="absmiddle" alt="" /> [Getting Started](#getting-started) &nbsp;·&nbsp; <img src="docs/assets/icons/book-open.svg" width="18" height="18" align="absmiddle" alt="" /> [Documentation](#documentation) &nbsp;·&nbsp; <img src="docs/assets/icons/message-circle.svg" width="18" height="18" align="absmiddle" alt="" /> [QQ群 481923584](https://qm.qq.com/q/BONa5LXQ0U)
 
