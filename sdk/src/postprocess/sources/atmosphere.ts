@@ -287,7 +287,7 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, float shadowStr
     float ds = span / steps;
     vec2 planetRay = flatTerrain ? vec2(0.0) : planetFogRay(entry, dir);
     float stepRise = dir.y * ds;
-    float firstLower = entry.y + u_renderOrigin.y + dir.y * u_startDistance + min(stepRise, 0.0);
+    float firstLower = flatFogHeightAboveBase(entry.y) + dir.y * u_startDistance + min(stepRise, 0.0);
     float flatSpan = ds * fogMeanDensityFactor(stepRise);
     float jitter = fract(ign(gl_FragCoord.xy) + volumeJitterShift);
     float transmit = 1.0;
@@ -304,7 +304,7 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, float shadowStr
             cloudTransmission = fogCloudTransmission(cloudEntry + cloudDir * t, cloudSun, drift);
         }
         // Integrate density over the step. Only shadow visibility is sampled at the jittered point.
-        float tau = flatTerrain ? fogDensityAtHeight(firstLower + float(i) * stepRise) * flatSpan
+        float tau = flatTerrain ? fogDensityAboveBase(firstLower + float(i) * stepRise) * flatSpan
                          : planetOpticalDepth(planetRay, u_startDistance + float(i) * ds, ds);
         float stepTransmit = exp(-tau);
         float scattered = fogOpacity(tau, stepTransmit);
@@ -316,18 +316,25 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, float shadowStr
     return scatter;
 }`;
 const OPTICAL_DEPTH_GLSL = `${FOG_OPACITY_GLSL}
+float fogDensityAboveBase(float height) {
+    return u_density * exp(clamp(-u_heightFalloff * height, -60.0, 60.0));
+}
 float fogDensityAtHeight(float height) {
-    return u_density * exp(clamp(-u_heightFalloff * (height - u_baseHeight), -60.0, 60.0));
+    return fogDensityAboveBase(height - u_baseHeight);
+}
+float flatFogHeightAboveBase(float localY) {
+    // Subtract the reference altitude before adding the ray's local height.
+    return (u_renderOrigin.y - u_baseHeight) + localY;
 }
 float fogMeanDensityFactor(float rise) {
     float kd = u_heightFalloff * abs(rise);
     return kd < 1e-3 ? 1.0 - 0.5 * kd : (1.0 - exp(-kd)) / kd;
 }
-float opticalDepth(float eyeY, float dirY, float len) {
+float flatFogOpticalDepth(float startHeightAboveBase, float dirY, float len) {
     // Factor out the density at the lower end so the exponential inside the integral only decays.
     float rise = dirY * len;
-    float lower = eyeY + min(rise, 0.0);
-    return fogDensityAtHeight(lower) * (len * fogMeanDensityFactor(rise));
+    float lower = startHeightAboveBase + min(rise, 0.0);
+    return fogDensityAboveBase(lower) * (len * fogMeanDensityFactor(rise));
 }`;
 const FOG_ALTITUDE_GLSL = `vec2 planetFogRay(vec3 entry, vec3 dir) {
     vec3 p = (u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ)) + entry;
@@ -1338,7 +1345,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     vec3 fogStart = entry + dir * u_startDistance;
     float tau = u_planetRadius > 0.0
         ? planetOpticalDepth(planetFogRay(entry, dir), u_startDistance, effective)
-        : opticalDepth(fogStart.y + u_renderOrigin.y, dir.y, effective);
+        : flatFogOpticalDepth(flatFogHeightAboveBase(fogStart.y), dir.y, effective);
     float amount = fogOpacity(tau, exp(-tau)) * u_maxOpacity * (sky ? u_skyFog : 1.0);
 
     // The sun is the scene's own directional light unless the effect is told to ignore it: where it stands and

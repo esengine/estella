@@ -12,7 +12,7 @@
  * With no shadow in the scene `visible` is 1 and lit = 1 - exp(-tau): the whole of what the fog scatters. With a ceiling that casts a
  * shadow over part of the ray, `visible` is a ray from the air toward the sun that meets a box or does not.
  */
-import { scene, camera, mesh, sun, lamp, volume, entity, turnPlanetScene, SIZE, HALF } from './scene.mjs';
+import { scene, camera, mesh, sun, lamp, volume, entity, transform, turnPlanetScene, SIZE, HALF } from './scene.mjs';
 import { axisAngle, mulQ, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode, smoothstep } from './formulas.mjs';
 
 const DENSITY = 0.0033, INSCATTER = 1.0, VOLUMETRIC = 0.8, SUN_EXPONENT = 8, FOV = 40, NEAR = 1;
@@ -640,6 +640,37 @@ function heightFogThinExtinction() {
     about: 'Thin height fog preserves Beer–Lambert opacity when the exponential rounds close to one' };
 }
 
+function rebasedHeightFog(volumetric) {
+  const id = volumetric ? 'oracle-volumetric-rebased-height' : 'oracle-height-fog-rebased-height';
+  const baseHeight = 2 ** 28, halfHeight = 8, distance = 64, start = 4;
+  const density = 0.012, falloff = 0.09;
+  const scatter = volumetric ? 1 : 0;
+  const fog = volumetric ? 0 : 1;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: halfHeight, farPlane: 150, clearFlags: 3 });
+    view.components[0] = transform([0, baseHeight, 0]);
+    return [
+      view,
+      mesh('Distant wall', 'cube', [0, baseHeight, -distance - 1], [0.25, 0.25, 0.02], [0, 0, 0], { lit: false }),
+      ...(volumetric ? [sun(sunAim(0, 180), 1, undefined, { meshShadows: false })] : []),
+      volume([{
+        type: 'heightFog', enabled: true,
+        uniforms: { u_density: density, u_heightFalloff: falloff, u_baseHeight: baseHeight, u_startDistance: start,
+          u_skyFog: 0, u_inscatter: scatter, u_volumetric: scatter, u_volumeRange: distance },
+        colors: { u_fogColor: { r: fog, g: fog, b: fog, a: 1 } },
+      }]),
+    ];
+  });
+  const expect = [24, 64, 104, 152, 192, 232].map(y => {
+    const height = halfHeight * (1 - (2 * y + 1) / SIZE);
+    const tau = density * Math.exp(-falloff * height) * (distance - start);
+    const light = -Math.expm1(-tau) * (volumetric ? phaseHG(1) * 0.5 : 1);
+    return { x: 0.5, y: y / (SIZE - 1), rgb: encodeLinear8([light, light, light]), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 512, warm: true, expect,
+    about: 'Fog retains its vertical extinction and sunlight gradient on a distant wall at a rebased altitude' };
+}
+
 function volumetricFogSteepGradient() {
   const id = 'oracle-volumetric-steep-gradient';
   const angle = 15 * Math.PI / 180, distance = 1500, start = 12;
@@ -1095,6 +1126,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogOvercastCut(),
   volumetricFogSteepGradient(),
   heightFogThinExtinction(),
+  rebasedHeightFog(false),
+  rebasedHeightFog(true),
   volumetricFogBlendAtLowSun(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
