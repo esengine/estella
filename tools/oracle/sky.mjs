@@ -12,7 +12,7 @@
  * Probes keep clear of the sun's disc and its glow, and the scenes carry no clouds, no moon and no stars (the sun is well up).
  */
 import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
-import { volume } from './scene.mjs';
+import { entity, volume } from './scene.mjs';
 import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim, scale, pbrNeutral, highlightCompression } from './formulas.mjs';
 
 const R_E = 6360, R_A = 6420;
@@ -178,6 +178,25 @@ function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, br
   return { id, doc, colorSpace: 'linear', expect,
     ...(uniform ? { uniform: true, count: [{ rgb: expect[0].rgb, tol: 7, atLeast: SIZE * SIZE }] } : {}),
     about };
+}
+
+function polarClockSun() {
+  const id = 'oracle-sky-polar-clock-sun';
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: FOV }),
+    entity('North Pole morning', [{ type: 'TimeOfDay', data: { hour: 8, latitude: 90, declination: 15, north: 20, drive: 2 } }]),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_intensity: 0, u_clouds: 0, u_moon: 0, u_stars: 0, u_sunBrightness: 40, u_sunSize: 8,
+    } }]),
+  ]);
+  // The summer sun circles the pole at 15° elevation. At 08:00 it is 120° clockwise from north, then the scene turns north by 20°.
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(15, 140 - 180),
+  });
+  return { id, doc, colorSpace: 'linear', play: true, warm: true, steps: 12, expect: [
+    { x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 3 },
+    { x: 0.5, y: 0.75, rgb: [0, 0, 0], tol: 2 },
+  ], about: 'A clock at the North Pole draws the morning sun at its polar azimuth and declination' };
 }
 
 function moonlessStars() {
@@ -1235,6 +1254,7 @@ export const SKY_SCENES = [
   sunAtHorizon({ id: 'oracle-sky-altitude-sunset', altitude: 20, elevation: -2.5, size: 8, rows: [124, 128, 131, 136] }),
   sunAtHorizon({ id: 'oracle-sky-altitude-ozone', altitude: 20, elevation: -1.5, size: 5, rows: [126, 128, 130],
     brightness: 0.65, discTolerance: 4, about: 'Sunset light at altitude absorbs ozone on both sides of its closest approach' }),
+  polarClockSun(),
   moonlessStars(),
   overcastNightSky(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),

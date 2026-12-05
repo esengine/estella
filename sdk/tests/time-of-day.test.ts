@@ -19,6 +19,17 @@ describe('sunPosition', () => {
         expect(winter.elevation).toBeLessThan(noon.elevation);
     });
 
+    it.each([
+        [90, 8, 15, 120], [90, 16, 15, 240], [-90, 8, -15, 60], [-90, 16, -15, 300],
+    ])('tracks the polar sun at latitude %s and hour %s', (latitude, hour, declination, azimuth) => {
+        const north = 20;
+        const state = timeOfDayAt(hour, latitude, declination, north);
+        expect(state.sunElevation).toBeCloseTo(15, 8);
+        expect(state.sunAzimuth).toBeCloseTo(azimuth + north, 8);
+        const near = timeOfDayAt(hour, latitude * (1 - 1e-7), declination, north);
+        state.sunDir.forEach((value, axis) => expect(near.sunDir[axis]).toBeCloseTo(value, 6));
+    });
+
     it('rises in the east and sets in the west', () => {
         const morning = timeOfDayAt(7).sunDir;
         const evening = timeOfDayAt(17).sunDir;

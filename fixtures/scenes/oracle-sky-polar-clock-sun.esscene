@@ -1,0 +1,103 @@
+{
+ "version": 4,
+ "name": "oracle-sky-polar-clock-sun",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.9316534201490776,
+       "x": 0.12265449964846552,
+       "y": -0.3390941135865684,
+       "z": 0.044642586970855824
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 70
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "North Pole morning",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "TimeOfDay",
+     "data": {
+      "hour": 8,
+      "latitude": 90,
+      "declination": 15,
+      "north": 20,
+      "drive": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_intensity": 0,
+         "u_clouds": 0,
+         "u_moon": 0,
+         "u_stars": 0,
+         "u_sunBrightness": 40,
+         "u_sunSize": 8
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
