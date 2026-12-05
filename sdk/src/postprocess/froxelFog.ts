@@ -3,6 +3,7 @@
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { qualityUniformMax, qualityUniformParam } from './qualityParams';
+import { RAY_START_GLSL, VIEW_RAY_DIRECTION_GLSL } from './sources/shared';
 
 const PARAMS = `#pragma param u_density float default(0.0015) range(0,0.02)
 #pragma param u_intensity float default(1) range(0,16)
@@ -45,6 +46,8 @@ export const froxelFogPasses = {
     createLight(): ShaderHandle {
         return Material.compileShader(`${header('PP Froxel Light', `#pragma lights
 #pragma param u_passSize color default(1,1,0,0)`)}
+${RAY_START_GLSL}
+${VIEW_RAY_DIRECTION_GLSL}
 
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 
@@ -82,12 +85,11 @@ void main() {
     ivec2 cells = cellsOf(ivec2(u_passSize.xy + 0.5));
     ivec2 tile = p / cells;
     int slice = tile.x + tile.y * COLUMNS;
-    if (u_camera.w < 0.5 || tile.x >= COLUMNS || slice >= sliceCount()) {
+    if (tile.x >= COLUMNS || slice >= sliceCount()) {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
     ivec2 cell = p - tile * cells;
-    vec3 eye = u_camera.xyz;
     float a = boundary(slice);
     float b = boundary(slice + 1);
     vec3 offset = vec3(0.5);
@@ -97,8 +99,8 @@ void main() {
         offset = fract(vec3(hash(seed), hash(seed.zxy), hash(seed.yzx)) + frame * vec3(0.8191725, 0.6710436, 0.5497005));
     }
     vec2 uv = (vec2(cell) + offset.xy) / vec2(cells);
-    vec3 dir = normalize(worldFromDepth(uv, 0.5) - eye);
-    vec3 pos = eye + dir * mix(a, b, offset.z);
+    vec3 dir = esViewRayDirection(uv);
+    vec3 pos = viewRayOrigin(uv) + dir * mix(a, b, offset.z);
     vec3 light = vec3(0.0);
     for (int i = 0; i < 16; ++i) {
         light += scattered(u_lights[i].posDir, u_lights[i].color, u_lights[i].spot, u_lights[i].shadow,
@@ -133,6 +135,8 @@ void main() {
 #pragma param u_prevViewProjection1 color default(0,1,0,0)
 #pragma param u_prevViewProjection2 color default(0,0,1,0)
 #pragma param u_prevViewProjection3 color default(0,0,0,1)`)}
+${RAY_START_GLSL}
+${VIEW_RAY_DIRECTION_GLSL}
 
 vec3 heldSlice(int slice, vec2 uv, ivec2 cells) {
     vec2 c = clamp(uv * vec2(cells) - 0.5, vec2(0.0), vec2(cells) - 1.0);
@@ -158,10 +162,19 @@ bool history(vec3 pos, ivec2 cells, out vec3 held) {
     vec3 rx = vec3(m[0][0], m[1][0], m[2][0]);
     vec3 ry = vec3(m[0][1], m[1][1], m[2][1]);
     vec3 rw = vec3(m[0][3], m[1][3], m[2][3]);
-    float det = dot(rx, cross(ry, rw));
-    if (abs(det) < 1e-12) return false;
-    vec3 eye = -(m[3][0] * cross(ry, rw) + m[3][1] * cross(rw, rx) + m[3][3] * cross(rx, ry)) / det;
-    float depth = distance(pos, eye);
+    float depth;
+    if (dot(rw, rw) == 0.0) {
+        // Orthographic clip z measures signed distance from the camera plane at z = 0.
+        vec3 rz = vec3(m[0][2], m[1][2], m[2][2]);
+        float scale = length(rz);
+        if (scale == 0.0 || clip.z < 0.0) return false;
+        depth = clip.z / scale;
+    } else {
+        float det = dot(rx, cross(ry, rw));
+        if (abs(det) < 1e-12) return false;
+        vec3 eye = -(m[3][0] * cross(ry, rw) + m[3][1] * cross(rw, rx) + m[3][3] * cross(rx, ry)) / det;
+        depth = distance(pos, eye);
+    }
     int last = sliceCount() - 1;
     if (depth > boundary(last + 1)) return false;
     int slice = min(int(coordinate(depth)), last);
@@ -181,7 +194,7 @@ void main() {
     ivec2 cells = cellsOf(ivec2(u_passSize.xy + 0.5));
     ivec2 tile = p / cells;
     int slice = tile.x + tile.y * COLUMNS;
-    if (u_camera.w < 0.5 || tile.x >= COLUMNS || slice >= sliceCount()) {
+    if (tile.x >= COLUMNS || slice >= sliceCount()) {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -200,8 +213,7 @@ void main() {
     vec3 light = current;
     vec3 held;
     vec2 centreUv = (vec2(cell) + 0.5) / vec2(cells);
-    vec3 eye = u_camera.xyz;
-    vec3 centre = eye + normalize(worldFromDepth(centreUv, 0.5) - eye) * sliceCentre(slice);
+    vec3 centre = viewRayOrigin(centreUv) + esViewRayDirection(centreUv) * sliceCentre(slice);
     if (u_blend < 1.0 && history(centre, cells, held)) {
         vec3 room = (hi - lo) * 0.25;
         light = mix(clamp(held, max(lo - room, vec3(0.0)), hi + room), current, u_blend);
@@ -284,6 +296,7 @@ uniform sampler2D u_sceneTexture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 ${GRID}
+${RAY_START_GLSL}
 
 vec4 atBoundary(int i, ivec2 cell, ivec2 cells) {
     if (i <= 0) return vec4(0.0, 0.0, 0.0, 1.0);
@@ -296,14 +309,14 @@ vec4 atCell(int slice, float weight, ivec2 cell, ivec2 cells) {
 
 void main() {
     vec4 src = texture(u_sceneTexture, v_texCoord);
-    if (u_camera.w < 0.5) {
+    float depth = 1.0;
+    if (u_hasSceneDepth > 0.5) depth = texelFetch(u_sceneDepth, ivec2(v_texCoord * vec2(textureSize(u_sceneDepth, 0))), 0).r;
+    if (u_camera.w < 0.5 && depth <= rayStartDepth()) {
         fragColor = src;
         return;
     }
-    float depth = 1.0;
-    if (u_hasSceneDepth > 0.5) depth = texelFetch(u_sceneDepth, ivec2(v_texCoord * vec2(textureSize(u_sceneDepth, 0))), 0).r;
     float far = max(u_far, u_near * 1.01);
-    float d = depth >= 1.0 ? far : min(distance(worldFromDepth(v_texCoord, depth), u_camera.xyz), far);
+    float d = depth >= 1.0 ? far : min(distance(worldFromDepth(v_texCoord, depth), viewRayOrigin(v_texCoord)), far);
     int slice = min(int(coordinate(d)), sliceCount() - 1);
     float start = boundary(slice);
     float end = boundary(slice + 1);

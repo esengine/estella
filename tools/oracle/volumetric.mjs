@@ -682,6 +682,31 @@ function froxelTransmission(lit) {
     about: 'Froxel fog integrates extinction and constant scattered light at surface depths inside a slice' };
 }
 
+function froxelOrthographicPlane() {
+  const id = 'oracle-froxel-orthographic-plane';
+  const density = 0.01, depth = 100, strength = 0.6, background = 0.25;
+  const grey = [background, background, background];
+  const doc = scene(id, () => [
+    camera(),
+    // Each panel fills half the view. The two surfaces straddle the camera plane.
+    mesh('Behind the camera plane', 'cube', [-50, 0, depth - 1], [1, 1, 0.02], grey, { lit: false }),
+    mesh('In front of the camera plane', 'cube', [50, 0, -depth - 1], [1, 1, 0.02], grey, { lit: false }),
+    lamp([50, 0, -50], strength, [1, 0, 0], { radius: 240, innerRadius: 200 }),
+    volume([{ type: 'froxelFog', enabled: true, uniforms: {
+      u_density: density, u_near: 30, u_far: 250, u_anisotropy: 0, u_blend: 1,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const through = Math.exp(-density * depth);
+  const forward = background * through;
+  return { id, doc, colorSpace: 'linear', warm: true, expect: [
+    { x: 0.25, y: 0.5, rgb: encodeLinear8(grey), tol: 3 },
+    { x: 0.75, y: 0.5, rgb: encodeLinear8([forward + strength * (1 - through), forward, forward]), tol: 3 },
+  ], about: 'Local-light fog integrates along parallel rays from an orthographic camera plane' };
+}
+
 function froxelGridCut() {
   const id = 'oracle-froxel-grid-cut';
   const uniforms = { u_density: 0.004, u_near: 20, u_far: 650, u_blend: 0.02, u_anisotropy: 0 };
@@ -758,11 +783,13 @@ function froxelCrossedSpotCone() {
   ], about: 'Spot fog remains inside the authored outer cone when the inner angle is wider' };
 }
 
-function froxelDepthHistory(rebased = false) {
-  const id = rebased ? 'oracle-froxel-rebased-depth-history' : 'oracle-froxel-depth-history';
+function froxelDepthHistory({ rebased = false, orthographic = false } = {}) {
+  const id = orthographic ? 'oracle-froxel-orthographic-depth-history'
+    : rebased ? 'oracle-froxel-rebased-depth-history' : 'oracle-froxel-depth-history';
   const region = rebased ? 2 ** 20 : 0;
   const doc = scene(id, () => [
-    camera({ projectionType: 0, fov: 40, farPlane: 3000 }),
+    camera(orthographic ? { projectionType: 1, orthoSize: 300, farPlane: 3000 }
+      : { projectionType: 0, fov: 40, farPlane: 3000 }),
     lamp([0, 0, region - 415], 0.8, [1, 0, 0], { radius: 155, falloff: 1 }),
     volume([{ type: 'froxelFog', enabled: true, uniforms: {
       u_density: 0.002, u_near: 400, u_far: 2000, u_anisotropy: 0, u_blend: 0.1,
@@ -775,7 +802,8 @@ function froxelDepthHistory(rebased = false) {
   const edit = { entity: view.id, component: 'Transform', key: 'position' };
   const setField = [{ ...edit, value: before, steps: 120 }, { ...edit, value: { ...before, z: region - 205 }, steps: 1 }];
   // Count the bright interior, allowing the exact boundary to move with the jitter.
-  const count = [{ rgb: [165, 0, 0], tol: 15, atLeast: 6000 }];
+  const count = orthographic ? [{ rgb: [147, 0, 0], tol: 27, atLeast: 2300 }]
+    : [{ rgb: [165, 0, 0], tol: 15, atLeast: 6000 }];
   return { id, doc, colorSpace: 'linear', warm: true, setField, count, ...(rebased ? { originStep: 128 } : {}),
     about: 'Reprojected local fog looks up light between the previous depth slice centres' };
 }
@@ -783,11 +811,13 @@ function froxelDepthHistory(rebased = false) {
 export const VOLUMETRIC_SCENES = [
   froxelTransmission(false),
   froxelTransmission(true),
+  froxelOrthographicPlane(),
   froxelGridCut(),
   froxelAfterUpscaling(),
   froxelCrossedSpotCone(),
   froxelDepthHistory(),
-  froxelDepthHistory(true),
+  froxelDepthHistory({ rebased: true }),
+  froxelDepthHistory({ orthographic: true }),
   fogPureSky(),
   fogPureSky(true),
   fogPerspectiveNearPlane(false),
