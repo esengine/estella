@@ -1025,6 +1025,24 @@ vec3 waterReceiverAt(vec2 uv, float distance_) {
     return point - viewDirection(point) * (distance_ - distanceToEye(point));
 }
 
+struct WaterColorFootprint { ivec2 lo; ivec2 hi; vec4 weights; };
+
+WaterColorFootprint waterColorFootprint(vec2 uv, ivec2 size) {
+    vec2 grid = uv * vec2(size) - 0.5;
+    ivec2 start = ivec2(floor(grid));
+    vec2 f = fract(grid);
+    return WaterColorFootprint(clamp(start, ivec2(0), size - 1), clamp(start + ivec2(1), ivec2(0), size - 1),
+        vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y));
+}
+
+vec3 filteredWaterColor(vec2 uv, WaterColorFootprint taps, vec4 weights, float total) {
+    if (total >= 0.99999) return textureLod(u_sceneColor, uv, 0.0).rgb;
+    return (texelFetch(u_sceneColor, taps.lo, 0).rgb * weights.x
+          + texelFetch(u_sceneColor, ivec2(taps.hi.x, taps.lo.y), 0).rgb * weights.y
+          + texelFetch(u_sceneColor, ivec2(taps.lo.x, taps.hi.y), 0).rgb * weights.z
+          + texelFetch(u_sceneColor, taps.hi, 0).rgb * weights.w) / total;
+}
+
 float waterRefractionWeight(ivec2 pixel, vec2 size, float weight, vec3 P, vec3 Ngeo, bool allowSky) {
     if (weight <= 0.0) return 0.0;
     vec2 uv = (vec2(pixel) + 0.5) / size;
@@ -1035,24 +1053,16 @@ float waterRefractionWeight(ivec2 pixel, vec2 size, float weight, vec3 P, vec3 N
 
 vec3 waterRefractionColor(vec2 uv, vec2 straightUv, vec3 P, vec3 Ngeo, bool allowSky) {
     ivec2 size = textureSize(u_sceneColor, 0);
-    vec2 grid = uv * vec2(size) - 0.5;
-    ivec2 start = ivec2(floor(grid));
-    vec2 f = fract(grid);
-    ivec2 a = clamp(start, ivec2(0), size - 1);
-    ivec2 b = clamp(start + ivec2(1, 0), ivec2(0), size - 1);
-    ivec2 c = clamp(start + ivec2(0, 1), ivec2(0), size - 1);
-    ivec2 d = clamp(start + ivec2(1), ivec2(0), size - 1);
+    WaterColorFootprint taps = waterColorFootprint(uv, size);
     // A valid depth at the lookup can still have a dry bank in the colour filter's footprint.
     vec4 weights = vec4(
-        waterRefractionWeight(a, vec2(size), (1.0 - f.x) * (1.0 - f.y), P, Ngeo, allowSky),
-        waterRefractionWeight(b, vec2(size), f.x * (1.0 - f.y), P, Ngeo, allowSky),
-        waterRefractionWeight(c, vec2(size), (1.0 - f.x) * f.y, P, Ngeo, allowSky),
-        waterRefractionWeight(d, vec2(size), f.x * f.y, P, Ngeo, allowSky));
+        waterRefractionWeight(taps.lo, vec2(size), taps.weights.x, P, Ngeo, allowSky),
+        waterRefractionWeight(ivec2(taps.hi.x, taps.lo.y), vec2(size), taps.weights.y, P, Ngeo, allowSky),
+        waterRefractionWeight(ivec2(taps.lo.x, taps.hi.y), vec2(size), taps.weights.z, P, Ngeo, allowSky),
+        waterRefractionWeight(taps.hi, vec2(size), taps.weights.w, P, Ngeo, allowSky));
     float total = dot(weights, vec4(1.0));
-    if (total >= 0.99999) return textureLod(u_sceneColor, uv, 0.0).rgb;
     if (total <= 1e-6) return textureLod(u_sceneColor, straightUv, 0.0).rgb;
-    return (texelFetch(u_sceneColor, a, 0).rgb * weights.x + texelFetch(u_sceneColor, b, 0).rgb * weights.y
-          + texelFetch(u_sceneColor, c, 0).rgb * weights.z + texelFetch(u_sceneColor, d, 0).rgb * weights.w) / total;
+    return filteredWaterColor(uv, taps, weights, total);
 }
 
 ${WAVE_FIELD_GLSL}
@@ -1178,7 +1188,13 @@ float waterSunVisibility(vec3 worldPos, ivec2 tiles) {
     return 1.0;
 }
 
-/// What a ray from p along r meets in the picture of the scene the frame copied, as a colour with alpha 1, or alpha 0 where it meets nothing on screen.
+float waterReflectionWeight(ivec2 pixel, vec2 size, float weight, float hitDist, float thickness) {
+    if (weight <= 0.0) return 0.0;
+    vec4 depth = sceneDepthAt((vec2(pixel) + 0.5) / size);
+    return depth.g < 0.5 && abs(sceneDistance(depth) - hitDist) <= thickness ? weight : 0.0;
+}
+
+/// What a ray from p along r meets in the scene copy, with confidence in alpha.
 vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
     // Every length here is a share of how far off the water is: a step, and how thick what the ray meets is taken to be. None is a number of units.
     float stride = max(eyeDist * 0.03, 1e-4);
@@ -1197,7 +1213,20 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
         // The ray has gone behind something the picture holds: that is what it met, if it did not skip clean through a thin one.
         // Fading toward the picture's edge: a reflection that runs off screen thins away instead of stopping on a line.
         vec2 edge = min(uv, 1.0 - uv);
-        if (scene.g < 0.5 && sceneDist < qDist && qDist - sceneDist < stride * 2.0 + qDist * 0.002) return vec4(textureLod(u_sceneColor, uv, 0.0).rgb, smoothstep(0.0, 0.08, min(edge.x, edge.y)));
+        float thickness = stride * 2.0 + qDist * 0.002;
+        if (scene.g < 0.5 && sceneDist < qDist && qDist - sceneDist < thickness) {
+            // Bilinear colour can otherwise pick up a foreground object beside the depth-tested hit.
+            ivec2 size = textureSize(u_sceneColor, 0);
+            WaterColorFootprint taps = waterColorFootprint(uv, size);
+            vec4 weights = vec4(
+                waterReflectionWeight(taps.lo, vec2(size), taps.weights.x, sceneDist, thickness),
+                waterReflectionWeight(ivec2(taps.hi.x, taps.lo.y), vec2(size), taps.weights.y, sceneDist, thickness),
+                waterReflectionWeight(ivec2(taps.lo.x, taps.hi.y), vec2(size), taps.weights.z, sceneDist, thickness),
+                waterReflectionWeight(taps.hi, vec2(size), taps.weights.w, sceneDist, thickness));
+            float total = dot(weights, vec4(1.0));
+            if (total <= 1e-6) return vec4(0.0);
+            return vec4(filteredWaterColor(uv, taps, weights, total), smoothstep(0.0, 0.08, min(edge.x, edge.y)));
+        }
         stride *= u_reflectGrowth;
         travelled += stride;
     }

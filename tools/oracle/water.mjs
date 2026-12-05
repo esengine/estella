@@ -355,6 +355,38 @@ function waterSubpixelGlint(betweenPixels, distant = false) {
     about: 'The water coat keeps a narrow sun reflection from aliasing across perspective pixels' };
 }
 
+function waterReflectionDepthEdge() {
+  const id = 'oracle-water-reflection-depth-edge', material = `${id}.esmaterial`;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3 });
+    view.components[0] = transform([0, 40, 40], axisAngle([1, 0, 0], -30));
+    return [
+      view,
+      mesh('Black bed', 'cube', [0, -32, 0], [3, 0.04, 3], [0, 0, 0], { lit: false }),
+      mesh('Reflection receiver', 'cube', [0, 50, -76], [2.4, 1, 0.02], [0, 0.8, 0], { lit: false }),
+      mesh('Foreground colour edge', 'cube', [55, 61.85, -20], [1.1, 0.3, 0.02], [4, 0, 0], { lit: false }),
+      mesh('Water', 'cube', [0, -1, 0], [2, 0.02, 0.7], [1, 1, 1],
+        { material: `/scenes/${material}`, opaque: false, castShadows: false }),
+    ];
+  });
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_shallowColor: { r: 0, g: 0, b: 0, a: 1 }, u_deepColor: { r: 0, g: 0, b: 0, a: 1 },
+      u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+      u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 1, u_reflectance: 0.2, u_edgeSoftness: 0,
+      u_reflectSteps: 20, u_reflectGrowth: 1.25, u_causticStrength: 0, u_crestScatter: 0,
+    },
+  } };
+  // The two rays hit the same green wall. Only the right ray's colour
+  // footprints overlap the closer red panel at the edge of the receiver.
+  const fresnel = 0.2 + 0.8 * 0.5 ** 5;
+  const rgb = encodeLinear8([0, 0.8 * fresnel * 0.9, 0]);
+  return { id, doc, files, colorSpace: 'linear', warm: true,
+    expect: [64, 192].map(x => ({ x: x / (SIZE - 1), y: 135 / (SIZE - 1), rgb, tol: 4 })),
+    about: 'A reflection keeps the colour of its receiver beside a foreground depth edge' };
+}
+
 function planetSeaDepth(offset = 0) {
   const id = offset ? 'oracle-planet-sea-offset-depth' : 'oracle-planet-sea-depth';
   const materialName = `${id}_m0.esmaterial`;
@@ -442,6 +474,7 @@ export const WATER_SCENES = [
   waterSubpixelGlint(false),
   waterSubpixelGlint(true),
   waterSubpixelGlint(false, true),
+  waterReflectionDepthEdge(),
   planetSeaDepth(),
   planetSeaDepth(4096),
   waterDepthAtEdge(),
