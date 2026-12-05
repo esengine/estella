@@ -21,6 +21,9 @@ float coordinate(float d) {
     float first = boundary(1);
     return d <= first ? d / first : log(d / u_near) / log(max(u_far, u_near * 1.01) / u_near) * float(sliceCount());
 }
+float segmentOpacity(float tau) {
+    return tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - exp(-tau);
+}
 ivec2 sliceTexel(int slice, ivec2 cell, ivec2 cells) { return ivec2(slice % COLUMNS, slice / COLUMNS) * cells + cell; }`;
 
 const header = (name: string, extra = ''): string => `#pragma shader "${name}"
@@ -217,9 +220,9 @@ void main() {
     for (int k = 0; k < COLUMNS; ++k) {
         if (first + k > slice) break;
         vec3 radiance = texelFetch(u_texture, sliceTexel(first + k, cell, cells), 0).rgb;
-        float own = exp(-u_density * (boundary(first + k + 1) - boundary(first + k)));
-        light += through * radiance * (1.0 - own) * u_intensity;
-        through *= own;
+        float tau = u_density * (boundary(first + k + 1) - boundary(first + k));
+        light += through * radiance * segmentOpacity(tau) * u_intensity;
+        through *= exp(-tau);
     }
     fragColor = vec4(light, through);
 }
@@ -277,9 +280,8 @@ vec4 atBoundary(int i, ivec2 cell, ivec2 cells) {
     return texelFetch(u_texture, sliceTexel(min(i, sliceCount()) - 1, cell, cells), 0);
 }
 
-vec4 atCell(float s, ivec2 cell, ivec2 cells) {
-    int i = int(floor(s));
-    return mix(atBoundary(i, cell, cells), atBoundary(i + 1, cell, cells), s - float(i));
+vec4 atCell(int slice, float weight, ivec2 cell, ivec2 cells) {
+    return mix(atBoundary(slice, cell, cells), atBoundary(slice + 1, cell, cells), weight);
 }
 
 void main() {
@@ -292,14 +294,20 @@ void main() {
     if (u_hasSceneDepth > 0.5) depth = texelFetch(u_sceneDepth, ivec2(v_texCoord * vec2(textureSize(u_sceneDepth, 0))), 0).r;
     float far = max(u_far, u_near * 1.01);
     float d = depth >= 1.0 ? far : min(distance(worldFromDepth(v_texCoord, depth), u_camera.xyz), far);
-    float s = coordinate(d);
+    int slice = min(int(coordinate(d)), sliceCount() - 1);
+    float start = boundary(slice);
+    float end = boundary(slice + 1);
+    // Both extinction and the slice's constant radiance integrate over optical depth.
+    // Interpolate the two prefix integrals by how much of this slice's light is scattered.
+    float weight = segmentOpacity(u_density * clamp(d - start, 0.0, end - start))
+                 / max(segmentOpacity(u_density * (end - start)), 1e-20);
     ivec2 cells = cellsOf(textureSize(u_texture, 0));
     vec2 c = clamp(v_texCoord * vec2(cells) - 0.5, vec2(0.0), vec2(cells) - 1.0);
     ivec2 lo = ivec2(floor(c));
     ivec2 hi = min(lo + 1, cells - 1);
     vec2 f = c - vec2(lo);
-    vec4 fog = mix(mix(atCell(s, lo, cells), atCell(s, ivec2(hi.x, lo.y), cells), f.x),
-                   mix(atCell(s, ivec2(lo.x, hi.y), cells), atCell(s, hi, cells), f.x), f.y);
+    vec4 fog = mix(mix(atCell(slice, weight, lo, cells), atCell(slice, weight, ivec2(hi.x, lo.y), cells), f.x),
+                   mix(atCell(slice, weight, ivec2(lo.x, hi.y), cells), atCell(slice, weight, hi, cells), f.x), f.y);
     fragColor = vec4(src.rgb * fog.a + fog.rgb, src.a);
 }
 #pragma end
