@@ -45,7 +45,7 @@ import { placedSpace, placementOf, type Placement } from './zonePlacement';
 import { zoneBakeJob, zoneBakeTransfer } from './zoneBake';
 import { ZONE_BAKE_WORKER_SOURCE } from './zoneBakeWorkerBundle.generated';
 import type { Entity } from '../types';
-import { breakingCrest, surfHeight, surfPhase, waveHeight, waveSlope, waterGravity, WAVE_SET_SIZE, type WaveParams } from './waves';
+import { breakingCrest, chopSlope, surfHeight, surfPhase, waveChopAt, waveHeight, waveRestOf, waveSlope, waterGravity, WAVE_SET_SIZE, type WaveParams } from './waves';
 import { oceanReach } from './waterMesh';
 import { WAVE_FIELD_COLUMNS, WaveField, waveFieldExtent, waveFieldPlan, type WaveletInput } from './waveField';
 import { FoamGrid, FOAM_HALF_LIFE } from './foamGrid';
@@ -64,7 +64,7 @@ import { Spline, type SplineData } from '../spline/splinePlugin';
 import { SplineCurve } from '../spline/curve';
 import { GpuRipples, MAX_RIPPLE_DROPS, RippleAtlas, type AtlasGrid, type RippleCurrent } from './rippleGpu';
 import {
-    WaterField, WaterZone, currentShare, inExclusion, insideBody,
+    DEFAULT_WAVE_CHOP, WaterField, WaterZone, currentShare, inExclusion, insideBody,
     type FieldSample, type WaterFieldParts, type RiverStation, type ZoneBodyCommon, type ZoneExclusion, type WaterZoneData, type ZoneBody, type ZoneGrid, type ZoneGround,
     type ZonePixels, type ZoneRanges,
 } from './zone';
@@ -467,16 +467,19 @@ export class Waters {
         // No ripples: they follow the camera, so differ by machine and a server has none. A look reads rippleAt instead.
         // The waves the surface is drawn with: one shorter than its finest mesh can hold is in the shading only, and holds nothing up.
         const cell = this.finestCell();
-        let h = s.height + (this.quality.displacement ? waveHeight(params, x, z, time, cell) + surf : 0);
-        let [sx, sz] = this.quality.displacement ? waveSlope(params, x, z, time, cell) : [0, 0];
+        // The chop moves the water sideways (waveChopAt): what is at (x, z) now rested a little way off, and its waves are read there.
+        const [rx, rz] = this.quality.displacement ? waveRestOf(params, x, z, time, cell) : [x, z];
+        let h = s.height + (this.quality.displacement ? waveHeight(params, rx, rz, time, cell) + surf : 0);
+        let [sx, sz] = this.quality.displacement ? waveSlope(params, rx, rz, time, cell) : [0, 0];
         // What stands in the water makes of the waves, from the zone's settled grid (the water is drawn with it): a breakwater's shadow
         // holds a body still, a cliff lifts it. The same on every machine once the zone has settled; before, the summed waves alone.
         if (this.quality.displacement && this.quality.wavelets && this.waveletRead_) {
-            const [more, mx, mz] = waveletSurface(this.waveletRead_, params, x, z, time, cell);
+            const [more, mx, mz] = waveletSurface(this.waveletRead_, params, rx, rz, time, cell);
             h += more;
             sx += mx;
             sz += mz;
         }
+        if (this.quality.displacement && (params.chop ?? 0) > 0) [sx, sz] = chopSlope([sx, sz], waveChopAt(params, rx, rz, time, cell));
         if (surf > 0 && this.quality.displacement) {
             const step = Math.max(zone.surfLength / 128, 1e-5);
             const localSurf = (px: number, pz: number): number => {
@@ -509,7 +512,9 @@ export class Waters {
         if (height <= 0) return null;
         const time = this.app_.getResource(Time).elapsed;
         const rise = this.surfAt(s, time);
-        const y = s.height + waveHeight(this.waves(s.amp, s.exposure), x, z, time, this.finestCell()) + rise;
+        const params = this.waves(s.amp, s.exposure), cell = this.finestCell();
+        const [rx, rz] = waveRestOf(params, x, z, time, cell);
+        const y = s.height + waveHeight(params, rx, rz, time, cell) + rise;
         if (this.exclusions_.some(e => inExclusion(e, x, y, z, s.key))) return null;
         const step = Math.max(field.grid.sizeX / (field.grid.nx - 1), field.grid.sizeZ / (field.grid.nz - 1));
         const dx = ((field.at(x - step, z)?.surf ?? s.surf) - (field.at(x + step, z)?.surf ?? s.surf)) / (2 * step);
@@ -639,8 +644,8 @@ function weatherRain(): number {
 }
 
 /** The zone's waves at unit height, scaled by the weather: what is drawn and what the surface answers both read this, times each place's height. */
-export function waveParamsOf(zone: Pick<WaterZoneData, 'waveLength' | 'waveSpeed' | 'waveDirection'>): WaveParams {
-    return { height: weatherWaves(), length: zone.waveLength, speed: zone.waveSpeed, direction: zone.waveDirection };
+export function waveParamsOf(zone: Pick<WaterZoneData, 'waveLength' | 'waveSpeed' | 'waveDirection' | 'waveChop'>): WaveParams {
+    return { height: weatherWaves(), length: zone.waveLength, speed: zone.waveSpeed, direction: zone.waveDirection, chop: zone.waveChop ?? DEFAULT_WAVE_CHOP };
 }
 
 /**
@@ -1486,6 +1491,7 @@ export class WaterPlugin implements Plugin {
         set('u_waveGravity', waterGravity());
         set('u_metre', worldUnitsPerMeter());
         set('u_waveDirection', waves.direction);
+        set('u_waveChop', waves.chop ?? 0);
         set('u_oceanOn', ocean ? 1 : 0);
         set('u_oceanLevel', ocean ? ocean.level : 0);
         set('u_oceanWaves', ocean ? ocean.waveHeight : 0);

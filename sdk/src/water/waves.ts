@@ -64,6 +64,12 @@ export interface WaveParams {
     direction: number;
     /** How many of the set's waves are summed, longest first (the quality level's); all of them when absent. */
     count?: number;
+    /**
+     * How far the water is drawn toward each crest along the way its wave runs (Gerstner's horizontal motion): 0 none, 1 as far as the
+     * wave is tall. Crests come out sharper and troughs wider; where several crests meet the surface is squeezed until it folds, which
+     * is where it breaks white ({@link waveChopAt}). None when absent.
+     */
+    chop?: number;
 }
 
 const TAU = Math.PI * 2;
@@ -142,6 +148,81 @@ export function waveSlope(p: WaveParams, x: number, z: number, time: number, cel
         sz += dz * rise;
     }
     return [sx + sz * zAlongX, sz + sx * xAlongZ];
+}
+
+/**
+ * How the chop moves the water that rests at (x, z): each wave carries it `chop` times its height along the way the wave runs, most on
+ * the wave's flanks and none on its crest or in its trough, toward the crest ahead (exp(sin) - 1 is the wave's height; its horizontal
+ * motion is a quarter turn behind it, as a Gerstner wave's). The shader's `waterChop` and `waveSlopeFold` are the same arithmetic.
+ *
+ * @returns how far it moves along x and z, then the Jacobian of the move as rows (d/dx, d/dz of the x move; then of the z move), the
+ *          identity added: where its determinant falls toward 0 the surface is squeezed to a fold.
+ */
+export function waveChopAt(p: WaveParams, x: number, z: number, time: number, cell = 0): [number, number, number, number, number, number] {
+    const chop = p.chop ?? 0;
+    if (!(chop > 0)) return [0, 0, 1, 0, 0, 1];
+    let mx = 0, mz = 0, sxx = 0, sxz = 0, szz = 0;
+    const base = p.direction * Math.PI / 180;
+    const gravity = waterGravity();
+    const [bx, bz, xAlongZ, zAlongX] = waveBend(x, z, p.length);
+    let used = waveCount(p);
+    for (const [heading, lengthShare, heightShare, speedShare] of WAVE_SET) {
+        if (used-- <= 0) break;
+        const length = p.length * lengthShare;
+        const fade = waveFade(length, cell);
+        if (fade <= 0) continue;
+        const k = TAU / length;
+        const a = base + heading * Math.PI / 180;
+        const dx = Math.sin(a), dz = Math.cos(a);
+        const omega = Math.sqrt(gravity * k) * p.speed * speedShare;
+        const theta = k * (dx * bx + dz * bz) - omega * time;
+        const s = Math.sin(theta), c = Math.cos(theta);
+        const e = Math.exp(s - 1) * chop * p.height * heightShare * fade;
+        mx += dx * e * c;
+        mz += dz * e * c;
+        // d(e cos)/d theta = e (cos^2 - sin), and theta moves k along the heading per unit of the bent place.
+        const turn = e * k * (c * c - s);
+        sxx += turn * dx * dx;
+        sxz += turn * dx * dz;
+        szz += turn * dz * dz;
+    }
+    // Through the bend (waveBend): the bent place's x moves xAlongZ per unit of z, its z zAlongX per unit of x.
+    return [mx, mz, 1 + sxx + sxz * zAlongX, sxx * xAlongZ + sxz, sxz + szz * zAlongX, 1 + sxz * xAlongZ + szz];
+}
+
+/**
+ * Where the water now at (x, z) rested before the chop moved it: the point whose move lands on (x, z), by Newton's steps through the move's
+ * Jacobian (where the surface is nearly folded, and that is no guide, a plain step back by the move instead).
+ */
+export function waveRestOf(p: WaveParams, x: number, z: number, time: number, cell = 0): [number, number] {
+    if (!((p.chop ?? 0) > 0)) return [x, z];
+    let rx = x, rz = z;
+    const tolerance = 1e-6 * Math.max(p.length, 1e-3);
+    for (let i = 0; i < 12; i++) {
+        const [mx, mz, a, b, c, d] = waveChopAt(p, rx, rz, time, cell);
+        const ex = rx + mx - x, ez = rz + mz - z;
+        if (Math.hypot(ex, ez) < tolerance) break;
+        const det = a * d - b * c;
+        if (det > 0.1) {
+            rx -= (d * ex - b * ez) / det;
+            rz -= (a * ez - c * ex) / det;
+        } else {
+            rx = x - mx;
+            rz = z - mz;
+        }
+    }
+    return [rx, rz];
+}
+
+/**
+ * The slope of the chopped surface, given `slope` (how fast the height changes along x and z of the place it rested) and the move's
+ * Jacobian `jacobian` from {@link waveChopAt}: the height's gradient carried through the inverse transpose of the move.
+ */
+export function chopSlope(slope: readonly [number, number], jacobian: readonly number[]): [number, number] {
+    const [, , a, b, c, d] = jacobian as [number, number, number, number, number, number];
+    const det = a * d - b * c;
+    if (!(Math.abs(det) > 1e-4)) return [slope[0], slope[1]];
+    return [(d * slope[0] - c * slope[1]) / det, (-b * slope[0] + a * slope[1]) / det];
 }
 
 /**

@@ -180,6 +180,7 @@ if (s && s.depth < 0) {
 | Detail | `u_detailTile0`、`u_detailTile1` | 每张贴图重复一次的世界单位。 |
 | Detail | `u_detailStrength0`、`u_detailStrength1` | 每张贴图的坡度乘数（0–8）。0（默认）不使用。 |
 | Detail | `u_detailFlow0`、`u_detailFlow1` | 每张贴图的漂移，世界单位/秒（vec2）。 |
+| Foam | `u_whitecaps`、`u_whitecapSqueeze` | 区域 `waveChop` 把水面挤向折叠处的白浪：显示多少（0–1，默认 1），以及水面先要失去多少面积（默认 0.2：保留 80 % 时开始，60 % 时全白）。 |
 | Foam | `u_foamWidth`、`u_foamCrest` | 水柱浅于 `u_foamWidth` 处（岸边、岩石、栈桥桩）以及波峰上的泡沫，由移动噪声打散。在区域水面上，烘焙的岸线也在距岸线或浅水 `u_foamWidth` 内起泡，覆盖无法测量深度的地方。 |
 | Caustics | `u_causticStrength`、`u_causticScale`、`u_causticSpeed` | 两侧受光强度。`waterCausticFieldSize` 为正时，纹样随波形、时间和阳光变化；尺度、速度和噪声层只作用于程序近似（场大小为 0）。 |
 

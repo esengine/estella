@@ -3,11 +3,11 @@
 export {
     WaterBody, WaterForm, Waters, WatersRes, WaterPlugin, waterPlugin, type WaterBodyData, type WaterSample, type WaterBreakerSample,
 } from './waterPlugin';
-export { WAVE_SET, waveFade, waveHeight, waveSlope, type WaveParams } from './waves';
+export { WAVE_SET, chopSlope, waveChopAt, waveFade, waveHeight, waveRestOf, waveSlope, type WaveParams } from './waves';
 export { UnderwaterPlugin, registerUnderwaterEffect } from './underwater';
 export { RippleField } from './ripples';
 export { Floating, FloatingPlugin, floatingForce, wakeStrength, type FloatingBody, type FloatingData, type FloatingForce } from './floating';
-export { WaterZone, WaterField, currentShare, type WaterZoneData, type FieldSample } from './zone';
+export { DEFAULT_WAVE_CHOP, WaterZone, WaterField, currentShare, type WaterZoneData, type FieldSample } from './zone';
 export { buildOceanMesh, oceanReach, oceanSnap } from './waterMesh';
 export {
     Waterfall, WaterfallAnchor, buildWaterfall, waterfallAnchorPoint, waterfallFlight, waterfallHeading,

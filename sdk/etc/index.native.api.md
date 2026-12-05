@@ -16082,6 +16082,7 @@ surfLength: number
 surfSpread: number | undefined
 tessellationFactor: number
 tileSize: number
+waveChop: number | undefined
 waveDirection: number
 waveLength: number
 waveSpeed: number
@@ -16175,6 +16176,7 @@ ResourceDef<Waters>
 
 ## WaveParams — interface @experimental
 ```
+chop: number | undefined
 count: number | undefined
 direction: number
 height: number
