@@ -375,6 +375,9 @@ describe('measuring a build on disk', () => {
     expect(report.initialBytes).toBe(1000);
     expect(report.largestSubpackage).toEqual({ root: 'chapter', bytes: 5 * MB });
     expect(report.verdicts[0]).toMatchObject({ measuredBytes: 5 * MB, status: 'over' });
+    expect(report.verdicts[0]?.largestFiles?.map(file => file.path)).toEqual([
+      'chapter/models/frame.bin', 'chapter/textures/frame.bin',
+    ]);
   });
 
   it('never fails a build: an output dir that is not there measures as empty', async () => {
@@ -560,6 +563,23 @@ describe('what the export packed', () => {
     });
 });
 
+describe('files contributing to a budget', () => {
+  it('finds the main package contributors even when the global largest list is all CDN files', () => {
+    const cdn = Array.from({ length: 14 }, (_, i) => ({
+      path: `remote/plants/${i}.png`, bytes: 6 * MB, bucket: 'remote' as const, kind: 'texture' as const,
+    }));
+    const main = [
+      { path: 'game-bundle.js', bytes: 3 * MB, bucket: 'initial' as const, kind: 'scripts' as const },
+      { path: 'assets/sky.png', bytes: 2 * MB, bucket: 'initial' as const, kind: 'texture' as const },
+    ];
+    const report = summarizeEntries([...cdn, ...main], {
+      budgets: [{ scope: 'initial', maxBytes: 4 * MB, note: 'main package limit' }],
+    });
+    expect(report.largest.every(file => file.bucket === 'remote')).toBe(true);
+    expect(report.verdicts[0]?.largestFiles).toEqual(main);
+  });
+});
+
 describe('a cap on each subpackage', () => {
   const entry = (path: string, bytes: number, bucket: 'initial' | 'lazy') => ({ path, bytes, bucket, kind: 'other' as const });
 
@@ -574,6 +594,9 @@ describe('a cap on each subpackage', () => {
     expect(report.largestSubpackage).toEqual({ root: 'subpackages/a', bytes: 5 * MB });
     expect(report.verdicts).toHaveLength(1);
     expect(report.verdicts[0]).toMatchObject({ measuredBytes: 5 * MB, status: 'over' });
+    expect(report.verdicts[0]?.largestFiles?.map(file => file.path)).toEqual([
+      'subpackages/a/one.bin', 'subpackages/a/two.bin',
+    ]);
   });
 
   it('says nothing about a build with no subpackages', () => {

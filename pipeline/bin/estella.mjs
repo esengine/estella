@@ -1159,8 +1159,13 @@ try {
   const engineBytes = (result.subPackageRoots ?? []).length > 0 ? 0
     : (result.size?.byKind ?? []).find((k) => k.kind === 'engine')?.bytes ?? 0;
   for (const v of over) {
-    console.error(`size budget: ${v.budget.scope} is ${mb(v.measuredBytes)}, over the `
+    const root = v.budget.scope === 'eachSubpackage' ? result.size?.largestSubpackage?.root : undefined;
+    const scope = root ? `subpackage ${root}` : v.budget.scope;
+    console.error(`size budget: ${scope} is ${mb(v.measuredBytes)}, over the `
       + `${mb(v.budget.maxBytes)} limit (${v.budget.note}).`);
+    for (const file of v.largestFiles ?? []) {
+      console.error(`  ${mb(file.bytes)}  ${file.path}`);
+    }
     // Naming the limit and stopping there leaves the reader to discover two
     // settings that exist: five of the corpus's projects, three over this limit,
     // and every one of them over it by less than the engine weighs.
