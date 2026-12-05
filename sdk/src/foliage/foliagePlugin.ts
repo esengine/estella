@@ -24,7 +24,7 @@ import { log } from '../util/logger';
 import { chunksOf, ProceduralChunksRes, type ChunkLayerStatus } from '../residency/chunks';
 import type { Entity } from '../types';
 import { TerrainsRes } from '../terrain/terrainPlugin';
-import { Material } from '../render/material';
+import { Material, clearMaterialUniforms } from '../render/material';
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
 import { isEditor, isPlayMode } from '../ecs/env';
@@ -198,6 +198,9 @@ interface BuiltFoliage {
     /** Its cells' geometry made on the workers, for the surroundings `key` names; null where they cannot be given those. */
     away?: { key: string; grow: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null };
 }
+
+const COLOUR_MAP_UNIFORMS = ['u_colorMap', 'u_colorMapArea', 'u_colorMapFrom', 'u_colorMapStrength'] as const;
+const PALETTE_UNIFORMS = ['u_palette', 'u_paletteOn'] as const;
 
 /** One grown cell: its entity (none where nothing grew) and the meshes it owns. */
 interface GrownCell { entity: Entity | null; handles: number[] }
@@ -506,6 +509,7 @@ export class FoliagePlugin implements Plugin {
     private wash(app: App, entity: Entity, built: BuiltFoliage): void {
         const material = built.instance, data = built.data;
         if (!material) return;
+        const overrides = Material.get(material)?.uniforms;
         const t = app.world.tryGet(entity, Transform) as TransformData | null;
         const strength = data.colorMap && t ? data.colorMapStrength : 0;
         if (strength > 0 && t) {
@@ -513,10 +517,16 @@ export class FoliagePlugin implements Plugin {
             Material.setUniform(material, 'u_colorMap', Material.tex(data.colorMap));
             Material.setUniform(material, 'u_colorMapArea', { x: t.worldPosition.x - sizeX / 2, y: t.worldPosition.z - sizeZ / 2, z: sizeX, w: sizeZ });
             Material.setUniform(material, 'u_colorMapFrom', data.colorMapFrom);
+            Material.setUniform(material, 'u_colorMapStrength', strength);
+        } else if (overrides?.has('u_colorMapStrength')) {
+            clearMaterialUniforms(material, COLOUR_MAP_UNIFORMS);
         }
-        Material.setUniform(material, 'u_colorMapStrength', strength);
-        if (data.palette) Material.setUniform(material, 'u_palette', Material.tex(data.palette));
-        Material.setUniform(material, 'u_paletteOn', data.palette ? 1 : 0);
+        if (data.palette) {
+            Material.setUniform(material, 'u_palette', Material.tex(data.palette));
+            Material.setUniform(material, 'u_paletteOn', 1);
+        } else if (overrides?.has('u_paletteOn')) {
+            clearMaterialUniforms(material, PALETTE_UNIFORMS);
+        }
     }
 
     private cellsAcross(data: FoliageData): { x: number; z: number } {

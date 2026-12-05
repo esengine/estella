@@ -471,6 +471,35 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-foliage-inherited-colours';
+  const map = '/scenes/oracle-terrain-mixed-area-maps.png', black = '/scenes/detail-black.png';
+  const wash = `${id}-wash.esmaterial`, palette = `${id}-palette.esmaterial`;
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const field = (name, x, material, override = {}) => entity(name, [transform([x, 0, 0]), {
+    type: 'Foliage', data: { mesh: 'builtin:cube', material: `/scenes/${material}`, sizeX: 12, sizeZ: 12, cellSize: 12,
+      count: 1, minScale: 0.4, maxScale: 0.4, castShadows: false, lodDistance: 1000, drawDistance: 1200, ...override },
+  }]);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1), field('Inherited wash', -60, wash),
+    field('Covered wash', 0, wash, { colorMap: black }), field('Covered palette', 60, palette, { palette: black }),
+  ]);
+  const material = properties => ({ version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true,
+    depthWrite: true, cull: 0,
+    properties: { u_baseColor: white, u_tipColor: white, u_windStrength: 0, u_flutter: 0, u_translucency: 0, u_specular: 0, ...properties },
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [wash]: material({ u_colorMap: map, u_colorMapStrength: 1, u_colorMapArea: { x: -100, y: -100, z: 200, w: 200 } }),
+      [palette]: material({ u_palette: map, u_paletteOn: 1 }),
+    },
+    setField: ['colorMap', 'palette'].map((key, i) => ({ entity: doc.entities[i + 3].id, component: 'Foliage', key, value: 0, steps: 16 })),
+    // The sole plant in cell 0 with seed 1 has a top shade of about 0.79.
+    expect: [-60, 0, 60].map(x => ({ ...probe(x, 0), rgb: encodeLinear8(Array(3).fill(0.79 * srgbDecode(188 / 255))), tol: 4 })),
+    about: 'Generated plants inherit their material colour map or palette when the field has no override',
+  });
+}
+
+{
   const id = 'oracle-foliage-area-map-projection';
   const material = `${id}.esmaterial`;
   const white = { r: 1, g: 1, b: 1, a: 1 };

@@ -54,6 +54,52 @@ function spies() {
 }
 
 describe('a Foliage that changes its material', () => {
+    it('inherits, overrides and restores the material maps on the cells already standing', async () => {
+        const { app, entity } = boot();
+        const parent = Material.create({ shader: 1, uniforms: {
+            u_colorMap: Material.tex(10), u_colorMapStrength: 0.7, u_colorMapFrom: 0.3,
+            u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, u_palette: Material.tex(11), u_paletteOn: 1,
+        } });
+        const change = (patch: Partial<typeof Foliage._default>) =>
+            app.world.set(entity, Foliage, { ...app.world.get(entity, Foliage), ...patch });
+        change({ material: parent });
+        await frames(app, 16);
+        const cells = app.world.getEntitiesWithComponents([MeshRenderer]);
+        expect(cells.length).toBeGreaterThan(0);
+        const instance = app.world.get(cells[0]!, MeshRenderer).material;
+        const uniform = (name: string) => Material.getUniform(instance, name);
+        expect(uniform('u_colorMapStrength')).toBe(0.7);
+        expect(uniform('u_paletteOn')).toBe(1);
+
+        change({ colorMap: 20, colorMapStrength: 0.4, colorMapFrom: 0.8, palette: 21 });
+        await frames(app, 2);
+        expect(uniform('u_colorMap')).toEqual(Material.tex(20));
+        expect(uniform('u_colorMapStrength')).toBe(0.4);
+        expect(uniform('u_palette')).toEqual(Material.tex(21));
+
+        change({ colorMap: 0, palette: 0 });
+        await frames(app, 2);
+        expect(app.world.getEntitiesWithComponents([MeshRenderer])).toEqual(cells);
+        expect(uniform('u_colorMap')).toEqual(Material.tex(10));
+        expect(uniform('u_colorMapFrom')).toBe(0.3);
+        expect(uniform('u_colorMapArea')).toEqual({ x: -10, y: -10, z: 20, w: 20 });
+        expect(uniform('u_palette')).toEqual(Material.tex(11));
+        Material.setUniform(parent, 'u_colorMapStrength', 0.9);
+        expect(uniform('u_colorMapStrength')).toBe(0.9);
+
+        const next = Material.create({ shader: 1, uniforms: { u_colorMap: Material.tex(30), u_colorMapStrength: 0.2 } });
+        change({ colorMap: 20, palette: 21 });
+        await frames(app, 2);
+        held = new Promise<void>(() => {});
+        change({ material: next, densityMap: 'later.png', colorMap: 0, palette: 0 });
+        await frames(app, 2);
+        const replacement = app.world.get(cells[0]!, MeshRenderer).material;
+        expect(replacement).not.toBe(instance);
+        expect(Material.getUniform(replacement, 'u_colorMap')).toEqual(Material.tex(30));
+        expect(Material.getUniform(replacement, 'u_colorMapStrength')).toBe(0.2);
+        expect(Material.getUniform(replacement, 'u_palette')).toBeUndefined();
+    });
+
     it('moves the cells standing to the new material at once, and lets the old instance go', async () => {
         const released = spies();
         const { app, entity } = boot();

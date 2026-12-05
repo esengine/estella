@@ -1,0 +1,182 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-inherited-colours",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Inherited wash",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -60,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "mesh": "builtin:cube",
+      "material": "/scenes/oracle-foliage-inherited-colours-wash.esmaterial",
+      "sizeX": 12,
+      "sizeZ": 12,
+      "cellSize": 12,
+      "count": 1,
+      "minScale": 0.4,
+      "maxScale": 0.4,
+      "castShadows": false,
+      "lodDistance": 1000,
+      "drawDistance": 1200
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Covered wash",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "mesh": "builtin:cube",
+      "material": "/scenes/oracle-foliage-inherited-colours-wash.esmaterial",
+      "sizeX": 12,
+      "sizeZ": 12,
+      "cellSize": 12,
+      "count": 1,
+      "minScale": 0.4,
+      "maxScale": 0.4,
+      "castShadows": false,
+      "lodDistance": 1000,
+      "drawDistance": 1200,
+      "colorMap": "/scenes/detail-black.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Covered palette",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 60,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "mesh": "builtin:cube",
+      "material": "/scenes/oracle-foliage-inherited-colours-palette.esmaterial",
+      "sizeX": 12,
+      "sizeZ": 12,
+      "cellSize": 12,
+      "count": 1,
+      "minScale": 0.4,
+      "maxScale": 0.4,
+      "castShadows": false,
+      "lodDistance": 1000,
+      "drawDistance": 1200,
+      "palette": "/scenes/detail-black.png"
+     }
+    }
+   ]
+  }
+ ]
+}
