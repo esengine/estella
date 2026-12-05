@@ -109,6 +109,33 @@ function exposureTransition({ id, darkenSpeed = 1, frames, limit }) {
     count: [{ rgb, tol, atLeast: SIZE * SIZE }], about: 'Moving from a dark scene into a bright scene with retained exposure history' };
 }
 
+function exposureSplitViews(unequal = false) {
+  const id = unequal ? 'oracle-exposure-unequal-views' : 'oracle-exposure-split-views';
+  const views = [{ x: 0, light: 0.04 }, { x: 600, light: 0.64 }];
+  const split = unequal ? 0.625 : 0.5;
+  const target = 0.16, frames = 30;
+  const doc = scene(id, () => [
+    ...views.flatMap(({ x, light }, i) => {
+      const eye = camera({ priority: i, viewport: { x: i * split, y: 0, z: i === 0 ? split : 1 - split, w: 1 }, clearFlags: 3 });
+      eye.name = i === 0 ? 'Dark view' : 'Bright view';
+      eye.components[0].data.position.x = x;
+      return [eye, mesh('Floor', 'cube', [x, 0, 0], [4, 0.1, 4], [light, light, light], { lit: false })];
+    }),
+    ...(unequal ? [mesh('Dimmer floor', 'cube', [1200, 0, 0], [4, 0.1, 4], [target, target, target], { lit: false })] : []),
+    volume([fx('autoExposure', unequal ? { u_speedUp: 1 } : {})]),
+  ]);
+  const ev = settledEv(target, {}) + (settledEv(views[1].light, {}) - settledEv(target, {})) * Math.exp(-frames / 60);
+  const brightness = unequal ? target * 2 ** ev : 0.18;
+  const expect = [[split / 2, 0.18], [(1 + split) / 2, brightness]].map(([x, light]) =>
+    ({ x, y: 0.5, rgb: encodeLinear8([light, light, light]), tol: 4 }));
+  const setField = { entity: doc.entities.find(e => e.name === 'Bright view').id,
+    component: 'Transform', key: 'position.x', value: 1200, steps: frames };
+  const uniform = { uniform: true, count: [{ rgb: expect[0].rgb, tol: 4, atLeast: SIZE * SIZE }] };
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 12, expect, ...(unequal ? { setField } : uniform),
+    about: unequal ? 'A view keeps its exposure adaptation when another camera renders at a different size'
+      : 'Split-screen cameras meter their own scene and keep separate exposure histories' };
+}
+
 function exposureBrightStripes() {
   const id = 'oracle-exposure-bright-stripes';
   const dark = 0.04, bright = 0.64;
@@ -254,6 +281,8 @@ export const EXPOSURE_SCENES = [
   bloomUniform({ id: 'oracle-bloom-over', colour: [0.7, 0.7, 0.7], threshold: 0.2, intensity: 0.5, radius: 1 }),
   bloomUniform({ id: 'oracle-bloom-below', colour: [0.2, 0.2, 0.2], threshold: 0.6, intensity: 2, radius: 1 }),
   exposureUniform({ id: 'oracle-exposure-mid', colour: [0.5, 0.5, 0.5] }),
+  exposureSplitViews(),
+  exposureSplitViews(true),
   exposureUniform({ id: 'oracle-exposure-bias', colour: [0.5, 0.5, 0.5], params: { bias: 1 } }),
   exposureUniform({ id: 'oracle-exposure-dark-clamp', colour: [0.01, 0.01, 0.01], params: { maxEV: 2 } }),
   exposureUniform({ id: 'oracle-exposure-bright-clamp', colour: [4, 4, 4] }),

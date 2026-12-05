@@ -333,6 +333,11 @@ void RenderFrame::submitColorList(DrawList& list, TransientBufferPool& buffers, 
     }
 }
 
+u64 RenderFrame::temporalKey() const {
+    const u64 camera = static_cast<u64>(current_target_) | (static_cast<u64>(view_id_) << 32);
+    return temporal_view_ == 0 ? camera : hash::combine(camera, temporal_view_);
+}
+
 void RenderFrame::drawScene(DrawList::Phase phase) {
     // A temporal effect in the chain asks for the picture to be shifted by a different
     // sub-pixel amount each frame, so its history samples what a single frame cannot.
@@ -345,10 +350,15 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
         // The second half of a scene drawn in two: the same camera, shifted the same way, and a frame that must not step the
         // temporal view a second time.
         jitter = scene_jitter_;
-    } else if (post_process_ && post_process_->isEngaged() && post_process_->temporalActive()) {
-        jitter = post_process_->beginTemporalView(view_projection_, temporalKey());
-    } else if (post_process_ && post_process_->isEngaged() && post_process_->cameraMotionWanted()) {
-        post_process_->trackView(view_projection_, temporalKey());
+    } else if (post_process_ && post_process_->isEngaged()) {
+        const u64 view = temporalKey();
+        if (post_process_->temporalActive()) {
+            jitter = post_process_->beginTemporalView(view_projection_, view);
+        } else if (post_process_->cameraMotionWanted()) {
+            post_process_->trackView(view_projection_, view);
+        } else {
+            post_process_->selectView(view);
+        }
     }
 #endif
     scene_jitter_ = jitter;

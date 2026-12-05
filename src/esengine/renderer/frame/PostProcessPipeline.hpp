@@ -312,6 +312,9 @@ public:
      */
     bool sceneCoverageWanted();
 
+    /// Selects the view for feedback passes that do not read the camera's previous matrix.
+    void selectView(u64 key) { temporalKey_ = key; }
+
     /// Records this frame's camera as the view @p key's current one, and last frame's as its previous. No shift.
     void trackView(const glm::mat4& viewProjection, u64 key);
 

@@ -816,8 +816,8 @@ private:
     bool replaying_ = false;
     /** Everything begin() does once the list and pool are what this pass draws: the view, the device frame, the target. */
     void openView(const glm::mat4& view_projection, RenderTargetManager::Handle target, const PassClear& clear);
-    /** What names this camera's history: its target, and which view of it (setTemporalView). The target alone while that is 0. */
-    u64 temporalKey() const { return static_cast<u64>(current_target_) | (static_cast<u64>(temporal_view_) << 32); }
+    /** History belongs to the camera on this target and to its eye when presenting in XR. */
+    u64 temporalKey() const;
     bool shadow_view_set_ = false;
     glm::mat4 shadow_view_projection_{1.0f};
     Frustum shadow_frustum_;

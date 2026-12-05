@@ -298,9 +298,8 @@ void PostProcessPipeline::resize(u32 width, u32 height) {
     // handed out again — they would just sit there holding memory.
     if (graph_) graph_->releasePool();
     sceneResource_ = rg::kNoResource;
-    // History at the old size names texels this picture no longer has.
-    temporal_.clear();
-    feedback_.clear();
+    // Cameras may alternate target sizes. prepareHistory invalidates a view's
+    // buffers when its own history size changes.
 
     ensureGraph();
 
