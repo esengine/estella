@@ -91,17 +91,20 @@ void main() {
 
     // The waterline: this pixel is under water where its place on the camera's near plane is below the surface at the camera.
     vec3 up = normalize(vec3(u_planeNx, u_planeNy, u_planeNz));
-    vec3 atLens = lens + u_renderOrigin.xyz;
-    float immersion = u_planeD - dot(up, atLens);
+    // Move the surface into the frame before comparing any part of the ray to it.
+    float planeOffset = u_planeD - dot(up, u_renderOrigin.xyz);
+    float immersion = planeOffset - dot(up, lens);
     float lensDepth = immersion;
     if (u_managedSurface > 0.5 && u_causticRect.z > 0.0) {
-        vec2 lensUv = (atLens.xz - u_causticRect.xy) / u_causticRect.z;
+        vec2 fieldCorner = u_causticRect.xy - u_renderOrigin.xz;
+        vec2 lensUv = (lens.xz - fieldCorner) / u_causticRect.z;
         if (all(greaterThanEqual(lensUv, vec2(0.0))) && all(lessThanEqual(lensUv, vec2(1.0)))) {
             vec4 sampleAtLens = textureLod(u_lensSurface, lensUv, 0.0);
             vec2 horizontal = (sampleAtLens.rg * 255.0 - 128.0) / 127.0;
             if (dot(horizontal, horizontal) <= 1.001) {
-                float elevation = u_causticElevation.x + dot(sampleAtLens.ba, vec2(256.0, 1.0) / 257.0) * u_causticElevation.y;
-                immersion = elevation - atLens.y;
+                float elevation = (u_causticElevation.x - u_renderOrigin.y)
+                    + dot(sampleAtLens.ba, vec2(256.0, 1.0) / 257.0) * u_causticElevation.y;
+                immersion = elevation - lens.y;
                 lensDepth = immersion * up.y;
             }
         }
@@ -119,7 +122,7 @@ void main() {
     // A standalone volume's plane is its surface. A rising ray travels through air beyond it.
     // Managed water draws its displaced surface into the depth buffer.
     if (u_managedSurface <= 0.5 && descent < 0.0) {
-        float entryDepth = u_planeD - dot(up, entry + u_renderOrigin.xyz);
+        float entryDepth = planeOffset - dot(up, entry);
         len = min(len, max(entryDepth, 0.0) / -descent);
     }
     vec3 transmit = exp(-u_absorption.rgb * (u_density * len));
@@ -130,6 +133,7 @@ void main() {
     findSun(sunDir, sunColor, tiles);
     float shadowStrength = sunMeshShadowStrength(tiles);
     vec3 lightUp = u_managedSurface > 0.5 ? vec3(0.0, 1.0, 0.0) : up;
+    float lightSurface = u_managedSurface > 0.5 ? u_causticLevel - u_renderOrigin.y : planeOffset;
     float cosUp = dot(sunDir.xyz, lightUp);
     bool sunny = sunDir.w > 0.5 && cosUp > 0.0;
     vec3 sunWater = waterSunRay(sunDir.xyz, lightUp);
@@ -141,7 +145,7 @@ void main() {
         vec3 normal = dot(facing, facing) > 1e-12 ? normalize(facing) : up;
         if (dot(normal, dir) > 0.0) normal = -normal;
         vec3 absolute = target + u_renderOrigin.xyz;
-        float below = u_managedSurface > 0.5 ? u_causticLevel - absolute.y : u_planeD - dot(up, absolute);
+        float below = lightSurface - dot(lightUp, target);
         vec3 light = waterReceiverLight(absolute, normal, lightUp, below, sunDir.xyz, sunColor, u_absorption.rgb * u_density, u_causticStrength, u_time.x);
         if (any(greaterThan(light, vec3(0.0)))) {
             float visibility = shadowStrength > 0.0 ? sunVisibility(target, tiles.x, tiles.y) : 1.0;
@@ -176,7 +180,7 @@ void main() {
             if (float(i) >= steps) break;
             vec3 p = entry + dir * ((float(i) + jitter) * ds);
             vec3 absolute = p + u_renderOrigin.xyz;
-            float below = u_managedSurface > 0.5 ? u_causticLevel - absolute.y : u_planeD - dot(up, absolute);
+            float below = lightSurface - dot(lightUp, p);
             if (below > 0.0) {
                 vec3 beam;
                 float travel, focus;

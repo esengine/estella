@@ -135,6 +135,31 @@ function underwaterLensExit() {
     about: 'A rising ray absorbs through the submerged part of its path to a wall above the waterline' };
 }
 
+function underwaterRebasedWaterline() {
+  const id = 'oracle-underwater-rebased-waterline';
+  const height = 983040, aboveSurface = 0.125, band = 0.025, wallDistance = 80, density = 0.04;
+  const colour = [0.8, 0.8, 0.8];
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 90, nearPlane: 1, clearFlags: 3 });
+    view.components[0] = transform([0, height, 0]);
+    return [
+      view, mesh('Wall', 'cube', [0, height, -wallDistance - 1], [3, 3, 0.02], colour, { lit: false }),
+      volume([{ type: 'underwater', enabled: true, uniforms: { u_planeD: height - aboveSurface, u_band: band, u_density: density } }]),
+    ];
+  });
+  const x = 128;
+  const expect = [136, 141, 144, 147, 153, 192].map(y => {
+    const slopeX = (x + 0.5) * 2 / SIZE - 1, drop = (y + 0.5) * 2 / SIZE - 1;
+    const t = Math.max(0, Math.min(1, (drop - aboveSurface + band) / (2 * band)));
+    const wet = t * t * (3 - 2 * t);
+    const submerged = (wallDistance - aboveSurface / drop) * Math.hypot(slopeX, drop, 1);
+    const rgb = encodeLinear8(colour.map((value, i) => value * (1 - wet + wet * Math.exp(-ABSORPTION[i] * density * submerged))));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 512, expect,
+    about: 'A thin waterline keeps its blend and absorption when the lens is far above the world origin' };
+}
+
 function underwaterSplitView() {
   const id = 'oracle-water-underwater-split-view';
   const color = [0.8, 0.8, 0.8];
@@ -464,6 +489,7 @@ export const WATER_SCENES = [
   underwaterTargetedExclusion(false),
   underwaterLensEntry(),
   underwaterLensExit(),
+  underwaterRebasedWaterline(),
   underwaterFarPlane(),
   waterRefractionBank(),
   waterRefractionBank(true),
