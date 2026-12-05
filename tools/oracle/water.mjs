@@ -248,6 +248,44 @@ function waterRefractionBank(absorption = false) {
       : 'Water refraction rejects dry bank pixels across the colour filter and keeps a submerged shelf' };
 }
 
+function waterRefractionShelfEdge() {
+  const id = 'oracle-water-refraction-shelf-edge';
+  const material = id + '.esmaterial';
+  const half = 100, shelfDepth = 20, bedDepth = 100, pixel = 154;
+  const density = 0.02, reflectance = 0.02, detail = 0.15;
+  const normal = norm([4 * detail, 1, 4 * detail]);
+  const eta = 1 / 1.333;
+  const lateral = normal[0] * (Math.sqrt(1 - eta * eta * (1 - normal[1] ** 2)) - eta * normal[1]);
+  const worldX = half * (2 * (pixel + 0.5) / SIZE - 1);
+  // The refracted ray ends a fraction of a pixel on the deep side of the shelf's edge.
+  const refractionStrength = (worldX - 0.1) / (lateral * bedDepth);
+  const doc = scene(id, () => [
+    camera({ orthoSize: half, clearFlags: 3 }),
+    mesh('Deep green bed', 'cube', [0, -bedDepth - 1, 0], [3, 0.02, 3], [0, 0.9, 0], { lit: false }),
+    mesh('Shallow red shelf', 'cube', [-50, -shelfDepth - 1, 0], [1, 0.02, 3], [0.9, 0, 0], { lit: false }),
+    mesh('Water', 'cube', [0, -1, 0], [3, 0.02, 3], [1, 1, 1], {
+      material: '/scenes/' + material, opaque: false, castShadows: false,
+    }),
+  ]);
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_waveHeight: 0, u_rippleStrength: 0, u_detailMap: '/scenes/detail-black.png', u_detailStrength0: detail,
+      u_refractionStrength: refractionStrength, u_distortionRange: 500, u_density: density, u_bedShade: 0,
+      u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_reflectance: reflectance, u_edgeSoftness: 0,
+    },
+  } };
+  const transmitted = 0.9 * (1 - reflectance) * (1 - (1 - normal[1]) ** 5);
+  const shelf = encodeLinear8([transmitted * Math.exp(-density * ABSORPTION[0] * shelfDepth), 0, 0]);
+  const bed = encodeLinear8([0, transmitted * Math.exp(-density * ABSORPTION[1] * bedDepth), 0]);
+  return { id, doc, files, colorSpace: 'linear', runtimeTextures: true, warm: true,
+    expect: [[pixel - 1, shelf], [pixel, bed], [pixel + 1, bed]].map(([x, rgb]) => ({
+      x: x / (SIZE - 1), y: 0.5, rgb, tol: 4,
+    })),
+    about: 'The refracted colour at an underwater shelf edge uses the same receiving surface as the absorption depth',
+  };
+}
+
 function waterSnellWindow() {
   const id = 'oracle-water-tilted-snell-window';
   const material = `${id}.esmaterial`;
@@ -493,6 +531,7 @@ export const WATER_SCENES = [
   underwaterFarPlane(),
   waterRefractionBank(),
   waterRefractionBank(true),
+  waterRefractionShelfEdge(),
   waterSnellWindow(),
   waterRefractionShadowStrength(),
   waterCrestScene(),

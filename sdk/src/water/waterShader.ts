@@ -1043,23 +1043,41 @@ vec3 filteredWaterColor(vec2 uv, WaterColorFootprint taps, vec4 weights, float t
           + texelFetch(u_sceneColor, taps.hi, 0).rgb * weights.w) / total;
 }
 
-float waterRefractionWeight(ivec2 pixel, vec2 size, float weight, vec3 P, vec3 Ngeo, bool allowSky) {
+struct WaterRefractionHit {
+    vec3 surface;
+    vec3 normal;
+    float distance_;
+    float depthTolerance;
+    bool sky;
+};
+
+float waterRefractionWeight(ivec2 pixel, vec2 size, float weight, WaterRefractionHit hit) {
     if (weight <= 0.0) return 0.0;
     vec2 uv = (vec2(pixel) + 0.5) / size;
     vec4 depth = sceneDepthAt(uv);
-    if (depth.g > 0.5) return allowSky ? weight : 0.0;
-    return dot(waterReceiverAt(uv, sceneDistance(depth)) - P, Ngeo) > 0.0 ? 0.0 : weight;
+    if ((depth.g > 0.5) != hit.sky) return 0.0;
+    if (hit.sky) return weight;
+    float distance_ = sceneDistance(depth);
+    if (abs(distance_ - hit.distance_) > hit.depthTolerance) return 0.0;
+    return dot(waterReceiverAt(uv, distance_) - hit.surface, hit.normal) > 0.0 ? 0.0 : weight;
 }
 
-vec3 waterRefractionColor(vec2 uv, vec2 straightUv, vec3 P, vec3 Ngeo, bool allowSky) {
+vec3 waterRefractionColor(vec2 uv, vec2 straightUv, vec3 P, vec3 Ngeo, vec3 receiver, float distance_, bool sky) {
     ivec2 size = textureSize(u_sceneColor, 0);
     WaterColorFootprint taps = waterColorFootprint(uv, size);
-    // A valid depth at the lookup can still have a dry bank in the colour filter's footprint.
+    float tolerance = 0.0;
+    if (!sky) {
+        vec3 nearby = waterReceiverAt(uv + 1.0 / vec2(size), distance_);
+        // Allow the expected depth change across a pixel and the depth copy's quantization.
+        tolerance = 2.0 * length(nearby - receiver) + max(abs(distance_) / 65536.0, 1e-4);
+    }
+    WaterRefractionHit hit = WaterRefractionHit(P, Ngeo, distance_, tolerance, sky);
+    // One receiver supplies the absorption depth. Keep neighbouring colour from other depth layers out.
     vec4 weights = vec4(
-        waterRefractionWeight(taps.lo, vec2(size), taps.weights.x, P, Ngeo, allowSky),
-        waterRefractionWeight(ivec2(taps.hi.x, taps.lo.y), vec2(size), taps.weights.y, P, Ngeo, allowSky),
-        waterRefractionWeight(ivec2(taps.lo.x, taps.hi.y), vec2(size), taps.weights.z, P, Ngeo, allowSky),
-        waterRefractionWeight(taps.hi, vec2(size), taps.weights.w, P, Ngeo, allowSky));
+        waterRefractionWeight(taps.lo, vec2(size), taps.weights.x, hit),
+        waterRefractionWeight(ivec2(taps.hi.x, taps.lo.y), vec2(size), taps.weights.y, hit),
+        waterRefractionWeight(ivec2(taps.lo.x, taps.hi.y), vec2(size), taps.weights.z, hit),
+        waterRefractionWeight(taps.hi, vec2(size), taps.weights.w, hit));
     float total = dot(weights, vec4(1.0));
     if (total <= 1e-6) return textureLod(u_sceneColor, straightUv, 0.0).rgb;
     return filteredWaterColor(uv, taps, weights, total);
@@ -1403,7 +1421,7 @@ void main() {
             }
         }
         behind = haveDepth && any(notEqual(uv1, straightUv))
-            ? waterRefractionColor(uv1, straightUv, P, Ngeo, straightDepth.g > 0.5)
+            ? waterRefractionColor(uv1, straightUv, P, Ngeo, receiver, dist1, depthSample.g > 0.5)
             : texture(u_sceneColor, uv1).rgb;
         // From below, what is seen through the window is the air above, and where that is open sky the picture does not hold it yet (the sky
         // is drawn after the water): it is the sky's own light, along the ray as it left the water.
