@@ -217,7 +217,8 @@ export class PlacedFoliagePlugin implements Plugin {
         };
         let reach = 1, farReach = 0;
         for (const kind of data.kinds) { reach = Math.max(reach, kind.drawDistance); if ((kind.far?.length ?? 0) > 0) farReach = Math.max(farReach, kind.farDistance); }
-        const generation = `${built.epoch}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${sx}:${sz}:${yaw}`;
+        const { x: rx, y: ry, z: rz, w: rw } = t.worldRotation;
+        const generation = `${built.epoch}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${sx}:${t.worldScale.y}:${sz}:${rx}:${ry}:${rz}:${rw}`;
         const area = {
             originX: t.worldPosition.x - (width * xx + depth * zx) / 2,
             originZ: t.worldPosition.z - (width * xz + depth * zz) / 2,
@@ -245,7 +246,7 @@ export class PlacedFoliagePlugin implements Plugin {
                 if (made?.by) {
                     if (interactive) made.cell.sets = [];
                     growth.growCell(app, made.cell, data.kinds, built.ready, made.by);
-                    if (interactive) plantInteractionOf(app).addCell(made.cell, sourceOf(), data.kinds, built.ready, made.by, Math.max(area.sizeX, area.sizeZ) / 2);
+                    if (interactive) plantInteractionOf(app).addCell(made.cell, sourceOf(), data.kinds, built.ready, made.by, Math.max(data.sizeX / cells.x, data.sizeZ / cells.z) / 2);
                 }
                 return made?.cell ?? null;
             },
