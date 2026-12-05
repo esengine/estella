@@ -15,8 +15,8 @@
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
 import {
-    defineComponent, Camera, MeshRenderer, RuntimeOnly, Transform,
-    type ComponentDef, type CameraData, type MeshRendererData, type TransformData,
+    defineComponent, MeshRenderer, RuntimeOnly, Transform,
+    type ComponentDef, type MeshRendererData, type TransformData,
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
@@ -24,7 +24,7 @@ import { CullMode, Material, MATERIAL_FORMAT_VERSION } from '../render/material'
 import { BlendMode } from '../render/blend';
 import { updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
-import { EditorView, editorViewpoint } from '../camera/EditorView';
+import { renderViewpoint } from '../camera/RenderViewpoint';
 import { log } from '../util/logger';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { bakesOf, type WorkJob } from '../runtime/bakes';
@@ -379,16 +379,10 @@ export class PlanetPlugin implements Plugin {
     }
 
     private eye(app: App, t: TransformData): [number, number, number] | null {
-        if (app.hasResource(EditorView)) {
-            const e = editorViewpoint(app.getResource(EditorView));
-            if (e) return [e.x - t.worldPosition.x, e.y - t.worldPosition.y, e.z - t.worldPosition.z];
-        }
-        for (const entity of app.world.getEntitiesWithComponents([Camera, Transform])) {
-            if (!(app.world.get(entity, Camera) as CameraData).isActive) continue;
-            const c = app.world.get(entity, Transform) as TransformData;
-            return [c.worldPosition.x - t.worldPosition.x, c.worldPosition.y - t.worldPosition.y, c.worldPosition.z - t.worldPosition.z];
-        }
-        return null;
+        const eye = renderViewpoint(app);
+        if (!eye) return null;
+        const { x, y, z } = eye.position;
+        return [x - t.worldPosition.x, y - t.worldPosition.y, z - t.worldPosition.z];
     }
 
     private cutOf(built: Built, eye: readonly [number, number, number]): NonNullable<Built['cut']> {

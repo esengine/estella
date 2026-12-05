@@ -15,6 +15,7 @@ import { bootMockApp } from './helpers/mockApp';
 import { setPlatform } from '../src/platform/base';
 import type { PlatformAdapter } from '../src/platform/types';
 import { cameraPlugin, collectCameras, renderCameraFrame } from '../src/camera/CameraPlugin';
+import { RenderViewpoint, renderViewpoint } from '../src/camera/RenderViewpoint';
 import { RenderPipeline } from '../src/render/renderPipeline';
 import { setRendererBackend, type RendererBackend } from '../src/render/renderer';
 import { defineSystem, Schedule } from '../src/ecs/system';
@@ -82,6 +83,40 @@ describe('render order: transforms resolve before cameras are read', () => {
         setPlatform({ now: () => wallTime, devicePixelRatio: () => 1 } as unknown as PlatformAdapter);
     });
     afterEach(() => { setRendererBackend(null); });
+
+    it('publishes the resolved world camera before world systems run, independent of insertion order', async () => {
+        const { app, module } = bootMockApp();
+        const registry = module.getRegistry() as unknown as Record<string, unknown> & CppRegistry;
+        const cameras = [
+            { name: 'secondary', x: 1000, priority: 0, clearFlags: 3, projectionType: ProjectionType.Orthographic },
+            { name: 'overlay', x: 2000, priority: 100, clearFlags: 2, projectionType: ProjectionType.Orthographic },
+            { name: 'main', x: 100, priority: 10, clearFlags: 3, projectionType: ProjectionType.Perspective },
+        ].map(({ name, x, ...camera }) => {
+            const entity = app.world.spawn(name);
+            const position = { x, y: 40, z: 12 };
+            app.world.insert(entity, Transform, { position, worldPosition: position });
+            app.world.insert(entity, Camera, { ...camera, isActive: true });
+            return entity;
+        });
+        registry.getCameraEntities = () => cameras;
+        registry.getCanvasEntities = () => [];
+        app.setPipeline(new RenderPipeline());
+        setRendererBackend(fakeBackend(registry, cameras));
+        app.addPlugin(cameraPlugin(() => ({ width: 800, height: 600 })));
+        const observed: ReturnType<typeof renderViewpoint>[] = [];
+        app.addSystem(defineSystem([], () => { observed.push(renderViewpoint(app)); }));
+        try {
+            await app.tick(1 / 60);
+            const expected = { position: { x: 100, y: 40, z: 12 }, perspective: true };
+            expect(observed).toEqual([expected]);
+            expect(app.getResource(RenderViewpoint)).toEqual(expected);
+            setViewTarget(app, cameras[0]!);
+            await app.tick(1 / 60);
+            expect(app.getResource(RenderViewpoint)).toEqual({ position: { x: 1000, y: 40, z: 12 }, perspective: false });
+        } finally {
+            app.quit();
+        }
+    });
 
     it.each([
         { dimension: '2D', projection: ProjectionType.Orthographic, owner: 'user' },

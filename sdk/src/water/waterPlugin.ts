@@ -14,7 +14,8 @@
  *          The waves are the ones the Water shader draws: `waves.ts` is the same formula, and {@link Waters.sample} answers from the same field, so
  *          a floating object, a camera under the surface and a splash all read the surface that is on the screen.
  */
-import { EditorView, editorViewpoint } from '../camera/EditorView';
+import { EditorView } from '../camera/EditorView';
+import { renderViewpoint } from '../camera/RenderViewpoint';
 import type { WaterQueryData } from './waterQuery';
 import { riverBedModifiers } from './riverBed';
 import { BLEND_ADDITIVE, BLEND_ALPHA, BLEND_MAX, BLEND_MIN, ChannelFalloff, FALLOFF_ANGLE, FALLOFF_WIDTH, islandModifier, lakeChannelModifier, lakeFloorModifier, type ChannelSettings, type OutlineSpace } from './landShape';
@@ -26,7 +27,7 @@ import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource, Time } from '../ecs/resource';
 import {
     defineComponent, Camera, MeshRenderer, RuntimeOnly, Transform,
-    type ComponentDef, type CameraData, type MeshRendererData, type TransformData,
+    type ComponentDef, type MeshRendererData, type TransformData,
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import type { Assets as AssetStore } from '../asset/Assets';
@@ -1068,17 +1069,8 @@ export class WaterPlugin implements Plugin {
      * else, a river a kilometre off was drawn by cells wider than it is, and was not there.
      */
     private eye(app: App): [number, number, number] | null {
-        if (app.hasResource(EditorView)) {
-            const e = editorViewpoint(app.getResource(EditorView));
-            if (e) return [e.x, e.y, e.z];
-        }
-        for (const entity of app.world.getEntitiesWithComponents([Camera, Transform])) {
-            const camera = app.world.get(entity, Camera) as CameraData;
-            if (!camera.isActive) continue;
-            const t = app.world.get(entity, Transform) as TransformData;
-            return [t.worldPosition.x, t.worldPosition.y, t.worldPosition.z];
-        }
-        return null;
+        const eye = renderViewpoint(app);
+        return eye ? [eye.position.x, eye.position.y, eye.position.z] : null;
     }
 
     /** The middle of the zone's region: where the surface and the ripples stay without a camera to follow. */

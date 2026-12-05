@@ -27,6 +27,7 @@ import type { Entity, Vec3 } from '../types';
 import { UICameraInfo, type UICameraData } from '../ui/core/ui-camera-info';
 import { CameraCommit, cameraCommitChanged, type CameraCommitData } from './CameraCommit';
 import { CameraView, CameraViewAPI, PresentedCameraView, presentedCameraView } from './Camera';
+import { RenderViewpoint } from './RenderViewpoint';
 import { ScreenLayout, screenLayoutRect, screenProjection } from '../ui/core/screen-layout';
 import { ScreenOverlay } from '../ui/core/screen-overlay';
 import { Camera, ProjectionType, SceneOwner, ClearFlags, Transform } from '../ecs/component';
@@ -74,6 +75,8 @@ interface CameraInfo {
     halfH: number;
     cameraX: number;
     cameraY: number;
+    cameraZ: number;
+    perspective: boolean;
     cullingMask: number;
     /** Offscreen target this camera draws into; 0 = the screen. */
     renderTarget: number;
@@ -95,6 +98,8 @@ function acquireCameraInfo(pool: CameraInfo[], index: number): CameraInfo {
         halfH: 0,
         cameraX: 0,
         cameraY: 0,
+        cameraZ: 0,
+        perspective: false,
         cullingMask: 0xFFFFFFFF,
         renderTarget: 0,
     };
@@ -418,6 +423,8 @@ export function buildCameraInfo(
     cam.halfH = halfH;
     cam.cameraX = camX;
     cam.cameraY = camY;
+    cam.cameraZ = pov.z;
+    cam.perspective = pov.projection === ProjectionType.Perspective;
     cam.cullingMask = pov.cullingMask;
     cam.renderTarget = pov.renderTarget;
     return cam;
@@ -810,6 +817,11 @@ function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, hei
     publishScreenLayout(app, frameCanvas.fit, width, height);
     const uiCam = app.getResource(UICameraInfo);
     const cam = primaryScreenCamera(cameras);
+    const eye = cam ?? cameras.find(camera => cameraPassTarget(camera) !== null);
+    app.insertResource(RenderViewpoint, eye ? {
+        position: { x: eye.cameraX, y: eye.cameraY, z: eye.cameraZ },
+        perspective: eye.perspective,
+    } : null);
     if (cam) {
         uiCam.viewProjection.set(cam.viewProjection);
         copyRebasedProjection(uiCam, cam);

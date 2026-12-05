@@ -20,8 +20,8 @@ import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource } from '../ecs/resource';
 import { readProjection } from '../ecs/componentProjection';
 import {
-    defineComponent, Camera, MeshRenderer, ProjectionType, RuntimeOnly, Transform,
-    type ComponentDef, type CameraData, type MeshRendererData, type TransformData,
+    defineComponent, MeshRenderer, RuntimeOnly, Transform,
+    type ComponentDef, type MeshRendererData, type TransformData,
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
@@ -32,7 +32,7 @@ import { holdShaderWarmup } from '../render/shaderWarmup';
 import { createTextureFromPixels, createTextureArrayFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
-import { EditorView, editorViewpoint } from '../camera/EditorView';
+import { renderViewpoint } from '../camera/RenderViewpoint';
 import { log } from '../util/logger';
 import { bakesOf } from '../runtime/bakes';
 import type { Color, Entity, Vec3 } from '../types';
@@ -1502,19 +1502,10 @@ export class TerrainPlugin implements Plugin {
     }
 
     private eye(app: App, t: TransformData): { position: [number, number, number]; perspective: boolean } | null {
-        if (app.hasResource(EditorView)) {
-            const view = app.getResource(EditorView);
-            const e = editorViewpoint(view);
-            if (e) return { position: [e.x - t.worldPosition.x, e.y - t.worldPosition.y, e.z - t.worldPosition.z], perspective: view.perspective === true };
-        }
-        for (const entity of app.world.getEntitiesWithComponents([Camera, Transform])) {
-            const camera = app.world.get(entity, Camera) as CameraData;
-            if (!camera.isActive) continue;
-            const c = app.world.get(entity, Transform) as TransformData;
-            return { position: [c.worldPosition.x - t.worldPosition.x, c.worldPosition.y - t.worldPosition.y, c.worldPosition.z - t.worldPosition.z],
-                perspective: camera.projectionType === ProjectionType.Perspective };
-        }
-        return null;
+        const eye = renderViewpoint(app);
+        if (!eye) return null;
+        const { x, y, z } = eye.position;
+        return { position: [x - t.worldPosition.x, y - t.worldPosition.y, z - t.worldPosition.z], perspective: eye.perspective };
     }
 
     /** Select and retain the quadtree cut. */
