@@ -485,6 +485,8 @@ function scene() {
     // Roll off very bright sky and lens effects before the display transform.
     { type: 'highlightCompression', enabled: true, uniforms: { u_intensity: 2, u_threshold: 0.45 } },
     { type: 'displayLut', enabled: true, uniforms: { u_intensity: 0.9 }, textures: { u_lut: 'assets/post/warm-display.png' } },
+    // Weather sets the amount of rain and wetness. The drops need less light at this scene's exposure.
+    { type: 'rain', enabled: true, uniforms: { u_intensity: 0, u_wetness: 0, u_puddles: 0, u_streakBrightness: 0.12 } },
   ].filter((e) => !(process.env.TW_NOPOST ?? '').split(',').includes(e.type));
   // Over the sea, looking north: the waves and the crates, the beach, the river mouth, the lake, the river out of the hills, the snow.
   add('Camera', [
