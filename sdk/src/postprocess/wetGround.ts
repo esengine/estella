@@ -44,11 +44,11 @@ const HOLLOW_DRAIN_REDUCTION = 0.7;
 const WET_STEP_SECONDS = 0.05;
 /** Water deeper than this many centimetres runs off for good; a centimetre covers a place. */
 const WATER_MOST = 5;
-/** How far, in metres, the eye may rise or fall from the level the heights are kept over before the map starts again over a new one. */
+/** How far, in metres, the eye may rise or fall before heights are stored relative to a new level. */
 const REF_REACH = 5;
 /**
- * One step of the map, or a copy of it into the texture the effects read. u_bakeA = (0, dt, 1 for no history (2: start dry), 1 to copy); u_bakeB the
- * window the history was stepped on (corner x, z, cell, cells); u_wetAt this step's.
+ * One step or a copy. u_bakeA = (previous height origin minus the new origin, dt, 1 for no history (2: start dry), 1 to copy).
+ * u_bakeB is the previous window (corner x, z, cell, cells); u_wetAt is this step's.
  */
 const WET_STEP_SHADER = `#pragma shader "Wet Ground"
 #pragma version 300 es
@@ -129,9 +129,8 @@ void main() {
     bool had = u_bakeA.z < 0.5 && all(greaterThanEqual(f, vec2(0.5))) && all(lessThanEqual(f, vec2(u_bakeB.w - 0.5)));
     if (had) {
         vec4 before = textureLod(u_wetState, f / u_bakeB.w, 0.0);
-        if (before.b > NONE * 0.5) before.b += u_wetRef;
         bool known = h > NONE * 0.5 && before.b > NONE * 0.5;
-        if (known && abs(h - before.b) > 0.25 * metre) {
+        if (known && abs((h - u_wetRef) - (before.b + u_bakeA.x)) > 0.25 * metre) {
             // Another surface than the one the map wetted (a car drove off the dry ground it kept): it starts dry.
             wet = 0.0;
             water = 0.0;
@@ -150,7 +149,8 @@ void main() {
                     if (any(lessThan(g, vec2(0.5))) || any(greaterThan(g, vec2(u_bakeB.w - 0.5)))) continue;
                     vec4 next = textureLod(u_wetState, g / u_bakeB.w, 0.0);
                     if (next.b < NONE * 0.5) continue;
-                    float other = next.b + u_wetRef + next.g;
+                    // Both cells are still stored relative to the previous height origin, which cancels from this difference.
+                    float other = next.b + next.g;
                     moved += share * (level > other ? min(water, 0.5 * (level - other)) : -min(next.g, 0.5 * (other - level)));
                 }
                 water = max(water - moved, 0.0);
@@ -187,7 +187,7 @@ export class WetGround {
     private current = 0;
     private before: WetPlan | null = null;
     private pendingSeconds = 0;
-    /** The level the stored heights are over, chosen when the map starts. */
+    /** The level the last map stored its heights over. */
     private ref = 0;
     private coverRevision = -1;
     private failed = false;
@@ -220,19 +220,18 @@ export class WetGround {
             });
             this.restart();
         }
-        // The heights are kept over one level for the map's life (a queued step reads its material when it draws, so the level cannot
-        // change between steps): the eye's when it starts, again when the eye has gone REF_REACH metres up or down from it.
+        // Once the eye has moved far enough, write heights over the new level and translate the previous heights on the first pass.
         const metre = target[3];
-        if (!this.before || Math.abs(eyeY - this.ref) > REF_REACH * metre) {
-            this.restart();
-            this.ref = Math.round(eyeY / metre) * metre;
-        }
         const previous = this.before;
+        const previousRef = this.ref;
+        const nextRef = !previous || Math.abs(eyeY - previousRef) > REF_REACH * metre
+            ? Math.round(eyeY / metre) * metre : previousRef;
         if (previous) this.pendingSeconds += Math.min(Math.max(dt, 0), 0.25);
         const steps = Math.floor((this.pendingSeconds + 1e-9) / WET_STEP_SECONDS);
         const advanced = steps * WET_STEP_SECONDS;
         this.pendingSeconds = Math.max(0, this.pendingSeconds - advanced);
-        if (steps === 0 && previous && previous.x === plan.x && previous.z === plan.z) return 0;
+        if (steps === 0 && previous && previous.x === plan.x && previous.z === plan.z && previousRef === nextRef) return 0;
+        this.ref = nextRef;
 
         // A queued bake reads its material when it draws. Each direction has its own stable source binding.
         const coverRevision = this.coverRevision;
@@ -246,16 +245,17 @@ export class WetGround {
             Material.setUniform(material, 'u_wetRef', this.ref);
         }
         for (let i = 0; i < Math.max(steps, 1); i++) {
-            if (!this.step(plan, steps ? WET_STEP_SECONDS : 0, startDry)) { this.failed = true; return null; }
+            const heightOffset = i === 0 && previous ? previousRef - nextRef : 0;
+            if (!this.step(plan, steps ? WET_STEP_SECONDS : 0, startDry, heightOffset)) { this.failed = true; return null; }
         }
         return this.copyOut() ? advanced : null;
     }
 
-    private step(plan: WetPlan, dt: number, startDry: boolean): boolean {
+    private step(plan: WetPlan, dt: number, startDry: boolean, heightOffset: number): boolean {
         const was = this.before;
         const to = 1 - this.current;
         const ticket = Renderer.bakeMaterial(this.materials[this.current]!, this.shader, this.states[to]!.target, 0, 0, plan.cells, plan.cells,
-            [0, dt, was ? 0 : startDry ? 2 : 1, 0], was ? [was.x, was.z, was.cell, was.cells] : [0, 0, 1, plan.cells]);
+            [heightOffset, dt, was ? 0 : startDry ? 2 : 1, 0], was ? [was.x, was.z, was.cell, was.cells] : [0, 0, 1, plan.cells]);
         if (!ticket) return false;
         void Renderer.bakeState(ticket);
         this.current = to;

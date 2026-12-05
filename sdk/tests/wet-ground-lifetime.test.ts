@@ -63,7 +63,7 @@ it('bakes identical wetness steps for the same elapsed time across frame rates',
     vi.spyOn(Renderer, 'bakeState').mockReturnValue(1);
     const wet = new WetGround(), cover = new RainCover();
     const plan = { x: 0, z: 0, cell: 1, cells: 256 };
-    const advance = (dt: number) => wet.advance(cover, plan, dt, [0.5, 0, 0, 1], [20, 90, 60, 240], 3);
+    const advance = (dt: number, eyeY = 0) => wet.advance(cover, plan, dt, [0.5, 0, 0, 1], [20, 90, 60, 240], 3, 0.5, eyeY);
     const simulate = (frames: number, dt: number) => {
         wet.restart();
         expect(advance(0)).toBe(0);
@@ -79,6 +79,12 @@ it('bakes identical wetness steps for the same elapsed time across frame rates',
         expect(slow[0]?.material).toBe(slow[2]?.material);
         expect(slow[1]?.material).toBe(slow[3]?.material);
         expect(slow[0]?.material).not.toBe(slow[1]?.material);
+
+        bake.mockClear();
+        expect(advance(0.1, 6)).toBeCloseTo(0.1);
+        const steps = bake.mock.calls.filter(call => call[7][3] === 0);
+        // The first draw reads the heights recorded over 0; the next reads the heights already written over 6.
+        expect(steps.map(call => call[7])).toEqual([[-6, 0.05, 0, 0], [0, 0.05, 0, 0]]);
     } finally {
         wet.release();
         cover.dispose();
