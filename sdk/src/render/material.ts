@@ -175,7 +175,13 @@ const bridge = new MaterialBridge();
 let module: MaterialCore | null = null;
 let nextMaterialId = 1;
 let nextMaterialRevision = 1;
+let declarationsRevision = 0;
 const materials = new Map<MaterialHandle, MaterialData>();
+
+/** @internal Changes when a live material's shader declarations or the connected core can change. */
+export function materialDeclarationsRevision(): number {
+    return declarationsRevision;
+}
 
 /** @internal A reader that derives render data can keep this value beside its result. */
 export function materialRevision(material: MaterialHandle): number {
@@ -285,6 +291,7 @@ export function initMaterialAPI(engine: NonNullable<EngineApi>): void {
     bridge.connect(engine);
     module = bridge.module as MaterialCore;
     if (prior !== module) {
+        declarationsRevision++;
         for (const data of materials.values()) {
             data.sent_?.clear();
             data.pushed_ = false;
@@ -300,6 +307,7 @@ export function shutdownMaterialAPI(): void {
     try { releaseReceipts([...textures, ...programs]); }
     finally {
         materials.clear(); childrenOf.clear(); declaredParams.clear(); programOrigins.clear(); warnedParams.clear();
+        declarationsRevision++;
         nextMaterialId = 1; bridge.disconnect(); module = null;
     }
 }
@@ -540,7 +548,7 @@ export const Material = {
      */
     releaseShader(shader: ShaderHandle): void {
         if (shader > 0) {
-            declaredParams.delete(shader);
+            if (declaredParams.delete(shader)) declarationsRevision++;
             programOrigins.delete(shader);
             requireResourceManager().releaseShader(shader);
         }
@@ -576,6 +584,7 @@ export const Material = {
         }
 
         materials.set(handle, data);
+        declarationsRevision++;
         flushMaterial(handle);
         return handle;
     },
@@ -595,6 +604,7 @@ export const Material = {
         // side so a write to a name that is not among them can be reported (warnUndeclared).
         if (handle > 0) {
             declaredParams.set(handle, new Map(reflectEsshader(esshaderSource).params.map(p => [p.name, p.type])));
+            declarationsRevision++;
         }
         return handle;
     },
@@ -650,6 +660,7 @@ export const Material = {
             }
         }
         if (data.parent === undefined) data.shader = next; else data.ownShader = next;
+        declarationsRevision++;
         flushMaterial(material);
         return true;
     },
@@ -703,6 +714,7 @@ export const Material = {
         walkResolvedMaterials(material, (handle, state) => previous.set(handle, state));
         const previousProgram = state.program ? ownedPrograms.get(material) : undefined;
         if (state.program) {
+            if (shaderOf(material) !== state.program.handle) declarationsRevision++;
             ownedPrograms.set(material, state.program.lease);
             if (data.parent === undefined) data.shader = state.program.handle;
             else data.ownShader = state.program.handle;
@@ -879,7 +891,7 @@ export const Material = {
         const data = materials.get(material);
         if (data?.parent !== undefined) unregisterChild(data.parent, material);
         childrenOf.delete(material);  // orphaned instances fall back to their own values (resolve is defensive)
-        materials.delete(material);
+        if (materials.delete(material)) declarationsRevision++;
         const textures = ownedTextures.get(material); ownedTextures.delete(material);
         const program = ownedPrograms.get(material); ownedPrograms.delete(material);
         try { module?.material_undefine(material); }
@@ -1003,6 +1015,7 @@ export const Material = {
         };
 
         materials.set(handle, data);
+        declarationsRevision++;
         registerChild(source, handle);
         flushMaterial(handle);
         return handle;
