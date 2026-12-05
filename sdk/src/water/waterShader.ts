@@ -1319,10 +1319,15 @@ void main() {
 #endif
     // Bent by the waves: the ray through the tilted surface against the ray through a flat one, over as much water as there is.
     float RATIO = below ? WATER_IOR : 1.0 / WATER_IOR;
-    vec3 bentWave = refract(-viewDir, N, RATIO);
-    vec3 bentFlat = refract(-viewDir, Ngeo, RATIO);
-    // Past the critical angle (about 49 degrees) nothing gets out of the water: refract gives nothing, and the surface is a mirror.
-    if (below && (dot(bentWave, bentWave) < 0.5 || dot(bentFlat, bentFlat) < 0.5)) { bentWave = bentFlat = vec3(0.0); }
+    vec3 incident = -viewDir;
+    vec3 bentWave = refract(incident, N, RATIO);
+    vec3 bentFlat = refract(incident, Ngeo, RATIO);
+    if (below) {
+        // Only the wave normal decides whether anything gets out of the water.
+        if (dot(bentWave, bentWave) < 0.5) bentFlat = bentWave;
+        // The flat reference can reflect a ray the wave transmits. Use the original view ray as the offset's reference there.
+        else if (dot(bentFlat, bentFlat) < 0.5) bentFlat = incident;
+    }
     // How far the bent ray runs in the water before it meets what is behind: the depth over the refracted ray's slope, which is never more than
     // 49 degrees off straight down, not the eye's own line to the bed. Seen low across shallow water that line is many times the depth, and an
     // offset that long threw single pixels of the shallows off the far edge of what they lie on (specks of deep water over the sand).
@@ -1484,7 +1489,7 @@ void main() {
     float fresnel = u_reflectance + (1.0 - u_reflectance) * pow(1.0 - cosV, 5.0);
     if (below) {
         // Out of the water the glancing rays are reflected whole: Snell's window, a cone of sky overhead in a mirror of the water below it.
-        float sinT = 1.333 * sqrt(max(1.0 - cosV * cosV, 0.0));
+        float sinT = WATER_IOR * sqrt(max(1.0 - cosV * cosV, 0.0));
         float cosT = sqrt(max(1.0 - sinT * sinT, 0.0));
         fresnel = sinT >= 1.0 ? 1.0 : u_reflectance + (1.0 - u_reflectance) * pow(1.0 - cosT, 5.0);
     }

@@ -195,6 +195,38 @@ function waterRefractionBank(absorption = false) {
       : 'Water refraction rejects dry bank pixels across the colour filter and keeps a submerged shelf' };
 }
 
+function waterSnellWindow() {
+  const id = 'oracle-water-tilted-snell-window';
+  const material = `${id}.esmaterial`;
+  const pitch = 25 * Math.PI / 180, fov = 30;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov, nearPlane: 1, clearFlags: 3 });
+    view.components[0] = transform([0, -20, 0], { x: 0, y: Math.cos(pitch / 2), z: -Math.sin(pitch / 2), w: 0 });
+    return [
+      view,
+      mesh('Red panel', 'cube', [-80, 75, 221], [1.44, 1.5, 0.02], [1, 0, 0], { lit: false }),
+      mesh('Blue panel', 'cube', [80, 75, 221], [1.76, 1.5, 0.02], [0, 0, 1], { lit: false }),
+      mesh('Water', 'cube', [0, -1, 0], [10, 0.02, 10], [1, 1, 1],
+        { material: `/scenes/${material}`, opaque: false, castShadows: false }),
+    ];
+  });
+  // The centre ray meets the flat normal past the critical angle. A constant
+  // detail tilt brings it inside the window and refracts it onto the red panel.
+  const view = norm([0, -Math.sin(pitch), -Math.cos(pitch)]);
+  const normal = norm([-0.6, -1, -0.6]);
+  const cosExit = Math.sqrt(1 - 1.333 ** 2 * (1 - dot(view, normal) ** 2));
+  const transmission = 0.98 * (1 - (1 - cosExit) ** 5);
+  return { id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, files: {
+    [material]: { version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_waveHeight: 0, u_rippleStrength: 0, u_detailMap: '/scenes/detail-black.png', u_detailStrength0: 0.15,
+        u_refractionStrength: 0.5, u_distortionRange: 500, u_density: 0, u_foamWidth: 0,
+        u_foamCrest: 0, u_mirror: 0, u_reflectance: 0.02, u_edgeSoftness: 0 } },
+  }, expect: [
+    { x: 128 / (SIZE - 1), y: 128 / (SIZE - 1), rgb: encodeLinear8([transmission, 0, 0]), tol: 5 },
+    { x: 235 / (SIZE - 1), y: 128 / (SIZE - 1), rgb: [0, 0, 0], tol: 3 },
+  ], about: 'A tilted wave transmits a ray that a flat surface would totally reflect' };
+}
+
 function waterRefractionShadowStrength() {
   const id = 'oracle-water-refraction-shadow-strength';
   const materialName = `${id}_m0.esmaterial`;
@@ -332,6 +364,7 @@ export const WATER_SCENES = [
   underwaterFarPlane(),
   waterRefractionBank(),
   waterRefractionBank(true),
+  waterSnellWindow(),
   waterRefractionShadowStrength(),
   waterCrestScene(),
   waterCrestScene(true),
