@@ -70,7 +70,7 @@
          "u_altitude": 0,
          "u_sunElevation": -0.5,
          "u_sunAzimuth": 180,
-         "u_sunSize": 8,
+         "u_sunSize": 1,
          "u_sunBrightness": 40,
          "u_haze": 0,
          "u_intensity": 0,

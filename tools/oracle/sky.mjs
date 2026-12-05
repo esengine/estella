@@ -35,7 +35,7 @@ const height = (p) => Math.hypot(...p) - R_E;
 
 /** The air between p and the top of the atmosphere along d as (Rayleigh, Mie, ozone) optical depth, or null when the planet is in the way. */
 function lightDepth(p, d, steps) {
-  if (sphereFar(p, d, R_E) > 0 && sphereNear(p, d, R_E) > 0) return null;
+  if (sphereFar(p, d, R_E) > 0 && sphereNear(p, d, R_E) >= 0) return null;
   const len = sphereFar(p, d, R_A), ds = len / steps;
   let r = 0, m = 0, o = 0;
   for (let j = 0; j < steps; j++) {
@@ -144,26 +144,35 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, fa
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
 }
 
-function seaLevelSunset() {
-  const id = 'oracle-sky-sea-level-sunset';
-  const elevation = -0.5;
+function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false }) {
+  const sun = sunVector(elevation, 180);
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: FOV }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
-      u_altitude: 0, u_sunElevation: elevation, u_sunAzimuth: 180, u_sunSize: 8,
+      u_altitude: altitude, u_sunElevation: elevation, u_sunAzimuth: 180, u_sunSize: size,
       u_sunBrightness: 40, u_haze: 0, u_intensity: 0, u_clouds: 0, u_moon: 0, u_stars: 0,
     } }]),
   ]);
   const cam = doc.entities.find((e) => e.name === 'Camera');
   cam.components[0].data.position = { x: 0, y: 0, z: 0 };
   cam.components[0].data.rotation = cameraQuat(elevation, 0);
-  // From the planet surface, the light ray enters the ground immediately.
-  // With dome scattering turned off, only the night background remains.
-  const night = 1 - smoothstep(-0.10, 0.12, sunVector(elevation, 180)[1]);
-  const rgb = encodeLinear8([0.016, 0.024, 0.06].map((c) => srgbDecode(c) * night));
-  return { id, doc, colorSpace: 'linear', uniform: true, count: [{ rgb, tol: 7, atLeast: SIZE * SIZE }],
-    expect: [0.47, 0.5, 0.53].map((x) => ({ x, y: 0.5, rgb, tol: 2 })),
-    about: 'At sea level the planet blocks direct sunlight just below the horizon' };
+  const night = 1 - smoothstep(-0.10, 0.12, sun[1]);
+  const horizon = [0.016, 0.024, 0.06].map(srgbDecode);
+  const zenith = [0.003, 0.006, 0.02].map(srgbDecode);
+  const radius = 0.265 * size * Math.PI / 180;
+  const expect = rows.map((y) => {
+    const dir = pixelDir(SIZE / 2, y, elevation, 0);
+    const disc = smoothstep(Math.cos(radius * 1.15), Math.cos(radius * 0.85), dot(dir, sun));
+    const transmission = sunTransmittance(dir, altitude, 0);
+    const nearHorizon = (1 - Math.max(dir[1], 0)) ** 3;
+    const rgb = encodeLinear8(transmission.map((t, i) =>
+      clamp01(night * (zenith[i] * (1 - nearHorizon) + horizon[i] * nearHorizon) + 40 * disc * t)));
+    const tol = disc > 0 && transmission.some((t) => t > 0) ? 12 : 2;
+    return { x: (SIZE / 2) / (SIZE - 1), y: y / (SIZE - 1), rgb, tol };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    ...(uniform ? { uniform: true, count: [{ rgb: expect[0].rgb, tol: 7, atLeast: SIZE * SIZE }] } : {}),
+    about: 'Each ray through the sun disc is clipped at the planet horizon for the camera altitude' };
 }
 
 function moonlessStars() {
@@ -1017,7 +1026,10 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-horizon-low-sun', elevation: 4, azimuth: 40, pitch: 1.5, yaw: 180, haze: 2, grid: 7, minElevation: 0, maxElevation: 10, tol: 15 }),
   // With the sun below the horizon, only the portions of the view ray that can still see it receive scattered sunlight.
   skyDome({ id: 'oracle-sky-horizon-twilight', elevation: -5, azimuth: 40, pitch: 6, yaw: 180, grid: 7, minElevation: 0, maxElevation: 19, tol: 12, twilight: true }),
-  seaLevelSunset(),
+  sunAtHorizon({ id: 'oracle-sky-sea-level-sunset', altitude: 0, elevation: -0.5, size: 1, rows: [128], uniform: true }),
+  sunAtHorizon({ id: 'oracle-sky-partial-sunset', altitude: 0, elevation: -0.5, size: 8, rows: [125, 126, 128, 130] }),
+  sunAtHorizon({ id: 'oracle-sky-partial-sunrise', altitude: 0, elevation: 0.5, size: 8, rows: [125, 128, 129, 131] }),
+  sunAtHorizon({ id: 'oracle-sky-altitude-sunset', altitude: 20, elevation: -2.5, size: 8, rows: [124, 128, 131, 136] }),
   moonlessStars(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,

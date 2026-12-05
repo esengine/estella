@@ -112,6 +112,11 @@ vec3 cloudFieldPosition(vec3 p, vec3 eye, mat3 frame, bool spherical) {
     return vec3(p.x + u_renderOrigin.x, p.y - eye.y, p.z + u_renderOrigin.z);
 }`;
 const SCATTER_GLSL = `const int SCATTER_STEPS_MAX = ${qualityUniformMax('skyScatterSteps')};
+vec3 directSunTransmission(vec3 eye, vec3 ray, float haze) {
+    vec4 st = lightDepth(eye, ray);
+    if (st.w <= 0.5) return vec3(0.0);
+    return exp(-(BETA_R * st.x + BETA_M * haze * 1.1 * st.y + BETA_O * st.z));
+}
 vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
     vec3 o = vec3(0.0, R_E + alt, 0.0);
     float len = sphereHit(o, dir, R_A).y;
@@ -143,8 +148,7 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
             sumG += toEye * mix(fromSun, vec3(dot(fromSun, vec3(1.0 / 3.0))), 0.5) * (BETA_R * dens.x + BETA_M * haze * dens.y);
         }
     }
-    vec4 st = lightDepth(o, sun);
-    sunTrans = st.w > 0.5 ? exp(-(BETA_R * st.x + BETA_M * haze * 1.1 * st.y + BETA_O * st.z)) : vec3(0.0);
+    sunTrans = directSunTransmission(o, sun, haze);
     return (sumR * BETA_R * phaseR + sumM * BETA_M * haze * phaseM + sumG * SKY_GLOW) * SUN_I;
 }`;
 const CLOUD_FIELD_GLSL = `float cloudShadowFade(float sunHeight) {
@@ -1056,8 +1060,11 @@ void main() {
     float cosd = dot(dir, sun);
     float sunR = radians(0.265 * u_sunSize);
     float disc = smoothstep(cos(sunR * 1.15), cos(sunR * 0.85), cosd);
-    float above = smoothstep(-0.02, 0.02, dir.y);
-    col += sunTrans * disc * u_sunBrightness * above * (1.0 - overcast);
+    if (disc > 0.0 && u_sunBrightness > 0.0 && overcast < 1.0) {
+        // The spherical horizon clips each ray through the disc and drops below level at altitude.
+        vec3 discTrans = directSunTransmission(vec3(0.0, R_E + u_altitude, 0.0), dir, haze);
+        col += discTrans * disc * u_sunBrightness * (1.0 - overcast);
+    }
 
     // The moon stands opposite the sun and a little above where it would be, so it is up when the sun is well down.
     bool showStars = night > 0.02 && dir.y > 0.0 && u_stars > 0.0;
