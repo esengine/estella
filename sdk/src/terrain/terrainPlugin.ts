@@ -60,7 +60,7 @@ import { groundHeightAt, groundNormalAt, groundPaintAt, groundSampleAt, type Gro
 import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
-import { ImageRevisions, imagePixelsAt, loadLayersInto, releaseLayerArrays } from './layerArrays';
+import { bindLayerArrays, ImageRevisions, imagePixelsAt, loadLayerArrays, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
 import { isMiniGame } from '../platform';
 import { Quality, qualityProfileOf } from '../render/qualityRuntime';
@@ -332,6 +332,7 @@ interface Built {
     /** The layers packed (albedo, normal and mask arrays), what they were packed from, and whether a packing is in hand. */
     arrays: number[];
     packed: string;
+    layerSources?: LayerSourceWatch;
     packing: boolean;
     /** Whether the colour map is on the material: so taking it off is written once, and ground without one is written nothing. */
     washed: boolean;
@@ -1274,27 +1275,32 @@ export class TerrainPlugin implements Plugin {
     private pack(app: App, built: Built): void {
         const refs = built.data.layers ?? [];
         if (refs.length === 0 || built.packing) return;
-        const wanted = `${JSON.stringify(refs)}#${this.layerEdits_}`;
-        if (wanted === built.packed) return;
+        const wanted = JSON.stringify(refs);
+        if (wanted === built.packed && built.layerSources?.current()) return;
         built.packing = true;
         const epoch = built.epoch;
-        this.watchTerrainAssets(app);
+        const sources = this.images_.watch(app);
+        const sameMaterial = (): boolean => built.epoch === epoch && !!built.instance;
         void (async () => {
             try {
-                const still = (): boolean => built.epoch === epoch && !!built.instance;
-                const arrays = await loadLayersInto(app, built.instance, refs, MAX_LAYERS, still);
-                if (!still()) { if (arrays) releaseLayerArrays(arrays); return; }
-                if (!arrays) {
+                const still = (): boolean => sameMaterial() && JSON.stringify(built.data.layers ?? []) === wanted && sources.current();
+                const got = await loadLayerArrays(app, refs, MAX_LAYERS, still, sources);
+                if (!still()) { if (got) releaseLayerArrays(got.arrays); return; }
+                if (!got) {
                     log.warn('terrain', 'the engine refused the terrain layers\' texture arrays');
                     return;
                 }
+                bindLayerArrays(built.instance, got);
                 releaseLayerArrays(built.arrays);
-                built.arrays = arrays;
+                built.arrays = got.arrays;
                 built.surfaceGen++;
             } catch (e) {
                 log.error('terrain', 'packing the terrain layers failed', e);
             } finally {
-                built.packed = wanted;
+                if (sameMaterial()) {
+                    built.packed = wanted;
+                    built.layerSources = sources;
+                }
                 built.packing = false;
             }
         })();
@@ -1820,6 +1826,7 @@ export class TerrainPlugin implements Plugin {
         releaseLayerArrays(built.arrays);
         built.arrays = [];
         built.packed = '';
+        built.layerSources = undefined;
         if (built.baked) bakesOf(app).clear(built.baked);
         built.baked?.release();
         built.baked = null;

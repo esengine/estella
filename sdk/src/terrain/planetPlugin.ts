@@ -32,7 +32,7 @@ import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
 import { orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, resolvePageCut, type Page, type PageCutCache, type PageImage } from './pages';
 import { buildPatchMesh } from './patch';
-import { loadLayersInto, releaseLayerArrays } from './layerArrays';
+import { bindLayerArrays, ImageRevisions, loadLayerArrays, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { createPageAtlases } from './atlases';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
 import { buildSphereMesh } from './planetSea';
@@ -170,6 +170,7 @@ interface Built {
     /** The layers' texture arrays, what they were packed from, and whether a packing is in hand. */
     arrays: number[];
     packed: string;
+    layerSources?: LayerSourceWatch;
     packing: boolean;
     /** The registry's revision when the provider was last looked for, so a late registration is noticed. */
     providers: number;
@@ -211,6 +212,7 @@ export class PlanetPlugin implements Plugin {
     private stock_ = 0;
     private planets_: Planets | null = null;
     private releaseOrigin_: (() => void) | undefined;
+    private readonly layerRevisions_ = new ImageRevisions();
     private quality_: Readonly<QualityProfile> = defaultQualityProfile('high');
     private readonly pageBoxes_ = new WeakMap<Page, PlanetPageBox>();
 
@@ -289,6 +291,7 @@ export class PlanetPlugin implements Plugin {
     }
 
     cleanup(app?: App): void {
+        this.layerRevisions_.stop();
         this.releaseOrigin_?.();
         this.releaseOrigin_ = undefined;
         const planets = this.planets_;
@@ -506,25 +509,32 @@ export class PlanetPlugin implements Plugin {
             releaseLayerArrays(built.arrays);
             built.arrays = [];
             built.packed = '';
+            built.layerSources = undefined;
             return;
         }
         if (built.packing) return;
         const wanted = JSON.stringify(refs);
-        if (wanted === built.packed) return;
+        if (wanted === built.packed && built.layerSources?.current()) return;
         built.packing = true;
         const epoch = built.epoch, draws = built.draws;
+        const sources = this.layerRevisions_.watch(app);
+        const sameMaterial = (): boolean => built.epoch === epoch && built.draws === draws && !!built.instance;
         void (async () => {
             try {
-                const still = (): boolean => built.epoch === epoch && built.draws === draws && !!built.instance;
-                const got = await loadLayersInto(app, built.instance, refs, MAX_LAYERS, still);
-                if (!still()) { if (got) releaseLayerArrays(got); return; }
+                const still = (): boolean => sameMaterial() && JSON.stringify(built.data.layers ?? []) === wanted && sources.current();
+                const got = await loadLayerArrays(app, refs, MAX_LAYERS, still, sources);
+                if (!still()) { if (got) releaseLayerArrays(got.arrays); return; }
                 if (!got) { log.warn('planet', 'the engine refused the planet layers\' texture arrays'); return; }
+                bindLayerArrays(built.instance, got);
                 releaseLayerArrays(built.arrays);
-                built.arrays = got;
+                built.arrays = got.arrays;
             } catch (e) {
                 log.error('planet', 'packing the planet layers failed', e);
             } finally {
-                built.packed = wanted;
+                if (sameMaterial()) {
+                    built.packed = wanted;
+                    built.layerSources = sources;
+                }
                 built.packing = false;
             }
         })();
@@ -735,6 +745,7 @@ export class PlanetPlugin implements Plugin {
         releaseLayerArrays(built.arrays);
         built.arrays = [];
         built.packed = '';
+        built.layerSources = undefined;
         built.instance = built.mesh = built.heights = built.paint = 0;
         built.table.clear();
     }
