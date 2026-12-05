@@ -167,7 +167,8 @@ export interface LightRig {
     skyLightsScene: boolean;
 }
 
-export function applyLights(world: World, rig: LightRig): void {
+/** Returns whether the clock has a scene light to aim. */
+export function applyLights(world: World, rig: LightRig): boolean {
     const { weather, time } = rig;
     const lightsByWeather = !!weather && (rig.weatherDrive & WeatherDrive.Lights) !== 0;
     const reflectionsByWeather = !!weather && (rig.weatherDrive & WeatherDrive.Reflections) !== 0;
@@ -240,6 +241,7 @@ export function applyLights(world: World, rig: LightRig): void {
             base.rotation = null;
         }
     }
+    return (suns?.size ?? 0) > 0;
 }
 
 function restoreSound(world: World): void {
@@ -346,9 +348,6 @@ export const weatherSystem = defineSystem(
             if (playing) runDay(clock[0], data, runStart);
             timeState = timeOfDayAt(data.hour, data.latitude, data.declination, data.north);
             timeDrive = data.drive;
-            setCurrentTimeOfDay(timeState, data.drive, (playing && (data.drive & TimeDrive.Lights) !== 0) || (!playing && keyLightAgrees(world, timeState)));
-        } else {
-            setCurrentTimeOfDay(null);
         }
 
         if (sought) {
@@ -364,8 +363,12 @@ export const weatherSystem = defineSystem(
 
         const lightWork = (weatherState !== null && (weatherDrive & (WeatherDrive.Lights | WeatherDrive.Reflections)) !== 0)
             || (timeState !== null && (timeDrive & (TimeDrive.Lights | TimeDrive.Reflections)) !== 0);
-        if (playing && lightWork) applyLights(world, { weather: weatherState, weatherDrive, time: timeState, timeDrive, skyLightsScene: resolvedLightingSky(postProcess, false) !== null });
-        else if (bases.size > 0) restoreLights(world);
+        let aimedByClock = false;
+        if (playing && lightWork) {
+            aimedByClock = applyLights(world, { weather: weatherState, weatherDrive, time: timeState, timeDrive, skyLightsScene: resolvedLightingSky(postProcess, false) !== null });
+        } else if (bases.size > 0) restoreLights(world);
+        const lightsApplied = playing ? aimedByClock : timeState !== null && keyLightAgrees(world, timeState);
+        setCurrentTimeOfDay(timeState, timeDrive, lightsApplied);
 
         if (found && playing && (found[1].drive & WeatherDrive.Sound) && found[1].soundSource) applySound(world, found[1].soundSource, weatherState!);
         else if (soundBases.size > 0) restoreSound(world);

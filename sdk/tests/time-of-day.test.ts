@@ -110,10 +110,12 @@ describe('applyTimeToEffects', () => {
         expect(effects.get('autoExposure')!.uniforms.get('u_bias')).toBeGreaterThan(0.5);
     });
 
-    it('leaves the fog following the light when the clock moves the lights', () => {
+    it('requires a submitted scene sun for fog following a clock-driven light', () => {
         const effects = new Map<string, BlendedEffect>([['heightFog', effect({}, { u_fogColor: { r: 0.6, g: 0.7, b: 0.8, a: 1 } })]]);
         applyTimeToEffects(effects, timeOfDayAt(12), TimeDrive.All, true);
-        expect(effects.get('heightFog')!.uniforms.has('u_followSun')).toBe(false);
+        const uniforms = effects.get('heightFog')!.uniforms;
+        expect(uniforms.has('u_followSun')).toBe(false);
+        expect(uniforms.get('u_requireSceneSun')).toBe(1);
     });
 
     it('touches only what it is asked to drive', () => {

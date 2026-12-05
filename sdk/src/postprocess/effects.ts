@@ -771,6 +771,7 @@ registerEffect({
         // 1: the sun is the scene's own directional light — its direction and colour — and the two angles below are
         // only what a scene with no sun falls back to. 0: the angles are the sun.
         { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, volumeBlend: 'setting' },
+        { name: 'u_requireSceneSun', label: 'Require Scene Sun', min: 0, max: 1, step: 1, defaultValue: 0, internal: true },
         // Where the sun is when it is not followed, to colour the haze toward it: degrees from +Z toward +X, and above the horizon.
         { name: 'u_sunAzimuth', label: 'Sun Azimuth', min: 0, max: 360, step: 1, defaultValue: 40, volumeBlend: 'heading' },
         { name: 'u_sunElevation', label: 'Sun Elevation', min: -90, max: 90, step: 1, defaultValue: 25, volumeBlend: 'setting' },

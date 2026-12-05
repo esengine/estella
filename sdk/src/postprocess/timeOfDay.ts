@@ -197,7 +197,10 @@ export function applyTimeToEffects(effects: Map<string, BlendedEffect>, state: T
     if (drive & TimeDrive.Fog) {
         const fog = effects.get('heightFog');
         if (fog && fog.enabled) {
-            if (!lightsApplied) {
+            if (lightsApplied) {
+                // A scene light that goes dark or is refused must not be replaced by a second sun.
+                fog.uniforms.set('u_requireSceneSun', 1);
+            } else {
                 fog.uniforms.set('u_followSun', 0);
                 fog.uniforms.set('u_sunAzimuth', state.sunAzimuth);
                 fog.uniforms.set('u_sunElevation', state.sunElevation);

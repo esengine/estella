@@ -74,7 +74,7 @@ describe('the clock on a scene\'s lights', () => {
         const time = timeOfDayAt(18);
         const rig = { time, timeDrive: TimeDrive.All, skyLightsScene: false };
         const darkWeather = { ...blendWeather(WEATHER_CLEAR, WEATHER_CLEAR, 0), sun: 0 };
-        applyLights(lights as unknown as World, { ...rig, weather: darkWeather, weatherDrive: WeatherDrive.Lights });
+        expect(applyLights(lights as unknown as World, { ...rig, weather: darkWeather, weatherDrive: WeatherDrive.Lights })).toBe(true);
         expect(lights.get(SUN, Light).intensity).toBe(0);
         expect(at(lights, 17, false).sun.aimFollowedSun).toBe(true);
     });

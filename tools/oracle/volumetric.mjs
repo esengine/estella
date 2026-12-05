@@ -12,8 +12,8 @@
  * With no shadow in the scene `visible` is 1 and lit = 1 - exp(-tau): the whole of what the fog scatters. With a ceiling that casts a
  * shadow over part of the ray, `visible` is a ray from the air toward the sun that meets a box or does not.
  */
-import { scene, camera, mesh, sun, volume, turnPlanetScene, SIZE, HALF } from './scene.mjs';
-import { axisAngle, mulQ, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode } from './formulas.mjs';
+import { scene, camera, mesh, sun, volume, entity, turnPlanetScene, SIZE, HALF } from './scene.mjs';
+import { axisAngle, mulQ, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode, smoothstep } from './formulas.mjs';
 
 const DENSITY = 0.0033, INSCATTER = 1.0, VOLUMETRIC = 0.8, SUN_EXPONENT = 8, FOV = 40, NEAR = 1;
 const FOG = [0.5, 0.6, 0.8];
@@ -482,6 +482,46 @@ function volumetricFogWithoutSceneSun() {
     about: 'The authored sun still lights height fog when a scene has no directional light to march' };
 }
 
+function fogWithClockSun(refused) {
+  const id = refused ? 'oracle-height-fog-clock-sun-refused' : 'oracle-height-fog-clock-no-sun';
+  const density = 0.001;
+  const slopes = [{ x: -50, distance: 600, light: 0.04 }, { x: 50, distance: 600, light: 0.16 }];
+  const black = { r: 0, g: 0, b: 0, a: 1 };
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [
+    camera(),
+    ...slopes.map(({ x, distance, light }) =>
+      mesh(`Slope ${x}`, 'cube', [x, 0, -distance - 1], [1, 2, 0.02], [light, light, light], { lit: false })),
+    ...(refused ? [sun(sunAim(0, 180), 1, undefined, { followEnvironmentSun: true, meshShadows: false })] : []),
+    entity('Low morning sun', [{ type: 'TimeOfDay', data: { hour: 6.5, latitude: 0, declination: 0, north: 90, drive: 5 } }]),
+    volume([{
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_followSun: 1,
+        u_sunAzimuth: 180, u_sunElevation: 0, u_inscatter: 1, u_volumetric: 1 },
+      colors: { u_fogColor: black, u_sunColor: white },
+    }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  // An environment follower is refused without an environment sun. A scene with no light to aim can use the clock's glow.
+  const elevation = 7.5 * Math.PI / 180;
+  const sine = Math.sin(elevation);
+  const daylight = smoothstep(-0.12, 0.28, sine);
+  const dusk = Math.exp(-sine * sine * 60) * 0.5;
+  const brightness = 0.035 + (1 - 0.035) * daylight;
+  const fog = [0.95, 0.55, 0.35].map((c, i) => srgbDecode(c * dusk * brightness * (1 - [0.3, 0.15, 0][i] * (1 - daylight))));
+  const glow = refused ? 0 : Math.cos(elevation) ** SUN_EXPONENT * smoothstep(-0.05, 0.2, sine);
+  const expect = slopes.map(({ x, distance, light }) => {
+    const transmission = Math.exp(-density * distance);
+    const values = fog.map(c => light * transmission + (c + (1 - c) * glow) * (1 - transmission));
+    return { x: x / (2 * HALF) + 0.5, y: 0.5, rgb: encodeLinear8(values), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', expect, play: true, steps: 12, warm: true,
+    about: refused ? 'Clock-driven fog has no direct glow when the renderer rejects its sun'
+      : 'A clock with no scene sun gives fog an analytic glow at the low morning sun angle' };
+}
+
 function volumetricFogUnderUpperCloud(elevation = 15, planet) {
   const id = 'oracle-volumetric-upper-cloud' + (planet ? '-planet-' + planet : elevation === 15 ? '' : '-sun-' + elevation);
   const distance = 600, density = 0.004, intensity = 1, cloudShade = 0.75;
@@ -619,6 +659,8 @@ export const VOLUMETRIC_SCENES = [
   fogCameraPlane(false),
   distanceFogAfterUpscaling(),
   volumetricFogWithoutSceneSun(),
+  fogWithClockSun(true),
+  fogWithClockSun(false),
   volumetricFogUnderUpperCloud(),
   volumetricFogUnderUpperCloud(2),
   volumetricFogUnderUpperCloud(1),

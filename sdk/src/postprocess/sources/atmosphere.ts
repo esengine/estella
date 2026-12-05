@@ -1184,6 +1184,7 @@ ${FOG_SKY_DISTANCE_PARAM}
 #pragma param u_sunExponent float default(8) range(1,64)
 #pragma param u_skyFog float default(0.8) range(0,1)
 #pragma param u_followSun float default(1) range(0,1)
+#pragma param u_requireSceneSun float default(0) ui(hidden)
 #pragma param u_volumetric float default(0) range(0,1)
 #pragma param u_volumeRange float default(3000) range(100,1000000)
 #pragma param u_cloudShade float default(0) range(0,1)
@@ -1343,7 +1344,8 @@ void main() {
     // Only reduce the glow when the volume pass can replace it with scattered scene sunlight.
     bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance;
     float shaped = useVolume ? glow * (1.0 - u_volumetric) : glow;
-    vec3 colour = mix(fog, sunTint, clamp(shaped * u_inscatter * (follow ? peak : 1.0), 0.0, 1.0));
+    float authoredStrength = (u_followSun > 0.5 && u_requireSceneSun > 0.5) ? 0.0 : 1.0;
+    vec3 colour = mix(fog, sunTint, clamp(shaped * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0));
     vec3 result = mix(src.rgb, colour, clamp(amount, 0.0, 1.0));
 
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
