@@ -12,14 +12,17 @@
  */
 
 type Factory = (...args: never[]) => unknown;
+type EffectSourceGroup = 'agx' | 'atmosphere' | 'basic' | 'froxelFog' | 'gtao' | 'lens' | 'lighting' | 'starfield' | 'subsurface' | 'voxelGI';
 
-const factories = new Map<string, Factory>();
+const sourceGroups = new Map<EffectSourceGroup, Map<string, Factory>>();
 
-/** Called by a group's installer with the object of `createX` factories it carries. */
-export function registerEffectSources(sources: object): void {
+/** Called by an installer with the factories belonging to one source group. */
+export function registerEffectSources(group: EffectSourceGroup, sources: object): void {
+    const factories = new Map<string, Factory>();
     for (const [name, fn] of Object.entries(sources)) {
         if (typeof fn === 'function') factories.set(name, fn as Factory);
     }
+    sourceGroups.set(group, factories);
 }
 
 const computeSources = new Map<string, string>();
@@ -38,23 +41,24 @@ export function computeSourceOf(name: string): string {
     return source;
 }
 
-/** Whether a factory by this name has been installed. */
-export function hasEffectSource(name: string): boolean {
-    return factories.has(name);
-}
-
 /**
  * A stand-in for one of the source objects an effect definition calls into. Typed as the real object (a type-only import, which
- * costs nothing), resolved by name when a method is called.
+ * costs nothing), resolved within its source group when a method is called. The public facade can expose several groups.
  */
-export function effectSourcesOf<T extends object>(): T {
+export function effectSourcesOf<T extends object>(...groups: EffectSourceGroup[]): T {
     return new Proxy({}, {
         get(_target, key): unknown {
             if (typeof key !== 'string') return undefined;
             return (...args: unknown[]) => {
-                const fn = factories.get(key);
+                let fn: Factory | undefined;
+                for (const group of groups) {
+                    const candidate = sourceGroups.get(group)?.get(key);
+                    if (!candidate) continue;
+                    if (fn) throw new Error(`The post-process factory "${key}" is ambiguous across ${groups.join(', ')}.`);
+                    fn = candidate;
+                }
                 if (!fn) {
-                    throw new Error(`The post-process effect needs "${key}", which this package does not carry. `
+                    throw new Error(`The post-process effect needs "${key}" from ${groups.join(', ')}, which this package does not carry. `
                         + 'Import the effect group that has it (esengine/fx-basic, esengine/fx-atmosphere, esengine/fx-lighting or esengine/fx-agx), '
                         + 'or set the module to Include in Project Settings.');
                 }

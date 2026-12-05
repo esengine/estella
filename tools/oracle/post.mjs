@@ -64,6 +64,15 @@ const fx = (type, uniforms, colors) => ({ type, enabled: true, uniforms, ...(col
 const perChannel = (f) => (c) => c.map(f);
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
+function highlightCompression(color, strength, threshold) {
+  const peak = Math.max(...color);
+  if (strength <= 0 || peak <= threshold) return color;
+  return scale(color, (threshold + Math.log1p(strength * (peak - threshold)) / strength) / peak);
+}
+
+const HIGHLIGHT_PATCHES = [[0.03, 0.05, 0.08], [0.18, 0.18, 0.18], [0.39, 0.25, 0.2], [0.4, 0.4, 0.4],
+  [0.7, 0.35, 0.2], [0.95, 0.95, 0.95], [1.5, 0.9, 0.2], [4, 0.8, 0.15]];
+
 /** The shader's colour grade, step by step, for a linear-light frame (see PP Color Grade in postprocess/sources/basic.ts). */
 function grade(c, { exposure = 0, contrast = 1, saturation = 1, temperature = 0, tint = 0 }, colorSpace = 'linear') {
   let v = scale(c, 2 ** exposure);
@@ -182,6 +191,13 @@ export const POST_SCENES = [
   patches({ id: 'oracle-output-aces-colour', colours: COLOURS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'ACES acts per channel: saturated colours shift hue' }),
   patches({ id: 'oracle-output-neutral', colours: GREYS, outputTransform: 'neutral', out: (c) => pbrNeutral(c).map(clamp01), about: 'Output transform Khronos PBR Neutral' }),
   patches({ id: 'oracle-output-neutral-colour', colours: COLOURS, outputTransform: 'neutral', out: (c) => pbrNeutral(c).map(clamp01), about: 'Khronos Neutral keeps hue and saturation below the knee' }),
+  patches({ id: 'oracle-highlight-compression', colours: HIGHLIGHT_PATCHES, outputTransform: 'neutral',
+    effects: [fx('highlightCompression', { u_intensity: 1.8, u_threshold: 0.4 })],
+    out: (c) => pbrNeutral(highlightCompression(c, 1.8, 0.4)), tol: 3,
+    about: 'Highlight compression preserves shadow values and bright-pixel RGB ratios before Neutral output' }),
+  patches({ id: 'oracle-highlight-compression-gamma', colorSpace: 'gamma', colours: HIGHLIGHT_PATCHES,
+    effects: [fx('highlightCompression', { u_intensity: 1.8, u_threshold: 0.4 })], out: (c) => c,
+    about: 'Scene-linear highlight compression leaves gamma output alone' }),
   patches({ id: 'oracle-tonemap-ev-up', colours: GREYS, effects: [fx('tonemap', { u_exposure: 1 })], out: perChannel((v) => acesNarkowicz(v * 2)), about: 'Tonemap effect, +1 EV: ACES of 2 x colour' }),
   patches({ id: 'oracle-tonemap-ev-down', colours: GREYS, effects: [fx('tonemap', { u_exposure: -1.5 })], out: perChannel((v) => acesNarkowicz(v * 2 ** -1.5)), about: 'Tonemap effect, -1.5 EV' }),
   patches({ id: 'oracle-grade-exposure', colours: GREYS, effects: [fx('colorGrade', { u_exposure: -2 })], out: (c) => grade(c, { exposure: -2 }), about: 'Colour grade exposure: colour x 2^EV (0.25 at -2 EV)' }),

@@ -51,6 +51,15 @@ last in the chain with the output transform set to **None**. It brings its own l
 |---|---|---|---|
 | `u_contrast` | Contrast (Look) | 1 | The look: 1 is AgX Base, 1.2 is Medium High Contrast. |
 
+## Highlight Compression
+
+`highlightCompression` softens bright areas in linear HDR projects. It scales RGB together above the threshold to preserve colour ratios and leaves darker pixels unchanged. Place it after glow and lens effects, before the output transform or an explicit tone mapper. In gamma projects it leaves the frame unchanged.
+
+| Parameter | Label | Default | Description |
+|---|---|---|---|
+| `u_intensity` | Strength | 0.6 | Amount of logarithmic highlight compression. Zero leaves the frame unchanged. |
+| `u_threshold` | Threshold | 0.8 | Scene-linear peak RGB value where compression starts. |
+
 ## Color Grade
 
 `colorGrade` is identity at its defaults.

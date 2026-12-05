@@ -99,7 +99,7 @@ function glossyDepthEdge(wideDepthRange = false) {
   const probes = [[98, 127], [99, 127], [100, 127], [99, 131], [100, 131], [128, 127]];
   if (wideDepthRange) {
     Object.assign(oracle.doc.entities[0].components[1].data, { nearPlane: 0.002, farPlane: 200000 });
-    probes.push([96, 126], [95, 121]);
+    probes.push([97, 126]);
     oracle.msaa = 1;
   }
   // These reflected rays meet the red box's front face, close enough to its left
@@ -109,6 +109,11 @@ function glossyDepthEdge(wideDepthRange = false) {
     const fresnel = 0.9 + 0.1 * Math.pow(1 - clamp01(-ray[1]), 5);
     return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8([boxRed * fresnel * (1 - roughness) ** 2, 0, 0]), tol: 5 };
   });
+  if (wideDepthRange) {
+    // This ray clears the red box on the left and passes above the backdrop.
+    // Leave room for the depth buffer's quantization at the projected edge.
+    oracle.expect.push({ x: 92 / (SIZE - 1), y: 121 / (SIZE - 1), rgb: [0, 0, 0], tol: 2 });
+  }
   oracle.about = 'Glossy screen-space reflections filter the red box without blending in the green backdrop';
   return oracle;
 }

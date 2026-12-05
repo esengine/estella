@@ -295,17 +295,17 @@ function volumetricFogShadowToggle(enabled) {
     : 'Disabling sun shadows restores scattered light on the first frame while clouds still shade the fog' };
 }
 
-function volumetricFogCameraCut({ enterShadow = false, advance = false, surface = false, ortho = false } = {}) {
+function volumetricFogCameraCut({ enterShadow = false, advance = false, surface = false, ortho = false, moveCaster = false } = {}) {
   const view = surface ? 'surface' : 'sky';
   const motion = advance ? (ortho ? 'ortho-advance' : 'advance') : (enterShadow ? 'enter-shadow' : 'leave-shadow');
-  const id = `oracle-volumetric-${view}-camera-${motion}`;
+  const id = `oracle-volumetric-${view}-${moveCaster ? 'caster' : 'camera'}-${motion}`;
   const density = 0.003, range = 300, intensity = 0.8, elevation = 25;
   const before = enterShadow ? 100 : -100;
   const doc = scene(id, () => [
     camera({ ...(ortho ? {} : { projectionType: 0, fov: 4 }), farPlane: surface ? 20000 : 1000 }),
     sun(sunAim(elevation, 180), intensity, undefined, { meshShadows: true, shadowExtent: 1000 }),
-    mesh('Overhanging ridge', 'cube', [-100, 35, -240], [2, 0.025, 5], [0, 0, 0], { lit: false }),
-    ...(advance ? [mesh('Off-axis shadow caster', 'cube', [260, 150, -600], [0.1, 0.1, 0.1], [0, 0, 0], { lit: false })] : []),
+    mesh('Overhanging ridge', 'cube', [moveCaster && enterShadow ? 100 : -100, 35, -240], [2, 0.025, 5], [0, 0, 0], { lit: false }),
+    ...(advance || moveCaster ? [mesh('Off-axis shadow caster', 'cube', [260, 150, -600], [0.1, 0.1, 0.1], [0, 0, 0], { lit: false })] : []),
     ...(surface ? [mesh('Distant slope', 'cube', [0, 0, -10000.5], [16, 16, 0.01], [0, 0, 0],
       { lit: false, castShadows: false })] : []),
     volume([{ type: 'heightFog', enabled: true, uniforms: {
@@ -314,17 +314,23 @@ function volumetricFogCameraCut({ enterShadow = false, advance = false, surface 
     }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
   ]);
   const cameraEntity = doc.entities[0];
-  const start = { x: before, y: 0, z: 0 };
+  const start = { x: moveCaster ? -100 : before, y: 0, z: 0 };
   const end = advance ? { ...start, z: -520 } : { ...start, x: -before };
   Object.assign(cameraEntity.components[0].data, { position: start, rotation: { x: 0, y: 0, z: 0, w: 1 } });
-  const edit = { entity: cameraEntity.id, component: 'Transform', key: 'position' };
+  const caster = doc.entities[2];
+  const casterStart = caster.components[0].data.position;
+  const edit = { entity: moveCaster ? caster.id : cameraEntity.id, component: 'Transform', key: 'position' };
   const lit = enterShadow ? 0 : -Math.expm1(-density * range) * phaseHG(Math.cos(elevation * Math.PI / 180)) * intensity * 0.5;
   const rgb = encodeLinear8([lit, lit, lit]);
   return { id, doc, colorSpace: 'linear', warm: true, uniform: enterShadow,
-    setField: [{ ...edit, value: start, steps: 24 }, { ...edit, value: end, steps: 1 }],
+    setField: [
+      { ...edit, value: moveCaster ? casterStart : start, steps: 24 },
+      { ...edit, value: moveCaster ? { ...casterStart, x: -casterStart.x } : end, steps: 1 },
+    ],
     expect: [0.35, 0.5, 0.65].map(x => ({ x, y: 0.5, rgb, tol: 3 })),
     ...(enterShadow ? { count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }] } : {}),
-    about: surface ? 'Fog in front of a distant slope follows the changed path through nearby shadows'
+    about: moveCaster ? 'Moving a shadow caster updates the fog while the camera and scene depth stay fixed'
+      : surface ? 'Fog in front of a distant slope follows the changed path through nearby shadows'
       : 'Sky fog measures the current shadowed path when the camera moves without turning' };
 }
 
@@ -490,6 +496,31 @@ function volumetricFogStartHistory({ closeSurfaces = false, perspective = false 
   return { id, doc, colorSpace: 'linear', expect, setField, ...uniformFrame, about: closeSurfaces
     ? 'Nearby foreground and background surfaces keep separate fog history'
     : 'An uncovered distant surface receives fog on the first frame after a foreground object moves away' };
+}
+
+function planetFogNearSurface(inward = false) {
+  const id = `oracle-height-fog-planet-near-surface${inward ? '-inward' : ''}`;
+  const radius = 100000000, distance = 4, density = 0.05, falloff = 0.1;
+  const altitude = inward ? 16 : 0, start = inward ? 1 : 0;
+  const doc = scene(id, () => [
+    camera({ orthoSize: 1, farPlane: 30 }),
+    mesh('Nearby black surface', 'cube', [0, 0, -distance - 1], [0.04, 0.04, 0.02], [0, 0, 0], { lit: false }),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_planetRadius: radius, u_planetZ: inward ? -(radius + altitude) : radius,
+      u_startDistance: start, u_density: density, u_heightFalloff: falloff, u_skyFog: 0, u_inscatter: 0,
+    }, colors: { u_fogColor: { r: 1, g: 1, b: 1, a: 1 } } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  // All sampled rays are almost exactly radial, so altitude changes at the rate of one unit per unit travelled.
+  const lowerAltitude = inward ? altitude - distance : altitude + start;
+  const tau = density * Math.exp(-falloff * lowerAltitude) * -Math.expm1(-falloff * (distance - start)) / falloff;
+  const grey = -Math.expm1(-tau);
+  const rgb = encodeLinear8([grey, grey, grey]);
+  const expect = [0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb, tol: 2 }));
+  return { id, doc, colorSpace: 'linear', expect, uniform: true, count: [{ rgb, tol: 2, atLeast: SIZE * SIZE }],
+    about: 'A short ray above a large planet still integrates the nearby haze' };
 }
 
 function planetFogTangent({ volumetric = false, steep = false, shadowed = false } = {}) {
@@ -965,6 +996,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogCameraCut({ surface: true }),
   volumetricFogCameraCut({ surface: true, advance: true }),
   volumetricFogCameraCut({ surface: true, advance: true, ortho: true }),
+  volumetricFogCameraCut({ moveCaster: true, enterShadow: true }),
+  volumetricFogCameraCut({ moveCaster: true, surface: true }),
   volumetricFogSunCut('intensity'),
   volumetricFogSunCut('colour'),
   volumetricFogSunCut('dim-colour'),
@@ -978,6 +1011,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogStartHistory(),
   volumetricFogStartHistory({ closeSurfaces: true }),
   volumetricFogStartHistory({ closeSurfaces: true, perspective: true }),
+  planetFogNearSurface(),
+  planetFogNearSurface(true),
   planetFogTangent(),
   planetFogTangent({ volumetric: true }),
   planetFogTangent({ volumetric: true, steep: true }),

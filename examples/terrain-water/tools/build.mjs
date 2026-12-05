@@ -471,7 +471,7 @@ function scene() {
   const entities = [];
   const add = (name, components) => entities.push({ id: entities.length, name, parent: null, children: [], visible: true, components });
   const post = [
-    { type: 'skyAtmosphere', enabled: true, uniforms: { u_intensity: 1, u_haze: 0.3, u_sunBrightness: 40, u_clouds: 0.42, u_cloudBase: 1.6, u_cloudThickness: 0.7, u_cloudShadow: 0.45, u_unitsPerKm: 100000, u_windSpeed: 0.03, u_cloudMaskTile: 6, u_cloudMask2Tile: 11 },
+    { type: 'skyAtmosphere', enabled: true, uniforms: { u_intensity: 1, u_haze: 0.3, u_sunBrightness: 40, u_clouds: 0.42, u_cloudBase: 1.6, u_cloudThickness: 0.7, u_cloudShadow: 0.45, u_cloudShadowExtentKm: 2, u_unitsPerKm: 100000, u_windSpeed: 0.03, u_cloudMaskTile: 6, u_cloudMask2Tile: 11 },
       textures: { u_cloudMask: 'assets/sky/cloud-cumulus.png', u_cloudMask2: 'assets/sky/cloud-high.png' } },
     { type: 'gtao', enabled: true, uniforms: { u_radius: 300, u_intensity: 0.8 } },
     // Keep distant slopes readable when the weather raises the density and the camera looks into the sun.
@@ -480,7 +480,7 @@ function scene() {
     { type: 'autoExposure', enabled: true, uniforms: { u_bias: 0, u_speedDown: 3, u_minEV: -2, u_maxEV: 2 } },
     { type: 'colorGrade', enabled: true, uniforms: { u_contrast: 1.06, u_saturation: 1.1, u_temperature: 0.03 } },
     { type: 'bloom', enabled: true, uniforms: { u_threshold: 1, u_intensity: 0.3, u_radius: 1 } },
-    { type: 'lensFlare', enabled: true, uniforms: { u_intensity: 0.06, u_threshold: 2.4, u_ghosts: 2 } },
+    { type: 'lensFlare', enabled: true, uniforms: { u_intensity: 0.06, u_threshold: 2.4, u_ghosts: 2, u_chromatic: 0.003 } },
     { type: 'fxaa', enabled: true, uniforms: { u_intensity: 1 } },
     { type: 'displayLut', enabled: true, uniforms: { u_intensity: 0.9 }, textures: { u_lut: 'assets/post/warm-display.png' } },
   ].filter((e) => !(process.env.TW_NOPOST ?? '').split(',').includes(e.type));

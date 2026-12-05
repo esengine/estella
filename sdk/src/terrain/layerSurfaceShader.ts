@@ -12,11 +12,24 @@ export const TN_NOISE_WGSL = `fn tnNoise(p : vec2f) -> f32 {
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(tnHash(i), tnHash(i + vec2f(1.0, 0.0)), f.x), mix(tnHash(i + vec2f(0.0, 1.0)), tnHash(i + vec2f(1.0, 1.0)), f.x), f.y);
 }`;
+// Hash integer cell coordinates before converting to floats. A sine-based hash amplified differences in GPU trig into different tiles.
 export const TN_HASH2_GLSL = `vec2 tnHash2(vec2 p) {
-    return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
+    uvec2 cell = uvec2(ivec2(p));
+    uint seed = cell.x * 0x9e3779b9u + cell.y * 0x85ebca6bu;
+    uvec2 h = uvec2(seed, seed + 0x68bc21ebu);
+    h = (h ^ (h >> uvec2(16u))) * 0x85ebca6bu;
+    h = (h ^ (h >> uvec2(13u))) * 0xc2b2ae35u;
+    h = h ^ (h >> uvec2(16u));
+    return vec2(h >> uvec2(8u)) * (1.0 / 16777216.0);
 }`;
 export const TN_HASH2_WGSL = `fn tnHash2(p : vec2f) -> vec2f {
-    return fract(sin(vec2f(dot(p, vec2f(127.1, 311.7)), dot(p, vec2f(269.5, 183.3)))) * 43758.5453);
+    let cell = bitcast<vec2u>(vec2i(p));
+    let seed = cell.x * 0x9e3779b9u + cell.y * 0x85ebca6bu;
+    var h = vec2u(seed, seed + 0x68bc21ebu);
+    h = (h ^ (h >> vec2u(16u))) * 0x85ebca6bu;
+    h = (h ^ (h >> vec2u(13u))) * 0xc2b2ae35u;
+    h = h ^ (h >> vec2u(16u));
+    return vec2f(h >> vec2u(8u)) * (1.0 / 16777216.0);
 }`;
 // The three neighbouring cells and the weights from the same lattice in every hex-tiling shader.
 export const TN_HEX_CELLS_GLSL = `    vec2 skewed = mat2(1.0, 0.0, -0.57735027, 1.15470054) * (uv * 3.4641016);

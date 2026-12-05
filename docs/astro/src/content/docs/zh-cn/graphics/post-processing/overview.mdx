@@ -71,6 +71,7 @@ world.insert(volume, PostProcessVolume, {
 | `tonemap` | 色彩 | 效果链内的 ACES 色调曲线 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#色调映射) |
 | `agx` | 色彩 | AgX 视图变换 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#agx) |
 | `colorGrade` | 色彩 | 曝光、对比度、饱和度、白平衡、分离色调、增益/偏移、抬升 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#调色) |
+| `highlightCompression` | 色彩 | 压缩线性 HDR 的高光 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#高光压缩) |
 | `lutGrade` | 色彩 | 作用于场景值的查找表调色 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#调色-lut) |
 | `displayLut` | 色彩 | 作用于显示值、位于输出变换之后的查找表调色 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#显示-lut) |
 | `autoExposure` | 色彩 | 随画面亮度自适应的曝光 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#自动曝光) |
@@ -91,7 +92,7 @@ world.insert(volume, PostProcessVolume, {
 | `ssr` | 光照 | 屏幕空间反射 | [屏幕空间光照](/docs/zh-cn/graphics/post-processing/lighting/#屏幕空间反射) |
 | `subsurface` | 光照 | 被标记表面上的次表面散射 | [屏幕空间光照](/docs/zh-cn/graphics/post-processing/lighting/#次表面散射) |
 | `lightShafts` | 光照 | 屏幕空间太阳光束 | [天空、雾与天气](/docs/zh-cn/graphics/post-processing/sky-and-weather/#光束) |
-| `froxelFog` | 大气 | 点光和聚光照亮的体积雾 | [天空、雾与天气](/zh-cn/docs/graphics/post-processing/sky-and-weather/#volumetric-fog-local-lights) |
+| `froxelFog` | 大气 | 点光和聚光照亮的体积雾 | [天空、雾与天气](/docs/zh-cn/graphics/post-processing/sky-and-weather/#volumetric-fog-local-lights) |
 | `skyAtmosphere` | 大气 | 带太阳、月亮、星星和体积云的散射天空 | [天空、雾与天气](/docs/zh-cn/graphics/post-processing/sky-and-weather/#天空大气) |
 | `starfield` | 大气 | 叠加在已有天空上的星点与太阳圆盘 | [天空、雾与天气](/docs/zh-cn/graphics/post-processing/sky-and-weather/#星空) |
 | `heightFog`、`distanceFog` | 大气 | 指数高度雾、线性距离雾 | [天空、雾与天气](/docs/zh-cn/graphics/post-processing/sky-and-weather/#高度雾) |
@@ -136,7 +137,7 @@ world.insert(volume, PostProcessVolume, {
 
 | 组 | 子路径 | 效果 |
 |---|---|---|
-| 基础 | `esengine/fx-basic` | blur、bloom、vignette、grayscale、colorGrade、lutGrade、chromaticAberration、tonemap、fxaa、sharpen、lensDistortion、pixelate、palette、outline、depthOutline、edgeOutline、filmGrain、motionBlur、lensFlare |
+| 基础 | `esengine/fx-basic` | blur、bloom、vignette、grayscale、colorGrade、highlightCompression、lutGrade、chromaticAberration、tonemap、fxaa、sharpen、lensDistortion、pixelate、palette、outline、depthOutline、edgeOutline、filmGrain、motionBlur、lensFlare |
 | 大气 | `esengine/fx-atmosphere` | mist2d、rain2d、fog2d、skyAtmosphere、starfield、heightFog、distanceFog、rain、snowCover |
 | 光照 | `esengine/fx-lighting` | ssao、gtao、ssr、ssgi、voxelGI、contactShadows、lightShafts、autoExposure、depthOfField、subsurface、taa |
 | AgX | `esengine/fx-agx` | agx（Blender 的 AgX 表，约 80 KB） |

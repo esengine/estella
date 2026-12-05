@@ -306,6 +306,15 @@ SDK instance.
 
 ## Gotchas (all resolved; each cost a build)
 
+On Windows, use `node build-tools/cli.js native --target windows` from the Visual
+Studio Developer Command Prompt. The CLI configures and builds under UTF-8.
+For direct CMake and Ninja builds, run `chcp 65001` before the first configure
+and before subsequent builds. Ninja must see the same localized `/showIncludes`
+prefix that CMake recorded. If a header edit leaves the build reporting
+`no work to do`, configure a new build directory under UTF-8 and verify that
+`ninja -C <build-dir> -t deps` lists headers for the affected object before
+using that host for pixel checks.
+
 1. Dawn cross-compile wants a host `protoc` — `-DDAWN_BUILD_PROTOBUF=OFF`.
 2. CMake 4.x rejects old deps — use the NDK-blessed SDK CMake 3.22.
 3. `wgpuInstanceWaitAny` with a timeout needs the instance created with

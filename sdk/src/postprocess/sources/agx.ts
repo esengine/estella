@@ -114,5 +114,5 @@ void main() {
 };
 
 export function registerAgxEffectSources(): void {
-    registerEffectSources(agxEffects);
+    registerEffectSources('agx', agxEffects);
 }
