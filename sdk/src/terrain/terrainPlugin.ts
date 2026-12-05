@@ -20,7 +20,7 @@ import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource } from '../ecs/resource';
 import { readProjection } from '../ecs/componentProjection';
 import {
-    defineComponent, Camera, MeshRenderer, Transform,
+    defineComponent, Camera, MeshRenderer, RuntimeOnly, Transform,
     type ComponentDef, type CameraData, type MeshRendererData, type TransformData,
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
@@ -303,6 +303,7 @@ interface Built {
     paint: number;
     mesh: number;
     instance: number;
+    drawRoot?: Entity;
     /** The nodes drawn now, by key, and spare ones to place again. */
     nodes: Map<string, Entity>;
     spare: Entity[];
@@ -990,6 +991,7 @@ async function windowOf(provider: TerrainProvider, data: TerrainData, cx: number
 }
 
 export class TerrainPlugin implements Plugin {
+    private readonly ownerWatches_ = new WeakMap<App, () => void>();
     private surfaceTextureLimit_: { generation: number; size: number } | undefined;
     private readonly splineMeshes = new LandscapeRenderer();
     name = 'terrain';
@@ -1011,6 +1013,7 @@ export class TerrainPlugin implements Plugin {
         const terrains = new Terrains();
         terrains.app_ = app;
         app.insertResource(TerrainsRes, terrains);
+        this.ownerWatches_.set(app, app.world.onDespawn(entity => this.dropTerrain(app, terrains, entity)));
         // What a footstep or a ray reads on the ground is the layer painted under it: the surface module asks the terrain, not the other way.
         // Only for a point nobody touched an entity at, or for the terrain itself: a crate standing on the ground is made of what the crate is.
         registerSurfaceResolver(app, (x, _y, z, hit) => (hit === null || terrains.built_.has(hit) ? terrains.materialAt(x, z) : null));
@@ -1072,7 +1075,8 @@ export class TerrainPlugin implements Plugin {
                 this.collide(app, entity, built);
                 if (built.failure || built.loading || !built.source || !rendering) continue;
                 const transform = app.world.get(entity, Transform);
-                this.splineMeshes.update(app, entity, data.landscapeSpline,
+                const drawRoot = this.drawRootOf(app, built, transform.worldPosition);
+                this.splineMeshes.update(app, entity, drawRoot, data.landscapeSpline,
                     data.landscapeSpline?.segments.length ? this.eye(app, transform) : null,
                     tiled instanceof TiledSource ? tiled : null,
                     transform.worldPosition, data.collisionLayer, data.friction);
@@ -1081,13 +1085,23 @@ export class TerrainPlugin implements Plugin {
                     continue;
                 }
                 this.pack(app, built);
-                this.draw(app, entity, built);
+                this.draw(app, drawRoot, transform, built);
             }
         }, { name: 'TerrainSystem' }));
+        app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
+            const world = app.world;
+            for (const [entity, { drawRoot }] of terrains.built_) {
+                if (drawRoot === undefined || !world.valid(drawRoot)) continue;
+                const active = world.isEntityActive(entity);
+                if (world.isEntitySelfActive(drawRoot) !== active) world.setEntitySelfActive(drawRoot, active);
+            }
+        }, { name: 'TerrainDrawActivity', runWhenPaused: true }));
     }
 
     cleanup(app?: App): void {
         if (!app?.hasResource(TerrainsRes)) return;
+        this.ownerWatches_.get(app)?.();
+        this.ownerWatches_.delete(app);
         const terrains = app.getResource(TerrainsRes);
         terrains.releasePreview_();
         this.splineMeshes.cleanup(app);
@@ -1486,9 +1500,26 @@ export class TerrainPlugin implements Plugin {
     }
 
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
-    private draw(app: App, entity: Entity, built: Built): void {
+    /** Generated geometry lives under the same world translation that terrain queries and collision use. */
+    private drawRootOf(app: App, built: Built, position: Vec3): Entity {
+        const world = app.world;
+        const root = built.drawRoot;
+        if (root !== undefined && world.valid(root)) {
+            const { position: old } = world.get(root, Transform);
+            if (old.x !== position.x || old.y !== position.y || old.z !== position.z) {
+                world.update(root, Transform, transform => { transform.position = position; });
+            }
+            return root;
+        }
+        const entity = world.spawn('TerrainDrawRoot');
+        world.insert(entity, RuntimeOnly);
+        world.insert(entity, Transform, { position });
+        built.drawRoot = entity;
+        return entity;
+    }
+
+    private draw(app: App, drawRoot: Entity, t: TransformData, built: Built): void {
         const source = built.source!;
-        const t = app.world.get(entity, Transform) as TransformData;
         const eye = this.eye(app, t);
         const eyeAt: [number, number, number] = eye ?? [0, source.maxHeight, 0];
         const table = built.table;
@@ -1530,7 +1561,7 @@ export class TerrainPlugin implements Plugin {
             const d = built.data;
             for (const [i, c] of [d.layerColor0, d.layerColor1, d.layerColor2, d.layerColor3].entries()) set(`u_tint${i}`, { x: c.r, y: c.g, z: c.b, w: c.a });
         }
-        this.place(app, entity, built, drawn, this.surfaces(app, built, drawn, tree, eyeAt, wash, shade));
+        this.place(app, drawRoot, built, drawn, this.surfaces(app, built, drawn, tree, eyeAt, wash, shade));
     }
 
     /** The Terrain Surface Bake shader's handle, once it is compiled; 0 until then. */
@@ -1768,7 +1799,7 @@ export class TerrainPlugin implements Plugin {
     }
 
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
-    private place(app: App, entity: Entity, built: Built, drawn: ReadonlyMap<string, TerrainNode>, surfaces: ReadonlyMap<string, number>): void {
+    private place(app: App, drawRoot: Entity, built: Built, drawn: ReadonlyMap<string, TerrainNode>, surfaces: ReadonlyMap<string, number>): void {
         const world = app.world;
         const table = built.table;
         for (const [key, e] of built.nodes) {
@@ -1791,8 +1822,9 @@ export class TerrainPlugin implements Plugin {
                 e = built.spare.pop();
                 if (e === undefined || !world.valid(e)) {
                     e = world.spawn('TerrainNode');
+                    world.insert(e, RuntimeOnly);
                     world.insert(e, Transform, {});
-                    world.setParent(e, entity);
+                    world.setParent(e, drawRoot);
                 }
                 built.nodes.set(key, e);
             }
@@ -1830,7 +1862,8 @@ export class TerrainPlugin implements Plugin {
         built.cancel?.();
         built.cancel = null;
         bakesOf(app).clear(built);
-        for (const e of [...built.nodes.values(), ...built.spare]) if (app.world.valid(e)) app.world.despawn(e);
+        if (built.drawRoot !== undefined && app.world.valid(built.drawRoot)) app.world.despawn(built.drawRoot);
+        built.drawRoot = undefined;
         built.nodes.clear();
         built.spare.length = 0;
         built.wanted.clear();
@@ -1917,15 +1950,21 @@ export class TerrainPlugin implements Plugin {
 
     /** Releases the nodes of a terrain whose entity is gone. */
     private sweep(app: App, terrains: Terrains): void {
-        for (const [entity, built] of terrains.built_) {
-            if (app.world.valid(entity) && app.world.has(entity, Terrain)) continue;
-            chunksOf(app).remove(collisionLayerOf(entity));
-            if (app.hasResource(CollisionGeometryRes)) app.getResource(CollisionGeometryRes).settle(collisionLayerOf(entity));
-            this.destroy(app, built);
-            this.splineMeshes.drop(app, entity);
-            terrains.built_.delete(entity);
-            terrains.revision_++;
+        for (const entity of terrains.built_.keys()) {
+            if (app.world.valid(entity) && app.world.has(entity, Terrain) && app.world.has(entity, Transform)) continue;
+            this.dropTerrain(app, terrains, entity);
         }
+    }
+
+    private dropTerrain(app: App, terrains: Terrains, entity: Entity): void {
+        const built = terrains.built_.get(entity);
+        if (!built) return;
+        terrains.built_.delete(entity);
+        chunksOf(app).remove(collisionLayerOf(entity));
+        if (app.hasResource(CollisionGeometryRes)) app.getResource(CollisionGeometryRes).settle(collisionLayerOf(entity));
+        this.splineMeshes.drop(app, entity);
+        this.destroy(app, built);
+        terrains.revision_++;
     }
 }
 

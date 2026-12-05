@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { App } from '../app/app';
 import type { Entity, Vec3 } from '../types';
-import { MeshRenderer, Transform } from '../ecs/component';
+import { MeshRenderer, RuntimeOnly, Transform } from '../ecs/component';
 import { playModeOnly } from '../ecs/env';
 import { Assets } from '../asset/AssetPlugin';
 import { AssetScope } from '../asset/AssetLease';
@@ -89,6 +89,7 @@ export class LandscapeRenderer {
     update(
         app: App,
         owner: Entity,
+        drawRoot: Entity,
         graph: LandscapeSpline | undefined,
         eye: readonly number[] | null,
         tile: TiledSource | null,
@@ -117,6 +118,7 @@ export class LandscapeRenderer {
         }
         if (!visible) return;
         for (const [i, item] of visible.items.entries()) {
+            if (item.child !== undefined && !app.world.valid(item.child)) this.remove(app, item);
             const s = item.segment,
                 m = item.mesh;
             const x = (m.aabbMin[0] + m.aabbMax[0]) / 2,
@@ -131,8 +133,9 @@ export class LandscapeRenderer {
                 const e = app.world.spawn('LandscapeSplineMesh');
                 item.child = e;
                 item.handle = handle;
+                app.world.insert(e, RuntimeOnly);
                 app.world.insert(e, Transform, {});
-                app.world.setParent(e, owner);
+                app.world.setParent(e, drawRoot);
                 const transparent = !!item.material && Material.getBlendMode(item.material) !== BlendMode.None;
                 app.world.insert(e, MeshRenderer, {
                     mesh: handle,

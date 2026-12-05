@@ -37,6 +37,28 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
 });
 
 {
+  const id = 'oracle-terrain-translation-frame';
+  const colour = { r: 0.8, g: 0.02, b: 0.02, a: 1 };
+  const doc = scene(id, () => {
+    const parent = entity('Rotated and scaled group', [transform([0, 12, 0], { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 },
+      { x: 1.5, y: 0.5, z: 0.75 })]);
+    const terrain = entity('Wide terrain', [transform([8, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 160, sizeZ: 48, height: 0, cellSize: 1, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png',
+      layerColor0: colour, layerColor1: colour, layerColor2: colour, layerColor3: colour,
+    } }]);
+    parent.children.push(terrain.id);
+    terrain.parent = parent.id;
+    return [camera({ clearFlags: 3 }), ambient(1), parent, terrain];
+  });
+  // The parent carries the terrain's origin to (0, 12, -12). Its 160 × 48 footprint stays aligned to the world axes.
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    expect: [[55, -12, [223, 45, 45]], [0, -12, [223, 45, 45]], [0, -52, [0, 0, 0]], [0, 28, [0, 0, 0]]]
+      .map(([x, z, rgb]) => ({ ...probe(x, z), rgb, tol: 8 })),
+    about: 'A child terrain uses its composed world position while its footprint ignores inherited rotation and scale' });
+}
+
+{
   const id = 'oracle-terrain-dark-layer-tint';
   // The reference PNG stores these bytes. A solid white layer tinted by their linear values should draw the same color.
   const darkTint = [10, 25, 48].map(byte => srgbDecode(byte / 255));

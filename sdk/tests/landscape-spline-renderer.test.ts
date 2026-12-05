@@ -65,11 +65,13 @@ it('keeps the live road while a replacement loads and releases obsolete and remo
     const entry = { ...landscapeMesh(), mesh: 'first' };
     s.meshes = [entry];
     s.drawDistance = 3;
-    const update = (eye: number[]) => renderer.update(app, 0 as Entity, g, eye, null, { x: 0, y: 0, z: 0 }, 0, 1);
+    const drawRoot = 100 as Entity;
+    const update = (eye: number[]) => renderer.update(app, 0 as Entity, drawRoot, g, eye, null, { x: 0, y: 0, z: 0 }, 0, 1);
     await vi.waitFor(() => {
         update([0, 0, 0]);
         expect(live.size).toBeGreaterThan(1);
     });
+    expect(app.world.setParent).toHaveBeenCalledWith(expect.any(Number), drawRoot);
     update([100, 0, 0]);
     expect([...live.values()].every((r) => (r as { enabled: boolean }).enabled === false)).toBe(true);
     const previous = [...live.keys()];
