@@ -24,6 +24,7 @@ import { setSkyClockWind, skyClockRevision, writeSkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { skyParamsOf } from './skyEnvironment';
 import { applyRainSheltersToRain } from '../render/rainShelter';
+import { applyWetGroundToEffects } from './wetGroundState';
 import { applyFogOfWarToFog } from '../render/fogOfWar';
 import { runtimeTextureHandle, runtimeTextureRef } from './runtimeTextures';
 import { applyUnderwaterToEffects, currentUnderwater } from './underwater';
@@ -549,6 +550,8 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     applyCloudsToFog(blended);
     // A 2D rain is told where the ground under a roof is dry, by a mask drawn this frame.
     applyRainSheltersToRain(blended);
+    // The 3D rain and the reflections read how wet the ground about the eye has got, from the map stepped last frame.
+    applyWetGroundToEffects(blended);
     applyFogOfWarToFog(blended);
     // A camera under water: the effect the water module says it needs.
     applyUnderwaterToEffects(blended, currentUnderwater());

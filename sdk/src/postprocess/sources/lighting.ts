@@ -11,7 +11,7 @@ import { GTAO_AO_ESTIMATOR, GTAO_AO_PARAMS, gtaoPasses } from '../gtao';
 import { subsurfacePasses } from '../subsurface';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
-import { AO_GRID_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, ENV_GLSL } from './shared';
+import { AO_GRID_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL } from './shared';
 import { IGN_GLSL } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
@@ -415,6 +415,13 @@ vec3 project(vec3 P) {
 #pragma param u_maxRoughness float default(0.75) range(0.05,1)
 #pragma param u_wetness float default(0) range(0,1)
 #pragma param u_skyReflection float default(1) range(0,1)
+// How wet the ground about the eye has got and where its pools stand (wetGround.ts): the map, its low corner, side (0: none) and the
+// world units a metre.
+#pragma param u_wetMap texture default(black) texel(data)
+#pragma param u_wetMapX float default(0) range(-1000000000,1000000000)
+#pragma param u_wetMapZ float default(0) range(-1000000000,1000000000)
+#pragma param u_wetMapSize float default(0) range(0,1000000000)
+#pragma param u_wetMapMetre float default(100) range(0.01,1000000)
 #pragma param u_envParams color default(0,0,0,0)
 #pragma param u_envTint color default(0,0,0,0)
 #pragma param u_reflParams color default(1,0,0,0)
@@ -443,6 +450,7 @@ out vec4 fragColor;
 ${SSAO_GLSL}
 ${PUDDLE_GLSL}
 ${BASIN_GLSL}
+${WET_MAP_GLSL}
 ${GBUFFER_GLSL}
 ${ENV_GLSL}
 ${GLSL}
@@ -553,16 +561,21 @@ void main() {
     // straight up, and a still surface reflects far more than the 4% a dry one does.
     float flatUp = smoothstep(0.86, 0.95, N.y);
     // Wet and pooled only where the rain reaches.
-    float wetUp = (u_puddles > 0.0 || u_wetness > 0.0) ? flatUp * (1.0 - coveredAt(P)) : 0.0;
+    float wetUp = (u_puddles > 0.0 || u_wetness > 0.0 || u_wetMapSize > 0.0) ? flatUp * (1.0 - coveredAt(P)) : 0.0;
+    // How wet this place has got and where its pools stand, from the rain's map about the eye (wetGround.ts): the same as the rain draws.
+    vec4 ground = wetUp > 0.0 ? wetGroundAt(P.xz) : vec4(0.0);
+    float wetHere = u_wetness;
+    if (ground.w > 0.5) wetHere = wetSpots(P.xz, ground.r, u_wetness, length(worldAt(c + ivec2(1, 0), size) - P));
     float puddle = 0.0;
-    if (u_puddles > 0.0) {
+    if (u_puddles > 0.0 || ground.w > 0.5) {
         if (wetUp > 0.0) {
-            puddle = puddleMask(P.xz, basinCoverage(c, size, P, u_puddles, u_puddleScale), u_puddleScale) * wetUp;
+            float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g, ground.b) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
+            puddle = puddleMask(P.xz, coverage, u_puddleScale) * wetUp;
         }
         N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddle));
     }
     // Wet ground is smoother than dry: a film of water fills the pores a rough surface scatters from.
-    rough = mix(rough, rough * 0.35, u_wetness * wetUp);
+    rough = mix(rough, rough * 0.35, wetHere * wetUp);
     rough = mix(rough, 0.04, puddle);
     // Too rough to show anything: skipped before the march, which is the whole cost.
     if (rough > u_maxRoughness) { fragColor = scene; return; }

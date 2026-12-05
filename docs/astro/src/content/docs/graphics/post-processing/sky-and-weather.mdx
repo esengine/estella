@@ -279,6 +279,8 @@ and pulled back by the project's gravity; splashes are off until **Splash Size**
 | `u_wetDarken`, `u_wetSaturation` | Wet Darkening / Wet Saturation | 0.45 / 0.3 | How much a porous surface darkens wet, and how much its colour deepens. A smooth, sealed surface changes a quarter as much; a metal not at all. |
 | `u_wetGloss`, `u_puddleGloss` | Film Roughness / Puddle Roughness | 0.2 / 0.05 | Roughness of the film of water on wet ground and on a puddle, which sets how wide the lights' glints are. |
 | `u_wetGlint` | Wet Glint | 1 | How strongly the lights glint off the film. 0 leaves only the darkening. |
+| `u_soakTime`, `u_dryTime` | Soak Time / Dry Time | 20 / 90 | Seconds the ground takes to get as wet as Wetness says, and to dry. |
+| `u_fillTime`, `u_drainTime` | Puddle Fill Time / Puddle Dry Time | 60 / 240 | Seconds the puddles take to fill (only while rain falls) and to dry. |
 | `u_snowfall` | Snowfall | 0 | Amount of snow. 0 is none. |
 | `u_shelterRange` | Shelter Range | 3000 | World distance each way around the camera covered by the shelter map. |
 | `u_streakWidth`, `u_streakBrightness` | Streak Width / Brightness | 0.012 / 0.35 | Raindrop look; widths in metres. |
@@ -306,9 +308,20 @@ more at a grazing angle, and every light in the scene glints off it: a GGX highl
 as far as their falloff, unshadowed. At night a wet street carries the long streaks of its street lamps. The film's reflection of the
 rest of the scene is the reflections effect's (below). On an RTX 3060 at 4K the glints cost about 0.5 ms with four lights.
 
+The ground takes time to get wet and to dry. A map of the ground around the camera, seen from above over the Shelter Range,
+follows the weather over time:
+
+- When rain starts, the drops darken the ground in spots that run together over **Soak Time**.
+- When it stops, the ground dries in patches a metre or two across over **Dry Time**.
+- Puddles fill only while rain falls (**Puddle Fill Time**) and last longest in the low places (**Puddle Dry Time**).
+- Ground that something stood on stays dry when the object moves away (a parked car leaving), and then wets like the rest.
+
+A scene opens as wet as its weather says. Past the map the ground follows Wetness and Puddles at once. The map costs about
+0.03 ms a frame.
+
 Standing water needs **flat ground**: a surface that faces up and is flat enough to hold water. A pool is darker than wet
 ground and is where drops leave ripples. Pool placement is a function of world position and surrounding ground: noise
-places the pools, and the depth buffer marks low places. A point lower than the ground within a pool's reach holds more water,
+places the pools, and the ground's height marks low places (the map measures it from above; past the map, the depth buffer does). A point lower than the ground within a pool's reach holds more water,
 a point on a rise holds less, and flat ground keeps the given coverage. Pools gather against kerbs, in dips and at the foot of
 slopes, and do not move with the camera.
 

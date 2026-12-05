@@ -14,7 +14,7 @@ import { SKY_OZONE_GLSL } from '../skyOzone';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
-import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
+import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
@@ -1651,6 +1651,18 @@ ${HASH21_GLSL}
 #pragma param u_puddleGloss float default(0.05) range(0.01,1)
 #pragma param u_wetGlint float default(1) range(0,4)
 #pragma lights
+// How long the ground takes to soak and to dry, and its puddles to fill and to dry (seconds): read by the map's step (wetGround.ts).
+#pragma param u_soakTime float default(20) range(0.1,3600)
+#pragma param u_dryTime float default(90) range(0.1,7200)
+#pragma param u_fillTime float default(60) range(0.1,3600)
+#pragma param u_drainTime float default(240) range(0.1,7200)
+// How wet the ground about the eye has got and where its pools stand (wetGround.ts): the map, its low corner, side (0: none) and the
+// world units a metre.
+#pragma param u_wetMap texture default(black) texel(data)
+#pragma param u_wetMapX float default(0) range(-1000000000,1000000000)
+#pragma param u_wetMapZ float default(0) range(-1000000000,1000000000)
+#pragma param u_wetMapSize float default(0) range(0,1000000000)
+#pragma param u_wetMapMetre float default(100) range(0.01,1000000)
 #pragma param u_streakColor color default(0.78,0.82,0.9,1)
 // What the drops in the world are drawn with (rainDrops.ts reads them off the effect): declared so the effect's params are this shader's.
 #pragma param u_streakWidth float default(0.012) range(0.001,0.2)
@@ -1686,6 +1698,7 @@ out vec4 fragColor;
 ${SSAO_GLSL}
 ${PUDDLE_GLSL}
 ${BASIN_GLSL}
+${WET_MAP_GLSL}
 ${GBUFFER_GLSL}
 ${GLSL}
 
@@ -1752,7 +1765,8 @@ vec3 wetGlint(vec3 P, vec3 N, vec3 V, float rough) {
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
-    if (u_wetness <= 0.0) { fragColor = src; return; }
+    // Dry weather leaves the ground alone, unless the map about the eye says it is still drying.
+    if (u_wetness <= 0.0 && u_wetMapSize <= 0.0) { fragColor = src; return; }
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 c = screenTexel(v_texCoord, size);
     float d = depthAt(c, size);
@@ -1767,7 +1781,8 @@ void main() {
     vec3 P = worldFromDepth(uv, d);
     // A sealed surface can pool water. Porous surfaces only darken.
     float soaks = surface.known ? smoothstep(0.82, 0.95, surface.roughness) : 0.0;
-    bool poolable = u_puddles > 0.0 && soaks < 1.0;
+    // The map's puddles outlast the rain that filled them.
+    bool poolable = (u_puddles > 0.0 || u_wetMapSize > 0.0) && soaks < 1.0;
     vec3 Ns = surface.normal;
     vec3 ax = vec3(0.0);
     float up = 0.0;
@@ -1787,10 +1802,18 @@ void main() {
     }
 
     float shelter = shelteredAt(P + vec3(0.0, 1.0, 0.0));
-    float wet = u_wetness * (1.0 - 0.9 * shelter);
+    // How wet this place has got and how much water stands on it, from the map about the eye (wetGround.ts); past it, the weather's.
+    vec4 ground = wetGroundAt(P.xz);
+    float wetHere = u_wetness;
+    if (ground.w > 0.5) {
+        float pixel = dot(ax, ax) > 0.0 ? length(ax) : length(worldAt(c + ivec2(1, 0), size) - P);
+        wetHere = wetSpots(P.xz, ground.r, u_wetness, pixel);
+    }
+    float wet = wetHere * (1.0 - 0.9 * shelter);
     float puddle = 0.0;
     if (poolable && up > 0.0) {
-        puddle = puddleMask(P.xz, basinCoverage(c, size, P, u_puddles, u_puddleScale), u_puddleScale) * up * wet * (1.0 - soaks);
+        float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g, ground.b) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
+        puddle = puddleMask(P.xz, coverage, u_puddleScale) * up * wet * (1.0 - soaks);
     }
     // Wetness darkens slopes and leaves too. Use their own normal where available.
     vec3 V = viewDirection(P);

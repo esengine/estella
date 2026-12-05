@@ -69,6 +69,48 @@ float puddleMask(vec2 xz, float coverage, float scale) {
 }`;
 
 /**
+ * The wet ground map (wetGround.ts) read, for the rain and the reflections effects: they declare `u_wetMap` and the four window values. wetGroundAt(xz) is
+ * (wetness, standing water, hollow, 1) inside the map and w 0 past it. wetSpots turns a surface wetting toward `target` into the drops'
+ * dark spots running together: all of it once it is as wet as the weather says, or drying from wetter. pixel is how far a pixel reaches
+ * on the surface, which blurs spots it cannot hold into their share.
+ */
+export const WET_MAP_GLSL = `
+vec4 wetGroundAt(vec2 xz) {
+    if (u_wetMapSize <= 0.0) return vec4(0.0);
+    vec2 uv = (xz - vec2(u_wetMapX, u_wetMapZ)) / u_wetMapSize;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
+    vec4 m = textureLod(u_wetMap, uv, 0.0);
+    return vec4(m.rg, m.a, 1.0);
+}
+float wetSpotHash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+float wetSpotNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(wetSpotHash(i), wetSpotHash(i + vec2(1.0, 0.0)), f.x), mix(wetSpotHash(i + vec2(0.0, 1.0)), wetSpotHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float wetSpots(vec2 xz, float wet, float target, float pixel) {
+    float share = wet / max(max(target, wet), 1e-4);
+    if (share >= 0.999) return wet;
+    // Drops a few centimetres across, a little more of them in patches a third of a metre across that the rain finds first.
+    float drop = 0.04 * u_wetMapMetre;
+    float n = 0.75 * wetSpotNoise(xz / drop) + 0.25 * wetSpotNoise(xz / (8.0 * drop) + 7.0);
+    // Two octaves of value noise gather about a half: spread back out near evenly, so as much of the ground is in spots as it is wet.
+    n = clamp((n - 0.5) * 3.2 + 0.5, 0.0, 1.0);
+    // A place is in a spot once the ground is as much wet as its noise: none of it at 0, all of it at 1.
+    float spots = smoothstep(0.9 * n, 0.9 * n + 0.1, share);
+    return max(target, wet) * mix(spots, share, smoothstep(0.5, 2.0, pixel / drop));
+}
+// How much of a place a pool covers, from the water standing there and how far it sits in a hollow (the screen's basinCoverage, measured
+// on the map instead).
+float wetPoolCoverage(float water, float hollow) {
+    return clamp(water * (1.0 + 2.2 * hollow), 0.0, 1.0);
+}`;
+
+/**
  * Where water gathers. Standing water collects in the low places of a surface and is gone from its crowns, so the
  * coverage the author asked for is not the same everywhere: it is measured against the ground around, three rings of eight
  * depth taps whose reach is the size of a pool. A point lower than what surrounds it (by up to a rim's height) holds

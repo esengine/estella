@@ -3,6 +3,7 @@
 import type { ShaderHandle } from '../render/material';
 import { REFERENCE_UNITS_PER_METER, worldUnitScale } from '../ecs/worldUnits';
 import { FOG_UNIFORMS, FOG_EXPLORED_TEXTURE, FOG_VISIBLE_TEXTURE } from './fogOfWarMask';
+import { WET_MAP_TEXTURE, WET_MAP_UNIFORMS, WET_TIME_UNIFORMS } from './wetGroundState';
 import { RAIN_SHELTER_UNIFORMS, RAIN_SHELTER_MASK_TEXTURE, RAIN_SHELTER_MASK_SIZE, RAIN_SHELTER_MASK_MIN, RAIN_SHELTER_MASK_MAX } from './rainShelterMask';
 import { effectSourcesOf, computeSourceOf } from './effectSources';
 import { CLOUD_DEFAULT_COVERAGE, CLOUD_UNITS_PER_KM, CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
@@ -990,6 +991,10 @@ registerEffect({
         { name: 'u_wetGloss', label: 'Film Roughness', min: 0.02, max: 1, step: 0.01, defaultValue: 0.2 },
         { name: 'u_puddleGloss', label: 'Puddle Roughness', min: 0.01, max: 1, step: 0.01, defaultValue: 0.05 },
         { name: 'u_wetGlint', label: 'Wet Glint', min: 0, max: 4, step: 0.01, defaultValue: 1, neutralValue: 0 },
+        // How long the ground takes to get as wet as Wetness says and to dry, and the puddles to fill (only while rain falls) and to
+        // dry, in seconds. Where the map about the eye does not reach the ground is as the weather says at once.
+        ...WET_TIME_UNIFORMS,
+        ...WET_MAP_UNIFORMS,
         // How much snow falls; 0 is none. Snow neither wets the ground nor rings it.
         { name: 'u_snowfall', label: 'Snowfall', min: 0, max: 2, step: 0.01, defaultValue: 0, neutralValue: 0 },
         // How the drops, flakes, splashes and rings look; metres and seconds, so a look holds at any world scale. The defaults are
@@ -1019,6 +1024,7 @@ registerEffect({
         { name: 'u_streakTexture', label: 'Streak Texture' },
         { name: 'u_flakeTexture', label: 'Flake Texture' },
         { name: 'u_splashTexture', label: 'Splash Texture' },
+        { name: WET_MAP_TEXTURE, label: 'Wet Map', internal: true },
     ],
     colors: [
         { name: 'u_streakColor', label: 'Streak Colour', defaultValue: { r: 0.78, g: 0.82, b: 0.9, a: 1 } },
@@ -1147,6 +1153,11 @@ registerEffect({
         // Where the ray finds nothing on screen, how much of the environment's reflection takes its place: the sky
         // in a puddle, and what is past the edge of the picture.
         { name: 'u_skyReflection', label: 'Sky Reflection', min: 0, max: 1, step: 0.01, defaultValue: 1, neutralValue: 0 },
+        // How wet the ground about the eye has got and where its pools stand: the rain's map, written each frame.
+        ...WET_MAP_UNIFORMS,
+    ],
+    textures: [
+        { name: WET_MAP_TEXTURE, label: 'Wet Map', internal: true },
     ],
 });
 

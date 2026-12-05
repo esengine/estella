@@ -233,6 +233,8 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 | `u_wetDarken`、`u_wetSaturation` | Wet Darkening / Wet Saturation | 0.45 / 0.3 | 多孔表面湿后压暗多少、颜色加深多少。光滑、致密的表面只变化四分之一，金属不变。 |
 | `u_wetGloss`、`u_puddleGloss` | Film Roughness / Puddle Roughness | 0.2 / 0.05 | 湿地面与水坑上水膜的粗糙度，决定灯光高光有多宽。 |
 | `u_wetGlint` | Wet Glint | 1 | 灯光在水膜上的高光强度。0 只保留压暗。 |
+| `u_soakTime`、`u_dryTime` | Soak Time / Dry Time | 20 / 90 | 地面湿到 Wetness 所示程度、以及变干所需的秒数。 |
+| `u_fillTime`、`u_drainTime` | Puddle Fill Time / Puddle Dry Time | 60 / 240 | 水坑积满（只在下雨时）与干涸所需的秒数。 |
 | `u_snowfall` | Snowfall | 0 | 降雪量。0 表示无雪。 |
 | `u_shelterRange` | Shelter Range | 3000 | 遮蔽图在相机周围每个方向覆盖的世界距离。 |
 | `u_streakWidth`、`u_streakBrightness` | Streak Width / Brightness | 0.012 / 0.35 | 雨滴外观；宽度单位为米。 |
@@ -254,7 +256,16 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 **Film Roughness**，积水处为 **Puddle Roughness**，且积水是平的。太阳的高光经过阴影图遮挡；其他灯按衰减范围照到，不计阴影。夜晚的湿街道因此会拖出路灯的长条倒影。
 水膜对场景其余部分的反射由反射效果负责（见下）。RTX 3060 上 4K、四盏灯时高光约耗 0.5 ms。
 
-积水需要**平地**：朝上且足够平坦、能够存水的表面。水坑比潮湿地面更暗，雨滴在其上留下涟漪。水坑的位置是世界位置和周围地面的函数：噪声决定水坑的位置，深度缓冲标出低处。
+地面变湿和变干都需要时间。一张从上往下看的地面图覆盖相机周围的 Shelter Range，随时间跟随天气：
+
+- 开始下雨时，雨滴先把地面打出斑点，在 **Soak Time** 内连成一片。
+- 雨停后，地面按一两米大小的斑块在 **Dry Time** 内变干。
+- 水坑只在下雨时积水（**Puddle Fill Time**），在低处保留得最久（**Puddle Dry Time**）。
+- 物体挪开后（例如开走的车），它原来挡住的地面仍是干的，之后再像其他地方一样被淋湿。
+
+场景打开时的湿度就是天气所给的值。地面图范围之外，地面直接按 Wetness 和 Puddles 变化。这张图每帧约耗 0.03 ms。
+
+积水需要**平地**：朝上且足够平坦、能够存水的表面。水坑比潮湿地面更暗，雨滴在其上留下涟漪。水坑的位置是世界位置和周围地面的函数：噪声决定水坑的位置，地面高度标出低处（地面图从上方测量；地面图之外由深度缓冲测量）。
 比一个水坑范围内的周围地面更低的点积水更多，隆起处积水更少，平地保持给定的覆盖率。水坑因此聚集在路缘旁、凹处和坡脚，并且不随相机移动。
 
 水坑同时是镜面，这由[反射](/docs/zh-cn/graphics/post-processing/lighting/#屏幕空间反射)效果负责：为 `ssr` 设置相同的 `u_puddles` 与 `u_puddleScale`，雨效果压暗的水坑
