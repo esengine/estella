@@ -28,6 +28,9 @@ import { Time } from '../src/ecs/resource';
 import { setAppHostPaused } from '../src/app/hostPause';
 import { setViewTarget, BlendCurve, shakeCamera } from '../src/camera/CameraDirector';
 import { App } from '../src/app/app';
+import { UIWorldAnchor, uiWorldAnchorPlugin } from '../src/ui/core/world-anchor';
+import { UINode } from '../src/ui/core/ui-node';
+import { ScreenLayout, screenLayoutRect } from '../src/ui/core/screen-layout';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 /** Where a world point lands in clip space under a view-projection. */
@@ -84,6 +87,42 @@ describe('render order: transforms resolve before cameras are read', () => {
     });
     afterEach(() => { setRendererBackend(null); });
 
+    it('anchors default markers to the main camera rather than a higher-priority minimap', async () => {
+        const { app, module } = bootMockApp();
+        const registry = module.getRegistry() as unknown as Record<string, unknown> & CppRegistry;
+        const createCamera = (name: string, x: number, priority: number, viewport: { x: number; y: number; z: number; w: number }) => {
+            const entity = app.world.spawn(name);
+            const position = { x, y: 0, z: 0 };
+            app.world.insert(entity, Transform, { position, worldPosition: position });
+            app.world.insert(entity, Camera, { isActive: true, projectionType: ProjectionType.Orthographic,
+                priority, viewport, orthoSize: 300, clearFlags: 3 });
+            return entity;
+        };
+        const map = createCamera('minimap', 1000, 10, { x: 0.75, y: 0, z: 0.25, w: 0.25 });
+        const main = createCamera('main', 0, 0, { x: 0, y: 0, z: 1, w: 1 });
+        registry.getCameraEntities = () => [map, main];
+        registry.getCanvasEntities = () => [];
+        app.setPipeline(new RenderPipeline());
+        app.insertResource(ScreenLayout, screenLayoutRect(null, 800, 600));
+        setRendererBackend(fakeBackend(registry, [map, main]));
+        app.addPlugin(cameraPlugin(() => ({ width: 800, height: 600 })));
+        app.addPlugin(uiWorldAnchorPlugin);
+        const marker = app.world.spawn('automatic marker');
+        const manual = app.world.spawn('explicit minimap marker');
+        app.world.insert(marker, UINode);
+        app.world.insert(marker, UIWorldAnchor, { offset: { x: 0, y: 0, z: -10 } });
+        app.world.insert(manual, UINode);
+        app.world.insert(manual, UIWorldAnchor, { camera: map, offset: { x: 1000, y: 0, z: -10 } });
+        try {
+            await app.tick(1 / 60);
+            expect(app.world.get(marker, UIWorldAnchor).onScreen).toBe(true);
+            expect(app.world.get(marker, UINode).insetLeft.value).toBe(400);
+            expect(app.world.get(manual, UIWorldAnchor).onScreen).toBe(true);
+        } finally {
+            app.quit();
+        }
+    });
+
     it('publishes the resolved world camera before world systems run, independent of insertion order', async () => {
         const { app, module } = bootMockApp();
         const registry = module.getRegistry() as unknown as Record<string, unknown> & CppRegistry;
@@ -108,11 +147,11 @@ describe('render order: transforms resolve before cameras are read', () => {
         try {
             await app.tick(1 / 60);
             const expected = { position: { x: 100, y: 40, z: 12 }, perspective: true };
-            expect(observed).toEqual([expected]);
-            expect(app.getResource(RenderViewpoint)).toEqual(expected);
+            expect(observed).toEqual([{ ...expected, screenCamera: cameras[2] }]);
+            expect(app.getResource(RenderViewpoint)).toEqual({ ...expected, screenCamera: cameras[2] });
             setViewTarget(app, cameras[0]!);
             await app.tick(1 / 60);
-            expect(app.getResource(RenderViewpoint)).toEqual({ position: { x: 1000, y: 40, z: 12 }, perspective: false });
+            expect(app.getResource(RenderViewpoint)).toEqual({ position: { x: 1000, y: 40, z: 12 }, perspective: false, screenCamera: cameras[0] });
         } finally {
             app.quit();
         }

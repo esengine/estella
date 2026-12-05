@@ -20,6 +20,7 @@ import { ProjectionType, ClearFlags } from '../../wasm/wasm.generated';
 import { UINode, UIDisplay, UIPositionType, type UINodeData } from './ui-node';
 import { px } from './dimension';
 import { ScreenLayout, type ScreenLayoutData } from './screen-layout';
+import { renderScreenCamera } from '../../camera/RenderViewpoint';
 
 export interface EdgeInsets { left: number; top: number; right: number; bottom: number }
 
@@ -28,7 +29,7 @@ export interface UIWorldAnchorData {
     target: Entity;
     /** Added to the target's world position (world units); the world point itself when there is no target. */
     offset: Vec3;
-    /** The camera that looks; 0 = the active camera that clears colour with the highest priority (the view on screen). */
+    /** The camera that looks; 0 = the main camera chosen by the renderer. */
     camera: Entity;
     /** Off screen or behind the camera, stand at the screen's edge in the point's direction instead (an objective marker). */
     clampToEdges: boolean;
@@ -157,7 +158,7 @@ export function placeOnScreen(point: Vec3, lens: AnchorLens, box: { width: numbe
     return { left: (nx * 0.5 + 0.5) * box.width, top: (0.5 - ny * 0.5) * box.height, onScreen, behind, clamped, distance };
 }
 
-/** The camera on screen: the active one that clears colour, highest priority first. */
+/** The authored camera for a stand-alone UI or the editor's synthetic view. */
 function screenCamera(world: World): Entity | null {
     let best: Entity | null = null, bestPriority = -Infinity;
     for (const e of world.getEntitiesWithComponents([Camera, Transform])) {
@@ -171,13 +172,15 @@ function screenCamera(world: World): Entity | null {
 /** The nodes an anchor hid for standing behind the camera — the only ones it shows again. */
 const hiddenByAnchor = new Set<Entity>();
 
-export function stepWorldAnchors(world: World, screen: ScreenLayoutData): void {
+export function stepWorldAnchors(world: World, screen: ScreenLayoutData, resolvedCamera?: Entity | null): void {
     if (!screen.valid) return;
     const anchors = world.getEntitiesWithComponents([UIWorldAnchor, UINode]);
     if (anchors.length === 0) return;
     world.ensureTransformsComposed();
     const box = { width: screen.right - screen.left, height: screen.top - screen.bottom };
-    const auto = screenCamera(world);
+    let auto = resolvedCamera === undefined ? screenCamera(world) : resolvedCamera;
+    const hasLens = (e: Entity): boolean => world.valid(e) && world.has(e, Camera) && world.has(e, Transform);
+    if (auto !== null && !hasLens(auto)) auto = null;
     const lenses = new Map<Entity, AnchorLens>();
     const lensOf = (camEntity: Entity): AnchorLens => {
         let lens = lenses.get(camEntity);
@@ -194,7 +197,7 @@ export function stepWorldAnchors(world: World, screen: ScreenLayoutData): void {
     };
     for (const e of anchors) {
         const a = world.get(e, UIWorldAnchor) as UIWorldAnchorData;
-        const camEntity = a.camera !== 0 && world.valid(a.camera) && world.has(a.camera, Camera) ? a.camera : auto;
+        const camEntity = a.camera !== 0 && hasLens(a.camera) ? a.camera : auto;
         if (camEntity === null) continue;
         const lens = lensOf(camEntity);
         let point: Vec3 = a.offset;
@@ -231,7 +234,7 @@ export class UIWorldAnchorPlugin implements Plugin {
     build(app: App): void {
         app.addSystemToSchedule(Schedule.PostUpdate, defineSystem(
             [GetWorld(), Res(ScreenLayout)],
-            (world: World, screen: ScreenLayoutData) => stepWorldAnchors(world, screen),
+            (world: World, screen: ScreenLayoutData) => stepWorldAnchors(world, screen, renderScreenCamera(app)),
             { name: 'UIWorldAnchorSystem', touches: { reads: ['Camera', 'Transform'], writes: ['UINode', 'UIWorldAnchor'] } },
         ), { runBefore: [SystemLabel.UILayoutLate] });
     }
