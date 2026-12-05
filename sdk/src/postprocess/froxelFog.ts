@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import type { ShaderHandle } from '../render/material';
+import { Material } from '../render/material';
+import { qualityUniformMax, qualityUniformParam } from './qualityParams';
+
+const PARAMS = `#pragma param u_density float default(0.0015) range(0,0.02)
+#pragma param u_intensity float default(1) range(0,16)
+#pragma param u_anisotropy float default(0.4) range(-0.9,0.9)
+#pragma param u_near float default(100) range(1,100000)
+#pragma param u_far float default(3000) range(10,1000000)
+#pragma param u_blend float default(0.1) range(0.02,1)
+${qualityUniformParam('froxelFogSlices')}`;
+
+const GRID = `const int COLUMNS = 8;
+const int SLICES_MAX = ${qualityUniformMax('froxelFogSlices')};
+int sliceCount() { return clamp(int(u_slices + 0.5), COLUMNS, SLICES_MAX); }
+ivec2 cellsOf(ivec2 atlas) { return max(atlas / ivec2(COLUMNS, (sliceCount() + COLUMNS - 1) / COLUMNS), ivec2(1)); }
+float boundary(int i) { return i <= 0 ? 0.0 : u_near * pow(max(u_far, u_near * 1.01) / u_near, float(i) / float(sliceCount())); }
+float coordinate(float d) {
+    float first = boundary(1);
+    return d <= first ? d / first : log(d / u_near) / log(max(u_far, u_near * 1.01) / u_near) * float(sliceCount());
+}
+ivec2 sliceTexel(int slice, ivec2 cell, ivec2 cells) { return ivec2(slice % COLUMNS, slice / COLUMNS) * cells + cell; }`;
+
+const header = (name: string, extra = ''): string => `#pragma shader "${name}"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma highprecision
+${PARAMS}
+${extra}
+#pragma fragment
+precision highp float;
+precision highp int;
+in vec2 v_texCoord;
+uniform highp sampler2D u_texture;
+out vec4 fragColor;
+${GRID}`;
+
+export const froxelFogPasses = {
+    createLight(): ShaderHandle {
+        return Material.compileShader(`${header('PP Froxel Light', `#pragma lights
+#pragma param u_passSize color default(1,1,0,0)`)}
+
+float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+
+float falloff(float dist, float reach, vec4 fo) {
+    float ramp = clamp((reach - dist) / max(reach - fo.x, 1e-4), 0.0, 1.0);
+    float shaped = pow(ramp, max(fo.y, 1e-3));
+    float metres = dist / max(-fo.y, 1e-4);
+    float q = dist / max(reach, 1e-4);
+    float w = clamp(1.0 - q * q * q * q, 0.0, 1.0);
+    return fo.y < 0.0 ? w * w / max(metres * metres, 0.01) : shaped;
+}
+
+vec3 scattered(vec4 posDir, vec4 color, vec4 spot, vec4 shadow, vec4 shadowMap, vec4 fo, vec3 pos, vec3 dir, bool shadowed) {
+    if (color.a <= 0.0 || (posDir.z > 0.5 && posDir.z < 1.5)) return vec3(0.0);
+    vec3 toL = vec3(posDir.x, posDir.y, shadow.z) - pos;
+    float dist = length(toL);
+    float atten = falloff(dist, max(posDir.w, 1e-4), fo);
+    if (atten <= 0.0) return vec3(0.0);
+    vec3 L = toL / max(dist, 1e-4);
+    if (posDir.z > 1.5) {
+        vec3 axis = normalize(vec3(spot.x, spot.y, shadow.w));
+        atten *= smoothstep(spot.w, spot.z, dot(axis, -L));
+        if (atten <= 0.0) return vec3(0.0);
+    }
+    int count = int(mod(shadowMap.y, 8.0));
+    if (shadowed && count > 0 && fo.z > 0.0)
+        atten *= mix(1.0, sunVisibilityInMedium(pos, int(shadowMap.x), count), fo.z);
+    float g = u_anisotropy;
+    float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * dot(dir, L), 1e-3), 1.5);
+    return color.rgb * (color.a * atten * phase);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    ivec2 cells = cellsOf(ivec2(u_passSize.xy + 0.5));
+    ivec2 tile = p / cells;
+    int slice = tile.x + tile.y * COLUMNS;
+    if (u_camera.w < 0.5 || tile.x >= COLUMNS || slice >= sliceCount()) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    ivec2 cell = p - tile * cells;
+    vec3 eye = u_camera.xyz;
+    float a = boundary(slice);
+    float b = boundary(slice + 1);
+    vec3 offset = vec3(0.5);
+    if (u_blend < 1.0) {
+        float frame = mod(floor(u_time.x * 60.0 + 0.5), 1024.0);
+        vec3 seed = vec3(float(cell.x), float(cell.y), float(slice));
+        offset = fract(vec3(hash(seed), hash(seed.zxy), hash(seed.yzx)) + frame * vec3(0.8191725, 0.6710436, 0.5497005));
+    }
+    vec2 uv = (vec2(cell) + offset.xy) / vec2(cells);
+    vec3 dir = normalize(worldFromDepth(uv, 0.5) - eye);
+    vec3 pos = eye + dir * mix(a, b, offset.z);
+    vec3 light = vec3(0.0);
+    for (int i = 0; i < 16; ++i) {
+        light += scattered(u_lights[i].posDir, u_lights[i].color, u_lights[i].spot, u_lights[i].shadow,
+            u_lights[i].shadowMap, u_lights[i].falloff, pos, dir, true);
+    }
+    int tiled = int(u_tileInfo.x);
+    if (tiled > 0) {
+        vec4 clip = u_projection * vec4(pos, 1.0);
+        vec2 ndc = clip.xy / max(clip.w, 1e-4);
+        ivec2 grid = ivec2(int(u_tileInfo.y), int(u_tileInfo.z));
+        ivec2 t = clamp(ivec2(floor((ndc * 0.5 + 0.5) * vec2(grid))), ivec2(0), grid - ivec2(1));
+        uvec4 mask = u_tileMask[t.y * grid.x + t.x];
+        for (int k = 0; k < tiled; ++k) {
+            uint bits = k < 32 ? mask.x : (k < 64 ? mask.y : mask.z);
+            if ((bits & (1u << uint(k & 31))) == 0u) continue;
+            light += scattered(u_tiledLights[k].posDir, u_tiledLights[k].color, u_tiledLights[k].spot, u_tiledLights[k].shadow,
+                u_tiledLights[k].shadowMap, u_tiledLights[k].falloff, pos, dir, false);
+        }
+    }
+    fragColor = vec4(light, 1.0);
+}
+#pragma end
+`);
+    },
+
+    createResolve(): ShaderHandle {
+        return Material.compileShader(`${header('PP Froxel Resolve', `#pragma param u_passSize color default(1,1,0,0)
+#pragma param u_historyValid float default(0) range(0,1)
+#pragma param u_feedback texture default(black)
+#pragma param u_prevViewProjection0 color default(1,0,0,0)
+#pragma param u_prevViewProjection1 color default(0,1,0,0)
+#pragma param u_prevViewProjection2 color default(0,0,1,0)
+#pragma param u_prevViewProjection3 color default(0,0,0,1)`)}
+
+vec3 heldSlice(int slice, vec2 uv, ivec2 cells) {
+    vec2 c = clamp(uv * vec2(cells) - 0.5, vec2(0.0), vec2(cells) - 1.0);
+    ivec2 lo = ivec2(floor(c));
+    ivec2 hi = min(lo + 1, cells - 1);
+    vec2 f = c - vec2(lo);
+    int k = clamp(slice, 0, sliceCount() - 1);
+    vec3 a = texelFetch(u_feedback, sliceTexel(k, lo, cells), 0).rgb;
+    vec3 b = texelFetch(u_feedback, sliceTexel(k, ivec2(hi.x, lo.y), cells), 0).rgb;
+    vec3 d = texelFetch(u_feedback, sliceTexel(k, ivec2(lo.x, hi.y), cells), 0).rgb;
+    vec3 e = texelFetch(u_feedback, sliceTexel(k, hi, cells), 0).rgb;
+    return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+}
+
+bool history(vec3 pos, ivec2 cells, out vec3 held) {
+    held = vec3(0.0);
+    if (u_historyValid < 0.5) return false;
+    mat4 m = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
+    vec4 clip = m * vec4(pos, 1.0);
+    if (clip.w <= 1e-4) return false;
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return false;
+    vec3 rx = vec3(m[0][0], m[1][0], m[2][0]);
+    vec3 ry = vec3(m[0][1], m[1][1], m[2][1]);
+    vec3 rw = vec3(m[0][3], m[1][3], m[2][3]);
+    float det = dot(rx, cross(ry, rw));
+    if (abs(det) < 1e-12) return false;
+    vec3 eye = -(m[3][0] * cross(ry, rw) + m[3][1] * cross(rw, rx) + m[3][3] * cross(rx, ry)) / det;
+    float s = coordinate(distance(pos, eye)) - 0.5;
+    if (s < -0.5 || s > float(sliceCount()) - 0.5) return false;
+    int i = int(floor(s));
+    held = mix(heldSlice(i, uv, cells), heldSlice(i + 1, uv, cells), s - float(i));
+    return true;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    ivec2 cells = cellsOf(ivec2(u_passSize.xy + 0.5));
+    ivec2 tile = p / cells;
+    int slice = tile.x + tile.y * COLUMNS;
+    if (u_camera.w < 0.5 || tile.x >= COLUMNS || slice >= sliceCount()) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    ivec2 cell = p - tile * cells;
+    vec3 current = texelFetch(u_texture, p, 0).rgb;
+    vec3 lo = current;
+    vec3 hi = current;
+    for (int n = 0; n < 6; ++n) {
+        ivec3 step = n < 2 ? ivec3(n * 2 - 1, 0, 0) : (n < 4 ? ivec3(0, n * 2 - 5, 0) : ivec3(0, 0, n * 2 - 9));
+        ivec2 c = clamp(cell + step.xy, ivec2(0), cells - 1);
+        int k = clamp(slice + step.z, 0, sliceCount() - 1);
+        vec3 v = texelFetch(u_texture, sliceTexel(k, c, cells), 0).rgb;
+        lo = min(lo, v);
+        hi = max(hi, v);
+    }
+    vec3 light = current;
+    vec3 held;
+    vec2 centreUv = (vec2(cell) + 0.5) / vec2(cells);
+    vec3 eye = u_camera.xyz;
+    vec3 centre = eye + normalize(worldFromDepth(centreUv, 0.5) - eye) * (0.5 * (boundary(slice) + boundary(slice + 1)));
+    if (u_blend < 1.0 && history(centre, cells, held)) {
+        vec3 room = (hi - lo) * 0.25;
+        light = mix(clamp(held, max(lo - room, vec3(0.0)), hi + room), current, u_blend);
+    }
+    fragColor = vec4(light, 1.0);
+}
+#pragma end
+`);
+    },
+
+    createSumNear(): ShaderHandle {
+        return Material.compileShader(`${header('PP Froxel Sum Near')}
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    ivec2 cells = cellsOf(textureSize(u_texture, 0));
+    ivec2 tile = p / cells;
+    int slice = tile.x + tile.y * COLUMNS;
+    if (tile.x >= COLUMNS || slice >= sliceCount()) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    ivec2 cell = p - tile * cells;
+    vec3 light = vec3(0.0);
+    float through = 1.0;
+    int first = (slice / COLUMNS) * COLUMNS;
+    for (int k = 0; k < COLUMNS; ++k) {
+        if (first + k > slice) break;
+        vec3 radiance = texelFetch(u_texture, sliceTexel(first + k, cell, cells), 0).rgb;
+        float own = exp(-u_density * (boundary(first + k + 1) - boundary(first + k)));
+        light += through * radiance * (1.0 - own) * u_intensity;
+        through *= own;
+    }
+    fragColor = vec4(light, through);
+}
+#pragma end
+`);
+    },
+
+    createSumFar(): ShaderHandle {
+        return Material.compileShader(`${header('PP Froxel Sum Far')}
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    ivec2 cells = cellsOf(textureSize(u_texture, 0));
+    ivec2 tile = p / cells;
+    int slice = tile.x + tile.y * COLUMNS;
+    if (tile.x >= COLUMNS || slice >= sliceCount()) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    ivec2 cell = p - tile * cells;
+    vec3 light = vec3(0.0);
+    float through = 1.0;
+    for (int g = 0; g < SLICES_MAX / COLUMNS; ++g) {
+        if (g >= slice / COLUMNS) break;
+        vec4 v = texelFetch(u_texture, sliceTexel(g * COLUMNS + COLUMNS - 1, cell, cells), 0);
+        light += through * v.rgb;
+        through *= v.a;
+    }
+    vec4 own = texelFetch(u_texture, p, 0);
+    fragColor = vec4(light + through * own.rgb, through * own.a);
+}
+#pragma end
+`);
+    },
+
+    createApply(): ShaderHandle {
+        return Material.compileShader(`#pragma shader "PP Froxel Apply"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma highprecision
+${PARAMS}
+#pragma param u_hasSceneDepth float default(1)
+
+#pragma fragment
+precision highp float;
+precision highp int;
+in vec2 v_texCoord;
+uniform highp sampler2D u_texture;
+uniform sampler2D u_sceneTexture;
+uniform highp sampler2D u_sceneDepth;
+out vec4 fragColor;
+${GRID}
+
+vec4 atBoundary(int i, ivec2 cell, ivec2 cells) {
+    if (i <= 0) return vec4(0.0, 0.0, 0.0, 1.0);
+    return texelFetch(u_texture, sliceTexel(min(i, sliceCount()) - 1, cell, cells), 0);
+}
+
+vec4 atCell(float s, ivec2 cell, ivec2 cells) {
+    int i = int(floor(s));
+    return mix(atBoundary(i, cell, cells), atBoundary(i + 1, cell, cells), s - float(i));
+}
+
+void main() {
+    vec4 src = texture(u_sceneTexture, v_texCoord);
+    if (u_camera.w < 0.5) {
+        fragColor = src;
+        return;
+    }
+    float depth = 1.0;
+    if (u_hasSceneDepth > 0.5) depth = texelFetch(u_sceneDepth, ivec2(v_texCoord * vec2(textureSize(u_sceneDepth, 0))), 0).r;
+    float far = max(u_far, u_near * 1.01);
+    float d = depth >= 1.0 ? far : min(distance(worldFromDepth(v_texCoord, depth), u_camera.xyz), far);
+    float s = coordinate(d);
+    ivec2 cells = cellsOf(textureSize(u_texture, 0));
+    vec2 c = clamp(v_texCoord * vec2(cells) - 0.5, vec2(0.0), vec2(cells) - 1.0);
+    ivec2 lo = ivec2(floor(c));
+    ivec2 hi = min(lo + 1, cells - 1);
+    vec2 f = c - vec2(lo);
+    vec4 fog = mix(mix(atCell(s, lo, cells), atCell(s, ivec2(hi.x, lo.y), cells), f.x),
+                   mix(atCell(s, ivec2(lo.x, hi.y), cells), atCell(s, hi, cells), f.x), f.y);
+    fragColor = vec4(src.rgb * fog.a + fog.rgb, src.a);
+}
+#pragma end
+`);
+    },
+};

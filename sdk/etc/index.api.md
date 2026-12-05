@@ -9802,6 +9802,7 @@ uniform: QualityEffectUniform | undefined
 antialiasing: "msaa" | "off" | "temporal" | undefined
 aoResolution: number | undefined
 fogResolution: number | undefined
+froxelFogResolution: number | undefined
 lensFlareResolution: number | undefined
 renderScale: number | undefined
 skipEffects: readonly string[] | undefined
@@ -9834,6 +9835,8 @@ environmentMapSize: 16 | 32
 fogCloudSamples: number
 fogResolution: number
 fogVolumeSteps: number
+froxelFogResolution: number
+froxelFogSlices: number
 gtaoSlices: number
 gtaoSteps: number
 lensFlareResolution: number

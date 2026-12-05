@@ -71,6 +71,7 @@ function frame(api: PostProcessAPI, types: string[], uniforms: Record<string, Re
 const subPasses = () => getAllEffectDefs().flatMap((def) => [...(def.multiPass ?? []), ...(def.fallback ?? [])]);
 
 const RESOLUTIONS = {
+    froxelFogResolution: ['froxelFog'],
     aoResolution: ['ssao', 'gtao'],
     ssgiResolution: ['ssgi'],
     voxelGIResolution: ['voxelGI'],

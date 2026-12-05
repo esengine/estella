@@ -192,6 +192,25 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 | `u_reach` | Reach | 0.6 | 每个像素朝太阳步进的路程比例。 |
 | `u_sunColor` | Sun Colour | (1, 0.85, 0.6) | 颜色参数：光束颜色。 |
 
+<a id="volumetric-fog-local-lights"></a>
+
+## 体积雾（局部灯光）
+
+`froxelFog` 用场景里的点光和聚光照亮空气：灯周围的光晕、看得见的聚光光柱，以及被遮挡物（`meshShadows`）切开的光束。
+视野按屏幕分格、按深度分层，每格只算一次受光，沿视线累积后按像素读回。逐帧抖动并跨帧累积，历史结果会限制在相邻体素当前的
+取值范围内，移动的灯不会拖出长尾。
+
+| 参数 | 含义 |
+|---|---|
+| `u_density` | 每世界单位的消光 |
+| `u_intensity` | 空气向相机散射的强度 |
+| `u_anisotropy` | 大于 0 时朝向灯看会更亮 |
+| `u_near`、`u_far` | 分层覆盖的距离，按指数分布 |
+| `u_blend` | 新一帧所占比例；设为 1 时关闭抖动和历史 |
+
+放在色调映射和调色之前。需要透视相机，正交相机直接原样通过。不包含太阳（用 `heightFog`）。雾里只有前十六盏灯带阴影。
+分辨率和层数是画质设置，低档默认不开启。
+
 ## 雨与雪
 
 `rain` 效果（位于体积上，或由[天气](/docs/zh-cn/graphics/weather/)施加）由两部分产生降雨或降雪：

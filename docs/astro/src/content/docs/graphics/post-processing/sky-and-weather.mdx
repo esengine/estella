@@ -235,6 +235,25 @@ the haze-and-rays look of a low sun.
 | `u_reach` | Reach | 0.6 | Share of the way to the sun each pixel marches. |
 | `u_sunColor` | Sun Colour | (1, 0.85, 0.6) | Colour parameter: shaft colour. |
 
+## Volumetric Fog (Local Lights)
+
+`froxelFog` lights the air with the scene's point and spot lights: halos around lamps, visible spot beams, and shafts cut by
+whatever shadows a light (`meshShadows`). The view is gridded into cells across the screen and slices in depth; each cell is
+lit once, gathered along the view and read back per pixel. Frames are jittered and accumulated, and the history is held to
+what the neighbouring cells say now, so a moving light does not leave a long trail.
+
+| Uniform | Meaning |
+|---|---|
+| `u_density` | Extinction per world unit |
+| `u_intensity` | How strongly the air scatters toward the eye |
+| `u_anisotropy` | Above 0 brightens looking toward a light |
+| `u_near`, `u_far` | The distances the slices cover, spaced exponentially |
+| `u_blend` | Share of the new frame; 1 turns jitter and history off |
+
+Place it before tonemapping and grading. It needs a perspective camera; an orthographic one is passed through. The sun is
+not part of it (use `heightFog`). Only the first sixteen lights are shadowed in the fog. Resolution and slice count are
+quality settings, and the Low level leaves the effect out.
+
 ## Rain and snow
 
 A `rain` effect, on a volume or applied by a [Weather](/docs/graphics/weather/), produces rain or snowfall in two parts:

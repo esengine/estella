@@ -87,7 +87,7 @@ export interface QualityConfig {
 
 const LEVELS: readonly QualityLevel[] = ['low', 'medium', 'high'];
 const SKIPPED_EFFECTS: Record<QualityLevel, readonly string[]> = {
-    low: ['ssr', 'taa', 'depthOfField', 'lightShafts', 'motionBlur', 'lensFlare', 'ssao', 'gtao', 'subsurface', 'voxelGI', 'dynamicGI'],
+    low: ['ssr', 'taa', 'depthOfField', 'lightShafts', 'froxelFog', 'motionBlur', 'lensFlare', 'ssao', 'gtao', 'subsurface', 'voxelGI', 'dynamicGI'],
     medium: ['ssr', 'depthOfField'],
     high: [],
 };

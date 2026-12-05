@@ -102,6 +102,7 @@ a value the volume states is used as written. The Inspector shows defaults and r
 | `ssr` | Light | Screen-space reflections | [Screen-space lighting](/docs/graphics/post-processing/lighting/#screen-space-reflections) |
 | `subsurface` | Light | Subsurface scattering on marked surfaces | [Screen-space lighting](/docs/graphics/post-processing/lighting/#subsurface-scattering) |
 | `lightShafts` | Light | Screen-space sun rays | [Sky, fog & weather](/docs/graphics/post-processing/sky-and-weather/#light-shafts) |
+| `froxelFog` | Atmosphere | Volumetric fog lit by point and spot lights | [Sky, fog & weather](/docs/graphics/post-processing/sky-and-weather/#volumetric-fog-local-lights) |
 | `skyAtmosphere` | Atmosphere | Scattering sky with sun, moon, stars and volumetric clouds | [Sky, fog & weather](/docs/graphics/post-processing/sky-and-weather/#sky-atmosphere) |
 | `starfield` | Atmosphere | Stars and a sun disc added over an existing sky | [Sky, fog & weather](/docs/graphics/post-processing/sky-and-weather/#starfield) |
 | `heightFog`, `distanceFog` | Atmosphere | Exponential height fog, linear distance fog | [Sky, fog & weather](/docs/graphics/post-processing/sky-and-weather/#height-fog) |
@@ -153,7 +154,7 @@ package includes a group only when its content uses one of the group's effects:
 |---|---|---|
 | Basic | `esengine/fx-basic` | blur, bloom, vignette, grayscale, colorGrade, lutGrade, chromaticAberration, tonemap, fxaa, sharpen, lensDistortion, pixelate, palette, outline, depthOutline, edgeOutline, filmGrain, motionBlur, lensFlare |
 | Atmosphere | `esengine/fx-atmosphere` | mist2d, rain2d, fog2d, skyAtmosphere, starfield, heightFog, distanceFog, rain, snowCover |
-| Lighting | `esengine/fx-lighting` | ssao, gtao, ssr, ssgi, voxelGI, contactShadows, lightShafts, autoExposure, depthOfField, subsurface, taa |
+| Lighting | `esengine/fx-lighting` | ssao, gtao, ssr, ssgi, voxelGI, contactShadows, lightShafts, froxelFog, autoExposure, depthOfField, subsurface, taa |
 | AgX | `esengine/fx-agx` | agx (Blender's AgX tables, about 80 KB) |
 
 The export reads the effects named by `PostProcessVolume` components, and by `Weather` and `TimeOfDay` components (which

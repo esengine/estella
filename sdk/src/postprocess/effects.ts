@@ -17,10 +17,12 @@ import type { lensEffects as LensEffects } from './lensEffects';
 import type { gtaoPasses as GtaoPasses } from './gtao';
 import type { subsurfacePasses as SubsurfacePasses } from './subsurface';
 import type { voxelGIFallback as VoxelGIFallback } from './voxelGIFallback';
+import type { froxelFogPasses as FroxelFogPasses } from './froxelFog';
 import { VOXEL_ATLAS } from './voxelAtlas';
 
 // The effect shaders are installed by group (see effectSources.ts). These read like the objects they stand for.
 /** The factories of the built-in effects' shaders. Calling one needs the group that carries it installed. */
+const froxelFogPasses = effectSourcesOf<typeof FroxelFogPasses>();
 export const postProcessEffects = effectSourcesOf<typeof basicEffects & typeof atmosphereEffects & typeof starfieldEffects & typeof lightingEffects & typeof agxEffects>();
 const lensEffects = effectSourcesOf<typeof LensEffects>();
 const gtaoPasses = effectSourcesOf<typeof GtaoPasses>();
@@ -238,6 +240,27 @@ registerEffect({
     factory: () => postProcessEffects.createBlur(),
     uniforms: [
         { name: 'u_intensity', label: 'Intensity', min: 0, max: 20, step: 0.1, defaultValue: 2 },
+    ],
+});
+
+registerEffect({
+    type: 'froxelFog',
+    label: 'Volumetric Fog (Local Lights)',
+    qualityGroup: 'sky',
+    multiPass: [
+        { name: 'froxel_light', factory: () => froxelFogPasses.createLight(), scale: 0.75, minScale: 0.1875 },
+        { name: 'froxel_resolve', factory: () => froxelFogPasses.createResolve(), scale: 0.75, minScale: 0.1875 },
+        { name: 'froxel_sum_near', factory: () => froxelFogPasses.createSumNear(), scale: 0.75, minScale: 0.1875 },
+        { name: 'froxel_sum_far', factory: () => froxelFogPasses.createSumFar(), scale: 0.75, minScale: 0.1875 },
+        { name: 'froxel_apply', factory: () => froxelFogPasses.createApply() },
+    ],
+    uniforms: [
+        { name: 'u_density', label: 'Density', min: 0, max: 0.02, step: 0.0001, defaultValue: 0.0015, neutralValue: 0, worldUnits: -1 },
+        { name: 'u_intensity', label: 'Intensity', min: 0, max: 16, step: 0.1, defaultValue: 1, neutralValue: 0 },
+        { name: 'u_anisotropy', label: 'Anisotropy', min: -0.9, max: 0.9, step: 0.05, defaultValue: 0.4 },
+        { name: 'u_near', label: 'Near', min: 1, max: 100000, step: 1, defaultValue: 100, worldUnits: 1 },
+        { name: 'u_far', label: 'Far', min: 10, max: 1000000, step: 10, defaultValue: 3000, worldUnits: 1 },
+        { name: 'u_blend', label: 'Temporal Blend', min: 0.02, max: 1, step: 0.01, defaultValue: 0.1 },
     ],
 });
 
@@ -1281,7 +1304,7 @@ const CHINESE_LABELS: Record<string, string> = {
     sharpen: '锐化', heightFog: '高度雾', ssgi: '屏幕空间 GI', contactShadows: '接触阴影', lightShafts: '光束',
     autoExposure: '自动曝光', depthOfField: '景深', rain: '雨', snowCover: '积雪', ssao: '环境光遮蔽',
     subsurface: '次表面散射', gtao: '环境光遮蔽（GTAO）', ssr: '屏幕空间反射', taa: '时间性抗锯齿', tsr: '时间性放大', motionBlur: '运动模糊',
-    filmGrain: '胶片颗粒', lensFlare: '镜头光晕', agx: 'AgX 色调映射', lutGrade: '调色 LUT', palette: '调色板', displayLut: '显示 LUT',
+    filmGrain: '胶片颗粒', lensFlare: '镜头光晕', agx: 'AgX 色调映射', lutGrade: '调色 LUT', palette: '调色板', displayLut: '显示 LUT', froxelFog: '局部灯体积雾',
 };
 for (const [type, label] of Object.entries(CHINESE_LABELS)) {
     const def = effectRegistry.get(type);

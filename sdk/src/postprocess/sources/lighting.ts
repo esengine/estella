@@ -10,6 +10,7 @@ import { registerEffectSources } from '../effectSources';
 import { GTAO_AO_ESTIMATOR, GTAO_AO_PARAMS, gtaoPasses } from '../gtao';
 import { subsurfacePasses } from '../subsurface';
 import { voxelGIFallback } from '../voxelGIFallback';
+import { froxelFogPasses } from '../froxelFog';
 import { AO_GRID_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, ENV_GLSL } from './shared';
 import { IGN_GLSL } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
@@ -1661,4 +1662,5 @@ export function registerLightingEffectSources(): void {
     registerEffectSources(gtaoPasses);
     registerEffectSources(subsurfacePasses);
     registerEffectSources(voxelGIFallback);
+    registerEffectSources(froxelFogPasses);
 }
