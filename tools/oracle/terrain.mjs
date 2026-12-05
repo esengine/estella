@@ -471,6 +471,30 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-foliage-weather-wind-restore';
+  const material = `${id}.esmaterial`, white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1),
+    entity('Temporary wind', [{ type: 'Weather', data: { preset: 4, target: -1, progress: 0, drive: 128 } }]),
+    mesh('Restored canopy', 'cube', [-40, 0, 0], [0.8, 0.02, 0.8], [1, 1, 1], { material: `/scenes/${material}` }),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, play: true, colorSpace: 'linear', warm: true, steps: 24,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: {
+        u_baseColor: white, u_tipColor: white, u_translucency: 0, u_specular: 0, u_groundNormal: 1,
+        u_windStrength: 20, u_windSpeed: 0, u_windDirection: 90, u_gustScale: 0, u_flutter: 0, u_swayWind: 0.25,
+      },
+    } },
+    setField: { entity: doc.entities[2].id, component: 'Weather', key: 'drive', value: 0, steps: 16 },
+    // The restored gust shifts the canopy by 2 units, giving a span of [-78, 2].
+    expect: [[-75, 255], [-40, 255], [5, 0]].map(([x, value]) => ({
+      ...probe(x, 0), rgb: [value, value, value], tol: 4,
+    })),
+    about: 'Stopping weather wind restores the material multiplier of a foliage canopy',
+  });
+}
+
+{
   const id = 'oracle-foliage-weather-wind';
   const material = `${id}.esmaterial`, white = { r: 1, g: 1, b: 1, a: 1 };
   const doc = scene(id, () => [

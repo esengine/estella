@@ -24,7 +24,7 @@ import type { Entity, Quat } from '../types';
 import { isEditor, isPlayMode } from '../ecs/env';
 import { blendWeather, setCurrentWeather, WeatherDrive, type WeatherState } from './weather';
 import { hourAt, weatherAt, windSecondsAt, type WeatherMoment, type WeatherStart } from './weatherClock';
-import { Material } from '../render/material';
+import { Material, clearMaterialUniforms, type MaterialData, type UniformValue } from '../render/material';
 import { lightAimOf } from '../render/lightAim';
 import { q } from '../math/quat';
 import { advanceSkyClock, queueSkyClockSeek, resetSkyClock } from './skyClock';
@@ -49,18 +49,31 @@ interface LightBase {
 
 const bases = new Map<Entity, LightBase>();
 
-/** The materials the weather has put its wind on, so they can be set back to 1 when it goes. */
-const blown = new Set<number>();
+const WIND_UNIFORM = 'u_swayWind';
+const WIND_UNIFORMS = [WIND_UNIFORM] as const;
+interface MaterialWind { material: MaterialData; authored: UniformValue | undefined; applied: number }
+const blown = new Map<number, MaterialWind>();
 
-/**
- * The weather's wind on sprites that sway: a material that declares `u_swayWind` (the Sway template) is told how hard it blows, as the Foliage
- * module tells its own. A value written per frame, not scaled from an authored one, so there is nothing to put back but the 1 it started at.
- */
+/** Apply a temporary multiplier to both sprite and foliage materials. */
 function applyMaterialWind(wind: number): void {
     if (wind === 1 && blown.size === 0) return;
-    for (const material of Material.materialsDeclaring('u_swayWind')) {
-        Material.setUniform(material, 'u_swayWind', wind);
-        if (wind === 1) blown.delete(material); else blown.add(material);
+    const active = new Set(wind === 1 ? [] : Material.materialsDeclaring(WIND_UNIFORM));
+    for (const [handle, state] of blown) {
+        if (active.has(handle) && Material.get(handle) === state.material) continue;
+        blown.delete(handle);
+        if (Material.get(handle) !== state.material || state.material.uniforms.get(WIND_UNIFORM) !== state.applied) continue;
+        if (state.authored === undefined) clearMaterialUniforms(handle, WIND_UNIFORMS);
+        else Material.setUniform(handle, WIND_UNIFORM, state.authored);
+    }
+    for (const handle of active) {
+        const material = Material.get(handle);
+        if (!material) continue;
+        const current = material.uniforms.get(WIND_UNIFORM);
+        const state = blown.get(handle);
+        // A material edit during a weather run replaces what is restored later.
+        if (!state || current !== state.applied) blown.set(handle, { material, authored: current, applied: wind });
+        else state.applied = wind;
+        Material.setUniform(handle, WIND_UNIFORM, wind);
     }
 }
 
@@ -404,7 +417,7 @@ export const weatherSystem = defineSystem(
 export function resetWeatherSystem(): void {
     bases.clear();
     soundBases.clear();
-    blown.clear();
+    applyMaterialWind(1);
     runs.clear();
     days.clear();
     sceneTime = 0;

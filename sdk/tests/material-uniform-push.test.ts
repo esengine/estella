@@ -7,6 +7,9 @@ import { ownedAssetLease } from '../src/asset/AssetLease';
 import { MaterialAssetLoader } from '../src/asset/loaders/MaterialAssetLoader';
 import type { LoadContext } from '../src/asset/AssetLoader';
 import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
+import { setEditorMode, setPlayMode } from '../src/ecs/env';
+import { WEATHER_CLEAR, WEATHER_NONE, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
+import { resetWeatherSystem, weatherSystem } from '../src/postprocess/weatherSystem';
 
 function createMock() {
     const resourceManager = { createShader: vi.fn().mockReturnValue(1), releaseShader: vi.fn() };
@@ -85,6 +88,39 @@ describe('writing one uniform of a material', () => {
         expect(Material.getUniform(grandchild, 'u_c')).toBe(6);
         Material.setUniform(parent, 'u_a', 9);
         expect(Material.getUniform(grandchild, 'u_a')).toBe(9);
+    });
+
+    it('restores material wind inheritance and keeps authored edits when the wind stops or resets', () => {
+        setEditorMode(false);
+        setPlayMode(true);
+        const shader = Material.compileShader('#pragma param u_swayWind float default(1)');
+        const parent = Material.create({ shader });
+        const child = Material.createInstance(parent);
+        Material.setUniform(child, 'u_swayWind', 0.4);
+        const system = weatherSystem as unknown as { _fn: (...args: unknown[]) => void };
+        const tick = (preset: number) => system._fn(
+            [[1, { preset, target: WEATHER_NONE, progress: 0, duration: 0, sequence: '', hold: 8, drive: WeatherDrive.Wind }]],
+            [], { delta: 1 / 60 },
+        );
+        try {
+            tick(WEATHER_STORM);
+            expect(Material.getUniform(parent, 'u_swayWind')).toBe(3.2);
+            expect(Material.getUniform(child, 'u_swayWind')).toBe(3.2);
+            tick(WEATHER_CLEAR);
+            expect(Material.get(parent)?.uniforms.has('u_swayWind')).toBe(false);
+            expect(Material.getUniform(child, 'u_swayWind')).toBe(0.4);
+
+            tick(WEATHER_STORM);
+            Material.setUniform(parent, 'u_swayWind', 0.75);
+            tick(WEATHER_STORM);
+            expect(Material.getUniform(parent, 'u_swayWind')).toBe(3.2);
+            resetWeatherSystem();
+            expect(Material.getUniform(parent, 'u_swayWind')).toBe(0.75);
+            expect(Material.getUniform(child, 'u_swayWind')).toBe(0.4);
+        } finally {
+            resetWeatherSystem();
+            setPlayMode(false);
+        }
     });
 
     it('sees a reused object that was edited between two writes', () => {
