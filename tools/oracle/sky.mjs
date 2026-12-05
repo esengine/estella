@@ -193,6 +193,25 @@ function skyAmbient(planet) {
   return { id, doc, colorSpace: 'linear', expect, about: 'The same local noon sky lights the ground on a flat world and on a tilted planet' };
 }
 
+function skyAmbientAnchoredClouds() {
+  const id = 'oracle-sky-ambient-anchored-clouds';
+  const { doc } = skyAmbient('flat');
+  doc.name = id;
+  const [view, floor, , look] = doc.entities;
+  for (const entity of [view, floor]) {
+    const position = entity.components[0].data.position;
+    position.x += 2000;
+    position.z -= 3000;
+  }
+  Object.assign(look.components[1].data.effects[0].uniforms, {
+    u_sunElevation: 18, u_sunAzimuth: 35, u_clouds: 0.85, u_cloud2Coverage: 0.9,
+    u_unitsPerKm: 1000, u_cloudShadow: 1, u_cloudBrightness: 3, u_windSpeed: 0,
+  });
+  // No directional light: the difference on the floor is from the baked sky alone.
+  const expect = [0.375, 0.5, 0.625].map((x) => ({ x, y: 0.5, rgb: [192, 183, 176], tol: 4 }));
+  return { id, doc, colorSpace: 'linear', expect, about: 'World-anchored cloud layers light a surface from the same phase seen by the camera' };
+}
+
 function skyAmbientSceneSun(refused) {
   const id = 'oracle-sky-ambient-' + (refused ? 'refused-sun' : 'retained-sun');
   const doc = scene(id, () => [
@@ -1022,6 +1041,7 @@ export const SKY_SCENES = [
   cloudOvercastCut(false),
   cloudOvercastCut(true),
   skyAmbient('flat'),
+  skyAmbientAnchoredClouds(),
   skyAmbient('south'),
   skyAmbient('side'),
   skyAmbientSceneSun(false),

@@ -31,7 +31,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
-import { CLOUD_MIN_COVERAGE, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
+import { cloudAnchorOf, CLOUD_MIN_COVERAGE, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -369,7 +369,7 @@ function groundIrradiance(input: SkyEnvironmentInput, skyAbove: readonly number[
     for (let c = 0; c < 3; c++) out[c] = sunOverPi * sunTrans[c]! + skyAbove[c]!;
 }
 
-/** The camera's tangent frame, using the same rotation and cloud phase as the atmosphere shader. */
+/** The camera's tangent frame, using the same rotation as the atmosphere shader. */
 function planetFrame({ eye, params: P }: SkyEnvironmentInput) {
     if (!eye || P('u_planetRadius') <= 0) return null;
     const x = eye.x - P('u_planetX'), y = eye.y - P('u_planetY'), z = eye.z - P('u_planetZ');
@@ -386,24 +386,29 @@ function planetFrame({ eye, params: P }: SkyEnvironmentInput) {
         const along = (ax * dx + az * dz) * (1 - c);
         return [dx * c - az * dy * s + ax * along, dy * c + (az * dx - ax * dz) * s, dz * c + ax * dy * s + az * along];
     };
-    const units = Math.max(P('u_unitsPerKm'), 1e-3);
-    const anchored = P('u_cloudShadow') > 0.001
-        && Math.max(P('u_clouds'), clamp01(P('u_overcast')) * OVERCAST_CLOUD_COVERAGE, P('u_cloud2Coverage')) > CLOUD_MIN_COVERAGE;
-    return { up, toLocal, level: s === 0 && c === 1, driftX: anchored ? x / units : 0, driftZ: anchored ? z / units : 0 };
+    return { up, toLocal, level: s === 0 && c === 1 };
+}
+
+/** The visible sky anchors both cloud layers in world space, relative to the planet centre on a sphere. */
+function skyCloudAnchor({ eye, params: P }: SkyEnvironmentInput) {
+    const coverage = Math.max(P('u_clouds'), clamp01(P('u_overcast')) * OVERCAST_CLOUD_COVERAGE, P('u_cloud2Coverage'));
+    if (!eye || coverage <= CLOUD_MIN_COVERAGE) return { x: 0, z: 0 };
+    const position = P('u_planetRadius') > 0 ? { x: eye.x - P('u_planetX'), z: eye.z - P('u_planetZ') } : eye;
+    return cloudAnchorOf(position, P);
 }
 
 /** The sky as a world-oriented equirectangular panorama of radiance, `width` by `width / 2`. */
 export function skyPanorama(input: SkyEnvironmentInput, width = SKY_PANORAMA_WIDTH): Panorama {
     const frame = planetFrame(input);
-    if (!frame) return localSkyPanorama(input, width);
+    const anchor = skyCloudAnchor(input);
     const params = (name: string): number => {
         const value = input.params(name);
-        if (name === 'u_cloudDriftX' || name === 'u_cloud2DriftX') return value + frame.driftX;
-        if (name === 'u_cloudDriftZ' || name === 'u_cloud2DriftZ') return value + frame.driftZ;
+        if (name === 'u_cloudDriftX' || name === 'u_cloud2DriftX') return value + anchor.x;
+        if (name === 'u_cloudDriftZ' || name === 'u_cloud2DriftZ') return value + anchor.z;
         return value;
     };
-    const panorama = localSkyPanorama({ ...input, sun: frame.toLocal(...input.sun), params }, width);
-    if (frame.level) return panorama;
+    const panorama = localSkyPanorama({ ...input, sun: frame?.toLocal(...input.sun) ?? input.sun, params }, width);
+    if (!frame || frame.level) return panorama;
     const { height } = panorama;
     const rgb = new Float32Array(panorama.rgb.length);
     const sample = new Float32Array(3);
@@ -494,18 +499,25 @@ export function skySunOf(params: (name: string) => number, light: [number, numbe
  */
 export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
     const P = input.params;
+    const anchor = skyCloudAnchor(input);
+    const upperCoverage = P('u_cloud2Coverage');
+    const upperBase = P('u_cloud2Base');
+    const upperThickness = P('u_cloud2Thickness');
     const r = (v: number, step: number): number => Math.round(v / step);
     const parts = [
         r(input.sun[0], 0.004), r(input.sun[1], 0.004), r(input.sun[2], 0.004),
         r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(P('u_overcast'), 0.01), r(P('u_altitude'), 0.05), r(P('u_groundAlbedo'), 0.01),
         r(P('u_clouds'), 0.01), r(P('u_cloudBase'), 0.02), r(P('u_cloudThickness'), 0.02), r(P('u_cloudBrightness'), 0.02),
         r(P('u_cloudScale'), 0.02), r(P('u_cloudSoftness'), 0.01), r(P('u_cloudSilver'), 0.05),
-        r(P('u_cloud2Coverage'), 0.01), r(P('u_cloud2Base'), 0.05), r(P('u_cloud2Thickness'), 0.05), r(P('u_cloud2Scale'), 0.05),
-        r(P('u_cloudDriftX'), 0.5), r(P('u_cloudDriftZ'), 0.5), r(P('u_cloudEvolve'), 0.25),
+        r(upperCoverage, 0.01), r(upperBase, 0.05), r(upperThickness, 0.05), r(P('u_cloud2Scale'), 0.05),
+        r(P('u_cloudDriftX') + anchor.x, 0.5), r(P('u_cloudDriftZ') + anchor.z, 0.5), r(P('u_cloudEvolve'), 0.25),
         input.linear ? 1 : 0,
     ];
+    if (upperCoverage > CLOUD_MIN_COVERAGE && P('u_altitude') < upperBase + upperThickness) {
+        parts.push(r(P('u_cloud2DriftX') + anchor.x, 0.5), r(P('u_cloud2DriftZ') + anchor.z, 0.5));
+    }
     const frame = planetFrame(input);
-    if (frame) parts.push(...frame.up.map((v) => r(v, 0.002)), r(frame.driftX, 0.5), r(frame.driftZ, 0.5));
+    if (frame) parts.push(...frame.up.map((v) => r(v, 0.002)));
     return parts.join(',');
 }
 

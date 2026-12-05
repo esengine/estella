@@ -142,6 +142,30 @@ describe('sky environment', () => {
         expect(up.every((v) => Number.isFinite(v) && v > 0)).toBe(true);
     });
 
+    it('bakes flat-world clouds at the camera’s world position when they cast shadows', () => {
+        const settings = { u_clouds: 0.85, u_cloud2Coverage: 0.9, u_unitsPerKm: 1000 };
+        const eye = { x: 2000, y: 75, z: -3000 };
+        const anchored = { ...clear(18, { ...settings, u_cloudShadow: 1 }), eye };
+        const unanchored = clear(18, { ...settings, u_cloudShadow: 0 });
+        const shifted = clear(18, {
+            ...settings, u_cloudShadow: 0, u_cloudDriftX: 2, u_cloudDriftZ: -3, u_cloud2DriftX: 2, u_cloud2DriftZ: -3,
+        });
+        const panorama = skyPanorama(anchored, 16).rgb;
+        expect(panorama).toEqual(skyPanorama(shifted, 16).rgb);
+        expect(panorama).not.toEqual(skyPanorama(unanchored, 16).rgb);
+        expect(skyEnvironmentKey(anchored)).not.toEqual(skyEnvironmentKey({ ...anchored, eye: { ...eye, x: 0 } }));
+        expect(skyEnvironmentKey(unanchored)).toEqual(skyEnvironmentKey({ ...unanchored, eye }));
+    });
+
+    it('invalidates a cloudy environment when only the upper layer drifts', () => {
+        const settings = { u_cloud2Coverage: 0.9 };
+        const still = clear(18, settings);
+        const moved = clear(18, { ...settings, u_cloud2DriftX: 2 });
+        expect(skyPanorama(moved, 16).rgb).not.toEqual(skyPanorama(still, 16).rgb);
+        expect(skyEnvironmentKey(moved)).not.toEqual(skyEnvironmentKey(still));
+        expect(skyEnvironmentKey(clear(18, { u_cloud2DriftX: 2 }))).toEqual(skyEnvironmentKey(clear(18)));
+    });
+
     it('rotates sky irradiance and reflections with the local horizon at the south pole', () => {
         const levelSky = clear(45, { u_groundAlbedo: 0 });
         const south: SkyEnvironmentInput = {
