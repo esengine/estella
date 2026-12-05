@@ -58,6 +58,34 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
 });
 TERRAIN_SCENES.push(finiteTerrainShadow());
 
+{
+  const id = 'oracle-terrain-fractional-edge-height';
+  const span = 32.5, height = 520, width = 1024, heightPixels = 256;
+  const rampTop = 224 / 255 * height;
+  const heightAt = (x) => (x / span + 0.5) * rampTop;
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 5, farPlane: 800 });
+    view.components[0].data.position.y = 600;
+    const witness = (x, dy) => mesh('Height witness', 'cube', [x, heightAt(x) + dy - 0.005, 0],
+      [0.001, 0.0001, 0.02], [0, 1, 0], { lit: false });
+    return [
+      view, ambient(1),
+      entity('Sloped terrain', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        heightmap: '/scenes/oracle-terrain-projected-normal-ramp.png', height, sizeX: span, sizeZ: 32,
+        detail: 0.25, cellSize: 1, collision: false, layerColor0: red, layerColor1: red, layerColor2: red, layerColor3: red,
+      } }]),
+      witness(-16.18, 0.75), witness(16.18, -0.75),
+    ];
+  });
+  const screenX = x => 0.5 + x / 40;
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, width, height: heightPixels,
+    expect: [
+      { x: screenX(-16.18), y: 0.5, rgb: [0, 255, 0], tol: 4 },
+      { x: screenX(16.18), y: 0.5, rgb: [246, 58, 58], tol: 14 },
+    ], about: 'A clipped terrain patch keeps the authored ramp height where the area edge falls between page samples' });
+}
+
 for (const spherical of [false, true]) {
   const id = `oracle-${spherical ? 'planet' : 'terrain'}-root-detail`;
   const red = { r: 1, g: 0, b: 0, a: 1 };

@@ -88,6 +88,15 @@ ${PAGE_HEIGHT_GLSL}
 float tnPageHeight(vec2 texel, vec2 heights) {
     return heights.x + samplePageHeight(texel) * heights.y;
 }
+// The page's samples outside the terrain already hold the edge's value.
+// In an interval cut by the edge, filter over the shorter world-space span.
+vec2 tnPageSampleOffset(vec2 at, vec2 low, vec2 high, float samples) {
+    vec2 grid = at * samples;
+    vec2 start = floor(grid);
+    vec2 cellLow = max(start, low * samples);
+    vec2 cellHigh = min(start + 1.0, high * samples);
+    return start + (grid - cellLow) / max(cellHigh - cellLow, vec2(1e-6));
+}
 `;
 
 // The ground's vertices from its pages (pages.ts), shared by both terrain shaders: a node's patch placed and sized by its instance, its
@@ -113,8 +122,6 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 heights = tnPageRange(page);
     // Toward the end of its level's range a vertex slides onto the grid of the level above, so where two levels meet they share an edge.
     vec2 g = uv * u_patchCells;
-    vec2 originalTexel = page + uv * u_pageTexels + 0.5;
-    float h0 = tnPageHeight(originalTexel, heights);
     // Selection measures the patch's height range, so a valley does not morph ahead of its selected level.
     vec2 offset = corner.xz + uv * size - eye.xz;
     float dist = length(vec3(offset, u_terrainLodHeight));
@@ -122,11 +129,10 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     g -= fract(g * 0.5) * 2.0 * k;
     // Depth and shadow passes use this vertex hook without the colour pass's bounds discard.
     vec2 cornerOnTerrain = corner.xz - (u_terrainOrigin.xz - u_renderOrigin.xz);
-    vec2 at = clamp(g / u_patchCells,
-                    (u_terrainBounds.xy - cornerOnTerrain) / size, (u_terrainBounds.zw - cornerOnTerrain) / size);
-    vec2 texel = page + at * u_pageTexels + 0.5;
-    float h = h0;
-    if (any(notEqual(texel, originalTexel))) h = tnPageHeight(texel, heights);
+    vec2 low = (u_terrainBounds.xy - cornerOnTerrain) / size, high = (u_terrainBounds.zw - cornerOnTerrain) / size;
+    vec2 at = clamp(g / u_patchCells, low, high);
+    vec2 texel = page + tnPageSampleOffset(at, low, high, u_pageTexels) + 0.5;
+    float h = tnPageHeight(texel, heights);
     local = vec3(at.x, ((terrainY - corner.y) + h) / rise, at.y);
     vec2 nxz = textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba * 2.0 - 1.0;
     vec3 n = vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
@@ -163,6 +169,13 @@ ${PAGE_HEIGHT_WGSL}
 fn tnPageHeight(texel : vec2f, heights : vec2f) -> f32 {
     return heights.x + samplePageHeight(texel) * heights.y;
 }
+fn tnPageSampleOffset(at : vec2f, low : vec2f, high : vec2f, samples : f32) -> vec2f {
+    let grid = at * samples;
+    let start = floor(grid);
+    let cellLow = max(start, low * samples);
+    let cellHigh = min(start + vec2f(1.0), high * samples);
+    return start + (grid - cellLow) / max(cellHigh - cellLow, vec2f(1e-6));
+}
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
     if (mc.u_terrainPages < 0.5) { return; }
     let tint = esInstanceTint();
@@ -176,18 +189,16 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
     let heights = tnPageRange(page);
     var g = uv * mc.u_patchCells;
-    let originalTexel = page + uv * mc.u_pageTexels + vec2f(0.5);
-    let h0 = tnPageHeight(originalTexel, heights);
     let offset = corner.xz + uv * size - eye.xz;
     let dist = length(vec3f(offset, mc.u_terrainLodHeight));
     let k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
     g = g - fract(g * 0.5) * 2.0 * k;
     let cornerOnTerrain = corner.xz - (mc.u_terrainOrigin.xz - frame.renderOrigin.xz);
-    let at = clamp(g / mc.u_patchCells,
-                   (mc.u_terrainBounds.xy - cornerOnTerrain) / size, (mc.u_terrainBounds.zw - cornerOnTerrain) / size);
-    let texel = page + at * mc.u_pageTexels + vec2f(0.5);
-    var h = h0;
-    if (any(texel != originalTexel)) { h = tnPageHeight(texel, heights); }
+    let low = (mc.u_terrainBounds.xy - cornerOnTerrain) / size;
+    let high = (mc.u_terrainBounds.zw - cornerOnTerrain) / size;
+    let at = clamp(g / mc.u_patchCells, low, high);
+    let texel = page + tnPageSampleOffset(at, low, high, mc.u_pageTexels) + vec2f(0.5);
+    let h = tnPageHeight(texel, heights);
     *local = vec3f(at.x, ((terrainY - corner.y) + h) / rise, at.y);
     let nxz = textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba * 2.0 - vec2f(1.0);
     let n = vec3f(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
@@ -831,7 +842,8 @@ void main() {
     float side = u_bakeB.w;
     // Where in the node this texel is, 0 to 1 across it: the first and last texels are the border, half a texel past each edge.
     vec2 t = (v_texCoord * (side + 2.0) - 1.0) / side;
-    vec2 texel = u_bakeB.xy + 1.5 + t * u_pageTexels;
+    vec2 low = (u_terrainBounds.xy - u_bakeA.xy) / u_bakeA.z, high = (u_terrainBounds.zw - u_bakeA.xy) / u_bakeA.z;
+    vec2 texel = u_bakeB.xy + 1.5 + tnPageSampleOffset(clamp(t, low, high), low, high, u_pageTexels);
     vec2 uv = texel / u_atlasTexels;
     vec2 lp = u_bakeA.xy + t * u_bakeA.z;
     float y = u_terrainOrigin.y + tnPageHeight(texel, tnPageRange(u_bakeB.xy));
