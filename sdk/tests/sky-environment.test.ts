@@ -72,6 +72,15 @@ describe('sky environment', () => {
         expect(zenith[2]! / zenith[0]!).toBeGreaterThan(horizon[2]! / horizon[0]!);
     });
 
+    it('bakes descending sky rays above the horizon at altitude', () => {
+        const sky = clear(12, { u_altitude: 20, u_haze: 0.8 });
+        const horizontal = at(sky, [0, 0, 1]);
+        const descending = at(sky, [0, -0.065, 1]);
+        // The -3.7 degree ray misses the ground and crosses much denser air
+        // than the horizontal ray at the same altitude.
+        expect(descending[0]!).toBeGreaterThan(horizontal[0]! * 2);
+    });
+
     it('is brighter toward the sun, and redder there when the sun is low', () => {
         const low = clear(4);
         const toward = at(low, [0, 0.1, 1]);

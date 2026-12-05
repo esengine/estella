@@ -72,16 +72,19 @@ export function scatterRef(dir, sun, alt, haze, N = 480, M = 96) {
 
 /** What the composite shows of that radiance: x 0.55 x brightness, dimmed below the horizon (a cloud-free day, so no night glow). */
 export function domeRef(dir, sun, { altitude, haze, intensity }) {
-  const flat = norm([dir[0], Math.max(dir[1], 0.015), dir[2]]);
-  const col = scatterRef(flat, sun, altitude, haze).map((v) => v * 0.55 * intensity);
-  const below = 1 - 0.75 * smoothstep(0, -0.3, dir[1]);
+  const dip = Math.acos(R_E / (R_E + altitude));
+  const horizon = -Math.sin(dip);
+  const azimuth = Math.atan2(dir[0], dir[2]);
+  const ray = dir[1] >= horizon ? dir : [Math.cos(dip) * Math.sin(azimuth), horizon, Math.cos(dip) * Math.cos(azimuth)];
+  const col = scatterRef(ray, sun, altitude, haze).map((v) => v * 0.55 * intensity);
+  const below = 1 - 0.75 * smoothstep(0, 0.3, horizon - dir[1]);
   return col.map((v) => v * below);
 }
 
 const FOV = 70;
 /** The world direction a pixel of a perspective camera, pitched `pitch` degrees up and turned `yaw` about Y, looks along. */
-function pixelDir(i, j, pitch, yaw) {
-  const t = Math.tan((FOV * Math.PI) / 360);
+function pixelDir(i, j, pitch, yaw, fov = FOV) {
+  const t = Math.tan((fov * Math.PI) / 360);
   const nx = (2 * (i + 0.5)) / SIZE - 1, ny = 1 - (2 * (j + 0.5)) / SIZE;
   const q = axisAngle([0, 1, 0], yaw), p = axisAngle([1, 0, 0], pitch);
   const cam = norm([nx * t, ny * t, -1]);
@@ -105,11 +108,12 @@ function sunTransmittance(sun, alt, haze) {
 }
 
 function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, farPlane = 2000, haze = 1, intensity = 0.5, tol = 18, grid = 5,
-  glow = false, sunBrightness = 40, disc = glow, minElevation = 10, maxElevation = 90, twilight = false }) {
+  glow = false, sunBrightness = 40, disc = glow, minElevation = 10, maxElevation = 90, twilight = false, altitude = 0.1,
+  fov = FOV }) {
   const sun = sunVector(elevation, azimuth);
   const doc = scene(id, () => [
-    camera({ projectionType: 0, fov: FOV, nearPlane: 1, farPlane }),
-    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: azimuth, u_haze: haze, u_intensity: intensity, u_altitude: 0.1, u_sunBrightness: sunBrightness,
+    camera({ projectionType: 0, fov, nearPlane: 1, farPlane }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: azimuth, u_haze: haze, u_intensity: intensity, u_altitude: altitude, u_sunBrightness: sunBrightness,
       ...(twilight ? { u_moon: 0, u_stars: 0 } : {}) } }]),
   ]);
   const cam = doc.entities.find((e) => e.name === 'Camera');
@@ -120,10 +124,10 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, fa
   for (let a = 0; a < grid; a++) {
     for (let b = 0; b < grid; b++) {
       const i = Math.round(((a + 0.5) / grid) * (SIZE - 1)), j = Math.round(((b + 0.5) / grid) * (SIZE - 1));
-      const dir = pixelDir(i, j, pitch, yaw);
+      const dir = pixelDir(i, j, pitch, yaw, fov);
       if (dot(dir, sun) > Math.cos(((glow ? 1.5 : 12) * Math.PI) / 180)) continue; // the sun's disc, and its glow unless this scene is about it
       if (dir[1] < low || dir[1] > high) continue;
-      const col = domeRef(dir, sun, { altitude: 0.1, haze, intensity });
+      const col = domeRef(dir, sun, { altitude, haze, intensity });
       if (twilight) {
         const night = 1 - smoothstep(-0.10, 0.12, sun[1]);
         const nearHorizon = (1 - Math.max(dir[1], 0)) ** 3;
@@ -136,8 +140,8 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, fa
   }
   if (disc) {
     // The pixel at the middle of the frame looks along the sun: its disc, which adds the sun's own transmitted light to the dome.
-    const j = SIZE / 2, dir = pixelDir(j, j, pitch, yaw), trans = sunTransmittance(sun, 0.1, haze);
-    const col = domeRef(dir, sun, { altitude: 0.1, haze, intensity }).map((v, k) => v + trans[k] * sunBrightness);
+    const j = SIZE / 2, dir = pixelDir(j, j, pitch, yaw, fov), trans = sunTransmittance(sun, altitude, haze);
+    const col = domeRef(dir, sun, { altitude, haze, intensity }).map((v, k) => v + trans[k] * sunBrightness);
     expect.push({ x: j / (SIZE - 1), y: j / (SIZE - 1), rgb: encodeLinear8(col.map(clamp01)), tol, dir });
   }
   return { id, doc, colorSpace, expect: expect.map(({ dir, ...e }) => e), range: [Math.min(...expect.map((e) => Math.min(...e.rgb))), Math.max(...expect.map((e) => Math.max(...e.rgb)))],
@@ -1175,6 +1179,9 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-low-sun', elevation: 8, azimuth: 40, pitch: 25, yaw: 215 }),
   // Near the horizon and outside the sun glow, a long light ray must count the dense air near its start.
   skyDome({ id: 'oracle-sky-horizon-low-sun', elevation: 4, azimuth: 40, pitch: 1.5, yaw: 180, haze: 2, grid: 7, minElevation: 0, maxElevation: 10, tol: 15 }),
+  // From 20 km, visible sky extends below horizontal to a tangent at about -4.5 degrees.
+  skyDome({ id: 'oracle-sky-altitude-horizon-dome', elevation: 12, azimuth: 40, pitch: -3, yaw: 180, altitude: 20,
+    haze: 0.8, fov: 10, minElevation: -8, maxElevation: 3, tol: 12 }),
   // With the sun below the horizon, only the portions of the view ray that can still see it receive scattered sunlight.
   skyDome({ id: 'oracle-sky-horizon-twilight', elevation: -5, azimuth: 40, pitch: 6, yaw: 180, grid: 7, minElevation: 0, maxElevation: 19, tol: 12, twilight: true }),
   sunAtHorizon({ id: 'oracle-sky-sea-level-sunset', altitude: 0, elevation: -0.5, size: 1, rows: [128], uniform: true }),

@@ -1043,12 +1043,21 @@ void main() {
     vec3 anchor = shadowed ? vec3(entryWorld.x, 0.0, entryWorld.z) / max(u_unitsPerKm, 1e-3) : vec3(0.0);
     vec3 windDrift = vec3(u_cloudDriftX, 0.0, u_cloudDriftZ) + anchor;
 
-    // The dome. Below the horizon there is no sky: the ray is flattened onto it so a camera that looks down sees the haze there.
-    vec3 sdir = normalize(vec3(dir.x, max(dir.y, 0.015), dir.z));
+    // A ray above the geometric horizon can descend before it leaves the atmosphere.
+    // For the ground-facing backdrop, extend the colour of the tangent ray.
+    float radius = R_E + u_altitude;
+    float horizon = -sqrt(u_altitude * (R_E + radius)) / radius;
+    vec3 sdir = dir;
+    if (dir.y < horizon) {
+        float horizontal = length(dir.xz);
+        vec2 heading = horizontal > 1e-6 ? dir.xz / horizontal : vec2(0.0, 1.0);
+        sdir = vec3(heading.x, 0.0, heading.y) * sqrt(1.0 - horizon * horizon);
+        sdir.y = horizon;
+    }
     vec3 sunTrans;
     vec3 col = scatter(sdir, sun, u_altitude, haze, sunTrans) * 0.55 * u_intensity;
     // Below the horizon there is no sky, only the dimmer light the ground sends up.
-    col *= 1.0 - 0.75 * smoothstep(0.0, 0.3, -dir.y);
+    col *= 1.0 - 0.75 * smoothstep(0.0, 0.3, horizon - dir.y);
     // What the air keeps of the night: a faint glow so the dome is not black where there is no moon.
     float night = 1.0 - smoothstep(-0.10, 0.12, se);
     col += mix(lin(vec3(0.003, 0.006, 0.02)), lin(vec3(0.016, 0.024, 0.06)), pow(1.0 - max(dir.y, 0.0), 3.0)) * night;

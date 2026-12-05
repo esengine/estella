@@ -298,14 +298,21 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     const haze = P('u_haze') * (1 + overcast * 2);
     const lin = toLinear;
 
-    const dy = Math.max(dir[1]!, 0.015);
-    const n = Math.hypot(dir[0]!, dy, dir[2]!);
-    const sdir = [dir[0]! / n, dy / n, dir[2]! / n];
     const dome = new Float64Array(3);
     const sunTrans = new Float64Array(3);
     const altitude = P('u_altitude');
+    const radius = R_E + altitude;
+    const horizon = -Math.sqrt(altitude * (R_E + radius)) / radius;
+    let sdir = dir;
+    if (dir[1]! < horizon) {
+        const horizontal = Math.hypot(dir[0]!, dir[2]!);
+        const tangent = Math.sqrt(1 - horizon * horizon);
+        sdir = horizontal > 1e-6
+            ? [tangent * dir[0]! / horizontal, horizon, tangent * dir[2]! / horizontal]
+            : [0, horizon, tangent];
+    }
     scatter(sdir, sun, altitude, haze, dome, sunTrans);
-    const below = 1 - 0.75 * smoothstep(0, -0.3, dir[1]!);
+    const below = 1 - 0.75 * smoothstep(0, 0.3, horizon - dir[1]!);
     const k = 0.55 * P('u_intensity') * below;
     dome[0]! *= k; dome[1]! *= k; dome[2]! *= k;
 
