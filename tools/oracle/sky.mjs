@@ -144,13 +144,14 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, fa
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
 }
 
-function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false }) {
+function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, brightness = 40, discTolerance = 12,
+  about = 'Each ray through the sun disc is clipped at the planet horizon for the camera altitude' }) {
   const sun = sunVector(elevation, 180);
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: FOV }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
       u_altitude: altitude, u_sunElevation: elevation, u_sunAzimuth: 180, u_sunSize: size,
-      u_sunBrightness: 40, u_haze: 0, u_intensity: 0, u_clouds: 0, u_moon: 0, u_stars: 0,
+      u_sunBrightness: brightness, u_haze: 0, u_intensity: 0, u_clouds: 0, u_moon: 0, u_stars: 0,
     } }]),
   ]);
   const cam = doc.entities.find((e) => e.name === 'Camera');
@@ -166,13 +167,13 @@ function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false }) 
     const transmission = sunTransmittance(dir, altitude, 0);
     const nearHorizon = (1 - Math.max(dir[1], 0)) ** 3;
     const rgb = encodeLinear8(transmission.map((t, i) =>
-      clamp01(night * (zenith[i] * (1 - nearHorizon) + horizon[i] * nearHorizon) + 40 * disc * t)));
-    const tol = disc > 0 && transmission.some((t) => t > 0) ? 12 : 2;
+      clamp01(night * (zenith[i] * (1 - nearHorizon) + horizon[i] * nearHorizon) + brightness * disc * t)));
+    const tol = disc > 0 && transmission.some((t) => t > 0) ? discTolerance : 2;
     return { x: (SIZE / 2) / (SIZE - 1), y: y / (SIZE - 1), rgb, tol };
   });
   return { id, doc, colorSpace: 'linear', expect,
     ...(uniform ? { uniform: true, count: [{ rgb: expect[0].rgb, tol: 7, atLeast: SIZE * SIZE }] } : {}),
-    about: 'Each ray through the sun disc is clipped at the planet horizon for the camera altitude' };
+    about };
 }
 
 function moonlessStars() {
@@ -1064,6 +1065,8 @@ export const SKY_SCENES = [
   sunAtHorizon({ id: 'oracle-sky-partial-sunset', altitude: 0, elevation: -0.5, size: 8, rows: [125, 126, 128, 130] }),
   sunAtHorizon({ id: 'oracle-sky-partial-sunrise', altitude: 0, elevation: 0.5, size: 8, rows: [125, 128, 129, 131] }),
   sunAtHorizon({ id: 'oracle-sky-altitude-sunset', altitude: 20, elevation: -2.5, size: 8, rows: [124, 128, 131, 136] }),
+  sunAtHorizon({ id: 'oracle-sky-altitude-ozone', altitude: 20, elevation: -1.5, size: 5, rows: [126, 128, 130],
+    brightness: 0.65, discTolerance: 4, about: 'Sunset light at altitude absorbs ozone on both sides of its closest approach' }),
   moonlessStars(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,

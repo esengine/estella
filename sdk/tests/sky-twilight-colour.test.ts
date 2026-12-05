@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
 import { skyRadianceAt, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
+import { ozoneDepth } from '../src/postprocess/skyOzone';
 
 // A clear sky, the effect's own defaults where they shape the dome.
 const params = (name: string): number =>
@@ -27,6 +28,24 @@ function irradiance(elevationDeg: number, normal: [number, number, number]): [nu
 }
 
 describe('the sky at dusk lights the scene', () => {
+    it.each([[0, 90], [0, 0], [20, -1.5], [25, 0], [45, -4], [45, 5]])(
+        'integrates ozone along the solar ray at %d km with %d degrees elevation',
+        (altitude, elevation) => {
+            const radius = 6360;
+            const eye = radius + altitude;
+            const along = eye * Math.sin(elevation * Math.PI / 180);
+            const length = Math.sqrt(along * along + (radius + 40) ** 2 - eye * eye) - along;
+            const step = Math.max(length, 0) / 8192;
+            let reference = 0;
+            for (let i = 0; i < 8192; i++) {
+                const t = (i + 0.5) * step;
+                const height = Math.sqrt(eye * eye + t * (2 * along + t)) - radius;
+                reference += Math.max(0, 1 - Math.abs(height - 25) / 15) * step;
+            }
+            expect(Math.abs(ozoneDepth(radius, eye * eye, along) - reference)).toBeLessThan(0.05);
+        },
+    );
+
     // The sun 4 degrees up. Its light reaches the dome through a long, low path, and the ozone on it takes out orange and green:
     // what the dome gives the ground is blue, as a twilight's shade is. Without ozone the same dome lit level ground green and a
     // wall turned from the sun olive (green the strongest of the three), which is what made a dusk scene look wrong.

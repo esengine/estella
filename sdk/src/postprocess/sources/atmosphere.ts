@@ -10,6 +10,7 @@ import { registerEffectSources } from '../effectSources';
 import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
 import { CLOUD_DEFAULT_COVERAGE, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
+import { SKY_OZONE_GLSL } from '../skyOzone';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
@@ -30,23 +31,7 @@ const SPHERE_HIT_GLSL = `vec2 sphereHit(vec3 o, vec3 d, float r) {
     return vec2(-b - s, -b + s);
 }`;
 const LIGHT_DEPTH_GLSL = `const int LIGHT_DEPTH_STEPS_MAX = ${qualityUniformMax('skyLightDepthSteps')};
-// Ozone absorbs and scatters nothing: little in the light of a sun overhead, a great deal along the long low path of a sun near the
-// horizon, where it takes orange and green out of the sky's light and leaves twilight blue instead of olive. Per kilometre, at the
-// layer's densest, 25 km up; the layer thins to nothing 15 km either side.
-const vec3 BETA_O = vec3(0.00065, 0.001881, 0.000085);
-float ozoneDensity(float h) {
-    return max(0.0, 1.0 - abs(h - 25.0) / 15.0);
-}
-// The ozone between p and space along d: what lies above p, over the cosine of where the ray crosses the layer's middle. The layer is
-// thin against the planet, so that crossing stands for the whole of it, and a sum of samples kilometres apart would miss it.
-float ozoneDepth(vec3 p, vec3 d) {
-    float r = length(p);
-    float h = r - R_E;
-    float above = h < 10.0 ? 15.0 : h < 25.0 ? 15.0 - (h - 10.0) * (h - 10.0) / 30.0 : h < 40.0 ? (40.0 - h) * (40.0 - h) / 30.0 : 0.0;
-    float mu = dot(p / r, d);
-    float s = r / (R_E + 25.0) * sqrt(max(1.0 - mu * mu, 0.0));
-    return above / max(sqrt(max(1.0 - s * s, 0.0)), 0.03);
-}
+${SKY_OZONE_GLSL}
 vec4 lightDepth(vec3 p, vec3 d) {
     float b = dot(p, d);
     float b2 = b * b;
@@ -75,7 +60,7 @@ vec4 lightDepth(vec3 p, vec3 d) {
         mid += ds + growth;
         ds += 2.0 * growth;
     }
-    return vec4(od, ozoneDepth(p, d), 1.0);
+    return vec4(od, ozoneDepth(radius2, b), 1.0);
 }`;
 const UP_FRAME_GLSL = `mat3 upFrame(vec3 up) {
     vec3 v = vec3(-up.z, 0.0, up.x);

@@ -19,6 +19,7 @@
  *          second, and only when what it is made from has moved by more than can be seen in its light.
  */
 import { getEffectDef, uniformInUnits } from './effects';
+import { BETA_O, ozoneDensity, ozoneDepth } from './skyOzone';
 import type { BlendedEffect } from './volumeBlending';
 import { marshallingCore, type MarshallingCore } from '../asset/loaders/engineCore';
 import { nativeEngineApi, type EngineApi } from '../ecs/bridge/engineApi';
@@ -54,18 +55,6 @@ const H_R = 8;
 const H_M = 1.2;
 const SUN_I = 22;
 const SKY_GLOW = 0.03;
-/** Ozone's absorption at its densest (25 km up, thinning to nothing 15 km either side), per kilometre: it scatters nothing. */
-const BETA_O = [0.00065, 0.001881, 0.000085] as const;
-const ozoneDensity = (h: number): number => Math.max(0, 1 - Math.abs(h - 25) / 15);
-/** The ozone between p and space along d: what lies above p over the cosine where the ray crosses the layer's middle (the shader's `ozoneDepth`). */
-function ozoneDepth(px: number, py: number, pz: number, dx: number, dy: number, dz: number): number {
-    const r = Math.hypot(px, py, pz), h = r - R_E;
-    const above = h < 10 ? 15 : h < 25 ? 15 - (h - 10) * (h - 10) / 30 : h < 40 ? (40 - h) * (40 - h) / 30 : 0;
-    const mu = (px * dx + py * dy + pz * dz) / r;
-    const s = r / (R_E + 25) * Math.sqrt(Math.max(1 - mu * mu, 0));
-    return above / Math.max(Math.sqrt(Math.max(1 - s * s, 0)), 0.03);
-}
-
 const fract = (x: number): number => x - Math.floor(x);
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const clamp01 = (x: number): number => Math.min(Math.max(x, 0), 1);
@@ -136,7 +125,7 @@ function lightDepth(px: number, py: number, pz: number, dx: number, dy: number, 
         mid += ds + growth;
         ds += 2 * growth;
     }
-    return [r, m, ozoneDepth(px, py, pz, dx, dy, dz)];
+    return [r, m, ozoneDepth(R_E, pp, b)];
 }
 
 /** The sky's radiance along dir, single scattering and the even glow of the rest (the effect's `scatter`, SKY_GLOW and all), and the sun's light where the eye is. */
