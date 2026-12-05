@@ -11,6 +11,10 @@ const mist = blendWeather(WEATHER_MIST, WEATHER_NONE, 0);
 const mistSun = 0.65;
 registerWeatherPreset('mist', { ...mist, fogDensity: 6, sun: mistSun, fogGlow: mist.fogGlow * mist.sun / mistSun });
 
+// Keep detail in the bright storm sky while retaining the scene's exposure settings.
+const storm = blendWeather(WEATHER_STORM, WEATHER_NONE, 0);
+registerWeatherPreset('storm', { ...storm, skyBrightness: 0.75 });
+
 type Pose = { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number; w: number } };
 
 /** A camera turned `yaw` radians left of north (-z) and `pitch` up. */

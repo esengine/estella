@@ -21,6 +21,8 @@ export interface WeatherState {
     sun: number;
     /** × the ambient light's strength. */
     sky: number;
+    /** × Sky Atmosphere's dome brightness. Defaults to 1. */
+    skyBrightness?: number;
     /** × the directional light's colour. */
     sunTint: [number, number, number];
     /** How soft its shadows are, in suns: 1 leaves them as authored, 8 makes the source eight times wider across the
@@ -69,7 +71,7 @@ export interface WeatherState {
 export type WeatherPreset = Partial<WeatherState>;
 
 const NEUTRAL: WeatherState = {
-    sun: 1, sky: 1, sunTint: [1, 1, 1], shadowSoftness: 1, shadowStrength: 1,
+    sun: 1, sky: 1, skyBrightness: 1, sunTint: [1, 1, 1], shadowSoftness: 1, shadowStrength: 1,
     fogDensity: 1, fogTint: [0.7, 0.72, 0.76], fogTintAmount: 0, fogGlow: 1, skyFog: 1,
     saturation: 1, contrast: 1, exposure: 0,
     rain: 0, wetness: 0, puddles: 0, snow: 0, snowfall: 0, ssr: 1,
@@ -93,6 +95,7 @@ let nextCustomId = 100;
 function fill(preset: WeatherPreset): WeatherState {
     return {
         ...NEUTRAL, ...preset,
+        skyBrightness: preset.skyBrightness ?? NEUTRAL.skyBrightness,
         sunTint: preset.sunTint ?? NEUTRAL.sunTint,
         fogTint: preset.fogTint ?? NEUTRAL.fogTint,
     };
@@ -284,7 +287,11 @@ export function applyWeatherToEffects(effects: Map<string, BlendedEffect>, state
     }
     if (drive & WeatherDrive.Fog) {
         const sky = effects.get('skyAtmosphere');
-        if (sky && sky.enabled) sky.uniforms.set('u_overcast', Math.max(value(sky, 'skyAtmosphere', 'u_overcast'), state.overcast));
+        if (sky && sky.enabled) {
+            sky.uniforms.set('u_overcast', Math.max(value(sky, 'skyAtmosphere', 'u_overcast'), state.overcast));
+            const brightness = state.skyBrightness ?? 1;
+            if (brightness !== 1) sky.uniforms.set('u_intensity', value(sky, 'skyAtmosphere', 'u_intensity', 1) * brightness);
+        }
     }
     if (drive & WeatherDrive.Rain) {
         const flat = effects.get('rain2d');

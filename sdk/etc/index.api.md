@@ -16045,6 +16045,7 @@ saturation: number
 shadowSoftness: number
 shadowStrength: number
 sky: number
+skyBrightness: number | undefined
 skyFog: number
 snow: number
 snowfall: number

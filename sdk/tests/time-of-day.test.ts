@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { timeOfDayAt, sunPosition, applyTimeToEffects, TimeDrive, timeScaleOfLight } from '../src/postprocess/timeOfDay';
 import {
-    applyWeatherToEffects, blendWeather, WeatherDrive,
+    applyWeatherToEffects, blendWeather, registerWeatherPreset, WeatherDrive,
     WEATHER_CLEAR, WEATHER_MIST, WEATHER_NONE, WEATHER_OVERCAST, WEATHER_RAIN,
 } from '../src/postprocess/weather';
 import type { BlendedEffect } from '../src/postprocess/volumeBlending';
@@ -127,6 +127,22 @@ describe('applyTimeToEffects', () => {
 });
 
 describe('the weather and the sky', () => {
+    it('blends sky dome brightness independently of ambient light and exposure', () => {
+        const dim = registerWeatherPreset('test-dim-dome', { skyBrightness: 0.5 });
+        const weather = blendWeather(WEATHER_CLEAR, dim, 0.5);
+        const sky = effect({ u_intensity: 2, u_sunBrightness: 40 });
+        const exposure = effect({ u_bias: 0.25 });
+        const effects = new Map([['skyAtmosphere', sky], ['autoExposure', exposure]]);
+
+        applyWeatherToEffects(effects, weather, WeatherDrive.Lights);
+        expect(sky.uniforms.get('u_intensity')).toBe(2);
+        applyWeatherToEffects(effects, weather, WeatherDrive.All);
+        expect(weather.sky).toBe(1);
+        expect(sky.uniforms.get('u_intensity')).toBe(1.5);
+        expect(sky.uniforms.get('u_sunBrightness')).toBe(40);
+        expect(exposure.uniforms.get('u_bias')).toBe(0.25);
+    });
+
     it.each([WEATHER_CLEAR, WEATHER_MIST, WEATHER_OVERCAST, WEATHER_RAIN])('scales height fog sunlight once in weather %i', (preset) => {
         const state = blendWeather(preset, WEATHER_NONE, 0);
         const fog = effect({ u_inscatter: 0.75, u_volumetric: 0.8 });
