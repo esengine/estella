@@ -151,8 +151,8 @@
         "type": "highlightCompression",
         "enabled": true,
         "uniforms": {
-         "u_intensity": 0.6,
-         "u_threshold": 0.8
+         "u_intensity": 2,
+         "u_threshold": 0.45
         }
        },
        {

@@ -483,7 +483,7 @@ function scene() {
     { type: 'lensFlare', enabled: true, uniforms: { u_intensity: 0.06, u_threshold: 2.4, u_ghosts: 2, u_chromatic: 0.003 } },
     { type: 'fxaa', enabled: true, uniforms: { u_intensity: 1 } },
     // Roll off very bright sky and lens effects before the display transform.
-    { type: 'highlightCompression', enabled: true, uniforms: { u_intensity: 0.6, u_threshold: 0.8 } },
+    { type: 'highlightCompression', enabled: true, uniforms: { u_intensity: 2, u_threshold: 0.45 } },
     { type: 'displayLut', enabled: true, uniforms: { u_intensity: 0.9 }, textures: { u_lut: 'assets/post/warm-display.png' } },
   ].filter((e) => !(process.env.TW_NOPOST ?? '').split(',').includes(e.type));
   // Over the sea, looking north: the waves and the crates, the beach, the river mouth, the lake, the river out of the hills, the snow.
