@@ -347,6 +347,38 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-restore-material-maps';
+  const map = '/scenes/detail-black.png', soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
+  const filename = name => `${id}-${name}.esmaterial`;
+  const plots = [[-75, 'colorMap', true], [-25, 'colorMap', false], [25, 'occlusionMap', true], [75, 'occlusionMap', false]];
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1.2),
+    ...plots.map(([x, name, virtualTexture]) => entity(`${virtualTexture ? 'Baked' : 'Live'} ${name}`, [
+      transform([x, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 42, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${filename(name)}`, layers: [soil],
+        [name]: map, virtualTexture, virtualTextureFrom: 0,
+      } },
+    ])),
+  ]);
+  const material = (name, strength) => ({ version: '1.0', type: 'material', shader: 'builtin:terrain-layers',
+    blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, [name]: map, [strength]: 1,
+    },
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
+    files: { [filename('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
+      [filename('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
+    setField: plots.map(([, name], i) => ({ entity: doc.entities[i + 2].id, component: 'Terrain', key: name, value: 0, steps: 22 })),
+    countersMin: { 'render.bakes.drawn': 32 },
+    expect: plots.flatMap(([x, name]) => {
+      const dark = name === 'colorMap' ? 22 : 0;
+      return [{ ...probe(x, 0), rgb: [dark, dark, dark], tol: 5 }, { ...probe(x, 19), rgb: [255, 255, 255], tol: 4 }];
+    }),
+    about: 'Removing a terrain component map restores its material map and its smaller area on live and baked ground',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-material-map-update';
   const image = '/scenes/detail-black.png';
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';

@@ -179,6 +179,19 @@ const materials = new Map<MaterialHandle, MaterialData>();
 export function materialRevision(material: MaterialHandle): number {
     return materials.get(material)?.revision_ ?? 0;
 }
+
+/** @internal Remove only the named local uniforms, restoring inherited values or shader defaults. */
+export function clearMaterialUniforms(material: MaterialHandle, names: readonly string[]): void {
+    const data = materials.get(material);
+    if (!data || !names.some(name => data.uniforms.has(name))) return;
+    const previous = new Map<MaterialHandle, ResolvedMaterial>();
+    walkResolvedMaterials(material, (handle, state) => previous.set(handle, state));
+    for (const name of names) data.uniforms.delete(name);
+    const releasePrevious = replaceTextureOwnership(material, data.uniforms);
+    try { flushMaterial(material, previous); }
+    finally { releasePrevious(); }
+}
+
 type TextureLease = AssetLease<{ handle: number }>;
 const ownedTextures = new Map<MaterialHandle, Map<string, TextureLease>>();
 const ownedPrograms = new Map<MaterialHandle, AssetLease>();
