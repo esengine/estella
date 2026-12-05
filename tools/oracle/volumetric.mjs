@@ -854,15 +854,17 @@ function volumetricFogCloudCut(change = 'coverage') {
   const caster = mesh('Off-axis shadow caster', 'cube', [0, 220, -200], [0.1, 0.1, 0.1], [0, 0, 0], { lit: false });
   doc.entities.push({ ...caster, id: doc.entities.length });
   const strength = change === 'strength';
+  const stopCasting = change === 'casting';
   const edit = { entity: look.id, component: 'PostProcessVolume', key: `effects.${strength ? 1 : 0}.uniforms` };
   const after = strength ? { ...fog.uniforms } : {
-    ...sky.uniforms, ...(change === 'altitude' ? { u_altitude: 0.1 } : { u_cloud2Coverage: 0 }),
+    ...sky.uniforms, ...(change === 'altitude' ? { u_altitude: 0.1 }
+      : stopCasting ? { u_castCloudShadows: 0 } : { u_cloud2Coverage: 0 }),
   };
   if (strength) fog.uniforms.u_cloudShade = 0.25;
   const before = strength ? fog.uniforms : sky.uniforms;
   const setField = [{ ...edit, value: before, steps: 24 }, { ...edit, value: after, steps: 1 }];
   // The thick slab removes nearly all of the authored share of the sunlight.
-  const shade = change === 'coverage' ? 1 : 1 - authoredShade;
+  const shade = change === 'coverage' || stopCasting ? 1 : 1 - authoredShade;
   const lit = -Math.expm1(-fog.uniforms.u_density * 600) * phaseHG(Math.cos(15 * Math.PI / 180)) * 0.5 * shade;
   const rgb = encodeLinear8([lit, lit, lit]);
   const expect = [0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
@@ -1117,6 +1119,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogUnderUpperCloud(15, 'south'),
   volumetricFogUnderUpperCloud(15, 'side'),
   volumetricFogCloudCut(),
+  volumetricFogCloudCut('casting'),
   volumetricFogCloudCut('altitude'),
   volumetricFogCloudCut('strength'),
   volumetricFogSunriseCut(1),

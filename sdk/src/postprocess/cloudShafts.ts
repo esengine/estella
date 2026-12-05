@@ -26,6 +26,7 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
     if (!fog || !fog.enabled) return;
     const sky = effects.get('skyAtmosphere');
     if (value(fog, 'heightFog', 'u_cloudShade') <= 0 || !sky || !sky.enabled
+        || (sky.uniforms.get('u_castCloudShadows') ?? 1) < 0.5
         || !cloudShadowsEnabled(value(sky, 'skyAtmosphere', 'u_cloudShadow'))) {
         fog.uniforms.set('u_skyCover', 0);
         fog.uniforms.set('u_skyPlanetRadius', 0);

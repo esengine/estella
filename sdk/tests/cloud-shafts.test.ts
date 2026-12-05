@@ -59,10 +59,14 @@ describe('applyCloudsToFog', () => {
         expect(fog.uniforms.get('u_planetRadius')).toBe(9000);
         expect(fog.uniforms.get('u_planetY')).toBe(2);
 
-        sky.uniforms.set('u_cloudShadow', 0);
+        sky.uniforms.set('u_castCloudShadows', 0);
         applyCloudsToFog(effects);
         expect(fog.uniforms.get('u_cloud2Coverage')).toBe(0);
         expect(fog.uniforms.get('u_skyPlanetRadius')).toBe(0);
+
+        sky.uniforms.set('u_castCloudShadows', 1);
+        applyCloudsToFog(effects);
+        expect(fog.uniforms.get('u_cloud2Coverage')).toBe(upper.u_cloud2Coverage);
     });
 
     it('leaves the fog with no clouds without Cloud Shafts, a sky, or clouds that cast shadows', () => {
