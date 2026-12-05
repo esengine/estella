@@ -14,7 +14,7 @@
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { TIERS, SCENES, scenesAtTier, sceneWatchdogMs } from './renderScenes.mjs';
-import { retryOnDeadGpu, deadGpuVerdict, launchNeverHappenedVerdict, resultMeasured } from './lib/deadGpu.mjs';
+import { retryOnDeadGpu, deadGpuVerdict, failureLines, gpuFailed, launchNeverHappenedVerdict, resultMeasured } from './lib/deadGpu.mjs';
 import { runTool } from './lib/runTool.mjs';
 import { requireCurrentEngine } from './lib/engineBuild.mjs';
 import { toolArgs } from './lib/toolArgs.mjs';
@@ -184,7 +184,7 @@ function runScene(scene) {
       ...scene.env,
     },
   });
-  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  const out = `${r.stdout || ''}\n${r.stderr || ''}`;
   // DRIVE_RESULT is the run's own verdict: printed once the page loaded, the
   // engine booted and the driver finished. Whether it is there answers "did a
   // measurement happen" far better than anything in the log text can.
@@ -240,28 +240,20 @@ for (const [index, scene] of scenes.entries()) {
   if (scene.env.ESTELLA_VERIFY_DEVICE_LOSS) {
     run = runScene(scene);
   } else {
-    // `gpuNeverCameUp` matches a message this runner prints on success too, so
-    // every failure reads as "the GPU died" and the real reason never reaches the
-    // log — a host failing half its launches looks exactly like a flaky runner.
     let firstFailure = null;
-    const attempt = retryOnDeadGpu(
+    run = retryOnDeadGpu(
       () => { const r = runScene(scene); return { ...r, output: r.out }; },
-      (died) => {
+      (noVerdict, failedAttempt) => {
         retried++;
-        console.log(`↻ ${scene.id.padEnd(28)} ${died
-          ? 'the GPU process died before it drew'
-          : 'a blank frame on the run after a GPU death'}; measuring again`);
+        const reason = gpuFailed(failedAttempt.output) ? 'the GPU could not draw'
+          : noVerdict ? 'the attempt produced no render verdict' : 'no confirmed draw after an incomplete attempt';
+        console.log(`↻ ${scene.id.padEnd(28)} ${reason}; measuring again`);
+        firstFailure ??= failureLines(failedAttempt.output, 3);
       },
     );
-    if (attempt.retried && !firstFailure) {
-      firstFailure = (attempt.out || '').split('\n')
-        .filter((l) => /error|fail|refus|throw|undefined|cannot|timeout|watchdog/i.test(l))
-        .slice(-3);
-      if (firstFailure.length) {
-        console.log(`  └ what the retried run(s) said: ${firstFailure.join(' | ').slice(0, 400)}`);
-      }
+    if (firstFailure) {
+      console.log(`  └ first failed attempt: ${firstFailure.join(' | ').slice(0, 400)}`);
     }
-    run = attempt;
   }
   if (run.ok) drewSomething = true; else failed.push(scene.id);
   deadInARow = run.gpuDied ? deadInARow + 1 : 0;
@@ -277,7 +269,7 @@ for (const [index, scene] of scenes.entries()) {
 const measured = scenes.length - unmeasured.length;
 console.log(`\nrender ${TIER}: ${measured - failed.length}/${measured} scene(s) drew what they claim`
   + ` in ${seconds(Date.now() - startedAt)}`
-  + (retried ? `, ${retried} measured twice (the GPU had died)` : ''));
+  + (retried ? `, ${retried} retry attempt(s) after incomplete measurements` : ''));
 if (failed.length) for (const id of failed) console.log(`  ✗ ${id}`);
 if (unmeasured.length) {
   console.log(noGpu
