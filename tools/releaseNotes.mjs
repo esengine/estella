@@ -10276,4 +10276,476 @@ export const NOTED = {
     { note: "World generation shares a ground sample between placement checks and surface alignment." },
   "perf(render): skip surface shadows at zero strength":
     { note: "Lights with zero Shadow Strength skip surface shadow sampling." },
+  "fix(render): keep ambient occlusion on the correct surface":
+    { note: "Thin objects keep their own ambient occlusion." },
+  "fix(ecs): preserve arrays in shared field writes":
+    { note: "Editing an entire list preserves its values and order." },
+  "fix(render): preserve atmospheric rays at distant far planes":
+    { note: "Skies, clouds and height fog remain visible with distant clipping planes." },
+  "fix(render): meter dark surfaces in auto exposure":
+    { note: "Auto Exposure meters dark surfaces in backlit scenes." },
+  "fix(render): weight auto exposure at the source samples":
+    { note: "A narrow center-weighted exposure meter keeps shaded subjects readable." },
+  "fix(render): keep local exposure metering circular in any viewport":
+    { note: "Local auto exposure keeps a circular meter in wide and portrait views." },
+  "fix(render): isolate auto exposure spot metering":
+    { note: "Auto Exposure spot metering excludes bright areas outside the spot." },
+  "fix(render): check baked clouds against the submitted sun":
+    { note: "Baked clouds follow abrupt scene sun changes on the first frame." },
+  "fix(render): preserve bloom threshold and radius through volume fades":
+    { note: "Bloom fades without lowering its brightness threshold or shrinking its halo at a volume edge." },
+  "fix(build): keep profile controls visible in narrow dialogs":
+    { note: "The build profile picker stays usable in narrow windows." },
+  "fix(editor): preserve build profile controls in narrow dialogs":
+    { note: "The build profile picker stays usable in narrow windows." },
+  "fix(render): keep clock-driven height fog tied to scene sunlight":
+    { note: "Height fog no longer flashes brighter when a clock-driven scene sun drops out." },
+  "fix(render): anchor sky and cloud shadows to the camera":
+    { note: "Clouds and cloud shadows stay in place when a perspective camera moves its near clipping plane." },
+  "fix(render): drive the shared cloud clock from the main view":
+    { note: "Secondary cameras no longer change the scene's cloud wind." },
+  "fix(render): refresh cloud history after restoring the sky clock":
+    { note: "Restored cloud positions appear on the first frame." },
+  "fix(render): refresh clouds and fog after coverage cuts":
+    { note: "Sky and fog update together when cloud cover changes abruptly." },
+  "fix(render): light clouds with the current atmosphere":
+    { note: "Clouds reflect brightness changes on the frame they occur." },
+  "fix(render): refresh fog lighting when cloud layers move":
+    { note: "Volumetric fog follows cloud layer edits immediately." },
+  "fix(render): refresh world-anchored clouds after camera cuts":
+    { note: "World-anchored clouds update immediately after a camera cut." },
+  "fix(render): refresh clouds when layer geometry changes":
+    { note: "Cloud layer edits take effect on the first frame." },
+  "fix(render): refresh cloud transmission after overcast cuts":
+    { note: "An abrupt overcast change updates cloud transmission immediately." },
+  "fix(render): keep cloud bakes across realtime views":
+    { note: "Baked and realtime clouds can run in the same frame." },
+  "fix(render): keep cloud shadow edges stable during camera movement":
+    { note: "Cloud shadows fade smoothly at the edge of their reach." },
+  "fix(render): resolve cloud shadows at the receiver altitude":
+    { note: "Cloud shadows follow the height of the terrain." },
+  "fix(render): cast cloud shadows along the scene light":
+    { note: "Cloud shadows follow the scene's directional light when Follow Sun is off." },
+  "fix(render): reject stale staged cloud shadows":
+    { note: "Cloud shadows respond immediately to weather changes while the camera moves." },
+  "fix(render): keep cloud shadow sampling stable across atlas updates":
+    { note: "Cloud shadows stay steady as the camera moves." },
+  "fix(render): sample cut-outs a mip level sharper under temporal anti-aliasing":
+    { note: "Distant foliage holds more of itself under temporal anti-aliasing." },
+  "fix(render): cut a cut-out at its cutoff where the scene is drawn with one sample":
+    { note: "Cut-outs no longer swell under temporal anti-aliasing." },
+  "fix(render): apply distance fog to covered skyline samples":
+    { note: "Distance fog preserves smooth silhouettes against the sky." },
+  "fix(render): sample scene depth correctly after temporal upscaling":
+    { note: "Distance fog follows the scene after temporal upscaling." },
+  "fix(render): preserve distance fog range while volumes fade":
+    { note: "Distance Fog fades without pulling the fog threshold toward the camera." },
+  "fix(render): keep half-resolution dynamic lighting on the correct surface":
+    { note: "Thin foreground objects keep their own indirect lighting in half-resolution Dynamic GI." },
+  "fix(render): preserve the upscaled image in dynamic global illumination":
+    { note: "Dynamic global illumination preserves the whole picture after temporal upscaling." },
+  "fix(editor): align the post-effect list with the renderer":
+    { note: "The post-effect list reflects how volumes render." },
+  "fix(export): include shaders for standalone local-light fog":
+    { note: "Exported scenes keep local-light volumetric fog." },
+  "fix(render): refresh volumetric fog when sun shadows change":
+    { note: "Volumetric fog responds on the first frame when sun shadows are enabled or disabled." },
+  "fix(render): keep unrelated depths out of fogged silhouettes":
+    { note: "Thin silhouettes in WebGL keep their fog when depth resolves to a clear sample." },
+  "fix(render): reproject local fog between depth slice centres":
+    { note: "Local light fog keeps its brightness more consistently when the camera moves." },
+  "fix(render): integrate local light fog within depth slices":
+    { note: "Local light fog now blends correctly between depth slices." },
+  "fix(render): refresh local light fog when depth slices change":
+    { note: "Local light fog updates on the first frame after changing its depth range, slice count, or anisotropy." },
+  "fix(render): composite local light fog after the sky":
+    { note: "Local light fog now attenuates the sky in either effect order." },
+  "feat(render): fog lit by point and spot lights":
+    { note: "Point and spot lights can light the air." },
+  "fix(editor): omit engine-managed values from new post effects":
+    { note: "Adding or blending Height Fog now uses the project's current sky fog distance." },
+  "fix(render): keep sky fog distance independent of volume weights":
+    { note: "Adding or blending Height Fog now uses the project's current sky fog distance." },
+  "fix(render): honor sun shadow strength in volumetric fog":
+    { note: "Height Fog respects the sun's Shadow Strength." },
+  "fix(render): composite height fog after the sky":
+    { note: "Height Fog now applies Sky Haze to the finished sky in either effect order." },
+  "fix(render): separate sky and surface fog at silhouettes":
+    { note: "Height Fog preserves antialiased silhouettes against the sky." },
+  "fix(render): scale sky fog distance with project units":
+    { note: "Height fog over the sky follows the project's world units." },
+  "fix(render): preserve scene sunlight strength in height fog":
+    { note: "Height fog follows the colour and intensity of the scene sun." },
+  "fix(render): preserve height fog shape as volumes fade":
+    { note: "Height Fog fades without shifting its layer or moving its sun." },
+  "fix(render): honor the volumetric share of bright fog lighting":
+    { note: "Height Fog preserves its Volumetric Light blend under bright sunlight." },
+  "fix(render): retain color samples through layered refraction":
+    { note: "Distant glass no longer changes the colour of nearby antialiased silhouettes on WebGPU." },
+  "fix(render): keep lens flares circular and inside the frame":
+    { note: "Lens flares draw circular halos on wide and tall screens." },
+  "fix(render): preserve lens flare shape through volume fades":
+    { note: "Lens flare fades smoothly at post-process volume boundaries." },
+  "fix(render): fade lens flare halos down to zero radius":
+    { note: "A lens flare halo disappears at zero radius." },
+  "fix(render): keep lens halo colour fringe independent of its radius":
+    { note: "Lens flare keeps a consistent colour fringe as the halo radius changes." },
+  "fix(render): clip light shaft sampling to the visible frame":
+    { note: "Light shafts use only the visible depth along the ray toward the sun." },
+  "fix(render): use resolved silhouette coverage for light shafts":
+    { note: "Multisampled silhouettes block the covered share of a light shaft." },
+  "fix(docs): repair the Chinese local-light fog link":
+    { note: "The Chinese post-processing overview links to the local-light fog guide." },
+  "fix(render): keep the GL fog epilogue out of the WebGPU translation of a material":
+    { internal: "Repairs to changes not yet in a release; nobody using a released engine saw either fault." },
+  "fix(terrain): build the planet sea shader only where it is registered":
+    { internal: "Repairs to changes not yet in a release; nobody using a released engine saw either fault." },
+  "fix(assets): keep mesh recovery with its original renderer":
+    { note: "Mesh recovery follows the active renderer." },
+  "fix(render): preserve 2D mist banks through volume fades":
+    { note: "2D mist fades without changing the size or speed of its banks at a volume's edge." },
+  "fix(render): keep stars visible when the atmospheric moon fades out":
+    { note: "The night sky keeps its stars when the moon is hidden." },
+  "fix(render): retain covered depth at multisampled edges":
+    { note: "WebGPU and native post-processing keep the depth of antialiased silhouettes." },
+  "fix(render): align fog and ground cloud shadow coordinates":
+    { note: "Cloud shadows land at the correct height in orthographic fog." },
+  "fix(render): render local-light volumetric fog in orthographic views":
+    { note: "Local-light volumetric fog works with orthographic cameras." },
+  "fix(runtime): install packaged assets before project plugins":
+    { note: "Project plugins can use packaged assets during startup." },
+  "fix(lighting): aim clock-driven suns in world space":
+    { note: "Time of Day keeps a nested sun aimed at the sky's sun." },
+  "fix(postprocess): place local volumes at their world position":
+    { note: "Local post-process volumes follow their parent in the game and editor." },
+  "fix(render): measure perspective fog from the camera":
+    { note: "Perspective fog stays stable when the near clipping plane moves." },
+  "fix(terrain): preserve planet normals across cube faces":
+    { note: "Continuous slopes light consistently across planet cube faces." },
+  "fix(render): preserve short height fog rays on large planets":
+    { note: "Nearby surfaces retain height fog on large planets." },
+  "fix(render): preserve single-layer texture arrays and planet roughness":
+    { note: "Terrain with a single layer uses its authored textures, and planet layers use their own roughness." },
+  "fix(terrain): keep obsolete planet pages out of the active atlas":
+    { note: "Planet streaming protects resident terrain as the camera moves." },
+  "fix(worldgen): measure planet placement slopes on the sphere":
+    { note: "Generated objects use the physical slope of planet terrain." },
+  "fix(worldgen): orient planet placements outward at the poles":
+    { note: "Generated objects and foliage face outward at a planet's south pole." },
+  "fix(terrain): keep planets visible on the first rebased frame":
+    { note: "Planet terrain stays visible when a camera shifts the render origin." },
+  "fix(render): capture depth for planet seas without post effects":
+    { note: "Planet Sea shows shallows and shoreline foam in views without post-processing." },
+  "fix(editor): show WebGPU requirement only for effects without a fallback":
+    { note: "Sharpen and Voxel GI respond to parameter changes on renderers using their fragment fallbacks." },
+  "fix(render): update active fragment fallbacks when effect values change":
+    { note: "Sharpen and Voxel GI respond to parameter changes on renderers using their fragment fallbacks." },
+  "fix(render): size post-process history after temporal upscaling":
+    { note: "Local lights remain visible in volumetric fog after temporal upscaling." },
+  "fix(render): discard post-process history after a view gap":
+    { note: "Auto exposure measures the current scene on the first frame after a camera is reactivated." },
+  "fix(render): retain the smallest perspective depth differences":
+    { note: "Post-processing preserves the smallest depth differences near distant clip planes." },
+  "fix(rain): let wet ground dry after weather clears":
+    { note: "Rain-to-clear weather changes keep the ground wet while it dries." },
+  "fix(render): measure puddle ring fade from the camera in metres":
+    { note: "Distant puddles keep their rain-ring fade when the camera clip plane or project scale changes." },
+  "feat(rain): standing water runs downhill":
+    { note: "Rain water runs downhill." },
+  "fix(rain): run standing water at its Runoff Speed":
+    { note: "Rain water runs downhill." },
+  "feat(rain): water runs down the walls in rivulets":
+    { note: "Water runs down the walls in the rain." },
+  "fix(rain): advance wet ground on a fixed time step":
+    { note: "Wet ground dries at the same rate across frame rates." },
+  "fix(rain): preserve wet ground across height rebases":
+    { note: "Wet ground keeps its history when the camera rises or falls." },
+  "feat(rain): the ground gets wet and dries over time, its puddles in the low places":
+    { note: "Rain wets the ground over time and it dries in patches." },
+  "fix(rain): scope wet ground history to the active scene":
+    { note: "Wet ground starts with the new scene's weather." },
+  "feat(rain): wet surfaces darken by porosity and glint with every light":
+    { note: "Wet ground in the rain now looks wet, not just darker." },
+  "docs(readme): add the AtomGit badge":
+    { internal: "A badge in the repository README; nothing in the engine, editor or a project changes." },
+  "fix(tools): verify the requested render oracle frame":
+    { note: "Dynamic render oracles check the requested frame on WebGL2 and WebGPU." },
+  "fix(render): anchor initial weather and daylight to scene time zero":
+    { note: "A scene-clock seek before the first frame sets the weather and sun to the requested time." },
+  "fix(render): integrate weather wind across long scene-clock seeks":
+    { note: "Long scene-clock seeks keep weather-driven clouds responsive and accurately placed." },
+  "fix(render): rewind cloud drift before an edited weather run":
+    { note: "Clouds move to the requested time when rewinding before a weather edit." },
+  "fix(render): apply scene clock seeks to sky-only scenes":
+    { note: "Scene-clock seeks move the clouds in sky-only scenes." },
+  "fix(render): preserve precision in the scene depth copy":
+    { note: "Shallow water keeps its color in large 3D worlds." },
+  "fix(render): align ground blend and soft particles with scene depth":
+    { note: "Ground Blend and soft particles now fade correctly at the edge of the screen." },
+  "feat(render): add scene-linear highlight compression":
+    { note: "Add Highlight Compression to the post-process volume." },
+  "fix(text): Sdf labels draw no lines round their glyph cells and no squares behind a wide stroke":
+    { note: "Sdf text no longer draws faint lines round each glyph's cell, or a square behind each glyph when its stroke is wide." },
+  "fix(sdk): align terrain and field API declarations across entry points":
+    { note: "Terrain region options are available from the SDK entry points." },
+  "fix(render): block below-horizon sunlight at sea level":
+    { note: "The atmospheric sun sets correctly at sea level." },
+  "fix(render): preserve sky coverage through scene grabs":
+    { note: "The sky remains visible through translucent surfaces in more multisampled scenes." },
+  "fix(render): preserve sky coverage in mixed cutout views":
+    { note: "Sky stays visible through translucent surfaces beside antialiased cut-outs." },
+  "fix(render): sample sky scattering down to the geometric horizon":
+    { note: "The sky keeps its atmospheric color gradient down to the visible horizon." },
+  "fix(render): anchor sky environment lighting to world clouds":
+    { note: "Sky lighting and reflections follow world-anchored clouds." },
+  "fix(render): reject sky fog history when the camera changes ray paths":
+    { note: "Sky fog updates promptly when a moving camera enters or leaves a shadow." },
+  "fix(render): retain sky haze without a depth attachment":
+    { note: "Sky haze stays visible in scenes that draw no depth." },
+  "fix(render): preserve sky coverage in WebGL layered refraction":
+    { note: "The sky remains visible through intentionally translucent surfaces in layered WebGL2 scenes that contain alpha cutouts." },
+  "fix(render): fade moon and stars with sky overcast":
+    { note: "Overcast night skies hide the moon and stars." },
+  "fix(render): account for ozone along grazing sunlight":
+    { note: "Low sunlight at altitude has the correct atmospheric tint." },
+  "fix(render): use resolved coverage for sky compositing":
+    { note: "Skies show through partially transparent surfaces across their full area." },
+  "fix(render): preserve small sky sun discs across GPU backends":
+    { note: "Small sun discs remain visible across GPU backends." },
+  "fix(render): keep bright skies behind subsurface silhouettes":
+    { note: "Bright skies stay behind opaque surfaces with subsurface scattering." },
+  "fix(render): clip the sun disc against the atmospheric horizon":
+    { note: "The sun sets behind the horizon a little at a time." },
+  "fix(terrain): keep collision beside holes in tiled ground":
+    { note: "Sparse tiled terrain keeps collision on the ground next to a hole." },
+  "fix(terrain): clip sparse surface collision to authored tile edges":
+    { note: "Sparse terrain collision reaches fractional tile edges." },
+  "fix(render): keep exposure history per camera":
+    { note: "Split-screen cameras now adapt their exposure independently." },
+  "fix(render): keep crossed spotlight angles inside the outer cone":
+    { note: "A spotlight keeps its outer cutoff when the inner angle reaches or exceeds it." },
+  "fix(render): keep glossy reflection colour on the hit surface":
+    { note: "Glossy screen-space reflections keep the reflected surface's colour at depth edges." },
+  "fix(render): prevent screen-space reflections from hitting their source surface":
+    { note: "Screen-space reflections preserve hits across wide camera depth ranges." },
+  "fix(render): retain environment reflections where screen tracing is skipped":
+    { note: "Mirrors keep their environment reflection when viewed head-on." },
+  "fix(ssr): fall back to the reflection probe a surface stands in":
+    { note: "Screen-space reflections no longer show the sky inside a room with a reflection probe." },
+  "fix(ssr): keep a still view's reflection history whole, and draw each surface's full lobe":
+    { note: "Glossy reflections no longer lose what only a few of their rays find." },
+  "perf(ssr): trace reflection rays through a depth pyramid":
+    { note: "Screen-space reflections find their hits through a depth pyramid, and rough surfaces reflect as far as polished ones." },
+  "fix(render): keep multisampled edges out of glossy screen-space reflections":
+    { note: "Glossy screen-space reflections no longer pick up a fringe from behind a multisampled edge." },
+  "fix(render): use camera depth for orthographic reflection hits":
+    { note: "Large orthographic views keep screen-space reflection hits in the correct depth order." },
+  "fix(render): preserve reflected surface colour across wide depth ranges":
+    { note: "Screen-space reflections keep the colour of the surface they hit." },
+  "feat(ssr): trace glossy reflections from each surface's lobe, then resolve and accumulate them":
+    { note: "Glossy reflections blur the way the surface's roughness says, and screen-space reflections cost less." },
+  "fix(render): preserve sky and surface layers across stacked fog":
+    { note: "Local-light volumetric fog preserves antialiased sky silhouettes." },
+  "fix(render): fit sun shadows to what casts or can receive them":
+    { note: "Rain no longer covers the ground in stripes of shadow under a low sun." },
+  "fix(render): keep sun shafts stable in sky-only views":
+    { note: "Sun shafts keep their position when the near clip plane moves." },
+  "fix(render): reject surface fog history along changed camera rays":
+    { note: "Fog in front of distant terrain updates when the camera moves out of a nearer shadow." },
+  "fix(render): keep exact output dimensions after temporal upscaling":
+    { note: "Post-processing keeps the full viewport after temporal upscaling." },
+  "fix(terrain): paint area weight maps on mismatched grids":
+    { note: "Terrain brushes support area weight maps of different resolutions." },
+  "fix(terrain): preserve authored tile paint resolutions during strokes":
+    { note: "Tiled terrain brushes can edit weight maps that differ in size from the height tile." },
+  "fix(terrain): refresh baked surfaces after texture uploads":
+    { note: "Baked terrain follows colour-map and occlusion-map uploads." },
+  "fix(terrain): preserve slope shading at bounded edges":
+    { note: "Terrain keeps its slope shading and slope-based paint at the outer edge." },
+  "fix(terrain): preserve flatten targets outside the base height range":
+    { note: "Terrain flattening reaches the requested world height." },
+  "fix(terrain): make hex tiling consistent across GPU backends":
+    { note: "Terrain hex tiles use the same random placement across rendering backends." },
+  "fix(terrain): suspend ground queries and collision with inactive terrain":
+    { note: "Terrain hidden by an inactive parent no longer leaves invisible collision behind." },
+  "fix(terrain): keep resident detail while coarser pages load":
+    { note: "Terrain keeps already visible detail as the camera pulls away." },
+  "fix(terrain): apply layer tint in linear light":
+    { note: "Terrain layers render dark tints more accurately." },
+  "fix(terrain): refresh planar and spherical layers when source files change":
+    { note: "Terrain layer edits refresh planar and spherical surfaces." },
+  "fix(terrain): refresh layer pixels on recovery retries":
+    { note: "Terrain layer textures recover from interrupted GPU restoration." },
+  "fix(terrain): isolate detail scaling between painted layers":
+    { note: "Painted terrain layers keep their own texture detail at a distance." },
+  "fix(terrain): reload overview images when terrain assets change":
+    { note: "Tiled terrain updates its distant surface when the overview images change." },
+  "fix(terrain): use the selected height range for mesh lod transitions":
+    { note: "Terrain mesh transitions respect the height range used to select each patch." },
+  "fix(terrain): refresh world edits when a resident terrain moves":
+    { note: "Moving a terrain keeps world-space ground edits at their original location." },
+  "fix(terrain): resolve surface materials on the terrain that was touched":
+    { note: "Overlapping terrains report the material of the surface that was touched." },
+  "fix(terrain): update overview paint on its own sample grid":
+    { note: "Painting tiled terrain works with overview weight maps of a different size than the heightmap." },
+  "fix(terrain): preserve projected normal strength on slopes":
+    { note: "Normal maps no longer overstate relief on steep terrain and planet slopes." },
+  "fix(terrain): preserve brightness across side projections":
+    { note: "Terrain projection blends no longer darken slopes as side sampling begins." },
+  "fix(terrain): use both axes when selecting overview detail":
+    { note: "Rectangular tiled terrain keeps its height and paint detail where the overview is too coarse." },
+  "fix(terrain): preserve terrain height across render-origin shifts":
+    { note: "Terrain stays at its authored elevation when the render origin moves." },
+  "fix(terrain): restore evicted tiles before applying undo":
+    { note: "Undo and redo on tiled terrain restore detail and overview together." },
+  "fix(terrain): wait for tiled undo before saving in the editor":
+    { note: "Undo and redo on tiled terrain restore detail and overview together." },
+  "fix(terrain): refresh spline roads when their assets change":
+    { note: "Terrain spline roads recover when their missing model or material files are restored." },
+  "fix(terrain): preserve the coarsest terrain and planet mesh detail":
+    { note: "Distant terrain and planet patches retain the detail of their coarsest mesh." },
+  "fix(terrain): preserve shared edges beside missing tiles":
+    { note: "Streamed terrain keeps the detail along a loaded tile's edges when its neighbour is unavailable." },
+  "fix(terrain): support heightmaps with a single row or column":
+    { note: "Terrain supports heightmaps with a single row or column." },
+  "fix(terrain): refresh baked surfaces after terrain moves":
+    { note: "Baked terrain surfaces follow the terrain's position and detail distance." },
+  "fix(terrain): refresh resident tiles when their images change":
+    { note: "Loaded terrain tiles pick up saved height and paint image changes." },
+  "fix(terrain): refresh pages after a missing tile recovers":
+    { note: "A terrain tile can regain its detail when its missing asset is restored." },
+  "fix(terrain): preserve terrain pages when a tile cannot load":
+    { note: "Tiled terrain stays visible when an individual height image cannot load." },
+  "fix(terrain): preserve procedural paint under blank tile weights":
+    { note: "Blank legacy terrain paint keeps the procedural material on tiled ground." },
+  "fix(terrain): apply modifiers to tiled terrain edge samples":
+    { note: "Edited tiled terrain keeps its new heights and shading at the outer edge." },
+  "fix(terrain): share paint filtering across tiled and untiled ground":
+    { note: "Painted material transitions stay smooth on tiled terrain." },
+  "fix(terrain): keep slope-based paint when editing tiled ground":
+    { note: "The first paint stroke on tiled ground keeps the terrain's slope-based materials." },
+  "fix(terrain): draw terrain and roads in their shared world frame":
+    { note: "Terrain and its generated roads stay aligned with ground queries and collision under rotated or scaled parents." },
+  "fix(example): preserve distant terrain contrast in backlit fog":
+    { note: "Distant slopes are easier to read in Terrain & Water." },
+  "fix(examples): preserve terrain cloud shadow reach when regenerating":
+    { note: "Regenerating Terrain & Water preserves its cloud shadow reach." },
+  "fix(examples): preserve terrain and water detail under bright skies":
+    { note: "Terrain & Water softens the brightest skies and lens flares." },
+  "fix(examples): retain more detail in bright terrain skies":
+    { note: "Terrain & Water softens the brightest skies and lens flares." },
+  "fix(example): keep distant terrain readable in mist":
+    { note: "Distant slopes in the Terrain & Water example keep more detail in Mist weather." },
+  "fix(example): balance direct light and haze in terrain mist":
+    { note: "Distant slopes retain more detail in the Terrain & Water example's Mist weather." },
+  "fix(examples): soften storm lens fringes in terrain and water":
+    { note: "Terrain & Water uses subtler lens colour fringes." },
+  "fix(examples): soften rain streaks in terrain and water":
+    { note: "Terrain & Water uses softer rain streaks during storms." },
+  "fix(example): soften terrain and water wet ground highlights":
+    { note: "Wet ground has fewer bright speckles in the Terrain & Water example." },
+  "fix(terrain): level zones from the unmodified surface triangle":
+    { note: "Terrain zones level to the ground actually under their centre." },
+  "fix(assets): keep texture recovery with its original owner":
+    { note: "Texture recovery respects scene and renderer lifetimes." },
+  "fix(tilemap): refresh collection atlases when their images change":
+    { note: "Tiled image collections pick up changes to their source images." },
+  "fix(terrain): retain collision when a tile grid keeps the same ground":
+    { note: "Subdividing or merging a loaded terrain keeps its collision until the replacement chunks are published." },
+  "fix(terrain): refresh live tiled terrain when its manifest changes":
+    { note: "Loaded tiled terrain follows changes to its manifest." },
+  "fix(terrain): respect tiled terrain bounds in point queries":
+    { note: "Tiled terrain reports ground only within its footprint." },
+  "fix(terrain): retry tiled ground when its startup inputs change":
+    { note: "Tiled terrain recovers when its missing manifest or overview image is repaired." },
+  "fix(terrain): prepare subdivided tiles before replacing live ground":
+    { note: "Changing the tile grid of a loaded terrain keeps the old ground usable while its replacements load." },
+  "fix(assets): track texture changes during asset preparation":
+    { note: "Tilesets and maps pick up atlas changes made during their first load." },
+  "fix(render): preserve underwater light at distant far planes":
+    { note: "Underwater light shafts stay visible in large worlds." },
+  "fix(render): include submerged distance before the near clip":
+    { note: "Underwater colors retain their absorption when the near clipping plane moves." },
+  "fix(water): resolve underwater effects for each view":
+    { note: "Each camera now sees the underwater effect for its own position." },
+  "fix(render): honor sun shadow strength in underwater lighting":
+    { note: "Underwater light shafts and procedural caustics respect the sun's Shadow Strength." },
+  "fix(render): blend atmosphere headings along the shortest arc":
+    { note: "Overlapping volumes no longer swing sunlight and wind around the long way across 0°." },
+  "fix(render): apply current cloud shadow strength to fog":
+    { note: "Cloud shadow strength takes effect immediately in volumetric fog." },
+  "fix(render): apply current sunrise fade to fog cloud shadows":
+    { note: "Volumetric fog follows the sun at the horizon." },
+  "fix(render): shade volumetric fog with the current sun light":
+    { note: "Volumetric fog follows changes in sunlight intensity and colour immediately." },
+  "fix(render): keep volumetric fog on the correct side of distant silhouettes":
+    { note: "Volumetric fog keeps its depth in narrow gaps between distant surfaces." },
+  "fix(render): refresh volumetric fog when its medium changes":
+    { note: "Volumetric fog responds on the first frame when its density or range changes." },
+  "fix(render): refresh fog when moving casters change its lighting":
+    { note: "Volumetric fog responds to large changes from moving shadow casters." },
+  "fix(render): stop sunlight leaking through volumetric shadows":
+    { note: "Fog and underwater shafts respect nearby shade in large scenes." },
+  "fix(render): align fragment voxel lighting with its gather resolution":
+    { note: "Low-resolution voxel lighting reaches the entire scene." },
+  "fix(render): isolate post-process shader source groups":
+    { note: "Voxel GI uses its own composite shader on WebGL2." },
+  "fix(render): preserve the upscaled image in voxel global illumination":
+    { note: "Voxel global illumination preserves the whole image after temporal upscaling." },
+  "fix(render): reject voxel lighting history from occluding surfaces":
+    { note: "Voxel lighting updates when a surface is uncovered." },
+  "feat(water): default the water to clear coastal sea, 0.6 a metre":
+    { note: "Water no longer looks like a swimming pool by default." },
+  "fix(render): suppress crest effects at zero water wave height":
+    { note: "Flat water no longer shows wave crest highlights or crest foam." },
+  "perf(water): read four bubble cells, not nine, for the swell's foam":
+    { note: "The swell's foam costs about a third less to draw, and looks the same." },
+  "fix(render): use the refracted bed depth for water absorption":
+    { note: "Water absorbs light by the depth of the refracted bed." },
+  "fix(render): reject dry banks in water refraction":
+    { note: "Water refraction preserves the bed beside a dry bank." },
+  "fix(render): sample water receivers at the screen edge":
+    { note: "Shallow water keeps its colour at the edge of wide views." },
+  "fix(water): regenerate surface textures after GPU loss":
+    { note: "Water uses less CPU memory for graphics recovery." },
+  "fix(render): honor sun shadow strength in water surface lighting":
+    { note: "Water surface lighting respects the sun's Shadow Strength." },
+  "feat(water): chop the waves toward their crests and break them white where they fold":
+    { note: "Waves have sharp crests and break white in a rough sea." },
+  "fix(water): hole the swell's foam instead of drawing it as threads":
+    { note: "The swell leaves foam where it loses its energy" },
+  "feat(water): churn foam at the foot of a cliff wave by wave":
+    { note: "The swell leaves foam where it loses its energy" },
+  "feat(water): draw the swell's foam as a web of bubbles":
+    { note: "The swell leaves foam where it loses its energy" },
+  "feat(water): foam where the swell loses its energy":
+    { note: "The swell leaves foam where it loses its energy: a band along a beach, on the seaward faces of rocks, at the foot of a cliff wave by wave, none on the open sea." },
+  "feat(water): Waters.sample rides what stands in the water":
+    { note: "`Waters.sample` rides what stands in the water: a floating body behind a breakwater lies still, and one in front of a cliff rides the taller sea." },
+  "feat(water): leave the foam of a broken crest behind it":
+    { note: "A crest that breaks white leaves a trail of foam behind it." },
+  "perf(water): step the settled wavelet grid about the eye one frame in four":
+    { note: "The water's wavelet grid about the eye costs about half as much once it has settled." },
+  "feat(render): allow weather presets to scale sky dome brightness":
+    { note: "Weather presets can scale the sky dome brightness." },
+  "fix(render): fog covered WebGL samples before colour resolve":
+    { note: "Distance fog keeps its colour at antialiased edges on WebGL and WeChat Mini Games." },
+  "fix(render): keep WebGL color samples through layered refraction":
+    { note: "WebGL2 and WeChat Mini Games preserve antialiased edges when glass and transparent objects share a view." },
+  "fix(render): link WebGL shaders in batches during device recovery":
+    { note: "WebGL scenes recover sooner after a graphics context loss." },
+  "feat(build): choose a separate WeChat CDN output":
+    { note: "The WeChat packaging panel can export CDN assets separately." },
+  "feat(export): share WeChat CDN output with the editor":
+    { note: "The WeChat packaging panel can export CDN assets separately." },
+  "feat(export): separate WeChat CDN assets from the game package":
+    { note: "The WeChat CLI can export CDN assets separately." },
+  "fix(render): share cloud shadows with wet reflections":
+    { note: "Wet reflections dim as cloud shadows pass over them." },
+  "fix(render): honor sun shadow strength in wet reflections":
+    { note: "Sun glints on wet surfaces respect Shadow Strength." },
+  "fix(worldgen): keep placing objects as distant terrain loads":
+    { note: "A loading terrain only holds up world generation where it reaches." },
+  "fix(terrain): match baked texture tiling to orthographic views":
+    { note: "Baked terrain keeps its texture scale in orthographic views." },
 };
