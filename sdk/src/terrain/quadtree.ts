@@ -90,8 +90,12 @@ function visit(p: QuadtreeParams, level: number, ix: number, iz: number, ex: num
 export function boxDistance(x0: number, z0: number, size: number, y0: number, y1: number, ex: number, ey: number, ez: number): number {
     const dx = Math.max(x0 - ex, 0, ex - (x0 + size));
     const dz = Math.max(z0 - ez, 0, ez - (z0 + size));
-    const dy = Math.max(y0 - ey, 0, ey - y1);
-    return Math.hypot(dx, dy, dz);
+    return Math.hypot(dx, heightRangeDistance(y0, y1, ey), dz);
+}
+
+/** The vertical part of the distance used to select and morph a patch. */
+export function heightRangeDistance(min: number, max: number, height: number): number {
+    return Math.max(min - height, 0, height - max);
 }
 
 /** The node one level up that holds this one. */

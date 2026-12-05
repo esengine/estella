@@ -66,6 +66,11 @@ registerPlanetProvider({
     sample: ({ count }) => ({ heights: new Float32Array(count) }),
 });
 registerPlanetProvider({
+    id: 'verify-wide-height-range', versions: [1],
+    range: () => [0, 128],
+    sample: ({ count }) => ({ heights: new Float32Array(count) }),
+});
+registerPlanetProvider({
     id: 'verify-offset-sphere', versions: [1],
     range: (_seed, _version, radius) => [-0.65 * radius, 0.65 * radius],
     sample: ({ directions, count, radius }) => {

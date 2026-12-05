@@ -85,6 +85,7 @@ ${layerParams({ sharpness: 1.6, heightBlend: 0, blendNoise: 0, antiTile: 0 })}#p
 #pragma param u_planetLevels float default(8) range(1,16) ui(slider)
 #pragma param u_heightRange vec2 default(0,1)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
+#pragma param u_terrainLodRadius float default(0)
 #pragma param u_planetCenter vec4 default(0,0,0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 
@@ -131,7 +132,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // Toward the end of its level's range a vertex slides onto the grid of the level above, so where two levels meet they share an edge.
     vec2 originalTexel = page + uv * u_pageTexels + 0.5;
     float h0 = pnPageHeight(originalTexel);
-    vec3 p0 = pnDirection(f, u0 + uv.x * span, v0 + uv.y * span) * (u_planetRadius + h0);
+    // Selection measures the reference shell rather than the vertex's actual height.
+    vec3 p0 = pnDirection(f, u0 + uv.x * span, v0 + uv.y * span) * u_terrainLodRadius;
     float k = groundLodMorph(level, u_planetLevels, u_lodRange0, distance(u_terrainEye.xyz, p0));
     g -= fract(g * 0.5) * 2.0 * k;
     vec2 q = g / u_patchCells;
@@ -190,7 +192,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     var g = uv * mc.u_patchCells;
     let originalTexel = page + uv * mc.u_pageTexels + vec2f(0.5);
     let h0 = pnPageHeight(originalTexel);
-    let p0 = pnDirection(f, u0 + uv.x * span, v0 + uv.y * span) * (mc.u_planetRadius + h0);
+    let p0 = pnDirection(f, u0 + uv.x * span, v0 + uv.y * span) * mc.u_terrainLodRadius;
     let k = groundLodMorph(level, mc.u_planetLevels, mc.u_lodRange0, distance(mc.u_terrainEye.xyz, p0));
     g = g - fract(g * 0.5) * 2.0 * k;
     let q = g / mc.u_patchCells;

@@ -62,7 +62,9 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 g = uv * u_patchCells;
     vec2 originalTexel = page + uv * u_pageTexels + 0.5;
     float h0 = tnPageHeight(originalTexel, heights);
-    float dist = distance(eye, vec3(corner.x + uv.x * size, terrainY + h0, corner.z + uv.y * size));
+    // Selection measures the patch's height range, so a valley does not morph ahead of its selected level.
+    vec2 offset = corner.xz + uv * size - eye.xz;
+    float dist = length(vec3(offset, u_terrainLodHeight));
     float k = groundLodMorph(level, u_terrainLevels, u_lodRange0, dist);
     g -= fract(g * 0.5) * 2.0 * k;
     vec2 at = g / u_patchCells;
@@ -120,7 +122,8 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     var g = uv * mc.u_patchCells;
     let originalTexel = page + uv * mc.u_pageTexels + vec2f(0.5);
     let h0 = tnPageHeight(originalTexel, heights);
-    let dist = distance(eye, vec3f(corner.x + uv.x * size, terrainY + h0, corner.z + uv.y * size));
+    let offset = corner.xz + uv * size - eye.xz;
+    let dist = length(vec3f(offset, mc.u_terrainLodHeight));
     let k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
     g = g - fract(g * 0.5) * 2.0 * k;
     let at = g / mc.u_patchCells;
@@ -208,6 +211,7 @@ const TERRAIN = `#pragma shader "Terrain"
 #pragma param u_terrainPageRanges float default(0)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
 #pragma param u_terrainLevels float default(16) range(1,16)
+#pragma param u_terrainLodHeight float default(0)
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
@@ -572,6 +576,7 @@ const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8,
 #pragma param u_terrainPageRanges float default(0)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
 #pragma param u_terrainLevels float default(16) range(1,16)
+#pragma param u_terrainLodHeight float default(0)
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)

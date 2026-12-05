@@ -46,7 +46,7 @@ import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { MOST_PLANET_LEVELS } from '../render/qualitySettings/terrain';
 import { RuntimeConfig } from '../defaults';
-import { fitSphereRange, levelsFor, nodeHeightBox, nodePoint, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
+import { fitSphereRange, levelsFor, nodeHeightBox, nodePoint, sphereLodRadius, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
 import { PAGE_SHARE } from './pageFit';
 
 /** The fields of the `Planet` component. @experimental */
@@ -425,6 +425,7 @@ export class PlanetPlugin implements Plugin {
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
         this.setRenderCentre(built.instance, t.worldPosition);
         set('u_lodRange0', tree.range0 * share);
+        set('u_terrainLodRadius', sphereLodRadius(tree, Math.hypot(...eye)));
         // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
         set('u_terrainEye', { x: eye[0], y: eye[1], z: eye[2], w: 1 });
         const d = built.data;
