@@ -627,21 +627,28 @@ const rainOf = (effects: ResolvedEffects, eye: { x: number; y: number; z: number
     return effect && effect.enabled ? { effect, eye: { x: eye.x, y: eye.y, z: eye.z }, windDirection } : null;
 };
 
+type VolumeSource = Iterable<[Entity, PostProcessVolumeData, TransformData]>;
+
+function collectVolumes(query: VolumeSource): { data: PostProcessVolumeData; tx: VolumeTransform }[] {
+    const volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[] = [];
+    for (const [, data, transform] of query) {
+        const { x, y, z } = transform.worldPosition ?? transform.position;
+        volumes.push({ data, tx: { x, y, z } });
+    }
+    return volumes;
+}
+
 export const postProcessVolumeSystem = defineSystem(
     [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform), GetWorld()],
     (
         api: PostProcessAPI,
-        volumeQuery: Iterable<[Entity, PostProcessVolumeData, TransformData]>,
+        volumeQuery: VolumeSource,
         cameraQuery: Iterable<[Entity, CameraData, TransformData]>,
         world: World,
     ) => {
-        const volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[] = [];
-        for (const [_entity, volumeData, transform] of volumeQuery) {
-            volumes.push({
-                data: volumeData,
-                tx: { x: transform.position.x, y: transform.position.y, z: transform.position.z },
-            });
-        }
+        // Scene updates may have moved a volume or its parent since the previous draw.
+        world?.ensureTransformsComposed();
+        const volumes = collectVolumes(volumeQuery);
 
         // Recomputed per camera: a local volume's weight depends on the camera position.
         const skies = skiesOf(api);
@@ -681,7 +688,7 @@ export const postProcessVolumeSystem = defineSystem(
 export function editorViewVolumeSystem(app: App) {
     return defineSystem(
         [Res(PostProcess), Query(PostProcessVolume, Transform)],
-        (api: PostProcessAPI, volumeQuery: Iterable<[Entity, PostProcessVolumeData, TransformData]>) => {
+        (api: PostProcessAPI, volumeQuery: VolumeSource) => {
             const view = app.hasResource(EditorView) ? app.getResource(EditorView) : null;
             const eye = EDITOR_VIEW_ENTITY as Entity;
             if (!view || !view.active || !app.getResource(PostProcessVolumeConfigResource).enabled) {
@@ -690,10 +697,8 @@ export function editorViewVolumeSystem(app: App) {
                 if (api.volumeStacks.has(eye)) applyBlendedEffects(api, eye, new Map() as ResolvedEffects, false);
                 return;
             }
-            const volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[] = [];
-            for (const [_entity, volumeData, transform] of volumeQuery) {
-                volumes.push({ data: volumeData, tx: { x: transform.position.x, y: transform.position.y, z: transform.position.z } });
-            }
+            app.world.ensureTransformsComposed();
+            const volumes = collectVolumes(volumeQuery);
             const at = view.perspective ? editorViewEye(view) : { x: view.x, y: view.y, z: view.z };
             const skies = skiesOf(api);
             const submerged = view.perspective ? underwaterAt(app.world, at, editorViewClipNear(view)) : null;

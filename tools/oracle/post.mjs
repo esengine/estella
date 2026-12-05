@@ -7,7 +7,7 @@
  * `unlit colour -> effects -> output transform -> sRGB encode`. Each expectation applies the published curve (or, for the
  * engine's own effects, the formula their shader source states) to the patch colour; no frame was read to write it.
  */
-import { scene, camera, mesh, volume, ambient, probe, probeFrom, SIZE } from './scene.mjs';
+import { scene, camera, entity, transform, mesh, volume, ambient, probe, probeFrom, SIZE } from './scene.mjs';
 import { encodeLinear8, encodeGamma8, clamp01, acesNarkowicz, pbrNeutral, srgbDecode, scale, smoothstep, axisAngle } from './formulas.mjs';
 
 const SLOTS = [[-75, -50], [-25, -50], [25, -50], [75, -50], [-75, 50], [-25, 50], [25, 50], [75, 50]];
@@ -63,6 +63,31 @@ function patches({ id, colorSpace = 'linear', colours, tops, effects, outputTran
 const fx = (type, uniforms, colors) => ({ type, enabled: true, uniforms, ...(colors ? { colors } : {}) });
 const perChannel = (f) => (c) => c.map(f);
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+
+function parentedLocalVolume() {
+  const id = 'oracle-parented-post-process-volume';
+  const gray = [0.18, 0.18, 0.18];
+  const doc = scene(id, () => {
+    const parent = entity('Moving frame', [transform([100, 0, 0])]);
+    const local = volume([fx('colorGrade', { u_exposure: 1 })]);
+    local.components[0] = transform([5, 0, 0]);
+    Object.assign(local.components[1].data, { isGlobal: false, shape: 'box', size: { x: 10, y: 10, z: 10 } });
+    local.parent = parent.id;
+    parent.children.push(local.id);
+    const views = [105, 5].flatMap((x, i) => {
+      const view = camera({ projectionType: 0, fov: 60, clearFlags: 3, priority: i,
+        viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.name = i === 0 ? 'World position' : 'Local position';
+      view.components[0] = transform([x, 0, 0], { x: 0, y: 0, z: 0, w: 1 });
+      return [view, mesh(`Panel ${i}`, 'cube', [x, 0, -100], [0.5, 0.6, 0.02], gray, { lit: false })];
+    });
+    return [parent, local, ...views];
+  });
+  return { id, doc, colorSpace: 'linear', expect: [
+    { x: 0.25, y: 0.5, rgb: encodeLinear8(scale(gray, 2)), tol: 3 },
+    { x: 0.75, y: 0.5, rgb: encodeLinear8(gray), tol: 3 },
+  ], about: 'The local volume grades the view at its parent-composed world position' };
+}
 
 function highlightCompression(color, strength, threshold) {
   const peak = Math.max(...color);
@@ -185,6 +210,7 @@ function preciseFarDepth() {
 }
 
 export const POST_SCENES = [
+  parentedLocalVolume(),
   preciseFarDepth(),
   patches({ id: 'oracle-encode-linear', colours: GREYS, out: perChannel(clamp01), about: 'No tone map: the linear value is sRGB-encoded as it is, clamped at 1' }),
   patches({ id: 'oracle-output-aces', colours: GREYS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'Output transform ACES: Narkowicz fit, then the sRGB encode' }),
