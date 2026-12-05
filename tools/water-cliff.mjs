@@ -91,33 +91,49 @@ let failed = false;
 try {
   // Each column's heights over the instants, drawn and as Waters.sample gives them, pooled by energy over every slice and camera.
   const drawn = new Map(), sampled = new Map();
-  for (const d of SLICES) for (const camX of CAMERAS) for (const steps of STEPS) {
-    const columns = [];
-    for (let c = 10; c < W; c += 20) columns.push(c);
-    const worldX = (c) => camX + ((c + 0.5) / W * 2 - 1) * HALF * (W / H);
-    const out = path.join(work, `d${d}x${camX}-${steps}.png`);
-    const r = runElectron(['tools/render-host/run.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 300000, env: {
-      ESTELLA_VERIFY_HOST: 'engine', ESTELLA_VERIFY_TIMEOUT_MS: '280000', ESTELLA_VERIFY_BACKEND: backend,
-      ESTELLA_VERIFY_SCENE: `/scenes/water-cliff/d${d}x${camX}.esscene`, ESTELLA_VERIFY_W: String(W), ESTELLA_VERIFY_H: String(H),
-      ESTELLA_VERIFY_STEPS: String(steps), ESTELLA_VERIFY_WARM: '1', ESTELLA_VERIFY_OUT: out,
-      ESTELLA_VERIFY_WATER_WAVELETS: process.argv.includes('--grid-off') ? '0' : '1', ESTELLA_VERIFY_WATER_PROBE_SUMMED: '1',
-      ESTELLA_VERIFY_WATER_PROBE: JSON.stringify(columns.map((c) => [worldX(c), CLIFF + d])) } });
-    const text = `${r.stdout}${r.stderr}`;
-    const probe = text.match(/\[verify:water\] (.*)/);
-    if (!probe) throw new Error(`d${d}x${camX} did not render:\n${text.slice(-2000)}`);
-    const water = JSON.parse(probe[1]);
-    const img = readPNG(readFileSync(out));
+  // One run: the first slice's scene settled for STEPS[0] frames, then every slice and camera in turn, the camera and the red wall moved to
+  // it (entities 0 and 2 of every scene this writes), read at the instants STEPS apart. The engine starts, compiles and bakes once.
+  const columns = [];
+  for (let c = 10; c < W; c += 20) columns.push(c);
+  const shots = [];
+  for (const d of SLICES) for (const camX of CAMERAS) STEPS.forEach((steps, i) => {
+    const z0 = CLIFF + d;
+    shots.push({
+      key: `${d}:${camX}`, camX, d,
+      writes: i > 0 ? [] : [
+        { entity: 0, component: 'Transform', key: 'position', value: { x: camX, y: EYE_Y, z: z0 + DIST } },
+        { entity: 2, component: 'Transform', key: 'position', value: { x: camX, y: 0, z: z0 - SLAB - 0.5 } },
+      ],
+      steps: i > 0 ? steps - STEPS[i - 1] : 2,
+      out: path.join(work, `d${d}x${camX}-${i}.png`),
+      probe: columns.map((c) => [camX + ((c + 0.5) / W * 2 - 1) * HALF * (W / H), z0]),
+    });
+  });
+  const r = runElectron(['tools/render-host/run.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 900000, env: {
+    ESTELLA_VERIFY_HOST: 'engine', ESTELLA_VERIFY_TIMEOUT_MS: '880000', ESTELLA_VERIFY_BACKEND: backend,
+    ESTELLA_VERIFY_SCENE: `/scenes/water-cliff/d${SLICES[0]}x${CAMERAS[0]}.esscene`, ESTELLA_VERIFY_W: String(W), ESTELLA_VERIFY_H: String(H),
+    ESTELLA_VERIFY_STEPS: String(STEPS[0]), ESTELLA_VERIFY_WARM: '1',
+    ESTELLA_VERIFY_WATER_WAVELETS: process.argv.includes('--grid-off') ? '0' : '1', ESTELLA_VERIFY_WATER_PROBE_SUMMED: '1',
+    ESTELLA_VERIFY_SHOTS: JSON.stringify(shots.map(({ writes, steps, out, probe }) => ({ writes, steps, out, probe }))) } });
+  const text = `${r.stdout}${r.stderr}`;
+  const waters = new Map();
+  for (const m of text.matchAll(/\[verify:water-shot\] (.*)/g)) { const w = JSON.parse(m[1]); waters.set(w.shot, w); }
+  if (waters.size !== shots.length) throw new Error(`water-cliff: ${waters.size} of ${shots.length} shots read back:
+${text.slice(-2000)}`);
+  shots.forEach((shot, n) => {
+    const water = waters.get(n);
+    const img = readPNG(readFileSync(shot.out));
     columns.forEach((c, i) => {
       let top = -1;
       for (let y = 0; y < H && top < 0; y++) { const [red, g, b] = img.px(c, y); if (!(red >= 253 && g <= 2 && b <= 2)) top = y; }
       if (top >= 0 && water.heights[i] != null) {
-        const key = `${d}:${camX}:${c}`;
+        const key = `${shot.key}:${c}`;
         if (!drawn.has(key)) { drawn.set(key, []); sampled.set(key, []); }
         drawn.get(key).push(EYE_Y + (0.5 - (top + 0.5) / H) * 2 * HALF);
         sampled.get(key).push(water.heights[i]);
       }
     });
-  }
+  });
   const full = [...drawn.keys()].filter((key) => drawn.get(key).length === STEPS.length);
   const pooled = (keys, map) => Math.sqrt(keys.reduce((t, key) => t + rms(map.get(key)) ** 2, 0) / Math.max(keys.length, 1));
   for (const d of SLICES) {

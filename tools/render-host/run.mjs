@@ -59,6 +59,7 @@
  *   ESTELLA_VERIFY_PROFILE   record N further frames and report the TS/C++ cost split
  *   ESTELLA_VERIFY_WATER_PROBE  the water's CPU surface height at points (JSON [[x,z],...]), printed at the captured frame
  *   ESTELLA_VERIFY_WATER_PROBE_SUMMED  1: those heights are the summed waves alone, without what the zone's wavelet grid adds
+ *   ESTELLA_VERIFY_SHOTS      more frames of the same run (JSON [{ writes, steps, out, probe }]): fields written, frames stepped, a PNG, water heights
  *   ESTELLA_VERIFY_TIMEOUT_MS  how long this run may take before it reports one
  */
 import { app, BrowserWindow } from 'electron';
@@ -1045,14 +1046,15 @@ app.whenReady().then(async () => {
     }
     // Optional PNG dump (ESTELLA_VERIFY_OUT) of the engine framebuffer (not the
     // page) so the rendered frame can be eyeballed. GL readback is bottom-up → flip.
-    if (process.env.ESTELLA_VERIFY_OUT) {
-      const dataUrl = await readSceneFrame(`
+    const PNG_OF_FRAME = `
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
         const ctx = cv.getContext('2d'); const img = ctx.createImageData(w, h);
         for (let y = 0; y < h; y++) { const sy = (h - 1 - y) * w * 4; img.data.set(px.subarray(sy, sy + w * 4), y * w * 4); }
         ctx.putImageData(img, 0, 0);
         return cv.toDataURL('image/png');
-      `);
+      `;
+    if (process.env.ESTELLA_VERIFY_OUT) {
+      const dataUrl = await readSceneFrame(PNG_OF_FRAME);
       await writeFile(process.env.ESTELLA_VERIFY_OUT, Buffer.from(dataUrl.split(',')[1], 'base64'));
     }
     // ESTELLA_VERIFY_WATER_PROBE = [[x, z], ...]: the water's CPU surface height at each point at the instant of the frame ESTELLA_VERIFY_OUT holds: read after it,
@@ -1062,6 +1064,28 @@ app.whenReady().then(async () => {
       const water = await exec(`window.__estellaHeadless.api.waterSurface(${process.env.ESTELLA_VERIFY_WATER_PROBE}, ${process.env.ESTELLA_VERIFY_WATER_PROBE_SUMMED === '1'})`);
       console.log(`[verify:water] ${JSON.stringify(water)}`);
       console.log(`[verify:water-ripples] ${JSON.stringify(await exec('window.__estellaHeadless.api.waterRipples()'))}`);
+    }
+    // ESTELLA_VERIFY_SHOTS = [{ writes?, steps?, out?, probe? }, ...]: more frames from the same run, in order, after the one above, so a
+    // check that reads many places and instants of one scene starts the engine (and compiles its shaders, and bakes its water) once rather
+    // than once a picture. Each shot writes its fields ([{ entity, component, key, value }]: the scene's entity ids), steps `steps` frames,
+    // dumps the frame to `out` and reads the water at `probe` ([[x, z], ...], as ESTELLA_VERIFY_WATER_PROBE, the summed waves alone under
+    // ESTELLA_VERIFY_WATER_PROBE_SUMMED), printed as [verify:water-shot] {shot, ...}.
+    if (process.env.ESTELLA_VERIFY_SHOTS) {
+      const shots = JSON.parse(process.env.ESTELLA_VERIFY_SHOTS);
+      for (const [shot, spec] of shots.entries()) {
+        for (const write of spec.writes ?? []) {
+          await exec(`window.__estellaHeadless.api.setField(${Number(write.entity)}, ${JSON.stringify(write.component)}, ${JSON.stringify(write.key)}, '', ${JSON.stringify(write.value)})`);
+        }
+        if (spec.steps > 0) await exec(`window.__estellaHeadless.api.step(${Number(spec.steps)}, 1 / 60)`);
+        if (spec.out) {
+          const dataUrl = await readSceneFrame(PNG_OF_FRAME);
+          await writeFile(spec.out, Buffer.from(dataUrl.split(',')[1], 'base64'));
+        }
+        if (spec.probe) {
+          const water = await exec(`window.__estellaHeadless.api.waterSurface(${JSON.stringify(spec.probe)}, ${process.env.ESTELLA_VERIFY_WATER_PROBE_SUMMED === '1'})`);
+          console.log(`[verify:water-shot] ${JSON.stringify({ shot, ...water })}`);
+        }
+      }
     }
     // Optional resize assertion (ESTELLA_VERIFY_RESIZE = "WxH"): shrink the
     // canvas mid-run, step, and re-capture — the backbuffer must follow the

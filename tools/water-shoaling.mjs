@@ -134,50 +134,67 @@ const work = mkdtempSync(path.join(tmpdir(), 'water-shoaling-'));
 let failed = false;
 const rms = (v) => { const m = v.reduce((s, x) => s + x, 0) / v.length; return Math.sqrt(v.reduce((s, x) => s + (x - m) * (x - m), 0) / v.length); };
 try {
-  for (const depth of DEPTHS) {
+  // One run: the first depth's scene settled for STEPS[0] frames, then every depth and camera in turn, the camera and the red wall moved to
+  // it (entities 0 and 2 of every scene this writes), read at the instants STEPS apart. The engine starts, compiles and bakes once.
+  const columns = [];
+  for (let c = 10; c < W; c += 20) columns.push(c);
+  const shots = [];
+  for (const depth of DEPTHS) for (const camX of CAMERAS) STEPS.forEach((steps, i) => {
     const z0 = zAtDepth(depth);
-    // Each column's heights over the instants, drawn and as Waters.sample gives them: a column's RMS over time is how tall its waves stand,
-    // whichever way they head (across the slice, a crest square to the beach is one height; refraction turns them so).
-    const drawn = new Map(), sampled = new Map();
-    for (const camX of CAMERAS) for (const steps of STEPS) {
-      const columns = [];
-      for (let c = 10; c < W; c += 20) columns.push(c);
-      const worldX = (c) => camX + ((c + 0.5) / W * 2 - 1) * HALF * (W / H);
-      const out = path.join(work, `depth${depth}x${camX}-${steps}.png`);
-      const r = runElectron(['tools/render-host/run.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 300000, env: {
-        ESTELLA_VERIFY_HOST: 'engine', ESTELLA_VERIFY_TIMEOUT_MS: '280000', ESTELLA_VERIFY_BACKEND: backend,
-        ESTELLA_VERIFY_SCENE: `/scenes/water-shoaling/depth${depth}x${camX}.esscene`, ESTELLA_VERIFY_W: String(W), ESTELLA_VERIFY_H: String(H),
-        ESTELLA_VERIFY_STEPS: String(steps), ESTELLA_VERIFY_WARM: '1', ESTELLA_VERIFY_OUT: out, ESTELLA_VERIFY_WATER_WAVELETS: process.argv.includes('--grid-off') ? '0' : '1', ESTELLA_VERIFY_WATER_PROBE_SUMMED: '1',
-        ESTELLA_VERIFY_WATER_PROBE: JSON.stringify(columns.map((c) => [worldX(c), z0])) } });
-      const text = `${r.stdout}${r.stderr}`;
-      const probe = text.match(/\[verify:water\] (.*)/);
-      if (!probe) throw new Error(`depth${depth}x${camX} did not render:\n${text.slice(-2000)}`);
-      const water = JSON.parse(probe[1]);
-      const img = readPNG(readFileSync(out));
-      columns.forEach((c, i) => {
-        let top = -1;
-        for (let y = 0; y < H && top < 0; y++) { const [red, g, b] = img.px(c, y); if (!(red >= 253 && g <= 2 && b <= 2)) top = y; }
-        if (top >= 0 && water.heights[i] != null) {
-          const key = `${camX}:${c}`;
-          if (!drawn.has(key)) { drawn.set(key, []); sampled.set(key, []); }
-          drawn.get(key).push(EYE_Y + (0.5 - (top + 0.5) / H) * 2 * HALF);
-          sampled.get(key).push(water.heights[i]);
-        }
-      });
-    }
-    const full = [...drawn.keys()].filter((c) => drawn.get(c).length === STEPS.length);
-    const pooled = (keys, map) => Math.sqrt(keys.reduce((t, key) => t + rms(map.get(key)) ** 2, 0) / Math.max(keys.length, 1));
-    const drawnRms = pooled(full, drawn), sampledRms = pooled(full, sampled);
+    shots.push({
+      key: `${depth}:${camX}`,
+      writes: i > 0 ? [] : [
+        { entity: 0, component: 'Transform', key: 'position', value: { x: camX, y: EYE_Y, z: z0 + DIST } },
+        { entity: 2, component: 'Transform', key: 'position', value: { x: camX, y: 0, z: z0 - SLAB - 0.5 } },
+      ],
+      steps: i > 0 ? steps - STEPS[i - 1] : 2,
+      out: path.join(work, `depth${depth}x${camX}-${i}.png`),
+      probe: columns.map((c) => [camX + ((c + 0.5) / W * 2 - 1) * HALF * (W / H), z0]),
+    });
+  });
+  const r = runElectron(['tools/render-host/run.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 900000, env: {
+    ESTELLA_VERIFY_HOST: 'engine', ESTELLA_VERIFY_TIMEOUT_MS: '880000', ESTELLA_VERIFY_BACKEND: backend,
+    ESTELLA_VERIFY_SCENE: `/scenes/water-shoaling/depth${DEPTHS[0]}x${CAMERAS[0]}.esscene`, ESTELLA_VERIFY_W: String(W), ESTELLA_VERIFY_H: String(H),
+    ESTELLA_VERIFY_STEPS: String(STEPS[0]), ESTELLA_VERIFY_WARM: '1',
+    ESTELLA_VERIFY_WATER_WAVELETS: process.argv.includes('--grid-off') ? '0' : '1', ESTELLA_VERIFY_WATER_PROBE_SUMMED: '1',
+    ESTELLA_VERIFY_SHOTS: JSON.stringify(shots.map(({ writes, steps, out, probe }) => ({ writes, steps, out, probe }))) } });
+  const text = `${r.stdout}${r.stderr}`;
+  const waters = new Map();
+  for (const m of text.matchAll(/\[verify:water-shot\] (.*)/g)) { const w = JSON.parse(m[1]); waters.set(w.shot, w); }
+  if (waters.size !== shots.length) throw new Error(`water-shoaling: ${waters.size} of ${shots.length} shots read back:
+${text.slice(-2000)}`);
+  // Each column's heights over the instants, drawn and as Waters.sample gives them: a column's RMS over time is how tall its waves stand,
+  // whichever way they head (across the slice, a crest square to the beach is one height; refraction turns them so).
+  const drawn = new Map(), sampled = new Map();
+  shots.forEach((shot, n) => {
+    const water = waters.get(n);
+    const img = readPNG(readFileSync(shot.out));
+    columns.forEach((c, i) => {
+      let top = -1;
+      for (let y = 0; y < H && top < 0; y++) { const [red, g, b] = img.px(c, y); if (!(red >= 253 && g <= 2 && b <= 2)) top = y; }
+      if (top >= 0 && water.heights[i] != null) {
+        const key = `${shot.key}:${c}`;
+        if (!drawn.has(key)) { drawn.set(key, []); sampled.set(key, []); }
+        drawn.get(key).push(EYE_Y + (0.5 - (top + 0.5) / H) * 2 * HALF);
+        sampled.get(key).push(water.heights[i]);
+      }
+    });
+  });
+  const full = [...drawn.keys()].filter((key) => drawn.get(key).length === STEPS.length);
+  const pooled = (keys, map) => Math.sqrt(keys.reduce((t, key) => t + rms(map.get(key)) ** 2, 0) / Math.max(keys.length, 1));
+  for (const depth of DEPTHS) {
+    const mine = full.filter((key) => key.startsWith(`${depth}:`));
+    const drawnRms = pooled(mine, drawn), sampledRms = pooled(mine, sampled);
     const ratio = drawnRms / Math.max(sampledRms, 1e-6), want = theory(depth);
     const each = CAMERAS.map((camX) => {
-      const mine = full.filter((key) => key.startsWith(`${camX}:`));
-      return (pooled(mine, drawn) / Math.max(pooled(mine, sampled), 1e-6)).toFixed(2);
+      const here = mine.filter((key) => key.startsWith(`${depth}:${camX}:`));
+      return (pooled(here, drawn) / Math.max(pooled(here, sampled), 1e-6)).toFixed(2);
     });
     console.log(`  ${depth / 100} m, each place along the shore: ${each.join(' ')}`);
-    const bad = !(full.length > 200 * CAMERAS.length) || !(Math.abs(ratio / want - 1) < TOL);
+    const bad = !(mine.length > 200 * CAMERAS.length) || !(Math.abs(ratio / want - 1) < TOL);
     failed ||= bad;
     console.log(`${bad ? '✗' : '✓'} water-shoaling (${backend}) ${depth / 100} m deep: the surface moves ${ratio.toFixed(2)}× the summed waves, theory ${want.toFixed(2)}×`
-      + ` (within ${100 * TOL}%; ${full.length} columns, drawn RMS ${drawnRms.toFixed(2)}, summed ${sampledRms.toFixed(2)})`);
+      + ` (within ${100 * TOL}%; ${mine.length} columns, drawn RMS ${drawnRms.toFixed(2)}, summed ${sampledRms.toFixed(2)})`);
   }
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
