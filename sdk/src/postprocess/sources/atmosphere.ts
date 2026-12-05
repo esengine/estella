@@ -1060,22 +1060,21 @@ void main() {
     col += sunTrans * disc * u_sunBrightness * above * (1.0 - overcast);
 
     // The moon stands opposite the sun and a little above where it would be, so it is up when the sun is well down.
-    bool showMoon = night > 0.0 && u_moon != 0.0;
     bool showStars = night > 0.02 && dir.y > 0.0 && u_stars > 0.0;
-    float md = 0.0;
-    if (showMoon || showStars) {
+    float moonStarMask = 0.0;
+    if (night > 0.0 && u_moon > 0.0) {
         float sAz = atan(sun.x, sun.z);
         float sEl = asin(clamp(sun.y, -1.0, 1.0));
         float mEl = -sEl * 0.85 + radians(12.0);
         float mAz = sAz + 3.14159265;
         vec3 moon = vec3(cos(mEl) * sin(mAz), sin(mEl), cos(mEl) * cos(mAz));
-        md = dot(dir, moon);
-    }
-    if (showMoon) {
+        float md = dot(dir, moon);
         float moonR = radians(0.26 * 2.5);
         float moonDisc = smoothstep(cos(moonR * 1.1), cos(moonR * 0.9), md);
         float moonGlow = pow(max(md, 0.0), 2500.0) * 0.5 + pow(max(md, 0.0), 60.0) * 0.015;
         col += lin(vec3(0.80, 0.88, 1.0)) * ((moonDisc * 3.0 + moonGlow) * u_moon * night * smoothstep(-0.02, 0.04, dir.y));
+        // Keep the star fade continuous when a volume blends the moon to zero brightness.
+        moonStarMask = 0.9 * min(u_moon, 1.0) * smoothstep(0.97, 0.999, md);
     }
 
     // Stars: a point in some of the cells of a lattice over the sphere, brighter and more coloured at random.
@@ -1089,7 +1088,7 @@ void main() {
             float spot = smoothstep(-0.22, -0.02, -length(fr - c));
             float bright = (0.4 + hash13(id + 1.7) * 1.6) * (h > 0.995 ? 3.0 : 1.0);
             vec3 tint = mix(lin(vec3(1.0, 0.85, 0.7)), lin(vec3(0.7, 0.8, 1.0)), hash13(id + 5.3));
-            float seen = night * night * smoothstep(-0.05, 0.15, -se) * smoothstep(0.0, 0.15, dir.y) * (1.0 - 0.9 * smoothstep(0.97, 0.999, md));
+            float seen = night * night * smoothstep(-0.05, 0.15, -se) * smoothstep(0.0, 0.15, dir.y) * (1.0 - moonStarMask);
             col += tint * (spot * bright * 2.5 * u_stars * seen);
         }
     }

@@ -166,6 +166,26 @@ function seaLevelSunset() {
     about: 'At sea level the planet blocks direct sunlight just below the horizon' };
 }
 
+function moonlessStars() {
+  const id = 'oracle-sky-moonless-stars';
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 40 }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_followSun: 0, u_sunElevation: -30, u_sunAzimuth: 0, u_sunBrightness: 0,
+      u_intensity: 0, u_moon: 0, u_stars: 0.25, u_clouds: 0,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(37.5, 0),
+  });
+  // The star samples match a reference with the unused moon direction 90 degrees away.
+  const expect = [
+    [147, 86, [214, 188, 172]], [107, 115, [149, 136, 134]],
+    [160, 139, [112, 105, 109]], [128, 128, [1, 2, 6]],
+  ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 }));
+  return { id, doc, colorSpace: 'linear', expect, about: 'Disabling the atmospheric moon leaves nearby stars at their full brightness' };
+}
+
 function southPoleSky() {
   const o = skyDome({ id: 'oracle-sky-planet-south', elevation: 40, azimuth: 40, pitch: 30, yaw: 200 });
   o.doc.entities.push(sun(sunAim(40, 40), 1));
@@ -998,6 +1018,7 @@ export const SKY_SCENES = [
   // With the sun below the horizon, only the portions of the view ray that can still see it receive scattered sunlight.
   skyDome({ id: 'oracle-sky-horizon-twilight', elevation: -5, azimuth: 40, pitch: 6, yaw: 180, grid: 7, minElevation: 0, maxElevation: 19, tol: 12, twilight: true }),
   seaLevelSunset(),
+  moonlessStars(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.
