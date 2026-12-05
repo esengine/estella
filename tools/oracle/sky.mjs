@@ -224,7 +224,9 @@ function overcastNightSky() {
     const rgb = encodeLinear8(tint.map(value => (value + luma) * 0.5));
     return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
   });
-  return { id, doc, colorSpace: 'linear', expect, about: 'Full overcast hides direct moonlight and stars while keeping the night sky glow' };
+  // The night glow changes by less than one 8-bit step across this view: declared one colour, or it reads as a bare clear.
+  return { id, doc, colorSpace: 'linear', expect, uniform: true, count: [{ rgb: expect[0].rgb, tol: 3, atLeast: SIZE * SIZE }],
+    about: 'Full overcast hides direct moonlight and stars while keeping the night sky glow' };
 }
 
 function southPoleSky() {
