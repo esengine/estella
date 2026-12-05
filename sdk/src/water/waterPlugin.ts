@@ -397,6 +397,11 @@ export class Waters {
         }
         return out;
     }
+
+    /** @internal Whether this body is kept out of the given world point. */
+    isExcludedAt(x: number, y: number, z: number, body: number): boolean {
+        return this.exclusions_.some(e => inExclusion(e, x, y, z, body));
+    }
     /** @internal */ zoneEntity_: number | null = null;
 
     /**
@@ -459,7 +464,7 @@ export class Waters {
         // Inside a place kept out of the water nothing is under it, though the sea's surface stands above.
         const s = field.sample(x, z);
         if (!s) return null;
-        for (const e of this.exclusions_) if (inExclusion(e, x, y, z, s.key)) return null;
+        if (this.isExcludedAt(x, y, z, s.key)) return null;
         const time = this.app_.getResource(Time).elapsed;
         const params = this.waves(s.amp, s.exposure);
         const zone = this.zone_;
@@ -517,7 +522,7 @@ export class Waters {
         const params = this.waves(s.amp, s.exposure), cell = this.finestCell();
         const [rx, rz] = waveRestOf(params, x, z, time, cell);
         const y = s.height + waveHeight(params, rx, rz, time, cell) + rise;
-        if (this.exclusions_.some(e => inExclusion(e, x, y, z, s.key))) return null;
+        if (this.isExcludedAt(x, y, z, s.key)) return null;
         const step = Math.max(field.grid.sizeX / (field.grid.nx - 1), field.grid.sizeZ / (field.grid.nz - 1));
         const dx = ((field.at(x - step, z)?.surf ?? s.surf) - (field.at(x + step, z)?.surf ?? s.surf)) / (2 * step);
         const dz = ((field.at(x, z - step)?.surf ?? s.surf) - (field.at(x, z + step)?.surf ?? s.surf)) / (2 * step);

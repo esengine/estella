@@ -70,6 +70,34 @@ function scaledLakeDilation() {
     about: 'A scaled lake applies its shoreline dilation in world units to the underwater camera' };
 }
 
+function underwaterTargetedExclusion(inRoom) {
+  const id = inRoom ? 'oracle-water-underwater-targeted-exclusion' : 'oracle-water-underwater-targeted-exclusion-control';
+  const colour = [0.8, 0.8, 0.8], bottom = 100, density = 0.004;
+  const lowerAbsorption = [0.125, 0.25, 0.75], upperAbsorption = [0.75, 0.25, 0.125];
+  const lake = (name, size, priority, [r, g, b]) => entity(name, [transform([0, LEVEL, 0]), {
+    type: 'WaterBody', data: { form: 1, sizeX: size, sizeZ: size, waveHeight: 0, underwaterLook: 1,
+      underwaterDensity: density * 100, underwaterAbsorption: { r, g, b, a: 1 }, underwaterPriority: priority, underwaterCaustics: 0 },
+  }]);
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 45 });
+    const floor = mesh('Bottom', 'cube', [0, bottom - 1, 0], [4, 0.02, 4], colour, { lit: false });
+    const zone = entity('Zone', [transform([0, 0, 0]), {
+      type: 'WaterZone', data: { sizeX: 1200, sizeZ: 1200, resolution: 64, surf: 0, ripples: 0, farDistance: false },
+    }]);
+    const primary = lake('Main lake', 1000, 0, lowerAbsorption);
+    const overlay = lake('Overlapping lake', 800, 10, upperAbsorption);
+    const room = entity('Exclusion room', [transform([inRoom ? 0 : 160, 400, 0]), {
+      type: 'WaterBody', data: { form: 4, sizeX: 120, sizeY: 80, sizeZ: 120, excludeAllOverlapping: false, excludeBodies: [overlay.id] },
+    }]);
+    return [view, floor, zone, primary, overlay, room];
+  });
+  const absorption = inRoom ? lowerAbsorption : upperAbsorption;
+  const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-absorption[i] * density * (400 - bottom))));
+  return { id, doc, colorSpace: 'linear', warm: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 5 }],
+    about: inRoom ? 'A targeted exclusion removes only the excluded body’s underwater look inside the room'
+      : 'The higher priority underwater look still applies outside its exclusion room' };
+}
+
 function underwaterLensEntry() {
   const id = 'oracle-underwater-lens-entry';
   const surface = 350, density = 0.004, colour = [0.8, 0.8, 0.8];
@@ -359,6 +387,8 @@ export const WATER_SCENES = [
   underwaterScene('oracle-water-underwater-near-plane', { underwaterLook: 1, underwaterDensity: 0.4 }, 0.4 / 100,
     'The water body keeps the same transmission when the near clipping plane moves', 100),
   scaledLakeDilation(),
+  underwaterTargetedExclusion(true),
+  underwaterTargetedExclusion(false),
   underwaterLensEntry(),
   underwaterLensExit(),
   underwaterFarPlane(),

@@ -362,4 +362,35 @@ describe('the water in a running app with no renderer', () => {
         expect(waters.shoreAt(45, 0)).toBeCloseTo(15, -0.5);
         expect(waters.shoreAt(0, 0)).toBeLessThan(-20);
     });
+
+    it('keeps a targeted exclusion out of the underwater look while other water remains', async () => {
+        setDefaultContext(new AppContext());
+        setEditorMode(false);
+        setPlayMode(false);
+        const app = App.new();
+        const module = createMockModule();
+        app.connectCpp(module.getRegistry(), module);
+        app.addPlugin(new WaterPlugin());
+        app.addPlugin(new UnderwaterPlugin());
+        const spawn = (x: number, y: number) => {
+            const entity = app.world.spawn();
+            const position = { x, y, z: 0 };
+            app.world.insert(entity, Transform, { position, worldPosition: position });
+            return entity;
+        };
+        app.world.insert(spawn(0, 0), WaterZone, { ...WaterZone._default, sizeX: 100, sizeZ: 100, resolution: 32 });
+        const lake = spawn(0, 2);
+        const top = spawn(0, 2);
+        const body = { ...WaterBody._default, form: WaterForm.Lake, waveHeight: 0, underwaterLook: UnderwaterLook.Own };
+        app.world.insert(lake, WaterBody, { ...body, sizeX: 60, sizeZ: 60, underwaterAbsorption: { r: 0.125, g: 0.25, b: 0.75, a: 1 } });
+        app.world.insert(top, WaterBody, { ...body, sizeX: 40, sizeZ: 40, underwaterPriority: 10, underwaterAbsorption: { r: 0.75, g: 0.25, b: 0.125, a: 1 } });
+        app.world.insert(spawn(0, 0), WaterBody, { ...WaterBody._default, form: WaterForm.Exclusion,
+            sizeX: 8, sizeY: 1, sizeZ: 8, excludeAllOverlapping: false, excludeBodies: [top] });
+        for (let i = 0; i < 40; i++) { app.tick(1 / 60); await new Promise(resolve => setTimeout(resolve, 0)); }
+        const optics = (x: number, y: number) => underwaterAt(app.world, { x, y, z: 0 }, 0.1)?.absorption;
+        expect(app.getResource(WatersRes).sample(0, 0, 0)?.entity).toBe(lake);
+        expect(optics(6, 0)).toEqual([0.75, 0.25, 0.125]);
+        expect(optics(0, 1)).toEqual([0.75, 0.25, 0.125]);
+        expect(optics(0, 0)).toEqual([0.125, 0.25, 0.75]);
+    });
 });

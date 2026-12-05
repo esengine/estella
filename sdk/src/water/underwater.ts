@@ -307,7 +307,7 @@ function sampleUnderwater(app: App, eye: Vec3, near: number): UnderwaterState | 
     // Every body the camera is under (within its blend radius of its outline), lowest priority first, each laid over the ones
     // before by its blend weight. The body the water there is drawn from goes last among equals, so one body alone is as it was.
     const under = waters.bodiesAt(eye.x, eye.z, (e) => bodyOf(e)?.underwaterBlendRadius ?? 0)
-        .filter((b) => eye.y < b.level + reach);
+        .filter((b) => eye.y < b.level + reach && !waters.isExcludedAt(eye.x, eye.y, eye.z, b.entity));
     if (!under.some((b) => b.entity === sample.entity)) under.push({ entity: sample.entity, inside: 0, level: sample.surface[1] });
     const layers = under.map((b) => {
         const body = bodyOf(b.entity);
