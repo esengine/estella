@@ -1738,6 +1738,9 @@ const char* kFrameHeaderWGSL =
     "    inverseViewProjection : mat4x4f,\n"
     "    renderOrigin : vec4f,\n"
     "    raster : vec4f,\n"
+    "    sceneDistanceFogRange : vec4f,\n"
+    "    sceneDistanceFogColor : vec4f,\n"
+    "    sceneDistanceFogRect : vec4f,\n"
     "};\n"
     "@group(0) @binding(0) var<uniform> frame : FrameConstants;\n"
     "fn viewDirection(worldPos : vec3f) -> vec3f {\n"
@@ -4964,9 +4967,6 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     if (stage == ShaderStage::Vertex) fillHook(bodyText, "@@ES_VERTEX_HOOK@@", parsed.vertexHook);
     // A hand-written vertex stage says where the shared morph helpers go (see morphHelpersGLSL).
     if (stage == ShaderStage::Vertex) fillHook(bodyText, "@@ES_MORPH@@", morphHelpersGLSL());
-    // GL can resolve multisampled colour, but it cannot read the depth of a
-    // covered sample after the resolve. Allow camera distance fog to shade a
-    // colour output while the depth test still owns the original coverage.
     std::string fogOutput;
     if (stage == ShaderStage::Fragment && target == ShaderTargetLanguage::GLSL_ES300
         && (parsed.domain == "Lit" || parsed.domain == "Unlit")
@@ -4979,12 +4979,13 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         }
     }
     if (!fogOutput.empty()) {
-        assembled << "#define main es_sceneMaterialFragment\n";
-        ++headerLines;
+        assembled << "#ifndef VULKAN\n#define main es_sceneMaterialFragment\n#endif\n";
+        headerLines += 3;
     }
     assembled << blankUniformBlock(bodyText, "FrameConstants");
     if (!fogOutput.empty()) {
         assembled << R"glsl(
+#ifndef VULKAN
 #undef main
 uniform highp float u_esFogDepthWriter;
 void main() {
@@ -5003,10 +5004,8 @@ void main() {
     fog = srgbToLinear(fog);
 #endif
 )glsl";
-        // The colour target's alpha is how much sky is left. Preserve the
-        // contribution at an alpha-to-coverage edge and the opaque marker.
         assembled << "    highp float coverage = " << fogOutput << ".a < 0.995 ? " << fogOutput << ".a : 1.0;\n";
-        assembled << "    " << fogOutput << ".rgb = mix(" << fogOutput << ".rgb, fog * coverage, factor);\n}\n";
+        assembled << "    " << fogOutput << ".rgb = mix(" << fogOutput << ".rgb, fog * coverage, factor);\n}\n#endif\n";
     }
     if (stage == ShaderStage::Vertex && namesRecords(stageIt->second)) {
         assembled << instanceRecordGLSLBodies();

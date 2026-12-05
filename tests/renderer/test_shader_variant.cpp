@@ -955,6 +955,8 @@ void main() { color = vec4(1.0); }
     const auto fog = fragment.find("color.rgb = mix(color.rgb, fog * coverage, factor);");
     CHECK(fog != std::string::npos && fragment.find("surface.rgb = mix") == std::string::npos,
           "distance fog wraps the scene colour output");
+    CHECK(fragment.find("#ifndef VULKAN\n#undef main\nuniform highp float u_esFogDepthWriter;") != std::string::npos,
+          "the WGSL translation compiles the material without the GL fog epilogue");
     const auto soft = ShaderParser::wrapFragmentOutput(fragment, ShaderTargetLanguage::GLSL_ES300, false, true);
     CHECK(soft.find("void main() { color = vec4(1.0); }") < soft.find("#undef main")
           && soft.find("#undef main") < soft.find("void es_author_fragment()"),

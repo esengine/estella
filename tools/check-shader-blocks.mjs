@@ -88,6 +88,9 @@ const ALIASES = {
     // The block holds view * projection; the shaders have called it u_projection
     // since before there was a view, and `.esshader` is a format users write.
     'FrameConstants.viewProjection': 'projection',
+    'FrameConstants.range': 'sceneDistanceFogRange',
+    'FrameConstants.color': 'sceneDistanceFogColor',
+    'FrameConstants.rasterRect': 'sceneDistanceFogRect',
     'PlanarConstants.projection': 'planarProjection',
     'PlanarConstants.params': 'planarParams',
 };
@@ -144,7 +147,7 @@ function cppBlock(name, file) {
     const body = m[1].replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
     return [...body.matchAll(/^\s*([\w:]+)(?:<[^,>]+,\s*([^>]+)>)?\s+(\w+)\s*(?:\[([^\]]+)\])?\s*(?:\{[^}]*\}|=[^;]+)?\s*;/gm)]
         .flatMap(([, type, templateLength, field, nativeLength]) => {
-            if (type === 'FrameTimeValues') return cppBlock(type, file) ?? [field];
+            if (type === 'FrameTimeValues' || type === 'SceneDistanceFog') return cppBlock(type, file) ?? [field];
             const length = templateLength ?? nativeLength;
             return [`${bare(field)}${length ? `[${length}]` : ''}`];
         });
