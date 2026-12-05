@@ -584,6 +584,14 @@ void main() {
     // A ray heading back at the camera has nothing on screen to find.
     if (dot(R, V) > 0.97) { fragColor = vec4(reflectionWithSky(scene.rgb, R, rough, weight), scene.a); return; }
 
+    // With a wide depth range, a texel's reconstructed position can lie below
+    // its surface. Clear the depth uncertainty along the surface normal before
+    // accepting a hit, including when refining the first march interval.
+    const float depthQuantum = 1.0 / 16777216.0;
+    vec3 nearer = worldFromDepth(cuv, max(d - depthQuantum, 0.0));
+    float departure = 2.0 * abs(dot(nearer - P, N));
+    float departureRate = dot(R, N);
+
     // The ray as far as the picture can show it: from P until it leaves the view (a side of the frustum, or the plane the eye
     // stands in), or u_maxDistance if that comes first. Its steps are then spread evenly over the SCREEN, not over the world:
     // a reflection of a wall forty metres off is as findable as one of a kerb a metre off, and no step is spent where a
@@ -616,6 +624,7 @@ void main() {
         if (float(i) >= steps) break;
         float f = (float(i) + jitter) / steps + 0.5 / steps;
         float t = tEnd * (f / w1) / ((1.0 - f) / w0 + f / w1);
+        if (t * departureRate <= departure) continue;
         float stepLen = t - frontT;
         vec3 Q = P + R * t;
         vec3 s = project(Q);
@@ -639,7 +648,7 @@ void main() {
                 vec3 sm = project(m);
                 float dm = depthAt(screenTexel(sm.xy, size), size);
                 vec3 Sm = worldFromDepth(uvOfTexel(screenTexel(sm.xy, size), size), dm);
-                if (dm < 1.0 && distanceToEye(m) > distanceToEye(Sm)) b = m; else a = m;
+                if (dot(m - P, N) > departure && dm < 1.0 && distanceToEye(m) > distanceToEye(Sm)) b = m; else a = m;
             }
             vec3 sh = project(b);
             // The halving can settle across an outline, on what is behind it (the sky under a wall's foot, a farther
