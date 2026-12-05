@@ -60,6 +60,22 @@ function patches({ id, colorSpace = 'linear', colours, tops, effects, outputTran
   return { id, doc, colorSpace, outputTransform, expect, about };
 }
 
+const SIGNED_HDR = [[-0.2, -0.1, -0.05], [-0.2, 0.03, 0.18], [1.5, 0.6, 0.2]];
+
+function signedToneMap(outputTransform, fitted = false) {
+  const manual = outputTransform === 'none';
+  // For grey inputs the fitted ACES colour transforms preserve the scalar.
+  const acesFitGrey = v => clamp01((v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081));
+  const curve = outputTransform === 'neutral' ? pbrNeutral : perChannel(fitted ? acesFitGrey : acesNarkowicz);
+  return patches({
+    id: manual ? `oracle-tonemap${fitted ? '-fitted' : ''}-signed-hdr` : `oracle-output-${outputTransform}-signed-hdr`,
+    colours: fitted ? [-0.2, 0.18, 2].map(v => [v, v, v]) : SIGNED_HDR,
+    outputTransform, ...(manual ? { effects: [fx('tonemap', { u_curve: fitted ? 1 : 0 })] } : {}),
+    out: c => curve(c.map(channel => Math.max(0, channel))),
+    about: 'Tone mapping keeps below-black HDR channels from adding light to dark pixels',
+  });
+}
+
 const fx = (type, uniforms, colors) => ({ type, enabled: true, uniforms, ...(colors ? { colors } : {}) });
 const perChannel = (f) => (c) => c.map(f);
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -97,7 +113,8 @@ function grade(c, { exposure = 0, contrast = 1, saturation = 1, temperature = 0,
   let v = scale(c, 2 ** exposure);
   v = [v[0] * (1 + temperature * 0.2), v[1] * (1 + tint * 0.2), v[2] * (1 - temperature * 0.2)];
   // Mid-grey is 0.18 of linear light and 0.5 of a gamma-encoded picture, which gets a straight line through it.
-  v = v.map((x) => (colorSpace === 'linear' ? 0.18 * Math.pow(Math.max(x, 1e-6) / 0.18, contrast) : (x - 0.5) * contrast + 0.5));
+  const linearContrast = (x) => contrast === 0 ? 0.18 : 0.18 * Math.pow(Math.max(x, 0) / 0.18, contrast);
+  v = v.map((x) => (colorSpace === 'linear' ? linearContrast(x) : (x - 0.5) * contrast + 0.5));
   const l = lum(v);
   v = v.map((x) => l + (x - l) * saturation);
   // A linear frame's highlights go on past 1 to the later passes and the output transform (the shader keeps max(c, 0)); a gamma frame's
@@ -211,6 +228,10 @@ export const POST_SCENES = [
   patches({ id: 'oracle-output-aces-colour', colours: COLOURS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'ACES acts per channel: saturated colours shift hue' }),
   patches({ id: 'oracle-output-neutral', colours: GREYS, outputTransform: 'neutral', out: (c) => pbrNeutral(c).map(clamp01), about: 'Output transform Khronos PBR Neutral' }),
   patches({ id: 'oracle-output-neutral-colour', colours: COLOURS, outputTransform: 'neutral', out: (c) => pbrNeutral(c).map(clamp01), about: 'Khronos Neutral keeps hue and saturation below the knee' }),
+  signedToneMap('aces'),
+  signedToneMap('neutral'),
+  signedToneMap('none'),
+  signedToneMap('none', true),
   patches({ id: 'oracle-highlight-compression', colours: HIGHLIGHT_PATCHES, outputTransform: 'neutral',
     effects: [fx('highlightCompression', { u_intensity: 1.8, u_threshold: 0.4 })],
     out: (c) => pbrNeutral(highlightCompression(c, 1.8, 0.4)), tol: 3,
@@ -222,6 +243,13 @@ export const POST_SCENES = [
   patches({ id: 'oracle-tonemap-ev-down', colours: GREYS, effects: [fx('tonemap', { u_exposure: -1.5 })], out: perChannel((v) => acesNarkowicz(v * 2 ** -1.5)), about: 'Tonemap effect, -1.5 EV' }),
   patches({ id: 'oracle-grade-exposure', colours: GREYS, effects: [fx('colorGrade', { u_exposure: -2 })], out: (c) => grade(c, { exposure: -2 }), about: 'Colour grade exposure: colour x 2^EV (0.25 at -2 EV)' }),
   patches({ id: 'oracle-grade-contrast', colours: COLOURS, effects: [fx('colorGrade', { u_contrast: 1.4 })], out: (c) => grade(c, { contrast: 1.4 }), about: 'Linear-light contrast: a power curve about 0.18' }),
+  patches({ id: 'oracle-grade-contrast-black', colours: [[0, 0, 0], [0, 0.006, 0.02], [0.001, 0.001, 0.001], [0.18, 0.18, 0.18]],
+    effects: [fx('colorGrade', { u_contrast: 0.2 })],
+    out: perChannel(v => 0.18 * (v / 0.18) ** 0.2),
+    about: 'Reducing linear contrast preserves black channels and separates deep shadow values' }),
+  patches({ id: 'oracle-grade-contrast-zero', colours: [[0, 0, 0], [0, 0.006, 0.02], [0.18, 0.18, 0.18], [2, 1, 0.2]],
+    effects: [fx('colorGrade', { u_contrast: 0 })], out: () => [0.18, 0.18, 0.18],
+    about: 'Zero linear contrast flattens all input values to middle grey' }),
   patches({ id: 'oracle-grade-saturation', colours: COLOURS, effects: [fx('colorGrade', { u_saturation: 0.4 })], out: (c) => grade(c, { saturation: 0.4 }), about: 'Saturation about Rec.709 luma' }),
   patches({ id: 'oracle-grade-balance', colours: COLOURS, effects: [fx('colorGrade', { u_temperature: 0.6, u_tint: -0.5 })], out: (c) => grade(c, { temperature: 0.6, tint: -0.5 }), about: 'White balance: R and B by temperature, G by tint' }),
   patches({

@@ -176,10 +176,10 @@ function exposureBrightStripes() {
   return { id, doc, colorSpace: 'linear', size, expect, about: 'Average exposure meters both halves of a high-contrast frame at high resolution' };
 }
 
-function exposureBacklitShadows() {
-  const id = 'oracle-exposure-backlit-shadows';
+function exposureBacklitShadows(black = false) {
+  const id = black ? 'oracle-exposure-backlit-black-shadows' : 'oracle-exposure-backlit-shadows';
   const patches = [
-    { name: 'Shaded rock', x: -75, light: 0.001 },
+    { name: 'Shaded rock', x: -75, light: black ? 0 : 0.001 },
     { name: 'Shaded slope', x: -25, light: 0.003 },
     { name: 'Hazy horizon', x: 25, light: 0.04 },
     { name: 'Bright sky', x: 75, light: 0.64 },
@@ -190,13 +190,14 @@ function exposureBacklitShadows() {
     ...patches.map(({ name, x, light }) => mesh(name, 'cube', [x, 0, 0], [0.5, 0.1, 2], grey(light), { lit: false })),
     volume([fx('autoExposure', {})]),
   ]);
-  const mean = Math.exp(patches.reduce((sum, { light }) => sum + Math.log(light), 0) / patches.length);
+  const mean = Math.exp(patches.reduce((sum, { light }) => sum + Math.log(Math.max(light, 2 ** -12)), 0) / patches.length);
   const gain = 2 ** settledEv(mean, {});
   const expect = patches.map(({ x, light }) => ({
     x: (x + 100) / 200, y: 0.5, rgb: encodeLinear8(grey(clamp01(light * gain))), tol: 3,
   }));
   return { id, doc, colorSpace: 'linear', expect,
-    about: 'A bright sky and low but nonzero luminance in shadowed terrain both contribute to average exposure' };
+    about: black ? 'An opaque black shadow contributes at the same metering floor as a nearly black shadow'
+      : 'A bright sky and low but nonzero luminance in shadowed terrain both contribute to average exposure' };
 }
 
 /**
@@ -353,6 +354,7 @@ export const EXPOSURE_SCENES = [
   exposureMetered({ id: 'oracle-exposure-average', metering: 0 }),
   exposureBrightStripes(),
   exposureBacklitShadows(),
+  exposureBacklitShadows(true),
   exposureMetered({ id: 'oracle-exposure-centre', metering: 1, meterSize: 0.3 }),
   exposureCentreSmall(),
   exposureMetered({ id: 'oracle-exposure-spot', metering: 2, meterSize: 0.2 }),

@@ -130,9 +130,9 @@ In code: `stack.setDisplayLut(textureHandle, amount)`.
 
 ## Auto Exposure
 
-`autoExposure` adapts exposure so the picture averages to middle grey. It measures the average of the **log** of positive
-luminance, with a floor of 2⁻¹² so deep shadows still contribute. Exposure moves toward the target from the previous frame's
-value at a rate per second, independent of frame rate.
+`autoExposure` adapts exposure so the picture averages to middle grey. It averages the **log** of visible luminance, using
+a floor of 2⁻¹² so even fully black shadows contribute. Empty transparent pixels are skipped. Exposure moves toward the target
+from the previous frame's value at a rate per second, independent of frame rate.
 
 | Parameter | Label | Default | Description |
 |---|---|---|---|

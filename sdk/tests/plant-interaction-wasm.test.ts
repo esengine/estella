@@ -325,7 +325,7 @@ describe.skipIf(!HAS_WASM)('plants that can be touched', () => {
             const c = s.world.get(proxy!, CapsuleCollider3D);
             expect(c.radius).toBeCloseTo(1.5);
             expect(c.halfHeight).toBeCloseTo(12);
-            expect(c.center.y).toBeCloseTo(13.5);
+            expect(c.center!.y).toBeCloseTo(13.5);
             const hit = s.app.getResource(Physics3D)!.raycast(
                 { x: 29, y: 23.5, z: 31 }, { x: 6, y: 0, z: 0 },
             );

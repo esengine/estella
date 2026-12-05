@@ -479,7 +479,9 @@ describe('PostProcess API', () => {
             expect(gamma).toContain('c = (c - 0.5) * u_contrast + 0.5;');
             expect(withWgslTwin(gamma)).toContain('c = ((c - 0.5) * mc.u_contrast) + 0.5;');
             const linear = sourceFor(true);
-            expect(linear).toContain('c = 0.18 * pow(max(c, vec3(1e-6)) / 0.18, vec3(u_contrast));');
+            expect(linear).toContain('c = 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(u_contrast));');
+            expect(linear).toContain('if (u_contrast <= 0.0)');
+            expect(linear).toContain('c = vec3(0.18);');
             expect(withWgslTwin(linear)).toContain('mc.u_contrast');
             expect(withWgslTwin(linear)).not.toContain('- 0.5');
             expect(linear).not.toContain('- 0.5');

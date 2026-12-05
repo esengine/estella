@@ -5,7 +5,7 @@
  *        and the basins and drainage a game decides its lakes and rivers by.
  */
 import { worldUnitsPerMeter } from '../src/ecs/worldUnits';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WaterField, type ZoneExclusion, type ZoneGrid, type ZoneLake, type ZoneOcean, type ZoneRiver } from '../src/water/zone';
 import { drainPath, findBasins } from '../src/water/basins';
 import type { Point2 } from '../src/water/shore';
@@ -13,6 +13,8 @@ import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { Camera, Transform } from '../src/ecs/component';
+import { Assets } from '../src/asset/AssetPlugin';
+import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../src/asset/meshFormat';
 import { DEFAULT_EDITOR_VIEW, EditorView } from '../src/camera/EditorView';
 import { createMockModule } from './mocks/wasm';
 import { UnderwaterLook, WaterBody, WaterForm, WaterPlugin, WatersRes, waterHasSingleView } from '../src/water/waterPlugin';
@@ -231,6 +233,80 @@ describe('the water in a running app with no renderer', () => {
         expect(warmed.timedOut).toBe(false);
         expect(pendingByFrame.slice(0, 4)).toEqual([1, 1, 1, 1]);
         expect(app.getResource(WatersRes).sample(0, 0, 0)?.entity).toBe(sea);
+    });
+
+    it('rebakes a custom water body after its source changes and ignores an overtaken read', async () => {
+        setDefaultContext(new AppContext());
+        setEditorMode(false);
+        setPlayMode(false);
+        const app = App.new(), module = createMockModule();
+        app.connectCpp(module.getRegistry(), module);
+        const plugin = new WaterPlugin();
+        // The field and its queries use the normal plugin update. This test needs no GPU surface.
+        vi.spyOn(plugin as unknown as { surface(): object }, 'surface').mockReturnValue({ instance: 0 });
+        const meshAt = (x: number): MeshData => {
+            const { channels, vertexStride } = packChannels([{ semantic: MeshChannel.Position, components: 3, type: MeshChannelType.Float32 }]);
+            return {
+                channels, vertexStride, vertexCount: 4,
+                vertices: new Uint8Array(new Float32Array([x - 10, 1, -10, x + 10, 1, -10, x + 10, 1, 10, x - 10, 1, 10]).buffer),
+                indices: new Uint32Array([0, 2, 1, 0, 3, 2]), aabbMin: [x - 10, 1, -10], aabbMax: [x + 10, 1, 10],
+            };
+        };
+        const reads: ((mesh: MeshData) => void)[] = [];
+        const readMeshData = vi.fn(() => new Promise<MeshData>(resolve => reads.push(resolve)));
+        let changed: ((path: string) => void) | undefined;
+        const stop = vi.fn();
+        let retired = false;
+        app.insertResource(Assets, {
+            readMeshData, pathForHandle: (_kind: string, handle: number) => retired && handle === 23 ? null : 'pool.esmesh',
+            sourceIdentity: (path: string) => path,
+            onSourceChanged: (listener: typeof changed) => { changed = listener; return stop; },
+        } as never);
+        app.addPlugin(plugin);
+        const zone = app.world.spawn();
+        app.world.insert(zone, Transform);
+        app.world.insert(zone, WaterZone, { ...WaterZone._default, sizeX: 160, sizeZ: 160, resolution: 64, ripples: 0 });
+        const pool = app.world.spawn();
+        app.world.insert(pool, Transform);
+        app.world.insert(pool, WaterBody, { ...WaterBody._default, form: WaterForm.Custom, shapeMesh: 23, waveHeight: 0, shoreWidth: 0 });
+        const tick = async (frames: number) => { for (let f = 0; f < frames; f++) { app.tick(1 / 60); await Promise.resolve(); } };
+        const waters = app.getResource(WatersRes);
+        const hasWater = (x: number) => waters.sample(x, 0, 0)?.entity === pool;
+
+        await tick(8);
+        expect(readMeshData).toHaveBeenCalledOnce();
+        reads[0]!(meshAt(0));
+        await tick(24);
+        expect(hasWater(0)).toBe(true);
+
+        changed?.('pool.esmesh');
+        await tick(2);
+        expect(readMeshData).toHaveBeenCalledTimes(2);
+        expect(hasWater(0)).toBe(true);
+
+        changed?.('pool.esmesh');
+        retired = true;
+        await tick(2);
+        expect(readMeshData).toHaveBeenCalledTimes(2);
+        expect(hasWater(0)).toBe(true);
+
+        app.world.update(pool, WaterBody, body => { body.shapeMesh = 29; });
+        await tick(2);
+        expect(readMeshData).toHaveBeenCalledTimes(3);
+        expect(hasWater(0)).toBe(true);
+
+        reads[2]!(meshAt(50));
+        await tick(24);
+        expect(hasWater(0)).toBe(false);
+        expect(hasWater(50)).toBe(true);
+        expect(waters.bodiesAt(50, 0).map(body => body.entity)).toEqual([pool]);
+        reads[1]!(meshAt(25));
+        await tick(24);
+        expect(hasWater(25)).toBe(false);
+        expect(hasWater(50)).toBe(true);
+
+        plugin.cleanup(app);
+        expect(stop).toHaveBeenCalledOnce();
     });
 
     it('names the body a place belongs to by the id the game gave it, the same in every session', async () => {

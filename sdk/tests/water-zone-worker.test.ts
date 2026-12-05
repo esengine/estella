@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { WaterField, fieldPartsTransfer, type RiverStation, type ZoneBody, type ZoneExclusion, type ZoneGrid } from '../src/water/zone';
 import { placedSpace, placementOf } from '../src/water/zonePlacement';
+import { insideBody } from '../src/water/zoneField';
 import { Footprint } from '../src/water/footprint';
 import { bakeZone, zoneBakeJob, zoneBakeTransfer } from '../src/water/zoneBake';
 import { ZONE_BAKE_WORKER_SOURCE } from '../src/water/zoneBakeWorkerBundle.generated';
@@ -55,6 +56,29 @@ describe('a water zone baked off the main thread', () => {
         expectSameField(field, WaterField.fromParts(bakeZone(crossed)));
         // Agreement over a dry zone would prove nothing: every body holds water somewhere in it.
         expect(new Set(field.owner)).toEqual(new Set([-1, 1, 2, 3, 4]));
+    });
+
+    it.each([0.5, 2])('measures the dilated edge of a lake scaled by %s in world units on every bake path', (scale) => {
+        const lake: ZoneBody = {
+            kind: 'lake', key: 1, level: 0, waveHeight: 2, shoreWidth: 4, dilation: 3, outline: square,
+            ...placedSpace(placementOf({ worldPosition: { x: 0, y: 0, z: 0 }, worldRotation: { x: 0, y: 0, z: 0, w: 1 } }, scale, 0)),
+        };
+        const edge = 10 * scale + 3;
+        expect(insideBody(lake, edge - 1, 0)?.inside).toBeCloseTo(1);
+        expect(insideBody(lake, edge + 1, 0)?.inside).toBeCloseTo(-1);
+
+        const bed = () => -10;
+        const field = WaterField.bake(grid, [lake], bed, 6, [], 0.5);
+        expect(field.sample(edge - 1, 0)?.key).toBe(1);
+        expect(field.sample(edge - 1, 0)?.calm).toBeCloseTo(0.15625);
+        expect(field.sample(edge + 1, 0)).toBeNull();
+        const g = WaterField.groundsUnder(grid, bed);
+        let next = g.next();
+        while (!next.done) next = g.next();
+        const job = zoneBakeJob(grid, [lake], [], next.value, 6, 0.5)!;
+        const fromWorker = WaterField.fromParts(bakeZone(structuredClone(job)));
+        expect(fromWorker.sample(edge - 1, 0)).toEqual(field.sample(edge - 1, 0));
+        expect(fromWorker.sample(edge + 1, 0)).toBeNull();
     });
 
     it('keeps a body that cannot cross on the main thread: one without its placement', () => {

@@ -1611,7 +1611,7 @@ void main() {
      * Auto exposure, pass 1 of 3: how bright is the picture, in a few texels. Each texel of this
      * small target averages the LOG of the luminance over a block of the scene — the log, because
      * the eye judges brightness by ratio, and an average of raw values is decided by whatever
-     * lamp or sun is in view. Positive luminance below 2^-12 is measured at that floor.
+     * lamp or sun is in view. Visible samples below 2^-12 are measured at that floor.
      */
     createAutoExposureMeasure(): ShaderHandle {
         const source = `#pragma shader "PP Auto Exposure Measure"
@@ -1654,14 +1654,16 @@ void main() {
             vec2 relative = offset * aspect;
             float distanceSquared = dot(relative, relative);
             if (spot && distanceSquared >= radius * radius) continue;
-            vec3 c = texture(u_texture, 0.5 + offset).rgb;
+            vec4 sampleColor = texture(u_texture, 0.5 + offset);
+            vec3 c = sampleColor.rgb;
 #ifdef ES_LINEAR
 #else
             // A gamma frame holds codes: the light they stand for is what is metered, or 18% grey would be sought as a code (46 of 255).
             c = srgbToLinear(c);
 #endif
             float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-            if (lum > 0.0) {
+            // Zero luminance can be a visible shadow. Only empty transparent black has no weight.
+            if (lum > 0.0 || sampleColor.a > 0.0) {
                 float w = centerWeighted ? (exp(-2.0 * distanceSquared / (radius * radius)) + 0.04) / 1.04 : 1.0;
                 // Keep dark surfaces in the meter and floor their moment at the packing limit of -12 EV.
                 sum += log2(max(lum, 1.0 / 4096.0)) * w;

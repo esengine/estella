@@ -334,7 +334,13 @@ void main() {
         // Contrast about mid-grey, which is 0.5 of a gamma-encoded picture and 0.18 of a linear one. Linear light gets a power curve about it, as
         // a straight line through 0.18 sends what is dark to black: at 1.4 everything under 0.05, the whole of a night scene.
         const linear = linearColorSpace();
-        const contrastGlsl = linear ? 'c = 0.18 * pow(max(c, vec3(1e-6)) / 0.18, vec3(u_contrast));' : 'c = (c - 0.5) * u_contrast + 0.5;';
+        const contrastGlsl = linear
+            ? `if (u_contrast <= 0.0) {
+        c = vec3(0.18);
+    } else {
+        c = 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(u_contrast));
+    }`
+            : 'c = (c - 0.5) * u_contrast + 0.5;';
         const curveGlsl = linear
             ? 'c += u_curve * (cc * cc * (3.0 - 2.0 * cc) - cc);'
             : 'c = mix(c, cc * cc * (3.0 - 2.0 * cc), u_curve);';
@@ -469,7 +475,7 @@ out vec4 fragColor;
 vec3 acesFitted(vec3 x) {
     const mat3 toCurve = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
     const mat3 fromCurve = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
-    vec3 v = toCurve * x;
+    vec3 v = toCurve * max(x, vec3(0.0));
     v = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
     return clamp(fromCurve * v, 0.0, 1.0);
 }

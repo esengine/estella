@@ -621,15 +621,21 @@ export class WaterField {
     }
 }
 
+/** Signed distance to the lake's dilated outline, in the same world units as depth, shore width and the zone's grid. */
+function lakeShore(body: ZoneLake, x: number, z: number): number {
+    const [lx, lz] = body.toLocal(x, z);
+    const local = body.inside ? body.inside(lx, lz) : polygonSdf(body.outline, lx, lz);
+    return local * Math.abs(body.placement?.scale ?? 1) + (body.dilation ?? 0);
+}
+
 /** What one body says about a point: its height there, how far inside it the point is, its waves and its current. Null where it says nothing. */
 function sayOf(body: ZoneLake | ZoneRiver, x: number, z: number, g: number | null, slope: number):
     { height: number; shore: number; amp: number; calm: number; fx: number; fz: number; half: number; grade: number; audio: number } | null {
     if (body.kind === 'lake') {
-        const [lx, lz] = body.toLocal(x, z);
         // The depth as a distance across the ground to where the water meets it (the ground's slope there sets how far that is).
         const depth = g === null ? DEEP : body.level - g;
         // Water only where its outline is and its surface is over the ground: land inside the outline, above the water, is land.
-        const shore = Math.min((body.inside ? body.inside(lx, lz) : polygonSdf(body.outline, lx, lz)) + (body.dilation ?? 0), depth / slope);
+        const shore = Math.min(lakeShore(body, x, z), depth / slope);
         // The waves calm toward the shore and as the water shallows, which on a flat shelf far from any shore is the depth alone.
         const calm = Math.min(shoreDamp(shore, body.shoreWidth), shoreDamp(depth, body.attenuationDepth ?? body.shoreWidth));
         return { height: body.level, shore, amp: body.waveHeight * calm, calm, fx: 0, fz: 0, half: 0, grade: 0, audio: 1 };
@@ -716,10 +722,7 @@ function boundsOf(body: ZoneLake | ZoneRiver): [number, number, number, number] 
  */
 export function insideBody(body: ZoneBody, x: number, z: number): { inside: number; level: number } | null {
     if (body.kind === 'ocean') return { inside: DEEP, level: body.level };
-    if (body.kind === 'lake') {
-        const [lx, lz] = body.toLocal(x, z);
-        return { inside: (body.inside ? body.inside(lx, lz) : polygonSdf(body.outline, lx, lz)) + (body.dilation ?? 0), level: body.level };
-    }
+    if (body.kind === 'lake') return { inside: lakeShore(body, x, z), level: body.level };
     const st = body.stations;
     if (st.length < 2) return null;
     let best = Infinity, out = { inside: -Infinity, level: 0 };
