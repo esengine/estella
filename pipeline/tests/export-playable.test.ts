@@ -110,6 +110,29 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 
 describe('exportGame (playable)', () => {
+  it('honors target exclusions for modules imported through a project script', async () => {
+    const specifier = 'esengine/fx-lighting';
+    const moduleDir = path.join(root, '_sdk', 'fx-lighting');
+    mkdirSync(moduleDir, { recursive: true });
+    writeFileSync(path.join(moduleDir, 'index.js'), 'globalThis.lightingInstalled = true;');
+    writeFileSync(path.join(root, 'src', 'lighting.ts'), `import '${specifier}';`);
+    writeFileSync(path.join(root, 'src', 'lighting-entry.ts'), "void import('./lighting');");
+    const options = {
+      root, entryScene: 'scenes/main.esscene', scriptsEntry: 'src/lighting-entry.ts',
+      hostsDir: HOSTS, packagesDir: OFFICIAL_PACKAGES,
+      sdkDistDir: path.join(root, '_sdk'), wasmDir: path.join(root, '_wasm'),
+      platform: 'playable' as const,
+    };
+    const allowed = await exportGame({ ...options, outDir: path.join(root, 'playable-script-auto') });
+    expect(allowed.ok, allowed.errors.join('\n')).toBe(true);
+    const excluded = await exportGame({
+      ...options, outDir: path.join(root, 'playable-script-excluded'),
+      modulesByPlatform: { playable: { [specifier]: 'exclude' } },
+    });
+    expect(excluded.ok).toBe(false);
+    expect(excluded.errors).toEqual([expect.stringContaining(`a project script imports "${specifier}"`)]);
+  }, 60_000);
+
   it('rejects a newer switchable scene only when the ad packages it', async () => {
     const file = path.join(root, 'scenes', 'future.esscene');
     writeFileSync(file, JSON.stringify({ version: 999, entities: [] }));

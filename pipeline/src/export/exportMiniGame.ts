@@ -32,6 +32,7 @@ import type { DebugChannelConfig, MiniGameSideModuleBinary } from 'esengine';
 import { packagedDebugChannel } from './debugChannel';
 import { packagedHotUpdate } from './hotUpdateConfig';
 import { loadEsbuild } from '../bundle/esbuildRuntime';
+import type { Metafile } from 'esbuild';
 import { buildOpenDataContext, OPEN_DATA_DIR } from '../bundle/buildOpenData';
 import { liteEngineAnswer, scriptsMentionOmitted, scriptsMentionSkeletal } from './liteEngine';
 import type { ModuleChoice, ProjectFeatures, ProjectPackaging } from '../project/format';
@@ -42,7 +43,7 @@ import {
 import { writeFile, mkdir, cp, readFile, rename, rm, lstat } from 'node:fs/promises';
 import { brotliCompress as brotliCompressCb, constants as zlibConstants } from 'node:zlib';
 import { promisify } from 'node:util';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { cookAssets, type Inclusion, type PhysicsUsage } from '../assets/cookAssets';
 import { buildAddressableManifest } from '../assets/addressableManifest';
@@ -50,7 +51,7 @@ import type { ExportScene } from './exportGame';
 import type { OnExportProgress } from './exportProgress';
 import { runtimeHostEntry } from '../bundle/runtimeHosts';
 import { breakdownOf, type ModuleBytes } from './bundleBreakdown';
-import { esengineAlias } from '../bundle/esengineResolve';
+import { esengineAlias, excludedEngineImportsPlugin } from '../bundle/esengineResolve';
 import { officialPackagesPlugin } from '../bundle/officialPackages';
 import { glOnlyShadersPlugin } from '../bundle/glOnlyShaders';
 import { explainBundleErrors, type BundleMessage } from '../bundle/bundleDiagnostics';
@@ -65,8 +66,19 @@ import { stageCompiledSystems } from './stageCompiledSystems';
 import type { MiniGameExportProfile, MiniGameVendor } from './miniGameExportProfile';
 import { MINIGAME_WORKER_DIR, miniGameWorkerKinds, writeMiniGameWorkers } from './miniGameWorkers';
 import type { Physics3DBackend } from 'esengine';
-import { engineInstalls, forcedSideModules, moduleChoices } from '../bundle/engineInstalls';
+import { engineInstalls, engineModuleRefusalMessage, forcedSideModules, moduleChoices } from '../bundle/engineInstalls';
 
+function enginePairIn(dirs: readonly string[], glueNames: readonly string[]) {
+  for (const dir of dirs) {
+    for (const glue of glueNames) {
+      const binary = glue.replace(/\.js$/, '.wasm');
+      const glueFile = statSync(path.join(dir, glue), { throwIfNoEntry: false });
+      const binaryFile = statSync(path.join(dir, binary), { throwIfNoEntry: false });
+      if (glueFile?.isFile() && binaryFile?.isFile()) return { dir, glue, binary };
+    }
+  }
+  return null;
+}
 
 
 /** The icon's bytes, or null. A path that no longer exists is a warning: the
@@ -360,33 +372,20 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   // The GLX engine is WeChat's alone and keeps WeChat's name beside the engine WeChat exports (`…/quickgame` → `…/wechat-glx`,
   // `wasm-quickgame` → `wasm-wechat-glx`); a runtime dir given with its own `-glx` beside it uses that.
   const wasmBase = opts.wasmDir.replace(/[\\/]+$/, '');
-  const glxDir = [`${wasmBase}-glx`, `${wasmBase.replace(/quickgame$/, 'wechat')}-glx`]
-    .find((dir) => profile.engineGlueCandidates.some((f) => existsSync(path.join(dir, f)))) ?? `${wasmBase}-glx`;
   const glx = opts.engineGlx === true && profile.emscriptenGLX === true;
-  if (glx && !profile.engineGlueCandidates.some((f) => existsSync(path.join(glxDir, f)))) {
-    errors.push(`this project renders through EmscriptenGLX, and there is no GLX engine in ${glxDir} — `
+  const runtimeDirs = glx ? [...new Set([`${wasmBase}-glx`, `${wasmBase.replace(/quickgame$/, 'wechat')}-glx`])] : [opts.wasmDir];
+  const primaryEngine = enginePairIn(runtimeDirs, profile.engineGlueCandidates);
+  if (glx && !primaryEngine) {
+    errors.push(`this project renders through EmscriptenGLX, and there is no complete GLX engine in ${runtimeDirs.join(' or ')} — `
       + 'build it with `node build-tools/cli.js build -t wechat-glx`, or turn EmscriptenGLX off in Project Settings → WeChat');
     return { ok: false, platform: profile.id, outDir: absOut, included: 0, warnings, errors };
   }
-  // The engine without particles, post-processing and tilemaps, beside the full one: used when the content says it needs none
-  // (decided once the content has been read, below, and before any engine file is staged).
-  const liteDir = `${opts.wasmDir.replace(/[\/]+$/, '')}-lite`;
-  let lite = false;
-  /** Only the engine comes from a GLX/lite variant. Side modules always use the validated pair in wasmDir. */
-  const engineFile = (name: string): string => {
-    const fromGlx = path.join(glxDir, name);
-    if (glx && existsSync(fromGlx)) return fromGlx;
-    const fromLite = path.join(liteDir, name);
-    return lite && existsSync(fromLite) ? fromLite : path.join(opts.wasmDir, name);
-  };
-  const engineGlueFile = profile.engineGlueCandidates
-    .find((f) => existsSync(engineFile(f)));
-  if (!engineGlueFile) {
+  if (!primaryEngine) {
     // The optional-module targets come off the profile, so the guidance names
     // THIS vendor's builds rather than a hardcoded WeChat pair.
     const moduleTargets = [...new Set(Object.values(profile.sideModuleBuildTargets))];
     errors.push(
-      `${profile.id} engine runtime not found in ${opts.wasmDir} — ` +
+      `${profile.id} engine runtime pair not found in ${opts.wasmDir} — ` +
       `build it with \`node build-tools/cli.js build -t ${profile.wasmBuildHint}\`` +
       (moduleTargets.length > 0
         ? ` (optional modules build separately: ${moduleTargets.map((t) => `-t ${t}`).join(' / ')})`
@@ -398,9 +397,11 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   // ...and it has to be a build this host can load. The browser artifact throws
   // `Unexpected token 'export'` at the entry's first line: a package that exports
   // clean, installs, and never reaches a frame.
-  if (isEsModule(await readFile(engineFile(engineGlueFile), 'utf8'))) {
+  const engineGlueFile = primaryEngine.glue;
+  const gluePath = path.join(primaryEngine.dir, engineGlueFile);
+  if (isEsModule(await readFile(gluePath, 'utf8'))) {
     errors.push(
-      `${engineFile(engineGlueFile)} is an ES module, and a ${profile.id} package requires its engine — `
+      `${gluePath} is an ES module, and a ${profile.id} package requires its engine — `
       + `build the mini-game engine with \`node build-tools/cli.js build -t ${profile.wasmBuildHint} --no-cache\``,
     );
     return { ok: false, platform: profile.id, outDir: absOut, included: 0, warnings, errors };
@@ -595,8 +596,9 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   // Every mini-game vendor gives the runtime a GL context and nothing else, so
   // a WebGPU request cannot be honoured here — carrying it would be a config
   // field the runtime is guaranteed to ignore.
+  const runtime = opts.runtime ?? DEFAULT_RUNTIME_CONFIG;
   const { renderBackend: _webgpuNotHere, ...packaged } =
-    packagedRuntimeFields(withAudioLoadTypes(opts.runtime ?? DEFAULT_RUNTIME_CONFIG, cook.audioLoadTypes, cook.audioEncoded));
+    packagedRuntimeFields(withAudioLoadTypes(runtime, cook.audioLoadTypes, cook.audioEncoded));
   const themeColors = packaged.uiThemeColors;
   const runtimeArgs = Object.entries(packaged)
     .map(([k, v]) => (k === 'uiThemeColors'
@@ -652,22 +654,12 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     subsystems: needsSkeletal ? [...usedSubsystems.keys(), 'skeletalAnimation'] : usedSubsystems.keys(),
     assetPaths: cook.includedPaths,
     sideModuleIds: sideModules.map((m) => m.id),
-    choices: moduleChoices(opts.features, opts.modulesByPlatform?.[profile.id]),
+    choices: moduleChoiceMap,
     debugChannel: !!debugChannel,
   });
-  // The lite engine, when this vendor has one and nothing in the content or the scripts reaches what it leaves out.
-  lite = !glx && liteEngineAnswer({
-    subsystems: usedSubsystems.keys(),
-    scriptsMention: await scriptsMentionOmitted(opts.root, opts.scriptsEntry),
-    choices: moduleChoices(opts.features, opts.modulesByPlatform?.[profile.id]),
-  }) && profile.engineGlueCandidates.some((f) => existsSync(path.join(liteDir, f)));
-  if (lite) progress({ phase: 'Choosing engine', detail: 'lite (no particles, post-processing or tilemaps in the content)' });
   // A package missing half a scene, with nothing saying which half, is worse than
   // one that refuses to be made.
-  for (const r of plan.refused) {
-    errors.push(`${r.specifier} is excluded in Project Settings, and this build uses it — `
-      + `${r.evidence}. Set it to Auto or Include, or take it out of the content.`);
-  }
+  errors.push(...plan.refused.map(engineModuleRefusalMessage));
   // Only when the SDK build actually produced one: a tree without it (an older
   // dist, a test fixture) must fall back to the whole entry rather than alias
   // `esengine` to a file that is not there.
@@ -701,6 +693,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   progress({ phase: 'Bundling game' });
   /** What each subsystem costs in the bundle — empty if esbuild wrote no metafile. */
   let bundleModules: ModuleBytes[] = [];
+  let gameMetafile: Metafile | undefined;
   try {
     const { build } = await loadEsbuild();
     const res = await build({
@@ -713,7 +706,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       target: profile.esTarget,
       alias: esengineAlias(opts.sdkDir, lean ? leanEntry! : profile.sdkEntryFile),
       // A mini-game draws through WebGL only, so its shaders go without their WGSL twins.
-      plugins: [glOnlyShadersPlugin(opts.sdkDir), officialPackagesPlugin(opts.packagesDir)],
+      plugins: [excludedEngineImportsPlugin(moduleChoiceMap), glOnlyShadersPlugin(opts.sdkDir), officialPackagesPlugin(opts.packagesDir)],
       minify: minifiesScripts(opts),
       sourcemap: false,
       outfile: path.join(absOut, 'game-bundle.js'),
@@ -725,11 +718,25 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       metafile: true,
     });
     errors.push(...explainBundleErrors(res.errors));
-    if (res.metafile) bundleModules = breakdownOf(res.metafile, 'game-bundle.js', opts.sdkDir);
+    gameMetafile = res.metafile;
+    if (gameMetafile) bundleModules = breakdownOf(gameMetafile, 'game-bundle.js', opts.sdkDir);
   } catch (err) {
     const e = err as { errors?: BundleMessage[]; message?: string };
     errors.push(...(e.errors ? explainBundleErrors(e.errors) : [String(e.message ?? err)]));
   }
+
+  // Use the actual bundle to see dependencies the source scan does not walk. The lite pair keeps the planned filenames.
+  // Linear-to-display conversion and tone mapping run in the full engine's output pass.
+  const needsOutputPass = runtime.colorSpace === 'linear' || runtime.outputTransform !== 'none';
+  const liteEngine = glx || needsOutputPass ? null : enginePairIn([`${wasmBase}-lite`], [engineGlueFile]);
+  const useLite = liteEngine && gameMetafile && liteEngineAnswer({
+    subsystems: usedSubsystems.keys(),
+    plannedModules: plan.subpaths,
+    bundle: gameMetafile,
+    scriptsMention: await scriptsMentionOmitted(opts.root, opts.scriptsEntry),
+  }) && !isEsModule(await readFile(path.join(liteEngine.dir, liteEngine.glue), 'utf8'));
+  const engine = useLite ? liteEngine : primaryEngine;
+  if (useLite) progress({ phase: 'Choosing engine', detail: 'lite (no particles, post-processing or tilemaps in use)' });
 
   // 4b. Share context discovery and validation with Play, using the vendor's syntax floor.
   const openData = await buildOpenDataContext(opts.root, {
@@ -796,11 +803,11 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   // Engine artifacts only — the project's own come from `.esengine/modules/`,
   // not from the engine runtime dir, and are staged below.
   const { transform } = await loadEsbuild();
-  const engineBinary = engineGlueFile.replace(/\.js$/, '.wasm');
   for (const f of runtimeLayout.files) {
-    const src = f.src === engineGlueFile || f.src === engineBinary ? engineFile(f.src) : path.join(opts.wasmDir, f.src);
+    const srcDir = f.src === engine.glue || f.src === engine.binary ? engine.dir : opts.wasmDir;
+    const src = path.join(srcDir, f.src);
     if (!existsSync(src)) {
-      errors.push(`${profile.id} runtime file missing: ${f.src} (in ${opts.wasmDir}) — rebuild with \`node build-tools/cli.js build -t ${profile.wasmBuildHint}\``);
+      errors.push(`${profile.id} runtime file missing: ${f.src} (in ${srcDir}) — rebuild with \`node build-tools/cli.js build -t ${profile.wasmBuildHint}\``);
       continue;
     }
     const dest = path.join(absOut, f.staged);
