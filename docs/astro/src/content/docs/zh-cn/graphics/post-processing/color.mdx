@@ -114,8 +114,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 ## 自动曝光
 
-`autoExposure`（Auto Exposure）调节曝光，使画面平均亮度落在中灰。它测量亮度**对数**的平均值，忽略暗于 2⁻⁸ 的像素，然后以每秒速率从上一帧的值向目标移动，
-与帧率无关。
+`autoExposure`（Auto Exposure）调节曝光，使画面平均亮度落在中灰。测光对大于零的亮度取**对数**再求平均，计算时将亮度下限设为 2⁻¹²，因此很暗的区域也会参与测光。曝光以每秒速率从上一帧的值向目标移动，与帧率无关。
 
 | 参数 | 标签 | 默认值 | 说明 |
 |---|---|---|---|
@@ -125,7 +124,7 @@ import { Aside } from '@astrojs/starlight/components';
 | `u_minEV` | Min EV | −4 | 曝光下限。 |
 | `u_maxEV` | Max EV | 4 | 曝光上限。 |
 | `u_metering` | Metering (0 avg, 1 centre, 2 spot) | 0 | 0：整个画面。1：中央重点，半径为 Meter Size 的柔和衰减。2：点测光，仅该半径的圆盘。 |
-| `u_meterSize` | Meter Size | 0.35 | 中央重点或点测光的半径，以画面比例计。 |
+| `u_meterSize` | Meter Size | 0.35 | 中央重点或点测光的半径，以相机视区短边的比例计。 |
 
 只要设备能渲染到浮点目标，测量值与适应后的曝光就保存在浮点目标中，因此在 8 位效果链中适应行为相同（被曝光的画面本身在那里仍会被截断）。应放在 `bloom` 之前。
 

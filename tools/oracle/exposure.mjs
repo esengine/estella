@@ -266,6 +266,23 @@ function exposureSpotDisc() {
     about: 'Spot exposure meters a disk and excludes the bright corners of its measurement grid' };
 }
 
+function exposureBacklitViewport({ portrait = false, metering = 2 } = {}) {
+  const mode = metering === 2 ? 'spot' : 'centre';
+  const id = `oracle-exposure-${mode}-${portrait ? 'portrait' : 'wide'}`;
+  const viewport = portrait ? { x: 0.25, y: 0, z: 0.5, w: 1 } : { x: 0, y: 0.25, z: 1, w: 0.5 };
+  // Keep the shadow square tied to the short side of the orthographic view.
+  const shadowSize = portrait ? 0.49 : 0.98;
+  const doc = scene(id, () => [
+    camera({ viewport }),
+    floor([0.64, 0.64, 0.64]),
+    mesh('Shaded ridge', 'cube', [0, 0, 0], [shadowSize, 0.15, shadowSize], [0.04, 0.04, 0.04], { lit: false }),
+    volume([fx('autoExposure', { u_metering: metering, u_meterSize: 0.2 })]),
+  ]);
+  const rgb = encodeLinear8([0.18, 0.18, 0.18]);
+  return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 3 }],
+    about: 'A non-square camera view keeps bright surroundings outside the local meter' };
+}
+
 function exposureCentreSmall() {
   const id = 'oracle-exposure-centre-small';
   const meterSize = 0.02, halfPatch = 0.03125;
@@ -341,6 +358,9 @@ export const EXPOSURE_SCENES = [
   exposureMetered({ id: 'oracle-exposure-spot', metering: 2, meterSize: 0.2 }),
   exposureMetered({ id: 'oracle-exposure-spot-small', metering: 2, meterSize: 0.02, halfPatch: 6, bright: 0.22, dark: 0.08 }),
   exposureSpotDisc(),
+  exposureBacklitViewport(),
+  exposureBacklitViewport({ portrait: true }),
+  exposureBacklitViewport({ metering: 1 }),
   bloomSpot({ id: 'oracle-bloom-spot' }),
   vignette({ id: 'oracle-vignette-gamma', colorSpace: 'gamma', colour: [0.5, 0.5, 0.5], intensity: 0.8, softness: 0.6 }),
   exposureUniformGamma({ id: 'oracle-exposure-mid-gamma', colour: [0.5, 0.5, 0.5] }),

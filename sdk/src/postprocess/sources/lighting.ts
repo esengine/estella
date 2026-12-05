@@ -1431,7 +1431,7 @@ void main() {
      * Auto exposure, pass 1 of 3: how bright is the picture, in a few texels. Each texel of this
      * small target averages the LOG of the luminance over a block of the scene — the log, because
      * the eye judges brightness by ratio, and an average of raw values is decided by whatever
-     * lamp or sun is in view. Pixels darker than 2^-8 are left out of the average.
+     * lamp or sun is in view. Positive luminance below 2^-12 is measured at that floor.
      */
     createAutoExposureMeasure(): ShaderHandle {
         const source = `#pragma shader "PP Auto Exposure Measure"
@@ -1455,9 +1455,15 @@ void main() {
     bool centerWeighted = u_metering >= 0.5 && u_metering < 1.5;
     bool spot = u_metering >= 1.5;
     float radius = max(u_meterSize, 0.02);
-    // Sample the metered region directly, before bright surroundings can mix
-    // with the subject in the measurement grid.
-    float extent = centerWeighted ? clamp(radius * 2.4, 0.1, 1.0) : (spot ? min(2.0 * radius, 1.0) : 1.0);
+    vec2 extent = vec2(1.0);
+    vec2 aspect = vec2(1.0);
+    if (centerWeighted || spot) {
+        vec2 size = vec2(textureSize(u_texture, 0));
+        aspect = size / min(size.x, size.y);
+        // The local meter is circular in the input image, including a camera in a split viewport.
+        float diameter = centerWeighted ? max(radius * 2.4, 0.1) : 2.0 * radius;
+        extent = min(vec2(diameter) / aspect, vec2(1.0));
+    }
     float sum = 0.0;
     float weight = 0.0;
     // Stratify the samples over the region that this measurement texel represents.
@@ -1465,7 +1471,8 @@ void main() {
     for (int j = 0; j < 4; ++j) {
         for (int i = 0; i < 4; ++i) {
             vec2 offset = (v_texCoord - 0.5 + (vec2(float(i), float(j)) - 1.5) * sampleStep) * extent;
-            float distanceSquared = dot(offset, offset);
+            vec2 relative = offset * aspect;
+            float distanceSquared = dot(relative, relative);
             if (spot && distanceSquared >= radius * radius) continue;
             vec3 c = texture(u_texture, 0.5 + offset).rgb;
 #ifdef ES_LINEAR
