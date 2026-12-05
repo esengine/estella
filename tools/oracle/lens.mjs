@@ -5,7 +5,7 @@
  * Depth-dependent effects cover orthographic and perspective views. The flare probes cover the screen edges and aspect ratio.
  */
 import { scene, camera, mesh, sun, volume, probe, probeFrom, SIZE } from './scene.mjs';
-import { encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm } from './formulas.mjs';
+import { encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm, smoothstep } from './formulas.mjs';
 
 const FLOOR_TOP = 5;
 const FLOOR = 0.8;
@@ -197,7 +197,7 @@ function depthOfField({ id, ortho }) {
 /**
  * Light shafts: from each pixel, 40 samples march toward the sun on screen and add up how much of the way is open sky, each sample worth
  * `decay` times the one before. The whole frame is sky above the horizon and a wall below it, so a pixel high in the sky has every sample
- * open (and the clamped edge of the frame is sky too): it gains  tint x S x falloff x intensity, with S = (1 - decay^40) / (1 - decay) / 40.
+ * open along the visible segment: it gains tint x S x falloff x intensity, with S = (1 - decay^40) / (1 - decay) / 40.
  * A wall pixel far enough below the horizon that the march never reaches the sky gains nothing.
  *
  * `falloff` is 1 - smoothstep(0, 1.2, d), d the screen distance from the pixel to the sun. A perspective camera has the sun at a place on
@@ -236,6 +236,33 @@ function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity
   }
   return { id, doc, width, height: SIZE, colorSpace: 'linear', expect,
     about: `Light shafts, ${ortho ? 'orthographic' : 'perspective'}: open sky adds the sun's tint x S x falloff` };
+}
+
+function offscreenLightShafts() {
+  const id = 'oracle-shafts-offscreen-edge';
+  const fov = 70, distance = 300, edge = 0.94, intensity = 0.65, wallLight = 0.04;
+  const tanHalfFov = Math.tan(fov * Math.PI / 360);
+  const boundary = (edge - 0.5) * 2 * distance * tanHalfFov;
+  const grey = (value) => [value, value, value];
+  const strip = (name, left, right, y) => mesh(name, 'cube', [(left + right) / 2, y, -distance - 0.5],
+    [(right - left) / 100, 2.4, 0.01], grey(wallLight), { lit: false });
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov }),
+    strip('Wall reaching beyond the upper right edge', boundary, 250, 122),
+    strip('Wall ending inside the lower right edge', -250, boundary, -122),
+    volume([fx('lightShafts', { u_sunAzimuth: 135, u_sunElevation: 0, u_followSun: 0,
+      u_intensity: intensity, u_decay: 1, u_reach: 0.6 }, { u_sunColor: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+  const x = 0.85, sunX = 0.5 + 0.5 / tanHalfFov;
+  // Both marches exit at x = 1. Their visible segments have complementary occlusion.
+  const openUpper = (edge - x) / (1 - x);
+  const expect = [[0.25, openUpper, 0], [0.75, 1 - openUpper, wallLight]].map(([y, open, base]) => {
+    const falloff = 1 - smoothstep(0, 1.2, Math.hypot(sunX - x, y - 0.5));
+    return { x, y, rgb: encodeLinear8(grey(base + open * falloff * intensity)), tol: 4 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'Light shafts measure the visible segment toward an off-screen sun without repeating the edge pixel' };
 }
 
 function flareEdge() {
@@ -338,6 +365,7 @@ export const LENS_SCENES = [
   depthOfField({ id: 'oracle-dof-ortho', ortho: true }),
   depthOfField({ id: 'oracle-dof-perspective', ortho: false }),
   lightShafts({ id: 'oracle-shafts-perspective', ortho: false, sunElevation: 20 }),
+  offscreenLightShafts(),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
   // Keep the wall beyond the near plane and the sun at the same screen position.

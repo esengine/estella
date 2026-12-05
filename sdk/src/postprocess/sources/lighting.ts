@@ -1150,14 +1150,18 @@ void main() {
         toSun = (reach2 > 1e-4 ? normalize(vec2(across.x / aspect, across.y)) : vec2(0.0)) * 0.5 * u_reach;
     }
     float samples = clamp(floor(u_shaftSamples), 1.0, float(SAMPLES_MAX));
-    vec2 stepUv = toSun / samples;
+    // Measure only the visible part of the ray. Repeating the border depth would extend
+    // the nearest silhouette or gap past the edge of the camera.
+    vec2 border = step(vec2(0.0), toSun);
+    vec2 reachToBorder = abs(border - v_texCoord) / max(abs(toSun), vec2(1e-6));
+    float visibleReach = min(1.0, min(reachToBorder.x, reachToBorder.y));
+    vec2 stepUv = toSun * (visibleReach / samples);
     vec2 uv = v_texCoord + stepUv * ign(gl_FragCoord.xy);
     float light = 0.0;
     float weight = 1.0;
     float decay = pow(u_decay, float(SAMPLES_MAX) / samples);
     for (int i = 0; i < SAMPLES_MAX; ++i) {
         if (float(i) >= samples) break;
-        uv += stepUv;
         float open = 1.0;
         if (hasDepth) {
             ivec2 t = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
@@ -1166,6 +1170,7 @@ void main() {
         }
         light += open * weight;
         weight *= decay;
+        uv += stepUv;
     }
     light /= samples;
     // Strongest next to the sun, gone a screen away from it.
