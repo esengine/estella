@@ -47,7 +47,7 @@ import type { LandscapeSpline } from './landscapeSpline';
 import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parseTerrainPhysicalMaterial, type TerrainPhysicalMaterial, type TerrainPaintBinding, type TerrainPaintTarget } from './paintLayers';
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
-import { fitRange, levelRange, nodeKey, parentOf, type QuadtreeParams, type TerrainNode } from './quadtree';
+import { fitRange, heightRangeDistance, levelRange, nodeKey, parentOf, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
 import { makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
@@ -313,7 +313,8 @@ interface Built {
     /** The share of its detail's range the ground is drawn at, so its nodes fit the pages there are (see fitRange). */
     fit: number;
     fitSaid?: boolean;
-    cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams } & PageCutCache<TerrainNode>;
+    cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
+    pageCut?: PageCutCache<TerrainNode>;
     /** Pages owned by the current asynchronous requests, by key. */
     asked: Set<string>;
     /** Includes obsolete requests until their promises settle, to bound requests sent to providers. */
@@ -1535,9 +1536,9 @@ export class TerrainPlugin implements Plugin {
     }
 
     /** Resolve pages for the cut and request any missing or stale pages. */
-    private visiblePages({ table, wanted, cut }: Built, chosen: readonly TerrainNode[], tree: QuadtreeParams): ReadonlyMap<string, TerrainNode> {
-        return resolvePageCut(table, wanted, chosen, tree.levels,
-            node => nodeKey(node.level, node.ix, node.iz), node => parentOf(node, tree.leafSize), cut);
+    private visiblePages(built: Built, chosen: readonly TerrainNode[], tree: QuadtreeParams): ReadonlyMap<string, TerrainNode> {
+        return resolvePageCut(built.table, built.wanted, chosen, tree.levels,
+            node => nodeKey(node.level, node.ix, node.iz), node => parentOf(node, tree.leafSize), built.pageCut ??= {});
     }
 
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
@@ -1582,6 +1583,8 @@ export class TerrainPlugin implements Plugin {
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
         set('u_heightRange', { x: source.minHeight, y: Math.max(source.maxHeight - source.minHeight, 1e-6) });
         set('u_lodRange0', tree.range0);
+        set('u_terrainLevels', tree.levels);
+        set('u_terrainLodHeight', heightRangeDistance(tree.minHeight, tree.maxHeight, eyeAt[1]));
         set('u_terrainOrigin', { x: t.worldPosition.x, y: t.worldPosition.y, z: t.worldPosition.z, w: 0 });
         // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
         set('u_terrainEye', { x: eyeAt[0] + t.worldPosition.x, y: eyeAt[1] + t.worldPosition.y, z: eyeAt[2] + t.worldPosition.z, w: 1 });

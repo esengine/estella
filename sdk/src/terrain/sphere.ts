@@ -185,10 +185,14 @@ export function nodeBound(p: SphereTreeParams, levels: number, node: SphereNode)
 
 function sphereEye(p: SphereTreeParams, ex: number, ey: number, ez: number) {
     const rho = Math.hypot(ex, ey, ez);
-    const h = Math.min(Math.max(rho - p.radius, p.minHeight), p.maxHeight);
     const point: [number, number, number] = [0, 0, 0];
     const centre: [number, number, number] = [0, 0, 0];
-    return { ex, ey, ez, rho, radius: p.radius + h, point, centre };
+    return { ex, ey, ez, rho, radius: sphereLodRadius(p, rho), point, centre };
+}
+
+/** The shell used for both node selection and vertex morphing. */
+export function sphereLodRadius(p: SphereTreeParams, eyeRadius: number): number {
+    return p.radius + Math.min(Math.max(eyeRadius - p.radius, p.minHeight), p.maxHeight);
 }
 
 type SphereEye = ReturnType<typeof sphereEye>;

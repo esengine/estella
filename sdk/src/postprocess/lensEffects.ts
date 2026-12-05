@@ -196,7 +196,7 @@ void main() {
         vec2 haloDir = direction * u_haloWidth;
         vec2 at = uv + haloDir;
         float haloEdge = 1.0 - clamp(length(vec2(0.5) - at) / 0.7071, 0.0, 1.0);
-        flare += fringed(at, haloDir, spread) * (pow(haloEdge, 4.0) * 2.0 * haloWeight);
+        flare += fringed(at, direction, spread) * (pow(haloEdge, 4.0) * 2.0 * haloWeight);
     }
     fragColor = vec4(flare * u_tint.rgb * u_intensity, 1.0);
 }

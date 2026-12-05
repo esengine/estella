@@ -366,6 +366,26 @@ function flareGhostOverlap() {
   ], about: 'Overlapping flare volumes fade the additional ghost instead of switching it on in one frame' };
 }
 
+function flareHaloFringe(radius) {
+  const id = `oracle-lens-flare-halo-fringe-${radius === 0.25 ? 'inner' : 'outer'}`;
+  const width = 512, height = 256, fringe = 0.05;
+  const doc = scene(id, () => [
+    camera(), mesh('White strip', 'cube', [0, 0, 0], [0.08, 0.1, 2], [1, 1, 1], { lit: false }),
+    volume([fx('lensFlare', { u_threshold: 0.5, u_intensity: 0.5, u_ghosts: 1, u_haloWidth: radius, u_chromatic: fringe },
+      { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  const scale = height / width;
+  // In the right half of the image the mirrored halo tap reaches the strip
+  // first for blue, then green, then red. The colour offsets are in short-side units.
+  const expect = [-1, 0, 1].map(channel => {
+    const edge = 1 - Math.abs(channel) * fringe * scale / Math.SQRT1_2;
+    const rgb = [1, 0, -1].map(c => c === channel ? 0.5 * edge ** 4 : 0);
+    return { x: 0.5 + (radius + channel * fringe) * scale, y: 0.5, rgb: encodeLinear8(rgb), tol: 6 };
+  });
+  return { id, doc, width, height, colorSpace: 'linear', expect,
+    about: 'The halo fringe uses a fixed fraction of the short side at different radii' };
+}
+
 function flareSmallHalo(radiusPixels) {
   const id = radiusPixels === 0 ? 'oracle-lens-flare-zero-halo' : 'oracle-lens-flare-small-halo';
   const radius = radiusPixels / SIZE;
@@ -389,6 +409,8 @@ export const LENS_SCENES = [
   flareHalo(512, 256),
   flareHalo(256, 512),
   flareHalo(512, 256, 0.5),
+  flareHaloFringe(0.25),
+  flareHaloFringe(0.5),
   flareGhostOverlap(),
   flareSmallHalo(0),
   flareSmallHalo(1),

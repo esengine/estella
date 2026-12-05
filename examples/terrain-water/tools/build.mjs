@@ -480,7 +480,7 @@ function scene() {
     { type: 'autoExposure', enabled: true, uniforms: { u_bias: 0, u_speedDown: 3, u_minEV: -2, u_maxEV: 2 } },
     { type: 'colorGrade', enabled: true, uniforms: { u_contrast: 1.06, u_saturation: 1.1, u_temperature: 0.03 } },
     { type: 'bloom', enabled: true, uniforms: { u_threshold: 1, u_intensity: 0.3, u_radius: 1 } },
-    { type: 'lensFlare', enabled: true, uniforms: { u_intensity: 0.06, u_threshold: 2.4, u_ghosts: 2, u_chromatic: 0.003 } },
+    { type: 'lensFlare', enabled: true, uniforms: { u_intensity: 0.06, u_threshold: 2.4, u_ghosts: 2, u_chromatic: 0.0015 } },
     { type: 'fxaa', enabled: true, uniforms: { u_intensity: 1 } },
     // Roll off very bright sky and lens effects before the display transform.
     { type: 'highlightCompression', enabled: true, uniforms: { u_intensity: 2, u_threshold: 0.45 } },

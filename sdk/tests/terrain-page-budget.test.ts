@@ -116,7 +116,7 @@ describe('incremental terrain pages', () => {
         const wanted = new Map<string, TerrainNode>();
         const cut: PageCutCache<TerrainNode> = {};
         const chosen = [left, right];
-        const select = () => terrain['visiblePages']({ table, wanted, cut } as never, chosen, tree);
+        const select = () => terrain['visiblePages']({ table, wanted, pageCut: cut } as never, chosen, tree);
 
         table.claim('0:0:0', 0, 10);
         expect([...select()]).toEqual([['0:0:0', left]]);
@@ -173,6 +173,28 @@ describe('incremental terrain pages', () => {
             '0:0:0', '1:0:0', '2:0:0', '3:0:0', '0:1:0', '0:2:0',
             '1:1:0', '0:3:0', '0:4:0', '1:2:0', '2:1:0', '0:5:0',
         ]);
+    });
+
+    it.each([2, 3])('keeps resident detail while a missing parent loads with %i atlas slots per row', (side) => {
+        const table = new PageTable(PAGE_SIDE * side);
+        const keyOf = (node: TerrainNode) => `${node.level}:${node.ix}:${node.iz}`;
+        const parent = (node: TerrainNode) => parentOf(node, 32);
+        const children = [0, 1, 2, 3].map(i => ({ level: 0, ix: i % 2, iz: i >> 1, x0: (i % 2) * 32, z0: (i >> 1) * 32, size: 32 }));
+        const root = parent(children[0]!);
+        const wanted = new Map<string, TerrainNode>();
+        const cache: PageCutCache<TerrainNode> = {};
+        for (const child of children) table.claim(keyOf(child), 0, 10);
+        const select = (nodes: TerrainNode[]) => resolvePageCut(table, wanted, nodes, 2, keyOf, parent, cache);
+
+        expect([...select(children).keys()]).toEqual(children.map(keyOf));
+        table.tick();
+        const retained = select([root]);
+        expect([...retained.keys()]).toEqual(children.slice(0, table.capacity - 1).map(keyOf));
+        expect([...wanted.keys()]).toEqual([keyOf(root)]);
+        for (const key of retained.keys()) table.touch(key);
+        expect(table.claim(keyOf(root), 0, 10)).not.toBeNull();
+        expect([...select([root]).keys()]).toEqual([keyOf(root)]);
+        expect(wanted.size).toBe(0);
     });
 
     it('retains a settled quadtree cut and fits again when the eye or ground range changes', () => {

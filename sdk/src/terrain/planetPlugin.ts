@@ -46,7 +46,7 @@ import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { MOST_PLANET_LEVELS } from '../render/qualitySettings/terrain';
 import { RuntimeConfig } from '../defaults';
-import { fitSphereRange, levelsFor, nodeHeightBox, nodePoint, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
+import { fitSphereRange, levelsFor, nodeHeightBox, nodePoint, sphereLodRadius, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
 import { PAGE_SHARE } from './pageFit';
 
 /** The fields of the `Planet` component. @experimental */
@@ -163,7 +163,8 @@ interface Built {
     requestCentres?: { radius: number; levels: number; points: Map<string, [number, number, number]> };
     pageWork?: { key: string; job: WorkJob<PageImage>; image?: PageImage };
     fit: number;
-    cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] } & PageCutCache<SphereNode>;
+    cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] };
+    pageCut?: PageCutCache<SphereNode>;
     asked: Set<string>;
     pending: boolean;
     failure: string | null;
@@ -416,7 +417,7 @@ export class PlanetPlugin implements Plugin {
         table.tick();
 
         const drawn = resolvePageCut(table, built.wanted, chosen, src.levels, sphereNodeKey,
-            n => ({ face: n.face, level: n.level + 1, ix: n.ix >> 1, iz: n.iz >> 1 }), cut);
+            n => ({ face: n.face, level: n.level + 1, ix: n.ix >> 1, iz: n.iz >> 1 }), built.pageCut ??= {});
         // The atlas must keep the pages this frame will place, including ancestor fallbacks.
         for (const key of drawn.keys()) table.touch(key);
         this.makePages(app, entity, built, eye, chosen.length);
@@ -425,6 +426,7 @@ export class PlanetPlugin implements Plugin {
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
         this.setRenderCentre(built.instance, t.worldPosition);
         set('u_lodRange0', tree.range0 * share);
+        set('u_terrainLodRadius', sphereLodRadius(tree, Math.hypot(...eye)));
         // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
         set('u_terrainEye', { x: eye[0], y: eye[1], z: eye[2], w: 1 });
         const d = built.data;
@@ -615,18 +617,22 @@ export class PlanetPlugin implements Plugin {
         if (away || (built.pageWork && !built.wanted.has(built.pageWork.key))) built.pageWork = undefined;
         const request = (key: string, image: Promise<PageImage>): void => {
             asked.add(key);
+            const settle = (): boolean => {
+                asked.delete(key);
+                return built.asked === asked && built.epoch === epoch && built.draws === draws && built.painted === painted
+                    && !!built.heights && built.wanted.has(key);
+            };
             void image.then((img) => {
-                asked.delete(key);
-                if (built.epoch === epoch && built.draws === draws && built.painted === painted && built.heights) store(key, img);
+                // A completed page for an old cut must not displace the current cut's resident pages.
+                if (settle()) store(key, img);
             }, (e) => {
-                asked.delete(key);
-                log.warn('planet', `the provider failed a page (${key})`, e);
+                if (settle()) log.warn('planet', `the provider failed a page (${key})`, e);
             });
         };
         let order: ReturnType<PlanetPlugin['orderPageWork']> | undefined;
         for (;;) {
             if (!built.pageWork) {
-                if (away && asked.size >= RuntimeConfig.terrainPagesInFlight) break;
+                if (asked.size >= RuntimeConfig.terrainPagesInFlight) break;
                 const { value: next, done } = (order ??= this.orderPageWork(built, eye)).next();
                 if (done) break;
                 if (away) { request(next.key, this.pageOf(app, entity, src, next.node)); continue; }

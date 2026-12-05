@@ -36,6 +36,46 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
   };
 });
 
+for (const spherical of [false, true]) {
+  const id = `oracle-${spherical ? 'planet' : 'terrain'}-root-detail`;
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const colors = { layerColor0: red, layerColor1: red, layerColor2: red, layerColor3: red };
+  const x = spherical ? 32 * Math.sin(Math.PI / 64) : 1;
+  // The green witness sits under the odd grid vertex, above the chord obtained by dropping it.
+  const y = spherical ? 31.94 : 3;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: 4, farPlane: 500 }), ambient(1),
+    entity('Ground', [transform([0, 0, 0]), spherical
+      ? { type: 'Planet', data: { radius: 32, detail: 0.25, cellSize: 3, provider: 'verify-flat-planet', collision: false, ...colors } }
+      : { type: 'Terrain', data: { heightmap: '/scenes/oracle-terrain-root-detail.png', height: 8, sizeX: 32, sizeZ: 32,
+        detail: 0.25, cellSize: 1, collision: false, ...colors } }]),
+    mesh('Witness', 'cube', [x, y - 0.01, 0], [0.004, 0.0002, 0.01], [0, 1, 0], { lit: false }),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    expect: [{ x: 0.5 + x / 8, y: 0.5, rgb: [255, 0, 0], tol: 28 }],
+    about: 'The selected root patch keeps the odd grid vertex when viewed from beyond its morph range' });
+}
+
+for (const spherical of [false, true]) {
+  const id = `oracle-${spherical ? 'planet' : 'terrain'}-lod-height-range`;
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const colors = { layerColor0: red, layerColor1: red, layerColor2: red, layerColor3: red };
+  const x = spherical ? 32 * Math.sin(Math.PI / 128) : 1;
+  const y = spherical ? 31.986 : 12;
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, orthoSize: 4, farPlane: 600 });
+    if (spherical) eye.components[0].data.position.y = 100;
+    return [eye, ambient(1), entity('Ground', [transform([0, 0, 0]), spherical
+      ? { type: 'Planet', data: { radius: 32, detail: 0.25, cellSize: 1, provider: 'verify-wide-height-range', collision: false, ...colors } }
+      : { type: 'Terrain', data: { heightmap: '/scenes/oracle-terrain-lod-height-range.png', height: 480, sizeX: 64, sizeZ: 64,
+        detail: 1, cellSize: 1, collision: false, ...colors } }]),
+    mesh('Witness', 'cube', [x, y - 0.01, 0], [0.004, 0.0002, 0.01], [0, 1, 0], { lit: false })];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 20,
+    expect: [{ x: 0.5 + x / 8, y: 0.5, rgb: [255, 0, 0], tol: 35 }],
+    about: 'A fine patch retains its near-eye grid while the eye is within the terrain height range' });
+}
+
 {
   const id = 'oracle-terrain-translation-frame';
   const colour = { r: 0.8, g: 0.02, b: 0.02, a: 1 };
