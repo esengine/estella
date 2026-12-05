@@ -306,16 +306,19 @@ function backlitRidge(withFog = false) {
     : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
 
-function froxelFogAgainstSky(fogFirst) {
-  const id = `oracle-froxel-${fogFirst ? 'before' : 'after'}-sky`;
-  const elevation = 16, fogFar = 3000, density = Math.log(4) / fogFar, surfaceDepth = 600;
+function fogAgainstSky(fogFirst, height = false) {
+  const id = `oracle-${height ? 'height-fog' : 'froxel'}-${fogFirst ? 'before' : 'after'}-sky`;
+  const elevation = 16, fogFar = height ? 100000 : 3000, density = Math.log(4) / fogFar, surfaceDepth = 600;
   const rotation = cameraQuat(elevation, 0);
   const rgb = [0.2, 0.14, 0.07];
   const sky = { type: 'skyAtmosphere', enabled: true, uniforms: {
     u_clouds: 0, u_moon: 0, u_stars: 0, u_intensity: 0, u_haze: 0.2, u_sunAzimuth: 180,
     u_sunElevation: elevation, u_sunBrightness: 1, u_sunSize: 8,
   } };
-  const fog = { type: 'froxelFog', enabled: true, uniforms: { u_density: density, u_far: fogFar, u_blend: 1 } };
+  const fog = height ? {
+    type: 'heightFog', enabled: true, uniforms: { u_density: density, u_skyFog: 1, u_heightFalloff: 0, u_inscatter: 0 },
+    colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } },
+  } : { type: 'froxelFog', enabled: true, uniforms: { u_density: density, u_far: fogFar, u_blend: 1 } };
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: FOV, nearPlane: 1, farPlane: 5000 }),
     mesh('Backlit near slope', 'cube', rotate(rotation, [-250, 0, -surfaceDepth - 1]), [1.2, 2, 0.02], rgb, { lit: false }),
@@ -331,7 +334,7 @@ function froxelFogAgainstSky(fogFirst) {
   return { id, doc, colorSpace: 'linear', warm: true, expect: [
     { x: centre, y: centre, rgb: skyRgb, tol: 12 },
     { x: 0.2, y: 0.5, rgb: surfaceRgb, tol: 3 },
-  ], about: 'Froxel extinction attenuates the sky and stops at the nearer slope in either authored effect order' };
+  ], about: 'Fog extinction attenuates the sky and stops at the nearer slope in either authored effect order' };
 }
 
 function backlitSubsurface() {
@@ -1065,8 +1068,10 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
   backlitRidge(),
   backlitRidge(true),
-  froxelFogAgainstSky(true),
-  froxelFogAgainstSky(false),
+  fogAgainstSky(true),
+  fogAgainstSky(false),
+  fogAgainstSky(true, true),
+  fogAgainstSky(false, true),
   backlitSubsurface(),
   distanceFogSkyEdge(true),
   distanceFogSkyEdge(false),

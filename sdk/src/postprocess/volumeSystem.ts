@@ -378,22 +378,22 @@ function withDistanceFogBeforeSky(effects: ResolvedEffects): ResolvedEffects {
     return new Map(entries);
 }
 
-/** Local light fog attenuates the sky as well as geometry, so it needs the composited scene. */
-function withFroxelFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
-    const fog = effects.get('froxelFog');
-    if (!fog?.enabled) return effects;
+/** Height fog and local light fog work on the composited scene, including its sky. */
+function withVolumeFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
+    if (!effects.get('heightFog')?.enabled && !effects.get('froxelFog')?.enabled) return effects;
     const entries = [...effects];
-    const authored = entries.findIndex(([type]) => type === 'froxelFog');
     let sky = -1;
-    for (let i = authored + 1; i < entries.length; i++) {
-        const [type, effect] = entries[i]!;
+    for (const [i, [type, effect]] of entries.entries()) {
         if (effect.enabled && (type === 'skyAtmosphere' || isCustomSky(type))) sky = i;
     }
     if (sky < 0) return effects;
 
-    entries.splice(authored, 1);
-    entries.splice(sky, 0, ['froxelFog', fog]);
-    return new Map(entries);
+    const before = entries.slice(0, sky);
+    const isFog = ([type, effect]: [string, BlendedEffect]): boolean =>
+        effect.enabled && (type === 'heightFog' || type === 'froxelFog');
+    const movedFog = before.filter(isFog);
+    if (movedFog.length === 0) return effects;
+    return new Map([...before.filter(entry => !isFog(entry)), entries[sky]!, ...movedFog, ...entries.slice(sky + 1)]);
 }
 
 function applyBlendedEffects(
@@ -404,7 +404,7 @@ function applyBlendedEffects(
     eye?: Vec3,
 ): void {
     const ordered = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
-    const effects = withFroxelFogAfterSky(withDistanceFogBeforeSky(ordered));
+    const effects = withVolumeFogAfterSky(withDistanceFogBeforeSky(ordered));
     if (effects.size === 0) {
         releaseStack(api, camera);
         return;

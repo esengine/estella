@@ -510,11 +510,11 @@ describe('what the engine is told', () => {
         check(0.0008, 450, 0.5, 0);
     });
 
-    it('fogs individual covered surfaces before compositing the sky and the local light fog afterwards', () => {
-        frame(api, ['froxelFog', 'skyAtmosphere', 'distanceFog'], { skyAtmosphere: { u_clouds: 0 } });
+    it('fogs covered surfaces before compositing the sky and applies both volume fogs afterwards', () => {
+        frame(api, ['heightFog', 'froxelFog', 'skyAtmosphere', 'distanceFog'], { skyAtmosphere: { u_clouds: 0 } });
         const names = mock.postprocess_addPass.mock.calls.map(call => call[0]);
         expect(names.slice(names.indexOf('distanceFog'))).toEqual([
-            'distanceFog', 'sky_composite', 'froxel_light', 'froxel_resolve', 'froxel_sum_near', 'froxel_sum_far', 'froxel_apply',
+            'distanceFog', 'sky_composite', 'fog_composite', 'froxel_light', 'froxel_resolve', 'froxel_sum_near', 'froxel_sum_far', 'froxel_apply',
         ]);
     });
 
