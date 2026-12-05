@@ -261,6 +261,7 @@ void main() {
     vec3 albedo;
     vec3 rel = P - u_planetCenter.xyz;
     float open = 1.0;
+    float roughness = u_roughness;
     if (u_layerCount > 0.5) {
         // Each layer on the three planes of the world's axes, those the ground faces by how much it does.
         vec3 axis = pow(abs(N), vec3(6.0));
@@ -271,12 +272,12 @@ void main() {
         if (u_tintLayers != 0.0) albedo = mix(albedo, albedo * pnPaintTint(paint), u_tintLayers);
         N = normalize(N + layers.slope);
         open = layers.mask.r;
+        roughness = layers.mask.g;
     } else albedo = pnPaintTint(paint);
     vec3 q = rel / u_macroScale;
     float broad = pnNoise(q) * 0.6 + pnNoise(q * 4.1 + 7.0) * 0.4;
     albedo *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
 
-    float roughness = u_roughness;
     SurfaceExt ext = surfaceExtNone(N);
     vec3 viewDir = viewDirection(P);
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, open, ext);
@@ -351,6 +352,7 @@ ${PACK_NORMAL_WGSL}
     let rel = P - mc.u_planetCenter.xyz;
     var N = N0;
     var open = 1.0;
+    var roughness = mc.u_roughness;
     let dpx = dpdx(rel);
     let dpy = dpdy(rel);
     if (mc.u_layerCount > 0.5) {
@@ -362,12 +364,12 @@ ${PACK_NORMAL_WGSL}
         if (mc.u_tintLayers != 0.0) { albedo = mix(albedo, albedo * pnPaintTint(paint), mc.u_tintLayers); }
         N = normalize(N0 + layers.slope);
         open = layers.mask.r;
+        roughness = layers.mask.g;
     } else { albedo = pnPaintTint(paint); }
     let q = rel / mc.u_macroScale;
     let broad = pnNoise(q) * 0.6 + pnNoise(q * 4.1 + vec3f(7.0)) * 0.4;
     albedo = albedo * mix(1.0, 0.7 + 0.6 * broad, mc.u_macroVariation);
 
-    let roughness = mc.u_roughness;
     let ext = surfaceExtNone(N);
     let viewDir = viewDirection(P);
     let lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, open, ext);

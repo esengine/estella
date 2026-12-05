@@ -427,7 +427,7 @@ struct TextureDesc {
     /// Writable from a compute shader as a storage texture. RGBA8, RGBA16F and RGBA32F only, and only on a device
     /// that supportsCompute(); a texture asked for this elsewhere is created without it.
     bool storage = false;
-    /// Above 1 the texture is a 2D ARRAY of this many layers, sampled through `sampler2DArray` /
+    /// A 2D array has this many layers, sampled through `sampler2DArray` /
     /// `texture_2d_array`. Its pixels are the layers back to back, each width * height texels. Colour, single-sample
     /// and sampled only: never an attachment, a storage target or compressed, and `flipY` does not apply.
     u32 layers = 1;
@@ -439,8 +439,13 @@ struct TextureDesc {
     /// Allow a native compute queue to share this single-sample colour target.
     bool asyncShareable = false;
 
+    /// Request a 2D array even when it has just one layer. Multiple layers still imply an array unless this is a volume.
+    bool array = false;
+
+    bool isArray() const { return !volume && (array || layers > 1); }
+
     /// An array or a volume: pixels given slice by slice, fixed at creation, never an attachment.
-    bool layered() const { return layers > 1 || volume; }
+    bool layered() const { return isArray() || volume; }
 };
 
 /**

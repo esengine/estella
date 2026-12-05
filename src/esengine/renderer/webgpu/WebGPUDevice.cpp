@@ -1128,7 +1128,7 @@ bool WebGPUDevice::makeTexture(const TextureDesc& desc, const void* pixels, Text
         vd.arrayLayerCount = 1;
         vd.aspect = WGPUTextureAspect_All;
         view = wgpuTextureCreateView(texture, &vd);
-    } else if (layers > 1) {
+    } else if (desc.isArray()) {
         // Never an attachment, so the one view is the sampled one: every layer, every level.
         WGPUTextureViewDescriptor vd{};
         vd.format = td.format;
@@ -1165,7 +1165,7 @@ bool WebGPUDevice::makeTexture(const TextureDesc& desc, const void* pixels, Text
         vd.arrayLayerCount = 1;
         vd.aspect = WGPUTextureAspect_DepthOnly;
         sampleView = wgpuTextureCreateView(texture, &vd);
-    } else if (td.mipLevelCount > 1 && layers == 1) {
+    } else if (td.mipLevelCount > 1 && !desc.layered()) {
         sampleView = wgpuTextureCreateView(texture, nullptr);
     }
 
@@ -1176,8 +1176,9 @@ bool WebGPUDevice::makeTexture(const TextureDesc& desc, const void* pixels, Text
     out.storage = storage;
     out.layers = layers;
     out.volume = desc.volume;
+    out.array = desc.isArray();
 
-    if (pixels && !isDepthFormat(td.format) && (layers > 1 || desc.volume)) {
+    if (pixels && !isDepthFormat(td.format) && desc.layered()) {
         // An array takes its layers in the rows given, as GL does (which cannot flip a 3D upload); a volume its slices,
         // each written at its depth as a layer is at its index.
         const usize layerBytes = static_cast<usize>(desc.width) * desc.height * gfxBytesPerPixel(desc.format);
@@ -2256,7 +2257,7 @@ bool WebGPUDevice::surfaceAllowsCopy() const {
 bool WebGPUDevice::copyFramebufferColor(FramebufferHandle source, TextureHandle dst) {
     if (!device_ || !isDeviceUsable()) return false;
     const auto to = textures_.find(static_cast<u32>(dst));
-    if (to == textures_.end() || to->second.samples > 1 || to->second.layers > 1 || to->second.volume) return false;
+    if (to == textures_.end() || to->second.samples > 1 || to->second.array || to->second.volume) return false;
     if (pass_) endRenderPass();
 
     WGPUTexture from = nullptr;
@@ -2574,7 +2575,7 @@ WGPUBindGroup WebGPUDevice::resolveTextureGroup(const ProgramRec& program) {
             // 2D texture is declared, or the reverse, is the dummy of the right kind.
             const bool wantsArray = (program.group1ArrayMask & (u64{1} << tb)) != 0;
             const bool wantsVolume = (program.group1VolumeMask & (u64{1} << tb)) != 0;
-            const bool isArray = !rec->volume && rec->layers > 1;
+            const bool isArray = rec->array;
             const TextureRec* src = rec;
             if (wantsDepth && !isDepthFormat(src->format)) src = depthDummy;
             // And the other way: a colour declaration handed a depth texture. The scene's depth stays bound on its unit

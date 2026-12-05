@@ -93,7 +93,9 @@ Unique<Texture> Texture::createArray(GfxDevice& device, GfxContent content, cons
                                       const void* pixels) {
     auto texture = makeUnique<Texture>();
     texture->device_ = &device;
-    if (!texture->initialize(spec, content, pixels, false)) {
+    auto arraySpec = spec;
+    arraySpec.array = true;
+    if (!texture->initialize(arraySpec, content, pixels, false)) {
         return nullptr;
     }
     return texture;
@@ -232,6 +234,7 @@ bool Texture::initialize(const TextureSpecification& spec, GfxContent content, c
     desc.flipY = flipY;
     desc.layers = spec.layers ? spec.layers : 1;
     desc.volume = spec.volume;
+    desc.array = spec.array;
 
     handle_ = device_->createTexture(desc, content, pixels);
     if (handle_ == TextureHandle::Invalid) {

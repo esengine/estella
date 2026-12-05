@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { ambient, camera, entity, probe, scene, SIZE, transform } from './scene.mjs';
-import { encodeLinear8, srgbDecode } from './formulas.mjs';
+import { ambient, camera, entity, probe, scene, SIZE, sun, transform } from './scene.mjs';
+import { encodeLinear8, srgbDecode, sunAim } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
@@ -83,6 +83,30 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
     },
     twins: { pairs: [[left.x, left.y, right.x, right.y]], tol: 2 },
     about: 'A dark terrain-layer tint is multiplied in linear light before the sRGB texture is uploaded',
+  });
+}
+
+{
+  const id = 'oracle-planet-layer-roughness';
+  const smooth = `${id}-smooth.esterrainlayer`, rough = `${id}-rough.esterrainlayer`;
+  const black = { r: 0, g: 0, b: 0, a: 1 };
+  const planet = (name, x, layers) => entity(name, [transform([x, 0, 0]), { type: 'Planet', data: {
+    radius: 28, cellSize: 4, detail: 1, provider: 'verify-flat-planet', collision: false, macroVariation: 0,
+    layerColor0: black, layerColor1: black, layerColor2: black, layerColor3: black, layers,
+  } }]);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), sun(sunAim(90, 180), 0.65, undefined, { meshShadows: false }),
+    planet('Smooth layer', -64, [`/scenes/${smooth}`]),
+    planet('Colour only', 0, []),
+    planet('Rough layer', 64, [`/scenes/${rough}`]),
+  ]);
+  // Black albedo isolates the solar highlight. The colour-only planet keeps its material roughness.
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 30, runtimeTextures: true,
+    files: { [smooth]: { ...layer(4), tint: [0, 0, 0], roughness: 0.33 }, [rough]: { ...layer(4), tint: [0, 0, 0], roughness: 0.8 } },
+    expect: [[-64, 136], [0, 15], [64, 22]].map(([x, brightness]) => ({
+      ...probe(x, 0), rgb: [brightness, brightness, brightness], tol: 5,
+    })),
+    about: 'A planet lit by the sun shows the gloss of its terrain layers and keeps the default for colour-only ground',
   });
 }
 
