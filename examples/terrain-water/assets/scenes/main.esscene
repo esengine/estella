@@ -136,7 +136,8 @@
         "uniforms": {
          "u_intensity": 0.06,
          "u_threshold": 2.4,
-         "u_ghosts": 2
+         "u_ghosts": 2,
+         "u_chromatic": 0.003
         }
        },
        {
