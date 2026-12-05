@@ -19,6 +19,9 @@
  *        art is correctly reported as costing the package nothing. Anything on
  *        disk the manifest does not claim — wasm, glue, bundles, index.html — is
  *        part of what a player downloads before playing, so it counts as initial.
+ *        For WeChat's upload budget, the physical package layout takes
+ *        precedence over the manifest: subpackage roots are declared by the
+ *        exporter, and CDN files count until the export separates them.
  *
  *        Pure Node (fs). The arithmetic is separated from the walking so the
  *        tests can check the accounting without a build on disk.
@@ -439,6 +442,8 @@ export async function measureBuild(opts: {
    * prefix would be a guess about what a vendor happens to call one.
    */
   subPackageRoots?: readonly string[];
+  /** WeChat will move its CDN tree to a separate output after measuring it. */
+  separateCdn?: boolean;
   /**
    * A single-file target's file, and what it is made of — each span under the
    * path those bytes would carry loose. The file is replaced by its spans, so
@@ -494,15 +499,16 @@ export async function measureBuild(opts: {
     } catch { /* not produced (no template installed) — the limit is then skipped */ }
   }
 
-  // The manifest's own answer first; a subpackage root the export named wins
-  // over the default, since nothing in the manifest claims the engine binary.
   const { buckets, logical } = indexManifestFiles(manifest);
-  const roots = (opts.subPackageRoots ?? []).map((r) => `${normalizeRel(r)}/`);
-  if (roots.length > 0) {
-    for (const f of files) {
-      const rel = normalizeRel(f.path);
-      if (roots.some((r) => rel.startsWith(r))) buckets.set(rel, 'lazy');
-    }
+  // WeChat uploads the main directory plus declared subpackages. A delivery
+  // group does not remove any bytes from either of those directories.
+  const wechat = opts.platform === 'wechat';
+  if (wechat) buckets.clear();
+  const roots = (opts.subPackageRoots ?? []).map((r) => normalizeRel(r));
+  for (const f of files) {
+    const rel = normalizeRel(f.path);
+    if (wechat && opts.separateCdn && rel.startsWith('remote/')) buckets.set(rel, 'remote');
+    else if (isUnder(rel, roots)) buckets.set(rel, 'lazy');
   }
   const entries = entriesOf(files, {
     buckets,

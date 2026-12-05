@@ -56,6 +56,8 @@ async function exportWith(art: string, separate = false): Promise<{ path: string
         expect(existsSync(path.join(out, entry.path))).toBe(!separate);
         expect(res.remoteDir).toBe(separate ? realpathSync.native(path.join(cdnOutDir, 'remote')) : undefined);
         const bytes = readFileSync(path.join(separate ? cdnOutDir : out, entry.path), 'utf8');
+        expect(res.size?.remoteBytes).toBe(separate ? Buffer.byteLength(bytes) : 0);
+        expect(res.size?.largest.find(file => file.path === entry.path)?.bucket).toBe(separate ? 'remote' : 'initial');
         return { path: entry.path, bytes };
     } finally {
         rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });

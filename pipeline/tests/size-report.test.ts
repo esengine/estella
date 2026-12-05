@@ -308,6 +308,31 @@ describe('measuring a build on disk', () => {
     expect(report.remoteBytes).toBe(50_000);
   });
 
+  it('charges WeChat for CDN and lazy files that will remain in its main package', async () => {
+    await writeFile(path.join(dir, 'asset-manifest.json'), JSON.stringify(MANIFEST));
+    const manifestBytes = Buffer.byteLength(JSON.stringify(MANIFEST));
+    await write('assets/hero.png', 1000);
+    await write('remote/dlc/assets/movie.mp4', 5 * MB);
+    await write('subpackages/level/engine.wasm', 2000);
+    await write('subpackages/levels/assets/level2.png', 3000);
+    const options = {
+      root: dir, platform: 'wechat' as const, subPackageRoots: ['subpackages/level'],
+    };
+
+    const packaged = await measureBuild(options);
+    expect(packaged.initialBytes).toBe(manifestBytes + 4000 + 5 * MB);
+    expect(packaged.packageBytes).toBe(packaged.initialBytes + 2000);
+    expect(packaged.remoteBytes).toBe(0);
+    expect(packaged.verdicts.find(v => v.budget.scope === 'initial')?.status).toBe('over');
+
+    const separated = await measureBuild({ ...options, separateCdn: true });
+    expect(separated.initialBytes).toBe(manifestBytes + 4000);
+    expect(separated.packageBytes).toBe(separated.initialBytes + 2000);
+    expect(separated.remoteBytes).toBe(5 * MB);
+    expect(separated.totalBytes).toBe(packaged.totalBytes);
+    expect(separated.verdicts.find(v => v.budget.scope === 'initial')?.status).toBe('ok');
+  });
+
   it('never fails a build: an output dir that is not there measures as empty', async () => {
     const report = await measureBuild({ root: path.join(dir, 'nope'), platform: 'web' });
     expect(report.fileCount).toBe(0);

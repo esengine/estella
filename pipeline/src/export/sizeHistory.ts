@@ -38,6 +38,7 @@ export interface SizeSettings {
   sourcemap?: boolean;
   compressWasm?: boolean;
   engineSubpackage?: boolean;
+  separateCdn?: boolean;
   /** The export profile the build was made with, if any. */
   profile?: string;
 }
@@ -83,7 +84,7 @@ export const PACKAGING_SIZE_ROLE: Readonly<Record<string, keyof SizeSettings | '
 export function sizeSettingsOf(opts: SizeSettings): SizeSettings {
     const keys: (keyof SizeSettings)[] = [
         'contentAddressed', 'compressTextures', 'compressAudio', 'atlasTextures', 'webpImages',
-        'minify', 'minifyScripts', 'compileAllSystems', 'sourcemap', 'compressWasm', 'engineSubpackage', 'profile',
+        'minify', 'minifyScripts', 'compileAllSystems', 'sourcemap', 'compressWasm', 'engineSubpackage', 'separateCdn', 'profile',
     ];
     const out: Record<string, unknown> = {};
     for (const k of keys) if (opts[k] !== undefined) out[k] = opts[k];
