@@ -117,7 +117,7 @@ static prototype: RippleField
 ## UnderwaterPlugin — class @experimental
 ```
 build: (app: App) => void
-cleanup: () => void
+cleanup: (app?: App) => void
 name: string
 static new (): UnderwaterPlugin
 static prototype: UnderwaterPlugin

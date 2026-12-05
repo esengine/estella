@@ -66,7 +66,7 @@ description: 后处理效果画质参考——各档位运行哪些效果、效�
 | Dynamic GI field build budget | `dynamicGIFieldBuildMs` | 移动后每帧用于重建距离场的毫秒数（场景首次构建为其四倍） | 1 / 2 / 3 |
 | Per-pixel light probes | `probesPerPixel` | 无 lightmap UV 网格的探针体积查询 | 关 / 开 / 开 |
 | Contact shadow steps | `contactShadowSteps` | 接触阴影，每像素步进数 | 8 / 12 / 20 |
-| SSR steps + refinement | `ssrSteps`、`ssrRefine` | 屏幕空间反射 | 16 + 4 / 32 + 5 / 48 + 6 |
+| SSR steps | `ssrSteps` | 屏幕空间反射：射线在深度金字塔里最多走的格数 | 32 / 64 / 96 |
 | Sky lighting update interval | `skyEnvironmentInterval` | 变化天空两次烘焙之间的秒数 | 4 / 2 / 1 |
 | Sky lighting cloud steps | `skyEnvironmentCloudSteps` | 天空烘焙穿过云层的步进数 | 8 / 12 / 16 |
 | Environment reflection size | `environmentMapSize` | 天空与捕获探针的反射，每边纹素数 | 16 / 32 / 32 |

@@ -11,6 +11,7 @@ import { GTAO_AO_ESTIMATOR, GTAO_AO_PARAMS, gtaoPasses } from '../gtao';
 import { subsurfacePasses } from '../subsurface';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
+import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
 import { AO_GRID_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
@@ -113,8 +114,8 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
 
 /** The GLSL every SSR pass shares: its stepping constants, its noise and the screen position of a world point. */
 const SSR_GLSL = `
-const int SSR_STEPS_MAX = 48;
-const int SSR_REFINE_MAX = 6;
+/// The most cells a ray visits in the depth pyramid: the SSR Steps setting's most.
+const int SSR_STEPS_MAX = 96;
 
 /// Interleaved gradient noise: a different start offset per pixel, so the stepping
 /// bands dissolve into noise that a temporal pass then averages away.
@@ -128,6 +129,167 @@ vec3 project(vec3 P) {
 const float SSR_TRACE_ROUGHNESS = 0.5;
 /// Which frame this is, for noise that moves on from one frame to the next: the time, at sixty a second. A paused game holds it.
 float ssrFrame() { return mod(floor(u_time.x * 60.0), 64.0); }`;
+
+
+/**
+ * A window depth kept in a target to the depth buffer's own 24 bits: rounded DOWN to a 24-bit step (toward the eye, so a cell's nearest
+ * is never put behind what it covers) and laid in three channels of eight bits each, as so many 255ths. A half-float target and an
+ * 8-bit one (a device with no float targets) both hand the eight bits back exactly.
+ */
+const SSR_DEPTH_CODE_GLSL = `
+vec4 encodePyramidDepth(float d) {
+    float q = min(floor(clamp(d, 0.0, 1.0) * 16777216.0), 16777215.0);
+    float high = floor(q / 65536.0);
+    float rest = q - high * 65536.0;
+    float mid = floor(rest / 256.0);
+    return vec4(high, mid, rest - mid * 256.0, 255.0) / 255.0;
+}
+float decodePyramidDepth(vec4 e) {
+    vec3 b = floor(e.rgb * 255.0 + 0.5);
+    return (b.r * 65536.0 + b.g * 256.0 + b.b) / 16777216.0;
+}`;
+
+/**
+ * Where each level of the SSR's depth pyramid lies in the one texture the trace reads (a pass's shader has only so many texture units,
+ * and on WebGPU the trace's own fill them): level k is ceil(depth size / 2^k) cells, the first at the corner, each after it stacked
+ * beside it, as a mip chain is laid out in one image. The depth's own size sets it all, so the pass that lays the levels out and the
+ * trace that reads them agree whatever size the passes before were drawn at.
+ */
+const SSR_PYRAMID_LAYOUT_GLSL = `
+ivec2 pyramidLevelSize(ivec2 base, int level) {
+    int s = int(exp2(float(level)) + 0.5);
+    return max((base + ivec2(s - 1)) / s, ivec2(1));
+}
+ivec2 pyramidLevelOrigin(ivec2 base, int level) {
+    if (level <= 1) return ivec2(0);
+    int y = 0;
+    for (int k = 2; k < ${SSR_DEPTH_LEVELS}; ++k) {
+        if (k >= level) break;
+        y += pyramidLevelSize(base, k).y;
+    }
+    return ivec2(pyramidLevelSize(base, 1).x, y);
+}`;
+
+/** The trace's reading of the depth pyramid: level 0 is the depth itself, each level after it a part of the pyramid's one texture. */
+const SSR_PYRAMID_GLSL = `${SSR_DEPTH_CODE_GLSL}
+${SSR_PYRAMID_LAYOUT_GLSL}
+ivec2 pyramidSize(int level) {
+    ivec2 base = textureSize(u_sceneDepth, 0);
+    return level <= 0 ? base : pyramidLevelSize(base, level);
+}
+float pyramidDepth(int level, ivec2 cell) {
+    if (level <= 0) return texelFetch(u_sceneDepth, cell, 0).r;
+    ivec2 at = pyramidLevelOrigin(textureSize(u_sceneDepth, 0), level) + cell;
+    // Past the texture (a depth larger than the picture the pass was sized by): nothing known, so as near as can be, and the ray looks closer.
+    if (any(greaterThanEqual(at, textureSize(u_pass_ssr_depth, 0)))) return 0.0;
+    return decodePyramidDepth(texelFetch(u_pass_ssr_depth, at, 0));
+}`;
+
+/**
+ * The SSR's depth pyramid laid out in one texture (see SSR_PYRAMID_LAYOUT_GLSL): each cell the nearest of the level's own pass over the
+ * part of the screen the cell covers, every texel that span touches taken, so nothing is put behind what it covers.
+ */
+function ssrDepthAtlas(): ShaderHandle {
+    const levels = Array.from({ length: SSR_DEPTH_LEVELS }, (_, i) => i + 1);
+    const source = `#pragma shader "PP SSR depth pyramid atlas"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma highprecision
+${levels.map((k) => `#pragma param u_pass_ssr_depth${k} texture default(black) texel(data)`).join('\n')}
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform highp sampler2D u_sceneDepth;
+out vec4 fragColor;
+${SSR_DEPTH_CODE_GLSL}
+${SSR_PYRAMID_LAYOUT_GLSL}
+
+ivec2 levelTextureSize(int level) {
+${levels.slice(0, -1).map((k) => `    if (level == ${k}) return textureSize(u_pass_ssr_depth${k}, 0);`).join('\n')}
+    return textureSize(u_pass_ssr_depth${SSR_DEPTH_LEVELS}, 0);
+}
+float levelTexel(int level, ivec2 t) {
+    vec4 e = texelFetch(u_pass_ssr_depth${SSR_DEPTH_LEVELS}, t, 0);
+${levels.slice(0, -1).map((k) => `    if (level == ${k}) e = texelFetch(u_pass_ssr_depth${k}, t, 0);`).join('\n')}
+    return decodePyramidDepth(e);
+}
+
+void main() {
+    ivec2 base = textureSize(u_sceneDepth, 0);
+    vec2 texel = abs(vec2(dFdx(v_texCoord.x), dFdy(v_texCoord.y)));
+    ivec2 t = ivec2(floor(v_texCoord / texel));
+    int level = 0;
+    ivec2 cell = ivec2(0), cells = ivec2(1);
+    for (int k = 1; k <= ${SSR_DEPTH_LEVELS}; ++k) {
+        ivec2 o = pyramidLevelOrigin(base, k), s = pyramidLevelSize(base, k);
+        if (all(greaterThanEqual(t, o)) && all(lessThan(t, o + s))) { level = k; cell = t - o; cells = s; break; }
+    }
+    if (level == 0) { fragColor = encodePyramidDepth(0.0); return; }
+    ivec2 size = levelTextureSize(level);
+    vec2 from = vec2(cell) / vec2(cells), to = vec2(cell + 1) / vec2(cells);
+    ivec2 lo = clamp(ivec2(floor(from * vec2(size) + 1e-3)), ivec2(0), size - 1);
+    ivec2 hi = clamp(ivec2(ceil(to * vec2(size) - 1e-3)) - 1, lo, size - 1);
+    float nearest = 1.0;
+    for (int y = 0; y < 4; ++y) {
+        if (lo.y + y > hi.y) break;
+        for (int x = 0; x < 4; ++x) {
+            if (lo.x + x > hi.x) break;
+            nearest = min(nearest, levelTexel(level, ivec2(lo.x + x, lo.y + y)));
+        }
+    }
+    fragColor = encodePyramidDepth(nearest);
+}
+#pragma end
+`;
+    return Material.compileShader(source);
+}
+
+/**
+ * One level of the SSR's depth pyramid: in each texel the NEAREST depth over the part of the screen it covers, from the depth itself
+ * (the first level) or the level before (each one after). Every texel of the level below that the texel's span touches is taken, so a
+ * level whose size is not exactly half still never puts a cell's nearest behind anything in it, which is all a ray skipping it asks.
+ */
+function ssrDepthLevel(first: boolean): ShaderHandle {
+    const source = `#pragma shader "PP SSR depth pyramid ${first ? 'first' : 'next'}"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma highprecision
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform highp sampler2D u_texture;
+uniform highp sampler2D u_sceneDepth;
+out vec4 fragColor;
+${SSR_DEPTH_CODE_GLSL}
+
+float below(ivec2 t) {
+${first ? '    return texelFetch(u_sceneDepth, t, 0).r;' : '    return decodePyramidDepth(texelFetch(u_texture, t, 0));'}
+}
+
+void main() {
+    ivec2 size = textureSize(${first ? 'u_sceneDepth' : 'u_texture'}, 0);
+    // The span of this texel, in the uv that runs up the screen on both backends; its size from how fast the uv changes across it.
+    vec2 span = 0.5 * abs(vec2(dFdx(v_texCoord.x), dFdy(v_texCoord.y)));
+    ivec2 lo = clamp(ivec2(floor((v_texCoord - span) * vec2(size) + 1e-3)), ivec2(0), size - 1);
+    ivec2 hi = clamp(ivec2(ceil((v_texCoord + span) * vec2(size) - 1e-3)) - 1, lo, size - 1);
+    float nearest = 1.0;
+    for (int y = 0; y < 4; ++y) {
+        if (lo.y + y > hi.y) break;
+        for (int x = 0; x < 4; ++x) {
+            if (lo.x + x > hi.x) break;
+            nearest = min(nearest, below(ivec2(lo.x + x, lo.y + y)));
+        }
+    }
+    fragColor = encodePyramidDepth(nearest);
+}
+#pragma end
+`;
+    return Material.compileShader(source);
+}
 
 /** The params every SSR pass declares (a multi-pass effect hands each pass the ones it declares). */
 const SSR_PARAMS = `#pragma param u_intensity float default(1) range(0,2)
@@ -157,8 +319,7 @@ const SSR_PARAMS = `#pragma param u_intensity float default(1) range(0,2)
 #pragma param u_coverMatrix2 color default(0,0,1,0)
 #pragma param u_coverMatrix3 color default(0,0,0,1)
 #pragma param u_rainCover texture default(white)
-#pragma param u_ssrSteps float default(48) range(1,48)
-#pragma param u_ssrRefine float default(6) range(0,6)
+#pragma param u_ssrSteps float default(96) range(1,96)
 #pragma gbuffer`;
 
 /** What the passes share past the params: reading what the ray met, the environment, the rain's shelter, and the surface itself. */
@@ -182,7 +343,7 @@ bool insideHitSurface(HitSurface hit, ivec2 texel, ivec2 depthSize) {
 }
 
 vec4 gatherReflection(HitSurface hit, vec2 hitUv, ivec2 depthSize, float blur, bool interiorOnly, out bool crossed) {
-    ivec2 colourSize = textureSize(u_texture, 0);
+    ivec2 colourSize = textureSize(u_sceneTexture, 0);
     vec2 hitColourTexel = hitUv * vec2(colourSize) - 0.5;
     const vec2 offsets[5] = vec2[5](vec2(0.0), vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
     vec3 sum = vec3(0.0);
@@ -203,7 +364,7 @@ vec4 gatherReflection(HitSurface hit, vec2 hitUv, ivec2 depthSize, float blur, b
             if (interiorOnly && !insideHitSurface(hit, sampleDepthTexel, depthSize)) continue;
             float w = (o.x == 1 ? blend.x : 1.0 - blend.x) * (o.y == 1 ? blend.y : 1.0 - blend.y);
             w *= i == 0 ? 0.4 : 0.15;
-            sum += texelFetch(u_texture, t, 0).rgb * w;
+            sum += texelFetch(u_sceneTexture, t, 0).rgb * w;
             total += w;
         }
     }
@@ -302,15 +463,16 @@ bool ssrSurface(ivec2 c, ivec2 size, out SsrSurface s) {
     return true;
 }
 /// A direction off the surface, drawn from the GGX lobe its roughness gives over the normals the eye can see (Heitz 2018), new each
-/// frame: a polished surface (and standing water) reflects along the mirror direction exactly. The lobe's long tail is left out, as
-/// Frostbite does: its few far rays are most of the noise and little of the light. And it is drawn no wider than roughness 0.32's: a
-/// rougher surface's rays would scatter over the depth buffer and read it somewhere new every step, which is most of what a step
-/// costs; the neighbours' rays and the frames before spread what is left of the blur.
+/// frame: a polished surface (and standing water) reflects along the mirror direction exactly. The lobe's long tail is left out (Stachowiak
+/// 2015): its few far rays are most of the noise and little of the light. And it is drawn no wider than roughness 0.32's:
+/// through the depth pyramid a wider lobe costs no more, but the reflections it gave came out darker than the lobe holds (by a tenth
+/// on a roughness 0.4 metal floor) and lost what lies beside an object's outline, so the neighbours' rays and the frames before
+/// spread what is left of the blur.
 vec3 ssrSampleDirection(vec3 N, vec3 V, float rough, vec2 pixel) {
     vec3 R = reflect(-V, N);
     if (rough < 0.06) return R;
-    // One draw for each 2 x 2 of pixels: their rays leave side by side, so their steps read the depth side by side and the cache keeps
-    // them. Each frame draws again, and the neighbours' rays and the frames before spread what is left of the blur.
+    // One draw for each 2 x 2 of pixels: their rays leave side by side, so their steps read the pyramid side by side and the cache keeps
+    // them (a draw a pixel costs a sixth more of the trace, measured at 4K). Each frame draws again, and the neighbours' rays and the frames before spread what is left of the blur.
     // A hash, not the interleaved gradient: that one's pattern lines up from tile to tile, and the rays it draws would lay their hits
     // out in a grid. Each frame moves every tile's draw on along the R2 sequence, so the frames together cover the lobe evenly.
     vec2 tile = floor(pixel * 0.5);
@@ -350,13 +512,13 @@ const SSR_TRACE_MAIN = `void main() {
     vec3 P = surface.P, V = surface.V, N = surface.N;
     vec2 cuv = surface.cuv;
     float d = surface.d, rough = surface.rough, puddle = surface.puddle;
-    vec3 here = texture(u_texture, v_texCoord).rgb;
+    vec3 here = texture(u_sceneTexture, v_texCoord).rgb;
     // Where the ray finds nothing: what the surface's own shading reflects (its probe's bake, else the sky), along the mirror
     // direction at the blur its roughness gives, so the fallback carries no noise of its own.
     float sky = u_envParams.x > 0.5 ? u_skyReflection : 0.0;
     vec3 env = mix(here, sky > 0.0 ? envReflection(reflect(-V, N), rough, P) : here, sky);
     // Rougher than this, what a ray would find is a blur the probe (or the sky) already holds, and the share of it that shows is a
-    // quarter or less: no ray, the environment alone, as Frostbite and HDRP do.
+    // quarter or less: no ray, the environment alone.
     if (rough > SSR_TRACE_ROUGHNESS) { fragColor = vec4(env, rough); return; }
     vec3 R = ssrSampleDirection(N, V, rough, gl_FragCoord.xy);
     // A ray heading back at the camera has nothing on screen to find.
@@ -364,20 +526,17 @@ const SSR_TRACE_MAIN = `void main() {
 
     // With a wide depth range, a texel's reconstructed position can lie below
     // its surface. Clear the depth uncertainty along the surface normal before
-    // accepting a hit, including when refining the first march interval.
+    // the ray may meet anything.
     const float depthQuantum = 1.0 / 16777216.0;
     vec3 nearer = worldFromDepth(cuv, max(d - depthQuantum, 0.0));
     float departure = 2.0 * abs(dot(nearer - P, N));
     float departureRate = dot(R, N);
 
     // The ray as far as the picture can show it: from P until it leaves the view (a side of the frustum, or the plane the eye
-    // stands in), or u_maxDistance if that comes first. Its steps are then spread evenly over the SCREEN, not over the world:
-    // a reflection of a wall forty metres off is as findable as one of a kerb a metre off, and no step is spent where a
-    // pixel is not. Each step's world position is the one the screen point stands for along the ray (1/w is linear on screen).
+    // stands in), or u_maxDistance if that comes first.
     vec4 c0 = u_projection * vec4(P, 1.0);
     vec4 dc = u_projection * vec4(R, 0.0);
-    // A rough surface's far reflection is a blur of what is far: its rays go a third as far, and past that the environment answers.
-    float tEnd = u_maxDistance * mix(1.0, 0.3, smoothstep(0.1, 0.5, rough));
+    float tEnd = u_maxDistance;
     vec4 inside = vec4(c0.w + c0.x, c0.w - c0.x, c0.w + c0.y, c0.w - c0.y);
     vec4 change = vec4(dc.w + dc.x, dc.w - dc.x, dc.w + dc.y, dc.w - dc.y);
     for (int k = 0; k < 4; ++k) {
@@ -389,75 +548,86 @@ const SSR_TRACE_MAIN = `void main() {
     float w0 = c0.w;
     float w1 = max(c0.w + dc.w * tEnd, 1e-4);
 
-    // A rough surface's reflection is a blur of many rays over the frames: each takes fewer, longer steps, a third of a polished one's
-    // at roughness 0.5. Its rays scatter, so every step reads the depth somewhere new, which is most of what a step costs.
-    float steps = clamp(floor(u_ssrSteps * mix(1.0, 0.35, smoothstep(0.06, 0.5, rough)) + 0.5), 1.0, float(SSR_STEPS_MAX));
-    float jitter = fract(ign(gl_FragCoord.xy) + ssrFrame() * 0.6180340);
-    vec3 hitColor = vec3(0.0);
-    float hit = 0.0;
-    float travelled = 0.0;
-    // The last sample over a surface. One over the sky says nothing (the sky has no depth to be behind): a ray that crossed the
-    // gap under a wall's foot and then met the wall is allowed the whole way from the last surface, not from the gap.
-    vec3 prevP = P;
-    float frontT = 0.0;
-    vec2 origin = project(P).xy;
+    // The ray on the screen: uv and window depth, both straight lines there, from its start (s = 0) to its end (s = 1). The world
+    // distance along it at s is perspective-correct (1/w runs straight on the screen).
+    // The depth buffer's value from clip z: GL's clip z runs from -1 to 1 and WebGPU's from 0 to 1 (the engine hands each device the
+    // projection in its own terms). Told apart by where the depth halfway down this pixel's view projects to: 0 on one, 0.5 on the other.
+    vec4 halfway = u_projection * vec4(worldFromDepth(cuv, 0.5), 1.0);
+    float zScale = abs(halfway.z / halfway.w) < 0.25 ? 0.5 : 1.0;
+    vec4 c1 = c0 + dc * tEnd;
+    vec3 o = vec3(c0.xy / c0.w * 0.5 + 0.5, c0.z / c0.w * zScale + (1.0 - zScale));
+    vec3 e = vec3(c1.xy / c1.w * 0.5 + 0.5, c1.z / c1.w * zScale + (1.0 - zScale));
+    vec3 dir = e - o;
+    float pixels = length(dir.xy * vec2(size));
+    if (pixels < 2.0) { fragColor = vec4(env, rough); return; }
+    // A hundredth of a pixel: how far past a cell's side a ray is put, so the cell it is in is the next one.
+    float nudge = 0.01 / pixels;
+    // It starts past the surface it leaves: a pixel and a half on, or the floor's own colour comes back as its reflection, and above
+    // the surface by the depth's own uncertainty.
+    float tStart = departureRate > 0.0 ? departure / departureRate : tEnd;
+    float sStart = max(1.5 / pixels, tStart * w1 / max(w0 * (tEnd - tStart) + tStart * w1, 1e-12));
+
+    // Through the depth pyramid, Hi-Z (Uludag 2014): in a cell whose nearest depth the ray is in front of, nothing can be met, and the
+    // ray moves on to the cell's side at once, one level coarser; a cell it could meet something in is looked into one level finer.
+    // At the depth itself, a texel it reaches is a surface it met, if it is not so far behind it that it passed behind a thin thing.
+    float s = sStart;
+    int level = 1;
+    float found = -1.0;
+    ivec2 foundCell = ivec2(0);
+    float stepsMost = clamp(floor(u_ssrSteps + 0.5), 1.0, float(SSR_STEPS_MAX));
     for (int i = 0; i < SSR_STEPS_MAX; ++i) {
-        if (float(i) >= steps) break;
-        float f = (float(i) + jitter) / steps + 0.5 / steps;
-        float t = tEnd * (f / w1) / ((1.0 - f) / w0 + f / w1);
-        if (t * departureRate <= departure) continue;
-        float stepLen = t - frontT;
-        vec3 Q = P + R * t;
-        vec3 s = project(Q);
-        if (s.z <= 0.0 || s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
-        // Within a pixel or two of where it left, the ray reads the surface it left: depth's precision puts that a hair
-        // behind itself, and the floor's own colour came back as its reflection, freckling a mirror with dark dots.
-        if (length((s.xy - origin) * vec2(size)) < 1.5) continue;
-        float ds = depthAt(screenTexel(s.xy, size), size);
-        if (ds >= 1.0) continue;
-        vec3 S = worldFromDepth(uvOfTexel(screenTexel(s.xy, size), size), ds);
-        // How far the ray has gone past the surface the depth buffer shows there,
-        // measured along the view: positive is behind it. Orthographic depth is
-        // signed along the view axis, and has no eye point the ray can pass.
+        if (float(i) >= stepsMost || s >= 1.0) break;
+        vec3 p = o + dir * s;
+        ivec2 levelSize = pyramidSize(level);
+        vec2 cellAt = floor(p.xy * vec2(levelSize));
+        ivec2 cell = clamp(ivec2(cellAt), ivec2(0), levelSize - 1);
+        float nearest = pyramidDepth(level, cell);
+        vec2 side = (cellAt + step(vec2(0.0), dir.xy)) / vec2(levelSize);
+        vec2 toSide = vec2(abs(dir.x) > 1e-9 ? (side.x - o.x) / dir.x : 2.0, abs(dir.y) > 1e-9 ? (side.y - o.y) / dir.y : 2.0);
+        float exit = min(min(toSide.x, toSide.y), 1.0);
+        float meet = s;
+        if (p.z < nearest) {
+            // In front of all of the cell: where, if anywhere in it, the ray comes down to its nearest depth.
+            float down = dir.z > 0.0 ? (nearest - o.z) / dir.z : 2.0;
+            if (down >= exit) {
+                s = exit + nudge;
+                level = min(level + 1, ${SSR_DEPTH_LEVELS});
+                continue;
+            }
+            meet = max(down, s);
+        }
+        if (level > 0) {
+            s = meet;
+            level -= 1;
+            continue;
+        }
+        // At the depth itself: the ray reaches this texel's surface. Met, unless it is further behind it than a thing is thick, and
+        // than the ray goes across the texel (a steep ray steps a long way behind a surface in one texel).
+        float tMeet = tEnd * meet * w0 / max((1.0 - meet) * w1 + meet * w0, 1e-12);
+        float tExit = tEnd * exit * w0 / max((1.0 - exit) * w1 + exit * w0, 1e-12);
+        vec3 Q = P + R * tMeet;
+        vec3 S = worldFromDepth(uvOfTexel(cell, size), nearest);
         float behind = distanceToEye(Q) - distanceToEye(S);
-        if (behind > 0.0 && behind < u_thickness + stepLen) {
-            vec3 a = prevP;
-            vec3 b = Q;
-            for (int k = 0; k < SSR_REFINE_MAX; ++k) {
-                if (float(k) >= u_ssrRefine) break;
-                vec3 m = 0.5 * (a + b);
-                vec3 sm = project(m);
-                float dm = depthAt(screenTexel(sm.xy, size), size);
-                vec3 Sm = worldFromDepth(uvOfTexel(screenTexel(sm.xy, size), size), dm);
-                if (dot(m - P, N) > departure && dm < 1.0 && distanceToEye(m) > distanceToEye(Sm)) b = m; else a = m;
-            }
-            vec3 sh = project(b);
-            // The halving can settle across an outline, on what is behind it (the sky under a wall's foot, a farther
-            // surface): what it found there is not what the ray met. The step that first went behind a surface did meet
-            // one, so the search falls back to it, and a reflection's edge is not freckled with whatever lies past it.
-            float dh = depthAt(screenTexel(sh.xy, size), size);
-            vec3 Sh = worldFromDepth(uvOfTexel(screenTexel(sh.xy, size), size), dh);
-            float behindB = distanceToEye(b) - distanceToEye(Sh);
-            if (dh >= 1.0 || behindB < -stepLen || behindB > u_thickness + stepLen) {
-                sh = s;
-                b = Q;
-            }
-            vec2 e = min(sh.xy, 1.0 - sh.xy);
-            float edge = smoothstep(0.0, 0.1, min(e.x, e.y));
-            // A farther hit is a rougher reflection: blur it by how far it is, in pixels the hit is from where the ray left.
-            // Wider with the surface's own roughness, and with how far the ray went.
-            float far = length((sh.xy - origin) * vec2(size));
-            // The rays already spread over the surface's lobe; a texel or two more takes the edge off what one ray met. At least the
-            // texel the trace's own half-size pixel spans, or a far fine texture in a mirror would shimmer from one pixel to the next.
-            float blur = max(rough * 3.0 * (1.0 - 0.85 * puddle), 1.0);
-            vec4 col = reflectionColour(sh.xy, size, blur);
-            travelled = length(b - P);
-            hit = col.a * edge * (1.0 - smoothstep(0.6, 1.0, travelled / u_maxDistance));
-            hitColor = col.rgb;
+        if (nearest < 1.0 && behind < u_thickness + (tExit - tMeet)) {
+            found = meet;
+            foundCell = cell;
             break;
         }
-        prevP = Q;
-        frontT = t;
+        s = exit + nudge;
+    }
+    vec3 hitColor = vec3(0.0);
+    float hit = 0.0;
+    if (found >= 0.0) {
+        vec2 sh = uvOfTexel(foundCell, size);
+        vec2 edgeGap = min(sh, 1.0 - sh);
+        float edge = smoothstep(0.0, 0.1, min(edgeGap.x, edgeGap.y));
+        // The rays already spread over the surface's lobe; a texel or two more takes the edge off what one ray met. At least the
+        // texel the trace's own half-size pixel spans, or a far fine texture in a mirror would shimmer from one pixel to the next.
+        float blur = max(rough * 3.0 * (1.0 - 0.85 * puddle), 1.0);
+        vec4 col = reflectionColour(sh, size, blur);
+        float travelled = tEnd * found * w0 / max((1.0 - found) * w1 + found * w0, 1e-12);
+        hit = col.a * edge * (1.0 - smoothstep(0.6, 1.0, travelled / u_maxDistance));
+        hitColor = col.rgb;
     }
     fragColor = vec4(mix(env, hitColor, hit), rough);
 }`;
@@ -613,11 +783,12 @@ function ssrPass(kind: 'trace' | 'resolve' | 'temporal' | 'apply'): ShaderHandle
 #pragma param u_prevViewProjection2 color default(0,0,1,0)
 #pragma param u_prevViewProjection3 color default(0,0,0,1)
 #pragma param u_feedback texture default(black)` : '';
+    const pyramid = kind === 'trace' ? '\n#pragma param u_pass_ssr_depth texture default(black) texel(data)' : '';
     const main = kind === 'trace' ? SSR_TRACE_MAIN : kind === 'resolve' ? SSR_RESOLVE_MAIN : kind === 'temporal' ? SSR_TEMPORAL_MAIN : SSR_APPLY_MAIN;
     const source = `#pragma shader "PP SSR ${kind}"
 #pragma version 300 es
 #pragma domain PostProcess
-${SSR_PARAMS}${kind === 'apply' ? '' : '\n#pragma highprecision'}${extra}
+${SSR_PARAMS}${kind === 'apply' ? '' : '\n#pragma highprecision'}${extra}${pyramid}
 
 #pragma fragment
 precision highp float;
@@ -637,6 +808,7 @@ ${GBUFFER_GLSL}
 ${ENV_GLSL}
 ${SSR_GLSL}
 ${SSR_HELPERS}
+${kind === 'trace' ? SSR_PYRAMID_GLSL : ''}
 ${main}
 #pragma end
 `;
@@ -916,15 +1088,20 @@ void main() {
 `;
         return Material.compileShader(source);
     },
+    /** One level of the SSR's depth pyramid: the first from the depth, each after it from the level before. */
+    createSsrDepthLevel(first: boolean): ShaderHandle { return ssrDepthLevel(first); },
+    /** The SSR's depth pyramid laid out in the one texture the trace reads. */
+    createSsrDepthAtlas(): ShaderHandle { return ssrDepthAtlas(); },
     /**
-     * Screen-space reflections, in four passes (Stochastic Screen-Space Reflections, Stachowiak 2015, as Frostbite, Unreal and HDRP trace
-     * them). TRACE, at half size: each pixel sends one ray off its surface, the mirror direction for a polished one and, for a rougher
-     * one, a direction drawn from its GGX lobe over the normals the eye can see, a different one each frame; the ray is clipped to what the
-     * picture shows and marched in steps even on the screen, and a step that lands behind what the depth buffer shows by less than
-     * `u_thickness` is a hit. A ray that finds nothing takes the environment the surface's own shading reflects. RESOLVE: each pixel
-     * takes the rays of its neighbours on the same surface, as far round as its roughness spreads them. TEMPORAL: what this pixel saw
-     * last frame, carried with the surface, held to the range of colours about it now, and blended in, the more the rougher it is.
-     * APPLY: laid over the picture by the share a surface reflects, a Schlick Fresnel times its gloss.
+     * Screen-space reflections, in four passes after the depth pyramid (Stochastic Screen-Space Reflections, Stachowiak 2015). TRACE,
+     * at half size: each pixel sends one ray off its surface, the mirror direction for a polished one and, for a rougher one, a
+     * direction drawn from its GGX lobe over the normals the eye can see, a different one each frame; the ray is clipped to what the
+     * picture shows and crosses the screen through the pyramid of nearest depths (Hi-Z, Uludag 2014), skipping every cell it is in
+     * front of all of, and the first pixel whose surface it reaches, by less than `u_thickness` behind it, is the hit. A ray that finds
+     * nothing takes the environment the surface's own shading reflects. RESOLVE: each pixel takes the rays of its neighbours on the
+     * same surface, as far round as its roughness spreads them. TEMPORAL: what this pixel saw last frame, carried with the surface,
+     * held to the range of colours about it now, and blended in, the more the rougher it is. APPLY: laid over the picture by the share
+     * a surface reflects, a Schlick Fresnel times its gloss.
      */
     createSsrTrace(): ShaderHandle { return ssrPass('trace'); },
     createSsrResolve(): ShaderHandle { return ssrPass('resolve'); },
