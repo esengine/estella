@@ -233,6 +233,37 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-projected-normal';
+  const material = `${id}.esmaterial`, mapped = `${id}.esterrainlayer`, neutral = `${id}-neutral.esterrainlayer`;
+  const normal = `/scenes/${id}-normal.png`;
+  // The ramp spans grey values 0 through 224 and rises three units per unit across.
+  const terrain = (name, x, slope, layerName) => entity(name, [transform([x, 0, 0]), { type: 'Terrain', data: {
+    sizeX: 60, sizeZ: 56, height: slope ? 180 * 255 / 224 : 0, cellSize: 2, detail: 1, collision: false,
+    heightmap: `/scenes/${id}-ramp.png`, material: `/scenes/${material}`, layers: [`/scenes/${layerName}`],
+  } }]);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(0.1), sun(sunAim(Math.atan(1 / 3) * 180 / Math.PI, 270), 0.8, undefined, { meshShadows: false }),
+    terrain('Flat mapped control', -68, false, mapped), terrain('Mapped slope', 0, true, mapped),
+    terrain('Neutral slope', 68, true, neutral),
+  ]);
+  const layerMaterial = { ...layer(4), tint: [0.5, 0.5, 0.5], roughness: 1, normal, normalStrength: 1 };
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+        properties: { u_antiTile: 0, u_macroVariation: 0, u_triplanarFrom: 1 } },
+      [mapped]: layerMaterial,
+      [neutral]: { ...layerMaterial, normalStrength: 0 },
+    },
+    // The flat and neutral controls keep their brightness. On the mapped
+    // slope, the texture's uphill axis keeps 1/sqrt(10) of its flat length.
+    expect: [[-68, 64], [0, 177], [68, 180]].map(([x, brightness]) => ({
+      ...probe(x, 0), rgb: [brightness, brightness, brightness], tol: 3,
+    })),
+    about: 'Top-projected normal detail in the uphill direction grows weaker on a steep slope',
+  });
+}
+
+{
   const id = 'oracle-planet-cut-render-origin';
   const colour = { r: 0.8, g: 0.8, b: 0.8, a: 1 };
   const doc = scene(id, () => {

@@ -208,11 +208,11 @@ ${tnHexWeightsGLSL('h')}
     if (significant.z > 0.0) tnHexAccumulate(c3, layer, gx, gy, significant.z, t);
     return t;
 }
-// A tangent normal's slope laid on a plane whose texture runs along T and B, about the surface's normal N.
+// Project the texture-plane slope onto the surface. An axis pointing out of
+// the surface contributes less as its projected length shrinks.
 vec3 tnBend(vec2 slope, vec3 T, vec3 B, vec3 N) {
-    T = normalize(T - N * dot(N, T));
-    B = normalize(B - N * dot(N, B));
-    return slope.x * T + slope.y * B;
+    vec3 detail = slope.x * T + slope.y * B;
+    return detail - N * dot(N, detail);
 }
 // How strongly the layers are read without repeat (x) and how much of the wide tile is mixed in (y), at this distance from the eye.
 vec2 tnNearFar(float eye, float scale) {
@@ -432,10 +432,9 @@ ${tnHexWeightsWGSL('h')}
     if (significant.z > 0.0) { tnHexAccumulate(c3, layer, gx, gy, significant.z, &t); }
     return t;
 }
-fn tnBend(slope : vec2f, T0 : vec3f, B0 : vec3f, N : vec3f) -> vec3f {
-    let T = normalize(T0 - N * dot(N, T0));
-    let B = normalize(B0 - N * dot(N, B0));
-    return slope.x * T + slope.y * B;
+fn tnBend(slope : vec2f, T : vec3f, B : vec3f, N : vec3f) -> vec3f {
+    let detail = slope.x * T + slope.y * B;
+    return detail - N * dot(N, detail);
 }
 fn tnNearFar(eye : f32, scale : f32) -> vec2f {
     return vec2f((1.0 - smoothstep(scale * 20.0, scale * 45.0, eye)) * mc.u_antiTile, smoothstep(scale * 6.0, scale * 40.0, eye) * 0.65);
