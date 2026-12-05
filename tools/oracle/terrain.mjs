@@ -376,6 +376,29 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-normal-vector-resize';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(0.1), sun(sunAim(40, 270), 0.8, undefined, { meshShadows: false }),
+    entity('Ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 48, sizeZ: 48, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+    } }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0 } },
+      [soil]: { ...layer(12.5), tint: [0.5, 0.5, 0.5], normal: `/scenes/${id}.png`, normalStrength: 1, roughness: 1 },
+    },
+    // At the tile seam the first packed texel contains 9/16 steep and 7/16 flat.
+    // Its filtered slope exceeds tan(40 degrees), so the sun contributes no direct light.
+    expect: [{ ...probe(0.390625, 0), rgb: encodeLinear8([0.05, 0.05, 0.05]), tol: 4 }],
+    about: 'Filtering steep and flat normals during layer resize preserves where they face away from the sun',
+  });
+}
+
+{
   const id = 'oracle-terrain-normal-map-slopes';
   const material = `${id}.esmaterial`, hexMaterial = `${id}-hex.esmaterial`;
   const normal = `/scenes/${id}.png`;

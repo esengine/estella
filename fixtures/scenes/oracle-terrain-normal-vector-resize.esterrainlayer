@@ -1,0 +1,11 @@
+{
+  "tile": 12.5,
+  "tint": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "normalStrength": 1,
+  "normal": "/scenes/oracle-terrain-normal-vector-resize.png",
+  "roughness": 1
+}
