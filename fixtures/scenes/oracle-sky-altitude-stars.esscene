@@ -1,0 +1,86 @@
+{
+ "version": 4,
+ "name": "oracle-sky-altitude-stars",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.9992290362407229,
+       "x": -0.03925981575906861,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 8
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_altitude": 20,
+         "u_followSun": 0,
+         "u_sunElevation": -30,
+         "u_sunBrightness": 0,
+         "u_intensity": 0,
+         "u_moon": 0,
+         "u_stars": 4,
+         "u_clouds": 0
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

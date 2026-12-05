@@ -219,6 +219,31 @@ function moonlessStars() {
   return { id, doc, colorSpace: 'linear', expect, about: 'Disabling the atmospheric moon leaves nearby stars at their full brightness' };
 }
 
+function starsAtAltitude(high) {
+  const id = high ? 'oracle-sky-altitude-stars' : 'oracle-sky-sea-level-stars';
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 8 }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: high ? 20 : 0, u_followSun: 0, u_sunElevation: -30, u_sunBrightness: 0,
+      u_intensity: 0, u_moon: 0, u_stars: 4, u_clouds: 0,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(-4.5, 0),
+  });
+  // The whole frame points below level. From 20 km up the upper part still sees sky above the tangent at about -4.54 degrees.
+  const glow = [0.016, 0.024, 0.06].map(srgbDecode);
+  const clear = encodeLinear8(glow);
+  const expect = [
+    { x: 202 / (SIZE - 1), y: 70 / (SIZE - 1), rgb: high ? [217, 215, 237] : clear, tol: high ? 16 : 2 },
+    { x: 0.5, y: 0.75, rgb: clear, tol: 2 },
+  ];
+  return { id, doc, colorSpace: 'linear', expect,
+    ...(high ? {} : { uniform: true, count: [{ rgb: clear, tol: 2, atLeast: SIZE * SIZE }] }),
+    about: high ? 'High-altitude night skies show stars down to the geometric horizon'
+      : 'At sea level the same downward-facing camera sees no stars' };
+}
+
 function overcastNightSky() {
   const id = 'oracle-sky-overcast-night';
   const pitch = 37.5, fov = 40;
@@ -1256,6 +1281,8 @@ export const SKY_SCENES = [
     brightness: 0.65, discTolerance: 4, about: 'Sunset light at altitude absorbs ozone on both sides of its closest approach' }),
   polarClockSun(),
   moonlessStars(),
+  starsAtAltitude(true),
+  starsAtAltitude(false),
   overcastNightSky(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
