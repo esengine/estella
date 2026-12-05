@@ -856,8 +856,15 @@ describe('exportGame (wechat)', () => {
       writeFileSync(path.join(tree, dir, 'esengine.js'), 'module.exports = () => Promise.resolve({});');
       writeFileSync(path.join(tree, dir, 'esengine.wasm'), bytes);
     }
+    mkdirSync(path.join(tree, 'quickgame-glx'));
+    writeFileSync(path.join(tree, 'quickgame-glx', 'esengine.js'), 'module.exports = () => "incomplete";');
     expect((await exportWith(path.join(tree, 'quickgame'))).ok).toBe(true);
     expect(readFileSync(path.join(o, 'wasm', 'esengine.wasm'), 'utf8')).toBe('glxbytes2');
+
+    rmSync(path.join(`${base}-glx`, 'esengine.wasm'));
+    const incomplete = await exportWith(base);
+    expect(incomplete.ok).toBe(false);
+    expect(incomplete.errors.join('\n')).toContain('build -t wechat-glx');
   }, 60_000);
 
   // The lite engine is the plain one without particles, post-processing and tilemaps, and it is only right for content
@@ -866,7 +873,7 @@ describe('exportGame (wechat)', () => {
     const base = path.join(root, '_wxwasm-l');
     for (const [dir, bytes] of [[base, 'plainbytes'], [`${base}-lite`, 'litebytes']] as const) {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, 'esengine.js'), 'module.exports = () => Promise.resolve({});');
+      writeFileSync(path.join(dir, 'esengine.js'), `module.exports = () => ${JSON.stringify(bytes + '-glue')};`);
       writeFileSync(path.join(dir, 'esengine.wasm'), bytes);
     }
     const scene = path.join(root, 'scenes', 'main.esscene');
@@ -898,6 +905,16 @@ describe('exportGame (wechat)', () => {
 // builds a PostProcessVolume at run time
 `);
       expect(await shipped('dist-wx-lite-c')).toBe('plainbytes');
+
+      writeFileSync(script, scriptText);
+      rmSync(path.join(`${base}-lite`, 'esengine.wasm'));
+      expect(await shipped('dist-wx-lite-incomplete')).toBe('plainbytes');
+      const fallbackGlue = path.join(root, 'dist-wx-lite-incomplete', 'wasm', 'esengine.js');
+      expect(readFileSync(fallbackGlue, 'utf8')).toContain('plainbytes-glue');
+
+      writeFileSync(path.join(`${base}-lite`, 'esengine.wasm'), 'litebytes');
+      writeFileSync(path.join(`${base}-lite`, 'esengine.js'), 'export default () => "wrong module format";');
+      expect(await shipped('dist-wx-lite-esm')).toBe('plainbytes');
     } finally {
       writeFileSync(scene, sceneText);
       writeFileSync(script, scriptText);
