@@ -1,0 +1,35 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:foliage",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_baseColor": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    },
+    "u_tipColor": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    },
+    "u_windStrength": 0,
+    "u_flutter": 0,
+    "u_translucency": 0,
+    "u_specular": 0,
+    "u_colorMap": "/scenes/oracle-terrain-area-map-minification.png",
+    "u_colorMapStrength": 1,
+    "u_colorMapArea": {
+      "x": -22,
+      "y": -22,
+      "z": 44,
+      "w": 44
+    }
+  }
+}

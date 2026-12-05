@@ -24,7 +24,7 @@ import type { Entity, Quat } from '../types';
 import { isEditor, isPlayMode } from '../ecs/env';
 import { blendWeather, setCurrentWeather, WeatherDrive, type WeatherState } from './weather';
 import { hourAt, weatherAt, windSecondsAt, type WeatherMoment, type WeatherStart } from './weatherClock';
-import { Material } from '../render/material';
+import { Material, materialDeclarationsRevision, setRuntimeMaterialUniform, type MaterialData } from '../render/material';
 import { lightAimOf } from '../render/lightAim';
 import { q } from '../math/quat';
 import { advanceSkyClock, queueSkyClockSeek, resetSkyClock } from './skyClock';
@@ -49,18 +49,41 @@ interface LightBase {
 
 const bases = new Map<Entity, LightBase>();
 
-/** The materials the weather has put its wind on, so they can be set back to 1 when it goes. */
-const blown = new Set<number>();
+const WIND_UNIFORM = 'u_swayWind';
+const blown = new Map<number, MaterialData>();
+let appliedWind = 1;
+let windDeclarations = -1;
 
-/**
- * The weather's wind on sprites that sway: a material that declares `u_swayWind` (the Sway template) is told how hard it blows, as the Foliage
- * module tells its own. A value written per frame, not scaled from an authored one, so there is nothing to put back but the 1 it started at.
- */
-function blowSprites(wind: number): void {
-    if (wind === 1 && blown.size === 0) return;
-    for (const material of Material.materialsDeclaring('u_swayWind')) {
-        Material.setUniform(material, 'u_swayWind', wind);
-        if (wind === 1) blown.delete(material); else blown.add(material);
+/** Apply a temporary multiplier to both sprite and foliage materials. */
+function applyMaterialWind(wind: number): void {
+    if (wind === 1) {
+        if (appliedWind === 1) return;
+        for (const [handle, material] of blown) {
+            if (Material.get(handle) === material) setRuntimeMaterialUniform(handle, WIND_UNIFORM, undefined);
+        }
+        blown.clear();
+        appliedWind = 1;
+        return;
+    }
+    const declarations = materialDeclarationsRevision();
+    const refresh = appliedWind === 1 || declarations !== windDeclarations;
+    if (refresh) {
+        const active = new Set(Material.materialsDeclaring(WIND_UNIFORM));
+        for (const [handle, material] of blown) {
+            const same = Material.get(handle) === material;
+            if (active.has(handle) && same) continue;
+            blown.delete(handle);
+            if (same) setRuntimeMaterialUniform(handle, WIND_UNIFORM, undefined);
+        }
+        for (const handle of active) {
+            const material = Material.get(handle);
+            if (material) blown.set(handle, material);
+        }
+    }
+    if (refresh || wind !== appliedWind) {
+        for (const handle of blown.keys()) setRuntimeMaterialUniform(handle, WIND_UNIFORM, wind);
+        appliedWind = wind;
+        windDeclarations = declarations;
     }
 }
 
@@ -383,7 +406,7 @@ export const weatherSystem = defineSystem(
             advanceSkyClock(time.delta);
         }
 
-        blowSprites(weatherState && playing && (weatherDrive & WeatherDrive.Wind) ? weatherState.wind : 1);
+        applyMaterialWind(weatherState && playing && (weatherDrive & WeatherDrive.Wind) ? weatherState.wind : 1);
 
         const lightWork = (weatherState !== null && (weatherDrive & (WeatherDrive.Lights | WeatherDrive.Reflections)) !== 0)
             || (timeState !== null && (timeDrive & (TimeDrive.Lights | TimeDrive.Reflections)) !== 0);
@@ -404,7 +427,7 @@ export const weatherSystem = defineSystem(
 export function resetWeatherSystem(): void {
     bases.clear();
     soundBases.clear();
-    blown.clear();
+    applyMaterialWind(1);
     runs.clear();
     days.clear();
     sceneTime = 0;

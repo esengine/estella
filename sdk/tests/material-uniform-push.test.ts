@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Material, clearMaterialUniforms, initMaterialAPI, materialRevision, shutdownMaterialAPI } from '../src/render/material';
+import { Material, clearMaterialUniforms, initMaterialAPI, materialRevision, setRuntimeMaterialUniform, shutdownMaterialAPI } from '../src/render/material';
 import type { ESEngineModule } from '../src/wasm';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import { MaterialAssetLoader } from '../src/asset/loaders/MaterialAssetLoader';
 import type { LoadContext } from '../src/asset/AssetLoader';
 import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
+import { setEditorMode, setPlayMode } from '../src/ecs/env';
+import { WEATHER_CLEAR, WEATHER_NONE, WEATHER_RAIN, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
+import { resetWeatherSystem, weatherSystem } from '../src/postprocess/weatherSystem';
 
 function createMock() {
     const resourceManager = { createShader: vi.fn().mockReturnValue(1), releaseShader: vi.fn() };
@@ -85,6 +88,96 @@ describe('writing one uniform of a material', () => {
         expect(Material.getUniform(grandchild, 'u_c')).toBe(6);
         Material.setUniform(parent, 'u_a', 9);
         expect(Material.getUniform(grandchild, 'u_a')).toBe(9);
+    });
+
+    it('restores material wind inheritance and keeps authored edits when the wind stops or resets', () => {
+        setEditorMode(false);
+        setPlayMode(true);
+        const shader = Material.compileShader('#pragma param u_swayWind float default(1)');
+        const parent = Material.create({ shader });
+        const child = Material.createInstance(parent);
+        Material.setUniform(child, 'u_swayWind', 0.4);
+        const system = weatherSystem as unknown as { _fn: (...args: unknown[]) => void };
+        const tick = (preset: number) => system._fn(
+            [[1, { preset, target: WEATHER_NONE, progress: 0, duration: 0, sequence: '', hold: 8, drive: WeatherDrive.Wind }]],
+            [], { delta: 1 / 60 },
+        );
+        try {
+            tick(WEATHER_STORM);
+            expect(Material.getUniform(parent, 'u_swayWind')).toBe(3.2);
+            expect(Material.getUniform(child, 'u_swayWind')).toBe(3.2);
+            expect(Material.toAssetData(parent, 'builtin:foliage')?.properties).toEqual({});
+            expect(Material.toAssetData(child, 'builtin:foliage')?.properties).toEqual({ u_swayWind: 0.4 });
+            tick(WEATHER_CLEAR);
+            expect(Material.get(parent)?.uniforms.has('u_swayWind')).toBe(false);
+            expect(Material.getUniform(child, 'u_swayWind')).toBe(0.4);
+
+            tick(WEATHER_STORM);
+            // This edit is numerically indistinguishable from the storm's temporary value.
+            Material.setUniform(parent, 'u_swayWind', 3.2);
+            tick(WEATHER_STORM);
+            expect(Material.getUniform(parent, 'u_swayWind')).toBe(3.2);
+            expect(Material.toAssetData(parent, 'builtin:foliage')?.properties).toEqual({ u_swayWind: 3.2 });
+            resetWeatherSystem();
+            expect(Material.getUniform(parent, 'u_swayWind')).toBe(3.2);
+            expect(Material.getUniform(child, 'u_swayWind')).toBe(0.4);
+        } finally {
+            resetWeatherSystem();
+            setPlayMode(false);
+        }
+    });
+
+    it('keeps runtime input live across an authored reload and omits it when flattening an instance for saving', () => {
+        const parent = made({ u_a: 1 });
+        const child = Material.createInstance(parent);
+        setRuntimeMaterialUniform(parent, 'u_a', 3);
+        Material.applyState(parent, { uniforms: { u_a: 9 } });
+        expect(Material.getUniform(child, 'u_a')).toBe(3);
+        expect(Material.toAssetData(child, 'shader.esshader')?.properties.u_a).toBe(9);
+
+        const replacement = createMock();
+        initMaterialAPI(replacement as unknown as ESEngineModule);
+        setRuntimeMaterialUniform(parent, 'u_a', 3);
+        expect(replacement.material_setUniform.mock.calls).toContainEqual([child, 'u_a', 1, 3, 0, 0, 0]);
+        setRuntimeMaterialUniform(parent, 'u_a', undefined);
+        expect(Material.getUniform(child, 'u_a')).toBe(9);
+    });
+
+    it('uses the same wind bindings until materials or their shader declarations change', () => {
+        setEditorMode(false);
+        setPlayMode(true);
+        mock.material_compileEsshader.mockReturnValueOnce(8);
+        const windShader = Material.compileShader('#pragma param u_swayWind float default(1)');
+        const otherShader = Material.compileShader('#pragma param u_tint float default(0)');
+        const parent = Material.create({ shader: windShader });
+        const system = weatherSystem as unknown as { _fn: (...args: unknown[]) => void };
+        const tick = (preset = WEATHER_STORM) => system._fn(
+            [[1, { preset, target: WEATHER_NONE, progress: 0, duration: 0, sequence: '', hold: 8, drive: WeatherDrive.Wind }]],
+            [], { delta: 1 / 60 },
+        );
+        const scans = vi.spyOn(Material, 'materialsDeclaring');
+        try {
+            tick();
+            tick();
+            tick(WEATHER_RAIN);
+            expect(scans).toHaveBeenCalledTimes(1);
+            expect(Material.getUniform(parent, 'u_swayWind')).toBe(1.9);
+            const child = Material.createInstance(parent);
+            tick(WEATHER_RAIN);
+            expect(scans).toHaveBeenCalledTimes(2);
+            expect(Material.getUniform(child, 'u_swayWind')).toBe(1.9);
+            expect(Material.get(child)?.runtimeUniforms_?.get('u_swayWind')).toBe(1.9);
+
+            Material.applyState(parent, { program: { handle: otherShader, lease: ownedAssetLease('other', 1, {}, vi.fn()) } });
+            tick(WEATHER_RAIN);
+            expect(scans).toHaveBeenCalledTimes(3);
+            expect(Material.getUniform(parent, 'u_swayWind')).toBeUndefined();
+            expect(Material.getUniform(child, 'u_swayWind')).toBeUndefined();
+        } finally {
+            scans.mockRestore();
+            resetWeatherSystem();
+            setPlayMode(false);
+        }
     });
 
     it('sees a reused object that was edited between two writes', () => {

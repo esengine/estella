@@ -24,7 +24,7 @@ import { log } from '../util/logger';
 import { chunksOf, ProceduralChunksRes, type ChunkLayerStatus } from '../residency/chunks';
 import type { Entity } from '../types';
 import { TerrainsRes } from '../terrain/terrainPlugin';
-import { Material } from '../render/material';
+import { Material, clearMaterialUniforms, materialDeclaresUniform, setRuntimeMaterialUniform } from '../render/material';
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
 import { isEditor, isPlayMode } from '../ecs/env';
@@ -199,6 +199,22 @@ interface BuiltFoliage {
     away?: { key: string; grow: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null };
 }
 
+const COLOUR_MAP_UNIFORMS = ['u_colorMap', 'u_colorMapArea', 'u_colorMapFrom', 'u_colorMapStrength'] as const;
+const PALETTE_UNIFORMS = ['u_palette', 'u_paletteOn'] as const;
+/** Older Foliage shaders accept only a strength. Keep its weather override on the field's instance. */
+function applyLegacyWind(instance: number, wind: number): void {
+    const material = Material.get(instance);
+    if (!material?.parent) return;
+    if (wind !== 1 && !materialDeclaresUniform(instance, 'u_swayWind')) {
+        const strength = Material.getUniform(material.parent, 'u_windStrength');
+        if (typeof strength === 'number') {
+            setRuntimeMaterialUniform(instance, 'u_windStrength', strength * wind);
+            return;
+        }
+    }
+    setRuntimeMaterialUniform(instance, 'u_windStrength', undefined);
+}
+
 /** One grown cell: its entity (none where nothing grew) and the meshes it owns. */
 interface GrownCell { entity: Entity | null; handles: number[] }
 
@@ -253,8 +269,6 @@ function drawWith(field: FoliageField, cell: Entity, instance: number): void {
 /** Run-time facts about the foliage the plugin has grown. */
 export class FoliageField {
     /** @internal */ readonly built_ = new Map<Entity, BuiltFoliage>();
-    /** @internal The u_windStrength each material had before the weather's wind scaled it, to put back. */
-    readonly authoredWind_ = new Map<number, number>();
     /** Instances of materials no field draws with any more, let go once the cells grown with them are gone. */
     readonly retired_: { instance: number; frames: number }[] = [];
     /** @internal The instance each standing cell draws with, and how many draw with each: a retired one is let go only once none does. */
@@ -316,7 +330,12 @@ export class FoliagePlugin implements Plugin {
             if (!app.hasResource(Assets)) return;
             const terrains = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
             this.sweep(app, field);
-            this.blow(app, field);
+            const weather = currentWeather();
+            const playing = !isEditor() || isPlayMode();
+            const wind = weather && playing && (currentWeatherDrive() & WeatherDrive.Wind) ? weather.wind : 1;
+            for (const { instance } of field.retired_) {
+                if (field.instanceCells_.has(instance)) applyLegacyWind(instance, wind);
+            }
             // Cells made on the workers are put in the world here, within the frame's budget: making them cost the frame nothing, and
             // a dozen landing at once must not cost it a dozen uploads.
             const bakes = bakesOf(app);
@@ -360,44 +379,11 @@ export class FoliagePlugin implements Plugin {
                 }
                 built.data = { ...data };
                 this.wash(app, entity, built);
+                if (built.instance) applyLegacyWind(built.instance, wind);
                 const zones = zonesOf(app, data.zoneWorld);
                 this.layer(app, entity, built, `${revision}:${zones?.revision ?? 0}`, waiting);
             }
         }, { name: 'FoliageSystem' }));
-    }
-
-    /**
-     * The weather's wind on the plants: each Foliage material's u_windStrength is its authored strength times the weather's `wind`, and is
-     * put back when the weather is taken away or stops driving the wind. Only while the game runs, as the weather's lights are: in the
-     * editor a material asset is left as authored, so previewing a storm never saves one.
-     */
-    private blow(app: App, field: FoliageField): void {
-        const w = currentWeather();
-        const playing = !isEditor() || isPlayMode();
-        const wind = w && playing && (currentWeatherDrive() & WeatherDrive.Wind) ? w.wind : 1;
-        const materials = new Set<number>();
-        if (wind !== 1) {
-            for (const entity of app.world.getEntitiesWithComponents([Foliage])) {
-                const material = (app.world.get(entity, Foliage) as FoliageData).material;
-                if (material) materials.add(material);
-            }
-        }
-        for (const material of materials) {
-            let authored = field.authoredWind_.get(material);
-            if (authored === undefined) {
-                const value = Material.getUniform(material, 'u_windStrength');
-                if (typeof value !== 'number') continue;
-                authored = value;
-                field.authoredWind_.set(material, authored);
-            }
-            Material.setUniform(material, 'u_windStrength', authored * wind);
-        }
-        // What the weather no longer blows goes back to its own strength, once; the material is the author's again from then on.
-        for (const [material, authored] of field.authoredWind_) {
-            if (materials.has(material)) continue;
-            Material.setUniform(material, 'u_windStrength', authored);
-            field.authoredWind_.delete(material);
-        }
     }
 
     cleanup(app?: App): void {
@@ -506,6 +492,7 @@ export class FoliagePlugin implements Plugin {
     private wash(app: App, entity: Entity, built: BuiltFoliage): void {
         const material = built.instance, data = built.data;
         if (!material) return;
+        const overrides = Material.get(material)?.uniforms;
         const t = app.world.tryGet(entity, Transform) as TransformData | null;
         const strength = data.colorMap && t ? data.colorMapStrength : 0;
         if (strength > 0 && t) {
@@ -513,10 +500,16 @@ export class FoliagePlugin implements Plugin {
             Material.setUniform(material, 'u_colorMap', Material.tex(data.colorMap));
             Material.setUniform(material, 'u_colorMapArea', { x: t.worldPosition.x - sizeX / 2, y: t.worldPosition.z - sizeZ / 2, z: sizeX, w: sizeZ });
             Material.setUniform(material, 'u_colorMapFrom', data.colorMapFrom);
+            Material.setUniform(material, 'u_colorMapStrength', strength);
+        } else if (overrides?.has('u_colorMapStrength')) {
+            clearMaterialUniforms(material, COLOUR_MAP_UNIFORMS);
         }
-        Material.setUniform(material, 'u_colorMapStrength', strength);
-        if (data.palette) Material.setUniform(material, 'u_palette', Material.tex(data.palette));
-        Material.setUniform(material, 'u_paletteOn', data.palette ? 1 : 0);
+        if (data.palette) {
+            Material.setUniform(material, 'u_palette', Material.tex(data.palette));
+            Material.setUniform(material, 'u_paletteOn', 1);
+        } else if (overrides?.has('u_paletteOn')) {
+            clearMaterialUniforms(material, PALETTE_UNIFORMS);
+        }
     }
 
     private cellsAcross(data: FoliageData): { x: number; z: number } {

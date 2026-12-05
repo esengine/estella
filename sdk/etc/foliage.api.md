@@ -89,7 +89,6 @@ zoneWorld: string
 ## FoliageField — class @experimental
 ```
 @internal app_: App | null
-@internal authoredWind_: Map<number, number>
 @internal built_: Map<number, BuiltFoliage>
 @internal cellInstance_: Map<number, number>
 @internal instanceCells_: Map<number, number>

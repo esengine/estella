@@ -5276,7 +5276,6 @@ zoneWorld: string
 ## FoliageField — class @experimental
 ```
 @internal app_: App | null
-@internal authoredWind_: Map<number, number>
 @internal built_: Map<number, BuiltFoliage>
 @internal cellInstance_: Map<number, number>
 @internal instanceCells_: Map<number, number>
@@ -7139,6 +7138,8 @@ overrides: Set<string>
 ownShader: number | undefined
 parent: number | undefined
 pushed_: boolean | undefined
+revision_: number | undefined
+runtimeUniforms_: Map<string, number> | undefined
 sent_: Map<string, number[]> | undefined
 shader: number
 switches: Record<string, boolean>

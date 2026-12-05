@@ -347,6 +347,41 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-mixed-area-maps';
+  const grey = `/scenes/${id}.png`, black = '/scenes/detail-black.png';
+  const soil = `${id}.esterrainlayer`;
+  const filename = field => `${id}-${field}.esmaterial`;
+  const plots = [[-75, 'colorMap', true], [-25, 'colorMap', false], [25, 'occlusionMap', true], [75, 'occlusionMap', false]];
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    ...plots.map(([x, field, virtualTexture]) => entity(`${virtualTexture ? 'Baked' : 'Live'} ${field}`, [
+      transform([x, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 42, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${filename(field)}`, layers: [`/scenes/${soil}`],
+        ...(field === 'colorMap' ? { colorMap: grey } : { occlusionMap: black, occlusionStrength: 0.5 }),
+        virtualTexture, virtualTextureFrom: 0,
+      } },
+    ])),
+  ]);
+  const material = properties => ({ version: '1.0', type: 'material', shader: 'builtin:terrain-layers',
+    blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, ...properties,
+    },
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [filename('colorMap')]: material({ u_occlusionMap: black, u_occlusionStrength: 1 }),
+      [filename('occlusionMap')]: material({ u_colorMap: grey, u_colorMapStrength: 1 }),
+      [soil]: { ...layer(4), roughness: 1 },
+    },
+    countersMin: { 'render.bakes.drawn': 16 },
+    expect: plots.flatMap(([x, field]) => [[0, field === 'colorMap' ? 0 : 0.25], [19, 0.5]].map(([z, light]) => ({
+      ...probe(x, z), rgb: encodeLinear8([light, light, light]), tol: 4,
+    }))),
+    about: 'A component map and an inherited map each keep their coverage on live and baked terrain',
+  });
+}
+
+{
   const id = 'oracle-terrain-restore-material-maps';
   const map = '/scenes/detail-black.png', soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
   const filename = name => `${id}-${name}.esmaterial`;
@@ -432,6 +467,123 @@ for (const layered of [false, true]) {
     countersMin: { 'render.bakes.drawn': 16 },
     expect: [-30, 30].map(x => ({ ...probe(x, 0), rgb: encodeLinear8([0.55, 0.55, 0.55]), tol: 4 })),
     about: 'An in-place material edit re-bakes distant terrain to match live ground',
+  });
+}
+
+{
+  const id = 'oracle-foliage-weather-wind-edit';
+  const material = 'oracle-foliage-weather-wind-restore.esmaterial';
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1),
+    entity('Temporary wind', [{ type: 'Weather', data: { preset: 4, target: -1, progress: 0, drive: 128 } }]),
+    mesh('Edited canopy', 'cube', [-40, 0, 0], [0.8, 0.02, 0.8], [1, 1, 1], { material: `/scenes/${material}` }),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, play: true, colorSpace: 'linear', warm: true, steps: 24,
+    materialWrites: [{ entity: doc.entities[3].id, component: 'MeshRenderer', field: 'material', name: 'u_swayWind', value: 3.2 }],
+    setField: { entity: doc.entities[2].id, component: 'Weather', key: 'drive', value: 0, steps: 16 },
+    // The edit matches the storm's multiplier. Stopping the storm should leave the canopy at its wind-shifted position.
+    expect: [[-64, 0], [0, 255], [20, 255], [31, 0]].map(([x, value]) => ({
+      ...probe(x, 0), rgb: [value, value, value], tol: 4,
+    })),
+    about: 'A material edit equal to the temporary weather multiplier survives when weather wind stops',
+  });
+}
+
+{
+  const id = 'oracle-foliage-weather-wind-restore';
+  const material = `${id}.esmaterial`, white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1),
+    entity('Temporary wind', [{ type: 'Weather', data: { preset: 4, target: -1, progress: 0, drive: 128 } }]),
+    mesh('Restored canopy', 'cube', [-40, 0, 0], [0.8, 0.02, 0.8], [1, 1, 1], { material: `/scenes/${material}` }),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, play: true, colorSpace: 'linear', warm: true, steps: 24,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: {
+        u_baseColor: white, u_tipColor: white, u_translucency: 0, u_specular: 0, u_groundNormal: 1,
+        u_windStrength: 20, u_windSpeed: 0, u_windDirection: 90, u_gustScale: 0, u_flutter: 0, u_swayWind: 0.25,
+      },
+    } },
+    setField: { entity: doc.entities[2].id, component: 'Weather', key: 'drive', value: 0, steps: 16 },
+    // The restored gust shifts the canopy by 2 units, giving a span of [-78, 2].
+    expect: [[-75, 255], [-40, 255], [5, 0]].map(([x, value]) => ({
+      ...probe(x, 0), rgb: [value, value, value], tol: 4,
+    })),
+    about: 'Stopping weather wind restores the material multiplier of a foliage canopy',
+  });
+}
+
+{
+  const id = 'oracle-foliage-weather-wind';
+  const material = `${id}.esmaterial`, white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1),
+    entity('Wind only', [{ type: 'Weather', data: { preset: 4, target: -1, progress: 0, drive: 128 } }]),
+    mesh('Individually placed canopy', 'cube', [-40, 0, 0], [0.8, 0.02, 0.8], [1, 1, 1], { material: `/scenes/${material}` }),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', play: true, warm: true, steps: 24,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_baseColor: white, u_tipColor: white, u_translucency: 0, u_specular: 0, u_groundNormal: 1,
+        u_windStrength: 20, u_windSpeed: 0, u_windDirection: 90, u_gustScale: 0, u_flutter: 0 },
+    } },
+    // The constant half gust moves the 80-wide canopy right by 0.8 × 20 × 0.5 × 3.2 = 25.6 units.
+    expect: [[-64, 0], [0, 255], [20, 255], [31, 0]].map(([x, value]) => ({
+      ...probe(x, 0), rgb: [value, value, value], tol: 4,
+    })),
+    about: 'The weather wind multiplier bends individually placed foliage as well as scattered plants',
+  });
+}
+
+{
+  const id = 'oracle-foliage-inherited-colours';
+  const map = '/scenes/oracle-terrain-mixed-area-maps.png', black = '/scenes/detail-black.png';
+  const wash = `${id}-wash.esmaterial`, palette = `${id}-palette.esmaterial`;
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const field = (name, x, material, override = {}) => entity(name, [transform([x, 0, 0]), {
+    type: 'Foliage', data: { mesh: 'builtin:cube', material: `/scenes/${material}`, sizeX: 12, sizeZ: 12, cellSize: 12,
+      count: 1, minScale: 0.4, maxScale: 0.4, castShadows: false, lodDistance: 1000, drawDistance: 1200, ...override },
+  }]);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1), field('Inherited wash', -60, wash),
+    field('Covered wash', 0, wash, { colorMap: black }), field('Covered palette', 60, palette, { palette: black }),
+  ]);
+  const material = properties => ({ version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true,
+    depthWrite: true, cull: 0,
+    properties: { u_baseColor: white, u_tipColor: white, u_windStrength: 0, u_flutter: 0, u_translucency: 0, u_specular: 0, ...properties },
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [wash]: material({ u_colorMap: map, u_colorMapStrength: 1, u_colorMapArea: { x: -100, y: -100, z: 200, w: 200 } }),
+      [palette]: material({ u_palette: map, u_paletteOn: 1 }),
+    },
+    setField: ['colorMap', 'palette'].map((key, i) => ({ entity: doc.entities[i + 3].id, component: 'Foliage', key, value: 0, steps: 16 })),
+    // The sole plant in cell 0 with seed 1 has a top shade of about 0.79.
+    expect: [-60, 0, 60].map(x => ({ ...probe(x, 0), rgb: encodeLinear8(Array(3).fill(0.79 * srgbDecode(188 / 255))), tol: 4 })),
+    about: 'Generated plants inherit their material colour map or palette when the field has no override',
+  });
+}
+
+{
+  const id = 'oracle-foliage-area-map-projection';
+  const material = `${id}.esmaterial`;
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    mesh('Broad horizontal leaves', 'cube', [0, 0, 0], [0.96, 0.01, 0.96], [1, 1, 1], { material: `/scenes/${material}` }),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true,
+      depthWrite: true, cull: 0, properties: {
+        u_baseColor: white, u_tipColor: white, u_windStrength: 0, u_flutter: 0, u_translucency: 0, u_specular: 0,
+        u_colorMap: '/scenes/oracle-terrain-area-map-minification.png', u_colorMapStrength: 1,
+        u_colorMapArea: { x: -22, y: -22, z: 44, w: 44 },
+      },
+    } },
+    // Each pixel inside the rectangle covers several checks. Outside it, the leaf keeps its white material.
+    expect: [[-30, 0, 1], [0, -30, 1], [30, 0, 1], [0, 30, 1], [-9, 0, 0.5], [0, 0, 0.5], [9, 0, 0.5]].map(([x, z, value]) => ({
+      ...probe(x, z), rgb: encodeLinear8([value, value, value]), tol: 4,
+    })),
+    about: 'A foliage colour map averages fine detail and affects only its own world-space area',
   });
 }
 

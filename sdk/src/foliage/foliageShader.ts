@@ -9,6 +9,7 @@
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from '../render/windFieldShader';
 import { PACK_NORMAL_GLSL } from '../render/shaderLib';
+import { AREA_MAP_GLSL } from '../render/areaMapShader';
 
 
 // A blade narrower on screen than u_strandMinPx pixels is drawn that wide and its coverage cut to the width it has (the thinning's
@@ -74,6 +75,7 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma param u_groundNormal float default(0) range(0,1) ui(slider)
 // The wind: how hard it blows, how fast it moves, where it comes from (degrees), how long a gust is (the lower, the longer), and how much flutter rides on it.
 #pragma param u_windStrength float default(2) range(0,20) ui(slider)
+#pragma param u_swayWind float default(1)
 #pragma param u_windSpeed float default(1.2) range(0,6) ui(slider)
 #pragma param u_windDirection float default(40) range(0,360) ui(slider)
 #pragma param u_gustScale float default(0.02) range(0.001,0.5) ui(slider)
@@ -198,7 +200,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float t = u_time.x * u_windSpeed;
     float gust = sin(dot(anchor.xz, dir) * u_gustScale - t * 1.3) * 0.5 + 0.5;
     float flutter = sin(t * 3.1 + phase + anchor.x * 0.7) * u_flutter;
-    float sway = (gust + 0.25 * sin(t + phase)) * u_windStrength + flutter * weight;
+    float sway = (gust + 0.25 * sin(t + phase)) * u_windStrength * u_swayWind + flutter * weight;
     float bend = weight * weight * sway;
     local.xz += dir * bend;
     // The length is kept: what the sideways bend takes from the height it gives back by lowering the tip.
@@ -313,7 +315,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let t = tc.u_time.x * mc.u_windSpeed;
     let gust = sin(dot(anchor.xz, dir) * mc.u_gustScale - t * 1.3) * 0.5 + 0.5;
     let flutter = sin(t * 3.1 + phase + anchor.x * 0.7) * mc.u_flutter;
-    let sway = (gust + 0.25 * sin(t + phase)) * mc.u_windStrength + flutter * weight;
+    let sway = (gust + 0.25 * sin(t + phase)) * mc.u_windStrength * mc.u_swayWind + flutter * weight;
     let bend = weight * weight * sway;
     (*local).x = (*local).x + dir.x * bend;
     (*local).z = (*local).z + dir.y * bend;
@@ -372,6 +374,7 @@ ${PACK_NORMAL_GLSL}
 out vec4 fragColor;
 #endif
 ${STRAND_GLSL}
+${AREA_MAP_GLSL}
 // The share of a blade's drawn width it really has: below one, the vertex widened it to u_strandMinPx and alpha-to-coverage fades it.
 float foliageStrandCoverage(highp vec3 P, float v) {
     if (u_bladeWidth <= 0.0 || u_strandMinPx <= 0.0) return 1.0;
@@ -391,6 +394,12 @@ void main() {
     highp vec3 N = normalize(v_worldNormal);
     if (!gl_FrontFacing) N = -N;
     N = normalize(mix(N, vec3(0.0, 1.0, 0.0), u_groundNormal));
+    // Take derivatives before a cutout discards parts of the quad.
+    vec2 mapDx, mapDy;
+    if (u_colorMapStrength > 0.0) {
+        mapDx = dFdx(P.xz);
+        mapDy = dFdy(P.xz);
+    }
 #else
     highp vec3 P = vec3(v_worldPos, 0.0);
     highp vec3 N = vec3(0.0, 0.0, 1.0);
@@ -420,10 +429,12 @@ void main() {
 #endif
 #ifdef MESH_NORMALS
     if (u_colorMapStrength > 0.0) {
-        vec2 over = (P.xz + u_renderOrigin.xz - u_colorMapArea.xy) / max(u_colorMapArea.zw, vec2(1e-4));
-        vec4 wash = textureLod(u_colorMap, vec2(over.x, 1.0 - over.y), 0.0);
-        float up = u_colorMapFrom > 0.0 ? smoothstep(u_colorMapFrom * 0.8, u_colorMapFrom, height) : 1.0;
-        albedo = mix(albedo, wash.rgb, wash.a * u_colorMapStrength * up);
+        AreaMapProjection area = projectAreaMap(P.xz + u_renderOrigin.xz, mapDx, mapDy, u_colorMapArea);
+        if (area.inside) {
+            vec4 wash = textureGrad(u_colorMap, area.uv, area.dx, area.dy);
+            float up = u_colorMapFrom > 0.0 ? smoothstep(u_colorMapFrom * 0.8, u_colorMapFrom, height) : 1.0;
+            albedo = mix(albedo, wash.rgb, wash.a * u_colorMapStrength * up);
+        }
     }
 #endif
     albedo *= light;
