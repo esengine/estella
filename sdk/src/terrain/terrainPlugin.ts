@@ -974,9 +974,6 @@ export class TerrainPlugin implements Plugin {
     /** The Terrain Surface Bake shader (a virtual texture's pages are drawn through it), compiled once, and whether it is being loaded. */
     private bakeShader_ = 0;
     private bakeShaderAsked_ = false;
-    /** Bumped when an asset is edited and saved, so layers are packed again; and the listener that bumps it. */
-    private layerEdits_ = 0;
-    private watching_: (() => void) | null = null;
     private watchingTiles_: (() => void) | null = null;
     private watchingPaint_: (() => void) | null = null;
     private images_ = new ImageRevisions();
@@ -1049,11 +1046,10 @@ export class TerrainPlugin implements Plugin {
                 this.collide(app, entity, built);
                 if (built.failure || built.loading || !built.source || !rendering) continue;
                 const transform = app.world.get(entity, Transform);
-                if (data.landscapeSpline?.points.length) this.watchTerrainAssets(app);
                 this.splineMeshes.update(app, entity, data.landscapeSpline,
                     data.landscapeSpline?.segments.length ? this.eye(app, transform) : null,
                     tiled instanceof TiledSource ? tiled : null,
-                    transform.worldPosition, data.collisionLayer, data.friction, this.layerEdits_);
+                    transform.worldPosition, data.collisionLayer, data.friction);
                 if (!built.instance) {
                     if (!built.pending) void this.prepare(app, built);
                     continue;
@@ -1068,10 +1064,10 @@ export class TerrainPlugin implements Plugin {
         if (!app?.hasResource(TerrainsRes)) return;
         const terrains = app.getResource(TerrainsRes);
         terrains.releasePreview_();
+        this.splineMeshes.cleanup(app);
         for (const [entity, built] of terrains.built_) {
             if (app.hasResource(ProceduralChunksRes)) app.getResource(ProceduralChunksRes).remove(collisionLayerOf(entity));
             if (app.hasResource(CollisionGeometryRes)) app.getResource(CollisionGeometryRes).settle(collisionLayerOf(entity));
-            this.splineMeshes.drop(app, entity);
             this.destroy(app, built);
         }
         terrains.built_.clear();
@@ -1079,8 +1075,6 @@ export class TerrainPlugin implements Plugin {
         this.stock_ = 0;
         if (this.stockLayers_) Material.release(this.stockLayers_);
         this.stockLayers_ = 0;
-        this.watching_?.();
-        this.watching_ = null;
         this.watchingTiles_?.();
         this.watchingTiles_ = null;
         this.watchingPaint_?.();
@@ -1837,10 +1831,6 @@ export class TerrainPlugin implements Plugin {
         if (built.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(built.mesh);
         built.mesh = 0;
         built.source = null;
-    }
-
-    private watchTerrainAssets(app: App): void {
-        this.watching_ ??= app.getResource(Assets).onInvalidate(() => { this.layerEdits_++; });
     }
 
     private watchTileImages(app: App): void {
