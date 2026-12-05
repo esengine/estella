@@ -537,8 +537,8 @@ export class WorldGenPlugin implements Plugin {
             // A terrain can finish loading after the plan was created. Read its current
             // availability rather than capturing a flat fallback for the plan's lifetime.
             ground: terrains ? {
-                sampleAt: (x, z) => terrains.built_.size > 0 || terrains.loading
-                    ? terrains.sampleAt(x, z) : { height: flatY, normal: [0, 1, 0] },
+                sampleAt: (x, z) => terrains.sampleAt(x, z)
+                    ?? (terrains.hasActiveTerrain ? null : { height: flatY, normal: [0, 1, 0] }),
                 paintAt: (x, z) => terrains.paintAt(x, z),
             } : null,
             flatY,
@@ -760,8 +760,8 @@ export class WorldGenPlugin implements Plugin {
         const mine = built.paint !== null && terrains?.paint_ === built.paint;
         const none = (): undefined => { if (mine && terrains && built.pager && terrains.pager_ === built.pager) terrains.setPager(null); built.pager = null; built.pagerKey = undefined; return undefined; };
         if (!pool || waiting || built.data.surface !== WorldSurface.Plane) return none();
-        const ground = terrains && terrains.built_.size > 0 ? terrains.groundData() : null;
-        if (terrains && terrains.built_.size > 0 && !ground) return none();
+        const ground = terrains?.groundData() ?? null;
+        if (terrains?.hasActiveTerrain && !ground) return none();
         const waterData = water ? water.queryData?.() ?? null : null;
         // Water that cannot be handed over keeps the plan here; water there is none of is handed over as none.
         if (water && !waterData && water.queryData && !water.empty) return none();

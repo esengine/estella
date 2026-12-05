@@ -304,6 +304,7 @@ interface Built {
     mesh: number;
     instance: number;
     drawRoot?: Entity;
+    active: boolean;
     /** The nodes drawn now, by key, and spare ones to place again. */
     nodes: Map<string, Entity>;
     spare: Entity[];
@@ -396,6 +397,14 @@ export class Terrains {
     /** @internal */ readonly built_ = new Map<Entity, Built>();
     /** @internal */ app_: App | null = null;
 
+    /** @internal Whether there is a live ground source, including one still loading. */
+    get hasActiveTerrain(): boolean {
+        const world = this.app_?.world;
+        if (!world) return false;
+        for (const entity of this.built_.keys()) if (world.isEntityActive(entity)) return true;
+        return false;
+    }
+
     private previewMaterial_ = 0;
     private canPreview_ = false;
     private canPreviewTypes_ = false;
@@ -466,7 +475,7 @@ export class Terrains {
         const world = this.app_?.world;
         if (!world) return null;
         for (const [entity, built] of this.built_) {
-            if ((only !== undefined && only !== entity) || !built.surface || !world.valid(entity)) continue;
+            if ((only !== undefined && only !== entity) || !built.surface || !world.isEntityActive(entity)) continue;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
             const h = groundHeightAt(built.surface, t.worldPosition, x, z);
@@ -480,7 +489,7 @@ export class Terrains {
         const world = this.app_?.world;
         if (!world) return null;
         for (const [entity, built] of this.built_) {
-            if (!built.surface || !world.valid(entity)) continue;
+            if (!built.surface || !world.isEntityActive(entity)) continue;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
             const sample = groundSampleAt(built.surface, t.worldPosition, x, z);
@@ -497,7 +506,7 @@ export class Terrains {
         const world = this.app_?.world;
         const grounds: Array<{ surface: TerrainSurface; at: { x: number; y: number; z: number } }> = [];
         for (const [entity, built] of world ? this.built_ : []) {
-            if ((only !== undefined && only !== entity) || !built.surface || !world!.valid(entity)) continue;
+            if ((only !== undefined && only !== entity) || !built.surface || !world!.isEntityActive(entity)) continue;
             const t = world!.tryGet(entity, Transform) as TransformData | null;
             if (t) grounds.push({ surface: built.surface, at: { x: t.worldPosition.x, y: t.worldPosition.y, z: t.worldPosition.z } });
         }
@@ -523,7 +532,7 @@ export class Terrains {
         if (!world) return null;
         for (const [entity, built] of this.built_) {
             const source = built.source, surface = built.surface;
-            if (!source || !surface || !world.valid(entity)) continue;
+            if (!source || !surface || !world.isEntityActive(entity)) continue;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
             const w = groundPaintAt(source, surface, t.worldPosition, x, z);
@@ -541,7 +550,7 @@ export class Terrains {
         if (!world) return null;
         for (const [entity, built] of this.built_) {
             const source = built.source, surface = built.surface;
-            if (!source || !surface || !built.paintTargets || !world.valid(entity)) continue;
+            if (!source || !surface || !built.paintTargets || !world.isEntityActive(entity)) continue;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
             const weights = groundPaintAt(source, surface, t.worldPosition, x, z);
@@ -564,7 +573,7 @@ export class Terrains {
         if (!world) return null;
         let out: [number, number, number, number] | null = null;
         for (const [entity, built] of this.built_) {
-            if (!world.valid(entity)) continue;
+            if (!world.isEntityActive(entity)) continue;
             if (built.data.extent !== TerrainExtent.Area) return null;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
@@ -584,9 +593,16 @@ export class Terrains {
      */
     groundData(): GroundData | null {
         const world = this.app_?.world;
-        if (!world || this.built_.size !== 1 || this.modifiers_.size > 0) return null;
-        const [entity, built] = [...this.built_][0]!;
-        if (built.failure || built.loading || !built.surface || !built.source || !world.valid(entity)) return null;
+        if (!world || this.modifiers_.size > 0) return null;
+        let active: [Entity, Built] | undefined;
+        for (const entry of this.built_) {
+            if (!world.isEntityActive(entry[0])) continue;
+            if (active) return null;
+            active = entry;
+        }
+        if (!active) return null;
+        const [entity, built] = active;
+        if (built.failure || built.loading || !built.surface || !built.source) return null;
         const t = world.tryGet(entity, Transform) as TransformData | null;
         if (!t) return null;
         const base = built.source instanceof ModifiedSource ? built.source.base : built.source;
@@ -607,7 +623,9 @@ export class Terrains {
 
     /** The names of the terrain's layers, in the order `paintAt` weighs them: the layer files' names, or grass, dirt, snow and rock without any. */
     layerNames(): string[] {
-        for (const built of this.built_.values()) {
+        const world = this.app_?.world;
+        for (const [entity, built] of this.built_) {
+            if (!world?.isEntityActive(entity)) continue;
             const layers = built.data.layers ?? [];
             if (layers.length > 0) return layers.map((ref, i) => (ref.split('/').pop() ?? '').replace(/\.[^.]*$/, '') || `layer${i}`);
         }
@@ -616,8 +634,9 @@ export class Terrains {
 
     /** The bound layer information for the strongest material at this world position. */
     layerInfoAt(x: number, z: number): TerrainPaintTarget | null {
-        for (const built of this.built_.values()) {
-            if (!(built.source instanceof ModifiedSource) || !built.surface || !built.paintTargets) continue;
+        const world = this.app_?.world;
+        for (const [entity, built] of this.built_) {
+            if (!(built.source instanceof ModifiedSource) || !built.surface || !built.paintTargets || !world?.isEntityActive(entity)) continue;
             const w = groundPaintAt(built.source, built.surface, built.source.origin, x, z);
             if (!w) continue;
             const index = dominantTerrainLayer(w);
@@ -632,7 +651,7 @@ export class Terrains {
         if (!world) return null;
         for (const [entity, built] of this.built_) {
             const surface = built.surface;
-            if (!surface || !world.valid(entity)) continue;
+            if (!surface || !world.isEntityActive(entity)) continue;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
             const baseSurface = surface.source instanceof ModifiedSource
@@ -650,7 +669,7 @@ export class Terrains {
         if (!world) return null;
         for (const [entity, built] of this.built_) {
             const surface = built.surface;
-            if (!surface || !world.valid(entity)) continue;
+            if (!surface || !world.isEntityActive(entity)) continue;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
             const n = groundNormalAt(surface, t.worldPosition, x, z);
@@ -667,7 +686,7 @@ export class Terrains {
         const world = this.app_?.world;
         if (!world) return true;
         for (const [entity, built] of this.built_) {
-            if (built.failure || !world.valid(entity)) continue;
+            if (built.failure || !world.isEntityActive(entity)) continue;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
             if (built.loading || !built.surface) {
@@ -690,7 +709,7 @@ export class Terrains {
         if (!world) return null;
         let best: { distance: number; point: { x: number; y: number; z: number }; normal: { x: number; y: number; z: number }; entity: Entity } | null = null;
         for (const [entity, built] of this.built_) {
-            if (!built.surface || !world.valid(entity)) continue;
+            if (!built.surface || !world.isEntityActive(entity)) continue;
             const t = world.tryGet(entity, Transform) as TransformData | null;
             if (!t) continue;
             const at = t.worldPosition;
@@ -721,7 +740,7 @@ export class Terrains {
         if (!app?.hasResource(ProceduralChunksRes)) return false;
         const chunks = app.getResource(ProceduralChunksRes);
         for (const [entity, built] of this.built_) {
-            const t = app.world.valid(entity) ? app.world.tryGet(entity, Transform) as TransformData | null : null;
+            const t = app.world.isEntityActive(entity) ? app.world.tryGet(entity, Transform) as TransformData | null : null;
             if (!t || !built.surface?.hasGroundCell(x - t.worldPosition.x, z - t.worldPosition.z)) continue;
             const state = chunks.stateAt(collisionLayerOf(entity), x, z);
             return state === 'ready' || state === 'stale';
@@ -871,7 +890,8 @@ export class Terrains {
 
     /** Whether any terrain is still reading its images or wearing its ground: its heights are not known yet. */
     get loading(): boolean {
-        for (const b of this.built_.values()) if (b.loading) return true;
+        const world = this.app_?.world;
+        for (const [entity, built] of this.built_) if (built.loading && world?.isEntityActive(entity)) return true;
         return false;
     }
 
@@ -881,8 +901,9 @@ export class Terrains {
     /** How much of that is left: the pages still wanted, and one for each ground not yet drawn or still packing its layers. */
     get toPrepare(): number {
         let n = 0;
-        for (const b of this.built_.values()) {
-            if (b.failure) continue;
+        const world = this.app_?.world;
+        for (const [entity, b] of this.built_) {
+            if (b.failure || !world?.isEntityActive(entity)) continue;
             n += b.wanted.size + (b.loading || !b.instance || b.packing ? 1 : 0);
         }
         return n;
@@ -891,7 +912,8 @@ export class Terrains {
     /** How many pages every terrain still wants made for what is in view. */
     get pending(): number {
         let n = 0;
-        for (const b of this.built_.values()) n += b.wanted.size + (b.loading ? 1 : 0);
+        const world = this.app_?.world;
+        for (const [entity, b] of this.built_) if (world?.isEntityActive(entity)) n += b.wanted.size + (b.loading ? 1 : 0);
         return n;
     }
 }
@@ -904,7 +926,7 @@ export function isGroundLoadingIn(app: App, area: readonly [number, number, numb
     if (!app.hasResource(TerrainsRes)) return false;
     const { world } = app;
     for (const [entity, built] of app.getResource(TerrainsRes).built_) {
-        if (built.failure || (!built.loading && built.surface) || !world.valid(entity)) continue;
+        if (built.failure || (!built.loading && built.surface) || !world.isEntityActive(entity)) continue;
         const transform = world.tryGet(entity, Transform);
         if (transform && terrainAreaIntersects(built.data, transform.worldPosition, area)) return true;
     }
@@ -1024,6 +1046,7 @@ export class TerrainPlugin implements Plugin {
             const rendering = app.hasResource(Assets);
             this.quality_ = qualityProfileOf(app);
             this.sweep(app, terrains);
+            this.syncActivity(app, terrains);
             const entities = app.world.getEntitiesWithComponents([Terrain, Transform]);
             if (entities.length > 0) app.world.ensureTransformsComposed();
             for (const entity of entities) {
@@ -1043,6 +1066,7 @@ export class TerrainPlugin implements Plugin {
                     built = {
                         signature, data: { ...data }, source: null, surface: null, epoch: (built?.epoch ?? 0) + 1, loading: true, cancel: null,
                         table: new PageTable(this.quality_.terrainAtlasSize), heights: 0, paint: 0, mesh: 0, instance: 0,
+                        active: true,
                         nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
                         paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, shaded: false,
                         baked: null, surfaceOn: false, surfaceGen: 0,
@@ -1088,14 +1112,8 @@ export class TerrainPlugin implements Plugin {
                 this.draw(app, drawRoot, transform, built);
             }
         }, { name: 'TerrainSystem' }));
-        app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
-            const world = app.world;
-            for (const [entity, { drawRoot }] of terrains.built_) {
-                if (drawRoot === undefined || !world.valid(drawRoot)) continue;
-                const active = world.isEntityActive(entity);
-                if (world.isEntitySelfActive(drawRoot) !== active) world.setEntitySelfActive(drawRoot, active);
-            }
-        }, { name: 'TerrainDrawActivity', runWhenPaused: true }));
+        app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => this.syncActivity(app, terrains),
+            { name: 'TerrainActivity', runWhenPaused: true }));
     }
 
     cleanup(app?: App): void {
@@ -1106,8 +1124,7 @@ export class TerrainPlugin implements Plugin {
         terrains.releasePreview_();
         this.splineMeshes.cleanup(app);
         for (const [entity, built] of terrains.built_) {
-            if (app.hasResource(ProceduralChunksRes)) app.getResource(ProceduralChunksRes).remove(collisionLayerOf(entity));
-            if (app.hasResource(CollisionGeometryRes)) app.getResource(CollisionGeometryRes).settle(collisionLayerOf(entity));
+            this.dropCollision(app, entity);
             this.destroy(app, built);
         }
         terrains.built_.clear();
@@ -1406,13 +1423,12 @@ export class TerrainPlugin implements Plugin {
      * made when one comes near, let go when none is, and made again (the old tile kept till then) when the ground changes.
      */
     private collide(app: App, entity: Entity, built: Built): void {
-        const id = collisionLayerOf(entity);
         const d = built.data;
         if (!d.collision || built.failure) {
-            if (app.hasResource(ProceduralChunksRes)) app.getResource(ProceduralChunksRes).remove(id);
-            if (app.hasResource(CollisionGeometryRes)) app.getResource(CollisionGeometryRes).settle(id);
+            this.dropCollision(app, entity);
             return;
         }
+        const id = collisionLayerOf(entity);
         const chunks = chunksOf(app);
         const at = (app.world.get(entity, Transform) as TransformData).worldPosition;
         const cell = Math.max(d.cellSize, 1e-3), span = TILE_CELLS * cell;
@@ -1422,6 +1438,7 @@ export class TerrainPlugin implements Plugin {
         // so what stands on a terrain at the start of a game is held and does not fall through ground that is about to exist.
         // A tile that failed is owed no longer: nothing more is coming, and holding a body for ever would hide that.
         geometry.owe(id, (x, _y, z) => {
+            if (!app.world.isEntityActive(entity)) return false;
             const lx = x - at.x, lz = z - at.z;
             if (bounds && (lx < bounds[0] || lz < bounds[1] || lx >= bounds[2] || lz >= bounds[3])) return false;
             const state = chunks.stateAt(id, x, z);
@@ -1948,6 +1965,30 @@ export class TerrainPlugin implements Plugin {
         }
     }
 
+    /** Pause the published ground while retaining resident pages and editable source data. */
+    private syncActivity(app: App, terrains: Terrains): void {
+        const world = app.world;
+        for (const [entity, built] of terrains.built_) {
+            const active = world.isEntityActive(entity);
+            if (active === built.active) continue;
+            built.active = active;
+            terrains.revision_++;
+            if (built.drawRoot !== undefined) world.setEntitySelfActive(built.drawRoot, active);
+            if (active) continue;
+            this.dropCollision(app, entity);
+            this.splineMeshes.dropCollision(app, entity);
+            const bakes = bakesOf(app);
+            bakes.clear(built);
+            if (built.baked) bakes.clear(built.baked);
+        }
+    }
+
+    private dropCollision(app: App, entity: Entity): void {
+        const id = collisionLayerOf(entity);
+        if (app.hasResource(ProceduralChunksRes)) app.getResource(ProceduralChunksRes).remove(id);
+        if (app.hasResource(CollisionGeometryRes)) app.getResource(CollisionGeometryRes).settle(id);
+    }
+
     /** Releases the nodes of a terrain whose entity is gone. */
     private sweep(app: App, terrains: Terrains): void {
         for (const entity of terrains.built_.keys()) {
@@ -1960,8 +2001,7 @@ export class TerrainPlugin implements Plugin {
         const built = terrains.built_.get(entity);
         if (!built) return;
         terrains.built_.delete(entity);
-        chunksOf(app).remove(collisionLayerOf(entity));
-        if (app.hasResource(CollisionGeometryRes)) app.getResource(CollisionGeometryRes).settle(collisionLayerOf(entity));
+        this.dropCollision(app, entity);
         this.splineMeshes.drop(app, entity);
         this.destroy(app, built);
         terrains.revision_++;

@@ -966,6 +966,46 @@ describe.skipIf(!HAS_WASM || !hasSideModule('physics3d'))('the ground in the 3D 
         }
     });
 
+    it('removes disabled ground from queries and Jolt until its parent is re-enabled', async () => {
+        const { app, terrain } = await world();
+        const parent = app.world.spawn();
+        app.world.setParent(terrain, parent);
+        const probe = { x: 64, y: 200, z: 64 };
+        const down = { x: 0, y: -400, z: 0 };
+        const body = app.world.spawn();
+        app.world.insert(body, Transform, { position: { x: 64, y: 80, z: 64 } });
+        app.world.insert(body, RigidBody3D, { bodyType: 1 });
+        const physics = app.getResource(Physics3D)!;
+        const terrains = app.getResource(TerrainsRes);
+        await app.stepFrames(12, 1 / 60);
+        const height = terrains.heightAt(64, 64)!;
+        const source = terrains.built_.get(terrain)!.source;
+        expect(physics.raycast(probe, down)?.y).toBeCloseTo(height, 3);
+        const revision = terrains.revision_;
+
+        app.world.setEntitySelfActive(parent, false);
+        expect(terrains.heightAt(64, 64)).toBeNull();
+        expect(terrains.heightSampler()(64, 64)).toBeNull();
+        expect(terrains.raycast(probe, down, 400)).toBeNull();
+        expect(terrains.paintAt(64, 64)).toBeNull();
+        expect(terrains.groundData()).toBeNull();
+        expect(terrains.groundKnownAt(64, 64)).toBe(true);
+        expect(terrains.collisionReadyAt(64, 64)).toBe(false);
+        expect(terrains.hasActiveTerrain).toBe(false);
+        await app.stepFrames(1, 1 / 60);
+        expect(physics.raycast(probe, down)).toBeNull();
+        expect(app.getResource(CollisionGeometryRes).size).toBe(0);
+        expect(app.getResource(CollisionGeometryRes).owedAt(64, 30, 64)).toBe(false);
+        expect(terrains.revision_).toBeGreaterThan(revision);
+
+        app.world.setEntitySelfActive(parent, true);
+        expect(terrains.heightAt(64, 64)).toBeCloseTo(height, 6);
+        await app.stepFrames(12, 1 / 60);
+        expect(physics.raycast(probe, down)?.y).toBeCloseTo(height, 3);
+        expect(terrains.collisionReadyAt(64, 64)).toBe(true);
+        expect(terrains.built_.get(terrain)!.source).toBe(source);
+    });
+
     it('a ball dropped on it comes to rest on it, not through it', async () => {
         const { app } = await world();
         const terrains = app.getResource(TerrainsRes);

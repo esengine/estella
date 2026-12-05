@@ -77,13 +77,22 @@ export class LandscapeRenderer {
         for (const item of b.items) this.remove(app, item);
         b.scope.releaseAll();
     }
-    private remove(app: App, item: Item): void {
+    dropCollision(app: App, owner: Entity): void {
+        const batch = this.batches.get(owner);
+        if (batch) for (const item of batch.items) this.removeCollision(app, item);
+    }
+
+    private removeCollision(app: App, item: Item): void {
         if (item.collision) collisionGeometryOf(app).delete(item.collision);
+        item.collision = undefined;
+    }
+
+    private remove(app: App, item: Item): void {
+        this.removeCollision(app, item);
         if (item.child !== undefined && app.world.valid(item.child)) app.world.despawn(item.child);
         if (item.handle) app.getResource(Assets).releaseBuiltMesh(item.handle);
         item.child = undefined;
         item.handle = undefined;
-        item.collision = undefined;
         item.visible = undefined;
     }
     update(
@@ -160,7 +169,7 @@ export class LandscapeRenderer {
                 const id = owner + ':spline:' + i,
                     ck = [id, origin.x, origin.y, origin.z, layer, friction].join('/');
                 if (item.collision === ck) continue;
-                if (item.collision) collisionGeometryOf(app).delete(item.collision);
+                this.removeCollision(app, item);
                 const positions = extractPositions(m.vertices, m.vertexCount, m.vertexStride, m.channels);
                 if (positions) {
                     const fixed = /^Layer (\d+)$/.exec(s.collisionProfile);

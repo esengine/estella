@@ -334,7 +334,10 @@ function syncPieces(app: App, module: Physics3DWasmModule, geometry: CollisionGe
     if (!geometry && pieces.size === 0) return;
     const live = new Set<string>();
     if (geometry) {
+        // A producer may not have run yet this frame. Fixed simulation follows the owner's activity now.
+        const inactive = app.world.inactiveEntityLookup();
         for (const [key, piece] of geometry.entries()) {
+            if (inactive?.has(piece.owner)) continue;
             live.add(key);
             const had = pieces.get(key);
             if (had?.piece === piece) continue;

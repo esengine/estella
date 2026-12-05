@@ -1233,7 +1233,7 @@ export class WaterPlugin implements Plugin {
     private ground(app: App): ZoneGround | undefined {
         if (!app.hasResource(TerrainsRes)) return undefined;
         const terrains = app.getResource(TerrainsRes);
-        if (terrains.built_.size === 0) return undefined;
+        if (!terrains.hasActiveTerrain) return undefined;
         return terrains.heightSampler();
     }
 

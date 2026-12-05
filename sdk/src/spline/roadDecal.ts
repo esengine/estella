@@ -131,8 +131,8 @@ export function buildRoadDecal(spline: SplineData, road: RoadDecalData, origin: 
 
 /** The ground, whichever module answers it, and how to tell when it has changed. */
 function groundOf(app: App): { query: RoadGround; revision: number; waiting: boolean } | null {
-    const terrains = app.getResourceByName?.('Terrains') as (RoadGround & { revision_?: number; loading?: boolean; built_?: Map<unknown, unknown> }) | undefined;
-    if (!terrains || typeof terrains.heightAt !== 'function' || !terrains.built_?.size) return null;
+    const terrains = app.getResourceByName?.('Terrains') as (RoadGround & { revision_?: number; loading?: boolean; hasActiveTerrain?: boolean }) | undefined;
+    if (!terrains || typeof terrains.heightAt !== 'function' || !terrains.hasActiveTerrain) return null;
     return { query: terrains, revision: terrains.revision_ ?? 0, waiting: !!terrains.loading };
 }
 

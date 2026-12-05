@@ -535,7 +535,7 @@ export class FoliagePlugin implements Plugin {
         const pool = planPool();
         if (!pool) return none();
         const terrains = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
-        const hasTerrain = !!terrains && terrains.built_.size > 0;
+        const hasTerrain = terrains?.hasActiveTerrain ?? false;
         const ground = hasTerrain ? terrains!.groundData() : null;
         if (hasTerrain && !ground) return none();
         const water = waterOf(app);
@@ -584,7 +584,7 @@ export class FoliagePlugin implements Plugin {
         const localZ = -data.sizeZ / 2 + (cz + 0.5) * (data.sizeZ / cells.z);
         const sx = t.worldScale.x || 1, sz = t.worldScale.z || 1;
         const worldX = t.worldPosition.x + localX * sx, worldZ = t.worldPosition.z + localZ * sz;
-        const hasTerrain = !!terrains && terrains.built_.size > 0;
+        const hasTerrain = terrains?.hasActiveTerrain ?? false;
         // The cell stands on the ground under its centre, not at the entity's height: how far a cell is (what thins its plants) is
         // measured from where they are. On a hill a cell at the entity's height was a hill's height away with the eye in the grass.
         const groundY = (hasTerrain ? terrains!.heightAt(worldX, worldZ) : null) ?? t.worldPosition.y;
