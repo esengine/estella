@@ -13,7 +13,7 @@
  *
  * The box is brighter than the floor (code 255 against 231), so the pixels that are neither are the floor's darkened ones.
  */
-import { scene, camera, mesh, volume, SIZE, HALF } from './scene.mjs';
+import { scene, camera, mesh, volume, ambient, entity, transform, SIZE, HALF } from './scene.mjs';
 import { encodeLinear8, axisAngle, norm, rotate, dot } from './formulas.mjs';
 
 const FLOOR = 0.8;
@@ -103,6 +103,46 @@ function thinForeground(effect, floorShade) {
   return { id, doc, colorSpace: 'linear', expect, about: `${effect.toUpperCase()} preserves an open strand in front of an occluded floor` };
 }
 
+function depthCopyAtFrameEdge(particle) {
+  const id = particle ? 'oracle-particle-depth-edge' : 'oracle-ground-blend-depth-edge';
+  const width = 1024;
+  const material = `${id}_m0.esmaterial`;
+  const color = particle ? [0, 0, 1] : [0, 1, 0];
+  const receiver = (name, x, scale) => mesh(name, 'cube', [x, -1, 0], [scale, 0.02, 2], color, { lit: false });
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => [
+    camera(),
+    receiver('One-pixel receiver', -399.61, 0.0075),
+    receiver('Interior receiver', -350, 0.12),
+    ...(particle ? [
+      volume([fx('pixelate', { u_pixelSize: 1 })]),
+      entity('Soft particle', [transform([-375, 4, 0]), { type: 'ParticleEmitter', data: {
+        rate: 0, burstCount: 1, burstInterval: 1000, maxParticles: 1, lifetimeMin: 10, lifetimeMax: 10,
+        shape: 0, speedMin: 0, speedMax: 0, startSizeMin: 120, startSizeMax: 120, endSizeMin: 120, endSizeMax: 120,
+        gravity: { x: 0, y: 0, z: 0 }, damping: 0, simulationSpace: 0, looping: false, playOnStart: true,
+        startColor: red, endColor: red, material: `/scenes/${material}`,
+      } }]),
+    ] : [
+      ambient(1),
+      mesh('Ground blend', 'cube', [-375, 0.5, 0], [1.2, 0.01, 1.2], [1, 0, 0], { material: `/scenes/${material}` }),
+    ]),
+  ]);
+  const properties = particle ? { u_softness: 8 } : { u_blendDistance: 20, u_blendNoise: 0 };
+  return {
+    id, doc, width, colorSpace: 'linear', warm: true, ...(particle ? { play: true, steps: 20 } : {}),
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: particle ? 'builtin:particle' : 'builtin:ground-blend',
+      blendMode: 0, depthTest: true, depthWrite: !particle, cull: 0, properties,
+    } },
+    twins: { pairs: [[0, 0.5, 64 / (width - 1), 0.5]], tol: 2 },
+    expect: [
+      { x: 1 / (width - 1), y: 0.5, rgb: particle ? [255, 0, 0] : [255, 30, 30], tol: 5 },
+      { x: 64 / (width - 1), y: 0.5, rgb: particle ? [188, 0, 188] : [20, 254, 0], tol: 5 },
+    ],
+    about: `The ${particle ? 'soft particle' : 'ground blend'} fades against a receiver at the screen edge as it does in the interior`,
+  };
+}
+
 export const OCCLUSION_SCENES = [
   flatFloor({ id: 'oracle-ssao-flat', effect: 'ssao' }),
   flatFloor({ id: 'oracle-gtao-flat', effect: 'gtao' }),
@@ -112,6 +152,8 @@ export const OCCLUSION_SCENES = [
   radiusTest({ id: 'oracle-gtao-radius-small', effect: 'gtao', radius: 12 }),
   thinForeground('ssao', 130),
   thinForeground('gtao', 73),
+  depthCopyAtFrameEdge(false),
+  depthCopyAtFrameEdge(true),
   giAfterUpscaling({ id: 'oracle-voxel-gi-after-upscaling', effect: 'voxelGI',
     uniforms: { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 } }),
   giAfterUpscaling({ id: 'oracle-dynamic-gi-after-upscaling', effect: 'dynamicGI',

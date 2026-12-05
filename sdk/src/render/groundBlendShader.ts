@@ -14,6 +14,7 @@
  *          of the opaque scene is taken, which is the whole of its cost.
  */
 import { modelWithoutDetail, modelLine } from './modelDetail';
+import { SCENE_COPY_GLSL } from './shaderLib';
 
 /** The fade and the second layer, added to Model's params. */
 const PARAMS = `// How high above what stands behind it the surface has fully arrived, in world units. 0 leaves a hard edge.
@@ -34,6 +35,8 @@ const PARAMS = `// How high above what stands behind it the surface has fully ar
 `;
 
 const GLSL_HELPERS = `
+${SCENE_COPY_GLSL}
+
 float groundNoiseHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 // Soft noise in the world, about 0..1, so the seam is not a ruled line round the object.
 float groundNoise(vec2 p) {
@@ -50,10 +53,10 @@ const GLSL_SURFACE = `    float groundFade = 1.0;
     float layerWeight = u_vertexBlend > 0.5 ? v_color.r : 0.0;
     vec3 groundBehind = vec3(0.0);
 #ifdef MESH_NORMALS
-    if (texture(u_sceneDepthMap, vec2(0.5)).a < 0.75 && texture(u_sceneColor, vec2(0.5)).a < 0.75) {
-        highp vec3 W = v_worldXYZ;
-        vec2 groundUv = sceneUv(W);
-        highp vec4 behindAt = texture(u_sceneDepthMap, groundUv);
+    highp vec3 W = v_worldXYZ;
+    vec2 groundUv = sceneCopyUv(W);
+    highp vec4 behindAt = sceneDepthAt(groundUv);
+    if (behindAt.a < 0.75 && behindAt.g < 0.5 && texture(u_sceneColor, vec2(0.5)).a < 0.75) {
         highp float along = sceneDistance(behindAt) - distanceToEye(W);
         // Height above what is behind, which is the ray's fall: it does not change as the camera tilts. Past a dozen times the
         // band along the ray, what is behind is some other surface beyond, however level with this one it happens to be.

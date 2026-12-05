@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 
+import { SCENE_COPY_GLSL } from './shaderLib';
+
 export const PARTICLE = `#pragma shader "Particle"
 #pragma version 300 es
 #pragma domain Unlit
@@ -26,6 +28,10 @@ uniform sampler2D u_textures[8];
 
 out vec4 fragColor;
 
+#ifdef MESH_NORMALS
+${SCENE_COPY_GLSL}
+#endif
+
 void main() {
     vec4 tex = texture(u_textures[0], v_texCoord);
     float alpha = tex.a * v_color.a;
@@ -34,9 +40,12 @@ void main() {
     alpha *= smoothstep(cut - u_erosionEdge, cut, tex.a);
 #endif
 #ifdef MESH_NORMALS
-    if (u_softness > 0.0 && texture(u_sceneDepthMap, vec2(0.5)).a < 0.75) {
-        highp float behind = sceneDistance(texture(u_sceneDepthMap, sceneUv(v_worldXYZ))) - distanceToEye(v_worldXYZ);
-        alpha *= clamp(behind / u_softness, 0.0, 1.0);
+    if (u_softness > 0.0) {
+        highp vec4 receiver = sceneDepthAt(sceneCopyUv(v_worldXYZ));
+        if (receiver.a < 0.75 && receiver.g < 0.5) {
+            highp float behind = sceneDistance(receiver) - distanceToEye(v_worldXYZ);
+            alpha *= clamp(behind / u_softness, 0.0, 1.0);
+        }
     }
 #endif
     fragColor = vec4(tex.rgb * v_color.rgb, alpha);
