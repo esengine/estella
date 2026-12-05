@@ -12,7 +12,7 @@
  * near plane 1 (an orthographic one draws what is behind it, the water's surface above it); the ocean stands at 450.
  */
 import { scene, camera, mesh, entity, transform, volume, ambient, probeFrom, sun, SIZE } from './scene.mjs';
-import { dot, encodeLinear8, norm, sunAim } from './formulas.mjs';
+import { axisAngle, dot, encodeLinear8, norm, sunAim } from './formulas.mjs';
 
 /** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.6 a metre at 100 units a metre. */
 const WATER_DENSITY = 0.006;
@@ -174,6 +174,38 @@ function waterRefractionShadowStrength() {
   ], about: 'A quarter-strength shadow leaves three quarters of the procedural caustic light seen through the water' };
 }
 
+function waterCrestScene(flat = false) {
+  const id = flat ? 'oracle-water-flat-crest' : 'oracle-water-crest-shadow-strength';
+  const materialName = `${id}_m0.esmaterial`;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 30 });
+    view.components[0] = transform([0, 32, 0], axisAngle([1, 0, 0], -12));
+    return [view,
+      mesh('Bed', 'cube', [0, -12, -200], [16, 0.1, 16], [0, 0, 0], { lit: false }),
+      mesh('Roof', 'cube', [-100, 50, -330], [1.9, 0.02, 1.8], [0, 0, 0], { lit: false }),
+      sun(sunAim(16, 180), 1.5, undefined, { meshShadows: true, shadowExtent: 1600, shadowStrength: 0.25 }),
+      mesh('Water', 'cube', [0, -1, -200], [16, 0.02, 16], [1, 1, 1],
+        { material: `/scenes/${materialName}`, opaque: false, castShadows: false }),
+    ];
+  });
+  const files = { [materialName]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_waveHeight: flat ? 0 : 8, u_waveSpeed: 0, u_waveDirection: 0, u_waveLength: 180, u_waveCount: 1, u_geoWaves: 0,
+      u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+      u_density: 0, u_foamWidth: 0, u_foamCrest: flat ? 1 : 0, u_mirror: 0, u_reflectance: 0, u_edgeSoftness: 0,
+      u_causticStrength: 0, u_crestScatter: 4, u_shallowColor: { r: 0.24, g: 0.24, b: 0.24, a: 1 },
+    },
+  } };
+  // Without the roof's shadow the left crest reads 173. A nonlinear display
+  // value near 152 represents 75 percent of that scatter in linear light.
+  const levels = flat ? [0, 0] : [152, 191];
+  return { id, doc, files, colorSpace: 'linear', warm: true,
+    expect: levels.map((c, i) => ({ x: i === 0 ? 0.25 : 0.75, y: 0.5, rgb: [c, c, c], tol: 4 })),
+    about: flat ? 'Flat water has neither crest glow nor crest foam when both effects are enabled'
+      : 'A sunlit wave crest preserves the partial sunlight left by the shadow above it' };
+}
+
 function planetSeaDepth(offset = 0) {
   const id = offset ? 'oracle-planet-sea-offset-depth' : 'oracle-planet-sea-depth';
   const materialName = `${id}_m0.esmaterial`;
@@ -251,6 +283,8 @@ export const WATER_SCENES = [
   waterRefractionBank(),
   waterRefractionBank(true),
   waterRefractionShadowStrength(),
+  waterCrestScene(),
+  waterCrestScene(true),
   planetSeaDepth(),
   planetSeaDepth(4096),
   waterDepthAtEdge(),

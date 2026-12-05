@@ -192,7 +192,7 @@ the water itself scatters (sky and sun light returned in the water's colour).
 Seen from above, the Water shader lights what is under the water through the surface: it finds where the refracted ray
 ends, where the sun's ray to that point crossed the surface, and lights it by the caustic pattern there and the shadow
 map, so the pattern bends with the waves. The sun's **Shadow Strength** controls how much light is lost in these
-procedural caustics and in wave crest scattering.
+procedural caustics and in wave crest scattering. Setting the wave height to zero removes crest scattering and crest foam.
 ### Per-body underwater settings
 
 | Field | Description |

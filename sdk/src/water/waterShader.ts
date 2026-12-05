@@ -531,7 +531,8 @@ vec2 waterSurface(vec2 p, float time, float dist, vec4 px, float amp, float calm
     // Where something stands in the swell's way, the ripples on it and its crests go with it: the water in a breakwater's shadow is still,
     // not only lower. Where the shallows lift the swell they stay as the open sea's.
     float sheltered = calm * clamp(wavelet.z, 0.0, 1.0);
-    crest *= sheltered;
+    // The normalized wave phase still has peaks when the local wave height is zero.
+    crest *= u_waveHeight * amp > 0.0 ? sheltered : 0.0;
     area = 1.0 - (1.0 - area) * sheltered;
     return slope + rippleSlope(p, time, px) * sheltered;
 }`;

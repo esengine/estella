@@ -1,0 +1,35 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:water",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_waveHeight": 0,
+    "u_waveSpeed": 0,
+    "u_waveDirection": 0,
+    "u_waveLength": 180,
+    "u_waveCount": 1,
+    "u_geoWaves": 0,
+    "u_rippleStrength": 0,
+    "u_detailStrength0": 0,
+    "u_detailStrength1": 0,
+    "u_refractionStrength": 0,
+    "u_density": 0,
+    "u_foamWidth": 0,
+    "u_foamCrest": 1,
+    "u_mirror": 0,
+    "u_reflectance": 0,
+    "u_edgeSoftness": 0,
+    "u_causticStrength": 0,
+    "u_crestScatter": 4,
+    "u_shallowColor": {
+      "r": 0.24,
+      "g": 0.24,
+      "b": 0.24,
+      "a": 1
+    }
+  }
+}
