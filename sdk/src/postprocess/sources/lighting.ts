@@ -1530,7 +1530,8 @@ void main() {
     vec4 lightDir, lightColor;
     ivec2 tiles;
     findSun(lightDir, lightColor, tiles);
-    bool follow = u_followSun > 0.5 && lightDir.w > 0.5;
+    bool follow = u_followSun > 0.5;
+    if (follow && (lightDir.w <= 0.5 || lightColor.a <= 0.0)) { fragColor = src; return; }
     float az = radians(u_sunAzimuth);
     float el = radians(u_sunElevation);
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
@@ -1599,7 +1600,7 @@ void main() {
 #ifdef ES_LINEAR
     tint = srgbToLinear(tint);
 #endif
-    if (follow) tint = lightColor.rgb / max(max(lightColor.r, lightColor.g), max(lightColor.b, 1e-3));
+    if (follow) tint = lightColor.rgb * lightColor.a;
     fragColor = vec4(src.rgb + tint * light * falloff * u_intensity, src.a);
 }
 #pragma end

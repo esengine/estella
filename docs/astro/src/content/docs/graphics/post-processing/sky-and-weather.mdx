@@ -229,7 +229,7 @@ the haze-and-rays look of a low sun.
 | Parameter | Label | Default | Description |
 |---|---|---|---|
 | `u_intensity` | Intensity | 0.6 | Shaft strength. |
-| `u_followSun` | Follow Scene Sun | 1 | 1: the scene's directional light. 0: the angles below. |
+| `u_followSun` | Follow Scene Sun | 1 | Use the scene sun's direction, color, and intensity. With no active scene sun, the shafts disappear. Set to 0 to use the angles and color below. |
 | `u_sunAzimuth`, `u_sunElevation` | Sun Azimuth / Elevation | 40 / 25 | Sun direction in degrees when not following. |
 | `u_decay` | Decay | 0.96 | Fade per march step; lower shortens the shafts. |
 | `u_reach` | Reach | 0.6 | Share of the way to the sun each pixel marches. |

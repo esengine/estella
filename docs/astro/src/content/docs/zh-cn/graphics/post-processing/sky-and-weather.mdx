@@ -185,7 +185,7 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 | 参数 | 标签 | 默认值 | 说明 |
 |---|---|---|---|
 | `u_intensity` | Intensity | 0.6 | 光束强度。 |
-| `u_followSun` | Follow Scene Sun | 1 | 1：场景的平行光。0：使用下面的角度。 |
+| `u_followSun` | Follow Scene Sun | 1 | 使用场景太阳的方向、颜色和强度。没有启用的场景太阳时，光束消失。设为 0 时使用下方的角度和颜色。 |
 | `u_sunAzimuth`、`u_sunElevation` | Sun Azimuth / Elevation | 40 / 25 | 不跟随时的太阳方向，单位为度。 |
 | `u_decay` | Decay | 0.96 | 每步的衰减；越低光束越短。 |
 | `u_reach` | Reach | 0.6 | 每个像素朝太阳步进的路程比例。 |
