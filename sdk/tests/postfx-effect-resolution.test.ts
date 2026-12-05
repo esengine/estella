@@ -15,7 +15,7 @@ vi.mock('../src/render/material', () => {
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PostProcessAPI, initPostProcessAPI, shutdownPostProcessAPI } from '../src/postprocess';
-import { postProcessVolumeSystem } from '../src/postprocess/volumeSystem';
+import { postProcessVolumeSystem, resolvedLightingSky } from '../src/postprocess/volumeSystem';
 import { qualityPassScale, qualityPassUniforms } from '../src/postprocess/qualityFilter';
 import { effectOfPass, getAllEffectDefs, registerEffect } from '../src/postprocess/effects';
 import { QualityController, defaultQualityProfile, parseQualityConfig, resolveQualityProfile, type QualityProfile } from '../src/render/quality';
@@ -327,10 +327,10 @@ describe('what the engine is told', () => {
         check(5000, 0, 0);
     });
 
-    it('advances the shared cloud field using the first scene camera despite a second view in a local wind volume', () => {
+    it('takes scene lighting and cloud wind from the resolved main view when a local view is listed first', () => {
         const sky = (speed: number, direction: number) => ({
             type: 'skyAtmosphere', enabled: true,
-            uniforms: { u_clouds: 0.8, u_windSpeed: speed, u_windDirection: direction },
+            uniforms: { u_clouds: 0.8, u_windSpeed: speed, u_windDirection: direction, u_lightScene: 1 },
         });
         const volume = (id: number, x: number, isGlobal: boolean, speed: number, direction: number) => [
             id, { isGlobal, weight: 1, priority: id, shape: 'box', size: { x: 500, y: 500, z: 500 }, effects: [sky(speed, direction)] },
@@ -343,7 +343,10 @@ describe('what the engine is told', () => {
         setSkyClockState(null);
         try {
             system._fn(api, [volume(1, 0, true, 0.25, 90), volume(2, 12500, false, 1, 0)],
-                [camera(CAMERA, 0), camera(CAMERA + 1, 12500)]);
+                [camera(CAMERA + 1, 12500), camera(CAMERA, 0)], undefined,
+                { position: { x: 0, y: 0, z: 0 }, perspective: true, camera: CAMERA, onScreen: true });
+            expect(resolvedLightingSky(api, false)?.camera).toBe(CAMERA);
+            expect(api.getStack((CAMERA + 1) as Entity)).not.toBeNull();
             advanceSkyClock(1);
             expect(skyClockState().driftX).toBeCloseTo(0.25);
             expect(skyClockState().driftZ).toBeCloseTo(0);

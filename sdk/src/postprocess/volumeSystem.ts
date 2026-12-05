@@ -7,6 +7,7 @@ import { defineSystem, GetWorld } from '../ecs/system';
 import type { World } from '../ecs/world';
 import type { App } from '../app/app';
 import { EditorView, editorViewClipNear, editorViewEye } from '../camera/EditorView';
+import { RenderViewpoint } from '../camera/RenderViewpoint';
 import { EDITOR_VIEW_ENTITY } from '../camera/uiLayoutRect';
 import { defineResource, Res } from '../ecs/resource';
 import { Query } from '../ecs/query';
@@ -606,14 +607,14 @@ const lightingSky = (effects: ResolvedEffects, eye: LightingSky['eye'], camera: 
 
 /**
  * The Sky Atmosphere that lights the scene this frame, as resolved for the view being drawn: the editor's eye while it looks,
- * else the first active game camera's. Null when that view's sky does not ask to light the scene (or there is none).
+ * else the main game camera's. Null when that view's sky does not ask to light the scene (or there is none).
  */
 export function resolvedLightingSky(api: PostProcessAPI, editorLooking: boolean): LightingSky | null {
     const s = skiesOf(api);
     return editorLooking ? s.editor : s.game;
 }
 
-/** The 3D rain resolved for the view being drawn (the editor's eye while it looks, else the first game camera's), null where none falls. */
+/** The 3D rain resolved for the editor's eye or the main game camera, null where none falls. */
 export function resolvedRain(api: PostProcessAPI, editorLooking: boolean): ViewRain | null {
     const s = skiesOf(api);
     return editorLooking ? s.editorRain : s.gameRain;
@@ -641,12 +642,13 @@ function collectVolumes(query: VolumeSource): { data: PostProcessVolumeData; tx:
 // system-access: the World composes the volumes' and cameras' transforms before they are read, and answers whether each camera's eye
 // is under the water the scene's water registered with it, which no query names.
 export const postProcessVolumeSystem = defineSystem(
-    [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform), GetWorld()],
+    [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform), GetWorld(), Res(RenderViewpoint)],
     (
         api: PostProcessAPI,
         volumeQuery: VolumeSource,
         cameraQuery: Iterable<[Entity, CameraData, TransformData]>,
         world: World,
+        viewpoint,
     ) => {
         // Scene updates may have moved a volume or its parent since the previous draw.
         world?.ensureTransformsComposed();
@@ -657,7 +659,13 @@ export const postProcessVolumeSystem = defineSystem(
         skies.game = null;
         skies.gameRain = null;
         skies.hasGameView = false;
-        for (const [cameraEntity, cameraData, cameraTransform] of cameraQuery) {
+        // The driving sky must resolve before secondary views read the shared cloud clock.
+        const cameras = [...cameraQuery];
+        if (viewpoint?.camera !== undefined) {
+            const mainIndex = cameras.findIndex(([entity]) => entity === viewpoint.camera);
+            if (mainIndex > 0) cameras.unshift(cameras.splice(mainIndex, 1)[0]!);
+        }
+        for (const [cameraEntity, cameraData, cameraTransform] of cameras) {
             if (!cameraData.isActive) continue;
             // A camera that keeps the colour under it (a first-person view model's, any overlay) draws over another camera's
             // finished image. A stack of its own would run fog, sky and the look over that whole image again, with this camera's
@@ -671,7 +679,7 @@ export const postProcessVolumeSystem = defineSystem(
             const submerged = underwaterAt(world, p, cameraData.nearPlane);
             const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity), !skies.hasGameView, hasWetGround(api), submerged);
             if (!skies.hasGameView) {
-                // The first scene camera supplies the environment and advances the shared cloud field.
+                // The main scene camera supplies the environment and the wind of the shared cloud field.
                 skies.game = lightingSky(effects, p, cameraEntity);
                 skies.gameRain = rainOf(effects, p);
                 skies.hasGameView = true;

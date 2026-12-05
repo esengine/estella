@@ -12,8 +12,9 @@ interface Viewpoint {
 }
 
 interface ResolvedViewpoint extends Viewpoint {
-    /** An authored screen camera, null for texture-only rendering, absent for the editor's synthetic view. */
-    screenCamera?: Entity | null;
+    /** Absent for the editor's synthetic view. */
+    camera?: Entity;
+    onScreen: boolean;
 }
 
 /** The renderer's primary screen view, or its first view when rendering only to textures. @internal */
@@ -23,7 +24,7 @@ export const RenderViewpoint = defineResource<ResolvedViewpoint | null>(null, 'R
 export function renderScreenCamera(app: App): Entity | null | undefined {
     if (!app.hasResource(RenderViewpoint)) return undefined;
     const view = app.getResource(RenderViewpoint);
-    return view === null ? null : view.screenCamera;
+    return view?.onScreen ? view.camera : null;
 }
 
 /** Where camera-dependent world geometry is prepared. */

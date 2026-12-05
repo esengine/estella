@@ -147,11 +147,11 @@ describe('render order: transforms resolve before cameras are read', () => {
         try {
             await app.tick(1 / 60);
             const expected = { position: { x: 100, y: 40, z: 12 }, perspective: true };
-            expect(observed).toEqual([{ ...expected, screenCamera: cameras[2] }]);
-            expect(app.getResource(RenderViewpoint)).toEqual({ ...expected, screenCamera: cameras[2] });
+            expect(observed).toEqual([{ ...expected, camera: cameras[2], onScreen: true }]);
+            expect(app.getResource(RenderViewpoint)).toEqual({ ...expected, camera: cameras[2], onScreen: true });
             setViewTarget(app, cameras[0]!);
             await app.tick(1 / 60);
-            expect(app.getResource(RenderViewpoint)).toEqual({ position: { x: 1000, y: 40, z: 12 }, perspective: false, screenCamera: cameras[0] });
+            expect(app.getResource(RenderViewpoint)).toEqual({ position: { x: 1000, y: 40, z: 12 }, perspective: false, camera: cameras[0], onScreen: true });
         } finally {
             app.quit();
         }
