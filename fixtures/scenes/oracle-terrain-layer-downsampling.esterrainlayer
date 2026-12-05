@@ -1,0 +1,10 @@
+{
+  "tile": 12.5,
+  "tint": [
+    1,
+    1,
+    1
+  ],
+  "normalStrength": 0,
+  "albedo": "/scenes/oracle-terrain-layer-downsampling.png"
+}

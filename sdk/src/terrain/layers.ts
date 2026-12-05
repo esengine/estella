@@ -106,6 +106,7 @@ export interface PackedLayers { size: number; albedo: Uint8Array[]; normal: Uint
 /** Wrap and sample to the common slice size. A tint means the source is sRGB albedo. */
 function resample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint']): Uint8Array {
     if (!tint && image.width === size && image.height === size) return image.pixels;
+    if (image.width > size || image.height > size) return downsample(image, size, tint);
     const out = new Uint8Array(size * size * 4);
     const { width: w, height: h, pixels: p } = image;
     const channels = tint ? 3 : 4;
@@ -124,6 +125,61 @@ function resample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint'
                     d = SRGB_TO_LINEAR[d]!; e = SRGB_TO_LINEAR[e]!;
                 }
                 const value = (a + (b - a) * tx) * (1 - ty) + (d + (e - d) * tx) * ty;
+                out[dst + c] = tint ? encodeResampledAlbedo(value * tint[c]!) : Math.round(value);
+            }
+            if (tint) out[dst + 3] = 255;
+        }
+    }
+    return out;
+}
+
+interface SampleWeight { index: number; weight: number }
+
+/** Use area overlap along a shrinking axis and the wrapped bilinear kernel along an expanding axis. */
+function axisWeights(sourceSize: number, size: number): SampleWeight[][] {
+    return Array.from({ length: size }, (_, i) => {
+        if (sourceSize > size) {
+            // Measure the overlap in integer units of 1/size source texels before normalizing.
+            const start = i * sourceSize, end = start + sourceSize;
+            const first = Math.floor(start / size), last = Math.ceil(end / size);
+            const taps: SampleWeight[] = [];
+            for (let index = first; index < last; index++) {
+                const overlap = Math.min(end, (index + 1) * size) - Math.max(start, index * size);
+                taps.push({ index, weight: overlap / sourceSize });
+            }
+            return taps;
+        }
+        const position = ((i + 0.5) / size) * sourceSize - 0.5;
+        const left = Math.floor(position), fraction = position - left;
+        const first = (left + sourceSize) % sourceSize;
+        return fraction === 0 ? [{ index: first, weight: 1 }] :
+            [{ index: first, weight: 1 - fraction }, { index: (first + 1) % sourceSize, weight: fraction }];
+    });
+}
+
+function downsample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint']): Uint8Array {
+    const { width, height, pixels } = image;
+    const cols = axisWeights(width, size), rows = axisWeights(height, size);
+    const out = new Uint8Array(size * size * 4);
+    const channels = tint ? 3 : 4;
+    const sums = new Float64Array(4);
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            sums.fill(0);
+            for (const row of rows[y]!) {
+                const offset = row.index * width;
+                for (const col of cols[x]!) {
+                    const src = (offset + col.index) * 4;
+                    const weight = row.weight * col.weight;
+                    for (let c = 0; c < channels; c++) {
+                        const byte = pixels[src + c]!;
+                        sums[c] = sums[c]! + (tint ? SRGB_TO_LINEAR[byte]! : byte) * weight;
+                    }
+                }
+            }
+            const dst = (y * size + x) * 4;
+            for (let c = 0; c < channels; c++) {
+                const value = sums[c]!;
                 out[dst + c] = tint ? encodeResampledAlbedo(value * tint[c]!) : Math.round(value);
             }
             if (tint) out[dst + 3] = 255;

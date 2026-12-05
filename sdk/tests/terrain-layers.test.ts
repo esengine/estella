@@ -107,6 +107,28 @@ describe('packing layers', () => {
         expect(Array.from(packed.mask[0]!.slice(0, 4))).toEqual([112, 112, 112, 112]);
     });
 
+    it('averages the entire source footprint when a terrain slice shrinks', () => {
+        const pixels = new Uint8Array(64 * 64 * 4);
+        for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+            const edge = x % 4 === 0 && y % 4 === 0 ? 255 : 0;
+            pixels.set([edge, edge, edge, 255], (y * 64 + x) * 4);
+        }
+        const image = { width: 64, height: 64, pixels };
+        const packed = packLayers([{ def: parseTerrainLayer({}), albedo: image, normal: null, mask: image }], 16);
+        expect(packed.albedo[0]).toEqual(solid(16, [71, 71, 71, 255]).pixels);
+        expect(packed.mask[0]).toEqual(solid(16, [16, 16, 16, 255]).pixels);
+    });
+
+    it('weights partial texels along the shrinking axis and keeps wrapping on the other axis', () => {
+        const pixels = new Uint8Array(17 * 2 * 4);
+        for (let x = 0; x < 17; x++) for (let y = 0; y < 2; y++) {
+            pixels.set([x === 1 ? 255 : 0, y === 1 ? 255 : 0, 0, 255], (y * 17 + x) * 4);
+        }
+        const mask = { width: 17, height: 2, pixels };
+        const packed = packLayers([{ def: parseTerrainLayer({}), albedo: null, normal: null, mask }], 16);
+        expect(Array.from(packed.mask[0]!.slice(0, 8))).toEqual([15, 112, 0, 255, 225, 112, 0, 255]);
+    });
+
     it('scales the occlusion its mask holds by its sky occlusion, and leaves roughness and height alone', () => {
         const shaded = parseTerrainLayer({ occlusion: 0.5 });
         const packed = packLayers([

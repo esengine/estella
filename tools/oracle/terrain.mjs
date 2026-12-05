@@ -234,6 +234,29 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-layer-downsampling';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1),
+    entity('Ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 48, sizeZ: 48, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+    } }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0, u_blendNoise: 0 } },
+      [soil]: { ...layer(12.5), albedo: `/scenes/${id}.png` },
+    },
+    // One white column in every four. Both the 1024- and 512-wide slices
+    // should preserve one quarter of the white light from the 4096-wide source.
+    expect: [-15, 0, 15].map(x => ({ ...probe(x, 0), rgb: encodeLinear8([0.25, 0.25, 0.25]), tol: 4 })),
+    about: 'Sub-texel stripes survive the terrain layer size cap on desktop and minigames',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-hdr-colour';
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
   const doc = scene(id, () => [
