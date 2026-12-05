@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    underwater.ts
- * @brief   What a camera under water sees: the state a water body reports, and the effect the volume system adds for it.
+ * @brief   What a camera under water sees: the state the water module resolves for a view, and the effect the volumes add.
  *
  * @details Being under water is not authored into a volume: it is a fact about where the camera is. The water module reports it (the camera is this
  *          deep under a surface whose water absorbs like this and glows like that) and this adds an `underwater` effect to whatever the volumes
@@ -12,7 +12,9 @@
  *          The effect itself (its shader and its definition) is registered by the water module: a build with no water has no state to report
  *          and carries none of it.
  */
+import type { World } from '../ecs/world';
 import { Material } from '../render/material';
+import type { Vec3 } from '../types';
 import { runtimeTextureRef } from './runtimeTextures';
 import type { OpticalField, CausticBodies } from '../water/opticalField';
 import type { BlendedEffect, Rgba } from './volumeBlending';
@@ -46,16 +48,18 @@ export interface UnderwaterState {
     causticBodies?: CausticBodies | null;
 }
 
-let current: UnderwaterState | null = null;
+type UnderwaterResolver = (eye: Vec3, nearPlane: number) => UnderwaterState | null;
+const resolvers = new WeakMap<World, UnderwaterResolver>();
 
-/** Reports the camera under water, or (null) out of it. Called by the water module each frame. */
-export function setUnderwaterState(state: UnderwaterState | null): void {
-    current = state;
+/** Installs the world's water query without requiring water in every post-process build. */
+export function setUnderwaterResolver(world: World, resolve: UnderwaterResolver | null): void {
+    if (resolve) resolvers.set(world, resolve);
+    else resolvers.delete(world);
 }
 
-/** What the water module last reported. */
-export function currentUnderwater(): UnderwaterState | null {
-    return current;
+/** Samples the water at this view's eye, including a lens that straddles the waterline. */
+export function underwaterAt(world: World, eye: Vec3, nearPlane: number): UnderwaterState | null {
+    return resolvers.get(world)?.(eye, nearPlane) ?? null;
 }
 
 /**

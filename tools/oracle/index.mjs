@@ -29,6 +29,7 @@ const expectedPixels = (points) => JSON.stringify([
 /** The renderScenes.mjs entry for one oracle scene. */
 export const oracleEntry = (o) => ({
   id: o.id, tier: 'pr',
+  ...(o.softwareWatchdogMs ? { softwareWatchdogMs: o.softwareWatchdogMs } : {}),
   webgpu: o.webgpuExpect || o.webglExpect ? {
     ESTELLA_VERIFY_EXPECT: expectedPixels([...(o.expect ?? []), ...(o.webgpuExpect ?? [])]),
   } : true,

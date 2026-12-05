@@ -62,6 +62,28 @@ function underwaterLensEntry() {
     about: 'A submerged near plane preserves the underwater path and excludes the air between camera and surface' };
 }
 
+function underwaterSplitView() {
+  const id = 'oracle-water-underwater-split-view';
+  const color = [0.8, 0.8, 0.8];
+  const faceDistance = 100;
+  const doc = scene(id, () => [
+    ...[40, -40].flatMap((height, i) => {
+      const view = camera({ projectionType: 0, fov: 60, nearPlane: 1, clearFlags: 3, priority: i,
+        viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.name = i === 0 ? 'Dry camera' : 'Submerged camera';
+      view.components[0] = transform([0, height, 0], { x: 0, y: 0, z: 0, w: 1 });
+      return [view, mesh(`Panel${i}`, 'cube', [0, height, -faceDistance - 1], [0.5, 0.4, 0.02], color, { lit: false })];
+    }),
+    entity('Zone', [transform([0, 0, 0]), { type: 'WaterZone', data: { sizeX: 4000, sizeZ: 4000, resolution: 64, surf: 0, ripples: 0, farDistance: false } }]),
+    entity('Sea', [transform([0, 0, 0]), { type: 'WaterBody', data: { form: 0, waveHeight: 0, shoreWidth: 0 } }]),
+  ]);
+  const wet = color.map((value, i) => value * Math.exp(-ABSORPTION[i] * WATER_DENSITY * faceDistance));
+  return { id, doc, colorSpace: 'linear', quality: { mode: 'low' }, warm: true, softwareWatchdogMs: 120_000, expect: [
+    { x: 0.25, y: 0.5, rgb: encodeLinear8(color), tol: 4 },
+    { x: 0.75, y: 0.5, rgb: encodeLinear8(wet), tol: 4 },
+  ], about: 'Each split-screen camera sees the water at its own eye' };
+}
+
 function underwaterFarPlane() {
   const id = 'oracle-underwater-distant-far-plane';
   const height = 1250;
@@ -190,6 +212,7 @@ function waterDepthAtEdge(planet = true) {
 }
 
 export const WATER_SCENES = [
+  underwaterSplitView(),
   underwaterScene('oracle-water-underwater', {}, WATER_DENSITY,
     'Under an ocean with the stock water material: the underwater look takes the Water shader\'s own density, 0.6 a metre'),
   underwaterScene('oracle-water-underwater-own', { underwaterLook: 1, underwaterDensity: 0.4, underwaterAbsorption: { r: 0.45, g: 0.09, b: 0.05, a: 1 } }, 0.4 / 100,

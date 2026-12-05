@@ -9,8 +9,13 @@
  * player was placed at its LOCAL position, near the origin, for the weight of a local volume.
  */
 import { describe, it, expect } from 'vitest';
-import { postProcessVolumeSystem, cleanupVolumeSystem } from '../src/postprocess/volumeSystem';
+import { App } from '../src/app/app';
+import { DEFAULT_EDITOR_VIEW, EditorView } from '../src/camera/EditorView';
+import { EDITOR_VIEW_ENTITY } from '../src/camera/uiLayoutRect';
+import { editorViewVolumeSystem, postProcessVolumeSystem, cleanupVolumeSystem, PostProcessVolumeConfigResource } from '../src/postprocess/volumeSystem';
 import { PostProcessAPI } from '../src/postprocess/PostProcessAPI';
+import { setUnderwaterResolver } from '../src/postprocess/underwater';
+import { registerUnderwaterEffect } from '../src/water/underwater';
 import type { Entity } from '../src/types';
 import type { ShaderHandle } from '../src/render/material';
 
@@ -53,6 +58,29 @@ describe('which cameras a volume gives a stack to', () => {
         // An eye 0.7 above its player, the player standing inside the volume at x = 50.
         run(api, [local], [[10, camera(3), at(0, 0.7, 0, { x: 50, y: 0.7, z: 0 })]]);
         expect(api.getStack(10 as Entity)).not.toBeNull();
+    });
+
+    it('uses the editor perspective eye when deciding whether to add underwater fog', () => {
+        registerUnderwaterEffect();
+        const app = App.new();
+        const api = volumeApi();
+        api.volumeShaders.set('underwater', 0 as ShaderHandle);
+        app.insertResource(PostProcessVolumeConfigResource, { enabled: true });
+        const view = { ...DEFAULT_EDITOR_VIEW, active: true, perspective: true, pitch: 0, y: -5 };
+        app.insertResource(EditorView, view);
+        setUnderwaterResolver(app.world, eye => eye.y >= 0 ? null : ({
+            amount: 1, depth: -eye.y, absorption: [0.45, 0.09, 0.05], density: 0.006, scatter: [0.03, 0.2, 0.28],
+            plane: [0, 1, 0, 0], band: 0.25, causticStrength: 0, causticScale: 10, causticSpeed: 0,
+        }));
+        const system = editorViewVolumeSystem(app) as unknown as { _fn: (...args: unknown[]) => void };
+        const eye = EDITOR_VIEW_ENTITY as Entity;
+        system._fn(api, []);
+        expect(api.getStack(eye)).not.toBeNull();
+        view.y = 5;
+        system._fn(api, []);
+        expect(api.getStack(eye)).toBeNull();
+        cleanupVolumeSystem(api);
+        setUnderwaterResolver(app.world, null);
     });
 
     it.each(['leave', 'overlay', 'empty chain', 'plugin cleanup'])('preserves a replacement stack on %s', transition => {

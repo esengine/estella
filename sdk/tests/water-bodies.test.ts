@@ -17,7 +17,7 @@ import { DEFAULT_EDITOR_VIEW, EditorView } from '../src/camera/EditorView';
 import { createMockModule } from './mocks/wasm';
 import { UnderwaterLook, WaterBody, WaterForm, WaterPlugin, WatersRes, waterHasSingleView } from '../src/water/waterPlugin';
 import { UnderwaterPlugin } from '../src/water/underwater';
-import { currentUnderwater } from '../src/postprocess/underwater';
+import { underwaterAt } from '../src/postprocess/underwater';
 import { WaterZone } from '../src/water/zone';
 import { warmShaders } from '../src/render/shaderWarmup';
 import { bakesOf } from '../src/runtime/bakes';
@@ -267,13 +267,14 @@ describe('the water in a running app with no renderer', () => {
         const eye = app.world.spawn();
         app.world.insert(eye, Transform, { position: { x: 20, y: 0, z: 0 }, worldPosition: { x: 20, y: 0, z: 0 } });
         app.world.insert(eye, Camera, { isActive: true, nearPlane: 0.1 });
+        const currentOptics = () => underwaterAt(app.world, app.world.get(eye, Transform).worldPosition, 0.1);
         const step = async (): Promise<void> => { app.tick(1 / 60); await new Promise((r) => setTimeout(r, 0)); };
         await step();
-        expect(currentUnderwater()?.absorption).toEqual([0.45, 0.09, 0.05]);
+        expect(currentOptics()?.absorption).toEqual([0.45, 0.09, 0.05]);
         app.world.insert(lake, WaterBody, { ...app.world.get(lake, WaterBody), underwaterLook: UnderwaterLook.Own,
             underwaterColor: { r: 0.4, g: 0.3, b: 0.1, a: 1 }, underwaterAbsorption: { r: 0.1, g: 0.2, b: 0.9, a: 1 }, underwaterDensity: 2, underwaterCaustics: 0 });
         await step();
-        const own = currentUnderwater()!;
+        const own = currentOptics()!;
         expect(own.absorption).toEqual([0.1, 0.2, 0.9]);
         // The body's density is per metre; the effect takes it per world unit (100 a metre here).
         expect(own.density).toBeCloseTo(2 / worldUnitsPerMeter(), 9);

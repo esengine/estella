@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { applyUnderwaterToEffects, setUnderwaterState, currentUnderwater, lensReach, type UnderwaterState } from '../src/postprocess/underwater';
+import { applyUnderwaterToEffects, setUnderwaterResolver, underwaterAt, lensReach, type UnderwaterState } from '../src/postprocess/underwater';
+import { World } from '../src/ecs/world';
 import type { BlendedEffect } from '../src/postprocess/volumeBlending';
 
 const state = (extra: Partial<UnderwaterState> = {}): UnderwaterState => ({
@@ -86,11 +87,16 @@ describe('applyUnderwaterToEffects', () => {
     });
 });
 
-describe('the reported state', () => {
-    it('is what was last set, and none after null', () => {
-        setUnderwaterState(state({ depth: 12 }));
-        expect(currentUnderwater()?.depth).toBe(12);
-        setUnderwaterState(null);
-        expect(currentUnderwater()).toBeNull();
+describe('the water query', () => {
+    it('samples each eye and only uses the resolver for its own world', () => {
+        const world = new World();
+        const other = new World();
+        const eye = { x: 0, y: -12, z: 0 };
+        setUnderwaterResolver(world, (at, near) => at.y < lensReach(near) ? state({ depth: -at.y }) : null);
+        expect(underwaterAt(world, eye, 0.1)?.depth).toBe(12);
+        expect(underwaterAt(world, { ...eye, y: 10 }, 0.1)).toBeNull();
+        expect(underwaterAt(other, eye, 0.1)).toBeNull();
+        setUnderwaterResolver(world, null);
+        expect(underwaterAt(world, eye, 0.1)).toBeNull();
     });
 });
