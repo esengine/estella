@@ -38,10 +38,13 @@ export type CellPaint = { base: [number, number, number]; tip: [number, number, 
 
 /** One cell to grow: plain data, so it can be sent to a worker as it is. */
 export interface FoliageCellSpec {
-    /** The cell's centre and side in the world, and how many plants are tried in it. */
+    /** The cell's centre and dimensions in the world, and how many plants are tried in it. */
     centerX: number;
     centerZ: number;
     size: number;
+    sizeZ?: number;
+    /** Scale inherited by the generated mesh when it is parented to the field. */
+    parentScale?: { x: number; y: number; z: number };
     count: number;
     seed: number;
     cellKey: number;
@@ -138,14 +141,19 @@ export function plantsSized(plants: readonly Plant[], map: DensityMap, centerX: 
  */
 export function buildFoliageCell(spec: FoliageCellSpec, around: CellSurroundings, source: MeshData | null): MeshData[] {
     const plants = scatterCell({
-        centerX: spec.centerX, centerZ: spec.centerZ, size: spec.size, count: spec.count, seed: spec.seed, cellKey: spec.cellKey,
+        centerX: spec.centerX, centerZ: spec.centerZ, size: spec.size, sizeZ: spec.sizeZ, count: spec.count, seed: spec.seed, cellKey: spec.cellKey,
         minScale: spec.minScale, maxScale: spec.maxScale, minUp: spec.minUp, heightMin: spec.heightMin, heightMax: spec.heightMax,
     }, cellGround(spec, around));
     if (plants.length === 0) return [];
-    // The cell stands at its centre, on the entity's own base height; the plants carry the ground's height relative to that.
-    for (const p of plants) p.y -= spec.baseY;
     const sized = around.scale ? plantsSized(plants, around.scale, spec.centerX, spec.centerZ) : plants;
     if (sized.length === 0) return [];
+    // Sample the ground and maps in world space, then put the plant anchors in the parented mesh's space.
+    const sx = spec.parentScale?.x ?? 1, sy = spec.parentScale?.y ?? 1, sz = spec.parentScale?.z ?? 1;
+    for (const p of sized) {
+        p.x /= sx;
+        p.y = (p.y - spec.baseY) / sy;
+        p.z /= sz;
+    }
     const levels = Math.min(Math.max(Math.floor(spec.far.levels), 1), 3);
     const share = (level: number): number => Math.pow(Math.min(Math.max(spec.far.keep, 0.01), 1), level);
     // Where each version is a layer of its own the shader widens every blade as its neighbours thin, at any distance; here a far blade is made wider once.

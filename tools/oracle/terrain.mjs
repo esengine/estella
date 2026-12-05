@@ -565,6 +565,30 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-foliage-scaled-distribution';
+  const material = id + '.esmaterial';
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    entity('Stretched rectangular field', [transform([20, 0, -10], null, [1.8, 1, 0.5]), {
+      type: 'Foliage', data: { mesh: 'builtin:cube', material: '/scenes/' + material, sizeX: 60, sizeZ: 16, cellSize: 60,
+        count: 1, seed: 1, minScale: 0.055, maxScale: 0.055, castShadows: false, lodDistance: 1000, drawDistance: 1200 },
+    }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 24,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: {
+        u_baseColor: white, u_tipColor: white, u_windStrength: 0, u_flutter: 0, u_translucency: 0, u_specular: 0,
+      },
+    } },
+    // Seed 1 puts the plant 5.7% across from the centre and 45.2% down from it.
+    expect: [[26, -6.4, 0.79], [26, 3.6, 0]].map(([x, z, value]) => ({
+      ...probe(x, z), rgb: encodeLinear8([value, value, value]), tol: 4,
+    })),
+    about: 'A deterministic plant stays inside the scaled rectangular area and clear of the former spill position',
+  });
+}
+
+{
   const id = 'oracle-foliage-area-map-projection';
   const material = `${id}.esmaterial`;
   const white = { r: 1, g: 1, b: 1, a: 1 };

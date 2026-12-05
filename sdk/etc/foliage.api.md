@@ -350,6 +350,7 @@ minScale: number
 minUp: number
 seed: number
 size: number
+sizeZ: number | undefined
 ```
 
 ## buildBillboardMesh — function @experimental

@@ -10920,6 +10920,7 @@ minScale: number
 minUp: number
 seed: number
 size: number
+sizeZ: number | undefined
 ```
 
 ## SceneAmbientLight — interface @experimental
