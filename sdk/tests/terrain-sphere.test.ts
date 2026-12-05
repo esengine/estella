@@ -155,6 +155,53 @@ describe('a planet as a cube', () => {
         expect(requests).toEqual([sphereNodeKey(coarse), sphereNodeKey(near)]);
     });
 
+    it('keeps the resident fallback when an old camera request finishes', async () => {
+        const plugin = new PlanetPlugin();
+        plugin['pagesAway'] = () => true;
+        const pending = new Map<string, (image: PageImage) => void>();
+        plugin['pageOf'] = (_app, _entity, _src, node) => new Promise(resolve => pending.set(sphereNodeKey(node), resolve));
+        const old = { face: 2, level: 0, ix: 0, iz: 0 };
+        const current = { ...old, ix: 1 };
+        const fallback = sphereNodeKey({ ...current, level: 1, ix: 0 });
+        const table = new PageTable(PAGE_SIDE);
+        table.claim(fallback, 0, 1);
+        table.tick();
+        const built = { tree: planet, source: { levels }, table, heights: 1, epoch: 1, draws: 1, painted: 0,
+            asked: new Set<string>(), wanted: new Map([[sphereNodeKey(old), old]]) };
+        const app = { hasResource: () => true, getResource: () => ({ mark: () => {} }) };
+        const make = () => plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], built.wanted.size);
+        const image = { min: 2, max: 2, heights: new Uint8Array(), paint: new Uint8Array(), paint2: new Uint8Array() };
+
+        make();
+        built.wanted = new Map([[sphereNodeKey(current), current]]);
+        make();
+        pending.get(sphereNodeKey(old))!(image);
+        await Promise.resolve();
+        expect(table.get(sphereNodeKey(old))).toBeUndefined();
+        expect(table.get(fallback)).toBeDefined();
+        expect([...built.asked]).toEqual([sphereNodeKey(current)]);
+
+        pending.get(sphereNodeKey(current))!(image);
+        await Promise.resolve();
+        expect(table.get(sphereNodeKey(current))?.min).toBe(2);
+        expect(built.asked.size).toBe(0);
+    });
+
+    it('bounds requests to a planet provider that samples asynchronously without a worker', () => {
+        const plugin = new PlanetPlugin();
+        plugin['pagesAway'] = () => false;
+        const sample = vi.fn(() => new Promise(() => {}));
+        const count = RuntimeConfig.terrainPagesInFlight;
+        const nodes = Array.from({ length: count + 4 }, (_, ix) => ({ face: 2, level: 0, ix, iz: 0 }));
+        const built = { tree: planet, source: { levels, provider: { sample } }, table: new PageTable(PAGE_SIDE),
+            asked: new Set<string>(), wanted: new Map(nodes.map(node => [sphereNodeKey(node), node])) };
+        const app = { hasResource: () => true, getResource: () => ({ mark: () => {}, hasTime: () => true }) };
+
+        plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], nodes.length);
+        expect(sample).toHaveBeenCalledTimes(count);
+        expect(built.asked.size).toBe(count);
+    });
+
     it('fits the cut and all its fallback pages without leaving gaps on any face', () => {
         const tree = { ...planet, range0: 640, leafSize: 128 };
         const levels = levelsFor(tree.radius, tree.leafSize);

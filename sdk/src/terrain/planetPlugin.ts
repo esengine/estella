@@ -616,18 +616,22 @@ export class PlanetPlugin implements Plugin {
         if (away || (built.pageWork && !built.wanted.has(built.pageWork.key))) built.pageWork = undefined;
         const request = (key: string, image: Promise<PageImage>): void => {
             asked.add(key);
+            const settle = (): boolean => {
+                asked.delete(key);
+                return built.asked === asked && built.epoch === epoch && built.draws === draws && built.painted === painted
+                    && !!built.heights && built.wanted.has(key);
+            };
             void image.then((img) => {
-                asked.delete(key);
-                if (built.epoch === epoch && built.draws === draws && built.painted === painted && built.heights) store(key, img);
+                // A completed page for an old cut must not displace the current cut's resident pages.
+                if (settle()) store(key, img);
             }, (e) => {
-                asked.delete(key);
-                log.warn('planet', `the provider failed a page (${key})`, e);
+                if (settle()) log.warn('planet', `the provider failed a page (${key})`, e);
             });
         };
         let order: ReturnType<PlanetPlugin['orderPageWork']> | undefined;
         for (;;) {
             if (!built.pageWork) {
-                if (away && asked.size >= RuntimeConfig.terrainPagesInFlight) break;
+                if (asked.size >= RuntimeConfig.terrainPagesInFlight) break;
                 const { value: next, done } = (order ??= this.orderPageWork(built, eye)).next();
                 if (done) break;
                 if (away) { request(next.key, this.pageOf(app, entity, src, next.node)); continue; }
