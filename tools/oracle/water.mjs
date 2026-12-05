@@ -314,6 +314,47 @@ function waterCrestScene(flat = false) {
       : 'A sunlit wave crest preserves the partial sunlight left by the shadow above it' };
 }
 
+function waterSubpixelGlint(betweenPixels, distant = false) {
+  const id = distant ? 'oracle-water-glint-distant' : betweenPixels ? 'oracle-water-glint-between-pixels' : 'oracle-water-glint-on-pixel';
+  const material = `${id}.esmaterial`;
+  const size = 128, fov = 150, roughness = 0.1, intensity = 0.06, reflectance = 0.04;
+  const step = 2 * Math.tan(fov * Math.PI / 360) / size;
+  const offset = step * 0.5;
+  const aim = sunAim(betweenPixels ? 90 : Math.atan2(1, Math.SQRT2 * offset) * 180 / Math.PI, 45);
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov }),
+    mesh('Black bed', 'cube', [0, -30, 0], [50, 0.04, 50], [0, 0, 0], { lit: false }),
+    sun(aim, intensity),
+    mesh('Flat water', 'cube', [0, 0, 0], [50, 0.02, 50], [1, 1, 1],
+      { material: `/scenes/${material}`, opaque: false, castShadows: false }),
+  ]);
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_roughness: roughness, u_reflectance: reflectance,
+      ...(distant ? { u_farSurface: 1 } : {}),
+      u_shallowColor: { r: 0, g: 0, b: 0, a: 1 }, u_deepColor: { r: 0, g: 0, b: 0, a: 1 },
+      u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0,
+      u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_edgeSoftness: 0,
+      u_causticStrength: 0, u_crestScatter: 0,
+    },
+  } };
+  // Normal incidence maps the pixel's two view derivatives into half-vector
+  // space at half scale. The coat then evaluates the filtered GGX lobe.
+  const V = norm([-offset, 1, -offset]);
+  const L = aim.toLight;
+  const H = norm(L.map((v, i) => v + V[i]));
+  const a2 = roughness ** 4 + step ** 2 / 4;
+  const d = H[1] ** 2 * (a2 - 1) + 1;
+  const vh = dot(V, H);
+  const fresnel = reflectance + (1 - reflectance) * (1 - vh) ** 5;
+  const light = intensity * L[1] * a2 / d ** 2 * (0.25 / vh ** 2) * fresnel;
+  const rgb = encodeLinear8([light, light, light]);
+  return { id, doc, files, size, colorSpace: 'linear', warm: true,
+    expect: [{ x: 0.5, y: 0.5, rgb, tol: 6 }],
+    about: 'The water coat keeps a narrow sun reflection from aliasing across perspective pixels' };
+}
+
 function planetSeaDepth(offset = 0) {
   const id = offset ? 'oracle-planet-sea-offset-depth' : 'oracle-planet-sea-depth';
   const materialName = `${id}_m0.esmaterial`;
@@ -398,6 +439,9 @@ export const WATER_SCENES = [
   waterRefractionShadowStrength(),
   waterCrestScene(),
   waterCrestScene(true),
+  waterSubpixelGlint(false),
+  waterSubpixelGlint(true),
+  waterSubpixelGlint(false, true),
   planetSeaDepth(),
   planetSeaDepth(4096),
   waterDepthAtEdge(),

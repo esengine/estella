@@ -1204,6 +1204,11 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
     return vec4(0.0);
 }
 
+float waterCoatRoughness(float roughness, float viewKernel) {
+    float alpha = roughness * roughness;
+    return sqrt(sqrt(min(alpha * alpha + viewKernel, 1.0)));
+}
+
 void main() {
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
@@ -1212,6 +1217,10 @@ void main() {
 #endif
     float time = u_time.x;
     vec3 viewDir = viewDirection(P);
+    // The half-vector near a specular peak moves about half as far as the view
+    // direction. Account for the pixel's angular footprint before any discards.
+    vec3 viewDx = dFdx(viewDir), viewDy = dFdy(viewDir);
+    float viewKernel = min(0.125 * (dot(viewDx, viewDx) + dot(viewDy, viewDy)), 0.18);
     float waterDist = u_camera.w > 0.5 ? length(P - u_camera.xyz) : -dot(P, u_camera.xyz);
 
     // Distant ocean only needs the deep water and its reflected sky. Keep the shore
@@ -1224,13 +1233,14 @@ void main() {
         float footprint = max(length(dFdx(oceanPoint)), length(dFdy(oceanPoint)));
         oceanSlope *= 1.0 - smoothstep(0.12 * u_waveLength, 0.35 * u_waveLength, footprint);
         vec3 oceanNormal = normalize(vec3(-oceanSlope.x, 1.0, -oceanSlope.y));
+        float roughness = waterCoatRoughness(u_roughness, viewKernel);
         SurfaceExt distant = surfaceExtNone(oceanNormal);
         distant.misc.x = 0.0;
-        distant.coat = vec4(1.0,u_roughness,max(u_reflectance,1e-4),0.0);
+        distant.coat = vec4(1.0,roughness,max(u_reflectance,1e-4),0.0);
         vec3 deep = mix(u_deepColor.rgb,u_oceanLook.rgb*u_deepColor.rgb/max(u_shallowColor.rgb,vec3(1e-3)),u_oceanLook.a);
         fragColor = vec4(applyLightingSurface(deep,up,P,viewDir,0.0,1.0,0.0,1.0,distant),1.0);
 #ifdef ES_GBUFFER
-        fragSurface = vec4(packNormal(up),u_roughness,0.72);
+        fragSurface = vec4(packNormal(up),roughness,0.72);
         fragAlbedo = vec4(0.0);
 #endif
         return;
@@ -1253,6 +1263,8 @@ void main() {
     float crest, ripFoam, rainNear, area;
     vec2 surf, toSea;
     vec2 slope = surfaceSlope(wp, time, waterDist, px, zone, zoneOn, zoneRead, shoreDist, flow, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
+    // Rain softens the reflection more where its rings are too fine to draw.
+    float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
     // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
     float swashTravel = min(0.2 * u_surfLength, 1.25 * surf.x) * (1.0 - smoothstep(0.0, max(0.65 * u_surfLength, 1e-4), shoreDist));
     vec2 foamUv = (wp + toSea * swashTravel + u_foamFlow * time) / max(u_foamTile, 1e-4);
@@ -1313,7 +1325,7 @@ void main() {
     // The surface pass's program (DrawList): the record, after the discards that give the colour draw its shape, and nothing of what is
     // seen through the water or off it, which is most of this shader. The foam's roughness is left out with the rest.
     fragColor = vec4(0.0);
-    fragSurface = vec4(packNormal(normalize(N)), u_roughness + clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear), 0.72);
+    fragSurface = vec4(packNormal(normalize(N)), waterCoatRoughness(u_roughness + rainRough, viewKernel), 0.72);
     fragAlbedo = vec4(0.0);
     return;
 #endif
@@ -1477,10 +1489,7 @@ void main() {
     // Under the swell's foam the water holds the bubbles it was churned with: a paler, brighter body that the foam on top lies over.
     float bubbles = below ? 0.0 : waveFoam * 0.7;
     vec3 albedo = mix(mix(scatterColor, mix(shallowColor, vec3(0.92, 0.98, 1.0), 0.45), bubbles) * mix(murk, 1.0, bubbles * 0.6), u_foamColor.rgb, foam);
-    // Rain stipples the surface: where its rings are drawn only a little (what is finer than its grid), and where they are finer than a
-    // pixel all of them, as a duller, softer reflection instead of rings that would shimmer.
-    float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
-    float roughness = mix(u_roughness + rainRough, 0.7, foam);
+    float roughness = waterCoatRoughness(mix(u_roughness + rainRough, 0.7, foam), viewKernel);
     // The sea is seldom in shadow and its edge is lost in the waves: the sun's shadow is read as one hard edge here, not as a penumbra.
     g_shadowHard = 1.0;
     ext.coat = vec4(1.0, roughness, max(u_reflectance, 1e-4), 0.0);
