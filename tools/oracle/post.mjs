@@ -8,7 +8,7 @@
  * engine's own effects, the formula their shader source states) to the patch colour; no frame was read to write it.
  */
 import { scene, camera, entity, transform, mesh, volume, ambient, probe, probeFrom, SIZE } from './scene.mjs';
-import { encodeLinear8, encodeGamma8, clamp01, acesNarkowicz, pbrNeutral, srgbDecode, scale, smoothstep, axisAngle } from './formulas.mjs';
+import { encodeLinear8, encodeGamma8, clamp01, acesNarkowicz, pbrNeutral, srgbDecode, scale, smoothstep, axisAngle, highlightCompression } from './formulas.mjs';
 
 const SLOTS = [[-75, -50], [-25, -50], [25, -50], [75, -50], [-75, 50], [-25, 50], [25, 50], [75, 50]];
 
@@ -87,12 +87,6 @@ function parentedLocalVolume() {
     { x: 0.25, y: 0.5, rgb: encodeLinear8(scale(gray, 2)), tol: 3 },
     { x: 0.75, y: 0.5, rgb: encodeLinear8(gray), tol: 3 },
   ], about: 'The local volume grades the view at its parent-composed world position' };
-}
-
-function highlightCompression(color, strength, threshold) {
-  const peak = Math.max(...color);
-  if (strength <= 0 || peak <= threshold) return color;
-  return scale(color, (threshold + Math.log1p(strength * (peak - threshold)) / strength) / peak);
 }
 
 const HIGHLIGHT_PATCHES = [[0.03, 0.05, 0.08], [0.18, 0.18, 0.18], [0.39, 0.25, 0.2], [0.4, 0.4, 0.4],
