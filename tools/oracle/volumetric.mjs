@@ -614,6 +614,32 @@ function planetFogTangent({ volumetric = false, steep = false, shadowed = false 
   return { id, doc, colorSpace: 'linear', expect, about: 'A ray skimming a small planet crosses its dense fog before reaching a distant slope or the sky' };
 }
 
+function heightFogThinExtinction() {
+  const id = 'oracle-height-fog-thin-extinction';
+  const density = 2e-10, hdrWhite = 16, ev = 10;
+  const distances = [100, 200, 300, 400];
+  const doc = scene(id, () => [
+    camera({ farPlane: 600 }),
+    ...distances.map((distance, i) => mesh(`Dark slope ${i + 1}`, 'cube', [-75 + 50 * i, 0, -distance - 1],
+      [0.5, 2.1, 0.02], [0, 0, 0], { lit: false })),
+    volume([
+      { type: 'heightFog', enabled: true, uniforms: { u_density: density, u_heightFalloff: 0, u_inscatter: 0, u_skyFog: 0 },
+        colors: { u_fogColor: { r: hdrWhite, g: hdrWhite, b: hdrWhite, a: 1 } } },
+      { type: 'autoExposure', enabled: true, uniforms: { u_minEV: ev, u_maxEV: ev } },
+    ]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  // Amplify the very small analytical opacity so cancellation is visible in an 8-bit screenshot.
+  const expect = distances.map((distance, i) => {
+    const light = -Math.expm1(-density * distance) * srgbDecode(hdrWhite) * 2 ** ev;
+    return { x: (i + 0.5) / distances.length, y: 0.5, rgb: encodeLinear8([light, light, light]), tol: 2 };
+  });
+  return { id, doc, colorSpace: 'linear', warm: true, expect,
+    about: 'Thin height fog preserves Beer–Lambert opacity when the exponential rounds close to one' };
+}
+
 function volumetricFogSteepGradient() {
   const id = 'oracle-volumetric-steep-gradient';
   const angle = 15 * Math.PI / 180, distance = 1500, start = 12;
@@ -1030,6 +1056,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogCloudPlane(),
   volumetricFogOvercastCut(),
   volumetricFogSteepGradient(),
+  heightFogThinExtinction(),
   volumetricFogBlendAtLowSun(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),

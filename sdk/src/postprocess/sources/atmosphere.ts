@@ -14,7 +14,7 @@ import { SKY_OZONE_GLSL } from '../skyOzone';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
-import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
+import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
@@ -307,8 +307,7 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, float shadowStr
         float tau = flatTerrain ? fogDensityAtHeight(firstLower + float(i) * stepRise) * flatSpan
                          : planetOpticalDepth(planetRay, u_startDistance + float(i) * ds, ds);
         float stepTransmit = exp(-tau);
-        // Evaluate 1 - exp(-tau) without subtracting nearly equal numbers in thin fog.
-        float scattered = tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - stepTransmit;
+        float scattered = fogOpacity(tau, stepTransmit);
         float visibility = surfaceShadowed ? sunVisibilityInMedium(p, tiles.x, tiles.y) : 1.0;
         float lit = transmit * scattered * mix(1.0, visibility, shadowStrength);
         scatter += vec2(lit, lit * cloudTransmission);
@@ -316,7 +315,8 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, float shadowStr
     }
     return scatter;
 }`;
-const OPTICAL_DEPTH_GLSL = `float fogDensityAtHeight(float height) {
+const OPTICAL_DEPTH_GLSL = `${FOG_OPACITY_GLSL}
+float fogDensityAtHeight(float height) {
     return u_density * exp(clamp(-u_heightFalloff * (height - u_baseHeight), -60.0, 60.0));
 }
 float fogMeanDensityFactor(float rise) {
@@ -1331,7 +1331,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     float tau = u_planetRadius > 0.0
         ? planetOpticalDepth(planetFogRay(entry, dir), u_startDistance, effective)
         : opticalDepth(fogStart.y + u_renderOrigin.y, dir.y, effective);
-    float amount = (1.0 - exp(-tau)) * u_maxOpacity * (sky ? u_skyFog : 1.0);
+    float amount = fogOpacity(tau, exp(-tau)) * u_maxOpacity * (sky ? u_skyFog : 1.0);
 
     // The sun is the scene's own directional light unless the effect is told to ignore it: where it stands and
     // what colour it is come from the light block, so a sun that moves takes its haze with it.
