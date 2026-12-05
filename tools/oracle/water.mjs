@@ -11,8 +11,8 @@
  * colour * exp(-absorption * density * length), per channel. The camera is a perspective one 400 units up looking straight down,
  * near plane 1 (an orthographic one draws what is behind it, the water's surface above it); the ocean stands at 450.
  */
-import { scene, camera, mesh, entity, transform, volume, ambient, probeFrom, SIZE } from './scene.mjs';
-import { dot, encodeLinear8, norm } from './formulas.mjs';
+import { scene, camera, mesh, entity, transform, volume, ambient, probeFrom, sun, SIZE } from './scene.mjs';
+import { dot, encodeLinear8, norm, sunAim } from './formulas.mjs';
 
 /** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.12 a metre at 100 units a metre. */
 const WATER_DENSITY = 0.0012;
@@ -60,6 +60,25 @@ function underwaterLensEntry() {
   const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * surface)));
   return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 3 }],
     about: 'A submerged near plane preserves the underwater path and excludes the air between camera and surface' };
+}
+
+function underwaterFarPlane() {
+  const id = 'oracle-underwater-distant-far-plane';
+  const height = 1250;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, nearPlane: 1, farPlane: 1e9, fov: 60, clearFlags: 3 });
+    view.components[0] = transform([0, height, 0], { x: 0, y: 0, z: 0, w: 1 });
+    return [view, mesh('Finite depth control', 'cube', [-25, height, -130], [0.16, 0.16, 0.04], [0.6, 0.2, 0.1], { lit: false }),
+      sun(sunAim(20, 180), 4, undefined, { meshShadows: false }),
+      volume([{ type: 'underwater', enabled: true, uniforms: {
+        u_planeD: height + 125, u_density: 0.004, u_range: 600, u_shaftRange: 600, u_shaftSteps: 16, u_shaftStrength: 0.12,
+      }, colors: { u_scatterColor: { r: 0, g: 0, b: 0, a: 1 } } }])];
+  });
+  // With only shafts lighting the empty pixels, a ray at the far plane matches the same ray with a 2000-unit clip plane.
+  const expect = [[82, 128, [186, 126, 96]], [128, 128, [79, 79, 79]], [200, 128, [71, 71, 71]], [128, 200, [52, 52, 52]]]
+    .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
+  return { id, doc, colorSpace: 'linear', originStep: 1000, warm: true, steps: 12, expect,
+    about: 'Underwater shafts keep their direction for empty pixels at a distant far plane' };
 }
 
 function waterRefractionBank(absorption = false) {
@@ -144,6 +163,7 @@ export const WATER_SCENES = [
   underwaterScene('oracle-water-underwater-near-plane', { underwaterLook: 1, underwaterDensity: 0.4 }, 0.4 / 100,
     'The water body keeps the same transmission when the near clipping plane moves', 100),
   underwaterLensEntry(),
+  underwaterFarPlane(),
   waterRefractionBank(),
   waterRefractionBank(true),
   planetSeaDepth(),

@@ -29,7 +29,7 @@ import { registerEffect } from '../postprocess/effects';
 import { setUnderwaterState, lensReach } from '../postprocess/underwater';
 import { UnderwaterLook, WaterBody, WatersRes, type WaterBodyData } from './waterPlugin';
 import { IGN_GLSL, PHASE_HG_GLSL } from '../render/shaderLib';
-import { RAY_START_GLSL } from '../postprocess/sources/shared';
+import { RAY_START_GLSL, VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_SHAFT_STEPS } from '../render/qualitySettings/water';
 
 export const UNDERWATER_SHADER = `#pragma shader "PP Underwater"
@@ -72,6 +72,7 @@ const int SHAFT_STEPS = ${MOST_WATER_SHAFT_STEPS};
 ${WATER_ZONE_LAYER_GLSL}
 ${CAUSTICS_GLSL}
 ${RAY_START_GLSL}
+${VIEW_RAY_DIRECTION_GLSL}
 ${IGN_GLSL}
 /// How much of a ray's light a particle scatters toward the viewer: forward, the way water glows around the sun.
 ${PHASE_HG_GLSL}
@@ -82,9 +83,13 @@ void main() {
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
     bool sky = depth >= 1.0;
     vec3 lens = rayStart(v_texCoord);
-    vec3 target = worldFromDepth(v_texCoord, sky ? 1.0 : depth);
+    vec3 entry = viewRayOrigin(v_texCoord);
+    vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
+    vec3 dir = sky ? esViewRayDirection(v_texCoord) : normalize(target - entry);
     // The face of what is seen, from how the picture's own world positions change from one pixel to the next (taken here, before any branch).
-    vec3 facing = cross(dFdx(target), dFdy(target));
+    // A sky pixel has no surface and its far-plane point can be at infinity. Keep the derivative inputs finite at the edge.
+    vec3 receiver = sky ? entry + dir * u_range : target;
+    vec3 facing = cross(dFdx(receiver), dFdy(receiver));
 
     // The waterline: this pixel is under water where its place on the camera's near plane is below the surface at the camera.
     vec3 up = normalize(vec3(u_planeNx, u_planeNy, u_planeNz));
@@ -108,8 +113,6 @@ void main() {
 
     // The lens mask lives at the near plane, but light also crossed the water in
     // front of that plane. Keep any part of that interval that lies under water.
-    vec3 entry = viewRayOrigin(v_texCoord);
-    vec3 dir = normalize(target - entry);
     float descent = -dot(up, dir);
     if (descent > 0.0 && lensDepth < length(lens - entry) * descent) {
         entry = lens - dir * (max(lensDepth, 0.0) / descent);
