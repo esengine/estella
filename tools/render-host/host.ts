@@ -65,6 +65,19 @@ registerPlanetProvider({
     range: () => [0, 1],
     sample: ({ count }) => ({ heights: new Float32Array(count) }),
 });
+registerPlanetProvider({
+    id: 'verify-offset-sphere', versions: [1],
+    range: (_seed, _version, radius) => [-0.65 * radius, 0.65 * radius],
+    sample: ({ directions, count, radius }) => {
+        const offset = 0.65 * radius;
+        const heights = new Float32Array(count);
+        for (let i = 0; i < count; i++) {
+            const along = directions[3 * i + 2]! * offset;
+            heights[i] = along + Math.sqrt(radius * radius - offset * offset + along * along) - radius;
+        }
+        return { heights };
+    },
+});
 // The project's render-resolution policy (RenderResolution). Passed with the fit
 // OFF, so the camera keeps its authored orthoSize and the frame differs by the
 // policy alone — which is what a gate about the policy has to isolate.

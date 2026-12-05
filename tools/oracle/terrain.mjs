@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { ambient, camera, entity, mesh, probe, scene, SIZE, sun, transform } from './scene.mjs';
-import { axisAngle, encodeLinear8, srgbDecode, sunAim } from './formulas.mjs';
+import { axisAngle, encodeLinear8, norm, srgbDecode, sunAim } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
@@ -260,6 +260,30 @@ for (const layered of [false, true]) {
       ...probe(x, 0), rgb: [brightness, brightness, brightness], tol: 3,
     })),
     about: 'Top-projected normal detail in the uphill direction grows weaker on a steep slope',
+  });
+}
+
+{
+  const id = 'oracle-planet-sloped-face-seam';
+  const direction = norm([1, 1, 0.8]);
+  const aim = sunAim(Math.asin(direction[1]) * 180 / Math.PI, Math.atan2(direction[0], direction[2]) * 180 / Math.PI);
+  const grey = { r: 0.6, g: 0.6, b: 0.6, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 38, farPlane: 1600, clearFlags: 3 });
+    view.components[0] = transform(direction.map(v => v * 1000), aim.rotation);
+    return [view, sun(sunAim(0, 90), 0.75, undefined, { meshShadows: false }),
+      entity('Offset spherical ground', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius: 450, cellSize: 18, detail: 1, provider: 'verify-offset-sphere', collision: false, macroVariation: 0,
+        layerColor0: grey, layerColor1: grey, layerColor2: grey, layerColor3: grey,
+      } }])];
+  });
+  // The visible ground is a sphere centred on (0, 0, 292.5). Across the
+  // +Y/+X cube edge its true normal's x component rises gently through 0.70.
+  const expect = [[0.30, 0.696], [0.425, 0.701], [0.575, 0.707], [0.70, 0.712]].map(([x, normalX]) => ({
+    x, y: 0.5, rgb: encodeLinear8([grey.r, grey.g, grey.b].map(c => c * 0.75 * normalX)), tol: 4,
+  }));
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 30, expect,
+    about: 'The lit normals of continuous sloping planet ground agree on both sides of a cube face edge',
   });
 }
 

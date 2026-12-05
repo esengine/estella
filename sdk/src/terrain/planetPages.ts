@@ -7,8 +7,8 @@
  * @details The same three images a flat node's page holds (pages.ts), laid out the same way so the one atlas and the one page table serve both: a
  *          node's square of its face sampled `PAGE_TEXELS` times along each side with one more sample past each edge. What differs is the normal. Flat
  *          ground has one up for every sample; here up is the direction from the planet's centre, so the normal is stored in the frame at its own
- *          sample, x along the face's u direction made perpendicular to up, z along its v direction, y up; the shader builds the same frame from the
- *          direction and the face and turns it back.
+ *          sample. Its x axis follows the face's u direction projected perpendicular to radial up, its y axis is up, and its z axis
+ *          is perpendicular to both. The shader builds the same orthonormal frame and turns the normal back.
  */
 import { PAGE_SIDE, PAGE_TEXELS, type PageImage } from './pages';
 import { FACES, nodeDirections, type SphereNode } from './sphere';
@@ -81,7 +81,7 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
             out[i * 3 + 2] = dirs[k * 3 + 2]! * r;
         }
     };
-    const eu: [number, number, number] = [0, 0, 0], ev: [number, number, number] = [0, 0, 0];
+    const eu: [number, number, number] = [0, 0, 0];
     const dir: [number, number, number] = [0, 0, 0];
     const face = FACES[node.face]!;
     const painter = src.paint?.() ?? null;
@@ -108,8 +108,11 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
             nx /= len; ny /= len; nz /= len;
             if (nx * dir[0] + ny * dir[1] + nz * dir[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
             projectTangent(face.a, dir, eu);
-            projectTangent(face.b, dir, ev);
-            const lx = nx * eu[0] + ny * eu[1] + nz * eu[2], lz = nx * ev[0] + ny * ev[1] + nz * ev[2];
+            const evX = dir[1] * eu[2] - dir[2] * eu[1];
+            const evY = dir[2] * eu[0] - dir[0] * eu[2];
+            const evZ = dir[0] * eu[1] - dir[1] * eu[0];
+            const lx = nx * eu[0] + ny * eu[1] + nz * eu[2];
+            const lz = nx * evX + ny * evY + nz * evZ;
             const up = nx * dir[0] + ny * dir[1] + nz * dir[2];
             len = Math.sqrt(lx * lx + up * up + lz * lz) || 1;
             heights[k * 4] = enc >> 8;
