@@ -1963,6 +1963,6 @@ void main() {
 };
 
 export function registerAtmosphereEffectSources(): void {
-    registerEffectSources(atmosphereEffects);
-    registerEffectSources(starfieldEffects);
+    registerEffectSources('atmosphere', atmosphereEffects);
+    registerEffectSources('starfield', starfieldEffects);
 }

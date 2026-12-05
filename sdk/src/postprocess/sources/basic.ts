@@ -834,6 +834,6 @@ void main() {
 
 export function registerBasicEffectSources(): void {
     registerComputeSource('sharpen', SHARPEN_WGSL);
-    registerEffectSources(basicEffects);
-    registerEffectSources(lensEffects);
+    registerEffectSources('basic', basicEffects);
+    registerEffectSources('lens', lensEffects);
 }

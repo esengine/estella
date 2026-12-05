@@ -22,12 +22,14 @@ import { VOXEL_ATLAS } from './voxelAtlas';
 
 // The effect shaders are installed by group (see effectSources.ts). These read like the objects they stand for.
 /** The factories of the built-in effects' shaders. Calling one needs the group that carries it installed. */
-const froxelFogPasses = effectSourcesOf<typeof FroxelFogPasses>();
-export const postProcessEffects = effectSourcesOf<typeof basicEffects & typeof atmosphereEffects & typeof starfieldEffects & typeof lightingEffects & typeof agxEffects>();
-const lensEffects = effectSourcesOf<typeof LensEffects>();
-const gtaoPasses = effectSourcesOf<typeof GtaoPasses>();
-const subsurfacePasses = effectSourcesOf<typeof SubsurfacePasses>();
-const voxelGIFallback = effectSourcesOf<typeof VoxelGIFallback>();
+const froxelFogPasses = effectSourcesOf<typeof FroxelFogPasses>('froxelFog');
+export const postProcessEffects = effectSourcesOf<typeof basicEffects & typeof atmosphereEffects & typeof starfieldEffects & typeof lightingEffects & typeof agxEffects>(
+    'basic', 'atmosphere', 'starfield', 'lighting', 'agx',
+);
+const lensEffects = effectSourcesOf<typeof LensEffects>('lens');
+const gtaoPasses = effectSourcesOf<typeof GtaoPasses>('gtao');
+const subsurfacePasses = effectSourcesOf<typeof SubsurfacePasses>('subsurface');
+const voxelGIFallback = effectSourcesOf<typeof VoxelGIFallback>('voxelGI');
 
 export interface EffectUniformDef {
     name: string;

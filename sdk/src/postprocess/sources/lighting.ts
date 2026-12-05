@@ -1679,9 +1679,9 @@ void main() {
 };
 
 export function registerLightingEffectSources(): void {
-    registerEffectSources(lightingEffects);
-    registerEffectSources(gtaoPasses);
-    registerEffectSources(subsurfacePasses);
-    registerEffectSources(voxelGIFallback);
-    registerEffectSources(froxelFogPasses);
+    registerEffectSources('lighting', lightingEffects);
+    registerEffectSources('gtao', gtaoPasses);
+    registerEffectSources('subsurface', subsurfacePasses);
+    registerEffectSources('voxelGI', voxelGIFallback);
+    registerEffectSources('froxelFog', froxelFogPasses);
 }
