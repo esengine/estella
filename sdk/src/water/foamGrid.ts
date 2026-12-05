@@ -13,7 +13,8 @@
  *          The foam is a concentration on the cells of the grid about the eye, stepped once a frame: carried by the zone's current, gone
  *          by half every u_foamSettings.x seconds, and fed by that source, the more the taller the waves are (full from u_foamSettings.z
  *          world units). A steep shore, which loses none of the swell's energy, still churns foam at its foot where the swell strikes it,
- *          wave by wave (u_foamSettings.w). Land keeps the foam its water neighbours hold, so it lies up to the shoreline. The Water shader reads it from the
+ *          wave by wave (u_foamSettings.w). Out on the open sea a crest the chop squeezes white (the Water shader's whitecaps, waves.ts
+ *          waveChopAt) leaves its foam behind it as it runs on (u_whitecapTrail), so a broken crest trails white water. Land keeps the foam its water neighbours hold, so it lies up to the shoreline. The Water shader reads it from the
  *          surface atlas beside the ripples (RippleAtlas) and lays it as foam, through the same breakup and foam texture as the rest.
  */
 import { Material } from '../render/material';
@@ -58,6 +59,11 @@ const FOAM_SHADER = `#pragma shader "Water Foam"
 #pragma param u_zoneRange vec4 default(16,1,1,16)
 #pragma param u_zoneOn float default(0)
 #pragma param u_oceanOn float default(1)
+#pragma param u_waveCount float default(${WAVE_SET_SIZE})
+#pragma param u_waveChop float default(0)
+#pragma param u_whitecaps float default(1)
+#pragma param u_whitecapSqueeze float default(0.2)
+#pragma param u_whitecapTrail float default(1)
 #pragma param u_bakeA vec4 default(0,0,0,0)
 #pragma param u_bakeB vec4 default(0,0,1,128)
 #pragma fragment
@@ -113,6 +119,56 @@ float foamOpenEnergy() {
     }
     return max(energy, 1e-6);
 }
+// How much of its area the chop leaves the surface at p, the waves amp times u_waveHeight's: the determinant of the move's Jacobian
+// (waves.ts waveChopAt; the Water shader's waveSlopeFold and waterChopSlope), below 1 where it squeezes the water toward a crest.
+float foamChopArea(vec2 p, float amp) {
+    vec4 bend = waterBend(p, u_waveLength);
+    float base = radians(u_waveDirection);
+    vec3 sq = vec3(0.0);
+    for (int i = 0; i < ${WAVE_SET_SIZE}; ++i) {
+        if (float(i) >= u_waveCount) break;
+        float k = 6.2831853 / (u_waveLength * WAVELET_SET[i].y);
+        float a = base + radians(WAVELET_SET[i].x);
+        vec2 d = vec2(sin(a), cos(a));
+        float theta = k * dot(d, bend.xy) - sqrt(u_waveGravity * k) * u_waveSpeed * WAVELET_SET[i].w * u_time.x;
+        float s = sin(theta), c = cos(theta);
+        sq += vec3(d.x * d.x, d.x * d.y, d.y * d.y) * (WAVELET_SET[i].z * k * exp(s - 1.0) * (c * c - s));
+    }
+    sq *= u_waveHeight * u_waveChop * amp;
+    float a = 1.0 + sq.x + sq.y * bend.w, b = sq.x * bend.z + sq.y, c = sq.y + sq.z * bend.w, d = 1.0 + sq.y * bend.z + sq.z;
+    return a * d - b * c;
+}
+// How tall the swell stands at p over the open sea's, 0 to 1: what stands in its way shelters the water behind it (the Water shader's
+// wavelet.z, from the wave field).
+float foamShelter(vec2 p) {
+    float energy = 0.0;
+    for (int b = 0; b < ${WAVE_SET_SIZE}; ++b) {
+        if (float(b) >= u_waveletTiles.z) break;
+        for (int q = 0; q < ${WAVELET_DIRECTIONS / 4}; ++q) {
+            vec4 a = waveletRead4(u_waveletAt, b, q, p);
+            energy += dot(a, a);
+        }
+    }
+    return clamp(sqrt(energy / foamOpenEnergy()), 0.0, 1.0);
+}
+// The white water the crests break into at p (the Water shader's whitecaps), over the cell about p: four reads a quarter cell off its
+// middle, so a crest narrower than a cell still leaves its share.
+float foamWhitecap(vec2 p, float cell) {
+    vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+    float calm = u_zoneOn > 0.5 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))) ? waterZoneLayer(uv, 0.0).a : 1.0;
+    float sheltered = calm * foamShelter(p);
+    if (sheltered <= 0.0) return 0.0;
+    float amp = waveletWaveHeightAt(p) / max(u_waveHeight, 1e-6) * calm;
+    float white = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        vec2 off = (vec2(float(i & 1), float(i >> 1)) - 0.5) * (0.5 * cell);
+        float area = 1.0 - (1.0 - foamChopArea(p + off, amp)) * sheltered;
+        // smoothstep(1 - squeeze, 1 - 2 squeeze, area), written out: smoothstep's edges falling is undefined.
+        float t = clamp((1.0 - u_whitecapSqueeze - area) / max(u_whitecapSqueeze, 1e-3), 0.0, 1.0);
+        white += t * t * (3.0 - 2.0 * t);
+    }
+    return 0.25 * white * u_whitecaps;
+}
 // The foam a step before at p, in the window it was stepped on; none past it.
 float foamBefore(vec2 p) {
     float n = u_bakeB.w;
@@ -150,6 +206,8 @@ void main() {
     float lost = max(-div, 0.0) / foamOpenEnergy();
     float tall = clamp(waveletWaveHeightAt(p) / max(u_foamSettings.z, 1e-3), 0.0, 1.0);
     foam += dt * lost * tall * u_foamSettings.y;
+    // Where a crest breaks white it leaves its foam behind as it runs on: u_whitecapTrail a second it stays wholly white.
+    if (u_whitecapTrail > 0.0 && u_waveChop > 0.0 && u_whitecaps > 0.0) foam += dt * u_whitecapTrail * foamWhitecap(p, cell);
     // Where the swell strikes a steep shore: a cliff gives the energy back, so none is lost and the flux leaves no foam, but the blow churns
     // the water at its foot. The flux carried into the face, as much as the face is steep, within a cell and a half of it; and it comes as
     // each crest arrives (the longest wave's crest at p, squared so the blow is sharp), so the foam heaves up wave by wave.
@@ -178,7 +236,7 @@ void main() {
 
 /** The names the foam reads from the zone's Water instance, as the wavelet step does (the Water material has no texture unit to spare). */
 const COPIED = ['u_waveLength', 'u_waveHeight', 'u_waveDirection', 'u_waveSpeed', 'u_waveGravity', 'u_zoneSurfaceData', 'u_zoneHeights', 'u_zoneExposure',
-    'u_zoneOrigin', 'u_zoneSize', 'u_zoneRange', 'u_zoneOn', 'u_oceanOn'] as const;
+    'u_zoneOrigin', 'u_zoneSize', 'u_zoneRange', 'u_zoneOn', 'u_oceanOn', 'u_waveCount', 'u_waveChop', 'u_whitecaps', 'u_whitecapSqueeze', 'u_whitecapTrail'] as const;
 
 /** The foam about the eye: two states stepped between, on the live wavelet grid's window. */
 export class FoamGrid {

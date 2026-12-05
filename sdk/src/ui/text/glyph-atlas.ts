@@ -57,13 +57,30 @@ export interface GlyphRasterizer {
     rasterize(codepoint: number, fontFamily: string, style: number, pixelSize?: number): RasterGlyph | null;
 }
 
+/** The red byte of a distance texel: how many rasterized texels the field's [0, 1] spans, which the shader turns into screen px. */
+export function distanceRangeByte(range: number): number {
+    return Math.max(1, Math.min(255, Math.round(range)));
+}
+
+/**
+ * The texel an empty part of a distance page holds: as far outside as the field reaches (alpha 0), at the same scale as the
+ * glyphs (red). A filtered read at a glyph's edge blends in the gap beside its cell; with red 0 there the shader's scale fell
+ * toward nothing, its edge toward half coverage, and every cell drew a faint line round itself.
+ */
+export function blankDistanceTexel(range: number): readonly [number, number, number, number] {
+    return [distanceRangeByte(range), 255, 255, 0];
+}
+
 export interface AtlasPageStore {
     /**
      * Allocate a blank `size`×`size` page; return an opaque page id (e.g. a texture
      * handle). `paint` draws every glyph placed on the page so far into a blank
      * page-sized RGBA buffer — how a page that lost its pixels gets them back.
+     * `blank` is the texel every part of the page no glyph covers holds, both when it is made and before `paint` refills it
+     * (all zero when not given): a distance page's gaps carry the field's scale, see blankDistanceTexel.
      */
-    createPage(size: number, paint: (pixels: Uint8Array) => void, distance?: boolean): number;
+    createPage(size: number, paint: (pixels: Uint8Array) => void, distance?: boolean,
+               blank?: readonly [number, number, number, number]): number;
     /** Upload `pixels` into the [x,y,w,h] sub-rect of page `pageId`. */
     uploadSubRegion(pageId: number, x: number, y: number, w: number, h: number, pixels: Uint8Array): void;
     /** Release an owned page. Optional for stores whose page lifetime is external. */
@@ -720,7 +737,8 @@ export class GlyphAtlas {
         if (!this.store) throw new Error('Measurement atlases cannot allocate pages.');
         const glyphs: GlyphPlacement[] = [];
         this.placements.push(glyphs);
-        this.pages.push(this.store.createPage(this.pageSize, (pixels) => this.paintPage(glyphs, pixels), this.sdf));
+        const blank = this.sdf && this.rasterizer.spread > 0 ? blankDistanceTexel(this.rasterizer.spread * 2) : undefined;
+        this.pages.push(this.store.createPage(this.pageSize, (pixels) => this.paintPage(glyphs, pixels), this.sdf, blank));
         this.packers.push(new ShelfPacker(this.pageSize, this.pageSize));
     }
 

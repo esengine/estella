@@ -17,7 +17,7 @@ import type { PlatformCanvas, PlatformCanvas2DContext } from '../../platform/typ
 import { sdfFromAlpha } from './sdf';
 import { TEXT_ASCENT_RATIO } from '../util/constants';
 import { textStyleWeight } from './text-transform';
-import type { GlyphRasterizer, RasterGlyph } from './glyph-atlas';
+import { distanceRangeByte, type GlyphRasterizer, type RasterGlyph } from './glyph-atlas';
 
 /** Style bit flags (match the atlas cache-key style argument). */
 export const FONT_STYLE_BOLD = 1;
@@ -34,7 +34,7 @@ export function extractAlpha(rgba: Uint8Array | Uint8ClampedArray, width: number
 export function sdfToAtlasRgba(sdf: Uint8Array, width: number, height: number, range = 255): Uint8Array {
     const n = width * height;
     const out = new Uint8Array(n * 4);
-    const red = Math.max(1, Math.min(255, Math.round(range)));
+    const red = distanceRangeByte(range);
     for (let i = 0; i < n; i++) {
         const o = i * 4;
         out[o] = red; out[o + 1] = 255; out[o + 2] = 255; out[o + 3] = sdf[i];

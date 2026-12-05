@@ -68,6 +68,20 @@ node build-tools/cli.js build -t videodec-quickgame    # video (MPEG-1 wasm deco
   不要编辑 `game.js`，也不要重命名 `wasm/` 下的文件。启动流程按原样实例化这些文件。
 </Aside>
 
+### 分开导出 CDN 资产
+
+对于使用[远程交付分组](/docs/zh-cn/publishing/hot-update/#交付组)的项目，将 `packaging.remoteRoot`
+设为资源服务地址。在编辑器的 **打包项目** 中选择 **微信小游戏**，展开 **高级**，填写 **CDN 地址**并选择
+**CDN 输出目录**。打包完成后，点击 **打开 CDN 文件**，即可找到要上传的 `remote/` 目录。
+命令行可通过 `--cdn-out` 指定同一选项。
+
+```bash
+node pipeline/bin/estella.mjs export my-game --platform wechat --out dist-wechat --cdn-out dist-cdn --enforce-budget
+```
+
+在开发者工具中打开 `dist-wechat`，并将 `dist-cdn/remote/` 放到资源服务的 `remote/` 路径下，以匹配清单中的地址。
+每次导出选择新的 CDN 目录，已有的 `remote/` 目录会受到覆盖保护。
+
 ## 压缩纹理
 
 勾选“压缩”中的 **纹理按导入设置压缩** 后，纹理按其 **Compression** 导入设置（Auto、GPU compressed 或 Original image）烘焙为 KTX2。微信专属的处理：

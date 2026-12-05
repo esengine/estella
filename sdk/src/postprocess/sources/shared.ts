@@ -69,6 +69,47 @@ float puddleMask(vec2 xz, float coverage, float scale) {
 }`;
 
 /**
+ * The wet ground map (wetGround.ts) read, for the rain and the reflections effects: they declare `u_wetMap` and the four window values. wetGroundAt(xz) is
+ * (wetness, depth of standing water, hollow, 1) inside the map and w 0 past it. wetSpots turns a surface wetting toward `target` into the drops'
+ * dark spots running together: all of it once it is as wet as the weather says, or drying from wetter. pixel is how far a pixel reaches
+ * on the surface, which blurs spots it cannot hold into their share.
+ */
+export const WET_MAP_GLSL = `
+vec4 wetGroundAt(vec2 xz) {
+    if (u_wetMapSize <= 0.0) return vec4(0.0);
+    vec2 uv = (xz - vec2(u_wetMapX, u_wetMapZ)) / u_wetMapSize;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
+    vec4 m = textureLod(u_wetMap, uv, 0.0);
+    return vec4(m.rg, m.a, 1.0);
+}
+float wetSpotHash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+float wetSpotNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(wetSpotHash(i), wetSpotHash(i + vec2(1.0, 0.0)), f.x), mix(wetSpotHash(i + vec2(0.0, 1.0)), wetSpotHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float wetSpots(vec2 xz, float wet, float target, float pixel) {
+    float share = wet / max(max(target, wet), 1e-4);
+    if (share >= 0.999) return wet;
+    // Drops a few centimetres across, a little more of them in patches a third of a metre across that the rain finds first.
+    float drop = 0.04 * u_wetMapMetre;
+    float n = 0.75 * wetSpotNoise(xz / drop) + 0.25 * wetSpotNoise(xz / (8.0 * drop) + 7.0);
+    // Two octaves of value noise gather about a half: spread back out near evenly, so as much of the ground is in spots as it is wet.
+    n = clamp((n - 0.5) * 3.2 + 0.5, 0.0, 1.0);
+    // A place is in a spot once the ground is as much wet as its noise: none of it at 0, all of it at 1.
+    float spots = smoothstep(0.9 * n, 0.9 * n + 0.1, share);
+    return max(target, wet) * mix(spots, share, smoothstep(0.5, 2.0, pixel / drop));
+}
+// How much of a place a pool covers, from how deep the water stands there (world units): all of it from a centimetre.
+float wetPoolCoverage(float depth) {
+    return clamp(depth / (0.01 * u_wetMapMetre), 0.0, 1.0);
+}`;
+
+/**
  * Where water gathers. Standing water collects in the low places of a surface and is gone from its crowns, so the
  * coverage the author asked for is not the same everywhere: it is measured against the ground around, three rings of eight
  * depth taps whose reach is the size of a pool. A point lower than what surrounds it (by up to a rim's height) holds
@@ -125,9 +166,10 @@ Surface readSurface(ivec2 t) {
 
 /**
  * The frame's environment, sampled from an effect, in both languages: the same prefiltered octahedral atlas the
- * meshes reflect, read at the sky's own column. This is the engine's `envSampleMip` and `envDirection` as
- * the mesh shaders spell them (ShaderParser.cpp) — the atlas layout is the one fact they share, so a change
- * to it is a change here too. The numbers it needs come in as params the pipeline fills from the frame's light
+ * meshes reflect, at the sky's column or a reflection probe's. This is the engine's `envSampleColumn`, `envDirection`,
+ * `reflectionDirection` and `envRadiance` as the mesh shaders spell them (ShaderParser.cpp), and the probe a point
+ * reflects is the one `ReflectionStore::slotAt` gives the meshes — the atlas layout and that rule are what they share, so a
+ * change to either is a change here too. The numbers it needs come from the frame's light block (`#pragma lights`)
  */
 export const ENV_GLSL = `
 vec3 envDirection(vec3 d) {
@@ -143,19 +185,48 @@ vec2 envOctahedral(vec3 d) {
     }
     return p * 0.5 + 0.5;
 }
-vec3 envSkyMip(vec3 R, float mip) {
+// One mip of one column: 0 the sky, which turns with the environment; a probe's, baked in world space, does not.
+vec3 envColumnMip(vec3 R, float mip, float column) {
     float face = u_envParams.w;
     float size = face * exp2(-mip);
     float yOff = 2.0 * face * (1.0 - exp2(-mip)) + 2.0 * mip;
     float col = face + 2.0;
     float atlasW = col * u_reflParams.x;
     float atlasH = 2.0 * face * (1.0 - exp2(-(u_envParams.z + 1.0))) + 2.0 * (u_envParams.z + 1.0);
-    vec2 uv = envOctahedral(envDirection(R));
-    vec2 lo = vec2(0.5, yOff + 0.5);
-    vec2 hi = vec2(size + 1.5, yOff + size + 1.5);
-    vec2 px = clamp(vec2(1.0 + uv.x * size, yOff + 1.0 + uv.y * size), lo, hi);
+    vec2 uv = envOctahedral(column < 0.5 ? envDirection(R) : R);
+    vec2 lo = vec2(column * col + 0.5, yOff + 0.5);
+    vec2 hi = vec2(column * col + size + 1.5, yOff + size + 1.5);
+    vec2 px = clamp(vec2(column * col + 1.0 + uv.x * size, yOff + 1.0 + uv.y * size), lo, hi);
     vec4 t = textureLod(u_environment, px / vec2(atlasW, atlasH), 0.0);
     return t.rgb * t.rgb * (t.a * t.a * u_envParams.y);
+}
+vec3 envSkyMip(vec3 R, float mip) {
+    return envColumnMip(R, mip, 0.0);
+}
+/// The reflection probe a point stands in, as the meshes are given theirs: the smallest box that holds it; 0, the sky, outside
+/// every one. Column i's box is u_reflBox[2i - 2] to [2i - 1]; a column no probe holds has an empty box.
+float envColumnAt(vec3 P) {
+    float best = 0.0, bestSize = 0.0;
+    for (int i = 0; i < 15; ++i) {
+        if (float(i) >= u_reflParams.x - 1.0) break;
+        vec3 lo = u_reflBox[i * 2].xyz, hi = u_reflBox[i * 2 + 1].xyz;
+        vec3 e = hi - lo;
+        float size = e.x * e.y * e.z;
+        if (size <= 0.0 || any(lessThan(P, lo)) || any(greaterThan(P, hi))) continue;
+        if (best < 0.5 || size < bestSize) { best = float(i + 1); bestSize = size; }
+    }
+    return best;
+}
+/// Where the reflected ray leaves the probe's box, aimed from its middle: what makes a reflection slide across a wall as the eye
+/// moves instead of being painted onto it.
+vec3 envProbeDirection(vec3 R, vec3 P, float column) {
+    int i = int(column) * 2 - 2;
+    vec3 lo = u_reflBox[i].xyz, hi = u_reflBox[i + 1].xyz;
+    vec3 d = max(abs(R), vec3(1e-6)) * (step(vec3(0.0), R) * 2.0 - 1.0);
+    vec3 far = max((hi - P) / d, (lo - P) / d);
+    float t = min(min(far.x, far.y), far.z);
+    if (!(t > 0.0)) return R;
+    return (P + R * t) - (lo + hi) * 0.5;
 }
 /// The sky's reflection along a direction at a roughness: two mips of the atlas blended, and tinted by the ambient
 /// light that owns the environment — what the mesh shaders add to the flat ambient term for a reflection.
@@ -165,6 +236,18 @@ vec3 envSky(vec3 R, float roughness) {
     vec3 a = envSkyMip(R, lo);
     vec3 b = envSkyMip(R, min(lo + 1.0, u_envParams.z));
     return mix(a, b, lod - lo) * u_envTint.rgb;
+}
+/// What a surface at P reflects along R where the screen holds nothing: its reflection probe's bake, toned as the weather says
+/// (the baked columns hold all the light that reached the probe, sky and bounces alike), or the sky outside every probe.
+vec3 envReflection(vec3 R, float roughness, vec3 P) {
+    float column = envColumnAt(P);
+    if (column < 0.5) return envSky(R, roughness);
+    vec3 dir = envProbeDirection(R, P, column);
+    float lod = clamp(roughness, 0.0, 1.0) * u_envParams.z;
+    float lo = floor(lod);
+    vec3 baked = mix(envColumnMip(dir, lo, column), envColumnMip(dir, min(lo + 1.0, u_envParams.z), column), lod - lo);
+    float grey = dot(baked, vec3(0.2126, 0.7152, 0.0722));
+    return mix(vec3(grey), baked, u_reflParams.z) * u_reflParams.y;
 }`;
 
 /** The start of a depth-buffer ray and the origin of a camera ray. For orthographic cameras both are on the camera plane (mid-depth). */

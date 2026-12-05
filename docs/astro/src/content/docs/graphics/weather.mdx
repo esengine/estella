@@ -57,8 +57,8 @@ the panel indicates.
 | **Grade**, **Exposure** | Colour Grade saturation and contrast are scaled, and Auto Exposure compensation is raised. |
 | **Sound** | The `soundSource` volume and playback follow rain intensity. |
 
-A Sky Atmosphere effect also takes the preset's `overcast` as cloud coverage and haze: clouds thicken and join, and the
-sun, moon and stars behind them are hidden by the same transmittance.
+Sky Atmosphere uses the preset's `overcast` to thicken the clouds and increase haze. The sun disc, moon and stars fade
+as overcast increases, with additional attenuation from the clouds along each view ray.
 
 Effects are applied after the scene's volumes have blended, so a scene with thin fog remains thinner than one with thick
 fog under the same rain.

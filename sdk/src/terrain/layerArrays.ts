@@ -6,6 +6,7 @@
  */
 import type { App } from '../app/app';
 import { Assets } from '../asset/AssetPlugin';
+import type { Assets as AssetStore } from '../asset/Assets';
 import { AssetScope } from '../asset/AssetLease';
 import { platformLoadImagePixels } from '../platform/base';
 import { decodeImagePixels } from '../asset/imageDecode';
@@ -13,7 +14,7 @@ import { decodePngData } from '../asset/pngData';
 import { isTextureRecipePath, renderTextureRecipe } from '../asset/textureRecipe';
 import { isMiniGame } from '../platform';
 import { createTextureArrayFromPixels } from '../runtime/runtimeAssets';
-import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
+import { getResourceManager, provideTextureContent, textureRefill, withdrawTextureContent, type TextureRefill } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
 import { log } from '../util/logger';
 import { Material } from '../render/material';
@@ -46,23 +47,59 @@ export async function imagePixelsAt(app: App, path: string): Promise<{ width: nu
 export class ImageRevisions {
     private counts_ = new Map<string, number>();
     private stop_: (() => void) | null = null;
+    private assets_: AssetStore | null = null;
 
     of(app: App, paths: readonly string[]): string {
         if (!app.hasResource(Assets) || paths.every((p) => !p)) return '';
         const assets = app.getResource(Assets);
-        this.stop_ ??= assets.onSourceChanged((path) => { this.counts_.set(path, (this.counts_.get(path) ?? 0) + 1); });
+        this.attach(assets);
         return paths.map((p) => (p ? this.counts_.get(assets.sourceIdentity(p)) ?? 0 : 0)).join(',');
+    }
+
+    private attach(assets: AssetStore): void {
+        if (assets !== this.assets_) {
+            this.stop();
+            this.assets_ = assets;
+            this.stop_ = assets.onSourceChanged((path) => { this.counts_.set(path, (this.counts_.get(path) ?? 0) + 1); });
+        }
+    }
+
+    /** Watches exactly the files a pack reads, including its image dependencies. */
+    watch(app: App): LayerSourceWatch {
+        const assets = app.getResource(Assets);
+        this.attach(assets);
+        const versions = new Map<string, { path: string; version: number }>();
+        return {
+            record: ref => {
+                if (versions.has(ref)) return;
+                const path = assets.sourceIdentity(ref);
+                versions.set(ref, { path, version: this.counts_.get(path) ?? 0 });
+            },
+            current: () => {
+                if (this.assets_ !== assets || !app.hasResource(Assets) || app.getResource(Assets) !== assets) return false;
+                for (const [ref, { path, version }] of versions) {
+                    if (assets.sourceIdentity(ref) !== path || (this.counts_.get(path) ?? 0) !== version) return false;
+                }
+                return true;
+            },
+        };
     }
 
     stop(): void {
         this.stop_?.();
         this.stop_ = null;
+        this.assets_ = null;
         this.counts_.clear();
     }
 }
 
+export interface LayerSourceWatch {
+    record(path: string): void;
+    current(): boolean;
+}
+
 /** Reads the layer files `refs` (at most `most`) and packs them, at half the size on a minigame, whose memory is smaller. */
-export async function readAndPackLayers(app: App, refs: readonly string[], most: number): Promise<PackedLayers> {
+export async function readAndPackLayers(app: App, refs: readonly string[], most: number, watch?: LayerSourceWatch): Promise<PackedLayers> {
     const assets = app.getResource(Assets);
     if (refs.length > most) log.warn('terrain', `a ground draws ${most} layers at most; it names ${refs.length}`);
     // Every layer's pictures are asked for at once: one that is a recipe is drawn on a worker, and twelve drawn one after another kept a ground
@@ -70,9 +107,11 @@ export async function readAndPackLayers(app: App, refs: readonly string[], most:
     const scope = new AssetScope();
     try {
         const sources: LayerSource[] = await Promise.all(refs.slice(0, most).map(async (ref) => {
+            watch?.record(ref);
             const { value: def } = scope.add(await assets.acquireTyped<TerrainLayerDef>('terrain-layer', ref));
             const image = async (path: string | undefined): Promise<LayerImage | null> => {
                 if (!path) return null;
+                watch?.record(path);
                 const got = await imagePixelsAt(app, path);
                 if (!got) log.warn('terrain', `the texture ${path} of terrain layer ${ref} could not be read`);
                 return got;
@@ -93,54 +132,65 @@ type LayerKind = 'albedo' | 'normal' | 'mask';
  */
 export function createLayerArrays(app: App, packed: PackedLayers, kinds: readonly LayerKind[],
                                   repack: () => Promise<PackedLayers>): number[] | null {
-    const make = (layers: Uint8Array[], kind: LayerKind, content: TextureContent): number => createTextureArrayFromPixels(app.wasmModule,
-        { width: packed.size, height: packed.size, layers }, content, { filterMode: 'linear', wrapMode: 'repeat', mipmaps: true, srgb: kind === 'albedo' });
-    const handles = kinds.map((kind) => make(packed[kind], kind, TextureContent.Composed));
+    const { size } = packed;
+    const make = (source: PackedLayers, kind: LayerKind, content: TextureContent): number => createTextureArrayFromPixels(app.wasmModule,
+        { width: size, height: size, layers: source[kind] }, content, { filterMode: 'linear', wrapMode: 'repeat', mipmaps: true, srgb: kind === 'albedo' });
+    const handles = kinds.map((kind) => make(packed, kind, TextureContent.Composed));
     if (handles.some((h) => !h)) {
         releaseLayerArrays(handles);
         return null;
     }
-    let again: Promise<PackedLayers> | null = null;
-    let waiting = 0;
-    handles.forEach((handle, i) => provideTextureContent(handle, async () => {
-        if (!again) { again = repack(); waiting = handles.length; }
-        try {
-            const fresh = make((await again)[kinds[i]!], kinds[i]!, TextureContent.Transient);
+    const packs = new WeakMap<object, Promise<PackedLayers>>();
+    handles.forEach((handle, i) => {
+        const refill: TextureRefill = async (pass = {}) => {
+            let loading = packs.get(pass);
+            if (!loading) {
+                loading = repack();
+                packs.set(pass, loading);
+            }
+            const source = await loading;
+            if (textureRefill(handle) !== refill) return false;
             const rm = getResourceManager();
-            if (!fresh || !rm?.adoptTextureContent) return false;
-            const moved = rm.adoptTextureContent(handle, fresh);
-            rm.releaseTexture(fresh);
-            return moved;
-        } finally {
-            if (--waiting === 0) again = null;
-        }
-    }));
+            if (!rm?.adoptTextureContent) return false;
+            const fresh = make(source, kinds[i]!, TextureContent.Transient);
+            if (!fresh) return false;
+            try { return rm.adoptTextureContent(handle, fresh); }
+            finally { rm.releaseTexture(fresh); }
+        };
+        provideTextureContent(handle, refill);
+    });
     return handles;
 }
 
-/**
- * Reads the layer files `refs` (at most `most`), packs them into the albedo, normal and mask arrays, and hands them to the material
- * `instance` with what the shared layer code reads of them (layerSurfaceShader.ts: the count, each layer's tile and height blend). The
- * arrays made, for {@link releaseLayerArrays}; null if the engine refused one. `still` is asked once the packing is done: false, and
- * nothing is kept (the ground was made again meanwhile).
- */
-export async function loadLayersInto(app: App, instance: number, refs: readonly string[], most: number, still: () => boolean): Promise<number[] | null> {
-    const packed = await readAndPackLayers(app, refs, most);
+interface LayerArrays {
+    arrays: number[];
+    tiles: number[];
+    heightBlends: number[];
+}
+
+/** Prepares layer arrays without modifying the live material. A superseded pack can be released before it is bound. */
+export async function loadLayerArrays(app: App, refs: readonly string[], most: number, still: () => boolean,
+                                      watch: LayerSourceWatch): Promise<LayerArrays | null> {
+    const packed = await readAndPackLayers(app, refs, most, watch);
     if (!still()) return null;
     const arrays = createLayerArrays(app, packed, ['albedo', 'normal', 'mask'], () => readAndPackLayers(app, refs, most));
     if (!arrays) return null;
+    return { arrays, tiles: packed.tiles, heightBlends: packed.heightBlends };
+}
+
+/** Publishes a prepared pack after its owning terrain has checked that the sources and material are still current. */
+export function bindLayerArrays(instance: number, { arrays, tiles, heightBlends }: LayerArrays): void {
     const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(instance, name, value); };
     set('u_albedoLayers', Material.tex(arrays[0]!));
     set('u_normalLayers', Material.tex(arrays[1]!));
     set('u_maskLayers', Material.tex(arrays[2]!));
-    set('u_layerCount', packed.tiles.length);
-    const t = (i: number): number => packed.tiles[i] ?? 4;
+    set('u_layerCount', tiles.length);
+    const t = (i: number): number => tiles[i] ?? 4;
     set('u_tiles0', { x: t(0), y: t(1), z: t(2), w: t(3) });
     set('u_tiles1', { x: t(4), y: t(5), z: t(6), w: t(7) });
-    const hb = (i: number): number => packed.heightBlends[i] ?? -1;
+    const hb = (i: number): number => heightBlends[i] ?? -1;
     set('u_heightBlends0', { x: hb(0), y: hb(1), z: hb(2), w: hb(3) });
     set('u_heightBlends1', { x: hb(4), y: hb(5), z: hb(6), w: hb(7) });
-    return arrays;
 }
 
 /** Gives the engine back arrays made by {@link createLayerArrays}. */

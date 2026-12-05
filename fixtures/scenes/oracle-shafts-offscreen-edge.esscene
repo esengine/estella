@@ -1,0 +1,172 @@
+{
+ "version": 4,
+ "name": "oracle-shafts-offscreen-edge",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "w": 1
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 70
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Wall reaching beyond the upper right edge",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 217.42739504368166,
+       "y": 122,
+       "z": -300.5
+      },
+      "scale": {
+       "x": 0.6514520991263669,
+       "y": 2.4,
+       "z": 0.01
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.04,
+       "b": 0.04,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Wall ending inside the lower right edge",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -32.572604956318344,
+       "y": -122,
+       "z": -300.5
+      },
+      "scale": {
+       "x": 4.348547900873633,
+       "y": 2.4,
+       "z": 0.01
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.04,
+       "b": 0.04,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "lightShafts",
+        "enabled": true,
+        "uniforms": {
+         "u_sunAzimuth": 135,
+         "u_sunElevation": 0,
+         "u_followSun": 0,
+         "u_intensity": 0.65,
+         "u_decay": 1,
+         "u_reach": 0.6
+        },
+        "colors": {
+         "u_sunColor": {
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

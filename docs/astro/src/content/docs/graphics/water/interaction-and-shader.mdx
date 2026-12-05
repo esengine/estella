@@ -176,8 +176,9 @@ weather adds its rain.
   several receiver depths. The bed and submerged objects sample this field at their positions; surface orientation,
   shadows and absorption along the optical path determine the light reaching each receiver.
 - **Light shafts.** The water along each view ray scatters the sun toward the camera. The caustic pattern is marched along
-  the ray (`waterShaftSteps`: 24 at High, 16 at Medium and Low), each step lit where the shadow map shows sun and by how
-  much water lies above it (`u_shaftStrength`, `u_shaftRange`).
+  the ray (`waterShaftSteps`: 24 at High, 16 at Medium and Low). The shadow map, the sun's **Shadow Strength**, and the
+  water above each step determine its sunlight (`u_shaftStrength`, `u_shaftRange`). Procedural caustics in an authored
+  `underwater` volume also respect the sun's **Shadow Strength**.
 - **Authored effects take precedence.** A scene that authors an `underwater` effect in a volume keeps its values; only the
   camera depth and immersion are filled in.
 
@@ -190,7 +191,8 @@ the water itself scatters (sky and sun light returned in the water's colour).
 
 Seen from above, the Water shader lights what is under the water through the surface: it finds where the refracted ray
 ends, where the sun's ray to that point crossed the surface, and lights it by the caustic pattern there and the shadow
-map, so the pattern bends with the waves.
+map, so the pattern bends with the waves. The sun's **Shadow Strength** controls how much light is lost in these
+procedural caustics and in wave crest scattering. Setting the wave height to zero removes crest scattering and crest foam.
 ### Per-body underwater settings
 
 | Field | Description |
@@ -199,7 +201,7 @@ map, so the pattern bends with the waves.
 | `underwaterLook` | **Zone Material**: the look of the zone water material. **Own**: the settings below, so a murky pond and a clear sea in one zone each look their own. |
 | `underwaterColor` | Colour the water gives back, deepening with camera depth. |
 | `underwaterAbsorption` | Per-channel absorption as light crosses the water (red first in clear sea water). |
-| `underwaterDensity` | Density per metre (0–4). 0.12 is clear sea water: with the default absorption, 10 m keeps about 58 % of red, 90 % of green and 94 % of blue. |
+| `underwaterDensity` | Density per metre (0–4). 0.6 is clear coastal sea water: with the default absorption, 10 m keeps about 7 % of red, 58 % of green and 74 % of blue. |
 | `underwaterCaustics` | Caustic brightness on submerged surfaces. 0 draws none. |
 | `underwaterPriority` | Where the camera is under two bodies at once, the higher priority's look is laid over the lower's by its blend weight. |
 | `underwaterBlendRadius` | Distance past the outline over which the body's look fades in, blending looks when swimming between bodies. |
@@ -224,7 +226,7 @@ which each place's field height multiplies).
 | Ripples | `u_flowCycle` | Lifetime, in seconds, of each of the two surface copies carried down a current before the other takes over. |
 | Colour | `u_bodyShading` | How much ripples also shade the water's own colour (0.25; at 1 every ripple darkens its far side, like a painted surface). The water colour is lit as light from under the surface, and the surface mirrors by the ripples. |
 | Surface | `u_reflectance` | Reflectance at normal incidence (water: 0.0204). |
-| Depth | `u_density`, `u_absorption` | Absorption of light along the water column, red first. The column is the depth under the pixel along the slope light takes in water (at most 49° from vertical), not the eye's line to the bed, so a lagoon seen at a low angle is as clear as from above. |
+| Depth | `u_density`, `u_absorption` | Absorption of light along the water column, red first. `u_density` defaults to 0.6 a metre (clear coastal sea: a bed 20 m down is hardly seen); lower it for a lagoon. The column is the depth under the pixel along the slope light takes in water (at most 49° from vertical), not the eye's line to the bed, so a lagoon seen at a low angle is as clear as from above. |
 | Depth | `u_shallowColor`, `u_deepColor`, `u_deepening` | The water's own colour from shallow to deep, and how soon it turns (a share of density; lower keeps a lagoon turquoise over deeper water). |
 | Depth | `u_bedShade` | How much the bed is dimmed by the water its light came down through (1, as water does; 0 lights it as dry). |
 | Surface | `u_fallbackDepth` | Depth used everywhere when float render targets are unavailable. |
@@ -232,6 +234,8 @@ which each place's field height multiplies).
 | Detail | `u_detailTile0`, `u_detailTile1` | World units per repeat of each map. |
 | Detail | `u_detailStrength0`, `u_detailStrength1` | Slope multiplier of each map (0–8). 0 leaves it out, which is the default. |
 | Detail | `u_detailFlow0`, `u_detailFlow1` | Drift of each map, world units per second (vec2). |
+| Foam | `u_whitecaps`, `u_whitecapSqueeze` | White water where the zone's `waveChop` squeezes the surface toward a fold: how much shows (0–1, default 1), and how much of its area the surface must have lost first (default 0.2: from 80 % kept, wholly white at 60 %). |
+| Foam | `u_whitecapTrail` | How much foam a breaking crest leaves behind it, per second it stays wholly white (0–20, default 1). The foam about the eye keeps it, carried by the current and fading by half every 2.5 s; 0 leaves none. Needs `waterWavelets` (High). |
 | Foam | `u_foamWidth`, `u_foamCrest` | Foam where the water column is shallower than `u_foamWidth` (shores, rocks, pier legs), and on wave crests, broken up by moving noise. On a zone surface the baked shore also foams within `u_foamWidth` of the shore or of shallow water, where depth cannot be measured. |
 | Caustics | `u_causticStrength`, `u_causticScale`, `u_causticSpeed` | Receiver light strength from either side. With a positive `waterCausticFieldSize`, wave shape, time and sunlight move the pattern; scale, speed and noise layers apply to the procedural approximation (field size 0). |
 

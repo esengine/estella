@@ -13,6 +13,13 @@ import { provideTextureContent, requireResourceManager, textureRefill, withdrawT
     evictTextureDimensions, getResourceManager, type TextureRefill } from '../../wasm/resourceManager';
 import type { AtlasPageStore } from './glyph-atlas';
 
+/** A size×size RGBA page every texel of which is `blank` (zero when not given). */
+function blankPage(size: number, blank?: readonly [number, number, number, number]): Uint8Array {
+    const pixels = new Uint8Array(size * size * 4);
+    if (blank && blank.some((v) => v !== 0)) new Uint32Array(pixels.buffer).fill(blank[0] | (blank[1] << 8) | (blank[2] << 16) | (blank[3] << 24));
+    return pixels;
+}
+
 export class EngineAtlasPageStore implements AtlasPageStore {
     // pageId is the GL texture id (what the batch binds); uploads need the engine
     // handle, so keep the mapping.
@@ -23,8 +30,9 @@ export class EngineAtlasPageStore implements AtlasPageStore {
      *  (embedded-Dawn) core, whose ResourceManager takes the bytes directly. */
     constructor(private readonly module: ESEngineModule | null) {}
 
-    createPage(size: number, paint: (pixels: Uint8Array) => void, distance = false): number {
-        const pixels = new Uint8Array(size * size * 4);
+    createPage(size: number, paint: (pixels: Uint8Array) => void, distance = false,
+               blank?: readonly [number, number, number, number]): number {
+        const pixels = blankPage(size, blank);
         const handle = createTextureFromPixels(
             this.module,
             { width: size, height: size, pixels },
@@ -36,7 +44,7 @@ export class EngineAtlasPageStore implements AtlasPageStore {
         // Repainting on demand instead of the device keeping a copy: a page is
         // 4 MiB of wasm heap at the default size, for an event most sessions never see.
         const refill: TextureRefill = () => {
-            const page = new Uint8Array(size * size * 4);
+            const page = blankPage(size, blank);
             paint(page);
             updateTextureSubregion(this.module, handle, 0, 0, size, size, page, this.owner);
             return true;

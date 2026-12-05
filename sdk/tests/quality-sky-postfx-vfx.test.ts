@@ -17,6 +17,7 @@ import { PostProcessAPI, initPostProcessAPI, shutdownPostProcessAPI } from '../s
 import { postProcessVolumeSystem } from '../src/postprocess/volumeSystem';
 import { qualityPassAllowed, qualityPassUniforms } from '../src/postprocess/qualityFilter';
 import { effectSourcesOf } from '../src/postprocess/effectSources';
+import { getEffectDef } from '../src/postprocess/effects';
 import { defaultQualityProfile, resolveQualityProfile, type QualityProfile } from '../src/render/quality';
 import { QUALITY_SETTINGS, qualityMaterialConstants, type QualityNumberSetting } from '../src/render/qualitySettings/index';
 import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
@@ -31,6 +32,13 @@ import type { Entity } from '../src/types';
 registerBasicEffectSources();
 registerLightingEffectSources();
 registerAtmosphereEffectSources();
+
+it('compiles the respective apply shaders when voxel GI and local-light fog share a package', () => {
+    const voxel = getEffectDef('voxelGI')?.fallback?.find(pass => pass.name === 'gi_apply');
+    const fog = getEffectDef('froxelFog')?.multiPass?.find(pass => pass.name === 'froxel_apply');
+    expect(compiled(voxel!.factory)).toContain('#pragma shader "PP VoxelGI Apply"');
+    expect(compiled(fog!.factory)).toContain('#pragma shader "PP Froxel Apply"');
+});
 
 const LEVELS = ['low', 'medium', 'high'] as const;
 
@@ -83,7 +91,7 @@ describe('the step and sample counts of the sky, fog and the lens effects', () =
     });
 
     it('are read by each shader through a loop compiled for the most steps that stops at the level\'s count, defaulting to the most', () => {
-        const fx = effectSourcesOf<Record<string, (...a: unknown[]) => unknown>>();
+        const fx = effectSourcesOf<Record<string, (...a: unknown[]) => unknown>>('atmosphere', 'lighting', 'basic', 'lens', 'subsurface');
         const shaders: [string, string, string[]][] = [
             ['createSkyClouds', 'skyAtmosphere', ['u_cloudSteps', 'u_cloud2Steps']],
             ['createSkyAtmosphere', 'skyAtmosphere', ['u_cloudSteps', 'u_cloudShadowSamples', 'u_scatterSteps', 'u_lightDepthSteps']],

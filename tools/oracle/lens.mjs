@@ -4,8 +4,8 @@
  * @file  lens.mjs — oracle scenes for rain, depth of field, light shafts and lens flare.
  * Depth-dependent effects cover orthographic and perspective views. The flare probes cover the screen edges and aspect ratio.
  */
-import { scene, camera, mesh, volume, probe, probeFrom, SIZE } from './scene.mjs';
-import { encodeLinear8, clamp01, srgbDecode } from './formulas.mjs';
+import { scene, camera, mesh, sun, volume, probe, probeFrom, SIZE } from './scene.mjs';
+import { encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm, smoothstep } from './formulas.mjs';
 
 const FLOOR_TOP = 5;
 const FLOOR = 0.8;
@@ -19,9 +19,20 @@ function placeCamera(doc, drop) {
 
 // ---- rain ------------------------------------------------------------------------------------------------------------------------
 
+// What the rain effect does to what it wets (atmosphere.ts createRain), at its defaults: a porous surface darkens by u_wetDarken of its
+// wetness, a surface the effect knows nothing of (an unlit one writes no surface record) counting as 0.6 porous; and the film of water
+// over it takes a water's Fresnel reflectance (2% face-on) from the light under it.
+const WET_DARKEN = 0.45;
+const UNKNOWN_POROUS = 0.6;
+const WATER_F0 = 0.02;
+const waterFresnel = (cos) => WATER_F0 + (1 - WATER_F0) * Math.pow(1 - Math.max(cos, 0), 5);
+/** The unit vector from the floor point (x, z) to a camera `drop` over it, straight above the origin. */
+const toEye = (x, z, drop) => norm([-x, drop, -z]);
+
 /**
- * Wet ground. With no drops falling (intensity 0) and no puddles, rain darkens what faces up by 32% of its wetness:
- * colour x (1 - 0.32 x wetness). The floor looks straight up at the sky, so that is all that happens to it.
+ * Wet ground. With no drops falling (intensity 0), no puddles and no light, rain darkens what faces up by u_wetDarken of its wetness
+ * times its porosity, and the film over it takes the water's Fresnel reflectance from what lies under it:
+ * colour x (1 - 0.45 x 0.6 x wetness) x (1 - F(N.V) x wetness). The floor looks straight up at the sky, so that is all that happens to it.
  */
 function rainWet({ id, ortho }) {
   const drop = 400, wetness = 0.6;
@@ -30,15 +41,65 @@ function rainWet({ id, ortho }) {
     volume([fx('rain', { u_intensity: 0, u_wetness: wetness, u_puddles: 0 })]),
   ]);
   placeCamera(doc, drop);
-  const level = FLOOR * (1 - 0.32 * wetness);
   const expect = [];
   for (const x of [-60, -20, 20, 60]) {
     for (const z of [-60, -20, 20, 60]) {
       const p = ortho ? probe(x, z) : probeFrom(x, z, drop, 40);
+      const facing = ortho ? 1 : toEye(x, z, drop)[1];
+      const level = FLOOR * (1 - WET_DARKEN * UNKNOWN_POROUS * wetness) * (1 - waterFresnel(facing) * wetness);
       expect.push({ x: p.x, y: p.y, rgb: encodeLinear8([level, level, level]), tol: 3 });
     }
   }
-  return { id, doc, colorSpace: 'linear', expect, about: `Rain wets what faces up: colour x (1 - 0.32 x wetness), ${ortho ? 'orthographic' : 'perspective'}` };
+  return { id, doc, colorSpace: 'linear', expect,
+    about: `Rain wets what faces up: colour x (1 - 0.45 x 0.6 x wetness) x (1 - F x wetness), ${ortho ? 'orthographic' : 'perspective'}` };
+}
+
+/**
+ * The sun glinting off the film of water on wet ground. A black floor, so the frame is the glint alone: the sun's radiance off the
+ * film's GGX lobe, I x N.L x D x Vis x F x pi (the surface shading's own spelling of a light's lobe), with the film as rough as
+ * u_wetGloss and a water's 2% face-on. Seen through a perspective camera, so each probe looks at the floor from its own angle.
+ */
+function rainGlint({ id, shadowStrength, clouds = false }) {
+  const drop = 400, rough = 0.5, intensity = 1.5;
+  const aim = sunAim(50, 90);
+  const L = aim.toLight;
+  const roofY = FLOOR_TOP + drop + 60;
+  const roofOffset = (roofY - FLOOR_TOP) / L[1];
+  const doc = scene(id, () => [
+    eye(false), mesh('Floor', 'cube', [0, 0, 0], [16, 0.1, 16], [0, 0, 0], { lit: false }),
+    sun(aim, intensity, undefined, shadowStrength === undefined ? {} : { meshShadows: true, shadowExtent: 1200, shadowStrength }),
+    ...(shadowStrength === undefined ? [] : [
+      mesh('Overhead caster', 'cube', [L[0] * roofOffset, roofY, L[2] * roofOffset], [1.6, 0.1, 1.6], [0, 0, 0]),
+    ]),
+    volume([
+      ...(clouds ? [fx('skyAtmosphere', {
+        u_clouds: 1, u_overcast: 1, u_cloudShadow: 1, u_unitsPerKm: 1000, u_altitude: 2.2, u_windSpeed: 0,
+      })] : []),
+      fx('rain', { u_intensity: 0, u_wetness: 1, u_puddles: 0, u_wetGloss: rough }),
+    ]),
+  ]);
+  placeCamera(doc, drop);
+  const N = [0, 1, 0], a = rough * rough, a2 = a * a;
+  const expect = [];
+  for (const x of [-120, -60, 0, 60, 120]) {
+    for (const z of [-60, 0, 60]) {
+      const V = toEye(x, z, drop), H = norm([L[0] + V[0], L[1] + V[1], L[2] + V[2]]);
+      const nol = dot(N, L), nov = dot(N, V), noh = dot(N, H);
+      const dd = noh * noh * (a2 - 1) + 1, D = a2 / (Math.PI * dd * dd);
+      const vis = 0.5 / (nov * Math.sqrt(nol * nol * (1 - a2) + a2) + nol * Math.sqrt(nov * nov * (1 - a2) + a2));
+      // Only sample well inside or well outside the caster's footprint.
+      if (shadowStrength !== undefined && Math.abs(x) === 60) continue;
+      // Dense cloud cover approaches the cloud map's 80% maximum attenuation.
+      const visibility = clouds ? 0.2 : shadowStrength !== undefined && x === 0 ? 1 - shadowStrength : 1;
+      const glint = intensity * visibility * nol * D * vis * waterFresnel(dot(V, H)) * Math.PI;
+      const p = probeFrom(x, z, drop, 40);
+      expect.push({ x: p.x, y: p.y, rgb: encodeLinear8([glint, glint, glint]), tol: clouds ? 5 : 3 });
+    }
+  }
+  const about = clouds ? 'Cloud cover attenuates direct sunlight reflected by the wet floor' : shadowStrength === undefined
+    ? 'The sun glints off the film of water on wet ground: GGX at the roughness of the film, the Fresnel of water'
+    : 'Wet ground in shadow reflects the fraction of the sun admitted by Shadow Strength';
+  return { id, doc, colorSpace: 'linear', expect, about };
 }
 
 /**
@@ -154,7 +215,7 @@ function depthOfField({ id, ortho }) {
 /**
  * Light shafts: from each pixel, 40 samples march toward the sun on screen and add up how much of the way is open sky, each sample worth
  * `decay` times the one before. The whole frame is sky above the horizon and a wall below it, so a pixel high in the sky has every sample
- * open (and the clamped edge of the frame is sky too): it gains  tint x S x falloff x intensity, with S = (1 - decay^40) / (1 - decay) / 40.
+ * open along the visible segment: it gains tint x S x falloff x intensity, with S = (1 - decay^40) / (1 - decay) / 40.
  * A wall pixel far enough below the horizon that the march never reaches the sky gains nothing.
  *
  * `falloff` is 1 - smoothstep(0, 1.2, d), d the screen distance from the pixel to the sun. A perspective camera has the sun at a place on
@@ -193,6 +254,55 @@ function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity
   }
   return { id, doc, width, height: SIZE, colorSpace: 'linear', expect,
     about: `Light shafts, ${ortho ? 'orthographic' : 'perspective'}: open sky adds the sun's tint x S x falloff` };
+}
+
+function offscreenLightShafts() {
+  const id = 'oracle-shafts-offscreen-edge';
+  const fov = 70, distance = 300, edge = 0.94, intensity = 0.65, wallLight = 0.04;
+  const tanHalfFov = Math.tan(fov * Math.PI / 360);
+  const boundary = (edge - 0.5) * 2 * distance * tanHalfFov;
+  const grey = (value) => [value, value, value];
+  const strip = (name, left, right, y) => mesh(name, 'cube', [(left + right) / 2, y, -distance - 0.5],
+    [(right - left) / 100, 2.4, 0.01], grey(wallLight), { lit: false });
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov }),
+    strip('Wall reaching beyond the upper right edge', boundary, 250, 122),
+    strip('Wall ending inside the lower right edge', -250, boundary, -122),
+    volume([fx('lightShafts', { u_sunAzimuth: 135, u_sunElevation: 0, u_followSun: 0,
+      u_intensity: intensity, u_decay: 1, u_reach: 0.6 }, { u_sunColor: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+  const x = 0.85, sunX = 0.5 + 0.5 / tanHalfFov;
+  // Both marches exit at x = 1. Their visible segments have complementary occlusion.
+  const openUpper = (edge - x) / (1 - x);
+  const expect = [[0.25, openUpper, 0], [0.75, 1 - openUpper, wallLight]].map(([y, open, base]) => {
+    const falloff = 1 - smoothstep(0, 1.2, Math.hypot(sunX - x, y - 0.5));
+    return { x, y, rgb: encodeLinear8(grey(base + open * falloff * intensity)), tol: 4 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'Light shafts measure the visible segment toward an off-screen sun without repeating the edge pixel' };
+}
+
+function lightShaftSilhouette() {
+  const id = 'oracle-shafts-multisample-silhouette';
+  const intensity = 0.4;
+  const doc = scene(id, () => [
+    camera(),
+    // The black panel begins and ends exactly through the middle of two pixel columns.
+    mesh('Ridge silhouette', 'cube', [-12.109375, 0, 0], [0.75, 0.1, 2], [0, 0, 0], { lit: false }),
+    volume([
+      fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_moon: 0, u_stars: 0,
+        u_followSun: 0, u_sunElevation: 65 }),
+      fx('lightShafts', { u_sunElevation: -90, u_followSun: 0, u_intensity: intensity, u_decay: 1 },
+        { u_sunColor: { r: 1, g: 1, b: 1, a: 1 } }),
+    ]),
+  ]);
+  // Along this orthographic sun direction, every tap is at the same pixel.
+  const expect = [[63, 1], [64, 0.5], [65, 0], [159, 0], [160, 0.5], [161, 1]].map(([x, open]) => ({
+    x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8([intensity * open, intensity * open, intensity * open]), tol: 3,
+  }));
+  return { id, doc, colorSpace: 'linear', msaa: 4, expect,
+    about: 'A half-covered ridge edge blocks half the light of a screen-space shaft' };
 }
 
 function flareEdge() {
@@ -256,14 +366,37 @@ function flareGhostOverlap() {
   ], about: 'Overlapping flare volumes fade the additional ghost instead of switching it on in one frame' };
 }
 
+function flareSmallHalo(radiusPixels) {
+  const id = radiusPixels === 0 ? 'oracle-lens-flare-zero-halo' : 'oracle-lens-flare-small-halo';
+  const radius = radiusPixels / SIZE;
+  const doc = scene(id, () => [
+    camera(), mesh('Bright source', 'cube', [-35, 0, 0], [0.2, 0.1, 0.2], [1, 1, 1], { lit: false }),
+    volume([fx('lensFlare', { u_threshold: 0.5, u_intensity: 0.5, u_ghosts: 1, u_haloWidth: radius, u_chromatic: 0 },
+      { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  // At the mirrored highlight, the first ghost is constant. A one-pixel halo adds half its usual light.
+  const ghost = 0.25 * (1 - 0.175 / Math.SQRT1_2) ** 3;
+  const halo = radiusPixels === 0 ? 0 : 0.25 * (1 - (0.175 - radius) / Math.SQRT1_2) ** 4;
+  const light = ghost + halo;
+  return { id, doc, colorSpace: 'linear', expect: [
+    { x: 0.675, y: 0.5, rgb: encodeLinear8([light, light, light]), tol: 4 },
+  ], about: radiusPixels === 0 ? 'A zero-radius halo adds no light to the mirrored ghost'
+    : 'The halo fades as its radius approaches zero' };
+}
+
 export const LENS_SCENES = [
   flareEdge(),
   flareHalo(512, 256),
   flareHalo(256, 512),
   flareHalo(512, 256, 0.5),
   flareGhostOverlap(),
+  flareSmallHalo(0),
+  flareSmallHalo(1),
   rainWet({ id: 'oracle-rain-wet-ortho', ortho: true }),
   rainWet({ id: 'oracle-rain-wet-perspective', ortho: false }),
+  rainGlint({ id: 'oracle-rain-wet-glint' }),
+  rainGlint({ id: 'oracle-rain-wet-glint-soft-shadow', shadowStrength: 0.25 }),
+  rainGlint({ id: 'oracle-rain-wet-glint-cloud-shadow', clouds: true }),
   rainHidden({ id: 'oracle-rain-hidden-perspective' }),
   rainSheltered('oracle-rain-sheltered-ortho'),
   rainFalls({ id: 'oracle-rain-falls-perspective', ortho: false }),
@@ -274,6 +407,8 @@ export const LENS_SCENES = [
   depthOfField({ id: 'oracle-dof-ortho', ortho: true }),
   depthOfField({ id: 'oracle-dof-perspective', ortho: false }),
   lightShafts({ id: 'oracle-shafts-perspective', ortho: false, sunElevation: 20 }),
+  offscreenLightShafts(),
+  lightShaftSilhouette(),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
   // Keep the wall beyond the near plane and the sun at the same screen position.

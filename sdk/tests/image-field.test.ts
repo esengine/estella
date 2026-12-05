@@ -98,4 +98,32 @@ describe('a changed image file', () => {
         assets.invalidate('ground/height.png');
         expect(revisions.of(app, ['@uuid:hm'])).toBe('0');
     });
+
+    it('invalidates a layer pack only when one of its sources changes or its asset owner is replaced', () => {
+        const app = App.new();
+        const assets = buildAssets();
+        app.insertResource(AssetsRes, assets);
+        const revisions = new ImageRevisions();
+        const pack = revisions.watch(app);
+        pack.record('ground/grass.esterrainlayer');
+        pack.record('@uuid:splat');
+        assets.invalidate('ground/height.png');
+        expect(pack.current()).toBe(true);
+
+        // Raw images never need a cached texture handle to notify their terrain layer.
+        expect(assets.invalidate('ground/splat.png')).toBe(false);
+        expect(pack.current()).toBe(false);
+
+        const replacement = revisions.watch(app);
+        replacement.record('ground/grass.esterrainlayer');
+        expect(replacement.current()).toBe(true);
+        assets.invalidate('ground/grass.esterrainlayer');
+        expect(replacement.current()).toBe(false);
+
+        const latest = revisions.watch(app);
+        latest.record('@uuid:splat');
+        app.insertResource(AssetsRes, buildAssets());
+        expect(latest.current()).toBe(false);
+        revisions.stop();
+    });
 });

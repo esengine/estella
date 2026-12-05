@@ -228,8 +228,8 @@ adds it. The `rain` effect with `u_intensity` at 0 and `u_wetness` raised produc
 
 - **One height per position.** Caves, overhangs and holes require [Voxel Terrain](/docs/world/voxel-terrain/), or meshes
   placed with the terrain.
-- **Position only.** The terrain follows its entity's position; rotation and scale are ignored by `heightAt` and by the
-  shader. Keep the entity unrotated and unscaled, and size the ground with `sizeX`, `sizeZ` and `height`.
+- **Position only.** Terrain and its generated spline meshes use the entity's composed world position. Their dimensions
+  and axes follow the terrain data. Size the ground with `sizeX`, `sizeZ` and `height`.
 - **Infinite ground comes from its provider.** It takes no heightmap or splatmap, and its erosion paints no dirt.
 - **Paint resolution equals page resolution.** Layer weights are sampled with heights, two samples per cell; a splatmap
   finer than that is averaged near the eye and coarser still at a distance.

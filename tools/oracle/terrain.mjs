@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { ambient, camera, entity, probe, scene, SIZE, transform } from './scene.mjs';
-import { encodeLinear8 } from './formulas.mjs';
+import { encodeLinear8, srgbDecode } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
@@ -31,10 +31,60 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       [firstLayer]: layer(tile),
       [arrowLayer]: { ...layer(2), albedo: '/scenes/sprite-rendering/textures/arrow.png' },
     },
-    expect: [[180, [60, 117, 149]], [210, [90, 175, 223]], [240, [24, 24, 24]]]
+    expect: [[176, [24, 24, 25]], [210, [90, 175, 223]], [217, [54, 104, 132]], [240, [90, 176, 223]]]
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
+
+{
+  const id = 'oracle-terrain-translation-frame';
+  const colour = { r: 0.8, g: 0.02, b: 0.02, a: 1 };
+  const doc = scene(id, () => {
+    const parent = entity('Rotated and scaled group', [transform([0, 12, 0], { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 },
+      { x: 1.5, y: 0.5, z: 0.75 })]);
+    const terrain = entity('Wide terrain', [transform([8, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 160, sizeZ: 48, height: 0, cellSize: 1, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png',
+      layerColor0: colour, layerColor1: colour, layerColor2: colour, layerColor3: colour,
+    } }]);
+    parent.children.push(terrain.id);
+    terrain.parent = parent.id;
+    return [camera({ clearFlags: 3 }), ambient(1), parent, terrain];
+  });
+  // The parent carries the terrain's origin to (0, 12, -12). Its 160 × 48 footprint stays aligned to the world axes.
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    expect: [[55, -12, [223, 45, 45]], [0, -12, [223, 45, 45]], [0, -52, [0, 0, 0]], [0, 28, [0, 0, 0]]]
+      .map(([x, z, rgb]) => ({ ...probe(x, z), rgb, tol: 8 })),
+    about: 'A child terrain uses its composed world position while its footprint ignores inherited rotation and scale' });
+}
+
+{
+  const id = 'oracle-terrain-dark-layer-tint';
+  // The reference PNG stores these bytes. A solid white layer tinted by their linear values should draw the same color.
+  const darkTint = [10, 25, 48].map(byte => srgbDecode(byte / 255));
+  const terrain = (name, x, soil) => entity(name, [transform([x, 0, 0]), { type: 'Terrain', data: {
+    sizeX: 70, sizeZ: 80, height: 1, cellSize: 3, detail: 1, collision: false,
+    heightmap: '/scenes/terrain-paint/height.png', splatmap: '/scenes/terrain-paint/splat.png',
+    layers: [`/scenes/${soil}`, `/scenes/${soil}`],
+  } }]);
+  const untinted = `${id}-reference.esterrainlayer`;
+  const tinted = `${id}-dark.esterrainlayer`;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, farPlane: 200 });
+    view.components[0].data.position.y = 40;
+    return [view, ambient(1), terrain('Textured reference', -48, untinted), terrain('Tinted layer', 48, tinted)];
+  });
+  const left = probe(-48, 0), right = probe(48, 0);
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    files: {
+      [untinted]: { ...layer(2), albedo: `/scenes/${id}.png` },
+      [tinted]: { ...layer(2), tint: darkTint },
+    },
+    twins: { pairs: [[left.x, left.y, right.x, right.y]], tol: 2 },
+    about: 'A dark terrain-layer tint is multiplied in linear light before the sRGB texture is uploaded',
+  });
+}
 
 // Adjacent plots use the same terrain material. One is below the waterline,
 // one is well above it. A vertical rebase must not move the wetness band.

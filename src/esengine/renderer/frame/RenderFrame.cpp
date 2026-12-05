@@ -1957,6 +1957,18 @@ static glm::vec3 lightForward(ecs::Transform* transform) {
     return transform->worldRotation * glm::vec3(0.0f, 0.0f, -1.0f);
 }
 
+// The clock writes rotations through the parent chain in the SDK. Compose the
+// same rotations here so nonuniform scale cannot shear an astronomical direction.
+static glm::vec3 clockLightForward(ecs::Registry& registry, Entity entity) {
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    for (Entity ancestor = entity; registry.valid(ancestor); ancestor = registry.childOf().target(ancestor)) {
+        if (const auto* transform = registry.tryGet<ecs::Transform>(ancestor)) {
+            rotation = glm::normalize(transform->rotation) * rotation;
+        }
+    }
+    return rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+}
+
 /**
  * @brief Gathers the frame's probe volumes: a world box each, and the grid inside it.
  *
@@ -2226,8 +2238,8 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
             // z=1 flags directional (no attenuation) in the shader; w carries the aim's third
             // component, which only a directional light has a use for — point and spot spend
             // that slot on their falloff radius.
-            const glm::vec3 aim = followsSun && !light.aimFollowedSun ? light_cap_.environmentSunAim
-                                             : lightForward(registry.tryGet<ecs::Transform>(entity));
+            const glm::vec3 aim = light.aimFollowedSun ? clockLightForward(registry, entity)
+                : followsSun ? light_cap_.environmentSunAim : lightForward(registry.tryGet<ecs::Transform>(entity));
             gpu.posDir = glm::vec4(aim.x, aim.y, 1.0f, aim.z);
             // A source infinitely far away has no half-extent a map can divide by a
             // distance, so what it carries is the angle it subtends — as its tangent,
@@ -2476,6 +2488,7 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
         u32 id = 0;
         f32 bend = 0.0f;
         bool hair = false;
+        bool receives = true;
     };
     std::array<MaterialBounds, 128> materialBounds{};
     ShadowBounds bounds;
@@ -2490,8 +2503,13 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
         auto& material = materialBounds[mesh.material % materialBounds.size()];
         if (material.id != mesh.material) {
             material = {mesh.material, materials.vertexBounds(mesh.material),
-                        includeHair && materials.hairShadowDensity(mesh.material) > 0.0f};
+                        includeHair && materials.hairShadowDensity(mesh.material) > 0.0f,
+                        materials.receivesShadows(mesh.material)};
         }
+        // What neither blocks the light nor shows a shadow has no say in where a map reaches. An effect drawn round the eye (the rain's
+        // drops) keeps bounds that hold the world so it is never culled; counted here, it stretched a sun's depth over a billion units
+        // and left 24 bits of it a stair of acne across every floor.
+        if (!mesh.castShadows && !(mesh.material != 0 ? material.receives : mesh.lit)) continue;
         const f32 bend = material.bend;
         const auto include = [&](const glm::vec3& lo, const glm::vec3& hi) {
             bounds.all.includeBounds(lo, hi);
@@ -3006,12 +3024,14 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
                 // ★ How far back the near plane goes. A cascade covers a slice of the VIEW,
                 // but what shadows it can stand anywhere between the slice and the light —
                 // clip at the slice and the caster is not drawn, and nothing says why.
+                // Only casters are asked: a receiver out toward the light has nothing of this
+                // slice to shade, and every unit of reach is depth precision the map spends.
                 f32 castDistance = radius * 2.0f;
-                if (haveBounds) {
+                if (haveCasters) {
                     for (u32 i = 0; i < 8; ++i) {
-                        const glm::vec3 corner((i & 1) ? boundsMax.x : boundsMin.x,
-                                               (i & 2) ? boundsMax.y : boundsMin.y,
-                                               (i & 4) ? boundsMax.z : boundsMin.z);
+                        const glm::vec3 corner((i & 1) ? castersMax.x : castersMin.x,
+                                               (i & 2) ? castersMax.y : castersMin.y,
+                                               (i & 4) ? castersMax.z : castersMin.z);
                         castDistance = std::max(castDistance, glm::dot(corner - centre, toLight));
                     }
                 }

@@ -1,0 +1,12 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:model",
+  "blendMode": 0,
+  "depthTest": true,
+  "properties": {
+    "u_metallic": 1,
+    "u_roughness": 0
+  },
+  "depthWrite": true
+}

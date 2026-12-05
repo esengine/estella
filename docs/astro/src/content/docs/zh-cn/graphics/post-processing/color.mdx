@@ -44,6 +44,15 @@ import { Aside } from '@astrojs/starlight/components';
 |---|---|---|---|
 | `u_contrast` | Contrast (Look) | 1 | 观感：1 为 AgX Base，1.2 为 Medium High Contrast。 |
 
+## 高光压缩
+
+`highlightCompression` 用于线性 HDR 项目。超过阈值后，三个颜色通道同比缩放，保留颜色比例和较暗区域的亮度。将它放在泛光和镜头光晕之后、输出变换或显式色调映射之前。在 Gamma 项目中它保持原始画面。
+
+| 参数 | 界面名称 | 默认值 | 说明 |
+|---|---|---|---|
+| `u_intensity` | Strength | 0.6 | 对数高光压缩强度。为零时保持原始画面。 |
+| `u_threshold` | Threshold | 0.8 | 开始压缩的线性 RGB 峰值。 |
+
 ## 调色
 
 `colorGrade`（Color Grade）在默认值下为恒等。
@@ -105,8 +114,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 ## 自动曝光
 
-`autoExposure`（Auto Exposure）调节曝光，使画面平均亮度落在中灰。它测量亮度**对数**的平均值，忽略暗于 2⁻⁸ 的像素，然后以每秒速率从上一帧的值向目标移动，
-与帧率无关。
+`autoExposure`（Auto Exposure）调节曝光，使画面平均亮度落在中灰。测光对大于零的亮度取**对数**再求平均，计算时将亮度下限设为 2⁻¹²，因此很暗的区域也会参与测光。曝光以每秒速率从上一帧的值向目标移动，与帧率无关。
 
 | 参数 | 标签 | 默认值 | 说明 |
 |---|---|---|---|
@@ -116,7 +124,7 @@ import { Aside } from '@astrojs/starlight/components';
 | `u_minEV` | Min EV | −4 | 曝光下限。 |
 | `u_maxEV` | Max EV | 4 | 曝光上限。 |
 | `u_metering` | Metering (0 avg, 1 centre, 2 spot) | 0 | 0：整个画面。1：中央重点，半径为 Meter Size 的柔和衰减。2：点测光，仅该半径的圆盘。 |
-| `u_meterSize` | Meter Size | 0.35 | 中央重点或点测光的半径，以画面比例计。 |
+| `u_meterSize` | Meter Size | 0.35 | 中央重点或点测光的半径，以相机视区短边的比例计。 |
 
 只要设备能渲染到浮点目标，测量值与适应后的曝光就保存在浮点目标中，因此在 8 位效果链中适应行为相同（被曝光的画面本身在那里仍会被截断）。应放在 `bloom` 之前。
 

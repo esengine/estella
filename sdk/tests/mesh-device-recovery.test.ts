@@ -185,3 +185,41 @@ it('keeps the same numeric handle isolated between two resource managers', async
         expect(upload).toHaveBeenCalledWith(mesh, 7);
     } finally { b.assets.releaseAll(); }
 });
+
+it('stops replaying an old mesh ledger when its renderer is replaced during a file read', async () => {
+    const firstPool = { meshesAwaitingRemat: () => '7,8' } as CppResourceManager;
+    const secondPool = { meshesAwaitingRemat: () => '7' } as CppResourceManager;
+    initResourceManager(firstPool);
+    const old = realm('/old'), driver = realm('/driver');
+    const mesh = builtinMeshTemplate('builtin:cube')!.build();
+    vi.spyOn(old.loader, 'load').mockResolvedValue({ handle: 7 });
+    const oldUpload = vi.spyOn(old.loader, 'uploadData').mockImplementation((_mesh, target) => target || 8);
+    const lease = await old.assets.acquireTyped('mesh', 'held.esmesh');
+    old.assets.createMesh(mesh);
+    oldUpload.mockClear();
+
+    let finish!: (data: typeof mesh) => void;
+    const read = vi.spyOn(old.loader, 'readSource').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const recovering = driver.assets.rematerializeMeshesAfterDeviceLoss();
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledOnce();
+
+    initResourceManager(secondPool);
+    const current = realm('/current');
+    const currentUpload = vi.spyOn(current.loader, 'uploadData').mockImplementation(() => 7);
+    current.assets.createMesh(mesh);
+    currentUpload.mockClear();
+    finish(mesh);
+    try {
+        expect(await recovering).toBe(0);
+        expect(oldUpload).not.toHaveBeenCalled();
+        expect(currentUpload).not.toHaveBeenCalled();
+        expect(await driver.assets.rematerializeMeshesAfterDeviceLoss()).toBe(1);
+        expect(currentUpload).toHaveBeenCalledWith(mesh, 7);
+    } finally {
+        current.assets.releaseAll();
+        initResourceManager(firstPool);
+        lease.release();
+        old.assets.releaseAll();
+    }
+});

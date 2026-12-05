@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { App } from '../app/app';
 import type { Entity, Vec3 } from '../types';
-import { MeshRenderer, Transform } from '../ecs/component';
+import { MeshRenderer, RuntimeOnly, Transform } from '../ecs/component';
 import { playModeOnly } from '../ecs/env';
 import { Assets } from '../asset/AssetPlugin';
 import { AssetScope } from '../asset/AssetLease';
@@ -31,10 +31,44 @@ interface Batch {
     key: string;
     items: Item[];
     scope: AssetScope;
+    meshes: readonly string[];
+    materials: readonly string[];
+    stale: boolean;
 }
 export class LandscapeRenderer {
     private readonly batches = new Map<Entity, Batch>();
     private readonly building = new Map<Entity, Batch>();
+    private stopWatching?: () => void;
+
+    private watchAssets(app: App): void {
+        if (this.stopWatching) return;
+        const assets = app.getResource(Assets);
+        const mark = (path: string, type?: string) => {
+            const matches = (ref: string) => assets.sourceIdentity(ref) === path;
+            for (const batches of [this.batches, this.building]) {
+                for (const batch of batches.values()) {
+                    if (((!type || type === 'mesh') && batch.meshes.some(matches))
+                        || ((!type || type === 'material') && batch.materials.some(matches))) batch.stale = true;
+                }
+            }
+        };
+        // Source changes also arrive for missing files. Cache invalidations
+        // tell us when the asset graph has reached a road material indirectly.
+        const stopSource = assets.onSourceChanged(mark);
+        const stopInvalidate = assets.onInvalidate(({ ref, type }) => mark(assets.sourceIdentity(ref), type));
+        this.stopWatching = () => {
+            stopSource();
+            stopInvalidate();
+        };
+    }
+
+    cleanup(app: App): void {
+        this.stopWatching?.();
+        this.stopWatching = undefined;
+        for (const owner of this.batches.keys()) this.drop(app, owner);
+        this.building.clear();
+    }
+
     drop(app: App, owner: Entity): void {
         this.building.delete(owner);
         const b = this.batches.get(owner);
@@ -43,40 +77,57 @@ export class LandscapeRenderer {
         for (const item of b.items) this.remove(app, item);
         b.scope.releaseAll();
     }
-    private remove(app: App, item: Item): void {
+    dropCollision(app: App, owner: Entity): void {
+        const batch = this.batches.get(owner);
+        if (batch) for (const item of batch.items) this.removeCollision(app, item);
+    }
+
+    private removeCollision(app: App, item: Item): void {
         if (item.collision) collisionGeometryOf(app).delete(item.collision);
+        item.collision = undefined;
+    }
+
+    private remove(app: App, item: Item): void {
+        this.removeCollision(app, item);
         if (item.child !== undefined && app.world.valid(item.child)) app.world.despawn(item.child);
         if (item.handle) app.getResource(Assets).releaseBuiltMesh(item.handle);
         item.child = undefined;
         item.handle = undefined;
-        item.collision = undefined;
         item.visible = undefined;
     }
     update(
         app: App,
         owner: Entity,
+        drawRoot: Entity,
         graph: LandscapeSpline | undefined,
         eye: readonly number[] | null,
         tile: TiledSource | null,
         origin: Vec3,
         layer: number,
         friction: number,
-        revision: number,
     ): void {
         if (!graph?.segments.length && !graph?.points.some((p) => p.mesh)) {
             this.drop(app, owner);
             return;
         }
-        const key = revision + JSON.stringify(graph);
+        const key = JSON.stringify(graph);
         const visible = this.batches.get(owner);
-        if (visible?.key === key) this.building.delete(owner);
-        else if (this.building.get(owner)?.key !== key) {
-            const pending = { key, items: [], scope: new AssetScope() };
+        const loading = this.building.get(owner);
+        if (visible?.key === key && !visible.stale) this.building.delete(owner);
+        else if (loading?.key !== key || loading.stale) {
+            this.watchAssets(app);
+            const entries = [...graph.points, ...graph.segments.flatMap((s) => s.meshes)];
+            const pending: Batch = {
+                key, items: [], scope: new AssetScope(), stale: false,
+                meshes: [...new Set(entries.map((entry) => entry.mesh).filter(Boolean))],
+                materials: [...new Set(entries.map((entry) => entry.material).filter(Boolean))],
+            };
             this.building.set(owner, pending);
             void this.build(app, owner, pending, graph);
         }
         if (!visible) return;
         for (const [i, item] of visible.items.entries()) {
+            if (item.child !== undefined && !app.world.valid(item.child)) this.remove(app, item);
             const s = item.segment,
                 m = item.mesh;
             const x = (m.aabbMin[0] + m.aabbMax[0]) / 2,
@@ -91,8 +142,9 @@ export class LandscapeRenderer {
                 const e = app.world.spawn('LandscapeSplineMesh');
                 item.child = e;
                 item.handle = handle;
+                app.world.insert(e, RuntimeOnly);
                 app.world.insert(e, Transform, {});
-                app.world.setParent(e, owner);
+                app.world.setParent(e, drawRoot);
                 const transparent = !!item.material && Material.getBlendMode(item.material) !== BlendMode.None;
                 app.world.insert(e, MeshRenderer, {
                     mesh: handle,
@@ -117,7 +169,7 @@ export class LandscapeRenderer {
                 const id = owner + ':spline:' + i,
                     ck = [id, origin.x, origin.y, origin.z, layer, friction].join('/');
                 if (item.collision === ck) continue;
-                if (item.collision) collisionGeometryOf(app).delete(item.collision);
+                this.removeCollision(app, item);
                 const positions = extractPositions(m.vertices, m.vertexCount, m.vertexStride, m.channels);
                 if (positions) {
                     const fixed = /^Layer (\d+)$/.exec(s.collisionProfile);
@@ -140,11 +192,13 @@ export class LandscapeRenderer {
             scope = new AssetScope(),
             meshes = new Map<string, MeshData>(),
             materials = new Map<string, number>();
-        const entries = [...graph.points, ...graph.segments.flatMap((s) => s.meshes)];
+        const current = () => this.building.get(owner) === batch && !batch.stale;
         try {
+            if (assets.assetGraphPending) await assets.assetGraphSettled();
+            if (!current()) return;
             // Each acquisition has an owner even if the graph changes while the files arrive.
             await Promise.all(
-                [...new Set(entries.map((e) => e.mesh).filter(Boolean))].map(async (ref) => {
+                batch.meshes.map(async (ref) => {
                     try {
                         const lease = scope.add(await assets.acquireTyped<{ handle: number }>('mesh', ref));
                         const data = await assets.readMeshData(lease.value.handle);
@@ -154,9 +208,9 @@ export class LandscapeRenderer {
                     }
                 }),
             );
-            if (this.building.get(owner) !== batch) return;
+            if (!current()) return;
             await Promise.all(
-                [...new Set(entries.map((e) => e.material).filter(Boolean))].map(async (ref) => {
+                batch.materials.map(async (ref) => {
                     try {
                         materials.set(ref, scope.add(await assets.acquireTyped<MaterialResult>('material', ref)).value.handle);
                     } catch (e) {
@@ -164,7 +218,8 @@ export class LandscapeRenderer {
                     }
                 }),
             );
-            if (this.building.get(owner) !== batch) return;
+            if (assets.assetGraphPending) await assets.assetGraphSettled();
+            if (!current()) return;
             for (const p of graph.points) {
                 const src = meshes.get(p.mesh),
                     mesh = src && landscapePointMesh(src, p);

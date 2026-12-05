@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 
-/** Puts a texture's content back after a device loss. */
-export type TextureRefill = () => boolean | Promise<boolean>;
+/** Puts a texture's content back after a device loss. Related textures may share work within a recovery pass. */
+export type TextureRefill = (pass?: object) => boolean | Promise<boolean>;
 
 const refills = new Map<number, TextureRefill>();
 

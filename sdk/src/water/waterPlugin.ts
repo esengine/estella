@@ -34,7 +34,7 @@ import { Material, materialDeclaresUniform, MATERIAL_FORMAT_VERSION } from '../r
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { RenderTexture } from '../render/renderTexture';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
-import { getResourceManager } from '../wasm/resourceManager';
+import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent, type ESEngineModule } from '../wasm';
 import { TerrainsRes } from '../terrain/terrainPlugin';
 import { BlendMode } from '../render/blend';
@@ -45,7 +45,7 @@ import { placedSpace, placementOf, type Placement } from './zonePlacement';
 import { zoneBakeJob, zoneBakeTransfer } from './zoneBake';
 import { ZONE_BAKE_WORKER_SOURCE } from './zoneBakeWorkerBundle.generated';
 import type { Entity } from '../types';
-import { breakingCrest, surfHeight, surfPhase, waveHeight, waveSlope, waterGravity, WAVE_SET_SIZE, type WaveParams } from './waves';
+import { breakingCrest, chopSlope, surfHeight, surfPhase, waveChopAt, waveHeight, waveRestOf, waveSlope, waterGravity, WAVE_SET_SIZE, type WaveParams } from './waves';
 import { oceanReach } from './waterMesh';
 import { WAVE_FIELD_COLUMNS, WaveField, waveFieldExtent, waveFieldPlan, type WaveletInput } from './waveField';
 import { FoamGrid, FOAM_HALF_LIFE } from './foamGrid';
@@ -64,7 +64,7 @@ import { Spline, type SplineData } from '../spline/splinePlugin';
 import { SplineCurve } from '../spline/curve';
 import { GpuRipples, MAX_RIPPLE_DROPS, RippleAtlas, type AtlasGrid, type RippleCurrent } from './rippleGpu';
 import {
-    WaterField, WaterZone, currentShare, inExclusion, insideBody,
+    DEFAULT_WAVE_CHOP, WaterField, WaterZone, currentShare, inExclusion, insideBody,
     type FieldSample, type WaterFieldParts, type RiverStation, type ZoneBodyCommon, type ZoneExclusion, type WaterZoneData, type ZoneBody, type ZoneGrid, type ZoneGround,
     type ZonePixels, type ZoneRanges,
 } from './zone';
@@ -215,7 +215,7 @@ export const WaterBody: ComponentDef<WaterBodyData> = /* @__PURE__ */ defineComp
     surfaceLook: SURFACE_ZONE, waterColor: { r: 0.10, g: 0.42, b: 0.46, a: 1 }, overlapPriority: 0,
     waterMaterial: 0, underwaterMaterial: 0, riverToLakeMaterial: 0, riverToOceanMaterial: 0,
     underwaterEnabled: true, underwaterLook: UNDER_ZONE, underwaterColor: { r: 0.03, g: 0.2, b: 0.28, a: 1 }, underwaterAbsorption: { r: 0.45, g: 0.09, b: 0.05, a: 1 },
-    underwaterDensity: 0.12, underwaterCaustics: DEFAULT_CAUSTIC_STRENGTH, underwaterPriority: 0, underwaterBlendRadius: 0, underwaterBlendWeight: 1,
+    underwaterDensity: 0.6, underwaterCaustics: DEFAULT_CAUSTIC_STRENGTH, underwaterPriority: 0, underwaterBlendRadius: 0, underwaterBlendWeight: 1,
     affectsTerrain: true, channelShape: SHAPE_BUILT_IN, elevationCurve: S_CURVE, channelEdgeOffset: 0, curveRampWidth: 1500,
     terrainBlend: BLEND_ALPHA, falloffWidth: 300, terrainZOffset: 0, terraceAlpha: 0, terraceSpacing: 100, terraceSmoothness: 0,
     falloffMode: FALLOFF_WIDTH, falloffAngle: 45, falloffEdgeOffset: 0, blurRadius: 0, curlAmount1: 0, curlTiling1: 2000, curlAmount2: 0,
@@ -247,7 +247,7 @@ export const WaterBody: ComponentDef<WaterBodyData> = /* @__PURE__ */ defineComp
         underwaterLook: { enum: [{ label: 'Zone Material', value: UNDER_ZONE }, { label: 'Own', value: UNDER_OWN }], category: 'Underwater', tooltip: 'What the world looks like from under this body: the look of the zone water material, as its surface is drawn, or the settings below, so a murky pond and a clear sea in one zone each look their own from inside.', shownWhen: { field: 'form', values: [OCEAN, LAKE, RIVER, CUSTOM] } },
         underwaterColor: { category: 'Underwater', tooltip: 'The colour the water gives back from under it, deepening with the depth of the camera.', shownWhen: { field: 'underwaterLook', values: [UNDER_OWN] } },
         underwaterAbsorption: { category: 'Underwater', tooltip: 'What the water takes out of the light, colour by colour, as it crosses it: red first in clear sea water.', shownWhen: { field: 'underwaterLook', values: [UNDER_OWN] } },
-        underwaterDensity: { min: 0, max: 4, step: 0.01, unit: '/m', category: 'Underwater', tooltip: 'How thick the water is, per metre: how soon what is seen through it fades into its colour. 0.12 is clear sea water: with the default absorption, ten metres of it keep about 58% of red, 90% of green and 94% of blue.', shownWhen: { field: 'underwaterLook', values: [UNDER_OWN] } },
+        underwaterDensity: { min: 0, max: 4, step: 0.01, unit: '/m', category: 'Underwater', tooltip: 'How thick the water is, per metre: how soon what is seen through it fades into its colour. 0.6 is clear coastal sea water: with the default absorption, ten metres of it keep about 7% of red, 58% of green and 74% of blue.', shownWhen: { field: 'underwaterLook', values: [UNDER_OWN] } },
         affectsTerrain: { category: 'Terrain', tooltip: 'Whether this body changes the terrain under and round it: a lake cutting its floor, a river its bed, an island raising its ground. Off, the terrain is left as it is and the water lies over it.', shownWhen: { field: 'form', values: [LAKE, RIVER, ISLAND] } },
         channelShape: { enum: [{ label: 'Built In', value: SHAPE_BUILT_IN }, { label: 'Curve Channel', value: SHAPE_CURVE }], category: 'Terrain', tooltip: 'How the bed is cut: the built-in profile (a lake\u2019s floor sloping in from its shore, a river\u2019s rounded trough), or the Curve Channel below: an elevation curve across a ramp from the shore, laid over the ground as its blend mode says, with terraces if asked.', shownWhen: { field: 'form', values: [LAKE, RIVER] } },
         elevationCurve: { curve: true, category: 'Terrain', tooltip: 'The bed\u2019s profile across the ramp: from the curve\u2019s start (0, at the shore plus the edge offset) to the end of the ramp (1), how much of the full depth it is cut to. Keep its end at 1 so the depth set on the body (or on a river\u2019s points) is the depth reached.', shownWhen: { field: 'channelShape', values: [SHAPE_CURVE] } },
@@ -467,16 +467,19 @@ export class Waters {
         // No ripples: they follow the camera, so differ by machine and a server has none. A look reads rippleAt instead.
         // The waves the surface is drawn with: one shorter than its finest mesh can hold is in the shading only, and holds nothing up.
         const cell = this.finestCell();
-        let h = s.height + (this.quality.displacement ? waveHeight(params, x, z, time, cell) + surf : 0);
-        let [sx, sz] = this.quality.displacement ? waveSlope(params, x, z, time, cell) : [0, 0];
+        // The chop moves the water sideways (waveChopAt): what is at (x, z) now rested a little way off, and its waves are read there.
+        const [rx, rz] = this.quality.displacement ? waveRestOf(params, x, z, time, cell) : [x, z];
+        let h = s.height + (this.quality.displacement ? waveHeight(params, rx, rz, time, cell) + surf : 0);
+        let [sx, sz] = this.quality.displacement ? waveSlope(params, rx, rz, time, cell) : [0, 0];
         // What stands in the water makes of the waves, from the zone's settled grid (the water is drawn with it): a breakwater's shadow
         // holds a body still, a cliff lifts it. The same on every machine once the zone has settled; before, the summed waves alone.
         if (this.quality.displacement && this.quality.wavelets && this.waveletRead_) {
-            const [more, mx, mz] = waveletSurface(this.waveletRead_, params, x, z, time, cell);
+            const [more, mx, mz] = waveletSurface(this.waveletRead_, params, rx, rz, time, cell);
             h += more;
             sx += mx;
             sz += mz;
         }
+        if (this.quality.displacement && (params.chop ?? 0) > 0) [sx, sz] = chopSlope([sx, sz], waveChopAt(params, rx, rz, time, cell));
         if (surf > 0 && this.quality.displacement) {
             const step = Math.max(zone.surfLength / 128, 1e-5);
             const localSurf = (px: number, pz: number): number => {
@@ -509,7 +512,9 @@ export class Waters {
         if (height <= 0) return null;
         const time = this.app_.getResource(Time).elapsed;
         const rise = this.surfAt(s, time);
-        const y = s.height + waveHeight(this.waves(s.amp, s.exposure), x, z, time, this.finestCell()) + rise;
+        const params = this.waves(s.amp, s.exposure), cell = this.finestCell();
+        const [rx, rz] = waveRestOf(params, x, z, time, cell);
+        const y = s.height + waveHeight(params, rx, rz, time, cell) + rise;
         if (this.exclusions_.some(e => inExclusion(e, x, y, z, s.key))) return null;
         const step = Math.max(field.grid.sizeX / (field.grid.nx - 1), field.grid.sizeZ / (field.grid.nz - 1));
         const dx = ((field.at(x - step, z)?.surf ?? s.surf) - (field.at(x + step, z)?.surf ?? s.surf)) / (2 * step);
@@ -639,8 +644,8 @@ function weatherRain(): number {
 }
 
 /** The zone's waves at unit height, scaled by the weather: what is drawn and what the surface answers both read this, times each place's height. */
-export function waveParamsOf(zone: Pick<WaterZoneData, 'waveLength' | 'waveSpeed' | 'waveDirection'>): WaveParams {
-    return { height: weatherWaves(), length: zone.waveLength, speed: zone.waveSpeed, direction: zone.waveDirection };
+export function waveParamsOf(zone: Pick<WaterZoneData, 'waveLength' | 'waveSpeed' | 'waveDirection' | 'waveChop'>): WaveParams {
+    return { height: weatherWaves(), length: zone.waveLength, speed: zone.waveSpeed, direction: zone.waveDirection, chop: zone.waveChop ?? DEFAULT_WAVE_CHOP };
 }
 
 /**
@@ -850,8 +855,7 @@ interface PreparedWaterTextures {
     surfaceData: Uint8Array;
 }
 
-function* prepareWaterTextures(field: WaterField, shoreReach: number): WorkJob<PreparedWaterTextures> {
-    const ranges = field.ranges(shoreReach);
+function* prepareWaterTextures(field: WaterField, ranges: ZoneRanges): WorkJob<PreparedWaterTextures> {
     yield 0.9;
     const encoding = field.encoding(ranges);
     let progress = encoding.next();
@@ -876,6 +880,27 @@ function* prepareWaterTextures(field: WaterField, shoreReach: number): WorkJob<P
         surfaceData[i + 3] = field.swashGround[k] ? 255 : 0;
     }
     return { field, ranges, pixels, surfaceData };
+}
+
+function createWaterSurfaceData(app: App, prepared: PreparedWaterTextures, width: number, height: number): number {
+    const make = (pixels: Uint8Array, content: TextureContent): number => createTextureFromPixels(
+        app.wasmModule, { width, height, pixels }, content, false, { filterMode: 'linear', wrapMode: 'clamp', srgb: false });
+    const { field, ranges } = prepared;
+    const handle = make(prepared.surfaceData, TextureContent.Composed);
+    if (handle) provideTextureContent(handle, () => {
+        // The baked field still owns the data. Re-encode it with the same ranges
+        // and replace the storage under the handle used by water and caustics.
+        const rm = getResourceManager();
+        if (!rm?.adoptTextureContent) return false;
+        const fresh = make(finish(prepareWaterTextures(field, ranges)).surfaceData, TextureContent.Transient);
+        if (!fresh) return false;
+        try {
+            return rm.adoptTextureContent(handle, fresh);
+        } finally {
+            rm.releaseTexture(fresh);
+        }
+    });
+    return handle;
 }
 
 /** @internal Whether the current viewport can cull the mesh shared by all water views. */
@@ -998,7 +1023,7 @@ export class WaterPlugin implements Plugin {
             step = job.next();
         }
         const field = step.value;
-        const prepared = app.hasResource(Assets) ? yield* prepareWaterTextures(field, zone.surfLength * 4) : null;
+        const prepared = app.hasResource(Assets) ? yield* prepareWaterTextures(field, field.ranges(zone.surfLength * 4)) : null;
         return { field, prepared };
     }
 
@@ -1208,7 +1233,7 @@ export class WaterPlugin implements Plugin {
     private ground(app: App): ZoneGround | undefined {
         if (!app.hasResource(TerrainsRes)) return undefined;
         const terrains = app.getResource(TerrainsRes);
-        if (terrains.built_.size === 0) return undefined;
+        if (!terrains.hasActiveTerrain) return undefined;
         return terrains.heightSampler();
     }
 
@@ -1297,9 +1322,9 @@ export class WaterPlugin implements Plugin {
     private upload(app: App, s: Surface, field: WaterField): void {
         this.dropFieldTextures(s);
         const prepared = this.prepared_?.field === field ? this.prepared_
-            : finish(prepareWaterTextures(field, this.waters_.zone_.surfLength * 4));
+            : finish(prepareWaterTextures(field, field.ranges(this.waters_.zone_.surfLength * 4)));
         this.prepared_ = null;
-        const { ranges, pixels: { heights, field: rest, exposure, look }, surfaceData } = prepared;
+        const { ranges, pixels: { heights, field: rest, exposure, look } } = prepared;
         const { nx, nz, minX, minZ, sizeX, sizeZ } = field.grid;
         const empty = nx < 2 || nz < 2;
         const w = empty ? 2 : nx, h = empty ? 2 : nz;
@@ -1334,8 +1359,7 @@ export class WaterPlugin implements Plugin {
         s.coverage = waterCoverage(field, Math.max(this.waters_.zone_.surf * field.ranges().amp * 2, 0));
         s.visibleTiles = undefined;
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
-        s.surfaceData = createTextureFromPixels(app.wasmModule, { width: w, height: h * 3, pixels: surfaceData }, TextureContent.Retained, false,
-            { filterMode: 'linear', wrapMode: 'clamp', srgb: false });
+        s.surfaceData = createWaterSurfaceData(app, prepared, w, h * 3);
         const local = field.ocean?.caustics;
         const opticalRect = { x: empty ? 1e9 : minX, y: empty ? 1e9 : minZ, z: empty ? 1e-4 : sizeX, w: empty ? 1e-4 : sizeZ };
         const opticalOcean = { x: (local?.strength ?? 0) * (local?.weight ?? 0), y: local?.weight ?? 0, z: field.causticRange, w: field.hasCausticLook ? 1 : 0 };
@@ -1486,6 +1510,7 @@ export class WaterPlugin implements Plugin {
         set('u_waveGravity', waterGravity());
         set('u_metre', worldUnitsPerMeter());
         set('u_waveDirection', waves.direction);
+        set('u_waveChop', waves.chop ?? 0);
         set('u_oceanOn', ocean ? 1 : 0);
         set('u_oceanLevel', ocean ? ocean.level : 0);
         set('u_oceanWaves', ocean ? ocean.waveHeight : 0);
@@ -1843,7 +1868,10 @@ export class WaterPlugin implements Plugin {
         if (s.field) rm?.releaseTexture(s.field);
         if (s.exposure) rm?.releaseTexture(s.exposure);
         if (s.look) rm?.releaseTexture(s.look);
-        if (s.surfaceData) rm?.releaseTexture(s.surfaceData);
+        if (s.surfaceData) {
+            withdrawTextureContent(s.surfaceData);
+            rm?.releaseTexture(s.surfaceData);
+        }
         s.surfaceData = 0;
         s.current = null;
         this.waters_.causticBodies_ = null;

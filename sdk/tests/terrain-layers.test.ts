@@ -73,7 +73,7 @@ describe('packing layers', () => {
         ]);
         const [r, g] = packed.albedo[0]!;
         expect(g).toBe(100);
-        expect(r).toBe(Math.round(200 * Math.pow(0.5, 1 / 2.2)));
+        expect(r).toBe(146);
         // No normal: flat. A strength of 0 flattens one that bends.
         expect(Array.from(packed.normal[0]!.slice(0, 3))).toEqual([128, 128, 255]);
         expect(Array.from(packed.normal[1]!.slice(0, 3))).toEqual([128, 128, 255]);
@@ -81,6 +81,18 @@ describe('packing layers', () => {
         expect(packed.mask[1]![0]).toBe(255);
         expect(packed.mask[1]![1]).toBe(Math.round(0.4 * 255));
         expect(packed.mask[1]![2]).toBe(128);
+    });
+
+    it('keeps dark tints in linear light on both authored and fallback albedo', () => {
+        const def = parseTerrainLayer({ tint: [0.001, 0.1, 0.5] });
+        const packed = packLayers([
+            { def, albedo: null, normal: null, mask: null },
+            { def, albedo: solid(16, [255, 90, 10, 0]), normal: null, mask: null },
+            { def: parseTerrainLayer({}), albedo: solid(16, [255, 90, 10, 0]), normal: null, mask: null },
+        ]);
+        expect(Array.from(packed.albedo[0]!.slice(0, 4))).toEqual([3, 89, 188, 255]);
+        expect(Array.from(packed.albedo[1]!.slice(0, 4))).toEqual([3, 26, 5, 255]);
+        expect(Array.from(packed.albedo[2]!.slice(0, 4))).toEqual([255, 90, 10, 255]);
     });
 
     it('scales the occlusion its mask holds by its sky occlusion, and leaves roughness and height alone', () => {
@@ -104,7 +116,7 @@ describe('packing layers', () => {
             { def, albedo: null, normal: null, mask: null },
         ]);
         expect(packed.size).toBe(64);
-        const colour = solid(64, [Math.round(255 * 0.25 ** (1 / 2.2)), Math.round(255 * 0.5 ** (1 / 2.2)), 255, 255]).pixels;
+        const colour = solid(64, [137, 188, 255, 255]).pixels;
         const normal = solid(64, [128, 128, 255, 255]).pixels;
         const mask = solid(64, [128, 102, 128, 255]).pixels;
         expect(packed.albedo).toEqual([colour, colour]);

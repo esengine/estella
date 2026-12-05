@@ -67,7 +67,7 @@ describe('a cell of a Foliage area over a ground', () => {
         app.insertResource(Assets, { createMesh: (m: MeshData) => { made.push(m); return made.length; }, releaseBuiltMesh: () => {} } as any);
         // A hillside 200 up that rises a little to the east.
         const heightAt = (x: number, _z: number): number => 200 + x * 0.1;
-        app.insertResource(TerrainsRes, { built_: new Map([[1, 1]]), heightAt, normalAt: () => ({ x: 0, y: 1, z: 0 }), loading: false, revision_: 1 } as any);
+        app.insertResource(TerrainsRes, { hasActiveTerrain: true, heightAt, normalAt: () => ({ x: 0, y: 1, z: 0 }), loading: false, revision_: 1 } as any);
         await tick(app);
         const grown = cells(app);
         expect(grown.length).toBeGreaterThan(0);

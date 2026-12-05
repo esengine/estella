@@ -197,8 +197,8 @@ long ray; Sky Haze sets how much of that haze the sky keeps. Looking toward the 
 ### Volumetric light
 
 **Volumetric Light** makes the haze carry the sun's shadows. The air between the camera and each surface is marched in 24
-steps against the sun's shadow map, and each step in light scatters some of it toward the eye: a building's shadow is dark fog
-and the gap between two buildings a beam. It requires a directional light that casts shadows. Beyond Volumetric Range the fog
+steps against the sun's shadow map. The directional light's **Shadow Strength** controls how much direct sunlight reaches
+the fog in a building's shadow. The gap between two buildings can form a bright beam. Beyond Volumetric Range the fog
 still dims but has no shafts. The volumetric part is computed at half size.
 
 **Cloud Shafts** make the beams follow the sky's clouds, so a gap in the clouds is a shaft standing in the air in any view
@@ -276,6 +276,13 @@ and pulled back by the project's gravity; splashes are off until **Splash Size**
 | `u_streakLength` | Streak Length | 0.3 | Length of a raindrop streak. |
 | `u_puddles` | Puddles | 0.3 | Share of flat ground under standing water. |
 | `u_puddleScale` | Puddle Size | 350 | World size of the pools. |
+| `u_wetDarken`, `u_wetSaturation` | Wet Darkening / Wet Saturation | 0.45 / 0.3 | How much a porous surface darkens wet, and how much its colour deepens. A smooth, sealed surface changes a quarter as much; a metal not at all. |
+| `u_wetGloss`, `u_puddleGloss` | Film Roughness / Puddle Roughness | 0.2 / 0.05 | Roughness of the film of water on wet ground and on a puddle, which sets how wide the lights' glints are. |
+| `u_wetGlint` | Wet Glint | 1 | How strongly the lights glint off the film. 0 leaves only the darkening. |
+| `u_rivulets`, `u_rivuletWidth`, `u_rivuletSpacing`, `u_rivuletSpeed` | Rivulets / Rivulet Width / Rivulet Spacing / Rivulet Speed | 1 / 0.008 / 0.06 / 0.15 | Water running down walls while rain falls: strength, a rivulet's width and how far apart they run (metres), and how fast the beads in them slide down (m/s). 0 turns them off. |
+| `u_soakTime`, `u_dryTime` | Soak Time / Dry Time | 20 / 90 | Seconds the ground takes to get as wet as Wetness says, and to dry. |
+| `u_fillTime`, `u_drainTime` | Puddle Fill Time / Puddle Dry Time | 60 / 240 | Seconds the puddles take to fill (only while rain falls) and to dry. |
+| `u_runoff` | Runoff Speed | 0.5 | How fast standing water runs downhill, in metres a second. 0 leaves it where it fell. |
 | `u_snowfall` | Snowfall | 0 | Amount of snow. 0 is none. |
 | `u_shelterRange` | Shelter Range | 3000 | World distance each way around the camera covered by the shelter map. |
 | `u_streakWidth`, `u_streakBrightness` | Streak Width / Brightness | 0.012 / 0.35 | Raindrop look; widths in metres. |
@@ -290,13 +297,42 @@ and has no time parameters.
 
 ### Wet ground and puddles
 
-Wet surfaces are darkened by Wetness, because water in the pores absorbs light a dry surface scatters. Darkening is full on
-surfaces that face the sky and decreases to 0.6 of it on surfaces that face away; orientation comes from the G-buffer normal
-where one exists (a leaf) and from the depth buffer elsewhere, so slopes and plants darken with the flat ground beside them.
+Wet surfaces follow Lagarde's model of wet materials. Water in the pores of a rough surface absorbs light a dry surface scatters, so
+a porous surface darkens by **Wet Darkening** and its colour deepens by **Wet Saturation**; a smooth, sealed surface changes a
+quarter as much, and a metal not at all. The surface record (G-buffer) says how rough and how metallic each pixel is; an unlit
+surface has none and counts as 0.6 porous. Darkening is full on surfaces that face the sky and decreases to 0.6 of it on
+surfaces that face away; orientation comes from the G-buffer normal where one exists (a leaf) and from the depth buffer
+elsewhere, so slopes and plants darken with the flat ground beside them.
+
+Over the surface lies a film of water, thinner on walls than on the ground. The film reflects 2 % of the light under it face-on,
+more at a grazing angle, and every light in the scene glints off it: a GGX highlight as rough as **Film Roughness**, or
+**Puddle Roughness** on standing water, which lies flat. The sun's glint follows cloud shadows, its shadow map, and **Shadow Strength**. Other lights reach
+as far as their falloff, unshadowed. At night a wet street carries the long streaks of its street lamps. The film's reflection of the
+rest of the scene is the reflections effect's (below). On an RTX 3060 at 4K the glints cost about 0.5 ms with four lights.
+
+While rain falls, water runs down the walls it reaches in **rivulets**. Each rivulet is a thin dark thread that wanders as it
+runs down. It breaks into lengths that slide down with a bead at the foot of each, and every light glints along it. A wall
+is wet where rain reaches it. The shelter map is read a little out from the wall's face, so the wall's own top does not count as a
+roof. Far enough away that a pixel is wider than a rivulet, the rivulets are drawn as their average darkening. They cost
+about 0.3 ms at 4K where walls fill half the frame.
+
+The ground takes time to get wet and to dry. A map of the ground around the camera, seen from above over the Shelter Range,
+follows the weather over time:
+
+- When rain starts, the drops darken the ground in spots that run together over **Soak Time**.
+- When it stops, the ground dries in patches a metre or two across over **Dry Time**.
+- Puddles fill only while rain falls (**Puddle Fill Time**) and last longest in the low places (**Puddle Dry Time**).
+- Standing water runs downhill at **Runoff Speed**. The map keeps how deep the water stands, a centimetre covering a place, and each
+  frame water moves from every place to its lower neighbours, so it leaves slopes and gathers on the ground below them.
+  Water deeper than five centimetres is lost.
+- Ground that something stood on stays dry when the object moves away (a parked car leaving), and then wets like the rest.
+
+A scene opens as wet as its weather says. Past the map the ground follows Wetness and Puddles at once. The map costs about
+0.03 ms a frame.
 
 Standing water needs **flat ground**: a surface that faces up and is flat enough to hold water. A pool is darker than wet
 ground and is where drops leave ripples. Pool placement is a function of world position and surrounding ground: noise
-places the pools, and the depth buffer marks low places. A point lower than the ground within a pool's reach holds more water,
+places the pools, and the ground's height marks low places (the map measures it from above; past the map, the depth buffer does). A point lower than the ground within a pool's reach holds more water,
 a point on a rise holds less, and flat ground keeps the given coverage. Pools gather against kerbs, in dips and at the foot of
 slopes, and do not move with the camera.
 

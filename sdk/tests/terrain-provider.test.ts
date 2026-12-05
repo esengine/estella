@@ -294,7 +294,7 @@ describe('modifiers on the ground', () => {
             normal: () => null, paint: (_x, _z, _h, ny) => ny > 0.99 ? [1, 0, 0, 0] : [0, 0, 0, 1],
         };
         const origin = { x: 100, y: 20, z: -30 };
-        const flatten = () => [{ id: 'plot', bounds: [100, -30, 108, -22] as const, heights: [24, 24] as const, apply: () => 24 }];
+        const flatten = () => [flattenModifier('plot', { type: 'circle', x: 104, z: -26, radius: 6 }, 34, 0)];
         const point = new ModifiedSource(base, flatten, origin, 1);
         const region = new ModifiedSource({
             ...base,
@@ -303,17 +303,17 @@ describe('modifiers on the ground', () => {
             },
         }, flatten, origin, 1);
         const surface = new TerrainSurface(region, 1);
-        expect(surface.height(0, 4)).toBe(4);
-        expect(surface.raycast(0, 10, 4, 0, -1, 0, 20)?.point).toEqual([0, 4, 4]);
+        expect(surface.height(0, 4)).toBe(14);
+        expect(surface.raycast(0, 20, 4, 0, -1, 0, 20)?.point).toEqual([0, 14, 4]);
         const actual = await makePage(region, 0, 0, 8);
         const expected = await makePage(point, 0, 0, 8);
         for (const image of ['heights', 'paint', 'paint2'] as const) {
             expect(actual[image].findIndex((value, i) => value !== expected[image][i]), image).toBe(-1);
         }
-        expect([actual.min, actual.max]).toEqual([4, 4]);
+        expect([actual.min, actual.max]).toEqual([14, 14]);
         // This request is outside the modifier's bounds until its samples are clamped to the terrain.
         const padded = await region.region!(-3, 2, 1, 3);
-        expect([...padded.heights]).toEqual(new Array(9).fill(4));
+        expect([...padded.heights]).toEqual(new Array(9).fill(14));
     });
 
     it('applies intersecting modifiers in order in a region and uses the full height range', async () => {

@@ -136,7 +136,8 @@
         "uniforms": {
          "u_intensity": 0.06,
          "u_threshold": 2.4,
-         "u_ghosts": 2
+         "u_ghosts": 2,
+         "u_chromatic": 0.003
         }
        },
        {
@@ -147,6 +148,14 @@
         }
        },
        {
+        "type": "highlightCompression",
+        "enabled": true,
+        "uniforms": {
+         "u_intensity": 2,
+         "u_threshold": 0.45
+        }
+       },
+       {
         "type": "displayLut",
         "enabled": true,
         "uniforms": {
@@ -154,6 +163,17 @@
         },
         "textures": {
          "u_lut": "assets/post/warm-display.png"
+        }
+       },
+       {
+        "type": "rain",
+        "enabled": true,
+        "uniforms": {
+         "u_intensity": 0,
+         "u_wetness": 0,
+         "u_puddles": 0,
+         "u_wetGlint": 0.6,
+         "u_streakBrightness": 0.12
         }
        }
       ]

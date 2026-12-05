@@ -94,12 +94,13 @@ const OUTLINE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
  *
  * Asking for more than the spread cannot dilate further — the field simply stops
  * there — so an over-wide request degrades to the widest real outline instead of
- * flooding the glyph's cell.
+ * flooding the glyph's cell: capped here at the field's reach (0.5), and the shader
+ * keeps the edge half a screen pixel inside that, which only it can measure.
  */
 function outlineBias(atlas: GlyphAtlas, fontSizePx: number, widthPx: number): number {
     const perTexel = atlas.distancePerTexel;
     if (perTexel <= 0 || fontSizePx <= 0) return 0;
-    return widthPx * (atlas.renderSize / fontSizePx) * perTexel;
+    return Math.min(widthPx * (atlas.renderSize / fontSizePx) * perTexel, 0.5);
 }
 
 /**

@@ -26,7 +26,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { PACK_NORMAL_GLSL, SCENE_COPY_GLSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, SCENE_COPY_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
@@ -176,8 +176,8 @@ const waveArgs = ([heading, length, height, speed]: readonly [number, number, nu
     return `${num(Math.cos(a))}, ${num(Math.sin(a))}, ${num(1 / length)}, ${num(speed / Math.sqrt(length))}, ${num(height)}`;
 };
 const SLOPES_GLSL = WAVE_SET.map((w, i) => i === 0
-    ? `    vec3 sum = peakedWave(bend.xy, along, k, run, far, ${waveArgs(w)});\n    float weightSum = ${num(w[2])};`
-    : `    if (u_waveCount > ${i}.5) { sum += peakedWave(bend.xy, along, k, run, far, ${waveArgs(w)}); weightSum += ${num(w[2])}; }`).join('\n');
+    ? `    vec3 sum = peakedWave(bend.xy, along, k, run, far, ${waveArgs(w)}, squeeze);\n    float weightSum = ${num(w[2])};`
+    : `    if (u_waveCount > ${i}.5) { sum += peakedWave(bend.xy, along, k, run, far, ${waveArgs(w)}, squeeze); weightSum += ${num(w[2])}; }`).join('\n');
 
 /** Where in the ripple atlas (rippleGpu.ts RippleAtlas) a grid's uv is read: kept a texel inside its column, so a neighbour's read never
  *  takes from the grid beside it. */
@@ -374,6 +374,48 @@ const WAVE_HEIGHT = `float waterWaveHeight(vec2 p, float time, float cell) {
 #endif
 }`;
 
+// How far the chop moves the water resting at p (waves.ts waveChopAt), each wave faded as the mesh fades its height for a cell of \`cell\`.
+const WATER_CHOP = `vec2 waterChop(vec2 p, float time, float cell) {
+    if (u_waveChop <= 0.0) return vec2(0.0);
+    vec2 at = waterBend(p, u_waveLength).xy;
+    ${WAVES_GLSL}
+    vec2 carry = vec2(0.0);
+    float base = radians(u_waveDirection);
+    for (int i = 0; i < ${WAVE_SET_SIZE}; ++i) {
+        if (float(i) >= u_waveCount) break;
+        float length_ = u_waveLength * SET[i].y;
+        float fade = cell > 0.0 ? clamp((length_ / cell - ${WAVE_FADE_CELLS}.0) / ${WAVE_FADE_CELLS}.0, 0.0, 1.0) : 1.0;
+        if (fade <= 0.0) continue;
+        float k = 6.2831853 / length_;
+        float a = base + radians(SET[i].x);
+        vec2 d = vec2(sin(a), cos(a));
+        float theta = k * dot(d, at) - sqrt(u_waveGravity * k) * u_waveSpeed * SET[i].w * time;
+        carry += d * (SET[i].z * exp(sin(theta) - 1.0) * cos(theta) * fade);
+    }
+    return carry * (u_waveHeight * u_waveChop);
+}`;
+const WATER_CHOP_WGSL = `fn waterChop(p : vec2f, time : f32, cell : f32) -> vec2f {
+    if (mc.u_waveChop <= 0.0) { return vec2f(0.0); }
+    let at = waterBend(p, mc.u_waveLength).xy;
+    ${WAVES_WGSL}
+    var carry = vec2f(0.0);
+    let base = radians(mc.u_waveDirection);
+    for (var i : i32 = 0; i < ${WAVE_SET_SIZE}; i = i + 1) {
+        if (f32(i) >= mc.u_waveCount) { break; }
+        let spec = wave[i];
+        let span = mc.u_waveLength * spec.y;
+        var fade = 1.0;
+        if (cell > 0.0) { fade = clamp((span / cell - ${WAVE_FADE_CELLS}.0) / ${WAVE_FADE_CELLS}.0, 0.0, 1.0); }
+        if (fade <= 0.0) { continue; }
+        let k = 6.2831853 / span;
+        let a = base + radians(spec.x);
+        let d = vec2f(sin(a), cos(a));
+        let theta = k * dot(d, at) - sqrt(mc.u_waveGravity * k) * mc.u_waveSpeed * spec.w * time;
+        carry = carry + d * (spec.z * exp(sin(theta) - 1.0) * cos(theta) * fade);
+    }
+    return carry * (mc.u_waveHeight * mc.u_waveChop);
+}`;
+
 const SURFACE_WAVES = `float waterHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
     p += dot(p, p.yx + 33.33);
@@ -413,25 +455,47 @@ vec2 rippleSlope(vec2 p, float time, vec4 px) {
 /// The set's waves, each a peaked sine (exp(sin - 1)) whose crests are narrower than its troughs. Summed per pixel, not read from the wave
 /// field: a far pixel lies only in a coarse level, whose texel is many times what the pixel spans across, and the crests seen low toward
 /// the horizon would be filtered out (waveField.ts). The field holds the heights the mesh is lifted by.
-// One of them: xy its slope, without its height; z its crest.
-vec3 peakedWave(vec2 at, vec2 along, float k, float run, float far, float turnCos, float turnSin, float perLength, float perRun, float share) {
+// One of them: xy its slope, without its height; z its crest. fold gains how the chop squeezes the water along its heading (waves.ts
+// waveChopAt), without the chop or the height: d (x) d times the turn of e cos theta, k a unit of the bent place.
+vec3 peakedWave(vec2 at, vec2 along, float k, float run, float far, float turnCos, float turnSin, float perLength, float perRun, float share,
+                inout vec3 fold) {
     vec2 d = vec2(along.x * turnCos + along.y * turnSin, along.y * turnCos - along.x * turnSin);
     float theta = k * perLength * dot(d, at) - run * perRun;
-    float e = exp(sin(theta) - 1.0);
+    float s = sin(theta), c = cos(theta);
+    float e = exp(s - 1.0);
     // A wave much shorter than a pixel is noise, not a wave: it fades out with distance.
-    return vec3(d * (share * e * cos(theta) * k * perLength * clamp(1.0 - far * perLength, 0.0, 1.0)), e * share);
+    float near = share * e * k * perLength * clamp(1.0 - far * perLength, 0.0, 1.0);
+    fold += vec3(d.x * d.x, d.x * d.y, d.y * d.y) * (near * (c * c - s));
+    return vec3(d * (near * c), e * share);
 }
-vec2 waveSlope(vec2 p, float time, float dist, out float crest) {
+// The slope at p as waveSlope gives it, and the chop's move's Jacobian less the identity (rows: d/dx, d/dz of the x move, then of the z
+// move), per unit of u_waveHeight's waves: waves.ts waveChopAt.
+vec2 waveSlopeFold(vec2 p, float time, float dist, out float crest, out vec4 fold) {
     float base = radians(u_waveDirection);
     vec2 along = vec2(sin(base), cos(base));
     vec4 bend = waterBend(p, u_waveLength);
     float k = 6.2831853 / u_waveLength;
     float run = sqrt(u_waveGravity * k) * u_waveSpeed * time;
     float far = dist / (u_waveLength * 220.0);
+    vec3 squeeze = vec3(0.0);
 ${SLOPES_GLSL}
     vec2 slope = sum.xy * u_waveHeight;
     crest = sum.z / weightSum;
+    squeeze *= u_waveHeight * u_waveChop;
+    fold = vec4(squeeze.x + squeeze.y * bend.w, squeeze.x * bend.z + squeeze.y, squeeze.y + squeeze.z * bend.w, squeeze.y * bend.z + squeeze.z);
     return vec2(slope.x + slope.y * bend.w, slope.y + slope.x * bend.z);
+}
+vec2 waveSlope(vec2 p, float time, float dist, out float crest) {
+    vec4 fold;
+    return waveSlopeFold(p, time, dist, crest, fold);
+}
+// The slope of the chopped surface from the slope where its water rested: through the inverse transpose of the move (I + fold), whose
+// determinant is how much of its area the surface keeps there (below 1 squeezed, at 0 folded over).
+vec2 waterChopSlope(vec2 slope, vec4 fold, out float area) {
+    float a = 1.0 + fold.x, b = fold.y, c = fold.z, d = 1.0 + fold.w;
+    area = a * d - b * c;
+    if (abs(area) < 1e-4) return slope;
+    return vec2(d * slope.x - c * slope.y, a * slope.y - b * slope.x) / area;
 }
 
 /// The slope the two detail normal maps add at p: each read at its own tile and drift, its z made from its x and z, mips flattening
@@ -459,13 +523,17 @@ vec3 waveletSlope(vec2 p, vec4 px) {
     if (any(lessThan(rel, vec2(0.0))) || any(greaterThan(rel, vec2(1.0)))) return vec3(0.0, 0.0, 1.0);
     return waveField(p, 0.5 * min(length(px.xy), length(px.zw))).gba;
 }
-vec2 waterSurface(vec2 p, float time, float dist, vec4 px, float amp, float calm, out float crest) {
+vec2 waterSurface(vec2 p, float time, float dist, vec4 px, float amp, float calm, out float crest, out float area) {
     vec3 wavelet = waveletSlope(p, px);
-    vec2 slope = (waveSlope(p, time, dist, crest) + wavelet.xy) * amp;
+    vec4 fold;
+    vec2 slope = (waveSlopeFold(p, time, dist, crest, fold) + wavelet.xy) * amp;
+    slope = waterChopSlope(slope, fold * amp, area);
     // Where something stands in the swell's way, the ripples on it and its crests go with it: the water in a breakwater's shadow is still,
     // not only lower. Where the shallows lift the swell they stay as the open sea's.
     float sheltered = calm * clamp(wavelet.z, 0.0, 1.0);
-    crest *= sheltered;
+    // The normalized wave phase still has peaks when the local wave height is zero.
+    crest *= u_waveHeight * amp > 0.0 ? sheltered : 0.0;
+    area = 1.0 - (1.0 - area) * sheltered;
     return slope + rippleSlope(p, time, px) * sheltered;
 }`;
 
@@ -495,7 +563,7 @@ vec3 waterFlowPhase(float time) {
 }
 vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
                   float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec2 surf, out vec2 toSea,
-                  out float rainNear) {
+                  out float rainNear, out float area) {
     // The surf: its height across the shore distance gives its slope along the way to the shore, and where it breaks it is white.
     float still = zoneRead ? waterZoneStill(wp) : 1.0;
     float surfH = zoneOn ? u_surfHeight * u_waveHeight * zone.z * zone.w * still : 0.0;
@@ -560,15 +628,16 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
         // A current: what lies on the surface rides it (the waves, the wind's ripples, the rain's rings, the detail). Two copies of it are
         // carried downstream a cycle at a time, each fading in as the other fades out, so the moment one is put back is hidden by the other.
         vec3 phase = waterFlowPhase(time);
-        float crest0, crest1;
+        float crest0, crest1, area0, area1;
         // Named copy0/copy1 because a t or s followed by a number is a texture unit's name (ShaderParser::materialOverflowUnits).
         vec2 at0 = wp - flow * phase.x, at1 = wp - flow * phase.y;
-        vec2 copy0 = waterSurface(at0, time, waterDist, px, damp, calm, crest0) + detailSlope(at0, time) * calm;
-        vec2 copy1 = waterSurface(at1, time, waterDist, px, damp, calm, crest1) + detailSlope(at1, time) * calm;
+        vec2 copy0 = waterSurface(at0, time, waterDist, px, damp, calm, crest0, area0) + detailSlope(at0, time) * calm;
+        vec2 copy1 = waterSurface(at1, time, waterDist, px, damp, calm, crest1, area1) + detailSlope(at1, time) * calm;
         slope = mix(copy1, copy0, phase.z);
         crest = mix(crest1, crest0, phase.z);
+        area = mix(area1, area0, phase.z);
     } else {
-        slope = waterSurface(wp, time, waterDist, px, damp, calm, crest) + detailSlope(wp, time) * calm;
+        slope = waterSurface(wp, time, waterDist, px, damp, calm, crest, area) + detailSlope(wp, time) * calm;
     }
     slope += ripSlope + rainSlope + toSea * (surfRise * u_geoWaves);
     return slope;
@@ -580,8 +649,8 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
 // the depth of the water at a pixel is what is measured, not a number the author guessed. Where the device cannot hold the distances
 // (no float target) it falls back to `u_fallbackDepth` as the depth everywhere.
 /** How much of the light a world unit of water takes out (times each colour's absorption), at the engine's reference of 100 units a
- *  metre: 0.12 a metre, clear sea water. What the Water shader's `u_density` defaults to, and what a reader of it falls back to. */
-export const WATER_DENSITY = 0.0012;
+ *  metre: 0.6 a metre, clear coastal sea water (ten metres of it keep about 7% of red, 58% of green and 74% of blue under the default absorption). What the Water shader's `u_density` defaults to, and what a reader of it falls back to. */
+export const WATER_DENSITY = 0.006;
 
 const WATER = `#pragma shader "Water"
 #pragma version 300 es
@@ -610,6 +679,8 @@ const WATER = `#pragma shader "Water"
 #pragma param u_metre float default(100) unit(length) ui(hidden)
 #pragma param u_waveSpeed float default(1) range(0,4) ui(hidden)
 #pragma param u_waveDirection float default(30) range(0,360) ui(hidden)
+// How far the water is drawn sideways toward each crest (the zone's Wave Chop, waves.ts WaveParams.chop): 0 none, 1 as far as each wave is tall.
+#pragma param u_waveChop float default(0) range(0,3) ui(hidden)
 // The small ripples the long waves carry: how steep and how long each is.
 #pragma param u_rippleStrength float default(0.3) range(0,1) ui(slider) group(Ripples)
 #pragma param u_rippleLength float default(250) range(10,4000) ui(slider) unit(length) group(Ripples)
@@ -650,6 +721,13 @@ const WATER = `#pragma shader "Water"
 #pragma param u_foamColor color default(0.95,0.97,1,1) group(Foam)
 #pragma param u_foamWidth float default(120) range(0,2000) ui(slider) unit(length) group(Foam)
 #pragma param u_foamCrest float default(0.5) range(0,1) ui(slider) group(Foam)
+// White water where the chop squeezes the surface toward a fold (the zone's Wave Chop): how much of it shows, and how much of its area
+// the surface must have lost there before it starts (0.2: where it keeps 80%; wholly white where it keeps 60%). Both build on the foam's bubbles.
+// And how much foam a breaking crest leaves behind it, a second it stays wholly white: the foam about the eye keeps it, carried by the
+// current and fading by half every few seconds (foamGrid.ts), so a crest that has broken trails white water. 0 leaves none.
+#pragma param u_whitecaps float default(1) range(0,1) ui(slider) group(Foam)
+#pragma param u_whitecapSqueeze float default(0.2) range(0.01,0.5) ui(slider) group(Foam)
+#pragma param u_whitecapTrail float default(1) range(0,20) ui(slider) group(Foam)
 // How deep, in world units, the water is where it has thinned to nothing at its edge: over that last depth the ground behind shows through
 // more and more, so the water meets it along a soft line. 0 keeps a hard edge.
 #pragma param u_edgeSoftness float default(30) range(0,100000) ui(slider) unit(length) group(Surface)
@@ -756,6 +834,7 @@ ${WATER_ZONE_LAYER_GLSL}
 ${WATER_BEND_GLSL}
 ${WAVE_FIELD_GLSL}
 ${WAVE_HEIGHT}
+${WATER_CHOP}
 // The zone's water at p: its surface's height, its depth and how high its waves stand, each texel decoded before the four about p are blended
 // (bytes blended are no number). Past the region: the ocean's, where there is one.
 ${WATER_ZONE_AT_GLSL}
@@ -797,7 +876,10 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // The apron past the rings (green 0, see waterMesh.ts) is the open sea out to the horizon: an edge vertex that stands over a river on a
     // cliff, or on the land beside one, would lift a strip of sea eighty kilometres long to the river's height.
     float rest = es_vertexColor.g < 0.5 && u_oceanOn > 0.5 ? u_oceanLevel : zone.x;
-    local.y += rest + (waterWaveHeight(p, u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(p, cell)) * u_geoWaves * (es_vertexColor.g < 0.5 || u_waterMeshView > 1.5 ? 0.0 : 1.0);
+    float lifted = u_geoWaves * (es_vertexColor.g < 0.5 || u_waterMeshView > 1.5 ? 0.0 : 1.0);
+    local.y += rest + (waterWaveHeight(p, u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(p, cell)) * lifted;
+    // The chop carries the water toward the crests; the shading reads the waves where it rested (v_texCoord), so it needs no undoing.
+    local.xz += waterChop(p, u_time.x, cell) * (zone.z * field.w * lifted);
 }
 #pragma end
 
@@ -856,6 +938,7 @@ fn waterWaveHeight(p : vec2f, time : f32, cell : f32) -> f32 {
     return waveField(p, cell).r;
 #endif
 }
+${WATER_CHOP_WGSL}
 ${WATER_ZONE_AT_WGSL}
 ${WATER_ZONE_FIELD_WGSL}
 // The distance the surf runs in by at p: the shore's with a river's water taken for land and smoothed over the surf's length, so the crests
@@ -902,7 +985,10 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let surf = waterSurf(surfAt, field.x, mc.u_surfHeight * mc.u_waveHeight * zone.z * zone.w * still, tc.u_time.x).x;
     var rest = zone.x;
     if (es_vertexColor.g < 0.5 && mc.u_oceanOn > 0.5) { rest = mc.u_oceanLevel; }
-    (*local).y = (*local).y + rest + (waterWaveHeight(p, tc.u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(p, cell)) * mc.u_geoWaves * select(1.0,0.0,es_vertexColor.g < 0.5 || mc.u_waterMeshView > 1.5);
+    let lifted = mc.u_geoWaves * select(1.0,0.0,es_vertexColor.g < 0.5 || mc.u_waterMeshView > 1.5);
+    (*local).y = (*local).y + rest + (waterWaveHeight(p, tc.u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(p, cell)) * lifted;
+    let carry = waterChop(p, tc.u_time.x, cell) * (zone.z * field.w * lifted);
+    (*local).x += carry.x; (*local).z += carry.y;
 }
 #pragma end
 
@@ -949,48 +1035,59 @@ float waterWaveFoam(vec2 p) {
     if (inside <= 0.0) return 0.0;
     return textureLod(u_rippleMap, u_foamGridRect.xy + f * u_foamGridRect.zw, 0.0).r * smoothstep(0.0, 0.05, inside);
 }
-// The nearest and second-nearest of a jittered cell's points to p (Worley): their difference is small along the walls between cells.
-vec2 waterFoamCells(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    float d1 = 8.0, d2 = 8.0;
-    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
-        vec2 g = vec2(float(x), float(y));
-        vec2 h = i + g;
-        vec2 o = fract(sin(vec2(dot(h, vec2(127.1, 311.7)), dot(h, vec2(269.5, 183.3)))) * 43758.5453);
-        vec2 r = g + o - f;
-        float d = dot(r, r);
-        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
-    }
-    return sqrt(vec2(d1, d2));
+// Two numbers in 0..1 from a cell (Hoskins' hash: no sine, which costs more and repeats on some GPUs' half-precision sin).
+vec2 waterFoamHash(vec2 h) {
+    vec3 p3 = fract(vec3(h.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
 }
-// Smooth value noise, 0 to 1, for the foam's own shape.
-float waterFoamNoise(vec2 p) {
+// The distance from p to the nearest of a jittered cell's points (Worley F1), read as far as half a cell: every cell past the four about
+// p's nearest corner lies at least half a cell away, so those four give it exactly up to there, and past it the foam's density reads 1
+// whatever the distance is (waterFoamLace's ramps end by 0.5). Four cells read, not nine.
+float waterFoamCells(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 s = step(0.5, f) - 1.0;
+    float d1 = 8.0;
+    for (int y = 0; y <= 1; ++y) for (int x = 0; x <= 1; ++x) {
+        vec2 g = s + vec2(float(x), float(y));
+        vec2 r = g + waterFoamHash(i + g) - f;
+        d1 = min(d1, dot(r, r));
+    }
+    return min(sqrt(d1), 0.5);
+}
+// Smooth value noise, two of it at once (0 to 1), for the foam's own shape.
+vec2 waterFoamNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7)),
-                            dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7)))) * 43758.5453);
-    return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+    vec2 a = waterFoamHash(i), b = waterFoamHash(i + vec2(1.0, 0.0));
+    vec2 c = waterFoamHash(i + vec2(0.0, 1.0)), d = waterFoamHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 // How much of the swell's foam shows where it is \`c\` thick (0 to 1). Sea foam is white with round holes where its bubbles burst: as it
 // thins the holes grow and run together, and what is left is rounded bands and clumps, never thin lines (cell walls drawn as threads read as
 // lightning). So the foam is a density that falls toward each bubble's middle (the distance to the nearest of a jittered cell's points),
 // two sizes of bubble one inside the other, bent by noise and patchy at a larger scale; the foam shows where that density is more than
 // 1 - c, softly, and a little short of opaque. \`size\` world units a bubble cell, drifting with the foam. Where a cell is smaller than a
-// pixel can show (\`pixel\` world units), the density becomes its average, so far foam is an even film rather than a shimmer.
+// pixel can show (\`pixel\` world units), the density becomes its average, so far foam is an even film rather than a shimmer, and the
+// bubbles are not worked out at all once they would be wholly averaged away; nor where the foam is too thin to show.
 float waterFoamLace(vec2 p, float time, float size, float pixel, float c) {
-    if (c <= 0.0) return 0.0;
-    vec2 q = (p + u_foamFlow * time) / size;
-    vec2 bend = vec2(waterFoamNoise(q * 0.7), waterFoamNoise(q * 0.7 + 5.2)) - 0.5;
-    vec2 w = q + bend * 0.6;
-    float big = smoothstep(0.05, 0.5, waterFoamCells(w).x);
-    float small = smoothstep(0.0, 0.42, waterFoamCells(w * 2.7 + 3.7).x);
-    // Patches: thin foam lies in islands and streaks, not evenly.
-    float patchy = waterFoamNoise(q * 0.45 + 7.1) * 0.6 + waterFoamNoise(q * 1.1 + 1.3) * 0.4;
-    float density = (big * 0.65 + small * 0.35) * (0.55 + 0.45 * patchy);
-    // Too fine for the pixel: what a pixel holds on average.
-    density = mix(density, 0.45, smoothstep(0.12, 0.5, pixel / size));
+    float shows = smoothstep(0.02, 0.2, c) * 0.92;
+    if (shows <= 0.0) return 0.0;
     float edge = 1.0 - c;
-    return smoothstep(edge - 0.05, edge + 0.3, density) * smoothstep(0.02, 0.2, c) * 0.92;
+    float fine = smoothstep(0.12, 0.5, pixel / size);
+    float density = 0.45;
+    if (fine < 1.0) {
+        vec2 q = (p + u_foamFlow * time) / size;
+        vec2 shape = waterFoamNoise(q * 0.7);
+        vec2 bend = shape - 0.5;
+        vec2 w = q + bend * 0.6;
+        float big = smoothstep(0.05, 0.5, waterFoamCells(w));
+        float small = smoothstep(0.0, 0.42, waterFoamCells(w * 2.7 + 3.7));
+        // Patches: thin foam lies in islands and streaks, not evenly.
+        float patchy = waterFoamNoise(q * 0.45 + 7.1).x * 0.6 + shape.x * 0.4;
+        density = mix((big * 0.65 + small * 0.35) * (0.55 + 0.45 * patchy), 0.45, fine);
+    }
+    return smoothstep(edge - 0.05, edge + 0.3, density) * shows;
 }
 ${SURFACE_WAVES}
 ${CAUSTICS_GLSL}
@@ -1025,13 +1122,16 @@ void waterSun(out vec4 dir, out vec4 color, out ivec2 tiles) {
     }
 }
 
-/// Whether the sun reaches a point: one tap of the shadow map, 1 where there is none.
-float waterSunVisibility(vec3 worldPos, int first, int count) {
+${SUN_MESH_SHADOW_GLSL}
+
+/// The share of direct sunlight that reaches a point after one shadow-map tap.
+float waterSunVisibility(vec3 worldPos, ivec2 tiles) {
 #ifdef ES_RECEIVE_SHADOW
-    if (u_shadowParams.x < 0.5 || count <= 0) return 1.0;
+    float strength = sunMeshShadowStrength(tiles);
+    if (strength <= 0.0) return 1.0;
     for (int k = 0; k < 16; ++k) {
-        if (k >= count) break;
-        int t = first + k;
+        if (k >= tiles.y) break;
+        int t = tiles.x + k;
         vec4 c = u_shadowMatrix[t] * vec4(worldPos, 1.0);
         if (c.w <= 0.0) continue;
         vec3 proj = c.xyz / c.w;
@@ -1042,7 +1142,7 @@ float waterSunVisibility(vec3 worldPos, int first, int count) {
         vec2 lo = rect.xy + u_shadowParams.y * 0.5;
         vec2 hi = rect.xy + rect.z - u_shadowParams.y * 0.5;
         float d = unpackDepth(textureLod(u_shadowMap, clamp(at, lo, hi), 0.0).rgb);
-        return d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - 0.0025 ? 0.0 : 1.0;
+        return d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - 0.0025 ? 1.0 - strength : 1.0;
     }
 #endif
     return 1.0;
@@ -1120,9 +1220,9 @@ void main() {
     // Where the foam texture is read, and how fast that moves across the screen: taken here because the read itself waits until there is foam.
     vec4 px = vec4(dFdx(wp), dFdy(wp));
     float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);
-    float crest, ripFoam, rainNear;
+    float crest, ripFoam, rainNear, area;
     vec2 surf, toSea;
-    vec2 slope = surfaceSlope(wp, time, waterDist, px, zone, zoneOn, zoneRead, shoreDist, flow, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear);
+    vec2 slope = surfaceSlope(wp, time, waterDist, px, zone, zoneOn, zoneRead, shoreDist, flow, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
     // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
     float swashTravel = min(0.2 * u_surfLength, 1.25 * surf.x) * (1.0 - smoothstep(0.0, max(0.65 * u_surfLength, 1e-4), shoreDist));
     vec2 foamUv = (wp + toSea * swashTravel + u_foamFlow * time) / max(u_foamTile, 1e-4);
@@ -1248,7 +1348,7 @@ void main() {
                 float depth = zoneOn ? waterZoneAt(absolute.xz).x - absolute.y : dot(P - receiver, Ngeo);
                 vec3 extinction = u_absorption.rgb * u_density;
                 vec3 light = waterReceiverLight(absolute, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction, u_causticStrength, time);
-                if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * waterSunVisibility(receiver, tiles.x, tiles.y);
+                if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * waterSunVisibility(receiver, tiles);
             }
         }
     }
@@ -1274,6 +1374,11 @@ void main() {
     float crestLine = 1.0 - 0.3 * u_foamCrest;
     // Where the swell broke or a shore took it, a concentration that thickens toward a sheet: 1 - e^-c.
     float waveFoam = 1.0 - exp(-waterWaveFoam(wp));
+    // Where the chop squeezes the surface toward a fold the crest breaks: white from u_whitecapSqueeze of its area lost, wholly white from twice that.
+    // smoothstep(1 - squeeze, 1 - 2 squeeze, area), written out: smoothstep's edges falling is undefined.
+    float whitecapT = clamp((1.0 - u_whitecapSqueeze - area) / max(u_whitecapSqueeze, 1e-3), 0.0, 1.0);
+    float whitecap = u_whitecaps * whitecapT * whitecapT * (3.0 - 2.0 * whitecapT);
+    waveFoam = max(waveFoam, whitecap);
     if ((u_foamWidth > 0.0 && ((haveDepth && vertical < u_foamWidth) || (zoneOn && baked < u_foamWidth))) || (u_foamCrest > 0.0 && crest > crestLine) || ripFoam > 0.0 || surf.y > 0.0
         || waveFoam > 0.004) {
         float foamScale = 1.0 / (u_rippleLength * 1.2);
@@ -1380,7 +1485,7 @@ void main() {
         if (sunAt.w > 0.5 && toward > 0.0) {
             float glow = toward * toward * toward * toward * smoothstep(0.25, 0.9, crest) * (1.0 - abs(viewDir.y))
                        * (1.0 - fresnel) * (1.0 - foam);
-            color += sunLight.rgb * sunLight.a * shallowColor * glow * u_crestScatter * waterSunVisibility(P, sunTiles.x, sunTiles.y);
+            color += sunLight.rgb * sunLight.a * shallowColor * glow * u_crestScatter * waterSunVisibility(P, sunTiles);
         }
     }
     // From above, what the surface mirrors is the world as well as the sky: the reflected ray followed through the picture. Where it meets
@@ -1443,10 +1548,10 @@ void main() {
     ${ZONE_SAMPLE}
     if (shoreDist < 0.0) { fragColor = vec4(0.0); return; }
     float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);
-    float crest, foam, rainNear;
+    float crest, foam, rainNear, area;
     vec2 surf, toSea;
     vec2 slope = surfaceSlope(wp, time, 0.0, vec4(stepSize, 0.0, 0.0, stepSize), zone, zoneOn, zoneRead, shoreDist,
-                              flow, damp, calm, surfStep, crest, foam, surf, toSea, rainNear);
+                              flow, damp, calm, surfStep, crest, foam, surf, toSea, rainNear, area);
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
     // The surface as the mesh's finest ring draws it, and Waters.sample reads it: waves it cannot hold are in the normal only.
     float height = zone.x + (waterWaveHeight(wp, time, u_cellSize) * damp + surf.x + waterRippleHeight(wp, u_cellSize)) * u_geoWaves;

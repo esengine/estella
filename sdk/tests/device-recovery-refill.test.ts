@@ -80,6 +80,48 @@ describe('device recovery: texture refills', () => {
         expect(resident.get(path)).toBe(9);
     });
 
+    it('stops applying an old recovery ledger when the resource manager is replaced', async () => {
+        const { assets, rm } = owing([[7, TextureContent.Canvas, ''], [8, TextureContent.GlyphPage, '']]);
+        const nextRefill = vi.fn(() => true);
+        provideTextureContent(7, async () => {
+            owing([[8, TextureContent.GlyphPage, '']]);
+            provideTextureContent(8, nextRefill);
+            return false;
+        });
+
+        expect(await assets.reuploadTexturesAfterDeviceLoss()).toBe(0);
+        expect(nextRefill).not.toHaveBeenCalled();
+        expect(rm.forgoTextureContent).not.toHaveBeenCalled();
+    });
+
+    it('does not upload a pending file refill into the replacement resource manager', async () => {
+        const { assets, rm } = owing([[7, TextureContent.Asset, 'retained.png:n']]);
+        const upload = vi.fn(() => 12);
+        const replacement = { ...rm, createTextureFromBytes: upload };
+        assets.getTextureLoader().setPixelDecoder(async () => {
+            initResourceManager(replacement as unknown as CppResourceManager);
+            return { width: 1, height: 1, pixels: new Uint8Array(4) };
+        });
+
+        expect(await assets.reuploadTexturesAfterDeviceLoss()).toBe(0);
+        expect(upload).not.toHaveBeenCalled();
+        expect(rm.adoptTextureContent).not.toHaveBeenCalled();
+        expect(rm.releaseTexture).not.toHaveBeenCalled();
+    });
+
+    it('drops a detached refill when its original asset owner resets during decoding', async () => {
+        const { assets, rm } = owing([[7, TextureContent.Asset, 'retained.png:n']]);
+        Object.assign(rm, { createTextureFromBytes: () => 12 });
+        assets.getTextureLoader().setPixelDecoder(async () => {
+            assets.releaseAll();
+            return { width: 1, height: 1, pixels: new Uint8Array(4) };
+        });
+
+        expect(await assets.reuploadTexturesAfterDeviceLoss()).toBe(0);
+        expect(rm.adoptTextureContent).not.toHaveBeenCalled();
+        expect(rm.releaseTexture.mock.calls).toEqual([[12]]);
+    });
+
     it.each([2048, 1536, 512, undefined])('restores a file retained by the host at resident edge %s while compression is pending', async edge => {
         const { assets, rm } = owing([[7, TextureContent.Asset, 'retained.png:n']]);
         const upload = vi.fn((_width: number, _height: number) => 8);

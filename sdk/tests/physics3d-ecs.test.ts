@@ -134,6 +134,7 @@ function fakeModule(): Physics3DWasmModule & {
  *  storage: what is under test is the sync, and a World needs a C++ registry. */
 function fakeWorld() {
     const store = new Map<Entity, Map<unknown, Record<string, unknown>>>();
+    const inactive = new Set<Entity>();
     let next = 1;
     return {
         spawn(): Entity {
@@ -161,6 +162,8 @@ function fakeWorld() {
             edit(value as T);
         },
         valid(e: Entity): boolean { return store.has(e); },
+        inactiveEntityLookup(): Set<Entity> | null { return inactive.size ? inactive : null; },
+        setInactive(e: Entity): void { inactive.add(e); },
         // Nothing composes here, so this is the honest answer for a store with no
         // composer: what the solver's world pose becomes under a PARENT is
         // checked against the real one in physics3d-transform-space.
@@ -383,6 +386,22 @@ describe('the 3D world and the ECS', () => {
         made = true;
         stepPhysics3D(app, module, bodies, DEFAULT_PHYSICS3D_CONFIG, characters, undefined, new Map(), new Map(), geometry);
         expect(called('moveCharacter')).toHaveLength(1);
+    });
+
+    it('removes a procedural collider before stepping when its owner is inactive', () => {
+        const owner = world.spawn();
+        const geometry = new CollisionGeometry();
+        geometry.set('ground', { owner, origin: [0, 0, 0], positions: new Float32Array([0, 0, 0, 0, 0, 1, 1, 0, 0]),
+            indices: new Uint32Array([0, 1, 2]), friction: 0.5, restitution: 0, layer: 0 });
+        const pieces = new Map();
+        const step = () => stepPhysics3D(app, module, bodies, DEFAULT_PHYSICS3D_CONFIG, new Map(), undefined, new Map(), pieces, geometry);
+        step();
+        expect(called('addMeshBody')).toHaveLength(1);
+        world.setInactive(owner);
+        module.calls.length = 0;
+        step();
+        expect(module.calls.map(({ name }) => name)).toEqual(['removeBody', 'step']);
+        expect(geometry.size).toBe(1);
     });
 
     it('keeps a dynamic body asleep over owed ground and wakes it when the ground has come, leaving the others alone', () => {

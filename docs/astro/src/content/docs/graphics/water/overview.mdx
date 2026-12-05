@@ -85,6 +85,7 @@ centred on the entity (only x and z are used).
 | Region | `resolution` | Texels along the region's longer side (32–1024): how finely shores and rivers are traced. |
 | Look | `material` | Default surface material for bodies without an override. Empty uses the stock Water shader. |
 | Waves | `waveLength`, `waveSpeed`, `waveDirection` | Length of the longest wave, speed multiplier, and heading in degrees. See [Waves](#waves). |
+| Waves | `waveChop` | How far the water is drawn sideways toward each crest (0–3, default 1): 0 a smooth swell, 1 as far as each wave is tall. See [Waves](#waves). |
 | Waves | `surf`, `surfLength`, `surfSpread` | Breaker height relative to the body's waves (0: none), surf wavelength, and directional spread of incoming crests (0 straight, 1 crossing swell). See [Surf](#surf). |
 | Mesh | `tileSize`, `extentInTiles` | Base tile width in world units (0 derives it from the legacy cell settings), and tile counts from the zone centre to each edge along X and Z. |
 | Mesh | `tessellationFactor` | A tile has 2^`tessellationFactor` cells per side (1–6). |
@@ -128,8 +129,16 @@ weather's multiplier in full, a lake more the wider it is relative to eight `wav
 
 Waves **displace the geometry**: each vertex is lifted by the wave height, and the fragment shader evaluates the slope per
 pixel from the same formula, so the lit surface and the silhouette against the sky match. Waves are measured on the
-world xz plane and lift the surface vertically. Wavelength and height are in world units; gravity is 9.8 m/s² converted
+world xz plane. Wavelength and height are in world units; gravity is 9.8 m/s² converted
 to world units, so a given physical wavelength has the same period in metre and centimetre projects.
+
+The zone's `waveChop` also moves the water sideways, toward each crest, as a Gerstner wave's water moves: crests come out
+sharper and troughs wider. The shading reads each wave where its water rested and turns the slope through the move, and
+`Waters.sample` finds where the water now at a point rested before it reads the waves, so what floats rides the surface
+that is drawn. Where crests meet hard enough the move squeezes the surface toward a fold; the Water material's
+`u_whitecaps` and `u_whitecapSqueeze` turn that white. A gentle swell barely squeezes and stays clean; a wind sea three
+metres high breaks white along its crests. A crest that has broken leaves its white water behind it as it runs on
+(`u_whitecapTrail`): about the eye the foam keeps it, carried by the current and fading by half every few seconds.
 
 ## Surf
 

@@ -3,9 +3,10 @@
 import { applySkyStill } from './skyStill';
 import { isCustomSky } from './customSky';
 import type { BuiltinTexture, EffectCategory, EffectDef, EffectSubPass } from './effects';
-import { defineSystem } from '../ecs/system';
+import { defineSystem, GetWorld } from '../ecs/system';
+import type { World } from '../ecs/world';
 import type { App } from '../app/app';
-import { EditorView, editorViewEye } from '../camera/EditorView';
+import { EditorView, editorViewClipNear, editorViewEye } from '../camera/EditorView';
 import { EDITOR_VIEW_ENTITY } from '../camera/uiLayoutRect';
 import { defineResource, Res } from '../ecs/resource';
 import { Query } from '../ecs/query';
@@ -24,9 +25,10 @@ import { setSkyClockWind, skyClockRevision, writeSkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
 import { skyParamsOf } from './skyEnvironment';
 import { applyRainSheltersToRain } from '../render/rainShelter';
+import { applyWetGroundToEffects, hasWetGround } from './wetGroundState';
 import { applyFogOfWarToFog } from '../render/fogOfWar';
 import { runtimeTextureHandle, runtimeTextureRef } from './runtimeTextures';
-import { applyUnderwaterToEffects, currentUnderwater } from './underwater';
+import { applyUnderwaterToEffects, underwaterAt, type UnderwaterState } from './underwater';
 import { applyTimeToEffects, currentTimeOfDay, currentTimeDrive, timeLightsApplied } from './timeOfDay';
 
 export interface PostProcessVolumeConfig {
@@ -415,6 +417,8 @@ function applyBlendedEffects(
     perspective: boolean,
     eye?: Vec3,
 ): void {
+    // Both views read the wetness owned by their own post-process pipeline.
+    applyWetGroundToEffects(api, blended);
     const ordered = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
     const effects = withVolumeFogAfterSky(withDistanceFogBeforeSky(ordered));
     if (effects.size === 0) {
@@ -514,7 +518,7 @@ function applyBlendedEffects(
 
 /** The effects the scene's volumes resolve to for an eye at (x, y, z): blended, then moved by the weather, the time of day, the clouds and the water. */
 export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[], x: number, y: number, z: number,
-    sun?: [number, number, number] | null, drivesCloudClock = false): ResolvedEffects {
+    sun?: [number, number, number] | null, drivesCloudClock = false, dryingGround = false, underwater: UnderwaterState | null = null): ResolvedEffects {
     const activeVolumes: ActiveVolume[] = [];
     for (const { data, tx } of volumes) {
         const factor = computeVolumeFactor(data, tx, x, y, z);
@@ -524,7 +528,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     // The weather, if a Weather component is in the scene: scales and tints what the volumes resolved, and brings the effects a weather implies.
     const weather = currentWeather();
     const weatherDrive = currentWeatherDrive();
-    if (weather) applyWeatherToEffects(blended, weather, weatherDrive);
+    if (weather) applyWeatherToEffects(blended, weather, weatherDrive, dryingGround);
     const clock = currentTimeOfDay();
     if (clock) applyTimeToEffects(blended, clock, currentTimeDrive(), timeLightsApplied());
     const sky = blended.get('skyAtmosphere');
@@ -551,7 +555,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     applyRainSheltersToRain(blended);
     applyFogOfWarToFog(blended);
     // A camera under water: the effect the water module says it needs.
-    applyUnderwaterToEffects(blended, currentUnderwater());
+    applyUnderwaterToEffects(blended, underwater);
     // The sky ray length is a project setting, independent of the weight of individual fog volumes.
     blended.get('heightFog')?.uniforms.set('u_fogSkyDistance', HEIGHT_FOG_SKY_DISTANCE * worldUnitScale());
     if (sky) {
@@ -623,20 +627,28 @@ const rainOf = (effects: ResolvedEffects, eye: { x: number; y: number; z: number
     return effect && effect.enabled ? { effect, eye: { x: eye.x, y: eye.y, z: eye.z }, windDirection } : null;
 };
 
+type VolumeSource = Iterable<[Entity, PostProcessVolumeData, TransformData]>;
+
+function collectVolumes(query: VolumeSource): { data: PostProcessVolumeData; tx: VolumeTransform }[] {
+    const volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[] = [];
+    for (const [, data, transform] of query) {
+        const { x, y, z } = transform.worldPosition ?? transform.position;
+        volumes.push({ data, tx: { x, y, z } });
+    }
+    return volumes;
+}
+
 export const postProcessVolumeSystem = defineSystem(
-    [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform)],
+    [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform), GetWorld()],
     (
         api: PostProcessAPI,
-        volumeQuery: Iterable<[Entity, PostProcessVolumeData, TransformData]>,
+        volumeQuery: VolumeSource,
         cameraQuery: Iterable<[Entity, CameraData, TransformData]>,
+        world: World,
     ) => {
-        const volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[] = [];
-        for (const [_entity, volumeData, transform] of volumeQuery) {
-            volumes.push({
-                data: volumeData,
-                tx: { x: transform.position.x, y: transform.position.y, z: transform.position.z },
-            });
-        }
+        // Scene updates may have moved a volume or its parent since the previous draw.
+        world?.ensureTransformsComposed();
+        const volumes = collectVolumes(volumeQuery);
 
         // Recomputed per camera: a local volume's weight depends on the camera position.
         const skies = skiesOf(api);
@@ -654,7 +666,8 @@ export const postProcessVolumeSystem = defineSystem(
             }
             // Where the camera IS: a camera under a player has a local position near zero.
             const p = cameraTransform.worldPosition ?? cameraTransform.position;
-            const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity), !skies.hasGameView);
+            const submerged = underwaterAt(world, p, cameraData.nearPlane);
+            const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity), !skies.hasGameView, hasWetGround(api), submerged);
             if (!skies.hasGameView) {
                 // The first scene camera supplies the environment and advances the shared cloud field.
                 skies.game = lightingSky(effects, p, cameraEntity);
@@ -675,7 +688,7 @@ export const postProcessVolumeSystem = defineSystem(
 export function editorViewVolumeSystem(app: App) {
     return defineSystem(
         [Res(PostProcess), Query(PostProcessVolume, Transform)],
-        (api: PostProcessAPI, volumeQuery: Iterable<[Entity, PostProcessVolumeData, TransformData]>) => {
+        (api: PostProcessAPI, volumeQuery: VolumeSource) => {
             const view = app.hasResource(EditorView) ? app.getResource(EditorView) : null;
             const eye = EDITOR_VIEW_ENTITY as Entity;
             if (!view || !view.active || !app.getResource(PostProcessVolumeConfigResource).enabled) {
@@ -684,13 +697,12 @@ export function editorViewVolumeSystem(app: App) {
                 if (api.volumeStacks.has(eye)) applyBlendedEffects(api, eye, new Map() as ResolvedEffects, false);
                 return;
             }
-            const volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[] = [];
-            for (const [_entity, volumeData, transform] of volumeQuery) {
-                volumes.push({ data: volumeData, tx: { x: transform.position.x, y: transform.position.y, z: transform.position.z } });
-            }
+            app.world.ensureTransformsComposed();
+            const volumes = collectVolumes(volumeQuery);
             const at = view.perspective ? editorViewEye(view) : { x: view.x, y: view.y, z: view.z };
             const skies = skiesOf(api);
-            const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye), !skies.hasGameView);
+            const submerged = view.perspective ? underwaterAt(app.world, at, editorViewClipNear(view)) : null;
+            const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye), !skies.hasGameView, hasWetGround(api), submerged);
             skies.editor = lightingSky(effects, at, eye);
             skies.editorRain = rainOf(effects, at);
             applyBlendedEffects(api, eye, effects, view.perspective, at);

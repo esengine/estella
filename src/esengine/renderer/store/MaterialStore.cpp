@@ -546,6 +546,7 @@ MaterialUniformLayout MaterialStore::layoutOf(const resource::ParsedShader& pars
     layout.hairShadowParam = parsed.hairShadowParam;
     layout.usesGBuffer = parsed.usesGBuffer;
     layout.usesLights = parsed.usesLights;
+    layout.unlit = parsed.domain == "Unlit" && !parsed.usesLights;
     layout.highPrecision = parsed.highPrecision;
     layout.name = parsed.name;
     layout.vertexBounds = parsed.vertexBounds;

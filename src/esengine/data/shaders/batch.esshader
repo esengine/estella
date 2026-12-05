@@ -152,7 +152,10 @@ void main() {
         float texelsPerPixel = sqrt(0.5 * (dot(acrossX, acrossX) + dot(acrossY, acrossY)));
         float dist = texColor.a;
         float pixelsPerUnit = min(1.0 / max(distWidth, 1e-6), texColor.r * 255.0 / max(texelsPerPixel, 1e-6));
-        float screenPxDist = (dist - 0.5 + v_sdfBias) * pixelsPerUnit;
+        // An outline moves the edge out by v_sdfBias, but the field stops at its spread (distance 0 there): an edge moved that far would
+        // take every texel of the glyph's cell, so it stops half a screen pixel short of where the field runs out.
+        float bias = v_sdfBias > 0.0 ? min(v_sdfBias, max(0.5 - 0.5 / max(pixelsPerUnit, 1e-6), 0.0)) : v_sdfBias;
+        float screenPxDist = (dist - 0.5 + bias) * pixelsPerUnit;
         float coverage = v_sdfBias < -1.0 ? dist : clamp(screenPxDist + 0.5, 0.0, 1.0);
         fragColor = vec4(tint.rgb, tint.a * coverage);
     } else if (mode == 2) {
@@ -324,7 +327,9 @@ struct VSOut {
         let texelsPerPixel = sqrt(0.5 * (dot(acrossX, acrossX) + dot(acrossY, acrossY)));
         let dist = texColor.a;
         let pixelsPerUnit = min(1.0 / max(distWidth, 1e-6), texColor.r * 255.0 / max(texelsPerPixel, 1e-6));
-        let screenPxDist = (dist - 0.5 + v.v_sdfBias) * pixelsPerUnit;
+        // See the GLSL twin: an outline's edge stops half a screen pixel short of where the field runs out.
+        let bias = select(v.v_sdfBias, min(v.v_sdfBias, max(0.5 - 0.5 / max(pixelsPerUnit, 1e-6), 0.0)), v.v_sdfBias > 0.0);
+        let screenPxDist = (dist - 0.5 + bias) * pixelsPerUnit;
         let coverage = select(clamp(screenPxDist + 0.5, 0.0, 1.0), dist, v.v_sdfBias < -1.0);
         shown = vec4f(tint.rgb, tint.a * coverage);
     } else if (mode == 2) {

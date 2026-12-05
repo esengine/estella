@@ -215,13 +215,13 @@ export function waterfallHeading(q: { x: number; y: number; z: number; w: number
     return len > 1e-6 ? [fx / len, fz / len] : [0, -1];
 }
 
-interface Asked { heightAt?: unknown; sample?: unknown; revision_?: number; loading?: boolean; baking?: boolean; built_?: Map<unknown, unknown>; empty?: boolean }
+interface Asked { heightAt?: unknown; sample?: unknown; revision_?: number; loading?: boolean; baking?: boolean; hasActiveTerrain?: boolean; empty?: boolean }
 
 /** What there is to land on, whichever modules are here, and how to tell when it has changed or is still being made. */
 function landingOf(app: App): { query: WaterfallLanding; revision: string; waiting: boolean } {
     const terrains = app.getResourceByName?.('Terrains') as Asked | undefined;
     const waters = app.getResourceByName?.('Waters') as Asked | undefined;
-    const ground = terrains && typeof terrains.heightAt === 'function' && terrains.built_?.size ? terrains : null;
+    const ground = terrains && typeof terrains.heightAt === 'function' && terrains.hasActiveTerrain ? terrains : null;
     const water = waters && typeof waters.sample === 'function' && !waters.empty ? waters : null;
     return {
         query: {

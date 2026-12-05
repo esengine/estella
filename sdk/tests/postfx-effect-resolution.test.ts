@@ -77,6 +77,7 @@ const RESOLUTIONS = {
     voxelGIResolution: ['voxelGI'],
     fogResolution: ['heightFog'],
     lensFlareResolution: ['lensFlare'],
+    ssrResolution: ['ssr'],
 } as const;
 type ResolutionKey = keyof typeof RESOLUTIONS;
 const KEYS = Object.keys(RESOLUTIONS) as ResolutionKey[];

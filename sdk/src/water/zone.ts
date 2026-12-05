@@ -21,6 +21,9 @@
  */
 import { defineComponent, type ComponentDef } from '../ecs/component';
 
+/** How choppy a zone's waves are unless it says (WaterZoneData.waveChop). */
+export const DEFAULT_WAVE_CHOP = 1;
+
 /** The fields of the `WaterZone` component. @experimental */
 export interface WaterZoneData {
     /** The region baked, along x and z, centred on the entity. Bodies (or the parts of them) outside it are not drawn; an ocean goes on past it. */
@@ -34,6 +37,11 @@ export interface WaterZoneData {
     waveLength: number;
     waveSpeed: number;
     waveDirection: number;
+    /**
+     * How far the water is drawn sideways toward each crest (waves.ts WaveParams.chop): 0 the smooth swell of the summed waves alone, 1
+     * as far as each wave is tall. Sharper crests and wider troughs, and white water where crests meet hard enough to fold the surface.
+     */
+    waveChop?: number;
     /** The surf: how high a breaker stands against its body's waves (0 draws none), and how long the surf's waves are, in world units. */
     surf: number;
     surfLength: number;
@@ -80,7 +88,7 @@ export interface WaterZoneData {
 export const WaterZone: ComponentDef<WaterZoneData> = /* @__PURE__ */ defineComponent<WaterZoneData>('WaterZone', {
     // Lengths at the engine's reference of 100 units a metre (ecs/worldUnits.ts): 14 m waves on metre cells in any project.
     sizeX: 20000, sizeZ: 20000, resolution: 256, material: 0,
-    waveLength: 1400, waveSpeed: 1, waveDirection: 30, surf: 0.6, surfLength: 800, surfSpread: 0,
+    waveLength: 1400, waveSpeed: 1, waveDirection: 30, waveChop: DEFAULT_WAVE_CHOP, surf: 0.6, surfLength: 800, surfSpread: 0,
     tileSize: 0, extentInTiles: { x: 0, y: 0 }, tessellationFactor: 3, lodScale: 1, forceCollapseDensityLevel: -1,
     cellSize: 100, cells: 64, rings: 5,
     ripples: 0, rippleSize: 6400, rippleSpeed: 600, rippleDamping: 0.8, foamFade: 0.4,
@@ -97,6 +105,7 @@ export const WaterZone: ComponentDef<WaterZoneData> = /* @__PURE__ */ defineComp
         waveLength: { min: 0.5, max: 3000, category: 'Waves', tooltip: 'The length of the longest wave. Every body shares the waves; each sets how high they stand.' },
         waveSpeed: { min: 0, max: 4, category: 'Waves', tooltip: 'A multiplier on how fast the waves travel.' },
         waveDirection: { min: 0, max: 360, category: 'Waves', tooltip: 'The heading of the waves, in degrees.' },
+        waveChop: { min: 0, max: 3, step: 0.05, category: 'Waves', tooltip: 'How far the water is drawn sideways toward each crest: 0 a smooth swell, 1 as far as each wave is tall. Sharpens the crests and widens the troughs; where crests meet hard enough the surface folds and breaks white. Waters.sample follows it.' },
         surf: { min: 0, max: 4, category: 'Waves', tooltip: 'How high the surf breaking on a shore stands against its body\'s waves. 0 draws none. A current carries none.' },
         surfSpread: { min: 0, max: 1, category: 'Waves', tooltip: 'Bends incoming crests along the beach. Run-up, spray sampling and refracted light follow the same crest field.' },
         surfLength: { min: 0.1, max: 100000, category: 'Waves', tooltip: 'The length of the surf\'s waves, in world units. They run in over four lengths of water, break, and run up the ground past the shore.' },

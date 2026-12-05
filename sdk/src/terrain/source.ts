@@ -450,6 +450,7 @@ export function flattenModifier(id: string, shape:
     return {
         id,
         bounds: [shape.x - reach, shape.z - reach, shape.x + reach, shape.z + reach],
+        heights: Number.isFinite(height) ? [height, height] : undefined,
         apply(x, z, h) {
             const d = outside(x, z);
             if (d <= 0) return height;

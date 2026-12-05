@@ -15,16 +15,18 @@ import { Res, Time, type TimeData } from '../ecs/resource';
 import { Query, Mut } from '../ecs/query';
 import { GetWorld } from '../ecs/system';
 import {
-    Weather, TimeOfDay, Light, Transform,
+    Weather, TimeOfDay, Light, Parent, Transform,
     type WeatherData, type TimeOfDayData, type LightData, type TransformData,
 } from '../ecs/component';
 import { AudioSource, type AudioSourceData } from '../audio/AudioComponents';
 import type { World } from '../ecs/world';
-import type { Entity } from '../types';
+import type { Entity, Quat } from '../types';
 import { isEditor, isPlayMode } from '../ecs/env';
 import { blendWeather, setCurrentWeather, WeatherDrive, type WeatherState } from './weather';
 import { hourAt, weatherAt, windSecondsAt, type WeatherMoment, type WeatherStart } from './weatherClock';
 import { Material } from '../render/material';
+import { lightAimOf } from '../render/lightAim';
+import { q } from '../math/quat';
 import { advanceSkyClock, queueSkyClockSeek, resetSkyClock } from './skyClock';
 import { timeOfDayAt, setCurrentTimeOfDay, timeScaleOfLight, TimeDrive, type TimeOfDayState } from './timeOfDay';
 import { PostProcess, type PostProcessAPI } from './PostProcessAPI';
@@ -115,18 +117,40 @@ function restoreLights(world: World): void {
 }
 
 /** The rotation that turns a thing facing -Z (a light) to face `f`: a turn about Y, then one about X. */
-function aimQuaternion(f: [number, number, number]): { x: number; y: number; z: number; w: number } {
+function aimQuaternion(f: [number, number, number]): Quat {
     const len = Math.hypot(f[0], f[1], f[2]) || 1;
     const yaw = Math.atan2(-f[0], -f[2]);
     const pitch = Math.asin(Math.min(Math.max(f[1] / len, -1), 1));
-    const qy = { w: Math.cos(yaw / 2), x: 0, y: Math.sin(yaw / 2), z: 0 };
-    const qx = { w: Math.cos(pitch / 2), x: Math.sin(pitch / 2), y: 0, z: 0 };
-    return {
-        w: qy.w * qx.w - qy.x * qx.x - qy.y * qx.y - qy.z * qx.z,
-        x: qy.w * qx.x + qy.x * qx.w + qy.y * qx.z - qy.z * qx.y,
-        y: qy.w * qx.y - qy.x * qx.z + qy.y * qx.w + qy.z * qx.x,
-        z: qy.w * qx.z + qy.x * qx.y - qy.y * qx.x + qy.z * qx.w,
-    };
+    return q.mul(q.axis('y', yaw), q.axis('x', pitch));
+}
+
+function aimClockSuns(world: World, suns: Set<Entity>, target: Quat): void {
+    const hierarchy = [...suns].map(entity => {
+        const ancestors: Entity[] = [];
+        // Folders without a Transform pass their ancestors' transform through.
+        for (let ancestor = world.tryGet(entity, Parent)?.entity;
+            ancestor && world.valid(ancestor); ancestor = world.tryGet(ancestor, Parent)?.entity) {
+            if (world.has(ancestor, Transform)) ancestors.push(ancestor);
+        }
+        return { entity, ancestors };
+    });
+    // Aim light parents before their descendants. Match the renderer's rotation-only clock light path:
+    // a parent's nonuniform scale can shear the matrix, but cannot change the time of day's sun.
+    hierarchy.sort((a, b) => a.ancestors.length - b.ancestors.length);
+    for (const { entity, ancestors } of hierarchy) {
+        const transform = world.get(entity, Transform);
+        const base = bases.get(entity)!;
+        base.rotation ??= { ...transform.rotation };
+        let parent = q.create();
+        for (const ancestor of ancestors) {
+            parent = q.mul(q.normalize(world.get(ancestor, Transform).rotation), parent);
+        }
+        const local = q.mul(q.conjugate(parent), target);
+        // Compare turns, including equivalent quaternion signs.
+        if (Math.abs(q.dot(q.normalize(transform.rotation), local)) < 1 - 1e-10) {
+            world.set(entity, Transform, { ...transform, rotation: local });
+        }
+    }
 }
 
 /** Prefer authored suns. Otherwise the first directional light capable of lighting the scene takes the clock's aim. */
@@ -152,10 +176,11 @@ function clockSuns(world: World, lights: Iterable<Entity>): Set<Entity> {
 function keyLightAgrees(world: World, time: TimeOfDayState): boolean {
     const entity = clockSuns(world, world.getEntitiesWithComponents([Light])).values().next().value;
     if (entity === undefined) return false;
-    const q = (world.get(entity, Transform) as TransformData).rotation;
-    const f: [number, number, number] = [-2 * (q.x * q.z + q.w * q.y), -2 * (q.y * q.z - q.w * q.x), -(1 - 2 * (q.x * q.x + q.y * q.y))];
+    world.ensureTransformsComposed();
+    const transform = world.get(entity, Transform);
+    const f = lightAimOf(transform.worldRotation ?? transform.rotation);
     const l = time.lightDir;
-    return -(f[0] * l[0] + f[1] * l[1] + f[2] * l[2]) > 0.9985;
+    return -(f.x * l[0] + f.y * l[1] + f.z * l[2]) > 0.9985;
 }
 
 /** What is scaling the lights this frame: a weather, a time of day, either, both. */
@@ -209,7 +234,7 @@ export function applyLights(world: World, rig: LightRig): boolean {
         const key = [
             wScale, tScale, wTint[0], wTint[1], wTint[2], tTint[0], tTint[1], tTint[2], reflections ? refl : 0, reflections ? reflSat : 0,
             lightsByWeather && sun ? weather!.shadowSoftness : 0, lightsByWeather && sun ? weather!.shadowStrength : 0,
-            bake ? 1 : 0, aimed ? time!.lightDir[0] : 0, aimed ? time!.lightDir[1] : 0, aimed ? time!.lightDir[2] : 0,
+            bake ? 1 : 0, aimed ? 1 : 0,
         ].map((v) => v.toFixed(5)).join(',');
         if (base.applied === key) continue;
         base.applied = key;
@@ -230,16 +255,15 @@ export function applyLights(world: World, rig: LightRig): boolean {
                 ? { r: base.bakedTint.r * wScale * tScale * tTint[0], g: base.bakedTint.g * wScale * tScale * tTint[1], b: base.bakedTint.b * wScale * tScale * tTint[2], a: 1 }
                 : { ...base.bakedTint },
         });
-        if (aimed && world.has(entity, Transform)) {
-            const t = world.get(entity, Transform) as TransformData;
-            if (!base.rotation) base.rotation = { ...t.rotation };
-            const l = time!.lightDir;
-            world.set(entity, Transform, { ...t, rotation: aimQuaternion([-l[0], -l[1], -l[2]]) });
-        } else if (!aimed && base.rotation && world.has(entity, Transform)) {
+        if (!aimed && base.rotation && world.has(entity, Transform)) {
             const t = world.get(entity, Transform) as TransformData;
             world.set(entity, Transform, { ...t, rotation: { ...base.rotation } });
             base.rotation = null;
         }
+    }
+    if (suns?.size) {
+        const [x, y, z] = time!.lightDir;
+        aimClockSuns(world, suns, aimQuaternion([-x, -y, -z]));
     }
     return (suns?.size ?? 0) > 0;
 }

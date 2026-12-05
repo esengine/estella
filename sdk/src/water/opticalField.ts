@@ -5,7 +5,7 @@ import { Material } from '../render/material';
 import { Renderer, deviceGeneration } from '../render/renderer';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
 import { getResourceManager } from '../wasm/resourceManager';
-import { WATER_CAUSTIC_BAKE } from './waterShader';
+import { WATER_CAUSTIC_BAKE, WATER_DENSITY } from './waterShader';
 import { CAUSTIC_PROJECTION } from './causticProjection';
 import { CAUSTIC_ATLAS_SIDE, CAUSTIC_SLICES, DEFAULT_CAUSTIC_STRENGTH } from '../render/waterCaustics';
 
@@ -80,7 +80,7 @@ export class WaterOpticalField {
         const uniforms = Material.getUniforms(surface);
         Material.setUniform(this.material, 'u_causticStrength', uniforms.get('u_causticStrength') ?? DEFAULT_CAUSTIC_STRENGTH);
         Material.setUniform(this.material, 'u_absorption', uniforms.get('u_absorption') ?? { x: 0.45, y: 0.09, z: 0.05, w: 1 });
-        Material.setUniform(this.material, 'u_density', uniforms.get('u_density') ?? 0.0012 / worldUnitScale());
+        Material.setUniform(this.material, 'u_density', uniforms.get('u_density') ?? WATER_DENSITY / worldUnitScale());
         Material.setUniform(this.material, 'u_causticBodyOcean', bodies?.ocean ?? { x: 0, y: 0, z: 4, w: 0 });
         // Read by the renderer, not by this shader: how strongly the receivers past the window take the procedural pattern.
         Material.setUniform(this.material, 'u_farContrast', farContrast);

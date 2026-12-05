@@ -14,10 +14,10 @@ import { SKY_OZONE_GLSL } from '../skyOzone';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
-import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
+import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
-import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
+import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
@@ -256,9 +256,7 @@ const VOLUME_SCATTER_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('f
 /// samples from frame to frame; what it walked before fills the rest in. Everything else walks every step from the same place.
 float volumeStepShare = 1.0;
 float volumeJitterShift = 0.0;
-bool fogHasSurfaceShadows(ivec2 tiles) {
-    return u_shadowParams.x >= 0.5 && tiles.y > 0;
-}
+${SUN_MESH_SHADOW_GLSL}
 mat3 fogCloudFrame() {
     // A planet's cloud fade depends on the sun in the local frame.
     if (u_skyPlanetRadius > 0.0 && fogHasClouds()) return planetSkyFrame(skyEye());
@@ -266,7 +264,7 @@ mat3 fogCloudFrame() {
 }
 // Integrate surface-shadowed light with no cloud shade and with full cloud shade.
 // The composite applies the current Cloud Shafts setting and the current horizon fade.
-vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, mat3 cloudFrame, vec3 cloudSun, bool cloudShadowed) {
+vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, float shadowStrength, mat3 cloudFrame, vec3 cloudSun, bool cloudShadowed) {
     float range = min(len, u_volumeRange);
     float span = max(range - u_startDistance, 0.0);
     if (span <= 0.0) return vec2(0.0);
@@ -278,7 +276,8 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, mat3 cloudFrame
         cloudDir = cloudFrame * dir;
     }
     bool flatTerrain = u_planetRadius <= 0.0;
-    bool shadowed = fogHasSurfaceShadows(tiles) || cloudShadowed;
+    bool surfaceShadowed = shadowStrength > 0.0;
+    bool shadowed = surfaceShadowed || cloudShadowed;
     // Uniformly lit air needs just the optical depth of the whole ray.
     float steps = 1.0;
     if (shadowed) {
@@ -310,7 +309,8 @@ vec2 volumeScatter(vec3 entry, vec3 dir, float len, ivec2 tiles, mat3 cloudFrame
         float stepTransmit = exp(-tau);
         // Evaluate 1 - exp(-tau) without subtracting nearly equal numbers in thin fog.
         float scattered = tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - stepTransmit;
-        float lit = transmit * scattered * sunVisibilityInMedium(p, tiles.x, tiles.y);
+        float visibility = surfaceShadowed ? sunVisibilityInMedium(p, tiles.x, tiles.y) : 1.0;
+        float lit = transmit * scattered * mix(1.0, visibility, shadowStrength);
         scatter += vec2(lit, lit * cloudTransmission);
         transmit *= stepTransmit;
     }
@@ -1036,6 +1036,7 @@ void main() {
     float se = sun.y;
 
     float overcast = clamp(u_overcast, 0.0, 1.0);
+    float celestialVisibility = 1.0 - overcast;
     float haze = u_haze * (1.0 + overcast * 2.0);
 
     // Clouds that cast shadows are in the world, not on the camera: the pattern is anchored to where the camera stands.
@@ -1043,12 +1044,21 @@ void main() {
     vec3 anchor = shadowed ? vec3(entryWorld.x, 0.0, entryWorld.z) / max(u_unitsPerKm, 1e-3) : vec3(0.0);
     vec3 windDrift = vec3(u_cloudDriftX, 0.0, u_cloudDriftZ) + anchor;
 
-    // The dome. Below the horizon there is no sky: the ray is flattened onto it so a camera that looks down sees the haze there.
-    vec3 sdir = normalize(vec3(dir.x, max(dir.y, 0.015), dir.z));
+    // A ray above the geometric horizon can descend before it leaves the atmosphere.
+    // For the ground-facing backdrop, extend the colour of the tangent ray.
+    float radius = R_E + u_altitude;
+    float horizon = -sqrt(u_altitude * (R_E + radius)) / radius;
+    vec3 sdir = dir;
+    if (dir.y < horizon) {
+        float horizontal = length(dir.xz);
+        vec2 heading = horizontal > 1e-6 ? dir.xz / horizontal : vec2(0.0, 1.0);
+        sdir = vec3(heading.x, 0.0, heading.y) * sqrt(1.0 - horizon * horizon);
+        sdir.y = horizon;
+    }
     vec3 sunTrans;
     vec3 col = scatter(sdir, sun, u_altitude, haze, sunTrans) * 0.55 * u_intensity;
     // Below the horizon there is no sky, only the dimmer light the ground sends up.
-    col *= 1.0 - 0.75 * smoothstep(0.0, 0.3, -dir.y);
+    col *= 1.0 - 0.75 * smoothstep(0.0, 0.3, horizon - dir.y);
     // What the air keeps of the night: a faint glow so the dome is not black where there is no moon.
     float night = 1.0 - smoothstep(-0.10, 0.12, se);
     col += mix(lin(vec3(0.003, 0.006, 0.02)), lin(vec3(0.016, 0.024, 0.06)), pow(1.0 - max(dir.y, 0.0), 3.0)) * night;
@@ -1057,17 +1067,21 @@ void main() {
     // The sun: a disc as bright as the light that reaches us, so it is white overhead and red at the horizon.
     float cosd = dot(dir, sun);
     float sunR = radians(0.265 * u_sunSize);
-    float disc = smoothstep(cos(sunR * 1.15), cos(sunR * 0.85), cosd);
-    if (disc > 0.0 && u_sunBrightness > 0.0 && overcast < 1.0) {
+    // The chord keeps the difference between nearly aligned directions instead of comparing cosines near one.
+    vec3 sunDelta = dir - sun;
+    vec2 sunChord = 2.0 * sin(sunR * vec2(0.425, 0.575));
+    float disc = 1.0 - smoothstep(sunChord.x * sunChord.x, sunChord.y * sunChord.y, dot(sunDelta, sunDelta));
+    if (disc > 0.0 && u_sunBrightness > 0.0 && celestialVisibility > 0.0) {
         // The spherical horizon clips each ray through the disc and drops below level at altitude.
         vec3 discTrans = directSunTransmission(vec3(0.0, R_E + u_altitude, 0.0), dir, haze);
-        col += discTrans * disc * u_sunBrightness * (1.0 - overcast);
+        col += discTrans * disc * u_sunBrightness * celestialVisibility;
     }
 
     // The moon stands opposite the sun and a little above where it would be, so it is up when the sun is well down.
-    bool showStars = night > 0.02 && dir.y > 0.0 && u_stars > 0.0;
+    bool showStars = night > 0.02 && dir.y > 0.0 && u_stars > 0.0 && celestialVisibility > 0.0;
     float moonStarMask = 0.0;
-    if (night > 0.0 && u_moon > 0.0) {
+    float moonBrightness = u_moon * celestialVisibility;
+    if (night > 0.0 && moonBrightness > 0.0) {
         float sAz = atan(sun.x, sun.z);
         float sEl = asin(clamp(sun.y, -1.0, 1.0));
         float mEl = -sEl * 0.85 + radians(12.0);
@@ -1077,9 +1091,9 @@ void main() {
         float moonR = radians(0.26 * 2.5);
         float moonDisc = smoothstep(cos(moonR * 1.1), cos(moonR * 0.9), md);
         float moonGlow = pow(max(md, 0.0), 2500.0) * 0.5 + pow(max(md, 0.0), 60.0) * 0.015;
-        col += lin(vec3(0.80, 0.88, 1.0)) * ((moonDisc * 3.0 + moonGlow) * u_moon * night * smoothstep(-0.02, 0.04, dir.y));
+        col += lin(vec3(0.80, 0.88, 1.0)) * ((moonDisc * 3.0 + moonGlow) * moonBrightness * night * smoothstep(-0.02, 0.04, dir.y));
         // Keep the star fade continuous when a volume blends the moon to zero brightness.
-        moonStarMask = 0.9 * min(u_moon, 1.0) * smoothstep(0.97, 0.999, md);
+        moonStarMask = 0.9 * min(moonBrightness, 1.0) * smoothstep(0.97, 0.999, md);
     }
 
     // Stars: a point in some of the cells of a lattice over the sphere, brighter and more coloured at random.
@@ -1094,7 +1108,7 @@ void main() {
             float bright = (0.4 + hash13(id + 1.7) * 1.6) * (h > 0.995 ? 3.0 : 1.0);
             vec3 tint = mix(lin(vec3(1.0, 0.85, 0.7)), lin(vec3(0.7, 0.8, 1.0)), hash13(id + 5.3));
             float seen = night * night * smoothstep(-0.05, 0.15, -se) * smoothstep(0.0, 0.15, dir.y) * (1.0 - moonStarMask);
-            col += tint * (spot * bright * 2.5 * u_stars * seen);
+            col += tint * (spot * bright * 2.5 * u_stars * seen * celestialVisibility);
         }
     }
 
@@ -1353,10 +1367,11 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
         vec3 cloudSun = cloudFrame * sun;
         float cloudFade = fogCloudFade(cloudSun.y);
         bool cloudShadowed = cloudFade > 0.0;
+        float shadowStrength = sunMeshShadowStrength(tiles);
         vec2 scatter;
         // Evaluate unoccluded light at the current depth so a thin ridge never borrows the light of a longer ray.
-        if ((!fogHasSurfaceShadows(tiles) && !cloudShadowed) || !upsampledVolume(len, depth, target, sky, scatter)) {
-            scatter = volumeScatter(entry, dir, len, tiles, cloudFrame, cloudSun, cloudShadowed);
+        if ((shadowStrength <= 0.0 && !cloudShadowed) || !upsampledVolume(len, depth, target, sky, scatter)) {
+            scatter = volumeScatter(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
         }
         // Light the filtered scattering with this frame's sun and this pixel's view direction.
         float phase = phaseHG(dot(dir, sun));
@@ -1491,7 +1506,7 @@ const int FOG_CLOUD_TRACE = 1;
 const int FOG_SURFACE_SHADOW = 2;
 
 // Filter history taps by depth and shadow inputs before blending their scattering integrals.
-bool fogHistory(vec2 uv, bool sky, float expected, float reach, int shadowInputs, out vec2 past) {
+bool fogHistory(vec2 uv, bool sky, float expected, float reach, int shadowInputs, float shadowStrength, out vec2 past) {
     ivec2 size = textureSize(u_feedback, 0);
     vec2 texel = uv * vec2(size) - 0.5;
     ivec2 base = ivec2(floor(texel));
@@ -1504,6 +1519,8 @@ bool fogHistory(vec2 uv, bool sky, float expected, float reach, int shadowInputs
         if (sky ? tap.a >= 0.0 : (tap.a <= 0.0 || abs(tap.a - expected) > reach)) continue;
         int previousInputs = int(tap.b);
         if ((previousInputs & FOG_SURFACE_SHADOW) != (shadowInputs & FOG_SURFACE_SHADOW)) continue;
+        // The fractional part stores half the strength. Allow half a float16 step at the highest flag value.
+        if (abs(fract(tap.b) - shadowStrength * 0.5) > 1.0 / 1024.0) continue;
         // Before sunrise the ray has no cloud transmission to reuse once clouds can shadow it.
         if ((previousInputs & shadowInputs) != shadowInputs) continue;
         float weight = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
@@ -1561,8 +1578,9 @@ void main() {
     mat3 cloudFrame = fogCloudFrame();
     vec3 cloudSun = cloudFrame * lightDir.xyz;
     bool cloudShadowed = fogCloudFade(cloudSun.y) > 0.0;
+    float shadowStrength = sunMeshShadowStrength(tiles);
     int shadowInputs = (cloudShadowed ? FOG_CLOUD_TRACE : 0)
-                     | (fogHasSurfaceShadows(tiles) ? FOG_SURFACE_SHADOW : 0);
+                     | (shadowStrength > 0.0 ? FOG_SURFACE_SHADOW : 0);
 
     // Reproject this endpoint and compare depths in the previous camera's coordinate system.
     // Valid history lets the ray march alternate sample positions and walk half the steps.
@@ -1579,7 +1597,7 @@ void main() {
                 vec4 previousDirection = sky ? prev : (prev - previousEntry) / len;
                 if (fogRayMatches(previousEntry, previousDirection, uv, len, perspective)) {
                     if (sky) {
-                        reused = fogHistory(uv, true, 0.0, 0.0, shadowInputs, past);
+                        reused = fogHistory(uv, true, 0.0, 0.0, shadowInputs, shadowStrength, past);
                     } else {
                         float before = perspective ? prev.w : prev.z / length(vec3(prevVP[0].z, prevVP[1].z, prevVP[2].z));
                         if (before > 0.0 && abs(before - viewDepth) <= 0.1 * viewDepth) {
@@ -1587,7 +1605,7 @@ void main() {
                             float reach = fogDepthReach(v_texCoord, 1.0 / vec2(textureSize(u_feedback, 0)), depth, target);
                             // Convert the geometric reach into alpha units and include one half-float quantization step.
                             float tolerance = reach / (sqrt(before + reach) + expected) + expected / 1024.0;
-                            reused = fogHistory(uv, false, expected, tolerance, shadowInputs, past);
+                            reused = fogHistory(uv, false, expected, tolerance, shadowInputs, shadowStrength, past);
                         }
                     }
                 }
@@ -1598,17 +1616,17 @@ void main() {
         volumeStepShare = 0.5;
         volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
     }
-    vec2 scatter = volumeScatter(entry, dir, len, tiles, cloudFrame, cloudSun, cloudShadowed);
+    vec2 scatter = volumeScatter(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
     if (reused && (shadowInputs & FOG_SURFACE_SHADOW) != 0 && surfaceFogChanged(scatter.r, past.r)) {
         // Camera and depth can agree while a caster has moved. Use the surface-shadowed integral
         // before cloud attenuation to detect a large change on this ray, then confirm it with
         // a full march rather than settling on a sparsely sampled first frame.
         volumeStepShare = 1.0;
         volumeJitterShift = 0.0;
-        scatter = volumeScatter(entry, dir, len, tiles, cloudFrame, cloudSun, cloudShadowed);
+        scatter = volumeScatter(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
         reused = !surfaceFogChanged(scatter.r, past.r);
     }
-    fragColor = vec4(reused ? mix(past, scatter, 0.2) : scatter, float(shadowInputs), mark);
+    fragColor = vec4(reused ? mix(past, scatter, 0.2) : scatter, float(shadowInputs) + shadowStrength * 0.5, mark);
 }
 #pragma end
 
@@ -1639,6 +1657,34 @@ ${HASH21_GLSL}
 #pragma param u_puddles float default(0.3) range(0,1)
 #pragma param u_puddleScale float default(350) range(40,2000)
 #pragma param u_snowfall float default(0) range(0,2)
+// What the water does to what it wets (Lagarde, "Water drop 2b": a porous surface darkens and its colour deepens, a sealed one
+// barely), and the film of water on it that the lights glint off: its roughness on wet ground and on a puddle, and how strongly it
+// catches them. The film's reflection of the scene is the reflections effect's, which is given the same wetness.
+#pragma param u_wetDarken float default(0.45) range(0,1)
+#pragma param u_wetSaturation float default(0.3) range(0,1)
+#pragma param u_wetGloss float default(0.2) range(0.02,1)
+#pragma param u_puddleGloss float default(0.05) range(0.01,1)
+#pragma param u_wetGlint float default(1) range(0,4)
+// Water running down the walls the rain beats on, in rivulets: how strongly, how wide one is and how far apart they run (metres),
+// and how fast the beads in them slide down (metres a second). They run while rain falls.
+#pragma param u_rivulets float default(1) range(0,2)
+#pragma param u_rivuletWidth float default(0.008) range(0.001,0.05)
+#pragma param u_rivuletSpacing float default(0.06) range(0.01,1)
+#pragma param u_rivuletSpeed float default(0.15) range(0,2)
+#pragma lights
+// How long the ground takes to soak and to dry, and its puddles to fill and to dry (seconds): read by the map's step (wetGround.ts).
+#pragma param u_soakTime float default(20) range(0.1,3600)
+#pragma param u_dryTime float default(90) range(0.1,7200)
+#pragma param u_fillTime float default(60) range(0.1,3600)
+#pragma param u_drainTime float default(240) range(0.1,7200)
+#pragma param u_runoff float default(0.5) range(0,5)
+// How wet the ground about the eye has got and where its pools stand (wetGround.ts): the map, its low corner, side (0: none) and the
+// world units a metre.
+#pragma param u_wetMap texture default(black) texel(data)
+#pragma param u_wetMapX float default(0) range(-1000000000,1000000000)
+#pragma param u_wetMapZ float default(0) range(-1000000000,1000000000)
+#pragma param u_wetMapSize float default(0) range(0,1000000000)
+#pragma param u_wetMapMetre float default(100) range(0.01,1000000)
 #pragma param u_streakColor color default(0.78,0.82,0.9,1)
 // What the drops in the world are drawn with (rainDrops.ts reads them off the effect): declared so the effect's params are this shader's.
 #pragma param u_streakWidth float default(0.012) range(0.001,0.2)
@@ -1674,6 +1720,7 @@ out vec4 fragColor;
 ${SSAO_GLSL}
 ${PUDDLE_GLSL}
 ${BASIN_GLSL}
+${WET_MAP_GLSL}
 ${GBUFFER_GLSL}
 ${GLSL}
 
@@ -1685,9 +1732,107 @@ ${SHELTERED_AT_GLSL}
 
 ${PRECIPITATION_GLSL}
 
+/// The light the film of water on a wet surface throws back from the scene's lights: each light's GGX lobe off the film (normal N,
+/// perceptual roughness rough, a water's 2% face-on), as the surface shading spells a light's lobe (shadeLight: radiance times F,
+/// D, V and pi). The sun is shadowed through the shadow atlas; the other lights reach as far as their falloff says, unshadowed.
+vec3 wetGlint(vec3 P, vec3 N, vec3 V, float rough) {
+    float a = max(rough * rough, 2e-3);
+    float a2 = a * a;
+    float NdotV = max(dot(N, V), 1e-4);
+    vec3 glint = vec3(0.0);
+    int lights = int(u_ambient.a);
+    int sun = int(u_shadowParams.z) - 1;
+    for (int i = 0; i < 16; ++i) {
+        if (i >= lights) break;
+        Light lamp = u_lights[i];
+        if (lamp.color.a <= 0.0) continue;
+        vec3 L;
+        float atten = 1.0;
+        if (lamp.posDir.z > 0.5 && lamp.posDir.z < 1.5) {
+            L = normalize(-vec3(lamp.posDir.x, lamp.posDir.y, lamp.posDir.w));
+        } else {
+            vec3 toL = vec3(lamp.posDir.xy, lamp.shadow.z) - P;
+            float dist = length(toL);
+            float reach = max(lamp.posDir.w, 1e-4);
+            vec4 fo = lamp.falloff;
+            float ramp = pow(clamp((reach - dist) / max(reach - fo.x, 1e-4), 0.0, 1.0), max(fo.y, 1e-3));
+            float q = dist / reach;
+            float w = clamp(1.0 - q * q * q * q, 0.0, 1.0);
+            float metres = dist / max(-fo.y, 1e-4);
+            atten = fo.y < 0.0 ? w * w / max(metres * metres, 0.01) : ramp;
+            L = dist > 1e-4 ? toL / dist : N;
+            if (lamp.posDir.z > 1.5) {
+                vec3 axis = normalize(vec3(lamp.spot.xy, lamp.shadow.w));
+                atten *= smoothstep(lamp.spot.w, lamp.spot.z, dot(axis, -L));
+            }
+        }
+        float NdotL = dot(N, L);
+        if (NdotL <= 0.0 || atten <= 0.0) continue;
+        if (lamp.posDir.z > 0.5 && lamp.posDir.z < 1.5 && lamp.spot.x > 0.5) {
+            atten *= cloudShadow3D(P, int(lamp.spot.x) - 1);
+        }
+        if (i == sun && lamp.falloff.z > 0.0) {
+            float visibility = sunVisibility(P + N * 2.0, int(lamp.shadowMap.x), int(mod(lamp.shadowMap.y, 8.0)));
+            atten *= mix(1.0, visibility, lamp.falloff.z);
+        }
+        if (atten <= 0.0) continue;
+        vec3 H = normalize(L + V);
+        float NdotH = max(dot(N, H), 0.0);
+        float dd = NdotH * NdotH * (a2 - 1.0) + 1.0;
+        float D = a2 / (3.14159265 * dd * dd);
+        float gv = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+        float gl = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
+        float vis = 0.5 / max(gv + gl, 1e-5);
+        float F = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+        glint += lamp.color.rgb * (lamp.color.a * atten * NdotL * D * vis * F * 3.14159265);
+    }
+    return glint;
+}
+
+/// Water running down a wall at P (normal N, which faces nearly sideways) in rivulets (Lagarde, "Water drop 3b"): the wall is cut into
+/// columns u_rivuletSpacing wide, most with a rivulet that wanders down it, broken into lengths that slide down at about
+/// u_rivuletSpeed, a bead swelling at the foot of each. x: how much of the place the water covers; y: how it tilts the surface across
+/// the rivulet (its round profile, the slope along T); z: the rivulet's own share once a pixel is wider than it (a pixel that cannot
+/// hold one sees the columns' average). pixel is how far a pixel reaches on the wall.
+vec3 wallRivuletLayer(vec3 P, vec3 T, float time, float pixel, float spacing, float seed) {
+    float u = dot(P, T) / spacing + seed;
+    float column = floor(u);
+    float h1 = hash11(column * 1.731 + seed), h2 = hash11(column * 3.117 + 11.3 + seed), h3 = hash11(column * 0.917 + 27.9 + seed);
+    float runs = step(0.3, h1);
+    float v = P.y / u_metre;
+    // Where in its column the rivulet runs at this height: off its middle a little, wandering as it goes down.
+    float centre = 0.5 + 0.3 * (h2 - 0.5) + 0.16 * sin(v * (1.5 + 4.0 * h3) + h2 * 6.2831853) + 0.07 * sin(v * (9.0 + 9.0 * h1) + h3 * 6.2831853);
+    float x = (fract(u) - centre) * spacing;
+    // Lengths of running water a quarter to a metre long, gaps between, all sliding down; the bead at a length's foot is wider.
+    float along = (v + time * u_rivuletSpeed * (0.6 + 0.8 * h2)) / (0.25 + 0.75 * h1) + 9.7 * h3;
+    float f = fract(along);
+    float length_ = smoothstep(0.0, 0.04, f) * (1.0 - smoothstep(0.7, 0.8, f));
+    float bead = 1.0 + 0.8 * (1.0 - smoothstep(0.0, 0.08, f));
+    float half_ = 0.5 * u_rivuletWidth * u_metre * (0.6 + 0.8 * h3) * bead;
+    float across = x / max(half_, 1e-4);
+    float profile = clamp(1.0 - across * across, 0.0, 1.0);
+    float cover = runs * length_ * smoothstep(0.0, 0.3, profile);
+    float tilt = runs * length_ * clamp(-across, -1.0, 1.0) * step(abs(across), 1.0);
+    // Past the pixel the rivulets are a share of the wall: 70% of the columns run, 76% of their length, about 1.3 widths each.
+    float resolved = clamp(2.0 * half_ / max(pixel, 1e-4), 0.0, 1.0);
+    float average = 0.7 * 0.76 * min(1.3 * 2.0 * half_ / spacing, 1.0);
+    return vec3(mix(average, cover, resolved), tilt * resolved, resolved);
+}
+/// Two layers of rivulets, the second's columns 1.7 times as far apart and set off from the first's, so no grid shows.
+vec3 wallRivulets(vec3 P, vec3 T, float time, float pixel) {
+    float spacing = u_rivuletSpacing * u_metre;
+    // A wall so far that a pixel is many rivulets wide sees only their share of it, which costs nothing to find.
+    float width = u_rivuletWidth * u_metre;
+    if (pixel > 20.0 * width) return vec3(0.7 * 0.76 * min(1.3 * width / spacing, 1.0), 0.0, 0.0);
+    vec3 a = wallRivuletLayer(P, T, time, pixel, spacing, 0.0);
+    vec3 b = wallRivuletLayer(P, T, time, pixel, 1.7 * spacing, 0.37);
+    return a.x >= b.x ? a : b;
+}
+
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
-    if (u_wetness <= 0.0) { fragColor = src; return; }
+    // Dry weather leaves the ground alone, unless the map about the eye says it is still drying.
+    if (u_wetness <= 0.0 && u_wetMapSize <= 0.0) { fragColor = src; return; }
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 c = screenTexel(v_texCoord, size);
     float d = depthAt(c, size);
@@ -1702,7 +1847,8 @@ void main() {
     vec3 P = worldFromDepth(uv, d);
     // A sealed surface can pool water. Porous surfaces only darken.
     float soaks = surface.known ? smoothstep(0.82, 0.95, surface.roughness) : 0.0;
-    bool poolable = u_puddles > 0.0 && soaks < 1.0;
+    // The map's puddles outlast the rain that filled them.
+    bool poolable = (u_puddles > 0.0 || u_wetMapSize > 0.0) && soaks < 1.0;
     vec3 Ns = surface.normal;
     vec3 ax = vec3(0.0);
     float up = 0.0;
@@ -1721,21 +1867,66 @@ void main() {
         if (!surface.known) Ns = N;
     }
 
-    float shelter = shelteredAt(P + vec3(0.0, 1.0, 0.0));
-    float wet = u_wetness * (1.0 - 0.9 * shelter);
+    // Whether rain reaches the place: what stands over it, as the map from above says, looked up a little out from a wall's face, so a
+    // wall is not sheltered by its own top.
+    vec3 outward = dot(Ns, viewDirection(P)) < 0.0 ? -Ns : Ns;
+    float shelter = shelteredAt(P + vec3(outward.x, 0.0, outward.z) * (0.3 * u_metre) + vec3(0.0, 1.0, 0.0));
+    // How wet this place has got and how much water stands on it, from the map about the eye (wetGround.ts); past it, the weather's.
+    vec4 ground = wetGroundAt(P.xz);
+    float wetHere = u_wetness;
+    if (ground.w > 0.5) {
+        float pixel = dot(ax, ax) > 0.0 ? length(ax) : length(worldAt(c + ivec2(1, 0), size) - P);
+        wetHere = wetSpots(P.xz, ground.r, u_wetness, pixel);
+    }
+    float wet = wetHere * (1.0 - 0.9 * shelter);
     float puddle = 0.0;
     if (poolable && up > 0.0) {
-        puddle = puddleMask(P.xz, basinCoverage(c, size, P, u_puddles, u_puddleScale), u_puddleScale) * up * wet * (1.0 - soaks);
+        float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
+        puddle = puddleMask(P.xz, coverage, u_puddleScale) * up * wet * (1.0 - soaks);
     }
     // Wetness darkens slopes and leaves too. Use their own normal where available.
-    if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;
+    vec3 V = viewDirection(P);
+    if (dot(Ns, V) < 0.0) Ns = -Ns;
     float exposed = mix(0.6, 1.0, smoothstep(0.0, 0.9, Ns.y));
-    vec3 col = src.rgb * (1.0 - 0.32 * wet * exposed);
+    float damp = wet * exposed;
+    // Water fills the pores of a rough surface, which then scatters less of the light back out and keeps more of its colour: a porous
+    // surface darkens and deepens wet, a sealed one (smooth) and a metal barely. Not knowing the surface, the middle of the two.
+    float porous = surface.known ? (1.0 - surface.metallic) * mix(0.25, 1.0, smoothstep(0.25, 0.8, surface.roughness)) : 0.6;
+    // Water running down a wall the rain beats on, while it falls: it soaks the wall darker where it runs and glints like standing water.
+    float falling = clamp(u_intensity, 0.0, 1.0) * (1.0 - shelter);
+    float wall = 1.0 - smoothstep(0.25, 0.6, abs(Ns.y));
+    vec3 rivulet = vec3(0.0);
+    vec3 along = vec3(0.0);
+    if (u_rivulets > 0.0 && wall * falling * wetHere > 0.0) {
+        along = normalize(vec3(Ns.z, 0.0, -Ns.x));
+        float pixel = dot(ax, ax) > 0.0 ? length(ax) : length(worldAt(c + ivec2(1, 0), size) - P);
+        rivulet = wallRivulets(P, along, u_time.x, pixel);
+        rivulet.xy *= clamp(u_rivulets * wall * falling * wetHere, 0.0, 1.0);
+    }
+    float soak = max(damp, rivulet.x) * porous;
+    vec3 col = src.rgb * (1.0 - u_wetDarken * soak);
+    float grey = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = max(mix(vec3(grey), col, 1.0 + u_wetSaturation * soak), vec3(0.0));
     col *= 1.0 - 0.35 * puddle;
+    // The film of water over it: what it reflects face-on is taken from the light under it, and the lights glint off its surface,
+    // which is the surface's own on wet ground and flat on a puddle. Rough as u_wetGloss says on the film, smooth on standing water.
+    if (u_wetGlint > 0.0 && damp > 0.0) {
+        // A wall sheds the water a floor holds: its film is thinner.
+        float film = max(wet * mix(0.3, 1.0, smoothstep(0.0, 0.9, Ns.y)), puddle);
+        vec3 Nf = normalize(mix(Ns, vec3(0.0, 1.0, 0.0), puddle));
+        float face = 0.02 + 0.98 * pow(1.0 - clamp(dot(Nf, V), 0.0, 1.0), 5.0);
+        col *= 1.0 - face * film;
+        col += wetGlint(P, Nf, V, mix(u_wetGloss, u_puddleGloss, puddle)) * (film * u_wetGlint);
+    }
+    // A rivulet is a rounded thread of water: its surface turns across it, smooth as standing water, so each light glints along it.
+    // Only where a pixel can hold a rivulet: past that the threads are the wall's darkening, and their glints the wall film's.
+    if (u_wetGlint > 0.0 && rivulet.x > 0.0 && rivulet.z > 0.25) {
+        vec3 Nr = normalize(Ns + along * (0.8 * rivulet.y));
+        col += wetGlint(P, Nr, V, u_puddleGloss + (1.0 - rivulet.z) * u_wetGloss) * (rivulet.x * u_wetGlint);
+    }
 
     // The same ring lattice as water, visible only where rain lands on a nearby pool.
     float pool = smoothstep(0.15, 0.6, puddle);
-    float falling = clamp(u_intensity, 0.0, 1.0) * (1.0 - shelter);
     if (pool > 0.0 && falling > 0.0 && u_ringStrength > 0.0) {
         float dist = length(P - viewRayOrigin(uv));
         float near = 1.0 - smoothstep(12.0 * u_metre, 35.0 * u_metre, dist);
@@ -1960,6 +2151,6 @@ void main() {
 };
 
 export function registerAtmosphereEffectSources(): void {
-    registerEffectSources(atmosphereEffects);
-    registerEffectSources(starfieldEffects);
+    registerEffectSources('atmosphere', atmosphereEffects);
+    registerEffectSources('starfield', starfieldEffects);
 }

@@ -512,6 +512,11 @@ export class Assets {
             throw assetResetError();
         }
     }
+
+    private ownsRecovery_(rm: CppResourceManager, epoch: number): boolean {
+        return getResourceManager() === rm && this.resetEpoch_ === epoch && !this.releasing_;
+    }
+
     private genericCache_ = new Map<string, PreparedAssetCache>();
     /** Per-asset reference counts for the generic caches, keyed `type:path`.
      *  Same contract as textures: every load*() increments, every release*()
@@ -546,6 +551,7 @@ export class Assets {
     private builtMeshes_ = new Map<number, MeshData>();
     private meshOwners_?: Map<number, MeshRecoverySource>;
     private builtTextures_ = new Set<number>();
+    private textureOwner_: CppResourceManager | null = null;
 
     private constructor(options: AssetsOptions) {
         this.transport_ = options.backend;
@@ -560,7 +566,16 @@ export class Assets {
         this.getLocalization_ = options.getLocalization ?? (() => null);
         if (options.manifest) this.setManifest(options.manifest);
 
-        this.textureLoader_ = new TextureLoader(options.module);
+        this.textureLoader_ = new TextureLoader(options.module, {
+            content: TextureContent.Asset,
+            resourceManager: () => {
+                const rm = getResourceManager();
+                if (!rm) return requireResourceManager();
+                this.textureOwner_ ??= rm;
+                if (rm !== this.textureOwner_) throw new Error('Resource manager changed while loading a texture');
+                return rm;
+            },
+        });
         this.spineLoader_ = new SpineAssetLoader();
 
         this.registerBuiltinLoaders();
@@ -682,12 +697,17 @@ export class Assets {
      * producer can still be loaded by path. Unheld GPU cache entries can be discarded.
      */
     async reuploadTexturesAfterDeviceLoss(): Promise<number> {
-        const rm = requireResourceManager();
-        if (!rm.adoptTextureContent) return 0;
+        const rm = getResourceManager();
+        if (!rm?.adoptTextureContent || (this.textureOwner_ && this.textureOwner_ !== rm)) return 0;
+        this.textureOwner_ = rm;
+        const epoch = this.resetEpoch_;
+        const active = () => this.ownsRecovery_(rm, epoch);
 
+        const pass = {};
         let restored = 0;
         let discardCold = false;
         for (const { handle, content, path: poolKey } of this.owedTextureEntries_()) {
+            if (!active()) break;
             if (content === TextureContent.Asset && poolKey && typeof rm.trimTextureCache === 'function'
                 && rm.getTextureRefCount?.(handle) === 0) {
                 discardCold = true;
@@ -696,9 +716,9 @@ export class Assets {
             const refill = textureRefill(handle);
             if (refill) {
                 try {
-                    if (await refill()) restored++;
+                    if (await refill(pass) && active()) restored++;
                 } catch (e) {
-                    log.warn('assets', `Device recovery: refilling texture ${handle} (${textureContentName(content)}) failed`, e);
+                    if (active()) log.warn('assets', `Device recovery: refilling texture ${handle} (${textureContentName(content)}) failed`, e);
                 }
                 continue;
             }
@@ -718,14 +738,14 @@ export class Assets {
                 const resident = rm.getTextureDimensions?.(handle);
                 const edge = resident ? Math.max(resident.width, resident.height) : 0;
                 const fresh = await this.textureLoader_.loadDetached(source.path, this.getLoadContext_(), flip, source.settings, edge);
-                try { if (rm.adoptTextureContent(handle, fresh.handle)) restored++; }
-                finally { rm.releaseTexture(fresh.handle); }
+                try { if (active() && rm.adoptTextureContent(handle, fresh.handle)) restored++; }
+                finally { if (getResourceManager() === rm) rm.releaseTexture(fresh.handle); }
             } catch (e) {
-                log.warn('assets', `Device recovery: re-upload failed for ${ref}`, e);
+                if (active()) log.warn('assets', `Device recovery: re-upload failed for ${ref}`, e);
             }
         }
         // A file can be reacquired during a refill. Trim by current ownership so a new handle keeps its path.
-        if (discardCold) rm.trimTextureCache();
+        if (discardCold && active()) rm.trimTextureCache();
         log.info('assets', `Device recovery: ${restored} texture(s) re-uploaded`);
         return restored;
     }
@@ -759,20 +779,27 @@ export class Assets {
      * @return How many came back. The rest stay owed.
      */
     async rematerializeMeshesAfterDeviceLoss(): Promise<number> {
-        const owners = meshOwnersByPool.get(requireResourceManager());
+        const rm = getResourceManager();
+        if (!rm) return 0;
+        const epoch = this.resetEpoch_;
+        const owners = meshOwnersByPool.get(rm);
         let restored = 0;
         for (const handle of this.meshesAwaitingRematerialization()) {
+            if (!this.ownsRecovery_(rm, epoch)) break;
             const source = owners?.get(handle);
             if (!source) {
                 log.error('assets', `Device recovery: mesh ${handle} is declared replayable and has no recorded source`);
                 continue;
             }
             try {
-                source.pending ??= Promise.resolve().then(() => source.owner.replayMesh_(handle, source))
+                source.pending ??= Promise.resolve().then(() => source.owner.replayMesh_(rm, handle, source))
                     .finally(() => { delete source.pending; });
-                if (await source.pending) restored++;
+                const replayed = await source.pending;
+                if (!this.ownsRecovery_(rm, epoch)) break;
+                if (replayed) restored++;
                 else if (owners?.get(handle) === source) log.error('assets', `Device recovery: could not restore mesh ${handle}`);
             } catch (e) {
+                if (!this.ownsRecovery_(rm, epoch)) break;
                 log.error('assets', `Device recovery: replaying mesh ${handle} failed`, e);
             }
         }
@@ -780,15 +807,17 @@ export class Assets {
         return restored;
     }
 
-    private async replayMesh_(handle: number, source: MeshRecoverySource): Promise<boolean> {
-        if (this.meshOwners_?.get(handle) !== source) return false;
+    private async replayMesh_(rm: CppResourceManager, handle: number, source: MeshRecoverySource): Promise<boolean> {
+        const epoch = this.resetEpoch_;
+        const owned = () => this.ownsRecovery_(rm, epoch) && this.meshOwners_?.get(handle) === source;
+        if (!owned()) return false;
         const { loader } = source;
         const built = this.builtMeshes_.get(handle);
         if (built) return loader.uploadData(built, handle) !== 0;
         const path = this.pathForHandle('mesh', handle);
         if (!path) return false;
         return loader.rematerialize(handle, path, this.getLoadContext_(),
-            () => this.meshOwners_?.get(handle) === source && this.pathForHandle('mesh', handle) === path);
+            () => owned() && this.pathForHandle('mesh', handle) === path);
     }
 
     private rememberMeshOwner_(handle: number, loader: MeshAssetLoader): void {
@@ -812,9 +841,14 @@ export class Assets {
      * content is still owed, so a caller retries.
      */
     async recoverFromDeviceLoss(): Promise<boolean> {
+        const rm = getResourceManager();
+        const epoch = this.resetEpoch_;
+        if (!rm || this.releasing_ || (this.textureOwner_ && this.textureOwner_ !== rm)) return false;
         if (!recoverDevice()) return false;
         await this.reuploadTexturesAfterDeviceLoss();
+        if (!this.ownsRecovery_(rm, epoch)) return false;
         await this.rematerializeMeshesAfterDeviceLoss();
+        if (!this.ownsRecovery_(rm, epoch)) return false;
         const whole = getDeviceStatus() === DeviceStatus.Live;
         if (!whole) {
             const owed = this.texturesAwaitingReupload().length + this.meshesAwaitingRematerialization().length;

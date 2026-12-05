@@ -18,7 +18,7 @@ import { TerrainSurface, TILE_CELLS } from '../src/terrain/surface';
 import { groundPaintAt } from '../src/terrain/groundQuery';
 import { defaultTerrainLayers } from '../src/terrain/paintLayers';
 import { collisionMaterialGroups } from '../src/terrain/collisionMaterials';
-import { NoiseSource, type NoiseParams } from '../src/terrain/source';
+import { flattenModifier, ModifiedSource, NoiseSource, type NoiseParams } from '../src/terrain/source';
 import { makePage, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { buildPatchMesh } from '../src/terrain/patch';
 import { sampleHeight, terrainNormal } from '../src/terrain/heightfield';
@@ -435,6 +435,26 @@ describe('collision tiles', () => {
         expect(groundSurfaceAt(app, 9999, 0, 9999)).toBeNull();
         // A hit on the terrain itself is the ground; a hit on something standing on it is that thing, which says nothing here.
         expect(groundSurfaceAt(app, 8, 0, 8, terrain)?.material.surface).toBe('grass');
+        const upper = spawn(app, { extent: TerrainExtent.Area, sizeX: 64, sizeZ: 64, resolution: 17, erosion: 0,
+            paintLayers: paintLayers.map(layer => ({ ...layer, physicalMaterial: 'steel.esphysmat' })) }, { x: 0, y: 40, z: 0 });
+        await tick(app, 12);
+        const terrains = app.getResource(TerrainsRes);
+        const at = terrains.raycast({ x: 8, y: 200, z: 8 }, { x: 0, y: -1, z: 0 }, 200);
+        expect(at?.entity).toBe(upper);
+        const upperHeight = at!.point.y;
+        const lowerHeight = terrains.heightAt(8, 8, terrain)!;
+        expect(groundSurfaceAt(app, 8, upperHeight, 8, upper)).toMatchObject({ entity: upper, material: { surface: 'metal', friction: 0.2 } });
+        expect(groundSurfaceAt(app, 8, upperHeight, 8)).toMatchObject({ entity: upper, material: { surface: 'metal' } });
+        expect(groundSurfaceAt(app, 8, lowerHeight, 8)).toMatchObject({ entity: terrain, material: { surface: 'grass' } });
+        expect(groundSurfaceAt(app, 8, upperHeight, 8, terrain)).toMatchObject({ entity: terrain, material: { surface: 'grass' } });
+        expect(pieces(app).filter(([, piece]) => piece.owner === upper).map(([, piece]) => piece.friction)).toContain(0.2);
+
+        const unpainted = spawn(app, { extent: TerrainExtent.Area, sizeX: 64, sizeZ: 64, resolution: 17, erosion: 0 }, { x: 0, y: 80, z: 0 });
+        await tick(app, 12);
+        const unpaintedHeight = terrains.heightAt(8, 8, unpainted)!;
+        expect(groundSurfaceAt(app, 8, unpaintedHeight, 8, unpainted)).toBeNull();
+        expect(groundSurfaceAt(app, 8, unpaintedHeight, 8)).toBeNull();
+
         const crate = app.world.spawn();
         expect(groundSurfaceAt(app, 8, 0, 8, crate)).toBeNull();
 
@@ -527,10 +547,36 @@ describe('collision tiles', () => {
         expect(pieces(app)).toHaveLength(0);
     });
 
-    it('refreshes both sides of an edited collision boundary and restores them when the height range shrinks', async () => {
+    it('refreshes the old and new pages under a world edit when a resident ground moves', async () => {
+        const app = boot();
+        const entity = spawn(app, { cellSize: 1 });
+        await tick(app, 8);
+        const terrains = app.getResource(TerrainsRes);
+        const built = terrains.built_.get(entity)!;
+        const source = built.source as ModifiedSource;
+        expect(source).toBeInstanceOf(ModifiedSource);
+        const leaf = PATCH_CELLS;
+        const center = leaf / 2;
+        terrains.setModifier({ id: 'raised pad', bounds: [center - 1, center - 1, center + 1, center + 1],
+            heights: [80, 80], apply: () => 80 });
+        const old = '0:0:0', next = '0:-4:0', other = '0:2:0';
+        for (const key of [old, next, other]) expect(built.table.claim(key, 0, 80)).toBeTruthy();
+        const revision = terrains.revision_;
+        const edits = built.edits;
+        terrains.moveSource_(built, source, { x: leaf * 4, y: 0, z: 0 });
+        expect(built.table.get(old)?.stale).toBe(true);
+        expect(built.table.get(next)?.stale).toBe(true);
+        expect(built.table.get(other)?.stale).not.toBe(true);
+        expect(built.edits).toBe(edits + 1);
+        expect(terrains.revision_).toBe(revision + 1);
+        expect(source.height(center, center)).not.toBe(80);
+        expect(source.height(center - leaf * 4, center)).toBe(80);
+    });
+
+    it.each([123, -64])('renders and collides at flatten height %i outside the base range across a tile boundary', async target => {
         const app = boot();
         const origin = { x: 10, y: 7, z: 3 };
-        spawn(app, { collisionDistance: 150 }, origin);
+        const terrain = spawn(app, { collisionDistance: 150 }, origin);
         const seam = origin.x + TILE_CELLS * 2;
         mover(app, seam, 12);
         await tick(app, 16);
@@ -547,11 +593,17 @@ describe('collision tiles', () => {
         const distant = pieces(app).find(([, piece]) => piece.origin[0] >= seam + TILE_CELLS * 2)!;
         expect(distant).toBeDefined();
 
-        const bounds = [seam, z - 4, seam + 8, z + 4] as const;
-        terrains.setModifier({ id: 'plot', bounds, heights: [123, 123], apply: () => 123 });
+        terrains.setModifier(flattenModifier('plot', { type: 'rect', x: seam + 4, z, halfX: 4, halfZ: 4 }, target, 0));
         const edited = heights();
-        expect(edited[0]).toBeGreaterThan(original[0]! + 10);
-        expect(edited[1]).toBeCloseTo(123, 6);
+        expect(Math.abs(edited[0]! - original[0]!)).toBeGreaterThan(10);
+        expect(edited[1]).toBeCloseTo(target, 6);
+        expect(terrains.raycast({ x: seam + 2, y: 200, z }, { x: 0, y: -1, z: 0 }, 400)?.point.y).toBeCloseTo(target, 6);
+        const source = terrains.built_.get(terrain)!.source!;
+        const page = await makePage(source, seam - origin.x, z - origin.z, PATCH_CELLS * 2);
+        const [min, span] = page.heightRange;
+        const sample = (PAGE_SIDE + 1) * 4;
+        const code = 256 * page.heights[sample]! + page.heights[sample + 1]!;
+        expect(origin.y + min + span * code / 65535).toBeCloseTo(target, 4);
         await tick(app, 8);
         expectCollisionAt(edited);
 
@@ -908,6 +960,13 @@ describe.skipIf(!HAS_WASM || !hasSideModule('physics3d'))('the ground in the 3D 
             expect(hit?.entity).toBe(terrain);
             expect(hit!.y).toBeCloseTo(terrains.heightAt(x, z)!, 3);
         }
+        for (const height of [100, -20]) {
+            terrains.setModifier(flattenModifier('pad', { type: 'circle', x: 64, z: 64, radius: 8 }, height, 4));
+            await app.stepFrames(12, 1 / 60);
+            const hit = physics.raycast({ x: 64, y: 200, z: 64 }, { x: 0, y: -400, z: 0 });
+            expect(hit?.entity).toBe(terrain);
+            expect(hit!.y).toBeCloseTo(height, 3);
+        }
     });
 
     it('a ray through the physics world and a ray against the surface meet the ground at the same point', async () => {
@@ -925,6 +984,75 @@ describe.skipIf(!HAS_WASM || !hasSideModule('physics3d'))('the ground in the 3D 
             expect(viaSurface.point.y).toBeCloseTo(viaPhysics.y, 2);
             expect(viaSurface.point.z).toBeCloseTo(viaPhysics.z, 2);
         }
+    });
+
+    it('reports the material of the terrain that the Jolt ray hits', async () => {
+        const { app, terrain } = await world();
+        const assets = AssetRealm.create({ module: engine, backend: {
+            resolveUrl: path => path,
+            fetchBinary: async path => { throw new Error(`Unexpected binary asset: ${path}`); },
+            fetchText: async path => JSON.stringify(path === 'deck.esphysmat'
+                ? { surface: 'metal', friction: 0.2, restitution: 0 }
+                : { surface: 'grass', friction: 0.5, restitution: 0 }),
+        } });
+        vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
+        app.insertResource(Assets, assets);
+        const layers = (physicalMaterial: string) => defaultTerrainLayers.map((name, slot) => ({
+            name, slot, info: `builtin:${name}`, blend: 'weight' as const, hardness: 0.5, physicalMaterial,
+        }));
+        const area = { extent: TerrainExtent.Area, sizeX: 160, sizeZ: 160, resolution: 33, erosion: 0 };
+        app.world.insert(terrain, Terrain, terrainOf({ ...area, paintLayers: layers('grass.esphysmat') }));
+        const deck = app.world.spawn();
+        app.world.insert(deck, Transform, { position: { x: 0, y: 100, z: 0 } });
+        app.world.insert(deck, Terrain, terrainOf({ ...area, paintLayers: layers('deck.esphysmat') }));
+        const body = app.world.spawn();
+        app.world.insert(body, Transform, { position: { x: 64, y: 180, z: 64 } });
+        app.world.insert(body, RigidBody3D, { bodyType: 1 });
+        await app.stepFrames(18, 1 / 60);
+        const hit = app.getResource(Physics3D)!.raycast({ x: 65, y: 200, z: 65 }, { x: 0, y: -200, z: 0 });
+        expect(hit).toMatchObject({ entity: deck, surface: { entity: deck, ref: 'deck.esphysmat', material: { surface: 'metal', friction: 0.2 } } });
+        app.quit();
+        assets.releaseAll();
+    });
+
+    it('removes disabled ground from queries and Jolt until its parent is re-enabled', async () => {
+        const { app, terrain } = await world();
+        const parent = app.world.spawn();
+        app.world.setParent(terrain, parent);
+        const probe = { x: 64, y: 200, z: 64 };
+        const down = { x: 0, y: -400, z: 0 };
+        const body = app.world.spawn();
+        app.world.insert(body, Transform, { position: { x: 64, y: 80, z: 64 } });
+        app.world.insert(body, RigidBody3D, { bodyType: 1 });
+        const physics = app.getResource(Physics3D)!;
+        const terrains = app.getResource(TerrainsRes);
+        await app.stepFrames(12, 1 / 60);
+        const height = terrains.heightAt(64, 64)!;
+        const source = terrains.built_.get(terrain)!.source;
+        expect(physics.raycast(probe, down)?.y).toBeCloseTo(height, 3);
+        const revision = terrains.revision_;
+
+        app.world.setEntitySelfActive(parent, false);
+        expect(terrains.heightAt(64, 64)).toBeNull();
+        expect(terrains.heightSampler()(64, 64)).toBeNull();
+        expect(terrains.raycast(probe, down, 400)).toBeNull();
+        expect(terrains.paintAt(64, 64)).toBeNull();
+        expect(terrains.groundData()).toBeNull();
+        expect(terrains.groundKnownAt(64, 64)).toBe(true);
+        expect(terrains.collisionReadyAt(64, 64)).toBe(false);
+        expect(terrains.hasActiveTerrain).toBe(false);
+        await app.stepFrames(1, 1 / 60);
+        expect(physics.raycast(probe, down)).toBeNull();
+        expect(app.getResource(CollisionGeometryRes).size).toBe(0);
+        expect(app.getResource(CollisionGeometryRes).owedAt(64, 30, 64)).toBe(false);
+        expect(terrains.revision_).toBeGreaterThan(revision);
+
+        app.world.setEntitySelfActive(parent, true);
+        expect(terrains.heightAt(64, 64)).toBeCloseTo(height, 6);
+        await app.stepFrames(12, 1 / 60);
+        expect(physics.raycast(probe, down)?.y).toBeCloseTo(height, 3);
+        expect(terrains.collisionReadyAt(64, 64)).toBe(true);
+        expect(terrains.built_.get(terrain)!.source).toBe(source);
     });
 
     it('a ball dropped on it comes to rest on it, not through it', async () => {

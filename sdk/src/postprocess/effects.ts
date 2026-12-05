@@ -3,6 +3,7 @@
 import type { ShaderHandle } from '../render/material';
 import { REFERENCE_UNITS_PER_METER, worldUnitScale } from '../ecs/worldUnits';
 import { FOG_UNIFORMS, FOG_EXPLORED_TEXTURE, FOG_VISIBLE_TEXTURE } from './fogOfWarMask';
+import { WET_MAP_TEXTURE, WET_MAP_UNIFORMS, WET_TIME_UNIFORMS } from './wetGroundState';
 import { RAIN_SHELTER_UNIFORMS, RAIN_SHELTER_MASK_TEXTURE, RAIN_SHELTER_MASK_SIZE, RAIN_SHELTER_MASK_MIN, RAIN_SHELTER_MASK_MAX } from './rainShelterMask';
 import { effectSourcesOf, computeSourceOf } from './effectSources';
 import { CLOUD_DEFAULT_COVERAGE, CLOUD_UNITS_PER_KM, CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
@@ -22,12 +23,14 @@ import { VOXEL_ATLAS } from './voxelAtlas';
 
 // The effect shaders are installed by group (see effectSources.ts). These read like the objects they stand for.
 /** The factories of the built-in effects' shaders. Calling one needs the group that carries it installed. */
-const froxelFogPasses = effectSourcesOf<typeof FroxelFogPasses>();
-export const postProcessEffects = effectSourcesOf<typeof basicEffects & typeof atmosphereEffects & typeof starfieldEffects & typeof lightingEffects & typeof agxEffects>();
-const lensEffects = effectSourcesOf<typeof LensEffects>();
-const gtaoPasses = effectSourcesOf<typeof GtaoPasses>();
-const subsurfacePasses = effectSourcesOf<typeof SubsurfacePasses>();
-const voxelGIFallback = effectSourcesOf<typeof VoxelGIFallback>();
+const froxelFogPasses = effectSourcesOf<typeof FroxelFogPasses>('froxelFog');
+export const postProcessEffects = effectSourcesOf<typeof basicEffects & typeof atmosphereEffects & typeof starfieldEffects & typeof lightingEffects & typeof agxEffects>(
+    'basic', 'atmosphere', 'starfield', 'lighting', 'agx',
+);
+const lensEffects = effectSourcesOf<typeof LensEffects>('lens');
+const gtaoPasses = effectSourcesOf<typeof GtaoPasses>('gtao');
+const subsurfacePasses = effectSourcesOf<typeof SubsurfacePasses>('subsurface');
+const voxelGIFallback = effectSourcesOf<typeof VoxelGIFallback>('voxelGI');
 
 export interface EffectUniformDef {
     name: string;
@@ -342,6 +345,17 @@ registerEffect({
         { name: 'u_highlightTint', label: 'Highlight Tint', defaultValue: { r: 1, g: 1, b: 1, a: 1 } },
         // Added to every tone, a tenth of the colour: lifted blacks that carry a hue.
         { name: 'u_lift', label: 'Lift', defaultValue: { r: 0, g: 0, b: 0, a: 1 } },
+    ],
+});
+
+registerEffect({
+    type: 'highlightCompression',
+    label: 'Highlight Compression',
+    factory: () => postProcessEffects.createHighlightCompression(),
+    inline: () => postProcessEffects.highlightCompressionStage(),
+    uniforms: [
+        { name: 'u_intensity', label: 'Strength', min: 0, max: 4, step: 0.05, defaultValue: 0.6, neutralValue: 0, volumeBlend: 'strength' },
+        { name: 'u_threshold', label: 'Threshold', min: 0, max: 8, step: 0.05, defaultValue: 0.8, volumeBlend: 'setting' },
     ],
 });
 
@@ -968,6 +982,25 @@ registerEffect({
         // The reflections effect draws the same pools when it is given the same two numbers.
         { name: 'u_puddles', label: 'Puddles', min: 0, max: 1, step: 0.01, defaultValue: 0.3, neutralValue: 0 },
         { name: 'u_puddleScale', label: 'Puddle Size', min: 40, max: 2000, step: 10, defaultValue: 350, worldUnits: 1 },
+        // What the water does to what it wets: how much a porous surface darkens and how much its colour deepens (a smooth, sealed
+        // surface and a metal barely change), how rough the film of water is on wet ground and on a puddle, and how strongly the
+        // lights glint off it. Every light glints, the sun in its shadows; the film's reflection of the scene is the reflections
+        // effect's.
+        { name: 'u_wetDarken', label: 'Wet Darkening', min: 0, max: 1, step: 0.01, defaultValue: 0.45 },
+        { name: 'u_wetSaturation', label: 'Wet Saturation', min: 0, max: 1, step: 0.01, defaultValue: 0.3 },
+        { name: 'u_wetGloss', label: 'Film Roughness', min: 0.02, max: 1, step: 0.01, defaultValue: 0.2 },
+        { name: 'u_puddleGloss', label: 'Puddle Roughness', min: 0.01, max: 1, step: 0.01, defaultValue: 0.05 },
+        { name: 'u_wetGlint', label: 'Wet Glint', min: 0, max: 4, step: 0.01, defaultValue: 1, neutralValue: 0 },
+        // Water running down the walls the rain beats on, while it falls: how strongly, a rivulet's width and how far apart they run
+        // (metres), and how fast the beads in them slide down (metres a second).
+        { name: 'u_rivulets', label: 'Rivulets', min: 0, max: 2, step: 0.01, defaultValue: 1, neutralValue: 0 },
+        { name: 'u_rivuletWidth', label: 'Rivulet Width', min: 0.001, max: 0.05, step: 0.001, defaultValue: 0.008 },
+        { name: 'u_rivuletSpacing', label: 'Rivulet Spacing', min: 0.01, max: 1, step: 0.01, defaultValue: 0.06 },
+        { name: 'u_rivuletSpeed', label: 'Rivulet Speed', min: 0, max: 2, step: 0.01, defaultValue: 0.15 },
+        // How long the ground takes to get as wet as Wetness says and to dry, and the puddles to fill (only while rain falls) and to
+        // dry, in seconds. Where the map about the eye does not reach the ground is as the weather says at once.
+        ...WET_TIME_UNIFORMS,
+        ...WET_MAP_UNIFORMS,
         // How much snow falls; 0 is none. Snow neither wets the ground nor rings it.
         { name: 'u_snowfall', label: 'Snowfall', min: 0, max: 2, step: 0.01, defaultValue: 0, neutralValue: 0 },
         // How the drops, flakes, splashes and rings look; metres and seconds, so a look holds at any world scale. The defaults are
@@ -997,6 +1030,7 @@ registerEffect({
         { name: 'u_streakTexture', label: 'Streak Texture' },
         { name: 'u_flakeTexture', label: 'Flake Texture' },
         { name: 'u_splashTexture', label: 'Splash Texture' },
+        { name: WET_MAP_TEXTURE, label: 'Wet Map', internal: true },
     ],
     colors: [
         { name: 'u_streakColor', label: 'Streak Colour', defaultValue: { r: 0.78, g: 0.82, b: 0.9, a: 1 } },
@@ -1102,7 +1136,15 @@ registerEffect({
 registerEffect({
     type: 'ssr',
     label: 'Screen Space Reflections',
-    factory: () => postProcessEffects.createSsr(),
+    factory: () => postProcessEffects.createSsrApply(),
+    // One ray a pixel at half size, drawn from each surface's roughness lobe; then the neighbours' rays on the same surface, the
+    // frames before carried with it, and the result laid over the picture.
+    multiPass: [
+        { name: 'ssr_trace', factory: () => postProcessEffects.createSsrTrace(), scale: 0.5, minScale: 0.125 },
+        { name: 'ssr_resolve', factory: () => postProcessEffects.createSsrResolve() },
+        { name: 'ssr_temporal', factory: () => postProcessEffects.createSsrTemporal() },
+        { name: 'ssr_apply', factory: () => postProcessEffects.createSsrApply() },
+    ],
     uniforms: [
         { name: 'u_intensity', label: 'Intensity', min: 0, max: 2, step: 0.01, defaultValue: 1, neutralValue: 0 },
         // A WORLD length: the farthest a reflected ray may find something. The steps are spread over the part of the ray the
@@ -1125,6 +1167,11 @@ registerEffect({
         // Where the ray finds nothing on screen, how much of the environment's reflection takes its place: the sky
         // in a puddle, and what is past the edge of the picture.
         { name: 'u_skyReflection', label: 'Sky Reflection', min: 0, max: 1, step: 0.01, defaultValue: 1, neutralValue: 0 },
+        // How wet the ground about the eye has got and where its pools stand: the rain's map, written each frame.
+        ...WET_MAP_UNIFORMS,
+    ],
+    textures: [
+        { name: WET_MAP_TEXTURE, label: 'Wet Map', internal: true },
     ],
 });
 
@@ -1272,7 +1319,7 @@ registerEffect({
 
 const CATEGORIES: Record<EffectCategory, string[]> = {
     lens: ['bloom', 'depthOfField', 'motionBlur', 'lensFlare', 'filmGrain', 'chromaticAberration', 'lensDistortion', 'vignette', 'sharpen'],
-    color: ['tonemap', 'agx', 'colorGrade', 'lutGrade', 'displayLut', 'autoExposure', 'grayscale'],
+    color: ['tonemap', 'agx', 'colorGrade', 'highlightCompression', 'lutGrade', 'displayLut', 'autoExposure', 'grayscale'],
     light: ['ssao', 'gtao', 'ssgi', 'ssr', 'voxelGI', 'contactShadows', 'lightShafts', 'subsurface'],
     atmosphere: ['mist2d', 'rain2d', 'fog2d', 'distanceFog', 'heightFog', 'skyAtmosphere', 'starfield', 'rain', 'snowCover'],
     aa: ['fxaa', 'taa', 'tsr'],
@@ -1299,6 +1346,7 @@ for (const [group, types] of Object.entries(QUALITY_GROUPS) as [QualitySettingGr
 
 const CHINESE_LABELS: Record<string, string> = {
     blur: '模糊', bloom: '泛光', vignette: '暗角', grayscale: '灰度', colorGrade: '调色', chromaticAberration: '色差',
+    highlightCompression: '高光压缩',
     tonemap: '色调映射（ACES）', fxaa: 'FXAA 抗锯齿', lensDistortion: '镜头畸变', pixelate: '像素化', outline: '描边',
     depthOutline: '深度描边', edgeOutline: '边缘描边', mist2d: '2D 薄雾', rain2d: '2D 雨', fog2d: '2D 战争迷雾',
     distanceFog: '距离雾', starfield: '星空', skyAtmosphere: '天空大气', voxelGI: '体素 GI', dynamicGI: '动态 GI',

@@ -14,7 +14,7 @@ import path from 'node:path';
 /** Lexical containment: `abs` is `base`, or sits under it. */
 export function containsPath(base: string, abs: string): boolean {
   const rel = path.relative(base, abs);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  return rel === '' || (!path.isAbsolute(rel) && rel.split(path.sep, 1)[0] !== '..');
 }
 
 // A root is resolved once per open; the candidate side is always resolved live.

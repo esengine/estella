@@ -50,7 +50,7 @@ describe('a shader param that is a world length', () => {
         const cm = lengths.map((n) => param(WATER_SHADER_TEMPLATE.source, n).default[0]!);
         setWorldUnitsPerMeter(1);
         lengths.forEach((n, i) => expect(param(WATER_SHADER_TEMPLATE.source, n).default[0]).toBeCloseTo(cm[i]! / 100, 9));
-        expect(param(WATER_SHADER_TEMPLATE.source, 'u_density').default[0]).toBeCloseTo(0.12, 9);
+        expect(param(WATER_SHADER_TEMPLATE.source, 'u_density').default[0]).toBeCloseTo(0.6, 9);
         // And the components that place it: a 100 m lake with 30 cm waves, 14 m swell on 1 m cells.
         const body = WaterBody._default, zone = WaterZone._default;
         expect([body.sizeX, body.waveHeight, body.shoreWidth]).toEqual([100, 0.3, 3]);

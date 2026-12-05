@@ -22,6 +22,7 @@ import { noteSkyStillFrame, stillSkyKey } from './skyStill';
 import { probeCaptureSystem } from './probeCapture';
 import { dynamicGISystem } from '../gi/dynamicGISystem';
 import { rainDropsSystem } from './rainDrops';
+import { wetGroundSystem } from './wetGround';
 import { Renderer } from '../render/renderer';
 
 /** Toward the sun from the first directional light that shines: the way the sky's shader finds it (the light's aim reversed). */
@@ -104,11 +105,16 @@ export class PostProcessPlugin implements Plugin {
             { srgb: false, filterMode: 'linear', wrapMode: pixels.wrap === 'repeat' ? 'repeat' : 'clamp' }));
         // The weather first: the volumes read what it has decided.
         app.addSystemToSchedule(Schedule.PostUpdate, weatherSystem);
+        const wet = wetGroundSystem(app);
+        // Drop stale history before resolving the first frame of a new scene.
+        app.addSystemToSchedule(Schedule.PostUpdate, wet.begin);
         app.addSystemToSchedule(Schedule.PostUpdate, postProcessVolumeSystem);
         app.addSystemToSchedule(Schedule.PostUpdate, editorViewVolumeSystem(app));
         // After the volumes: the 3D rain's drops fall in the world, as the rain they resolved says.
         const rain = rainDropsSystem(app);
         app.addSystemToSchedule(Schedule.PostUpdate, rain.system);
+        // After the volumes too: the ground the rain wets gets wet and dries over time, on a map the effects read next frame.
+        app.addSystemToSchedule(Schedule.PostUpdate, wet.system);
         // After the volumes: it lights the scene with the sky they resolved.
         const sky = new SkyEnvironment(() => ({
             interval: api.levelValues.skyEnvironmentInterval,
@@ -124,7 +130,10 @@ export class PostProcessPlugin implements Plugin {
         const gi = dynamicGISystem(app);
         this.releaseRuntimeEffects_.set(app, () => {
             try { rain.dispose(); }
-            finally { gi.dispose(); }
+            finally {
+                try { wet.dispose(); }
+                finally { gi.dispose(); }
+            }
         });
         app.addSystemToSchedule(Schedule.PostUpdate, gi.system);
     }

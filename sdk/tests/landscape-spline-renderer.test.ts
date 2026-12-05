@@ -3,6 +3,7 @@
 import { expect, it, vi } from 'vitest';
 import type { App } from '../src/app/app';
 import type { Entity } from '../src/types';
+import type { InvalidateListener } from '../src/asset/Assets';
 import { builtinMeshTemplate } from '../src/asset/builtinMeshes';
 import { LandscapeRenderer } from '../src/terrain/landscapeRenderer';
 import { connectLandscape, landscapeMesh, landscapePoint } from '../src/terrain/landscapeSpline';
@@ -16,13 +17,30 @@ it('keeps the live road while a replacement loads and releases obsolete and remo
         released: string[] = [];
     let next = 1,
         finish: (() => void) | undefined;
+    let sourceChanged!: (path: string) => void;
+    let invalidated!: InvalidateListener;
+    let recovered = false;
+    let materialHandle = 20;
+    let addingMaterial: Promise<void> | undefined;
     const assets = {
-        acquireTyped: async (_type: string, ref: string) => {
-            if (ref === 'slow')
+        acquireTyped: vi.fn(async (type: string, ref: string) => {
+            if (ref === './missing' && !recovered) throw new Error('Not found');
+            const handle = type === 'material' ? materialHandle : 1;
+            if (type === 'material' && addingMaterial) await addingMaterial;
+            if (ref === 'slow' && !recovered)
                 await new Promise<void>((resolve) => {
                     finish = resolve;
                 });
-            return { value: { handle: 1 }, release: () => released.push(ref) };
+            return { value: { handle }, release: () => released.push(ref) };
+        }),
+        sourceIdentity: (ref: string) => ref.replace(/^\.\//, ''),
+        onSourceChanged: (listener: typeof sourceChanged) => {
+            sourceChanged = listener;
+            return vi.fn();
+        },
+        onInvalidate: (listener: InvalidateListener) => {
+            invalidated = listener;
+            return vi.fn();
         },
         readMeshData: async () => mesh,
         createMesh: vi.fn(() => ++next),
@@ -47,11 +65,13 @@ it('keeps the live road while a replacement loads and releases obsolete and remo
     const entry = { ...landscapeMesh(), mesh: 'first' };
     s.meshes = [entry];
     s.drawDistance = 3;
-    const update = (eye: number[]) => renderer.update(app, 0 as Entity, g, eye, null, { x: 0, y: 0, z: 0 }, 0, 1, 0);
+    const drawRoot = 100 as Entity;
+    const update = (eye: number[]) => renderer.update(app, 0 as Entity, drawRoot, g, eye, null, { x: 0, y: 0, z: 0 }, 0, 1);
     await vi.waitFor(() => {
         update([0, 0, 0]);
         expect(live.size).toBeGreaterThan(1);
     });
+    expect(app.world.setParent).toHaveBeenCalledWith(expect.any(Number), drawRoot);
     update([100, 0, 0]);
     expect([...live.values()].every((r) => (r as { enabled: boolean }).enabled === false)).toBe(true);
     const previous = [...live.keys()];
@@ -67,6 +87,53 @@ it('keeps the live road while a replacement loads and releases obsolete and remo
         expect(released).toContain('slow');
     });
     expect([...live.keys()].every((e) => !previous.includes(e))).toBe(true);
+
+    s.meshes = [];
+    a.mesh = './missing';
+    a.material = './road.esmaterial';
+    await vi.waitFor(() => {
+        update([0, 0, 0]);
+        expect(live.size).toBe(0);
+    });
+    recovered = true;
+    sourceChanged('missing');
+    const hasMaterial = (handle: number) => {
+        update([0, 0, 0]);
+        expect(live.size).toBeGreaterThan(0);
+        expect([...live.values()].every((r) => (r as { material: number }).material === handle)).toBe(true);
+    };
+    await vi.waitFor(() => hasMaterial(20));
+    const recoveredEntities = [...live.keys()];
+    sourceChanged('unrelated.png');
+    update([0, 0, 0]);
+    expect([...live.keys()]).toEqual(recoveredEntities);
+    expect(assets.acquireTyped.mock.calls.filter(([, ref]) => ref === './missing')).toHaveLength(2);
+
+    // A texture change reports the affected material through the graph, even
+    // when the road never names the texture itself.
+    materialHandle = 21;
+    sourceChanged('road-albedo.png');
+    invalidated({ ref: 'road.esmaterial', type: 'material' });
+    await vi.waitFor(() => hasMaterial(21));
+
+    let releaseMaterial!: () => void;
+    addingMaterial = new Promise<void>((resolve) => { releaseMaterial = resolve; });
+    materialHandle = 22;
+    sourceChanged('road.esmaterial');
+    const lastAcquisition = assets.acquireTyped.mock.calls.length;
+    await vi.waitFor(() => {
+        hasMaterial(21);
+        expect(assets.acquireTyped.mock.calls.slice(lastAcquisition)).toContainEqual(['material', './road.esmaterial']);
+    });
+    materialHandle = 23;
+    sourceChanged('road.esmaterial');
+    addingMaterial = undefined;
+    const releasedBefore = released.length;
+    releaseMaterial();
+    await vi.waitFor(() => expect(released.slice(releasedBefore)).toContain('./road.esmaterial'));
+    hasMaterial(21);
+    await vi.waitFor(() => hasMaterial(23));
+
     renderer.drop(app, 0 as Entity);
     expect(live.size).toBe(0);
     expect(released).toContain('final');

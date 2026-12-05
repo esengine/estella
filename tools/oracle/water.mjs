@@ -12,10 +12,10 @@
  * near plane 1 (an orthographic one draws what is behind it, the water's surface above it); the ocean stands at 450.
  */
 import { scene, camera, mesh, entity, transform, volume, ambient, probeFrom, sun, SIZE } from './scene.mjs';
-import { dot, encodeLinear8, norm, sunAim } from './formulas.mjs';
+import { axisAngle, dot, encodeLinear8, norm, sunAim } from './formulas.mjs';
 
-/** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.12 a metre at 100 units a metre. */
-const WATER_DENSITY = 0.0012;
+/** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.6 a metre at 100 units a metre. */
+const WATER_DENSITY = 0.006;
 const ABSORPTION = [0.45, 0.09, 0.05];
 const SLOTS = [[-75, -50], [-25, -50], [25, -50], [75, -50], [-75, 50], [-25, 50], [25, 50], [75, 50]];
 const TOPS = [5, 45, 85, 125, 165, 205, 245, 285];
@@ -60,6 +60,28 @@ function underwaterLensEntry() {
   const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * surface)));
   return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 3 }],
     about: 'A submerged near plane preserves the underwater path and excludes the air between camera and surface' };
+}
+
+function underwaterSplitView() {
+  const id = 'oracle-water-underwater-split-view';
+  const color = [0.8, 0.8, 0.8];
+  const faceDistance = 100;
+  const doc = scene(id, () => [
+    ...[40, -40].flatMap((height, i) => {
+      const view = camera({ projectionType: 0, fov: 60, nearPlane: 1, clearFlags: 3, priority: i,
+        viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.name = i === 0 ? 'Dry camera' : 'Submerged camera';
+      view.components[0] = transform([0, height, 0], { x: 0, y: 0, z: 0, w: 1 });
+      return [view, mesh(`Panel${i}`, 'cube', [0, height, -faceDistance - 1], [0.5, 0.4, 0.02], color, { lit: false })];
+    }),
+    entity('Zone', [transform([0, 0, 0]), { type: 'WaterZone', data: { sizeX: 4000, sizeZ: 4000, resolution: 64, surf: 0, ripples: 0, farDistance: false } }]),
+    entity('Sea', [transform([0, 0, 0]), { type: 'WaterBody', data: { form: 0, waveHeight: 0, shoreWidth: 0 } }]),
+  ]);
+  const wet = color.map((value, i) => value * Math.exp(-ABSORPTION[i] * WATER_DENSITY * faceDistance));
+  return { id, doc, colorSpace: 'linear', quality: { mode: 'low' }, warm: true, softwareWatchdogMs: 120_000, expect: [
+    { x: 0.25, y: 0.5, rgb: encodeLinear8(color), tol: 4 },
+    { x: 0.75, y: 0.5, rgb: encodeLinear8(wet), tol: 4 },
+  ], about: 'Each split-screen camera sees the water at its own eye' };
 }
 
 function underwaterFarPlane() {
@@ -123,6 +145,65 @@ function waterRefractionBank(absorption = false) {
   return { id, doc, files, colorSpace: 'linear', runtimeTextures: true, warm: true, expect,
     about: absorption ? 'A shallow refracted receiver absorbs light by its depth without extending the shoreline foam'
       : 'Water refraction rejects a dry bank but keeps a submerged shelf at the same side of the frame' };
+}
+
+function waterRefractionShadowStrength() {
+  const id = 'oracle-water-refraction-shadow-strength';
+  const materialName = `${id}_m0.esmaterial`;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 30 }),
+    mesh('Bed', 'cube', [0, 0, 0], [3, 0.1, 3], [0.12, 0.12, 0.12], { lit: false }),
+    mesh('Roof', 'cube', [-50, 500, 0], [0.8, 0.02, 1.4], [0, 0, 0], { lit: false }),
+    sun(sunAim(90, 180), 2, undefined, { meshShadows: true, shadowExtent: 1600, shadowStrength: 0.25 }),
+    mesh('Water', 'cube', [0, 38, 0], [3, 0.02, 3], [1, 1, 1],
+      { material: `/scenes/${materialName}`, opaque: false, castShadows: false }),
+  ]);
+  const files = { [materialName]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+      u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_reflectance: 0, u_edgeSoftness: 0,
+      u_causticScale: 200000, u_causticSpeed: 0, u_causticStrength: 4, u_crestScatter: 0,
+    },
+  } };
+  // The two controls are the bare bed (97) and the caustic with the roof's shadow
+  // disabled (202). Apply the shadow strength to the boost in linear light.
+  return { id, doc, files, colorSpace: 'linear', warm: true, expect: [
+    { x: 0.25, y: 0.5, rgb: [183, 183, 183], tol: 4 },
+    { x: 0.75, y: 0.5, rgb: [202, 202, 202], tol: 4 },
+  ], about: 'A quarter-strength shadow leaves three quarters of the procedural caustic light seen through the water' };
+}
+
+function waterCrestScene(flat = false) {
+  const id = flat ? 'oracle-water-flat-crest' : 'oracle-water-crest-shadow-strength';
+  const materialName = `${id}_m0.esmaterial`;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 30 });
+    view.components[0] = transform([0, 32, 0], axisAngle([1, 0, 0], -12));
+    return [view,
+      mesh('Bed', 'cube', [0, -12, -200], [16, 0.1, 16], [0, 0, 0], { lit: false }),
+      mesh('Roof', 'cube', [-100, 50, -330], [1.9, 0.02, 1.8], [0, 0, 0], { lit: false }),
+      sun(sunAim(16, 180), 1.5, undefined, { meshShadows: true, shadowExtent: 1600, shadowStrength: 0.25 }),
+      mesh('Water', 'cube', [0, -1, -200], [16, 0.02, 16], [1, 1, 1],
+        { material: `/scenes/${materialName}`, opaque: false, castShadows: false }),
+    ];
+  });
+  const files = { [materialName]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_waveHeight: flat ? 0 : 8, u_waveSpeed: 0, u_waveDirection: 0, u_waveLength: 180, u_waveCount: 1, u_geoWaves: 0,
+      u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+      u_density: 0, u_foamWidth: 0, u_foamCrest: flat ? 1 : 0, u_mirror: 0, u_reflectance: 0, u_edgeSoftness: 0,
+      u_causticStrength: 0, u_crestScatter: 4, u_shallowColor: { r: 0.24, g: 0.24, b: 0.24, a: 1 },
+    },
+  } };
+  // Without the roof's shadow the left crest reads 173. A nonlinear display
+  // value near 152 represents 75 percent of that scatter in linear light.
+  const levels = flat ? [0, 0] : [152, 191];
+  return { id, doc, files, colorSpace: 'linear', warm: true,
+    expect: levels.map((c, i) => ({ x: i === 0 ? 0.25 : 0.75, y: 0.5, rgb: [c, c, c], tol: 4 })),
+    about: flat ? 'Flat water has neither crest glow nor crest foam when both effects are enabled'
+      : 'A sunlit wave crest preserves the partial sunlight left by the shadow above it' };
 }
 
 function planetSeaDepth(offset = 0) {
@@ -190,8 +271,9 @@ function waterDepthAtEdge(planet = true) {
 }
 
 export const WATER_SCENES = [
+  underwaterSplitView(),
   underwaterScene('oracle-water-underwater', {}, WATER_DENSITY,
-    'Under an ocean with the stock water material: the underwater look takes the Water shader\'s own density, 0.12 a metre'),
+    'Under an ocean with the stock water material: the underwater look takes the Water shader\'s own density, 0.6 a metre'),
   underwaterScene('oracle-water-underwater-own', { underwaterLook: 1, underwaterDensity: 0.4, underwaterAbsorption: { r: 0.45, g: 0.09, b: 0.05, a: 1 } }, 0.4 / 100,
     'Under a body with its own underwater look: its density is per metre, 0.4 of it 0.004 a world unit at 100 units a metre'),
   underwaterScene('oracle-water-underwater-near-plane', { underwaterLook: 1, underwaterDensity: 0.4 }, 0.4 / 100,
@@ -200,6 +282,9 @@ export const WATER_SCENES = [
   underwaterFarPlane(),
   waterRefractionBank(),
   waterRefractionBank(true),
+  waterRefractionShadowStrength(),
+  waterCrestScene(),
+  waterCrestScene(true),
   planetSeaDepth(),
   planetSeaDepth(4096),
   waterDepthAtEdge(),

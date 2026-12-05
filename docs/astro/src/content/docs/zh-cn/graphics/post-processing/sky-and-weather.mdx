@@ -160,8 +160,7 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 
 ### 体积光
 
-**Volumetric Light** 使雾霾带上太阳的阴影。相机与每个表面之间的空气对照太阳阴影贴图分 24 步步进，每个处于光中的步骤都将部分光散射向眼睛：建筑的阴影是暗雾，
-两栋建筑之间的缝隙是一道光束。它需要一盏投射阴影的平行光。超出 Volumetric Range 后雾仍会压暗画面，但不再有光束。体积部分以半尺寸计算。
+**Volumetric Light** 使雾霾带上太阳的阴影。相机与表面之间的空气对照太阳阴影贴图分 24 步采样，平行光的 **Shadow Strength** 决定建筑阴影里的雾还能散射多少直射光。两栋建筑之间的缝隙可以形成明亮的光束。超出 Volumetric Range 后雾仍会压暗画面，但不再有光束。体积部分以半尺寸计算。
 
 **Cloud Shafts** 使光束跟随天空的云，因此云的间隙在任何视线方向下都是一道立于空气中的光束。雾沿太阳光线向上穿过 Cloud Shadows 大于 0 的 `skyAtmosphere` 的云层，
 使用与天空绘制相同的密度；云覆盖之处是暗的空气。光束的长度等于 Volumetric Range：要让光束穿过几千米高的云，需要较低的 Height Falloff 和几千米的 Volumetric Range。
@@ -230,6 +229,13 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 | `u_streakLength` | Streak Length | 0.3 | 雨丝长度。 |
 | `u_puddles` | Puddles | 0.3 | 平地上积水的比例。 |
 | `u_puddleScale` | Puddle Size | 350 | 水坑的世界尺寸。 |
+| `u_wetDarken`、`u_wetSaturation` | Wet Darkening / Wet Saturation | 0.45 / 0.3 | 多孔表面湿后压暗多少、颜色加深多少。光滑、致密的表面只变化四分之一，金属不变。 |
+| `u_wetGloss`、`u_puddleGloss` | Film Roughness / Puddle Roughness | 0.2 / 0.05 | 湿地面与水坑上水膜的粗糙度，决定灯光高光有多宽。 |
+| `u_wetGlint` | Wet Glint | 1 | 灯光在水膜上的高光强度。0 只保留压暗。 |
+| `u_rivulets`、`u_rivuletWidth`、`u_rivuletSpacing`、`u_rivuletSpeed` | Rivulets / Rivulet Width / Rivulet Spacing / Rivulet Speed | 1 / 0.008 / 0.06 / 0.15 | 下雨时墙面上往下流的水：强度、每条水线的宽度和间距（米）、水珠下滑的速度（米/秒）。0 关闭。 |
+| `u_soakTime`、`u_dryTime` | Soak Time / Dry Time | 20 / 90 | 地面湿到 Wetness 所示程度、以及变干所需的秒数。 |
+| `u_fillTime`、`u_drainTime` | Puddle Fill Time / Puddle Dry Time | 60 / 240 | 水坑积满（只在下雨时）与干涸所需的秒数。 |
+| `u_runoff` | Runoff Speed | 0.5 | 积水顺坡流动的速度（米/秒）。0 表示水落在哪就停在哪。 |
 | `u_snowfall` | Snowfall | 0 | 降雪量。0 表示无雪。 |
 | `u_shelterRange` | Shelter Range | 3000 | 遮蔽图在相机周围每个方向覆盖的世界距离。 |
 | `u_streakWidth`、`u_streakBrightness` | Streak Width / Brightness | 0.012 / 0.35 | 雨滴外观；宽度单位为米。 |
@@ -243,10 +249,29 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 
 ### 潮湿地面与水坑
 
-潮湿的表面按 Wetness 压暗，因为孔隙中的水吸收了干燥表面会散射的光。朝向天空的表面完全压暗，背向天空的表面减弱到其 0.6；朝向取自 G-buffer 法线（若存在，例如树叶），
-否则取自深度缓冲，因此斜坡和植物与旁边的平地一同变暗。
+潮湿表面采用 Lagarde 的湿材质模型。粗糙表面孔隙中的水吸收了干燥表面会散射的光，所以多孔表面按 **Wet Darkening** 压暗、按 **Wet Saturation** 加深颜色；
+光滑、致密的表面只变化四分之一，金属不变。每个像素有多粗糙、多金属取自表面记录（G-buffer）；不受光的表面没有记录，按 0.6 的多孔程度处理。
+朝向天空的表面完全压暗，背向天空的表面减弱到其 0.6；朝向取自 G-buffer 法线（若存在，例如树叶），否则取自深度缓冲，因此斜坡和植物与旁边的平地一同变暗。
 
-积水需要**平地**：朝上且足够平坦、能够存水的表面。水坑比潮湿地面更暗，雨滴在其上留下涟漪。水坑的位置是世界位置和周围地面的函数：噪声决定水坑的位置，深度缓冲标出低处。
+表面上覆盖一层水膜，墙面上比地面上薄。水膜正对时反射其下光线的 2 %，掠射时更多；场景中的每盏灯都会在水膜上留下高光：GGX 高光的粗糙度为
+**Film Roughness**，积水处为 **Puddle Roughness**，且积水是平的。太阳高光会随云影、阴影图和灯光的 **Shadow Strength** 变化。其他灯的高光按距离衰减。夜晚的湿街道因此会拖出路灯的长条倒影。
+水膜对场景其余部分的反射由反射效果负责（见下）。RTX 3060 上 4K、四盏灯时高光约耗 0.5 ms。
+
+下雨时，雨能淋到的墙面上会有**水线**往下流。每条水线是一道细细的深色水痕，边流边摆动，断成一段段往下滑，每段下端有一颗水珠，每盏灯都会在水线上留下高光。
+墙面在雨能淋到的地方是湿的：查遮挡时取墙面往外一点的位置，所以墙自己的顶不会被当成屋檐。远到一个像素比水线还宽时，水线按平均的压暗绘制。墙面占半个画面时，4K 下约耗 0.3 ms。
+
+地面变湿和变干都需要时间。一张从上往下看的地面图覆盖相机周围的 Shelter Range，随时间跟随天气：
+
+- 开始下雨时，雨滴先把地面打出斑点，在 **Soak Time** 内连成一片。
+- 雨停后，地面按一两米大小的斑块在 **Dry Time** 内变干。
+- 水坑只在下雨时积水（**Puddle Fill Time**），在低处保留得最久（**Puddle Dry Time**）。
+- 积水按 **Runoff Speed** 顺坡流动。地面图记录每处的水深，1 厘米即为完全积水；每帧水从各处流向更低的相邻格子，所以会离开斜坡，汇到坡下的地面。
+  深于 5 厘米的水会流失。
+- 物体挪开后（例如开走的车），它原来挡住的地面仍是干的，之后再像其他地方一样被淋湿。
+
+场景打开时的湿度就是天气所给的值。地面图范围之外，地面直接按 Wetness 和 Puddles 变化。这张图每帧约耗 0.03 ms。
+
+积水需要**平地**：朝上且足够平坦、能够存水的表面。水坑比潮湿地面更暗，雨滴在其上留下涟漪。水坑的位置是世界位置和周围地面的函数：噪声决定水坑的位置，地面高度标出低处（地面图从上方测量；地面图之外由深度缓冲测量）。
 比一个水坑范围内的周围地面更低的点积水更多，隆起处积水更少，平地保持给定的覆盖率。水坑因此聚集在路缘旁、凹处和坡脚，并且不随相机移动。
 
 水坑同时是镜面，这由[反射](/docs/zh-cn/graphics/post-processing/lighting/#屏幕空间反射)效果负责：为 `ssr` 设置相同的 `u_puddles` 与 `u_puddleScale`，雨效果压暗的水坑

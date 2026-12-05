@@ -106,7 +106,8 @@ describe('the waves', () => {
         WAVE_SET.forEach(([heading, lengthShare, heightShare, speedShare]) => {
             const radians = heading * Math.PI / 180;
             const numbers = [Math.cos(radians), Math.sin(radians), 1 / lengthShare, speedShare / Math.sqrt(lengthShare)].map((n) => n.toFixed(6));
-            const call = `run, far, ${numbers.join(', ')}, ${heightShare.toFixed(6)})`;
+            // The last argument is where the chop's squeeze is summed: by reference in WGSL (&squeeze), inout in GLSL.
+            const call = `run, far, ${numbers.join(', ')}, ${heightShare.toFixed(6)}, `;
             expect(source.split(call).length - 1, call).toBe(2);
         });
     });

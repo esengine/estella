@@ -1902,10 +1902,8 @@ fn pbrNeutral(color : vec3f) -> vec3f {
 }
 )";
 
-// The light block and the shadow map as a fullscreen pass sees them: the same block the Lit shaders read, the atlas on
-// unit 2 where a pass has nothing else, and the two questions an effect asks of them — which light is the sun, and is
-// this point of air in its light. One tap, no filtering: a fog sample is not a surface.
-const char* kPostLightHeaderWGSL = R"(struct Light { posDir : vec4f, color : vec4f, spot : vec4f, shadow : vec4f, shadowMap : vec4f, falloff : vec4f };
+// Lit materials and lit fullscreen passes read the same packed light block and shadow atlas.
+const char* kLightConstantsWGSL = R"(struct Light { posDir : vec4f, color : vec4f, spot : vec4f, shadow : vec4f, shadowMap : vec4f, falloff : vec4f };
 struct LightConstants {
     u_ambient : vec4f,
     u_lights : array<Light, 16>,
@@ -1922,9 +1920,52 @@ struct LightConstants {
     tiledLights : array<Light, 96>,
     tileMask : array<vec4u, 192>,
     tileInfo : vec4f,
+    u_ambientGround : vec4f,
+    u_tileView : mat4x4f,
+    u_waterRect : vec4f,
+    u_waterDepth : vec4f,
+    u_waterSun : vec4f,
+    u_shadowProjection : array<vec4f, 16>,
 };
 @group(0) @binding(2) var<uniform> lc : LightConstants;
-fn unpackDepth(c : vec3f) -> f32 {
+)";
+
+const char* kCloudShadowWGSL = R"(fn cloudShadow3D(worldPos : vec3f, t : i32) -> f32 {
+    let lookup = lc.u_shadowMatrix[t];
+    let point = (lookup * vec4f(worldPos, 1.0)).xyz;
+    let uv = point.xy * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { return 1.0; }
+    // The view owns the visible edge. The atlas covers extra space so the
+    // shadow can fade at the same place before and after an atlas swap.
+    let coverage = lc.u_shadowProjection[t];
+    let fromCenter = abs(point.xy - coverage.xy);
+    let distance = max(fromCenter.x, fromCenter.y);
+    if (distance >= coverage.z) { return 1.0; }
+    let weight = 1.0 - smoothstep(coverage.z * 0.875, coverage.z, distance);
+    let bounds = vec4f(lookup[0].w, lookup[1].w, lookup[2].w, lookup[3].w);
+    let layered = bounds.y > bounds.x;
+    if (layered && point.z >= max(bounds.y, bounds.w)) { return 1.0; }
+    let rect = lc.u_shadowTile[t];
+    let texel = lc.u_shadowParams.y;
+    let p = (rect.xy + uv * rect.z) / texel - 0.5;
+    let f = fract(p);
+    let at = (floor(p) + 0.5) * texel;
+    let lo = rect.xy + texel * 0.5;
+    let hi = rect.xy + rect.z - texel * 0.5;
+    let a = textureSampleLevel(t2, s2, clamp(at, lo, hi), 0.0);
+    let b = textureSampleLevel(t2, s2, clamp(at + vec2f(texel, 0.0), lo, hi), 0.0);
+    let c = textureSampleLevel(t2, s2, clamp(at + vec2f(0.0, texel), lo, hi), 0.0);
+    let d = textureSampleLevel(t2, s2, clamp(at + vec2f(texel), lo, hi), 0.0);
+    let shadow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    if (!layered || point.z <= min(bounds.x, bounds.z)) { return mix(1.0, shadow.a, weight); }
+    let above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2f(1e-5)), vec2f(0.0), vec2f(1.0));
+    let transmit = pow(max(shadow.rg, vec2f(1.0 / 255.0)), above);
+    return 1.0 - weight * shadow.b * (1.0 - transmit.x * transmit.y);
+}
+)";
+
+// The fullscreen pass's light queries. A fog sample needs one depth tap.
+const char* kPostLightHeaderWGSL = R"(fn unpackDepth(c : vec3f) -> f32 {
     return dot(c, vec3f(1.0, 1.0 / 255.0, 1.0 / 65025.0));
 }
 // The first directional light that shines: xyz = where it stands in the sky, w = 1 (0 = none),
@@ -1972,32 +2013,7 @@ fn sunVisibilityInMedium(worldPos : vec3f, first : i32, count : i32) -> f32 {
 }
 )";
 
-const char* kLitHeaderWGSL = R"(struct Light { posDir : vec4f, color : vec4f, spot : vec4f, shadow : vec4f, shadowMap : vec4f, falloff : vec4f };
-struct LightConstants {
-    u_ambient : vec4f,
-    u_lights : array<Light, 16>,
-    u_mask2DRect : vec4f,
-    u_shadowMatrix : array<mat4x4f, 16>,
-    u_shadowTile : array<vec4f, 16>,
-    u_shadowParams : vec4f,
-    u_envIrradiance : array<vec4f, 9>,
-    u_envParams : vec4f,
-    u_envTint : vec4f,
-    u_reflParams : vec4f,
-    u_reflBox : array<vec4f, 30>,
-    u_bakedTint : vec4f,
-    tiledLights : array<Light, 96>,
-    tileMask : array<vec4u, 192>,
-    tileInfo : vec4f,
-    u_ambientGround : vec4f,
-    u_tileView : mat4x4f,
-    u_waterRect : vec4f,
-    u_waterDepth : vec4f,
-    u_waterSun : vec4f,
-    u_shadowProjection : array<vec4f, 16>,
-};
-@group(0) @binding(2) var<uniform> lc : LightConstants;
-struct ProbeConstants { u_probeIrradiance : array<vec4f, 1000>, u_probeTail : vec4f };
+const char* kLitHeaderWGSL = R"(struct ProbeConstants { u_probeIrradiance : array<vec4f, 1000>, u_probeTail : vec4f };
 @group(0) @binding(7) var<uniform> pc : ProbeConstants;
 #ifdef ES_SURFACE_3D
 #ifndef MESH_LIGHTMAP
@@ -2075,42 +2091,6 @@ fn shadowSpin(worldPos : vec3f) -> f32 {
 )"
 // Split again for the same cap; the WGSL is unchanged.
 R"(// What of the sun a sky's clouds leave at a world point. See the GLSL twin.
-fn cloudShadow3D(worldPos : vec3f, t : i32) -> f32 {
-#ifndef ES_RECEIVE_SHADOW
-    return 1.0;
-#else
-    let lookup = lc.u_shadowMatrix[t];
-    let point = (lookup * vec4f(worldPos, 1.0)).xyz;
-    let uv = point.xy * 0.5 + 0.5;
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { return 1.0; }
-    // The view owns the visible edge. The atlas covers extra space so the
-    // shadow can fade at the same place before and after an atlas swap.
-    let coverage = lc.u_shadowProjection[t];
-    let fromCenter = abs(point.xy - coverage.xy);
-    let distance = max(fromCenter.x, fromCenter.y);
-    if (distance >= coverage.z) { return 1.0; }
-    let weight = 1.0 - smoothstep(coverage.z * 0.875, coverage.z, distance);
-    let bounds = vec4f(lookup[0].w, lookup[1].w, lookup[2].w, lookup[3].w);
-    let layered = bounds.y > bounds.x;
-    if (layered && point.z >= max(bounds.y, bounds.w)) { return 1.0; }
-    let rect = lc.u_shadowTile[t];
-    let texel = lc.u_shadowParams.y;
-    let p = (rect.xy + uv * rect.z) / texel - 0.5;
-    let f = fract(p);
-    let at = (floor(p) + 0.5) * texel;
-    let lo = rect.xy + texel * 0.5;
-    let hi = rect.xy + rect.z - texel * 0.5;
-    let a = textureSampleLevel(t2, s2, clamp(at, lo, hi), 0.0);
-    let b = textureSampleLevel(t2, s2, clamp(at + vec2f(texel, 0.0), lo, hi), 0.0);
-    let c = textureSampleLevel(t2, s2, clamp(at + vec2f(0.0, texel), lo, hi), 0.0);
-    let d = textureSampleLevel(t2, s2, clamp(at + vec2f(texel), lo, hi), 0.0);
-    let shadow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-    if (!layered || point.z <= min(bounds.x, bounds.z)) { return mix(1.0, shadow.a, weight); }
-    let above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2f(1e-5)), vec2f(0.0), vec2f(1.0));
-    let transmit = pow(max(shadow.rg, vec2f(1.0 / 255.0)), above);
-    return 1.0 - weight * shadow.b * (1.0 - transmit.x * transmit.y);
-#endif
-}
 fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
                   first : i32, count : i32) -> f32 {
 #ifndef ES_RECEIVE_SHADOW
@@ -3350,8 +3330,16 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
     }
     if (stage == ShaderStage::Fragment) {
         inject(wgslMaterialTextureDecls(parsed, bodyIt->second));
+        const bool postLights = parsed.domain == "PostProcess" && parsed.usesLights;
+        if (lit || postLights) {
+            inject(kLightConstantsWGSL);
+            if (postLights || std::find(features.begin(), features.end(), "ES_RECEIVE_SHADOW") != features.end()) {
+                inject(kCloudShadowWGSL);
+            }
+            else inject("fn cloudShadow3D(worldPos : vec3f, t : i32) -> f32 { return 1.0; }\n");
+        }
         if (lit) { inject(kLitHeaderWGSL); inject(WATER_SUN_WGSL); }
-        if (parsed.domain == "PostProcess" && parsed.usesLights) inject(kPostLightHeaderWGSL);
+        if (postLights) inject(kPostLightHeaderWGSL);
         inject(kColorHelpersWGSL);
     }
     // The records, for a stage that names them — the same question, and the same
@@ -3598,10 +3586,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         headerLines += 1;
     }
 
-    // The light-array size and packing here MUST match renderer/LightConstants.hpp (MAX_LIGHTS,
-    // GpuLight = four vec4s).
-    if (stage == ShaderStage::Fragment && parsed.domain == "Lit") {
-        static const char* kLitHeader =
+    // Both material and fullscreen lighting read the same packed block and cloud atlas.
+    if (stage == ShaderStage::Fragment && (parsed.domain == "Lit" || (parsed.domain == "PostProcess" && parsed.usesLights))) {
+        static const char* kLightConstantsGLSL =
             "struct Light { highp vec4 posDir; highp vec4 color; highp vec4 spot; highp vec4 shadow;"
             " highp vec4 shadowMap; highp vec4 falloff; };\n"
             "layout(std140) uniform LightConstants {\n"
@@ -3624,7 +3611,61 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp mat4 u_tileView;\n"
             "    highp vec4 u_waterRect, u_waterDepth, u_waterSun;\n"
             "    highp vec4 u_shadowProjection[16];\n"
-            "};\n"
+            "};\n";
+        static const char* kCloudShadowGLSL =
+            // What of the sun a sky's clouds leave at a world point, from the tile the sky drew it into before the scene (RenderFrame's cloud
+            // shadow tile): its alpha, between texels, as the map is coarse and its texels are nearest-sampled. Outside the square, all of it.
+            "highp float cloudShadow3D(in highp vec3 worldPos, in int t) {\n"
+            "#if !defined(ES_RECEIVE_SHADOW) && !defined(ES_POST_LIGHTS)\n"
+            "    return 1.0;\n"
+            "#else\n"
+            "    highp mat4 lookup = u_shadowMatrix[t];\n"
+            "    highp vec3 point = (lookup * vec4(worldPos, 1.0)).xyz;\n"
+            "    highp vec2 uv = point.xy * 0.5 + 0.5;\n"
+            "    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 1.0;\n"
+            // The camera's visible square stays put in the view as the
+            // padded atlas tile follows it with a lag.
+            "    highp vec4 coverage = u_shadowProjection[t];\n"
+            "    highp vec2 fromCenter = abs(point.xy - coverage.xy);\n"
+            "    highp float distance = max(fromCenter.x, fromCenter.y);\n"
+            "    if (distance >= coverage.z) return 1.0;\n"
+            "    highp float weight = 1.0 - smoothstep(coverage.z * 0.875, coverage.z, distance);\n"
+            "    highp vec4 bounds = vec4(lookup[0].w, lookup[1].w, lookup[2].w, lookup[3].w);\n"
+            "    bool layered = bounds.y > bounds.x;\n"
+            "    if (layered && point.z >= max(bounds.y, bounds.w)) return 1.0;\n"
+            "    highp vec4 rect = u_shadowTile[t];\n"
+            "    highp float texel = u_shadowParams.y;\n"
+            "    highp vec2 p = (rect.xy + uv * rect.z) / texel - 0.5;\n"
+            "    highp vec2 f = fract(p);\n"
+            "    highp vec2 at = (floor(p) + 0.5) * texel;\n"
+            "    highp vec2 lo = rect.xy + texel * 0.5;\n"
+            "    highp vec2 hi = rect.xy + rect.z - texel * 0.5;\n"
+            "    highp vec4 a = textureLod(u_shadowMap, clamp(at, lo, hi), 0.0);\n"
+            "    highp vec4 b = textureLod(u_shadowMap, clamp(at + vec2(texel, 0.0), lo, hi), 0.0);\n"
+            "    highp vec4 c = textureLod(u_shadowMap, clamp(at + vec2(0.0, texel), lo, hi), 0.0);\n"
+            "    highp vec4 d = textureLod(u_shadowMap, clamp(at + vec2(texel), lo, hi), 0.0);\n"
+            "    highp vec4 shadow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n"
+            // Custom skies keep the alpha-only map. Stock clouds add the
+            // part of each layer above a receiver in optical-depth space.
+            "    if (!layered || point.z <= min(bounds.x, bounds.z)) return mix(1.0, shadow.a, weight);\n"
+            "    highp vec2 above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2(1e-5)), 0.0, 1.0);\n"
+            "    highp vec2 transmit = pow(max(shadow.rg, vec2(1.0 / 255.0)), above);\n"
+            "    return 1.0 - weight * shadow.b * (1.0 - transmit.x * transmit.y);\n"
+            "#endif\n"
+            "}\n";
+        if (parsed.domain == "PostProcess") {
+            assembled << "#define ES_POST_LIGHTS\n";
+            headerLines += 1;
+        }
+        static const char* kShadowAtlasGLSL =
+            "#if defined(ES_RECEIVE_SHADOW) || defined(ES_POST_LIGHTS)\n"
+            "uniform highp sampler2D u_shadowMap;\n"
+            "#endif\n";
+        assembled << kLightConstantsGLSL << kShadowAtlasGLSL << kCloudShadowGLSL;
+        headerLines += countNewlines(kLightConstantsGLSL) + countNewlines(kShadowAtlasGLSL) + countNewlines(kCloudShadowGLSL);
+    }
+    if (stage == ShaderStage::Fragment && parsed.domain == "Lit") {
+        static const char* kLitHeader =
             // One run of nine per INSTANCE, not one for the draw: a merged draw
             // holds objects standing in many places. The flag in w tells "no
             // volume" from "a probe in the dark".
@@ -3645,12 +3686,6 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "#endif\n"
             // Where the surface being lit stands, for that read: set by whatever lights it (the BRDF, envRadiance).
             "highp vec3 g_probePos = vec3(0.0);\n"
-            // The shadow map rides the draw's third texture slot, behind the feature the
-            // MESH vertex sources set: the batch stream owns 0..7 as a per-vertex merge
-            // product, so a sampler pinned to slot 2 there would read someone's sprite.
-            "#ifdef ES_RECEIVE_SHADOW\n"
-            "uniform highp sampler2D u_shadowMap;\n"
-            "#endif\n"
             "#ifdef ES_ENV_MAP\n"
             "uniform highp sampler2D u_envMap;\n"
             "#endif\n"
@@ -3709,46 +3744,6 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "}\n"
             "highp float shadowSpin(in highp vec3 worldPos) {\n"
             "    return 6.2831853 * fract(sin(dot(worldPos, vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n"
-            "}\n"
-            // What of the sun a sky's clouds leave at a world point, from the tile the sky drew it into before the scene (RenderFrame's cloud
-            // shadow tile): its alpha, between texels, as the map is coarse and its texels are nearest-sampled. Outside the square, all of it.
-            "highp float cloudShadow3D(in highp vec3 worldPos, in int t) {\n"
-            "#ifndef ES_RECEIVE_SHADOW\n"
-            "    return 1.0;\n"
-            "#else\n"
-            "    highp mat4 lookup = u_shadowMatrix[t];\n"
-            "    highp vec3 point = (lookup * vec4(worldPos, 1.0)).xyz;\n"
-            "    highp vec2 uv = point.xy * 0.5 + 0.5;\n"
-            "    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 1.0;\n"
-            // The camera's visible square stays put in the view as the
-            // padded atlas tile follows it with a lag.
-            "    highp vec4 coverage = u_shadowProjection[t];\n"
-            "    highp vec2 fromCenter = abs(point.xy - coverage.xy);\n"
-            "    highp float distance = max(fromCenter.x, fromCenter.y);\n"
-            "    if (distance >= coverage.z) return 1.0;\n"
-            "    highp float weight = 1.0 - smoothstep(coverage.z * 0.875, coverage.z, distance);\n"
-            "    highp vec4 bounds = vec4(lookup[0].w, lookup[1].w, lookup[2].w, lookup[3].w);\n"
-            "    bool layered = bounds.y > bounds.x;\n"
-            "    if (layered && point.z >= max(bounds.y, bounds.w)) return 1.0;\n"
-            "    highp vec4 rect = u_shadowTile[t];\n"
-            "    highp float texel = u_shadowParams.y;\n"
-            "    highp vec2 p = (rect.xy + uv * rect.z) / texel - 0.5;\n"
-            "    highp vec2 f = fract(p);\n"
-            "    highp vec2 at = (floor(p) + 0.5) * texel;\n"
-            "    highp vec2 lo = rect.xy + texel * 0.5;\n"
-            "    highp vec2 hi = rect.xy + rect.z - texel * 0.5;\n"
-            "    highp vec4 a = textureLod(u_shadowMap, clamp(at, lo, hi), 0.0);\n"
-            "    highp vec4 b = textureLod(u_shadowMap, clamp(at + vec2(texel, 0.0), lo, hi), 0.0);\n"
-            "    highp vec4 c = textureLod(u_shadowMap, clamp(at + vec2(0.0, texel), lo, hi), 0.0);\n"
-            "    highp vec4 d = textureLod(u_shadowMap, clamp(at + vec2(texel), lo, hi), 0.0);\n"
-            "    highp vec4 shadow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n"
-            // Custom skies keep the alpha-only map. Stock clouds add the
-            // part of each layer above a receiver in optical-depth space.
-            "    if (!layered || point.z <= min(bounds.x, bounds.z)) return mix(1.0, shadow.a, weight);\n"
-            "    highp vec2 above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2(1e-5)), 0.0, 1.0);\n"
-            "    highp vec2 transmit = pow(max(shadow.rg, vec2(1.0 / 255.0)), above);\n"
-            "    return 1.0 - weight * shadow.b * (1.0 - transmit.x * transmit.y);\n"
-            "#endif\n"
             "}\n"
             // Visibility of a world point from the light that rendered the map. Depth is
             // written and compared through the SAME matrix and expression, so the two
@@ -4876,26 +4871,6 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     // The same block for a fullscreen pass that asks for it, with the two questions an effect puts to it.
     if (stage == ShaderStage::Fragment && parsed.domain == "PostProcess" && parsed.usesLights) {
         static const char* kPostLightHeader =
-            "struct Light { highp vec4 posDir; highp vec4 color; highp vec4 spot; highp vec4 shadow;"
-            " highp vec4 shadowMap; highp vec4 falloff; };\n"
-            "layout(std140) uniform LightConstants {\n"
-            "    highp vec4 u_ambient;\n"
-            "    Light u_lights[16];\n"
-            "    highp vec4 u_mask2DRect;\n"
-            "    highp mat4 u_shadowMatrix[16];\n"
-            "    highp vec4 u_shadowTile[16];\n"
-            "    highp vec4 u_shadowParams;\n"
-            "    highp vec4 u_envIrradiance[9];\n"
-            "    highp vec4 u_envParams;\n"
-            "    highp vec4 u_envTint;\n"
-            "    highp vec4 u_reflParams;\n"
-            "    highp vec4 u_reflBox[30];\n"
-            "    highp vec4 u_bakedTint;\n"
-            "    Light u_tiledLights[96];\n"
-            "    highp uvec4 u_tileMask[192];\n"
-            "    highp vec4 u_tileInfo;\n"
-            "};\n"
-            "uniform highp sampler2D u_shadowMap;\n"
             "highp float unpackDepth(in highp vec3 c) {\n"
             "    return dot(c, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));\n"
             "}\n"

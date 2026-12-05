@@ -15,7 +15,7 @@ import { Camera, Transform } from '../src/ecs/component';
 import { createMockModule } from './mocks/wasm';
 import { UnderwaterLook, WaterBody, WaterForm, WaterPlugin, Waters } from '../src/water/waterPlugin';
 import { UnderwaterPlugin } from '../src/water/underwater';
-import { currentUnderwater } from '../src/postprocess/underwater';
+import { underwaterAt } from '../src/postprocess/underwater';
 
 const grid: ZoneGrid = { minX: -100, minZ: -100, sizeX: 200, sizeZ: 200, nx: 201, nz: 201 };
 const square = (half: number): Point2[] => [{ x: -half, y: -half }, { x: half, y: -half }, { x: half, y: half }, { x: -half, y: half }];
@@ -157,23 +157,24 @@ describe('the look from under the water of two bodies', () => {
         const eye = app.world.spawn();
         app.world.insert(eye, Transform, { position: { x: 0, y: -1, z: 0 }, worldPosition: { x: 0, y: -1, z: 0 } });
         app.world.insert(eye, Camera, { isActive: true, nearPlane: 0.1 });
+        const currentOptics = () => underwaterAt(app.world, app.world.get(eye, Transform).worldPosition, 0.1);
         await step();
         // Under both: the lake's half over the sea's.
-        expect(currentUnderwater()!.absorption.map((v) => Number(v.toFixed(3)))).toEqual([0.5, 0, 0.5]);
-        expect(currentUnderwater()!.amount).toBeCloseTo(1, 6);
+        expect(currentOptics()!.absorption.map((v) => Number(v.toFixed(3)))).toEqual([0.5, 0, 0.5]);
+        expect(currentOptics()!.amount).toBeCloseTo(1, 6);
         // Five out past the lake's outline, half way across its blend radius: a quarter of it.
         app.world.insert(eye, Transform, { position: { x: 35, y: -1, z: 0 }, worldPosition: { x: 35, y: -1, z: 0 } });
         await step();
-        expect(currentUnderwater()!.absorption[2]).toBeCloseTo(0.25, 3);
+        expect(currentOptics()!.absorption[2]).toBeCloseTo(0.25, 3);
         // The sea's priority over the lake's: all sea.
         app.world.insert(eye, Transform, { position: { x: 0, y: -1, z: 0 }, worldPosition: { x: 0, y: -1, z: 0 } });
         app.world.insert(sea, WaterBody, { ...app.world.get(sea, WaterBody), underwaterPriority: 2 });
         await step();
-        expect(currentUnderwater()!.absorption).toEqual([1, 0, 0]);
+        expect(currentOptics()!.absorption).toEqual([1, 0, 0]);
         // Both off: nothing under water.
         app.world.insert(sea, WaterBody, { ...app.world.get(sea, WaterBody), underwaterEnabled: false });
         app.world.insert(lake, WaterBody, { ...app.world.get(lake, WaterBody), underwaterEnabled: false });
         await step();
-        expect(currentUnderwater()).toBeNull();
+        expect(currentOptics()).toBeNull();
     });
 });

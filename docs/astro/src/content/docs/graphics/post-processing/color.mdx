@@ -51,6 +51,15 @@ last in the chain with the output transform set to **None**. It brings its own l
 |---|---|---|---|
 | `u_contrast` | Contrast (Look) | 1 | The look: 1 is AgX Base, 1.2 is Medium High Contrast. |
 
+## Highlight Compression
+
+`highlightCompression` softens bright areas in linear HDR projects. It scales RGB together above the threshold to preserve colour ratios and leaves darker pixels unchanged. Place it after glow and lens effects, before the output transform or an explicit tone mapper. In gamma projects it leaves the frame unchanged.
+
+| Parameter | Label | Default | Description |
+|---|---|---|---|
+| `u_intensity` | Strength | 0.6 | Amount of logarithmic highlight compression. Zero leaves the frame unchanged. |
+| `u_threshold` | Threshold | 0.8 | Scene-linear peak RGB value where compression starts. |
+
 ## Color Grade
 
 `colorGrade` is identity at its defaults.
@@ -121,9 +130,9 @@ In code: `stack.setDisplayLut(textureHandle, amount)`.
 
 ## Auto Exposure
 
-`autoExposure` adapts exposure so the picture averages to middle grey. It measures the average of the **log** of luminance,
-ignoring pixels darker than 2⁻⁸, then moves the exposure toward the target from the previous frame's value at a rate per
-second, independent of frame rate.
+`autoExposure` adapts exposure so the picture averages to middle grey. It measures the average of the **log** of positive
+luminance, with a floor of 2⁻¹² so deep shadows still contribute. Exposure moves toward the target from the previous frame's
+value at a rate per second, independent of frame rate.
 
 | Parameter | Label | Default | Description |
 |---|---|---|---|
@@ -133,7 +142,7 @@ second, independent of frame rate.
 | `u_minEV` | Min EV | −4 | Lower exposure bound. |
 | `u_maxEV` | Max EV | 4 | Upper exposure bound. |
 | `u_metering` | Metering (0 avg, 1 centre, 2 spot) | 0 | 0: whole picture. 1: centre-weighted, soft falloff of radius Meter Size. 2: spot, a disc of that radius only. |
-| `u_meterSize` | Meter Size | 0.35 | Radius of the centre weighting or the spot, as a share of the picture. |
+| `u_meterSize` | Meter Size | 0.35 | Radius of the centre weighting or the spot, as a fraction of the camera view's shorter side. |
 
 The measurement and the adapted exposure are kept in float targets wherever the device can render to one, so adaptation
 behaves the same in an 8-bit chain (the exposed picture itself is still clamped there). Place it before `bloom`.

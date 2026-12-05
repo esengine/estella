@@ -7,7 +7,7 @@
  * `unlit colour -> effects -> output transform -> sRGB encode`. Each expectation applies the published curve (or, for the
  * engine's own effects, the formula their shader source states) to the patch colour; no frame was read to write it.
  */
-import { scene, camera, mesh, volume, ambient, probe, probeFrom, SIZE } from './scene.mjs';
+import { scene, camera, entity, transform, mesh, volume, ambient, probe, probeFrom, SIZE } from './scene.mjs';
 import { encodeLinear8, encodeGamma8, clamp01, acesNarkowicz, pbrNeutral, srgbDecode, scale, smoothstep, axisAngle } from './formulas.mjs';
 
 const SLOTS = [[-75, -50], [-25, -50], [25, -50], [75, -50], [-75, 50], [-25, 50], [25, 50], [75, 50]];
@@ -63,6 +63,40 @@ function patches({ id, colorSpace = 'linear', colours, tops, effects, outputTran
 const fx = (type, uniforms, colors) => ({ type, enabled: true, uniforms, ...(colors ? { colors } : {}) });
 const perChannel = (f) => (c) => c.map(f);
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+
+function parentedLocalVolume() {
+  const id = 'oracle-parented-post-process-volume';
+  const gray = [0.18, 0.18, 0.18];
+  const doc = scene(id, () => {
+    const parent = entity('Moving frame', [transform([100, 0, 0])]);
+    const local = volume([fx('colorGrade', { u_exposure: 1 })]);
+    local.components[0] = transform([5, 0, 0]);
+    Object.assign(local.components[1].data, { isGlobal: false, shape: 'box', size: { x: 10, y: 10, z: 10 } });
+    local.parent = parent.id;
+    parent.children.push(local.id);
+    const views = [105, 5].flatMap((x, i) => {
+      const view = camera({ projectionType: 0, fov: 60, clearFlags: 3, priority: i,
+        viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.name = i === 0 ? 'World position' : 'Local position';
+      view.components[0] = transform([x, 0, 0], { x: 0, y: 0, z: 0, w: 1 });
+      return [view, mesh(`Panel ${i}`, 'cube', [x, 0, -100], [0.5, 0.6, 0.02], gray, { lit: false })];
+    });
+    return [parent, local, ...views];
+  });
+  return { id, doc, colorSpace: 'linear', expect: [
+    { x: 0.25, y: 0.5, rgb: encodeLinear8(scale(gray, 2)), tol: 3 },
+    { x: 0.75, y: 0.5, rgb: encodeLinear8(gray), tol: 3 },
+  ], about: 'The local volume grades the view at its parent-composed world position' };
+}
+
+function highlightCompression(color, strength, threshold) {
+  const peak = Math.max(...color);
+  if (strength <= 0 || peak <= threshold) return color;
+  return scale(color, (threshold + Math.log1p(strength * (peak - threshold)) / strength) / peak);
+}
+
+const HIGHLIGHT_PATCHES = [[0.03, 0.05, 0.08], [0.18, 0.18, 0.18], [0.39, 0.25, 0.2], [0.4, 0.4, 0.4],
+  [0.7, 0.35, 0.2], [0.95, 0.95, 0.95], [1.5, 0.9, 0.2], [4, 0.8, 0.15]];
 
 /** The shader's colour grade, step by step, for a linear-light frame (see PP Color Grade in postprocess/sources/basic.ts). */
 function grade(c, { exposure = 0, contrast = 1, saturation = 1, temperature = 0, tint = 0 }, colorSpace = 'linear') {
@@ -176,12 +210,20 @@ function preciseFarDepth() {
 }
 
 export const POST_SCENES = [
+  parentedLocalVolume(),
   preciseFarDepth(),
   patches({ id: 'oracle-encode-linear', colours: GREYS, out: perChannel(clamp01), about: 'No tone map: the linear value is sRGB-encoded as it is, clamped at 1' }),
   patches({ id: 'oracle-output-aces', colours: GREYS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'Output transform ACES: Narkowicz fit, then the sRGB encode' }),
   patches({ id: 'oracle-output-aces-colour', colours: COLOURS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'ACES acts per channel: saturated colours shift hue' }),
   patches({ id: 'oracle-output-neutral', colours: GREYS, outputTransform: 'neutral', out: (c) => pbrNeutral(c).map(clamp01), about: 'Output transform Khronos PBR Neutral' }),
   patches({ id: 'oracle-output-neutral-colour', colours: COLOURS, outputTransform: 'neutral', out: (c) => pbrNeutral(c).map(clamp01), about: 'Khronos Neutral keeps hue and saturation below the knee' }),
+  patches({ id: 'oracle-highlight-compression', colours: HIGHLIGHT_PATCHES, outputTransform: 'neutral',
+    effects: [fx('highlightCompression', { u_intensity: 1.8, u_threshold: 0.4 })],
+    out: (c) => pbrNeutral(highlightCompression(c, 1.8, 0.4)), tol: 3,
+    about: 'Highlight compression preserves shadow values and bright-pixel RGB ratios before Neutral output' }),
+  patches({ id: 'oracle-highlight-compression-gamma', colorSpace: 'gamma', colours: HIGHLIGHT_PATCHES,
+    effects: [fx('highlightCompression', { u_intensity: 1.8, u_threshold: 0.4 })], out: (c) => c,
+    about: 'Scene-linear highlight compression leaves gamma output alone' }),
   patches({ id: 'oracle-tonemap-ev-up', colours: GREYS, effects: [fx('tonemap', { u_exposure: 1 })], out: perChannel((v) => acesNarkowicz(v * 2)), about: 'Tonemap effect, +1 EV: ACES of 2 x colour' }),
   patches({ id: 'oracle-tonemap-ev-down', colours: GREYS, effects: [fx('tonemap', { u_exposure: -1.5 })], out: perChannel((v) => acesNarkowicz(v * 2 ** -1.5)), about: 'Tonemap effect, -1.5 EV' }),
   patches({ id: 'oracle-grade-exposure', colours: GREYS, effects: [fx('colorGrade', { u_exposure: -2 })], out: (c) => grade(c, { exposure: -2 }), about: 'Colour grade exposure: colour x 2^EV (0.25 at -2 EV)' }),

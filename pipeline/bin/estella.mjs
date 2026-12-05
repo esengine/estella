@@ -47,6 +47,7 @@ const USAGE = `usage: node pipeline/bin/estella.mjs create <template> <dir> [--n
                       key (platforms.android.releaseKey); its passphrase comes from
                       ESTELLA_ANDROID_KEY_PASSPHRASE
   --out <dir>         output dir (default <projectDir>/dist-<platform>)
+  --cdn-out <dir>     wechat: put remote assets under <dir>/remote for CDN upload
   --wasm <dir>        engine runtime to ship (default: the build tree, else the editor's copy)
   --scene <path>      entry scene, project-relative (default: the project's own)
   --title <name>      app title (default: the project's name)
@@ -225,6 +226,10 @@ function parseArgs(argv) {
     if (!key) break;
     if (FLAGS.has(key)) { opts[key] = true; i += 1; continue; }
     const value = rest[i + 1];
+    if (key === 'cdn-out' && (!value || value.startsWith('--'))) {
+      console.error('--cdn-out requires a directory');
+      process.exit(2);
+    }
     if (value === undefined) break;
     opts[key] = value;
     i += 2;
@@ -1103,9 +1108,10 @@ const { mod: projectOpts, cleanup: cleanupProjectOpts } = await loadPipeline(
 
 let code = 1;
 try {
+  const settings = await projectOpts.projectExportOptions(opts.projectDir, manifest, platform, opts.profile,
+    { androidKeyPassphrase: process.env.ESTELLA_ANDROID_KEY_PASSPHRASE });
   const result = await exporter.exportGame({
-    ...await projectOpts.projectExportOptions(opts.projectDir, manifest, platform, opts.profile,
-      { androidKeyPassphrase: process.env.ESTELLA_ANDROID_KEY_PASSPHRASE }),
+    ...settings,
     entryScene,
     ...(opts.scripts ? { scriptsEntry: opts.scripts } : {}),
     ...(opts.title ? { title: opts.title } : {}),
@@ -1115,6 +1121,7 @@ try {
     wasmDir: opts.wasm ? path.resolve(opts.wasm) : projectPlatform?.wasmDir ?? engineRuntimeDir(platform),
     miniGameProfile: projectPlatform?.profile,
     outDir,
+    ...(opts['cdn-out'] ? { cdnOutDir: path.resolve(opts['cdn-out']) } : {}),
     androidTemplate: platform === 'android' ? templateDir : null,
     desktopTemplates,
     ...(opts['steam-appid'] ? { desktopChannel: 'steam' } : {}),
@@ -1164,6 +1171,9 @@ try {
     }
   }
   if (over.length > 0 && opts['enforce-budget']) code = 1;
+} catch (err) {
+  if (!opts['cdn-out']) throw err;
+  console.error(err instanceof Error ? err.message : String(err));
 } finally {
   // Before the exit, not after: process.exit() in the try block would skip this
   // and leave the bundle dirs behind.
