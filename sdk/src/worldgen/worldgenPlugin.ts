@@ -54,6 +54,7 @@ import { PlacementDiffs } from './diffs';
 import { isRulesFile } from './rulesAsset';
 import { lodCullSizeWithin, lodSizeAtDistance, lodSphereRadius } from '../render/lodDistance';
 import { enableSceneOrigins, sceneOriginOf } from '../scene/sceneOrigins';
+import { q } from '../math/quat';
 
 /** The fields of the `WorldGen` component. @experimental */
 export interface WorldGenData {
@@ -1158,22 +1159,11 @@ function onPlanet(p: Placement, face: PlanetFace): Placement {
 
 /** A placement's turn: about the vertical, and leaning with the ground when it is aligned (or with up, on a round world). */
 function orientation(p: Placement): { x: number; y: number; z: number; w: number } {
-    const half = p.yaw / 2;
-    const yawQ = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
+    const yaw = q.axis('y', p.yaw);
     const lean = leanOf(p);
-    if (!lean) return yawQ;
-    // The turn that takes up to the normal, after the yaw.
-    const [nx, ny, nz] = lean;
-    const ax = nz, az = -nx, s = Math.hypot(ax, az);
-    if (s < 1e-6) return yawQ;
-    const angle = Math.acos(Math.min(Math.max(ny, -1), 1)) / 2;
-    const tilt = { x: (ax / s) * Math.sin(angle), y: 0, z: (az / s) * Math.sin(angle), w: Math.cos(angle) };
-    return {
-        x: tilt.w * yawQ.x + tilt.x * yawQ.w + tilt.y * yawQ.z - tilt.z * yawQ.y,
-        y: tilt.w * yawQ.y - tilt.x * yawQ.z + tilt.y * yawQ.w + tilt.z * yawQ.x,
-        z: tilt.w * yawQ.z + tilt.x * yawQ.y - tilt.y * yawQ.x + tilt.z * yawQ.w,
-        w: tilt.w * yawQ.w - tilt.x * yawQ.x - tilt.y * yawQ.y - tilt.z * yawQ.z,
-    };
+    if (!lean) return yaw;
+    const tilt = q.rotationTo({ x: 0, y: 1, z: 0 }, { x: lean[0], y: lean[1], z: lean[2] });
+    return q.mul(tilt, yaw);
 }
 
 export const worldGenPlugin: Plugin = new WorldGenPlugin();

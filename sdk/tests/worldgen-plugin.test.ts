@@ -14,8 +14,9 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { Assets as AssetRealm } from '../src/asset/Assets';
 import { createMockModule } from './mocks/wasm';
 import { WorldStreamingSource } from '../src/residency/components';
+import { q } from '../src/math/quat';
 import {
-    PlacedObject, WorldGen, WorldGenPlugin, WorldGenRes, WorldZone, ZoneShapeKind, type PlacedObjectData,
+    PlacedObject, WorldGen, WorldGenPlugin, WorldGenRes, WorldSurface, WorldZone, ZoneShapeKind, type PlacedObjectData,
 } from '../src/worldgen/worldgenPlugin';
 import { registerWorldRules, type WorldRules } from '../src/worldgen/rules';
 import { WorldRulesAssetLoader } from '../src/worldgen/rulesAsset';
@@ -23,6 +24,7 @@ import type { Entity } from '../src/types';
 import { isGroundLoadingIn, Terrain, TerrainExtent, TerrainPlugin, TerrainsRes } from '../src/terrain/terrainPlugin';
 import { recordSceneOrigins, sceneOriginsEnabled } from '../src/scene/sceneOrigins';
 import { registerTerrainProvider } from '../src/terrain/provider';
+import { PlanetRegistry, PlanetRegistryRes } from '../src/terrain/planetQuery';
 import { reservePromise } from '../src/util/reservePromise';
 
 // These worlds are written in metres: a project of one unit a metre, so the Terrain's own defaults are metres beside them.
@@ -63,6 +65,28 @@ const world = (app: App, data: Record<string, unknown> = {}): { gen: Entity; sou
 };
 
 describe('a generated world with no renderer', () => {
+    it('turns interactive placements outward at the south pole', async () => {
+        const app = boot();
+        const radius = 1e9;
+        const registry = new PlanetRegistry();
+        app.insertResource(PlanetRegistryRes, registry);
+        const { gen, source } = world(app, { surface: WorldSurface.Planet, paintGround: false });
+        registry.planets.set(gen, {
+            radius, centre: [0, 0, 0], gravity: 0, height: () => 0, paint: null, layers: [], fieldNames: [], fieldsAt: null,
+            sampleMany: (_directions, count) => ({ heights: new Float32Array(count) }),
+        });
+        app.world.insert(source, Transform, placed(0, -radius, 0));
+        try {
+            await tick(app, 30);
+            const objects = app.world.getEntitiesWithComponents([PlacedObject, Transform]);
+            expect(objects.length).toBeGreaterThan(5);
+            for (const entity of objects) {
+                const transform = app.world.get(entity, Transform);
+                expect(q.rotate(transform.rotation, { x: 0, y: 1, z: 0 }).y).toBeCloseTo(-1, 6);
+            }
+        } finally { app.quit(); }
+    });
+
     it('places objects on ready ground while a separate terrain area is loading', async () => {
         const app = boot();
         const load = reservePromise<void>();
