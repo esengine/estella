@@ -34,7 +34,7 @@ import { Material, materialDeclaresUniform, MATERIAL_FORMAT_VERSION } from '../r
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { RenderTexture } from '../render/renderTexture';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
-import { getResourceManager } from '../wasm/resourceManager';
+import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent, type ESEngineModule } from '../wasm';
 import { TerrainsRes } from '../terrain/terrainPlugin';
 import { BlendMode } from '../render/blend';
@@ -855,8 +855,7 @@ interface PreparedWaterTextures {
     surfaceData: Uint8Array;
 }
 
-function* prepareWaterTextures(field: WaterField, shoreReach: number): WorkJob<PreparedWaterTextures> {
-    const ranges = field.ranges(shoreReach);
+function* prepareWaterTextures(field: WaterField, ranges: ZoneRanges): WorkJob<PreparedWaterTextures> {
     yield 0.9;
     const encoding = field.encoding(ranges);
     let progress = encoding.next();
@@ -881,6 +880,27 @@ function* prepareWaterTextures(field: WaterField, shoreReach: number): WorkJob<P
         surfaceData[i + 3] = field.swashGround[k] ? 255 : 0;
     }
     return { field, ranges, pixels, surfaceData };
+}
+
+function createWaterSurfaceData(app: App, prepared: PreparedWaterTextures, width: number, height: number): number {
+    const make = (pixels: Uint8Array, content: TextureContent): number => createTextureFromPixels(
+        app.wasmModule, { width, height, pixels }, content, false, { filterMode: 'linear', wrapMode: 'clamp', srgb: false });
+    const { field, ranges } = prepared;
+    const handle = make(prepared.surfaceData, TextureContent.Composed);
+    if (handle) provideTextureContent(handle, () => {
+        // The baked field still owns the data. Re-encode it with the same ranges
+        // and replace the storage under the handle used by water and caustics.
+        const rm = getResourceManager();
+        if (!rm?.adoptTextureContent) return false;
+        const fresh = make(finish(prepareWaterTextures(field, ranges)).surfaceData, TextureContent.Transient);
+        if (!fresh) return false;
+        try {
+            return rm.adoptTextureContent(handle, fresh);
+        } finally {
+            rm.releaseTexture(fresh);
+        }
+    });
+    return handle;
 }
 
 /** @internal Whether the current viewport can cull the mesh shared by all water views. */
@@ -1003,7 +1023,7 @@ export class WaterPlugin implements Plugin {
             step = job.next();
         }
         const field = step.value;
-        const prepared = app.hasResource(Assets) ? yield* prepareWaterTextures(field, zone.surfLength * 4) : null;
+        const prepared = app.hasResource(Assets) ? yield* prepareWaterTextures(field, field.ranges(zone.surfLength * 4)) : null;
         return { field, prepared };
     }
 
@@ -1302,9 +1322,9 @@ export class WaterPlugin implements Plugin {
     private upload(app: App, s: Surface, field: WaterField): void {
         this.dropFieldTextures(s);
         const prepared = this.prepared_?.field === field ? this.prepared_
-            : finish(prepareWaterTextures(field, this.waters_.zone_.surfLength * 4));
+            : finish(prepareWaterTextures(field, field.ranges(this.waters_.zone_.surfLength * 4)));
         this.prepared_ = null;
-        const { ranges, pixels: { heights, field: rest, exposure, look }, surfaceData } = prepared;
+        const { ranges, pixels: { heights, field: rest, exposure, look } } = prepared;
         const { nx, nz, minX, minZ, sizeX, sizeZ } = field.grid;
         const empty = nx < 2 || nz < 2;
         const w = empty ? 2 : nx, h = empty ? 2 : nz;
@@ -1339,8 +1359,7 @@ export class WaterPlugin implements Plugin {
         s.coverage = waterCoverage(field, Math.max(this.waters_.zone_.surf * field.ranges().amp * 2, 0));
         s.visibleTiles = undefined;
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
-        s.surfaceData = createTextureFromPixels(app.wasmModule, { width: w, height: h * 3, pixels: surfaceData }, TextureContent.Retained, false,
-            { filterMode: 'linear', wrapMode: 'clamp', srgb: false });
+        s.surfaceData = createWaterSurfaceData(app, prepared, w, h * 3);
         const local = field.ocean?.caustics;
         const opticalRect = { x: empty ? 1e9 : minX, y: empty ? 1e9 : minZ, z: empty ? 1e-4 : sizeX, w: empty ? 1e-4 : sizeZ };
         const opticalOcean = { x: (local?.strength ?? 0) * (local?.weight ?? 0), y: local?.weight ?? 0, z: field.causticRange, w: field.hasCausticLook ? 1 : 0 };
@@ -1849,7 +1868,10 @@ export class WaterPlugin implements Plugin {
         if (s.field) rm?.releaseTexture(s.field);
         if (s.exposure) rm?.releaseTexture(s.exposure);
         if (s.look) rm?.releaseTexture(s.look);
-        if (s.surfaceData) rm?.releaseTexture(s.surfaceData);
+        if (s.surfaceData) {
+            withdrawTextureContent(s.surfaceData);
+            rm?.releaseTexture(s.surfaceData);
+        }
         s.surfaceData = 0;
         s.current = null;
         this.waters_.causticBodies_ = null;
