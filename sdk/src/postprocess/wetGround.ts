@@ -26,7 +26,9 @@ import { Material, type MaterialHandle, type ShaderHandle } from '../render/mate
 import { Renderer, deviceGeneration } from '../render/renderer';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
 import { EditorView } from '../camera/EditorView';
-import { PostProcess } from './PostProcessAPI';
+import { PostProcess, type PostProcessAPI } from './PostProcessAPI';
+import { SceneManager } from '../scene/sceneManagerResource';
+import type { SceneContext } from '../scene/sceneManager';
 import { RainCover } from './rainDrops';
 import { resolvedRain } from './volumeSystem';
 import { runtimeTextureRef } from './runtimeTextures';
@@ -226,24 +228,42 @@ export class WetGround {
 export function wetGroundSystem(app: App) {
     const map = new WetGround();
     const cover = new RainCover();
+    let api: PostProcessAPI | null = null;
+    let scene: SceneContext | null = null;
+    let world: symbol | undefined;
     let generation = -1, warned = false;
     const stop = (): void => {
-        if (map.plan) map.release();
-        setWetGround(null);
+        if (map.output) map.release();
+        if (api) setWetGround(api, null);
     };
+    const begin = defineSystem([], () => {
+        const next = app.hasResource(PostProcess) ? app.getResource(PostProcess) : null;
+        const scenes = app.hasResource(SceneManager) ? app.getResource(SceneManager) : null;
+        const name = scenes?.getActive();
+        const nextScene = name ? scenes?.getScene(name) ?? null : null;
+        const nextWorld = app.world.entityLifetime;
+        const nextGeneration = deviceGeneration();
+        if (nextGeneration !== generation) {
+            generation = nextGeneration;
+            map.release();
+            cover.resetDevice();
+            if (api) setWetGround(api, null);
+        }
+        if (api !== next || scene !== nextScene || world !== nextWorld) {
+            if (api) setWetGround(api, null);
+            map.restart();
+            api = next;
+            scene = nextScene;
+            world = nextWorld;
+        }
+    }, { name: 'WetGroundBeginFrame', runWhenPaused: true });
     const system = defineSystem([], () => {
-        if (!app.hasResource(PostProcess)) { stop(); return; }
+        if (!api) { stop(); return; }
         const view = app.hasResource(EditorView) ? app.getResource(EditorView) : null;
-        const rain = resolvedRain(app.getResource(PostProcess), !!view?.active);
+        const rain = resolvedRain(api, !!view?.active);
         const get = (name: string, fallback: number): number => rain?.effect.uniforms.get(name) ?? fallback;
         const wetness = get('u_wetness', 1), puddles = get('u_puddles', 0.3);
         if (!rain || (wetness <= 0 && puddles <= 0 && !map.plan)) { stop(); return; }
-        if (deviceGeneration() !== generation) {
-            // A lost device took the targets and the cover's wrapper with it.
-            generation = deviceGeneration();
-            map.release();
-            cover.resetDevice();
-        }
         cover.update(engineApi(app));
         const unit = worldUnitsPerMeter();
         const reach = get('u_shelterRange', 3000);
@@ -257,16 +277,17 @@ export function wetGroundSystem(app: App) {
         const ok = map.step(cover, plan, dt, [wetness, puddles, falling, unit],
             [get('u_soakTime', 20), get('u_dryTime', 90), get('u_fillTime', 60), get('u_drainTime', 240)], get('u_puddleScale', 350));
         const out = map.output;
-        setWetGround(ok && out?.texture ? { ref: runtimeTextureRef(WET_MAP_TEXTURE, out.texture), x: plan.x, z: plan.z, size: 2 * reach, metre: unit } : null);
+        setWetGround(api, ok && out?.texture ? { ref: runtimeTextureRef(WET_MAP_TEXTURE, out.texture), x: plan.x, z: plan.z, size: 2 * reach, metre: unit } : null);
         if (!ok && !warned) { warned = true; log.warn('weather', 'the wet ground map could not be stepped: the rain wets the ground at once'); }
     }, { name: 'WetGroundSystem', runWhenPaused: true });
     return {
+        begin,
         system,
         dispose: () => {
             try { map.release(); }
             finally {
                 cover.dispose();
-                setWetGround(null);
+                if (api) setWetGround(api, null);
             }
         },
     };

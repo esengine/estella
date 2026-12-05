@@ -416,6 +416,8 @@ function applyBlendedEffects(
     perspective: boolean,
     eye?: Vec3,
 ): void {
+    // Both views read the wetness owned by their own post-process pipeline.
+    applyWetGroundToEffects(api, blended);
     const ordered = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
     const effects = withVolumeFogAfterSky(withDistanceFogBeforeSky(ordered));
     if (effects.size === 0) {
@@ -550,8 +552,6 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     applyCloudsToFog(blended);
     // A 2D rain is told where the ground under a roof is dry, by a mask drawn this frame.
     applyRainSheltersToRain(blended);
-    // The 3D rain and the reflections read how wet the ground about the eye has got, from the map stepped last frame.
-    applyWetGroundToEffects(blended);
     applyFogOfWarToFog(blended);
     // A camera under water: the effect the water module says it needs.
     applyUnderwaterToEffects(blended, currentUnderwater());

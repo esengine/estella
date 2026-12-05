@@ -5,6 +5,7 @@
  * @brief   The wet ground map the effects read this frame (wetGround.ts steps it), handed to them by the volume system.
  */
 import type { EffectUniformDef } from './effects';
+import type { PostProcessAPI } from './PostProcessAPI';
 
 /** The sampler the rain and the reflections read the map by. */
 export const WET_MAP_TEXTURE = 'u_wetMap';
@@ -27,20 +28,25 @@ export const WET_TIME_UNIFORMS: EffectUniformDef[] = [
     { name: 'u_drainTime', label: 'Puddle Dry Time', min: 0.1, max: 7200, step: 0.1, defaultValue: 240 },
 ];
 
-let wetNow: WetGroundNow | null = null;
+const maps = new WeakMap<PostProcessAPI, WetGroundNow>();
 
 /** Sets the map the effects read from the next resolve on; null while there is none. */
-export function setWetGround(now: WetGroundNow | null): void {
-    wetNow = now;
+export function setWetGround(api: PostProcessAPI, now: WetGroundNow | null): void {
+    if (now) maps.set(api, now);
+    else maps.delete(api);
 }
 
 /** Hands the map to the rain and the reflections effects resolved this frame (the volume system, after the volumes). */
-export function applyWetGroundToEffects(effects: Map<string, { enabled: boolean; uniforms: Map<string, number>; textures: Map<string, string> }>): void {
+export function applyWetGroundToEffects(api: PostProcessAPI, effects: Map<string, { enabled: boolean; uniforms: Map<string, number>; textures: Map<string, string> }>): void {
+    const wetNow = maps.get(api);
     for (const type of ['rain', 'ssr']) {
         const effect = effects.get(type);
         if (!effect || !effect.enabled) continue;
         effect.uniforms.set('u_wetMapSize', wetNow ? wetNow.size : 0);
-        if (!wetNow) continue;
+        if (!wetNow) {
+            effect.textures.delete(WET_MAP_TEXTURE);
+            continue;
+        }
         effect.uniforms.set('u_wetMapX', wetNow.x);
         effect.uniforms.set('u_wetMapZ', wetNow.z);
         effect.uniforms.set('u_wetMapMetre', wetNow.metre);
