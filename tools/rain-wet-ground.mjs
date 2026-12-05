@@ -9,6 +9,8 @@
  *   - Wetness 1 with rain falling: a second in, a little of it has darkened, in the drops' spots (many pixels dark, many not), and after
  *     25 s all of it is wet again (Soak Time 10 s).
  * Before both, a crate that stood on the floor the whole time is moved off it: the floor it kept dry is dry, while the rain goes on.
+ * And a grey wall seen face-on in the rain: it is wet (a wall is not sheltered by its own top), and water runs down it in rivulets,
+ * dark threads that take a share of it and change across the wall more than down it; with Rivulets at 0 there are none.
  * Each is measured as the floor's darkening over the darkening of fully wet ground. Without the map the floor follows Wetness the
  * frame it changes, and the crate's, the stopped rain's and the new shower's steps fail.
  *
@@ -51,9 +53,24 @@ function scene() {
   ] };
 }
 
+/** A wall 4 m square facing the camera (+z), half a metre of it across the frame, in rain. */
+function wallScene() {
+  let id = 0;
+  const ent = (name, components) => ({ id: id++, name, parent: null, children: [], visible: true, components });
+  return { version: 4, name: 'rain-wet-wall', entities: [
+    ent('Camera', [{ type: 'Transform', data: { position: { x: 0, y: 150, z: 400 } } },
+      { type: 'Camera', data: { projectionType: 1, orthoSize: 25, nearPlane: 1, farPlane: 2000, isActive: true, priority: 0 } }]),
+    ent('Wall', [{ type: 'Transform', data: { position: { x: 0, y: 200, z: 0 }, scale: { x: 4, y: 4, z: 0.2 } } },
+      { type: 'MeshRenderer', data: { mesh: 'builtin:cube', color: { r: FLOOR, g: FLOOR, b: FLOOR, a: 1 }, lit: false, opaque: true, enabled: true } }]),
+    ent('Look', [{ type: 'Transform', data: { position: { x: 0, y: 0, z: 0 } } },
+      { type: 'PostProcessVolume', data: { isGlobal: true, priority: 0, weight: 1, effects: rain(1, 1) } }]),
+  ] };
+}
+
 if (process.argv.includes('--write')) {
   mkdirSync(DIR, { recursive: true });
   writeFileSync(path.join(DIR, 'ground.esscene'), JSON.stringify(scene(), null, 1) + '\n');
+  writeFileSync(path.join(DIR, 'wall.esscene'), JSON.stringify(wallScene(), null, 1) + '\n');
   console.log(`rain-wet-ground: wrote the scene into ${path.relative(ROOT, DIR)}`);
   process.exit(0);
 }
@@ -97,6 +114,37 @@ try {
     failed ||= bad;
     console.log(`${bad ? '✗' : '✓'} rain-wet-ground (${backend}) ${shot.name}: ${(100 * share).toFixed(0)}% as dark as wet ground`
       + ` (wanted ${100 * shot.want[0]}–${100 * shot.want[1]}%)${shot.spots ? `, ${(100 * spots).toFixed(0)}% of it in spots (wanted ${100 * shot.spots}–${100 - 100 * shot.spots}%)` : ''}`);
+  });
+
+  // The wall: it faces sideways, so it is 0.6 as exposed as the ground, and unlit counts as 0.6 porous.
+  const WALL_DAMP = 0.45 * 0.6 * 0.6;
+  const wallVolume = (effects) => [{ entity: 2, component: 'PostProcessVolume', key: 'effects', value: effects }];
+  const still = rain(1, 1).map((e) => ({ ...e, uniforms: { ...e.uniforms, u_rivulets: 0 } }));
+  const wr = runElectron(['tools/render-host/run.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 300000, env: {
+    ESTELLA_VERIFY_HOST: 'engine', ESTELLA_VERIFY_TIMEOUT_MS: '280000', ESTELLA_VERIFY_BACKEND: backend, ESTELLA_VERIFY_COLORSPACE: 'linear',
+    ESTELLA_VERIFY_SCENE: '/scenes/rain-wet-ground/wall.esscene', ESTELLA_VERIFY_W: String(SIZE), ESTELLA_VERIFY_H: String(SIZE),
+    ESTELLA_VERIFY_STEPS: '3', ESTELLA_VERIFY_WARM: '1',
+    ESTELLA_VERIFY_SHOTS: JSON.stringify([{ steps: 2, out: path.join(work, 'wall-0.png') }, { writes: wallVolume(still), steps: 2, out: path.join(work, 'wall-1.png') }]) } });
+  const wallText = `${wr.stdout}${wr.stderr}`;
+  [['raining on a wall', true], ['raining on a wall, Rivulets 0', false]].forEach(([name, running], i) => {
+    let img;
+    try { img = readPNG(readFileSync(path.join(work, `wall-${i}.png`))); } catch { throw new Error(`rain-wet-ground: wall shot ${i} was not drawn:\n${wallText.slice(-2000)}`); }
+    const dark = (x, y) => 1 - decode(img.px(x, y)[1]) / FLOOR;
+    let base = 0, nb = 0, threads = 0, n = 0, across = 0, down = 0;
+    for (let y = 16; y < SIZE - 16; y++) for (let x = 16; x < SIZE - 16; x++) {
+      const d = dark(x, y);
+      n++;
+      if (d > WALL_DAMP + 0.05) threads++; else { base += d; nb++; }
+      across += Math.abs(d - dark(x + 1, y));
+      down += Math.abs(d - dark(x, y + 1));
+    }
+    const wetShare = base / Math.max(nb, 1) / WALL_DAMP, threadShare = threads / n;
+    const bad = !(wetShare > 0.85 && wetShare < 1.15)
+      || (running ? !(threadShare > 0.03 && threadShare < 0.5 && across > 2 * down) : !(threadShare < 0.005));
+    failed ||= bad;
+    console.log(`${bad ? '✗' : '✓'} rain-wet-ground (${backend}) ${name}: the wall ${(100 * wetShare).toFixed(0)}% as dark as a wet wall (wanted 85–115%),`
+      + ` ${(100 * threadShare).toFixed(1)}% of it in rivulets (wanted ${running ? '3–50%' : 'under 0.5%'})`
+      + `${running ? `, ${(across / Math.max(down, 1e-9)).toFixed(1)}× as much change across as down (wanted over 2×)` : ''}`);
   });
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });

@@ -991,6 +991,12 @@ registerEffect({
         { name: 'u_wetGloss', label: 'Film Roughness', min: 0.02, max: 1, step: 0.01, defaultValue: 0.2 },
         { name: 'u_puddleGloss', label: 'Puddle Roughness', min: 0.01, max: 1, step: 0.01, defaultValue: 0.05 },
         { name: 'u_wetGlint', label: 'Wet Glint', min: 0, max: 4, step: 0.01, defaultValue: 1, neutralValue: 0 },
+        // Water running down the walls the rain beats on, while it falls: how strongly, a rivulet's width and how far apart they run
+        // (metres), and how fast the beads in them slide down (metres a second).
+        { name: 'u_rivulets', label: 'Rivulets', min: 0, max: 2, step: 0.01, defaultValue: 1, neutralValue: 0 },
+        { name: 'u_rivuletWidth', label: 'Rivulet Width', min: 0.001, max: 0.05, step: 0.001, defaultValue: 0.008 },
+        { name: 'u_rivuletSpacing', label: 'Rivulet Spacing', min: 0.01, max: 1, step: 0.01, defaultValue: 0.06 },
+        { name: 'u_rivuletSpeed', label: 'Rivulet Speed', min: 0, max: 2, step: 0.01, defaultValue: 0.15 },
         // How long the ground takes to get as wet as Wetness says and to dry, and the puddles to fill (only while rain falls) and to
         // dry, in seconds. Where the map about the eye does not reach the ground is as the weather says at once.
         ...WET_TIME_UNIFORMS,

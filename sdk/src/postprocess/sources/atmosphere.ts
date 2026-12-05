@@ -1650,6 +1650,12 @@ ${HASH21_GLSL}
 #pragma param u_wetGloss float default(0.2) range(0.02,1)
 #pragma param u_puddleGloss float default(0.05) range(0.01,1)
 #pragma param u_wetGlint float default(1) range(0,4)
+// Water running down the walls the rain beats on, in rivulets: how strongly, how wide one is and how far apart they run (metres),
+// and how fast the beads in them slide down (metres a second). They run while rain falls.
+#pragma param u_rivulets float default(1) range(0,2)
+#pragma param u_rivuletWidth float default(0.008) range(0.001,0.05)
+#pragma param u_rivuletSpacing float default(0.06) range(0.01,1)
+#pragma param u_rivuletSpeed float default(0.15) range(0,2)
 #pragma lights
 // How long the ground takes to soak and to dry, and its puddles to fill and to dry (seconds): read by the map's step (wetGround.ts).
 #pragma param u_soakTime float default(20) range(0.1,3600)
@@ -1763,6 +1769,46 @@ vec3 wetGlint(vec3 P, vec3 N, vec3 V, float rough) {
     return glint;
 }
 
+/// Water running down a wall at P (normal N, which faces nearly sideways) in rivulets (Lagarde, "Water drop 3b"): the wall is cut into
+/// columns u_rivuletSpacing wide, most with a rivulet that wanders down it, broken into lengths that slide down at about
+/// u_rivuletSpeed, a bead swelling at the foot of each. x: how much of the place the water covers; y: how it tilts the surface across
+/// the rivulet (its round profile, the slope along T); z: the rivulet's own share once a pixel is wider than it (a pixel that cannot
+/// hold one sees the columns' average). pixel is how far a pixel reaches on the wall.
+vec3 wallRivuletLayer(vec3 P, vec3 T, float time, float pixel, float spacing, float seed) {
+    float u = dot(P, T) / spacing + seed;
+    float column = floor(u);
+    float h1 = hash11(column * 1.731 + seed), h2 = hash11(column * 3.117 + 11.3 + seed), h3 = hash11(column * 0.917 + 27.9 + seed);
+    float runs = step(0.3, h1);
+    float v = P.y / u_metre;
+    // Where in its column the rivulet runs at this height: off its middle a little, wandering as it goes down.
+    float centre = 0.5 + 0.3 * (h2 - 0.5) + 0.16 * sin(v * (1.5 + 4.0 * h3) + h2 * 6.2831853) + 0.07 * sin(v * (9.0 + 9.0 * h1) + h3 * 6.2831853);
+    float x = (fract(u) - centre) * spacing;
+    // Lengths of running water a quarter to a metre long, gaps between, all sliding down; the bead at a length's foot is wider.
+    float along = (v + time * u_rivuletSpeed * (0.6 + 0.8 * h2)) / (0.25 + 0.75 * h1) + 9.7 * h3;
+    float f = fract(along);
+    float length_ = smoothstep(0.0, 0.04, f) * (1.0 - smoothstep(0.7, 0.8, f));
+    float bead = 1.0 + 0.8 * (1.0 - smoothstep(0.0, 0.08, f));
+    float half_ = 0.5 * u_rivuletWidth * u_metre * (0.6 + 0.8 * h3) * bead;
+    float across = x / max(half_, 1e-4);
+    float profile = clamp(1.0 - across * across, 0.0, 1.0);
+    float cover = runs * length_ * smoothstep(0.0, 0.3, profile);
+    float tilt = runs * length_ * clamp(-across, -1.0, 1.0) * step(abs(across), 1.0);
+    // Past the pixel the rivulets are a share of the wall: 70% of the columns run, 76% of their length, about 1.3 widths each.
+    float resolved = clamp(2.0 * half_ / max(pixel, 1e-4), 0.0, 1.0);
+    float average = 0.7 * 0.76 * min(1.3 * 2.0 * half_ / spacing, 1.0);
+    return vec3(mix(average, cover, resolved), tilt * resolved, resolved);
+}
+/// Two layers of rivulets, the second's columns 1.7 times as far apart and set off from the first's, so no grid shows.
+vec3 wallRivulets(vec3 P, vec3 T, float time, float pixel) {
+    float spacing = u_rivuletSpacing * u_metre;
+    // A wall so far that a pixel is many rivulets wide sees only their share of it, which costs nothing to find.
+    float width = u_rivuletWidth * u_metre;
+    if (pixel > 20.0 * width) return vec3(0.7 * 0.76 * min(1.3 * width / spacing, 1.0), 0.0, 0.0);
+    vec3 a = wallRivuletLayer(P, T, time, pixel, spacing, 0.0);
+    vec3 b = wallRivuletLayer(P, T, time, pixel, 1.7 * spacing, 0.37);
+    return a.x >= b.x ? a : b;
+}
+
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
     // Dry weather leaves the ground alone, unless the map about the eye says it is still drying.
@@ -1801,7 +1847,10 @@ void main() {
         if (!surface.known) Ns = N;
     }
 
-    float shelter = shelteredAt(P + vec3(0.0, 1.0, 0.0));
+    // Whether rain reaches the place: what stands over it, as the map from above says, looked up a little out from a wall's face, so a
+    // wall is not sheltered by its own top.
+    vec3 outward = dot(Ns, viewDirection(P)) < 0.0 ? -Ns : Ns;
+    float shelter = shelteredAt(P + vec3(outward.x, 0.0, outward.z) * (0.3 * u_metre) + vec3(0.0, 1.0, 0.0));
     // How wet this place has got and how much water stands on it, from the map about the eye (wetGround.ts); past it, the weather's.
     vec4 ground = wetGroundAt(P.xz);
     float wetHere = u_wetness;
@@ -1823,7 +1872,18 @@ void main() {
     // Water fills the pores of a rough surface, which then scatters less of the light back out and keeps more of its colour: a porous
     // surface darkens and deepens wet, a sealed one (smooth) and a metal barely. Not knowing the surface, the middle of the two.
     float porous = surface.known ? (1.0 - surface.metallic) * mix(0.25, 1.0, smoothstep(0.25, 0.8, surface.roughness)) : 0.6;
-    float soak = damp * porous;
+    // Water running down a wall the rain beats on, while it falls: it soaks the wall darker where it runs and glints like standing water.
+    float falling = clamp(u_intensity, 0.0, 1.0) * (1.0 - shelter);
+    float wall = 1.0 - smoothstep(0.25, 0.6, abs(Ns.y));
+    vec3 rivulet = vec3(0.0);
+    vec3 along = vec3(0.0);
+    if (u_rivulets > 0.0 && wall * falling * wetHere > 0.0) {
+        along = normalize(vec3(Ns.z, 0.0, -Ns.x));
+        float pixel = dot(ax, ax) > 0.0 ? length(ax) : length(worldAt(c + ivec2(1, 0), size) - P);
+        rivulet = wallRivulets(P, along, u_time.x, pixel);
+        rivulet.xy *= clamp(u_rivulets * wall * falling * wetHere, 0.0, 1.0);
+    }
+    float soak = max(damp, rivulet.x) * porous;
     vec3 col = src.rgb * (1.0 - u_wetDarken * soak);
     float grey = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = max(mix(vec3(grey), col, 1.0 + u_wetSaturation * soak), vec3(0.0));
@@ -1838,10 +1898,15 @@ void main() {
         col *= 1.0 - face * film;
         col += wetGlint(P, Nf, V, mix(u_wetGloss, u_puddleGloss, puddle)) * (film * u_wetGlint);
     }
+    // A rivulet is a rounded thread of water: its surface turns across it, smooth as standing water, so each light glints along it.
+    // Only where a pixel can hold a rivulet: past that the threads are the wall's darkening, and their glints the wall film's.
+    if (u_wetGlint > 0.0 && rivulet.x > 0.0 && rivulet.z > 0.25) {
+        vec3 Nr = normalize(Ns + along * (0.8 * rivulet.y));
+        col += wetGlint(P, Nr, V, u_puddleGloss + (1.0 - rivulet.z) * u_wetGloss) * (rivulet.x * u_wetGlint);
+    }
 
     // The same ring lattice as water, visible only where rain lands on a nearby pool.
     float pool = smoothstep(0.15, 0.6, puddle);
-    float falling = clamp(u_intensity, 0.0, 1.0) * (1.0 - shelter);
     if (pool > 0.0 && falling > 0.0 && u_ringStrength > 0.0) {
         float dist = length(P - viewRayOrigin(uv));
         float near = 1.0 - smoothstep(12.0 * u_metre, 35.0 * u_metre, dist);

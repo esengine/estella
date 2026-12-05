@@ -279,6 +279,7 @@ and pulled back by the project's gravity; splashes are off until **Splash Size**
 | `u_wetDarken`, `u_wetSaturation` | Wet Darkening / Wet Saturation | 0.45 / 0.3 | How much a porous surface darkens wet, and how much its colour deepens. A smooth, sealed surface changes a quarter as much; a metal not at all. |
 | `u_wetGloss`, `u_puddleGloss` | Film Roughness / Puddle Roughness | 0.2 / 0.05 | Roughness of the film of water on wet ground and on a puddle, which sets how wide the lights' glints are. |
 | `u_wetGlint` | Wet Glint | 1 | How strongly the lights glint off the film. 0 leaves only the darkening. |
+| `u_rivulets`, `u_rivuletWidth`, `u_rivuletSpacing`, `u_rivuletSpeed` | Rivulets / Rivulet Width / Rivulet Spacing / Rivulet Speed | 1 / 0.008 / 0.06 / 0.15 | Water running down walls while rain falls: strength, a rivulet's width and how far apart they run (metres), and how fast the beads in them slide down (m/s). 0 turns them off. |
 | `u_soakTime`, `u_dryTime` | Soak Time / Dry Time | 20 / 90 | Seconds the ground takes to get as wet as Wetness says, and to dry. |
 | `u_fillTime`, `u_drainTime` | Puddle Fill Time / Puddle Dry Time | 60 / 240 | Seconds the puddles take to fill (only while rain falls) and to dry. |
 | `u_snowfall` | Snowfall | 0 | Amount of snow. 0 is none. |
@@ -307,6 +308,12 @@ more at a grazing angle, and every light in the scene glints off it: a GGX highl
 **Puddle Roughness** on standing water, which lies flat. The sun's glint is shadowed through its shadow map; other lights reach
 as far as their falloff, unshadowed. At night a wet street carries the long streaks of its street lamps. The film's reflection of the
 rest of the scene is the reflections effect's (below). On an RTX 3060 at 4K the glints cost about 0.5 ms with four lights.
+
+While rain falls, water runs down the walls it reaches in **rivulets**. Each rivulet is a thin dark thread that wanders as it
+runs down. It breaks into lengths that slide down with a bead at the foot of each, and every light glints along it. A wall
+is wet where rain reaches it. The shelter map is read a little out from the wall's face, so the wall's own top does not count as a
+roof. Far enough away that a pixel is wider than a rivulet, the rivulets are drawn as their average darkening. They cost
+about 0.3 ms at 4K where walls fill half the frame.
 
 The ground takes time to get wet and to dry. A map of the ground around the camera, seen from above over the Shelter Range,
 follows the weather over time:

@@ -233,6 +233,7 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 | `u_wetDarken`、`u_wetSaturation` | Wet Darkening / Wet Saturation | 0.45 / 0.3 | 多孔表面湿后压暗多少、颜色加深多少。光滑、致密的表面只变化四分之一，金属不变。 |
 | `u_wetGloss`、`u_puddleGloss` | Film Roughness / Puddle Roughness | 0.2 / 0.05 | 湿地面与水坑上水膜的粗糙度，决定灯光高光有多宽。 |
 | `u_wetGlint` | Wet Glint | 1 | 灯光在水膜上的高光强度。0 只保留压暗。 |
+| `u_rivulets`、`u_rivuletWidth`、`u_rivuletSpacing`、`u_rivuletSpeed` | Rivulets / Rivulet Width / Rivulet Spacing / Rivulet Speed | 1 / 0.008 / 0.06 / 0.15 | 下雨时墙面上往下流的水：强度、每条水线的宽度和间距（米）、水珠下滑的速度（米/秒）。0 关闭。 |
 | `u_soakTime`、`u_dryTime` | Soak Time / Dry Time | 20 / 90 | 地面湿到 Wetness 所示程度、以及变干所需的秒数。 |
 | `u_fillTime`、`u_drainTime` | Puddle Fill Time / Puddle Dry Time | 60 / 240 | 水坑积满（只在下雨时）与干涸所需的秒数。 |
 | `u_snowfall` | Snowfall | 0 | 降雪量。0 表示无雪。 |
@@ -255,6 +256,9 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 表面上覆盖一层水膜，墙面上比地面上薄。水膜正对时反射其下光线的 2 %，掠射时更多；场景中的每盏灯都会在水膜上留下高光：GGX 高光的粗糙度为
 **Film Roughness**，积水处为 **Puddle Roughness**，且积水是平的。太阳的高光经过阴影图遮挡；其他灯按衰减范围照到，不计阴影。夜晚的湿街道因此会拖出路灯的长条倒影。
 水膜对场景其余部分的反射由反射效果负责（见下）。RTX 3060 上 4K、四盏灯时高光约耗 0.5 ms。
+
+下雨时，雨能淋到的墙面上会有**水线**往下流。每条水线是一道细细的深色水痕，边流边摆动，断成一段段往下滑，每段下端有一颗水珠，每盏灯都会在水线上留下高光。
+墙面在雨能淋到的地方是湿的：查遮挡时取墙面往外一点的位置，所以墙自己的顶不会被当成屋檐。远到一个像素比水线还宽时，水线按平均的压暗绘制。墙面占半个画面时，4K 下约耗 0.3 ms。
 
 地面变湿和变干都需要时间。一张从上往下看的地面图覆盖相机周围的 Shelter Range，随时间跟随天气：
 
