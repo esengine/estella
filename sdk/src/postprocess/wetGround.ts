@@ -39,6 +39,8 @@ import { log } from '../util/logger';
 export const WET_MAP_CELLS = 256;
 const MIN_PATCH_DRY = 0.4;
 const HOLLOW_DRAIN_REDUCTION = 0.7;
+// Each render target write rounds the simulation state. A fixed cadence makes that rounding independent of the display's frame rate.
+const WET_STEP_SECONDS = 0.05;
 /**
  * One step of the map, or a copy of it into the texture the effects read. u_bakeA = (0, dt, 1 for no history, 1 to copy); u_bakeB the
  * window the history was stepped on (corner x, z, cell, cells); u_wetAt this step's.
@@ -148,10 +150,11 @@ export function wetGroundRemaining(previous: number, target: number, dt: number,
 /** The map about the eye: two states stepped between and the texture the effects read. */
 export class WetGround {
     private shader: ShaderHandle = 0;
-    private material: MaterialHandle = 0;
+    private materials: MaterialHandle[] = [];
     private states: (RenderTextureHandle | null)[] = [null, null, null];
     private current = 0;
     private before: WetPlan | null = null;
+    private pendingSeconds = 0;
     private coverRevision = -1;
     private failed = false;
 
@@ -166,36 +169,54 @@ export class WetGround {
     }
 
     /**
-     * Steps the map a frame over `plan`, toward `target` (wetness, puddles, rain falling, world units a metre), over `times` (soak, dry,
-     * fill, drain seconds), with pools `pool` world units across; the cover map gives the surface.
+     * Advances the simulation over `plan` by fixed steps. Returns the time advanced, or null when a bake was refused.
      */
-    step(cover: RainCover, plan: WetPlan, dt: number, target: [number, number, number, number], times: [number, number, number, number], pool: number): boolean {
-        if (this.failed) return false;
+    advance(cover: RainCover, plan: WetPlan, dt: number, target: [number, number, number, number], times: [number, number, number, number], pool: number): number | null {
+        if (this.failed) return null;
         if (!this.shader) this.shader = Material.compileShader(WET_STEP_SHADER);
-        if (!this.shader) { this.failed = true; return false; }
-        if (!this.material) this.material = Material.create({ shader: this.shader });
+        if (!this.shader) { this.failed = true; return null; }
         if (!this.states[0]) {
             this.states = [0, 1, 2].map(() => RenderTexture.create({ width: WET_MAP_CELLS, height: WET_MAP_CELLS, depth: false, filter: 'linear', floatColor: true }));
-            if (this.states.some((s) => !s?.texture)) { this.failed = true; this.releaseTargets(); return false; }
-            this.before = null;
+            if (this.states.some((s) => !s?.texture)) { this.failed = true; this.releaseTargets(); return null; }
+            this.materials = [0, 1].map(i => {
+                const material = Material.create({ shader: this.shader });
+                Material.setUniform(material, 'u_wetState', Material.tex(this.states[i]!.texture));
+                return material;
+            });
+            this.restart();
         }
-        const material = this.material;
-        this.coverRevision = cover.bind(material, this.coverRevision);
-        Material.setUniform(material, 'u_wetState', Material.tex(this.states[this.current]!.texture));
-        Material.setUniform(material, 'u_wetAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.cells });
-        Material.setUniform(material, 'u_wetTarget', { x: target[0], y: target[1], z: target[2], w: target[3] });
-        Material.setUniform(material, 'u_wetTimes', { x: Math.max(times[0], 0.1), y: Math.max(times[1], 0.1), z: Math.max(times[2], 0.1), w: Math.max(times[3], 0.1) });
-        Material.setUniform(material, 'u_wetPool', pool);
+        const previous = this.before;
+        if (previous) this.pendingSeconds += Math.min(Math.max(dt, 0), 0.25);
+        const steps = Math.floor((this.pendingSeconds + 1e-9) / WET_STEP_SECONDS);
+        const advanced = steps * WET_STEP_SECONDS;
+        this.pendingSeconds = Math.max(0, this.pendingSeconds - advanced);
+        if (steps === 0 && previous && previous.x === plan.x && previous.z === plan.z) return 0;
+
+        // A queued bake reads its material when it draws. Each direction has its own stable source binding.
+        const coverRevision = this.coverRevision;
+        for (const material of this.materials) {
+            this.coverRevision = cover.bind(material, coverRevision);
+            Material.setUniform(material, 'u_wetAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.cells });
+            Material.setUniform(material, 'u_wetTarget', { x: target[0], y: target[1], z: target[2], w: target[3] });
+            Material.setUniform(material, 'u_wetTimes', { x: Math.max(times[0], 0.1), y: Math.max(times[1], 0.1), z: Math.max(times[2], 0.1), w: Math.max(times[3], 0.1) });
+            Material.setUniform(material, 'u_wetPool', pool);
+        }
+        for (let i = 0; i < Math.max(steps, 1); i++) {
+            if (!this.step(plan, steps ? WET_STEP_SECONDS : 0)) { this.failed = true; return null; }
+        }
+        return this.copyOut() ? advanced : null;
+    }
+
+    private step(plan: WetPlan, dt: number): boolean {
         const was = this.before;
         const to = 1 - this.current;
-        const ticket = Renderer.bakeMaterial(material, this.shader, this.states[to]!.target, 0, 0, plan.cells, plan.cells,
-            [0, Math.min(Math.max(dt, 0), 0.25), was ? 0 : 1, 0], was ? [was.x, was.z, was.cell, was.cells] : [0, 0, 1, plan.cells]);
-        if (!ticket) { this.failed = true; return false; }
+        const ticket = Renderer.bakeMaterial(this.materials[this.current]!, this.shader, this.states[to]!.target, 0, 0, plan.cells, plan.cells,
+            [0, dt, was ? 0 : 1, 0], was ? [was.x, was.z, was.cell, was.cells] : [0, 0, 1, plan.cells]);
+        if (!ticket) return false;
         void Renderer.bakeState(ticket);
-        // The copy the effects read reads the state just stepped: its own material instance, so the step's binding is left alone.
         this.current = to;
         this.before = plan;
-        return this.copyOut();
+        return true;
     }
 
     private copyMaterial: MaterialHandle = 0;
@@ -212,6 +233,7 @@ export class WetGround {
     /** Forgets the history: the next step starts where the weather has settled. */
     restart(): void {
         this.before = null;
+        this.pendingSeconds = 0;
     }
 
     private releaseTargets(): void {
@@ -221,12 +243,13 @@ export class WetGround {
 
     release(): void {
         this.releaseTargets();
-        if (this.material) Material.release(this.material);
+        for (const material of this.materials) if (material) Material.release(material);
+        this.materials = [];
         if (this.copyMaterial) Material.release(this.copyMaterial);
-        this.material = this.copyMaterial = 0;
+        this.copyMaterial = 0;
         if (this.shader) Material.releaseShader(this.shader);
         this.shader = 0;
-        this.before = null;
+        this.restart();
         this.coverRevision = -1;
         this.failed = false;
     }
@@ -282,17 +305,19 @@ export function wetGroundSystem(app: App) {
             x: Math.round(rain.eye.x / cell - WET_MAP_CELLS / 2) * cell, z: Math.round(rain.eye.z / cell - WET_MAP_CELLS / 2) * cell, cell, cells: WET_MAP_CELLS,
         };
         if (map.plan && Math.abs(map.plan.cell - cell) > 1e-6 * cell) map.restart();
-        const dt = Math.min(Math.max(app.getResource(Time).delta, 0), 0.25);
         const falling = Math.min(Math.max(get('u_intensity', 1), 0), 2);
         const dryTime = get('u_dryTime', 90), drainTime = get('u_drainTime', 240);
-        wetLeft = wetGroundRemaining(map.plan ? wetLeft : 0, wetness, dt, dryTime);
-        waterLeft = wetGroundRemaining(map.plan ? waterLeft : 0, puddles, dt, drainTime, true);
-        if (wetLeft <= 0 && waterLeft <= 0) { stop(); return; }
-        const ok = map.step(cover, plan, dt, [wetness, puddles, falling, unit],
+        const hadHistory = !!map.plan;
+        const advanced = map.advance(cover, plan, app.getResource(Time).delta, [wetness, puddles, falling, unit],
             [get('u_soakTime', 20), dryTime, get('u_fillTime', 60), drainTime], get('u_puddleScale', 350));
+        if (advanced !== null) {
+            wetLeft = wetGroundRemaining(hadHistory ? wetLeft : 0, wetness, advanced, dryTime);
+            waterLeft = wetGroundRemaining(hadHistory ? waterLeft : 0, puddles, advanced, drainTime, true);
+            if (wetLeft <= 0 && waterLeft <= 0) { stop(); return; }
+        }
         const out = map.output;
-        setWetGround(api, ok && out?.texture ? { ref: runtimeTextureRef(WET_MAP_TEXTURE, out.texture), x: plan.x, z: plan.z, size: 2 * reach, metre: unit } : null);
-        if (!ok && !warned) { warned = true; log.warn('weather', 'the wet ground map could not be stepped: the rain wets the ground at once'); }
+        setWetGround(api, advanced !== null && out?.texture ? { ref: runtimeTextureRef(WET_MAP_TEXTURE, out.texture), x: plan.x, z: plan.z, size: 2 * reach, metre: unit } : null);
+        if (advanced === null && !warned) { warned = true; log.warn('weather', 'the wet ground map could not be stepped: the rain wets the ground at once'); }
     }, { name: 'WetGroundSystem', runWhenPaused: true });
     return {
         begin,

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { PostProcess, PostProcessAPI } from '../src/postprocess/PostProcessAPI';
-import { wetGroundRemaining, wetGroundSystem } from '../src/postprocess/wetGround';
+import { WetGround, wetGroundRemaining, wetGroundSystem } from '../src/postprocess/wetGround';
+import { RainCover } from '../src/postprocess/rainDrops';
+import { Material } from '../src/render/material';
+import { Renderer } from '../src/render/renderer';
+import { RenderTexture, type RenderTextureHandle } from '../src/render/renderTexture';
 import { applyWetGroundToEffects, setWetGround, WET_MAP_TEXTURE } from '../src/postprocess/wetGroundState';
 import { SceneManager } from '../src/scene/sceneManagerResource';
 import type { SceneManagerState } from '../src/scene/sceneManager';
@@ -45,6 +49,43 @@ it('keeps puddle history longer than surface wetness and ends it at zero', () =>
     expect(wetGroundRemaining(puddle, 0, 40, 5, true)).toBe(0);
     expect(wetGroundRemaining(0, 0.5, 1, 5)).toBe(0.5);
 });
+
+it('bakes identical wetness steps for the same elapsed time across frame rates', () => {
+    let next = 1;
+    vi.spyOn(Material, 'compileShader').mockReturnValue(1);
+    vi.spyOn(Material, 'create').mockImplementation(() => next++);
+    vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+    vi.spyOn(Material, 'release').mockImplementation(() => {});
+    vi.spyOn(Material, 'releaseShader').mockImplementation(() => {});
+    vi.spyOn(RenderTexture, 'create').mockImplementation(() => ({ target: next++, texture: next++ } as RenderTextureHandle));
+    vi.spyOn(RenderTexture, 'release').mockImplementation(() => {});
+    const bake = vi.spyOn(Renderer, 'bakeMaterial').mockReturnValue(1);
+    vi.spyOn(Renderer, 'bakeState').mockReturnValue(1);
+    const wet = new WetGround(), cover = new RainCover();
+    const plan = { x: 0, z: 0, cell: 1, cells: 256 };
+    const advance = (dt: number) => wet.advance(cover, plan, dt, [0.5, 0, 0, 1], [20, 90, 60, 240], 3);
+    const simulate = (frames: number, dt: number) => {
+        wet.restart();
+        expect(advance(0)).toBe(0);
+        bake.mockClear();
+        for (let frame = 0; frame < frames; frame++) advance(dt);
+        return bake.mock.calls.filter(call => call[7][3] === 0).map(call => ({ material: call[0], dt: call[7][1] }));
+    };
+    try {
+        const frequent = simulate(12, 1 / 60);
+        const slow = simulate(1, 0.2);
+        expect(slow.map(pass => pass.dt)).toEqual(frequent.map(pass => pass.dt));
+        expect(slow).toHaveLength(4);
+        expect(slow[0]?.material).toBe(slow[2]?.material);
+        expect(slow[1]?.material).toBe(slow[3]?.material);
+        expect(slow[0]?.material).not.toBe(slow[1]?.material);
+    } finally {
+        wet.release();
+        cover.dispose();
+        vi.restoreAllMocks();
+    }
+});
+
 function effects() {
     const effect = () => ({ enabled: true, uniforms: new Map<string, number>(), textures: new Map<string, string>() });
     return new Map([['rain', effect()], ['ssr', effect()]]);
