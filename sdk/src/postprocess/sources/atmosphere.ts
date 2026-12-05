@@ -1057,7 +1057,10 @@ void main() {
     // The sun: a disc as bright as the light that reaches us, so it is white overhead and red at the horizon.
     float cosd = dot(dir, sun);
     float sunR = radians(0.265 * u_sunSize);
-    float disc = smoothstep(cos(sunR * 1.15), cos(sunR * 0.85), cosd);
+    // The chord keeps the difference between nearly aligned directions instead of comparing cosines near one.
+    vec3 sunDelta = dir - sun;
+    vec2 sunChord = 2.0 * sin(sunR * vec2(0.425, 0.575));
+    float disc = 1.0 - smoothstep(sunChord.x * sunChord.x, sunChord.y * sunChord.y, dot(sunDelta, sunDelta));
     if (disc > 0.0 && u_sunBrightness > 0.0 && overcast < 1.0) {
         // The spherical horizon clips each ray through the disc and drops below level at altitude.
         vec3 discTrans = directSunTransmission(vec3(0.0, R_E + u_altitude, 0.0), dir, haze);
