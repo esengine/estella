@@ -76,6 +76,18 @@ node build-tools/cli.js build -t videodec-quickgame    # video (MPEG-1 wasm deco
   Do not edit `game.js` or rename files under `wasm/`. The boot sequence instantiates exactly those staged files.
 </Aside>
 
+### Exporting CDN assets separately
+
+For a project with [remote delivery groups](/docs/publishing/hot-update/#delivery-groups), set
+`packaging.remoteRoot` to the resource server URL. Use the CLI to put the game and the remote files in separate directories.
+
+```bash
+node pipeline/bin/estella.mjs export my-game --platform wechat --out dist-wechat --cdn-out dist-cdn --enforce-budget
+```
+
+Open `dist-wechat` in DevTools. Upload `dist-cdn/remote/` under `remote/` on your resource server so the manifest paths resolve.
+Choose a fresh CDN directory for each export. The CLI refuses to overwrite an existing `remote/` directory there.
+
 ## Compressed textures
 
 With **Textures by import settings** ticked under Compression, textures cook to KTX2 according to their

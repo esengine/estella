@@ -56,3 +56,25 @@ it('reports a malformed manifest instead of pretending the project has no entry 
     status: 2, stderr: expect.stringContaining('Cannot read project.esproject:'),
   });
 }, 30_000);
+
+it('keeps the CDN tree outside the WeChat game and refuses to replace an existing tree', () => {
+  const root = project('project.esproject', JSON.stringify({
+    name: 'CDN fixture', defaultScene: 'levels/main.esscene',
+    packaging: { remoteRoot: 'https://assets.example.test/game' },
+  }));
+  const game = path.join(root, 'game');
+  const cdn = path.join(root, 'cdn');
+  expect(runExport(root, '--platform', 'wechat', '--out', game, '--cdn-out', path.join(game, 'cdn')))
+    .toMatchObject({ status: 1, stderr: expect.stringContaining('outside the game package') });
+  mkdirSync(path.join(cdn, 'remote'), { recursive: true });
+  expect(runExport(root, '--platform', 'wechat', '--out', game, '--cdn-out', cdn))
+    .toMatchObject({ status: 1, stderr: expect.stringContaining('target already exists') });
+}, 30_000);
+
+it('requires a remote URL when separating WeChat assets', () => {
+  const root = project('project.esproject', JSON.stringify({
+    name: 'CDN fixture', defaultScene: 'levels/main.esscene',
+  }));
+  expect(runExport(root, '--platform', 'wechat', '--cdn-out', path.join(root, 'cdn')))
+    .toMatchObject({ status: 1, stderr: expect.stringContaining('requires an HTTP(S) packaging.remoteRoot') });
+}, 30_000);
