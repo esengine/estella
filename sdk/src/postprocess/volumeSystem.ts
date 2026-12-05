@@ -137,6 +137,7 @@ interface AtmosphereInputs extends CloudWeather {
     anchor?: CloudAnchor;
 }
 const lastAtmosphereInputs = new WeakMap<object, Map<string, AtmosphereInputs>>();
+const lastFroxelSampling = new WeakMap<object, string>();
 
 // These values change the integral that fog feedback holds. Colour and light intensity are applied afterwards.
 const FOG_MEDIUM_UNIFORMS = [
@@ -185,6 +186,22 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, e
         inputs.set(type, current);
     }
     if (!previous) lastAtmosphereInputs.set(stack, inputs);
+}
+
+function rejectStaleFroxelHistory(stack: object, effect: BlendedEffect | undefined, slices: number): void {
+    if (!effect?.enabled) {
+        lastFroxelSampling.delete(stack);
+        return;
+    }
+    // The feedback stores incoming light at these cells and with this scattering phase.
+    // Density and intensity are applied during integration, after feedback.
+    const sampling = [slices, ...['u_slices', 'u_near', 'u_far', 'u_anisotropy'].map(name => {
+        const value = effect.uniforms.get(name);
+        return value === undefined ? '' : Math.fround(value);
+    })].join('|');
+    const previous = lastFroxelSampling.get(stack);
+    effect.uniforms.set('u_froxelHistoryReset', previous !== undefined && previous !== sampling ? 1 : 0);
+    lastFroxelSampling.set(stack, sampling);
 }
 
 function shapeSignature(effects: ResolvedEffects): string {
@@ -381,6 +398,7 @@ function applyBlendedEffects(
         api.volumeStacks.set(camera, stack);
     }
     rejectStaleAtmosphereHistory(stack, effects, eye);
+    rejectStaleFroxelHistory(stack, effects.get('froxelFog'), api.levelValues.froxelFogSlices);
 
     // The rebuild below re-uploads the whole pass list + uniforms across the wasm
     // boundary; skip it when the resolved effect set is identical to last frame

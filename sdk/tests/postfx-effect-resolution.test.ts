@@ -510,6 +510,29 @@ describe('what the engine is told', () => {
         check(0.0008, 450, 0.5, 0);
     });
 
+    it('drops local fog history for new sample positions or phase and keeps it for integration changes', () => {
+        const fog = { u_near: 100, u_far: 3000, u_anisotropy: 0.4, u_density: 0.0015, u_intensity: 1 };
+        const check = (reset: number) => {
+            mock.postprocess_setUniformFloat.mockClear();
+            frame(api, ['froxelFog'], { froxelFog: fog });
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('froxel_resolve', 'u_froxelHistoryReset', reset);
+        };
+        check(0);
+        fog.u_density = 0.002;
+        fog.u_intensity = 2;
+        check(0);
+        fog.u_near = 250;
+        check(1);
+        check(0);
+        fog.u_far = 4000;
+        check(1);
+        fog.u_anisotropy = -0.4;
+        check(1);
+        api.setQualityFilter(resolveQualityProfile('high', { froxelFogSlices: 32, skipEffects: [] }));
+        check(1);
+        check(0);
+    });
+
     it('shares cloud coverage cuts between the sky and the fog that receives cloud shadows', () => {
         const check = (upper: number, reset: number) => {
             mock.postprocess_setUniformFloat.mockClear();

@@ -126,6 +126,7 @@ void main() {
     createResolve(): ShaderHandle {
         return Material.compileShader(`${header('PP Froxel Resolve', `#pragma param u_passSize color default(1,1,0,0)
 #pragma param u_historyValid float default(0) range(0,1)
+#pragma param u_froxelHistoryReset float default(0) ui(hidden)
 #pragma param u_feedback texture default(black)
 #pragma param u_prevViewProjection0 color default(1,0,0,0)
 #pragma param u_prevViewProjection1 color default(0,1,0,0)
@@ -147,7 +148,7 @@ vec3 heldSlice(int slice, vec2 uv, ivec2 cells) {
 
 bool history(vec3 pos, ivec2 cells, out vec3 held) {
     held = vec3(0.0);
-    if (u_historyValid < 0.5) return false;
+    if (u_historyValid < 0.5 || u_froxelHistoryReset > 0.5) return false;
     mat4 m = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
     vec4 clip = m * vec4(pos, 1.0);
     if (clip.w <= 1e-4) return false;

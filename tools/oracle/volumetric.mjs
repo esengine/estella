@@ -682,9 +682,35 @@ function froxelTransmission(lit) {
     about: 'Froxel fog integrates extinction and constant scattered light at surface depths inside a slice' };
 }
 
+function froxelGridCut() {
+  const id = 'oracle-froxel-grid-cut';
+  const uniforms = { u_density: 0.004, u_near: 20, u_far: 650, u_blend: 0.02, u_anisotropy: 0 };
+  const effect = { type: 'froxelFog', enabled: true, uniforms };
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 45, nearPlane: 1, farPlane: 2000 }),
+    entity('Spot through fog', [
+      { type: 'Transform', data: { position: { x: 0, y: 50, z: -150 }, rotation: axisAngle([1, 0, 0], -90) } },
+      { type: 'Light', data: { type: 3, intensity: 45, radius: 300, innerAngle: 20, outerAngle: 30, meshShadows: false } },
+    ]),
+    volume([effect]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const edit = { entity: doc.entities.at(-1).id, component: 'PostProcessVolume', key: 'effects.0' };
+  const setField = [{ ...edit, value: effect, steps: 48 },
+    { ...edit, value: { ...effect, uniforms: { ...uniforms, u_near: 250 } }, steps: 1 }];
+  // Count the bright part of the beam without pinning the exact pixels picked by temporal jitter.
+  const count = [{ rgb: [255, 255, 255], tol: 25, atLeast: 500 }];
+  const expect = [{ x: 0.1, y: 0.2, rgb: [0, 0, 0], tol: 2 }];
+  return { id, doc, colorSpace: 'linear', count, expect, setField, warm: true, play: true,
+    about: 'Changing a froxel depth grid evaluates the new light field without reusing samples from the old grid' };
+}
+
 export const VOLUMETRIC_SCENES = [
   froxelTransmission(false),
   froxelTransmission(true),
+  froxelGridCut(),
   fogPureSky(),
   fogPureSky(true),
   fogPerspectiveNearPlane(false),
