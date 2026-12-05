@@ -323,7 +323,15 @@ void main() {
         + texture(u_texture, v_texCoord + ts).rgb + texture(u_texture, v_texCoord - ts).rgb
         + texture(u_texture, v_texCoord + vec2(ts.x, -ts.y)).rgb + texture(u_texture, v_texCoord + vec2(-ts.x, ts.y)).rgb;
     vec4 scene = texture(u_sceneTexture, v_texCoord);
-    fragColor = vec4(scene.rgb + blur * (u_intensity / 16.0), scene.a);
+    vec3 colour = scene.rgb + blur * (u_intensity / 16.0);
+#ifdef ES_LINEAR
+    // Keep the combined light finite in the HDR target. A common scale preserves
+    // the channel ratios for the highlight shoulder and tone mapper downstream.
+    vec3 magnitude = abs(colour);
+    float peak = max(magnitude.r, max(magnitude.g, magnitude.b));
+    if (peak > 65504.0) colour *= 65504.0 / peak;
+#endif
+    fragColor = vec4(colour, scene.a);
 }
 #pragma end
 

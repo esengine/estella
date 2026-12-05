@@ -61,6 +61,21 @@ function bloomUniform({ id, colorSpace = 'linear', colour, threshold, intensity,
   });
 }
 
+function bloomHDRComposite() {
+  const peak = 65504, threshold = 0.8, compression = 4;
+  const shoulder = threshold + Math.log1p(compression * (peak - threshold)) / compression;
+  const ratios = [1, 0.125, 0.0625];
+  return uniformFrame({
+    id: 'oracle-bloom-hdr-composite', colour: ratios.map(c => c * peak * 0.5),
+    effects: [
+      fx('bloom', { u_threshold: 0, u_intensity: 4 }),
+      fx('highlightCompression', { u_threshold: threshold, u_intensity: compression }),
+    ],
+    expected: ratios.map(c => c * shoulder), tol: 2,
+    about: 'Bloom keeps bright HDR colour representable so the highlight shoulder can preserve its hue',
+  });
+}
+
 // ---- auto exposure ---------------------------------------------------------------------------------------------------------------
 
 /** The EV the picture settles on for a uniform frame of luminance `l`. */
@@ -385,6 +400,7 @@ export const EXPOSURE_SCENES = [
   bloomUniform({ id: 'oracle-bloom-radius', colour: [0.5, 0.5, 0.5], threshold: 0.4, intensity: 1.0, radius: 4 }),
   bloomUniform({ id: 'oracle-bloom-over', colour: [0.7, 0.7, 0.7], threshold: 0.2, intensity: 0.5, radius: 1 }),
   bloomUniform({ id: 'oracle-bloom-below', colour: [0.2, 0.2, 0.2], threshold: 0.6, intensity: 2, radius: 1 }),
+  bloomHDRComposite(),
   exposureUniform({ id: 'oracle-exposure-mid', colour: [0.5, 0.5, 0.5] }),
   exposureSplitViews(),
   exposureSplitViews(true),
