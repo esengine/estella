@@ -772,6 +772,38 @@ function volumetricFogUnderUpperCloud(elevation = 15, planet) {
     : `Volumetric light under an upper cloud layer with the sun at ${elevation}° elevation` };
 }
 
+function volumetricFogBetweenOvercastLayers() {
+  const id = 'oracle-volumetric-upper-overcast-transmission';
+  const distance = 600, density = 0.004, intensity = 4, thickness = 0.35;
+  const aim = sunAim(30, 180);
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Black wall', 'cube', [0, 0, -distance - 1], [2, 2, 0.02], [0, 0, 0], { lit: false }),
+    sun(aim, intensity, undefined, { meshShadows: false }),
+    volume([
+      { type: 'skyAtmosphere', enabled: true, uniforms: {
+        u_altitude: 5, u_unitsPerKm: 1000, u_overcast: 1, u_cloudShadow: 1,
+        u_cloud2Coverage: 1, u_cloud2Base: 6, u_cloud2Thickness: thickness, u_cloud2Scale: 0.1,
+        u_windSpeed: 0, u_cloudChange: 0,
+      } },
+      { type: 'heightFog', enabled: true, uniforms: {
+        u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1,
+        u_cloudShade: 1, u_temporal: 0,
+      }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } },
+    ]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  // The view ray is above the lower deck. Sunlight crosses the upper slab at full midpoint density.
+  const transmission = Math.exp(-2.6 * thickness / aim.toLight[1]);
+  const lit = -Math.expm1(-density * distance) * phaseHG(dot([0, 0, -1], aim.toLight)) * intensity * 0.5 * transmission;
+  const rgb = encodeLinear8([lit, lit, lit]);
+  return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 4 }],
+    uniform: true, count: [{ rgb, tol: 4, atLeast: SIZE * SIZE }],
+    about: 'Height fog between the layers uses the upper cloud extinction of an overcast sky' };
+}
+
 function volumetricFogCloudCut(change = 'coverage') {
   const id = `oracle-volumetric-cloud-${change}-cut`;
   const { doc } = volumetricFogUnderUpperCloud();
@@ -1043,6 +1075,7 @@ export const VOLUMETRIC_SCENES = [
   fogWithClockSun('no-sun'),
   fogWithClockSun('authored-sun'),
   volumetricFogUnderUpperCloud(),
+  volumetricFogBetweenOvercastLayers(),
   volumetricFogUnderUpperCloud(2),
   volumetricFogUnderUpperCloud(1),
   volumetricFogUnderUpperCloud(15, 'south'),

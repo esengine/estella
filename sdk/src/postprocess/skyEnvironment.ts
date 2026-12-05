@@ -32,7 +32,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
-import { cloudAnchorOf, CLOUD_MIN_COVERAGE, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
+import { cloudAnchorOf, cloudExtinction, CLOUD_MIN_COVERAGE, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -220,12 +220,13 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
     const cosS = dir[0]! * sun[0]! + dir[1]! * sun[1]! + dir[2]! * sun[2]!;
     const amb = [dome[0]! * 0.7 + nightGlow[0]!, dome[1]! * 0.7 + nightGlow[1]!, dome[2]! * 0.7 + nightGlow[2]!];
     const sunL = [sunTrans[0]! * 1.2 * p.brightness, sunTrans[1]! * 1.2 * p.brightness, sunTrans[2]! * 1.2 * p.brightness];
+    const [lowerExtinction, upperExtinction] = cloudExtinction(overcast);
     if (p.coverage > CLOUD_MIN_COVERAGE) {
         const tb = Math.max(p.base - p.alt, 0) / dir[1]!;
         const tt = Math.min((p.base + p.thick - p.alt) / dir[1]!, tb + p.thick * 6);
         const STEPS = p.steps;
         const ds = (tt - tb) / STEPS;
-        const sigma = 1.3 * (1 + overcast * 1.5);
+        const sigma = lowerExtinction;
         const phase = cloudPhase(cosS, p.silver);
         let trans = 1, lr = 0, lg = 0, lb = 0;
         for (let i = 0; i < STEPS && trans >= 0.02; i++) {
@@ -256,7 +257,7 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
         const tt = Math.max(c2.base + c2.thick - p.alt, 0) / dir[1]!;
         const STEPS = Math.max(2, Math.round(p.steps * 6 / SKY_CLOUD_STEPS));
         const ds = (tt - tb) / STEPS;
-        const sigma = 1.3 * (1 + overcast);
+        const sigma = upperExtinction;
         const phase = cloudPhase(cosS, p.silver);
         let trans = 1, lr = 0, lg = 0, lb = 0;
         for (let i = 0; i < STEPS; i++) {

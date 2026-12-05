@@ -6,7 +6,7 @@ import { FOG_UNIFORMS, FOG_EXPLORED_TEXTURE, FOG_VISIBLE_TEXTURE } from './fogOf
 import { WET_MAP_TEXTURE, WET_MAP_UNIFORMS, WET_TIME_UNIFORMS } from './wetGroundState';
 import { RAIN_SHELTER_UNIFORMS, RAIN_SHELTER_MASK_TEXTURE, RAIN_SHELTER_MASK_SIZE, RAIN_SHELTER_MASK_MIN, RAIN_SHELTER_MASK_MAX } from './rainShelterMask';
 import { effectSourcesOf, computeSourceOf } from './effectSources';
-import { CLOUD_DEFAULT_COVERAGE, CLOUD_UNITS_PER_KM, CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_UNITS_PER_KM, CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
 import type { EffectStage } from './effectStage';
 import type { QualitySettingGroup } from '../render/qualitySettings/types';
 import type { basicEffects } from './sources/basic';
@@ -817,7 +817,8 @@ registerEffect({
             name: `u_skyPlanet${axis}`, label: `Sky Planet Centre ${axis}`, min: -1e8, max: 1e8, step: 1, defaultValue: 0, internal: true,
         })),
         { name: 'u_skyUnits', label: 'Sky Units per km', min: 1, max: 100000, step: 1, defaultValue: 1000, internal: true },
-        { name: 'u_skySigma', label: 'Sky Cloud Density', min: 0, max: 10, step: 0.1, defaultValue: 1.3, internal: true },
+        { name: 'u_skySigma', label: 'Sky Cloud Density', min: 0, max: 10, step: 0.1, defaultValue: CLOUD_EXTINCTION.clear, internal: true },
+        { name: 'u_skyUpperSigma', label: 'Upper Cloud Density', min: 0, max: 10, step: 0.1, defaultValue: CLOUD_EXTINCTION.clear, internal: true },
         { name: 'u_skyDriftX', label: 'Sky Drift X', min: -1e8, max: 1e8, step: 0.01, defaultValue: 0, internal: true },
         { name: 'u_skyEvolve', label: 'Sky Evolve', min: 0, max: 1e8, step: 0.01, defaultValue: 0, internal: true },
         { name: 'u_skyScale', label: 'Sky Cloud Scale', min: 0.1, max: 8, step: 0.05, defaultValue: 1, internal: true },

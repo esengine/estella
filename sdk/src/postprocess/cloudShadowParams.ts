@@ -17,6 +17,14 @@ export const CLOUD_SHADOW_MIN_SUN_HEIGHT = 0.02;
 export const CLOUD_SUN_HISTORY_COSINE = Math.cos(5 * Math.PI / 180);
 export const CLOUD_SUN_HISTORY_PARAM = `#pragma param u_sunHistoryCosine float default(${CLOUD_SUN_HISTORY_COSINE}) range(0,1)`;
 export const OVERCAST_CLOUD_COVERAGE = 0.95;
+export const CLOUD_EXTINCTION = { clear: 1.3, lowerOvercast: 1.5, upperOvercast: 1 } as const;
+
+/** Extinction coefficients of the lower and upper cloud decks at the current overcast. */
+export function cloudExtinction(overcast: number): readonly [lower: number, upper: number] {
+    const { clear, lowerOvercast, upperOvercast } = CLOUD_EXTINCTION;
+    return [clear * (1 + overcast * lowerOvercast), clear * (1 + overcast * upperOvercast)];
+}
+
 export const CLOUD_UNITS_PER_KM = 100000;
 export const CLOUD_MASKS = [
     ['u_cloudMask', 'u_cloudMaskTile'],

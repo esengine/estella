@@ -23,6 +23,7 @@ describe('applyCloudsToFog', () => {
         expect(fog.uniforms.get('u_skyThickness')).toBe(3);
         expect(fog.uniforms.get('u_skyUnits')).toBe(100000);
         expect(fog.uniforms.get('u_skySigma')).toBeCloseTo(1.3 * 1.75, 6);
+        expect(fog.uniforms.get('u_skyUpperSigma')).toBeCloseTo(1.3 * 1.5, 6);
         expect(fog.uniforms.get('u_skyDriftX')).toBe(7);
         expect(fog.uniforms.get('u_skyDriftZ')).toBe(-3);
         expect(fog.uniforms.get('u_skyEvolve')).toBe(0.5);

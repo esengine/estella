@@ -10,7 +10,7 @@
  *          with the camera has no place a shaft could stand.
  */
 import { getEffectDef } from './effects';
-import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, skyCloudCoverage, skyCloudOvercast } from './cloudShadowParams';
+import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudExtinction, skyCloudCoverage, skyCloudOvercast } from './cloudShadowParams';
 import { skyParamsOf } from './skyEnvironment';
 import type { BlendedEffect } from './volumeBlending';
 
@@ -48,7 +48,9 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
         }
     }
     set('u_skyUnits', skyParamsOf(sky)('u_unitsPerKm'));
-    set('u_skySigma', 1.3 * (1 + overcast * 1.5));
+    const [lowerExtinction, upperExtinction] = cloudExtinction(overcast);
+    set('u_skySigma', lowerExtinction);
+    set('u_skyUpperSigma', upperExtinction);
     set('u_skyDriftX', value(sky, 'skyAtmosphere', 'u_cloudDriftX'));
     set('u_skyDriftZ', value(sky, 'skyAtmosphere', 'u_cloudDriftZ'));
     set('u_skyEvolve', value(sky, 'skyAtmosphere', 'u_cloudEvolve'));

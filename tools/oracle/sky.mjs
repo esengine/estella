@@ -881,7 +881,7 @@ function cloudShadowAcrossAltitudes() {
   doc.entities[0].components[0].data.position.y = 7500;
   // At the center of the sample the upper layer has full density and overcast
   // extinction. The slope misses the thick lower deck entirely.
-  const upperOnly = 1 - 0.8 * (1 - Math.exp(-3.25 * upperThickness));
+  const upperOnly = 1 - 0.8 * (1 - Math.exp(-2.6 * upperThickness));
   return { id, doc, colorSpace: 'linear', expect: [
     { x: 0.17, y: 0.5, rgb: encodeLinear8(colour.map(v => v * 0.2)), tol: 8 },
     { x: 0.5, y: 0.5, rgb: encodeLinear8(colour.map(v => v * upperOnly)), tol: 5 },

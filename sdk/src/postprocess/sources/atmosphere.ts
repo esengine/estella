@@ -8,7 +8,7 @@ import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
 import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
-import { CLOUD_DEFAULT_COVERAGE, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
 import { rain2dEffects } from './rain2d';
@@ -239,7 +239,7 @@ float fogCloudTransmission(vec3 point, vec3 sun, vec3 drift) {
             tau += cloudDensity(q, u_skyCover, u_skyBase, u_skyThickness) * u_skySigma * ds;
         }
     }
-    tau += upperCloudOpticalDepth(p, sun, u_skyEvolve, u_skySigma);
+    tau += upperCloudOpticalDepth(p, sun, u_skyEvolve, u_skyUpperSigma);
     return exp(-tau);
 }`;
 const FOG_DEPTH_TEXEL_GLSL = `${FOG_VIEW_DEPTH_GLSL}
@@ -422,6 +422,13 @@ ${cloudDensitySource(false)}
 
 ${UPPER_CLOUD_LIGHT_GLSL}
 
+float lowerCloudExtinction(float overcast) {
+    return ${CLOUD_EXTINCTION.clear} * (1.0 + overcast * ${CLOUD_EXTINCTION.lowerOvercast.toFixed(1)});
+}
+float upperCloudExtinction(float overcast) {
+    return ${CLOUD_EXTINCTION.clear} * (1.0 + overcast * ${CLOUD_EXTINCTION.upperOvercast.toFixed(1)});
+}
+
 /// Store each layer's transmission, the shadow strength, and the combined
 /// transmission below both layers. The receiver supplies its own height.
 vec4 cloudShadowOnRay(vec3 point, vec3 sun, float coverage, float overcast, vec3 drift, float jitter) {
@@ -431,7 +438,7 @@ vec4 cloudShadowOnRay(vec3 point, vec3 sun, float coverage, float overcast, vec3
     vec3 p = point * k + vec3(0.0, u_altitude, 0.0);
     // Move the probe below the layers without changing the sun ray.
     p += sun * ((min(u_cloudBase, u_cloud2Base) - p.y) / sun.y);
-    float sigma = 1.3 * (1.0 + overcast * 1.5);
+    float sigma = lowerCloudExtinction(overcast);
     float tau = 0.0;
     if (coverage > ${CLOUD_MIN_COVERAGE}) {
         float tb = (u_cloudBase - p.y) / sun.y;
@@ -445,7 +452,7 @@ vec4 cloudShadowOnRay(vec3 point, vec3 sun, float coverage, float overcast, vec3
         }
     }
     float lower = exp(-tau);
-    float upper = exp(-upperCloudOpticalDepth(p, sun, u_cloudEvolve, sigma));
+    float upper = exp(-upperCloudOpticalDepth(p, sun, u_cloudEvolve, upperCloudExtinction(overcast)));
     return vec4(lower, upper, strength, 1.0 - strength * (1.0 - lower * upper));
 }
 /// A pass that keeps its last frame (the cloud pass, see skyCloudsSource) walks a share of the slab's steps and moves where in each step it
@@ -482,7 +489,7 @@ void cloudLayer(vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D,
         steps = max(floor(steps * cloudStepShare + 0.5), 1.0);
         float ds = (tt - tb) / steps;
         float jitter = fract(cloudBayer(gl_FragCoord.xy) + cloudJitterShift);
-        float sigma = 1.3 * (1.0 + overcast * 1.5);
+        float sigma = lowerCloudExtinction(overcast);
         vec3 drift = windDrift;
         float trans = 1.0;
         float scattered = 0.0;
@@ -517,7 +524,7 @@ void cloudLayer(vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D,
         float steps = clamp(floor(u_cloud2Steps), 1.0, float(CLOUD2_STEPS_MAX));
         float ds = (tt - tb) / steps;
         float jitter = fract(cloudBayer(gl_FragCoord.xy) + 0.5);
-        float sigma = 1.3 * (1.0 + overcast);
+        float sigma = upperCloudExtinction(overcast);
         vec3 drift = windDrift + vec3(u_cloud2DriftX - u_cloudDriftX, 0.0, u_cloud2DriftZ - u_cloudDriftZ);
         float trans = 1.0;
         float scattered = 0.0;
@@ -1209,7 +1216,8 @@ ${FOG_SKY_FRAME_PARAMS}
 #pragma param u_skyThickness float default(2.5) range(0.2,8)
 #pragma param u_skyAltitude float default(0.1) range(0,20)
 #pragma param u_skyUnits float default(1000) range(1,100000)
-#pragma param u_skySigma float default(1.3) range(0,10)
+#pragma param u_skySigma float default(${CLOUD_EXTINCTION.clear}) range(0,10)
+#pragma param u_skyUpperSigma float default(${CLOUD_EXTINCTION.clear}) range(0,10)
 #pragma param u_skyDriftX float default(0) range(-100000000,100000000)
 #pragma param u_skyDriftZ float default(0) range(-100000000,100000000)
 #pragma param u_skyEvolve float default(0) range(0,100000000)
@@ -1436,7 +1444,8 @@ ${FOG_SKY_FRAME_PARAMS}
 #pragma param u_skyThickness float default(2.5) range(0.2,8)
 #pragma param u_skyAltitude float default(0.1) range(0,20)
 #pragma param u_skyUnits float default(1000) range(1,100000)
-#pragma param u_skySigma float default(1.3) range(0,10)
+#pragma param u_skySigma float default(${CLOUD_EXTINCTION.clear}) range(0,10)
+#pragma param u_skyUpperSigma float default(${CLOUD_EXTINCTION.clear}) range(0,10)
 #pragma param u_skyDriftX float default(0) range(-100000000,100000000)
 #pragma param u_skyDriftZ float default(0) range(-100000000,100000000)
 #pragma param u_skyEvolve float default(0) range(0,100000000)
