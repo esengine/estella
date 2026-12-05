@@ -299,8 +299,8 @@ for (const layered of [false, true]) {
   ]);
   const moved = doc.entities[2].id;
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
-    // Three plots baked, moved and rebaked take about 20 s on a GPU and run past 45 s in software.
-    softwareWatchdogMs: 120_000,
+    // Three plots baked, moved and rebaked: about 20 s on a desktop in software, about 2 minutes on CI's software WebGL.
+    softwareWatchdogMs: 240_000,
     files: { [material]: {
       version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
       properties: { u_macroVariation: 0, u_wetLevel: 10, u_wetBand: 5 },
@@ -336,8 +336,8 @@ for (const layered of [false, true]) {
     terrain(25, 'occlusionMap', true), terrain(75, 'occlusionMap', false),
   ]);
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
-    // Four plots baked and rebaked after the writes take about 20 s on a GPU and run past 45 s in software.
-    softwareWatchdogMs: 120_000,
+    // Four plots baked and rebaked after the writes: about 90 s on CI's software WebGL.
+    softwareWatchdogMs: 240_000,
     textureWrites: [2, 4].map(i => ({ entity: doc.entities[i].id, component: 'Terrain',
       field: i === 2 ? 'colorMap' : 'occlusionMap', rgba: [255, 255, 255, 255] })),
     countersMin: { 'render.bakes.drawn': 32 },
@@ -367,7 +367,7 @@ for (const layered of [false, true]) {
       u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, ...properties,
     },
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
     files: {
       [filename('colorMap')]: material({ u_occlusionMap: black, u_occlusionStrength: 1 }),
       [filename('occlusionMap')]: material({ u_colorMap: grey, u_colorMapStrength: 1 }),
@@ -400,7 +400,7 @@ for (const layered of [false, true]) {
       u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, [name]: map, [strength]: 1,
     },
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 240_000,
     files: { [filename('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
       [filename('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
     setField: plots.map(([, name], i) => ({ entity: doc.entities[i + 2].id, component: 'Terrain', key: name, value: 0, steps: 22 })),
@@ -435,7 +435,7 @@ for (const layered of [false, true]) {
       u_macroVariation: 0, u_colorMapArea: { x: -21, y: -26, z: 42, w: 52 }, [map]: image, [strength]: 1,
     },
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12, softwareWatchdogMs: 120_000,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12, softwareWatchdogMs: 240_000,
     files: { [file('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
       [file('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
     textureWrites: [{ entity: doc.entities[2].id, component: 'Terrain', field: 'colorMap', rgba: [255, 255, 255, 255] }],
@@ -759,7 +759,7 @@ for (const layered of [false, true]) {
   ]);
   const groundMaterial = { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true,
     depthWrite: true, cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0 } };
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
     files: {
       [material]: groundMaterial,
       [hexMaterial]: { ...groundMaterial, properties: { ...groundMaterial.properties, u_antiTile: 1, u_antiTileTurn: 0 } },
