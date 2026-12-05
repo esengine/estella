@@ -7,7 +7,7 @@
  * @details The effect is the water's own: its definition and shader are registered here, with the rest of the water module, so a build with no water carries
  *          none of it. For each pixel it asks whether the pixel's place on the camera's near plane is under the surface (so a lens half in the water
  *          has a waterline across it, soft by `u_band`), and for those that are:
- *            - the light has crossed the distance from the eye to what it came from (the longest the water is seen through for the sky), and
+ *            - the light has crossed the submerged part of the distance from the eye to what it came from, and
  *              the water takes it out colour by colour (red first: the same absorption and density the surface's material draws with) and gives back
  *              its own colour, which dims with the camera's depth;
  *            - what the camera sees is lit by the sun through the waves: a web of bright threads on what faces the sun and is not in shadow, from the
@@ -116,6 +116,12 @@ void main() {
         entry = lens - dir * (max(lensDepth, 0.0) / descent);
     }
     float len = sky ? u_range : min(length(target - entry), u_range);
+    // A standalone volume's plane is its surface. A rising ray travels through air beyond it.
+    // Managed water draws its displaced surface into the depth buffer.
+    if (u_managedSurface <= 0.5 && descent < 0.0) {
+        float entryDepth = u_planeD - dot(up, entry + u_renderOrigin.xyz);
+        len = min(len, max(entryDepth, 0.0) / -descent);
+    }
     vec3 transmit = exp(-u_absorption.rgb * (u_density * len));
     float extinction = max(dot(u_absorption.rgb, vec3(1.0 / 3.0)) * u_density, 1e-5);
 

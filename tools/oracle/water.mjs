@@ -85,6 +85,28 @@ function underwaterLensEntry() {
     about: 'A submerged near plane preserves the underwater path and excludes the air between camera and surface' };
 }
 
+function underwaterLensExit() {
+  const id = 'oracle-underwater-lens-exit';
+  const height = 1250, depth = 10, wallDistance = 80, density = 0.06;
+  const colour = [0.8, 0.8, 0.8];
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 90, nearPlane: 1 });
+    view.components[0] = transform([0, height, 0]);
+    return [view, mesh('Wall through the waterline', 'cube', [0, height, -wallDistance - 1], [3, 3, 0.02], colour, { lit: false }),
+      volume([{ type: 'underwater', enabled: true, uniforms: { u_planeD: height + depth, u_density: density } }])];
+  });
+  const expect = [48, 80, 128, 192].map(y => {
+    const x = 128;
+    const slopeX = (x + 0.5) * 2 / SIZE - 1, slopeY = 1 - (y + 0.5) * 2 / SIZE;
+    const exit = slopeY > 0 ? depth / slopeY : Infinity;
+    const submerged = Math.min(exit, wallDistance) * Math.hypot(slopeX, slopeY, 1);
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1),
+      rgb: encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * submerged))), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 1000, expect,
+    about: 'A rising ray absorbs through the submerged part of its path to a wall above the waterline' };
+}
+
 function underwaterSplitView() {
   const id = 'oracle-water-underwater-split-view';
   const color = [0.8, 0.8, 0.8];
@@ -303,6 +325,7 @@ export const WATER_SCENES = [
     'The water body keeps the same transmission when the near clipping plane moves', 100),
   scaledLakeDilation(),
   underwaterLensEntry(),
+  underwaterLensExit(),
   underwaterFarPlane(),
   waterRefractionBank(),
   waterRefractionBank(true),
