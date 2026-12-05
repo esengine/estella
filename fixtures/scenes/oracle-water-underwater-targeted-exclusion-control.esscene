@@ -1,0 +1,221 @@
+{
+ "version": 4,
+ "name": "oracle-water-underwater-targeted-exclusion-control",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 45
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Bottom",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 99,
+       "z": 0
+      },
+      "scale": {
+       "x": 4,
+       "y": 0.02,
+       "z": 4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Zone",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "WaterZone",
+     "data": {
+      "sizeX": 1200,
+      "sizeZ": 1200,
+      "resolution": 64,
+      "surf": 0,
+      "ripples": 0,
+      "farDistance": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Main lake",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 450,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "WaterBody",
+     "data": {
+      "form": 1,
+      "sizeX": 1000,
+      "sizeZ": 1000,
+      "waveHeight": 0,
+      "underwaterLook": 1,
+      "underwaterDensity": 0.4,
+      "underwaterAbsorption": {
+       "r": 0.125,
+       "g": 0.25,
+       "b": 0.75,
+       "a": 1
+      },
+      "underwaterPriority": 0,
+      "underwaterCaustics": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Overlapping lake",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 450,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "WaterBody",
+     "data": {
+      "form": 1,
+      "sizeX": 800,
+      "sizeZ": 800,
+      "waveHeight": 0,
+      "underwaterLook": 1,
+      "underwaterDensity": 0.4,
+      "underwaterAbsorption": {
+       "r": 0.75,
+       "g": 0.25,
+       "b": 0.125,
+       "a": 1
+      },
+      "underwaterPriority": 10,
+      "underwaterCaustics": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Exclusion room",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 160,
+       "y": 400,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "WaterBody",
+     "data": {
+      "form": 4,
+      "sizeX": 120,
+      "sizeY": 80,
+      "sizeZ": 120,
+      "excludeAllOverlapping": false,
+      "excludeBodies": [
+       4
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
