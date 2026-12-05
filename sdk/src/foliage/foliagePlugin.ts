@@ -15,7 +15,7 @@ import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource } from '../ecs/resource';
 import {
-    defineComponent, getComponent, MeshRenderer, Transform,
+    defineComponent, getComponent, MeshRenderer, RuntimeOnly, Transform,
     type ComponentDef, type MeshRendererData, type TransformData,
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
@@ -658,6 +658,7 @@ export class FoliagePlugin implements Plugin {
         }
 
         const cell = world.spawn(`FoliageCell ${cx},${cz}`);
+        world.insert(cell, RuntimeOnly);
         world.insert(cell, Transform, { position: { x: localX, y: lift, z: localZ } });
         world.insert(cell, MeshRenderer, {
             mesh: handles[0]!, material: built.instance || data.material, lit: true, opaque: true, cullBackfaces: false,

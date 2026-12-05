@@ -18,13 +18,14 @@ vi.mock('../src/terrain/layerArrays', async (original) => {
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
-import { Transform, MeshRenderer } from '../src/ecs/component';
+import { Transform, MeshRenderer, registerComponent } from '../src/ecs/component';
 import { Assets } from '../src/asset/AssetPlugin';
 import type { MeshData } from '../src/asset/meshFormat';
 import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
 import { WorldStreamingSource } from '../src/residency/components';
 import { Material } from '../src/render/material';
 import { blendWeather, setCurrentWeather, WEATHER_NONE, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
+import { resetWorldTo, serializeScene } from '../src/scene/scene';
 import { createMockModule } from './mocks/wasm';
 
 const frames = async (app: App, n: number) => { for (let i = 0; i < n; i++) { app.tick(1 / 60); await new Promise((r) => setTimeout(r, 0)); } };
@@ -81,6 +82,29 @@ it('fills rectangular cells after the field is translated and scaled', async () 
         worldPosition: { x: 8, y: 0, z: 5 }, worldScale: { x: 2, y: 1, z: 0.5 } });
     await frames(app, 20);
     expect(check()).not.toBe(first);
+});
+
+it('saves the foliage source and regenerates its cells after a scene round trip', async () => {
+    const { app, entity } = boot();
+    app.world.set(entity, Foliage, { ...app.world.get(entity, Foliage), material: 0 });
+    const world = app.world;
+    const meshCount = () => world.getEntitiesWithComponents([MeshRenderer]).length;
+    await frames(app, 16);
+    const cells = meshCount();
+    expect(cells).toBeGreaterThan(0);
+
+    const saved = serializeScene(world);
+    const source = saved.entities.find(e => e.id === entity)!;
+    expect(source.components.find(c => c.type === 'Foliage')?.data.seed).toBe(Foliage._default.seed);
+    expect(source.children).toEqual([]);
+    expect(saved.entities.flatMap(e => e.components).some(c => c.type === 'MeshRenderer')).toBe(false);
+
+    registerComponent(Foliage._name, Foliage);
+    registerComponent(WorldStreamingSource._name, WorldStreamingSource);
+    resetWorldTo(world, saved);
+    expect(meshCount()).toBe(0);
+    await frames(app, 16);
+    expect(meshCount()).toBe(cells);
 });
 
 describe('a Foliage that changes its material', () => {

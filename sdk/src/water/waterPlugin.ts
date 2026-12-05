@@ -25,7 +25,7 @@ import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource, Time } from '../ecs/resource';
 import {
-    defineComponent, Camera, MeshRenderer, Transform,
+    defineComponent, Camera, MeshRenderer, RuntimeOnly, Transform,
     type ComponentDef, type CameraData, type MeshRendererData, type TransformData,
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
@@ -1284,6 +1284,7 @@ export class WaterPlugin implements Plugin {
             s.instance = instance;
             this.waters_.instance_ = instance;
             const entity = app.world.spawn('Water');
+            app.world.insert(entity, RuntimeOnly);
             app.world.insert(entity, Transform, { position: { x: 0, y: 0, z: 0 } });
             app.world.insert(entity, MeshRenderer, {
                 // Light goes through water: the sun lights what is under it, through the caustics, and no shadow of the surface.
@@ -1301,6 +1302,7 @@ export class WaterPlugin implements Plugin {
                     if (!far.material && farInstance && materialDeclaresUniform(farInstance, 'u_farSurface'))
                         Material.setUniform(farInstance, 'u_farSurface', 1);
                     const farEntity = app.world.spawn('Water Far');
+                    app.world.insert(farEntity, RuntimeOnly);
                     app.world.insert(farEntity, Transform, { position: { x: 0, y: 0, z: 0 } });
                     app.world.insert(farEntity, MeshRenderer, {
                         mesh: farMesh, material: farInstance || instance, lit: true, opaque: false, cullBackfaces: false, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 },
@@ -1343,6 +1345,7 @@ export class WaterPlugin implements Plugin {
             const instance = this.wavesOf(Material.createInstance(source));
             if (!instance) continue;
             const entity = app.world.spawn('Water surface material');
+            app.world.insert(entity, RuntimeOnly);
             app.world.insert(entity, Transform, { position: { x: 0, y: 0, z: 0 } });
             app.world.insert(entity, MeshRenderer, { ...app.world.get(s.entity, MeshRenderer), mesh: 0, material: instance, enabled: false });
             s.groups.set(source, { entity, instance, mesh: 0 });
@@ -1399,6 +1402,7 @@ export class WaterPlugin implements Plugin {
         if (!instance) return null;
         Material.recompile(instance, { WATER_FAR: true, ...(this.analyticWaves_ ? { WATER_ANALYTIC_WAVES: true } : {}) });
         const entity = app.world.spawn('Water distant tiles');
+        app.world.insert(entity, RuntimeOnly);
         app.world.insert(entity, Transform, { position: { x: 0, y: 0, z: 0 } });
         app.world.insert(entity, MeshRenderer, { ...app.world.get(near.entity, MeshRenderer), mesh: 0, material: instance, enabled: false });
         const twin = { entity, instance, mesh: 0 };
