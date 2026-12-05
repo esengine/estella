@@ -47,6 +47,29 @@ function underwaterScene(id, body, density, about, nearPlane = 1) {
   return { id, doc, colorSpace: 'linear', warm: true, expect, about };
 }
 
+function scaledLakeDilation() {
+  const id = 'oracle-water-scaled-lake-dilation';
+  const colour = [0.8, 0.8, 0.8], bottom = 80, density = 0.004;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 45, nearPlane: 1, clearFlags: 3 }),
+    mesh('Bottom plate', 'cube', [0, bottom - 1, 0], [0.4, 0.02, 0.4], colour, { lit: false }),
+    entity('Zone', [transform([0, 0, 0]), {
+      type: 'WaterZone', data: { sizeX: 320, sizeZ: 320, resolution: 128, surf: 0, ripples: 0, farDistance: false },
+    }]),
+    entity('Scaled pool', [transform([52, LEVEL, 0], null, [0.5, 0.5, 0.5]), {
+      type: 'WaterBody', data: {
+        form: 1, sizeX: 160, sizeZ: 240, shapeDilation: 40, waveHeight: 0, shoreWidth: 0,
+        underwaterLook: 1, underwaterDensity: 0.4, underwaterAbsorption: { r: 0.45, g: 0.09, b: 0.05, a: 1 },
+      },
+    }]),
+  ]);
+  // The scaled lake begins at x = 12. Its world dilation of 20 includes the camera at x = 0.
+  // Applying those 20 units before scaling would move the edge only to x = 2, leaving the camera dry.
+  const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * (400 - bottom))));
+  return { id, doc, colorSpace: 'linear', warm: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 4 }],
+    about: 'A scaled lake applies its shoreline dilation in world units to the underwater camera' };
+}
+
 function underwaterLensEntry() {
   const id = 'oracle-underwater-lens-entry';
   const surface = 350, density = 0.004, colour = [0.8, 0.8, 0.8];
@@ -278,6 +301,7 @@ export const WATER_SCENES = [
     'Under a body with its own underwater look: its density is per metre, 0.4 of it 0.004 a world unit at 100 units a metre'),
   underwaterScene('oracle-water-underwater-near-plane', { underwaterLook: 1, underwaterDensity: 0.4 }, 0.4 / 100,
     'The water body keeps the same transmission when the near clipping plane moves', 100),
+  scaledLakeDilation(),
   underwaterLensEntry(),
   underwaterFarPlane(),
   waterRefractionBank(),
