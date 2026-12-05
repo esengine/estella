@@ -73,8 +73,8 @@ function volumetricFog({ id, ortho, shadows, density = DENSITY }) {
       len = Math.hypot(...toP); dir = toP.map((v) => v / len); entry = eye;
     }
     const tau = density * len, amount = 1 - Math.exp(-tau);
-    const glow = Math.pow(Math.max(dot(dir, aim.toLight), 0), SUN_EXPONENT), shaped = glow * (1 - VOLUMETRIC);
-    const k = clamp01(shaped * INSCATTER);
+    const glow = Math.pow(Math.max(dot(dir, aim.toLight), 0), SUN_EXPONENT);
+    const k = clamp01(glow * INSCATTER * top * strength) * (1 - VOLUMETRIC);
     const colour = fog.map((f, c) => f + (tint[c] - f) * k);
     const base = colour.map((c) => PATCH + (c - PATCH) * clamp01(amount));
     // The scattered sun: the air's density x the light that reaches it, summed along the ray with the fog already in front of it.
@@ -96,6 +96,45 @@ function volumetricFog({ id, ortho, shadows, density = DENSITY }) {
   });
   return { id, doc, colorSpace: 'linear', expect,
     about: `Volumetric height fog, ${ortho ? 'orthographic' : 'perspective'}${shadows ? ', a ceiling shadowing part of the ray' : ''}: the sun scattered by the air, closed form` };
+}
+
+function volumetricFogBlendAtLowSun() {
+  const id = 'oracle-volumetric-blend-low-sun';
+  const fov = 12, far = 100000, density = -Math.log(0.82) / far;
+  const share = 0.5, intensity = 4, aim = sunAim(6, 180);
+  const tanHalf = Math.tan(fov * Math.PI / 360);
+  const slopes = [
+    { x: 0.2, depth: 1000, value: 0.16 },
+    { x: 0.4, depth: far, value: 0.04 },
+    { x: 0.6, depth: far, value: 0.16 },
+  ];
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov, nearPlane: 100, farPlane: 200000 }),
+    ...slopes.map(({ x, depth, value }) => {
+      const width = depth * tanHalf;
+      return mesh(`Slope ${x}`, 'cube', [(2 * x - 1) * width, 0, -depth - 1],
+        [0.26 * width / 100, 0.36 * width / 100, 0.02], [value, value, value], { lit: false });
+    }),
+    sun(aim, intensity, undefined, { meshShadows: false }),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: share,
+      u_volumeRange: 200000, u_temporal: 0,
+    }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const expect = slopes.map(({ x, depth, value }) => {
+    const ray = [(2 * x - 1) * tanHalf, 0, -1];
+    const amount = -Math.expm1(-density * depth * Math.hypot(...ray));
+    const alignment = dot(norm(ray), aim.toLight);
+    const analytic = clamp01(alignment ** SUN_EXPONENT * intensity * 0.5);
+    const marched = phaseHG(alignment) * intensity * 0.5;
+    const result = value * (1 - amount) + amount * ((1 - share) * analytic + share * marched);
+    return { x, y: 0.5, rgb: encodeLinear8([result, result, result]), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', expect, warm: true,
+    about: 'The volumetric share blends the resolved analytic glow and marched sunlight on backlit slopes' };
 }
 
 function volumetricFogHorizon(opacity = 1) {
@@ -876,6 +915,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogCloudPlane(),
   volumetricFogOvercastCut(),
   volumetricFogSteepGradient(),
+  volumetricFogBlendAtLowSun(),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-dense', ortho: false, shadows: false, density: 0.05 }),

@@ -1328,9 +1328,11 @@ void main() {
     if (follow) sunTint = sunlight / max(peak, 1e-6);
     // Only reduce the glow when the volume pass can replace it with scattered scene sunlight.
     bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance;
-    float shaped = useVolume ? glow * (1.0 - u_volumetric) : glow;
     float authoredStrength = (u_followSun > 0.5 && u_requireSceneSun > 0.5) ? 0.0 : 1.0;
-    vec3 colour = mix(fog, sunTint, clamp(shaped * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0));
+    float glowWeight = clamp(glow * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0);
+    // Blend the resolved glow with marched light so a bright sun cannot saturate the analytic share again.
+    if (useVolume) glowWeight *= 1.0 - u_volumetric;
+    vec3 colour = mix(fog, sunTint, glowWeight);
     vec3 result = mix(src.rgb, colour, clamp(amount, 0.0, 1.0));
 
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
