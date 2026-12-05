@@ -580,8 +580,8 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
 // the depth of the water at a pixel is what is measured, not a number the author guessed. Where the device cannot hold the distances
 // (no float target) it falls back to `u_fallbackDepth` as the depth everywhere.
 /** How much of the light a world unit of water takes out (times each colour's absorption), at the engine's reference of 100 units a
- *  metre: 0.12 a metre, clear sea water. What the Water shader's `u_density` defaults to, and what a reader of it falls back to. */
-export const WATER_DENSITY = 0.0012;
+ *  metre: 0.6 a metre, clear coastal sea water (ten metres of it keep about 7% of red, 58% of green and 74% of blue under the default absorption). What the Water shader's `u_density` defaults to, and what a reader of it falls back to. */
+export const WATER_DENSITY = 0.006;
 
 const WATER = `#pragma shader "Water"
 #pragma version 300 es

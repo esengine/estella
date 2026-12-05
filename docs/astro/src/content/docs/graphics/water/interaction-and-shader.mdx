@@ -199,7 +199,7 @@ map, so the pattern bends with the waves.
 | `underwaterLook` | **Zone Material**: the look of the zone water material. **Own**: the settings below, so a murky pond and a clear sea in one zone each look their own. |
 | `underwaterColor` | Colour the water gives back, deepening with camera depth. |
 | `underwaterAbsorption` | Per-channel absorption as light crosses the water (red first in clear sea water). |
-| `underwaterDensity` | Density per metre (0–4). 0.12 is clear sea water: with the default absorption, 10 m keeps about 58 % of red, 90 % of green and 94 % of blue. |
+| `underwaterDensity` | Density per metre (0–4). 0.6 is clear coastal sea water: with the default absorption, 10 m keeps about 7 % of red, 58 % of green and 74 % of blue. |
 | `underwaterCaustics` | Caustic brightness on submerged surfaces. 0 draws none. |
 | `underwaterPriority` | Where the camera is under two bodies at once, the higher priority's look is laid over the lower's by its blend weight. |
 | `underwaterBlendRadius` | Distance past the outline over which the body's look fades in, blending looks when swimming between bodies. |
@@ -224,7 +224,7 @@ which each place's field height multiplies).
 | Ripples | `u_flowCycle` | Lifetime, in seconds, of each of the two surface copies carried down a current before the other takes over. |
 | Colour | `u_bodyShading` | How much ripples also shade the water's own colour (0.25; at 1 every ripple darkens its far side, like a painted surface). The water colour is lit as light from under the surface, and the surface mirrors by the ripples. |
 | Surface | `u_reflectance` | Reflectance at normal incidence (water: 0.0204). |
-| Depth | `u_density`, `u_absorption` | Absorption of light along the water column, red first. The column is the depth under the pixel along the slope light takes in water (at most 49° from vertical), not the eye's line to the bed, so a lagoon seen at a low angle is as clear as from above. |
+| Depth | `u_density`, `u_absorption` | Absorption of light along the water column, red first. `u_density` defaults to 0.6 a metre (clear coastal sea: a bed 20 m down is hardly seen); lower it for a lagoon. The column is the depth under the pixel along the slope light takes in water (at most 49° from vertical), not the eye's line to the bed, so a lagoon seen at a low angle is as clear as from above. |
 | Depth | `u_shallowColor`, `u_deepColor`, `u_deepening` | The water's own colour from shallow to deep, and how soon it turns (a share of density; lower keeps a lagoon turquoise over deeper water). |
 | Depth | `u_bedShade` | How much the bed is dimmed by the water its light came down through (1, as water does; 0 lights it as dry). |
 | Surface | `u_fallbackDepth` | Depth used everywhere when float render targets are unavailable. |

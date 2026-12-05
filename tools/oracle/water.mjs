@@ -14,8 +14,8 @@
 import { scene, camera, mesh, entity, transform, volume, ambient, probeFrom, sun, SIZE } from './scene.mjs';
 import { dot, encodeLinear8, norm, sunAim } from './formulas.mjs';
 
-/** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.12 a metre at 100 units a metre. */
-const WATER_DENSITY = 0.0012;
+/** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.6 a metre at 100 units a metre. */
+const WATER_DENSITY = 0.006;
 const ABSORPTION = [0.45, 0.09, 0.05];
 const SLOTS = [[-75, -50], [-25, -50], [25, -50], [75, -50], [-75, 50], [-25, 50], [25, 50], [75, 50]];
 const TOPS = [5, 45, 85, 125, 165, 205, 245, 285];
@@ -191,7 +191,7 @@ function waterDepthAtEdge(planet = true) {
 
 export const WATER_SCENES = [
   underwaterScene('oracle-water-underwater', {}, WATER_DENSITY,
-    'Under an ocean with the stock water material: the underwater look takes the Water shader\'s own density, 0.12 a metre'),
+    'Under an ocean with the stock water material: the underwater look takes the Water shader\'s own density, 0.6 a metre'),
   underwaterScene('oracle-water-underwater-own', { underwaterLook: 1, underwaterDensity: 0.4, underwaterAbsorption: { r: 0.45, g: 0.09, b: 0.05, a: 1 } }, 0.4 / 100,
     'Under a body with its own underwater look: its density is per metre, 0.4 of it 0.004 a world unit at 100 units a metre'),
   underwaterScene('oracle-water-underwater-near-plane', { underwaterLook: 1, underwaterDensity: 0.4 }, 0.4 / 100,

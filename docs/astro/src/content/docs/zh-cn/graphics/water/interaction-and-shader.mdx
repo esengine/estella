@@ -149,7 +149,7 @@ if (s && s.depth < 0) {
 | `underwaterLook` | **Zone Material**：使用区域水材质的外观。**Own**：使用下列设置，使同一区域中的浑浊池塘与清澈海水各有其外观。 |
 | `underwaterColor` | 水返回的颜色，随相机深度加深。 |
 | `underwaterAbsorption` | 光穿过水时按通道的吸收（清澈海水中红色最先）。 |
-| `underwaterDensity` | 每米密度（0–4）。0.12 为清澈海水：按默认吸收，10 m 后约保留 58 % 的红、90 % 的绿和 94 % 的蓝。 |
+| `underwaterDensity` | 每米密度（0–4）。0.6 为清澈的近岸海水：按默认吸收，10 m 后约保留 7 % 的红、58 % 的绿和 74 % 的蓝。 |
 | `underwaterCaustics` | 水下表面上的焦散亮度。0 不绘制。 |
 | `underwaterPriority` | 相机同时位于两个水体之下时，优先级较高者的外观按其混合权重叠加在较低者之上。 |
 | `underwaterBlendRadius` | 水体外观越过轮廓向外渐入的距离，在水体之间游动时混合外观。 |
@@ -172,7 +172,7 @@ if (s && s.depth < 0) {
 | Ripples | `u_flowCycle` | 沿水流输送的两份水面副本中每一份在另一份接替前的存续秒数。 |
 | Colour | `u_bodyShading` | 涟漪对水体自身颜色的明暗影响（0.25；为 1 时每道涟漪都使其背面变暗，如同涂漆表面）。水色作为来自水面下方的光照亮，水面按涟漪反射。 |
 | Surface | `u_reflectance` | 垂直入射时的反射率（水为 0.0204）。 |
-| Depth | `u_density`、`u_absorption` | 光沿水柱的吸收，红色最先。水柱为像素下方沿光在水中路径（与竖直方向最多 49°）的深度，而非视线到水底的长度，因此低角度看去的潟湖与从上方看一样清澈。 |
+| Depth | `u_density`、`u_absorption` | 光沿水柱的吸收，红色最先。`u_density` 默认每米 0.6（清澈的近岸海水：20 m 深的海底几乎看不见）；潟湖可调低。水柱为像素下方沿光在水中路径（与竖直方向最多 49°）的深度，而非视线到水底的长度，因此低角度看去的潟湖与从上方看一样清澈。 |
 | Depth | `u_shallowColor`、`u_deepColor`、`u_deepening` | 水自身从浅到深的颜色，以及转变的快慢（密度的比例；越低潟湖在较深处越保持青绿）。 |
 | Depth | `u_bedShade` | 水底被其光线向下穿过的水所减弱的程度（1，符合水的特性；0 按干燥照亮）。 |
 | Surface | `u_fallbackDepth` | 不支持浮点渲染目标时各处使用的深度。 |

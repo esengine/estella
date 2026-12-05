@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { SUN_OPTICS_GLSL, CAUSTIC_ATLAS_SIDE, CAUSTIC_SLICES, CAUSTIC_RECEIVER_GLSL, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL, DEFAULT_CAUSTIC_STRENGTH } from '../render/waterCaustics';
+import { WATER_DENSITY } from './waterShader';
 
 /** Stretch the reconstruction tent along the axes of the refracted cell. Its area
  * divides every light moment, preserving the integrated flux. The tent's variance
@@ -72,7 +73,7 @@ export const CAUSTIC_PROJECTION = `#pragma shader "Water Forward Light Bundles"
 #pragma param u_window vec4 default(0,0,1,1)
 #pragma param u_levels vec4 default(0,1,0,1)
 #pragma param u_causticStrength float default(${DEFAULT_CAUSTIC_STRENGTH})
-#pragma param u_density float default(0.0012) unit(perLength)
+#pragma param u_density float default(${WATER_DENSITY}) unit(perLength)
 #pragma param u_absorption color default(0.45,0.09,0.05,1)
 #pragma param u_causticBodyRect vec4 default(0,0,1,1)
 #pragma param u_causticBodyOcean vec4 default(0,0,4,0)

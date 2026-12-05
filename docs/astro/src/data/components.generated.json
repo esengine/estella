@@ -12718,8 +12718,8 @@
         {
           "key": "underwaterDensity",
           "type": "number",
-          "default": "0.12",
-          "doc": "How thick the water is, per metre: how soon what is seen through it fades into its colour. 0.12 is clear sea water: with the default absorption, ten metres of it keep about 58% of red, 90% of green and 94% of blue.",
+          "default": "0.6",
+          "doc": "How thick the water is, per metre: how soon what is seen through it fades into its colour. 0.6 is clear coastal sea water: with the default absorption, ten metres of it keep about 7% of red, 58% of green and 74% of blue.",
           "range": "0–4, step 0.01"
         },
         {
