@@ -19,9 +19,9 @@
  *        art is correctly reported as costing the package nothing. Anything on
  *        disk the manifest does not claim — wasm, glue, bundles, index.html — is
  *        part of what a player downloads before playing, so it counts as initial.
- *        For WeChat's upload budget, the physical package layout takes
- *        precedence over the manifest: subpackage roots are declared by the
- *        exporter, and CDN files count until the export separates them.
+ *        Mini-game upload budgets follow the actual package layout. The
+ *        exporter declares the subpackage roots and whether it separates the
+ *        CDN files from the upload directory.
  *
  *        Pure Node (fs). The arithmetic is separated from the walking so the
  *        tests can check the accounting without a build on disk.
@@ -435,11 +435,9 @@ export async function measureBuild(opts: {
    */
   packages?: readonly string[];
   /**
-   * Project-relative directories whose contents are a SUBPACKAGE — fetched at
-   * startup, and off whatever cap the main package is judged against.
-   *
-   * Named by the export that staged them, for the reason `packages` is: a path
-   * prefix would be a guess about what a vendor happens to call one.
+   * Relative directories declared as subpackages in the mini-game output.
+   * An empty array means all upload files belong to the main package; omission
+   * uses the asset manifest's delivery groups. The exporter owns these roots.
    */
   subPackageRoots?: readonly string[];
   /** WeChat will move its CDN tree to a separate output after measuring it. */
@@ -500,15 +498,16 @@ export async function measureBuild(opts: {
   }
 
   const { buckets, logical } = indexManifestFiles(manifest);
-  // WeChat uploads the main directory plus declared subpackages. A delivery
-  // group does not remove any bytes from either of those directories.
-  const wechat = opts.platform === 'wechat';
-  if (wechat) buckets.clear();
-  const roots = (opts.subPackageRoots ?? []).map((r) => normalizeRel(r));
-  for (const f of files) {
-    const rel = normalizeRel(f.path);
-    if (wechat && opts.separateCdn && rel.startsWith('remote/')) buckets.set(rel, 'remote');
-    else if (isUnder(rel, roots)) buckets.set(rel, 'lazy');
+  // A mini-game's declared roots describe the physical upload. An empty list
+  // is still a layout: all retained files ship in the main package.
+  if (opts.subPackageRoots !== undefined) {
+    buckets.clear();
+    const roots = opts.subPackageRoots.map(normalizeRel);
+    for (const f of files) {
+      const rel = normalizeRel(f.path);
+      if (opts.separateCdn && rel.startsWith('remote/')) buckets.set(rel, 'remote');
+      else if (isUnder(rel, roots)) buckets.set(rel, 'lazy');
+    }
   }
   const entries = entriesOf(files, {
     buckets,

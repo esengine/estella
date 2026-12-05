@@ -15,8 +15,9 @@ reason each was included, the change since the previous build, and a verdict aga
 | **On demand** | Subpackages, fetched when the game loads that group. |
 | **CDN (not packaged)** | Assets in `remote` delivery groups. They are served from the CDN and do not count toward the package. See [Hot Update](/docs/publishing/hot-update/#delivery-groups). |
 
-WeChat budgets follow the upload directory. Only declared subpackages count as on demand. Remote files count toward the main
-package until you export them to a [separate CDN output folder](/docs/publishing/wechat/#exporting-cdn-assets-separately).
+Mini-game budgets follow the upload directory. Only declared subpackages count as on demand, and remote files count
+toward the main package while they remain in that directory. WeChat can export them to a
+[separate CDN output folder](/docs/publishing/wechat/#exporting-cdn-assets-separately).
 Other targets use the asset manifest to distinguish local, on-demand and remote files.
 
 ## Engine subsystems in a package

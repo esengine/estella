@@ -333,6 +333,24 @@ describe('measuring a build on disk', () => {
     expect(separated.verdicts.find(v => v.budget.scope === 'initial')?.status).toBe('ok');
   });
 
+  it.each([
+    ['douyin', ['subpackages/level']],
+    ['bilibili', ['subpackages/level']],
+    ['project-vendor', []],
+  ] as const)('%s charges files using the mini-game export layout', async (platform, subPackageRoots) => {
+    const manifest = JSON.stringify(MANIFEST);
+    await writeFile(path.join(dir, 'asset-manifest.json'), manifest);
+    await write('remote/dlc/assets/movie.mp4', 5 * MB);
+    await write('subpackages/levels/assets/level2.png', 1000);
+    await write('subpackages/level/engine.wasm', 2000);
+    const report = await measureBuild({ root: dir, platform, subPackageRoots, projectMaxBytes: 4 * MB });
+    const lazyBytes = subPackageRoots.length ? 2000 : 0;
+    expect(report.initialBytes).toBe(Buffer.byteLength(manifest) + 5 * MB + 3000 - lazyBytes);
+    expect(report.lazyBytes).toBe(lazyBytes);
+    expect(report.remoteBytes).toBe(0);
+    expect(report.verdicts.find(v => v.budget.scope === 'initial')?.status).toBe('over');
+  });
+
   it('never fails a build: an output dir that is not there measures as empty', async () => {
     const report = await measureBuild({ root: path.join(dir, 'nope'), platform: 'web' });
     expect(report.fileCount).toBe(0);
