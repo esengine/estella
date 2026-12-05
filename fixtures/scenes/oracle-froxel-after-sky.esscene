@@ -1,0 +1,136 @@
+{
+ "version": 4,
+ "name": "oracle-froxel-after-sky",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.9902680687415704,
+       "x": 0.13917310096006544,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 5000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 70
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Backlit near slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -250,
+       "y": 165.6580508460165,
+       "z": -577.7182792589297
+      },
+      "scale": {
+       "x": 1.2,
+       "y": 2,
+       "z": 0.02
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.2,
+       "g": 0.14,
+       "b": 0.07,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_clouds": 0,
+         "u_moon": 0,
+         "u_stars": 0,
+         "u_intensity": 0,
+         "u_haze": 0.2,
+         "u_sunAzimuth": 180,
+         "u_sunElevation": 16,
+         "u_sunBrightness": 1,
+         "u_sunSize": 8
+        }
+       },
+       {
+        "type": "froxelFog",
+        "enabled": true,
+        "uniforms": {
+         "u_density": 0.00046209812037329687,
+         "u_far": 3000,
+         "u_blend": 1
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

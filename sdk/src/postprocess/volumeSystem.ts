@@ -378,6 +378,24 @@ function withDistanceFogBeforeSky(effects: ResolvedEffects): ResolvedEffects {
     return new Map(entries);
 }
 
+/** Local light fog attenuates the sky as well as geometry, so it needs the composited scene. */
+function withFroxelFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
+    const fog = effects.get('froxelFog');
+    if (!fog?.enabled) return effects;
+    const entries = [...effects];
+    const authored = entries.findIndex(([type]) => type === 'froxelFog');
+    let sky = -1;
+    for (let i = authored + 1; i < entries.length; i++) {
+        const [type, effect] = entries[i]!;
+        if (effect.enabled && (type === 'skyAtmosphere' || isCustomSky(type))) sky = i;
+    }
+    if (sky < 0) return effects;
+
+    entries.splice(authored, 1);
+    entries.splice(sky, 0, ['froxelFog', fog]);
+    return new Map(entries);
+}
+
 function applyBlendedEffects(
     api: PostProcessAPI,
     camera: Entity,
@@ -386,7 +404,7 @@ function applyBlendedEffects(
     eye?: Vec3,
 ): void {
     const ordered = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
-    const effects = withDistanceFogBeforeSky(ordered);
+    const effects = withFroxelFogAfterSky(withDistanceFogBeforeSky(ordered));
     if (effects.size === 0) {
         releaseStack(api, camera);
         return;
