@@ -8,7 +8,7 @@
  * own numbers. Probes are kept clear of a shadow's edge for a hard shadow (an edge is a pixel the shadow map may take either way)
  * and put across it for a soft one, where the share is the whole point.
  */
-import { scene, camera, mesh, sun, ambient, lamp, probe } from './scene.mjs';
+import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom } from './scene.mjs';
 import { sunAim, dot, norm, sub, encodeLinear8, linearFalloff } from './formulas.mjs';
 
 const FLOOR_TOP = 5; // the 10-unit slab's upper face
@@ -74,12 +74,16 @@ function sunVisibility(p, toLight, rho) {
   return seen / N;
 }
 
-function sunShadow({ id, pitch, yaw, intensity, sourceAngle, soft }) {
+/** The camera's height above the floor's top face, and the field of view a perspective variant looks down with. */
+const DROP = 400 - FLOOR_TOP, FOV = 40;
+
+function sunShadow({ id, pitch, yaw, intensity, sourceAngle, soft, extras, perspective = false }) {
   const aim = sunAim(pitch, yaw);
   const doc = scene(id, () => [
-    camera(),
+    camera(perspective ? { projectionType: 0, fov: FOV } : {}),
     mesh('Floor', 'cube', [0, 0, 0], [4, 0.1, 4], [ALBEDO, ALBEDO, ALBEDO]),
     ...casters(),
+    ...(extras ? extras() : []),
     sun(aim, intensity, [1, 1, 1], { meshShadows: true, sourceAngle, shadowSoftness: soft ?? 0 }),
     ambient(AMBIENT),
   ]);
@@ -91,7 +95,8 @@ function sunShadow({ id, pitch, yaw, intensity, sourceAngle, soft }) {
   const expect = [];
   for (const [gx, gz] of GRID) {
     if (underCaster(gx, gz)) continue;
-    const p = probe(gx, gz), [x, z] = p.at;
+    // A perspective camera sees the floor's point itself (the pixel is half a unit from it at most, inside the edge margin below).
+    const p = perspective ? { ...probeFrom(gx, gz, DROP, FOV), at: [gx, gz] } : probe(gx, gz), [x, z] = p.at;
     const vis = visAt(x, z);
     if (hard) {
       // Keep only points whose neighbourhood agrees: an edge pixel is the shadow map's to take either way.
@@ -131,6 +136,13 @@ function pointShadow({ id, position, intensity, reach }) {
 export const SHADOW_SCENES = [
   sunShadow({ id: 'oracle-sun-shadow', pitch: 40, yaw: 20, intensity: 1.0, sourceAngle: 0 }),
   sunShadow({ id: 'oracle-sun-shadow-low', pitch: 22, yaw: -115, intensity: 1.0, sourceAngle: 0 }),
+  // A sun 9 degrees up over the open floor, beside an unlit mesh that neither casts nor receives and is the size of the world (the rain's
+  // drops are one: bounds that hold the world so they are never culled), far below where the camera sees. A map fitted to it was a
+  // billion units deep: its depth a stair of acne across the floor under a perspective camera, and every shadow lost under this one.
+  ...[false, true].map((perspective) => sunShadow({
+    id: `oracle-sun-shadow-grazing${perspective ? '-perspective' : ''}`, pitch: 9, yaw: 168, intensity: 1.0, sourceAngle: 0, perspective,
+    extras: () => [mesh('World', 'cube', [0, -2e9, 0], [1e7, 1e7, 1e7], [1, 1, 1], { lit: false, opaque: false, castShadows: false })],
+  })),
   sunShadow({ id: 'oracle-sun-shadow-soft', pitch: 40, yaw: 20, intensity: 1.0, sourceAngle: 8, soft: 1 }),
   pointShadow({ id: 'oracle-point-shadow', position: [-10, FLOOR_TOP + 140, 60], intensity: 1.4, reach: 500 }),
 ];

@@ -172,6 +172,8 @@ struct MaterialUniformLayout {
     bool vertexHook = false;
     i32 depthInputUnit = -1;  ///< The tracked sampler of a deterministic vertex hook.
     bool depthReadsRainCover = false;  ///< The mesh's silhouette depends on the overhead cover capture.
+    /// Neither lit nor reading the light block (an Unlit shader without `#pragma lights`): no light reaches what it draws, so no shadow does.
+    bool unlit = false;
     std::vector<MaterialParamSlot> params;
     std::vector<MaterialTextureSlot> textures;
 
@@ -411,6 +413,14 @@ public:
         const MaterialRecord* m = find(materialId);
         const MaterialUniformLayout* layout = m ? layoutFor(m->shaderRef) : nullptr;
         return layout ? layout->vertexBounds : 0.0f;
+    }
+
+    /// Whether what @p materialId draws can show a shadow: false only for a shader known to be unlit. A material whose shader is not
+    /// registered yet is taken to receive, which only ever keeps a mesh in the shadow fit.
+    bool receivesShadows(u32 materialId) const {
+        const MaterialRecord* m = find(materialId);
+        const MaterialUniformLayout* layout = m ? layoutFor(m->shaderRef) : nullptr;
+        return !layout || !layout->unlit;
     }
 
     /// Whether @p materialId bends its vertices (so its shadow has to bend too).
