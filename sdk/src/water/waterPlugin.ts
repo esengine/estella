@@ -53,6 +53,8 @@ import { WaveletGrid, waveletPlan, waveletSettleSteps, waveletSurface, waveletZo
 
 /** Steps a frame the zone's wavelet grid takes while it settles (waveletSettleSteps: about 1500 for the default waves, four seconds). */
 const SETTLE_STEPS_A_FRAME = 6;
+/** Once the live wavelet grid has settled, it is stepped one frame in this many (it holds an envelope that changes only as the eye moves). */
+const LIVE_IDLE_EVERY = 4;
 import { waterTileLayout, waterCoverage, waterViewPlanes, selectWaterTiles, buildWaterTiles, buildWaterApron, waterMaterialMeshes, waterTileIsDistant, waterTileAt, type TileLayout, type WaterRect } from './waterTiles';
 import { worldUnitScale, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { UICameraInfo } from '../ui/core/ui-camera-info';
@@ -1622,6 +1624,9 @@ export class WaterPlugin implements Plugin {
     }
     /** Whether the live grid was last started from the settled one. */
     private liveOnSettled_ = false;
+    /** Steps the live grid has taken since it last started, and frames since its last step once it has settled. */
+    private liveSteps_ = 0;
+    private liveIdle_ = 0;
 
     /**
      * Settles the zone's wavelet grid toward the sea its shores make, a few steps a frame, from the start again when the zone's field or
@@ -1697,15 +1702,29 @@ export class WaterPlugin implements Plugin {
                 const settled = this.settle(s, zoneData, length, module);
                 // The live grid started before the zone settled holds the open sea: start it again from the settled one, which a
                 // shadow far up the swell would otherwise take minutes to cross the window from.
-                if (!!settled !== this.liveOnSettled_) { this.wavelets_.restart(); this.liveOnSettled_ = !!settled; }
+                if (!!settled !== this.liveOnSettled_) { this.wavelets_.restart(); this.liveOnSettled_ = !!settled; this.liveSteps_ = 0; }
                 const near = waveletPlan(length, this.waters_.quality.waves, eye[0], eye[2]);
-                const live = this.wavelets_.step(s.instance, near, dt, settled) ? { texture: this.wavelets_.texture, plan: near } : null;
+                // A window moved far at once (a cut, a teleport) holds mostly water it has not settled: it is stepped every frame again.
+                const was = this.wavelets_.plan;
+                if (was && Math.max(Math.abs(near.x - was.x), Math.abs(near.z - was.z)) > (near.cells * near.cell) / 8) this.liveSteps_ = 0;
+                // The grid holds an envelope, which settles where nothing in the water moves: stepped every frame until it has had the steps
+                // it takes to settle, then every LIVE_IDLE_EVERY frames, following the eye. What reads it reads the window it was last
+                // stepped on, so between steps it lies where it was, a few frames behind the eye at most.
+                const due = this.liveSteps_ < waveletSettleSteps(near, length) || ++this.liveIdle_ >= LIVE_IDLE_EVERY;
+                let live: WaveletInputState | null = null;
+                if (due) {
+                    this.liveIdle_ = 0;
+                    if (this.wavelets_.step(s.instance, near, dt, settled)) { this.liveSteps_++; live = { texture: this.wavelets_.texture, plan: near }; }
+                } else if (this.wavelets_.plan && this.wavelets_.texture) {
+                    live = { texture: this.wavelets_.texture, plan: this.wavelets_.plan };
+                }
                 if (live || settled) wavelets = { near: live, settled };
                 foam = !!live && this.foam_.step(s.instance, live, settled, dt, [FOAM_HALF_LIFE, 1, 0.5 * worldUnitsPerMeter(), 1]);
             } else {
                 this.wavelets_.release();
                 this.settled_.release();
                 this.foam_.release();
+                this.liveSteps_ = 0;
                 this.settledKey_ = '';
                 this.readKey_ = '';
                 this.waters_.waveletRead_ = null;
