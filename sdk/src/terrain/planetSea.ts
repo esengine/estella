@@ -51,7 +51,8 @@ export function buildSphereMesh(rings: number, segments: number): MeshData {
 
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 
-const PLANET_SEA = `#pragma shader "Planet Sea"
+function planetSeaSource(): string {
+    return `#pragma shader "Planet Sea"
 #pragma version 300 es
 #pragma domain Lit
 // The sea's colour in deep water, and how much of it there is over what is under it.
@@ -159,6 +160,7 @@ void main() {
 }
 #pragma end
 `;
+}
 
 export const PLANET_SEA_SHADER_TEMPLATE = /* @__PURE__ */ makeBuiltinShaderTemplate('planet-sea', 'Planet Sea',
-    'The sea of a planet: a lit, translucent surface in a colour.', PLANET_SEA);
+    'The sea of a planet: a lit, translucent surface in a colour.', /* @__PURE__ */ planetSeaSource());
