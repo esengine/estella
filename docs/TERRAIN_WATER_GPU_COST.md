@@ -846,6 +846,19 @@ Windows 原生的同机位暴雨对照从 322 降至 213，远坡亮度跨度保
 两端都在原句柄上恢复了数据，上传字节的校验值在恢复前后相同。Windows 原生用同一导出场景再次出图，
 到第 360 帧未再触发 16 MiB 恢复副本预算警告。
 
+微信试玩包使用工程副本进行分包对照。开启 `packaging.engineSubpackage` 和 `packaging.compressWasm` 后，
+只将 `assets/plants` 标为远程组仍有 7,324,321 字节主包。将 `plants`、`textures`、`sky`、`post`、
+`materials`、`terrain`、`water` 七个 `assets/` 子目录标为远程组时，主包为 3,576,072 字节，包含分包共
+4,414,513 字节，另有 57,411,617 字节远程资产。取出导出的 `remote/` 文件夹，由独立的回环 HTTP 地址按原路径
+提供。在游戏包里没有 `remote/` 的情况下，无头宿主仍从该地址成功请求了 200 个远程文件，并画出了地形、
+水面和植被。实际发布需要在 `packaging.remoteRoot` 填入可用的资源服务地址。
+
+只让植被走远程、把其余六个目录设为本地分包，也通过同一无头检查。该配置将 `assets/plants` 标为
+`remote`，并将 `assets/textures`、`assets/sky`、`assets/post`、`assets/materials`、
+`assets/terrain` 和 `assets/water` 各设为一个 `subpackage`。主包为 3,576,587 字节，包含分包共
+8,175,248 字节，另有 53,652,411 字节远程资产。宿主从独立地址成功请求了 181 个远程文件，
+最后的截图包含地形、水面和植被。该对照使用无头宿主以及本机 HTTP 服务。
+
 `oracle-volumetric-blend-low-sun` 将强太阳下的体积光比例设为 50%。解析雾光先算出自身亮度，再按比例与体积光混合。
 两块距离 100,000 单位的坡面亮度从 193 和 208 降至推导值 179 和 196，近景保持 113（满量程 255）。
 Windows 原生、微信小游戏无头宿主、WebGL2 和 WebGPU 的结果一致。原生按基线、候选、候选、基线顺序
