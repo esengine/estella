@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { ambient, camera, entity, probe, scene, SIZE, sun, transform } from './scene.mjs';
-import { encodeLinear8, srgbDecode, sunAim } from './formulas.mjs';
+import { ambient, camera, entity, mesh, probe, scene, SIZE, sun, transform } from './scene.mjs';
+import { axisAngle, encodeLinear8, srgbDecode, sunAim } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
@@ -200,6 +200,35 @@ for (const layered of [false, true]) {
     countersMin: { 'render.bakes.drawn': 32 },
     expect: [-75, -25, 25, 75].map(x => ({ ...probe(x, 0), rgb: [255, 255, 255], tol: 4 })),
     about: 'Changing texture pixels behind the same handle updates the baked colour and occlusion maps',
+  });
+}
+
+{
+  const id = 'oracle-terrain-projection-brightness';
+  const layered = `${id}-layers.esmaterial`, rock = `${id}-rock.esmaterial`;
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const columns = [-75, -25, 25, 75];
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(0.5),
+    ...[[-42, layered, [0, 37, 38, 42]], [42, rock, [0, 28, 32, 36]]].flatMap(([z, material, angles]) => columns.map((x, i) => {
+      const angle = angles[i];
+      const plot = mesh(`Ground at ${angle} degrees`, 'cube', [x, 0, z], [0.42, 0.02, 0.42],
+        z < 0 ? [1, 1, 1] : [0, 0, 0], { material: `/scenes/${material}` });
+      plot.components[0].data.rotation = axisAngle([Math.SQRT1_2, 0, Math.SQRT1_2], angle);
+      return plot;
+    })),
+  ]);
+  const material = (shader, properties) => ({ version: '1.0', type: 'material', shader,
+    blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: { u_macroVariation: 0, u_antiTile: 0, u_blendNoise: 0, u_heightBlend: 0, ...properties },
+  });
+  const expect = [-42, 42].flatMap(z => columns.map(x => ({
+    ...probe(x, z), rgb: encodeLinear8([0.5, 0.5, 0.5]), tol: 1,
+  })));
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, expect,
+    files: { [layered]: material('builtin:terrain-layers', { u_layerCount: 1 }),
+      [rock]: material('builtin:terrain', { u_tint3: white, u_relief: 0 }) },
+    about: 'A uniform ground material stays equally bright as slopes begin to use side projections',
   });
 }
 

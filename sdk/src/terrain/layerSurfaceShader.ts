@@ -12,6 +12,19 @@ export const TN_NOISE_WGSL = `fn tnNoise(p : vec2f) -> f32 {
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(tnHash(i), tnHash(i + vec2f(1.0, 0.0)), f.x), mix(tnHash(i + vec2f(0.0, 1.0)), tnHash(i + vec2f(1.0, 1.0)), f.x), f.y);
 }`;
+
+// Let a side fade in from the tap cutoff. Redistribute its missing weight so
+// the sum stays one even when the material is too close to flat for a side read.
+export const TN_PROJECTION_WEIGHTS_GLSL = `vec3 tnProjectionWeights(vec3 planes) {
+    vec2 fade = smoothstep(vec2(0.02), vec2(0.04), planes.xz);
+    vec3 weights = planes * vec3(fade.x, 1.0, fade.y);
+    return weights / dot(weights, vec3(1.0));
+}`;
+export const TN_PROJECTION_WEIGHTS_WGSL = `fn tnProjectionWeights(planes : vec3f) -> vec3f {
+    let fade = smoothstep(vec2f(0.02), vec2f(0.04), planes.xz);
+    let weights = planes * vec3f(fade.x, 1.0, fade.y);
+    return weights / dot(weights, vec3f(1.0));
+}`;
 // Hash integer cell coordinates before converting to floats. A sine-based hash amplified differences in GPU trig into different tiles.
 export const TN_HASH2_GLSL = `vec2 tnHash2(vec2 p) {
     uvec2 cell = uvec2(ivec2(p));
@@ -210,7 +223,7 @@ vec2 tnNearFar(float eye, float scale) {
 struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; float tileScale; };
 // paintA / paintB: the weights of layers 1 to 4 and 5 to 8. at: where the ground is, as its layers are laid (the top plane reads at.xz,
 // the sides (at.z, at.y) and (at.x, at.y)); dpx / dpy its gradients across the screen. N: the ground's normal. planes: how much of each
-// plane is read (x, top, z). eye: distance used to soften each layer's repeat.
+// plane is read (x, top, z), with the sampled planes' weights summing to one. eye: distance used to soften each layer's repeat.
 TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye) {
     int count = int(u_layerCount + 0.5);
     // Each painted layer's say, broken up by noise of its own so where two meet the edge is ragged, not the paint's gradient. Three
@@ -288,7 +301,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         // A wall's second reading: the wider tile, by as much as the distance asks for or u_wallBreak, whichever is more.
         float wallWide = max(nearFar.y, u_wallBreak);
         float wallTile = tile * u_farScale;
-        if (planes.x > 0.02) {
+        if (planes.x > 0.0) {
             TnTap x = tnPlain(at.zy / tile, layer, dpx.zy / tile, dpy.zy / tile);
             if (wallWide > 0.01) {
                 TnWideTap wide = tnWide(at.zy / wallTile + 0.37, layer, dpx.zy / wallTile, dpy.zy / wallTile);
@@ -298,7 +311,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             albedo[k] += x.albedo * planes.x; mask[k] += x.mask * planes.x;
             bend[k] += tnBend(x.slope, vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), N) * planes.x;
         }
-        if (planes.z > 0.02) {
+        if (planes.z > 0.0) {
             TnTap z = tnPlain(at.xy / tile, layer, dpx.xy / tile, dpy.xy / tile);
             if (wallWide > 0.01) {
                 TnWideTap wide = tnWide(at.xy / wallTile + 0.61, layer, dpx.xy / wallTile, dpy.xy / wallTile);
@@ -500,7 +513,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         }
         let wallWide = max(nearFar.y, mc.u_wallBreak);
         let wallTile = tile * mc.u_farScale;
-        if (planes.x > 0.02) {
+        if (planes.x > 0.0) {
             var x = tnPlain(at.zy / tile, i, dpx.zy / tile, dpy.zy / tile);
             if (wallWide > 0.01) {
                 let wide = tnWide(at.zy / wallTile + vec2f(0.37), i, dpx.zy / wallTile, dpy.zy / wallTile);
@@ -511,7 +524,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             mask[k] = mask[k] + x.mask * planes.x;
             bend[k] = bend[k] + tnBend(x.slope, vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), N) * planes.x;
         }
-        if (planes.z > 0.02) {
+        if (planes.z > 0.0) {
             var z = tnPlain(at.xy / tile, i, dpx.xy / tile, dpy.xy / tile);
             if (wallWide > 0.01) {
                 let wide = tnWide(at.xy / wallTile + vec2f(0.61), i, dpx.xy / wallTile, dpy.xy / wallTile);
