@@ -425,6 +425,50 @@ function heightFogOnSkyEdge(skyHaze) {
     })), about: 'Height fog uses the distinct sky and ridge paths at a multisampled silhouette' };
 }
 
+function heightFogThinRidge(stacked = false) {
+  const id = stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
+  const rotation = cameraQuat(12, 0);
+  const fov = 20, tanHalf = Math.tan(fov * Math.PI / 360);
+  const near = 400, far = 100000, density = Math.log(4) / far;
+  const ridge = [0.04, 0.24, 0.08], slope = stacked ? ridge : [0.29, 0.24, 0.19];
+  const localFar = 1800, localDensity = 0.001;
+  const panel = (name, left, right, top, bottom, depth, value) => {
+    const width = (stacked ? 2 * depth * tanHalf : 200) / SIZE;
+    const center = [(0.5 * (left + right) - SIZE / 2) * width, (SIZE / 2 - 0.5 * (top + bottom)) * width, -depth - 0.1];
+    const entity = mesh(name, 'cube', rotate(rotation, center), [(right - left) * width / 100, (bottom - top) * width / 100, 0.002],
+      value, { lit: false, castShadows: false });
+    entity.components[0].data.rotation = rotation;
+    return entity;
+  };
+  const doc = scene(id, () => [
+    camera({ farPlane: 200000, ...(stacked ? { projectionType: 0, fov, nearPlane: 100 } : {}) }),
+    panel('Thin foreground ridge', 64.5, 65.5, 152, 200, near, ridge),
+    panel('Distant slope', 60, 80, 120, 152, far, slope),
+    volume([
+      { type: 'verifySky', enabled: true, uniforms: {} },
+      { type: 'heightFog', enabled: true, uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 0 },
+        colors: { u_fogColor: { r: 1, g: 0, b: 0, a: 1 } } },
+      ...(stacked ? [{ type: 'froxelFog', enabled: true, uniforms: {
+        u_density: localDensity, u_far: localFar, u_blend: 1,
+      } }] : []),
+    ]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation });
+  const localTransmit = distance => stacked ? Math.exp(-localDensity * Math.min(distance, localFar)) : 1;
+  const sky = [0.1, 0.2, 0.9].map(color => color * localTransmit(localFar));
+  const fog = (rgb, depth, x, y) => {
+    const rayScale = stacked ? Math.hypot(1, (2 * (x + 0.5) / SIZE - 1) * tanHalf, (2 * (y + 0.5) / SIZE - 1) * tanHalf) : 1;
+    const distance = depth * rayScale;
+    const transmit = Math.exp(-density * distance);
+    return rgb.map((color, i) => ((i === 0 ? 1 - transmit : 0) + color * transmit) * localTransmit(distance));
+  };
+  const edge = x => fog(ridge, near, x, 152).map((color, i) => (color + sky[i]) * 0.5);
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    expect: [[63, 152, sky], [64, 151, fog(slope, far, 64, 151)], [64, 152, edge(64)], [65, 152, edge(65)]].map(([x, y, rgb]) => ({
+      x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 4,
+    })), about: 'A one-pixel ridge does not borrow fog depth from a more distant surface next to it' };
+}
+
 function froxelFogOnSkyEdge(order) {
   const id = `oracle-sky-edge-${order}`;
   const { doc } = distanceFogOnPartialDepth();
@@ -1157,6 +1201,8 @@ export const SKY_SCENES = [
   distanceFogOnPartialDepth(true),
   heightFogOnSkyEdge(0),
   heightFogOnSkyEdge(0.5),
+  heightFogThinRidge(),
+  heightFogThinRidge(true),
   froxelFogOnSkyEdge('froxel'),
   froxelFogOnSkyEdge('height-froxel'),
   froxelFogOnSkyEdge('froxel-height'),

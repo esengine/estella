@@ -1724,8 +1724,13 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
 
     rg::ResourceId input = scene;
     rg::ResourceId effectInput = scene;
-    rg::ResourceId skySource = rg::kNoResource;
-    rg::ResourceId skySourceForEffect = rg::kNoResource;
+    struct SkyLayers {
+        rg::ResourceId geometry = rg::kNoResource;
+        rg::ResourceId depthGuide = rg::kNoResource;
+    };
+    SkyLayers skyLayers, skyLayersForEffect;
+    const bool sampledDepthResolve = scene_samples_ > 1
+        && device_.supportsShaderLanguage(GfxShaderLanguage::GLSL_ES300);
     // After a temporal upscale, pass scales are relative to the output's exact dimensions.
     if (&passes == &passes_) tsr_resolved_ = false;
     bool chainUpscaled = false;
@@ -1737,11 +1742,11 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         if (!pass.continuesEffect) {
             effectInput = input;
             effectOutputs.clear();
-            skySourceForEffect = skySource;
+            skyLayersForEffect = skyLayers;
         }
         // The first effect after an underlaid sky can read the same geometry colour the sky saw.
         // A fog composite can keep the geometry separate for another fog effect to use.
-        skySource = rg::kNoResource;
+        skyLayers = {};
         bool carrySkyGeometry = false;
         rg::PassDesc node;
         node.name = pass.name;
@@ -1757,20 +1762,24 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                 }
             };
             setFlag("u_sceneAlphaIsCoverage", sceneAlphaIsCoverage);
-            setFlag("u_hasSkySource", skySourceForEffect != rg::kNoResource);
+            setFlag("u_hasSkySource", skyLayersForEffect.geometry != rg::kNoResource);
             setFlag("u_skyGeometryOnly", false);
-            setFlag("u_sampledDepthResolve", scene_samples_ > 1
-                && device_.supportsShaderLanguage(GfxShaderLanguage::GLSL_ES300));
-            carrySkyGeometry = skySourceForEffect != rg::kNoResource
+            setFlag("u_sampledDepthResolve", sampledDepthResolve);
+            carrySkyGeometry = skyLayersForEffect.geometry != rg::kNoResource
                 && layout->find("u_skyGeometryOnly") && followedBySkyFog(i + 1);
             if (layout->find("u_skyLayers")) {
                 const auto panorama = pass.floatUniforms.find("u_panorama");
-                if (panorama == pass.floatUniforms.end() || panorama->second <= 0.001f) skySource = effectInput;
+                if (panorama == pass.floatUniforms.end() || panorama->second <= 0.001f) skyLayers = {effectInput, effectInput};
             }
             for (const auto& slot : layout->textures) {
-                if (slot.name == "u_skySource" && skySourceForEffect != rg::kNoResource) {
-                    pass.earlierInputs.emplace_back(slot.name, skySourceForEffect);
-                    node.dependencies.push_back(skySourceForEffect);
+                if (slot.name == "u_skySource" && skyLayersForEffect.geometry != rg::kNoResource) {
+                    pass.earlierInputs.emplace_back(slot.name, skyLayersForEffect.geometry);
+                    node.dependencies.push_back(skyLayersForEffect.geometry);
+                    continue;
+                }
+                if (slot.name == "u_skyDepthGuide" && sampledDepthResolve && skyLayersForEffect.depthGuide != rg::kNoResource) {
+                    pass.earlierInputs.emplace_back(slot.name, skyLayersForEffect.depthGuide);
+                    node.dependencies.push_back(skyLayersForEffect.depthGuide);
                     continue;
                 }
                 if (slot.name == "u_sceneColor") {
@@ -1973,7 +1982,8 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             geometry.name += "_geometry";
             geometry.write = graph_->createTarget(writeDesc);
             geometry.execute = [this, &pass](const rg::PassContext& ctx) { renderPass(pass, ctx, true); };
-            skySource = geometry.write;
+            // The second fog sees the new geometry colour and the original evidence for its depth.
+            skyLayers = {geometry.write, skyLayersForEffect.depthGuide};
             graph_->addPass(std::move(geometry));
         }
         graph_->addPass(std::move(node));

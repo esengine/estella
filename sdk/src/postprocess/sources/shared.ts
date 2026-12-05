@@ -218,6 +218,7 @@ float readFogDepth(vec2 uv) {
 }`;
 
 export const SKY_FOG_LAYERS_PARAMS = `#pragma param u_skySource texture default(black)
+#pragma param u_skyDepthGuide texture default(black)
 #pragma param u_hasSkySource float default(0) ui(hidden)
 #pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)
 #pragma param u_sampledDepthResolve float default(0) ui(hidden)
@@ -226,19 +227,27 @@ export const SKY_FOG_LAYERS_PARAMS = `#pragma param u_skySource texture default(
 /** What the sky filled and what the surface covered, for fog compositors that keep those layers separate. */
 export const SKY_FOG_LAYERS_GLSL = `${SKY_SURFACE_GLSL}
 
-float depthAtSilhouette(ivec2 pixel, ivec2 size, float coverage) {
+float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
     // GL may resolve a clear sample even though colour has covered samples.
-    // Prefer the depth of the most covered adjacent pixel on the silhouette.
+    // Compare the unfogged surface colours, removing coverage before comparing neighbours.
+    vec4 centre = texture(u_skyDepthGuide, uv);
+    if (centre.a <= 0.0) return 1.0;
+    vec3 colour = centre.rgb / centre.a;
     float depth = 1.0;
+    float best = 0.25;
     for (int i = 0; i < 4; ++i) {
         ivec2 offset = i < 2 ? ivec2(i * 2 - 1, 0) : ivec2(0, i * 2 - 5);
         ivec2 tap = clamp(pixel + offset, ivec2(0), size - 1);
         float candidate = texelFetch(u_sceneDepth, tap, 0).r;
         if (candidate <= rayStartDepth() || candidate >= 1.0) continue;
-        float alpha = texture(u_skySource, (vec2(tap) + 0.5) / vec2(size)).a;
-        if (alpha < coverage) continue;
-        depth = alpha > coverage ? candidate : min(depth, candidate);
-        coverage = alpha;
+        vec4 neighbour = texture(u_skyDepthGuide, (vec2(tap) + 0.5) / vec2(size));
+        if (neighbour.a <= 0.0) continue;
+        vec3 other = neighbour.rgb / neighbour.a;
+        vec3 delta = colour - other;
+        float difference = dot(delta, delta) / max(dot(colour, colour) + dot(other, other), 1e-4);
+        if (difference > best + 1e-4) continue;
+        depth = difference + 1e-4 < best ? candidate : min(depth, candidate);
+        best = min(best, difference);
     }
     return depth;
 }
@@ -253,7 +262,7 @@ bool skyFogLayers(vec2 uv, float depth, out vec4 geometry, out float surfaceDept
     ivec2 pixel = fogDepthTexel(uv, size);
     if (skySurface(pixel, size, geometry.a, depth, true)) return false;
     if (depth >= 1.0 && u_sampledDepthResolve > 0.5 && u_sceneAlphaIsCoverage > 0.5) {
-        surfaceDepth = depthAtSilhouette(pixel, size, geometry.a);
+        surfaceDepth = depthAtSilhouette(uv, pixel, size);
     }
     return true;
 }`;
