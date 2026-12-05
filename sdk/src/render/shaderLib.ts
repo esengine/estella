@@ -14,6 +14,16 @@ export const SCENE_SUBSURFACE_ALPHA = 0.996;
 /** Fully covered depth-writing pixels include the subsurface marker, after target quantization. */
 export const SCENE_FULL_COVERAGE_ALPHA = 0.995;
 
+/** Sample the scene copy at the projected pixel. Its depth stores a discrete receiver and sky flag. */
+export const SCENE_COPY_GLSL = `vec2 sceneCopyUv(vec3 worldPos) {
+    vec4 clip = u_projection * vec4(worldPos, 1.0);
+    return clamp(clip.xy / max(clip.w, 1e-4) * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+}
+vec4 sceneDepthAt(vec2 uv) {
+    ivec2 size = textureSize(u_sceneDepthMap, 0);
+    return texelFetch(u_sceneDepthMap, clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1)), 0);
+}`;
+
 /** Octahedral normal encoding: a unit vector in two [0, 1] channels, which is what an 8-bit target can hold. Every pass that writes the surface target (normal + roughness) encodes with this, and every effect that reads it decodes the inverse, so there is one copy. */
 export const PACK_NORMAL_GLSL = `vec2 packNormal(vec3 n) {
     n /= (abs(n.x) + abs(n.y) + abs(n.z));

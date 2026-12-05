@@ -11,6 +11,7 @@
  *          rise and fall: the sphere's mesh is far too coarse to carry a wave, and the flat water's displacement, ripples and caustics are not here.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
+import { SCENE_COPY_GLSL } from '../render/shaderLib';
 
 /** A unit sphere (radius 1, outward normals) of `rings` bands of `segments` quads, as a mesh. */
 export function buildSphereMesh(rings: number, segments: number): MeshData {
@@ -89,6 +90,7 @@ layout(location = 2) out vec4 fragAlbedo;
 out vec4 fragColor;
 #endif
 
+${SCENE_COPY_GLSL}
 // One train of waves over the sphere: its slope at p, along the way it runs. A wave shorter than a couple of pixels is left out, faded
 // and not cut, or far water glitters with crests no pixel can hold.
 vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, float span) {
@@ -127,8 +129,9 @@ void main() {
     float shallow = 0.0;
     float foam = 0.0;
 #ifdef MESH_NORMALS
-    if (texture(u_sceneDepthMap, vec2(0.5)).a < 0.75) {
-        highp float through = sceneDistance(texture(u_sceneDepthMap, sceneUv(P))) - distanceToEye(P);
+    vec4 bottom = sceneDepthAt(sceneCopyUv(P));
+    if (bottom.a < 0.75 && bottom.g < 0.5) {
+        highp float through = sceneDistance(bottom) - distanceToEye(P);
         // Along the eye's ray, so it is weighed by how steeply the eye looks down: a grazing ray crosses more water over the same bottom.
         highp float depth = max(through, 0.0) * max(dot(up, V), 0.08);
         float band = max(u_shallowDepth * 0.22, 1e-3);

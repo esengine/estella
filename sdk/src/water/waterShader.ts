@@ -26,7 +26,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { PACK_NORMAL_GLSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, SCENE_COPY_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
@@ -933,12 +933,7 @@ out vec4 fragColor;
 // sine an axis: this runs for every pixel of the water, and with a term more a phone paid 11 ms a frame for it.
 ${WATER_ZONE_LAYER_GLSL}
 ${WATER_BEND_GLSL}
-// The copy of the scene's distances, read texel by texel: filtered, a texel on the edge of something against the sky blends a distance
-// and a sky flag that are neither (a 'far' bed that never was), and the water there turns deep in single pixels.
-vec4 sceneDepthAt(vec2 uv) {
-    ivec2 size = textureSize(u_sceneDepthMap, 0);
-    return texelFetch(u_sceneDepthMap, clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1)), 0);
-}
+${SCENE_COPY_GLSL}
 vec3 waterReceiverAt(vec2 uv, float distance_) {
     vec3 point = worldFromDepth(uv, 0.5);
     return point - viewDirection(point) * (distance_ - distanceToEye(point));
@@ -1156,10 +1151,8 @@ void main() {
 
     // What is behind the water: the picture and the distance, where the frame took them.
     bool haveColor = texture(u_sceneColor, vec2(0.5)).a < 0.75;
-    bool haveDepth = haveColor && texture(u_sceneDepthMap, vec2(0.5)).a < 0.75;
-    vec4 clip0 = u_projection * vec4(P, 1.0);
-    vec2 uv0 = clip0.xy / max(clip0.w, 1e-4) * 0.5 + 0.5;
-    vec2 straightUv = clamp(uv0, vec2(0.001), vec2(0.999));
+    bool haveDepth = haveColor && sceneDepthAt(vec2(0.5)).a < 0.75;
+    vec2 straightUv = sceneCopyUv(P);
     vec4 straightDepth = haveDepth ? sceneDepthAt(straightUv) : vec4(0.0);
     float behindDist = haveDepth ? sceneDistance(straightDepth) : waterDist + u_fallbackDepth;
     float column0 = max(behindDist - waterDist, 0.0);
@@ -1221,7 +1214,6 @@ void main() {
     float column = column0;
     float receiverDepth = column0 * incidence;
     if (haveColor) {
-        uv1 = clamp(uv1, vec2(0.001), vec2(0.999));
         vec4 depthSample = haveDepth ? sceneDepthAt(uv1) : vec4(0.0);
         float dist1 = haveDepth ? sceneDistance(depthSample) : behindDist;
         vec3 receiver = farPoint;
@@ -1408,7 +1400,7 @@ void main() {
     // water meets the shore along a soft line and not the zone's texel steps. The surf's white stays, riding up the sand.
     if (!below && haveColor && haveDepth && u_edgeSoftness > 0.0) {
         float thin = max(smoothstep(0.0, u_edgeSoftness, vertical), surfFoam);
-        color = mix(textureLod(u_sceneColor, clamp(uv0, vec2(0.001), vec2(0.999)), 0.0).rgb, color, thin);
+        color = mix(textureLod(u_sceneColor, straightUv, 0.0).rgb, color, thin);
     }
     fragColor = vec4(color, haveColor ? 1.0 : 0.85);
 #ifdef ES_GBUFFER

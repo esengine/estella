@@ -155,6 +155,40 @@ function planetSeaDepth(offset = 0) {
       : 'Planet Sea uses scene depth on its own, with shallow, deeper, and open water in a gamma frame' };
 }
 
+function waterDepthAtEdge(planet = true) {
+  const id = planet ? 'oracle-planet-sea-depth-edge' : 'oracle-water-refraction-edge';
+  const width = 1024;
+  const { doc, files, expect } = planetSeaDepth();
+  doc.name = id;
+  const [, light, shallow, deeper, sea] = doc.entities;
+  const control = structuredClone(shallow);
+  control.id = doc.entities.length;
+  control.name = 'Shallow control';
+  Object.assign(control.components[0].data, { position: { x: -350, y: -2, z: 0 }, scale: { x: 0.12, y: 0.02, z: 2 } });
+  doc.entities.push(control);
+  // The first pixel's centre is just inside this bed. The second pixel sees open water.
+  Object.assign(shallow.components[0].data, { position: { x: -399.61, y: -2, z: 0 }, scale: { x: 0.0075, y: 0.02, z: 2 } });
+  deeper.visible = false;
+  sea.components[0].data.scale.x = 9;
+  if (!planet) {
+    light.components[1].data.enabled = false;
+    const material = `${id}_m0.esmaterial`;
+    sea.components[1].data.material = `/scenes/${material}`;
+    return { id, doc, colorSpace: 'linear', width, warm: true, files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: false, cull: 0,
+      properties: { u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+        u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_reflectance: 0.02, u_edgeSoftness: 0 },
+    } }, twins: { pairs: [[0, 0.5, 64 / (width - 1), 0.5]], tol: 2 },
+    expect: [[1, [0, 0, 0]], [64, encodeLinear8([0.6 * 0.98, 0.32 * 0.98, 0.1 * 0.98])]].map(([x, rgb]) => ({
+      x: x / (width - 1), y: 0.5, rgb, tol: 4,
+    })), about: 'Undistorted water reads scene colour and depth from the edge pixel' };
+  }
+  return { id, doc, colorSpace: 'gamma', width, warm: true, expect: [
+    [0, expect[0].rgb], [1, expect[4].rgb], [64, expect[0].rgb],
+  ].map(([x, rgb]) => ({ x: x / (width - 1), y: 0.5, rgb, tol: 4 })),
+  about: 'The planet sea measures the bottom from the same pixel at the edge of a wide frame' };
+}
+
 export const WATER_SCENES = [
   underwaterScene('oracle-water-underwater', {}, WATER_DENSITY,
     'Under an ocean with the stock water material: the underwater look takes the Water shader\'s own density, 0.12 a metre'),
@@ -168,4 +202,6 @@ export const WATER_SCENES = [
   waterRefractionBank(true),
   planetSeaDepth(),
   planetSeaDepth(4096),
+  waterDepthAtEdge(),
+  waterDepthAtEdge(false),
 ];
