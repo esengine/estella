@@ -59,7 +59,7 @@ function rainWet({ id, ortho }) {
  * film's GGX lobe, I x N.L x D x Vis x F x pi (the surface shading's own spelling of a light's lobe), with the film as rough as
  * u_wetGloss and a water's 2% face-on. Seen through a perspective camera, so each probe looks at the floor from its own angle.
  */
-function rainGlint({ id, shadowStrength }) {
+function rainGlint({ id, shadowStrength, clouds = false }) {
   const drop = 400, rough = 0.5, intensity = 1.5;
   const aim = sunAim(50, 90);
   const L = aim.toLight;
@@ -71,7 +71,12 @@ function rainGlint({ id, shadowStrength }) {
     ...(shadowStrength === undefined ? [] : [
       mesh('Overhead caster', 'cube', [L[0] * roofOffset, roofY, L[2] * roofOffset], [1.6, 0.1, 1.6], [0, 0, 0]),
     ]),
-    volume([fx('rain', { u_intensity: 0, u_wetness: 1, u_puddles: 0, u_wetGloss: rough })]),
+    volume([
+      ...(clouds ? [fx('skyAtmosphere', {
+        u_clouds: 1, u_overcast: 1, u_cloudShadow: 1, u_unitsPerKm: 1000, u_altitude: 2.2, u_windSpeed: 0,
+      })] : []),
+      fx('rain', { u_intensity: 0, u_wetness: 1, u_puddles: 0, u_wetGloss: rough }),
+    ]),
   ]);
   placeCamera(doc, drop);
   const N = [0, 1, 0], a = rough * rough, a2 = a * a;
@@ -84,13 +89,14 @@ function rainGlint({ id, shadowStrength }) {
       const vis = 0.5 / (nov * Math.sqrt(nol * nol * (1 - a2) + a2) + nol * Math.sqrt(nov * nov * (1 - a2) + a2));
       // Only sample well inside or well outside the caster's footprint.
       if (shadowStrength !== undefined && Math.abs(x) === 60) continue;
-      const visibility = shadowStrength !== undefined && x === 0 ? 1 - shadowStrength : 1;
+      // Dense cloud cover approaches the cloud map's 80% maximum attenuation.
+      const visibility = clouds ? 0.2 : shadowStrength !== undefined && x === 0 ? 1 - shadowStrength : 1;
       const glint = intensity * visibility * nol * D * vis * waterFresnel(dot(V, H)) * Math.PI;
       const p = probeFrom(x, z, drop, 40);
-      expect.push({ x: p.x, y: p.y, rgb: encodeLinear8([glint, glint, glint]), tol: 3 });
+      expect.push({ x: p.x, y: p.y, rgb: encodeLinear8([glint, glint, glint]), tol: clouds ? 5 : 3 });
     }
   }
-  const about = shadowStrength === undefined
+  const about = clouds ? 'Cloud cover attenuates direct sunlight reflected by the wet floor' : shadowStrength === undefined
     ? 'The sun glints off the film of water on wet ground: GGX at the roughness of the film, the Fresnel of water'
     : 'Wet ground in shadow reflects the fraction of the sun admitted by Shadow Strength';
   return { id, doc, colorSpace: 'linear', expect, about };
@@ -390,6 +396,7 @@ export const LENS_SCENES = [
   rainWet({ id: 'oracle-rain-wet-perspective', ortho: false }),
   rainGlint({ id: 'oracle-rain-wet-glint' }),
   rainGlint({ id: 'oracle-rain-wet-glint-soft-shadow', shadowStrength: 0.25 }),
+  rainGlint({ id: 'oracle-rain-wet-glint-cloud-shadow', clouds: true }),
   rainHidden({ id: 'oracle-rain-hidden-perspective' }),
   rainSheltered('oracle-rain-sheltered-ortho'),
   rainFalls({ id: 'oracle-rain-falls-perspective', ortho: false }),

@@ -1764,11 +1764,14 @@ vec3 wetGlint(vec3 P, vec3 N, vec3 V, float rough) {
         }
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || atten <= 0.0) continue;
+        if (lamp.posDir.z > 0.5 && lamp.posDir.z < 1.5 && lamp.spot.x > 0.5) {
+            atten *= cloudShadow3D(P, int(lamp.spot.x) - 1);
+        }
         if (i == sun && lamp.falloff.z > 0.0) {
             float visibility = sunVisibility(P + N * 2.0, int(lamp.shadowMap.x), int(mod(lamp.shadowMap.y, 8.0)));
             atten *= mix(1.0, visibility, lamp.falloff.z);
-            if (atten <= 0.0) continue;
         }
+        if (atten <= 0.0) continue;
         vec3 H = normalize(L + V);
         float NdotH = max(dot(N, H), 0.0);
         float dd = NdotH * NdotH * (a2 - 1.0) + 1.0;
