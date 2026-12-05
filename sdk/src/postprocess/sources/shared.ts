@@ -7,6 +7,17 @@
 
 import { SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 
+/** Keep finite linear HDR results representable when the pass writes a half-float target. */
+export const FIT_HDR_TARGET_GLSL = `vec3 esFitHDRTarget(vec3 colour) {
+#ifdef ES_LINEAR
+    // One scale for all signed channels keeps their ratios for later grading and tone mapping.
+    vec3 magnitude = abs(colour);
+    float peak = max(magnitude.r, max(magnitude.g, magnitude.b));
+    if (peak > 65504.0) colour *= 65504.0 / peak;
+#endif
+    return colour;
+}`;
+
 /**
  * Depth-reading helpers the three SSAO passes share, in both languages. One
  * definition each: a fix that reached only the first of three copies compiled

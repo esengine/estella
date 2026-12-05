@@ -10,7 +10,7 @@
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { stageShaderSource, type EffectStage } from './effectStage';
-import { SSAO_GLSL } from './sources/shared';
+import { FIT_HDR_TARGET_GLSL, SSAO_GLSL } from './sources/shared';
 import { IGN_GLSL } from '../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from './qualityParams';
 
@@ -151,6 +151,8 @@ in vec2 v_texCoord;
 uniform sampler2D u_texture;
 out vec4 fragColor;
 
+${FIT_HDR_TARGET_GLSL}
+
 vec3 highlightAt(vec2 uv) {
     // The camera frame is the light source for these reflections. Outside it there is no recorded highlight.
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
@@ -202,7 +204,7 @@ void main() {
         float haloEdge = 1.0 - clamp(length(vec2(0.5) - at) / 0.7071, 0.0, 1.0);
         flare += fringed(at, direction, spread) * (pow(haloEdge, 4.0) * 2.0 * haloWeight);
     }
-    fragColor = vec4(flare * u_tint.rgb * u_intensity, 1.0);
+    fragColor = vec4(esFitHDRTarget(flare * u_tint.rgb * u_intensity), 1.0);
 }
 #pragma end
 
@@ -223,9 +225,11 @@ uniform sampler2D u_texture;
 uniform sampler2D u_sceneTexture;
 out vec4 fragColor;
 
+${FIT_HDR_TARGET_GLSL}
+
 void main() {
     vec4 scene = texture(u_sceneTexture, v_texCoord);
-    fragColor = vec4(scene.rgb + texture(u_texture, v_texCoord).rgb, scene.a);
+    fragColor = vec4(esFitHDRTarget(scene.rgb + texture(u_texture, v_texCoord).rgb), scene.a);
 }
 #pragma end
 

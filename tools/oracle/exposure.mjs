@@ -13,7 +13,7 @@
  *                 minimum and maximum, applied as colour x 2^EV.
  */
 import { scene, camera, mesh, volume, SIZE } from './scene.mjs';
-import { encodeLinear8, encodeGamma8, clamp01, smoothstep, srgbDecode } from './formulas.mjs';
+import { encodeLinear8, encodeGamma8, clamp01, smoothstep, srgbDecode, highlightCompression } from './formulas.mjs';
 
 const fx = (type, uniforms) => ({ type, enabled: true, uniforms });
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -63,7 +63,6 @@ function bloomUniform({ id, colorSpace = 'linear', colour, threshold, intensity,
 
 function bloomHDRComposite() {
   const peak = 65504, threshold = 0.8, compression = 4;
-  const shoulder = threshold + Math.log1p(compression * (peak - threshold)) / compression;
   const ratios = [1, 0.125, 0.0625];
   return uniformFrame({
     id: 'oracle-bloom-hdr-composite', colour: ratios.map(c => c * peak * 0.5),
@@ -71,7 +70,7 @@ function bloomHDRComposite() {
       fx('bloom', { u_threshold: 0, u_intensity: 4 }),
       fx('highlightCompression', { u_threshold: threshold, u_intensity: compression }),
     ],
-    expected: ratios.map(c => c * shoulder), tol: 2,
+    expected: highlightCompression(ratios.map(c => c * peak), compression, threshold), tol: 2,
     about: 'Bloom keeps bright HDR colour representable so the highlight shoulder can preserve its hue',
   });
 }
@@ -233,6 +232,26 @@ function exposureHDRSky(striped = false) {
   const gain = 2 ** settledEv(Math.sqrt(shade * sky), { bias, minEV: -10 });
   const expect = [{ x: striped ? 0.265625 : 0.25, y: 0.5, rgb: encodeLinear8(grey(shade * gain)), tol: 2 }];
   return { id, doc, colorSpace: 'linear', expect, about: 'The exposure meter retains bright HDR sky when a shaded slope shares the frame' };
+}
+
+function exposureHDRGain() {
+  const id = 'oracle-exposure-hdr-gain';
+  const peak = 65504, threshold = 0.8, compression = 4;
+  const ratios = [1, 0.125, 0.0625];
+  // The dark frame drives the meter to its upper bound while the small bright
+  // source still needs to survive that gain intact.
+  const doc = scene(id, () => [
+    camera(), floor([0.001, 0.001, 0.001]),
+    mesh('HDR light', 'cube', [0, 6, 0], [0.2, 0.01, 0.2], ratios.map(c => c * peak * 0.5), { lit: false }),
+    volume([
+      fx('autoExposure', { u_maxEV: 2 }),
+      fx('highlightCompression', { u_threshold: threshold, u_intensity: compression }),
+    ]),
+  ]);
+  const rgb = encodeLinear8(highlightCompression(ratios.map(c => c * peak), compression, threshold));
+  return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }],
+    about: 'Positive exposure keeps an HDR highlight representable without changing its channel ratios',
+  };
 }
 
 function exposureBacklitShadows(black = false) {
@@ -417,6 +436,7 @@ export const EXPOSURE_SCENES = [
   exposureRepeatedHighlights(true),
   exposureHDRSky(),
   exposureHDRSky(true),
+  exposureHDRGain(),
   exposureBacklitShadows(),
   exposureBacklitShadows(true),
   exposureMetered({ id: 'oracle-exposure-centre', metering: 1, meterSize: 0.3 }),

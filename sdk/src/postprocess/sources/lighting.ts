@@ -12,7 +12,7 @@ import { subsurfacePasses } from '../subsurface';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
-import { AO_GRID_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL } from './shared';
+import { AO_GRID_GLSL, FIT_HDR_TARGET_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
@@ -1775,12 +1775,13 @@ uniform sampler2D u_sceneTexture;
 out vec4 fragColor;
 
 ${AUTO_EXPOSURE_HISTORY_GLSL}
+${FIT_HDR_TARGET_GLSL}
 
 void main() {
     float ev = decodeExposureEV(texture(u_texture, vec2(0.5)).rgb);
     vec4 scene = texture(u_sceneTexture, v_texCoord);
 #ifdef ES_LINEAR
-    fragColor = vec4(scene.rgb * exp2(ev), scene.a);
+    fragColor = vec4(esFitHDRTarget(scene.rgb * exp2(ev)), scene.a);
 #else
     // The gain is of light: a gamma frame's codes are decoded for it and encoded again.
     fragColor = vec4(linearToSrgb(srgbToLinear(scene.rgb) * exp2(ev)), scene.a);

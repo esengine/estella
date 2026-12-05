@@ -5,7 +5,7 @@
  * Depth-dependent effects cover orthographic and perspective views. The flare probes cover the screen edges and aspect ratio.
  */
 import { scene, camera, mesh, sun, volume, probe, probeFrom, SIZE } from './scene.mjs';
-import { encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm, smoothstep } from './formulas.mjs';
+import { encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm, smoothstep, highlightCompression } from './formulas.mjs';
 
 const FLOOR_TOP = 5;
 const FLOOR = 0.8;
@@ -399,6 +399,25 @@ function flareExpandedGhost(dispersal) {
   return { id, doc, colorSpace: 'linear', expect, about: 'A central HDR highlight keeps its lens ghost from bleaching a distant ridge' };
 }
 
+function flareHDRRange(intensity) {
+  const id = intensity > 2 ? 'oracle-lens-flare-hdr-gather' : 'oracle-lens-flare-hdr-composite';
+  const peak = 65504, threshold = 0.8, compression = 4;
+  const ratios = [1, 0.125, 0.0625];
+  const doc = scene(id, () => [
+    camera(),
+    mesh('HDR sky', 'cube', [0, 0, 0], [2, 0.1, 2], ratios.map(c => c * peak * 0.5), { lit: false }),
+    volume([
+      fx('lensFlare', { u_threshold: 0, u_intensity: intensity, u_ghosts: 1, u_haloWidth: 0, u_chromatic: 0 },
+        { u_tint: { r: 1, g: 1, b: 1, a: 1 } }),
+      fx('highlightCompression', { u_threshold: threshold, u_intensity: compression }),
+    ]),
+  ]);
+  const rgb = encodeLinear8(highlightCompression(ratios.map(c => c * peak), compression, threshold));
+  return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }],
+    about: intensity > 2 ? 'The intermediate flare texture keeps the hue of intense light'
+      : 'A representable flare and scene colour keep their hue when their sum exceeds the HDR range' };
+}
+
 function flareHaloFringe(radius) {
   const id = `oracle-lens-flare-halo-fringe-${radius === 0.25 ? 'inner' : 'outer'}`;
   const width = 512, height = 256, fringe = 0.05;
@@ -447,6 +466,8 @@ export const LENS_SCENES = [
   flareGhostOverlap(),
   flareExpandedGhost(0.5),
   flareExpandedGhost(0.48),
+  flareHDRRange(4),
+  flareHDRRange(1.5),
   flareSmallHalo(0),
   flareSmallHalo(1),
   rainWet({ id: 'oracle-rain-wet-ortho', ortho: true }),
