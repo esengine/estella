@@ -145,6 +145,41 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-baked-waterline-after-move';
+  const material = `${id}.esmaterial`;
+  const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
+  const terrain = (name, x, y, virtualTexture) => entity(name, [transform([x, y, 0]), { type: 'Terrain', data: {
+    sizeX: 50, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+    heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [soil],
+    virtualTexture, virtualTextureFrom: 0,
+  } }]);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, farPlane: 450 }), ambient(1),
+    terrain('Moved baked ground', -64, 0, true), terrain('Wet baked control', 0, 0, true),
+    terrain('Dry live control', 64, 50, false),
+  ]);
+  const moved = doc.entities[2].id;
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_macroVariation: 0, u_wetLevel: 10, u_wetBand: 5 },
+    } },
+    setField: [
+      { entity: moved, component: 'Transform', key: 'position.y', value: 0, steps: 24 },
+      { entity: moved, component: 'Transform', key: 'position.y', value: 50, steps: 24 },
+      { entity: doc.entities[3].id, component: 'Terrain', key: 'detail', value: 0.5, steps: 24 },
+    ],
+    // Four pages per baked plot, each with a colour and a normal pass. The
+    // move and the detail change each bake one plot again after the initial bake.
+    countersMin: { 'render.bakes.drawn': 32 },
+    expect: [[-64, 1], [0, 0.55], [64, 1]].map(([x, light]) => ({
+      ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: 4,
+    })),
+    about: 'A baked terrain lifted out of the water keeps the same dry colour as live terrain at that height',
+  });
+}
+
+{
   const id = 'oracle-planet-cut-render-origin';
   const colour = { r: 0.8, g: 0.8, b: 0.8, a: 1 };
   const doc = scene(id, () => {
