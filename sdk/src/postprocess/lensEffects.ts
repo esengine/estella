@@ -176,7 +176,8 @@ void main() {
     vec2 toCentre = vec2(0.5) - uv;
     vec2 ghostStep = toCentre * u_dispersal;
     // The halo and colour fringe use the short side of the frame as their unit.
-    vec2 shortSide = min(u_viewport.x, u_viewport.y) / u_viewport.xy;
+    float shortSidePixels = min(u_viewport.x, u_viewport.y);
+    vec2 shortSide = shortSidePixels / u_viewport.xy;
     vec2 radial = toCentre / shortSide;
     vec2 direction = (radial / max(length(radial), 1e-5)) * shortSide;
     vec2 spread = 2.0 * u_viewport.zw;
@@ -189,9 +190,14 @@ void main() {
         float edge = 1.0 - clamp(length(vec2(0.5) - at) / 0.7071, 0.0, 1.0);
         if (edge > 0.0) flare += fringed(at, direction, spread) * (edge * edge * edge * weight);
     }
-    vec2 haloDir = direction * u_haloWidth;
-    float haloEdge = 1.0 - clamp(length(vec2(0.5) - (uv + haloDir)) / 0.7071, 0.0, 1.0);
-    flare += fringed(uv + haloDir, haloDir, spread) * pow(haloEdge, 4.0) * 2.0;
+    // Fade out a halo that collapses into the first ghost within the two-pixel highlight filter.
+    float haloWeight = smoothstep(0.0, 2.0, u_haloWidth * shortSidePixels);
+    if (haloWeight > 0.0) {
+        vec2 haloDir = direction * u_haloWidth;
+        vec2 at = uv + haloDir;
+        float haloEdge = 1.0 - clamp(length(vec2(0.5) - at) / 0.7071, 0.0, 1.0);
+        flare += fringed(at, haloDir, spread) * (pow(haloEdge, 4.0) * 2.0 * haloWeight);
+    }
     fragColor = vec4(flare * u_tint.rgb * u_intensity, 1.0);
 }
 #pragma end

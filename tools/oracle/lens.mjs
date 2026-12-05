@@ -299,12 +299,32 @@ function flareGhostOverlap() {
   ], about: 'Overlapping flare volumes fade the additional ghost instead of switching it on in one frame' };
 }
 
+function flareSmallHalo(radiusPixels) {
+  const id = radiusPixels === 0 ? 'oracle-lens-flare-zero-halo' : 'oracle-lens-flare-small-halo';
+  const radius = radiusPixels / SIZE;
+  const doc = scene(id, () => [
+    camera(), mesh('Bright source', 'cube', [-35, 0, 0], [0.2, 0.1, 0.2], [1, 1, 1], { lit: false }),
+    volume([fx('lensFlare', { u_threshold: 0.5, u_intensity: 0.5, u_ghosts: 1, u_haloWidth: radius, u_chromatic: 0 },
+      { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  // At the mirrored highlight, the first ghost is constant. A one-pixel halo adds half its usual light.
+  const ghost = 0.25 * (1 - 0.175 / Math.SQRT1_2) ** 3;
+  const halo = radiusPixels === 0 ? 0 : 0.25 * (1 - (0.175 - radius) / Math.SQRT1_2) ** 4;
+  const light = ghost + halo;
+  return { id, doc, colorSpace: 'linear', expect: [
+    { x: 0.675, y: 0.5, rgb: encodeLinear8([light, light, light]), tol: 4 },
+  ], about: radiusPixels === 0 ? 'A zero-radius halo adds no light to the mirrored ghost'
+    : 'The halo fades as its radius approaches zero' };
+}
+
 export const LENS_SCENES = [
   flareEdge(),
   flareHalo(512, 256),
   flareHalo(256, 512),
   flareHalo(512, 256, 0.5),
   flareGhostOverlap(),
+  flareSmallHalo(0),
+  flareSmallHalo(1),
   rainWet({ id: 'oracle-rain-wet-ortho', ortho: true }),
   rainWet({ id: 'oracle-rain-wet-perspective', ortho: false }),
   rainGlint({ id: 'oracle-rain-wet-glint' }),
