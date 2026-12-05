@@ -3,8 +3,11 @@
 // The scene is authored; keys poke at it (the HUD lists them) and the HUD says what the engine is still baking.
 import { addPlugin, defineSystem, GetWorld, Res, Query, Mut, Input, Time, Transform, Camera, Quality, Weather, Text, Name, BakesRes,
     spawnUIEntity, UIPositionType, px, type Entity,
-    WEATHER_CLEAR, WEATHER_MIST, WEATHER_OVERCAST, WEATHER_RAIN, WEATHER_STORM } from 'esengine';
+    blendWeather, registerWeatherPreset, WEATHER_CLEAR, WEATHER_MIST, WEATHER_NONE, WEATHER_OVERCAST, WEATHER_RAIN, WEATHER_STORM } from 'esengine';
 import { WatersRes, Floating } from 'esengine/water';
+
+// The long sightlines in this showcase need lighter mist to keep the distant slopes visible.
+registerWeatherPreset('mist', { ...blendWeather(WEATHER_MIST, WEATHER_NONE, 0), fogDensity: 6 });
 
 type Pose = { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number; w: number } };
 
