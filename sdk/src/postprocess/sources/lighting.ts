@@ -447,20 +447,32 @@ ${GBUFFER_GLSL}
 ${ENV_GLSL}
 ${GLSL}
 
-// Filter the colour on the surface the ray hit. Test individual colour texels
-// before interpolating, since even a bilinear sample can cross a depth edge.
-vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
-    ivec2 hitTexel = screenTexel(hitUv, depthSize);
-    float hitDepth = depthAt(hitTexel, depthSize);
-    vec2 depthUv = uvOfTexel(hitTexel, depthSize);
-    vec3 surface = worldFromDepth(depthUv, hitDepth);
-    vec3 footprint = worldFromDepth(depthUv + 1.0 / vec2(depthSize), hitDepth) - surface;
-    float reachPerTexelSquared = 4.0 * max(dot(footprint, footprint), 1e-12);
+struct HitSurface { ivec2 texel; float depth; vec2 uv; vec3 at; float reachPerTexelSquared; };
+
+bool onHitSurface(HitSurface hit, ivec2 texel, ivec2 depthSize) {
+    float depth = depthAt(texel, depthSize);
+    if (depth >= 1.0) return false;
+    if (depth == hit.depth) return true;
+    vec3 separation = worldFromDepth(hit.uv, depth) - hit.at;
+    vec2 offset = vec2(texel - hit.texel);
+    return dot(separation, separation) <= hit.reachPerTexelSquared * max(dot(offset, offset), 1.0);
+}
+
+bool insideHitSurface(HitSurface hit, ivec2 texel, ivec2 depthSize) {
+    ivec2 last = depthSize - ivec2(1);
+    return onHitSurface(hit, clamp(texel + ivec2(1, 0), ivec2(0), last), depthSize)
+        && onHitSurface(hit, clamp(texel - ivec2(1, 0), ivec2(0), last), depthSize)
+        && onHitSurface(hit, clamp(texel + ivec2(0, 1), ivec2(0), last), depthSize)
+        && onHitSurface(hit, clamp(texel - ivec2(0, 1), ivec2(0), last), depthSize);
+}
+
+vec4 gatherReflection(HitSurface hit, vec2 hitUv, ivec2 depthSize, float blur, bool interiorOnly, out bool crossed) {
     ivec2 colourSize = textureSize(u_texture, 0);
     vec2 hitColourTexel = hitUv * vec2(colourSize) - 0.5;
     const vec2 offsets[5] = vec2[5](vec2(0.0), vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
     vec3 sum = vec3(0.0);
     float total = 0.0;
+    crossed = false;
     for (int i = 0; i < 5; ++i) {
         vec2 at = hitColourTexel + offsets[i] * blur;
         ivec2 base = ivec2(floor(at));
@@ -469,16 +481,11 @@ vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
             ivec2 o = ivec2(j & 1, j >> 1);
             ivec2 t = clamp(base + o, ivec2(0), colourSize - ivec2(1));
             ivec2 sampleDepthTexel = screenTexel(uvOfTexel(t, colourSize), depthSize);
-            float tapDepth = depthAt(sampleDepthTexel, depthSize);
-            if (tapDepth >= 1.0) continue;
-            if (tapDepth != hitDepth) {
-                // Compare both depths on the hit ray. A linear approximation
-                // of perspective depth can make a distant background look adjacent.
-                vec3 separation = worldFromDepth(depthUv, tapDepth) - surface;
-                vec2 offset = vec2(sampleDepthTexel - hitTexel);
-                float reachSquared = reachPerTexelSquared * max(dot(offset, offset), 1.0);
-                if (!(dot(separation, separation) <= reachSquared)) continue;
+            if (!onHitSurface(hit, sampleDepthTexel, depthSize)) {
+                crossed = true;
+                continue;
             }
+            if (interiorOnly && !insideHitSurface(hit, sampleDepthTexel, depthSize)) continue;
             float w = (o.x == 1 ? blend.x : 1.0 - blend.x) * (o.y == 1 ? blend.y : 1.0 - blend.y);
             w *= i == 0 ? 0.4 : 0.15;
             sum += texelFetch(u_texture, t, 0).rgb * w;
@@ -486,6 +493,20 @@ vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
         }
     }
     return total > 1e-5 ? vec4(sum / total, 1.0) : vec4(0.0);
+}
+
+vec4 reflectionColour(vec2 hitUv, ivec2 depthSize, float blur) {
+    ivec2 hitTexel = screenTexel(hitUv, depthSize);
+    float hitDepth = depthAt(hitTexel, depthSize);
+    vec2 depthUv = uvOfTexel(hitTexel, depthSize);
+    vec3 surface = worldFromDepth(depthUv, hitDepth);
+    vec3 footprint = worldFromDepth(depthUv + 1.0 / vec2(depthSize), hitDepth) - surface;
+    HitSurface hit = HitSurface(hitTexel, hitDepth, depthUv, surface, 4.0 * max(dot(footprint, footprint), 1e-12));
+    bool crossed;
+    vec4 all = gatherReflection(hit, hitUv, depthSize, blur, false, crossed);
+    if (!crossed) return all;
+    vec4 inner = gatherReflection(hit, hitUv, depthSize, blur, true, crossed);
+    return inner.a > 0.0 ? inner : all;
 }
 
 // Environment light fills the portion of a reflection that the screen cannot supply.
