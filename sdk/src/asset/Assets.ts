@@ -512,6 +512,11 @@ export class Assets {
             throw assetResetError();
         }
     }
+
+    private ownsRecovery_(rm: CppResourceManager, epoch: number): boolean {
+        return getResourceManager() === rm && this.resetEpoch_ === epoch && !this.releasing_;
+    }
+
     private genericCache_ = new Map<string, PreparedAssetCache>();
     /** Per-asset reference counts for the generic caches, keyed `type:path`.
      *  Same contract as textures: every load*() increments, every release*()
@@ -696,7 +701,7 @@ export class Assets {
         if (!rm?.adoptTextureContent || (this.textureOwner_ && this.textureOwner_ !== rm)) return 0;
         this.textureOwner_ = rm;
         const epoch = this.resetEpoch_;
-        const active = () => getResourceManager() === rm && this.resetEpoch_ === epoch && !this.releasing_;
+        const active = () => this.ownsRecovery_(rm, epoch);
 
         const pass = {};
         let restored = 0;
@@ -774,20 +779,27 @@ export class Assets {
      * @return How many came back. The rest stay owed.
      */
     async rematerializeMeshesAfterDeviceLoss(): Promise<number> {
-        const owners = meshOwnersByPool.get(requireResourceManager());
+        const rm = getResourceManager();
+        if (!rm) return 0;
+        const epoch = this.resetEpoch_;
+        const owners = meshOwnersByPool.get(rm);
         let restored = 0;
         for (const handle of this.meshesAwaitingRematerialization()) {
+            if (!this.ownsRecovery_(rm, epoch)) break;
             const source = owners?.get(handle);
             if (!source) {
                 log.error('assets', `Device recovery: mesh ${handle} is declared replayable and has no recorded source`);
                 continue;
             }
             try {
-                source.pending ??= Promise.resolve().then(() => source.owner.replayMesh_(handle, source))
+                source.pending ??= Promise.resolve().then(() => source.owner.replayMesh_(rm, handle, source))
                     .finally(() => { delete source.pending; });
-                if (await source.pending) restored++;
+                const replayed = await source.pending;
+                if (!this.ownsRecovery_(rm, epoch)) break;
+                if (replayed) restored++;
                 else if (owners?.get(handle) === source) log.error('assets', `Device recovery: could not restore mesh ${handle}`);
             } catch (e) {
+                if (!this.ownsRecovery_(rm, epoch)) break;
                 log.error('assets', `Device recovery: replaying mesh ${handle} failed`, e);
             }
         }
@@ -795,15 +807,17 @@ export class Assets {
         return restored;
     }
 
-    private async replayMesh_(handle: number, source: MeshRecoverySource): Promise<boolean> {
-        if (this.meshOwners_?.get(handle) !== source) return false;
+    private async replayMesh_(rm: CppResourceManager, handle: number, source: MeshRecoverySource): Promise<boolean> {
+        const epoch = this.resetEpoch_;
+        const owned = () => this.ownsRecovery_(rm, epoch) && this.meshOwners_?.get(handle) === source;
+        if (!owned()) return false;
         const { loader } = source;
         const built = this.builtMeshes_.get(handle);
         if (built) return loader.uploadData(built, handle) !== 0;
         const path = this.pathForHandle('mesh', handle);
         if (!path) return false;
         return loader.rematerialize(handle, path, this.getLoadContext_(),
-            () => this.meshOwners_?.get(handle) === source && this.pathForHandle('mesh', handle) === path);
+            () => owned() && this.pathForHandle('mesh', handle) === path);
     }
 
     private rememberMeshOwner_(handle: number, loader: MeshAssetLoader): void {
@@ -829,12 +843,12 @@ export class Assets {
     async recoverFromDeviceLoss(): Promise<boolean> {
         const rm = getResourceManager();
         const epoch = this.resetEpoch_;
-        if (!rm || (this.textureOwner_ && this.textureOwner_ !== rm)) return false;
+        if (!rm || this.releasing_ || (this.textureOwner_ && this.textureOwner_ !== rm)) return false;
         if (!recoverDevice()) return false;
         await this.reuploadTexturesAfterDeviceLoss();
-        if (getResourceManager() !== rm || this.resetEpoch_ !== epoch) return false;
+        if (!this.ownsRecovery_(rm, epoch)) return false;
         await this.rematerializeMeshesAfterDeviceLoss();
-        if (getResourceManager() !== rm || this.resetEpoch_ !== epoch) return false;
+        if (!this.ownsRecovery_(rm, epoch)) return false;
         const whole = getDeviceStatus() === DeviceStatus.Live;
         if (!whole) {
             const owed = this.texturesAwaitingReupload().length + this.meshesAwaitingRematerialization().length;
