@@ -1109,7 +1109,7 @@ export function cameraPlugin(
                     const cameras = app.measureFrameScope('render.resolveCameras', () =>
                         resolveCameras(app, module, cppRegistry, width, height, app.world, activeScenes, frameCanvas, cameraInfoPool, elapsed, 'tick'));
 
-                    pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); });
+                    pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); }, app.world);
 
                     // Parallax in the editor's view follows the game camera, not the view's eye. Pushed only on change.
                     const anchor = editorParallaxAnchor(app, module, cppRegistry, width, height, app.world, activeScenes);
@@ -1281,7 +1281,7 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
             cameras = [buildCameraInfo({ ...pov, renderTarget: 0 }, width, height, frameCanvas.fit, [], 0)];
         }
         if (!cameras.length) return false;
-        pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); });
+        pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); }, app.world);
         const clearColor = frameCanvas.data?.backgroundColor;
         const policy = app.hasResource(ScreenScaling) ? app.getResource(ScreenScaling).renderPolicy : undefined;
         syncUICameraInfo(app, frameCanvas, width, height, cameras);

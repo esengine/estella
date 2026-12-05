@@ -1194,6 +1194,11 @@ WebGL2 和 WebGPU 各五个机位的画面对照逐通道一致，移动镜头�
 `oracle-terrain-wetness-origin` 及其 Terrain Layers 对照在移动原点前后分别读到湿地 197/255、干地 255/255。
 Windows 原生和微信小游戏无头宿主的结果一致。Terrain Layers 在 WebGL2 和 WebGPU 上与关闭原点移动的同机位逐像素一致。
 
+`oracle-planet-cut-render-origin` 直接抓取镜头越过原点阈值后的第一帧。旧版已经提交了星球地形，球心却仍按上一帧的原点上传，
+三个参照点都读到背景 0/255。引擎现在在提交绘制前将新原点同步给当前世界的星球材质，三个点恢复为 231/255。
+Windows 原生和微信小游戏无头宿主的结果一致。WebGL2 和 WebGPU 各自与原点关闭的同机位逐像素一致，
+还通过了不推进游戏帧的相机预览重绘对照。
+
 ### 地形和星球的顶点高度读取
 
 Terrain、Terrain Layers 和 Planet 共用高度页的解码与插值。网格顶点落在高度纹理的采样中心时读取一个纹素。

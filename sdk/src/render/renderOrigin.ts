@@ -11,6 +11,8 @@
  *          light grid and other caches that are laid out on the world's grid step only when it does, not with every frame. Off (step 0) it is
  *          zero, which changes nothing.
  */
+import type { World } from '../ecs/world';
+
 export interface RenderOriginState {
     /** The grid the origin is rounded to, and how far the camera goes from it before it moves; 0 draws relative to the world's own zero. */
     step: number;
@@ -21,6 +23,7 @@ export interface RenderOriginState {
 
 const state: RenderOriginState = { step: 0, x: 0, y: 0, z: 0 };
 let pushed = { x: 0, y: 0, z: 0 };
+const originListeners = new WeakMap<World, Set<() => void>>();
 
 /** The origin now. Read-only: it moves by {@link followRenderOrigin}. */
 export function renderOrigin(): Readonly<RenderOriginState> {
@@ -47,11 +50,23 @@ export function followRenderOrigin(eyeX: number, eyeY: number, eyeZ: number): bo
     return true;
 }
 
-/** Hands the origin to the engine if it is not what the engine was last given. */
-export function pushRenderOrigin(set: (x: number, y: number, z: number) => void): void {
+/** @internal Refresh a world's origin-relative data before submission on a rebase. */
+export function onRenderOriginPushed(world: World, callback: () => void): () => void {
+    let listeners = originListeners.get(world);
+    if (!listeners) {
+        listeners = new Set();
+        originListeners.set(world, listeners);
+    }
+    listeners.add(callback);
+    return () => { listeners.delete(callback); };
+}
+
+/** Hands the origin to the engine and then updates the world's origin-relative data. */
+export function pushRenderOrigin(set: (x: number, y: number, z: number) => void, world?: World): void {
     if (pushed.x === state.x && pushed.y === state.y && pushed.z === state.z) return;
     pushed = { x: state.x, y: state.y, z: state.z };
     set(state.x, state.y, state.z);
+    if (world) originListeners.get(world)?.forEach(listener => listener());
 }
 
 /** @internal Forgets what the engine was given (a new engine starts at zero). */

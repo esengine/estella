@@ -26,7 +26,7 @@ import { updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
 import { EditorView, editorViewpoint } from '../camera/EditorView';
 import { log } from '../util/logger';
-import { renderOrigin } from '../render/renderOrigin';
+import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { bakesOf, type WorkJob } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
@@ -210,6 +210,7 @@ export class PlanetPlugin implements Plugin {
 
     private stock_ = 0;
     private planets_: Planets | null = null;
+    private releaseOrigin_: (() => void) | undefined;
     private quality_: Readonly<QualityProfile> = defaultQualityProfile('high');
     private readonly pageBoxes_ = new WeakMap<Page, PlanetPageBox>();
 
@@ -218,6 +219,12 @@ export class PlanetPlugin implements Plugin {
         this.planets_ = planets;
         const registry = new PlanetRegistry();
         app.insertResource(PlanetRegistryRes, registry);
+        this.releaseOrigin_ = onRenderOriginPushed(app.world, () => {
+            for (const [entity, built] of planets.built_) {
+                const transform = app.world.tryGet(entity, Transform);
+                if (built.instance && transform) this.setRenderCentre(built.instance, transform.worldPosition);
+            }
+        });
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             if (!app.hasResource(Assets)) return;
             this.quality_ = qualityProfileOf(app);
@@ -282,6 +289,8 @@ export class PlanetPlugin implements Plugin {
     }
 
     cleanup(app?: App): void {
+        this.releaseOrigin_?.();
+        this.releaseOrigin_ = undefined;
         const planets = this.planets_;
         if (app && planets) for (const [entity, built] of planets.built_) { this.destroy(app, built); removePlanetCollision(app, entity); }
         planets?.built_.clear();
@@ -411,9 +420,7 @@ export class PlanetPlugin implements Plugin {
         this.pack(app, built);
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
-        // From the render origin, as the nodes' boxes are: the vertex stage puts its points in them.
-        const o = renderOrigin();
-        set('u_planetCenter', { x: t.worldPosition.x - o.x, y: t.worldPosition.y - o.y, z: t.worldPosition.z - o.z, w: 0 });
+        this.setRenderCentre(built.instance, t.worldPosition);
         set('u_lodRange0', tree.range0 * share);
         // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
         set('u_terrainEye', { x: eye[0], y: eye[1], z: eye[2], w: 1 });
@@ -423,6 +430,12 @@ export class PlanetPlugin implements Plugin {
         set('u_macroScale', d.macroScale);
         set('u_macroVariation', d.macroVariation);
         this.place(app, entity, built, drawn);
+    }
+
+    private setRenderCentre(material: number, centre: TransformData['worldPosition']): void {
+        // Use the same origin as the nodes' boxes, subtracting before the uniform is narrowed to float.
+        const o = renderOrigin();
+        Material.setUniform(material, 'u_planetCenter', { x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z, w: 0 });
     }
 
     /** The sea: a sphere at the sea level standing at the planet, made when the planet has one and let go when it has not. */

@@ -30,7 +30,7 @@ import {
     EditorViewLighting, EditorViewShading, EditorView, EditorGrid, installEditorGrid, editorViewHalfHeight, setEditorViewHalfHeight,
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
     textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerPreSceneDrawCallback,
-    setRenderOriginStep,
+    setRenderOriginStep, registerPlanetProvider,
 } from 'esengine';
 import type { App, SceneData, SceneEntityData, PrefabData, RenderSurfaceSource } from 'esengine';
 import type { ESEngineModule } from 'esengine/wasm';
@@ -59,6 +59,12 @@ const depthLayers = Number(params.get('depthLayers')) || undefined;
 // `runtime`: images decode to pixels and upload through the engine, as a shipped
 // game and Play do, instead of through this page's WebGL context.
 const runtimeTextures = params.get('textures') === 'runtime';
+
+registerPlanetProvider({
+    id: 'verify-flat-planet', versions: [1],
+    range: () => [0, 1],
+    sample: ({ count }) => ({ heights: new Float32Array(count) }),
+});
 // The project's render-resolution policy (RenderResolution). Passed with the fit
 // OFF, so the camera keeps its authored orthoSize and the frame differs by the
 // policy alone — which is what a gate about the policy has to isolate.

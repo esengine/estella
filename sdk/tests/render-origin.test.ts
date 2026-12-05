@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildCameraInfo, type CameraPOV } from '../src/camera/CameraPlugin';
 import { ProjectionType, ClearFlags } from '../src/ecs/component';
-import { followRenderOrigin, pushRenderOrigin, renderOrigin, resetRenderOrigin, setRenderOriginStep } from '../src/render/renderOrigin';
+import { World } from '../src/ecs/world';
+import { followRenderOrigin, onRenderOriginPushed, pushRenderOrigin, renderOrigin, resetRenderOrigin, setRenderOriginStep } from '../src/render/renderOrigin';
 
 const pov = (over: Partial<CameraPOV>): CameraPOV => ({
     entity: -1, isActive: true, x: 0, y: 0, z: 0, rotation: 0, projection: ProjectionType.Perspective, orthoSize: 10, fov: 60, near: 0.1, far: 100000,
@@ -56,5 +57,23 @@ describe('the render origin', () => {
         pushRenderOrigin((x, y, z) => seen.push([x, y, z]));
         pushRenderOrigin((x, y, z) => seen.push([x, y, z]));
         expect(seen).toEqual([[100, 0, 0]]);
+    });
+
+    it('refreshes only the submitted world after the renderer receives the new origin', () => {
+        const world = new World();
+        const other = new World();
+        const seen: number[] = [];
+        const stop = onRenderOriginPushed(world, () => seen.push(renderOrigin().x));
+        const stopOther = onRenderOriginPushed(other, () => seen.push(-1));
+        const set = (x: number) => seen.push(-x);
+        setRenderOriginStep(10);
+        followRenderOrigin(100, 0, 0);
+        pushRenderOrigin(set, world);
+        pushRenderOrigin(set, world);
+        stop();
+        stopOther();
+        followRenderOrigin(200, 0, 0);
+        pushRenderOrigin(set, world);
+        expect(seen).toEqual([-100, 100, -200]);
     });
 });

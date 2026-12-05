@@ -69,3 +69,22 @@ for (const layered of [false, true]) {
     about: 'The same world-space waterline shades terrain before and after a vertical render-origin shift',
   });
 }
+
+{
+  const id = 'oracle-planet-cut-render-origin';
+  const colour = { r: 0.8, g: 0.8, b: 0.8, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 520, farPlane: 1300 });
+    view.components[0].data.position = { x: 950, y: 900, z: 0 };
+    return [view, ambient(1), entity('Planet', [transform([1100, 0, 0]), { type: 'Planet', data: {
+      radius: 450, cellSize: 32, detail: 1, provider: 'verify-flat-planet', collision: false, macroVariation: 0,
+      layerColor0: colour, layerColor1: colour, layerColor2: colour, layerColor3: colour,
+    } }])];
+  });
+  // The cut crosses the 1000-unit origin threshold with the same terrain pages resident.
+  const setField = { entity: doc.entities[0].id, component: 'Transform', key: 'position.x', value: 1100, steps: 1 };
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 1000, warm: true, steps: 30, setField,
+    expect: [0.35, 0.5, 0.65].map(x => ({ x, y: 0.5, rgb: encodeLinear8([0.8, 0.8, 0.8]), tol: 8 })),
+    about: 'A resident planet stays in place on the first frame whose camera shifts the render origin',
+  });
+}
