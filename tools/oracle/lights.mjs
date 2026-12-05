@@ -3,7 +3,7 @@
 /**
  * @file  lights.mjs — oracle scenes for lights: a sphere's brightness is a formula.
  */
-import { scene, camera, mesh, sun, ambient, lamp, probe } from './scene.mjs';
+import { scene, camera, entity, transform, mesh, sun, ambient, lamp, probe } from './scene.mjs';
 import { sunAim, axisAngle, smoothstep, dot, norm, encodeLinear8, encodeGamma8, inverseSquare, linearFalloff, srgbDecode } from './formulas.mjs';
 
 /** A light's colour is authored as sRGB: a linear-light frame decodes it, a gamma frame uses it as it is. (MeshRenderer.color is linear already.) */
@@ -103,7 +103,28 @@ function floorUnderSpot({ id, height, intensity, inner, outer, reach }) {
   return { id, doc, colorSpace: 'linear', expect, about: 'Spot cone: smoothstep(cos outer/2, cos inner/2, cos off-axis)' };
 }
 
+function parentedClockSun() {
+  const id = 'oracle-parented-clock-sun';
+  const albedo = [0.5, 0.5, 0.5];
+  const doc = scene(id, () => {
+    const rig = entity('Sun rig', [transform([0, 0, 0], axisAngle([1, 0, 0], 130), [1.7, 0.25, 3])]);
+    const light = sun(sunAim(90, 0), 1, [1, 1, 1], { meshShadows: false });
+    light.parent = rig.id;
+    rig.children.push(light.id);
+    return [
+      camera(), rig, light,
+      mesh('Floor', 'cube', [0, 0, 0], [4, 0.1, 4], albedo),
+      entity('Noon', [{ type: 'TimeOfDay', data: { hour: 12, daySeconds: 0, latitude: 0, declination: 0, north: 0, drive: 1 } }]),
+    ];
+  });
+  // Equatorial noon at equinox: the sun is straight up, at full intensity, with the clock's daylight tint.
+  const rgb = encodeLinear8(lightColour('linear', [1, 0.97, 0.94]).map((channel, i) => channel * albedo[i]));
+  return { id, doc, colorSpace: 'linear', play: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 4 }],
+    about: 'The clock aims a nested sun in world space through a rotated and nonuniformly scaled parent' };
+}
+
 export const LIGHT_SCENES = [
+  parentedClockSun(),
   ballUnderSun({ id: 'oracle-lambert-sun', colorSpace: 'linear', pitch: 50, yaw: 30, albedo: [0.9, 0.5, 0.2], sunI: 1.5, sunColor: [1, 1, 1], ambientI: 0.1, ambientColor: [1, 1, 1] }),
   ballUnderSun({ id: 'oracle-lambert-sun-gamma', colorSpace: 'gamma', pitch: 50, yaw: 30, albedo: [0.9, 0.5, 0.2], sunI: 1.0, sunColor: [1, 1, 1], ambientI: 0.1, ambientColor: [1, 1, 1] }),
   ballUnderSun({ id: 'oracle-sun-colour', colorSpace: 'linear', pitch: 35, yaw: -60, albedo: [0.8, 0.8, 0.8], sunI: 2, sunColor: [1, 0.5, 0.25], ambientI: 0.2, ambientColor: [0.4, 0.6, 1] }),

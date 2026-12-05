@@ -1957,6 +1957,18 @@ static glm::vec3 lightForward(ecs::Transform* transform) {
     return transform->worldRotation * glm::vec3(0.0f, 0.0f, -1.0f);
 }
 
+// The clock writes rotations through the parent chain in the SDK. Compose the
+// same rotations here so nonuniform scale cannot shear an astronomical direction.
+static glm::vec3 clockLightForward(ecs::Registry& registry, Entity entity) {
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    for (Entity ancestor = entity; registry.valid(ancestor); ancestor = registry.childOf().target(ancestor)) {
+        if (const auto* transform = registry.tryGet<ecs::Transform>(ancestor)) {
+            rotation = glm::normalize(transform->rotation) * rotation;
+        }
+    }
+    return rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+}
+
 /**
  * @brief Gathers the frame's probe volumes: a world box each, and the grid inside it.
  *
@@ -2226,8 +2238,8 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
             // z=1 flags directional (no attenuation) in the shader; w carries the aim's third
             // component, which only a directional light has a use for — point and spot spend
             // that slot on their falloff radius.
-            const glm::vec3 aim = followsSun && !light.aimFollowedSun ? light_cap_.environmentSunAim
-                                             : lightForward(registry.tryGet<ecs::Transform>(entity));
+            const glm::vec3 aim = light.aimFollowedSun ? clockLightForward(registry, entity)
+                : followsSun ? light_cap_.environmentSunAim : lightForward(registry.tryGet<ecs::Transform>(entity));
             gpu.posDir = glm::vec4(aim.x, aim.y, 1.0f, aim.z);
             // A source infinitely far away has no half-extent a map can divide by a
             // distance, so what it carries is the angle it subtends — as its tangent,

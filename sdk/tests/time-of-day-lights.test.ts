@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Light, Transform, type AnyComponentDef, type ComponentData } from '../src/ecs/component';
+import { Light, Parent, Transform, type AnyComponentDef, type ComponentData } from '../src/ecs/component';
 import type { Entity } from '../src/types';
 import type { World } from '../src/ecs/world';
 import { timeOfDayAt, TimeDrive } from '../src/postprocess/timeOfDay';
 import { blendWeather, WEATHER_CLEAR, WeatherDrive } from '../src/postprocess/weather';
 import { applyLights, resetWeatherSystem } from '../src/postprocess/weatherSystem';
+import { q } from '../src/math/quat';
+import { lightAimOf } from '../src/render/lightAim';
 
 const SUN = 1 as Entity, SKY = 2 as Entity, LAMP = 3 as Entity;
 
@@ -31,6 +33,8 @@ class Lights {
     getEntitiesWithComponents(): Entity[] { return [SUN, SKY, LAMP]; }
     has<C extends AnyComponentDef>(e: Entity, c: C): boolean { return this.data.has(`${e}:${c._name}`); }
     get<C extends AnyComponentDef>(e: Entity, c: C): ComponentData<C> { return structuredClone(this.data.get(`${e}:${c._name}`)) as ComponentData<C>; }
+    tryGet<C extends AnyComponentDef>(e: Entity, c: C): ComponentData<C> | undefined { return this.get(e, c); }
+    valid(e: Entity): boolean { return [...this.data.keys()].some(key => key.startsWith(`${e}:`)); }
     set<C extends AnyComponentDef>(e: Entity, c: C, data: ComponentData<C>): void { this.put(e, c, data); }
 }
 
@@ -77,6 +81,37 @@ describe('the clock on a scene\'s lights', () => {
         expect(applyLights(lights as unknown as World, { ...rig, weather: darkWeather, weatherDrive: WeatherDrive.Lights })).toBe(true);
         expect(lights.get(SUN, Light).intensity).toBe(0);
         expect(at(lights, 17, false).sun.aimFollowedSun).toBe(true);
+    });
+
+    it('keeps the clock’s world aim when a parent turns and restores the authored local aim', () => {
+        const lights = new Lights(), rig = 4 as Entity, folder = 5 as Entity;
+        lights.set(SUN, Parent, { entity: folder });
+        lights.set(folder, Parent, { entity: rig });
+        const authored = q.axis('z', Math.PI / 6);
+        lights.set(SUN, Transform, { ...directionalPose, rotation: authored });
+        for (const angle of [Math.PI / 2, -Math.PI / 3]) {
+            const parent = q.axis('x', angle);
+            lights.set(rig, Transform, { ...directionalPose, rotation: parent, scale: { x: 1.7, y: 0.25, z: 3 } });
+            const { time } = at(lights, 12, false);
+            const aim = lightAimOf(q.mul(parent, lights.get(SUN, Transform).rotation));
+            [aim.x, aim.y, aim.z].forEach((value, axis) => expect(value).toBeCloseTo(-time.lightDir[axis]!, 6));
+        }
+        applyLights(lights as unknown as World, { weather: blendWeather(WEATHER_CLEAR, WEATHER_CLEAR, 0), weatherDrive: WeatherDrive.Lights,
+            time: null, timeDrive: 0, skyLightsScene: false });
+        expect(lights.get(SUN, Transform).rotation).toEqual(authored);
+    });
+
+    it('aims a parent sun before its child even if the child is visited first', () => {
+        const lights = new Lights();
+        lights.set(SKY, Light, light({ type: 1, meshShadows: true }));
+        lights.set(SKY, Transform, directionalPose);
+        lights.set(SUN, Parent, { entity: SKY });
+        const { time } = at(lights, 12, false);
+        const parent = lights.get(SKY, Transform).rotation;
+        const child = lights.get(SUN, Transform).rotation;
+        for (const aim of [lightAimOf(parent), lightAimOf(q.mul(parent, child))]) {
+            [aim.x, aim.y, aim.z].forEach((value, axis) => expect(value).toBeCloseTo(-time.lightDir[axis]!, 6));
+        }
     });
 
     it('leaves an ambient light the sky lights at its authored strength and colour, at every hour', () => {
