@@ -4,21 +4,25 @@
  * @file  liteEngine.ts — whether a mini-game package can carry the engine without the subsystems it never uses.
  *
  * The engine core compiles particles, post-processing and tilemaps in or out (`ES_ENABLE_*`), and a package whose content
- * uses none of them does not need the ~200 KB they cost against a 4 MB main package. The evidence is the one the lean SDK
- * entry is chosen by — the components its scenes and prefabs carry — plus the project's own scripts, because a script can
- * add an emitter or a volume to a world no scene mentioned. A guess that said "unused" would be a particle effect that
- * silently never draws, so every doubt answers "carry them".
+ * uses none of them does not need the ~200 KB they cost against a 4 MB main package. The install plan and the bundled imports
+ * reveal optional modules that need core support. Scripts can also add an emitter or volume through the base SDK, so the source
+ * scan remains conservative where a module import gives no evidence.
  */
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { Subsystem } from '../project/targetSupport';
-import type { ModuleChoice } from '../project/format';
+import type { Metafile } from 'esbuild';
+import { SUBSYSTEM_INSTALL, type Subsystem } from '../project/targetSupport';
 
 /** The subsystems the lite engine is built without. */
 export const LITE_OMITS: readonly Subsystem[] = ['particles', 'postprocess', 'tilemap'];
 
+// Weather can create effects, and water can add an underwater pass without an authored volume.
+const MODULES_REQUIRING_FULL_ENGINE = new Set(
+  (['tilemap', 'fxBasic', 'fxAtmosphere', 'fxLighting', 'fxAgx', 'water'] as const).map(system => SUBSYSTEM_INSTALL[system]),
+);
+
 /** What a script says when it uses one of them. Broad on purpose: a comment that names one only costs the saving. */
-const SCRIPT_MENTIONS = /\b(ParticleEmitter|ParticleForceField|ParticleCollider|Particle|ParticlePlugin|PostProcess\w*|Tilemap\w*|TilemapLayer|Tilemaps)\b|esengine\/tilemap/;
+const SCRIPT_MENTIONS = /\b(ParticleEmitter|ParticleForceField|ParticleCollider|Particle|ParticlePlugin|PostProcess\w*|Tilemap\w*|TilemapLayer|Tilemaps)\b/;
 
 const SCRIPT_EXT = /\.(?:[cm]?[jt]sx?)$/;
 const SKIP_DIRS = new Set(['node_modules', '.git', '.esengine', 'dist', 'build', 'out']);
@@ -67,17 +71,17 @@ async function scriptsMatch(root: string, scriptsEntry: string | undefined, patt
   return false;
 }
 
-/**
- * Whether this package takes the lite engine. Carries everything when any scene or prefab uses an omitted subsystem, when a
- * script mentions one, or when the project asked for tilemaps by name.
- */
+/** Whether this package can run with the subsystems compiled out of the lite engine. */
 export function liteEngineAnswer(evidence: {
   subsystems: Iterable<Subsystem>;
   scriptsMention: boolean;
-  choices?: Readonly<Record<string, ModuleChoice>>;
+  plannedModules?: readonly string[];
+  bundle?: Pick<Metafile, 'inputs'>;
 }): boolean {
   if (evidence.scriptsMention) return false;
-  if (evidence.choices?.['esengine/tilemap'] === 'include') return false;
+  if (evidence.plannedModules?.some(module => MODULES_REQUIRING_FULL_ENGINE.has(module))) return false;
+  if (evidence.bundle && Object.values(evidence.bundle.inputs).some(input =>
+    input.imports.some(entry => MODULES_REQUIRING_FULL_ENGINE.has(entry.original ?? entry.path)))) return false;
   const used = new Set(evidence.subsystems);
   return !LITE_OMITS.some((s) => used.has(s));
 }

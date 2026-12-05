@@ -65,6 +65,29 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 
 describe('exportGame (wechat)', () => {
+  it('honors target exclusions for modules imported through a project script', async () => {
+    const specifier = 'esengine/fx-lighting';
+    const moduleDir = path.join(root, '_sdk', 'fx-lighting');
+    mkdirSync(moduleDir, { recursive: true });
+    writeFileSync(path.join(moduleDir, 'index.js'), 'globalThis.lightingInstalled = true;');
+    writeFileSync(path.join(root, 'src', 'lighting.ts'), `import '${specifier}';`);
+    writeFileSync(path.join(root, 'src', 'lighting-entry.ts'), "void import('./lighting');");
+    const options = {
+      root, entryScene: 'scenes/main.esscene', scriptsEntry: 'src/lighting-entry.ts',
+      hostsDir: 'unused-for-wechat', packagesDir: OFFICIAL_PACKAGES,
+      sdkDistDir: path.join(root, '_sdk'), wasmDir: path.join(root, '_wxwasm'),
+      platform: 'wechat' as const,
+    };
+    const allowed = await exportGame({ ...options, outDir: path.join(root, 'wechat-script-auto') });
+    expect(allowed.ok, allowed.errors.join('\n')).toBe(true);
+    const excluded = await exportGame({
+      ...options, outDir: path.join(root, 'wechat-script-excluded'),
+      modulesByPlatform: { wechat: { [specifier]: 'exclude' } },
+    });
+    expect(excluded.ok).toBe(false);
+    expect(excluded.errors).toEqual([expect.stringContaining(`a project script imports "${specifier}"`)]);
+  }, 60_000);
+
   it('reports an unsupported entry scene instead of writing it into the package', async () => {
     const entry = 'scenes/future.esscene';
     const file = path.join(root, entry);
@@ -833,8 +856,15 @@ describe('exportGame (wechat)', () => {
       writeFileSync(path.join(tree, dir, 'esengine.js'), 'module.exports = () => Promise.resolve({});');
       writeFileSync(path.join(tree, dir, 'esengine.wasm'), bytes);
     }
+    mkdirSync(path.join(tree, 'quickgame-glx'));
+    writeFileSync(path.join(tree, 'quickgame-glx', 'esengine.js'), 'module.exports = () => "incomplete";');
     expect((await exportWith(path.join(tree, 'quickgame'))).ok).toBe(true);
     expect(readFileSync(path.join(o, 'wasm', 'esengine.wasm'), 'utf8')).toBe('glxbytes2');
+
+    rmSync(path.join(`${base}-glx`, 'esengine.wasm'));
+    const incomplete = await exportWith(base);
+    expect(incomplete.ok).toBe(false);
+    expect(incomplete.errors.join('\n')).toContain('build -t wechat-glx');
   }, 60_000);
 
   // The lite engine is the plain one without particles, post-processing and tilemaps, and it is only right for content
@@ -843,27 +873,30 @@ describe('exportGame (wechat)', () => {
     const base = path.join(root, '_wxwasm-l');
     for (const [dir, bytes] of [[base, 'plainbytes'], [`${base}-lite`, 'litebytes']] as const) {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, 'esengine.js'), 'module.exports = () => Promise.resolve({});');
+      writeFileSync(path.join(dir, 'esengine.js'), `module.exports = () => ${JSON.stringify(bytes + '-glue')};`);
       writeFileSync(path.join(dir, 'esengine.wasm'), bytes);
     }
     const scene = path.join(root, 'scenes', 'main.esscene');
     const script = path.join(root, 'src', 'main.ts');
     const sceneText = readFileSync(scene, 'utf8');
     const scriptText = readFileSync(script, 'utf8');
-    const shipped = async (name: string): Promise<string> => {
+    const shipped = async (name: string, features?: Parameters<typeof exportGame>[0]['features']): Promise<string> => {
       const o = path.join(root, name);
       const res = await exportGame({
         minifyScripts: false,
         root, entryScene: 'scenes/main.esscene', hostsDir: 'unused-for-wechat', packagesDir: OFFICIAL_PACKAGES,
         scriptsEntry: 'src/main.ts', sdkDistDir: path.join(root, '_sdk'), wasmDir: base, outDir: o,
+        features,
         platform: 'wechat', miniGameAppid: 'wxTEST0123456789',
-        runtime: runtimeConfigOf({ designResolution: { width: 1280, height: 720 } }),
+        runtime: runtimeConfigOf({ designResolution: { width: 1280, height: 720 }, features }),
       });
       expect(res.ok).toBe(true);
       return readFileSync(path.join(o, 'wasm', 'esengine.wasm'), 'utf8');
     };
     try {
       expect(await shipped('dist-wx-lite-a')).toBe('litebytes');
+      expect(await shipped('dist-wx-lite-linear', { rendering: { colorSpace: 'linear' } })).toBe('plainbytes');
+      expect(await shipped('dist-wx-lite-output-transform', { rendering: { outputTransform: 'neutral' } })).toBe('plainbytes');
 
       const withEmitter = JSON.parse(sceneText);
       withEmitter.entities.push({ id: 1, components: [{ type: 'ParticleEmitter', data: {} }] });
@@ -875,6 +908,34 @@ describe('exportGame (wechat)', () => {
 // builds a PostProcessVolume at run time
 `);
       expect(await shipped('dist-wx-lite-c')).toBe('plainbytes');
+
+      writeFileSync(script, scriptText);
+      expect(await shipped('dist-wx-lite-lighting-include', { modules: { 'esengine/fx-lighting': 'include' } })).toBe('plainbytes');
+
+      const weather = JSON.parse(sceneText);
+      weather.entities.push({ id: 1, components: [{ type: 'Weather', data: {} }] });
+      writeFileSync(scene, JSON.stringify(weather));
+      expect(await shipped('dist-wx-lite-weather')).toBe('plainbytes');
+      writeFileSync(scene, sceneText);
+
+      const sdkLighting = path.join(root, '_sdk', 'fx-lighting');
+      const dependency = path.join(root, 'node_modules', 'my-game-lighting');
+      mkdirSync(sdkLighting, { recursive: true });
+      mkdirSync(dependency, { recursive: true });
+      writeFileSync(path.join(sdkLighting, 'index.js'), 'globalThis.loadedGameLighting = true;');
+      writeFileSync(path.join(dependency, 'index.js'), "import 'esengine/fx-lighting';");
+      writeFileSync(script, `${scriptText}\nvoid import('my-game-lighting');`);
+      expect(await shipped('dist-wx-lite-lighting-dependency')).toBe('plainbytes');
+
+      writeFileSync(script, scriptText);
+      rmSync(path.join(`${base}-lite`, 'esengine.wasm'));
+      expect(await shipped('dist-wx-lite-incomplete')).toBe('plainbytes');
+      const fallbackGlue = path.join(root, 'dist-wx-lite-incomplete', 'wasm', 'esengine.js');
+      expect(readFileSync(fallbackGlue, 'utf8')).toContain('plainbytes-glue');
+
+      writeFileSync(path.join(`${base}-lite`, 'esengine.wasm'), 'litebytes');
+      writeFileSync(path.join(`${base}-lite`, 'esengine.js'), 'export default () => "wrong module format";');
+      expect(await shipped('dist-wx-lite-esm')).toBe('plainbytes');
     } finally {
       writeFileSync(scene, sceneText);
       writeFileSync(script, scriptText);
