@@ -38,7 +38,7 @@ import {
   DEFAULT_RUNTIME_CONFIG, packagedRuntimeFields, withAudioLoadTypes, type RuntimeProjectConfig,
 } from '../project/runtimeConfig';
 import { engineImportMap, FULL_IMPORT_MAP, NO_IMPORT_MAP, LEAN_ENTRY_FILE, FULL_ENTRY_FILE, type EngineImportMap } from '../bundle/importMap';
-import { engineInstalls, forcedSideModules, moduleChoices, type EngineInstallPlan } from '../bundle/engineInstalls';
+import { engineInstalls, engineModuleRefusalMessage, forcedSideModules, moduleChoices, type EngineInstallPlan } from '../bundle/engineInstalls';
 import { exportMiniGame } from './exportMiniGame';
 import { wechatExportProfile, douyinExportProfile, kuaishouExportProfile, bilibiliExportProfile, quickgameExportProfile, alipayExportProfile, huaweiExportProfile } from './miniGameExportProfile';
 import type { MiniGameExportProfile } from './miniGameExportProfile';
@@ -1132,15 +1132,12 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
         assetPaths: cook.includedPaths,
         sideModuleIds,
         scriptImports,
-        choices: moduleChoices(opts.features, opts.modulesByPlatform?.[platform]),
+        choices,
         debugChannel: !!debugChannel,
       });
       // A package missing half a scene, with nothing saying which half, is worse
       // than one that refuses to be made.
-      for (const r of plan.refused) {
-        errors.push(`${r.specifier} is excluded in Project Settings, and this build uses it — `
-          + `${r.evidence}. Set it to Auto or Include, or take it out of the content.`);
-      }
+      errors.push(...plan.refused.map(engineModuleRefusalMessage));
       progress({ phase: 'Bundling game host' });
       // An entry that IMPORTS what this package installs, then the host. Staging
       // a subpath only lets the page resolve it; a subsystem is installed by

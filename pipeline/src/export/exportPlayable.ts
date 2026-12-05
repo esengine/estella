@@ -35,7 +35,7 @@ import { addressableKeys, addressableRecord } from '../assets/addressableRecord'
 import { scanAssetDatabase } from '../assets/assetDb';
 import { optimizePlayableAssets, playableAssetsJsonBytes, type PlayableOptimizationAsset, type PlayablePayload } from './playableOptimization';
 import type { OnExportProgress } from './exportProgress';
-import { esengineAlias } from '../bundle/esengineResolve';
+import { esengineAlias, excludedEngineImportsPlugin } from '../bundle/esengineResolve';
 import { officialPackagesPlugin } from '../bundle/officialPackages';
 import { glOnlyShadersPlugin } from '../bundle/glOnlyShaders';
 import { explainBundleErrors, type BundleMessage } from '../bundle/bundleDiagnostics';
@@ -45,7 +45,7 @@ import { checkPlayable, type PlayableCheckReport } from './playableCheck';
 import { makeZip } from '../../../build-tools/utils/zip.js';
 import { planSideModules, spineRefusalMessage, sideModuleFiles } from '../bundle/sideModuleScan';
 import type { Physics3DBackend } from 'esengine';
-import { engineInstalls, forcedSideModules, moduleChoices, moduleForAsset } from '../bundle/engineInstalls';
+import { engineInstalls, engineModuleRefusalMessage, forcedSideModules, moduleChoices } from '../bundle/engineInstalls';
 import { LEAN_ENTRY_FILE, FULL_ENTRY_FILE } from '../bundle/importMap';
 import { scriptsMentionSkeletal } from './liteEngine';
 import type { AddressableManifest } from '../../../sdk/src/asset/AddressableManifest';
@@ -355,19 +355,17 @@ export async function exportPlayable(opts: {
   // The whole entry installs every subsystem a scene can name, and not what only a file asks for: a texture recipe is drawn by
   // esengine/image, which nothing imports unless an asset is one. Without it a playable shipped its recipes and drew none of them.
   const usedSubsystems = cook.subsystemUsage;
+  const playableChoices = moduleChoices(opts.features, opts.modulesByPlatform?.playable);
   const needsSkeletal = !usedSubsystems.has('skeletalAnimation') && await scriptsMentionSkeletal(opts.root, opts.scriptsEntry);
   const installs = engineInstalls({
     subsystems: needsSkeletal ? [...usedSubsystems.keys(), 'skeletalAnimation'] : usedSubsystems.keys(),
     assetPaths: cook.includedPaths,
-    choices: moduleChoices(opts.features, opts.modulesByPlatform?.playable),
+    choices: playableChoices,
   });
-  for (const refusal of installs.refused) {
-    errors.push(`${refusal.specifier} is excluded in Project Settings, and this build uses it — ${refusal.evidence}. Set it to Auto or Include, or take it out of the content.`);
-  }
+  errors.push(...installs.refused.map(engineModuleRefusalMessage));
   const leanEntry = installs.lean && existsSync(path.join(opts.sdkDir, LEAN_ENTRY_FILE));
-  const assetModules = [...new Set([...installs.subpaths, ...cook.includedPaths.map(moduleForAsset).filter((m): m is string => m !== null)])].sort();
   const entrySrc =
-    assetModules.map((m) => `import ${JSON.stringify(m)};\n`).join('') +
+    installs.subpaths.map((m) => `import ${JSON.stringify(m)};\n`).join('') +
     (scriptsAbs && existsSync(scriptsAbs) ? `import ${JSON.stringify(scriptsAbs)};\n` : '') +
     `import ${JSON.stringify(runtimeHostEntry(opts.hostsDir, 'playableHost'))};\n`;
   let bundle = '';
@@ -385,7 +383,7 @@ export async function exportPlayable(opts: {
       // dist; the project root has no esengine installed.
       alias: esengineAlias(opts.sdkDir, leanEntry ? LEAN_ENTRY_FILE : FULL_ENTRY_FILE),
       // A playable draws through WebGL only, so its shaders go without their WGSL twins.
-      plugins: [glOnlyShadersPlugin(opts.sdkDir), officialPackagesPlugin(opts.packagesDir)],
+      plugins: [excludedEngineImportsPlugin(playableChoices), glOnlyShadersPlugin(opts.sdkDir), officialPackagesPlugin(opts.packagesDir)],
       minify: minifiesScripts(opts),
       write: false,
       outfile: 'game-bundle.js',
@@ -450,7 +448,6 @@ export async function exportPlayable(opts: {
   //     A needed module missing from wasmDir is a HARD error — better a failed
   //     export than a playable that silently ships without physics.
   progress({ phase: 'Embedding modules' });
-  const playableChoices = moduleChoices(opts.features, opts.modulesByPlatform?.playable);
   const sideModules = await collectSideModules(
     cook.physicsUsage, manifestEntries, cookDir, opts.wasmDir, errors,
     forcedSideModules(playableChoices),

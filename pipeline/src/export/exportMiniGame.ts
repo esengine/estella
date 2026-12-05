@@ -50,7 +50,7 @@ import type { ExportScene } from './exportGame';
 import type { OnExportProgress } from './exportProgress';
 import { runtimeHostEntry } from '../bundle/runtimeHosts';
 import { breakdownOf, type ModuleBytes } from './bundleBreakdown';
-import { esengineAlias } from '../bundle/esengineResolve';
+import { esengineAlias, excludedEngineImportsPlugin } from '../bundle/esengineResolve';
 import { officialPackagesPlugin } from '../bundle/officialPackages';
 import { glOnlyShadersPlugin } from '../bundle/glOnlyShaders';
 import { explainBundleErrors, type BundleMessage } from '../bundle/bundleDiagnostics';
@@ -65,7 +65,7 @@ import { stageCompiledSystems } from './stageCompiledSystems';
 import type { MiniGameExportProfile, MiniGameVendor } from './miniGameExportProfile';
 import { MINIGAME_WORKER_DIR, miniGameWorkerKinds, writeMiniGameWorkers } from './miniGameWorkers';
 import type { Physics3DBackend } from 'esengine';
-import { engineInstalls, forcedSideModules, moduleChoices } from '../bundle/engineInstalls';
+import { engineInstalls, engineModuleRefusalMessage, forcedSideModules, moduleChoices } from '../bundle/engineInstalls';
 
 
 
@@ -652,22 +652,19 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     subsystems: needsSkeletal ? [...usedSubsystems.keys(), 'skeletalAnimation'] : usedSubsystems.keys(),
     assetPaths: cook.includedPaths,
     sideModuleIds: sideModules.map((m) => m.id),
-    choices: moduleChoices(opts.features, opts.modulesByPlatform?.[profile.id]),
+    choices: moduleChoiceMap,
     debugChannel: !!debugChannel,
   });
   // The lite engine, when this vendor has one and nothing in the content or the scripts reaches what it leaves out.
   lite = !glx && liteEngineAnswer({
     subsystems: usedSubsystems.keys(),
     scriptsMention: await scriptsMentionOmitted(opts.root, opts.scriptsEntry),
-    choices: moduleChoices(opts.features, opts.modulesByPlatform?.[profile.id]),
+    choices: moduleChoiceMap,
   }) && profile.engineGlueCandidates.some((f) => existsSync(path.join(liteDir, f)));
   if (lite) progress({ phase: 'Choosing engine', detail: 'lite (no particles, post-processing or tilemaps in the content)' });
   // A package missing half a scene, with nothing saying which half, is worse than
   // one that refuses to be made.
-  for (const r of plan.refused) {
-    errors.push(`${r.specifier} is excluded in Project Settings, and this build uses it — `
-      + `${r.evidence}. Set it to Auto or Include, or take it out of the content.`);
-  }
+  errors.push(...plan.refused.map(engineModuleRefusalMessage));
   // Only when the SDK build actually produced one: a tree without it (an older
   // dist, a test fixture) must fall back to the whole entry rather than alias
   // `esengine` to a file that is not there.
@@ -713,7 +710,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       target: profile.esTarget,
       alias: esengineAlias(opts.sdkDir, lean ? leanEntry! : profile.sdkEntryFile),
       // A mini-game draws through WebGL only, so its shaders go without their WGSL twins.
-      plugins: [glOnlyShadersPlugin(opts.sdkDir), officialPackagesPlugin(opts.packagesDir)],
+      plugins: [excludedEngineImportsPlugin(moduleChoiceMap), glOnlyShadersPlugin(opts.sdkDir), officialPackagesPlugin(opts.packagesDir)],
       minify: minifiesScripts(opts),
       sourcemap: false,
       outfile: path.join(absOut, 'game-bundle.js'),

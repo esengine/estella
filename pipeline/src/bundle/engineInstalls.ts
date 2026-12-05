@@ -87,6 +87,10 @@ export interface ExcludedInUse {
     evidence: string;
 }
 
+export function engineModuleRefusalMessage({ specifier, evidence }: ExcludedInUse): string {
+    return `${specifier} is excluded in Project Settings, and this build uses it — ${evidence}. Set it to Auto or Include, or remove the use.`;
+}
+
 /** What a project's content and code say it needs. Each field is one kind of
  *  evidence; an export passes the ones it can see. */
 export interface EngineInstallEvidence {

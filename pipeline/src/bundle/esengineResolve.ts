@@ -12,6 +12,9 @@
  *            inlines the SDK; esbuild `alias` points esengine (+ subpaths) at dist.
  */
 import path from 'node:path';
+import type { Plugin } from 'esbuild';
+import type { ModuleChoice } from '../project/format';
+import { engineInstalls, engineModuleRefusalMessage } from './engineInstalls';
 import { ESENGINE_SUBPATHS } from './engineSubpaths';
 
 /** esengine left external (web / desktop import-map builds). */
@@ -38,4 +41,19 @@ export function esengineAlias(sdkDir: string, mainEntry = 'index.js'): Record<st
     out[specifier] = path.join(sdkDir, ...rel.split('/'));
   }
   return out;
+}
+
+/** In an inlined bundle, check script imports before esbuild resolves them to SDK files. */
+export function excludedEngineImportsPlugin(choices: Readonly<Record<string, ModuleChoice>>): Plugin {
+  return {
+    name: 'estella-excluded-engine-imports',
+    setup(build) {
+      if (!Object.values(choices).includes('exclude')) return;
+      build.onResolve({ filter: /^esengine\// }, ({ path: specifier }) => {
+        if (choices[specifier] !== 'exclude') return;
+        const [refusal] = engineInstalls({ choices, scriptImports: [specifier] }).refused;
+        if (refusal) return { errors: [{ text: engineModuleRefusalMessage(refusal) }] };
+      });
+    },
+  };
 }
