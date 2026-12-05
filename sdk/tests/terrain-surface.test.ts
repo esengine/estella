@@ -18,7 +18,7 @@ import { TerrainSurface, TILE_CELLS } from '../src/terrain/surface';
 import { groundPaintAt } from '../src/terrain/groundQuery';
 import { defaultTerrainLayers } from '../src/terrain/paintLayers';
 import { collisionMaterialGroups } from '../src/terrain/collisionMaterials';
-import { NoiseSource, type NoiseParams } from '../src/terrain/source';
+import { ModifiedSource, NoiseSource, type NoiseParams } from '../src/terrain/source';
 import { makePage, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { buildPatchMesh } from '../src/terrain/patch';
 import { sampleHeight, terrainNormal } from '../src/terrain/heightfield';
@@ -525,6 +525,32 @@ describe('collision tiles', () => {
         app.world.despawn(terrain);
         await tick(app);
         expect(pieces(app)).toHaveLength(0);
+    });
+
+    it('refreshes the old and new pages under a world edit when a resident ground moves', async () => {
+        const app = boot();
+        const entity = spawn(app, { cellSize: 1 });
+        await tick(app, 8);
+        const terrains = app.getResource(TerrainsRes);
+        const built = terrains.built_.get(entity)!;
+        const source = built.source as ModifiedSource;
+        expect(source).toBeInstanceOf(ModifiedSource);
+        const leaf = PATCH_CELLS;
+        const center = leaf / 2;
+        terrains.setModifier({ id: 'raised pad', bounds: [center - 1, center - 1, center + 1, center + 1],
+            heights: [80, 80], apply: () => 80 });
+        const old = '0:0:0', next = '0:-4:0', other = '0:2:0';
+        for (const key of [old, next, other]) expect(built.table.claim(key, 0, 80)).toBeTruthy();
+        const revision = terrains.revision_;
+        const edits = built.edits;
+        terrains.moveSource_(built, source, { x: leaf * 4, y: 0, z: 0 });
+        expect(built.table.get(old)?.stale).toBe(true);
+        expect(built.table.get(next)?.stale).toBe(true);
+        expect(built.table.get(other)?.stale).not.toBe(true);
+        expect(built.edits).toBe(edits + 1);
+        expect(terrains.revision_).toBe(revision + 1);
+        expect(source.height(center, center)).not.toBe(80);
+        expect(source.height(center - leaf * 4, center)).toBe(80);
     });
 
     it('refreshes both sides of an edited collision boundary and restores them when the height range shrinks', async () => {

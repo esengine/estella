@@ -35,7 +35,7 @@ import { TextureContent } from '../wasm';
 import { EditorView, editorViewpoint } from '../camera/EditorView';
 import { log } from '../util/logger';
 import { bakesOf } from '../runtime/bakes';
-import type { Color, Entity } from '../types';
+import type { Color, Entity, Vec3 } from '../types';
 import { erosionJob, heightfieldFromPixels, heightfieldWithCells, HeightmapFormat, type Heightfield } from './heightfield';
 import { findGroundPath, type ReachOptions, type ReachResult } from './reach';
 import { paintWeights } from './paint';
@@ -359,6 +359,30 @@ function invalidatePageWork(built: Built): void {
     built.edits++;
     if (built.asked.size > 0) built.asked = new Set();
     built.pageWork = undefined;
+}
+
+type GroundBounds = readonly [number, number, number, number];
+
+/** Refreshes the pages sampled from the changed world regions. Null means the whole ground. */
+function remakeGroundPages(built: Built, source: ModifiedSource, regions: readonly GroundBounds[] | null): void {
+    const range = `${source.minHeight}:${source.maxHeight}`;
+    // Authored shaders with a shared height range need every page rebuilt when it changes.
+    if (regions === null || (!built.pageRanges && built.range !== undefined && built.range !== range)) {
+        built.table.markStale(() => true);
+    } else {
+        const leaf = PATCH_CELLS * Math.max(built.data.cellSize, 1e-3);
+        const origin = source.origin;
+        built.table.markStale(key => {
+            const [level, ix, iz] = key.split(':').map(Number) as [number, number, number];
+            const size = leaf * 2 ** level, x0 = ix * size + origin.x, z0 = iz * size + origin.z;
+            // Edge normals depend on the sample just outside the patch.
+            const border = pageSampleStep(size);
+            return regions.some(b => x0 - border <= b[2] && x0 + size + border >= b[0]
+                && z0 - border <= b[3] && z0 + size + border >= b[1]);
+        });
+    }
+    built.range = range;
+    invalidatePageWork(built);
 }
 
 /** Where a terrain's ground stands: still being made, ready, or failed (with why). */
@@ -768,7 +792,7 @@ export class Terrains {
     }
 
     /** @internal Makes again what the world square `b` reaches: its pages and its collision, and what stands on the ground. */
-    remake_(b: readonly [number, number, number, number], only?: Entity): void {
+    remake_(b: GroundBounds, only?: Entity): void {
         const app = this.app_;
         const chunks = app?.hasResource(ProceduralChunksRes) ? app.getResource(ProceduralChunksRes) : undefined;
         for (const [entity, built] of this.built_) {
@@ -776,27 +800,31 @@ export class Terrains {
             const source = built.source;
             if (!(source instanceof ModifiedSource)) continue;
             const cell = Math.max(built.data.cellSize, 1e-3);
-            // Authored shaders using a shared height range need every page rebuilt when it changes.
-            const range = `${source.minHeight}:${source.maxHeight}`;
-            if (!built.pageRanges && built.range !== undefined && built.range !== range) {
-                built.table.markStale(() => true);
-            } else {
-                const o = source.origin, leaf = PATCH_CELLS * cell;
-                built.table.markStale((key) => {
-                    const [level, ix, iz] = key.split(':').map(Number) as [number, number, number];
-                    const size = leaf * 2 ** level, x0 = ix * size + o.x, z0 = iz * size + o.z;
-                    // The edge normals depend on the sample just outside the patch.
-                    const border = pageSampleStep(size);
-                    return x0 - border <= b[2] && x0 + size + border >= b[0]
-                        && z0 - border <= b[3] && z0 + size + border >= b[1];
-                });
-            }
-            built.range = range;
-            invalidatePageWork(built);
+            remakeGroundPages(built, source, [b]);
             // A changed vertex can also move the triangles of the neighboring chunk that shares it.
             chunks?.invalidate(collisionLayerOf(entity), b[0] - cell, b[1] - cell, b[2] + cell, b[3] + cell);
         }
         this.revision_++;
+    }
+
+    /** @internal Moves a resident source. Collision tiles are replaced by their new origin's generation. */
+    moveSource_(built: Built, source: ModifiedSource, at: Vec3): void {
+        const origin = source.origin;
+        if (at.x === origin.x && at.y === origin.y && at.z === origin.z) return;
+        const dx = at.x - origin.x, dz = at.z - origin.z;
+        source.origin = { x: at.x, y: at.y, z: at.z };
+        this.revision_++;
+        if (this.paint_) {
+            remakeGroundPages(built, source, null);
+        } else if (this.modifiers_.size > 0) {
+            const changed: GroundBounds[] = [];
+            for (const { bounds: b } of this.modifiers_.values()) {
+                changed.push(b);
+                // The page key is terrain-local. Map its former world footprint to the new origin.
+                if (dx !== 0 || dz !== 0) changed.push([b[0] + dx, b[1] + dz, b[2] + dx, b[3] + dz]);
+            }
+            remakeGroundPages(built, source, changed);
+        }
     }
 
     /** @internal What has the last word on the ground's paint, in world space (a world's biomes), if anything does. */
@@ -993,7 +1021,9 @@ export class TerrainPlugin implements Plugin {
             const rendering = app.hasResource(Assets);
             this.quality_ = qualityProfileOf(app);
             this.sweep(app, terrains);
-            for (const entity of app.world.getEntitiesWithComponents([Terrain, Transform])) {
+            const entities = app.world.getEntitiesWithComponents([Terrain, Transform]);
+            if (entities.length > 0) app.world.ensureTransformsComposed();
+            for (const entity of entities) {
                 const data = app.world.get(entity, Terrain) as TerrainData;
                 const images = this.images_.of(app, [data.heightmap, data.splatmap, data.splatmap2]);
                 const signature = signatureOf(data, (app.world.get(entity, Transform) as TransformData).worldPosition, images, this.quality_.terrainAtlasSize);
@@ -1025,13 +1055,9 @@ export class TerrainPlugin implements Plugin {
                 built.data = { ...data };
                 const tiled = built.source instanceof ModifiedSource ? built.source.base : built.source;
                 if (tiled instanceof TiledSource) tiled.budget = this.quality_.terrainTileBudgetMB * 1024 * 1024;
-                // Modifiers are the world's: a terrain moved stands under them somewhere else, so what they reached is made again.
                 if (built.source instanceof ModifiedSource) {
-                    const at = (app.world.get(entity, Transform) as TransformData).worldPosition, o = built.source.origin;
-                    if (at.x !== o.x || at.y !== o.y || at.z !== o.z) {
-                        built.source.origin = { x: at.x, y: at.y, z: at.z };
-                        for (const m of terrains.modifiers_.values()) terrains.remake_(m.bounds);
-                    }
+                    const at = (app.world.get(entity, Transform) as TransformData).worldPosition;
+                    terrains.moveSource_(built, built.source, at);
                     if (tiled instanceof TiledSource) {
                         const changed = tiled.takeChangedBounds();
                         const { x, z } = built.source.origin;
