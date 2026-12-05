@@ -197,8 +197,8 @@ long ray; Sky Haze sets how much of that haze the sky keeps. Looking toward the 
 ### Volumetric light
 
 **Volumetric Light** makes the haze carry the sun's shadows. The air between the camera and each surface is marched in 24
-steps against the sun's shadow map, and each step in light scatters some of it toward the eye: a building's shadow is dark fog
-and the gap between two buildings a beam. It requires a directional light that casts shadows. Beyond Volumetric Range the fog
+steps against the sun's shadow map. The directional light's **Shadow Strength** controls how much direct sunlight reaches
+the fog in a building's shadow. The gap between two buildings can form a bright beam. Beyond Volumetric Range the fog
 still dims but has no shafts. The volumetric part is computed at half size.
 
 **Cloud Shafts** make the beams follow the sky's clouds, so a gap in the clouds is a shaft standing in the air in any view

@@ -295,6 +295,27 @@ function volumetricFogShadowToggle(enabled) {
     : 'Disabling sun shadows restores scattered light on the first frame while clouds still shade the fog' };
 }
 
+function volumetricFogShadowStrength(before, after) {
+  const id = `oracle-volumetric-sun-shadow-strength-${after * 100}`;
+  const doc = fogCutScene(id);
+  const [view, , light, caster, look] = doc.entities;
+  Object.assign(view.components[1].data, { projectionType: 0, fov: 8, farPlane: 2000 });
+  light.components[1].data.shadowStrength = before;
+  Object.assign(caster.components[0].data, {
+    position: { x: -100, y: 0, z: -700 },
+    scale: { x: 2, y: 2, z: 0.1 },
+  });
+  const start = 150;
+  look.components[1].data.effects[0].uniforms.u_startDistance = start;
+  const edit = { entity: light.id, component: 'Light', key: 'shadowStrength' };
+  const lit = -Math.expm1(-FOG_CUT_DENSITY * (FOG_CUT_DISTANCE - start)) * phaseHG(1) * 0.5;
+  const probeAt = (x, value) => ({ x, y: 0.5, rgb: encodeLinear8([value, value, value]), tol: 3 });
+  return { id, doc, colorSpace: 'linear', setField: [
+    { ...edit, value: before, steps: 24 }, { ...edit, value: after, steps: 1 },
+  ], expect: [probeAt(0.25, lit * (1 - after)), probeAt(0.75, lit)],
+  about: 'A strength change updates fog under the sun shadow on the first frame' };
+}
+
 function volumetricFogCameraCut({ enterShadow = false, advance = false, surface = false, ortho = false, moveCaster = false } = {}) {
   const view = surface ? 'surface' : 'sky';
   const motion = advance ? (ortho ? 'ortho-advance' : 'advance') : (enterShadow ? 'enter-shadow' : 'leave-shadow');
@@ -990,6 +1011,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogSunCut(),
   volumetricFogShadowToggle(true),
   volumetricFogShadowToggle(false),
+  volumetricFogShadowStrength(1, 0.25),
+  volumetricFogShadowStrength(0.25, 0.5),
   volumetricFogCameraCut(),
   volumetricFogCameraCut({ enterShadow: true }),
   volumetricFogCameraCut({ advance: true }),
