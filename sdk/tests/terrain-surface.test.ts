@@ -18,7 +18,7 @@ import { TerrainSurface, TILE_CELLS } from '../src/terrain/surface';
 import { groundPaintAt } from '../src/terrain/groundQuery';
 import { defaultTerrainLayers } from '../src/terrain/paintLayers';
 import { collisionMaterialGroups } from '../src/terrain/collisionMaterials';
-import { ModifiedSource, NoiseSource, type NoiseParams } from '../src/terrain/source';
+import { flattenModifier, ModifiedSource, NoiseSource, type NoiseParams } from '../src/terrain/source';
 import { makePage, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { buildPatchMesh } from '../src/terrain/patch';
 import { sampleHeight, terrainNormal } from '../src/terrain/heightfield';
@@ -553,10 +553,10 @@ describe('collision tiles', () => {
         expect(source.height(center - leaf * 4, center)).toBe(80);
     });
 
-    it('refreshes both sides of an edited collision boundary and restores them when the height range shrinks', async () => {
+    it.each([123, -64])('renders and collides at flatten height %i outside the base range across a tile boundary', async target => {
         const app = boot();
         const origin = { x: 10, y: 7, z: 3 };
-        spawn(app, { collisionDistance: 150 }, origin);
+        const terrain = spawn(app, { collisionDistance: 150 }, origin);
         const seam = origin.x + TILE_CELLS * 2;
         mover(app, seam, 12);
         await tick(app, 16);
@@ -573,11 +573,17 @@ describe('collision tiles', () => {
         const distant = pieces(app).find(([, piece]) => piece.origin[0] >= seam + TILE_CELLS * 2)!;
         expect(distant).toBeDefined();
 
-        const bounds = [seam, z - 4, seam + 8, z + 4] as const;
-        terrains.setModifier({ id: 'plot', bounds, heights: [123, 123], apply: () => 123 });
+        terrains.setModifier(flattenModifier('plot', { type: 'rect', x: seam + 4, z, halfX: 4, halfZ: 4 }, target, 0));
         const edited = heights();
-        expect(edited[0]).toBeGreaterThan(original[0]! + 10);
-        expect(edited[1]).toBeCloseTo(123, 6);
+        expect(Math.abs(edited[0]! - original[0]!)).toBeGreaterThan(10);
+        expect(edited[1]).toBeCloseTo(target, 6);
+        expect(terrains.raycast({ x: seam + 2, y: 200, z }, { x: 0, y: -1, z: 0 }, 400)?.point.y).toBeCloseTo(target, 6);
+        const source = terrains.built_.get(terrain)!.source!;
+        const page = await makePage(source, seam - origin.x, z - origin.z, PATCH_CELLS * 2);
+        const [min, span] = page.heightRange;
+        const sample = (PAGE_SIDE + 1) * 4;
+        const code = 256 * page.heights[sample]! + page.heights[sample + 1]!;
+        expect(origin.y + min + span * code / 65535).toBeCloseTo(target, 4);
         await tick(app, 8);
         expectCollisionAt(edited);
 
@@ -933,6 +939,13 @@ describe.skipIf(!HAS_WASM || !hasSideModule('physics3d'))('the ground in the 3D 
             const hit = physics.raycast({ x, y: 200, z }, { x: 0, y: -400, z: 0 });
             expect(hit?.entity).toBe(terrain);
             expect(hit!.y).toBeCloseTo(terrains.heightAt(x, z)!, 3);
+        }
+        for (const height of [100, -20]) {
+            terrains.setModifier(flattenModifier('pad', { type: 'circle', x: 64, z: 64, radius: 8 }, height, 4));
+            await app.stepFrames(12, 1 / 60);
+            const hit = physics.raycast({ x: 64, y: 200, z: 64 }, { x: 0, y: -400, z: 0 });
+            expect(hit?.entity).toBe(terrain);
+            expect(hit!.y).toBeCloseTo(height, 3);
         }
     });
 
