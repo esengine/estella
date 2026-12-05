@@ -1025,6 +1025,36 @@ vec3 waterReceiverAt(vec2 uv, float distance_) {
     return point - viewDirection(point) * (distance_ - distanceToEye(point));
 }
 
+float waterRefractionWeight(ivec2 pixel, vec2 size, float weight, vec3 P, vec3 Ngeo, bool allowSky) {
+    if (weight <= 0.0) return 0.0;
+    vec2 uv = (vec2(pixel) + 0.5) / size;
+    vec4 depth = sceneDepthAt(uv);
+    if (depth.g > 0.5) return allowSky ? weight : 0.0;
+    return dot(waterReceiverAt(uv, sceneDistance(depth)) - P, Ngeo) > 0.0 ? 0.0 : weight;
+}
+
+vec3 waterRefractionColor(vec2 uv, vec2 straightUv, vec3 P, vec3 Ngeo, bool allowSky) {
+    ivec2 size = textureSize(u_sceneColor, 0);
+    vec2 grid = uv * vec2(size) - 0.5;
+    ivec2 start = ivec2(floor(grid));
+    vec2 f = fract(grid);
+    ivec2 a = clamp(start, ivec2(0), size - 1);
+    ivec2 b = clamp(start + ivec2(1, 0), ivec2(0), size - 1);
+    ivec2 c = clamp(start + ivec2(0, 1), ivec2(0), size - 1);
+    ivec2 d = clamp(start + ivec2(1), ivec2(0), size - 1);
+    // A valid depth at the lookup can still have a dry bank in the colour filter's footprint.
+    vec4 weights = vec4(
+        waterRefractionWeight(a, vec2(size), (1.0 - f.x) * (1.0 - f.y), P, Ngeo, allowSky),
+        waterRefractionWeight(b, vec2(size), f.x * (1.0 - f.y), P, Ngeo, allowSky),
+        waterRefractionWeight(c, vec2(size), (1.0 - f.x) * f.y, P, Ngeo, allowSky),
+        waterRefractionWeight(d, vec2(size), f.x * f.y, P, Ngeo, allowSky));
+    float total = dot(weights, vec4(1.0));
+    if (total >= 0.99999) return textureLod(u_sceneColor, uv, 0.0).rgb;
+    if (total <= 1e-6) return textureLod(u_sceneColor, straightUv, 0.0).rgb;
+    return (texelFetch(u_sceneColor, a, 0).rgb * weights.x + texelFetch(u_sceneColor, b, 0).rgb * weights.y
+          + texelFetch(u_sceneColor, c, 0).rgb * weights.z + texelFetch(u_sceneColor, d, 0).rgb * weights.w) / total;
+}
+
 ${WAVE_FIELD_GLSL}
 // The foam the swell leaves where it loses its energy (foamGrid.ts), from its column of the surface atlas: none outside its window, fading
 // out over the window's last twentieth.
@@ -1326,7 +1356,9 @@ void main() {
                 receiver = farPoint;
             }
         }
-        behind = texture(u_sceneColor, uv1).rgb;
+        behind = haveDepth && any(notEqual(uv1, straightUv))
+            ? waterRefractionColor(uv1, straightUv, P, Ngeo, straightDepth.g > 0.5)
+            : texture(u_sceneColor, uv1).rgb;
         // From below, what is seen through the window is the air above, and where that is open sky the picture does not hold it yet (the sky
         // is drawn after the water): it is the sky's own light, along the ray as it left the water.
         if (below && haveDepth && depthSample.g > 0.5 && dot(bentWave, bentWave) > 0.5) behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);

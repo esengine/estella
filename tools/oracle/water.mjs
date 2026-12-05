@@ -186,10 +186,13 @@ function waterRefractionBank(absorption = false) {
     ...[80, 85, 90, 95].map(x => [x, 95, [0, 229, 0]]),
     ...shelf,
     [65, 95, [243, 0, 0]], [130, 192, [0, 225, 0]],
+    // The refracted depth is wet here, but the colour filter straddles the red bank.
+    ...(absorption ? [] : [[112, 51], [111, 59], [110, 68], [109, 79], [108, 94], [109, 94]]
+      .map(([x, y]) => [x, y, [0, 229, 0]])),
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
   return { id, doc, files, colorSpace: 'linear', runtimeTextures: true, warm: true, expect,
     about: absorption ? 'A shallow refracted receiver absorbs light by its depth without extending the shoreline foam'
-      : 'Water refraction rejects a dry bank but keeps a submerged shelf at the same side of the frame' };
+      : 'Water refraction rejects dry bank pixels across the colour filter and keeps a submerged shelf' };
 }
 
 function waterRefractionShadowStrength() {
