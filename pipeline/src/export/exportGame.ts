@@ -807,6 +807,7 @@ async function attachSizeReport(result: ExportGameResult, opts: ExportGameOption
       deliverable,
       packages,
       subPackageRoots: result.subPackageRoots,
+      separateCdn: Boolean(opts.cdnOutDir),
       inlineOf: result.inlineParts ? { file: 'index.html', parts: result.inlineParts } : undefined,
       splashBytes: result.splashBytes,
       inclusion: result.inclusion,
@@ -818,6 +819,7 @@ async function attachSizeReport(result: ExportGameResult, opts: ExportGameOption
         projectRoot: opts.root,
         settings: sizeSettingsOf({
           ...opts,
+          ...(result.platform === 'wechat' ? { separateCdn: Boolean(opts.cdnOutDir) } : {}),
           compileAllSystems: compileTargetFor(result.platform) !== null
             ? compilesUnmarkedSystems(opts.aotMode, opts.compileAllSystems) : undefined,
         }),

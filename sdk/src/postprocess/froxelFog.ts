@@ -3,7 +3,7 @@
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { qualityUniformMax, qualityUniformParam } from './qualityParams';
-import { FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './sources/shared';
+import { FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './sources/shared';
 
 const PARAMS = `#pragma param u_density float default(0.0015) range(0,0.02)
 #pragma param u_intensity float default(1) range(0,16)
@@ -23,9 +23,7 @@ float coordinate(float d) {
     float first = boundary(1);
     return d <= first ? d / first : log(d / u_near) / log(max(u_far, u_near * 1.01) / u_near) * float(sliceCount());
 }
-float segmentOpacity(float tau) {
-    return tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - exp(-tau);
-}
+${FOG_OPACITY_GLSL}
 ivec2 sliceTexel(int slice, ivec2 cell, ivec2 cells) { return ivec2(slice % COLUMNS, slice / COLUMNS) * cells + cell; }`;
 
 const header = (name: string, extra = ''): string => `#pragma shader "${name}"
@@ -243,8 +241,9 @@ void main() {
         if (first + k > slice) break;
         vec3 radiance = texelFetch(u_texture, sliceTexel(first + k, cell, cells), 0).rgb;
         float tau = u_density * (boundary(first + k + 1) - boundary(first + k));
-        light += through * radiance * segmentOpacity(tau) * u_intensity;
-        through *= exp(-tau);
+        float transmission = exp(-tau);
+        light += through * radiance * fogOpacity(tau, transmission) * u_intensity;
+        through *= transmission;
     }
     fragColor = vec4(light, through);
 }
@@ -319,8 +318,9 @@ vec4 fogAtDepth(float depth) {
     float end = boundary(slice + 1);
     // Both extinction and the slice's constant radiance integrate over optical depth.
     // Interpolate the two prefix integrals by how much of this slice's light is scattered.
-    float weight = segmentOpacity(u_density * clamp(d - start, 0.0, end - start))
-                 / max(segmentOpacity(u_density * (end - start)), 1e-20);
+    float partialTau = u_density * clamp(d - start, 0.0, end - start);
+    float fullTau = u_density * (end - start);
+    float weight = fogOpacity(partialTau, exp(-partialTau)) / max(fogOpacity(fullTau, exp(-fullTau)), 1e-20);
     ivec2 cells = cellsOf(textureSize(u_texture, 0));
     vec2 c = clamp(v_texCoord * vec2(cells) - 0.5, vec2(0.0), vec2(cells) - 1.0);
     ivec2 lo = ivec2(floor(c));

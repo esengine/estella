@@ -82,6 +82,8 @@ node pipeline/bin/estella.mjs export my-game --platform wechat --out dist-wechat
 在开发者工具中打开 `dist-wechat`，并将 `dist-cdn/remote/` 放到资源服务的 `remote/` 路径下，以匹配清单中的地址。
 每次导出选择新的 CDN 目录，已有的 `remote/` 目录会受到覆盖保护。
 
+Terrain & Water 示例已将植被设为 CDN 组，将引擎、地表贴图、天空和水面放入分包。发布这个示例时，填写 CDN 根地址并指定独立的 CDN 输出目录，即可保留完整的植被资源，同时让上传包符合微信包体预算。
+
 ## 压缩纹理
 
 勾选“压缩”中的 **纹理按导入设置压缩** 后，纹理按其 **Compression** 导入设置（Auto、GPU compressed 或 Original image）烘焙为 KTX2。微信专属的处理：

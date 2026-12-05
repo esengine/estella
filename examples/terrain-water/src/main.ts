@@ -6,10 +6,10 @@ import { addPlugin, defineSystem, GetWorld, Res, Query, Mut, Input, Time, Transf
     blendWeather, registerWeatherPreset, WEATHER_CLEAR, WEATHER_MIST, WEATHER_NONE, WEATHER_OVERCAST, WEATHER_RAIN, WEATHER_STORM } from 'esengine';
 import { WatersRes, Floating } from 'esengine/water';
 
-// The long sightlines need lighter mist. Give slopes more direct light while keeping the strength of the sunlit haze.
+// Use lighter mist for long sightlines and compensate its glow for the stronger sun.
 const mist = blendWeather(WEATHER_MIST, WEATHER_NONE, 0);
 const mistSun = 0.65;
-registerWeatherPreset('mist', { ...mist, fogDensity: 6, sun: mistSun, fogGlow: mist.fogGlow * mist.sun / mistSun });
+registerWeatherPreset('mist', { ...mist, fogDensity: 4, sun: mistSun, fogGlow: mist.fogGlow * mist.sun / mistSun });
 
 // Keep detail in the bright storm sky while retaining the scene's exposure settings.
 const storm = blendWeather(WEATHER_STORM, WEATHER_NONE, 0);

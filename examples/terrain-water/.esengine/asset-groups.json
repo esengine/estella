@@ -1,0 +1,21 @@
+{
+  "version": "1.0",
+  "groups": {
+    "plants": {
+      "folder": "assets/plants",
+      "mode": "remote"
+    },
+    "landscape": {
+      "folder": "assets/textures",
+      "mode": "subpackage"
+    },
+    "sky": {
+      "folder": "assets/sky",
+      "mode": "subpackage"
+    },
+    "water": {
+      "folder": "assets/water",
+      "mode": "subpackage"
+    }
+  }
+}
