@@ -258,6 +258,7 @@ describe('brushes on ground kept as tiles', () => {
         const waiting = new Promise<void>(resolve => { started = resolve; });
         const { source, edit, files } = tiled(1, undefined, path => {
             if (delayed && path === 't1_0.png') { started(); return blocked; }
+            return undefined;
         });
         const brush = { x: seam, z: -180, radius: 32, falloff: 0.5 };
         const release = await edit.prepareBrushes([brush]);

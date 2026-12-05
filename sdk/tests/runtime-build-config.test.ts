@@ -65,7 +65,7 @@ describe('packagedRuntimeInit', () => {
 
 it('gives project plugins the packaged asset realm during build', async () => {
     const app = App.new();
-    const bootstrap = AssetsClass.create({ backend: new EmbeddedBackend({}) });
+    const bootstrap = AssetsClass.create({ backend: new EmbeddedBackend({}), module: null });
     installAssets(app, bootstrap);
     const path = 'assets/game.config';
     const backend = new EmbeddedBackend({ [path]: 'enabled' });

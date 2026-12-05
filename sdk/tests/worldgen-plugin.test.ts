@@ -9,7 +9,7 @@ import { setWorldUnitsPerMeter, REFERENCE_UNITS_PER_METER } from '../src/ecs/wor
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
-import { MeshRenderer, Parent, SceneOwner, Transform } from '../src/ecs/component';
+import { MeshRenderer, Parent, SceneOwner, Transform, type TransformData } from '../src/ecs/component';
 import { Assets } from '../src/asset/AssetPlugin';
 import { Assets as AssetRealm } from '../src/asset/Assets';
 import { createMockModule } from './mocks/wasm';
@@ -95,7 +95,7 @@ describe('a generated world with no renderer', () => {
             expect(isGroundLoadingIn(app, [-32, -32, 32, 32])).toBe(false);
             expect(isGroundLoadingIn(app, [180, -80, 330, 80])).toBe(true);
 
-            app.world.set(source, Transform, placed(256, 0, 0));
+            app.world.set(source, Transform, { ...(app.world.get(source, Transform) as TransformData), ...placed(256, 0, 0) });
             await tick(app, 10);
             expect(objects(app)).toHaveLength(0);
             load.resolve();

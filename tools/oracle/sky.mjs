@@ -697,8 +697,10 @@ function cloudShadowCameraWeatherCut() {
     { entity: doc.entities[3].id, component: 'PostProcessVolume', key: 'effects.0.uniforms',
       value: { ...uniforms, u_cloudShadow: 0.15 }, steps: 1 },
   ];
+  const ground = encodeLinear8(colour.map(v => v * (1 - 0.8 * 0.15)));
   return { id, doc, colorSpace: 'linear', setField,
-    expect: [{ x: 0.5, y: 0.5, rgb: encodeLinear8(colour.map(v => v * (1 - 0.8 * 0.15))), tol: 3 }],
+    expect: [{ x: 0.5, y: 0.5, rgb: ground, tol: 3 }],
+    uniform: true, count: [{ rgb: ground, tol: 3, atLeast: SIZE * SIZE }],
     about: 'Reducing cloud shadow strength as a moving camera finishes staging its map lights the ground on the first frame' };
 }
 
@@ -828,7 +830,8 @@ function cloudShadowNearPlane() {
   doc.entities[1].components[0].data.scale = { x: 60, y: 0.1, z: 60 };
   // The visible ground remains well below the thick cloud deck at either near clip.
   const expect = [[0.48, 0.47], [0.5, 0.5], [0.52, 0.53]].map(([x, y]) => ({ x, y, rgb: shadow.rgb, tol: 6 }));
-  return { id, doc, colorSpace: 'linear', expect, about: 'Moving the perspective near plane keeps the cloud shadow on the ground' };
+  return { id, doc, colorSpace: 'linear', expect, uniform: true, count: [{ rgb: shadow.rgb, tol: 6, atLeast: SIZE * SIZE }],
+    about: 'Moving the perspective near plane keeps the cloud shadow on the ground' };
 }
 
 function mixedCloudViewports() {

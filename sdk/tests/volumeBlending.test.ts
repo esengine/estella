@@ -203,7 +203,7 @@ describe('volumeBlending', () => {
             data: {
                 effects: [{ type: 'heightFog', enabled: true, uniforms, ...(colors ? { colors } : {}) }],
                 isGlobal: true, shape: 'box', size: { x: 5, y: 5 }, priority: 0, weight: 1, blendDistance: 0,
-            } as never,
+            } as unknown as Parameters<typeof blendVolumeEffects>[0][number]['data'],
             factor: 1,
         });
 
@@ -261,7 +261,7 @@ describe('volumeBlending', () => {
         });
 
         it('merges existing same-type entries at the first active entry with later explicit values', () => {
-            const data = {
+            const data: ReturnType<typeof volumeOf>['data'] = {
                 ...volumeOf({}).data,
                 effects: [
                     { type: 'sharpen', enabled: false, uniforms: { u_limit: 1 } },
