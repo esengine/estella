@@ -638,22 +638,31 @@ const SSR_TRACE_MAIN = `void main() {
 }`;
 
 /** The resolve: each pixel takes its neighbours' rays on the same surface, as far round as its roughness spreads them. */
-const SSR_RESOLVE_MAIN = `void main() {
+const SSR_RESOLVE_MAIN = `float resolveRay(ivec2 at, ivec2 traceSize, ivec2 depthSize, vec3 P, Surface centre, float plane, out vec3 colour) {
+    vec4 ray = texelFetch(u_texture, at, 0);
+    colour = ray.rgb;
+    if (ray.a < 0.0) return 0.0;
+    // Check the surface the selected trace texel actually started from.
+    ivec2 t = screenTexel(uvOfTexel(at, traceSize), depthSize);
+    float d = depthAt(t, depthSize);
+    if (d >= 1.0) return 0.0;
+    Surface neighbour = readSurface(t);
+    if (!neighbour.known || neighbour.water != centre.water) return 0.0;
+    vec3 point = worldFromDepth(uvOfTexel(t, depthSize), d);
+    float separation = abs(dot(point - P, centre.normal));
+    if (separation > 3.0 * plane) return 0.0;
+    return exp(-separation / plane) * pow(max(dot(centre.normal, neighbour.normal), 0.0), 16.0);
+}
+
+void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 c = screenTexel(v_texCoord, size);
-    // The roughness the trace saw (its alpha), from the four of its texels about the pixel, not filtered between them: at an outline
-    // a filtered read would mix this surface's with the -1 of the one past it. Nothing where none of them reflects.
-    vec2 tracedSize = vec2(textureSize(u_texture, 0));
-    vec2 nearest = floor(v_texCoord * tracedSize - 0.5);
-    float rough = -1.0;
-    for (int i = 0; i < 4; ++i) {
-        vec2 o = vec2(float(i & 1), float(i >> 1));
-        rough = max(rough, texture(u_texture, (nearest + o + 0.5) / tracedSize).a);
-    }
-    float d = depthAt(c, size);
-    if (rough < 0.0 || d >= 1.0) { fragColor = vec4(0.0, 0.0, 0.0, -1.0); return; }
-    vec3 P = worldFromDepth(uvOfTexel(c, size), d);
-    vec3 N = readSurface(c).normal;
+    SsrSurface surface;
+    if (!ssrSurface(c, size, surface)) { fragColor = vec4(0.0, 0.0, 0.0, -1.0); return; }
+    Surface centre = readSurface(c);
+    ivec2 traceSize = textureSize(u_texture, 0);
+    float rough = surface.rough;
+    vec3 P = surface.P;
     // A polished surface's rays all go one way: its own and the three about it, the half-size trace brought up to size. A rougher
     // one's spread over its lobe, and the pixels round it saw the same lobe from nearly the same place.
     float radius = mix(1.0, 9.0, smoothstep(0.06, SSR_TRACE_ROUGHNESS, rough));
@@ -662,40 +671,31 @@ const SSR_RESOLVE_MAIN = `void main() {
     if (radius < 1.5) {
         // A polished surface: its rays all went one way, and the four of the trace's texels about the pixel, weighed as a bilinear
         // read weighs them, bring the half-size trace up to size. No noise: a mirror shows none.
-        vec2 traced = vec2(textureSize(u_texture, 0));
-        vec2 at = v_texCoord * traced - 0.5;
-        vec2 base = floor(at), f = at - base;
-        vec4 sum = vec4(0.0);
+        vec2 at = v_texCoord * vec2(traceSize) - 0.5;
+        ivec2 base = ivec2(floor(at));
+        vec2 f = fract(at);
+        vec3 sum = vec3(0.0);
         float total = 0.0;
         for (int i = 0; i < 4; ++i) {
-            vec2 o = vec2(float(i & 1), float(i >> 1));
-            vec2 uv = (base + o + 0.5) / traced;
-            vec4 ray = texture(u_texture, uv);
-            if (ray.a < 0.0) continue;
-            ivec2 t = screenTexel(uv, size);
-            float dt = depthAt(t, size);
-            if (dt >= 1.0) continue;
-            vec3 Pt = worldFromDepth(uvOfTexel(t, size), dt);
-            float w = (o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y) * exp(-abs(dot(Pt - P, N)) / plane) + 1e-6;
-            sum += vec4(ray.rgb, 1.0) * w;
+            ivec2 offset = ivec2(i & 1, i >> 1);
+            ivec2 t = clamp(base + offset, ivec2(0), traceSize - 1);
+            vec3 colour;
+            float w = resolveRay(t, traceSize, size, P, centre, plane, colour);
+            w *= (offset.x == 1 ? f.x : 1.0 - f.x) * (offset.y == 1 ? f.y : 1.0 - f.y);
+            sum += colour * w;
             total += w;
         }
         if (total <= 1e-5) {
             // At an outline the four can all have traced another surface (the half-size pixel landed on the wall past the floor's
             // edge): the nearest of the sixteen about the pixel that traced this surface stands in.
             for (int i = 0; i < 16; ++i) {
-                vec2 o = vec2(float(i & 3), float(i >> 2)) - 1.0;
-                vec2 uv = (base + o + 0.5) / traced;
-                vec4 ray = texture(u_texture, uv);
-                if (ray.a < 0.0) continue;
-                ivec2 t = screenTexel(uv, size);
-                float dt = depthAt(t, size);
-                if (dt >= 1.0) continue;
-                vec3 Pt = worldFromDepth(uvOfTexel(t, size), dt);
-                if (abs(dot(Pt - P, N)) > plane) continue;
-                vec2 gap = base + o - at;
-                float w = 1.0 / (1.0 + dot(gap, gap));
-                sum += vec4(ray.rgb, 1.0) * w;
+                ivec2 t = base + ivec2(i & 3, i >> 2) - 1;
+                if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, traceSize))) continue;
+                vec3 colour;
+                float w = resolveRay(t, traceSize, size, P, centre, plane, colour);
+                vec2 gap = vec2(t) - at;
+                w /= 1.0 + dot(gap, gap);
+                sum += colour * w;
                 total += w;
             }
         }
@@ -703,7 +703,7 @@ const SSR_RESOLVE_MAIN = `void main() {
         return;
     }
     float spin = 6.2831853 * fract(ign(gl_FragCoord.xy) + ssrFrame() * 0.6180340);
-    vec4 sum = vec4(0.0);
+    vec3 sum = vec3(0.0);
     float total = 0.0;
     for (int i = 0; i < 9; ++i) {
         // A Vogel disc: the first tap the pixel itself, the rest spread evenly out to the radius.
@@ -712,17 +712,11 @@ const SSR_RESOLVE_MAIN = `void main() {
         vec2 offset = vec2(cos(a), sin(a)) * r;
         vec2 uv = (vec2(c) + 0.5 + offset) / vec2(size);
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
-        ivec2 t = screenTexel(uv, size);
-        float dt = depthAt(t, size);
-        if (dt >= 1.0) continue;
-        Surface st = readSurface(t);
-        if (!st.known) continue;
-        vec3 Pt = worldFromDepth(uvOfTexel(t, size), dt);
-        float w = exp(-0.5 * dot(offset, offset) / max(radius * radius * 0.25, 0.25))
-                * exp(-abs(dot(Pt - P, N)) / plane) * pow(max(dot(N, st.normal), 0.0), 16.0);
-        vec4 ray = texture(u_texture, uv);
-        if (ray.a < 0.0) continue;
-        sum += vec4(ray.rgb, 1.0) * w;
+        ivec2 t = screenTexel(uv, traceSize);
+        vec3 colour;
+        float w = resolveRay(t, traceSize, size, P, centre, plane, colour);
+        w *= exp(-0.5 * dot(offset, offset) / max(radius * radius * 0.25, 0.25));
+        sum += colour * w;
         total += w;
     }
     fragColor = total > 1e-5 ? vec4(sum.rgb / total, rough) : vec4(0.0, 0.0, 0.0, -1.0);
