@@ -1036,6 +1036,7 @@ void main() {
     float se = sun.y;
 
     float overcast = clamp(u_overcast, 0.0, 1.0);
+    float celestialVisibility = 1.0 - overcast;
     float haze = u_haze * (1.0 + overcast * 2.0);
 
     // Clouds that cast shadows are in the world, not on the camera: the pattern is anchored to where the camera stands.
@@ -1070,16 +1071,17 @@ void main() {
     vec3 sunDelta = dir - sun;
     vec2 sunChord = 2.0 * sin(sunR * vec2(0.425, 0.575));
     float disc = 1.0 - smoothstep(sunChord.x * sunChord.x, sunChord.y * sunChord.y, dot(sunDelta, sunDelta));
-    if (disc > 0.0 && u_sunBrightness > 0.0 && overcast < 1.0) {
+    if (disc > 0.0 && u_sunBrightness > 0.0 && celestialVisibility > 0.0) {
         // The spherical horizon clips each ray through the disc and drops below level at altitude.
         vec3 discTrans = directSunTransmission(vec3(0.0, R_E + u_altitude, 0.0), dir, haze);
-        col += discTrans * disc * u_sunBrightness * (1.0 - overcast);
+        col += discTrans * disc * u_sunBrightness * celestialVisibility;
     }
 
     // The moon stands opposite the sun and a little above where it would be, so it is up when the sun is well down.
-    bool showStars = night > 0.02 && dir.y > 0.0 && u_stars > 0.0;
+    bool showStars = night > 0.02 && dir.y > 0.0 && u_stars > 0.0 && celestialVisibility > 0.0;
     float moonStarMask = 0.0;
-    if (night > 0.0 && u_moon > 0.0) {
+    float moonBrightness = u_moon * celestialVisibility;
+    if (night > 0.0 && moonBrightness > 0.0) {
         float sAz = atan(sun.x, sun.z);
         float sEl = asin(clamp(sun.y, -1.0, 1.0));
         float mEl = -sEl * 0.85 + radians(12.0);
@@ -1089,9 +1091,9 @@ void main() {
         float moonR = radians(0.26 * 2.5);
         float moonDisc = smoothstep(cos(moonR * 1.1), cos(moonR * 0.9), md);
         float moonGlow = pow(max(md, 0.0), 2500.0) * 0.5 + pow(max(md, 0.0), 60.0) * 0.015;
-        col += lin(vec3(0.80, 0.88, 1.0)) * ((moonDisc * 3.0 + moonGlow) * u_moon * night * smoothstep(-0.02, 0.04, dir.y));
+        col += lin(vec3(0.80, 0.88, 1.0)) * ((moonDisc * 3.0 + moonGlow) * moonBrightness * night * smoothstep(-0.02, 0.04, dir.y));
         // Keep the star fade continuous when a volume blends the moon to zero brightness.
-        moonStarMask = 0.9 * min(u_moon, 1.0) * smoothstep(0.97, 0.999, md);
+        moonStarMask = 0.9 * min(moonBrightness, 1.0) * smoothstep(0.97, 0.999, md);
     }
 
     // Stars: a point in some of the cells of a lattice over the sphere, brighter and more coloured at random.
@@ -1106,7 +1108,7 @@ void main() {
             float bright = (0.4 + hash13(id + 1.7) * 1.6) * (h > 0.995 ? 3.0 : 1.0);
             vec3 tint = mix(lin(vec3(1.0, 0.85, 0.7)), lin(vec3(0.7, 0.8, 1.0)), hash13(id + 5.3));
             float seen = night * night * smoothstep(-0.05, 0.15, -se) * smoothstep(0.0, 0.15, dir.y) * (1.0 - moonStarMask);
-            col += tint * (spot * bright * 2.5 * u_stars * seen);
+            col += tint * (spot * bright * 2.5 * u_stars * seen * celestialVisibility);
         }
     }
 

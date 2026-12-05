@@ -200,6 +200,33 @@ function moonlessStars() {
   return { id, doc, colorSpace: 'linear', expect, about: 'Disabling the atmospheric moon leaves nearby stars at their full brightness' };
 }
 
+function overcastNightSky() {
+  const id = 'oracle-sky-overcast-night';
+  const pitch = 37.5, fov = 40;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_followSun: 0, u_sunElevation: -30, u_sunAzimuth: 0, u_sunBrightness: 0,
+      u_intensity: 0, u_moon: 1, u_stars: 0.25, u_overcast: 1,
+      // The camera is just inside the top of the slab: little of the marched cloud is in view.
+      u_altitude: 0.399, u_cloudBase: 0.2, u_cloudThickness: 0.2,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(pitch, 0),
+  });
+  const zenith = [0.003, 0.006, 0.02].map(srgbDecode);
+  const horizon = [0.016, 0.024, 0.06].map(srgbDecode);
+  const expect = [[128, 128], [147, 86], [107, 115], [160, 139]].map(([x, y]) => {
+    const glow = (1 - pixelDir(x, y, pitch, 0, fov)[1]) ** 3;
+    const tint = zenith.map((value, i) => value * (1 - glow) + horizon[i] * glow);
+    const luma = dot(tint, [0.2126, 0.7152, 0.0722]);
+    const rgb = encodeLinear8(tint.map(value => (value + luma) * 0.5));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', expect, about: 'Full overcast hides direct moonlight and stars while keeping the night sky glow' };
+}
+
 function southPoleSky() {
   const o = skyDome({ id: 'oracle-sky-planet-south', elevation: 40, azimuth: 40, pitch: 30, yaw: 200 });
   o.doc.entities.push(sun(sunAim(40, 40), 1));
@@ -1191,6 +1218,7 @@ export const SKY_SCENES = [
   sunAtHorizon({ id: 'oracle-sky-altitude-ozone', altitude: 20, elevation: -1.5, size: 5, rows: [126, 128, 130],
     brightness: 0.65, discTolerance: 4, about: 'Sunset light at altitude absorbs ozone on both sides of its closest approach' }),
   moonlessStars(),
+  overcastNightSky(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.
