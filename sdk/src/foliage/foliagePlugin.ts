@@ -24,7 +24,7 @@ import { log } from '../util/logger';
 import { chunksOf, ProceduralChunksRes, type ChunkLayerStatus } from '../residency/chunks';
 import type { Entity } from '../types';
 import { TerrainsRes } from '../terrain/terrainPlugin';
-import { Material, clearMaterialUniforms, materialDeclaresUniform } from '../render/material';
+import { Material, clearMaterialUniforms, materialDeclaresUniform, setRuntimeMaterialUniform } from '../render/material';
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
 import { isEditor, isPlayMode } from '../ecs/env';
@@ -201,8 +201,6 @@ interface BuiltFoliage {
 
 const COLOUR_MAP_UNIFORMS = ['u_colorMap', 'u_colorMapArea', 'u_colorMapFrom', 'u_colorMapStrength'] as const;
 const PALETTE_UNIFORMS = ['u_palette', 'u_paletteOn'] as const;
-const LEGACY_WIND_UNIFORMS = ['u_windStrength'] as const;
-
 /** Older Foliage shaders accept only a strength. Keep its weather override on the field's instance. */
 function applyLegacyWind(instance: number, wind: number): void {
     const material = Material.get(instance);
@@ -210,11 +208,11 @@ function applyLegacyWind(instance: number, wind: number): void {
     if (wind !== 1 && !materialDeclaresUniform(instance, 'u_swayWind')) {
         const strength = Material.getUniform(material.parent, 'u_windStrength');
         if (typeof strength === 'number') {
-            Material.setUniform(instance, 'u_windStrength', strength * wind);
+            setRuntimeMaterialUniform(instance, 'u_windStrength', strength * wind);
             return;
         }
     }
-    if (material.uniforms.has('u_windStrength')) clearMaterialUniforms(instance, LEGACY_WIND_UNIFORMS);
+    setRuntimeMaterialUniform(instance, 'u_windStrength', undefined);
 }
 
 /** One grown cell: its entity (none where nothing grew) and the meshes it owns. */

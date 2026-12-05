@@ -148,6 +148,8 @@ export interface MaterialData {
     pushed_?: boolean;
     /** Last change submitted for this material's resolved state. */
     revision_?: number;
+    /** Temporary numeric inputs supplied by a runtime system. Never serialized or copied as authored overrides. */
+    runtimeUniforms_?: Map<string, number>;
 }
 
 // =============================================================================
@@ -190,6 +192,31 @@ export function clearMaterialUniforms(material: MaterialHandle, names: readonly 
     const releasePrevious = replaceTextureOwnership(material, data.uniforms);
     try { flushMaterial(material, previous); }
     finally { releasePrevious(); }
+}
+
+/** @internal Mask the authored parameter temporarily. Undefined reveals it or the shader default again. */
+export function setRuntimeMaterialUniform(material: MaterialHandle, name: string, value: number | undefined): void {
+    const data = materials.get(material);
+    if (!data) return;
+    if (Object.is(data.runtimeUniforms_?.get(name), value)) {
+        if (value !== undefined && module && !data.pushed_) flushMaterial(material);
+        return;
+    }
+    if (value === undefined) {
+        const previous = new Map<MaterialHandle, ResolvedMaterial>();
+        walkResolvedMaterials(material, (handle, state) => previous.set(handle, state));
+        data.runtimeUniforms_?.delete(name);
+        if (data.runtimeUniforms_?.size === 0) data.runtimeUniforms_ = undefined;
+        flushMaterial(material, previous);
+        return;
+    }
+    (data.runtimeUniforms_ ??= new Map()).set(name, value);
+    if (module && data.pushed_) {
+        const packed = packUniformFloats(value);
+        if (!matchesSent(data.sent_?.get(name), packed)) pushChanged(material, data, name, packed);
+    } else {
+        flushMaterial(material);
+    }
 }
 
 type TextureLease = AssetLease<{ handle: number }>;
@@ -383,7 +410,7 @@ function pushChanged(handle: MaterialHandle, data: MaterialData, name: string, p
     if (!kids) return;
     for (const child of kids) {
         const childData = materials.get(child);
-        if (childData && !childData.uniforms.has(name)) pushChanged(child, childData, name, packed);
+        if (childData && !childData.uniforms.has(name) && !childData.runtimeUniforms_?.has(name)) pushChanged(child, childData, name, packed);
     }
 }
 
@@ -401,26 +428,28 @@ const NO_UNIFORMS = new Map<string, UniformValue>();
 // Flatten an instance chain to its effective material: the parent's values with this
 // material's overrides applied (uniforms by key, render state by `overrides`). Defensive
 // against a missing parent (e.g. a released base) — falls back to the material's own values.
-function resolveMaterial(handle: MaterialHandle, includeUniforms = true): ResolvedMaterial | null {
+function resolveMaterial(handle: MaterialHandle, includeUniforms = true, includeRuntime = true): ResolvedMaterial | null {
     const data = materials.get(handle);
     if (!data) return null;
-    const parent = data.parent !== undefined ? resolveMaterial(data.parent, includeUniforms) : null;
-    return resolveLocalMaterial(data, parent, includeUniforms);
+    const parent = data.parent !== undefined ? resolveMaterial(data.parent, includeUniforms, includeRuntime) : null;
+    return resolveLocalMaterial(data, parent, includeUniforms, false, includeRuntime);
 }
 
 function resolveLocalMaterial(data: MaterialData, parent: ResolvedMaterial | null, includeUniforms: boolean,
-    sharedParent = false): ResolvedMaterial {
+    sharedParent = false, includeRuntime = true): ResolvedMaterial {
+    const runtime = includeRuntime ? data.runtimeUniforms_ : undefined;
+    let uniforms = includeUniforms ? parent?.uniforms ?? new Map<string, UniformValue>() : NO_UNIFORMS;
+    if (includeUniforms && (data.uniforms.size || runtime?.size)) {
+        if (sharedParent) uniforms = new Map(uniforms);
+        for (const [name, value] of data.uniforms) uniforms.set(name, value);
+        for (const [name, value] of runtime ?? []) uniforms.set(name, value);
+    }
     if (!parent) {
         return {
             shader: data.ownShader ?? data.shader, blendMode: data.blendMode, depthTest: data.depthTest,
             depthWrite: data.depthWrite, cull: data.cull, depthBias: data.depthBias,
-            uniforms: includeUniforms ? new Map(data.uniforms) : NO_UNIFORMS,
+            uniforms,
         };
-    }
-    let uniforms = parent.uniforms;
-    if (includeUniforms && data.uniforms.size) {
-        if (sharedParent) uniforms = new Map(uniforms);
-        for (const [name, value] of data.uniforms) uniforms.set(name, value);
     }
     return {
         shader: data.ownShader ?? parent.shader,  // instances inherit the shader unless they switched permutation
@@ -722,6 +751,7 @@ export const Material = {
                 ? replaceTextureOwnership(material, data.uniforms) : undefined;
             try {
                 if (incremental) {
+                    if (data.runtimeUniforms_?.has(name)) return;
                     const sent = data.sent_?.get(name);
                     if (texture) {
                         const slot = value.slot ?? 0;
@@ -754,7 +784,7 @@ export const Material = {
         // directly so unrelated uniforms and render state need no snapshot.
         let data = materials.get(material);
         for (let remaining = materials.size; data && remaining > 0; remaining--) {
-            const value = data.uniforms.get(name);
+            const value = data.runtimeUniforms_?.get(name) ?? data.uniforms.get(name);
             if (value !== undefined) return value;
             data = data.parent === undefined ? undefined : materials.get(data.parent);
         }
@@ -993,7 +1023,7 @@ export const Material = {
         const isInstance = data.parent !== undefined && parentPath !== undefined;
 
         const properties: Record<string, unknown> = {};
-        const localUniforms = isInstance ? data.uniforms : resolveMaterial(material)?.uniforms ?? data.uniforms;
+        const localUniforms = isInstance ? data.uniforms : resolveMaterial(material, true, false)?.uniforms ?? data.uniforms;
         for (const [key, value] of localUniforms) {
             properties[key] = isTextureRef(value) && value.textureId === 0 ? 0 : value;
         }

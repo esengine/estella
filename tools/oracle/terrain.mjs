@@ -471,6 +471,25 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-foliage-weather-wind-edit';
+  const material = 'oracle-foliage-weather-wind-restore.esmaterial';
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1),
+    entity('Temporary wind', [{ type: 'Weather', data: { preset: 4, target: -1, progress: 0, drive: 128 } }]),
+    mesh('Edited canopy', 'cube', [-40, 0, 0], [0.8, 0.02, 0.8], [1, 1, 1], { material: `/scenes/${material}` }),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, play: true, colorSpace: 'linear', warm: true, steps: 24,
+    materialWrites: [{ entity: doc.entities[3].id, component: 'MeshRenderer', field: 'material', name: 'u_swayWind', value: 3.2 }],
+    setField: { entity: doc.entities[2].id, component: 'Weather', key: 'drive', value: 0, steps: 16 },
+    // The edit matches the storm's multiplier. Stopping the storm should leave the canopy at its wind-shifted position.
+    expect: [[-64, 0], [0, 255], [20, 255], [31, 0]].map(([x, value]) => ({
+      ...probe(x, 0), rgb: [value, value, value], tol: 4,
+    })),
+    about: 'A material edit equal to the temporary weather multiplier survives when weather wind stops',
+  });
+}
+
+{
   const id = 'oracle-foliage-weather-wind-restore';
   const material = `${id}.esmaterial`, white = { r: 1, g: 1, b: 1, a: 1 };
   const doc = scene(id, () => [

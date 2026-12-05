@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Material, clearMaterialUniforms, initMaterialAPI, materialRevision, shutdownMaterialAPI } from '../src/render/material';
+import { Material, clearMaterialUniforms, initMaterialAPI, materialRevision, setRuntimeMaterialUniform, shutdownMaterialAPI } from '../src/render/material';
 import type { ESEngineModule } from '../src/wasm';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import { MaterialAssetLoader } from '../src/asset/loaders/MaterialAssetLoader';
@@ -106,21 +106,41 @@ describe('writing one uniform of a material', () => {
             tick(WEATHER_STORM);
             expect(Material.getUniform(parent, 'u_swayWind')).toBe(3.2);
             expect(Material.getUniform(child, 'u_swayWind')).toBe(3.2);
+            expect(Material.toAssetData(parent, 'builtin:foliage')?.properties).toEqual({});
+            expect(Material.toAssetData(child, 'builtin:foliage')?.properties).toEqual({ u_swayWind: 0.4 });
             tick(WEATHER_CLEAR);
             expect(Material.get(parent)?.uniforms.has('u_swayWind')).toBe(false);
             expect(Material.getUniform(child, 'u_swayWind')).toBe(0.4);
 
             tick(WEATHER_STORM);
-            Material.setUniform(parent, 'u_swayWind', 0.75);
+            // This edit is numerically indistinguishable from the storm's temporary value.
+            Material.setUniform(parent, 'u_swayWind', 3.2);
             tick(WEATHER_STORM);
             expect(Material.getUniform(parent, 'u_swayWind')).toBe(3.2);
+            expect(Material.toAssetData(parent, 'builtin:foliage')?.properties).toEqual({ u_swayWind: 3.2 });
             resetWeatherSystem();
-            expect(Material.getUniform(parent, 'u_swayWind')).toBe(0.75);
+            expect(Material.getUniform(parent, 'u_swayWind')).toBe(3.2);
             expect(Material.getUniform(child, 'u_swayWind')).toBe(0.4);
         } finally {
             resetWeatherSystem();
             setPlayMode(false);
         }
+    });
+
+    it('keeps runtime input live across an authored reload and omits it when flattening an instance for saving', () => {
+        const parent = made({ u_a: 1 });
+        const child = Material.createInstance(parent);
+        setRuntimeMaterialUniform(parent, 'u_a', 3);
+        Material.applyState(parent, { uniforms: { u_a: 9 } });
+        expect(Material.getUniform(child, 'u_a')).toBe(3);
+        expect(Material.toAssetData(child, 'shader.esshader')?.properties.u_a).toBe(9);
+
+        const replacement = createMock();
+        initMaterialAPI(replacement as unknown as ESEngineModule);
+        setRuntimeMaterialUniform(parent, 'u_a', 3);
+        expect(replacement.material_setUniform.mock.calls).toContainEqual([child, 'u_a', 1, 3, 0, 0, 0]);
+        setRuntimeMaterialUniform(parent, 'u_a', undefined);
+        expect(Material.getUniform(child, 'u_a')).toBe(9);
     });
 
     it('sees a reused object that was edited between two writes', () => {
