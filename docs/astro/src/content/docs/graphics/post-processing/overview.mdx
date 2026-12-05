@@ -82,6 +82,7 @@ a value the volume states is used as written. The Inspector shows defaults and r
 | `tonemap` | Colour | ACES tone curve inside the chain | [Color & exposure](/docs/graphics/post-processing/color/#tonemap) |
 | `agx` | Colour | AgX view transform | [Color & exposure](/docs/graphics/post-processing/color/#agx) |
 | `colorGrade` | Colour | Exposure, contrast, saturation, white balance, split toning, gain/offset, lift | [Color & exposure](/docs/graphics/post-processing/color/#color-grade) |
+| `highlightCompression` | Colour | Compresses bright areas in linear HDR | [Color & exposure](/docs/graphics/post-processing/color/#highlight-compression) |
 | `lutGrade` | Colour | Lookup-table grade on scene values | [Color & exposure](/docs/graphics/post-processing/color/#lut-grade) |
 | `displayLut` | Colour | Lookup-table grade on display values, after the output transform | [Color & exposure](/docs/graphics/post-processing/color/#display-lut) |
 | `autoExposure` | Colour | Exposure adapted to picture brightness | [Color & exposure](/docs/graphics/post-processing/color/#auto-exposure) |
@@ -152,7 +153,7 @@ package includes a group only when its content uses one of the group's effects:
 
 | Group | Subpath | Effects |
 |---|---|---|
-| Basic | `esengine/fx-basic` | blur, bloom, vignette, grayscale, colorGrade, lutGrade, chromaticAberration, tonemap, fxaa, sharpen, lensDistortion, pixelate, palette, outline, depthOutline, edgeOutline, filmGrain, motionBlur, lensFlare |
+| Basic | `esengine/fx-basic` | blur, bloom, vignette, grayscale, colorGrade, highlightCompression, lutGrade, chromaticAberration, tonemap, fxaa, sharpen, lensDistortion, pixelate, palette, outline, depthOutline, edgeOutline, filmGrain, motionBlur, lensFlare |
 | Atmosphere | `esengine/fx-atmosphere` | mist2d, rain2d, fog2d, skyAtmosphere, starfield, heightFog, distanceFog, rain, snowCover |
 | Lighting | `esengine/fx-lighting` | ssao, gtao, ssr, ssgi, voxelGI, contactShadows, lightShafts, froxelFog, autoExposure, depthOfField, subsurface, taa |
 | AgX | `esengine/fx-agx` | agx (Blender's AgX tables, about 80 KB) |

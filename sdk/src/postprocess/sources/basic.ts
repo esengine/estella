@@ -398,6 +398,32 @@ void main() {
     createColorGrade(): ShaderHandle {
         return Material.compileShader(stageShaderSource('PP Color Grade', basicEffects.colorGradeStage()));
     },
+    highlightCompressionStage(): EffectStage {
+        return {
+            params: [
+                '#pragma param u_intensity float default(0.6) range(0,4)',
+                '#pragma param u_threshold float default(0.8) range(0,8)',
+            ],
+            fn: 'esHighlightCompression',
+            glsl: `vec4 esHighlightCompression(vec4 src, vec2 at) {
+#ifdef ES_LINEAR
+    float peak = max(src.r, max(src.g, src.b));
+    if (u_intensity <= 0.0 || peak <= u_threshold) return src;
+    float excess = peak - u_threshold;
+    float x = u_intensity * excess;
+    // Evaluate log(1 + x) / x near zero without losing the offset to rounding.
+    float scale = x < 1e-3 ? 1.0 - 0.5 * x : log(1.0 + x) / x;
+    float compressed = u_threshold + excess * scale;
+    return vec4(src.rgb * (compressed / peak), src.a);
+#else
+    return src;
+#endif
+}`,
+        };
+    },
+    createHighlightCompression(): ShaderHandle {
+        return Material.compileShader(stageShaderSource('PP Highlight Compression', basicEffects.highlightCompressionStage()));
+    },
     createChromaticAberration(): ShaderHandle {
         const source = `#pragma shader "PP Chromatic Aberration"
 #pragma version 300 es

@@ -348,6 +348,17 @@ registerEffect({
 });
 
 registerEffect({
+    type: 'highlightCompression',
+    label: 'Highlight Compression',
+    factory: () => postProcessEffects.createHighlightCompression(),
+    inline: () => postProcessEffects.highlightCompressionStage(),
+    uniforms: [
+        { name: 'u_intensity', label: 'Strength', min: 0, max: 4, step: 0.05, defaultValue: 0.6, neutralValue: 0, volumeBlend: 'strength' },
+        { name: 'u_threshold', label: 'Threshold', min: 0, max: 8, step: 0.05, defaultValue: 0.8, volumeBlend: 'setting' },
+    ],
+});
+
+registerEffect({
     type: 'chromaticAberration',
     label: 'Chromatic Aberration',
     factory: () => postProcessEffects.createChromaticAberration(),
@@ -1274,7 +1285,7 @@ registerEffect({
 
 const CATEGORIES: Record<EffectCategory, string[]> = {
     lens: ['bloom', 'depthOfField', 'motionBlur', 'lensFlare', 'filmGrain', 'chromaticAberration', 'lensDistortion', 'vignette', 'sharpen'],
-    color: ['tonemap', 'agx', 'colorGrade', 'lutGrade', 'displayLut', 'autoExposure', 'grayscale'],
+    color: ['tonemap', 'agx', 'colorGrade', 'highlightCompression', 'lutGrade', 'displayLut', 'autoExposure', 'grayscale'],
     light: ['ssao', 'gtao', 'ssgi', 'ssr', 'voxelGI', 'contactShadows', 'lightShafts', 'subsurface'],
     atmosphere: ['mist2d', 'rain2d', 'fog2d', 'distanceFog', 'heightFog', 'skyAtmosphere', 'starfield', 'rain', 'snowCover'],
     aa: ['fxaa', 'taa', 'tsr'],
@@ -1301,6 +1312,7 @@ for (const [group, types] of Object.entries(QUALITY_GROUPS) as [QualitySettingGr
 
 const CHINESE_LABELS: Record<string, string> = {
     blur: '模糊', bloom: '泛光', vignette: '暗角', grayscale: '灰度', colorGrade: '调色', chromaticAberration: '色差',
+    highlightCompression: '高光压缩',
     tonemap: '色调映射（ACES）', fxaa: 'FXAA 抗锯齿', lensDistortion: '镜头畸变', pixelate: '像素化', outline: '描边',
     depthOutline: '深度描边', edgeOutline: '边缘描边', mist2d: '2D 薄雾', rain2d: '2D 雨', fog2d: '2D 战争迷雾',
     distanceFog: '距离雾', starfield: '星空', skyAtmosphere: '天空大气', voxelGI: '体素 GI', dynamicGI: '动态 GI',

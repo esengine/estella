@@ -71,6 +71,7 @@ world.insert(volume, PostProcessVolume, {
 | `tonemap` | 色彩 | 效果链内的 ACES 色调曲线 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#色调映射) |
 | `agx` | 色彩 | AgX 视图变换 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#agx) |
 | `colorGrade` | 色彩 | 曝光、对比度、饱和度、白平衡、分离色调、增益/偏移、抬升 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#调色) |
+| `highlightCompression` | 色彩 | 压缩线性 HDR 的高光 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#高光压缩) |
 | `lutGrade` | 色彩 | 作用于场景值的查找表调色 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#调色-lut) |
 | `displayLut` | 色彩 | 作用于显示值、位于输出变换之后的查找表调色 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#显示-lut) |
 | `autoExposure` | 色彩 | 随画面亮度自适应的曝光 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#自动曝光) |
@@ -136,7 +137,7 @@ world.insert(volume, PostProcessVolume, {
 
 | 组 | 子路径 | 效果 |
 |---|---|---|
-| 基础 | `esengine/fx-basic` | blur、bloom、vignette、grayscale、colorGrade、lutGrade、chromaticAberration、tonemap、fxaa、sharpen、lensDistortion、pixelate、palette、outline、depthOutline、edgeOutline、filmGrain、motionBlur、lensFlare |
+| 基础 | `esengine/fx-basic` | blur、bloom、vignette、grayscale、colorGrade、highlightCompression、lutGrade、chromaticAberration、tonemap、fxaa、sharpen、lensDistortion、pixelate、palette、outline、depthOutline、edgeOutline、filmGrain、motionBlur、lensFlare |
 | 大气 | `esengine/fx-atmosphere` | mist2d、rain2d、fog2d、skyAtmosphere、starfield、heightFog、distanceFog、rain、snowCover |
 | 光照 | `esengine/fx-lighting` | ssao、gtao、ssr、ssgi、voxelGI、contactShadows、lightShafts、autoExposure、depthOfField、subsurface、taa |
 | AgX | `esengine/fx-agx` | agx（Blender 的 AgX 表，约 80 KB） |
