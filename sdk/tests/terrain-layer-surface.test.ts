@@ -45,6 +45,23 @@ describe('the ground\'s layers are one piece of shader code', () => {
         expect(PLANET_SHADER_TEMPLATE.source).toContain(LAYER_SURFACE_WGSL);
     });
 
+    it('fades randomized tiles into plain tiles in terrain, planet and surface bakes', () => {
+        for (const template of [TERRAIN_SHADER_TEMPLATE, TERRAIN_LAYERS_SHADER_TEMPLATE,
+            PLANET_SHADER_TEMPLATE, TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE]) {
+            const stages = withWgslTwin(template.source).split('#pragma fragment wgsl');
+            expect(stages).toHaveLength(2);
+            for (const code of stages) {
+                expect(code).toContain('smoothstep(0.01, 0.15, strength)');
+                expect(code).toMatch(/if \(+hexBlend < 1\.0\)+/);
+                if (template !== TERRAIN_SHADER_TEMPLATE) {
+                    for (const channel of ['albedo', 'slope', 'mask']) {
+                        expect(code).toContain(`mix(plain.${channel}, top.${channel},`);
+                    }
+                }
+            }
+        }
+    });
+
     it('never indexes a vector by a loop counter or a uniform in GLSL, which ANGLE D3D11 fails to compile', () => {
         // The check itself: a param and a local vector indexed by a variable are found, a literal index and an array are not.
         const probe = '#pragma param u_tiles0 vec4 default(4,4,4,4)\nvec4 paintA; ivec4 id; vec3 mask[4]; vec4 mask2;\n'

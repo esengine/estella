@@ -68,6 +68,11 @@ export const tnHexWeightsWGSL = (samples: string): string => `    let hexWeight 
     let hexWeight2 = hexWeight * hexWeight;
     w = (hexWeight2 * hexWeight2) * (hexWeight2 * hexWeight);
     w = w / dot(w, vec3f(1.0));`;
+// The hex weights change how the randomized samples blend with one another. Fade their
+// result into the plain tile separately as the camera approaches the end of the hex range.
+const HEX_BLEND = 'smoothstep(0.01, 0.15, strength)';
+export const TN_HEX_BLEND_GLSL = `float tnHexBlend(float strength) { return ${HEX_BLEND}; }`;
+export const TN_HEX_BLEND_WGSL = `fn tnHexBlend(strength : f32) -> f32 { return ${HEX_BLEND}; }`;
 // At most two of the three normalized weights can fall below this threshold.
 const HEX_TAP_WEIGHT_MIN = 1 / 65536;
 // 0.193^7 < 1e-5, below the colour/normal cutoff even before normalizing the mask weights.
@@ -136,6 +141,7 @@ export const LAYER_SURFACE_GLSL = `float tnHash(vec2 p) {
 }
 ${TN_NOISE_GLSL}
 ${TN_HASH2_GLSL}
+${TN_HEX_BLEND_GLSL}
 // A vector's component by a number known only as the shader runs. Never v[i]: ANGLE's D3D11 backend (Chrome and Edge on Windows)
 // fails to recompile a pixel shader that indexes a vector by a loop counter or a uniform and loses the WebGL context (issue 253).
 float tnPick(vec4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
@@ -287,10 +293,18 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         tileSizes[k] = tile;
         vec2 nearFar = tnNearFar(eye, tile);
         if (planes.y > 0.0) {
-            // WebGL takes no ?: between structures.
+            vec2 uv = at.xz / tile, gx = dpx.xz / tile, gy = dpy.xz / tile;
+            float hexBlend = tnHexBlend(nearFar.x);
             TnTap top;
-            if (nearFar.x > 0.01) top = tnHex(at.xz / tile, layer, dpx.xz / tile, dpy.xz / tile, nearFar.x);
-            else top = tnPlain(at.xz / tile, layer, dpx.xz / tile, dpy.xz / tile);
+            if (hexBlend > 0.0) {
+                top = tnHex(uv, layer, gx, gy, nearFar.x);
+                if (hexBlend < 1.0) {
+                    TnTap plain = tnPlain(uv, layer, gx, gy);
+                    top.albedo = mix(plain.albedo, top.albedo, hexBlend);
+                    top.slope = mix(plain.slope, top.slope, hexBlend);
+                    top.mask = mix(plain.mask, top.mask, hexBlend);
+                }
+            } else top = tnPlain(uv, layer, gx, gy);
             if (nearFar.y > 0.01) {
                 float big = tile * u_farScale;
                 TnWideTap wide = tnWide(at.xz / big + 0.21, layer, dpx.xz / big, dpy.xz / big);
@@ -371,6 +385,7 @@ export const LAYER_SURFACE_WGSL = `fn tnHash(p0 : vec2f) -> f32 {
 }
 ${TN_NOISE_WGSL}
 ${TN_HASH2_WGSL}
+${TN_HEX_BLEND_WGSL}
 fn tnTile(i : i32) -> f32 {
     if (i < 4) { return mc.u_tiles0[i]; }
     return mc.u_tiles1[i - 4];
@@ -504,9 +519,20 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         tileSizes[k] = tile;
         let nearFar = tnNearFar(eye, tile);
         if (planes.y > 0.0) {
+            let uv = at.xz / tile;
+            let gx = dpx.xz / tile;
+            let gy = dpy.xz / tile;
+            let hexBlend = tnHexBlend(nearFar.x);
             var top : TnTap;
-            if (nearFar.x > 0.01) { top = tnHex(at.xz / tile, i, dpx.xz / tile, dpy.xz / tile, nearFar.x); }
-            else { top = tnPlain(at.xz / tile, i, dpx.xz / tile, dpy.xz / tile); }
+            if (hexBlend > 0.0) {
+                top = tnHex(uv, i, gx, gy, nearFar.x);
+                if (hexBlend < 1.0) {
+                    let plain = tnPlain(uv, i, gx, gy);
+                    top.albedo = mix(plain.albedo, top.albedo, vec3f(hexBlend));
+                    top.slope = mix(plain.slope, top.slope, vec2f(hexBlend));
+                    top.mask = mix(plain.mask, top.mask, vec3f(hexBlend));
+                }
+            } else { top = tnPlain(uv, i, gx, gy); }
             if (nearFar.y > 0.01) {
                 let big = tile * mc.u_farScale;
                 let wide = tnWide(at.xz / big + vec2f(0.21), i, dpx.xz / big, dpy.xz / big);
