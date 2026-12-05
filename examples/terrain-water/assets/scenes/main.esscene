@@ -172,6 +172,7 @@
          "u_intensity": 0,
          "u_wetness": 0,
          "u_puddles": 0,
+         "u_wetGlint": 0.6,
          "u_streakBrightness": 0.12
         }
        }
