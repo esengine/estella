@@ -225,6 +225,29 @@ describe('incremental terrain pages', () => {
         expect(wanted.size).toBe(0);
     });
 
+    it('reuses a resident root when the camera returns with a finer cut', () => {
+        const table = new PageTable(PAGE_SIDE * 3);
+        const keyOf = (node: TerrainNode) => `${node.level}:${node.ix}:${node.iz}`;
+        const parent = (node: TerrainNode) => parentOf(node, 32);
+        const leaf = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 32 };
+        const oldRoot = parent(parent(leaf));
+        const distant = { ...oldRoot, ix: 10, x0: 10 * oldRoot.size };
+        const otherLeaf = { ...leaf, ix: 1, x0: 32 };
+        const cache: PageCutCache<TerrainNode> = {};
+        const wanted = new Map<string, TerrainNode>();
+        const select = (nodes: TerrainNode[], levels: number) => resolvePageCut(table, wanted, nodes, levels, keyOf, parent, cache);
+        for (const node of [oldRoot, distant, otherLeaf]) table.claim(keyOf(node), 0, 10);
+
+        expect([...select([oldRoot], 3).keys()]).toEqual([keyOf(oldRoot)]);
+        expect([...select([distant], 3).keys()]).toEqual([keyOf(distant)]);
+        expect([...select([leaf, otherLeaf], 1).keys()]).toEqual([keyOf(oldRoot)]);
+        expect([...wanted.keys()]).toEqual([keyOf(leaf)]);
+
+        table.claim(keyOf(leaf), 0, 10);
+        expect([...select([leaf, otherLeaf], 1).keys()]).toEqual([keyOf(leaf), keyOf(otherLeaf)]);
+        expect(wanted.size).toBe(0);
+    });
+
     it('retains a settled quadtree cut and fits again when the eye or ground range changes', () => {
         const terrain = new TerrainPlugin();
         const source: TerrainSource = {

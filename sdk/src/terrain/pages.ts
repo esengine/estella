@@ -337,7 +337,7 @@ export class PageTable {
 /** Draw history shared across selections of the same terrain. */
 export interface PageCutCache<T> {
     resident?: { table: PageTable; revision: number; chosen: readonly T[]; levels: number; drawn: ReadonlyMap<string, T> };
-    lastDrawn?: { table: PageTable; drawn: ReadonlyMap<string, T> };
+    lastDrawn?: { table: PageTable; drawn: ReadonlyMap<string, T>; maxLevel: number };
 }
 
 /** Select resident pages and request missing pages or replacements for stale ones. */
@@ -350,28 +350,23 @@ export function resolvePageCut<T extends { level: number }>(
     const resident = cache?.resident;
     if (resident?.table === table && resident.revision === revision && resident.chosen === chosen && resident.levels === levels) return resident.drawn;
     if (cache) cache.resident = undefined;
-    const previous = cache?.lastDrawn?.table === table ? cache.lastDrawn.drawn : undefined;
+    const history = cache?.lastDrawn?.table === table ? cache.lastDrawn : undefined;
+    const previous = history?.drawn;
+    const maxLevel = Math.max(levels - 1, history?.maxLevel ?? -1);
     const missing = previous?.size ? new Map<string, T>() : undefined;
     const drawn = new Map<string, T>();
     let fallbacks: Set<string> | undefined;
     let coarsestFallback = -1;
     type Fallback = { key: string; node: T; page: Page };
     let routes: Map<string, Fallback | null> | undefined;
-    let previousMaxLevel: number | undefined;
-    const previousRoot = (node: T): Fallback | null => {
-        if (!previous?.size) return null;
-        if (previousMaxLevel === undefined) {
-            previousMaxLevel = -1;
-            for (const old of previous.values()) previousMaxLevel = Math.max(previousMaxLevel, old.level);
-        }
-        // An infinite terrain can change its root size when its detail or reach changes.
-        // A resident root from the previous cut can still cover its new roots while they load.
-        for (let ancestor = node; ancestor.level < previousMaxLevel;) {
+    const residentAncestor = (node: T): Fallback | null => {
+        // An infinite terrain can shrink its roots when detail or reach changes.
+        // Reuse coarser pages still resident in this atlas, even after the view has moved elsewhere.
+        for (let ancestor = node; ancestor.level < maxLevel;) {
             ancestor = parentOf(ancestor);
             const key = keyOf(ancestor);
-            const old = previous.get(key);
-            const page = old && table.get(key);
-            if (old && page) return { key, node: old, page };
+            const page = table.get(key);
+            if (page) return { key, node: ancestor, page };
         }
         return null;
     };
@@ -381,7 +376,7 @@ export function resolvePageCut<T extends { level: number }>(
         if (known !== undefined) return known;
         wanted.set(key, node);
         if (node.level + 1 >= levels) {
-            const result = previousRoot(node);
+            const result = residentAncestor(node);
             (routes ??= new Map()).set(key, result);
             return result;
         }
@@ -434,7 +429,7 @@ export function resolvePageCut<T extends { level: number }>(
         if (missing.size) retainUncoveredPages(table, drawn, previous, missing, keyOf, parentOf);
     }
     if (cache) {
-        cache.lastDrawn = { table, drawn };
+        cache.lastDrawn = { table, drawn, maxLevel };
         if (wanted.size === 0) cache.resident = { table, revision, chosen, levels, drawn };
     }
     return drawn;
