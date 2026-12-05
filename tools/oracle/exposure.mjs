@@ -202,6 +202,24 @@ function exposureRepeatedHighlights(shifted) {
     about: 'Regular sunlit strips keep stable average exposure when their phase shifts across the metering grid' };
 }
 
+function exposureHDRSky(striped = false) {
+  const id = striped ? 'oracle-exposure-hdr-sky-striped' : 'oracle-exposure-hdr-sky';
+  const shade = 0.5, sky = 4096, bias = 1;
+  const grey = (v) => [v, v, v];
+  // Both layouts have the same luminance distribution. Only the placement in the 16×16 meter changes.
+  const highlights = striped
+    ? Array.from({ length: 16 }, (_, i) => mesh(`Sky strip ${i}`, 'cube', [-100 + (i + 0.75) * 12.5, 1, 0],
+      [0.0625, 0.1, 2], grey(sky), { lit: false }))
+    : [mesh('Bright sky', 'cube', [50, 1, 0], [1, 0.1, 2], grey(sky), { lit: false })];
+  const doc = scene(id, () => [
+    camera(), floor(grey(shade)), ...highlights,
+    volume([fx('autoExposure', { u_bias: bias, u_minEV: -10 })]),
+  ]);
+  const gain = 2 ** settledEv(Math.sqrt(shade * sky), { bias, minEV: -10 });
+  const expect = [{ x: striped ? 0.265625 : 0.25, y: 0.5, rgb: encodeLinear8(grey(shade * gain)), tol: 2 }];
+  return { id, doc, colorSpace: 'linear', expect, about: 'The exposure meter retains bright HDR sky when a shaded slope shares the frame' };
+}
+
 function exposureBacklitShadows(black = false) {
   const id = black ? 'oracle-exposure-backlit-black-shadows' : 'oracle-exposure-backlit-shadows';
   const patches = [
@@ -381,6 +399,8 @@ export const EXPOSURE_SCENES = [
   exposureBrightStripes(),
   exposureRepeatedHighlights(false),
   exposureRepeatedHighlights(true),
+  exposureHDRSky(),
+  exposureHDRSky(true),
   exposureBacklitShadows(),
   exposureBacklitShadows(true),
   exposureMetered({ id: 'oracle-exposure-centre', metering: 1, meterSize: 0.3 }),

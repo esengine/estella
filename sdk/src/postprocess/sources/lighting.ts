@@ -16,6 +16,11 @@ import { AO_GRID_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
+// The reduction stores weighted log luminance, from the shadow floor through the largest half-float scene colour.
+const AUTO_EXPOSURE_METER_RANGE_GLSL = `const float EXPOSURE_LOG_MIN = -12.0;
+const float EXPOSURE_LOG_SPAN = 28.0;
+`;
+
 // Store one EV in three byte channels so each step survives the feedback target's rounding.
 // Recover the byte values on both UNORM8 and half-float targets before combining them.
 const AUTO_EXPOSURE_HISTORY_GLSL = `
@@ -1631,6 +1636,8 @@ in vec2 v_texCoord;
 uniform sampler2D u_texture;
 out vec4 fragColor;
 
+${AUTO_EXPOSURE_METER_RANGE_GLSL}
+
 void main() {
     vec2 meterSize = vec2(u_targetWidth, u_targetHeight);
     vec2 sampleStep = 0.25 / meterSize;
@@ -1677,14 +1684,14 @@ void main() {
             if (lum > 0.0 || sampleColor.a > 0.0) {
                 float w = centerWeighted ? (exp(-2.0 * distanceSquared / (radius * radius)) + 0.04) / 1.04 : 1.0;
                 // Keep dark surfaces in the meter and floor their moment at the packing limit of -12 EV.
-                sum += log2(max(lum, 1.0 / 4096.0)) * w;
+                sum += log2(max(lum, exp2(EXPOSURE_LOG_MIN))) * w;
                 weight += w;
             }
         }
     }
     // The next pass filters both values together. The low parts keep thinly
     // weighted blocks precise even on UNORM8.
-    float moment = clamp((sum + 12.0 * weight) / 20.0, 0.0, weight);
+    float moment = clamp((sum - EXPOSURE_LOG_MIN * weight) / EXPOSURE_LOG_SPAN, 0.0, weight);
     vec2 packed = vec2(moment, weight) * (255.0 / 16.0);
     fragColor = vec4(floor(packed) / 255.0, fract(packed));
 }
@@ -1721,6 +1728,7 @@ uniform sampler2D u_texture;
 out vec4 fragColor;
 
 ${AUTO_EXPOSURE_HISTORY_GLSL}
+${AUTO_EXPOSURE_METER_RANGE_GLSL}
 
 void main() {
     vec2 totals = vec2(0.0);
@@ -1734,7 +1742,7 @@ void main() {
     }
     // Weighted by how much of each block counted; a picture with nothing to measure
     // is left at the exposure the author's compensation alone asks for.
-    float meanLog = totals.y > 1e-3 ? (totals.x / totals.y) * 20.0 - 12.0 : log2(0.18);
+    float meanLog = totals.y > 1e-3 ? (totals.x / totals.y) * EXPOSURE_LOG_SPAN + EXPOSURE_LOG_MIN : log2(0.18);
     // The exposure that takes the scene's mean to 18% grey, plus what the author asked for.
     float target = clamp(log2(0.18) - meanLog + u_bias, u_minEV, u_maxEV);
     float prev = decodeExposureEV(texture(u_feedback, vec2(0.5)).rgb);
