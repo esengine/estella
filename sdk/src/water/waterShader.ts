@@ -1240,7 +1240,7 @@ void main() {
         vec3 deep = mix(u_deepColor.rgb,u_oceanLook.rgb*u_deepColor.rgb/max(u_shallowColor.rgb,vec3(1e-3)),u_oceanLook.a);
         fragColor = vec4(applyLightingSurface(deep,up,P,viewDir,0.0,1.0,0.0,1.0,distant),1.0);
 #ifdef ES_GBUFFER
-        fragSurface = vec4(packNormal(up),roughness,0.72);
+        fragSurface = vec4(packNormal(oceanNormal), roughness, 0.72);
         fragAlbedo = vec4(0.0);
 #endif
         return;

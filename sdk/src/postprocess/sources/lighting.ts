@@ -432,7 +432,9 @@ bool ssrSurface(ivec2 c, ivec2 size, out SsrSurface s) {
     // straight up, and a still surface reflects far more than the 4% a dry one does.
     float flatUp = smoothstep(0.86, 0.95, N.y);
     // Wet and pooled only where the rain reaches.
-    float wetUp = (u_puddles > 0.0 || u_wetness > 0.0 || u_wetMapSize > 0.0) ? flatUp * (1.0 - coveredAt(P)) : 0.0;
+    // Open water already records its own wave normal and roughness.
+    float wetUp = !sf.water && (u_puddles > 0.0 || u_wetness > 0.0 || u_wetMapSize > 0.0)
+        ? flatUp * (1.0 - coveredAt(P)) : 0.0;
     // How wet this place has got and where its pools stand, from the rain's map about the eye (wetGround.ts): the same as the rain draws.
     vec4 ground = wetUp > 0.0 ? wetGroundAt(P.xz) : vec4(0.0);
     float wetHere = u_wetness;
