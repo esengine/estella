@@ -111,6 +111,25 @@ describe('placeOnScreen', () => {
         expect(p.top).toBeLessThan(450);
     });
 
+    it.each([20, 24])('centres a marker across a narrow axis with a %i-pixel margin', margin => {
+        const p = placeOnScreen({ x: 100, y: 0, z: -10 }, eye(), { width: 40, height: 180 }, true, margin);
+        expect([p.left, p.top]).toEqual([20, 90]);
+        expect(p.clamped).toBe(true);
+        expect(p.onScreen).toBe(false);
+    });
+
+    it('can still reach the bottom edge when the horizontal margin uses all the width', () => {
+        const p = placeOnScreen({ x: 100, y: -100, z: -10 }, eye(), { width: 40, height: 180 }, true, 24);
+        expect(p.left).toBe(20);
+        expect(p.top).toBeCloseTo(156);
+    });
+
+    it.each([20, 24])('keeps a marker behind the camera finite with a %i-pixel margin on both axes', margin => {
+        const p = placeOnScreen({ x: 0, y: 0, z: 10 }, eye(), { width: 40, height: 40 }, true, margin);
+        expect([p.left, p.top]).toEqual([20, 20]);
+        expect(p.behind).toBe(true);
+    });
+
     it('keeps a clamped marker out of the room a HUD asks for on each side', () => {
         const insets = { left: 0, top: 0, right: 200, bottom: 300 };
         const right = placeOnScreen({ x: 100, y: 0, z: -10 }, eye(), BOX, true, 20, insets);

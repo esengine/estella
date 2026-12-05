@@ -113,6 +113,11 @@ function rotateInverse(q: Quat, v: Vec3): Vec3 {
     return { x: v.x + w * tx + (y * tz - z * ty), y: v.y + w * ty + (z * tx - x * tz), z: v.z + w * tz + (x * ty - y * tx) };
 }
 
+/** Fraction of a half-axis still available after keeping space clear at its edge. */
+function edgeReach(size: number, margin: number): number {
+    return Math.max(1 - 2 * Math.max(margin, 0) / Math.max(size, 1e-6), 0);
+}
+
 /**
  * Where a world point stands on the screen box, in layout pixels from its top-left corner. Pure: the system below
  * and the tests share it.
@@ -144,14 +149,15 @@ export function placeOnScreen(point: Vec3, lens: AnchorLens, box: { width: numbe
     if (clamped) {
         let dx = nx, dy = ny;
         if (behind && Math.hypot(dx, dy) < 1e-3) { dx = 0; dy = -1; }
-        const mx = 1 - (2 * margin) / Math.max(box.width, 1e-6), my = 1 - (2 * margin) / Math.max(box.height, 1e-6);
-        const k = Math.max(Math.abs(dx) / mx, Math.abs(dy) / my, 1e-6);
-        nx = dx / k; ny = dy / k;
+        const mx = edgeReach(box.width, margin), my = edgeReach(box.height, margin);
+        // A fully reserved axis pins to its centre and doesn't limit travel along the other axis.
+        const k = Math.max(mx > 0 ? Math.abs(dx) / mx : 0, my > 0 ? Math.abs(dy) / my : 0, 1e-6);
+        nx = mx > 0 ? dx / k : 0;
+        ny = my > 0 ? dy / k : 0;
     }
     if (clamp && insets) {
-        const reach = (inset: number, size: number): number => Math.max(1 - (2 * (margin + inset)) / Math.max(size, 1e-6), 0);
-        const cx = Math.min(Math.max(nx, -reach(insets.left, box.width)), reach(insets.right, box.width));
-        const cy = Math.min(Math.max(ny, -reach(insets.bottom, box.height)), reach(insets.top, box.height));
+        const cx = Math.min(Math.max(nx, -edgeReach(box.width, margin + insets.left)), edgeReach(box.width, margin + insets.right));
+        const cy = Math.min(Math.max(ny, -edgeReach(box.height, margin + insets.bottom)), edgeReach(box.height, margin + insets.top));
         clamped ||= cx !== nx || cy !== ny;
         nx = cx; ny = cy;
     }
