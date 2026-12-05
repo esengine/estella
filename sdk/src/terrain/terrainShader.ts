@@ -23,39 +23,39 @@ const TERRAIN_COMPONENT_MAP_PARAMS = `// Which maps the component lays over the 
 #pragma param u_componentAreaMaps vec2 default(0,0)
 `;
 const TERRAIN_AREA_MAP_GLSL = `${AREA_MAP_GLSL}
-AreaMapProjection tnAreaMap(vec3 world, vec3 dpx, vec3 dpy, float componentMap) {
+AreaMapProjection tnAreaMap(vec2 localXZ, vec3 dpx, vec3 dpy, float componentMap) {
     vec4 bounds = componentMap > 0.5 ? vec4(u_terrainBounds.xy, u_terrainBounds.zw - u_terrainBounds.xy) : u_colorMapArea;
-    return projectAreaMap(world.xz - u_terrainOrigin.xz, dpx.xz, dpy.xz, bounds);
+    return projectAreaMap(localXZ, dpx.xz, dpy.xz, bounds);
 }
-vec4 tnApplyAreaMaps(vec3 colour, vec3 world, vec3 dpx, vec3 dpy) {
+vec4 tnApplyAreaMaps(vec3 colour, vec2 localXZ, vec3 dpx, vec3 dpy) {
     bool hasColour = u_colorMapStrength > 0.0, hasOcclusion = u_occlusionStrength > 0.0;
     if (!hasColour && !hasOcclusion) return vec4(colour, 1.0);
     vec2 componentMaps = u_componentAreaMaps;
-    AreaMapProjection area = tnAreaMap(world, dpx, dpy, hasColour ? componentMaps.x : componentMaps.y);
+    AreaMapProjection area = tnAreaMap(localXZ, dpx, dpy, hasColour ? componentMaps.x : componentMaps.y);
     if (hasColour && area.inside) {
         vec4 wash = textureGrad(u_colorMap, area.uv, area.dx, area.dy);
         colour = mix(colour, wash.rgb, wash.a * u_colorMapStrength);
     }
     float open = 1.0;
     if (hasOcclusion) {
-        if (hasColour && componentMaps.x != componentMaps.y) area = tnAreaMap(world, dpx, dpy, componentMaps.y);
+        if (hasColour && componentMaps.x != componentMaps.y) area = tnAreaMap(localXZ, dpx, dpy, componentMaps.y);
         if (area.inside) open = mix(1.0, textureGrad(u_occlusionMap, area.uv, area.dx, area.dy).r, u_occlusionStrength);
     }
     return vec4(colour, open);
 }
 `;
 const TERRAIN_AREA_MAP_WGSL = `${AREA_MAP_WGSL}
-fn tnAreaMap(world : vec3f, dpx : vec3f, dpy : vec3f, componentMap : f32) -> AreaMapProjection {
+fn tnAreaMap(localXZ : vec2f, dpx : vec3f, dpy : vec3f, componentMap : f32) -> AreaMapProjection {
     var bounds = mc.u_colorMapArea;
     if (componentMap > 0.5) { bounds = vec4f(mc.u_terrainBounds.xy, mc.u_terrainBounds.zw - mc.u_terrainBounds.xy); }
-    return projectAreaMap(world.xz - mc.u_terrainOrigin.xz, dpx.xz, dpy.xz, bounds);
+    return projectAreaMap(localXZ, dpx.xz, dpy.xz, bounds);
 }
-fn tnApplyAreaMaps(colour : vec3f, world : vec3f, dpx : vec3f, dpy : vec3f) -> vec4f {
+fn tnApplyAreaMaps(colour : vec3f, localXZ : vec2f, dpx : vec3f, dpy : vec3f) -> vec4f {
     let hasColour = mc.u_colorMapStrength > 0.0;
     let hasOcclusion = mc.u_occlusionStrength > 0.0;
     if (!hasColour && !hasOcclusion) { return vec4f(colour, 1.0); }
     let componentMaps = mc.u_componentAreaMaps;
-    var area = tnAreaMap(world, dpx, dpy, select(componentMaps.y, componentMaps.x, hasColour));
+    var area = tnAreaMap(localXZ, dpx, dpy, select(componentMaps.y, componentMaps.x, hasColour));
     var result = colour;
     if (hasColour && area.inside) {
         let wash = textureSampleGrad(u_colorMap, u_colorMap_s, area.uv, area.dx, area.dy);
@@ -63,7 +63,7 @@ fn tnApplyAreaMaps(colour : vec3f, world : vec3f, dpx : vec3f, dpy : vec3f) -> v
     }
     var open = 1.0;
     if (hasOcclusion) {
-        if (hasColour && componentMaps.x != componentMaps.y) { area = tnAreaMap(world, dpx, dpy, componentMaps.y); }
+        if (hasColour && componentMaps.x != componentMaps.y) { area = tnAreaMap(localXZ, dpx, dpy, componentMaps.y); }
         if (area.inside) { open = mix(1.0, textureSampleGrad(u_occlusionMap, u_occlusionMap_s, area.uv, area.dx, area.dy).r, mc.u_occlusionStrength); }
     }
     return vec4f(result, open);
@@ -113,9 +113,9 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     mat4 model = esInstanceModel();
     float size = model[0][0], rise = max(model[1][1], 1e-6);
     vec3 corner = model[3].xyz;
-    // The instance translation already uses the render origin. Convert the terrain base and LOD eye to that space too.
-    float terrainY = u_terrainOrigin.y - u_renderOrigin.y;
-    vec3 eye = u_terrainEye.xyz - u_renderOrigin.xyz;
+    // The instance corner and terrain origin use the same frame coordinates. The LOD eye is terrain-local.
+    vec3 terrainFrameOrigin = u_terrainFrameOrigin.xyz;
+    vec2 cornerOnTerrain = corner.xz - terrainFrameOrigin.xz;
     float level = floor(tint.z * 64.0 + 0.5) - 1.0;
     // The tint holds the page's corner plus half a texel (so it is never zero); its first sample is one texel in, past the border.
     vec2 page = tint.xy * u_atlasTexels + 0.5;
@@ -123,17 +123,16 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // Toward the end of its level's range a vertex slides onto the grid of the level above, so where two levels meet they share an edge.
     vec2 g = uv * u_patchCells;
     // Selection measures the patch's height range, so a valley does not morph ahead of its selected level.
-    vec2 offset = corner.xz + uv * size - eye.xz;
+    vec2 offset = cornerOnTerrain + uv * size - u_terrainLocalEye;
     float dist = length(vec3(offset, u_terrainLodHeight));
     float k = groundLodMorph(level, u_terrainLevels, u_lodRange0, dist);
     g -= fract(g * 0.5) * 2.0 * k;
     // Depth and shadow passes use this vertex hook without the colour pass's bounds discard.
-    vec2 cornerOnTerrain = corner.xz - (u_terrainOrigin.xz - u_renderOrigin.xz);
     vec2 low = (u_terrainBounds.xy - cornerOnTerrain) / size, high = (u_terrainBounds.zw - cornerOnTerrain) / size;
     vec2 at = clamp(g / u_patchCells, low, high);
     vec2 texel = page + tnPageSampleOffset(at, low, high, u_pageTexels) + 0.5;
     float h = tnPageHeight(texel, heights);
-    local = vec3(at.x, ((terrainY - corner.y) + h) / rise, at.y);
+    local = vec3(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
     vec2 nxz = textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba * 2.0 - 1.0;
     vec3 n = vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
     // The normal goes through the inverse transpose of the node's scale: put in what comes out as n.
@@ -183,23 +182,22 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let size = model[0][0];
     let rise = max(model[1][1], 1e-6);
     let corner = model[3].xyz;
-    let terrainY = mc.u_terrainOrigin.y - frame.renderOrigin.y;
-    let eye = mc.u_terrainEye.xyz - frame.renderOrigin.xyz;
+    let terrainFrameOrigin = mc.u_terrainFrameOrigin.xyz;
+    let cornerOnTerrain = corner.xz - terrainFrameOrigin.xz;
     let level = floor(tint.z * 64.0 + 0.5) - 1.0;
     let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
     let heights = tnPageRange(page);
     var g = uv * mc.u_patchCells;
-    let offset = corner.xz + uv * size - eye.xz;
+    let offset = cornerOnTerrain + uv * size - mc.u_terrainLocalEye;
     let dist = length(vec3f(offset, mc.u_terrainLodHeight));
     let k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
     g = g - fract(g * 0.5) * 2.0 * k;
-    let cornerOnTerrain = corner.xz - (mc.u_terrainOrigin.xz - frame.renderOrigin.xz);
     let low = (mc.u_terrainBounds.xy - cornerOnTerrain) / size;
     let high = (mc.u_terrainBounds.zw - cornerOnTerrain) / size;
     let at = clamp(g / mc.u_patchCells, low, high);
     let texel = page + tnPageSampleOffset(at, low, high, mc.u_pageTexels) + vec2f(0.5);
     let h = tnPageHeight(texel, heights);
-    *local = vec3f(at.x, ((terrainY - corner.y) + h) / rise, at.y);
+    *local = vec3f(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
     let nxz = textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba * 2.0 - vec2f(1.0);
     let n = vec3f(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
     *localNormal = vec3f(n.x * size, n.y * rise, n.z * size);
@@ -282,6 +280,8 @@ ${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its re
 #pragma param u_terrainLevels float default(16) range(1,16)
 #pragma param u_terrainLodHeight float default(0)
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
+#pragma param u_terrainFrameOrigin vec4 default(0,0,0,0)
+#pragma param u_terrainLocalEye vec2 default(0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
 
@@ -364,13 +364,13 @@ void main() {
     highp vec3 P = vec3(v_worldPos.x, 0.0, v_worldPos.y);
     highp vec3 N = vec3(0.0, 1.0, 0.0);
 #endif
-    // Where the ground is in the world, for what is laid on it by position (the layers' tiles, the noise, the bounds): the draw's own P is from the render origin.
+    // The layers and noise are anchored in world space. Bounds and area maps use terrain-local coordinates.
     highp vec3 Pw = P + u_renderOrigin.xyz;
+    vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
     // A paged ground reads its paint and its normal where the vertex said it lies in the page, filtered; off its area there is none.
     vec4 paint = v_color;
     if (u_terrainPages > 0.5) {
-        vec2 lp = Pw.xz - u_terrainOrigin.xz;
-        if (lp.x < u_terrainBounds.x || lp.y < u_terrainBounds.y || lp.x > u_terrainBounds.z || lp.y > u_terrainBounds.w) discard;
+        if (localXZ.x < u_terrainBounds.x || localXZ.y < u_terrainBounds.y || localXZ.x > u_terrainBounds.z || localXZ.y > u_terrainBounds.w) discard;
         paint = texture(u_paintPages, v_color.xy);
         vec2 nxz = texture(u_heightPages, v_color.xy).ba * 2.0 - 1.0;
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
@@ -429,7 +429,7 @@ void main() {
     bool upright = abs(normalize(cross(dpx, dpy)).y) > 0.5;
     if (abs(det) > 1e-12 && u_relief > 0.0 && upright) N = Nb;
 
-    vec4 mapped = tnApplyAreaMaps(albedo, Pw, dpx, dpy);
+    vec4 mapped = tnApplyAreaMaps(albedo, localXZ, dpx, dpy);
     albedo = mapped.rgb;
     // Wet at the water: darker, and smooth enough to shine.
     float wet = u_wetBand > 0.0 ? 1.0 - smoothstep(u_wetLevel, u_wetLevel + u_wetBand, Pw.y) : 0.0;
@@ -518,12 +518,12 @@ ${PACK_NORMAL_WGSL}
     var N = vec3f(0.0, 1.0, 0.0);
 #endif
     let Pw = P + frame.renderOrigin.xyz;
+    let localXZ = select(Pw.xz - mc.u_terrainOrigin.xz, P.xz - mc.u_terrainFrameOrigin.xz, mc.u_terrainPages > 0.5);
     let pagePaint = textureSample(u_paintPages, u_paintPages_s, v.v_color.xy);
     let pageNormal = textureSample(u_heightPages, u_heightPages_s, v.v_color.xy).ba * 2.0 - vec2f(1.0);
     var paint = v.v_color;
     if (mc.u_terrainPages > 0.5) {
-        let lp = Pw.xz - mc.u_terrainOrigin.xz;
-        if (lp.x < mc.u_terrainBounds.x || lp.y < mc.u_terrainBounds.y || lp.x > mc.u_terrainBounds.z || lp.y > mc.u_terrainBounds.w) { discard; }
+        if (localXZ.x < mc.u_terrainBounds.x || localXZ.y < mc.u_terrainBounds.y || localXZ.x > mc.u_terrainBounds.z || localXZ.y > mc.u_terrainBounds.w) { discard; }
         paint = pagePaint;
         N = normalize(vec3f(pageNormal.x, sqrt(max(1.0 - dot(pageNormal, pageNormal), 0.0)), pageNormal.y));
     }
@@ -581,7 +581,7 @@ ${PACK_NORMAL_WGSL}
     let upright = abs(normalize(cross(dpx, dpy)).y) > 0.5;
     if (abs(det) > 1e-12 && mc.u_relief > 0.0 && upright) { Ns = Nb; }
 
-    let mapped = tnApplyAreaMaps(albedo, Pw, dpx, dpy);
+    let mapped = tnApplyAreaMaps(albedo, localXZ, dpx, dpy);
     albedo = mapped.rgb;
     var wet = 0.0;
     if (mc.u_wetBand > 0.0) { wet = 1.0 - smoothstep(mc.u_wetLevel, mc.u_wetLevel + mc.u_wetBand, Pw.y); }
@@ -646,6 +646,8 @@ ${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its re
 #pragma param u_terrainLevels float default(16) range(1,16)
 #pragma param u_terrainLodHeight float default(0)
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
+#pragma param u_terrainFrameOrigin vec4 default(0,0,0,0)
+#pragma param u_terrainLocalEye vec2 default(0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
 
@@ -673,7 +675,7 @@ ${TERRAIN_AREA_MAP_GLSL}
 // Broad variation can lift a white layer as high as 1.3 before lighting.
 const float TN_BAKED_ALBEDO_RANGE = 1.5;
 struct TnGround { vec3 colour; vec3 N; float roughness; float ao; };
-TnGround tnGround(vec3 Pw, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye) {
+TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye) {
     // How much of each plane a slope is seen from: the top alone on gentle ground, the sides too from u_triplanarFrom.
     float side = smoothstep(u_triplanarFrom, u_triplanarFrom + 0.15, 1.0 - abs(N.y));
     vec3 planes = vec3(0.0, 1.0, 0.0);
@@ -695,7 +697,7 @@ TnGround tnGround(vec3 Pw, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy,
     float broad = tnNoise(Pw.xz / (scale * 7.3)) * 0.6 + tnNoise(Pw.xz / (scale * 29.0) + 5.0) * 0.4;
     g.colour *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
     g.N = normalize(N + layers.slope);
-    vec4 mapped = tnApplyAreaMaps(g.colour, Pw, dpx, dpy);
+    vec4 mapped = tnApplyAreaMaps(g.colour, localXZ, dpx, dpy);
     g.colour = mapped.rgb;
     // Wet at the water: darker, and smooth enough to shine.
     float wet = u_wetBand > 0.0 ? 1.0 - smoothstep(u_wetLevel, u_wetLevel + u_wetBand, Pw.y) : 0.0;
@@ -760,11 +762,11 @@ void main() {
     highp vec3 P = vec3(v_worldPos.x, 0.0, v_worldPos.y);
     highp vec3 N = vec3(0.0, 1.0, 0.0);
 #endif
-    // Where the ground is in the world, for what is laid on it by position (the layers' tiles, the noise, the bounds): the draw's own P is from the render origin.
+    // The layers are anchored in world space. Bounds and area maps use terrain-local coordinates.
     highp vec3 Pw = P + u_renderOrigin.xyz;
+    vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
     if (u_terrainPages > 0.5) {
-        vec2 lp = Pw.xz - u_terrainOrigin.xz;
-        if (lp.x < u_terrainBounds.x || lp.y < u_terrainBounds.y || lp.x > u_terrainBounds.z || lp.y > u_terrainBounds.w) discard;
+        if (localXZ.x < u_terrainBounds.x || localXZ.y < u_terrainBounds.y || localXZ.x > u_terrainBounds.z || localXZ.y > u_terrainBounds.w) discard;
         vec2 nxz = texture(u_heightPages, v_color.xy).ba * 2.0 - 1.0;
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
@@ -800,7 +802,7 @@ void main() {
             }
             paintA = textureLod(u_paintPages, paintUV, 0.0);
         }
-        g = tnGround(Pw, N, paintA, paintB, dpx, dpy, perspective ? length(P - u_camera.xyz) : 0.0);
+        g = tnGround(Pw, localXZ, N, paintA, paintB, dpx, dpy, perspective ? length(P - u_camera.xyz) : 0.0);
     }
     SurfaceExt ext = surfaceExtNone(g.N);
     vec3 viewDir = viewDirection(P);
@@ -846,8 +848,9 @@ void main() {
     vec2 texel = u_bakeB.xy + 1.5 + tnPageSampleOffset(clamp(t, low, high), low, high, u_pageTexels);
     vec2 uv = texel / u_atlasTexels;
     vec2 lp = u_bakeA.xy + t * u_bakeA.z;
-    float y = u_terrainOrigin.y + tnPageHeight(texel, tnPageRange(u_bakeB.xy));
-    vec3 Pw = vec3(lp.x + u_terrainOrigin.x, y, lp.y + u_terrainOrigin.z);
+    float height = tnPageHeight(texel, tnPageRange(u_bakeB.xy));
+    vec3 local = vec3(lp.x, height, lp.y);
+    vec3 Pw = local + u_terrainOrigin.xyz;
     vec2 nxz = textureLod(u_heightPages, uv, 0.0).ba * 2.0 - 1.0;
     vec3 N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     vec2 paintUV = uv;
@@ -862,7 +865,7 @@ void main() {
     vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
     // The layers are read as far off as the node's level is drawn: without repeat close in, with the wider tile mixed in further out.
     float eye = u_bakeB.z < 0.0 ? 0.0 : u_lodRange0 * exp2(u_bakeB.z) * 0.75;
-    TnGround g = tnGround(Pw, N, paintA, paintB, dFdx(Pw), dFdy(Pw), eye);
+    TnGround g = tnGround(Pw, lp, N, paintA, paintB, dFdx(local), dFdy(local), eye);
     // The square root retains dark steps in eight bits. Mark colours the atlas cannot represent for live shading.
     if (u_bakeA.w < 0.5) {
         fragColor = vec4(sqrt(clamp(g.colour / TN_BAKED_ALBEDO_RANGE, 0.0, 1.0)), g.roughness);

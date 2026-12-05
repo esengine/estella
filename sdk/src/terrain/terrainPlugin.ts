@@ -33,6 +33,7 @@ import { createTextureFromPixels, createTextureArrayFromPixels, updateTextureSub
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
 import { renderViewpoint } from '../camera/RenderViewpoint';
+import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { log } from '../util/logger';
 import { bakesOf } from '../runtime/bakes';
 import type { Color, Entity, Vec3 } from '../types';
@@ -1063,7 +1064,14 @@ export class TerrainPlugin implements Plugin {
         const terrains = new Terrains();
         terrains.app_ = app;
         app.insertResource(TerrainsRes, terrains);
-        this.ownerWatches_.set(app, app.world.onDespawn(entity => this.dropTerrain(app, terrains, entity)));
+        const stopDespawn = app.world.onDespawn(entity => this.dropTerrain(app, terrains, entity));
+        const stopRebase = onRenderOriginPushed(app.world, () => {
+            for (const [entity, built] of terrains.built_) {
+                const transform = app.world.tryGet(entity, Transform);
+                if (built.instance && transform) this.setFrameOrigin(built.instance, transform.worldPosition);
+            }
+        });
+        this.ownerWatches_.set(app, () => { stopDespawn(); stopRebase(); });
         // What a footstep or a ray reads on the ground is the layer painted under it: the surface module asks the terrain, not the other way.
         // Only for a point nobody touched an entity at, or for the terrain itself: a crate standing on the ground is made of what the crate is.
         registerSurfaceResolver(app, (x, y, z, hit) => terrains.contactMaterialAt(x, y, z, hit));
@@ -1557,6 +1565,14 @@ export class TerrainPlugin implements Plugin {
         return entity;
     }
 
+    private setFrameOrigin(material: number, centre: Vec3): void {
+        // Subtract before the material uniform is narrowed to float.
+        const origin = renderOrigin();
+        Material.setUniform(material, 'u_terrainFrameOrigin', {
+            x: centre.x - origin.x, y: centre.y - origin.y, z: centre.z - origin.z, w: 0,
+        });
+    }
+
     private draw(app: App, drawRoot: Entity, t: TransformData, built: Built): void {
         const source = built.source!;
         const eye = this.eye(app, t);
@@ -1583,7 +1599,10 @@ export class TerrainPlugin implements Plugin {
         set('u_terrainLevels', tree.levels);
         set('u_terrainLodHeight', heightRangeDistance(tree.minHeight, tree.maxHeight, eyeAt[1]));
         set('u_terrainOrigin', { x: t.worldPosition.x, y: t.worldPosition.y, z: t.worldPosition.z, w: 0 });
-        // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
+        this.setFrameOrigin(built.instance, t.worldPosition);
+        // A shadow uses the view's LOD eye so it draws the same ground as the colour pass.
+        set('u_terrainLocalEye', { x: eyeAt[0], y: eyeAt[2] });
+        // Keep the absolute eye available to existing custom terrain materials.
         set('u_terrainEye', { x: eyeAt[0] + t.worldPosition.x, y: eyeAt[1] + t.worldPosition.y, z: eyeAt[2] + t.worldPosition.z, w: 1 });
         const b = source.bounds;
         set('u_terrainBounds', b ? { x: b[0], y: b[1], z: b[2], w: b[3] } : { x: -1e9, y: -1e9, z: 1e9, w: 1e9 });

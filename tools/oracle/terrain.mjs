@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { ambient, camera, entity, mesh, probe, scene, SIZE, sun, transform } from './scene.mjs';
+import { ambient, camera, entity, HALF, mesh, probe, scene, SIZE, sun, transform } from './scene.mjs';
 import { axisAngle, encodeLinear8, norm, srgbDecode, sunAim } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
@@ -417,7 +417,7 @@ for (const layered of [false, true]) {
       u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, ...properties,
     },
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
+  const oracle = { id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
     files: {
       [filename('colorMap')]: material({ u_occlusionMap: black, u_occlusionStrength: 1 }),
       [filename('occlusionMap')]: material({ u_colorMap: grey, u_colorMapStrength: 1 }),
@@ -428,6 +428,27 @@ for (const layered of [false, true]) {
       ...probe(x, z), rgb: encodeLinear8([light, light, light]), tol: 4,
     }))),
     about: 'A component map and an inherited map each keep their coverage on live and baked terrain',
+  };
+  TERRAIN_SCENES.push(oracle);
+
+  const rebasedId = 'oracle-terrain-rebased-area-maps';
+  const rebased = structuredClone(doc);
+  rebased.name = rebasedId;
+  const centres = [-96, -32, 32, 96];
+  const half = 128;
+  rebased.entities[0].components.find(c => c.type === 'Camera').data.orthoSize = half;
+  for (const [i, item] of rebased.entities.entries()) {
+    const { position } = item.components.find(c => c.type === 'Transform').data;
+    // The centres are representable as float transforms. The smaller map
+    // rectangles and page edges still need to be addressed relative to them.
+    position.x = 2 ** 28 + (centres[i - 2] ?? 0);
+    position.z = 2 ** 28;
+  }
+  TERRAIN_SCENES.push({ ...oracle, id: rebasedId, doc: rebased, originStep: 512,
+    expect: oracle.expect.map(({ rgb, tol }, i) => ({
+      ...probe(centres[Math.floor(i / 2)] * HALF / half, (i % 2 ? 19 : 0) * HALF / half), rgb, tol,
+    })),
+    about: 'Finite terrain and both area-map projections retain the same footprint after a world-origin rebase',
   });
 }
 

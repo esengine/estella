@@ -1,0 +1,229 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-rebased-area-maps",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 268435456,
+       "y": 400,
+       "z": 268435456
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 128,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 268435456,
+       "y": 0,
+       "z": 268435456
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Baked colorMap",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 268435360,
+       "y": 0,
+       "z": 268435456
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 42,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "material": "/scenes/oracle-terrain-mixed-area-maps-colorMap.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-mixed-area-maps.esterrainlayer"
+      ],
+      "colorMap": "/scenes/oracle-terrain-mixed-area-maps.png",
+      "virtualTexture": true,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Live colorMap",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 268435424,
+       "y": 0,
+       "z": 268435456
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 42,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "material": "/scenes/oracle-terrain-mixed-area-maps-colorMap.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-mixed-area-maps.esterrainlayer"
+      ],
+      "colorMap": "/scenes/oracle-terrain-mixed-area-maps.png",
+      "virtualTexture": false,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Baked occlusionMap",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 268435488,
+       "y": 0,
+       "z": 268435456
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 42,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "material": "/scenes/oracle-terrain-mixed-area-maps-occlusionMap.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-mixed-area-maps.esterrainlayer"
+      ],
+      "occlusionMap": "/scenes/detail-black.png",
+      "occlusionStrength": 0.5,
+      "virtualTexture": true,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Live occlusionMap",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 268435552,
+       "y": 0,
+       "z": 268435456
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 42,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "material": "/scenes/oracle-terrain-mixed-area-maps-occlusionMap.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-mixed-area-maps.esterrainlayer"
+      ],
+      "occlusionMap": "/scenes/detail-black.png",
+      "occlusionStrength": 0.5,
+      "virtualTexture": false,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  }
+ ]
+}
