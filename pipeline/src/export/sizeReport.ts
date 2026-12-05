@@ -295,20 +295,26 @@ export function summarizeEntries(
   entries: readonly BuildSizeEntry[],
   opts: {
     budgets?: readonly SizeBudget[];
+    /** Exact roots assigned by the mini-game export layout. */
+    subpackageByFile?: ReadonlyMap<string, string>;
     deliverableBytes?: number;
     deliverableName?: string;
   } = {},
 ): BuildSizeReport {
   let initialBytes = 0, lazyBytes = 0, remoteBytes = 0, totalBytes = 0;
   const kinds = new Map<SizeKind, KindTotal>();
+  const bySubpackage = new Map<string, number>();
 
   for (const file of entries) {
     const { bucket, kind } = file;
     totalBytes += file.bytes;
     if (bucket === 'remote') remoteBytes += file.bytes;
     else {
-      if (bucket === 'lazy') lazyBytes += file.bytes;
-      else initialBytes += file.bytes;
+      if (bucket === 'lazy') {
+        lazyBytes += file.bytes;
+        const root = opts.subpackageByFile?.get(file.path) ?? file.path.split('/').slice(0, 2).join('/');
+        bySubpackage.set(root, (bySubpackage.get(root) ?? 0) + file.bytes);
+      } else initialBytes += file.bytes;
       // Composition answers "what fills the package", so CDN content is out.
       const total = kinds.get(kind) ?? { kind, bytes: 0, count: 0 };
       total.bytes += file.bytes;
@@ -318,12 +324,6 @@ export function summarizeEntries(
   }
 
   const packageBytes = initialBytes + lazyBytes;
-  const bySubpackage = new Map<string, number>();
-  for (const file of entries) {
-    if (file.bucket !== 'lazy') continue;
-    const root = file.path.split('/').slice(0, 2).join('/');
-    bySubpackage.set(root, (bySubpackage.get(root) ?? 0) + file.bytes);
-  }
   const report: BuildSizeReport = {
     initialBytes, lazyBytes, remoteBytes, packageBytes, totalBytes,
     fileCount: entries.length,
@@ -500,13 +500,22 @@ export async function measureBuild(opts: {
   const { buckets, logical } = indexManifestFiles(manifest);
   // A mini-game's declared roots describe the physical upload. An empty list
   // is still a layout: all retained files ship in the main package.
+  const subpackageByFile = new Map<string, string>();
   if (opts.subPackageRoots !== undefined) {
     buckets.clear();
-    const roots = opts.subPackageRoots.map(normalizeRel);
+    const roots = opts.subPackageRoots.map(root => normalizeRel(root).replace(/\/+$/, ''))
+      .sort((a, b) => b.length - a.length);
     for (const f of files) {
       const rel = normalizeRel(f.path);
-      if (opts.separateCdn && rel.startsWith('remote/')) buckets.set(rel, 'remote');
-      else if (isUnder(rel, roots)) buckets.set(rel, 'lazy');
+      if (opts.separateCdn && rel.startsWith('remote/')) {
+        buckets.set(rel, 'remote');
+      } else {
+        const root = roots.find(candidate => rel.startsWith(`${candidate}/`));
+        if (root !== undefined) {
+          buckets.set(rel, 'lazy');
+          subpackageByFile.set(rel, root);
+        }
+      }
     }
   }
   const entries = entriesOf(files, {
@@ -516,6 +525,7 @@ export async function measureBuild(opts: {
     packedFrom: opts.packedFrom,
   });
   const report = summarizeEntries(entries, {
+    subpackageByFile,
     budgets: resolveSizeBudgets(opts.platform, {
       profile: opts.profileBudgets,
       projectMaxBytes: opts.projectMaxBytes,
