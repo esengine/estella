@@ -699,6 +699,7 @@ export class PlanetPlugin implements Plugin {
                 e = built.spare.pop();
                 if (e === undefined || !world.valid(e)) {
                     e = world.spawn('PlanetNode');
+                    world.insert(e, RuntimeOnly);
                     world.insert(e, Transform, {});
                     world.setParent(e, entity);
                 }

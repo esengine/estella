@@ -299,8 +299,8 @@ for (const layered of [false, true]) {
   ]);
   const moved = doc.entities[2].id;
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
-    // Three plots baked, moved and rebaked take about 20 s on a GPU and run past 45 s in software.
-    softwareWatchdogMs: 120_000,
+    // Three plots baked, moved and rebaked: about 20 s on a desktop in software, about 2 minutes on CI's software WebGL.
+    softwareWatchdogMs: 240_000,
     files: { [material]: {
       version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
       properties: { u_macroVariation: 0, u_wetLevel: 10, u_wetBand: 5 },
@@ -336,8 +336,8 @@ for (const layered of [false, true]) {
     terrain(25, 'occlusionMap', true), terrain(75, 'occlusionMap', false),
   ]);
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
-    // Four plots baked and rebaked after the writes take about 20 s on a GPU and run past 45 s in software.
-    softwareWatchdogMs: 120_000,
+    // Four plots baked and rebaked after the writes: about 90 s on CI's software WebGL.
+    softwareWatchdogMs: 240_000,
     textureWrites: [2, 4].map(i => ({ entity: doc.entities[i].id, component: 'Terrain',
       field: i === 2 ? 'colorMap' : 'occlusionMap', rgba: [255, 255, 255, 255] })),
     countersMin: { 'render.bakes.drawn': 32 },
@@ -367,7 +367,7 @@ for (const layered of [false, true]) {
       u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, ...properties,
     },
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
     files: {
       [filename('colorMap')]: material({ u_occlusionMap: black, u_occlusionStrength: 1 }),
       [filename('occlusionMap')]: material({ u_colorMap: grey, u_colorMapStrength: 1 }),
@@ -400,7 +400,7 @@ for (const layered of [false, true]) {
       u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, [name]: map, [strength]: 1,
     },
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 240_000,
     files: { [filename('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
       [filename('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
     setField: plots.map(([, name], i) => ({ entity: doc.entities[i + 2].id, component: 'Terrain', key: name, value: 0, steps: 22 })),
@@ -435,7 +435,7 @@ for (const layered of [false, true]) {
       u_macroVariation: 0, u_colorMapArea: { x: -21, y: -26, z: 42, w: 52 }, [map]: image, [strength]: 1,
     },
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12, softwareWatchdogMs: 120_000,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12, softwareWatchdogMs: 240_000,
     files: { [file('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
       [file('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
     textureWrites: [{ entity: doc.entities[2].id, component: 'Terrain', field: 'colorMap', rgba: [255, 255, 255, 255] }],
@@ -565,6 +565,75 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-placed-foliage-rotated-streaming';
+  const component = { type: 'PlacedFoliage', data: {
+    sizeX: 160, sizeZ: 20, cellSize: 10,
+    kinds: [{ parts: [{ mesh: 'builtin:cube', lod1Mesh: '', material: '', texture: '', tint: [1, 1, 1, 1], opaque: true,
+      castShadows: false }], lodDistance: 128, drawDistance: 12, far: [], farDistance: 0 }],
+    records: [0, 72, 0, 0, 0, 0.06],
+  } };
+  const doc = scene(id, () => [camera({ clearFlags: 3, orthoSize: 10 }), ambient(1),
+    entity('Source by transformed plant', [transform([0, 0, -72]), { type: 'WorldStreamingSource', data: { enabled: true } }]),
+    entity('Turned planted strip', [transform([0, 0, 0], { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }), component]),
+  ]);
+  doc.entities[0].components[0].data.position = { x: 0, y: 8, z: -72 };
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 24, expect: [
+    { x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 5 },
+    { x: 0.85, y: 0.5, rgb: [0, 0, 0], tol: 2 },
+  ], about: 'A hand-placed plant loads near a source in its turned world position' });
+}
+
+{
+  const id = 'oracle-foliage-scaled-distribution';
+  const material = id + '.esmaterial';
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    entity('Stretched rectangular field', [transform([20, 0, -10], null, [1.8, 1, 0.5]), {
+      type: 'Foliage', data: { mesh: 'builtin:cube', material: '/scenes/' + material, sizeX: 60, sizeZ: 16, cellSize: 60,
+        count: 1, seed: 1, minScale: 0.055, maxScale: 0.055, castShadows: false, lodDistance: 1000, drawDistance: 1200 },
+    }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 24,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: {
+        u_baseColor: white, u_tipColor: white, u_windStrength: 0, u_flutter: 0, u_translucency: 0, u_specular: 0,
+      },
+    } },
+    // Seed 1 puts the plant 5.7% across from the centre and 45.2% down from it.
+    expect: [[26, -6.4, 0.79], [26, 3.6, 0]].map(([x, z, value]) => ({
+      ...probe(x, z), rgb: encodeLinear8([value, value, value]), tol: 4,
+    })),
+    about: 'A deterministic plant stays inside the scaled rectangular area and clear of the former spill position',
+  });
+}
+
+{
+  const id = 'oracle-foliage-rotated-field-map';
+  const material = id + '.esmaterial';
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    entity('Turned and stretched field', [transform([0, 0, 0], { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, [1.8, 1, 0.5]), {
+      type: 'Foliage', data: { mesh: 'builtin:cube', material: '/scenes/' + material, sizeX: 60, sizeZ: 12, cellSize: 60,
+        count: 1, seed: 1, minScale: 0.055, maxScale: 0.055, castShadows: false, lodDistance: 1000, drawDistance: 1200,
+        colorMap: '/scenes/oracle-terrain-mixed-area-maps.png', colorMapStrength: 1, colorMapFrom: 0 },
+    }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: {
+        u_baseColor: white, u_tipColor: white, u_windStrength: 0, u_flutter: 0, u_translucency: 0, u_specular: 0,
+      },
+    } },
+    // The plant's centre lies at about (2.7, -6.2), outside the old unturned map's Z range of -3 to 3.
+    expect: [
+      { ...probe(2.7, -6.2), rgb: encodeLinear8(Array(3).fill(0.79 * srgbDecode(188 / 255))), tol: 4 },
+      { ...probe(2.7, 10), rgb: [0, 0, 0], tol: 2 },
+    ],
+    about: 'The colour map follows a plant on a turned and stretched foliage field',
+  });
+}
+
+{
   const id = 'oracle-foliage-area-map-projection';
   const material = `${id}.esmaterial`;
   const white = { r: 1, g: 1, b: 1, a: 1 };
@@ -690,7 +759,7 @@ for (const layered of [false, true]) {
   ]);
   const groundMaterial = { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true,
     depthWrite: true, cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0 } };
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
     files: {
       [material]: groundMaterial,
       [hexMaterial]: { ...groundMaterial, properties: { ...groundMaterial.properties, u_antiTile: 1, u_antiTileTurn: 0 } },

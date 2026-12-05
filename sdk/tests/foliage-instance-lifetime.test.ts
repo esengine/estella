@@ -18,12 +18,14 @@ vi.mock('../src/terrain/layerArrays', async (original) => {
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
-import { Transform, MeshRenderer } from '../src/ecs/component';
+import { Transform, MeshRenderer, registerComponent } from '../src/ecs/component';
 import { Assets } from '../src/asset/AssetPlugin';
+import type { MeshData } from '../src/asset/meshFormat';
 import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
 import { WorldStreamingSource } from '../src/residency/components';
 import { Material } from '../src/render/material';
 import { blendWeather, setCurrentWeather, WEATHER_NONE, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
+import { resetWorldTo, serializeScene } from '../src/scene/scene';
 import { createMockModule } from './mocks/wasm';
 
 const frames = async (app: App, n: number) => { for (let i = 0; i < n; i++) { app.tick(1 / 60); await new Promise((r) => setTimeout(r, 0)); } };
@@ -53,6 +55,57 @@ function spies() {
     vi.spyOn(Material, 'get').mockImplementation(() => undefined);
     return released;
 }
+
+it('fills rectangular cells after the field is translated and scaled', async () => {
+    const { app, entity } = boot();
+    const meshes: MeshData[] = [];
+    vi.spyOn(app.getResource(Assets), 'createMesh').mockImplementation((mesh) => meshes.push(mesh));
+    app.world.set(entity, Foliage, { ...app.world.get(entity, Foliage),
+        sizeX: 12, sizeZ: 4, cellSize: 20, count: 200, material: 0, bladeWidth: 0.01, bladeLean: 0,
+        scaleMap: 'scale.png' });
+    await frames(app, 16);
+    const check = () => {
+        const cell = app.world.getEntitiesWithComponents([MeshRenderer])[0]!;
+        const mesh = meshes[app.world.get(cell, MeshRenderer).mesh - 1]!;
+        expect(mesh.vertexCount).toBe(200 * 7);
+        expect(mesh.aabbMax[0]).toBeGreaterThan(5.5);
+        expect(mesh.aabbMin[0]).toBeLessThan(-5.5);
+        expect(mesh.aabbMax[2]).toBeGreaterThan(1.8);
+        expect(mesh.aabbMin[2]).toBeLessThan(-1.8);
+        expect(mesh.aabbMax[2]).toBeLessThan(2.02);
+        expect(mesh.aabbMin[2]).toBeGreaterThan(-2.02);
+        return cell;
+    };
+    const first = check();
+
+    app.world.set(entity, Transform, { ...app.world.get(entity, Transform),
+        worldPosition: { x: 8, y: 0, z: 5 }, worldScale: { x: 2, y: 1, z: 0.5 } });
+    await frames(app, 20);
+    expect(check()).not.toBe(first);
+});
+
+it('saves the foliage source and regenerates its cells after a scene round trip', async () => {
+    const { app, entity } = boot();
+    app.world.set(entity, Foliage, { ...app.world.get(entity, Foliage), material: 0 });
+    const world = app.world;
+    const meshCount = () => world.getEntitiesWithComponents([MeshRenderer]).length;
+    await frames(app, 16);
+    const cells = meshCount();
+    expect(cells).toBeGreaterThan(0);
+
+    const saved = serializeScene(world);
+    const source = saved.entities.find(e => e.id === entity)!;
+    expect(source.components.find(c => c.type === 'Foliage')?.data.seed).toBe(Foliage._default.seed);
+    expect(source.children).toEqual([]);
+    expect(saved.entities.flatMap(e => e.components).some(c => c.type === 'MeshRenderer')).toBe(false);
+
+    registerComponent(Foliage._name, Foliage);
+    registerComponent(WorldStreamingSource._name, WorldStreamingSource);
+    resetWorldTo(world, saved);
+    expect(meshCount()).toBe(0);
+    await frames(app, 16);
+    expect(meshCount()).toBe(cells);
+});
 
 describe('a Foliage that changes its material', () => {
     it('scales a legacy shader on the field instance and keeps edits to the authored wind strength', async () => {

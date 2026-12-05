@@ -17,7 +17,8 @@ import { defineResource, Res, Time, type TimeData } from '../ecs/resource';
 import { defineComponent, getComponent, MeshRenderer, RuntimeOnly, Transform, type ComponentDef, type MeshRendererData, type TransformData } from '../ecs/component';
 import { isEditor, isPlayMode } from '../ecs/env';
 import { log } from '../util/logger';
-import type { Entity } from '../types';
+import type { Entity, Quat, Vec3 } from '../types';
+import { q } from '../math/quat';
 import type { AssetLease, AssetScope } from '../asset/AssetLease';
 import type { Plant } from './builder';
 import type { PlacedKind } from './plantKind';
@@ -114,8 +115,8 @@ interface InteractiveCell {
     plants: Map<string, CellPlant>;
     half: number;
     reach: number;
-    /** The cell entity's place in the world, read once it has one. */
-    at: { x: number; y: number; z: number } | null;
+    /** The largest vertical offset of an interactive plant from the cell. */
+    rise: number;
     /** The kinds a set has been made for, to show what a plant turned into. */
     shown: Set<number>;
 }
@@ -138,9 +139,33 @@ interface Falling {
     lie: number;
     angle: number;
     axisX: number; axisZ: number;
+    restRotation: Quat;
     landed: boolean;
     plant: PlantRef;
     assets: AssetLease<AssetScope> | null;
+}
+
+function worldOffset(t: TransformData, point: Vec3): Vec3 {
+    const scale = t.worldScale;
+    return q.rotate(t.worldRotation, { x: point.x * scale.x, y: point.y * scale.y, z: point.z * scale.z });
+}
+
+function plantPosition(t: TransformData, plant: Plant): Vec3 {
+    const p = worldOffset(t, plant);
+    return { x: t.worldPosition.x + p.x, y: t.worldPosition.y + p.y, z: t.worldPosition.z + p.z };
+}
+
+function groundReach(t: TransformData, cell: InteractiveCell): number {
+    const scale = t.worldScale;
+    const up = worldOffset(t, { x: 0, y: 1, z: 0 });
+    return cell.half * Math.hypot(scale.x, scale.z) + cell.rise * Math.hypot(up.x, up.z);
+}
+
+/** A sideways slope in world space, expressed in the axes of the instance's shear. */
+function localLean(t: TransformData, x: number, z: number): Vec3 {
+    const v = q.rotate(q.conjugate(t.worldRotation), { x, y: 0, z });
+    const scale = t.worldScale, height = Math.abs(scale.y);
+    return { x: scale.x ? v.x * height / scale.x : 0, y: 0, z: scale.z ? v.z * height / scale.z : 0 };
 }
 
 /** How much of a lean each second gives way, and how hard it is pulled to where it should be: a rustle that settles in about a second. */
@@ -206,12 +231,14 @@ export class PlantInteraction {
     near(x: number, z: number, radius: number): PlantRef[] {
         const out: { ref: PlantRef; d: number }[] = [];
         for (const cell of this.cells_.values()) {
-            const at = this.cellAt(cell);
-            if (!at || Math.abs(x - at.x) > cell.half + radius || Math.abs(z - at.z) > cell.half + radius) continue;
+            const frame = this.cellTransform(cell);
+            if (!frame) continue;
+            const limit = groundReach(frame, cell) + radius, at = frame.worldPosition;
+            if (Math.abs(x - at.x) > limit || Math.abs(z - at.z) > limit) continue;
             for (const [key, entry] of cell.plants) {
-                const d = Math.hypot(at.x + entry.plant.x - x, at.z + entry.plant.z - z);
+                const p = plantPosition(frame, entry.plant), d = Math.hypot(p.x - x, p.z - z);
                 if (d > radius || this.kindNow(cell, key, entry) < 0) continue;
-                out.push({ ref: this.refOf(cell, key, entry), d });
+                out.push({ ref: this.refOf(cell, key, entry, p), d });
             }
         }
         return out.sort((a, b) => a.d - b.d).map((p) => p.ref);
@@ -232,18 +259,17 @@ export class PlantInteraction {
         this.emit('damaged', ref);
         // A blow shakes what can shake.
         const active = this.active_.get(stateId(plant.source, plant.key));
-        const at = this.cellAt(found.cell);
-        if (active && from && at && (interaction?.bend ?? 0) > 0) {
-            const dx = at.x + found.entry.plant.x - from.x, dz = at.z + found.entry.plant.z - from.z, len = Math.hypot(dx, dz) || 1;
-            active.speedX += dx / len * 2; active.speedZ += dz / len * 2;
-            active.settled = false;
+        const toward = from ? { x: ref.x - from.x, z: ref.z - from.z } : undefined;
+        if (active && toward && (interaction?.bend ?? 0) > 0) {
+            const frame = this.cellTransform(found.cell);
+            if (frame) {
+                const len = Math.hypot(toward.x, toward.z) || 1;
+                const push = localLean(frame, toward.x / len, toward.z / len);
+                active.speedX += push.x * 2; active.speedZ += push.z * 2;
+                active.settled = false;
+            }
         }
-        if (left <= 0) {
-            if (from && at) {
-                const dx = at.x + found.entry.plant.x - from.x, dz = at.z + found.entry.plant.z - from.z;
-                this.fell(ref, { x: dx, z: dz });
-            } else this.fell(ref);
-        }
+        if (left <= 0) this.fell(ref, toward);
         return true;
     }
 
@@ -341,14 +367,19 @@ export class PlantInteraction {
     /** @internal A cell of plants has been planted: the kinds with an `interaction` are known from now on. */
     addCell(grown: GrownCell, source: string, kinds: readonly PlacedKind[], ready: ReadyKinds, byKind: ReadonlyMap<number, readonly Plant[]>, half: number): void {
         const plants = new Map<string, CellPlant>();
-        let reach = 0;
+        let reach = 0, rise = 0;
         for (const [kind, list] of byKind) {
             const interaction = kinds[kind]?.interaction;
             if (!interaction) continue;
             reach = Math.max(reach, interaction.activationDistance ?? 0);
-            for (const plant of list) if (plant.key !== undefined) plants.set(plant.key, { plant, kind });
+            for (const plant of list) {
+                if (plant.key === undefined) continue;
+                plants.set(plant.key, { plant, kind });
+                half = Math.max(half, Math.abs(plant.x), Math.abs(plant.z));
+                rise = Math.max(rise, Math.abs(plant.y));
+            }
         }
-        const cell: InteractiveCell = { grown, source, kinds, ready, plants, half, reach, at: null, shown: new Set() };
+        const cell: InteractiveCell = { grown, source, kinds, ready, plants, half, reach, rise, shown: new Set() };
         this.cells_.set(grown, cell);
         // What became of its plants while it was away.
         for (const key of plants.keys()) {
@@ -359,7 +390,7 @@ export class PlantInteraction {
 
     /** @internal A far cell: nothing near enough to touch, so only what stands for a felled plant needs to go. It is told apart by having no reach. */
     addFarCell(grown: GrownCell, source: string, kinds: readonly PlacedKind[], ready: ReadyKinds): void {
-        this.cells_.set(grown, { grown, source, kinds, ready, plants: new Map(), half: 0, reach: 0, at: null, shown: new Set() });
+        this.cells_.set(grown, { grown, source, kinds, ready, plants: new Map(), half: 0, reach: 0, rise: 0, shown: new Set() });
     }
 
     /** @internal What a cell's set should show now: its plants less those that have gone, each as it leans or grows. */
@@ -415,6 +446,7 @@ export class PlantInteraction {
 
     private contacts(): { x: number; y: number; z: number; radius: number; strength: number }[] {
         const world = this.app_!.world;
+        world.ensureTransformsComposed();
         const out: { x: number; y: number; z: number; radius: number; strength: number }[] = [];
         for (const e of world.getEntitiesWithComponents([FoliageContact, Transform])) {
             const c = world.get(e, FoliageContact) as FoliageContactData;
@@ -433,17 +465,19 @@ export class PlantInteraction {
         let budget = Math.min(this.maxActivatedPerFrame, quality?.plantInteractionPerFrame ?? Infinity);
         for (const cell of this.cells_.values()) {
             if (cell.reach <= 0) continue;
-            const at = this.cellAt(cell);
-            if (!at) continue;
+            const frame = this.cellTransform(cell);
+            if (!frame) continue;
+            const edge = groundReach(frame, cell) + cell.reach * 1.25, at = frame.worldPosition;
             for (const contact of contacts) {
                 // Past the cell by further than any of its kinds reaches.
-                if (Math.abs(contact.x - at.x) > cell.half + cell.reach * 1.25 || Math.abs(contact.z - at.z) > cell.half + cell.reach * 1.25) continue;
+                if (Math.abs(contact.x - at.x) > edge || Math.abs(contact.z - at.z) > edge) continue;
                 for (const [key, entry] of cell.plants) {
                     const kind = this.kindNow(cell, key, entry);
                     if (kind < 0) continue;
                     const reach = cell.kinds[kind]?.interaction?.activationDistance ?? 0;
                     if (reach <= 0) continue;
-                    const dx = at.x + entry.plant.x - contact.x, dz = at.z + entry.plant.z - contact.z, d2 = dx * dx + dz * dz;
+                    const p = plantPosition(frame, entry.plant);
+                    const dx = p.x - contact.x, dz = p.z - contact.z, d2 = dx * dx + dz * dz;
                     const id = stateId(cell.source, key);
                     const already = this.active_.has(id);
                     // A little further to leave than to arrive, so walking along the edge does not make and unmake them.
@@ -452,41 +486,36 @@ export class PlantInteraction {
                     wanted.add(id);
                     if (already || budget <= 0 || this.active_.size >= most) continue;
                     budget--;
-                    this.activate(cell, key, entry, kind, id);
+                    this.activate(cell, key, entry, kind, id, frame, p);
                 }
             }
         }
         for (const id of [...this.active_.keys()]) if (!wanted.has(id)) this.deactivate(id);
     }
 
-    private activate(cell: InteractiveCell, key: string, entry: CellPlant, kind: number, id: string): void {
-        const active: ActivePlant = { cell, key, proxy: null, leanX: 0, leanZ: 0, speedX: 0, speedZ: 0, settled: true, kind };
-        active.proxy = this.spawnProxy(cell, key, entry, kind);
-        this.active_.set(id, active);
-        this.emit('activated', this.refOf(cell, key, entry));
-    }
-
-    private spawnProxy(cell: InteractiveCell, key: string, entry: CellPlant, kind: number): Entity | null {
-        const world = this.app_!.world, at = this.cellAt(cell);
-        if (!at) return null;
+    private activate(cell: InteractiveCell, key: string, entry: CellPlant, kind: number, id: string, frame: TransformData, p: Vec3): void {
+        const world = this.app_!.world;
         const e = world.spawn(`Plant ${key}`);
         world.insert(e, RuntimeOnly);
-        world.insert(e, Transform, { position: { x: at.x + entry.plant.x, y: at.y + entry.plant.y, z: at.z + entry.plant.z } });
+        world.insert(e, Transform, { position: p, rotation: frame.worldRotation });
         world.insert(e, PlantProxy, { source: cell.source, key });
-        this.insertCollider(e, cell.kinds[kind], entry.plant.scale, 0);
-        return e;
+        this.insertCollider(e, cell.kinds[kind], entry.plant.scale, frame.worldScale, 0);
+        this.active_.set(id, { cell, key, proxy: e, leanX: 0, leanZ: 0, speedX: 0, speedZ: 0, settled: true, kind });
+        this.emit('activated', this.refOf(cell, key, entry, p));
     }
 
     /** A capsule standing on the plant's foot. The physics module is optional and read by name; a game without it has plants with no collision and no complaint. */
-    private insertCollider(e: Entity, kind: PlacedKind | undefined, scale: number, bodyType: number): void {
+    private insertCollider(e: Entity, kind: PlacedKind | undefined, scale: number, parentScale: Vec3, bodyType: number): void {
         const interaction = kind?.interaction;
-        const radius = (interaction?.radius ?? 0) * scale, height = (interaction?.height ?? 0) * scale;
+        // Capsules have a circular cross section. Enclose the plant's scaled width without stretching the solver shape.
+        const radius = (interaction?.radius ?? 0) * scale * Math.max(Math.abs(parentScale.x), Math.abs(parentScale.z));
+        const height = (interaction?.height ?? 0) * scale * Math.abs(parentScale.y);
         if (radius <= 0 || height <= 0) return;
         const body = getComponent('RigidBody3D'), capsule = getComponent('CapsuleCollider3D');
         if (!body || !capsule) return;
         const world = this.app_!.world;
         world.insert(e, body, { bodyType, gravityScale: 0 });
-        world.insert(e, capsule, { radius, halfHeight: Math.max(0, height / 2 - radius), center: { x: 0, y: height / 2, z: 0 } });
+        world.insert(e, capsule, { radius, halfHeight: Math.max(0, height / 2 - radius), center: { x: 0, y: Math.sign(parentScale.y) * height / 2, z: 0 } });
     }
 
     private deactivate(id: string): void {
@@ -506,19 +535,23 @@ export class PlantInteraction {
         const dirty = new Map<InteractiveCell, Set<number>>();
         const h = Math.min(dt, 1 / 30);
         for (const active of this.active_.values()) {
-            const entry = active.cell.plants.get(active.key), at = this.cellAt(active.cell);
+            const entry = active.cell.plants.get(active.key);
             const bend = active.cell.kinds[active.kind]?.interaction?.bend ?? 0;
-            if (!entry || !at || bend <= 0) continue;
+            if (!entry || bend <= 0) continue;
+            const frame = this.cellTransform(active.cell);
+            if (!frame) continue;
+            const p = plantPosition(frame, entry.plant);
             let tx = 0, tz = 0;
             for (const c of contacts) {
-                const dx = at.x + entry.plant.x - c.x, dz = at.z + entry.plant.z - c.z, d = Math.hypot(dx, dz);
+                const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
                 if (d >= c.radius || d < 1e-5) continue;
                 const f = (1 - d / c.radius) * c.strength;
                 tx += dx / d * f; tz += dz / d * f;
             }
             const size = Math.hypot(tx, tz), most = Math.tan(bend);
             const scale = size > 1 ? most / size : most;
-            tx *= scale; tz *= scale;
+            const target = localLean(frame, tx * scale, tz * scale);
+            tx = target.x; tz = target.z;
             active.speedX += ((tx - active.leanX) * LEAN_PULL - active.speedX * LEAN_DAMP) * h;
             active.speedZ += ((tz - active.leanZ) * LEAN_PULL - active.speedZ * LEAN_DAMP) * h;
             active.leanX += active.speedX * h;
@@ -570,19 +603,20 @@ export class PlantInteraction {
 
     /** It comes down as an entity with its own meshes, turning about its foot: a shape a character can be hit by and then climb over. */
     private startFall(cell: InteractiveCell, kind: number, plant: Plant, toward: { x: number; z: number } | undefined, ref: PlantRef): void {
-        const world = this.app_!.world, at = this.cellAt(cell);
+        const world = this.app_!.world, frame = this.cellTransform(cell);
         const interaction = cell.kinds[kind]?.interaction;
         const seconds = interaction?.fallSeconds ?? 1.8;
         const parts = cell.ready.kinds[kind];
-        if (!at || !parts || seconds <= 0) return;
-        const dx = toward?.x ?? Math.sin(plant.yaw), dz = toward?.z ?? Math.cos(plant.yaw);
+        if (!frame || !parts || seconds <= 0) return;
+        const direction = toward ?? worldOffset(frame, { x: Math.sin(plant.yaw), y: 0, z: Math.cos(plant.yaw) });
+        const dx = direction.x, dz = direction.z;
         const len = Math.hypot(dx, dz) || 1;
         const root = world.spawn('Felled plant');
         world.insert(root, RuntimeOnly);
-        world.insert(root, Transform, { position: { x: at.x + plant.x, y: at.y + plant.y, z: at.z + plant.z } });
+        world.insert(root, Transform, { position: plantPosition(frame, plant), rotation: frame.worldRotation, scale: frame.worldScale });
         world.insert(root, PlantProxy, { source: cell.source, key: plant.key ?? '' });
         // Kinematic: the fall drives the body, and what it lands on it pushes aside.
-        this.insertCollider(root, cell.kinds[kind], plant.scale, 1);
+        this.insertCollider(root, cell.kinds[kind], plant.scale, frame.worldScale, 1);
         const half = plant.yaw / 2;
         for (const r of parts) {
             const e = world.spawn('Felled part');
@@ -603,7 +637,7 @@ export class PlantInteraction {
             // A little short of flat: its crown takes the ground first, not its trunk.
             angle: (interaction?.fallAngle ?? 85) * Math.PI / 180,
             // Up crossed with where it falls.
-            axisX: dz / len, axisZ: -dx / len,
+            axisX: dz / len, axisZ: -dx / len, restRotation: frame.worldRotation,
             landed: false, plant: ref, assets: cell.ready.lease.retain() ?? null,
         });
     }
@@ -618,7 +652,7 @@ export class PlantInteraction {
             const a = f.angle * t * t;
             const transform = world.get(f.root, Transform) as TransformData;
             const s = Math.sin(a / 2);
-            transform.rotation.x = f.axisX * s; transform.rotation.y = 0; transform.rotation.z = f.axisZ * s; transform.rotation.w = Math.cos(a / 2);
+            transform.rotation = q.mul({ x: f.axisX * s, y: 0, z: f.axisZ * s, w: Math.cos(a / 2) }, f.restRotation);
             if (t >= 1 && !f.landed) {
                 f.landed = true;
                 this.emit('landed', f.plant);
@@ -666,16 +700,12 @@ export class PlantInteraction {
 
     private growth(): PlantGrowth { return plantGrowthOf(this.app_!); }
 
-    private cellAt(cell: InteractiveCell): { x: number; y: number; z: number } | null {
-        if (cell.at) return cell.at;
+    private cellTransform(cell: InteractiveCell): TransformData | null {
         const world = this.app_!.world, e = cell.grown.entity;
         if (e === null || !world.valid(e)) return null;
-        // Parented on publishing, so its place in the world is settled only after that.
+        // The render cell is parented on publication and its parent's transform can change after that.
         world.ensureTransformsComposed();
-        const t = world.tryGet(e, Transform) as TransformData | null;
-        if (!t) return null;
-        cell.at = { x: t.worldPosition.x, y: t.worldPosition.y, z: t.worldPosition.z };
-        return cell.at;
+        return world.tryGet(e, Transform) as TransformData | null;
     }
 
     /** The kind a plant shows now, or -1 where nothing is there. */
@@ -708,13 +738,14 @@ export class PlantInteraction {
         return c;
     }
 
-    private refOf(cell: InteractiveCell, key: string, entry: CellPlant): PlantRef {
-        const at = this.cellAt(cell);
+    private refOf(cell: InteractiveCell, key: string, entry: CellPlant, position?: Vec3): PlantRef {
+        const frame = position ? null : this.cellTransform(cell);
+        const p = position ?? (frame ? plantPosition(frame, entry.plant) : entry.plant);
         const c = this.changes_.get(stateId(cell.source, key));
         const interaction = cell.kinds[entry.kind]?.interaction;
         return {
             source: cell.source, key, kind: c && c.state !== 'standing' ? c.shownAs : entry.kind,
-            x: (at?.x ?? 0) + entry.plant.x, y: (at?.y ?? 0) + entry.plant.y, z: (at?.z ?? 0) + entry.plant.z, scale: entry.plant.scale,
+            x: p.x, y: p.y, z: p.z, scale: entry.plant.scale,
             state: c?.state ?? 'standing', health: c ? c.health : interaction?.health ?? 0, yields: c ? c.yields : interaction?.yields ?? 0,
             entity: this.active_.get(stateId(cell.source, key))?.proxy ?? null,
         };

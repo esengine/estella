@@ -13,6 +13,7 @@
  *          provider). One implementation is also why the two cannot come to disagree about a cell.
  */
 import type { MeshData } from '../asset/meshFormat';
+import { fieldPoint, type FieldArea, type FieldAxes } from './fieldArea';
 import { buildBillboardMesh, buildGrassMesh, rankedPlants, buildInstancedMesh, scatterCell, type Ground, type Plant } from './builder';
 
 /** The ground a cell's plants stand on, as the terrain answers it. */
@@ -38,10 +39,15 @@ export type CellPaint = { base: [number, number, number]; tip: [number, number, 
 
 /** One cell to grow: plain data, so it can be sent to a worker as it is. */
 export interface FoliageCellSpec {
-    /** The cell's centre and side in the world, and how many plants are tried in it. */
+    /** The cell's centre and dimensions in the world, and how many plants are tried in it. */
     centerX: number;
     centerZ: number;
     size: number;
+    sizeZ?: number;
+    /** The grid axes when the sampled cell is turned or mirrored. */
+    gridAxes?: FieldAxes;
+    /** Scale inherited by the generated mesh when it is parented to the field. */
+    parentScale?: { x: number; y: number; z: number };
     count: number;
     seed: number;
     cellKey: number;
@@ -72,20 +78,18 @@ export interface FoliageCellSpec {
 }
 
 /** How densely plants stand over an area, read from an image's red: 0 none, 255 as many as the field asks. Nothing grows off it. */
-export interface DensityMap {
+export interface DensityMap extends FieldArea {
     width: number;
     height: number;
     values: Uint8Array;
-    /** The corner and the size of what the image covers, in the world. */
-    originX: number;
-    originZ: number;
-    sizeX: number;
-    sizeZ: number;
 }
 
 /** The share of plants that stand at (x, z), 0 to 1: the four texels about it blended. */
 export function densityAt(map: DensityMap, x: number, z: number): number {
-    const u = (x - map.originX) / map.sizeX, v = (z - map.originZ) / map.sizeZ;
+    const dx = x - map.originX, dz = z - map.originZ;
+    const axes = map.gridAxes;
+    const u = (axes ? dx * axes[0] + dz * axes[1] : dx) / map.sizeX;
+    const v = (axes ? dx * axes[2] + dz * axes[3] : dz) / map.sizeZ;
     if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return 0;
     const fx = Math.min(u * map.width - 0.5, map.width - 1), fz = Math.min(v * map.height - 0.5, map.height - 1);
     const x0 = Math.max(Math.floor(fx), 0), z0 = Math.max(Math.floor(fz), 0);
@@ -123,10 +127,11 @@ export function cellGround(spec: FoliageCellSpec, around: CellSurroundings): Gro
 const LEAST_SIZE = 0.03;
 
 /** The plants at the size the scale map gives each where it stands (their places are from the cell's centre), without those it takes to nothing. */
-export function plantsSized(plants: readonly Plant[], map: DensityMap, centerX: number, centerZ: number): Plant[] {
+export function plantsSized(plants: readonly Plant[], map: DensityMap, centerX: number, centerZ: number, axes?: FieldAxes): Plant[] {
     const out: Plant[] = [];
     for (const p of plants) {
-        const share = densityAt(map, centerX + p.x, centerZ + p.z);
+        const [x, z] = fieldPoint(centerX, centerZ, p.x, p.z, axes);
+        const share = densityAt(map, x, z);
         if (share >= LEAST_SIZE) out.push(share >= 1 ? p : { ...p, scale: p.scale * share });
     }
     return out;
@@ -137,15 +142,24 @@ export function plantsSized(plants: readonly Plant[], map: DensityMap, centerX: 
  * cell of copies, and not read for grass.
  */
 export function buildFoliageCell(spec: FoliageCellSpec, around: CellSurroundings, source: MeshData | null): MeshData[] {
+    const sample = cellGround(spec, around);
+    const axes = spec.gridAxes;
+    // A turned cell scatters relative to its own centre; terrain, water and exclusion queries still use world XZ.
+    const ground: Ground = axes ? (x, z) => sample(...fieldPoint(spec.centerX, spec.centerZ, x, z, axes)) : sample;
     const plants = scatterCell({
-        centerX: spec.centerX, centerZ: spec.centerZ, size: spec.size, count: spec.count, seed: spec.seed, cellKey: spec.cellKey,
+        centerX: axes ? 0 : spec.centerX, centerZ: axes ? 0 : spec.centerZ, size: spec.size, sizeZ: spec.sizeZ, count: spec.count, seed: spec.seed, cellKey: spec.cellKey,
         minScale: spec.minScale, maxScale: spec.maxScale, minUp: spec.minUp, heightMin: spec.heightMin, heightMax: spec.heightMax,
-    }, cellGround(spec, around));
+    }, ground);
     if (plants.length === 0) return [];
-    // The cell stands at its centre, on the entity's own base height; the plants carry the ground's height relative to that.
-    for (const p of plants) p.y -= spec.baseY;
-    const sized = around.scale ? plantsSized(plants, around.scale, spec.centerX, spec.centerZ) : plants;
+    const sized = around.scale ? plantsSized(plants, around.scale, spec.centerX, spec.centerZ, axes) : plants;
     if (sized.length === 0) return [];
+    // Sample the ground and maps in world space, then put the plant anchors in the parented mesh's space.
+    const sx = spec.parentScale?.x ?? 1, sy = spec.parentScale?.y ?? 1, sz = spec.parentScale?.z ?? 1;
+    for (const p of sized) {
+        p.x /= axes ? Math.abs(sx) : sx;
+        p.y = (p.y - spec.baseY) / sy;
+        p.z /= axes ? Math.abs(sz) : sz;
+    }
     const levels = Math.min(Math.max(Math.floor(spec.far.levels), 1), 3);
     const share = (level: number): number => Math.pow(Math.min(Math.max(spec.far.keep, 0.01), 1), level);
     // Where each version is a layer of its own the shader widens every blade as its neighbours thin, at any distance; here a far blade is made wider once.

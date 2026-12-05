@@ -19,6 +19,17 @@ describe('sunPosition', () => {
         expect(winter.elevation).toBeLessThan(noon.elevation);
     });
 
+    it.each([
+        [90, 8, 15, 120], [90, 16, 15, 240], [-90, 8, -15, 60], [-90, 16, -15, 300],
+    ])('tracks the polar sun at latitude %s and hour %s', (latitude, hour, declination, azimuth) => {
+        const north = 20;
+        const state = timeOfDayAt(hour, latitude, declination, north);
+        expect(state.sunElevation).toBeCloseTo(15, 8);
+        expect(state.sunAzimuth).toBeCloseTo(azimuth + north, 8);
+        const near = timeOfDayAt(hour, latitude * (1 - 1e-7), declination, north);
+        state.sunDir.forEach((value, axis) => expect(near.sunDir[axis]).toBeCloseTo(value, 6));
+    });
+
     it('rises in the east and sets in the west', () => {
         const morning = timeOfDayAt(7).sunDir;
         const evening = timeOfDayAt(17).sunDir;
@@ -116,6 +127,16 @@ describe('applyTimeToEffects', () => {
         const uniforms = effects.get('heightFog')!.uniforms;
         expect(uniforms.has('u_followSun')).toBe(false);
         expect(uniforms.get('u_requireSceneSun')).toBe(1);
+    });
+
+    it.each([false, true])('keeps a manually aimed fog glow when scene lights are clock-driven: %s', (lightsApplied) => {
+        const fog = effect({ u_followSun: 0, u_sunAzimuth: 73, u_sunElevation: 12, u_inscatter: 0.8 },
+            { u_fogColor: { r: 0.6, g: 0.7, b: 0.8, a: 1 } });
+        applyTimeToEffects(new Map([['heightFog', fog]]), timeOfDayAt(1), TimeDrive.Fog, lightsApplied);
+        expect(Object.fromEntries(fog.uniforms)).toEqual({
+            u_followSun: 0, u_sunAzimuth: 73, u_sunElevation: 12, u_inscatter: 0.8,
+        });
+        expect(fog.colors.get('u_fogColor')!.g).toBeLessThan(0.1);
     });
 
     it('touches only what it is asked to drive', () => {

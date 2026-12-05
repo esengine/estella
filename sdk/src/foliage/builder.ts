@@ -46,10 +46,12 @@ export interface Plant {
 export type Ground = (x: number, z: number) => { y: number; up: number } | null;
 
 export interface ScatterParams {
-    /** The cell: its centre and its side, in the space the ground answers in. */
+    /** The cell: its centre and its width, in the space the ground answers in. */
     centerX: number;
     centerZ: number;
     size: number;
+    /** The depth of a rectangular cell. Omit it for a square. */
+    sizeZ?: number;
     count: number;
     seed: number;
     /** An integer naming the cell, so two cells never roll the same dice. */
@@ -80,9 +82,10 @@ export function rng(seed: number): () => number {
 export function scatterCell(p: ScatterParams, ground: Ground): Plant[] {
     const random = rng(Math.imul(p.seed | 0, 73856093) ^ Math.imul(p.cellKey | 0, 19349663) ^ 0x9e3779b9);
     const out: Plant[] = [];
+    const sizeZ = p.sizeZ ?? p.size;
     for (let i = 0; i < p.count; i++) {
         const x = p.centerX + (random() - 0.5) * p.size;
-        const z = p.centerZ + (random() - 0.5) * p.size;
+        const z = p.centerZ + (random() - 0.5) * sizeZ;
         const yaw = random() * Math.PI * 2;
         const scale = p.minScale + (p.maxScale - p.minScale) * random();
         const phase = random();

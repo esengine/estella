@@ -12,7 +12,7 @@
  * Probes keep clear of the sun's disc and its glow, and the scenes carry no clouds, no moon and no stars (the sun is well up).
  */
 import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
-import { volume } from './scene.mjs';
+import { entity, volume } from './scene.mjs';
 import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim, scale, pbrNeutral, highlightCompression } from './formulas.mjs';
 
 const R_E = 6360, R_A = 6420;
@@ -180,6 +180,25 @@ function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, br
     about };
 }
 
+function polarClockSun() {
+  const id = 'oracle-sky-polar-clock-sun';
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: FOV }),
+    entity('North Pole morning', [{ type: 'TimeOfDay', data: { hour: 8, latitude: 90, declination: 15, north: 20, drive: 2 } }]),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_intensity: 0, u_clouds: 0, u_moon: 0, u_stars: 0, u_sunBrightness: 40, u_sunSize: 8,
+    } }]),
+  ]);
+  // The summer sun circles the pole at 15° elevation. At 08:00 it is 120° clockwise from north, then the scene turns north by 20°.
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(15, 140 - 180),
+  });
+  return { id, doc, colorSpace: 'linear', play: true, warm: true, steps: 12, expect: [
+    { x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 3 },
+    { x: 0.5, y: 0.75, rgb: [0, 0, 0], tol: 2 },
+  ], about: 'A clock at the North Pole draws the morning sun at its polar azimuth and declination' };
+}
+
 function moonlessStars() {
   const id = 'oracle-sky-moonless-stars';
   const doc = scene(id, () => [
@@ -198,6 +217,31 @@ function moonlessStars() {
     [160, 139, [112, 105, 109]], [128, 128, [1, 2, 6]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 }));
   return { id, doc, colorSpace: 'linear', expect, about: 'Disabling the atmospheric moon leaves nearby stars at their full brightness' };
+}
+
+function starsAtAltitude(high) {
+  const id = high ? 'oracle-sky-altitude-stars' : 'oracle-sky-sea-level-stars';
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 8 }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: high ? 20 : 0, u_followSun: 0, u_sunElevation: -30, u_sunBrightness: 0,
+      u_intensity: 0, u_moon: 0, u_stars: 4, u_clouds: 0,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(-4.5, 0),
+  });
+  // The whole frame points below level. From 20 km up the upper part still sees sky above the tangent at about -4.54 degrees.
+  const glow = [0.016, 0.024, 0.06].map(srgbDecode);
+  const clear = encodeLinear8(glow);
+  const expect = [
+    { x: 202 / (SIZE - 1), y: 70 / (SIZE - 1), rgb: high ? [217, 215, 237] : clear, tol: high ? 16 : 2 },
+    { x: 0.5, y: 0.75, rgb: clear, tol: 2 },
+  ];
+  return { id, doc, colorSpace: 'linear', expect,
+    ...(high ? {} : { uniform: true, count: [{ rgb: clear, tol: 2, atLeast: SIZE * SIZE }] }),
+    about: high ? 'High-altitude night skies show stars down to the geometric horizon'
+      : 'At sea level the same downward-facing camera sees no stars' };
 }
 
 function overcastNightSky() {
@@ -1235,7 +1279,10 @@ export const SKY_SCENES = [
   sunAtHorizon({ id: 'oracle-sky-altitude-sunset', altitude: 20, elevation: -2.5, size: 8, rows: [124, 128, 131, 136] }),
   sunAtHorizon({ id: 'oracle-sky-altitude-ozone', altitude: 20, elevation: -1.5, size: 5, rows: [126, 128, 130],
     brightness: 0.65, discTolerance: 4, about: 'Sunset light at altitude absorbs ozone on both sides of its closest approach' }),
+  polarClockSun(),
   moonlessStars(),
+  starsAtAltitude(true),
+  starsAtAltitude(false),
   overcastNightSky(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,

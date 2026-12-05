@@ -1078,7 +1078,9 @@ void main() {
     }
 
     // The moon stands opposite the sun and a little above where it would be, so it is up when the sun is well down.
-    bool showStars = night > 0.02 && dir.y > 0.0 && u_stars > 0.0 && celestialVisibility > 0.0;
+    // At altitude the horizon is below level; the star fade starts at that same tangent.
+    float horizonClearance = dir.y - horizon;
+    bool showStars = night > 0.02 && horizonClearance > 0.0 && u_stars > 0.0 && celestialVisibility > 0.0;
     float moonStarMask = 0.0;
     float moonBrightness = u_moon * celestialVisibility;
     if (night > 0.0 && moonBrightness > 0.0) {
@@ -1107,7 +1109,7 @@ void main() {
             float spot = smoothstep(-0.22, -0.02, -length(fr - c));
             float bright = (0.4 + hash13(id + 1.7) * 1.6) * (h > 0.995 ? 3.0 : 1.0);
             vec3 tint = mix(lin(vec3(1.0, 0.85, 0.7)), lin(vec3(0.7, 0.8, 1.0)), hash13(id + 5.3));
-            float seen = night * night * smoothstep(-0.05, 0.15, -se) * smoothstep(0.0, 0.15, dir.y) * (1.0 - moonStarMask);
+            float seen = night * night * smoothstep(-0.05, 0.15, -se) * smoothstep(0.0, 0.15, horizonClearance) * (1.0 - moonStarMask);
             col += tint * (spot * bright * 2.5 * u_stars * seen * celestialVisibility);
         }
     }

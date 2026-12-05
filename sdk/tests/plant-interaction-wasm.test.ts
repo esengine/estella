@@ -6,12 +6,13 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
-import { MeshRenderer, Transform } from '../src/ecs/component';
+import { MeshRenderer, Name, Transform } from '../src/ecs/component';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { Assets } from '../src/asset/AssetPlugin';
 import type { Assets as AssetsApi } from '../src/asset/Assets';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../src/asset/meshFormat';
+import { q } from '../src/math/quat';
 import { buildPlacements } from '../src/foliage/builder';
 import { PlacedFoliage, PlacedFoliagePlugin } from '../src/foliage/placedFoliage';
 import { FoliageContact, PlantInteractionRes, PlantProxy, plantInteractionOf, type PlantEvent, type PlantRef } from '../src/foliage/plantInteraction';
@@ -170,6 +171,45 @@ describe.skipIf(!HAS_WASM)('plants that can be touched', () => {
             expect(s.plants().activeCount).toBe(0);
         });
 
+        it('finds, activates and fells a plant at its transformed foot', async () => {
+            const s = await scene();
+            const field = await s.field([TREE, STUMP], [0, 7, 2, 3, 0, 1.5]);
+            const foot = { x: 31.5, y: 10, z: 31 };
+            const turn = q.axis('y', Math.PI / 2);
+            s.world.update(field, Transform, t => {
+                t.position = { x: 30, y: 4, z: 45 };
+                t.rotation = turn;
+                t.scale = { x: 2, y: 3, z: 0.5 };
+            });
+            s.contact(foot.x, foot.z);
+            await s.tick(18);
+            const plant = one(s);
+            expect(plant.x).toBeCloseTo(foot.x, 3);
+            expect(plant.y).toBeCloseTo(foot.y, 3);
+            expect(plant.z).toBeCloseTo(foot.z, 3);
+            expect(s.plants().near(foot.x, foot.z, 0.1).map(p => p.key)).toEqual(['0']);
+            const proxy = plant.entity!;
+            expect(proxies(s)).toEqual([proxy]);
+            expect(s.world.get(proxy, Transform).position).toEqual(expect.objectContaining({
+                x: expect.closeTo(foot.x, 3), y: expect.closeTo(foot.y, 3), z: expect.closeTo(foot.z, 3),
+            }));
+
+            expect(s.plants().damage(plant, 5, { x: foot.x - 1, z: foot.z })).toBe(true);
+            const falling = proxies(s).find(e => s.world.get(e, Name).value === 'Felled plant')!;
+            const pose = s.world.get(falling, Transform);
+            expect(pose.position).toEqual(expect.objectContaining({
+                x: expect.closeTo(foot.x, 3), y: expect.closeTo(foot.y, 3), z: expect.closeTo(foot.z, 3),
+            }));
+            expect(pose.scale).toEqual(expect.objectContaining({
+                x: expect.closeTo(2, 3), y: expect.closeTo(3, 3), z: expect.closeTo(0.5, 3),
+            }));
+            expect(Math.abs(q.dot(pose.rotation, turn))).toBeCloseTo(1, 3);
+            await s.tick(30);
+            const up = q.rotate(s.world.get(falling, Transform).rotation, { x: 0, y: 1, z: 0 });
+            expect(up.x).toBeGreaterThan(0.1);
+            expect(up.z).toBeCloseTo(0, 3);
+        });
+
         it('does not flicker at the edge of its reach', async () => {
             const s = await scene();
             await s.field([TREE, STUMP], [0, 0, 0, 0, 0, 1]);
@@ -268,6 +308,28 @@ describe.skipIf(!HAS_WASM)('plants that can be touched', () => {
             expect(c.halfHeight).toBeCloseTo(6 - 1);
             expect(c.center!.y).toBeCloseTo(6);
             expect(s.world.get(proxy!, RigidBody3D).bodyType).toBe(0);
+        });
+
+        it('sizes a transformed capsule in world units and places it at the rendered foot', async () => {
+            const s = await scene({ physics: true });
+            const field = await s.field([TREE, STUMP], [0, 7, 2, 3, 0, 1.5]);
+            s.world.update(field, Transform, t => {
+                t.position = { x: 30, y: 4, z: 45 };
+                t.rotation = q.axis('y', Math.PI / 2);
+                t.scale = { x: 2, y: 3, z: 0.5 };
+            });
+            s.contact(31.5, 31);
+            await s.tick(18);
+            const [proxy] = proxies(s);
+            expect(proxy).toBeDefined();
+            const c = s.world.get(proxy!, CapsuleCollider3D);
+            expect(c.radius).toBeCloseTo(1.5);
+            expect(c.halfHeight).toBeCloseTo(12);
+            expect(c.center.y).toBeCloseTo(13.5);
+            const hit = s.app.getResource(Physics3D)!.raycast(
+                { x: 29, y: 23.5, z: 31 }, { x: 6, y: 0, z: 0 },
+            );
+            expect(hit?.entity).toBe(proxy);
         });
 
         it('stops a character that walks into it, and a ray finds which plant', async () => {

@@ -85,13 +85,16 @@ export function sunPosition(hour: number, latitude: number, declination: number,
     const phi = latitude * RAD;
     const delta = declination * RAD;
     const hourAngle = (hour - 12) * 15 * RAD;
-    const sinE = Math.sin(phi) * Math.sin(delta) + Math.cos(phi) * Math.cos(delta) * Math.cos(hourAngle);
-    const elevation = Math.asin(Math.min(Math.max(sinE, -1), 1));
-    // From north, clockwise (east is 90): mornings are east of the meridian and afternoons west of it.
-    const cosA = (Math.sin(delta) - sinE * Math.sin(phi)) / Math.max(Math.cos(elevation) * Math.cos(phi), 1e-5);
-    let compass = Math.acos(Math.min(Math.max(cosA, -1), 1));
-    if (hourAngle > 0) compass = 2 * Math.PI - compass;
-    // Compass north is +Z and east is +X until `north` turns the world; the effects count azimuth from +Z toward +X.
+    // Project the sun onto the local axes before taking angles. The horizontal components stay
+    // well defined at the poles, where recovering the azimuth by dividing by cos(latitude) fails.
+    const cosDeclination = Math.cos(delta), sinDeclination = Math.sin(delta);
+    const meridian = cosDeclination * Math.cos(hourAngle);
+    const east = -cosDeclination * Math.sin(hourAngle);
+    const towardNorth = Math.cos(phi) * sinDeclination - Math.sin(phi) * meridian;
+    const up = Math.sin(phi) * sinDeclination + Math.cos(phi) * meridian;
+    const elevation = Math.atan2(up, Math.hypot(east, towardNorth));
+    const azimuth = Math.atan2(east, towardNorth);
+    const compass = azimuth < 0 ? azimuth + 2 * Math.PI : azimuth;
     return { elevation, azimuth: compass + north * RAD };
 }
 
@@ -197,15 +200,18 @@ export function applyTimeToEffects(effects: Map<string, BlendedEffect>, state: T
     if (drive & TimeDrive.Fog) {
         const fog = effects.get('heightFog');
         if (fog && fog.enabled) {
-            if (lightsApplied) {
-                // A scene light that goes dark or is refused must not be replaced by a second sun.
-                fog.uniforms.set('u_requireSceneSun', 1);
-            } else {
-                fog.uniforms.set('u_followSun', 0);
-                fog.uniforms.set('u_sunAzimuth', state.sunAzimuth);
-                fog.uniforms.set('u_sunElevation', state.sunElevation);
-                // Without the light the glow has to go with the sun on its own.
-                fog.uniforms.set('u_inscatter', value(fog, 'heightFog', 'u_inscatter') * smooth(-0.05, 0.2, state.sunDir[1]));
+            // The clock aims fog that follows the scene sun. A manually aimed glow keeps its own direction.
+            if (value(fog, 'heightFog', 'u_followSun') > 0.5) {
+                if (lightsApplied) {
+                    // A scene light that goes dark or is refused must not be replaced by a second sun.
+                    fog.uniforms.set('u_requireSceneSun', 1);
+                } else {
+                    fog.uniforms.set('u_followSun', 0);
+                    fog.uniforms.set('u_sunAzimuth', state.sunAzimuth);
+                    fog.uniforms.set('u_sunElevation', state.sunElevation);
+                    // Without the light the glow has to go with the sun on its own.
+                    fog.uniforms.set('u_inscatter', value(fog, 'heightFog', 'u_inscatter') * smooth(-0.05, 0.2, state.sunDir[1]));
+                }
             }
             const colour = fog.colors.get('u_fogColor')
                 ?? getEffectDef('heightFog')?.colors?.find((c) => c.name === 'u_fogColor')?.defaultValue;

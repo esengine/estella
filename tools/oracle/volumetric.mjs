@@ -667,8 +667,9 @@ function volumetricFogWithoutSceneSun() {
     about: 'The authored sun still lights height fog when a scene has no directional light to march' };
 }
 
-function fogWithClockSun(refused) {
-  const id = refused ? 'oracle-height-fog-clock-sun-refused' : 'oracle-height-fog-clock-no-sun';
+function fogWithClockSun(mode) {
+  const id = 'oracle-height-fog-clock-' + mode;
+  const authored = mode === 'authored-sun', refused = mode === 'sun-refused';
   const density = 0.001;
   const slopes = [{ x: -50, distance: 600, light: 0.04 }, { x: 50, distance: 600, light: 0.16 }];
   const black = { r: 0, g: 0, b: 0, a: 1 };
@@ -681,8 +682,8 @@ function fogWithClockSun(refused) {
     entity('Low morning sun', [{ type: 'TimeOfDay', data: { hour: 6.5, latitude: 0, declination: 0, north: 90, drive: 5 } }]),
     volume([{
       type: 'heightFog', enabled: true,
-      uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_followSun: 1,
-        u_sunAzimuth: 180, u_sunElevation: 0, u_inscatter: 1, u_volumetric: 1 },
+      uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_followSun: authored ? 0 : 1,
+        u_sunAzimuth: authored ? 0 : 180, u_sunElevation: 0, u_inscatter: 1, u_volumetric: 1 },
       colors: { u_fogColor: black, u_sunColor: white },
     }]),
   ]);
@@ -696,15 +697,16 @@ function fogWithClockSun(refused) {
   const dusk = Math.exp(-sine * sine * 60) * 0.5;
   const brightness = 0.035 + (1 - 0.035) * daylight;
   const fog = [0.95, 0.55, 0.35].map((c, i) => srgbDecode(c * dusk * brightness * (1 - [0.3, 0.15, 0][i] * (1 - daylight))));
-  const glow = refused ? 0 : Math.cos(elevation) ** SUN_EXPONENT * smoothstep(-0.05, 0.2, sine);
+  const glow = refused || authored ? 0 : Math.cos(elevation) ** SUN_EXPONENT * smoothstep(-0.05, 0.2, sine);
   const expect = slopes.map(({ x, distance, light }) => {
     const transmission = Math.exp(-density * distance);
     const values = fog.map(c => light * transmission + (c + (1 - c) * glow) * (1 - transmission));
     return { x: x / (2 * HALF) + 0.5, y: 0.5, rgb: encodeLinear8(values), tol: 3 };
   });
   return { id, doc, colorSpace: 'linear', expect, play: true, steps: 12, warm: true,
-    about: refused ? 'Clock-driven fog has no direct glow when the renderer rejects its sun'
-      : 'A clock with no scene sun gives fog an analytic glow at the low morning sun angle' };
+    about: authored ? 'The clock leaves a manually aimed fog glow facing away from the two distant slopes'
+      : refused ? 'Clock-driven fog has no direct glow when the renderer rejects its sun'
+        : 'A clock with no scene sun gives fog an analytic glow at the low morning sun angle' };
 }
 
 function volumetricFogUnderUpperCloud(elevation = 15, planet) {
@@ -1011,8 +1013,9 @@ export const VOLUMETRIC_SCENES = [
   fogCameraPlane(false),
   distanceFogAfterUpscaling(),
   volumetricFogWithoutSceneSun(),
-  fogWithClockSun(true),
-  fogWithClockSun(false),
+  fogWithClockSun('sun-refused'),
+  fogWithClockSun('no-sun'),
+  fogWithClockSun('authored-sun'),
   volumetricFogUnderUpperCloud(),
   volumetricFogUnderUpperCloud(2),
   volumetricFogUnderUpperCloud(1),
