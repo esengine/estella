@@ -148,6 +148,14 @@
         }
        },
        {
+        "type": "highlightCompression",
+        "enabled": true,
+        "uniforms": {
+         "u_intensity": 0.6,
+         "u_threshold": 0.8
+        }
+       },
+       {
         "type": "displayLut",
         "enabled": true,
         "uniforms": {
