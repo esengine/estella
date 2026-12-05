@@ -74,6 +74,8 @@ node is drawn at; a node is roughly the same size on screen at every level. The 
 where layer detail is most visible; `virtualTextureFrom` 0 bakes it too. Ground steeper than the Terrain Layers
 material's `u_surfaceUp` (default 0.65, about 50°) is drawn live, because a page seen from above stretches down a cliff.
 A node whose page is not ready is drawn live, so nothing pops in.
+Orthographic views keep the same texture scale at every distance for both baked and live terrain. Switching the primary view's
+projection updates the pages. A secondary view with a different projection uses live shading.
 
 Pages are baked nearest first, listed as "Baking the ground's surface". Pages are re-baked when the terrain moves, its detail
 distance changes, the node's height and paint are remade, or the layers are repacked. Engine uploads to the terrain's

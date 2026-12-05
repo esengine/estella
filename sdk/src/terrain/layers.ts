@@ -103,21 +103,86 @@ export interface LayerSource { def: TerrainLayerDef; albedo: LayerImage | null; 
 /** The layers packed: one image a layer in each of the three arrays, all `size` by `size`. */
 export interface PackedLayers { size: number; albedo: Uint8Array[]; normal: Uint8Array[]; mask: Uint8Array[]; tiles: number[]; heightBlends: number[] }
 
-/** `image` resampled (bilinear, wrapping, as the layer tiles) to `size` by `size`. */
-function resample(image: LayerImage, size: number): Uint8Array {
-    if (image.width === size && image.height === size) return image.pixels;
+/** Wrap and sample to the common slice size. A tint means the source is sRGB albedo. */
+function resample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint']): Uint8Array {
+    if (!tint && image.width === size && image.height === size) return image.pixels;
+    if (image.width > size || image.height > size) return downsample(image, size, tint);
     const out = new Uint8Array(size * size * 4);
     const { width: w, height: h, pixels: p } = image;
+    const channels = tint ? 3 : 4;
     for (let y = 0; y < size; y++) {
         const fy = ((y + 0.5) / size) * h - 0.5, y0 = Math.floor(fy), ty = fy - y0;
         const ya = ((y0 % h) + h) % h, yb = (ya + 1) % h;
         for (let x = 0; x < size; x++) {
             const fx = ((x + 0.5) / size) * w - 0.5, x0 = Math.floor(fx), tx = fx - x0;
             const xa = ((x0 % w) + w) % w, xb = (xa + 1) % w;
-            for (let c = 0; c < 4; c++) {
-                const a = p[(ya * w + xa) * 4 + c]!, b = p[(ya * w + xb) * 4 + c]!, d = p[(yb * w + xa) * 4 + c]!, e = p[(yb * w + xb) * 4 + c]!;
-                out[(y * size + x) * 4 + c] = Math.round((a + (b - a) * tx) * (1 - ty) + (d + (e - d) * tx) * ty);
+            const dst = (y * size + x) * 4;
+            for (let c = 0; c < channels; c++) {
+                let a = p[(ya * w + xa) * 4 + c]!, b = p[(ya * w + xb) * 4 + c]!;
+                let d = p[(yb * w + xa) * 4 + c]!, e = p[(yb * w + xb) * 4 + c]!;
+                if (tint) {
+                    a = SRGB_TO_LINEAR[a]!; b = SRGB_TO_LINEAR[b]!;
+                    d = SRGB_TO_LINEAR[d]!; e = SRGB_TO_LINEAR[e]!;
+                }
+                const value = (a + (b - a) * tx) * (1 - ty) + (d + (e - d) * tx) * ty;
+                out[dst + c] = tint ? encodeResampledAlbedo(value * tint[c]!) : Math.round(value);
             }
+            if (tint) out[dst + 3] = 255;
+        }
+    }
+    return out;
+}
+
+interface SampleWeight { index: number; weight: number }
+
+/** Use area overlap along a shrinking axis and the wrapped bilinear kernel along an expanding axis. */
+function axisWeights(sourceSize: number, size: number): SampleWeight[][] {
+    return Array.from({ length: size }, (_, i) => {
+        if (sourceSize > size) {
+            // Measure the overlap in integer units of 1/size source texels before normalizing.
+            const start = i * sourceSize, end = start + sourceSize;
+            const first = Math.floor(start / size), last = Math.ceil(end / size);
+            const taps: SampleWeight[] = [];
+            for (let index = first; index < last; index++) {
+                const overlap = Math.min(end, (index + 1) * size) - Math.max(start, index * size);
+                taps.push({ index, weight: overlap / sourceSize });
+            }
+            return taps;
+        }
+        const position = ((i + 0.5) / size) * sourceSize - 0.5;
+        const left = Math.floor(position), fraction = position - left;
+        const first = (left + sourceSize) % sourceSize;
+        return fraction === 0 ? [{ index: first, weight: 1 }] :
+            [{ index: first, weight: 1 - fraction }, { index: (first + 1) % sourceSize, weight: fraction }];
+    });
+}
+
+function downsample(image: LayerImage, size: number, tint?: TerrainLayerDef['tint']): Uint8Array {
+    const { width, height, pixels } = image;
+    const cols = axisWeights(width, size), rows = axisWeights(height, size);
+    const out = new Uint8Array(size * size * 4);
+    const channels = tint ? 3 : 4;
+    const sums = new Float64Array(4);
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            sums.fill(0);
+            for (const row of rows[y]!) {
+                const offset = row.index * width;
+                for (const col of cols[x]!) {
+                    const src = (offset + col.index) * 4;
+                    const weight = row.weight * col.weight;
+                    for (let c = 0; c < channels; c++) {
+                        const byte = pixels[src + c]!;
+                        sums[c] = sums[c]! + (tint ? SRGB_TO_LINEAR[byte]! : byte) * weight;
+                    }
+                }
+            }
+            const dst = (y * size + x) * 4;
+            for (let c = 0; c < channels; c++) {
+                const value = sums[c]!;
+                out[dst + c] = tint ? encodeResampledAlbedo(value * tint[c]!) : Math.round(value);
+            }
+            if (tint) out[dst + 3] = 255;
         }
     }
     return out;
@@ -138,10 +203,11 @@ function normalSlice(image: LayerImage | null, size: number, strength: number): 
     const src = resample(image, size);
     const bend = new Uint8Array(n * 4);
     for (let k = 0; k < n; k++) {
-        // The slope scaled by the strength, the normal made whole again.
-        const x = (src[k * 4]! / 255 * 2 - 1) * strength;
-        const y = (src[k * 4 + 1]! / 255 * 2 - 1) * strength;
-        const z = Math.sqrt(Math.max(1 - Math.min(x * x + y * y, 1), 0));
+        // Reconstruct the original direction from RG, then scale the tangent slope (xy / z).
+        const nx = src[k * 4]! / 255 * 2 - 1;
+        const ny = src[k * 4 + 1]! / 255 * 2 - 1;
+        const z = Math.sqrt(Math.max(1 - nx * nx - ny * ny, 0));
+        const x = nx * strength, y = ny * strength;
         const len = Math.hypot(x, y, z) || 1;
         bend[k * 4] = Math.round((x / len * 0.5 + 0.5) * 255);
         bend[k * 4 + 1] = Math.round((y / len * 0.5 + 0.5) * 255);
@@ -156,18 +222,33 @@ function linearFromSrgb8(byte: number): number {
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
 
+const SRGB_TO_LINEAR = Array.from({ length: 256 }, (_, byte) => linearFromSrgb8(byte));
+
 function srgb8FromLinear(c: number): number {
     const encoded = c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
     return Math.round(encoded * 255);
 }
 
+// One bucket spans less than the smallest step between sRGB byte thresholds.
+// Check that threshold in linear space to round accurately without a power per resampled channel.
+const LINEAR_BUCKETS = 4096;
+const SRGB_AT_BUCKET_START = Uint8Array.from({ length: LINEAR_BUCKETS + 1 }, (_, i) => srgb8FromLinear(i / LINEAR_BUCKETS));
+const SRGB_BYTE_MIDPOINT = Array.from({ length: 255 }, (_, i) => linearFromSrgb8(i + 0.5)).concat(Infinity);
+
+function encodeResampledAlbedo(value: number): number {
+    const byte = SRGB_AT_BUCKET_START[Math.floor(value * LINEAR_BUCKETS)]!;
+    return byte + Number(value >= SRGB_BYTE_MIDPOINT[byte]!);
+}
+
 function tintedAlbedo(image: LayerImage | null, size: number, tint: TerrainLayerDef['tint']): Uint8Array {
-    const [r, g, b] = tint.map((channel) => Math.min(1, Math.max(0, channel))) as [number, number, number];
+    const clamped = tint.map((channel) => Math.min(1, Math.max(0, channel))) as TerrainLayerDef['tint'];
+    const [r, g, b] = clamped;
     if (!image) return solidLayer(size * size, srgb8FromLinear(r), srgb8FromLinear(g), srgb8FromLinear(b));
+    if (image.width !== size || image.height !== size) return resample(image, size, clamped);
     // Albedo is stored as sRGB, so decode each possible authored channel, tint in linear light, then encode for upload.
-    const transfer = (channel: number) => Uint8Array.from({ length: 256 }, (_, byte) => srgb8FromLinear(linearFromSrgb8(byte) * channel));
+    const transfer = (channel: number) => Uint8Array.from(SRGB_TO_LINEAR, (value) => srgb8FromLinear(value * channel));
     const red = transfer(r), green = transfer(g), blue = transfer(b);
-    const colour = new Uint8Array(resample(image, size));
+    const colour = new Uint8Array(image.pixels);
     for (let i = 0; i < colour.length; i += 4) {
         colour[i] = red[colour[i]!]!;
         colour[i + 1] = green[colour[i + 1]!]!;

@@ -1,0 +1,10 @@
+{
+  "tile": 5,
+  "tint": [
+    1,
+    1,
+    1
+  ],
+  "normalStrength": 0,
+  "albedo": "/scenes/oracle-terrain-baked-orthographic-tiling.png"
+}

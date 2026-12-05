@@ -1778,7 +1778,30 @@ export const SHIPPED = {
   "The scene profiler reports placement triangles by level of detail.":
     { notCertifiable: "A profiler counter is a developer's measurement, not a game act. tests/renderer/test_caster_cache.cpp holds the triangles counted at each level of detail." },
   "Waves near the eye meet what stands in the water: a breakwater casts a shadow, a cliff gives the swell back, a beach takes it.":
-    { notCertifiable: "How the swell moves past what stands in it is a look, not a game act. tools/water-wavelets.mjs (a breakwater's shadow near and far), tools/water-cliff.mjs (the sea in front of a sheer cliff against a perfect reflector), tools/water-shoaling.mjs (the swell up a beach against linear theory) and tools/water-surface-height.mjs (open water unchanged) measure it on WebGL2 and WebGPU; sdk/tests/water-zone.test.ts holds the depth the grid reads. None runs in CI." },
+    { notCertifiable: "How the swell moves past what stands in it is a look, not a game act. tools/water-wavelets.mjs (a breakwater's shadow near and far), tools/water-cliff.mjs (the sea in front of a sheer cliff against a perfect reflector), tools/water-shoaling.mjs (the swell up a beach against linear theory) and tools/water-surface-height.mjs (open water unchanged) measure it on WebGL2 and WebGPU; sdk/tests/water-zone.test.ts holds the depth the grid reads. None runs in CI." },  "Point and spot lights can light the air.":
+    { notCertifiable: "How a lamp lights the air is a look, not a game act. tools/oracle/sky.mjs renders the froxel fog before and after the sky against its formula in the render verify tier, sdk/tests/postfx-effect-resolution.test.ts and sdk/tests/quality-sky-postfx-vfx.test.ts hold its quality settings, and pipeline/tests/engine-installs.test.ts that a game installs it." },
+  "Rain water runs downhill.":
+    { notCertifiable: "Where water stands is a look, not a game act. sdk/tests/wet-runoff.test.ts holds the runoff steps, and tools/rain-wet-ground.mjs measures the slope draining onto the floor at 0, 0.5 and 2 m/s on WebGL2 and WebGPU; it does not run in CI." },
+  "Water runs down the walls in the rain.":
+    { notCertifiable: "Rivulets on a wall are a look, not a game act. tools/rain-wet-ground.mjs measures a rained-on wall's darkening, the share of it in rivulets, that they run down rather than across, and that Rivulets 0 turns them off, on WebGL2 and WebGPU; it does not run in CI." },
+  "Rain wets the ground over time and it dries in patches.":
+    { notCertifiable: "How wet the ground looks is a look, not a game act. tools/rain-wet-ground.mjs measures the ground wetting and drying over time, the spots, and a crate's dry patch, on WebGL2 and WebGPU, and the rain oracles in tools/oracle/lens.mjs render the wet surface against its formula in the render verify tier." },
+  "Add Highlight Compression to the post-process volume.":
+    { notCertifiable: "How bright highlights are drawn is a look, not a game act. tools/oracle/post.mjs renders oracle-highlight-compression against the formula in tools/oracle/formulas.mjs in the render verify tier." },
+  "Waves have sharp crests and break white in a rough sea.":
+    { notCertifiable: "A wave's shape and its whitecaps are a look, not a game act. sdk/tests/water-chop.test.ts holds the chop's displacement, the rest point Waters.sample reads, and the slope; the whitecaps have no test in the repo." },
+  "The swell leaves foam where it loses its energy: a band along a beach, on the seaward faces of rocks, at the foot of a cliff wave by wave, none on the open sea.":
+    { notCertifiable: "Where foam lies is a look, not a game act. No test in the repo reads the foam; it was checked by eye in the water scenes when it was made." },
+  "`Waters.sample` rides what stands in the water: a floating body behind a breakwater lies still, and one in front of a cliff rides the taller sea.":
+    { notCertifiable: "What Waters.sample returns is a query a unit test reads exactly. sdk/tests/water-wavelet-sample.test.ts holds the settled grid's height and slope added to the waves, and tools/water-wavelets.mjs compares it with the drawn surface behind and beside a breakwater on WebGL2 and WebGPU; that tool does not run in CI." },
+  "A crest that breaks white leaves a trail of foam behind it.":
+    { notCertifiable: "Foam behind a crest is a look, not a game act. No test in the repo reads the trail; it was compared by eye on a rough sea, on and off, when it was made." },
+  "Weather presets can scale the sky dome brightness.":
+    { notCertifiable: "How bright the sky is drawn is a look, not a game act. sdk/tests/time-of-day.test.ts holds a preset's sky brightness reaching the sky." },
+  "The WeChat packaging panel can export CDN assets separately.":
+    { notCertifiable: "Where a build writes its files is packaging, not a game act. pipeline/tests/export-minigame-remote-urls.test.ts and pipeline/tests/export-cli-manifest.test.ts hold the CDN output the panel shares with the CLI; the panel itself was not driven in a check." },
+  "The WeChat CLI can export CDN assets separately.":
+    { notCertifiable: "Where a build writes its files is packaging, not a game act. pipeline/tests/export-cli-manifest.test.ts holds --cdn-out and pipeline/tests/export-minigame-remote-urls.test.ts the paths the game requests from the CDN." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */

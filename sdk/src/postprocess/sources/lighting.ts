@@ -464,10 +464,8 @@ bool ssrSurface(ivec2 c, ivec2 size, out SsrSurface s) {
 }
 /// A direction off the surface, drawn from the GGX lobe its roughness gives over the normals the eye can see (Heitz 2018), new each
 /// frame: a polished surface (and standing water) reflects along the mirror direction exactly. The lobe's long tail is left out (Stachowiak
-/// 2015): its few far rays are most of the noise and little of the light. And it is drawn no wider than roughness 0.32's:
-/// through the depth pyramid a wider lobe costs no more, but the reflections it gave came out darker than the lobe holds (by a tenth
-/// on a roughness 0.4 metal floor) and lost what lies beside an object's outline, so the neighbours' rays and the frames before
-/// spread what is left of the blur.
+/// 2015): its few far rays are most of the noise and little of the light. The lobe is the surface's own, however wide: through the
+/// depth pyramid a scattered ray costs what a parallel one does.
 vec3 ssrSampleDirection(vec3 N, vec3 V, float rough, vec2 pixel) {
     vec3 R = reflect(-V, N);
     if (rough < 0.06) return R;
@@ -480,7 +478,7 @@ vec3 ssrSampleDirection(vec3 N, vec3 V, float rough, vec2 pixel) {
     h3 += dot(h3, h3.yzx + 33.33);
     vec2 u = fract(fract((h3.xx + h3.yz) * h3.zy) + ssrFrame() * vec2(0.7548777, 0.5698403));
     u.x *= 0.8;
-    float alpha = min(rough * rough, 0.1);
+    float alpha = rough * rough;
     vec3 T = normalize(abs(N.y) < 0.99 ? cross(vec3(0.0, 1.0, 0.0), N) : cross(vec3(1.0, 0.0, 0.0), N));
     vec3 B = cross(N, T);
     vec3 Ve = vec3(dot(V, T), dot(V, B), max(dot(V, N), 1e-4));
@@ -754,7 +752,12 @@ const SSR_TEMPORAL_MAIN = `void main() {
     vec3 lo = mean - spread, hi = mean + spread;
     vec4 past = texture(u_feedback, back);
     if (past.a < 0.0) { fragColor = current; return; }
-    vec3 history = clamp(past.rgb, lo, hi);
+    // Only as far as the surface moved on the picture. A still view's history is this same point's reflection, and clipping it to
+    // one frame's neighbours wipes out what only some of its rays find: on a glossy floor beside a box, the wall behind the box that
+    // a few of each pixel's rays reach went missing from the reflection whenever a frame's 3 x 3 happened to have none. Past half a
+    // pixel (a temporal anti-aliasing shift is less) the view has moved, and from two the history is held to the neighbours fully.
+    float moved = length((back - v_texCoord) * vec2(size));
+    vec3 history = mix(past.rgb, clamp(past.rgb, lo, hi), smoothstep(0.5, 2.0, moved));
     // A rough surface's ray is one sample of its lobe, and the frames add up. A polished one's is the answer but for the start each
     // pixel's march is given, which breaks its steps' banding into noise: half of each frame is enough to average that away.
     float fresh = mix(0.5, 0.06, smoothstep(0.04, 0.25, current.a));

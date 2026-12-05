@@ -185,6 +185,105 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-baked-orthographic-tiling';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const ground = (x, virtualTexture) => entity(virtualTexture ? 'Baked' : 'Live', [transform([x, 0, 0]), {
+    type: 'Terrain', data: { sizeX: 36, sizeZ: 36, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+      virtualTexture, virtualTextureFrom: 0 },
+  }]);
+  const doc = scene(id, () => [camera({ clearFlags: 3, farPlane: 800 }), ambient(1), ground(-50, false), ground(50, true)]);
+  // The plots are exactly 128 screen pixels apart and share the phase of both texture scales.
+  // The source is already at the packed size, so only the live and baked sampling paths differ.
+  const pairs = [62, 65, 71, 75, 78].map(x => [x / (SIZE - 1), 0.5, (x + SIZE / 2) / (SIZE - 1), 0.5]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0, u_blendNoise: 0, u_farScale: 4 } },
+      [soil]: { ...layer(5), albedo: `/scenes/${id}.png` },
+    },
+    countersMin: { 'render.bakes.drawn': 2 }, twins: { pairs, tol: 8 },
+    about: 'Orthographic baked terrain keeps the same texture scale as the live layers' });
+}
+
+{
+  const id = 'oracle-terrain-layer-linear-resampling';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1),
+    entity('Ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 48, sizeZ: 48, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+    } }]),
+  ]);
+  const tint = [0.5, 1, 0.25];
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0, u_blendNoise: 0 } },
+      [soil]: { ...layer(12.5), tint, albedo: `/scenes/${id}.png` },
+    },
+    // The source has one black and one white texel. These screen pixels are
+    // centred on texels 0, 2, 8 and 12 of the 16-wide packed texture.
+    // Allow for the ground shader's small ambient specular term.
+    expect: [[0, 0.4375], [2, 0.1875], [8, 0.5625], [12, 0.9375]].map(([texel, white]) => ({
+      ...probe((texel + 0.5) * 0.78125, 0), rgb: encodeLinear8(tint.map(c => c * white)), tol: 5,
+    })),
+    about: 'Terrain albedo preserves linear colour through resampling before lighting',
+  });
+}
+
+{
+  const id = 'oracle-terrain-layer-downsampling';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }), ambient(1),
+    entity('Ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 48, sizeZ: 48, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+    } }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0, u_blendNoise: 0 } },
+      [soil]: { ...layer(12.5), albedo: `/scenes/${id}.png` },
+    },
+    // One white column in every four. Both the 1024- and 512-wide slices
+    // should preserve one quarter of the white light from the 4096-wide source.
+    expect: [-15, 0, 15].map(x => ({ ...probe(x, 0), rgb: encodeLinear8([0.25, 0.25, 0.25]), tol: 4 })),
+    about: 'Sub-texel stripes survive the terrain layer size cap on desktop and minigames',
+  });
+}
+
+{
+  const id = 'oracle-terrain-baked-hdr-colour';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, farPlane: 800 }), ambient(0.5),
+    entity('Ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 160, sizeZ: 160, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+      virtualTexture: true, virtualTextureFrom: 0,
+    } }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 1, u_blendNoise: 0 } },
+      [soil]: layer(4),
+    },
+    countersMin: { 'render.bakes.drawn': 2 },
+    // The white layer's broad noise reaches 1.13 and 1.11 at the first two
+    // probes, and 0.78 at the third. Ambient light exposes that range on screen.
+    expect: [[60, 0, 1.13], [-2, 30, 1.11], [0, 0, 0.78]].map(([x, z, colour]) => ({
+      ...probe(x, z), rgb: encodeLinear8(Array(3).fill(0.5 * colour)), tol: 3,
+    })),
+    about: 'Baked terrain preserves the bright end of its live surface colour range',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-waterline-after-move';
   const material = `${id}.esmaterial`;
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
@@ -200,6 +299,8 @@ for (const layered of [false, true]) {
   ]);
   const moved = doc.entities[2].id;
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    // Three plots baked, moved and rebaked take about 20 s on a GPU and run past 45 s in software.
+    softwareWatchdogMs: 120_000,
     files: { [material]: {
       version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
       properties: { u_macroVariation: 0, u_wetLevel: 10, u_wetBand: 5 },
@@ -209,9 +310,9 @@ for (const layered of [false, true]) {
       { entity: moved, component: 'Transform', key: 'position.y', value: 50, steps: 24 },
       { entity: doc.entities[3].id, component: 'Terrain', key: 'detail', value: 0.5, steps: 24 },
     ],
-    // Four pages per baked plot, each with a colour and a normal pass. The
-    // move and the detail change each bake one plot again after the initial bake.
-    countersMin: { 'render.bakes.drawn': 32 },
+    // Four pages per baked plot, each with a colour and a normal pass.
+    // The move rebakes one plot. Orthographic tiling does not depend on the detail range.
+    countersMin: { 'render.bakes.drawn': 24 },
     expect: [[-64, 1], [0, 0.55], [64, 1]].map(([x, light]) => ({
       ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: 4,
     })),
@@ -235,6 +336,8 @@ for (const layered of [false, true]) {
     terrain(25, 'occlusionMap', true), terrain(75, 'occlusionMap', false),
   ]);
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    // Four plots baked and rebaked after the writes take about 20 s on a GPU and run past 45 s in software.
+    softwareWatchdogMs: 120_000,
     textureWrites: [2, 4].map(i => ({ entity: doc.entities[i].id, component: 'Terrain',
       field: i === 2 ? 'colorMap' : 'occlusionMap', rgba: [255, 255, 255, 255] })),
     countersMin: { 'render.bakes.drawn': 32 },
@@ -273,6 +376,41 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-normal-map-slopes';
+  const material = `${id}.esmaterial`, hexMaterial = `${id}-hex.esmaterial`;
+  const normal = `/scenes/${id}.png`;
+  const strengths = [0, 1, 1, 0.5], positions = [-75, -25, 25, 75];
+  const layerFile = strength => `${id}-${strength * 10}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, farPlane: 800 }), ambient(0.1),
+    sun(sunAim(50, 270), 0.8, undefined, { meshShadows: false }),
+    ...positions.map((x, i) => entity(i === 2 ? 'Baked terrain' : `Live terrain ${i}`, [transform([x, 0, 0]),
+      { type: 'Terrain', data: { sizeX: 42, sizeZ: 56, height: 0, cellSize: 3, detail: 1, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${i === 3 ? hexMaterial : material}`,
+        layers: [`/scenes/${layerFile(strengths[i])}`], virtualTexture: i === 2, virtualTextureFrom: 0 } },
+    ])),
+  ]);
+  const groundMaterial = { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true,
+    depthWrite: true, cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0 } };
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: groundMaterial,
+      [hexMaterial]: { ...groundMaterial, properties: { ...groundMaterial.properties, u_antiTile: 1, u_antiTileTurn: 0 } },
+      ...Object.fromEntries([0, 0.5, 1].map(normalStrength => [layerFile(normalStrength),
+        { ...layer(4), tint: [0.5, 0.5, 0.5], roughness: 1, normal, normalStrength }])),
+    },
+    countersMin: { 'render.bakes.drawn': 2 },
+    // The authored normal tilts about 74 degrees and the half-strength normal
+    // about 60 degrees. Both face away from the sun, 40 degrees off vertical.
+    expect: positions.map((x, i) => {
+      const light = 0.5 * (0.1 + (i === 0 ? 0.8 * Math.sin(50 * Math.PI / 180) : 0));
+      return { ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: 5 };
+    }),
+    about: 'Strong authored terrain normals keep live and baked ground facing the correct way',
+  });
+}
+
+{
   const id = 'oracle-terrain-projected-normal';
   const material = `${id}.esmaterial`, mapped = `${id}.esterrainlayer`, neutral = `${id}-neutral.esterrainlayer`;
   const normal = `/scenes/${id}-normal.png`;
@@ -294,9 +432,10 @@ for (const layered of [false, true]) {
       [mapped]: layerMaterial,
       [neutral]: { ...layerMaterial, normalStrength: 0 },
     },
-    // The flat and neutral controls keep their brightness. On the mapped
-    // slope, the texture's uphill axis keeps 1/sqrt(10) of its flat length.
-    expect: [[-68, 64], [0, 177], [68, 180]].map(([x, brightness]) => ({
+    // The flat and neutral controls keep their brightness. The mapped ramp
+    // gets a tangent slope of (0.804 / 0.595) / sqrt(10) along the uphill axis.
+    // Its cosine to the light is 1/sqrt(1+slope²), giving about 0.418 linear radiance.
+    expect: [[-68, 64], [0, 173], [68, 180]].map(([x, brightness]) => ({
       ...probe(x, 0), rgb: [brightness, brightness, brightness], tol: 3,
     })),
     about: 'Top-projected normal detail in the uphill direction grows weaker on a steep slope',
