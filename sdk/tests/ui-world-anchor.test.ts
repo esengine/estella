@@ -4,12 +4,73 @@
  * @file  A UI node over a point in the world: where the projection puts it, and what an off-screen marker does.
  */
 import { describe, it, expect } from 'vitest';
-import { placeOnScreen, type AnchorLens } from '../src/ui/core/world-anchor';
+import { placeOnScreen, stepWorldAnchors, UIWorldAnchor, type AnchorLens } from '../src/ui/core/world-anchor';
+import { UINode, UIDisplay } from '../src/ui/core/ui-node';
+import { screenLayoutRect } from '../src/ui/core/screen-layout';
+import { Camera, ProjectionType, Transform } from '../src/ecs/component';
+import { bootMockApp } from './helpers/mockApp';
 
 const BOX = { width: 1600, height: 900 };
 // An eye at the origin looking down -z, 90 degrees tall: at depth d the screen reaches d up and d * 16/9 across.
 const eye = (over: Partial<AnchorLens> = {}): AnchorLens => ({
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, perspective: true, fov: 90, orthoSize: 5, near: 0.1, ...over,
+});
+
+describe('world anchor visibility ownership', () => {
+    function preview(display: number, z: number) {
+        const { app } = bootMockApp();
+        const { world } = app;
+        const camera = world.spawn('camera');
+        world.insert(camera, Transform);
+        world.insert(camera, Camera, { projectionType: ProjectionType.Perspective, isActive: true });
+        const marker = world.spawn('marker');
+        world.insert(marker, UINode, { display });
+        world.insert(marker, UIWorldAnchor, { offset: { x: 0, y: 0, z } });
+        const step = () => stepWorldAnchors(world, screenLayoutRect(null, 800, 600), camera);
+        return { app, world, marker, step, display: () => world.get(marker, UINode).display };
+    }
+
+    it('keeps an authored hidden marker hidden in a second world with matching entity IDs', () => {
+        const first = preview(UIDisplay.Flex, 10);
+        const second = preview(UIDisplay.None, -10);
+        try {
+            expect(first.marker).toBe(second.marker);
+            first.step();
+            expect(first.display()).toBe(UIDisplay.None);
+            second.step();
+            expect(second.display()).toBe(UIDisplay.None);
+            first.world.update(first.marker, UIWorldAnchor, anchor => { anchor.offset.z = -10; });
+            first.step();
+            expect(first.display()).toBe(UIDisplay.Flex);
+        } finally {
+            first.app.quit();
+            second.app.quit();
+        }
+    });
+
+    it('restores a marker when its anchor is removed while it is behind the camera', () => {
+        const { app, world, marker, step, display } = preview(UIDisplay.Flex, 10);
+        try {
+            step();
+            expect(display()).toBe(UIDisplay.None);
+            world.remove(marker, UIWorldAnchor);
+            step();
+            expect(display()).toBe(UIDisplay.Flex);
+        } finally { app.quit(); }
+    });
+
+    it('leaves an explicitly hidden replacement UI node hidden', () => {
+        const { app, world, marker, step, display } = preview(UIDisplay.Flex, 10);
+        try {
+            step();
+            expect(display()).toBe(UIDisplay.None);
+            world.remove(marker, UINode);
+            world.insert(marker, UINode, { display: UIDisplay.None });
+            world.update(marker, UIWorldAnchor, anchor => { anchor.offset.z = -10; });
+            step();
+            expect(display()).toBe(UIDisplay.None);
+        } finally { app.quit(); }
+    });
 });
 
 describe('placeOnScreen', () => {

@@ -169,10 +169,22 @@ function screenCamera(world: World): Entity | null {
     return best;
 }
 
-/** The nodes an anchor hid for standing behind the camera — the only ones it shows again. */
-const hiddenByAnchor = new Set<Entity>();
+/** The UINode incarnations each world's anchors have hidden. */
+const hiddenByAnchor = new WeakMap<World, Map<Entity, number>>();
 
 export function stepWorldAnchors(world: World, screen: ScreenLayoutData, resolvedCamera?: Entity | null): void {
+    let hidden = hiddenByAnchor.get(world);
+    if (hidden) for (const [entity, incarnation] of hidden) {
+        if (!world.valid(entity) || !world.has(entity, UINode) || world.getComponentIncarnation(entity, UINode) !== incarnation) {
+            hidden.delete(entity);
+        } else if (!world.has(entity, UIWorldAnchor)) {
+            // Once the anchor is removed, return control of the node's display to its owner.
+            if (world.get(entity, UINode).display === UIDisplay.None) {
+                world.update(entity, UINode, node => { node.display = UIDisplay.Flex; });
+            }
+            hidden.delete(entity);
+        }
+    }
     if (!screen.valid) return;
     const anchors = world.getEntitiesWithComponents([UIWorldAnchor, UINode]);
     if (anchors.length === 0) return;
@@ -213,8 +225,17 @@ export function stepWorldAnchors(world: World, screen: ScreenLayoutData, resolve
         // The anchor hides a node only while the point is behind, and shows again only a node IT hid: a game that hid a
         // marker itself (an objective done) keeps it hidden.
         let display = node.display;
-        if (hide && node.display !== UIDisplay.None) { display = UIDisplay.None; hiddenByAnchor.add(e); }
-        else if (!hide && hiddenByAnchor.has(e)) { display = UIDisplay.Flex; hiddenByAnchor.delete(e); }
+        if (hide && node.display !== UIDisplay.None) {
+            if (!hidden) {
+                world.enableIncarnationTracking(UINode);
+                hidden = new Map();
+                hiddenByAnchor.set(world, hidden);
+            }
+            hidden.set(e, world.getComponentIncarnation(e, UINode));
+            display = UIDisplay.None;
+        } else if (!hide && hidden?.delete(e)) {
+            if (display === UIDisplay.None) display = UIDisplay.Flex;
+        }
         // Written only when it changed: a write dirties the layout tree.
         if (node.position !== UIPositionType.Absolute || node.display !== display
             || node.insetLeft.value !== left || node.insetTop.value !== top) {
