@@ -16,15 +16,14 @@
  * times that weight. Probes are taken where the ray meets the middle of the box's near face, clear of its edges.
  *
  * A floor rough enough (0.06 and over) reflects along its GGX lobe, not one direction: each pixel's ray is drawn from the lobe over the
- * normals the eye can see (Heitz 2018), its tail past 0.8 of the way left out and the lobe no wider than alpha 0.1's, a new one each
- * frame, and the neighbours' rays and the frames before are averaged in. Its pixel is then  w x  the lobe's average of what its rays
- * meet (the colour times that ray's hit ramp, black where it meets nothing), taken here over a 40 x 40 grid of the same draws, from a
- * run long enough to settle.
+ * normals the eye can see (Heitz 2018), its tail past 0.8 of the way left out, a new one each frame, and the neighbours' rays and the
+ * frames before are averaged in. Its pixel is then  w x  the lobe's average of what its rays meet (the colour times that ray's hit
+ * ramp, black where it meets nothing), taken here over a 40 x 40 grid of the same draws, from a run long enough to settle.
  */
 
 /** A direction off a floor (normal +y) drawn from roughness `rough`'s GGX lobe over the visible normals, as the trace draws it. */
 function lobeDirection(view, rough, u1, u2) {
-  const alpha = Math.min(rough * rough, 0.1);
+  const alpha = rough * rough;
   // The trace's frame for an up normal: T = +z, B = +x.
   const Ve = [-view[2], -view[0], Math.max(-view[1], 1e-4)];
   const Vh = norm([alpha * Ve[0], alpha * Ve[1], Ve[2]]);
@@ -58,23 +57,31 @@ function boxEntry(origin, dir, box) {
 }
 
 /**
- * The lobe's average of what the rays from floor point P meet: each box's colour where it is the first thing the ray enters and the
- * eye can see that point (the screen holds nothing else), times the ray's hit ramp; black where it meets nothing.
+ * The lobe's average of what the rays from floor point P meet, by the effect's own rule for a hit: a ray meets the surface the eye sees
+ * along the way to it, wherever the ray is behind that surface by no more than `thickness` (the depth buffer holds only the near side of
+ * each thing, so it is taken to be that thick). A ray that passes beside a box but within that depth behind its face, where the box hides
+ * it from the eye, meets the box; one that passes behind it by more goes on. The colour is that surface's, times the hit ramp at the
+ * point the eye sees; black where a ray meets nothing before it leaves the picture or its reach.
  */
-function lobeReflection({ P, view, rough, boxes, project, eye, maxDistance }) {
+function lobeReflection({ P, view, rough, boxes, project, eye, maxDistance, thickness = THICKNESS }) {
   const n = 40, sum = [0, 0, 0];
-  const reach = maxDistance;
+  const reach = maxDistance, step = 0.5;
   for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
     const R = lobeDirection(view, rough, (a + 0.5) / n, (b + 0.5) / n);
-    let best = null;
-    for (const box of boxes) { const tb = boxEntry(P, R, box); if (tb !== null && (best === null || tb < best.t)) best = { t: tb, box }; }
-    if (!best || best.t > reach) continue;
-    const H = [P[0] + R[0] * best.t, P[1] + R[1] * best.t, P[2] + R[2] * best.t];
-    const toH = sub(H, eye), dist = Math.hypot(...toH), look = toH.map((c) => c / dist);
-    if (boxes.some((box) => { const te = boxEntry(eye, look, box); return te !== null && te < dist - 1; })) continue;
-    const [u, v] = project(H);
-    const ramp = smoothstep(0, 0.1, Math.min(u, 1 - u, v, 1 - v)) * (1 - smoothstep(0.6, 1, best.t / maxDistance));
-    for (let c = 0; c < 3; c++) sum[c] += best.box.colour[c] * ramp;
+    for (let t = step; t <= reach; t += step) {
+      const Q = [P[0] + R[0] * t, P[1] + R[1] * t, P[2] + R[2] * t];
+      const [u, v] = project(Q);
+      if (u < 0 || u > 1 || v < 0 || v > 1) break;
+      const toQ = sub(Q, eye), dist = Math.hypot(...toQ), look = toQ.map((c) => c / dist);
+      let seen = null;
+      for (const box of boxes) { const te = boxEntry(eye, look, box); if (te !== null && (seen === null || te < seen.t)) seen = { t: te, box }; }
+      if (seen === null || seen.t > dist || dist - seen.t > thickness) continue;
+      const S = [eye[0] + look[0] * seen.t, eye[1] + look[1] * seen.t, eye[2] + look[2] * seen.t];
+      const [su, sv] = project(S);
+      const ramp = smoothstep(0, 0.1, Math.min(su, 1 - su, sv, 1 - sv)) * (1 - smoothstep(0.6, 1, t / maxDistance));
+      for (let c = 0; c < 3; c++) sum[c] += seen.box.colour[c] * ramp;
+      break;
+    }
   }
   return sum.map((c) => c / (n * n));
 }
@@ -85,6 +92,8 @@ const FOV = 50, PITCH = -35, EYE = [0, 230, 280], FLOOR_TOP = 5;
 const BOX = { min: [-60, FLOOR_TOP, -170], max: [60, FLOOR_TOP + 90, -150] };
 const BOX_COLOUR = [0.9, 0.35, 0.2];
 const MAX_DISTANCE = 700;
+/** The effect's u_thickness in these scenes: how far behind the face the eye sees a ray still meets it. */
+const THICKNESS = 12;
 
 const material = (metallic, roughness) => ({ version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: { u_metallic: metallic, u_roughness: roughness } });
 
@@ -94,7 +103,7 @@ function mirrorFloor({ id, metallic, roughness, intensity = 1, floorBias = 0, ss
     camera({ projectionType: 0, fov: FOV, nearPlane: 1, farPlane: 4000 }),
     mesh('Floor', 'cube', [0, 0, 0], [8, 0.1, 8], [0.5, 0.5, 0.5], { lit: true, material: `/scenes/${materialName}` }),
     mesh('Box', 'cube', [0, (BOX.min[1] + BOX.max[1]) / 2, (BOX.min[2] + BOX.max[2]) / 2], [1.2, 0.9, 0.2], BOX_COLOUR, { lit: false }),
-    volume([{ type: 'ssr', enabled: true, uniforms: { u_intensity: ssrIntensity, u_maxDistance: MAX_DISTANCE, u_thickness: 12, u_floorBias: floorBias, u_skyReflection: 0 } }]),
+    volume([{ type: 'ssr', enabled: true, uniforms: { u_intensity: ssrIntensity, u_maxDistance: MAX_DISTANCE, u_thickness: THICKNESS, u_floorBias: floorBias, u_skyReflection: 0 } }]),
   ]);
   const cam = doc.entities.find((e) => e.name === 'Camera');
   cam.components[0].data.position = { x: EYE[0], y: EYE[1], z: EYE[2] };
@@ -182,13 +191,12 @@ function glossyDepthEdge(wideDepthRange = false) {
     oracle.msaa = 1;
   }
   // These reflected rays meet the red box's front face, close enough to its left edge that the lobe takes in the green wall behind it
-  // as well, as a glossy floor does: each probe is the lobe's average of the two, at the depths each stands at. Within a few pixels of
-  // the box's outline the effect reads more red and less green than the lobe holds: measured on both backends, the red up to 17 over
-  // and the green up to 24 under. It read the same when rays were marched in fixed steps and since they go through a depth pyramid
-  // and find their hit to the pixel, so it is not the march. The tolerance allows it, and still fails a lobe that took in no box, or
-  // nothing. A depth range of 1e8 puts the depth's rounding on top: there the green wall's front is barely told from its back (it is
-  // ten units thick, 260 past the eye), and the room is wider; the box's own share has to be right at that range all the same.
-  const silhouette = wideDepthRange ? 35 : 25;
+  // as well, as a glossy floor does: each probe is the lobe's average of the two, at the depths each stands at. The rays that reach the
+  // wall are a few in each pixel's lobe, and they read within a few levels of it on both backends: a temporal pass that clipped each
+  // frame's history to its 3 x 3 neighbours dropped them, and the green read up to 37 under. A depth range of 1e8 puts the depth's
+  // rounding on top: there the green wall's front is barely told from its back (it is ten units thick, 260 past the eye), and the box
+  // takes some of the wall's share; the room is wider there, and the box's own share has to be right at that range all the same.
+  const silhouette = wideDepthRange ? 35 : 10;
   const boxes = [
     { min: BOX.min, max: BOX.max, colour: [boxRed, 0, 0] },
     { min: [-150, 5, -270], max: [150, 135, -260], colour: [0, 1, 0] },

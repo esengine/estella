@@ -158,7 +158,7 @@ Stochastic Screen-Space Reflections (Frostbite, as in Unreal and HDRP), in four 
 
 1. **Trace**, at half size (`ssrResolution`): each pixel sends one ray. A polished surface (roughness under 0.06) and
    standing water send it along the mirror direction. A rougher one draws it from its GGX lobe over the normals the eye can
-   see, a new draw each frame, and no wider than roughness 0.32's. The ray runs across the screen through a pyramid of the
+   see, a new draw each frame. The ray runs across the screen through a pyramid of the
    depth's nearest values (Hi-Z), six levels down to a 64th of the screen: over a cell it is in front of everything in, it
    skips the whole cell and climbs a level; where it could meet something it looks a level closer. At the depth itself, the
    first pixel whose surface it reaches is the hit, unless it is further behind that surface than `u_thickness` (it passed
@@ -166,14 +166,16 @@ Stochastic Screen-Space Reflections (Frostbite, as in Unreal and HDRP), in four 
    0.5 no ray is traced, and the environment answers alone.
 2. **Resolve**: each pixel takes the rays of its neighbours on the same surface (close in depth, facing the same way), over a
    radius that grows with roughness.
-3. **Temporal**: last frame's reflection, carried with the surface and held within a few spreads of the colours around the
-   pixel now (variance clipping), is blended in: half for a polished surface, nearly all for a rough one.
+3. **Temporal**: last frame's reflection, carried with the surface, is blended in: half for a polished surface, nearly all
+   for a rough one. While the view moves (more than half a pixel a frame) it is first held within a few spreads of the
+   colours around the pixel now (variance clipping), so a reflection does not trail behind the surface. A still view keeps
+   it whole, so what only a few of a pixel's rays find (a wall just past an object's edge) is not lost.
 4. **Apply**: the reflection is laid over the picture by a Schlick Fresnel term times the surface's gloss, faint face-on and
    strong at grazing angles.
 
 A glossy reflection therefore blurs as its roughness says, and takes in what lies beside what it mirrors. Its first frames
-after a cut are noisy, and settle within about half a second. Hits are found to the pixel. Within a few pixels of an object's
-outline a glossy reflection still shows a little more of the object, and less of what is behind it, than its lobe holds.
+after a cut are noisy, and settle within about half a second. Hits are found to the pixel. With the view still, an object
+moving in a rough reflection trails it by a fraction of a second, as the frames before are blended in.
 
 Surface data comes from the [G-buffer](#the-g-buffer): the surface's own normal (including normal-map detail), roughness
 and metalness. A rough surface reflects dimly and blurred; a surface rougher than `u_maxRoughness` is skipped altogether. A metal reflects nearly all it receives; a dielectric reflects 4% face-on. Where no surface
