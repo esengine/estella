@@ -1631,14 +1631,21 @@ uniform sampler2D u_texture;
 out vec4 fragColor;
 
 void main() {
-    vec2 sampleStep = 0.25 / vec2(u_targetWidth, u_targetHeight);
+    vec2 meterSize = vec2(u_targetWidth, u_targetHeight);
+    vec2 sampleStep = 0.25 / meterSize;
+    // Spread the sample offsets across cells to reduce bias from repeating highlights.
+    // The 16×16 grid uses every offset pair once, in the same order each frame.
+    ivec2 cell = ivec2(v_texCoord * meterSize);
+    ivec2 phaseIndex = ivec2(cell.x + 3 * cell.y, 2 * cell.x + cell.y) & ivec2(15);
+    vec2 phase = (vec2(phaseIndex) + 0.5) / 16.0 - 0.5;
     bool centerWeighted = u_metering >= 0.5 && u_metering < 1.5;
     bool spot = u_metering >= 1.5;
     float radius = max(u_meterSize, 0.02);
+    ivec2 sourceSize = textureSize(u_texture, 0);
     vec2 extent = vec2(1.0);
     vec2 aspect = vec2(1.0);
     if (centerWeighted || spot) {
-        vec2 size = vec2(textureSize(u_texture, 0));
+        vec2 size = vec2(sourceSize);
         aspect = size / min(size.x, size.y);
         // The local meter is circular in the input image, including a camera in a split viewport.
         float diameter = centerWeighted ? max(radius * 2.4, 0.1) : 2.0 * radius;
@@ -1650,11 +1657,14 @@ void main() {
     // The pattern spans the same part of the view at every render resolution.
     for (int j = 0; j < 4; ++j) {
         for (int i = 0; i < 4; ++i) {
-            vec2 offset = (v_texCoord - 0.5 + (vec2(float(i), float(j)) - 1.5) * sampleStep) * extent;
+            vec2 offset = (v_texCoord - 0.5 + (vec2(float(i), float(j)) - 1.5 + phase) * sampleStep) * extent;
             vec2 relative = offset * aspect;
             float distanceSquared = dot(relative, relative);
             if (spot && distanceSquared >= radius * radius) continue;
-            vec4 sampleColor = texture(u_texture, 0.5 + offset);
+            // Measure the log of a source pixel, since interpolating bright and dark before
+            // taking the log gives the bright pixel too much weight.
+            ivec2 sourcePixel = clamp(ivec2((0.5 + offset) * vec2(sourceSize)), ivec2(0), sourceSize - 1);
+            vec4 sampleColor = texelFetch(u_texture, sourcePixel, 0);
             vec3 c = sampleColor.rgb;
 #ifdef ES_LINEAR
 #else

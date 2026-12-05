@@ -1,0 +1,2717 @@
+{
+ "version": 4,
+ "name": "oracle-exposure-repeated-highlights-shifted",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.5625,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 25,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Floor",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 4,
+       "y": 0.1,
+       "z": 4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.04,
+       "b": 0.04,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sunlit strip 0",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -98.4375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Sunlit strip 1",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -95.3125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Sunlit strip 2",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -92.1875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Sunlit strip 3",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -89.0625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Sunlit strip 4",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -85.9375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "name": "Sunlit strip 5",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -82.8125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "name": "Sunlit strip 6",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -79.6875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "name": "Sunlit strip 7",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -76.5625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "name": "Sunlit strip 8",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -73.4375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "name": "Sunlit strip 9",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -70.3125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "name": "Sunlit strip 10",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -67.1875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 13,
+   "name": "Sunlit strip 11",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -64.0625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 14,
+   "name": "Sunlit strip 12",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -60.9375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 15,
+   "name": "Sunlit strip 13",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -57.8125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "name": "Sunlit strip 14",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -54.6875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 17,
+   "name": "Sunlit strip 15",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -51.5625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 18,
+   "name": "Sunlit strip 16",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -48.4375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 19,
+   "name": "Sunlit strip 17",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -45.3125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 20,
+   "name": "Sunlit strip 18",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -42.1875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 21,
+   "name": "Sunlit strip 19",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -39.0625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 22,
+   "name": "Sunlit strip 20",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -35.9375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 23,
+   "name": "Sunlit strip 21",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -32.8125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 24,
+   "name": "Sunlit strip 22",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -29.6875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 25,
+   "name": "Sunlit strip 23",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -26.5625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 26,
+   "name": "Sunlit strip 24",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -23.4375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 27,
+   "name": "Sunlit strip 25",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -20.3125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 28,
+   "name": "Sunlit strip 26",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -17.1875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 29,
+   "name": "Sunlit strip 27",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -14.0625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 30,
+   "name": "Sunlit strip 28",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -10.9375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 31,
+   "name": "Sunlit strip 29",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -7.8125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 32,
+   "name": "Sunlit strip 30",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -4.6875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 33,
+   "name": "Sunlit strip 31",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -1.5625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 34,
+   "name": "Sunlit strip 32",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.5625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 35,
+   "name": "Sunlit strip 33",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 4.6875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 36,
+   "name": "Sunlit strip 34",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 7.8125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 37,
+   "name": "Sunlit strip 35",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 10.9375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 38,
+   "name": "Sunlit strip 36",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 14.0625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 39,
+   "name": "Sunlit strip 37",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 17.1875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 40,
+   "name": "Sunlit strip 38",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 20.3125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 41,
+   "name": "Sunlit strip 39",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 23.4375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 42,
+   "name": "Sunlit strip 40",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 26.5625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 43,
+   "name": "Sunlit strip 41",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 29.6875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 44,
+   "name": "Sunlit strip 42",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 32.8125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 45,
+   "name": "Sunlit strip 43",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 35.9375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 46,
+   "name": "Sunlit strip 44",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 39.0625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 47,
+   "name": "Sunlit strip 45",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 42.1875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 48,
+   "name": "Sunlit strip 46",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 45.3125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 49,
+   "name": "Sunlit strip 47",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 48.4375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 50,
+   "name": "Sunlit strip 48",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 51.5625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 51,
+   "name": "Sunlit strip 49",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 54.6875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 52,
+   "name": "Sunlit strip 50",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 57.8125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 53,
+   "name": "Sunlit strip 51",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 60.9375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 54,
+   "name": "Sunlit strip 52",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 64.0625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 55,
+   "name": "Sunlit strip 53",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 67.1875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 56,
+   "name": "Sunlit strip 54",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 70.3125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 57,
+   "name": "Sunlit strip 55",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 73.4375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 58,
+   "name": "Sunlit strip 56",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 76.5625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 59,
+   "name": "Sunlit strip 57",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 79.6875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 60,
+   "name": "Sunlit strip 58",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 82.8125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 61,
+   "name": "Sunlit strip 59",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 85.9375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 62,
+   "name": "Sunlit strip 60",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 89.0625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 63,
+   "name": "Sunlit strip 61",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 92.1875,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 64,
+   "name": "Sunlit strip 62",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 95.3125,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 65,
+   "name": "Sunlit strip 63",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 98.4375,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 66,
+   "name": "Sunlit strip 64",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 101.5625,
+       "y": 6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015625,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.64,
+       "g": 0.64,
+       "b": 0.64,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 67,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "autoExposure",
+        "enabled": true,
+        "uniforms": {}
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

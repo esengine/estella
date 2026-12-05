@@ -176,6 +176,32 @@ function exposureBrightStripes() {
   return { id, doc, colorSpace: 'linear', size, expect, about: 'Average exposure meters both halves of a high-contrast frame at high resolution' };
 }
 
+function exposureRepeatedHighlights(shifted) {
+  const id = `oracle-exposure-repeated-highlights${shifted ? '-shifted' : ''}`;
+  const width = 1024, height = 256, period = 200 / 64;
+  const dark = 0.04, bright = 0.64;
+  const grey = (v) => [v, v, v];
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 25, clearFlags: 3 });
+    if (shifted) view.components[0].data.position.x = period / 2;
+    return [
+      view, floor(grey(dark)),
+      ...Array.from({ length: 65 }, (_, i) =>
+        mesh(`Sunlit strip ${i}`, 'cube', [(i + 0.5) * period - 100, 6, 0],
+          [period / 200, 0.01, 2], grey(bright), { lit: false })),
+      volume([fx('autoExposure', {})]),
+    ];
+  });
+  // A half-period shift moves the highlights without changing their share of the frame or the correct exposure.
+  const gain = 0.18 / Math.sqrt(bright * dark);
+  const brightX = shifted ? 20 : 20.5;
+  const expect = [[brightX, bright], [brightX + 0.5, dark]].map(([x, value]) => ({
+    x: x / 64, y: 0.5, rgb: encodeLinear8(grey(value * gain)), tol: 3,
+  }));
+  return { id, doc, colorSpace: 'linear', width, height, expect,
+    about: 'Regular sunlit strips keep stable average exposure when their phase shifts across the metering grid' };
+}
+
 function exposureBacklitShadows(black = false) {
   const id = black ? 'oracle-exposure-backlit-black-shadows' : 'oracle-exposure-backlit-shadows';
   const patches = [
@@ -353,6 +379,8 @@ export const EXPOSURE_SCENES = [
   exposureTransition({ id: 'oracle-exposure-volume-bound', frames: 1, limit: 0 }),
   exposureMetered({ id: 'oracle-exposure-average', metering: 0 }),
   exposureBrightStripes(),
+  exposureRepeatedHighlights(false),
+  exposureRepeatedHighlights(true),
   exposureBacklitShadows(),
   exposureBacklitShadows(true),
   exposureMetered({ id: 'oracle-exposure-centre', metering: 1, meterSize: 0.3 }),
