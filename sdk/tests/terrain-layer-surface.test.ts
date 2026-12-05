@@ -137,9 +137,10 @@ describe('the ground\'s layers are one piece of shader code', () => {
         const fragment = source.split('#pragma fragment\n')[1]!;
         const wgsl = withWgslTwin(source).split('#pragma fragment wgsl')[1]!;
         for (const code of [fragment, wgsl]) {
-            const [cached, live] = code.split(/g\.ao = b\.z;\s*\}\s*else\s*\{/);
+            const [cached, live] = code.split(/if\s*\(\s*!baked\s*\)\s*\{/);
             expect(cached).toBeDefined();
             expect(live).toBeDefined();
+            expect(cached).toMatch(/g\.ao = b\.z;/);
             expect(cached).not.toMatch(/texture\w*\(\s*u_paintPages\b/);
             expect(live!.match(/texture\w*\(\s*u_paintPages\b/g)).toHaveLength(2);
         }

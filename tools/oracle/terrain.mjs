@@ -347,6 +347,38 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-baked-material-map-update';
+  const image = '/scenes/detail-black.png';
+  const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
+  const file = map => `${id}-${map}.esmaterial`;
+  const terrain = (x, map, virtualTexture) => entity(`${virtualTexture ? 'Baked' : 'Live'} ${map}`, [
+    transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 42, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${file(map)}`, layers: [soil],
+      // Keep a handle for the pixel write without overriding either of the inherited map bindings.
+      colorMap: image, colorMapStrength: 0, virtualTexture, virtualTextureFrom: 0,
+    } },
+  ]);
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1.2),
+    terrain(-75, 'colorMap', true), terrain(-25, 'colorMap', false),
+    terrain(25, 'occlusionMap', true), terrain(75, 'occlusionMap', false),
+  ]);
+  const material = (map, strength) => ({ version: '1.0', type: 'material', shader: 'builtin:terrain-layers',
+    blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_macroVariation: 0, u_colorMapArea: { x: -21, y: -26, z: 42, w: 52 }, [map]: image, [strength]: 1,
+    },
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12, softwareWatchdogMs: 120_000,
+    files: { [file('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
+      [file('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
+    textureWrites: [{ entity: doc.entities[2].id, component: 'Terrain', field: 'colorMap', rgba: [255, 255, 255, 255] }],
+    countersMin: { 'render.bakes.drawn': 32 },
+    expect: [-75, -25, 25, 75].map(x => ({ ...probe(x, 0), rgb: [255, 255, 255], tol: 4 })),
+    about: 'Changing pixels of inherited material maps updates the same distant surfaces as component maps',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-material-edit';
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
   const terrain = (x, virtualTexture) => entity(virtualTexture ? 'Baked ground' : 'Live ground', [
