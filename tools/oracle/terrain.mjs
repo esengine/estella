@@ -347,6 +347,41 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-mixed-area-maps';
+  const grey = `/scenes/${id}.png`, black = '/scenes/detail-black.png';
+  const soil = `${id}.esterrainlayer`;
+  const filename = field => `${id}-${field}.esmaterial`;
+  const plots = [[-75, 'colorMap', true], [-25, 'colorMap', false], [25, 'occlusionMap', true], [75, 'occlusionMap', false]];
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    ...plots.map(([x, field, virtualTexture]) => entity(`${virtualTexture ? 'Baked' : 'Live'} ${field}`, [
+      transform([x, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 42, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${filename(field)}`, layers: [`/scenes/${soil}`],
+        ...(field === 'colorMap' ? { colorMap: grey } : { occlusionMap: black, occlusionStrength: 0.5 }),
+        virtualTexture, virtualTextureFrom: 0,
+      } },
+    ])),
+  ]);
+  const material = properties => ({ version: '1.0', type: 'material', shader: 'builtin:terrain-layers',
+    blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, ...properties,
+    },
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [filename('colorMap')]: material({ u_occlusionMap: black, u_occlusionStrength: 1 }),
+      [filename('occlusionMap')]: material({ u_colorMap: grey, u_colorMapStrength: 1 }),
+      [soil]: { ...layer(4), roughness: 1 },
+    },
+    countersMin: { 'render.bakes.drawn': 16 },
+    expect: plots.flatMap(([x, field]) => [[0, field === 'colorMap' ? 0 : 0.25], [19, 0.5]].map(([z, light]) => ({
+      ...probe(x, z), rgb: encodeLinear8([light, light, light]), tol: 4,
+    }))),
+    about: 'A component map and an inherited map each keep their coverage on live and baked terrain',
+  });
+}
+
+{
   const id = 'oracle-terrain-restore-material-maps';
   const map = '/scenes/detail-black.png', soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
   const filename = name => `${id}-${name}.esmaterial`;

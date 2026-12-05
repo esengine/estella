@@ -25,7 +25,7 @@ import {
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
-import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialRevision } from '../render/material';
+import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision } from '../render/material';
 import { deviceGeneration } from '../render/renderer';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup } from '../render/shaderWarmup';
@@ -341,6 +341,8 @@ interface Built {
     washed: boolean;
     /** The same of the occlusion map. */
     shaded: boolean;
+    /** The material can place component maps separately from inherited maps. */
+    separateAreaMaps: boolean;
     /** The baked surface (virtualTexture) and whether the material reads it. Heights and paint versions live in the page table. */
     baked: SurfaceCache | null;
     surfaceOn: boolean;
@@ -1094,7 +1096,7 @@ export class TerrainPlugin implements Plugin {
                         table: new PageTable(this.quality_.terrainAtlasSize), heights: 0, paint: 0, mesh: 0, instance: 0,
                         active: true,
                         nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
-                        paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, shaded: false,
+                        paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, shaded: false, separateAreaMaps: false,
                         baked: null, surfaceOn: false, surfaceGen: 0,
                     };
                     terrains.built_.set(entity, built);
@@ -1597,17 +1599,21 @@ export class TerrainPlugin implements Plugin {
         const wash = b && built.data.colorMap ? built.data.colorMapStrength : 0;
         const shade = b && built.data.occlusionMap ? built.data.occlusionStrength : 0;
         const hasWash = wash > 0, hasShade = shade > 0;
-        if (hasWash !== built.washed || hasShade !== built.shaded) {
+        const anyComponentMap = hasWash || hasShade;
+        const separateAreaMaps = anyComponentMap && materialDeclaresUniform(built.instance, 'u_componentAreaMaps');
+        if (hasWash !== built.washed || hasShade !== built.shaded || separateAreaMaps !== built.separateAreaMaps) {
             const restore: string[] = [];
             if (!hasWash && built.washed) restore.push('u_colorMap', 'u_colorMapStrength');
             if (!hasShade && built.shaded) restore.push('u_occlusionMap', 'u_occlusionStrength');
-            if (!hasWash && !hasShade) restore.push('u_colorMapArea');
+            if (built.separateAreaMaps && !separateAreaMaps) restore.push('u_componentAreaMaps');
+            if (!built.separateAreaMaps && (!anyComponentMap || separateAreaMaps)) restore.push('u_colorMapArea');
             if (restore.length) clearMaterialUniforms(built.instance, restore);
+            if (separateAreaMaps) set('u_componentAreaMaps', { x: Number(hasWash), y: Number(hasShade) });
             // A component and its material can use the same texture and strength over different areas.
             built.surfaceGen++;
         }
-        // Both maps lie over the whole area.
-        if ((hasWash || hasShade) && b) set('u_colorMapArea', { x: b[0], y: b[1], z: b[2] - b[0], w: b[3] - b[1] });
+        // Older custom shaders accept only a single area for the two maps.
+        if (anyComponentMap && !separateAreaMaps && b) set('u_colorMapArea', { x: b[0], y: b[1], z: b[2] - b[0], w: b[3] - b[1] });
         if (hasWash) {
             set('u_colorMap', Material.tex(built.data.colorMap));
             set('u_colorMapStrength', wash);
@@ -1618,6 +1624,7 @@ export class TerrainPlugin implements Plugin {
         }
         built.washed = hasWash;
         built.shaded = hasShade;
+        built.separateAreaMaps = separateAreaMaps;
         // The four layer colours are the Terrain shader's; ground with layers is drawn by another, which has no such params.
         if (!built.data.material && (built.data.layers?.length ?? 0) === 0) {
             const d = built.data;
@@ -1962,7 +1969,7 @@ export class TerrainPlugin implements Plugin {
         built.baked = null;
         built.surfacePlan = undefined;
         built.surfaceOn = false;
-        built.washed = built.shaded = false;
+        built.washed = built.shaded = built.separateAreaMaps = false;
         if (built.instance) Material.release(built.instance);
         built.instance = 0;
         if (built.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(built.mesh);
