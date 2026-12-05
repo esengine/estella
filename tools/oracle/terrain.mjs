@@ -608,6 +608,32 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-foliage-rotated-field-map';
+  const material = id + '.esmaterial';
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    entity('Turned and stretched field', [transform([0, 0, 0], { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, [1.8, 1, 0.5]), {
+      type: 'Foliage', data: { mesh: 'builtin:cube', material: '/scenes/' + material, sizeX: 60, sizeZ: 12, cellSize: 60,
+        count: 1, seed: 1, minScale: 0.055, maxScale: 0.055, castShadows: false, lodDistance: 1000, drawDistance: 1200,
+        colorMap: '/scenes/oracle-terrain-mixed-area-maps.png', colorMapStrength: 1, colorMapFrom: 0 },
+    }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: {
+        u_baseColor: white, u_tipColor: white, u_windStrength: 0, u_flutter: 0, u_translucency: 0, u_specular: 0,
+      },
+    } },
+    // The plant's centre lies at about (2.7, -6.2), outside the old unturned map's Z range of -3 to 3.
+    expect: [
+      { ...probe(2.7, -6.2), rgb: encodeLinear8(Array(3).fill(0.79 * srgbDecode(188 / 255))), tol: 4 },
+      { ...probe(2.7, 10), rgb: [0, 0, 0], tol: 2 },
+    ],
+    about: 'The colour map follows a plant on a turned and stretched foliage field',
+  });
+}
+
+{
   const id = 'oracle-foliage-area-map-projection';
   const material = `${id}.esmaterial`;
   const white = { r: 1, g: 1, b: 1, a: 1 };

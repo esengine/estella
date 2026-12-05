@@ -33,6 +33,7 @@ import { installFoliageContacts } from './foliageContacts';
 import { lodCullSizeWithin, lodSizeAtDistance, lodSphereRadius } from '../render/lodDistance';
 import { qualityProfileOf } from '../render/qualityRuntime';
 import { buildFoliageCell, type CellSurroundings, type DensityMap, type FoliageCellSpec } from './cellBuild';
+import { fieldArea, fieldPoint, type FieldArea } from './fieldArea';
 import { ImageRevisions, imagePixelsAt } from '../terrain/layerArrays';
 import { bakesOf } from '../runtime/bakes';
 import { firstSend, forgetSent, planPool } from '../runtime/planPool';
@@ -199,7 +200,7 @@ interface BuiltFoliage {
     away?: { key: string; grow: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null };
 }
 
-const COLOUR_MAP_UNIFORMS = ['u_colorMap', 'u_colorMapArea', 'u_colorMapFrom', 'u_colorMapStrength'] as const;
+const COLOUR_MAP_UNIFORMS = ['u_colorMap', 'u_colorMapArea', 'u_colorMapAxes', 'u_colorMapFrom', 'u_colorMapStrength'] as const;
 const PALETTE_UNIFORMS = ['u_palette', 'u_paletteOn'] as const;
 /** Older Foliage shaders accept only a strength. Keep its weather override on the field's instance. */
 function applyLegacyWind(instance: number, wind: number): void {
@@ -240,10 +241,10 @@ function zonesOf(app: App, world: string | undefined): Zones | null {
 /** The most far versions a cell has. */
 const FAR_LEVELS = 3;
 
-function fieldArea(data: FoliageData, t: TransformData): { originX: number; originZ: number; sizeX: number; sizeZ: number } {
-    const sizeX = data.sizeX * Math.abs(t.worldScale.x || 1), sizeZ = data.sizeZ * Math.abs(t.worldScale.z || 1);
-    return { originX: t.worldPosition.x - sizeX / 2, originZ: t.worldPosition.z - sizeZ / 2, sizeX, sizeZ };
+function mapOf(map: BuiltFoliage['density'], area: FieldArea): DensityMap | null {
+    return map ? { ...map, ...area } : null;
 }
+
 /** A field's layer of cells; with `level`, the layer of one version of them (0 the near one). */
 const layerOf = (entity: Entity, level = 0): string => (level === 0 ? `foliage:${entity}` : `foliage:${entity}:${level}`);
 /**
@@ -441,9 +442,9 @@ export class FoliagePlugin implements Plugin {
     private layer(app: App, entity: Entity, built: BuiltFoliage, revision: string, waiting: boolean): void {
         const t = app.world.get(entity, Transform) as TransformData;
         const data = built.data, cells = this.cellsAcross(data);
-        const area = fieldArea(data, t);
+        const area = fieldArea(t, data.sizeX, data.sizeZ);
         const assets = app.getResource(Assets);
-        const generation = `${built.epoch}:${revision}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}`;
+        const generation = `${built.epoch}:${revision}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${area.gridAxes?.join() ?? ""}`;
         built.generation = generation;
         const away = waiting || built.loading ? null : this.awayFor(app, entity, built, revision, t.worldPosition.y, area);
         const far = farLevelsOf(data, !!built.source);
@@ -458,7 +459,7 @@ export class FoliagePlugin implements Plugin {
                 // Made on the workers where they can be: the layer then takes none of the frame's budget to make, only to land.
                 async: away !== null,
                 waiting: waiting || built.loading,
-                originX: area.originX, originZ: area.originZ,
+                ...area,
                 sizeX: area.sizeX / cells.x, sizeZ: area.sizeZ / cells.z,
                 extent: [0, 0, cells.x, cells.z],
                 loadRadius: reach,
@@ -476,22 +477,6 @@ export class FoliagePlugin implements Plugin {
         }
     }
 
-    /** The field's density map where it lies in the world: over the whole area. */
-    private densityOf(app: App, entity: Entity, built: BuiltFoliage): DensityMap | null {
-        return this.mapOf(app, entity, built, built.density);
-    }
-
-    /** The same for its scale map. */
-    private scaleOf(app: App, entity: Entity, built: BuiltFoliage): DensityMap | null {
-        return this.mapOf(app, entity, built, built.scale);
-    }
-
-    private mapOf(app: App, entity: Entity, built: BuiltFoliage, map: BuiltFoliage['density']): DensityMap | null {
-        const t = app.world.tryGet(entity, Transform) as TransformData | null;
-        if (!map || !t) return null;
-        return { ...map, ...fieldArea(built.data, t) };
-    }
-
     /** Writes the colour map and the palette to the field's instance of its material. */
     private wash(app: App, entity: Entity, built: BuiltFoliage): void {
         const material = built.instance, data = built.data;
@@ -500,9 +485,11 @@ export class FoliagePlugin implements Plugin {
         const t = app.world.tryGet(entity, Transform) as TransformData | null;
         const strength = data.colorMap && t ? data.colorMapStrength : 0;
         if (strength > 0 && t) {
-            const { originX, originZ, sizeX, sizeZ } = fieldArea(data, t);
+            const { originX, originZ, sizeX, sizeZ, gridAxes } = fieldArea(t, data.sizeX, data.sizeZ);
             Material.setUniform(material, 'u_colorMap', Material.tex(data.colorMap));
             Material.setUniform(material, 'u_colorMapArea', { x: originX, y: originZ, z: sizeX, w: sizeZ });
+            const [xx, xz, zx, zz] = gridAxes ?? [1, 0, 0, 1];
+            Material.setUniform(material, 'u_colorMapAxes', { x: xx, y: xz, z: zx, w: zz });
             Material.setUniform(material, 'u_colorMapFrom', data.colorMapFrom);
             Material.setUniform(material, 'u_colorMapStrength', strength);
         } else if (overrides?.has('u_colorMapStrength')) {
@@ -526,8 +513,8 @@ export class FoliagePlugin implements Plugin {
      * and the cells are made here. Cached until the surroundings or the field's map bounds change.
      */
     private awayFor(app: App, entity: Entity, built: BuiltFoliage, revision: string, flatY: number,
-                    area: ReturnType<typeof fieldArea>): ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null {
-        const mapArea = built.density || built.scale ? `:${area.originX}:${area.originZ}:${area.sizeX}:${area.sizeZ}` : '';
+                    area: FieldArea): ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null {
+        const mapArea = built.density || built.scale ? `:${area.originX}:${area.originZ}:${area.sizeX}:${area.sizeZ}:${area.gridAxes?.join() ?? ""}` : '';
         const key = `foliage:${entity}:${built.epoch}:${revision}:${flatY}${mapArea}`;
         if (built.away?.key === key) return built.away.grow;
         const none = (): null => { built.away = { key, grow: null }; return null; };
@@ -541,7 +528,7 @@ export class FoliagePlugin implements Plugin {
         const waterData = water?.queryData?.() ?? null;
         if (water && !waterData && !water.empty) return none();
         const zones = zonesOf(app, built.data.zoneWorld);
-        const density = this.densityOf(app, entity, built), scale = this.scaleOf(app, entity, built);
+        const density = mapOf(built.density, area), scale = mapOf(built.scale, area);
         const around = (): FoliageSurroundingsSpec => ({ ground, flatY, water: waterData, zones: zones ? [...zones.all()] : [], density, scale });
         const source = built.source;
         const sourceKey = source ? `${key}:mesh` : undefined;
@@ -576,11 +563,12 @@ export class FoliagePlugin implements Plugin {
         const terrains = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
         const t = world.tryGet(parent, Transform) as TransformData | null;
         if (!t) return null;
-        const cells = this.cellsAcross(data), area = fieldArea(data, t);
+        const cells = this.cellsAcross(data), area = fieldArea(t, data.sizeX, data.sizeZ);
         const sizeX = area.sizeX / cells.x, sizeZ = area.sizeZ / cells.z;
-        const worldX = area.originX + (cx + 0.5) * sizeX, worldZ = area.originZ + (cz + 0.5) * sizeZ;
+        const [worldX, worldZ] = fieldPoint(area.originX, area.originZ, (cx + 0.5) * sizeX, (cz + 0.5) * sizeZ, area.gridAxes);
         const parentScale = { x: t.worldScale.x || 1, y: t.worldScale.y || 1, z: t.worldScale.z || 1 };
-        const localX = (worldX - t.worldPosition.x) / parentScale.x, localZ = (worldZ - t.worldPosition.z) / parentScale.z;
+        const localX = ((cx + 0.5) * sizeX - area.sizeX / 2) / Math.abs(parentScale.x);
+        const localZ = ((cz + 0.5) * sizeZ - area.sizeZ / 2) / Math.abs(parentScale.z);
         const hasTerrain = terrains?.hasActiveTerrain ?? false;
         // The cell stands on the ground under its centre, not at the entity's height: how far a cell is (what thins its plants) is
         // measured from where they are. On a hill a cell at the entity's height was a hill's height away with the eye in the grass.
@@ -602,7 +590,7 @@ export class FoliagePlugin implements Plugin {
             Material.setUniform(built.instance, 'u_faceEyeBy', Math.max(data.drawDistance * 0.5, 1e-3));
         }
         const spec: FoliageCellSpec = {
-            centerX: worldX, centerZ: worldZ, size: sizeX, sizeZ, parentScale, count: Math.floor(data.count), seed: data.seed,
+            centerX: worldX, centerZ: worldZ, size: sizeX, sizeZ, gridAxes: area.gridAxes, parentScale, count: Math.floor(data.count), seed: data.seed,
             cellKey: cz * 1000 + cx, minScale: data.minScale, maxScale: data.maxScale, minUp: data.minUp,
             heightMin: data.heightMin, heightMax: data.heightMax,
             waterDepth: data.waterDepth, zonePadding: data.zonePadding ?? 0,
@@ -618,7 +606,7 @@ export class FoliagePlugin implements Plugin {
         const here = (): MeshData[] => {
             const around: CellSurroundings = {
                 ground: hasTerrain ? terrains! : null, flatY: t.worldPosition.y, water: waterOf(app), zones: zonesOf(app, data.zoneWorld),
-                density: this.densityOf(app, parent, built), scale: this.scaleOf(app, parent, built),
+                density: mapOf(built.density, area), scale: mapOf(built.scale, area),
             };
             return buildFoliageCell(spec, around, built.source);
         };

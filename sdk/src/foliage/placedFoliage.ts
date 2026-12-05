@@ -22,7 +22,7 @@ import { Assets } from '../asset/AssetPlugin';
 import { log } from '../util/logger';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import type { Entity } from '../types';
-import { q } from '../math/quat';
+import { fieldArea } from './fieldArea';
 import type { Plant } from './builder';
 import { PLACED_STRIDE, type PlacedKind, type PlacedPart } from './plantKind';
 import { plantGrowthOf, prepareKinds, releaseKinds, type GrownCell, type ReadyKinds } from './plantGrowth';
@@ -201,13 +201,8 @@ export class PlacedFoliagePlugin implements Plugin {
     private layers(app: App, entity: Entity, built: BuiltPlaced): void {
         const data = built.data, t = app.world.get(entity, Transform) as TransformData;
         const cells = this.cellsAcross(data);
-        const sx = t.worldScale.x || 1, sz = t.worldScale.z || 1;
-        const xAxis = q.rotate(t.worldRotation, { x: 1, y: 0, z: 0 });
-        const yaw = Math.atan2(-xAxis.z, xAxis.x);
-        const cos = Math.cos(yaw), sin = Math.sin(yaw);
-        const width = data.sizeX * Math.abs(sx), depth = data.sizeZ * Math.abs(sz);
-        const gridAxes = [cos * Math.sign(sx), -sin * Math.sign(sx), sin * Math.sign(sz), cos * Math.sign(sz)] as const;
-        const [xx, xz, zx, zz] = gridAxes;
+        const area = fieldArea(t, data.sizeX, data.sizeZ);
+        const sizeX = area.sizeX / cells.x, sizeZ = area.sizeZ / cells.z;
         const growth = plantGrowthOf(app), chunks = chunksOf(app);
         const interactive = data.kinds.some((k) => k.interaction);
         const sourceOf = (): string => {
@@ -218,14 +213,8 @@ export class PlacedFoliagePlugin implements Plugin {
         let reach = 1, farReach = 0;
         for (const kind of data.kinds) { reach = Math.max(reach, kind.drawDistance); if ((kind.far?.length ?? 0) > 0) farReach = Math.max(farReach, kind.farDistance); }
         const { x: rx, y: ry, z: rz, w: rw } = t.worldRotation;
-        const generation = `${built.epoch}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${sx}:${t.worldScale.y}:${sz}:${rx}:${ry}:${rz}:${rw}`;
-        const area = {
-            originX: t.worldPosition.x - (width * xx + depth * zx) / 2,
-            originZ: t.worldPosition.z - (width * xz + depth * zz) / 2,
-            sizeX: width / cells.x, sizeZ: depth / cells.z,
-            gridAxes: yaw === 0 && sx > 0 && sz > 0 ? undefined : gridAxes,
-            extent: [0, 0, cells.x, cells.z] as const, generation,
-        };
+        const generation = `${built.epoch}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${rx}:${ry}:${rz}:${rw}`;
+        const grid = { ...area, sizeX, sizeZ, extent: [0, 0, cells.x, cells.z] as const, generation };
         /** A cell's entity at its centre, and where its plants stand relative to it. */
         const spawn = (cx: number, cz: number, name: string): { cell: GrownCell; by: Map<number, Plant[]> | null } | null => {
             const by = this.sort(built, cells).get(cz * 1000 + cx) ?? null;
@@ -239,7 +228,7 @@ export class PlacedFoliagePlugin implements Plugin {
             return { cell: { entity: e, handles: [], dead: false }, by: relative };
         };
         chunks.set<GrownCell>(layerOf(entity), {
-            label: 'Growing the placed plants', ...area, loadRadius: reach, unloadRadius: reach + Math.max(1, data.cellSize) * 1.5,
+            label: 'Growing the placed plants', ...grid, loadRadius: reach, unloadRadius: reach + Math.max(1, data.cellSize) * 1.5,
             make: (cx, cz) => {
                 if (!built.ready) return null;
                 const made = spawn(cx, cz, 'PlacedCell');
@@ -256,7 +245,7 @@ export class PlacedFoliagePlugin implements Plugin {
         const farId = `${layerOf(entity)}:far`;
         if (farReach <= 0) { chunks.remove(farId); return; }
         chunks.set<GrownCell>(farId, {
-            label: 'Growing the far plants', ...area, loadRadius: farReach, unloadRadius: farReach + Math.max(1, data.cellSize) * 1.5,
+            label: 'Growing the far plants', ...grid, loadRadius: farReach, unloadRadius: farReach + Math.max(1, data.cellSize) * 1.5,
             make: (cx, cz) => {
                 if (!built.ready) return null;
                 const made = spawn(cx, cz, 'FarCell');

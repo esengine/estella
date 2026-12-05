@@ -31,6 +31,39 @@ describe('a density map', () => {
         expect(densityAt(m, 0, -50.5)).toBe(0);
     });
 
+    it('reads the image along the turned field axes', () => {
+        const m: DensityMap = { ...map([0, 255], 2, 1), originX: 18, originZ: -4, sizeX: 12, sizeZ: 4, gridAxes: [0, -1, 1, 0] };
+        expect(densityAt(m, 20, -5)).toBe(0);
+        expect(densityAt(m, 20, -10)).toBe(0.5);
+        expect(densityAt(m, 20, -15)).toBe(1);
+        expect(densityAt(m, 23, -15)).toBe(0);
+    });
+
+    it('samples the ground, density and scale maps at the rendered anchors of a turned cell', () => {
+        const cell: FoliageCellSpec = {
+            centerX: 20, centerZ: -10, size: 12, sizeZ: 4, gridAxes: [0, -1, 1, 0], parentScale: { x: 2, y: 2, z: 0.5 },
+            count: 200, seed: 5, cellKey: 7, minScale: 1, maxScale: 1, minUp: 0, heightMin: -10, heightMax: 10,
+            waterDepth: 0, zonePadding: 0, tags: ['foliage', 'grass'], baseY: 0, paint: null,
+            far: { levels: 1, keep: 0.5, grow: 2, cards: false, only: 0 },
+            look: { kind: 'grass', bladeHeight: 1, bladeWidth: 0.01, bladeLean: 0 },
+        };
+        const covered: DensityMap = {
+            ...map([255], 1, 1), originX: 18, originZ: -4, sizeX: 12, sizeZ: 4, gridAxes: cell.gridAxes,
+        };
+        const ground = {
+            heightAt: (x: number, z: number) => {
+                expect(Math.abs(x - 20)).toBeLessThan(2);
+                expect(Math.abs(z + 10)).toBeLessThan(6);
+                return 4;
+            },
+            normalAt: () => [0, 1, 0] as [number, number, number],
+        };
+        const [grass] = buildFoliageCell(cell, { ground, flatY: 0, water: null, zones: null, density: covered, scale: covered }, null);
+        expect(grass?.vertexCount).toBe(200 * 7);
+        expect(grass?.aabbMin[1]).toBe(2);
+        expect(grass?.aabbMax[1]).toBe(3);
+    });
+
     it('lets every plant stand where it is white, none where it is black, and its share between', () => {
         expect(standing(null)).toBe(1);
         expect(standing(map([255], 1, 1))).toBe(1);

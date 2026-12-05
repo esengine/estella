@@ -57,6 +57,7 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma param u_colorMapStrength float default(0) range(0,1) ui(slider)
 #pragma param u_colorMapFrom float default(0) range(0,1) ui(slider)
 #pragma param u_colorMapArea vec4 default(0,0,1,1)
+#pragma param u_colorMapAxes vec4 default(1,0,0,1)
 #pragma param u_roughness float default(0.8) range(0,1) ui(slider)
 // Light that comes through a leaf from behind, and how thick the leaf is.
 #pragma param u_translucency float default(0.5) range(0,1) ui(slider)
@@ -429,7 +430,12 @@ void main() {
 #endif
 #ifdef MESH_NORMALS
     if (u_colorMapStrength > 0.0) {
-        AreaMapProjection area = projectAreaMap(P.xz + u_renderOrigin.xz, mapDx, mapDy, u_colorMapArea);
+        vec2 delta = P.xz + u_renderOrigin.xz - u_colorMapArea.xy;
+        vec2 axisX = u_colorMapAxes.xy, axisZ = u_colorMapAxes.zw;
+        vec2 field = vec2(dot(delta, axisX), dot(delta, axisZ));
+        vec2 fieldDx = vec2(dot(mapDx, axisX), dot(mapDx, axisZ));
+        vec2 fieldDy = vec2(dot(mapDy, axisX), dot(mapDy, axisZ));
+        AreaMapProjection area = projectAreaMap(field, fieldDx, fieldDy, vec4(vec2(0.0), u_colorMapArea.zw));
         if (area.inside) {
             vec4 wash = textureGrad(u_colorMap, area.uv, area.dx, area.dy);
             float up = u_colorMapFrom > 0.0 ? smoothstep(u_colorMapFrom * 0.8, u_colorMapFrom, height) : 1.0;
