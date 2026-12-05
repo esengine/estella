@@ -30,6 +30,11 @@ export const WET_TIME_UNIFORMS: EffectUniformDef[] = [
 
 const maps = new WeakMap<PostProcessAPI, WetGroundNow>();
 
+/** Whether this pipeline still has a map for 3D rain to dry. */
+export function hasWetGround(api: PostProcessAPI): boolean {
+    return maps.has(api);
+}
+
 /** Sets the map the effects read from the next resolve on; null while there is none. */
 export function setWetGround(api: PostProcessAPI, now: WetGroundNow | null): void {
     if (now) maps.set(api, now);

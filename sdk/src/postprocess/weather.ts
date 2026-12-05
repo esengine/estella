@@ -256,7 +256,7 @@ const towards = (c: Rgba, tint: [number, number, number], amount: number): Rgba 
  * @details Multipliers act on whatever the scene resolved — the authored density, the authored saturation — so a scene
  *          that fogs itself thinly stays thinner than one that fogs itself thickly in the same rain.
  */
-export function applyWeatherToEffects(effects: Map<string, BlendedEffect>, state: WeatherState, drive: number): void {
+export function applyWeatherToEffects(effects: Map<string, BlendedEffect>, state: WeatherState, drive: number, dryingGround = false): void {
     if (drive & WeatherDrive.Fog) {
         const fog = effects.get('heightFog');
         if (fog && fog.enabled) {
@@ -290,7 +290,8 @@ export function applyWeatherToEffects(effects: Map<string, BlendedEffect>, state
         const flat = effects.get('rain2d');
         const type = flat && flat.enabled ? 'rain2d' : 'rain';
         const snowing = type === 'rain' && state.snowfall > 0.001;
-        if (state.rain > 0.001 || state.wetness > 0.001 || snowing) {
+        const dryWeatherGround = dryingGround && type === 'rain' && !effects.has('rain');
+        if (state.rain > 0.001 || state.wetness > 0.001 || snowing || dryWeatherGround) {
             // A rain the scene authored is a floor the weather rises above; one the weather brings is exactly its own.
             // A 2D scene's rain is the one that reads no depth; the weather raises it, and brings no second rain beside it.
             const authored = effects.has(type);

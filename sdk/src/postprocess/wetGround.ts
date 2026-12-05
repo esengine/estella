@@ -37,6 +37,8 @@ import { log } from '../util/logger';
 
 /** Texels along the map's side. */
 export const WET_MAP_CELLS = 256;
+const MIN_PATCH_DRY = 0.4;
+const HOLLOW_DRAIN_REDUCTION = 0.7;
 /**
  * One step of the map, or a copy of it into the texture the effects read. u_bakeA = (0, dt, 1 for no history, 1 to copy); u_bakeB the
  * window the history was stepped on (corner x, z, cell, cells); u_wetAt this step's.
@@ -122,12 +124,12 @@ void main() {
             water = before.g;
             float rain = u_wetTarget.z;
             // It dries in patches a metre or two across, the low places last.
-            float patchy = mix(0.4, 1.6, wetNoise(p / (1.5 * metre)));
+            float patchy = mix(${MIN_PATCH_DRY}, 1.6, wetNoise(p / (1.5 * metre)));
             if (wet < u_wetTarget.x) wet = min(u_wetTarget.x, wet + dt * (0.25 + rain) / u_wetTimes.x);
             else wet = max(u_wetTarget.x, wet - dt * patchy / u_wetTimes.y);
             // Puddles fill only while rain falls, and drain slowest where the ground is lowest.
             if (water < u_wetTarget.y) water = min(u_wetTarget.y, water + dt * rain / u_wetTimes.z);
-            else water = max(u_wetTarget.y, water - dt * patchy * (1.0 - 0.7 * max(hollow, 0.0)) / u_wetTimes.w);
+            else water = max(u_wetTarget.y, water - dt * patchy * (1.0 - ${HOLLOW_DRAIN_REDUCTION} * max(hollow, 0.0)) / u_wetTimes.w);
         }
     }
     fragColor = vec4(wet, water, h > NONE * 0.5 ? h : NONE, hollow);
@@ -136,6 +138,12 @@ void main() {
 `;
 
 interface WetPlan { x: number; z: number; cell: number; cells: number }
+
+/** The slowest-drying texels bound how long the effect must keep running after rain. */
+export function wetGroundRemaining(previous: number, target: number, dt: number, time: number, puddle = false): number {
+    const rate = MIN_PATCH_DRY * (puddle ? 1 - HOLLOW_DRAIN_REDUCTION : 1);
+    return Math.max(target, previous - dt * rate / Math.max(time, 0.1));
+}
 
 /** The map about the eye: two states stepped between and the texture the effects read. */
 export class WetGround {
@@ -232,8 +240,10 @@ export function wetGroundSystem(app: App) {
     let scene: SceneContext | null = null;
     let world: symbol | undefined;
     let generation = -1, warned = false;
+    let wetLeft = 0, waterLeft = 0;
     const stop = (): void => {
         if (map.output) map.release();
+        wetLeft = waterLeft = 0;
         if (api) setWetGround(api, null);
     };
     const begin = defineSystem([], () => {
@@ -272,10 +282,14 @@ export function wetGroundSystem(app: App) {
             x: Math.round(rain.eye.x / cell - WET_MAP_CELLS / 2) * cell, z: Math.round(rain.eye.z / cell - WET_MAP_CELLS / 2) * cell, cell, cells: WET_MAP_CELLS,
         };
         if (map.plan && Math.abs(map.plan.cell - cell) > 1e-6 * cell) map.restart();
-        const dt = app.getResource(Time).delta;
+        const dt = Math.min(Math.max(app.getResource(Time).delta, 0), 0.25);
         const falling = Math.min(Math.max(get('u_intensity', 1), 0), 2);
+        const dryTime = get('u_dryTime', 90), drainTime = get('u_drainTime', 240);
+        wetLeft = wetGroundRemaining(map.plan ? wetLeft : 0, wetness, dt, dryTime);
+        waterLeft = wetGroundRemaining(map.plan ? waterLeft : 0, puddles, dt, drainTime, true);
+        if (wetLeft <= 0 && waterLeft <= 0) { stop(); return; }
         const ok = map.step(cover, plan, dt, [wetness, puddles, falling, unit],
-            [get('u_soakTime', 20), get('u_dryTime', 90), get('u_fillTime', 60), get('u_drainTime', 240)], get('u_puddleScale', 350));
+            [get('u_soakTime', 20), dryTime, get('u_fillTime', 60), drainTime], get('u_puddleScale', 350));
         const out = map.output;
         setWetGround(api, ok && out?.texture ? { ref: runtimeTextureRef(WET_MAP_TEXTURE, out.texture), x: plan.x, z: plan.z, size: 2 * reach, metre: unit } : null);
         if (!ok && !warned) { warned = true; log.warn('weather', 'the wet ground map could not be stepped: the rain wets the ground at once'); }
