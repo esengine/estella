@@ -372,6 +372,41 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-normal-map-slopes';
+  const material = `${id}.esmaterial`, hexMaterial = `${id}-hex.esmaterial`;
+  const normal = `/scenes/${id}.png`;
+  const strengths = [0, 1, 1, 0.5], positions = [-75, -25, 25, 75];
+  const layerFile = strength => `${id}-${strength * 10}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, farPlane: 800 }), ambient(0.1),
+    sun(sunAim(50, 270), 0.8, undefined, { meshShadows: false }),
+    ...positions.map((x, i) => entity(i === 2 ? 'Baked terrain' : `Live terrain ${i}`, [transform([x, 0, 0]),
+      { type: 'Terrain', data: { sizeX: 42, sizeZ: 56, height: 0, cellSize: 3, detail: 1, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${i === 3 ? hexMaterial : material}`,
+        layers: [`/scenes/${layerFile(strengths[i])}`], virtualTexture: i === 2, virtualTextureFrom: 0 } },
+    ])),
+  ]);
+  const groundMaterial = { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true,
+    depthWrite: true, cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0 } };
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: groundMaterial,
+      [hexMaterial]: { ...groundMaterial, properties: { ...groundMaterial.properties, u_antiTile: 1, u_antiTileTurn: 0 } },
+      ...Object.fromEntries([0, 0.5, 1].map(normalStrength => [layerFile(normalStrength),
+        { ...layer(4), tint: [0.5, 0.5, 0.5], roughness: 1, normal, normalStrength }])),
+    },
+    countersMin: { 'render.bakes.drawn': 2 },
+    // The authored normal tilts about 74 degrees and the half-strength normal
+    // about 60 degrees. Both face away from the sun, 40 degrees off vertical.
+    expect: positions.map((x, i) => {
+      const light = 0.5 * (0.1 + (i === 0 ? 0.8 * Math.sin(50 * Math.PI / 180) : 0));
+      return { ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: 5 };
+    }),
+    about: 'Strong authored terrain normals keep live and baked ground facing the correct way',
+  });
+}
+
+{
   const id = 'oracle-terrain-projected-normal';
   const material = `${id}.esmaterial`, mapped = `${id}.esterrainlayer`, neutral = `${id}-neutral.esterrainlayer`;
   const normal = `/scenes/${id}-normal.png`;
@@ -393,9 +428,10 @@ for (const layered of [false, true]) {
       [mapped]: layerMaterial,
       [neutral]: { ...layerMaterial, normalStrength: 0 },
     },
-    // The flat and neutral controls keep their brightness. On the mapped
-    // slope, the texture's uphill axis keeps 1/sqrt(10) of its flat length.
-    expect: [[-68, 64], [0, 177], [68, 180]].map(([x, brightness]) => ({
+    // The flat and neutral controls keep their brightness. The mapped ramp
+    // gets a tangent slope of (0.804 / 0.595) / sqrt(10) along the uphill axis.
+    // Its cosine to the light is 1/sqrt(1+slope²), giving about 0.418 linear radiance.
+    expect: [[-68, 64], [0, 173], [68, 180]].map(([x, brightness]) => ({
       ...probe(x, 0), rgb: [brightness, brightness, brightness], tol: 3,
     })),
     about: 'Top-projected normal detail in the uphill direction grows weaker on a steep slope',

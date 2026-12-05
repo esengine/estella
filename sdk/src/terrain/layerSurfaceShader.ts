@@ -145,6 +145,11 @@ float tnHeightBlend(int i) { float b = i < 4 ? tnPick(u_heightBlends0, i) : tnPi
 
 // One layer read at uv (in repeats) on one plane: its albedo, its tangent normal's slope (x, y) and its mask, from the gradients given.
 struct TnTap { vec3 albedo; vec2 slope; vec3 mask; };
+vec2 tnNormalSlope(vec3 packedNormal) {
+    vec3 n = packedNormal * 2.0 - 1.0;
+    // Keep grazing normals finite at the packed equator.
+    return n.xy / max(n.z, 1.0 / 255.0);
+}
 struct TnWideTap { vec3 albedo; vec3 mask; };
 TnWideTap tnWide(vec2 uv, float layer, vec2 gx, vec2 gy) {
     vec3 at = vec3(uv, layer);
@@ -155,7 +160,7 @@ TnTap tnPlain(vec2 uv, float layer, vec2 gx, vec2 gy) {
     vec3 at = vec3(uv, layer);
     TnTap t;
     t.albedo = textureGrad(u_albedoLayers, at, gx, gy).rgb;
-    t.slope = textureGrad(u_normalLayers, at, gx, gy).rg * 2.0 - 1.0;
+    t.slope = tnNormalSlope(textureGrad(u_normalLayers, at, gx, gy).rgb);
     t.mask = textureGrad(u_maskLayers, at, gx, gy).rgb;
     return t;
 }
@@ -175,9 +180,9 @@ void tnHexAccumulate(TnHexRead cell, float layer, vec2 gx, vec2 gy, float weight
     vec2 dx = turn * gx, dy = turn * gy;
     vec3 at = vec3(cell.uv, layer);
     vec3 colour = textureGrad(u_albedoLayers, at, dx, dy).rgb;
-    vec2 normal = textureGrad(u_normalLayers, at, dx, dy).rg * 2.0 - 1.0;
+    vec2 slope = tnNormalSlope(textureGrad(u_normalLayers, at, dx, dy).rgb);
     t.albedo += colour * weight;
-    t.slope += (normal * turn) * weight;
+    t.slope += (slope * turn) * weight;
 }
 // A layer read without repeat (hex tiling, Mikkelsen 2022): three cells about a point blended by nearness, the higher reading winning.
 TnTap tnHex(vec2 uv, float layer, vec2 gx, vec2 gy, float strength) {
@@ -377,6 +382,10 @@ fn tnHeightBlend(i : i32) -> f32 {
     return b;
 }
 struct TnTap { albedo : vec3f, slope : vec2f, mask : vec3f };
+fn tnNormalSlope(packedNormal : vec3f) -> vec2f {
+    let n = packedNormal * 2.0 - vec3f(1.0);
+    return n.xy / max(n.z, 1.0 / 255.0);
+}
 struct TnWideTap { albedo : vec3f, mask : vec3f };
 fn tnWide(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f) -> TnWideTap {
     return TnWideTap(textureSampleGrad(u_albedoLayers, u_albedoLayers_s, uv, layer, gx, gy).rgb,
@@ -385,7 +394,7 @@ fn tnWide(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f) -> TnWideTap {
 fn tnPlain(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f) -> TnTap {
     var t : TnTap;
     t.albedo = textureSampleGrad(u_albedoLayers, u_albedoLayers_s, uv, layer, gx, gy).rgb;
-    t.slope = textureSampleGrad(u_normalLayers, u_normalLayers_s, uv, layer, gx, gy).rg * 2.0 - vec2f(1.0);
+    t.slope = tnNormalSlope(textureSampleGrad(u_normalLayers, u_normalLayers_s, uv, layer, gx, gy).rgb);
     t.mask = textureSampleGrad(u_maskLayers, u_maskLayers_s, uv, layer, gx, gy).rgb;
     return t;
 }
@@ -404,9 +413,9 @@ fn tnHexAccumulate(cell : TnHexRead, layer : i32, gx : vec2f, gy : vec2f, weight
     let dx = turn * gx;
     let dy = turn * gy;
     let colour = textureSampleGrad(u_albedoLayers, u_albedoLayers_s, cell.uv, layer, dx, dy).rgb;
-    let normal = textureSampleGrad(u_normalLayers, u_normalLayers_s, cell.uv, layer, dx, dy).rg * 2.0 - vec2f(1.0);
+    let slope = tnNormalSlope(textureSampleGrad(u_normalLayers, u_normalLayers_s, cell.uv, layer, dx, dy).rgb);
     (*t).albedo += colour * weight;
-    (*t).slope += (normal * turn) * weight;
+    (*t).slope += (slope * turn) * weight;
 }
 fn tnHex(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f, strength : f32) -> TnTap {
 ${TN_HEX_CELLS_WGSL}

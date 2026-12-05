@@ -203,10 +203,11 @@ function normalSlice(image: LayerImage | null, size: number, strength: number): 
     const src = resample(image, size);
     const bend = new Uint8Array(n * 4);
     for (let k = 0; k < n; k++) {
-        // The slope scaled by the strength, the normal made whole again.
-        const x = (src[k * 4]! / 255 * 2 - 1) * strength;
-        const y = (src[k * 4 + 1]! / 255 * 2 - 1) * strength;
-        const z = Math.sqrt(Math.max(1 - Math.min(x * x + y * y, 1), 0));
+        // Reconstruct the original direction from RG, then scale the tangent slope (xy / z).
+        const nx = src[k * 4]! / 255 * 2 - 1;
+        const ny = src[k * 4 + 1]! / 255 * 2 - 1;
+        const z = Math.sqrt(Math.max(1 - nx * nx - ny * ny, 0));
+        const x = nx * strength, y = ny * strength;
         const len = Math.hypot(x, y, z) || 1;
         bend[k * 4] = Math.round((x / len * 0.5 + 0.5) * 255);
         bend[k * 4 + 1] = Math.round((y / len * 0.5 + 0.5) * 255);

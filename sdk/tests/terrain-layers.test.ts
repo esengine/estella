@@ -83,6 +83,16 @@ describe('packing layers', () => {
         expect(packed.mask[1]![2]).toBe(128);
     });
 
+    it('scales the tangent slope while keeping the normal on the unit sphere', () => {
+        const normal = solid(16, [250, 128, 163, 255]);
+        const packed = packLayers([0, 0.5, 1, 2].map(normalStrength => ({
+            def: parseTerrainLayer({ normalStrength }), albedo: null, normal, mask: null,
+        })));
+        expect(packed.normal.map(slice => Array.from(slice.slice(0, 4)))).toEqual([
+            [128, 128, 255, 255], [238, 128, 191, 255], [250, 128, 163, 255], [254, 128, 146, 255],
+        ]);
+    });
+
     it('keeps dark tints in linear light on both authored and fallback albedo', () => {
         const def = parseTerrainLayer({ tint: [0.001, 0.1, 0.5] });
         const packed = packLayers([
