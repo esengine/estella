@@ -722,8 +722,11 @@ const WATER = `#pragma shader "Water"
 #pragma param u_foamCrest float default(0.5) range(0,1) ui(slider) group(Foam)
 // White water where the chop squeezes the surface toward a fold (the zone's Wave Chop): how much of it shows, and how much of its area
 // the surface must have lost there before it starts (0.2: where it keeps 80%; wholly white where it keeps 60%). Both build on the foam's bubbles.
+// And how much foam a breaking crest leaves behind it, a second it stays wholly white: the foam about the eye keeps it, carried by the
+// current and fading by half every few seconds (foamGrid.ts), so a crest that has broken trails white water. 0 leaves none.
 #pragma param u_whitecaps float default(1) range(0,1) ui(slider) group(Foam)
 #pragma param u_whitecapSqueeze float default(0.2) range(0.01,0.5) ui(slider) group(Foam)
+#pragma param u_whitecapTrail float default(1) range(0,20) ui(slider) group(Foam)
 // How deep, in world units, the water is where it has thinned to nothing at its edge: over that last depth the ground behind shows through
 // more and more, so the water meets it along a soft line. 0 keeps a hard edge.
 #pragma param u_edgeSoftness float default(30) range(0,100000) ui(slider) unit(length) group(Surface)
@@ -1368,7 +1371,9 @@ void main() {
     // Where the swell broke or a shore took it, a concentration that thickens toward a sheet: 1 - e^-c.
     float waveFoam = 1.0 - exp(-waterWaveFoam(wp));
     // Where the chop squeezes the surface toward a fold the crest breaks: white from u_whitecapSqueeze of its area lost, wholly white from twice that.
-    float whitecap = u_whitecaps * smoothstep(1.0 - u_whitecapSqueeze, 1.0 - 2.0 * u_whitecapSqueeze, area);
+    // smoothstep(1 - squeeze, 1 - 2 squeeze, area), written out: smoothstep's edges falling is undefined.
+    float whitecapT = clamp((1.0 - u_whitecapSqueeze - area) / max(u_whitecapSqueeze, 1e-3), 0.0, 1.0);
+    float whitecap = u_whitecaps * whitecapT * whitecapT * (3.0 - 2.0 * whitecapT);
     waveFoam = max(waveFoam, whitecap);
     if ((u_foamWidth > 0.0 && ((haveDepth && vertical < u_foamWidth) || (zoneOn && baked < u_foamWidth))) || (u_foamCrest > 0.0 && crest > crestLine) || ripFoam > 0.0 || surf.y > 0.0
         || waveFoam > 0.004) {
