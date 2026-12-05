@@ -14,26 +14,23 @@ import {
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL } from '../render/shaderLib';
+import { AREA_MAP_GLSL, AREA_MAP_WGSL } from '../render/areaMapShader';
 import { BRUSH_PARAMS, BRUSH_GLSL, BRUSH_WGSL } from './brushPreview';
 
 // Component maps cover the terrain's bounds, while material maps keep their authored rectangle.
 const TERRAIN_COMPONENT_MAP_PARAMS = `// Which maps the component lays over the terrain bounds (x colour, y occlusion).
 #pragma param u_componentAreaMaps vec2 default(0,0)
 `;
-const TERRAIN_AREA_MAP_GLSL = `
-struct TnAreaMap { vec2 uv; vec2 dx; vec2 dy; bool inside; };
-TnAreaMap tnAreaMap(vec3 world, vec3 dpx, vec3 dpy, float componentMap) {
+const TERRAIN_AREA_MAP_GLSL = `${AREA_MAP_GLSL}
+AreaMapProjection tnAreaMap(vec3 world, vec3 dpx, vec3 dpy, float componentMap) {
     vec4 bounds = componentMap > 0.5 ? vec4(u_terrainBounds.xy, u_terrainBounds.zw - u_terrainBounds.xy) : u_colorMapArea;
-    vec2 size = max(bounds.zw, vec2(1e-4));
-    vec2 over = (world.xz - u_terrainOrigin.xz - bounds.xy) / size;
-    bool inside = all(greaterThanEqual(over, vec2(0.0))) && all(lessThanEqual(over, vec2(1.0)));
-    return TnAreaMap(vec2(over.x, 1.0 - over.y), vec2(dpx.x, -dpx.z) / size, vec2(dpy.x, -dpy.z) / size, inside);
+    return projectAreaMap(world.xz - u_terrainOrigin.xz, dpx.xz, dpy.xz, bounds);
 }
 vec4 tnApplyAreaMaps(vec3 colour, vec3 world, vec3 dpx, vec3 dpy) {
     bool hasColour = u_colorMapStrength > 0.0, hasOcclusion = u_occlusionStrength > 0.0;
     if (!hasColour && !hasOcclusion) return vec4(colour, 1.0);
     vec2 componentMaps = u_componentAreaMaps;
-    TnAreaMap area = tnAreaMap(world, dpx, dpy, hasColour ? componentMaps.x : componentMaps.y);
+    AreaMapProjection area = tnAreaMap(world, dpx, dpy, hasColour ? componentMaps.x : componentMaps.y);
     if (hasColour && area.inside) {
         vec4 wash = textureGrad(u_colorMap, area.uv, area.dx, area.dy);
         colour = mix(colour, wash.rgb, wash.a * u_colorMapStrength);
@@ -46,15 +43,11 @@ vec4 tnApplyAreaMaps(vec3 colour, vec3 world, vec3 dpx, vec3 dpy) {
     return vec4(colour, open);
 }
 `;
-const TERRAIN_AREA_MAP_WGSL = `
-struct TnAreaMap { uv : vec2f, dx : vec2f, dy : vec2f, inside : bool };
-fn tnAreaMap(world : vec3f, dpx : vec3f, dpy : vec3f, componentMap : f32) -> TnAreaMap {
+const TERRAIN_AREA_MAP_WGSL = `${AREA_MAP_WGSL}
+fn tnAreaMap(world : vec3f, dpx : vec3f, dpy : vec3f, componentMap : f32) -> AreaMapProjection {
     var bounds = mc.u_colorMapArea;
     if (componentMap > 0.5) { bounds = vec4f(mc.u_terrainBounds.xy, mc.u_terrainBounds.zw - mc.u_terrainBounds.xy); }
-    let size = max(bounds.zw, vec2f(1e-4));
-    let over = (world.xz - mc.u_terrainOrigin.xz - bounds.xy) / size;
-    let inside = all(over >= vec2f(0.0)) && all(over <= vec2f(1.0));
-    return TnAreaMap(vec2f(over.x, 1.0 - over.y), vec2f(dpx.x, -dpx.z) / size, vec2f(dpy.x, -dpy.z) / size, inside);
+    return projectAreaMap(world.xz - mc.u_terrainOrigin.xz, dpx.xz, dpy.xz, bounds);
 }
 fn tnApplyAreaMaps(colour : vec3f, world : vec3f, dpx : vec3f, dpy : vec3f) -> vec4f {
     let hasColour = mc.u_colorMapStrength > 0.0;

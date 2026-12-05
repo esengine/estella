@@ -471,6 +471,29 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-foliage-area-map-projection';
+  const material = `${id}.esmaterial`;
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    mesh('Broad horizontal leaves', 'cube', [0, 0, 0], [0.96, 0.01, 0.96], [1, 1, 1], { material: `/scenes/${material}` }),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true,
+      depthWrite: true, cull: 0, properties: {
+        u_baseColor: white, u_tipColor: white, u_windStrength: 0, u_flutter: 0, u_translucency: 0, u_specular: 0,
+        u_colorMap: '/scenes/oracle-terrain-area-map-minification.png', u_colorMapStrength: 1,
+        u_colorMapArea: { x: -22, y: -22, z: 44, w: 44 },
+      },
+    } },
+    // Each pixel inside the rectangle covers several checks. Outside it, the leaf keeps its white material.
+    expect: [[-30, 0, 1], [0, -30, 1], [30, 0, 1], [0, 30, 1], [-9, 0, 0.5], [0, 0, 0.5], [9, 0, 0.5]].map(([x, z, value]) => ({
+      ...probe(x, z), rgb: encodeLinear8([value, value, value]), tol: 4,
+    })),
+    about: 'A foliage colour map averages fine detail and affects only its own world-space area',
+  });
+}
+
+{
   const id = 'oracle-terrain-area-map-minification';
   const image = `/scenes/${id}.png`, soil = `${id}.esterrainlayer`;
   const layered = `${id}-layers.esmaterial`, rock = `${id}-rock.esmaterial`;

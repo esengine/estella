@@ -9,6 +9,7 @@
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from '../render/windFieldShader';
 import { PACK_NORMAL_GLSL } from '../render/shaderLib';
+import { AREA_MAP_GLSL } from '../render/areaMapShader';
 
 
 // A blade narrower on screen than u_strandMinPx pixels is drawn that wide and its coverage cut to the width it has (the thinning's
@@ -372,6 +373,7 @@ ${PACK_NORMAL_GLSL}
 out vec4 fragColor;
 #endif
 ${STRAND_GLSL}
+${AREA_MAP_GLSL}
 // The share of a blade's drawn width it really has: below one, the vertex widened it to u_strandMinPx and alpha-to-coverage fades it.
 float foliageStrandCoverage(highp vec3 P, float v) {
     if (u_bladeWidth <= 0.0 || u_strandMinPx <= 0.0) return 1.0;
@@ -391,6 +393,12 @@ void main() {
     highp vec3 N = normalize(v_worldNormal);
     if (!gl_FrontFacing) N = -N;
     N = normalize(mix(N, vec3(0.0, 1.0, 0.0), u_groundNormal));
+    // Take derivatives before a cutout discards parts of the quad.
+    vec2 mapDx, mapDy;
+    if (u_colorMapStrength > 0.0) {
+        mapDx = dFdx(P.xz);
+        mapDy = dFdy(P.xz);
+    }
 #else
     highp vec3 P = vec3(v_worldPos, 0.0);
     highp vec3 N = vec3(0.0, 0.0, 1.0);
@@ -420,10 +428,12 @@ void main() {
 #endif
 #ifdef MESH_NORMALS
     if (u_colorMapStrength > 0.0) {
-        vec2 over = (P.xz + u_renderOrigin.xz - u_colorMapArea.xy) / max(u_colorMapArea.zw, vec2(1e-4));
-        vec4 wash = textureLod(u_colorMap, vec2(over.x, 1.0 - over.y), 0.0);
-        float up = u_colorMapFrom > 0.0 ? smoothstep(u_colorMapFrom * 0.8, u_colorMapFrom, height) : 1.0;
-        albedo = mix(albedo, wash.rgb, wash.a * u_colorMapStrength * up);
+        AreaMapProjection area = projectAreaMap(P.xz + u_renderOrigin.xz, mapDx, mapDy, u_colorMapArea);
+        if (area.inside) {
+            vec4 wash = textureGrad(u_colorMap, area.uv, area.dx, area.dy);
+            float up = u_colorMapFrom > 0.0 ? smoothstep(u_colorMapFrom * 0.8, u_colorMapFrom, height) : 1.0;
+            albedo = mix(albedo, wash.rgb, wash.a * u_colorMapStrength * up);
+        }
     }
 #endif
     albedo *= light;
