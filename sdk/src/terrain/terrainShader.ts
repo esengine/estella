@@ -591,6 +591,7 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 #pragma param u_surfaceOn float default(0) range(0,1) ui(slider)
 #pragma param u_surfaceTexels float default(256) range(1,4096) ui(slider)
 #pragma param u_surfacePerRow float default(1) range(1,64) ui(slider)
+// Atlas dimensions, the offset to the second half of a page, and the projection it was baked for (1 perspective).
 #pragma param u_surfaceAtlas vec4 default(1,1,0,0)
 // How far up ground must face (its normal's up) to be drawn from its baked page: steeper ground, where a page seen from above would
 // stretch down the slope, is drawn from the layers on its own planes.
@@ -711,7 +712,9 @@ void main() {
     TnGround g;
     // A node whose surface is baked reads its page (v_color.zw, from the vertex hook), unless the ground is steep there: a page seen
     // from above stretches down a cliff, and the layers are read on the cliff's own planes instead.
-    if (u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp) {
+    // The atlas may be shared by views. Only sample a page baked for this projection.
+    bool perspective = u_camera.w > 0.5;
+    if (u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp && perspective == (u_surfaceAtlas.w > 0.5)) {
         vec4 a = textureLod(u_surfacePages, v_color.zw, 0.0);
         vec4 b = textureLod(u_surfacePages, v_color.zw + vec2(u_surfaceAtlas.z, 0.0), 0.0);
         g.colour = a.rgb * a.rgb;
@@ -729,7 +732,7 @@ void main() {
             }
             paintA = textureLod(u_paintPages, paintUV, 0.0);
         }
-        g = tnGround(Pw, N, paintA, paintB, dpx, dpy, u_camera.w > 0.5 ? length(P - u_camera.xyz) : 0.0);
+        g = tnGround(Pw, N, paintA, paintB, dpx, dpy, perspective ? length(P - u_camera.xyz) : 0.0);
     }
     SurfaceExt ext = surfaceExtNone(g.N);
     vec3 viewDir = viewDirection(P);
@@ -748,7 +751,7 @@ void main() {
 // each point of the node before lighting it, drawn once over a square of texels and read back by every frame after. Drawn through the
 // ground's own material (Renderer.bakeMaterial), so the same params say the same thing. u_bakeA: the node's corner on the terrain's
 // x and z, its size, and which half (0 the colour and roughness, 1 the normal and occlusion); u_bakeB: its page's corner in the height
-// and paint atlases, its level, and the surface page's side in texels. The square carries a texel of border all round, so a page read
+// and paint atlases, its level (-1 in an orthographic view), and the surface page's side in texels. The square carries a texel of border all round, so a page read
 // bilinearly at its edge meets its neighbour.
 const TERRAIN_SURFACE_BAKE = `#pragma shader "Terrain Surface Bake"
 #pragma version 300 es
@@ -789,7 +792,7 @@ void main() {
     }
     vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
     // The layers are read as far off as the node's level is drawn: without repeat close in, with the wider tile mixed in further out.
-    float eye = u_lodRange0 * exp2(u_bakeB.z) * 0.75;
+    float eye = u_bakeB.z < 0.0 ? 0.0 : u_lodRange0 * exp2(u_bakeB.z) * 0.75;
     TnGround g = tnGround(Pw, N, paintA, paintB, dFdx(Pw), dFdy(Pw), eye);
     // The colour as its square root, so eight bits keep the dark steps a linear colour would lose.
     fragColor = u_bakeA.w < 0.5 ? vec4(sqrt(max(g.colour, vec3(0.0))), g.roughness) : vec4(tnOctEncode(g.N), g.ao, 1.0);

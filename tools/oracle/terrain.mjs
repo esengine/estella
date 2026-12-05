@@ -185,6 +185,27 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-baked-orthographic-tiling';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const ground = (x, virtualTexture) => entity(virtualTexture ? 'Baked' : 'Live', [transform([x, 0, 0]), {
+    type: 'Terrain', data: { sizeX: 36, sizeZ: 36, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+      virtualTexture, virtualTextureFrom: 0 },
+  }]);
+  const doc = scene(id, () => [camera({ clearFlags: 3, farPlane: 800 }), ambient(1), ground(-50, false), ground(50, true)]);
+  // The plots are exactly 128 screen pixels apart and share the phase of both texture scales.
+  const pairs = [62, 65, 71, 75, 78].map(x => [x / (SIZE - 1), 0.5, (x + SIZE / 2) / (SIZE - 1), 0.5]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0, u_blendNoise: 0, u_farScale: 4 } },
+      [soil]: { ...layer(5), albedo: `/scenes/${id}.png` },
+    },
+    countersMin: { 'render.bakes.drawn': 2 }, twins: { pairs, tol: 8 },
+    about: 'Orthographic baked terrain keeps the same texture scale as the live layers' });
+}
+
+{
   const id = 'oracle-terrain-baked-waterline-after-move';
   const material = `${id}.esmaterial`;
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
@@ -209,9 +230,9 @@ for (const layered of [false, true]) {
       { entity: moved, component: 'Transform', key: 'position.y', value: 50, steps: 24 },
       { entity: doc.entities[3].id, component: 'Terrain', key: 'detail', value: 0.5, steps: 24 },
     ],
-    // Four pages per baked plot, each with a colour and a normal pass. The
-    // move and the detail change each bake one plot again after the initial bake.
-    countersMin: { 'render.bakes.drawn': 32 },
+    // Four pages per baked plot, each with a colour and a normal pass.
+    // The move rebakes one plot. Orthographic tiling does not depend on the detail range.
+    countersMin: { 'render.bakes.drawn': 24 },
     expect: [[-64, 1], [0, 0.55], [64, 1]].map(([x, light]) => ({
       ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: 4,
     })),

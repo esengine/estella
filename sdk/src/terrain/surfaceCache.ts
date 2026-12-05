@@ -62,6 +62,7 @@ export interface SurfaceRequest {
     x0: number;
     z0: number;
     size: number;
+    /** Quadtree level for the distance fade, or -1 for orthographic tiling. */
     level: number;
     pageX: number;
     pageY: number;

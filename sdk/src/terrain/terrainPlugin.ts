@@ -20,7 +20,7 @@ import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource } from '../ecs/resource';
 import { readProjection } from '../ecs/componentProjection';
 import {
-    defineComponent, Camera, MeshRenderer, RuntimeOnly, Transform,
+    defineComponent, Camera, MeshRenderer, ProjectionType, RuntimeOnly, Transform,
     type ComponentDef, type CameraData, type MeshRendererData, type TransformData,
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
@@ -344,6 +344,7 @@ interface Built {
     /** The baked surface (virtualTexture) and whether the material reads it. Heights and paint versions live in the page table. */
     baked: SurfaceCache | null;
     surfaceOn: boolean;
+    surfacePerspective?: boolean;
     surfacePlan?: {
         table: PageTable;
         revision: number;
@@ -1126,7 +1127,7 @@ export class TerrainPlugin implements Plugin {
                 const transform = app.world.get(entity, Transform);
                 const drawRoot = this.drawRootOf(app, built, transform.worldPosition);
                 this.splineMeshes.update(app, entity, drawRoot, data.landscapeSpline,
-                    data.landscapeSpline?.segments.length ? this.eye(app, transform) : null,
+                    data.landscapeSpline?.segments.length ? this.eye(app, transform)?.position ?? null : null,
                     tiled instanceof TiledSource ? tiled : null,
                     transform.worldPosition, data.collisionLayer, data.friction);
                 if (!built.instance) {
@@ -1498,15 +1499,18 @@ export class TerrainPlugin implements Plugin {
         });
     }
 
-    private eye(app: App, t: TransformData): [number, number, number] | null {
+    private eye(app: App, t: TransformData): { position: [number, number, number]; perspective: boolean } | null {
         if (app.hasResource(EditorView)) {
-            const e = editorViewpoint(app.getResource(EditorView));
-            if (e) return [e.x - t.worldPosition.x, e.y - t.worldPosition.y, e.z - t.worldPosition.z];
+            const view = app.getResource(EditorView);
+            const e = editorViewpoint(view);
+            if (e) return { position: [e.x - t.worldPosition.x, e.y - t.worldPosition.y, e.z - t.worldPosition.z], perspective: view.perspective === true };
         }
         for (const entity of app.world.getEntitiesWithComponents([Camera, Transform])) {
-            if (!(app.world.get(entity, Camera) as CameraData).isActive) continue;
+            const camera = app.world.get(entity, Camera) as CameraData;
+            if (!camera.isActive) continue;
             const c = app.world.get(entity, Transform) as TransformData;
-            return [c.worldPosition.x - t.worldPosition.x, c.worldPosition.y - t.worldPosition.y, c.worldPosition.z - t.worldPosition.z];
+            return { position: [c.worldPosition.x - t.worldPosition.x, c.worldPosition.y - t.worldPosition.y, c.worldPosition.z - t.worldPosition.z],
+                perspective: camera.projectionType === ProjectionType.Perspective };
         }
         return null;
     }
@@ -1563,7 +1567,7 @@ export class TerrainPlugin implements Plugin {
     private draw(app: App, drawRoot: Entity, t: TransformData, built: Built): void {
         const source = built.source!;
         const eye = this.eye(app, t);
-        const eyeAt: [number, number, number] = eye ?? [0, source.maxHeight, 0];
+        const eyeAt: [number, number, number] = eye?.position ?? [0, source.maxHeight, 0];
         const table = built.table;
         // The pages are a budget (see fitRange): a `detail` that asks for more than the atlas holds is drawn at the share of it that fits.
         const fitted = this.cutOf(built, source, eyeAt);
@@ -1605,7 +1609,7 @@ export class TerrainPlugin implements Plugin {
             const d = built.data;
             for (const [i, c] of [d.layerColor0, d.layerColor1, d.layerColor2, d.layerColor3].entries()) set(`u_tint${i}`, { x: c.r, y: c.g, z: c.b, w: c.a });
         }
-        this.place(app, drawRoot, built, drawn, this.surfaces(app, built, drawn, tree, eyeAt, wash, shade));
+        this.place(app, drawRoot, built, drawn, this.surfaces(app, built, drawn, tree, eyeAt, eye?.perspective ?? true, wash, shade));
     }
 
     /** The Terrain Surface Bake shader's handle, once it is compiled; 0 until then. */
@@ -1623,7 +1627,7 @@ export class TerrainPlugin implements Plugin {
      * the slot of each whose page is ready. Ground without layers, or with the setting off, reads none.
      */
     private surfaces(app: App, built: Built, drawn: ReadonlyMap<string, TerrainNode>, tree: QuadtreeParams,
-                     eye: [number, number, number], wash: number, shade: number): ReadonlyMap<string, number> {
+                     eye: [number, number, number], perspective: boolean, wash: number, shade: number): ReadonlyMap<string, number> {
         const d = built.data;
         const on = d.virtualTexture && (d.layers?.length ?? 0) > 0 && built.packed !== '' && !built.baked?.failed;
         const texels = on ? surfaceTexelsOf(app) : 0;
@@ -1648,13 +1652,14 @@ export class TerrainPlugin implements Plugin {
         const cache = built.baked;
         const texture = cache.texture();
         if (!texture) return NO_SURFACES;
-        if (!built.surfaceOn) {
+        if (!built.surfaceOn || built.surfacePerspective !== perspective) {
             const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
             set('u_surfacePages', Material.tex(texture));
             set('u_surfaceTexels', cache.texels);
             set('u_surfacePerRow', cache.perRow);
-            set('u_surfaceAtlas', { x: cache.width, y: cache.height, z: (cache.texels + 2) / cache.width, w: 0 });
+            set('u_surfaceAtlas', { x: cache.width, y: cache.height, z: (cache.texels + 2) / cache.width, w: perspective ? 1 : 0 });
             set('u_surfaceOn', 1);
+            built.surfacePerspective = perspective;
             built.surfaceOn = true;
         }
         // A pixel upload or texture stream can replace the maps' contents without changing their handles.
@@ -1662,8 +1667,8 @@ export class TerrainPlugin implements Plugin {
         const colourRevision = wash > 0 ? rm?.getTextureRevision?.(d.colorMap) ?? 0 : 0;
         const occlusionRevision = shade > 0 ? rm?.getTextureRevision?.(d.occlusionMap) ?? 0 : 0;
         // The bake also uses the terrain's position and representative distance.
-        const common = `${built.surfaceGen}:${tree.range0}:${wash}:${shade}:${d.colorMap}:${colourRevision}:${d.occlusionMap}:${occlusionRevision}`;
-        const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common);
+        const common = `${built.surfaceGen}:${perspective ? tree.range0 : 'ortho'}:${wash}:${shade}:${d.colorMap}:${colourRevision}:${d.occlusionMap}:${occlusionRevision}`;
+        const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common, perspective);
         const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame);
         // Shown with the rest of the ground's making while pages are being baked: of the nodes there are pages for, how many are drawn
         // from theirs.
@@ -1681,7 +1686,8 @@ export class TerrainPlugin implements Plugin {
         return this.surfaceTextureLimit_.size;
     }
 
-    private surfaceRequests(built: Built, drawn: ReadonlyMap<string, TerrainNode>, eyeX: number, eyeZ: number, source: string): readonly SurfaceRequest[] {
+    private surfaceRequests(built: Built, drawn: ReadonlyMap<string, TerrainNode>, eyeX: number, eyeZ: number, source: string,
+                            perspective = true): readonly SurfaceRequest[] {
         const table = built.table;
         const from = Math.max(0, Math.floor(built.data.virtualTextureFrom));
         const previous = built.surfacePlan;
@@ -1704,7 +1710,8 @@ export class TerrainPlugin implements Plugin {
             if (!page) continue;
             const [pageX, pageY] = table.origin(page.slot);
             const distance = Math.hypot(n.x0 + n.size / 2 - eyeX, n.z0 + n.size / 2 - eyeZ);
-            requests.push({ key, source: `${source}:${pageContentVersion(page)}`, x0: n.x0, z0: n.z0, size: n.size, level: n.level, pageX, pageY, distance });
+            requests.push({ key, source: `${source}:${pageContentVersion(page)}`, x0: n.x0, z0: n.z0, size: n.size,
+                level: perspective ? n.level : -1, pageX, pageY, distance });
         }
         requests.sort((a, b) => a.distance - b.distance);
         built.surfacePlan = { table, revision: table.revision, from, source, eyeX, eyeZ, drawn, requests };
