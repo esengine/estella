@@ -12,6 +12,7 @@ import {
     TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
 } from './layerSurfaceShader';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
+import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL } from '../render/shaderLib';
 import { BRUSH_PARAMS, BRUSH_GLSL, BRUSH_WGSL } from './brushPreview';
 
@@ -41,6 +42,7 @@ float tnPageHeight(vec2 texel, vec2 heights) {
 const terrainVertex = (surface: boolean): string => `#pragma depthinput u_heightPages
 #pragma vertexoffset
 ${TERRAIN_PAGE_HEIGHT_GLSL}
+${LOD_MORPH_GLSL}
 // A node is the shared patch (0 to 1 in x and z) placed and sized by its instance: its model is its square (x and z) and its box
 // (y, from its page's least height to its most), and its tint names its page (x and y, the page's corner in the atlas) and level (z).
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
@@ -60,9 +62,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 g = uv * u_patchCells;
     vec2 originalTexel = page + uv * u_pageTexels + 0.5;
     float h0 = tnPageHeight(originalTexel, heights);
-    float range = u_lodRange0 * exp2(level);
     float dist = distance(eye, vec3(corner.x + uv.x * size, terrainY + h0, corner.z + uv.y * size));
-    float k = clamp((dist - range * 0.7) / (range * 0.3), 0.0, 1.0);
+    float k = groundLodMorph(level, u_terrainLevels, u_lodRange0, dist);
     g -= fract(g * 0.5) * 2.0 * k;
     vec2 at = g / u_patchCells;
     vec2 texel = page + at * u_pageTexels + 0.5;
@@ -87,6 +88,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
 #pragma end
 
 #pragma vertexoffset wgsl
+${LOD_MORPH_WGSL}
 fn tnRangeFloat(at : vec2i) -> f32 {
     let b = vec4u(round(textureLoad(u_heightPages, at, 0) * 255.0));
     return bitcast<f32>(b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u));
@@ -118,9 +120,8 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     var g = uv * mc.u_patchCells;
     let originalTexel = page + uv * mc.u_pageTexels + vec2f(0.5);
     let h0 = tnPageHeight(originalTexel, heights);
-    let range = mc.u_lodRange0 * exp2(level);
     let dist = distance(eye, vec3f(corner.x + uv.x * size, terrainY + h0, corner.z + uv.y * size));
-    let k = clamp((dist - range * 0.7) / (range * 0.3), 0.0, 1.0);
+    let k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
     g = g - fract(g * 0.5) * 2.0 * k;
     let at = g / mc.u_patchCells;
     let texel = page + at * mc.u_pageTexels + vec2f(0.5);
@@ -206,6 +207,7 @@ const TERRAIN = `#pragma shader "Terrain"
 #pragma param u_heightRange vec2 default(0,1)
 #pragma param u_terrainPageRanges float default(0)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
+#pragma param u_terrainLevels float default(16) range(1,16)
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
@@ -569,6 +571,7 @@ const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8,
 #pragma param u_heightRange vec2 default(0,1)
 #pragma param u_terrainPageRanges float default(0)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
+#pragma param u_terrainLevels float default(16) range(1,16)
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)

@@ -1582,6 +1582,7 @@ export class TerrainPlugin implements Plugin {
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
         set('u_heightRange', { x: source.minHeight, y: Math.max(source.maxHeight - source.minHeight, 1e-6) });
         set('u_lodRange0', tree.range0);
+        set('u_terrainLevels', tree.levels);
         set('u_terrainOrigin', { x: t.worldPosition.x, y: t.worldPosition.y, z: t.worldPosition.z, w: 0 });
         // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
         set('u_terrainEye', { x: eyeAt[0] + t.worldPosition.x, y: eyeAt[1] + t.worldPosition.y, z: eyeAt[2] + t.worldPosition.z, w: 1 });

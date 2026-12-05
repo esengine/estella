@@ -12,6 +12,7 @@
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { layerParams, LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL } from './layerSurfaceShader';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
+import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL } from '../render/shaderLib';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
@@ -106,6 +107,7 @@ vec3 pnDirection(int f, float u, float v) {
 ${PN_SURFACE_NORMAL_GLSL}
 // The node's page: its height decoded texel by texel and blended (a filtered pair of bytes is no number).
 ${PAGE_HEIGHT_GLSL}
+${LOD_MORPH_GLSL}
 float pnPageHeight(vec2 texel) {
     return u_heightRange.x + samplePageHeight(texel) * u_heightRange.y;
 }
@@ -130,8 +132,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 originalTexel = page + uv * u_pageTexels + 0.5;
     float h0 = pnPageHeight(originalTexel);
     vec3 p0 = pnDirection(f, u0 + uv.x * span, v0 + uv.y * span) * (u_planetRadius + h0);
-    float range = u_lodRange0 * exp2(level);
-    float k = clamp((distance(u_terrainEye.xyz, p0) - range * 0.7) / (range * 0.3), 0.0, 1.0);
+    float k = groundLodMorph(level, u_planetLevels, u_lodRange0, distance(u_terrainEye.xyz, p0));
     g -= fract(g * 0.5) * 2.0 * k;
     vec2 q = g / u_patchCells;
     vec2 texel = page + q * u_pageTexels + 0.5;
@@ -166,6 +167,7 @@ fn pnDirection(f : i32, u : f32, v : f32) -> vec3f {
 }
 ${PN_SURFACE_NORMAL_WGSL}
 ${PAGE_HEIGHT_WGSL}
+${LOD_MORPH_WGSL}
 fn pnPageHeight(texel : vec2f) -> f32 {
     return mc.u_heightRange.x + samplePageHeight(texel) * mc.u_heightRange.y;
 }
@@ -189,8 +191,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let originalTexel = page + uv * mc.u_pageTexels + vec2f(0.5);
     let h0 = pnPageHeight(originalTexel);
     let p0 = pnDirection(f, u0 + uv.x * span, v0 + uv.y * span) * (mc.u_planetRadius + h0);
-    let range = mc.u_lodRange0 * exp2(level);
-    let k = clamp((distance(mc.u_terrainEye.xyz, p0) - range * 0.7) / (range * 0.3), 0.0, 1.0);
+    let k = groundLodMorph(level, mc.u_planetLevels, mc.u_lodRange0, distance(mc.u_terrainEye.xyz, p0));
     g = g - fract(g * 0.5) * 2.0 * k;
     let q = g / mc.u_patchCells;
     let texel = page + q * mc.u_pageTexels + vec2f(0.5);
