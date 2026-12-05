@@ -299,6 +299,8 @@ for (const layered of [false, true]) {
   ]);
   const moved = doc.entities[2].id;
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    // Three plots baked, moved and rebaked take about 20 s on a GPU and run past 45 s in software.
+    softwareWatchdogMs: 120_000,
     files: { [material]: {
       version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
       properties: { u_macroVariation: 0, u_wetLevel: 10, u_wetBand: 5 },
@@ -334,6 +336,8 @@ for (const layered of [false, true]) {
     terrain(25, 'occlusionMap', true), terrain(75, 'occlusionMap', false),
   ]);
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    // Four plots baked and rebaked after the writes take about 20 s on a GPU and run past 45 s in software.
+    softwareWatchdogMs: 120_000,
     textureWrites: [2, 4].map(i => ({ entity: doc.entities[i].id, component: 'Terrain',
       field: i === 2 ? 'colorMap' : 'occlusionMap', rgba: [255, 255, 255, 255] })),
     countersMin: { 'render.bakes.drawn': 32 },
