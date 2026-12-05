@@ -17,7 +17,7 @@ import { minifiesScripts } from './scriptMinify';
 import type { BuildOptions, Plugin } from 'esbuild';
 import { loadEsbuild } from '../bundle/esbuildRuntime';
 import { runtimeHostEntry } from '../bundle/runtimeHosts';
-import { writeFile, readFile, mkdir, cp, readdir, rm } from 'node:fs/promises';
+import { writeFile, readFile, mkdir, cp, lstat, readdir, rm } from 'node:fs/promises';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { containsPath, isInsideRoot, realPathOf } from '../fs/pathSandbox';
@@ -252,6 +252,8 @@ export interface ExportGameResult {
   ok: boolean;
   platform: ExportPlatform;
   outDir: string;
+  /** The physical remote tree to upload under remote/ on the CDN. */
+  remoteDir?: string;
   /** Count of assets included (reachable from the entry scene). */
   included: number;
   /** @internal Why each asset is in the build, by logical path. Consumed by the
@@ -513,6 +515,8 @@ export interface ExportGameOptions {
   /** The engine runtime to copy. */
   wasmDir: string;
   outDir: string;
+  /** WeChat only. The directory that receives the remote/ tree, outside the game package. */
+  cdnOutDir?: string;
   /**
    * Content-addressed asset filenames (<hash><ext>) — dedup + immutable/CDN caching.
    * Default ON for web / desktop / native; the mini-game route keeps logical paths,
@@ -673,7 +677,13 @@ export interface ExportGameOptions {
  * defines for itself would have none. See sizeReport.ts for what is counted.
  */
 export async function exportGame(opts: ExportGameOptions): Promise<ExportGameResult> {
+  if (opts.cdnOutDir) await cdnDestination(opts, opts.cdnOutDir);
   let result = await attachSizeReport(await produceExport(opts), opts);
+  if (opts.cdnOutDir && result.ok && (result.size?.remoteBytes ?? 0) > 0) {
+    const target = await cdnDestination(opts, opts.cdnOutDir);
+    await moveRemoteAssets(result.outDir, target);
+    result = { ...result, remoteDir: target };
+  }
   if (result.ok && result.platform === 'web' && opts.webChannel === 'youtube') {
     try {
       const checked = await checkYouTubeBundle(result.outDir, result.size?.initialBytes ?? 0);
@@ -685,6 +695,42 @@ export async function exportGame(opts: ExportGameOptions): Promise<ExportGameRes
   }
   const exposed = committableSecrets(opts.root, opts.secretFiles ?? []);
   return exposed.length > 0 ? { ...result, warnings: [...result.warnings, ...exposed] } : result;
+}
+
+async function cdnDestination(opts: ExportGameOptions, cdnOutDir: string): Promise<string> {
+  if (opts.platform !== 'wechat') throw new Error('--cdn-out requires a WeChat export');
+  const root = opts.hotUpdate?.remoteRoot ?? '';
+  if (!URL.canParse(root) || !['http:', 'https:'].includes(new URL(root).protocol)) {
+    throw new Error('--cdn-out requires an HTTP(S) packaging.remoteRoot');
+  }
+  const pack = realPathOf(path.resolve(opts.root, opts.outDir));
+  const cdn = realPathOf(path.resolve(opts.root, cdnOutDir));
+  const target = path.join(cdn, 'remote');
+  if (containsPath(pack, cdn) || containsPath(target, pack)) {
+    throw new Error('--cdn-out must keep its remote files outside the game package');
+  }
+  const existing = await lstat(target).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (existing) throw new Error(`--cdn-out target already exists: ${target}`);
+  return target;
+}
+
+async function moveRemoteAssets(packageDir: string, target: string): Promise<void> {
+  const source = path.join(realPathOf(packageDir), 'remote');
+  if (!(await lstat(source)).isDirectory()) throw new Error(`Expected a remote assets directory at ${source}`);
+  await mkdir(path.dirname(target), { recursive: true });
+  await mkdir(target);
+  try {
+    for (const name of await readdir(source)) {
+      await cp(path.join(source, name), path.join(target, name), { recursive: true, force: false, errorOnExist: true });
+    }
+  } catch (error) {
+    await rm(target, { recursive: true });
+    throw error;
+  }
+  await rm(source, { recursive: true });
 }
 
 /**

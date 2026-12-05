@@ -79,14 +79,16 @@ node build-tools/cli.js build -t videodec-quickgame    # video (MPEG-1 wasm deco
 ### Exporting CDN assets separately
 
 For a project with [remote delivery groups](/docs/publishing/hot-update/#delivery-groups), set
-`packaging.remoteRoot` to the resource server URL. Use the CLI to put the game and the remote files in separate directories.
+`packaging.remoteRoot` to the resource server URL. In the editor, select **WeChat Mini Game** in **Package Project**.
+Under **Advanced**, set the **CDN root** and choose a **CDN output folder**. After packaging, use **Open CDN files**
+to find the `remote/` directory to upload. The CLI accepts the same setting through `--cdn-out`.
 
 ```bash
 node pipeline/bin/estella.mjs export my-game --platform wechat --out dist-wechat --cdn-out dist-cdn --enforce-budget
 ```
 
 Open `dist-wechat` in DevTools. Upload `dist-cdn/remote/` under `remote/` on your resource server so the manifest paths resolve.
-Choose a fresh CDN directory for each export. The CLI refuses to overwrite an existing `remote/` directory there.
+Choose a fresh CDN directory for each export. The exporter refuses to overwrite an existing `remote/` directory there.
 
 ## Compressed textures
 

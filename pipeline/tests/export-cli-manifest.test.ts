@@ -64,7 +64,7 @@ it('keeps the CDN tree outside the WeChat game and refuses to replace an existin
   }));
   const game = path.join(root, 'game');
   const cdn = path.join(root, 'cdn');
-  expect(runExport(root, '--platform', 'wechat', '--out', game, '--cdn-out', path.join(game, 'cdn')))
+  expect(runExport(root, '--platform', 'wechat', '--out', game, '--cdn-out', path.join(game, '..cdn')))
     .toMatchObject({ status: 1, stderr: expect.stringContaining('outside the game package') });
   mkdirSync(path.join(cdn, 'remote'), { recursive: true });
   expect(runExport(root, '--platform', 'wechat', '--out', game, '--cdn-out', cdn))

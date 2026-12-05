@@ -71,7 +71,9 @@ node build-tools/cli.js build -t videodec-quickgame    # video (MPEG-1 wasm deco
 ### 分开导出 CDN 资产
 
 对于使用[远程交付分组](/docs/zh-cn/publishing/hot-update/#交付组)的项目，将 `packaging.remoteRoot`
-设为资源服务地址。使用 CLI 将小游戏包和远程文件分别输出到两个目录。
+设为资源服务地址。在编辑器的 **打包项目** 中选择 **微信小游戏**，展开 **高级**，填写 **CDN 地址**并选择
+**CDN 输出目录**。打包完成后，点击 **打开 CDN 文件**，即可找到要上传的 `remote/` 目录。
+命令行可通过 `--cdn-out` 指定同一选项。
 
 ```bash
 node pipeline/bin/estella.mjs export my-game --platform wechat --out dist-wechat --cdn-out dist-cdn --enforce-budget

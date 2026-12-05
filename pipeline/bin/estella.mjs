@@ -4,7 +4,6 @@
 // Package a project without the editor. `--help` states the options.
 import path from 'node:path';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { cp, lstat, mkdir, realpath, rename, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
@@ -1107,57 +1106,10 @@ const { mod: exporter, cleanup: cleanupExport } = await loadPipeline(
 const { mod: projectOpts, cleanup: cleanupProjectOpts } = await loadPipeline(
   path.join(PIPELINE, 'src', 'export', 'projectExportOptions.ts'), 'projectExportOptions.mjs');
 
-const contains = (parent, child) => {
-  const rel = path.relative(parent, child);
-  return !rel || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep));
-};
-
-async function cdnDestination(packageDir, cdnDir) {
-  const assertSeparate = (pack, cdn) => {
-    if (contains(pack, cdn) || contains(path.join(cdn, 'remote'), pack)) {
-      throw new Error('--cdn-out must keep its remote files outside the game package');
-    }
-  };
-  assertSeparate(packageDir, cdnDir);
-  await mkdir(cdnDir, { recursive: true });
-  await mkdir(packageDir, { recursive: true });
-  const cdn = await realpath(cdnDir);
-  assertSeparate(await realpath(packageDir), cdn);
-  const target = path.join(cdn, 'remote');
-  const existing = await lstat(target).catch(err => {
-    if (err.code !== 'ENOENT') throw err;
-    return null;
-  });
-  if (existing) throw new Error(`--cdn-out target already exists: ${target}`);
-  return target;
-}
-
-async function moveRemoteAssets(packageDir, target) {
-  const source = path.join(await realpath(packageDir), 'remote');
-  if (!(await lstat(source)).isDirectory()) throw new Error(`Expected a remote assets directory at ${source}`);
-  try {
-    await rename(source, target);
-  } catch (err) {
-    if (err.code !== 'EXDEV') throw err;
-    await mkdir(target);
-    await cp(source, target, { recursive: true, force: false, errorOnExist: true });
-    await rm(source, { recursive: true });
-  }
-}
-
 let code = 1;
 try {
   const settings = await projectOpts.projectExportOptions(opts.projectDir, manifest, platform, opts.profile,
     { androidKeyPassphrase: process.env.ESTELLA_ANDROID_KEY_PASSPHRASE });
-  let cdnTarget;
-  if (opts['cdn-out']) {
-    if (platform !== 'wechat') throw new Error('--cdn-out requires a WeChat export');
-    const remoteRoot = settings.hotUpdate?.remoteRoot ?? '';
-    if (!URL.canParse(remoteRoot) || !['http:', 'https:'].includes(new URL(remoteRoot).protocol)) {
-      throw new Error('--cdn-out requires an HTTP(S) packaging.remoteRoot');
-    }
-    cdnTarget = await cdnDestination(outDir, path.resolve(opts['cdn-out']));
-  }
   const result = await exporter.exportGame({
     ...settings,
     entryScene,
@@ -1169,6 +1121,7 @@ try {
     wasmDir: opts.wasm ? path.resolve(opts.wasm) : projectPlatform?.wasmDir ?? engineRuntimeDir(platform),
     miniGameProfile: projectPlatform?.profile,
     outDir,
+    ...(opts['cdn-out'] ? { cdnOutDir: path.resolve(opts['cdn-out']) } : {}),
     androidTemplate: platform === 'android' ? templateDir : null,
     desktopTemplates,
     ...(opts['steam-appid'] ? { desktopChannel: 'steam' } : {}),
@@ -1190,12 +1143,7 @@ try {
     ...(opts['no-aot'] ? { aotMode: 'dev' } : {}),
     ...(opts['all-scenes'] ? { playableScenes: 'all' } : {}),
   });
-  let remoteDir;
-  if (cdnTarget && result.ok && result.size?.remoteBytes > 0) {
-    await moveRemoteAssets(outDir, cdnTarget);
-    remoteDir = cdnTarget;
-  }
-  const report = { ...result, outDir, ...(remoteDir ? { remoteDir } : {}) };
+  const report = { ...result, outDir };
   console.log(JSON.stringify(report, null, 2));
   // stdout carries the cook's own progress too, so a caller that wants the result
   // mechanically cannot just redirect it.
