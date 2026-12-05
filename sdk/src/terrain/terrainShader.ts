@@ -120,7 +120,10 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float dist = length(vec3(offset, u_terrainLodHeight));
     float k = groundLodMorph(level, u_terrainLevels, u_lodRange0, dist);
     g -= fract(g * 0.5) * 2.0 * k;
-    vec2 at = g / u_patchCells;
+    // Depth and shadow passes use this vertex hook without the colour pass's bounds discard.
+    vec2 cornerOnTerrain = corner.xz - (u_terrainOrigin.xz - u_renderOrigin.xz);
+    vec2 at = clamp(g / u_patchCells,
+                    (u_terrainBounds.xy - cornerOnTerrain) / size, (u_terrainBounds.zw - cornerOnTerrain) / size);
     vec2 texel = page + at * u_pageTexels + 0.5;
     float h = h0;
     if (any(notEqual(texel, originalTexel))) h = tnPageHeight(texel, heights);
@@ -179,7 +182,9 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let dist = length(vec3f(offset, mc.u_terrainLodHeight));
     let k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
     g = g - fract(g * 0.5) * 2.0 * k;
-    let at = g / mc.u_patchCells;
+    let cornerOnTerrain = corner.xz - (mc.u_terrainOrigin.xz - frame.renderOrigin.xz);
+    let at = clamp(g / mc.u_patchCells,
+                   (mc.u_terrainBounds.xy - cornerOnTerrain) / size, (mc.u_terrainBounds.zw - cornerOnTerrain) / size);
     let texel = page + at * mc.u_pageTexels + vec2f(0.5);
     var h = h0;
     if (any(texel != originalTexel)) { h = tnPageHeight(texel, heights); }

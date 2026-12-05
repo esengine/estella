@@ -6,6 +6,27 @@ import { axisAngle, encodeLinear8, norm, srgbDecode, sunAim } from './formulas.m
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
 
+function finiteTerrainShadow() {
+  const id = 'oracle-terrain-finite-shadow';
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: 64 }), ambient(0.1),
+    sun(sunAim(60, 90), 1, undefined, { meshShadows: true, shadowExtent: 256 }),
+    mesh('Receiver', 'cube', [0, -1, 0], [1.28, 0.02, 1.28], [0.65, 0.65, 0.65], { roughness: 1 }),
+    entity('Finite plateau', [transform([0, 20, 0]), { type: 'Terrain', data: {
+      sizeX: 50, sizeZ: 50, height: 0, detail: 0.25, cellSize: 1, collision: false,
+    } }]),
+  ]);
+  // The light projects the plateau to the left: the receiver has a real shadow there and direct sunlight farther out.
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 24,
+    expect: [
+      { x: 40 / (SIZE - 1), y: 0.5, rgb: [208, 208, 208], tol: 6 },
+      { x: 66 / (SIZE - 1), y: 0.5, rgb: [72, 72, 72], tol: 6 },
+      { x: 125 / (SIZE - 1), y: 0.5, rgb: [138, 172, 119], tol: 12 },
+      { x: 200 / (SIZE - 1), y: 0.5, rgb: [208, 208, 208], tol: 6 },
+    ],
+    about: 'Only the visible footprint of a finite terrain projects a shadow onto the receiver' };
+}
+
 // The splat map paints a different layer on each half. Changing the first
 // layer's tile size must give the same color probes on the second layer.
 export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, tile]) => {
@@ -35,6 +56,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
+TERRAIN_SCENES.push(finiteTerrainShadow());
 
 for (const spherical of [false, true]) {
   const id = `oracle-${spherical ? 'planet' : 'terrain'}-root-detail`;
