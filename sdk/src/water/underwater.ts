@@ -26,7 +26,7 @@ import { registerEffect } from '../postprocess/effects';
 import { setUnderwaterResolver, lensReach, type UnderwaterState } from '../postprocess/underwater';
 import { UnderwaterLook, WaterBody, WatersRes, type WaterBodyData } from './waterPlugin';
 import { IGN_GLSL, PHASE_HG_GLSL } from '../render/shaderLib';
-import { RAY_START_GLSL, VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
+import { RAY_START_GLSL, SUN_MESH_SHADOW_GLSL, VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_SHAFT_STEPS } from '../render/qualitySettings/water';
 
 export const UNDERWATER_SHADER = `#pragma shader "PP Underwater"
@@ -69,6 +69,7 @@ const int SHAFT_STEPS = ${MOST_WATER_SHAFT_STEPS};
 ${WATER_ZONE_LAYER_GLSL}
 ${CAUSTICS_GLSL}
 ${RAY_START_GLSL}
+${SUN_MESH_SHADOW_GLSL}
 ${VIEW_RAY_DIRECTION_GLSL}
 ${IGN_GLSL}
 /// How much of a ray's light a particle scatters toward the viewer: forward, the way water glows around the sun.
@@ -121,6 +122,7 @@ void main() {
     vec4 sunDir, sunColor;
     ivec2 tiles;
     findSun(sunDir, sunColor, tiles);
+    float shadowStrength = sunMeshShadowStrength(tiles);
     vec3 lightUp = u_managedSurface > 0.5 ? vec3(0.0, 1.0, 0.0) : up;
     float cosUp = dot(sunDir.xyz, lightUp);
     bool sunny = sunDir.w > 0.5 && cosUp > 0.0;
@@ -135,7 +137,10 @@ void main() {
         vec3 absolute = target + u_renderOrigin.xyz;
         float below = u_managedSurface > 0.5 ? u_causticLevel - absolute.y : u_planeD - dot(up, absolute);
         vec3 light = waterReceiverLight(absolute, normal, lightUp, below, sunDir.xyz, sunColor, u_absorption.rgb * u_density, u_causticStrength, u_time.x);
-        if (any(greaterThan(light, vec3(0.0)))) colour *= 1.0 + light * sunVisibility(target, tiles.x, tiles.y);
+        if (any(greaterThan(light, vec3(0.0)))) {
+            float visibility = shadowStrength > 0.0 ? sunVisibility(target, tiles.x, tiles.y) : 1.0;
+            colour *= 1.0 + light * mix(1.0, visibility, shadowStrength);
+        }
     }
 
     // The water gives back its own colour, less of it the deeper the camera is: the light it scatters is what reached it from above.
@@ -171,8 +176,11 @@ void main() {
                 float travel, focus;
                 bool visible = waterSunBundle(absolute, below, lightUp, sunWater, u_time.x, false, beam, travel, focus);
                 float shaft = 0.3 + min(focus, 3.0) * 0.7;
-                if (visible) lit += through * ds * sunVisibilityInMedium(p, tiles.x, tiles.y) * exp(-extinction * travel)
-                     * shaft * phaseHG(dot(dir, beam));
+                if (visible) {
+                    float visibility = shadowStrength > 0.0 ? sunVisibilityInMedium(p, tiles.x, tiles.y) : 1.0;
+                    lit += through * ds * mix(1.0, visibility, shadowStrength) * exp(-extinction * travel)
+                         * shaft * phaseHG(dot(dir, beam));
+                }
             }
             through *= exp(-extinction * ds);
         }

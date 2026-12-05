@@ -255,6 +255,13 @@ export const RAY_START_GLSL = `float rayStartDepth() { return u_camera.w > 0.5 ?
 vec3 rayStart(vec2 uv) { return worldFromDepth(uv, rayStartDepth()); }
 vec3 viewRayOrigin(vec2 uv) { return u_camera.w > 0.5 ? u_camera.xyz : rayStart(uv); }`;
 
+/** Mesh-shadow weight of the directional light selected by findSun in a lit fullscreen pass. */
+export const SUN_MESH_SHADOW_GLSL = `float sunMeshShadowStrength(ivec2 tiles) {
+    int sun = int(u_shadowParams.z) - 1;
+    if (sun < 0 || u_shadowParams.x < 0.5 || tiles.y <= 0) return 0.0;
+    return u_lights[sun].falloff.z;
+}`;
+
 /**
  * Sky Atmosphere and custom skies share the coverage rule. Hardware
  * alpha-to-coverage can store its input alpha in samples that already survived

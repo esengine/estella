@@ -15,7 +15,7 @@ import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
 import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
-    SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './shared';
+    SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SUN_MESH_SHADOW_GLSL, VIEW_RAY_DIRECTION_GLSL } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
@@ -256,11 +256,7 @@ const VOLUME_SCATTER_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('f
 /// samples from frame to frame; what it walked before fills the rest in. Everything else walks every step from the same place.
 float volumeStepShare = 1.0;
 float volumeJitterShift = 0.0;
-float fogShadowStrength(ivec2 tiles) {
-    int sun = int(u_shadowParams.z) - 1;
-    if (sun < 0 || u_shadowParams.x < 0.5 || tiles.y <= 0) return 0.0;
-    return u_lights[sun].falloff.z;
-}
+${SUN_MESH_SHADOW_GLSL}
 mat3 fogCloudFrame() {
     // A planet's cloud fade depends on the sun in the local frame.
     if (u_skyPlanetRadius > 0.0 && fogHasClouds()) return planetSkyFrame(skyEye());
@@ -1371,7 +1367,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
         vec3 cloudSun = cloudFrame * sun;
         float cloudFade = fogCloudFade(cloudSun.y);
         bool cloudShadowed = cloudFade > 0.0;
-        float shadowStrength = fogShadowStrength(tiles);
+        float shadowStrength = sunMeshShadowStrength(tiles);
         vec2 scatter;
         // Evaluate unoccluded light at the current depth so a thin ridge never borrows the light of a longer ray.
         if ((shadowStrength <= 0.0 && !cloudShadowed) || !upsampledVolume(len, depth, target, sky, scatter)) {
@@ -1582,7 +1578,7 @@ void main() {
     mat3 cloudFrame = fogCloudFrame();
     vec3 cloudSun = cloudFrame * lightDir.xyz;
     bool cloudShadowed = fogCloudFade(cloudSun.y) > 0.0;
-    float shadowStrength = fogShadowStrength(tiles);
+    float shadowStrength = sunMeshShadowStrength(tiles);
     int shadowInputs = (cloudShadowed ? FOG_CLOUD_TRACE : 0)
                      | (shadowStrength > 0.0 ? FOG_SURFACE_SHADOW : 0);
 

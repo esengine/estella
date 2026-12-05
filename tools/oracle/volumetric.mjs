@@ -181,8 +181,8 @@ function volumetricFogHorizon(opacity = 1) {
   };
 }
 
-function volumetricLowRoof(underwater = false) {
-  const id = underwater ? 'oracle-underwater-low-roof' : 'oracle-volumetric-low-roof';
+function volumetricLowRoof(underwater = false, shadowStrength = 1) {
+  const id = underwater ? `oracle-underwater-low-roof${shadowStrength < 1 ? '-partial' : ''}` : 'oracle-volumetric-low-roof';
   const black = [0, 0, 0];
   const density = 0.004, start = 150, distance = 600;
   const aim = sunAim(20, 180);
@@ -203,7 +203,7 @@ function volumetricLowRoof(underwater = false) {
       black, { lit: false, castShadows: false }),
     mesh('Low roof', 'cube', [-50, 2.5, underwater ? -350 : -435],
       [1, 0.01, underwater ? 7.3 : 6.5], black, { lit: false }),
-    sun(aim, 1, undefined, { meshShadows: true, shadowExtent: 1800 }),
+    sun(aim, 1, undefined, { meshShadows: true, shadowExtent: 1800, ...(shadowStrength < 1 ? { shadowStrength } : {}) }),
     volume([effect]),
   ]);
   Object.assign(doc.entities[0].components[0].data, {
@@ -213,11 +213,38 @@ function volumetricLowRoof(underwater = false) {
   // The exposed underwater sample includes the procedural wave pattern. Its
   // reference is the open ray from before the shadow fix with the waves static.
   const exposedRgb = underwater ? [88, 88, 88] : encodeLinear8([exposed, exposed, exposed]);
+  // With the roof's shadow disabled the covered probe itself reads 97, a
+  // different phase of the static caustic pattern from the opposite side.
+  const covered = srgbDecode(97 / 255) * (1 - shadowStrength);
+  const coveredRgb = shadowStrength < 1 ? encodeLinear8([covered, covered, covered]) : black;
   return { id, doc, colorSpace: 'linear', expect: [
-    { x: 0.25, y: 0.5, rgb: black, tol: 2 },
+    { x: 0.25, y: 0.5, rgb: coveredRgb, tol: shadowStrength < 1 ? 4 : 2 },
     { x: 0.75, y: 0.5, rgb: exposedRgb, tol: 3 },
-  ], about: underwater ? 'A low roof blocks underwater shafts when the light uses a large shadow map extent'
+  ], about: shadowStrength < 1 ? 'A low roof with partial shadow strength leaves the expected share of the underwater shaft'
+    : underwater ? 'A low roof blocks underwater shafts when the light uses a large shadow map extent'
     : 'A low roof still blocks sunlight in fog when the light uses a large shadow map extent' };
+}
+
+function underwaterPartialCaustic() {
+  const id = 'oracle-underwater-caustic-partial-shadow';
+  const floor = 0.12, strength = 0.25;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 30 }),
+    mesh('Floor', 'cube', [0, 0, 0], [3, 0.1, 3], [floor, floor, floor], { lit: false, castShadows: false }),
+    mesh('Roof', 'cube', [-50, 500, 0], [0.8, 0.02, 1.4], [0, 0, 0], { lit: false }),
+    sun(sunAim(90, 180), 2, undefined, { meshShadows: true, shadowExtent: 1600, shadowStrength: strength }),
+    volume([{ type: 'underwater', enabled: true, uniforms: {
+      u_planeD: 410, u_density: 0, u_shaftStrength: 0, u_causticStrength: 4, u_causticSpeed: 0, u_causticScale: 200000,
+    } }]),
+  ]);
+  // At this scale the pattern is effectively constant across the floor. The numerical
+  // reference is the open ray's caustic increment above the floor's unlit colour.
+  const open = srgbDecode(202 / 255);
+  const shade = floor + (open - floor) * (1 - strength);
+  return { id, doc, colorSpace: 'linear', expect: [
+    { x: 0.25, y: 0.5, rgb: encodeLinear8([shade, shade, shade]), tol: 4 },
+    { x: 0.75, y: 0.5, rgb: [202, 202, 202], tol: 4 },
+  ], about: 'A partly shadowed underwater receiver retains the corresponding share of its direct caustic' };
 }
 
 const FOG_CUT_DISTANCE = 600, FOG_CUT_DENSITY = 0.004;
@@ -1008,6 +1035,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogHorizon(0.25),
   volumetricLowRoof(),
   volumetricLowRoof(true),
+  volumetricLowRoof(true, 0.25),
+  underwaterPartialCaustic(),
   volumetricFogSunCut(),
   volumetricFogShadowToggle(true),
   volumetricFogShadowToggle(false),

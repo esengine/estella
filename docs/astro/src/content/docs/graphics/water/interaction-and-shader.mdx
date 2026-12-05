@@ -176,8 +176,9 @@ weather adds its rain.
   several receiver depths. The bed and submerged objects sample this field at their positions; surface orientation,
   shadows and absorption along the optical path determine the light reaching each receiver.
 - **Light shafts.** The water along each view ray scatters the sun toward the camera. The caustic pattern is marched along
-  the ray (`waterShaftSteps`: 24 at High, 16 at Medium and Low), each step lit where the shadow map shows sun and by how
-  much water lies above it (`u_shaftStrength`, `u_shaftRange`).
+  the ray (`waterShaftSteps`: 24 at High, 16 at Medium and Low). The shadow map, the sun's **Shadow Strength**, and the
+  water above each step determine its sunlight (`u_shaftStrength`, `u_shaftRange`). Procedural caustics in an authored
+  `underwater` volume also respect the sun's **Shadow Strength**.
 - **Authored effects take precedence.** A scene that authors an `underwater` effect in a volume keeps its values; only the
   camera depth and immersion are filled in.
 
