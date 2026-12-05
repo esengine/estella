@@ -569,7 +569,7 @@ void main() {
     float puddle = 0.0;
     if (u_puddles > 0.0 || ground.w > 0.5) {
         if (wetUp > 0.0) {
-            float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g, ground.b) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
+            float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
             puddle = puddleMask(P.xz, coverage, u_puddleScale) * wetUp;
         }
         N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddle));

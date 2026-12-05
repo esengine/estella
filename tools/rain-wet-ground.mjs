@@ -11,6 +11,8 @@
  * Before both, a crate that stood on the floor the whole time is moved off it: the floor it kept dry is dry, while the rain goes on.
  * And a grey wall seen face-on in the rain: it is wet (a wall is not sheltered by its own top), and water runs down it in rivulets,
  * dark threads that take a share of it and change across the wall more than down it; with Rivulets at 0 there are none.
+ * And a gentle slope (6 degrees) running down onto flat floor: 30 s of rain with Runoff Speed 0, then 30 s more at 0.5 m/s. Once the
+ * water runs, the floor below the slope gathers the slope's water: its pools spread.
  * Each is measured as the floor's darkening over the darkening of fully wet ground. Without the map the floor follows Wetness the
  * frame it changes, and the crate's, the stopped rain's and the new shower's steps fail.
  *
@@ -67,10 +69,36 @@ function wallScene() {
   ] };
 }
 
+/** The slope's rain: pools a fifth of a metre across, filling in 5 s, over a map of 20 m; standing water running at `runoff` m/s. */
+const slopeRain = (runoff) => [{ type: 'rain', enabled: true, uniforms: {
+  u_intensity: 1, u_wetness: 1, u_puddles: 0.3, u_puddleScale: 60, u_fillTime: 5, u_shelterRange: 1000, u_runoff: runoff,
+  u_streakBrightness: 0, u_splashSize: 0, u_ringStrength: 0, u_rivulets: 0,
+} }];
+
+/** Seen from above, 2 m across: a slab tilted 6 degrees over x from -100 to 0, rising toward -x, its foot at the flat floor's top. */
+function slopeScene() {
+  let id = 0;
+  const ent = (name, components) => ({ id: id++, name, parent: null, children: [], visible: true, components });
+  const tilt = (-6 * Math.PI) / 360;
+  const grey = { r: FLOOR, g: FLOOR, b: FLOOR, a: 1 };
+  const effects = slopeRain(0);
+  return { version: 4, name: 'rain-wet-slope-runoff', entities: [
+    ent('Camera', [{ type: 'Transform', data: { position: { x: 0, y: 400, z: 0 }, rotation: { x: -Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 } } },
+      { type: 'Camera', data: { projectionType: 1, orthoSize: 100, nearPlane: 1, farPlane: 2000, isActive: true, priority: 0 } }]),
+    ent('Floor', [{ type: 'Transform', data: { position: { x: 0, y: 0, z: 0 }, scale: { x: 4, y: 0.1, z: 4 } } },
+      { type: 'MeshRenderer', data: { mesh: 'builtin:cube', color: grey, lit: false, opaque: true, enabled: true } }]),
+    ent('Slope', [{ type: 'Transform', data: { position: { x: -50, y: 5.23, z: 0 }, rotation: { x: 0, y: 0, z: Math.sin(tilt), w: Math.cos(tilt) }, scale: { x: 1, y: 0.1, z: 4 } } },
+      { type: 'MeshRenderer', data: { mesh: 'builtin:cube', color: grey, lit: false, opaque: true, enabled: true } }]),
+    ent('Look', [{ type: 'Transform', data: { position: { x: 0, y: 0, z: 0 } } },
+      { type: 'PostProcessVolume', data: { isGlobal: true, priority: 0, weight: 1, effects } }]),
+  ] };
+}
+
 if (process.argv.includes('--write')) {
   mkdirSync(DIR, { recursive: true });
   writeFileSync(path.join(DIR, 'ground.esscene'), JSON.stringify(scene(), null, 1) + '\n');
   writeFileSync(path.join(DIR, 'wall.esscene'), JSON.stringify(wallScene(), null, 1) + '\n');
+  writeFileSync(path.join(DIR, 'slope.esscene'), JSON.stringify(slopeScene(), null, 1) + '\n');
   console.log(`rain-wet-ground: wrote the scene into ${path.relative(ROOT, DIR)}`);
   process.exit(0);
 }
@@ -146,6 +174,33 @@ try {
       + ` ${(100 * threadShare).toFixed(1)}% of it in rivulets (wanted ${running ? '3–50%' : 'under 0.5%'})`
       + `${running ? `, ${(across / Math.max(down, 1e-9)).toFixed(1)}× as much change across as down (wanted over 2×)` : ''}`);
   });
+
+  // The slope: what share of each strip a pool covers, a pool being darker than the wet ground round it.
+  const sr = runElectron(['tools/render-host/run.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 300000, env: {
+    ESTELLA_VERIFY_HOST: 'engine', ESTELLA_VERIFY_TIMEOUT_MS: '280000', ESTELLA_VERIFY_BACKEND: backend, ESTELLA_VERIFY_COLORSPACE: 'linear',
+    ESTELLA_VERIFY_SCENE: '/scenes/rain-wet-ground/slope.esscene', ESTELLA_VERIFY_W: String(SIZE), ESTELLA_VERIFY_H: String(SIZE),
+    ESTELLA_VERIFY_STEPS: '3', ESTELLA_VERIFY_WARM: '1', ESTELLA_VERIFY_SHOTS: JSON.stringify([
+      { steps: 1800, out: path.join(work, 'slope-0.png') },
+      { writes: [{ entity: 3, component: 'PostProcessVolume', key: 'effects', value: slopeRain(0.5) }], steps: 1800, out: path.join(work, 'slope-1.png') },
+    ]) } });
+  const slopeShot = (i) => {
+    try { return readPNG(readFileSync(path.join(work, `slope-${i}.png`))); } catch { throw new Error(`rain-wet-ground: the slope was not drawn:\n${`${sr.stdout}${sr.stderr}`.slice(-2000)}`); }
+  };
+  // Pixels by world x (the camera shows 200 units across): a pool darkens a further 35% of what the wet ground leaves.
+  const pooled = (slopeImg, x0, x1) => {
+    let n = 0, pool = 0;
+    for (let px = Math.round(((x0 / 100 + 1) * SIZE) / 2); px < Math.round(((x1 / 100 + 1) * SIZE) / 2); px++) for (let y = 32; y < SIZE - 32; y++) {
+      n++;
+      if (1 - decode(slopeImg.px(px, y)[1]) / FLOOR > FULL + 0.1 * (1 - FULL)) pool++;
+    }
+    return pool / n;
+  };
+  const [standing, running] = [0, 1].map((i) => { const img = slopeShot(i); return { slope: pooled(img, -90, -30), floor: pooled(img, 10, 90) }; });
+  const slopeBad = !(running.floor > standing.floor + 0.2);
+  failed ||= slopeBad;
+  console.log(`${slopeBad ? '✗' : '✓'} rain-wet-ground (${backend}) runoff: pools cover ${(100 * standing.slope).toFixed(0)}% of the slope and`
+    + ` ${(100 * standing.floor).toFixed(0)}% of the floor below it with the water standing still, ${(100 * running.slope).toFixed(0)}% and`
+    + ` ${(100 * running.floor).toFixed(0)}% once it runs (wanted the floor up by 20 or more)`);
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 }

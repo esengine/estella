@@ -1662,6 +1662,7 @@ ${HASH21_GLSL}
 #pragma param u_dryTime float default(90) range(0.1,7200)
 #pragma param u_fillTime float default(60) range(0.1,3600)
 #pragma param u_drainTime float default(240) range(0.1,7200)
+#pragma param u_runoff float default(0.5) range(0,5)
 // How wet the ground about the eye has got and where its pools stand (wetGround.ts): the map, its low corner, side (0: none) and the
 // world units a metre.
 #pragma param u_wetMap texture default(black) texel(data)
@@ -1861,7 +1862,7 @@ void main() {
     float wet = wetHere * (1.0 - 0.9 * shelter);
     float puddle = 0.0;
     if (poolable && up > 0.0) {
-        float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g, ground.b) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
+        float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
         puddle = puddleMask(P.xz, coverage, u_puddleScale) * up * wet * (1.0 - soaks);
     }
     // Wetness darkens slopes and leaves too. Use their own normal where available.

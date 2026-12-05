@@ -282,6 +282,7 @@ and pulled back by the project's gravity; splashes are off until **Splash Size**
 | `u_rivulets`, `u_rivuletWidth`, `u_rivuletSpacing`, `u_rivuletSpeed` | Rivulets / Rivulet Width / Rivulet Spacing / Rivulet Speed | 1 / 0.008 / 0.06 / 0.15 | Water running down walls while rain falls: strength, a rivulet's width and how far apart they run (metres), and how fast the beads in them slide down (m/s). 0 turns them off. |
 | `u_soakTime`, `u_dryTime` | Soak Time / Dry Time | 20 / 90 | Seconds the ground takes to get as wet as Wetness says, and to dry. |
 | `u_fillTime`, `u_drainTime` | Puddle Fill Time / Puddle Dry Time | 60 / 240 | Seconds the puddles take to fill (only while rain falls) and to dry. |
+| `u_runoff` | Runoff Speed | 0.5 | How fast standing water runs downhill, in metres a second. 0 leaves it where it fell. |
 | `u_snowfall` | Snowfall | 0 | Amount of snow. 0 is none. |
 | `u_shelterRange` | Shelter Range | 3000 | World distance each way around the camera covered by the shelter map. |
 | `u_streakWidth`, `u_streakBrightness` | Streak Width / Brightness | 0.012 / 0.35 | Raindrop look; widths in metres. |
@@ -321,6 +322,9 @@ follows the weather over time:
 - When rain starts, the drops darken the ground in spots that run together over **Soak Time**.
 - When it stops, the ground dries in patches a metre or two across over **Dry Time**.
 - Puddles fill only while rain falls (**Puddle Fill Time**) and last longest in the low places (**Puddle Dry Time**).
+- Standing water runs downhill at **Runoff Speed**. The map keeps how deep the water stands, a centimetre covering a place, and each
+  frame water moves from every place to its lower neighbours, so it leaves slopes and gathers on the ground below them.
+  Water deeper than five centimetres is lost.
 - Ground that something stood on stays dry when the object moves away (a parked car leaving), and then wets like the rest.
 
 A scene opens as wet as its weather says. Past the map the ground follows Wetness and Puddles at once. The map costs about

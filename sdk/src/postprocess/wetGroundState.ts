@@ -26,6 +26,8 @@ export const WET_TIME_UNIFORMS: EffectUniformDef[] = [
     { name: 'u_dryTime', label: 'Dry Time', min: 0.1, max: 7200, step: 0.1, defaultValue: 90 },
     { name: 'u_fillTime', label: 'Puddle Fill Time', min: 0.1, max: 3600, step: 0.1, defaultValue: 60 },
     { name: 'u_drainTime', label: 'Puddle Dry Time', min: 0.1, max: 7200, step: 0.1, defaultValue: 240 },
+    // How fast standing water runs downhill to the low places, metres a second; 0 leaves it where it fell.
+    { name: 'u_runoff', label: 'Runoff Speed', min: 0, max: 5, step: 0.01, defaultValue: 0.5 },
 ];
 
 const maps = new WeakMap<PostProcessAPI, WetGroundNow>();

@@ -10,8 +10,9 @@
  *          leaves. This map holds that, a texel for each place on the topmost surface about the eye, over the reach of the rain's
  *          shelter map (its cover map, the scene drawn from straight above):
  *            r  how wet the surface is (0 dry to the effect's Wetness)
- *            g  how much water stands on it (toward the effect's Puddles)
- *            b  the surface's height, which tells a surface that has gone (or come) from the one the map has been wetting
+ *            g  how deep the water stands on it (world units; a centimetre covers the place), which runs downhill to the low places
+ *            b  the surface's height over a level near the eye's (half floats hold little far from it), which tells a surface that has
+ *               gone (or come) from the one the map has been wetting, and which way the water runs
  *            a  how far the place sits below the ground about it (-1 a crown, 1 a hollow), within a pool's reach: where water gathers.
  *          A place the map has not seen starts where the weather has settled, so a scene opens as wet as its rain says. The rain effect
  *          and the reflections effect read it (WET_MAP_GLSL) and draw the same wet ground and the same pools; past its reach they fall
@@ -41,8 +42,12 @@ const MIN_PATCH_DRY = 0.4;
 const HOLLOW_DRAIN_REDUCTION = 0.7;
 // Each render target write rounds the simulation state. A fixed cadence makes that rounding independent of the display's frame rate.
 const WET_STEP_SECONDS = 0.05;
+/** Water deeper than this many centimetres runs off for good; a centimetre covers a place. */
+const WATER_MOST = 5;
+/** How far, in metres, the eye may rise or fall from the level the heights are kept over before the map starts again over a new one. */
+const REF_REACH = 5;
 /**
- * One step of the map, or a copy of it into the texture the effects read. u_bakeA = (0, dt, 1 for no history, 1 to copy); u_bakeB the
+ * One step of the map, or a copy of it into the texture the effects read. u_bakeA = (0, dt, 1 for no history (2: start dry), 1 to copy); u_bakeB the
  * window the history was stepped on (corner x, z, cell, cells); u_wetAt this step's.
  */
 const WET_STEP_SHADER = `#pragma shader "Wet Ground"
@@ -59,6 +64,9 @@ const WET_STEP_SHADER = `#pragma shader "Wet Ground"
 #pragma param u_wetTarget vec4 default(0,0,0,100)
 #pragma param u_wetTimes vec4 default(20,90,60,240)
 #pragma param u_wetPool float default(350)
+#pragma param u_wetRunoff float default(0.5)
+// The level the heights are kept over (world units).
+#pragma param u_wetRef float default(0)
 #pragma param u_bakeA vec4 default(0,0,1,0)
 #pragma param u_bakeB vec4 default(0,0,1,256)
 #pragma fragment
@@ -110,12 +118,18 @@ void main() {
         }
         hollow = clamp(sum / (24.0 * rim) * 3.0, -1.0, 1.0);
     }
-    float wet = u_wetTarget.x, water = u_wetTarget.y;
+    // A centimetre of water covers a place; the weather's Puddles is how much of it, on flat ground, the rain keeps covered.
+    float covered = 0.01 * metre, target = covered * u_wetTarget.y;
+    // A place the map has not seen: as the weather has settled it, more in the hollows.
+    float wet = u_wetTarget.x, water = covered * clamp(u_wetTarget.y * (1.0 + 2.2 * hollow), 0.0, 1.0);
+    // Unless the ground had dried out before the map was let go: then rain coming back finds it dry.
+    if (u_bakeA.z > 1.5) { wet = 0.0; water = 0.0; }
     // The place as the map last held it, in the window it was stepped on; none past it, nor on a first step.
     vec2 f = (p - u_bakeB.xy) / u_bakeB.z;
     bool had = u_bakeA.z < 0.5 && all(greaterThanEqual(f, vec2(0.5))) && all(lessThanEqual(f, vec2(u_bakeB.w - 0.5)));
     if (had) {
         vec4 before = textureLod(u_wetState, f / u_bakeB.w, 0.0);
+        if (before.b > NONE * 0.5) before.b += u_wetRef;
         bool known = h > NONE * 0.5 && before.b > NONE * 0.5;
         if (known && abs(h - before.b) > 0.25 * metre) {
             // Another surface than the one the map wetted (a car drove off the dry ground it kept): it starts dry.
@@ -125,16 +139,34 @@ void main() {
             wet = before.r;
             water = before.g;
             float rain = u_wetTarget.z;
+            // Runoff: water goes from a place to each neighbour whose water stands lower, half the difference in level at most and no
+            // more than it holds, a share of it a step (as fast as u_wetRunoff, metres a second, crosses a cell). Both of a pair work
+            // the same exchange out from the same last step, so water only moves: it runs down a slope and gathers in the low places.
+            float share = min(0.2, dt * u_wetRunoff * metre / u_wetAt.z);
+            if (share > 0.0 && before.b > NONE * 0.5) {
+                float level = before.b + water, moved = 0.0;
+                for (int i = 0; i < 4; ++i) {
+                    vec2 g = f + (i == 0 ? vec2(1.0, 0.0) : i == 1 ? vec2(-1.0, 0.0) : i == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0));
+                    if (any(lessThan(g, vec2(0.5))) || any(greaterThan(g, vec2(u_bakeB.w - 0.5)))) continue;
+                    vec4 next = textureLod(u_wetState, g / u_bakeB.w, 0.0);
+                    if (next.b < NONE * 0.5) continue;
+                    float other = next.b + u_wetRef + next.g;
+                    moved += share * (level > other ? min(water, 0.5 * (level - other)) : -min(next.g, 0.5 * (other - level)));
+                }
+                water = max(water - moved, 0.0);
+            }
             // It dries in patches a metre or two across, the low places last.
             float patchy = mix(${MIN_PATCH_DRY}, 1.6, wetNoise(p / (1.5 * metre)));
             if (wet < u_wetTarget.x) wet = min(u_wetTarget.x, wet + dt * (0.25 + rain) / u_wetTimes.x);
             else wet = max(u_wetTarget.x, wet - dt * patchy / u_wetTimes.y);
-            // Puddles fill only while rain falls, and drain slowest where the ground is lowest.
-            if (water < u_wetTarget.y) water = min(u_wetTarget.y, water + dt * rain / u_wetTimes.z);
-            else water = max(u_wetTarget.y, water - dt * patchy * (1.0 - ${HOLLOW_DRAIN_REDUCTION} * max(hollow, 0.0)) / u_wetTimes.w);
+            // Rain fills a place toward the weather's level (a centimetre over Puddle Fill Time), only while it falls; water above it
+            // soaks away over Puddle Dry Time, slowest where the ground is lowest. Deeper than WATER_MOST centimetres it runs off for good.
+            if (water < target) water = min(target, water + dt * rain * covered / u_wetTimes.z);
+            else water = max(target, water - dt * patchy * (1.0 - ${HOLLOW_DRAIN_REDUCTION} * max(hollow, 0.0)) * covered / u_wetTimes.w);
+            water = min(water, ${WATER_MOST}.0 * covered);
         }
     }
-    fragColor = vec4(wet, water, h > NONE * 0.5 ? h : NONE, hollow);
+    fragColor = vec4(wet, water, h > NONE * 0.5 ? h - u_wetRef : NONE, hollow);
 }
 #pragma end
 `;
@@ -155,6 +187,8 @@ export class WetGround {
     private current = 0;
     private before: WetPlan | null = null;
     private pendingSeconds = 0;
+    /** The level the stored heights are over, chosen when the map starts. */
+    private ref = 0;
     private coverRevision = -1;
     private failed = false;
 
@@ -171,7 +205,8 @@ export class WetGround {
     /**
      * Advances the simulation over `plan` by fixed steps. Returns the time advanced, or null when a bake was refused.
      */
-    advance(cover: RainCover, plan: WetPlan, dt: number, target: [number, number, number, number], times: [number, number, number, number], pool: number): number | null {
+    advance(cover: RainCover, plan: WetPlan, dt: number, target: [number, number, number, number], times: [number, number, number, number], pool: number,
+            runoff: number, eyeY: number, startDry = false): number | null {
         if (this.failed) return null;
         if (!this.shader) this.shader = Material.compileShader(WET_STEP_SHADER);
         if (!this.shader) { this.failed = true; return null; }
@@ -184,6 +219,13 @@ export class WetGround {
                 return material;
             });
             this.restart();
+        }
+        // The heights are kept over one level for the map's life (a queued step reads its material when it draws, so the level cannot
+        // change between steps): the eye's when it starts, again when the eye has gone REF_REACH metres up or down from it.
+        const metre = target[3];
+        if (!this.before || Math.abs(eyeY - this.ref) > REF_REACH * metre) {
+            this.restart();
+            this.ref = Math.round(eyeY / metre) * metre;
         }
         const previous = this.before;
         if (previous) this.pendingSeconds += Math.min(Math.max(dt, 0), 0.25);
@@ -200,18 +242,20 @@ export class WetGround {
             Material.setUniform(material, 'u_wetTarget', { x: target[0], y: target[1], z: target[2], w: target[3] });
             Material.setUniform(material, 'u_wetTimes', { x: Math.max(times[0], 0.1), y: Math.max(times[1], 0.1), z: Math.max(times[2], 0.1), w: Math.max(times[3], 0.1) });
             Material.setUniform(material, 'u_wetPool', pool);
+            Material.setUniform(material, 'u_wetRunoff', runoff);
+            Material.setUniform(material, 'u_wetRef', this.ref);
         }
         for (let i = 0; i < Math.max(steps, 1); i++) {
-            if (!this.step(plan, steps ? WET_STEP_SECONDS : 0)) { this.failed = true; return null; }
+            if (!this.step(plan, steps ? WET_STEP_SECONDS : 0, startDry)) { this.failed = true; return null; }
         }
         return this.copyOut() ? advanced : null;
     }
 
-    private step(plan: WetPlan, dt: number): boolean {
+    private step(plan: WetPlan, dt: number, startDry: boolean): boolean {
         const was = this.before;
         const to = 1 - this.current;
         const ticket = Renderer.bakeMaterial(this.materials[this.current]!, this.shader, this.states[to]!.target, 0, 0, plan.cells, plan.cells,
-            [0, dt, was ? 0 : 1, 0], was ? [was.x, was.z, was.cell, was.cells] : [0, 0, 1, plan.cells]);
+            [0, dt, was ? 0 : startDry ? 2 : 1, 0], was ? [was.x, was.z, was.cell, was.cells] : [0, 0, 1, plan.cells]);
         if (!ticket) return false;
         void Renderer.bakeState(ticket);
         this.current = to;
@@ -264,6 +308,8 @@ export function wetGroundSystem(app: App) {
     let world: symbol | undefined;
     let generation = -1, warned = false;
     let wetLeft = 0, waterLeft = 0;
+    // The map was let go because the ground had dried out: when rain comes back it starts from dry ground, not from settled weather.
+    let driedOut = false;
     const stop = (): void => {
         if (map.output) map.release();
         wetLeft = waterLeft = 0;
@@ -285,6 +331,7 @@ export function wetGroundSystem(app: App) {
         if (api !== next || scene !== nextScene || world !== nextWorld) {
             if (api) setWetGround(api, null);
             map.restart();
+            driedOut = false;
             api = next;
             scene = nextScene;
             world = nextWorld;
@@ -308,12 +355,16 @@ export function wetGroundSystem(app: App) {
         const falling = Math.min(Math.max(get('u_intensity', 1), 0), 2);
         const dryTime = get('u_dryTime', 90), drainTime = get('u_drainTime', 240);
         const hadHistory = !!map.plan;
+        const runoff = get('u_runoff', 0.5);
         const advanced = map.advance(cover, plan, app.getResource(Time).delta, [wetness, puddles, falling, unit],
-            [get('u_soakTime', 20), dryTime, get('u_fillTime', 60), drainTime], get('u_puddleScale', 350));
+            [get('u_soakTime', 20), dryTime, get('u_fillTime', 60), drainTime], get('u_puddleScale', 350), runoff, rain.eye.y, driedOut);
+        if (advanced !== null) driedOut = false;
         if (advanced !== null) {
             wetLeft = wetGroundRemaining(hadHistory ? wetLeft : 0, wetness, advanced, dryTime);
-            waterLeft = wetGroundRemaining(hadHistory ? waterLeft : 0, puddles, advanced, drainTime, true);
-            if (wetLeft <= 0 && waterLeft <= 0) { stop(); return; }
+            // Water that runs gathers in the low places as deep as WATER_MOST centimetres, which then take longest to dry.
+            const deepest = runoff > 0 && puddles > 0 && falling > 0 ? WATER_MOST : puddles;
+            waterLeft = wetGroundRemaining(hadHistory ? waterLeft : 0, Math.max(deepest, 0), advanced, drainTime, true);
+            if (wetLeft <= 0 && waterLeft <= 0) { stop(); driedOut = true; return; }
         }
         const out = map.output;
         setWetGround(api, advanced !== null && out?.texture ? { ref: runtimeTextureRef(WET_MAP_TEXTURE, out.texture), x: plan.x, z: plan.z, size: 2 * reach, metre: unit } : null);

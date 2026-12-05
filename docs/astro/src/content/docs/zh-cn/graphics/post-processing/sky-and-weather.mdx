@@ -236,6 +236,7 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 | `u_rivulets`、`u_rivuletWidth`、`u_rivuletSpacing`、`u_rivuletSpeed` | Rivulets / Rivulet Width / Rivulet Spacing / Rivulet Speed | 1 / 0.008 / 0.06 / 0.15 | 下雨时墙面上往下流的水：强度、每条水线的宽度和间距（米）、水珠下滑的速度（米/秒）。0 关闭。 |
 | `u_soakTime`、`u_dryTime` | Soak Time / Dry Time | 20 / 90 | 地面湿到 Wetness 所示程度、以及变干所需的秒数。 |
 | `u_fillTime`、`u_drainTime` | Puddle Fill Time / Puddle Dry Time | 60 / 240 | 水坑积满（只在下雨时）与干涸所需的秒数。 |
+| `u_runoff` | Runoff Speed | 0.5 | 积水顺坡流动的速度（米/秒）。0 表示水落在哪就停在哪。 |
 | `u_snowfall` | Snowfall | 0 | 降雪量。0 表示无雪。 |
 | `u_shelterRange` | Shelter Range | 3000 | 遮蔽图在相机周围每个方向覆盖的世界距离。 |
 | `u_streakWidth`、`u_streakBrightness` | Streak Width / Brightness | 0.012 / 0.35 | 雨滴外观；宽度单位为米。 |
@@ -265,6 +266,8 @@ world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', ena
 - 开始下雨时，雨滴先把地面打出斑点，在 **Soak Time** 内连成一片。
 - 雨停后，地面按一两米大小的斑块在 **Dry Time** 内变干。
 - 水坑只在下雨时积水（**Puddle Fill Time**），在低处保留得最久（**Puddle Dry Time**）。
+- 积水按 **Runoff Speed** 顺坡流动。地面图记录每处的水深，1 厘米即为完全积水；每帧水从各处流向更低的相邻格子，所以会离开斜坡，汇到坡下的地面。
+  深于 5 厘米的水会流失。
 - 物体挪开后（例如开走的车），它原来挡住的地面仍是干的，之后再像其他地方一样被淋湿。
 
 场景打开时的湿度就是天气所给的值。地面图范围之外，地面直接按 Wetness 和 Puddles 变化。这张图每帧约耗 0.03 ms。

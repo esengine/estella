@@ -70,7 +70,7 @@ float puddleMask(vec2 xz, float coverage, float scale) {
 
 /**
  * The wet ground map (wetGround.ts) read, for the rain and the reflections effects: they declare `u_wetMap` and the four window values. wetGroundAt(xz) is
- * (wetness, standing water, hollow, 1) inside the map and w 0 past it. wetSpots turns a surface wetting toward `target` into the drops'
+ * (wetness, depth of standing water, hollow, 1) inside the map and w 0 past it. wetSpots turns a surface wetting toward `target` into the drops'
  * dark spots running together: all of it once it is as wet as the weather says, or drying from wetter. pixel is how far a pixel reaches
  * on the surface, which blurs spots it cannot hold into their share.
  */
@@ -104,10 +104,9 @@ float wetSpots(vec2 xz, float wet, float target, float pixel) {
     float spots = smoothstep(0.9 * n, 0.9 * n + 0.1, share);
     return max(target, wet) * mix(spots, share, smoothstep(0.5, 2.0, pixel / drop));
 }
-// How much of a place a pool covers, from the water standing there and how far it sits in a hollow (the screen's basinCoverage, measured
-// on the map instead).
-float wetPoolCoverage(float water, float hollow) {
-    return clamp(water * (1.0 + 2.2 * hollow), 0.0, 1.0);
+// How much of a place a pool covers, from how deep the water stands there (world units): all of it from a centimetre.
+float wetPoolCoverage(float depth) {
+    return clamp(depth / (0.01 * u_wetMapMetre), 0.0, 1.0);
 }`;
 
 /**
