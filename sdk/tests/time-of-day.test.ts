@@ -118,6 +118,16 @@ describe('applyTimeToEffects', () => {
         expect(uniforms.get('u_requireSceneSun')).toBe(1);
     });
 
+    it.each([false, true])('keeps a manually aimed fog glow when scene lights are clock-driven: %s', (lightsApplied) => {
+        const fog = effect({ u_followSun: 0, u_sunAzimuth: 73, u_sunElevation: 12, u_inscatter: 0.8 },
+            { u_fogColor: { r: 0.6, g: 0.7, b: 0.8, a: 1 } });
+        applyTimeToEffects(new Map([['heightFog', fog]]), timeOfDayAt(1), TimeDrive.Fog, lightsApplied);
+        expect(Object.fromEntries(fog.uniforms)).toEqual({
+            u_followSun: 0, u_sunAzimuth: 73, u_sunElevation: 12, u_inscatter: 0.8,
+        });
+        expect(fog.colors.get('u_fogColor')!.g).toBeLessThan(0.1);
+    });
+
     it('touches only what it is asked to drive', () => {
         const effects = new Map<string, BlendedEffect>([['skyAtmosphere', effect()], ['autoExposure', effect({ u_bias: 0 })]]);
         applyTimeToEffects(effects, timeOfDayAt(1), TimeDrive.Exposure, false);

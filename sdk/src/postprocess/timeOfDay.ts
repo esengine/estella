@@ -197,15 +197,18 @@ export function applyTimeToEffects(effects: Map<string, BlendedEffect>, state: T
     if (drive & TimeDrive.Fog) {
         const fog = effects.get('heightFog');
         if (fog && fog.enabled) {
-            if (lightsApplied) {
-                // A scene light that goes dark or is refused must not be replaced by a second sun.
-                fog.uniforms.set('u_requireSceneSun', 1);
-            } else {
-                fog.uniforms.set('u_followSun', 0);
-                fog.uniforms.set('u_sunAzimuth', state.sunAzimuth);
-                fog.uniforms.set('u_sunElevation', state.sunElevation);
-                // Without the light the glow has to go with the sun on its own.
-                fog.uniforms.set('u_inscatter', value(fog, 'heightFog', 'u_inscatter') * smooth(-0.05, 0.2, state.sunDir[1]));
+            // The clock aims fog that follows the scene sun. A manually aimed glow keeps its own direction.
+            if (value(fog, 'heightFog', 'u_followSun') > 0.5) {
+                if (lightsApplied) {
+                    // A scene light that goes dark or is refused must not be replaced by a second sun.
+                    fog.uniforms.set('u_requireSceneSun', 1);
+                } else {
+                    fog.uniforms.set('u_followSun', 0);
+                    fog.uniforms.set('u_sunAzimuth', state.sunAzimuth);
+                    fog.uniforms.set('u_sunElevation', state.sunElevation);
+                    // Without the light the glow has to go with the sun on its own.
+                    fog.uniforms.set('u_inscatter', value(fog, 'heightFog', 'u_inscatter') * smooth(-0.05, 0.2, state.sunDir[1]));
+                }
             }
             const colour = fog.colors.get('u_fogColor')
                 ?? getEffectDef('heightFog')?.colors?.find((c) => c.name === 'u_fogColor')?.defaultValue;
