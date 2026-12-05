@@ -1874,10 +1874,12 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                     }
                 }
             } else if (passHasTexture(pass, "u_feedback")) {
-                // At the pass's own size: a measurement is a few texels, not a picture.
+                // Match the pass target, including the larger chain after temporal upscaling.
                 pass.historyKey = feedbackKey(pass.name);
-                u32 fw = static_cast<u32>(static_cast<f32>(width_) * pass.scale);
-                u32 fh = static_cast<u32>(static_cast<f32>(height_) * pass.scale);
+                const f32 scale = writeDesc.scale > 0.0f ? writeDesc.scale : 1.0f;
+                const bool absolute = writeDesc.width > 0 && writeDesc.height > 0;
+                u32 fw = absolute ? writeDesc.width : std::max(1u, static_cast<u32>(static_cast<f32>(width_) * scale));
+                u32 fh = absolute ? writeDesc.height : std::max(1u, static_cast<u32>(static_cast<f32>(height_) * scale));
                 // A memory that is not a picture (the voxel cache laid out as an atlas) names its own size, in texels.
                 fw = dimension("u_feedbackWidth", fw);
                 fh = dimension("u_feedbackHeight", fh);

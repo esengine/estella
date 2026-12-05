@@ -707,10 +707,42 @@ function froxelGridCut() {
     about: 'Changing a froxel depth grid evaluates the new light field without reusing samples from the old grid' };
 }
 
+function froxelAfterUpscaling() {
+  const id = 'oracle-froxel-after-upscaling';
+  const fov = 40, far = 600, density = 0.002, reach = 100, strength = 2;
+  const light = [70, 0, -350];
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov, farPlane: 2000 }),
+    mesh('Dark backdrop', 'cube', [0, 0, -601], [5, 5, 0.02], [0, 0, 0], { lit: false, castShadows: false }),
+    lamp(light, strength, [1, 0, 0], { radius: reach, falloff: 1 }),
+    volume([
+      { type: 'tsr', enabled: true, uniforms: { u_blend: 1, u_objectMotion: 0 } },
+      { type: 'froxelFog', enabled: true, uniforms: { u_density: density, u_far: far, u_anisotropy: 0, u_blend: 1 } },
+    ]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const x = 0.775, dir = norm([(2 * x - 1) * Math.tan(fov * Math.PI / 360), 0, -1]);
+  let red = 0;
+  for (let d = 0.5; d < far; d++) {
+    const dist = Math.hypot(...sub(light, dir.map(c => c * d)));
+    red += strength * Math.max(1 - dist / reach, 0) * density * Math.exp(-density * d);
+  }
+  const expect = [
+    { x, y: 0.5, rgb: encodeLinear8([red, 0, 0]), tol: 8 },
+    { x: 1 - x, y: 0.5, rgb: [0, 0, 0], tol: 2 },
+  ];
+  const quality = { mode: 'high', asyncShaderCompile: false, profiles: { high: { renderScale: 0.5, minRenderScale: 0.5 } } };
+  return { id, doc, colorSpace: 'linear', expect, quality, steps: 12, warm: true,
+    about: 'Temporal upscaling keeps the fog history atlas aligned with the lit fog grid on both sides of the screen' };
+}
+
 export const VOLUMETRIC_SCENES = [
   froxelTransmission(false),
   froxelTransmission(true),
   froxelGridCut(),
+  froxelAfterUpscaling(),
   fogPureSky(),
   fogPureSky(true),
   fogPerspectiveNearPlane(false),
