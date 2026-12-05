@@ -12,7 +12,7 @@ import { subsurfacePasses } from '../subsurface';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
 import { AO_GRID_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL } from './shared';
-import { IGN_GLSL } from '../../render/shaderLib';
+import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
 // Store one EV in three byte channels so each step survives the feedback target's rounding.
@@ -1089,6 +1089,8 @@ void main() {
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_hasSceneDepth float default(1)
+#pragma param u_hasResolvedCoverage float default(0) ui(hidden)
+#pragma param u_sceneCoverageSource texture default(black)
 #pragma param u_sunColor color default(1,0.85,0.6,1)
 #pragma param u_intensity float default(0.6) range(0,3)
 #pragma param u_sunAzimuth float default(40) range(0,360)
@@ -1121,7 +1123,8 @@ void main() {
     float el = radians(u_sunElevation);
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
     bool hasDepth = u_hasSceneDepth > 0.5;
-    ivec2 size = hasDepth ? textureSize(u_sceneDepth, 0) : ivec2(1);
+    bool hasCoverage = u_hasResolvedCoverage > 0.5;
+    ivec2 size = hasCoverage ? textureSize(u_sceneCoverageSource, 0) : (hasDepth ? textureSize(u_sceneDepth, 0) : ivec2(1));
     float aspect = u_viewport.x / max(u_viewport.y, 1.0);
     vec2 toSun;
     float dist;
@@ -1163,10 +1166,15 @@ void main() {
     for (int i = 0; i < SAMPLES_MAX; ++i) {
         if (float(i) >= samples) break;
         float open = 1.0;
-        if (hasDepth) {
+        if (hasCoverage || hasDepth) {
             ivec2 t = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
-            // A surface blocks this sample.
-            open = texelFetch(u_sceneDepth, t, 0).r >= 1.0 ? 1.0 : 0.0;
+            if (hasCoverage) {
+                // The sky fills alpha later in the chain. Read the original resolved opacity here.
+                float covered = texelFetch(u_sceneCoverageSource, t, 0).a;
+                open = covered >= ${SCENE_FULL_COVERAGE_ALPHA} ? 0.0 : 1.0 - covered;
+            } else {
+                open = texelFetch(u_sceneDepth, t, 0).r >= 1.0 ? 1.0 : 0.0;
+            }
         }
         light += open * weight;
         weight *= decay;

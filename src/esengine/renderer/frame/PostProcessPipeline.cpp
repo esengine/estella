@@ -1731,6 +1731,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     SkyLayers skyLayers, skyLayersForEffect;
     const bool sampledDepthResolve = scene_samples_ > 1
         && device_.supportsShaderLanguage(GfxShaderLanguage::GLSL_ES300);
+    const bool resolvedCoverage = scene_samples_ > 1 && sceneAlphaIsCoverage;
     // After a temporal upscale, pass scales are relative to the output's exact dimensions.
     if (&passes == &passes_) tsr_resolved_ = false;
     bool chainUpscaled = false;
@@ -1762,6 +1763,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                 }
             };
             setFlag("u_sceneAlphaIsCoverage", sceneAlphaIsCoverage);
+            setFlag("u_hasResolvedCoverage", resolvedCoverage);
             setFlag("u_hasSkySource", skyLayersForEffect.geometry != rg::kNoResource);
             setFlag("u_skyGeometryOnly", false);
             setFlag("u_sampledDepthResolve", sampledDepthResolve);
@@ -1782,7 +1784,8 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                     node.dependencies.push_back(skyLayersForEffect.depthGuide);
                     continue;
                 }
-                if (slot.name == "u_sceneColor") {
+                // Coverage-only readers can use the original alpha even when fog has already shaded its colour.
+                if (slot.name == "u_sceneColor" || (resolvedCoverage && slot.name == "u_sceneCoverageSource")) {
                     pass.earlierInputs.emplace_back(slot.name, scene);
                     node.dependencies.push_back(scene);
                     continue;
