@@ -2245,11 +2245,16 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
                 // The aim as it IS. A cone with no component in the plane needs a
                 // substitute there, but that belongs where the plane's convention is
                 // applied — stored, it tilts the three-dimensional axis as well.
-                gpu.spot = glm::vec4(aim.x, aim.y,
-                                     std::cos(glm::radians(light.innerAngle * 0.5f)),
-                                     std::cos(glm::radians(light.outerAngle * 0.5f)));
+                // Keep the authored outer cutoff and a representable ramp for hard cones.
+                const f32 outerAngle = std::clamp(light.outerAngle, 0.0f, 180.0f);
+                const f32 innerAngle = std::clamp(light.innerAngle, 0.0f, outerAngle);
+                const f32 outerCos = std::cos(glm::radians(outerAngle * 0.5f));
+                const f32 innerCos = std::max(std::cos(glm::radians(innerAngle * 0.5f)),
+                                              outerCos + std::numeric_limits<f32>::epsilon());
+                gpu.spot = glm::vec4(aim.x, aim.y, innerCos, outerCos);
                 gpu.shadow.w = aim.z;
                 caster.dir = aim;
+                caster.outerAngle = outerAngle;
             }
             // A cone's map is the cone it opens. A point opens none and lights every
             // direction, so its map is six cones at right angles — the same projection,
@@ -2260,7 +2265,6 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
                                                               : ShadowShape::Cube;
                 caster.pos = p;
                 caster.range = std::max(light.radius, 0.0f);
-                caster.outerAngle = light.outerAngle;
             }
         }
         collected.push_back({gpu, castsMeshShadow, caster});

@@ -33,6 +33,7 @@ import { MeshGIBakes } from './meshGIBakes';
 import type { AssetsData } from '../asset/AssetPlugin';
 import type { AssetLease } from '../asset/AssetLease';
 import { qualitySettingDefaults } from '../render/qualitySettings/index';
+import { spotConeCosines } from '../render/lightAim';
 
 export { buildInstances, instanceKey, type GIEntry, type GISidecars } from './giInstances';
 
@@ -54,7 +55,7 @@ export function pointLightOf(l: LightData, t: TransformData): PointLight | null 
     if (l.type === LightType.Spot) {
         // The aim is the rotation's -Z, as the sun's is.
         const ax = -(2 * (q.x * q.z + q.w * q.y)), ay = -(2 * (q.y * q.z - q.w * q.x)), az = -(1 - 2 * (q.x * q.x + q.y * q.y));
-        light.spot = { axis: [ax, ay, az], innerCos: Math.cos((l.innerAngle * Math.PI) / 360), outerCos: Math.cos((l.outerAngle * Math.PI) / 360) };
+        light.spot = { axis: [ax, ay, az], ...spotConeCosines(l.innerAngle, l.outerAngle) };
     }
     return light;
 }

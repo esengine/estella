@@ -14,6 +14,7 @@ import { LightType } from '../wasm/wasm.generated';
 import { COMPONENT_META } from './metaAccess';
 import type { BakeLight } from './solve';
 import { worldUnitsPerMeter } from '../ecs/worldUnits';
+import { spotConeCosines } from '../render/lightAim';
 
 /** A Light's authored fields, as loosely as a document may state them. */
 export interface AuthoredLight {
@@ -72,7 +73,6 @@ export function bakeLightOf(authored: AuthoredLight | undefined,
 
     const kind: BakeLight['kind'] = (v.type ?? 0) === LightType.Directional ? 'directional'
         : (v.type ?? 0) === LightType.Spot ? 'spot' : 'point';
-    const cos = (deg: number): number => Math.cos((deg * Math.PI) / 360);
     return {
         lamp: {
             kind,
@@ -85,8 +85,7 @@ export function bakeLightOf(authored: AuthoredLight | undefined,
             ...(kind === 'directional' ? {} : v.inverseSquare
                 ? { metre: worldUnitsPerMeter() }
                 : { innerRadius: v.innerRadius ?? 0, falloff: v.falloff ?? 1 }),
-            innerCos: cos(v.innerAngle ?? 30),
-            outerCos: cos(v.outerAngle ?? 45),
+            ...spotConeCosines(v.innerAngle ?? 30, v.outerAngle ?? 45),
             ...(kind === 'directional' && v.followEnvironmentSun ? { followsEnvironmentSun: true } : {}),
         },
     };

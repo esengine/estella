@@ -95,7 +95,8 @@ function floorUnderSpot({ id, height, intensity, inner, outer, reach }) {
   const expect = [0, 10, 20, 30, 40, 50, 65].map((x) => {
     const p = probe(x, 0), [wx, wz] = p.at;
     const toLamp = [-wx, height, -wz], dist = Math.hypot(...toLamp);
-    const cone = smoothstep(cosOuter, cosInner, height / dist);
+    const cosine = height / dist;
+    const cone = cosInner > cosOuter ? smoothstep(cosOuter, cosInner, cosine) : Number(cosine >= cosOuter);
     const e = intensity * linearFalloff(dist, reach, 0, 1) * cone * (height / dist);
     return { x: p.x, y: p.y, rgb: encodeLinear8([e, e, e]), tol: 4 };
   });
@@ -114,4 +115,6 @@ export const LIGHT_SCENES = [
   ballUnderHemisphere({ id: 'oracle-hemisphere', colorSpace: 'linear', albedo: [0.8, 0.8, 0.8], intensity: 1.2, sky: [0.3, 0.5, 1], ground: [0.6, 0.4, 0.2] }),
   ballUnderHemisphere({ id: 'oracle-hemisphere-gamma', colorSpace: 'gamma', albedo: [0.8, 0.8, 0.8], intensity: 1.0, sky: [0.3, 0.5, 1], ground: [0.6, 0.4, 0.2] }),
   floorUnderSpot({ id: 'oracle-spot-cone', height: 100, intensity: 0.6, inner: 20, outer: 50, reach: 600 }),
+  floorUnderSpot({ id: 'oracle-spot-hard-cone', height: 100, intensity: 0.6, inner: 40, outer: 40, reach: 600 }),
+  floorUnderSpot({ id: 'oracle-spot-crossed-cone', height: 100, intensity: 0.6, inner: 70, outer: 40, reach: 600 }),
 ];

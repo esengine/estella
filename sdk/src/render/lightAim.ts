@@ -37,3 +37,12 @@ export function lightAimRotation(aim: Vec3): Quat {
 export function lightAimOf(rotation: Quat): Vec3 {
     return q.rotate(rotation, LIGHT_FORWARD);
 }
+
+/** Spot cone values for SDK lighting paths, matching the renderer's float ramp and cutoff. */
+export function spotConeCosines(innerAngle: number, outerAngle: number): { innerCos: number; outerCos: number } {
+    const outer = Math.min(Math.max(outerAngle, 0), 180);
+    const inner = Math.min(Math.max(innerAngle, 0), outer);
+    const outerCos = Math.cos(outer * Math.PI / 360);
+    const innerCos = Math.max(Math.cos(inner * Math.PI / 360), outerCos + 2 ** -23);
+    return { innerCos, outerCos };
+}

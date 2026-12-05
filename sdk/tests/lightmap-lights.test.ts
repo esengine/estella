@@ -21,3 +21,15 @@ describe('a baked light\'s colour', () => {
         expect(bakeLightOf(GREY, AT, FACING, false)?.lamp?.color[0]).toBe(0.5);
     });
 });
+
+describe('a baked spotlight cone', () => {
+    it('keeps the outer cutoff when the inner angle meets or crosses it', () => {
+        const lamp = (innerAngle: number) =>
+            bakeLightOf({ type: 3, innerAngle, outerAngle: 40 }, AT, FACING)?.lamp;
+        const hard = lamp(40);
+        expect(lamp(70)).toEqual(hard);
+        expect(hard?.outerCos).toBeCloseTo(Math.cos(Math.PI / 9), 12);
+        expect(Math.fround(hard!.innerCos!)).toBeGreaterThan(Math.fround(hard!.outerCos!));
+        expect(lamp(20)?.innerCos).toBeCloseTo(Math.cos(Math.PI / 18), 12);
+    });
+});

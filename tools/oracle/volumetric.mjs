@@ -738,11 +738,32 @@ function froxelAfterUpscaling() {
     about: 'Temporal upscaling keeps the fog history atlas aligned with the lit fog grid on both sides of the screen' };
 }
 
+function froxelCrossedSpotCone() {
+  const id = 'oracle-froxel-spot-crossed-cone';
+  const density = 0.002, far = 600, strength = 0.4;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 40, farPlane: 2000 }),
+    lamp([0, 0, 0], strength, [1, 1, 1], { type: 3, radius: 4000, innerRadius: 3000, innerAngle: 60, outerAngle: 20 }),
+    volume([{ type: 'froxelFog', enabled: true, uniforms: {
+      u_density: density, u_far: far, u_anisotropy: 0, u_blend: 1,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const inside = strength * (1 - Math.exp(-density * far));
+  return { id, doc, colorSpace: 'linear', warm: true, expect: [
+    { x: 0.5, y: 0.5, rgb: encodeLinear8([inside, inside, inside]), tol: 3 },
+    { x: 0.85, y: 0.5, rgb: [0, 0, 0], tol: 2 },
+  ], about: 'Spot fog remains inside the authored outer cone when the inner angle is wider' };
+}
+
 export const VOLUMETRIC_SCENES = [
   froxelTransmission(false),
   froxelTransmission(true),
   froxelGridCut(),
   froxelAfterUpscaling(),
+  froxelCrossedSpotCone(),
   fogPureSky(),
   fogPureSky(true),
   fogPerspectiveNearPlane(false),
