@@ -104,6 +104,7 @@ content stands along the planet's up.
 
 - Available fields: ground height, slope, three-dimensional noise (seamless across face edges), `paint.<layer>` for each
   planet layer, and fields the provider declares in `fields`.
+- Slope limits and ground-aligned objects use the physical surface normal on the sphere, including near face edges.
 - Biomes paint the ground (`paintGround`), so what is drawn and what grows come from one map.
 - `seaLevel` is the sea height; lower ground is under water.
 - `WorldZone`s stand at a world position and are kept on the face they fall on.

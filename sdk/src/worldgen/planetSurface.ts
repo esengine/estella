@@ -13,7 +13,7 @@
 import { worldgenLimits } from '../worldgenLimits';
 import type { PlanetFacts } from '../terrain/planetQuery';
 import { FACES, direction, facePlace } from '../terrain/sphere';
-import { tangentFrame } from '../terrain/planetPages';
+import { planetNormalFrame, planetSurfaceNormal, tangentFrame } from '../terrain/planetPages';
 import type { EnvironmentInputs } from './fields';
 import { Zones, type ZoneDef } from './zones';
 
@@ -28,6 +28,19 @@ export interface PlaneFrame {
     dir: [number, number, number];
     eu: [number, number, number];
     ev: [number, number, number];
+}
+
+function dot(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+/** Derivative of world position along one face-plane axis, including tan(x/radius) and the cube-to-sphere normalization. */
+function surfaceTangent(axis: readonly [number, number, number], up: readonly [number, number, number],
+                        faceCosine: number, radialScale: number, rise: number): [number, number, number] {
+    const along = dot(axis, up);
+    const run = radialScale * faceCosine * (1 + (along / faceCosine) ** 2);
+    const radial = rise - run * along;
+    return [run * axis[0] + radial * up[0], run * axis[1] + radial * up[1], run * axis[2] + radial * up[2]];
 }
 
 /** Metres between the points of a tile, the cells along its side, and so its side; how many tiles a face keeps. */
@@ -80,6 +93,13 @@ export class PlanetFace {
         const dir = this.directionAt(x, z);
         const eu: [number, number, number] = [0, 0, 0], ev: [number, number, number] = [0, 0, 0];
         tangentFrame(this.face, dir, eu, ev);
+        return { dir, eu, ev };
+    }
+
+    private normalFrameAt(x: number, z: number): PlaneFrame {
+        const dir = this.directionAt(x, z);
+        const eu: [number, number, number] = [0, 0, 0], ev: [number, number, number] = [0, 0, 0];
+        planetNormalFrame(this.face, dir, eu, ev);
         return { dir, eu, ev };
     }
 
@@ -153,23 +173,32 @@ export class PlanetFace {
         return out;
     }
 
-    /** The ground under a point of the plane: its height above the radius, how much it faces away from the centre, and its normal along the plane's x, up and z. */
+    /** Height, radial up-facing component, and the normal in the orthonormal frame used by worldNormal. */
     ground(x: number, z: number): { y: number; up: number; normal: [number, number, number] } | null {
+        const facts = this.facts();
+        if (!facts) return null;
         const h = this.heightAt(x, z);
         if (h === null) return null;
-        // The normal from the ground a step either way along the plane: the rise over the run (the curve of the planet itself is not a slope).
         const step = this.step;
         const hx0 = this.heightAt(x - step, z), hx1 = this.heightAt(x + step, z), hz0 = this.heightAt(x, z - step), hz1 = this.heightAt(x, z + step);
         if (hx0 === null || hx1 === null || hz0 === null || hz1 === null) return { y: h, up: 1, normal: [0, 1, 0] };
-        const run = 2 * step;
-        const nx = -(hx1 - hx0) / run, nz = -(hz1 - hz0) / run;
-        const len = Math.hypot(nx, 1, nz);
-        return { y: h, up: 1 / len, normal: [nx / len, 1 / len, nz / len] };
+        // Convert height differences per metre of the face plane to tangents on
+        // the displaced sphere. The projection's scale and skew vary over a face.
+        const frame = this.normalFrameAt(x, z);
+        const face = FACES[this.face]!;
+        const cosine = dot(frame.dir, face.normal);
+        const scale = (facts.radius + h) / facts.radius;
+        const u = surfaceTangent(face.a, frame.dir, cosine, scale, (hx1 - hx0) / (2 * step));
+        const v = surfaceTangent(face.b, frame.dir, cosine, scale, (hz1 - hz0) / (2 * step));
+        const world: [number, number, number] = [0, 0, 0];
+        planetSurfaceNormal(u, v, frame.dir, world);
+        const up = Math.min(1, Math.max(0, dot(world, frame.dir)));
+        return { y: h, up, normal: [dot(world, frame.eu), up, dot(world, frame.ev)] };
     }
 
-    /** What a plane normal is in the world: along the frame's x, up and z. */
+    /** Converts a normal returned by ground into the planet's world axes. */
     worldNormal(normal: readonly [number, number, number], x: number, z: number): [number, number, number] {
-        const fr = this.frameAt(x, z);
+        const fr = this.normalFrameAt(x, z);
         return [
             normal[0] * fr.eu[0] + normal[1] * fr.dir[0] + normal[2] * fr.ev[0],
             normal[0] * fr.eu[1] + normal[1] * fr.dir[1] + normal[2] * fr.ev[1],
