@@ -357,12 +357,34 @@ export function resolvePageCut<T extends { level: number }>(
     let coarsestFallback = -1;
     type Fallback = { key: string; node: T; page: Page };
     let routes: Map<string, Fallback | null> | undefined;
+    let previousMaxLevel: number | undefined;
+    const previousRoot = (node: T): Fallback | null => {
+        if (!previous?.size) return null;
+        if (previousMaxLevel === undefined) {
+            previousMaxLevel = -1;
+            for (const old of previous.values()) previousMaxLevel = Math.max(previousMaxLevel, old.level);
+        }
+        // An infinite terrain can change its root size when its detail or reach changes.
+        // A resident root from the previous cut can still cover its new roots while they load.
+        for (let ancestor = node; ancestor.level < previousMaxLevel;) {
+            ancestor = parentOf(ancestor);
+            const key = keyOf(ancestor);
+            const old = previous.get(key);
+            const page = old && table.get(key);
+            if (old && page) return { key, node: old, page };
+        }
+        return null;
+    };
     // A ready parent is the common case. Cache only the longer walks through missing pages.
     const findFallback = (node: T, key: string): Fallback | null => {
         const known = routes?.get(key);
         if (known !== undefined) return known;
         wanted.set(key, node);
-        if (node.level + 1 >= levels) return null;
+        if (node.level + 1 >= levels) {
+            const result = previousRoot(node);
+            (routes ??= new Map()).set(key, result);
+            return result;
+        }
         const parent = parentOf(node);
         const parentKey = keyOf(parent);
         const page = table.get(parentKey);
@@ -380,14 +402,14 @@ export function resolvePageCut<T extends { level: number }>(
             n = parentOf(n);
             key = keyOf(n);
             page = table.get(key);
-            if (!page && n.level + 1 < levels) {
-                const fallback = findFallback(n, key);
-                if (!fallback) { missing?.set(selectedKey, node); continue; }
-                ({ key, node: n, page } = fallback);
-            }
         }
-        if (!page || page.stale === true) wanted.set(key, n);
-        if (!page) { missing?.set(selectedKey, node); continue; }
+        if (!page) {
+            const fallback = findFallback(n, key);
+            if (!fallback) { missing?.set(selectedKey, node); continue; }
+            ({ key, node: n, page } = fallback);
+        }
+        // A stale old root is temporary coverage; only the active cut's pages need rebuilding.
+        if (page.stale === true && n.level < levels) wanted.set(key, n);
         if (n !== node) {
             (fallbacks ??= new Set()).add(key);
             coarsestFallback = Math.max(coarsestFallback, n.level);

@@ -197,6 +197,34 @@ describe('incremental terrain pages', () => {
         expect(wanted.size).toBe(0);
     });
 
+    it('keeps the previous root on screen until the new, smaller roots arrive', () => {
+        const table = new PageTable(PAGE_SIDE * 3);
+        const keyOf = (node: TerrainNode) => `${node.level}:${node.ix}:${node.iz}`;
+        const parent = (node: TerrainNode) => parentOf(node, 32);
+        const node = (level: number, ix: number): TerrainNode => {
+            const size = 32 * 2 ** level;
+            return { level, ix, iz: 0, x0: ix * size, z0: 0, size };
+        };
+        const old = node(3, -1), current = node(1, -4), neighbour = node(1, 0);
+        const missing = node(1, -3);
+        const wanted = new Map<string, TerrainNode>();
+        const cache: PageCutCache<TerrainNode> = {};
+        const select = (nodes: TerrainNode[], levels: number) => resolvePageCut(table, wanted, nodes, levels, keyOf, parent, cache);
+        for (const resident of [old, current, neighbour]) table.claim(keyOf(resident), 0, 10);
+        expect([...select([old], 4).keys()]).toEqual([keyOf(old)]);
+
+        // A resident sibling must not overlap the old root covering the missing one.
+        expect([...select([current, missing, neighbour], 2).keys()]).toEqual([keyOf(old), keyOf(neighbour)]);
+        expect([...wanted.keys()]).toEqual([keyOf(missing)]);
+        table.markStale(key => key === keyOf(old));
+        expect([...select([current, missing, neighbour], 2).keys()]).toEqual([keyOf(old), keyOf(neighbour)]);
+        expect([...wanted.keys()]).toEqual([keyOf(missing)]);
+
+        table.claim(keyOf(missing), 0, 10);
+        expect([...select([current, missing, neighbour], 2).keys()]).toEqual([current, missing, neighbour].map(keyOf));
+        expect(wanted.size).toBe(0);
+    });
+
     it('retains a settled quadtree cut and fits again when the eye or ground range changes', () => {
         const terrain = new TerrainPlugin();
         const source: TerrainSource = {
