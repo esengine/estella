@@ -347,6 +347,31 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-baked-material-edit';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const terrain = (x, virtualTexture) => entity(virtualTexture ? 'Baked ground' : 'Live ground', [
+    transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 42, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+      virtualTexture, virtualTextureFrom: 0,
+    } },
+  ]);
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1), terrain(-30, false), terrain(30, true)]);
+  TERRAIN_SCENES.push({ id, doc, runtimeTextures: true, warm: true, steps: 12, colorSpace: 'linear',
+    softwareWatchdogMs: 120_000,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true,
+        depthWrite: true, cull: 0, properties: { u_macroVariation: 0, u_wetBand: 10, u_wetLevel: -100 } },
+      [soil]: layer(4),
+    },
+    materialWrites: [{ entity: doc.entities[2].id, component: 'Terrain', field: 'material', name: 'u_wetLevel', value: 100 }],
+    countersMin: { 'render.bakes.drawn': 16 },
+    expect: [-30, 30].map(x => ({ ...probe(x, 0), rgb: encodeLinear8([0.55, 0.55, 0.55]), tol: 4 })),
+    about: 'An in-place material edit re-bakes distant terrain to match live ground',
+  });
+}
+
+{
   const id = 'oracle-terrain-area-map-minification';
   const image = `/scenes/${id}.png`, soil = `${id}.esterrainlayer`;
   const layered = `${id}-layers.esmaterial`, rock = `${id}-rock.esmaterial`;

@@ -25,7 +25,7 @@ import {
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
-import { Material, MATERIAL_FORMAT_VERSION } from '../render/material';
+import { Material, MATERIAL_FORMAT_VERSION, materialRevision } from '../render/material';
 import { deviceGeneration } from '../render/renderer';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup } from '../render/shaderWarmup';
@@ -1667,7 +1667,8 @@ export class TerrainPlugin implements Plugin {
         const colourRevision = wash > 0 ? rm?.getTextureRevision?.(d.colorMap) ?? 0 : 0;
         const occlusionRevision = shade > 0 ? rm?.getTextureRevision?.(d.occlusionMap) ?? 0 : 0;
         // The bake also uses the terrain's position and representative distance.
-        const common = `${built.surfaceGen}:${perspective ? tree.range0 : 'ortho'}:${wash}:${shade}:${d.colorMap}:${colourRevision}:${d.occlusionMap}:${occlusionRevision}`;
+        // Track the authored parent. The terrain instance carries per-frame draw uniforms unrelated to its baked surface.
+        const common = `${built.surfaceGen}:${materialRevision(d.material)}:${perspective ? tree.range0 : 'ortho'}:${wash}:${shade}:${d.colorMap}:${colourRevision}:${d.occlusionMap}:${occlusionRevision}`;
         const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common, perspective);
         const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame);
         // Shown with the rest of the ground's making while pages are being baked: of the nodes there are pages for, how many are drawn

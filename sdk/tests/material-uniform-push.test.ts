@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Material, initMaterialAPI, shutdownMaterialAPI } from '../src/render/material';
+import { Material, initMaterialAPI, materialRevision, shutdownMaterialAPI } from '../src/render/material';
 import type { ESEngineModule } from '../src/wasm';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import { MaterialAssetLoader } from '../src/asset/loaders/MaterialAssetLoader';
@@ -54,6 +54,20 @@ describe('writing one uniform of a material', () => {
         Material.setUniform(m, 'u_a', 1);
         Material.setUniform(m, 'u_c', { x: 1, y: 2 });
         expect(mock.material_setUniform).not.toHaveBeenCalled();
+    });
+
+    it('changes resolved revisions only along branches that receive a new uniform value', () => {
+        const parent = made();
+        const inheriting = Material.createInstance(parent);
+        const overriding = Material.createInstance(parent);
+        Material.setUniform(overriding, 'u_a', 9);
+        const previous = [parent, inheriting, overriding].map(materialRevision);
+        Material.setUniform(parent, 'u_a', 1);
+        expect([parent, inheriting, overriding].map(materialRevision)).toEqual(previous);
+        Material.setUniform(parent, 'u_a', 2);
+        expect(materialRevision(parent)).toBeGreaterThan(previous[0]!);
+        expect(materialRevision(inheriting)).toBeGreaterThan(previous[1]!);
+        expect(materialRevision(overriding)).toBe(previous[2]);
     });
 
     it('sees a reused object that was edited between two writes', () => {
