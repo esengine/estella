@@ -10,6 +10,9 @@
     "height": 920
   },
   "spineVersion": "none",
+  "packaging": {
+    "engineSubpackage": true
+  },
   "features": {
     "rendering": {
       "colorSpace": "linear",

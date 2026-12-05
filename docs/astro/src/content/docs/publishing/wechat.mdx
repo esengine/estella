@@ -90,6 +90,10 @@ node pipeline/bin/estella.mjs export my-game --platform wechat --out dist-wechat
 Open `dist-wechat` in DevTools. Upload `dist-cdn/remote/` under `remote/` on your resource server so the manifest paths resolve.
 Choose a fresh CDN directory for each export. The exporter refuses to overwrite an existing `remote/` directory there.
 
+The Terrain & Water example already assigns plants to a CDN group and puts the engine, landscape textures, sky and
+water in subpackages. Set the CDN root and choose a separate CDN output folder to keep the upload package within
+WeChat's budgets while shipping the full vegetation assets.
+
 ## Compressed textures
 
 With **Textures by import settings** ticked under Compression, textures cook to KTX2 according to their
