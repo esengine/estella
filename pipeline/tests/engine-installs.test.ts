@@ -70,6 +70,14 @@ describe('the engine modules a package installs', () => {
         expect([...collectSubsystems({ components: [{ type: 'Weather', data: {} }] })]).toEqual(['fxAtmosphere']);
     });
 
+    it('installs lighting shaders for a scene that only authors local-light fog', async () => {
+        const { collectSubsystems } = await import('../src/project/targetSupport');
+        const subsystems = collectSubsystems({
+            entities: [{ components: [{ type: 'PostProcessVolume', data: { effects: [{ type: 'froxelFog' }] } }] }],
+        });
+        expect(engineInstalls({ subsystems: [...subsystems] }).subpaths).toEqual(['esengine/fx-lighting']);
+    });
+
     it('carries AgX and its tables only for a volume that names agx, not for the other colour effects', async () => {
         const { collectSubsystems } = await import('../src/project/targetSupport');
         const volume = (types: string[]) => ({ entities: [{ components: [{ type: 'PostProcessVolume', data: { effects: types.map((type) => ({ type })) } }] }] });
