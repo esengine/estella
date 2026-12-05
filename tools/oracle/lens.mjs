@@ -102,6 +102,36 @@ function rainGlint({ id, shadowStrength, clouds = false }) {
   return { id, doc, colorSpace: 'linear', expect, about };
 }
 
+function rainSubpixelGlint(betweenPixels) {
+  const id = betweenPixels ? 'oracle-rain-glint-between-pixels' : 'oracle-rain-glint-on-pixel';
+  const fov = 120, rough = 0.02, intensity = 0.004;
+  const step = 2 * Math.tan(fov * Math.PI / 360) / SIZE;
+  const offset = step * 0.5;
+  const pitch = betweenPixels ? 90 : Math.atan2(1, Math.SQRT2 * offset) * 180 / Math.PI;
+  const aim = sunAim(pitch, 45);
+  const doc = scene(id, () => [
+    eye(false, 400, { fov }),
+    mesh('Wet ground', 'cube', [0, 0, 0], [16, 0.1, 16], [0, 0, 0], { lit: false }),
+    sun(aim, intensity),
+    volume([fx('rain', { u_intensity: 0, u_wetness: 1, u_puddles: 0, u_wetGloss: rough, u_wetGlint: 1 })]),
+  ]);
+  placeCamera(doc, 400);
+  // Near the centre, one pixel subtends one step in each direction. Its view
+  // variance in the half-vector lobe is reduced by the length of V + L squared.
+  const V = norm([-offset, 1, -offset]);
+  const L = aim.toLight;
+  const half = L.map((v, i) => v + V[i]);
+  const H = norm(half);
+  const a2 = Math.max(rough * rough, 0.002) ** 2 + step ** 2 / dot(half, half);
+  const dd = H[1] ** 2 * (a2 - 1) + 1;
+  const visibility = 0.5 / (V[1] * Math.sqrt(L[1] ** 2 * (1 - a2) + a2)
+    + L[1] * Math.sqrt(V[1] ** 2 * (1 - a2) + a2));
+  const light = intensity * L[1] * a2 / dd ** 2 * visibility * waterFresnel(dot(V, H));
+  const rgb = encodeLinear8([light, light, light]);
+  return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 4 }],
+    about: 'A narrow wet highlight accounts for the perspective view direction across the pixel' };
+}
+
 /**
  * Falling rain is drops in the world (sdk/src/postprocess/rainDrops.ts), drawn in the scene with its depth.
  *   - hidden: a slab 20 units under a perspective eye fills the view. Behind it every drop is hidden by the depth test, and in front of it
@@ -475,6 +505,8 @@ export const LENS_SCENES = [
   rainGlint({ id: 'oracle-rain-wet-glint' }),
   rainGlint({ id: 'oracle-rain-wet-glint-soft-shadow', shadowStrength: 0.25 }),
   rainGlint({ id: 'oracle-rain-wet-glint-cloud-shadow', clouds: true }),
+  rainSubpixelGlint(false),
+  rainSubpixelGlint(true),
   rainHidden({ id: 'oracle-rain-hidden-perspective' }),
   rainSheltered('oracle-rain-sheltered-ortho'),
   rainFalls({ id: 'oracle-rain-falls-perspective', ortho: false }),

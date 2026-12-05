@@ -1742,13 +1742,13 @@ ${RAY_START_GLSL}
 ${SHELTERED_AT_GLSL}
 
 ${PRECIPITATION_GLSL}
+${VIEW_RAY_DIRECTION_GLSL}
 
 /// The light the film of water on a wet surface throws back from the scene's lights: each light's GGX lobe off the film (normal N,
 /// perceptual roughness rough, a water's 2% face-on), as the surface shading spells a light's lobe (shadeLight: radiance times F,
 /// D, V and pi). The sun is shadowed through the shadow atlas; the other lights reach as far as their falloff says, unshadowed.
-vec3 wetGlint(vec3 P, vec3 N, vec3 V, float rough) {
+vec3 wetGlint(vec3 P, vec3 N, vec3 V, float rough, float viewKernel) {
     float a = max(rough * rough, 2e-3);
-    float a2 = a * a;
     float NdotV = max(dot(N, V), 1e-4);
     vec3 glint = vec3(0.0);
     int lights = int(u_ambient.a);
@@ -1787,7 +1787,13 @@ vec3 wetGlint(vec3 P, vec3 N, vec3 V, float rough) {
             atten *= mix(1.0, visibility, lamp.falloff.z);
         }
         if (atten <= 0.0) continue;
-        vec3 H = normalize(L + V);
+        vec3 halfVector = L + V;
+        float halfLengthSquared = dot(halfVector, halfVector);
+        if (halfLengthSquared < 1e-8) continue;
+        vec3 H = halfVector * inversesqrt(halfLengthSquared);
+        // A pixel spans a patch of viewing directions even on perfectly flat ground.
+        // Normalizing L + V maps that angular variance into the half-vector lobe.
+        float a2 = min(a * a + min(viewKernel / halfLengthSquared, 0.18), 1.0);
         float NdotH = max(dot(N, H), 0.0);
         float dd = NdotH * NdotH * (a2 - 1.0) + 1.0;
         float D = a2 / (3.14159265 * dd * dd);
@@ -1857,6 +1863,10 @@ void main() {
     vec3 filmDx = dFdx(surface.normal) * (1.0 - abs(dFdx(hasFilmNormal)));
     vec3 filmDy = dFdy(surface.normal) * (1.0 - abs(dFdy(hasFilmNormal)));
     float filmKernel = hasFilmNormal * min(0.5 * (dot(filmDx, filmDx) + dot(filmDy, filmDy)), 0.18);
+    vec3 screenRay = esViewRayDirection(v_texCoord);
+    vec3 rayDx = dFdx(screenRay);
+    vec3 rayDy = dFdy(screenRay);
+    float viewKernel = 0.5 * (dot(rayDx, rayDx) + dot(rayDy, rayDy));
     if (d >= 1.0 || surface.water) { fragColor = src; return; }
 
     vec2 uv = uvOfTexel(c, size);
@@ -1937,13 +1947,13 @@ void main() {
         // Standing water flattens the normal, so the underlying surface contributes less variance.
         float groundNormalWeight = 1.0 - puddle;
         rough = sqrt(sqrt(min(alpha * alpha + filmKernel * groundNormalWeight * groundNormalWeight, 1.0)));
-        col += wetGlint(P, Nf, V, rough) * (film * u_wetGlint);
+        col += wetGlint(P, Nf, V, rough, viewKernel) * (film * u_wetGlint);
     }
     // A rivulet is a rounded thread of water: its surface turns across it, smooth as standing water, so each light glints along it.
     // Only where a pixel can hold a rivulet: past that the threads are the wall's darkening, and their glints the wall film's.
     if (u_wetGlint > 0.0 && rivulet.x > 0.0 && rivulet.z > 0.25) {
         vec3 Nr = normalize(Ns + along * (0.8 * rivulet.y));
-        col += wetGlint(P, Nr, V, u_puddleGloss + (1.0 - rivulet.z) * u_wetGloss) * (rivulet.x * u_wetGlint);
+        col += wetGlint(P, Nr, V, u_puddleGloss + (1.0 - rivulet.z) * u_wetGloss, viewKernel) * (rivulet.x * u_wetGlint);
     }
 
     // The same ring lattice as water, visible only where rain lands on a nearby pool.

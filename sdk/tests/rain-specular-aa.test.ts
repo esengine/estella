@@ -20,6 +20,9 @@ it('filters the rain film before fragments diverge in both shader languages', ()
                 const normalRead = shader.indexOf(`${derivative}(surface.normal)`);
                 expect(normalRead).toBeGreaterThan(0);
                 expect(normalRead).toBeLessThan(landOnly);
+                const rayRead = shader.indexOf(`${derivative}(screenRay)`);
+                expect(rayRead).toBeGreaterThan(0);
+                expect(rayRead).toBeLessThan(landOnly);
                 expect(shader).toContain(`abs(${derivative}(hasFilmNormal))`);
             }
             expect(shader).toMatch(/filmKernel \* groundNormalWeight\)? \* groundNormalWeight/);
