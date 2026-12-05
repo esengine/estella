@@ -29,6 +29,7 @@ import {
     type ComponentDef, type CameraData, type MeshRendererData, type TransformData,
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
+import type { Assets as AssetStore } from '../asset/Assets';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { Material, materialDeclaresUniform, MATERIAL_FORMAT_VERSION } from '../render/material';
 import { holdShaderWarmup } from '../render/shaderWarmup';
@@ -911,6 +912,13 @@ export function waterHasSingleView(app: App): boolean {
     return cameras.filter(entity => app.world.get(entity, Camera).isActive).length <= 1;
 }
 
+interface FootprintRead {
+    mesh: number;
+    shape: Footprint | null;
+    revision: number;
+    state: 'reading' | 'ready' | 'dirty';
+}
+
 export class WaterPlugin implements Plugin {
     name = 'water';
     /**
@@ -935,15 +943,20 @@ export class WaterPlugin implements Plugin {
     private prepared_: PreparedWaterTextures | null = null;
     /** The beds cut into the terrain, by river: what they were cut from, and the ids of their modifiers. */
     private beds_ = new Map<number, { signature: string; ids: string[] }>();
-    /** Custom bodies' shapes, by mesh handle: read once, the geometry being asked for the first time it is named (null: it has no shape to give). */
-    private footprints_ = new Map<number, Footprint | null | 'reading'>();
+    /** A mesh's last usable outline is kept while its source is read again. */
+    private footprints_ = new Map<string | number, FootprintRead>();
+    private footprintKeys_ = new Map<number, string | number>();
+    private footprintRevision_ = 0;
+    private footprintAssets_: AssetStore | null = null;
+    private stopFootprints_?: () => void;
 
     build(app: App): void {
         const waters = new Waters();
         this.waters_ = waters;
         waters.app_ = app;
         app.insertResource(WatersRes, waters);
-        this.releaseWarmup_ = holdShaderWarmup(app, () => waters.baking || Boolean(this.surface_?.pending));
+        this.releaseWarmup_ = holdShaderWarmup(app, () => waters.baking || Boolean(this.surface_?.pending)
+            || [...this.footprints_.values()].some(read => read.state !== 'ready'));
         installWaterfalls(app);
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
@@ -1030,6 +1043,7 @@ export class WaterPlugin implements Plugin {
     cleanup(app?: App): void {
         this.releaseWarmup_?.();
         this.releaseWarmup_ = undefined;
+        this.clearFootprints();
         if (app) this.carve(app, []);
         if (!app?.hasResource(WatersRes)) return;
         this.baking_?.cancel();
@@ -1081,6 +1095,7 @@ export class WaterPlugin implements Plugin {
         const beds: Bed[] = [];
         const exclusions: ZoneExclusion[] = [];
         const keyParts: unknown[] = [];
+        const usedShapes = new Map<number, string | number>();
         for (const entity of app.world.getEntitiesWithComponents([WaterBody, Transform])) {
             const d = app.world.get(entity, WaterBody) as WaterBodyData;
             const t = app.world.get(entity, Transform) as TransformData;
@@ -1109,9 +1124,9 @@ export class WaterPlugin implements Plugin {
                 beds.push({ key, signature: JSON.stringify(['island', outline, top, falloff, t.worldPosition, t.worldRotation, scale]),
                     make: (prefix) => [islandModifier(`${prefix}island`, space, top, falloff)] });
             } else if (d.form === WaterForm.Custom) {
-                const shape = this.footprintOf(app, d.shapeMesh);
-                // Not read yet: named in the key, so the water is baked again once it is.
-                if (!shape) { keyParts.push([key, d.form, d.shapeMesh, this.footprints_.get(d.shapeMesh) ?? null]); continue; }
+                const read = this.footprintOf(app, d.shapeMesh, usedShapes);
+                const shape = read?.shape;
+                if (!shape) { keyParts.push([key, d.form, d.shapeMesh, read?.revision ?? 0]); continue; }
                 const level = fromLocal(t, 0, shape.top, 0, scale)[1];
                 bodies.push({
                     kind: 'lake', key, level, waveHeight: d.waveHeight, shoreWidth: d.shoreWidth * scale, outline: shape.hull, ...commonOf(d, scale), ...(d.surfaceLook === SurfaceLook.Own ? { color: [d.waterColor.r, d.waterColor.g, d.waterColor.b] as const } : {}),
@@ -1119,7 +1134,7 @@ export class WaterPlugin implements Plugin {
                     inside: (x, z) => shape.sdf(x, z),
                     footprint: shape.source,
                 });
-                keyParts.push([key, d.form, d.shapeMesh, 'shape', d.waveHeight, d.shoreWidth, t.worldPosition, t.worldRotation, scale, d.surfaceLook, d.waterColor, commonKey(d)]);
+                keyParts.push([key, d.form, read.revision, d.waveHeight, d.shoreWidth, t.worldPosition, t.worldRotation, scale, d.surfaceLook, d.waterColor, commonKey(d)]);
             } else if (d.form === WaterForm.Exclusion) {
                 const outline = outlineOf(d), half = (d.sizeY * scale) / 2, y = t.worldPosition.y;
                 const only = d.excludeAllOverlapping === false ? new Set((d.excludeBodies ?? []).map(Number)) : undefined;
@@ -1138,6 +1153,9 @@ export class WaterPlugin implements Plugin {
                 keyParts.push([key, d.form, spline.points, spline.closed, d.flowSpeed, d.waveHeight, d.shoreWidth, t.worldPosition, t.worldRotation, scale, d.surfaceLook, d.waterColor, commonKey(d)]);
             }
         }
+        this.footprintKeys_ = usedShapes;
+        const usedKeys = new Set(usedShapes.values());
+        for (const key of this.footprints_.keys()) if (!usedKeys.has(key)) this.footprints_.delete(key);
         // Which islands and exclusion volumes act on which body: those whose ground (their outline, grown by an island's slope) overlaps it.
         const boxOf = (pts: ReadonlyArray<[number, number]>, grow = 0): [number, number, number, number] => {
             let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -1216,17 +1234,44 @@ export class WaterPlugin implements Plugin {
         }
     }
 
-    /** A mesh's shape from above, once its geometry has been read; null while it is read or where there is none. */
-    private footprintOf(app: App, mesh: number): Footprint | null {
-        if (!mesh) return null;
-        const had = this.footprints_.get(mesh);
-        if (had !== undefined) return had === 'reading' ? null : had;
-        if (!app.hasResource(Assets)) return null;
-        this.footprints_.set(mesh, 'reading');
-        void app.getResource(Assets).readMeshData(mesh)
-            .then((data) => { this.footprints_.set(mesh, data ? Footprint.ofMesh(data) : null); })
-            .catch(() => { this.footprints_.set(mesh, null); });
-        return null;
+    private clearFootprints(): void {
+        this.stopFootprints_?.();
+        this.stopFootprints_ = undefined;
+        this.footprintAssets_ = null;
+        this.footprints_.clear();
+        this.footprintKeys_.clear();
+    }
+
+    /** The mesh's source identifies its outline even when a live asset binding moves to a new handle. */
+    private footprintOf(app: App, mesh: number, used: Map<number, string | number>): FootprintRead | null {
+        if (!mesh || !app.hasResource(Assets)) return null;
+        const assets = app.getResource(Assets);
+        if (this.footprintAssets_ !== assets) {
+            this.clearFootprints();
+            this.footprintAssets_ = assets;
+            this.stopFootprints_ = assets.onSourceChanged(path => {
+                const had = this.footprints_.get(path);
+                if (had) this.footprints_.set(path, { ...had, state: 'dirty' });
+            });
+        }
+        const path = assets.pathForHandle('mesh', mesh);
+        const key = path ? assets.sourceIdentity(path) : this.footprintKeys_.get(mesh) ?? mesh;
+        used.set(mesh, key);
+        const had = this.footprints_.get(key);
+        // Live rebind can retire the old handle before writing the replacement to the component.
+        if (!path && typeof key === 'string') return had ?? null;
+        if (had?.state === 'reading' || (had?.state === 'ready' && (had.shape || had.mesh === mesh))) return had;
+        const read: FootprintRead = { mesh, shape: had?.shape ?? null, revision: had?.revision ?? 0, state: 'reading' };
+        this.footprints_.set(key, read);
+        const finish = (shape: Footprint | null): void => {
+            // An invalidation, removal or replacement can overtake this asynchronous read.
+            if (this.footprints_.get(key) !== read) return;
+            this.footprints_.set(key, { mesh, shape, revision: ++this.footprintRevision_, state: 'ready' });
+        };
+        void assets.readMeshData(mesh)
+            .then(data => finish(data ? Footprint.ofMesh(data) : null))
+            .catch(() => finish(null));
+        return read;
     }
 
     /** The world height of the ground, where a terrain is built. */
