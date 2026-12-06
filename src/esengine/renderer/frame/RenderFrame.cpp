@@ -265,6 +265,7 @@ void RenderFrame::shutdown() {
     releaseShadowFrameUbos();
     releaseShadow2DResources();
     releaseShape2DResources();
+    releaseRadiance2DResources();
     releaseOverlayBackdrop();
     releaseFrameTargets();
     target_pool_.clear();
@@ -399,8 +400,11 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
     field.depth.x = static_cast<f32>(field.depth.x - origin.y);
     field.sun.z = static_cast<f32>(cloud_sun_slot_);
     context_.lights().setWaterSun(field.rect, field.depth, field.sun);
-    device_.bindTexture(WATER_SUN_TEXTURE_UNIT, field.texture == TextureHandle::Invalid
-        ? TextureHandle{context_.getWhiteTextureId()} : field.texture);
+    // The unit is the water's or the 2D gathered light's (EngineTextureUnits.hpp): the water's when the frame has its field.
+    const bool radiance2D = field.texture == TextureHandle::Invalid && radiance_2d_light_texture_ != 0;
+    context_.lights().setRadiance2D(radiance2D ? radiance_2d_intensity_ : 0.0f);
+    device_.bindTexture(WATER_SUN_TEXTURE_UNIT, radiance2D ? TextureHandle{radiance_2d_light_texture_}
+        : field.texture == TextureHandle::Invalid ? TextureHandle{context_.getWhiteTextureId()} : field.texture);
     context_.lights().uploadAndBind();
 
     {
@@ -935,6 +939,7 @@ void RenderFrame::end() {
         for (const Shadow2DMask& mask : shadow_2d_masks_) {
             if (mask.resource != rg::kNoResource) scene.dependencies.push_back(mask.resource);
         }
+        if (radiance_2d_light_ != rg::kNoResource) scene.dependencies.push_back(radiance_2d_light_);
         if (planar_resource_ != rg::kNoResource) scene.dependencies.push_back(planar_resource_);
         scene.dependencies.insert(scene.dependencies.end(), projected_bake_resources_.begin(), projected_bake_resources_.end());
 #ifdef ES_ENABLE_GPU_PARTICLES
@@ -2627,6 +2632,7 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
     // loop above just filled.
     collectShadow2D(registry);
     collectShape2D(registry);
+    collectRadiance2D(registry);
 }
 
 /// The studio rig. A sky that is light from above and less from below, so a surface
@@ -4370,6 +4376,7 @@ void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool re
     declareMaterialBakes(registry);
     { ES_PROFILE_SCOPE("render.collect.shadow2dDeclare"); declareShadow2DPass(); }
     { ES_PROFILE_SCOPE("render.collect.shape2dDeclare"); declareShape2DPass(); }
+    { ES_PROFILE_SCOPE("render.collect.radiance2dDeclare"); declareRadiance2DPasses(); }
     { ES_PROFILE_SCOPE("render.collect.planar"); declarePlanarReflection(registry); }
     { ES_PROFILE_SCOPE("render.collect.probeCapture"); declareProbeCapture(registry); }
 

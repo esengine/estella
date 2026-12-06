@@ -19,7 +19,9 @@
 #include "esengine/ecs/components/ContentRect.hpp"
 #include "esengine/ecs/components/Draggable.hpp"
 #include "esengine/ecs/components/DragonBonesAnimation.hpp"
+#include "esengine/ecs/components/Emitter2D.hpp"
 #include "esengine/ecs/components/FlexContainer.hpp"
+#include "esengine/ecs/components/GlobalIllumination2D.hpp"
 #include "esengine/ecs/components/GroupOpacity.hpp"
 #include "esengine/ecs/components/Impostor.hpp"
 #include "esengine/ecs/components/Interactable.hpp"
@@ -147,9 +149,19 @@ ComponentAt engineComponentAt(ecs::Registry& registry, const char* name) {
             return registry.tryGet<esengine::ecs::DragonBonesAnimation>(Entity::fromRaw(raw));
         };
     }
+    if (std::strcmp(name, "Emitter2D") == 0) {
+        return [&registry](std::uint32_t raw) -> void* {
+            return registry.tryGet<esengine::ecs::Emitter2D>(Entity::fromRaw(raw));
+        };
+    }
     if (std::strcmp(name, "FlexContainer") == 0) {
         return [&registry](std::uint32_t raw) -> void* {
             return registry.tryGet<esengine::ecs::FlexContainer>(Entity::fromRaw(raw));
+        };
+    }
+    if (std::strcmp(name, "GlobalIllumination2D") == 0) {
+        return [&registry](std::uint32_t raw) -> void* {
+            return registry.tryGet<esengine::ecs::GlobalIllumination2D>(Entity::fromRaw(raw));
         };
     }
     if (std::strcmp(name, "GroupOpacity") == 0) {
@@ -436,9 +448,19 @@ CandidatesOf engineComponentCandidates(ecs::Registry& registry, const char* name
             return denseAsIds(registry.entitiesWith<esengine::ecs::DragonBonesAnimation>());
         };
     }
+    if (std::strcmp(name, "Emitter2D") == 0) {
+        return [&registry]() -> Candidates {
+            return denseAsIds(registry.entitiesWith<esengine::ecs::Emitter2D>());
+        };
+    }
     if (std::strcmp(name, "FlexContainer") == 0) {
         return [&registry]() -> Candidates {
             return denseAsIds(registry.entitiesWith<esengine::ecs::FlexContainer>());
+        };
+    }
+    if (std::strcmp(name, "GlobalIllumination2D") == 0) {
+        return [&registry]() -> Candidates {
+            return denseAsIds(registry.entitiesWith<esengine::ecs::GlobalIllumination2D>());
         };
     }
     if (std::strcmp(name, "GroupOpacity") == 0) {
@@ -665,7 +687,9 @@ bool isEngineComponent(const char* name) {
     if (std::strcmp(name, "ConvexCollider3D") == 0) return true;
     if (std::strcmp(name, "Draggable") == 0) return true;
     if (std::strcmp(name, "DragonBonesAnimation") == 0) return true;
+    if (std::strcmp(name, "Emitter2D") == 0) return true;
     if (std::strcmp(name, "FlexContainer") == 0) return true;
+    if (std::strcmp(name, "GlobalIllumination2D") == 0) return true;
     if (std::strcmp(name, "GroupOpacity") == 0) return true;
     if (std::strcmp(name, "Impostor") == 0) return true;
     if (std::strcmp(name, "Interactable") == 0) return true;

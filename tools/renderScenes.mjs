@@ -953,6 +953,12 @@ export const SCENES = [
   // probes sit either side of the wall on the light's axis — lit where the
   // light reaches, dark where the box is in the way.
   { id: "shadow2d-point", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/mat-lit-shadow.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/mat-lit-shadow.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.25,\"y\":0.5,\"rgb\":[0,255,0],\"tol\":60},{\"x\":0.75,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":40}]" } },
+  // 2D global illumination: an orange Emitter2D left of a wall lights the floor round it; a shelf above it shades what is above
+  // the shelf and the far side of the wall stays dark. No other light in the scene.
+  { id: "radiance2d", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/radiance2d.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/radiance2d.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.35,\"y\":0.5,\"rgb\":[190,95,0],\"tol\":30},{\"x\":0.25,\"y\":0.733,\"rgb\":[52,26,0],\"tol\":20},{\"x\":0.25,\"y\":0.267,\"rgb\":[0,0,0],\"tol\":15},{\"x\":0.75,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":10}]" } },
+  // The same scene with its GlobalIllumination2D disabled and a dim ambient light: the emitter gives nothing, so the floor beside it
+  // is the ambient grey, as on the far side of the wall.
+  { id: "radiance2d-off", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/radiance2d-off.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/radiance2d-off.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.35,\"y\":0.5,\"rgb\":[51,51,51],\"tol\":8},{\"x\":0.75,\"y\":0.5,\"rgb\":[51,51,51],\"tol\":8}]" } },
   { id: "shadow2d-hard", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/mat-lit-shadow-hard.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/mat-lit-shadow-hard.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.25,\"y\":0.5,\"rgb\":[0,255,0],\"tol\":60},{\"x\":0.75,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":40}]" } },
   // A wall laid at 60 degrees. Its shadow leans with it: the probe below the
   // light's line is inside an UNTURNED box's shadow and outside this one's,

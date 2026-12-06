@@ -725,6 +725,42 @@ export function createDragonBonesAnimationData(): DragonBonesAnimationPtrData {
     };
 }
 
+export interface Emitter2DPtrData {
+    color: Color;
+    intensity: number;
+    size: Vec2;
+    enabled: boolean;
+}
+
+export function fillEmitter2D(
+    f32: Float32Array, _u32: Uint32Array, u8: Uint8Array,
+    ptr: number, out: Emitter2DPtrData,
+): void {
+    const color_ = out.color; color_.r = f32[ptr >> 2]; color_.g = f32[(ptr >> 2) + 1]; color_.b = f32[(ptr >> 2) + 2]; color_.a = f32[(ptr >> 2) + 3];
+    out.intensity = f32[(ptr + 16) >> 2];
+    const size_ = out.size; size_.x = f32[(ptr + 20) >> 2]; size_.y = f32[((ptr + 20) >> 2) + 1];
+    out.enabled = u8[ptr + 40] !== 0;
+}
+
+export function writeEmitter2D(
+    f32: Float32Array, _u32: Uint32Array, u8: Uint8Array,
+    ptr: number, data: Emitter2DPtrData,
+): void {
+    f32[ptr >> 2] = data.color.r; f32[(ptr >> 2) + 1] = data.color.g; f32[(ptr >> 2) + 2] = data.color.b; f32[(ptr >> 2) + 3] = data.color.a;
+    f32[(ptr + 16) >> 2] = data.intensity;
+    f32[(ptr + 20) >> 2] = data.size.x; f32[((ptr + 20) >> 2) + 1] = data.size.y;
+    u8[ptr + 40] = data.enabled ? 1 : 0;
+}
+
+export function createEmitter2DData(): Emitter2DPtrData {
+    return {
+        color: { r: 0, g: 0, b: 0, a: 0 },
+        intensity: 0,
+        size: { x: 0, y: 0 },
+        enabled: false,
+    };
+}
+
 export interface FlexContainerPtrData {
     direction: number;
     wrap: number;
@@ -770,6 +806,38 @@ export function createFlexContainerData(): FlexContainerPtrData {
         alignContent: 0,
         gap: { x: 0, y: 0 },
         padding: { left: 0, top: 0, right: 0, bottom: 0 },
+    };
+}
+
+export interface GlobalIllumination2DPtrData {
+    intensity: number;
+    resolution: number;
+    enabled: boolean;
+}
+
+export function fillGlobalIllumination2D(
+    f32: Float32Array, _u32: Uint32Array, u8: Uint8Array,
+    ptr: number, out: GlobalIllumination2DPtrData,
+): void {
+    out.intensity = f32[ptr >> 2];
+    out.resolution = f32[(ptr + 4) >> 2];
+    out.enabled = u8[ptr + 8] !== 0;
+}
+
+export function writeGlobalIllumination2D(
+    f32: Float32Array, _u32: Uint32Array, u8: Uint8Array,
+    ptr: number, data: GlobalIllumination2DPtrData,
+): void {
+    f32[ptr >> 2] = data.intensity;
+    f32[(ptr + 4) >> 2] = data.resolution;
+    u8[ptr + 8] = data.enabled ? 1 : 0;
+}
+
+export function createGlobalIllumination2DData(): GlobalIllumination2DPtrData {
+    return {
+        intensity: 0,
+        resolution: 0,
+        enabled: false,
     };
 }
 
@@ -3440,7 +3508,9 @@ export const PTR_ACCESSORS: Record<string, PtrAccessor<any>> = {
     ConvexCollider3D: { fill: fillConvexCollider3D, write: writeConvexCollider3D, create: createConvexCollider3DData },
     Draggable: { fill: fillDraggable, write: writeDraggable, create: createDraggableData },
     DragonBonesAnimation: { fill: fillDragonBonesAnimation, write: writeDragonBonesAnimation, create: createDragonBonesAnimationData },
+    Emitter2D: { fill: fillEmitter2D, write: writeEmitter2D, create: createEmitter2DData },
     FlexContainer: { fill: fillFlexContainer, write: writeFlexContainer, create: createFlexContainerData },
+    GlobalIllumination2D: { fill: fillGlobalIllumination2D, write: writeGlobalIllumination2D, create: createGlobalIllumination2DData },
     GroupOpacity: { fill: fillGroupOpacity, write: writeGroupOpacity, create: createGroupOpacityData },
     Impostor: { fill: fillImpostor, write: writeImpostor, create: createImpostorData },
     Interactable: { fill: fillInteractable, write: writeInteractable, create: createInteractableData },

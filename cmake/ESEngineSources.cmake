@@ -28,6 +28,7 @@ set(ESENGINE_SOURCES
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrame.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameMask.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameShadow2D.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameRadiance2D.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFramePlanar.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameWater.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameProbeCapture.cpp

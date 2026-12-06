@@ -1665,6 +1665,322 @@ void main() {
 #pragma end
 )esshader";
 
+inline constexpr const char* RADIANCE2D = R"esshader(#pragma shader "Radiance2D"
+#pragma version 300 es
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#pragma vertex
+layout(location = 0) in vec2 a_position;
+layout(location = 1) in vec4 a_data;
+
+flat out vec4 v_data;
+
+void main() {
+#ifdef ES_RC_SCENE
+    gl_Position = u_projection * vec4(a_position, 0.0, 1.0);
+#else
+    gl_Position = vec4(a_position, 0.0, 1.0);
+#endif
+    v_data = a_data;
+}
+#pragma end
+
+#pragma fragment
+precision highp float;
+precision highp int;
+
+flat in vec4 v_data;
+out vec4 fragColor;
+
+#ifndef ES_RC_SCENE
+uniform highp sampler2D u_rc0;
+#endif
+#if defined(ES_RC_CASCADE)
+uniform highp sampler2D u_rc1;
+uniform highp sampler2D u_rc2;
+#endif
+
+
+const float RC_NOWHERE = -30000.0;
+
+
+const int RC_STEPS = 24;
+
+#ifdef ES_RC_CASCADE
+
+
+
+vec4 rcMarch(vec2 origin, vec2 dir, float start, float end, bool own) {
+    ivec2 size = textureSize(u_rc0, 0);
+    float t = start;
+    bool inside = own;
+    for (int i = 0; i < RC_STEPS; ++i) {
+        vec2 p = origin + dir * t;
+        if (p.x < 0.0 || p.y < 0.0 || p.x >= float(size.x) || p.y >= float(size.y)) return vec4(0.0, 0.0, 0.0, 1.0);
+        ivec2 at = ivec2(p);
+        vec2 nearest = texelFetch(u_rc1, at, 0).xy;
+        float gap = length(nearest - p);
+        if (gap < 1.0) {
+
+            vec4 here = texelFetch(u_rc0, ivec2(nearest), 0);
+            bool wall = max(here.r, max(here.g, here.b)) <= 0.0;
+            if (!(inside && wall && t < 4.0)) return vec4(here.rgb, 0.0);
+            t += 1.0;
+        } else {
+            inside = false;
+            t += max(gap - 0.75, 0.5);
+        }
+        if (t >= end) return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    return vec4(0.0, 0.0, 0.0, 1.0);
+}
+
+
+
+vec3 rcUpper(ivec2 tile, ivec2 probes, vec2 q) {
+    q = clamp(q, vec2(0.0), vec2(probes - 1));
+    ivec2 lo = ivec2(floor(q));
+    vec2 f = q - vec2(lo);
+    ivec2 hi = min(lo + 1, probes - 1);
+    ivec2 base = tile * probes;
+    vec3 a = texelFetch(u_rc2, base + ivec2(lo.x, lo.y), 0).rgb;
+    vec3 b = texelFetch(u_rc2, base + ivec2(hi.x, lo.y), 0).rgb;
+    vec3 c = texelFetch(u_rc2, base + ivec2(lo.x, hi.y), 0).rgb;
+    vec3 d = texelFetch(u_rc2, base + ivec2(hi.x, hi.y), 0).rgb;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+#endif
+
+void main() {
+#ifdef ES_RC_SCENE
+    fragColor = v_data;
+#endif
+#ifdef ES_RC_SEED
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    fragColor = texelFetch(u_rc0, at, 0).a > 0.0 ? vec4(vec2(at) + 0.5, 0.0, 1.0) : vec4(RC_NOWHERE, RC_NOWHERE, 0.0, 1.0);
+#endif
+#ifdef ES_RC_JUMP
+    ivec2 size = textureSize(u_rc0, 0);
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    vec2 here = vec2(at) + 0.5;
+    int jump = int(v_data.x);
+    vec2 best = vec2(RC_NOWHERE);
+    float bestGap = 1e30;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 q = at + ivec2(x, y) * jump;
+            if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
+            vec2 seed = texelFetch(u_rc0, q, 0).xy;
+            if (seed.x <= RC_NOWHERE + 1.0) continue;
+            float gap = dot(seed - here, seed - here);
+            if (gap < bestGap) { bestGap = gap; best = seed; }
+        }
+    }
+    fragColor = vec4(best, 0.0, 1.0);
+#endif
+#ifdef ES_RC_CASCADE
+    ivec2 size = textureSize(u_rc0, 0);
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    int level = int(v_data.x);
+    int side = 2 << level;                   // directions on a side of the tile grid: 2, 4, 8 ...
+    ivec2 probes = size / side;              // probes on a side of one tile
+    ivec2 tile = at / probes;
+    ivec2 probe = at - tile * probes;
+    if (tile.x >= side || tile.y >= side) { fragColor = vec4(0.0); return; }
+    int dirs = side * side;
+    int d = tile.y * side + tile.x;
+    vec2 origin = (vec2(probe) + 0.5) * float(side);
+    float reach = v_data.z;                  // the lowest cascade's stretch, in texels; each one up is four times longer
+    float start = reach * float((1 << (2 * level)) - 1) / 3.0;
+    float stretch = reach * float(1 << (2 * level));
+    float angle = (float(d) + 0.5) / float(dirs) * 6.2831853;
+    vec4 found = rcMarch(origin, vec2(cos(angle), sin(angle)), start, start + stretch, level == 0);
+    if (found.a > 0.0 && v_data.w > 0.5) {
+
+        int upSide = side * 2;
+        ivec2 upProbes = size / upSide;
+        vec2 q = origin / float(upSide) - 0.5;
+        vec3 beyond = vec3(0.0);
+        for (int k = 0; k < 4; ++k) {
+            int u = d * 4 + k;
+            beyond += rcUpper(ivec2(u - (u / upSide) * upSide, u / upSide), upProbes, q);
+        }
+        found.rgb += beyond * 0.25;
+    }
+    fragColor = vec4(found.rgb, 1.0);
+#endif
+#ifdef ES_RC_FLUENCE
+    ivec2 probes = textureSize(u_rc0, 0) / 2;
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    vec3 sum = texelFetch(u_rc0, at, 0).rgb + texelFetch(u_rc0, at + ivec2(probes.x, 0), 0).rgb
+             + texelFetch(u_rc0, at + ivec2(0, probes.y), 0).rgb + texelFetch(u_rc0, at + probes, 0).rgb;
+    fragColor = vec4(sum * 0.25, 1.0);
+#endif
+}
+#pragma end
+
+#pragma vertex wgsl
+struct VSIn {
+    @location(0) a_position : vec2f,
+    @location(1) a_data : vec4f,
+};
+struct VSOut {
+    @builtin(position) pos : vec4f,
+    @location(0) @interpolate(flat) v_data : vec4f,
+};
+
+@vertex fn vs_main(v : VSIn) -> VSOut {
+    var out : VSOut;
+#ifdef ES_RC_SCENE
+    out.pos = frame.projection * vec4f(v.a_position, 0.0, 1.0);
+#else
+    out.pos = vec4f(v.a_position, 0.0, 1.0);
+#endif
+
+    out.pos.y = -out.pos.y;
+    out.v_data = v.a_data;
+    return out;
+}
+#pragma end
+
+#pragma fragment wgsl
+struct VSOut {
+    @builtin(position) pos : vec4f,
+    @location(0) @interpolate(flat) v_data : vec4f,
+};
+
+const RC_NOWHERE : f32 = -30000.0;
+const RC_STEPS : i32 = 24;
+
+
+
+fn rcTexel(pos : vec4f, size : vec2i) -> vec2i {
+    return vec2i(pos.xy);
+}
+
+#ifdef ES_RC_CASCADE
+fn rcMarch(origin : vec2f, dir : vec2f, start : f32, end : f32, own : bool) -> vec4f {
+    let size = vec2i(textureDimensions(t0, 0));
+    var t = start;
+    var inside = own;
+    for (var i = 0; i < RC_STEPS; i += 1) {
+        let p = origin + dir * t;
+        if (p.x < 0.0 || p.y < 0.0 || p.x >= f32(size.x) || p.y >= f32(size.y)) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+        let at = vec2i(p);
+        let nearest = textureLoad(t1, at, 0).xy;
+        let gap = length(nearest - p);
+        if (gap < 1.0) {
+            let here = textureLoad(t0, vec2i(nearest), 0);
+            let wall = max(here.r, max(here.g, here.b)) <= 0.0;
+            if (!(inside && wall && t < 4.0)) { return vec4f(here.rgb, 0.0); }
+            t += 1.0;
+        } else {
+            inside = false;
+            t += max(gap - 0.75, 0.5);
+        }
+        if (t >= end) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+    }
+    return vec4f(0.0, 0.0, 0.0, 1.0);
+}
+
+fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
+    let q = clamp(at, vec2f(0.0), vec2f(probes - vec2i(1)));
+    let lo = vec2i(floor(q));
+    let f = q - vec2f(lo);
+    let hi = min(lo + vec2i(1), probes - vec2i(1));
+    let base = tile * probes;
+    let a = textureLoad(t2, base + vec2i(lo.x, lo.y), 0).rgb;
+    let b = textureLoad(t2, base + vec2i(hi.x, lo.y), 0).rgb;
+    let c = textureLoad(t2, base + vec2i(lo.x, hi.y), 0).rgb;
+    let d = textureLoad(t2, base + vec2i(hi.x, hi.y), 0).rgb;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+#endif
+
+@fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
+#ifdef ES_RC_SCENE
+    return v.v_data;
+#endif
+#ifdef ES_RC_SEED
+    let size = vec2i(textureDimensions(t0, 0));
+    let at = rcTexel(v.pos, size);
+    if (textureLoad(t0, at, 0).a > 0.0) { return vec4f(vec2f(at) + 0.5, 0.0, 1.0); }
+    return vec4f(RC_NOWHERE, RC_NOWHERE, 0.0, 1.0);
+#endif
+#ifdef ES_RC_JUMP
+    let size = vec2i(textureDimensions(t0, 0));
+    let at = rcTexel(v.pos, size);
+    let here = vec2f(at) + 0.5;
+    let jump = i32(v.v_data.x);
+    var best = vec2f(RC_NOWHERE);
+    var bestGap = 1e30;
+    for (var y = -1; y <= 1; y += 1) {
+        for (var x = -1; x <= 1; x += 1) {
+            let q = at + vec2i(x, y) * jump;
+            if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) { continue; }
+            let seed = textureLoad(t0, q, 0).xy;
+            if (seed.x <= RC_NOWHERE + 1.0) { continue; }
+            let gap = dot(seed - here, seed - here);
+            if (gap < bestGap) { bestGap = gap; best = seed; }
+        }
+    }
+    return vec4f(best, 0.0, 1.0);
+#endif
+#ifdef ES_RC_CASCADE
+    let size = vec2i(textureDimensions(t0, 0));
+    let at = rcTexel(v.pos, size);
+    let level = i32(v.v_data.x);
+    let side = 2 << u32(level);
+    let probes = size / vec2i(side);
+    let tile = at / probes;
+    let probe = at - tile * probes;
+    if (tile.x >= side || tile.y >= side) { return vec4f(0.0); }
+    let dirs = side * side;
+    let d = tile.y * side + tile.x;
+    let origin = (vec2f(probe) + 0.5) * f32(side);
+    let reach = v.v_data.z;
+    let start = reach * f32((1 << u32(2 * level)) - 1) / 3.0;
+    let stretch = reach * f32(1 << u32(2 * level));
+    let angle = (f32(d) + 0.5) / f32(dirs) * 6.2831853;
+    var found = rcMarch(origin, vec2f(cos(angle), sin(angle)), start, start + stretch, level == 0);
+    if (found.a > 0.0 && v.v_data.w > 0.5) {
+        let upSide = side * 2;
+        let upProbes = size / vec2i(upSide);
+        let q = origin / f32(upSide) - 0.5;
+        var beyond = vec3f(0.0);
+        for (var k = 0; k < 4; k += 1) {
+            let u = d * 4 + k;
+            beyond += rcUpper(vec2i(u - (u / upSide) * upSide, u / upSide), upProbes, q);
+        }
+        found = vec4f(found.rgb + beyond * 0.25, found.a);
+    }
+    return vec4f(found.rgb, 1.0);
+#endif
+#ifdef ES_RC_FLUENCE
+    let probes = vec2i(textureDimensions(t0, 0)) / 2;
+    let at = rcTexel(v.pos, probes);
+    let sum = textureLoad(t0, at, 0).rgb + textureLoad(t0, at + vec2i(probes.x, 0), 0).rgb
+            + textureLoad(t0, at + vec2i(0, probes.y), 0).rgb + textureLoad(t0, at + probes, 0).rgb;
+    return vec4f(sum * 0.25, 1.0);
+#endif
+}
+#pragma end
+)esshader";
+
 inline constexpr const char* SHADOW2D = R"esshader(#pragma shader "Shadow2D"
 #pragma version 300 es
 

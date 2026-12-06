@@ -3023,6 +3023,28 @@ fn shadeLight2D(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo 
     return col.rgb * (col.a * max(dot(N, L), 0.0) * atten);
 }
 // `reach`: bit i set when loop light i can reach this quad at all (see the GLSL twin); the rest are not worked out.
+// The 2D scene's gathered light; see the GLSL twin. A load and not a sample: the unit carries no sampler binding.
+#ifndef ES_SURFACE_3D
+@group(1) @binding(32) var u_radiance2D : texture_2d<f32>;
+fn radiance2D(worldPos : vec2f) -> vec3f {
+    if (lc.u_reflParams.w <= 0.0) { return vec3f(0.0); }
+    let clip = frame.projection * vec4f(worldPos, 0.0, 1.0);
+    if (clip.w <= 0.0) { return vec3f(0.0); }
+    let uv = clip.xy / clip.w * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { return vec3f(0.0); }
+    let size = vec2i(textureDimensions(u_radiance2D, 0));
+    let q = uv * vec2f(size) - 0.5;
+    let lo = clamp(vec2i(floor(q)), vec2i(0), size - vec2i(1));
+    let hi = min(lo + vec2i(1), size - vec2i(1));
+    let f = clamp(q - vec2f(lo), vec2f(0.0), vec2f(1.0));
+    let a = mix(textureLoad(u_radiance2D, lo, 0).rgb, textureLoad(u_radiance2D, vec2i(hi.x, lo.y), 0).rgb, f.x);
+    let b = mix(textureLoad(u_radiance2D, vec2i(lo.x, hi.y), 0).rgb, textureLoad(u_radiance2D, hi, 0).rgb, f.x);
+    return mix(a, b, f.y) * lc.u_reflParams.w;
+}
+#else
+fn radiance2D(worldPos : vec2f) -> vec3f { return vec3f(0.0); }
+#endif
+
 fn applyLighting2DReach(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32, reach : u32) -> vec3f {
 #ifdef ES_SURFACE_ONLY
     return albedo;
@@ -3030,6 +3052,9 @@ fn applyLighting2DReach(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32, r
     let P = vec3f(worldPos, 0.0);
     g_probePos = P;
     var lit = indirectIrradiance(N) * ao;
+#ifndef ES_LIGHT_DIRECT
+    lit += radiance2D(worldPos) * ao;
+#endif
     var masked = false;
     var shadowMask = vec4f(0.0);
     var shapeMask = vec4f(0.0);
@@ -3697,6 +3722,28 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // receives 2D shadows, and a mesh standing in the same scene receives them.
             "uniform highp sampler2D u_shadow2D;\n"
             "uniform highp sampler2D u_lightShape2D;\n"
+            // The 2D scene's gathered light (RenderFrameRadiance2D.cpp), on the water sun field's unit: a flat surface reads
+            // this and a 3D one the water's field, so no program declares both. Read between texels by hand, as the WGSL twin does.
+            "#ifndef ES_SURFACE_3D\n"
+            "uniform highp sampler2D u_radiance2D;\n"
+            "highp vec3 radiance2D(in highp vec2 worldPos) {\n"
+            "    if (u_reflParams.w <= 0.0) return vec3(0.0);\n"
+            "    highp vec4 clip = u_projection * vec4(worldPos, 0.0, 1.0);\n"
+            "    if (clip.w <= 0.0) return vec3(0.0);\n"
+            "    highp vec2 uv = clip.xy / clip.w * 0.5 + 0.5;\n"
+            "    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);\n"
+            "    ivec2 size = textureSize(u_radiance2D, 0);\n"
+            "    highp vec2 q = uv * vec2(size) - 0.5;\n"
+            "    ivec2 lo = clamp(ivec2(floor(q)), ivec2(0), size - 1);\n"
+            "    ivec2 hi = min(lo + 1, size - 1);\n"
+            "    highp vec2 f = clamp(q - vec2(lo), 0.0, 1.0);\n"
+            "    highp vec3 a = mix(texelFetch(u_radiance2D, lo, 0).rgb, texelFetch(u_radiance2D, ivec2(hi.x, lo.y), 0).rgb, f.x);\n"
+            "    highp vec3 b = mix(texelFetch(u_radiance2D, ivec2(lo.x, hi.y), 0).rgb, texelFetch(u_radiance2D, hi, 0).rgb, f.x);\n"
+            "    return mix(a, b, f.y) * u_reflParams.w;\n"
+            "}\n"
+            "#else\n"
+            "highp vec3 radiance2D(in highp vec2 worldPos) { return vec3(0.0); }\n"
+            "#endif\n"
             // 24 bits of depth across RGB — an 8-bit target is what both backends have
             // in common, and a metre of world depth does not survive 8 of them. The
             // pair lives together: two files would be two chances to disagree.
@@ -4783,6 +4830,10 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp vec3 P = vec3(worldPos, 0.0);\n"
             "    g_probePos = P;\n"
             "    highp vec3 lit = indirectIrradiance(N) * ao;\n"
+            "#ifndef ES_LIGHT_DIRECT\n"
+            // What the 2D scene's emitters send here, round its walls: indirect light, so the occlusion scales it as the ambient.
+            "    lit += radiance2D(worldPos) * ao;\n"
+            "#endif\n"
             "    bool masked = false;\n"
             "    highp vec4 shadowMask = vec4(0.0);\n"
             "    highp vec4 shapeMask = vec4(0.0);\n"

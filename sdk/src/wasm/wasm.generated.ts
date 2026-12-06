@@ -660,6 +660,14 @@ export interface DragonBonesAnimation {
     enabled: boolean;
 }
 
+export interface Emitter2D {
+    color: Vec4;
+    intensity: number;
+    size: Vec2;
+    path: Vec2[];
+    enabled: boolean;
+}
+
 export interface FlexContainer {
     direction: number;
     wrap: number;
@@ -668,6 +676,12 @@ export interface FlexContainer {
     alignContent: number;
     gap: Vec2;
     padding: Padding;
+}
+
+export interface GlobalIllumination2D {
+    intensity: number;
+    resolution: number;
+    enabled: boolean;
 }
 
 export interface GroupOpacity {
@@ -1293,10 +1307,18 @@ export interface Registry {
     getDragonBonesAnimation(entity: Entity): DragonBonesAnimation;
     addDragonBonesAnimation(entity: Entity, component: DragonBonesAnimation): void;
     removeDragonBonesAnimation(entity: Entity): void;
+    hasEmitter2D(entity: Entity): boolean;
+    getEmitter2D(entity: Entity): Emitter2D;
+    addEmitter2D(entity: Entity, component: Emitter2D): void;
+    removeEmitter2D(entity: Entity): void;
     hasFlexContainer(entity: Entity): boolean;
     getFlexContainer(entity: Entity): FlexContainer;
     addFlexContainer(entity: Entity, component: FlexContainer): void;
     removeFlexContainer(entity: Entity): void;
+    hasGlobalIllumination2D(entity: Entity): boolean;
+    getGlobalIllumination2D(entity: Entity): GlobalIllumination2D;
+    addGlobalIllumination2D(entity: Entity, component: GlobalIllumination2D): void;
+    removeGlobalIllumination2D(entity: Entity): void;
     hasGroupOpacity(entity: Entity): boolean;
     getGroupOpacity(entity: Entity): GroupOpacity;
     addGroupOpacity(entity: Entity, component: GroupOpacity): void;
@@ -1487,7 +1509,9 @@ export interface ESEngineModule {
     ConvexCollider3D: new () => ConvexCollider3D;
     Draggable: new () => Draggable;
     DragonBonesAnimation: new () => DragonBonesAnimation;
+    Emitter2D: new () => Emitter2D;
     FlexContainer: new () => FlexContainer;
+    GlobalIllumination2D: new () => GlobalIllumination2D;
     GroupOpacity: new () => GroupOpacity;
     Impostor: new () => Impostor;
     Interactable: new () => Interactable;

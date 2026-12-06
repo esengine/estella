@@ -168,7 +168,8 @@ struct LightConstants {
     glm::vec4 envTint{0.0f};
     /// x = how many COLUMNS the bound atlas holds, the environment's included, so
     /// one texture serves the sky and every baked room; y = how bright a baked
-    /// column shows and z how much colour it keeps (1 = as baked); w unused. One
+    /// column shows and z how much colour it keeps (1 = as baked); w = what a flat
+    /// (2D) surface multiplies the 2D scene's gathered light by, 0 where the frame has none. One
     /// column is the environment alone, which is what a scene with no bake has always been.
     glm::vec4 reflParams{1.0f, 1.0f, 1.0f, 0.0f};
     /// The world box column i answers inside: [2i] = min, [2i+1] = max. Column 0

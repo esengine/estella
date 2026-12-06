@@ -234,6 +234,29 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       "min": 0,
     },
   },
+  "Emitter2D": {
+    "intensity": {
+      "min": 0,
+      "tooltip": "How bright the light it gives is: what a surface surrounded by it on every side receives.",
+    },
+    "size": {
+      "min": 0,
+      "tooltip": "Box size in world units (centred on the entity, turning with it). Unused when it has an outline.",
+    },
+  },
+  "GlobalIllumination2D": {
+    "intensity": {
+      "min": 0,
+      "tooltip": "What the gathered light is multiplied by before a surface adds it.",
+    },
+    "resolution": {
+      "max": 1,
+      "min": 0.125,
+      "slider": true,
+      "step": 0.125,
+      "tooltip": "The size it is worked out at, as a share of the camera's view on a side. Smaller is cheaper; small emitters and thin walls want more.",
+    },
+  },
   "GroupOpacity": {
     "opacity": {
       "max": 1,

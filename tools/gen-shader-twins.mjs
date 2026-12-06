@@ -86,6 +86,8 @@ const BLOCK_DECLARATION = new RegExp(
 const ENGINE_SAMPLERS = [
   { name: 'u_shadowMap', unit: 2 },
   { name: 'u_waterSunField', unit: 16 },
+  // The 2D scene's gathered light, on the same unit: a flat surface declares it and a 3D one the water's field (EngineTextureUnits.hpp).
+  { name: 'u_radiance2D', unit: 16 },
   { name: 'u_envMap', unit: 3 },
   { name: 'u_shadow2D', unit: 7 },
   { name: 'u_lightShape2D', unit: 6 },

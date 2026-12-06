@@ -74,4 +74,12 @@ inline constexpr u32 SHADOW_2D_TEXTURE_UNIT = 7;
 inline constexpr const char* WATER_SUN_SAMPLER = "u_waterSunField";
 inline constexpr u32 WATER_SUN_TEXTURE_UNIT = 16;
 
+/**
+ * @brief The 2D scene's gathered light (RenderFrame's radiance cascades), on the water sun field's unit.
+ * @details A flat (2D) surface reads it and a 3D one reads the water's field, so no program declares both; a frame binds the
+ *          one it has (RenderFrame::bindFrameTextures), and a frame with both gives the water the unit and the 2D light none.
+ */
+inline constexpr const char* RADIANCE_2D_SAMPLER = "u_radiance2D";
+inline constexpr u32 RADIANCE_2D_TEXTURE_UNIT = 16;
+
 }  // namespace esengine

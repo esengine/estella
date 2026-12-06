@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    GlobalIllumination2D.hpp
+ * @brief   Turns on the 2D scene's global illumination: light from Emitter2D shapes, shaded by ShadowCaster2D walls.
+ * @details One per scene; the first enabled one is read. Each frame the camera's view is drawn small (emitters in their
+ *          colour, casters black), and the light reaching every point is gathered over every direction by radiance
+ *          cascades: short rays near each point and longer, fewer rays further out, merged into what each point
+ *          receives. A Lit 2D surface adds that to its ambient light, so an emitter lights what is near in its own shape,
+ *          with the soft shadow a wide source casts, whatever the number of emitters. Without one of these nothing is
+ *          drawn and Emitter2D shapes give nothing.
+ *
+ * @copyright Copyright (c) 2026 ESEngine Team
+ *            Licensed under the Apache License, Version 2.0.
+ */
+#pragma once
+
+#include "../../core/Types.hpp"
+#include "../../core/Reflection.hpp"
+
+namespace esengine::ecs {
+
+/**
+ * @brief The 2D scene's global illumination: on, how strong, and at what size it is worked out.
+ */
+ES_COMPONENT(renderable=enabled)
+struct GlobalIllumination2D {
+    /** @brief What the gathered light is multiplied by before a surface adds it. */
+    ES_PROPERTY(animatable, min=0, tooltip="What the gathered light is multiplied by before a surface adds it.")
+    f32 intensity{1.0f};
+
+    /**
+     * @brief The size it is worked out at, as a share of the camera's view on a side.
+     * @details What a surface reads is smooth, so a half-size gather (the default) costs a quarter of a full one and shows
+     *          little difference; small emitters and thin walls want more. From an eighth to the whole view.
+     */
+    ES_PROPERTY(min=0.125, max=1, step=0.125, slider, tooltip="The size it is worked out at, as a share of the camera's view on a side. Smaller is cheaper; small emitters and thin walls want more.")
+    f32 resolution{0.5f};
+
+    /** @brief Disabled, the scene has no 2D global illumination. */
+    ES_PROPERTY()
+    bool enabled{true};
+
+    bool operator==(const GlobalIllumination2D&) const = default;
+};
+
+}  // namespace esengine::ecs

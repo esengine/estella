@@ -1233,6 +1233,18 @@ private:
     /// Whether this frame drew a shape mask.
     bool shape2DActive() const { return shape_2d_texture_id_ != 0; }
 
+    /**
+     * @brief The 2D scene's global illumination (RenderFrameRadiance2D.cpp): what emits and what stops light, drawn small
+     *        for this camera, and the targets its radiance cascades are gathered through. No GPU work; nothing without a
+     *        GlobalIllumination2D in the scene.
+     */
+    void collectRadiance2D(ecs::Registry& registry);
+    /// The passes that draw it, ending on the light a flat surface reads, which the scene pass depends on.
+    void declareRadiance2DPasses();
+    void executeRadiance2DPass(u32 pass);
+    bool ensureRadiance2DShaders();
+    void releaseRadiance2DResources();
+
     /// Grows the per-view frame-constant buffers to @p count and no further.
     void ensureShadowFrameUbos(u32 count);
 
@@ -1499,6 +1511,29 @@ private:
     VertexLayoutHandle shape_2d_layout_ = VertexLayoutHandle::Invalid;
     resource::ShaderHandle shape_2d_shader_{};
     bool shape_2d_shader_tried_ = false;
+
+    /// One step of the 2D gather: which variant draws, what it reads and writes, and where its vertices are.
+    struct Radiance2DPass {
+        u32 variant = 0;                       ///< index into radiance_2d_shaders_
+        std::vector<rg::ResourceId> reads;
+        rg::ResourceId write = rg::kNoResource;
+        u32 firstVertex = 0;
+        u32 vertexCount = 0;
+        const char* name = "";
+    };
+    std::vector<Radiance2DPass> radiance_2d_passes_;
+    /// Every pass's vertices, uploaded once by the first: position (world for the scene, clip for the rest) and four numbers.
+    std::vector<f32> radiance_2d_vertices_;
+    std::vector<glm::vec2> radiance_2d_points_;   ///< scratch: one outline, then its triangles
+    rg::ResourceId radiance_2d_light_ = rg::kNoResource;  ///< what a flat surface reads
+    u32 radiance_2d_light_texture_ = 0;
+    f32 radiance_2d_intensity_ = 0.0f;
+    bool radiance_2d_uploaded_ = false;
+    BufferHandle radiance_2d_vbo_ = BufferHandle::Invalid;
+    u32 radiance_2d_vbo_bytes_ = 0;
+    VertexLayoutHandle radiance_2d_layout_ = VertexLayoutHandle::Invalid;
+    resource::ShaderHandle radiance_2d_shaders_[5]{};
+    bool radiance_2d_shaders_tried_ = false;
 
     /// The atlas as a graph resource: the shadow pass writes it and the scene names
     /// it, which is what orders the two. Borrowed from the pool every other target

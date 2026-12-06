@@ -204,6 +204,14 @@ export const PTR_LAYOUTS: Record<string, PtrLayout> = {
             { name: 'enabled', type: 'bool', offset: 92 },
         ],
     },
+    Emitter2D: {
+        fields: [
+            { name: 'color', type: 'color', offset: 0 },
+            { name: 'intensity', type: 'f32', offset: 16 },
+            { name: 'size', type: 'vec2', offset: 20 },
+            { name: 'enabled', type: 'bool', offset: 40 },
+        ],
+    },
     FlexContainer: {
         ptrFn: 'getFlexContainerPtr',
         fields: [
@@ -214,6 +222,14 @@ export const PTR_LAYOUTS: Record<string, PtrLayout> = {
             { name: 'alignContent', type: 'u8', offset: 4 },
             { name: 'gap', type: 'vec2', offset: 8 },
             { name: 'padding', type: 'struct', offset: 16, members: [{ name: 'left', type: 'f32', offset: 0 }, { name: 'top', type: 'f32', offset: 4 }, { name: 'right', type: 'f32', offset: 8 }, { name: 'bottom', type: 'f32', offset: 12 }] },
+        ],
+    },
+    GlobalIllumination2D: {
+        ptrFn: 'getGlobalIllumination2DPtr',
+        fields: [
+            { name: 'intensity', type: 'f32', offset: 0 },
+            { name: 'resolution', type: 'f32', offset: 4 },
+            { name: 'enabled', type: 'bool', offset: 8 },
         ],
     },
     GroupOpacity: {

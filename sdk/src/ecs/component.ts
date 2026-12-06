@@ -24,7 +24,7 @@ export type { AssetFieldMeta, SkeletalFieldMeta };
 // `esengine` import site is unchanged; Camera/ParticleEmitter add TS-only fields by
 // extending the generated base.
 import type {
-    TransformData, SpriteData, ShapeRendererData, LightData, ShadowCaster2DData, DraggableData,
+    TransformData, SpriteData, ShapeRendererData, LightData, ShadowCaster2DData, Emitter2DData, GlobalIllumination2DData, DraggableData,
     SortingGroupData, GroupOpacityData, SpriteMaskData, LightProbeVolumeData, OccluderData,
     ReflectionProbeData, PlanarReflectionData,
     CanvasData, VelocityData, ParentData, ChildrenData, SpineAnimationData, DragonBonesAnimationData,
@@ -922,7 +922,7 @@ export type ScaleMode = (typeof ScaleMode)[keyof typeof ScaleMode];
 // the generated module (the single source). Adding/removing a C++ field flows here
 // automatically; tsc then enforces every consumer matches.
 export type {
-    TransformData, SpriteData, ShapeRendererData, LightData, ShadowCaster2DData, DraggableData,
+    TransformData, SpriteData, ShapeRendererData, LightData, ShadowCaster2DData, Emitter2DData, GlobalIllumination2DData, DraggableData,
     SortingGroupData, GroupOpacityData, SpriteMaskData, LightProbeVolumeData, OccluderData,
     ReflectionProbeData, PlanarReflectionData,
     CanvasData, VelocityData, ParentData, ChildrenData, SpineAnimationData, DragonBonesAnimationData,
@@ -1038,6 +1038,16 @@ export const Light = defineBuiltin<LightData>('Light',
 
 export const ShadowCaster2D = defineBuiltin<ShadowCaster2DData>('ShadowCaster2D',
     metaDefaults<ShadowCaster2DData>('ShadowCaster2D')
+);
+
+// A shape that gives light to the 2D scene's global illumination, read while a GlobalIllumination2D is in the scene.
+export const Emitter2D = defineBuiltin<Emitter2DData>('Emitter2D',
+    metaDefaults<Emitter2DData>('Emitter2D')
+);
+
+// The 2D scene's global illumination: light from Emitter2D shapes round ShadowCaster2D walls, gathered by radiance cascades.
+export const GlobalIllumination2D = defineBuiltin<GlobalIllumination2DData>('GlobalIllumination2D',
+    metaDefaults<GlobalIllumination2DData>('GlobalIllumination2D')
 );
 
 // A box of baked irradiance: what lights the things a lightmap cannot hold still.

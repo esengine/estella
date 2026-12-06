@@ -23,7 +23,9 @@
 #include "../ecs/components/ContentRect.hpp"
 #include "../ecs/components/Draggable.hpp"
 #include "../ecs/components/DragonBonesAnimation.hpp"
+#include "../ecs/components/Emitter2D.hpp"
 #include "../ecs/components/FlexContainer.hpp"
+#include "../ecs/components/GlobalIllumination2D.hpp"
 #include "../ecs/components/GroupOpacity.hpp"
 #include "../ecs/components/Hierarchy.hpp"
 #include "../ecs/components/Impostor.hpp"
@@ -575,6 +577,41 @@ ConvexCollider3DJS convexcollider3dToJS(const esengine::ecs::ConvexCollider3D& c
     js.friction = c.friction;
     js.restitution = c.restitution;
     js.isSensor = c.isSensor;
+    js.enabled = c.enabled;
+    return js;
+}
+
+struct Emitter2DJS {
+    glm::vec4 color;
+    f32 intensity;
+    glm::vec2 size;
+    emscripten::val path = emscripten::val::array();
+    bool enabled;
+};
+
+void emitter2dApplyJS(esengine::ecs::Emitter2D& c, const Emitter2DJS& js) {
+    c.color = js.color;
+    c.intensity = js.intensity;
+    c.size = js.size;
+    { const size_t n = js.path["length"].as<size_t>();
+      c.path.clear(); c.path.reserve(n);
+      for (size_t i = 0; i < n; ++i) c.path.push_back(js.path[i].as<glm::vec2>()); }
+    c.enabled = js.enabled;
+}
+
+esengine::ecs::Emitter2D emitter2dFromJS(const Emitter2DJS& js) {
+    esengine::ecs::Emitter2D c;
+    emitter2dApplyJS(c, js);
+    return c;
+}
+
+Emitter2DJS emitter2dToJS(const esengine::ecs::Emitter2D& c) {
+    Emitter2DJS js;
+    js.color = c.color;
+    js.intensity = c.intensity;
+    js.size = c.size;
+    js.path = emscripten::val::array();
+    for (size_t i = 0; i < c.path.size(); ++i) js.path.set(i, emscripten::val(c.path[i]));
     js.enabled = c.enabled;
     return js;
 }
@@ -2080,6 +2117,13 @@ EMSCRIPTEN_BINDINGS(esengine_components) {
         .field("material", &esengine::ecs::DragonBonesAnimation::material)
         .field("enabled", &esengine::ecs::DragonBonesAnimation::enabled);
 
+    value_object<Emitter2DJS>("Emitter2D")
+        .field("color", &Emitter2DJS::color)
+        .field("intensity", &Emitter2DJS::intensity)
+        .field("size", &Emitter2DJS::size)
+        .field("path", &Emitter2DJS::path)
+        .field("enabled", &Emitter2DJS::enabled);
+
     value_object<FlexContainerJS>("FlexContainer")
         .field("direction", &FlexContainerJS::direction)
         .field("wrap", &FlexContainerJS::wrap)
@@ -2088,6 +2132,11 @@ EMSCRIPTEN_BINDINGS(esengine_components) {
         .field("alignContent", &FlexContainerJS::alignContent)
         .field("gap", &FlexContainerJS::gap)
         .field("padding", &FlexContainerJS::padding);
+
+    value_object<esengine::ecs::GlobalIllumination2D>("GlobalIllumination2D")
+        .field("intensity", &esengine::ecs::GlobalIllumination2D::intensity)
+        .field("resolution", &esengine::ecs::GlobalIllumination2D::resolution)
+        .field("enabled", &esengine::ecs::GlobalIllumination2D::enabled);
 
     value_object<esengine::ecs::GroupOpacity>("GroupOpacity")
         .field("opacity", &esengine::ecs::GroupOpacity::opacity)
@@ -2886,7 +2935,9 @@ EMSCRIPTEN_BINDINGS(esengine_registry) {
             if (r.has<esengine::ecs::ConvexCollider3D>(entity)) { if (!names.empty()) names += "|"; names += "ConvexCollider3D"; }
             if (r.has<esengine::ecs::Draggable>(entity)) { if (!names.empty()) names += "|"; names += "Draggable"; }
             if (r.has<esengine::ecs::DragonBonesAnimation>(entity)) { if (!names.empty()) names += "|"; names += "DragonBonesAnimation"; }
+            if (r.has<esengine::ecs::Emitter2D>(entity)) { if (!names.empty()) names += "|"; names += "Emitter2D"; }
             if (r.has<esengine::ecs::FlexContainer>(entity)) { if (!names.empty()) names += "|"; names += "FlexContainer"; }
+            if (r.has<esengine::ecs::GlobalIllumination2D>(entity)) { if (!names.empty()) names += "|"; names += "GlobalIllumination2D"; }
             if (r.has<esengine::ecs::GroupOpacity>(entity)) { if (!names.empty()) names += "|"; names += "GroupOpacity"; }
             if (r.has<esengine::ecs::Impostor>(entity)) { if (!names.empty()) names += "|"; names += "Impostor"; }
             if (r.has<esengine::ecs::Interactable>(entity)) { if (!names.empty()) names += "|"; names += "Interactable"; }
@@ -2947,7 +2998,9 @@ EMSCRIPTEN_BINDINGS(esengine_registry) {
             if (name == "ConvexCollider3D") return static_cast<int>(componentTypeId<esengine::ecs::ConvexCollider3D>());
             if (name == "Draggable") return static_cast<int>(componentTypeId<esengine::ecs::Draggable>());
             if (name == "DragonBonesAnimation") return static_cast<int>(componentTypeId<esengine::ecs::DragonBonesAnimation>());
+            if (name == "Emitter2D") return static_cast<int>(componentTypeId<esengine::ecs::Emitter2D>());
             if (name == "FlexContainer") return static_cast<int>(componentTypeId<esengine::ecs::FlexContainer>());
+            if (name == "GlobalIllumination2D") return static_cast<int>(componentTypeId<esengine::ecs::GlobalIllumination2D>());
             if (name == "GroupOpacity") return static_cast<int>(componentTypeId<esengine::ecs::GroupOpacity>());
             if (name == "Impostor") return static_cast<int>(componentTypeId<esengine::ecs::Impostor>());
             if (name == "Interactable") return static_cast<int>(componentTypeId<esengine::ecs::Interactable>());
@@ -3322,6 +3375,30 @@ EMSCRIPTEN_BINDINGS(esengine_registry) {
             r.remove<esengine::ecs::DragonBonesAnimation>(entity);
         }))
 
+        // Emitter2D
+        .function("hasEmitter2D", optional_override([](Registry& r, u32 e) {
+            return r.has<esengine::ecs::Emitter2D>(static_cast<Entity>(e));
+        }))
+        .function("getEmitter2D", optional_override([](Registry& r, u32 e) {
+            auto entity = static_cast<Entity>(e);
+            if (!r.valid(entity) || !r.has<esengine::ecs::Emitter2D>(entity)) return Emitter2DJS{};
+            return emitter2dToJS(r.get<esengine::ecs::Emitter2D>(entity));
+        }))
+        .function("addEmitter2D", optional_override([](Registry& r, u32 e, const Emitter2DJS& js) {
+            auto entity = static_cast<Entity>(e);
+            if (!r.valid(entity)) return;
+            if (auto* existing = r.tryGet<esengine::ecs::Emitter2D>(entity)) {
+                emitter2dApplyJS(*existing, js);
+                return;
+            }
+            r.emplaceOrReplace<esengine::ecs::Emitter2D>(entity, emitter2dFromJS(js));
+        }))
+        .function("removeEmitter2D", optional_override([](Registry& r, u32 e) {
+            auto entity = static_cast<Entity>(e);
+            if (!r.valid(entity) || !r.has<esengine::ecs::Emitter2D>(entity)) return;
+            r.remove<esengine::ecs::Emitter2D>(entity);
+        }))
+
         // FlexContainer
         .function("hasFlexContainer", optional_override([](Registry& r, u32 e) {
             return r.has<esengine::ecs::FlexContainer>(static_cast<Entity>(e));
@@ -3344,6 +3421,27 @@ EMSCRIPTEN_BINDINGS(esengine_registry) {
             auto entity = static_cast<Entity>(e);
             if (!r.valid(entity) || !r.has<esengine::ecs::FlexContainer>(entity)) return;
             r.remove<esengine::ecs::FlexContainer>(entity);
+        }))
+
+        // GlobalIllumination2D
+        .function("hasGlobalIllumination2D", optional_override([](Registry& r, u32 e) {
+            return r.has<esengine::ecs::GlobalIllumination2D>(static_cast<Entity>(e));
+        }))
+        .function("getGlobalIllumination2D", optional_override([](Registry& r, u32 e) -> esengine::ecs::GlobalIllumination2D& {
+            auto entity = static_cast<Entity>(e);
+            static esengine::ecs::GlobalIllumination2D s_dummy{};
+            if (!r.valid(entity) || !r.has<esengine::ecs::GlobalIllumination2D>(entity)) return s_dummy;
+            return r.get<esengine::ecs::GlobalIllumination2D>(entity);
+        }), allow_raw_pointers())
+        .function("addGlobalIllumination2D", optional_override([](Registry& r, u32 e, const esengine::ecs::GlobalIllumination2D& c) {
+            auto entity = static_cast<Entity>(e);
+            if (!r.valid(entity)) return;
+            r.emplaceOrReplace<esengine::ecs::GlobalIllumination2D>(entity, c);
+        }))
+        .function("removeGlobalIllumination2D", optional_override([](Registry& r, u32 e) {
+            auto entity = static_cast<Entity>(e);
+            if (!r.valid(entity) || !r.has<esengine::ecs::GlobalIllumination2D>(entity)) return;
+            r.remove<esengine::ecs::GlobalIllumination2D>(entity);
         }))
 
         // GroupOpacity
@@ -4322,6 +4420,11 @@ EMSCRIPTEN_BINDINGS(esengine_ptr_access) {
         if (!c) return 0;
         return static_cast<int>(reinterpret_cast<uintptr_t>(c));
     }));
+    emscripten::function("getGlobalIllumination2DPtr", optional_override([](Registry& r, u32 e) -> int {
+        auto* c = r.tryGet<esengine::ecs::GlobalIllumination2D>(static_cast<Entity>(e));
+        if (!c) return 0;
+        return static_cast<int>(reinterpret_cast<uintptr_t>(c));
+    }));
     emscripten::function("getGroupOpacityPtr", optional_override([](Registry& r, u32 e) -> int {
         auto* c = r.tryGet<esengine::ecs::GroupOpacity>(static_cast<Entity>(e));
         if (!c) return 0;
@@ -4524,7 +4627,9 @@ emscripten::val esengineGetBuiltinComponentNames() {
     arr.set(i++, val(std::string("ConvexCollider3D")));
     arr.set(i++, val(std::string("Draggable")));
     arr.set(i++, val(std::string("DragonBonesAnimation")));
+    arr.set(i++, val(std::string("Emitter2D")));
     arr.set(i++, val(std::string("FlexContainer")));
+    arr.set(i++, val(std::string("GlobalIllumination2D")));
     arr.set(i++, val(std::string("GroupOpacity")));
     arr.set(i++, val(std::string("Impostor")));
     arr.set(i++, val(std::string("Interactable")));
@@ -4689,6 +4794,10 @@ static_assert(offsetof(esengine::ecs::DragonBonesAnimation, layer) == 80, "ABI o
 static_assert(offsetof(esengine::ecs::DragonBonesAnimation, skeletonScale) == 84, "ABI offset drift: esengine::ecs::DragonBonesAnimation.skeletonScale (EHT expected 84)");
 static_assert(offsetof(esengine::ecs::DragonBonesAnimation, material) == 88, "ABI offset drift: esengine::ecs::DragonBonesAnimation.material (EHT expected 88)");
 static_assert(offsetof(esengine::ecs::DragonBonesAnimation, enabled) == 92, "ABI offset drift: esengine::ecs::DragonBonesAnimation.enabled (EHT expected 92)");
+static_assert(offsetof(esengine::ecs::Emitter2D, color) == 0, "ABI offset drift: esengine::ecs::Emitter2D.color (EHT expected 0)");
+static_assert(offsetof(esengine::ecs::Emitter2D, intensity) == 16, "ABI offset drift: esengine::ecs::Emitter2D.intensity (EHT expected 16)");
+static_assert(offsetof(esengine::ecs::Emitter2D, size) == 20, "ABI offset drift: esengine::ecs::Emitter2D.size (EHT expected 20)");
+static_assert(offsetof(esengine::ecs::Emitter2D, enabled) == 40, "ABI offset drift: esengine::ecs::Emitter2D.enabled (EHT expected 40)");
 static_assert(offsetof(esengine::ecs::FlexContainer, direction) == 0, "ABI offset drift: esengine::ecs::FlexContainer.direction (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::FlexContainer, wrap) == 1, "ABI offset drift: esengine::ecs::FlexContainer.wrap (EHT expected 1)");
 static_assert(offsetof(esengine::ecs::FlexContainer, justifyContent) == 2, "ABI offset drift: esengine::ecs::FlexContainer.justifyContent (EHT expected 2)");
@@ -4696,6 +4805,9 @@ static_assert(offsetof(esengine::ecs::FlexContainer, alignItems) == 3, "ABI offs
 static_assert(offsetof(esengine::ecs::FlexContainer, alignContent) == 4, "ABI offset drift: esengine::ecs::FlexContainer.alignContent (EHT expected 4)");
 static_assert(offsetof(esengine::ecs::FlexContainer, gap) == 8, "ABI offset drift: esengine::ecs::FlexContainer.gap (EHT expected 8)");
 static_assert(offsetof(esengine::ecs::FlexContainer, padding) == 16, "ABI offset drift: esengine::ecs::FlexContainer.padding (EHT expected 16)");
+static_assert(offsetof(esengine::ecs::GlobalIllumination2D, intensity) == 0, "ABI offset drift: esengine::ecs::GlobalIllumination2D.intensity (EHT expected 0)");
+static_assert(offsetof(esengine::ecs::GlobalIllumination2D, resolution) == 4, "ABI offset drift: esengine::ecs::GlobalIllumination2D.resolution (EHT expected 4)");
+static_assert(offsetof(esengine::ecs::GlobalIllumination2D, enabled) == 8, "ABI offset drift: esengine::ecs::GlobalIllumination2D.enabled (EHT expected 8)");
 static_assert(offsetof(esengine::ecs::GroupOpacity, opacity) == 0, "ABI offset drift: esengine::ecs::GroupOpacity.opacity (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::GroupOpacity, enabled) == 4, "ABI offset drift: esengine::ecs::GroupOpacity.enabled (EHT expected 4)");
 static_assert(offsetof(esengine::ecs::Impostor, screenSize) == 0, "ABI offset drift: esengine::ecs::Impostor.screenSize (EHT expected 0)");
@@ -5080,7 +5192,7 @@ static_assert(offsetof(esengine::ecs::Velocity, angular) == 12, "ABI offset drif
 // ABI Hash -- runtime handshake against the SDK bundle
 // =============================================================================
 
-static const char* kEsAbiLayoutHash = "dcc12aa456b60f10";
+static const char* kEsAbiLayoutHash = "0453a14ea03e5e0e";
 
 std::string esengineGetAbiLayoutHash() {
     return std::string(kEsAbiLayoutHash);

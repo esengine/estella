@@ -330,6 +330,13 @@ public:
         dirty_ = true;
     }
 
+    /// What a flat surface multiplies the frame's gathered 2D light by (u_radiance2D); 0 = none to read this frame.
+    void setRadiance2D(f32 intensity) {
+        if (data_.reflParams.w == intensity) return;
+        data_.reflParams.w = intensity;
+        dirty_ = true;
+    }
+
     void setWaterSun(const glm::vec4& rect, const glm::vec4& depth, const glm::vec4& sun) {
         if (data_.waterRect == rect && data_.waterDepth == depth && data_.waterSun == sun) return;
         data_.waterRect = rect;

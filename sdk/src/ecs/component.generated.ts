@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = 'dcc12aa456b60f10';
+export const ABI_LAYOUT_HASH = '0453a14ea03e5e0e';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -430,6 +430,25 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             skeletonScale: { min: 0 },
         },
     },
+    Emitter2D: {
+        defaults: {
+            color: { r: 1, g: 1, b: 1, a: 1 },
+            intensity: 1,
+            size: { x: 16, y: 16 },
+            path: [],
+            enabled: true,
+        },
+        renderableField: 'enabled',
+        assetFields: [],
+        entityFields: [],
+        listFields: ['path'],
+        colorFields: ['color'],
+        animatableFields: ['color.r', 'color.g', 'color.b', 'color.a', 'intensity', 'size.x', 'size.y'],
+        fields: {
+            intensity: { min: 0, tooltip: "How bright the light it gives is: what a surface surrounded by it on every side receives." },
+            size: { min: 0, tooltip: "Box size in world units (centred on the entity, turning with it). Unused when it has an outline." },
+        },
+    },
     FlexContainer: {
         defaults: {
             direction: 0,
@@ -450,6 +469,22 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             justifyContent: { enum: [{ label: 'Start', value: 0 }, { label: 'Center', value: 1 }, { label: 'End', value: 2 }, { label: 'SpaceBetween', value: 3 }, { label: 'SpaceAround', value: 4 }, { label: 'SpaceEvenly', value: 5 }] },
             alignItems: { enum: [{ label: 'Start', value: 0 }, { label: 'Center', value: 1 }, { label: 'End', value: 2 }, { label: 'Stretch', value: 3 }] },
             alignContent: { enum: [{ label: 'Start', value: 0 }, { label: 'Center', value: 1 }, { label: 'End', value: 2 }, { label: 'Stretch', value: 3 }, { label: 'SpaceBetween', value: 4 }, { label: 'SpaceAround', value: 5 }] },
+        },
+    },
+    GlobalIllumination2D: {
+        defaults: {
+            intensity: 1,
+            resolution: 0.5,
+            enabled: true,
+        },
+        renderableField: 'enabled',
+        assetFields: [],
+        entityFields: [],
+        colorFields: [],
+        animatableFields: ['intensity'],
+        fields: {
+            intensity: { min: 0, tooltip: "What the gathered light is multiplied by before a surface adds it." },
+            resolution: { min: 0.125, max: 1, step: 0.125, slider: true, tooltip: "The size it is worked out at, as a share of the camera's view on a side. Smaller is cheaper; small emitters and thin walls want more." },
         },
     },
     GroupOpacity: {
@@ -1730,6 +1765,14 @@ export interface DragonBonesAnimationData {
     enabled: boolean;
 }
 
+export interface Emitter2DData {
+    color: Color;
+    intensity: number;
+    size: Vec2;
+    path: Vec2[];
+    enabled: boolean;
+}
+
 export interface FlexContainerData {
     direction: FlexDirection;
     wrap: FlexWrap;
@@ -1738,6 +1781,12 @@ export interface FlexContainerData {
     alignContent: AlignContent;
     gap: Vec2;
     padding: Padding;
+}
+
+export interface GlobalIllumination2DData {
+    intensity: number;
+    resolution: number;
+    enabled: boolean;
 }
 
 /**
