@@ -211,9 +211,12 @@ async function boot(startup: GameStartup): Promise<void> {
   // The device has to exist before the module reads it, and the fallback IS the
   // contract. `?headless` pins WebGL2: a driver reads the frame back through the
   // GL context, which is what the capture hook below has. The JavaScript engine is
-  // built without WebGPU: a host with no wasm has no WebGPU either.
+  // built without WebGPU: a host with no wasm has no WebGPU either. `?headless&webgpu`
+  // is the measuring driver's way past the pin: it times the WebGPU path and gives up
+  // the frame capture.
   if (vr && cfg.renderBackend === 'webgpu') console.info('[estella] VR: drawing with WebGL2 (a headset cannot take WebGPU in this browser yet).');
-  const wantsWebGPU = cfg.renderBackend === 'webgpu' && !vr && !headless && !engineAsJs;
+  const measuresWebGPU = headless && new URLSearchParams(location.search).has('webgpu');
+  const wantsWebGPU = (headless ? measuresWebGPU : cfg.renderBackend === 'webgpu') && !vr && !engineAsJs;
   const gpu = await acquireWebGPUDevice(wantsWebGPU && !threaded ? 'webgpu' : 'webgl2',
     (m) => console.error(m));
   if (wantsWebGPU && !threaded && !gpu.device) console.warn(`[estella] WebGPU unavailable (${gpu.reason}) — using WebGL2.`);
@@ -399,8 +402,9 @@ async function boot(startup: GameStartup): Promise<void> {
       capture(): { width: number; height: number; rgba: Uint8Array } {
         const w = canvas.width, h = canvas.height;
         const rgba = new Uint8Array(w * h * 4);
-        // `?headless` pins WebGL2 above, so this is the context that drew.
-        gl!.readPixels(0, 0, w, h, gl!.RGBA, gl!.UNSIGNED_BYTE, rgba);
+        // `?headless` pins WebGL2 above, so this is the context that drew; with `&webgpu` there is none.
+        if (!gl) throw new Error('capture reads a WebGL2 frame; this page draws through WebGPU');
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
         return { width: w, height: h, rgba };
       },
       /**

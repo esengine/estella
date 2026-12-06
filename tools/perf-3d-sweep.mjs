@@ -13,18 +13,20 @@ import { ROOT } from './lib/repo.mjs';
 import { cpuSlowdown, slowCpu, slowdownLabel } from './lib/phoneCpu.mjs';
 
 const USAGE = `node tools/perf-3d-sweep.mjs [--scenes a,b] [--rounds 1] [--slow 5] [--quality low] [--frames 300]
-    [--w 844] [--h 390] [--dpr 2.5] [--memory 3] [--warm 3] [--profile-frames 120] [--no-export] [--root output/perf3d]
+    [--w 844] [--h 390] [--dpr 2.5] [--memory 3] [--warm 3] [--profile-frames 120] [--backend webgl2|webgpu] [--set setting=value,...] [--no-export] [--root output/perf3d]
     [--shots <dir>] [--out <file.json>] [--settle 300000] [--project name=path,...]
 
 Plays each 3D example as an exported web package in a headless Chromium at a phone's size and CPU speed and reports
 the main thread's time a frame, what it went on (systems, the renderer's native scopes, wasm against script), the
-GPU's time a frame, the draws, triangles, passes and shadow tiles, and the frame rate.`;
+GPU's time a frame, the draws, triangles, passes and shadow tiles, and the frame rate. --backend webgpu draws through
+WebGPU (the GL call counts and the canvas capture are then missing). --set overrides quality settings of the chosen
+level (e.g. --set depthOcclusion=false), for a before/after of one setting on the same package.`;
 
 const DEFAULT_SCENES = ['third-person-3d', 'physics-3d', 'lighting-3d', 'world-streaming-3d', 'enemy-ai-3d', 'terrain-water',
   'planar-reflection', 'model-import', 'character-rig', 'cyber-rooftop', 'dusk-fort', 'bistro'];
 
 const ARGS = toolArgs({
-  scenes: '', rounds: '1', slow: null, quality: ['low', 'medium', 'high', 'scene'], frames: '300', w: '844', h: '390', dpr: '2.5',
+  scenes: '', rounds: '1', slow: null, quality: ['low', 'medium', 'high', 'scene'], backend: ['webgl2', 'webgpu'], set: '', frames: '300', w: '844', h: '390', dpr: '2.5',
   memory: '3', warm: '3', 'profile-frames': '120', 'cpu-profile-ms': '3000', root: null, shots: null, out: null, settle: '300000',
   project: '', 'box-gflops': '12740', 'phone-gflops': '96', 'phone-gpix': '4', overdraw: '2', 'quiet-cpu': '25', 'quiet-gpu': '10', 'quiet-wait': '900', 'quiet-for': '20', 'worker-quiet': '5', 'no-export': false, logs: false, help: false,
 });
@@ -42,8 +44,14 @@ const MEMORY_GB = Number(ARGS.memory);
 const WARM_MS = Number(ARGS.warm) * 1000;
 const SETTLE_MS = Number(ARGS.settle);
 const QUALITY = ARGS.quality;
+const WEBGPU = ARGS.backend === 'webgpu';
+const SETTINGS = Object.fromEntries(ARGS.set.split(',').filter(Boolean).map((kv) => {
+  const [k, v] = kv.split('=');
+  return [k, v === 'true' ? true : v === 'false' ? false : Number.isFinite(Number(v)) ? Number(v) : v];
+}));
+const SET_TAG = Object.entries(SETTINGS).map(([k, v]) => `-${k}-${v}`).join('');
 const OUTROOT = path.resolve(ARGS.root ?? path.join(ROOT, 'output', 'perf3d'));
-const OUT = path.resolve(ARGS.out ?? path.join(OUTROOT, `sweep-x${SLOW}-${QUALITY}.json`));
+const OUT = path.resolve(ARGS.out ?? path.join(OUTROOT, `sweep-x${SLOW}-${QUALITY}${WEBGPU ? '-webgpu' : ''}${SET_TAG}.json`));
 const SHOTS = ARGS.shots ? path.resolve(ARGS.shots) : path.join(OUTROOT, 'shots');
 const QUIET = { cpu: Number(ARGS['quiet-cpu']), gpu: Number(ARGS['quiet-gpu']) };
 const WORKER_QUIET_MS = Number(ARGS['worker-quiet']) * 1000;
@@ -52,7 +60,7 @@ const QUIET_WAIT_MS = Number(ARGS['quiet-wait']) * 1000;
 const ESTIMATE = { boxGflops: Number(ARGS['box-gflops']), phoneGflops: Number(ARGS['phone-gflops']), phoneGpix: Number(ARGS['phone-gpix']), overdraw: Number(ARGS.overdraw) };
 const PROJECTS = Object.fromEntries(ARGS.project.split(',').filter(Boolean).map((kv) => kv.split('=')));
 const PHONE_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
-const CHROME_ARGS = ['--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--enable-unsafe-swiftshader'];
+const CHROME_ARGS = ['--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--enable-unsafe-swiftshader', ...(WEBGPU ? ['--enable-unsafe-webgpu', '--disable-dawn-features=use_dxc'] : [])];
 
 const STORAGE = {
 };
@@ -327,6 +335,11 @@ async function withQuality(dir, fn) {
   const original = await readFile(file, 'utf8');
   const cfg = JSON.parse(original);
   if (QUALITY !== 'scene') cfg.quality = { ...(cfg.quality ?? {}), mode: QUALITY };
+  if (Object.keys(SETTINGS).length) {
+    if (QUALITY === 'scene') throw new Error('--set needs a --quality level to override');
+    const profiles = cfg.quality.profiles ?? {};
+    cfg.quality.profiles = { ...profiles, [QUALITY]: { ...(profiles[QUALITY] ?? {}), ...SETTINGS } };
+  }
   await writeFile(file, JSON.stringify(cfg));
   try { return await fn(cfg); } finally { await writeFile(file, original); }
 }
@@ -561,7 +574,7 @@ async function measureScene(browser, scene) {
     if (Object.keys(storage).length) await page.addInitScript((entries) => { for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v); }, storage);
     await slowCpu(page, SLOW);
     try {
-      await page.goto(`http://127.0.0.1:${server.address().port}/?headless`, { waitUntil: 'load', timeout: SETTLE_MS });
+      await page.goto(`http://127.0.0.1:${server.address().port}/?headless${WEBGPU ? '&webgpu' : ''}`, { waitUntil: 'load', timeout: SETTLE_MS });
       const settled = await settle(page);
       await page.evaluate(() => window.__estellaCooked?.quiet?.());
       await new Promise((r) => setTimeout(r, WARM_MS));
@@ -581,15 +594,15 @@ async function measureScene(browser, scene) {
       const covered = await page.evaluate(() => ['rotate-hint', 'es-splash'].filter((id) => { const e = document.getElementById(id); if (!e) return false; const r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && r.width * r.height > innerWidth * innerHeight * 0.25; }));
       if (covered.length) errors.push(`covered by ${covered.join(', ')}`);
       await mkdir(SHOTS, { recursive: true });
-      const tag = `${scene}-x${SLOW}-${QUALITY}`;
+      const tag = `${scene}-x${SLOW}-${QUALITY}${WEBGPU ? '-webgpu' : ''}${SET_TAG}`;
       await page.screenshot({ path: path.join(SHOTS, `${tag}-page.png`) });
-      const shot = await page.evaluate(() => {
+      const shot = WEBGPU ? null : await page.evaluate(() => {
         const r = window.__estellaCooked.capture();
         let s = '';
         for (let i = 0; i < r.rgba.length; i += 0x8000) s += String.fromCharCode(...r.rgba.subarray(i, i + 0x8000));
         return { width: r.width, height: r.height, rgba: btoa(s) };
       });
-      await writeFile(path.join(SHOTS, `${tag}-canvas.png`), png(shot.width, shot.height, Buffer.from(shot.rgba, 'base64')));
+      if (shot) await writeFile(path.join(SHOTS, `${tag}-canvas.png`), png(shot.width, shot.height, Buffer.from(shot.rgba, 'base64')));
       return summarize(scene, { settled, free, prof, cpuProf, tasks, canvas, errors, load: boxBusy, mem });
     } finally {
       await context.close();
