@@ -1385,8 +1385,18 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
         float shadowStrength = sunMeshShadowStrength(tiles);
         vec2 scatter;
         // Evaluate unoccluded light at the current depth so a thin ridge never borrows the light of a longer ray.
-        if ((shadowStrength <= 0.0 && !cloudShadowed) || !upsampledVolume(len, depth, target, sky, scatter)) {
+        if (shadowStrength <= 0.0 && !cloudShadowed) {
             scatter = volumeScatter(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
+        } else if (!upsampledVolume(len, depth, target, sky, scatter)) {
+            // A pixel no half-size ray matches (the edge of a leaf, a ridge thinner than a texel) marches its own ray, at a quarter of the
+            // steps from a start that moves every frame: these pixels can be a third of a foliage frame, and every step here is a lookup
+            // in the shadow map at full size. Its own ray, so it still never takes the light of a longer one; noisier, which a
+            // temporal pass averages.
+            volumeStepShare = 0.25;
+            volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
+            scatter = volumeScatter(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
+            volumeStepShare = 1.0;
+            volumeJitterShift = 0.0;
         }
         // Light the filtered scattering with this frame's sun and this pixel's view direction.
         float phase = phaseHG(dot(dir, sun));
