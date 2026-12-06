@@ -47,6 +47,7 @@ void RenderFrame::collectShadow2D(ecs::Registry& registry) {
     shadow_rings_2d_.clear();
     shadow_2d_lights_.clear();
     shadow_2d_unplaced_ = 0;
+    shadow_2d_wanted_ = 0;
     for (Shadow2DMask& mask : shadow_2d_masks_) {
         mask.resource = rg::kNoResource;
         mask.textureId = 0;
@@ -180,14 +181,124 @@ void RenderFrame::collectShadow2D(ecs::Registry& registry) {
         if (light.channel >= SHADOW_2D_MASK_CHANNELS) second = true;
     }
 
-    rg::TargetDesc desc;
-    desc.scale = 1.0f;
-    desc.format = GfxPixelFormat::RGBA8;
-    // Nearest: a fragment reads the texel it was drawn into, and a filtered read would
-    // blend in the neighbouring light's shadow at a silhouette.
-    desc.linearFilter = false;
-    shadow_2d_masks_[0].resource = graph_.createTarget(desc);
-    if (second) shadow_2d_masks_[1].resource = graph_.createTarget(desc);
+    // Layers of the frame's screen array, made once the shape collect has said whether layer 1 is its (prepareFrameScreen).
+    shadow_2d_wanted_ = second ? 2u : 1u;
+}
+
+// The frame's screen layers. See prepareFrameScreen in RenderFrame.hpp.
+
+namespace {
+/// Frames an array may go undrawn at its size before it is freed: a camera that draws at a size now and then keeps it.
+constexpr u64 kFrameScreenIdleFrames = 120;
+}  // namespace
+
+void RenderFrame::prepareFrameScreen() {
+    ++frame_screen_clock_;
+    frame_screen_ = -1;
+    screen_ao_lit_ = false;
+    // Layer 1 is the shape mask's, or the second shadow mask's in a frame with no cookie (the shader reads it either way).
+    const u32 maskLayers = (shape_2d_wanted_ || shadow_2d_wanted_ > 1) ? 2u : (shadow_2d_wanted_ > 0 ? 1u : 0u);
+    // The scene's ambient occlusion after the masks, where it can be worked out before the scene is lit: an occlusion effect in the
+    // chain, and a depth prepass to work it out from. Whether this camera's scene takes it is settled with its passes.
+    bool aoWanted = false;
+#ifdef ES_ENABLE_POSTPROCESS
+    aoWanted = depth_prepass_ && postEngaged() && post_process_->lightingAOWanted();
+#endif
+    screen_ao_layer_ = aoWanted ? static_cast<i32>(maskLayers) : -1;
+    const u32 layers = maskLayers + (aoWanted ? 1u : 0u);
+    if (layers > 0 && width_ > 0 && height_ > 0) {
+        i32 found = -1;
+        for (usize i = 0; i < frame_screen_arrays_.size(); ++i) {
+            const auto& a = frame_screen_arrays_[i];
+            if (a.width == width_ && a.height == height_ && a.layers >= layers) { found = static_cast<i32>(i); break; }
+        }
+        if (found < 0) {
+            // A smaller array at this size is replaced, not kept beside the bigger one.
+            for (usize i = 0; i < frame_screen_arrays_.size(); ++i) {
+                auto& a = frame_screen_arrays_[i];
+                if (a.width != width_ || a.height != height_) continue;
+                for (FramebufferHandle t : a.targets) device_.deleteFramebuffer(t);
+                device_.deleteTexture(a.texture);
+                frame_screen_arrays_.erase(frame_screen_arrays_.begin() + static_cast<std::ptrdiff_t>(i));
+                break;
+            }
+            FrameScreenArray a;
+            TextureDesc desc;
+            desc.width = width_;
+            desc.height = height_;
+            desc.layers = layers;
+            desc.array = true;
+            desc.format = GfxPixelFormat::RGBA8;
+            // Read texel for texel (a fragment reads the one under it), so the filter never blends a neighbour's shadow in.
+            desc.minFilter = TextureFilter::Nearest;
+            desc.magFilter = TextureFilter::Nearest;
+            a.texture = device_.createTexture(desc, GfxContent::transient(), nullptr);
+            a.width = width_;
+            a.height = height_;
+            a.layers = layers;
+            for (u32 layer = 0; layer < layers && a.texture != TextureHandle::Invalid; ++layer) {
+                FramebufferDesc fb;
+                fb.color0 = a.texture;
+                fb.color0Layer = layer;
+                fb.width = width_;
+                fb.height = height_;
+                a.targets.push_back(device_.createFramebuffer(fb));
+            }
+            if (a.texture != TextureHandle::Invalid && a.targets.size() == layers) {
+                frame_screen_arrays_.push_back(std::move(a));
+                found = static_cast<i32>(frame_screen_arrays_.size() - 1);
+            } else {
+                for (FramebufferHandle t : a.targets) device_.deleteFramebuffer(t);
+                if (a.texture != TextureHandle::Invalid) device_.deleteTexture(a.texture);
+                ES_LOG_ERROR("RenderFrame: no {}x{} screen layer array; 2D shadows and light shapes are off this frame", width_, height_);
+            }
+        }
+        if (found >= 0) {
+            frame_screen_ = found;
+            frame_screen_arrays_[static_cast<usize>(found)].lastUsed = frame_screen_clock_;
+        }
+    }
+    for (usize i = frame_screen_arrays_.size(); i-- > 0;) {
+        auto& a = frame_screen_arrays_[i];
+        if (static_cast<i32>(i) == frame_screen_ || frame_screen_clock_ - a.lastUsed < kFrameScreenIdleFrames) continue;
+        for (FramebufferHandle t : a.targets) device_.deleteFramebuffer(t);
+        device_.deleteTexture(a.texture);
+        frame_screen_arrays_.erase(frame_screen_arrays_.begin() + static_cast<std::ptrdiff_t>(i));
+        if (frame_screen_ > static_cast<i32>(i)) --frame_screen_;
+    }
+    if (frame_screen_ < 0) {
+        shadow_2d_wanted_ = 0;
+        shape_2d_wanted_ = false;
+        screen_ao_layer_ = -1;
+        return;
+    }
+    if (shadow_2d_wanted_ > 0) shadow_2d_masks_[0].resource = frameScreenLayer(0);
+    if (shape_2d_wanted_) shape_2d_resource_ = frameScreenLayer(1);
+    else if (shadow_2d_wanted_ > 1) shadow_2d_masks_[1].resource = frameScreenLayer(1);
+}
+
+rg::ResourceId RenderFrame::frameScreenLayer(u32 layer) {
+    if (frame_screen_ < 0) return rg::kNoResource;
+    const auto& a = frame_screen_arrays_[static_cast<usize>(frame_screen_)];
+    if (layer >= a.targets.size()) return rg::kNoResource;
+    // Read back whole, as the array: what a lit draw binds is the texture behind any of its layers.
+    return graph_.importTarget(a.targets[layer], a.width, a.height, /*output=*/false, a.texture);
+}
+
+void RenderFrame::releaseFrameScreen() {
+    for (auto& a : frame_screen_arrays_) {
+        for (FramebufferHandle t : a.targets) device_.deleteFramebuffer(t);
+        device_.deleteTexture(a.texture);
+    }
+    frame_screen_arrays_.clear();
+    frame_screen_ = -1;
+}
+
+TextureHandle RenderFrame::frameScreenTexture() {
+    if (frame_screen_ >= 0 && (shadow2DActive() || shape2DActive() || screen_ao_lit_)) {
+        return frame_screen_arrays_[static_cast<usize>(frame_screen_)].texture;
+    }
+    return TextureHandle::Invalid;
 }
 
 void RenderFrame::releaseShadow2DResources() {
@@ -441,6 +552,7 @@ void RenderFrame::collectShape2D(ecs::Registry& registry) {
     shape_2d_lights_.clear();
     shape_2d_resource_ = rg::kNoResource;
     shape_2d_texture_id_ = 0;
+    shape_2d_wanted_ = false;
 
     const LightConstants& lights = context_.lights().data();
     auto view = registry.activeView<ecs::Transform, ecs::Light>();
@@ -499,14 +611,9 @@ void RenderFrame::collectShape2D(ecs::Registry& registry) {
         context_.lights().setLightShape2DChannel(shape_2d_lights_[i].slot, i);
     }
 
-    rg::TargetDesc desc;
-    desc.scale = 1.0f;
-    desc.format = GfxPixelFormat::RGBA8;
-    // Linear: a cookie is artwork, and its edge is meant to be soft. The shadow mask
-    // reads nearest for the opposite reason — there, a filtered read would blend in the
-    // neighbouring light's silhouette.
-    desc.linearFilter = true;
-    shape_2d_resource_ = graph_.createTarget(desc);
+    // Layer 1 of the frame's screen array, made in prepareFrameScreen. Drawn at the target's own size, so a fragment reads the
+    // texel under it: the cookie's soft edge is in the texels, not in a filter between them.
+    shape_2d_wanted_ = true;
 }
 
 void RenderFrame::releaseShape2DResources() {

@@ -13,8 +13,8 @@
  *
  * The box is brighter than the floor (code 255 against 231), so the pixels that are neither are the floor's darkened ones.
  */
-import { scene, camera, mesh, volume, ambient, entity, transform, SIZE, HALF } from './scene.mjs';
-import { encodeLinear8, axisAngle, norm, rotate, dot } from './formulas.mjs';
+import { scene, camera, mesh, volume, ambient, sun, entity, transform, SIZE, HALF } from './scene.mjs';
+import { encodeLinear8, axisAngle, norm, rotate, dot, sunAim } from './formulas.mjs';
 
 const FLOOR = 0.8;
 const fx = (type, uniforms) => ({ type, enabled: true, uniforms });
@@ -143,7 +143,44 @@ function depthCopyAtFrameEdge(particle) {
   };
 }
 
+/**
+ * Occlusion darkens the light from everywhere, not the sun's. A low box on a lit floor under a sun 45 degrees up and an ambient light:
+ * at the box's foot on the sunlit side the floor keeps its direct light and loses only a share of the ambient, and on the side the box
+ * shades, where there is only ambient, it is darkened as before. With a depth prepass the effect is worked out ahead of the scene's
+ * colour and read by the lit shaders (RenderFrame's screen layers); multiplying the finished picture took the sun's share too (224
+ * where this asks 230, which the ambient term alone cannot reach).
+ */
+function sunlitFoot(effect) {
+  const id = `oracle-${effect}-sunlit-foot`;
+  const SUN = 1, AMBIENT = 0.3, BOX_HEIGHT = 9;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Floor', 'cube', [0, 0, 0], [4, 0.1, 4], [FLOOR, FLOOR, FLOOR]),
+    mesh('Box', 'cube', [0, 5 + BOX_HEIGHT / 2, 0], [0.4, BOX_HEIGHT / 100, 0.4], [FLOOR, FLOOR, FLOOR]),
+    sun(sunAim(45, 0), SUN, [1, 1, 1], { meshShadows: true }),
+    ambient(AMBIENT),
+    volume([fx(effect, effect === 'ssao' ? { u_radius: 30, u_intensity: 2, u_bias: 0.12, u_power: 1.6 }
+      : { u_radius: 30, u_intensity: 2, u_power: 1.4, u_thickness: 0.5 })]),
+  ]);
+  const at = (x, z) => ({ x: (x + HALF) / (2 * HALF), y: (z + HALF) / (2 * HALF) });
+  // The open floor, lit by both; the sunlit foot, which can lose at most the ambient's share; the shaded foot, ambient alone and occluded.
+  const open = encodeLinear8([FLOOR * (Math.SQRT1_2 * SUN + AMBIENT)].flatMap((v) => [v, v, v]));
+  const sunlit = encodeLinear8([FLOOR * (Math.SQRT1_2 * SUN + AMBIENT * 0.9)].flatMap((v) => [v, v, v]));
+  const shaded = encodeLinear8([FLOOR * AMBIENT * 0.92].flatMap((v) => [v, v, v]));
+  return {
+    id, doc, colorSpace: 'linear',
+    quality: { mode: 'high', profiles: { high: { depthPrepass: true } } },
+    expect: [
+      { ...at(90, 90), rgb: open, tol: 1 },
+      { ...at(22, 0), rgb: sunlit, tol: 3 },
+      { ...at(0, -22), rgb: shaded, tol: 3 },
+    ],
+    about: `${effect.toUpperCase()} darkens the ambient light at a box's foot and leaves the sun's`,
+  };
+}
+
 export const OCCLUSION_SCENES = [
+  sunlitFoot('gtao'),
   flatFloor({ id: 'oracle-ssao-flat', effect: 'ssao' }),
   flatFloor({ id: 'oracle-gtao-flat', effect: 'gtao' }),
   radiusTest({ id: 'oracle-ssao-radius', effect: 'ssao', radius: 30 }),

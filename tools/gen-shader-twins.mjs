@@ -135,9 +135,11 @@ export function adaptGlsl(glsl, textures) {
   //   - sampling builtins: texture(N, ..) → texture(sampler2D(N_est, N_ess), ..)
   //   - functions taking sampler2D params: the param splits into a
   //     texture2D/sampler pair, and call sites pass both halves.
-  const combined = new Set();  // names that split into <name>_est / <name>_ess
-  const splitUniformDecl = (name, unit) =>
-    `layout(set = 1, binding = ${textureBindingForUnit(unit)}) uniform highp texture2D ${name}_est;\n` +
+  // Names that split into <name>_est / <name>_ess, each with the GLSL kind it was declared as (2D, 2DArray, 3D): the texture half is
+  // declared as that kind's texture, and a use is rebuilt through that kind's constructor.
+  const combined = new Map();
+  const splitUniformDecl = (name, unit, kind = '2D') =>
+    `layout(set = 1, binding = ${textureBindingForUnit(unit)}) uniform highp texture${kind} ${name}_est;\n` +
     `layout(set = 1, binding = ${samplerBindingForUnit(unit)}) uniform highp sampler ${name}_ess;`;
 
   // Batch texture contract: `uniform sampler2D u_textures[N];` = engine units 0..N-1, N up to the engine's 8. A shader that reads
@@ -149,7 +151,7 @@ export function adaptGlsl(glsl, textures) {
     const decls = [];
     for (let u = 0; u < count; u++) {
       decls.push(splitUniformDecl(`es_bt${u}`, u));
-      combined.add(`es_bt${u}`);
+      combined.set(`es_bt${u}`, '2D');
     }
     return decls.join('\n');
   });
@@ -163,10 +165,11 @@ export function adaptGlsl(glsl, textures) {
   // Reflected texture params (assembled as `uniform highp sampler2D <name>;`)
   // at their reflected material units, then the ones the injected header brings.
   for (const { name, unit } of [...textures, ...ENGINE_SAMPLERS]) {
-    const declRe = new RegExp(`uniform\\s+(?:highp\\s+)?sampler2D\\s+${name}\\s*;`);
-    if (!declRe.test(out)) continue;
-    out = out.replace(declRe, splitUniformDecl(name, unit));
-    combined.add(name);
+    const declRe = new RegExp(`uniform\\s+(?:highp\\s+)?sampler(2D|2DArray|3D)\\s+${name}\\s*;`);
+    const found = declRe.exec(out);
+    if (!found) continue;
+    out = out.replace(declRe, splitUniformDecl(name, unit, found[1]));
+    combined.set(name, found[1]);
   }
 
   // Any remaining combined sampler DECLARATION (not a function param) has no
@@ -188,7 +191,7 @@ export function adaptGlsl(glsl, textures) {
       const pm = p.match(/^(\s*)(?:in\s+)?(?:highp\s+)?sampler2D\s+(\w+)\s*$/);
       if (!pm) return p;
       positions.push(i);
-      combined.add(pm[2]);
+      combined.set(pm[2], '2D');
       return `${pm[1]}in highp texture2D ${pm[2]}_est, in highp sampler ${pm[2]}_ess`;
     });
     samplerFns.set(fname, positions);
@@ -209,10 +212,10 @@ export function adaptGlsl(glsl, textures) {
 
   // Sampling builtins: the constructor at point of use (the one legal form).
   const builtins = 'texture|textureLod|textureProj|textureGrad|textureOffset|texelFetch|textureSize';
-  for (const name of combined) {
+  for (const [name, kind] of combined) {
     out = out.replace(
       new RegExp(`\\b(${builtins})\\s*\\(\\s*${name}\\s*,`, 'g'),
-      (m, fn) => `${fn}(sampler2D(${name}_est, ${name}_ess),`,
+      (m, fn) => `${fn}(sampler${kind}(${name}_est, ${name}_ess),`,
     );
   }
 

@@ -10,8 +10,10 @@
  * once, and the heaviest ones (water, terrain) had one left.
  *
  * This assembles each built-in shader as the engine does (esshader_cookInfo), in the variants a 3D surface is drawn with and every
- * combination of the shader's own switches, and counts the samplers its fragment stage declares where its preprocessor keeps them
- * (an array counts each element). It prints every shader's worst case and fails when one is over the limit.
+ * combination of the shader's own switches, and counts what its fragment stage declares on each backend: the GLSL samplers its
+ * preprocessor keeps (an array counts each element), and the group-1 textures of its WGSL, written by hand or derived as the SDK
+ * derives it (withWgslTwin). The two differ: the WGSL header declares textures of its own. It prints every shader's worst case and
+ * fails when one is over the limit on either.
  *
  * Needs the built engine (build/wasm/web), as gen-shader-twins does.
  *
@@ -33,6 +35,7 @@ const MAX_ENUMERATED = 8;
 
 const names = process.argv.includes('--names');
 const mod = await loadTwinModule();
+const { withWgslTwin } = await importSdkSource('shaders/wgsl/twin.ts');
 
 const sources = [];
 const add = (list) => { for (const t of list) sources.push([t.id, t.source]); };
@@ -60,8 +63,17 @@ function samplers(glsl, defined) {
   return found;
 }
 
+/** The textures a WGSL stage declares in group 1, by name (the engine's assembly has already applied the variant's features). */
+function wgslTextures(wgsl) {
+  const found = new Map();
+  for (const m of wgsl.matchAll(/@group\(1\)\s*@binding\(\d+\)\s*var\s+(\w+)\s*:\s*texture_/g)) found.set(m[1], 1);
+  return found;
+}
+
 const rows = [];
-for (const [id, source] of sources) {
+for (const [rawId, raw] of sources) for (const backend of ['webgl2', 'webgpu']) {
+  const id = `${rawId} (${backend})`;
+  const source = backend === 'webgpu' ? withWgslTwin(raw) : raw;
   const probe = mod.esshader_cookInfo(source, '');
   if (!probe.valid) {
     rows.push({ id, units: Infinity, names: [], note: `does not parse: ${probe.error}` });
@@ -75,7 +87,9 @@ for (const [id, source] of sources) {
   for (const reading of READINGS) {
     for (const chosen of choices) {
       const features = [...reading, ...chosen];
-      const found = samplers(mod.esshader_cookInfo(source, features.join(',')).fragGlsl, features);
+      const info = mod.esshader_cookInfo(source, features.join(','));
+      if (backend === 'webgpu' && info.fragWgsl === undefined) continue;
+      const found = backend === 'webgpu' ? wgslTextures(info.fragWgsl) : samplers(info.fragGlsl, features);
       const units = [...found.values()].reduce((a, b) => a + b, 0);
       if (units > worst.units) worst = { units, names: [...found.keys()], with: chosen };
     }

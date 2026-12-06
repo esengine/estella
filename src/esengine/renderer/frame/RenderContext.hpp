@@ -166,7 +166,7 @@ public:
      * @details Only the UPLOADED matrix moves. The engine's own copy, which culling
      *          and the camera position are read from, is the unshifted one.
      */
-    void updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec2& raster = glm::vec2(0.0f),
+    void updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec4& raster = glm::vec4(0.0f),
                                const SceneDistanceFog& distanceFog = {});
 
     /**
@@ -246,7 +246,7 @@ private:
     TextureHandle makeRipplesTexture();
     void initFrameUbo();
 
-    void uploadFrameConstants(const glm::mat4& upload, const glm::mat4& engine, const glm::vec2& raster = glm::vec2(0.0f),
+    void uploadFrameConstants(const glm::mat4& upload, const glm::mat4& engine, const glm::vec4& raster = glm::vec4(0.0f),
                               const SceneDistanceFog& distanceFog = {});
 
     glm::mat4 viewProjection_{1.0f};

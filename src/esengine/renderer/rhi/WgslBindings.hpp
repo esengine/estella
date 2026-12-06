@@ -32,7 +32,7 @@ inline constexpr u32 textureBindingForUnit(u32 unit) { return unit < 8 ? unit : 
 inline constexpr u32 samplerBindingForUnit(u32 unit) { return unit < 8 ? unit + 8 : (unit < 16 ? unit + 16 : 33 + 2 * (unit - 16)); }
 
 /** @brief Units a `tN` / `sN` name can carry — the batch stream and a material's own. */
-inline constexpr u32 WGSL_MAX_TEXTURE_UNITS = 17;
+inline constexpr u32 WGSL_MAX_TEXTURE_UNITS = 18;
 
 /**
  * @brief Bit mask of the `@group(N) @binding(i)` indices a WGSL source declares.

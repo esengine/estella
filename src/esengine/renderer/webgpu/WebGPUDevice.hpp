@@ -409,6 +409,8 @@ private:
         u32 layers = 1;
         /// A 2D array, with one view of every layer and mip level.
         bool array = false;
+        /// An array's layers, one 2D view each: what a pass that draws into one layer attaches (FramebufferDesc::color0Layer).
+        std::vector<WGPUTextureView> layerViews;
         /// A 3D texture `layers` deep: `view` and `sampleView` are its one 3D view.
         bool volume = false;
     };
@@ -713,7 +715,7 @@ private:
     u32 uniform_sizes_[kUniformSlots] = {};  ///< 0 = the whole buffer.
     /// Engine units 0..7 (batch multi-texture) + material-param units 8..15
     /// (== webgpu::kGroup1TextureUnits, static_asserted in the .cpp).
-    static constexpr u32 kTextureSlots = 17;
+    static constexpr u32 kTextureSlots = 18;
     std::array<u32, kTextureSlots> texture_slots_{};  ///< TextureHandle id per sampler unit.
     bool uniform_group_dirty_ = true;
     bool texture_group_dirty_ = true;

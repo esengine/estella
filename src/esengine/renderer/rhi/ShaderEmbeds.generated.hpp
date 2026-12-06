@@ -1447,10 +1447,6 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 @group(1) @binding(13) var s5 : sampler;
 #endif
 
-
-@group(1) @binding(7) var t7 : texture_2d<f32>;
-@group(1) @binding(15) var s7 : sampler;
-
 struct VSOut {
     @builtin(position) pos : vec4f,
     @location(0) v_texCoord : vec2f,

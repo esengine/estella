@@ -33,6 +33,8 @@ namespace esengine::resource {
 
 // The WGSL header names the 2D light's binding as a number in its text (u_radiance2D, below): it is this unit's.
 static_assert(textureBindingForUnit(RADIANCE_2D_TEXTURE_UNIT) == 32, "u_radiance2D's WGSL binding moved with its unit");
+// And the frame's screen layers' (t17, kLitHeaderWGSL).
+static_assert(textureBindingForUnit(FRAME_SCREEN_TEXTURE_UNIT) == 34, "u_frameScreen's WGSL binding moved with its unit");
 
 // =============================================================================
 // Include Expansion
@@ -1787,48 +1789,24 @@ const char* kTimeHeaderWGSL =
 // de-combined into texture_2d t0..t7 (bindings 0..7) + samplers s0..s7
 // (bindings 8..15) — the group-1 convention (WebGPUMappings). Bodies sample
 // `textureSampleLevel(t0, s0, uv, 0.0)` where GLSL reads u_textures[0].
-/** The units below the material base a material texture of @p parsed took (see ShaderParser::materialOverflowUnits). */
-u32 materialLowUnits(const ParsedShader& parsed) {
-    u32 mask = 0;
-    for (const auto& p : parsed.properties) {
-        if (p.fromParam && p.type == ShaderPropertyType::Texture && p.textureUnit >= 0
-            && p.textureUnit < static_cast<i32>(MATERIAL_TEXTURE_UNIT_BASE)) {
-            mask |= 1u << p.textureUnit;
-        }
-    }
-    return mask;
-}
-
-std::string wgslBatchTextureDecls(bool postProcess, u32 materialUnits = 0) {
-    std::string src;
-    for (u32 i = 0; i < 8; ++i) {
-        // A batch unit a material texture took is that texture's binding now: the shader reads no batch texture there.
-        if ((materialUnits & (1u << i)) != 0) continue;
-        const std::string n = std::to_string(i);
-        // A fullscreen pass reads the scene's DEPTH at the top engine unit, and a
-        // depth texture is its own WGSL type with no sampler under it. PostProcess
-        // only: unit 7 is an ordinary batch texture in every other domain.
-        if (postProcess && i == kSceneDepthUnit) {
-            src += "@group(1) @binding(" + n + ") var t" + n + " : texture_depth_2d;\n";
-            continue;
-        }
-        src += "@group(1) @binding(" + n + ") var t" + n + " : texture_2d<f32>;\n";
-        src += "@group(1) @binding(" + std::to_string(8 + i) + ") var s" + n + " : sampler;\n";
-    }
-    return src;
-}
-
 /**
  * The `tN` / `sN` bindings a stage NAMES and has not declared for itself. The engine
  * owns what `tN` means, so it completes the set rather than asking a twin to repeat the
  * convention — an unresolved name is an invalid pipeline that mentions no shader. An
  * already-declared unit is left alone, so a cooked twin assembles unchanged.
  */
-std::string wgslReachedTextureDecls(const std::string& source, bool postProcess) {
+std::string wgslReachedTextureDecls(const std::string& header, const std::string& body, bool postProcess) {
+    // The engine's header and the shader's body are scanned apart: a body that names a local of its own `s2` (a terrain's third
+    // layer) would otherwise take the header's shadow sampler `s2` for a local too, and leave it undeclared.
     u32 reachedTex = 0;
     u32 reachedSam = 0;
-    scanWGSLReachedUnits(source.c_str(), reachedTex, reachedSam);
-    const u64 declared = scanWGSLBindingMask(source.c_str(), 1);
+    scanWGSLReachedUnits(header.c_str(), reachedTex, reachedSam);
+    u32 bodyTex = 0;
+    u32 bodySam = 0;
+    scanWGSLReachedUnits(body.c_str(), bodyTex, bodySam);
+    reachedTex |= bodyTex;
+    reachedSam |= bodySam;
+    const u64 declared = scanWGSLBindingMask(header.c_str(), 1) | scanWGSLBindingMask(body.c_str(), 1);
     std::string src;
     for (u32 unit = 0; unit < WGSL_MAX_TEXTURE_UNITS; ++unit) {
         const std::string n = std::to_string(unit);
@@ -2019,6 +1997,20 @@ fn sunVisibilityInMedium(worldPos : vec3f, first : i32, count : i32) -> f32 {
 
 const char* kLitHeaderWGSL = R"(struct ProbeConstants { u_probeIrradiance : array<vec4f, 1000>, u_probeTail : vec4f };
 @group(0) @binding(7) var<uniform> pc : ProbeConstants;
+// The frame's screen layers on unit 17 (see the GLSL twin): loaded texel for texel, so no sampler binds under it.
+@group(1) @binding(34) var t17 : texture_2d_array<f32>;
+fn frameScreenTexel(uv : vec2f, layer : i32) -> vec4f {
+    let size = vec2i(textureDimensions(t17, 0));
+    let t = clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1));
+    return textureLoad(t17, t, layer, 0);
+}
+// The screen-space ambient occlusion at a lit point (see the GLSL twin).
+fn screenOcclusion(worldPos : vec3f) -> f32 {
+    if (frame.raster.z < 0.5) { return 1.0; }
+    let clip = frame.projection * vec4f(worldPos, 1.0);
+    if (clip.w <= 0.0) { return 1.0; }
+    return frameScreenTexel(clip.xy / clip.w * 0.5 + 0.5, i32(frame.raster.z) - 1).r;
+}
 #ifdef ES_SURFACE_3D
 #ifndef MESH_LIGHTMAP
 // The frame's probe atlas, a volume of bricks read per pixel, on the bake's unit: only resident 3D surfaces carry probe runs,
@@ -2326,8 +2318,8 @@ fn shadowFactor2D(channel : f32, worldPos : vec2f) -> f32 {
     if (uv.x < 0.0) { return 1.0; }
     // Channels 4 to 7 live in the second mask, which takes the shape mask's unit in a frame with no cookie.
     var hidden = 0.0;
-    if (channel < 3.5) { hidden = mask2DChannel(textureSampleLevel(t7, s7, uv, 0.0), channel); }
-    else { hidden = mask2DChannel(textureSampleLevel(t6, s6, uv, 0.0), channel - 4.0); }
+    if (channel < 3.5) { hidden = mask2DChannel(frameScreenTexel(uv, 0), channel); }
+    else { hidden = mask2DChannel(frameScreenTexel(uv, 1), channel - 4.0); }
     return 1.0 - min(hidden, 1.0);
 }
 // What the light's own SHAPE covers here — its cookie, drawn into the shape mask at the
@@ -2336,7 +2328,7 @@ fn shapeFactor2D(channel : f32, worldPos : vec2f) -> f32 {
     if (channel < 0.0 || lc.u_mask2DRect.z <= 0.0) { return 1.0; }
     let uv = mask2DUv(worldPos);
     if (uv.x < 0.0) { return 1.0; }
-    return min(mask2DChannel(textureSampleLevel(t6, s6, uv, 0.0), channel), 1.0);
+    return min(mask2DChannel(frameScreenTexel(uv, 1), channel), 1.0);
 }
 )"
 // Split, not restructured: MSVC caps ONE string literal at 16380 bytes
@@ -2700,13 +2692,15 @@ fn filmFresnel(F : vec3f, cosTheta : f32, film : vec4f) -> vec3f {
     return clamp(F * mix(vec3f(1.0), tint * 2.0, vec3f(film.x)), vec3f(0.0), vec3f(1.0));
 }
 fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : vec3f, V : vec3f,
-                            roughness : f32, specular : f32, ao : f32, ext : SurfaceExt) -> vec3f {
+                            roughness : f32, specular : f32, materialAO : f32, ext : SurfaceExt) -> vec3f {
 #ifdef ES_SURFACE_ONLY
     return diffuse;
 #else
     g_probePos = worldPos;
     let a = max(roughness * roughness, 1e-3);
     let NdotV = max(dot(N, V), 1e-4);
+    // The screen's occlusion joins the material's (see the GLSL twin).
+    let ao = materialAO * screenOcclusion(worldPos);
     var lit = indirectIrradiance(N) * ao;
     var gloss = vec3f(0.0);
     var extra = vec3f(0.0);
@@ -3066,8 +3060,8 @@ fn applyLighting2DReach(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32, r
         let maskUv = mask2DUv(worldPos);
         if (!(maskUv.x < 0.0)) {
             masked = true;
-            shadowMask = textureSampleLevel(t7, s7, maskUv, 0.0);
-            shapeMask = textureSampleLevel(t6, s6, maskUv, 0.0);
+            shadowMask = frameScreenTexel(maskUv, 0);
+            shapeMask = frameScreenTexel(maskUv, 1);
         }
     }
 #endif
@@ -3285,10 +3279,6 @@ const char* stageName(ShaderStage stage) {
 // sharedCode are GLSL-only mechanisms — twins carry their own helpers.
 // headerLineCount is exact when the body carries no #if lines (removed lines
 // shift the compile-log remap; acceptable for hand-authored twins).
-bool hasFeature(const std::vector<std::string>& features, const char* name) {
-    return std::find(features.begin(), features.end(), name) != features.end();
-}
-
 ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
                                                ShaderStage stage,
                                                const std::vector<std::string>& features) {
@@ -3321,14 +3311,11 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
 
     const bool lit = parsed.domain == "Lit";
     if (stage == ShaderStage::Fragment && parsed.wgslVertexIsCanonical) {
-        // The canonical vertex's varying interface (domain-shaped) + the
-        // engine texture contract — fragment-only twins run under the batch
-        // conventions (PostProcess reads its input/scene as t0/s0 and t1/s1).
+        // The canonical vertex's varying interface (domain-shaped). Fragment-only twins run under the batch conventions (PostProcess
+        // reads its input/scene as t0/s0 and t1/s1); the units a body names are declared at the end (wgslReachedTextureDecls), and only
+        // those: every batch unit declared whether read or not put eight textures in a stage that reads one, which is what took a
+        // lit material past the 16 sampled textures a stage has (tools/check-texture-budget.mjs).
         inject(parsed.domain == "PostProcess" ? wgslPPVSOut() : wgslCanonicalVSOut(lit));
-        // A resident 3D surface that reads no bake has the probe atlas, a volume, on unit 5 (declared with the lit header).
-        const bool probeAtlas = lit && hasFeature(features, "ES_SURFACE_3D") && !hasFeature(features, "MESH_LIGHTMAP");
-        inject(wgslBatchTextureDecls(parsed.domain == "PostProcess",
-                                     materialLowUnits(parsed) | (probeAtlas ? (1u << LIGHTMAP_TEXTURE_UNIT) : 0u)));
     }
     inject(kFrameHeaderWGSL);
     inject(kTimeHeaderWGSL);
@@ -3380,7 +3367,7 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
     // Last, so it sees every declaration made above as well as the body's own. Read with this variant's features
     // applied: a unit declared behind a feature that is off is not declared (the mesh twin's t5 is the bake's, under
     // MESH_LIGHTMAP), and one reached only behind such a feature is not reached.
-    inject(wgslReachedTextureDecls(preprocessConditionals(assembled.str() + bodyIt->second, features),
+    inject(wgslReachedTextureDecls(preprocessConditionals(assembled.str(), features), preprocessConditionals(bodyIt->second, features),
                                    parsed.domain == "PostProcess"));
 
     assembled << bodyText;
@@ -3720,11 +3707,24 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "#ifdef ES_ENV_MAP\n"
             "uniform highp sampler2D u_envMap;\n"
             "#endif\n"
-            // The 2D shadow mask, on the top slot of the batch stream's eight, and the
-            // light-shape mask one below it. Declared for every Lit shader: a sprite
-            // receives 2D shadows, and a mesh standing in the same scene receives them.
-            "uniform highp sampler2D u_shadow2D;\n"
-            "uniform highp sampler2D u_lightShape2D;\n"
+            // The frame's screen layers (EngineTextureUnits.hpp): layer 0 the 2D shadow mask, layer 1 the light-shape mask (or the
+            // second shadow mask). Declared for every Lit shader: a sprite receives 2D shadows, and a mesh standing in the same scene
+            // receives them. Read texel for texel, the one this fragment was drawn over. Layer 1 is read only for a channel it holds.
+            "uniform highp sampler2DArray u_frameScreen;\n"
+            "highp vec4 frameScreenTexel(in highp vec2 uv, in int layer) {\n"
+            "    ivec2 size = textureSize(u_frameScreen, 0).xy;\n"
+            "    ivec2 t = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));\n"
+            "    return texelFetch(u_frameScreen, ivec3(t, layer), 0);\n"
+            "}\n"
+            // The screen-space ambient occlusion at a lit point, from the frame's screen layers: the layer is raster.z less one, zero
+            // where no occlusion effect is worked out before lighting (it then darkens the finished picture instead). Found through
+            // the camera drawing it, as the effect saw the scene.
+            "highp float screenOcclusion(in highp vec3 worldPos) {\n"
+            "    if (u_raster.z < 0.5) return 1.0;\n"
+            "    highp vec4 clip = u_projection * vec4(worldPos, 1.0);\n"
+            "    if (clip.w <= 0.0) return 1.0;\n"
+            "    return frameScreenTexel(clip.xy / clip.w * 0.5 + 0.5, int(u_raster.z) - 1).r;\n"
+            "}\n"
             // The 2D scene's gathered light (RenderFrameRadiance2D.cpp), on the water sun field's unit: a flat surface reads
             // this and a 3D one the water's field, so no program declares both. Read between texels by hand, as the WGSL twin does.
             "#ifndef ES_SURFACE_3D\n"
@@ -4049,8 +4049,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // be hidden more than entirely.
             // Channels 4 to 7 live in the second mask, which takes the shape mask's unit in a frame with no cookie.
             "    highp float hidden = (channel < 3.5)\n"
-            "        ? mask2DChannel(textureLod(u_shadow2D, uv, 0.0), channel)\n"
-            "        : mask2DChannel(textureLod(u_lightShape2D, uv, 0.0), channel - 4.0);\n"
+            "        ? mask2DChannel(frameScreenTexel(uv, 0), channel)\n"
+            "        : mask2DChannel(frameScreenTexel(uv, 1), channel - 4.0);\n"
             "    return 1.0 - min(hidden, 1.0);\n"
             "}\n"
             // What the light's own SHAPE covers here — its cookie, drawn into the shape
@@ -4059,7 +4059,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    if (channel < 0.0 || u_mask2DRect.z <= 0.0) return 1.0;\n"
             "    highp vec2 uv = mask2DUv(worldPos);\n"
             "    if (uv.x < 0.0) return 1.0;\n"
-            "    return min(mask2DChannel(textureLod(u_lightShape2D, uv, 0.0), channel), 1.0);\n"
+            "    return min(mask2DChannel(frameScreenTexel(uv, 1), channel), 1.0);\n"
             "}\n"
             // The microfacet terms: GGX distribution, Smith geometry (the direct-light k,
             // off perceptual roughness), Schlick fresnel. Guarded denominators, because a
@@ -4508,7 +4508,10 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp float a = max(roughness * roughness, 1e-3);\n"
             "    highp float NdotV = max(dot(N, V), 1e-4);\n"
             // Occlusion darkens the light that arrives from everywhere, which is the
-            // environment; a surface's own lights are unobstructed by it.
+            // environment; a surface's own lights are unobstructed by it. The screen's
+            // occlusion (an SSAO or GTAO effect, worked out before the scene is lit)
+            // joins the material's here, so it darkens what the sun does not.
+            "    ao *= screenOcclusion(worldPos);\n"
             "    highp vec3 lit = indirectIrradiance(N) * ao;\n"
             "    highp vec3 gloss = vec3(0.0);\n"
             "    highp vec3 extra = vec3(0.0);\n"
@@ -4846,8 +4849,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        highp vec2 maskUv = mask2DUv(worldPos);\n"
             "        if (!(maskUv.x < 0.0)) {\n"
             "            masked = true;\n"
-            "            shadowMask = textureLod(u_shadow2D, maskUv, 0.0);\n"
-            "            shapeMask = textureLod(u_lightShape2D, maskUv, 0.0);\n"
+            "            shadowMask = frameScreenTexel(maskUv, 0);\n"
+            "            shapeMask = frameScreenTexel(maskUv, 1);\n"
             "        }\n"
             "    }\n"
             "#endif\n"
@@ -5264,7 +5267,7 @@ u32 ShaderParser::materialOverflowUnits(const ParsedShader& shader) {
     u32 reads = 0;
     if (shader.domain == "Lit") {
         reads = (1u << SHADOW_MAP_TEXTURE_UNIT) | (1u << ENV_MAP_TEXTURE_UNIT) | (1u << MORPH_DELTA_TEXTURE_UNIT)
-              | (1u << LIGHTMAP_TEXTURE_UNIT) | (1u << SHAPE_2D_TEXTURE_UNIT) | (1u << SHADOW_2D_TEXTURE_UNIT);
+              | (1u << LIGHTMAP_TEXTURE_UNIT) | (1u << FRAME_SCREEN_TEXTURE_UNIT);
     } else if (shader.domain == "Unlit") {
         reads = 1u << MORPH_DELTA_TEXTURE_UNIT;
     } else if (shader.domain == "PostProcess") {
@@ -5285,13 +5288,8 @@ u32 ShaderParser::materialOverflowUnits(const ParsedShader& shader) {
     const std::string both = glsl + wgsl;
 
     reads |= batchUnitsRead(both);
-    static constexpr struct { const char* name; u32 unit; } kEngine[] = {
-        {SHADOW_MAP_SAMPLER, SHADOW_MAP_TEXTURE_UNIT},   {ENV_MAP_SAMPLER, ENV_MAP_TEXTURE_UNIT},
-        {MORPH_DELTA_SAMPLER, MORPH_DELTA_TEXTURE_UNIT}, {LIGHTMAP_SAMPLER, LIGHTMAP_TEXTURE_UNIT},
-        {SHAPE_2D_SAMPLER, SHAPE_2D_TEXTURE_UNIT},       {SHADOW_2D_SAMPLER, SHADOW_2D_TEXTURE_UNIT},
-    };
-    for (const auto& e : kEngine) {
-        if (namesIdentifier(both, e.name)) reads |= 1u << e.unit;
+    for (const EngineSampler& e : ENGINE_SAMPLERS) {
+        if (e.unit < MATERIAL_TEXTURE_UNIT_BASE && namesIdentifier(both, e.name)) reads |= 1u << e.unit;
     }
     u32 reachedTex = 0;
     u32 reachedSam = 0;

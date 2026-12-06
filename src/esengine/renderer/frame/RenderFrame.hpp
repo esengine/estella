@@ -1203,6 +1203,24 @@ private:
     /// Frees the mask's own GPU objects. Called while the device is still valid.
     void releaseShadow2DResources();
 
+    /**
+     * @brief The frame's screen-space layers: one RGBA8 2D array the size of the target, which every lit program reads at one unit.
+     *
+     * @details What the engine hands lit shading per pixel of the screen (the 2D shadow mask, the 2D light-shape mask, and what comes
+     *          later) is a layer of this array rather than a texture on a unit of its own, so a new kind costs a layer and not one
+     *          of the 16 textures a fragment stage has on every device. Layer 0 is the first 2D shadow mask; layer 1 the shape mask,
+     *          or in a frame with no cookie the second shadow mask (lights 5 to 8). Called once the collects have said which this
+     *          frame draws, before any pass is declared: every layer of the frame is imported from one array, and one that grew
+     *          after a layer was imported would leave that layer drawing into the old one.
+     */
+    void prepareFrameScreen();
+    /// The graph resource a pass draws layer @p layer of the frame's array through.
+    rg::ResourceId frameScreenLayer(u32 layer);
+    /// Frees every cached array. Called while the device is still valid.
+    void releaseFrameScreen();
+    /// What FRAME_SCREEN_TEXTURE_UNIT holds while this camera's scene draws: its array, or Invalid where it draws no layer.
+    TextureHandle frameScreenTexture();
+
     /// Compiles the mask shader on first use, and says whether it is usable.
     bool ensureShadow2DShader();
 
@@ -1480,6 +1498,31 @@ private:
         u32 vboBytes = 0;
     };
     Shadow2DMask shadow_2d_masks_[2];
+    /// One array per target size a camera draws at, kept while some camera still draws at it (see prepareFrameScreen).
+    struct FrameScreenArray {
+        TextureHandle texture = TextureHandle::Invalid;
+        u32 width = 0;
+        u32 height = 0;
+        u32 layers = 0;
+        std::vector<FramebufferHandle> targets;
+        u64 lastUsed = 0;
+    };
+    std::vector<FrameScreenArray> frame_screen_arrays_;
+    /// The layer of the frame's screen array the scene's ambient occlusion goes into, when the chain has an occlusion effect and the
+    /// scene draws a depth prepass (prepareFrameScreen); -1 otherwise.
+    i32 screen_ao_layer_ = -1;
+    /// This camera's scene is lit with that layer: its depth drawn alone first, the occlusion worked out from it, then its colour.
+    /// Decided with the scene's passes, and only on the scene's plain path: a scene drawn in layers (glass, water, a depth fade)
+    /// keeps the occlusion darkening the finished picture.
+    bool screen_ao_lit_ = false;
+    /// Which half of a scene drawn depth first the next drawScene draws (see screen_ao_lit_).
+    enum class PrepassSplit : u8 { Both, DepthOnly, ColorOnly };
+    PrepassSplit prepass_split_ = PrepassSplit::Both;
+    /// This camera's array (index into frame_screen_arrays_), or -1 when it draws no screen layer.
+    i32 frame_screen_ = -1;
+    u64 frame_screen_clock_ = 0;
+    /// The 2D masks the collects asked for: shadow lights (0, 1 or 2 masks) and whether any light has a cookie.
+    u32 shadow_2d_wanted_ = 0;
     struct TextStore : RetainedTextStore, ecs::RegistrySystem {
         std::optional<bool> collected;
         void onEntityDestroyed(Entity entity) override { clear(entity.id()); }
@@ -1503,6 +1546,7 @@ private:
     std::vector<Shape2DLight> shape_2d_lights_;
     /// The shape mask as a graph resource, read through its own pinned sampler unit.
     rg::ResourceId shape_2d_resource_ = rg::kNoResource;
+    bool shape_2d_wanted_ = false;
     u32 shape_2d_texture_id_ = 0;
     /// Interleaved (x, y, u, v, channel.rgba), six vertices per light.
     std::vector<f32> shape_2d_vertices_;
@@ -1641,7 +1685,7 @@ private:
     glm::mat4 cover_view_projection_{1.0f};
     /// The shift the scene was drawn with, so a pass that borrows the frame's constants can hand them back as they were.
     glm::vec2 scene_jitter_{0.0f};
-    glm::vec2 scene_raster_{0.0f};
+    glm::vec4 scene_raster_{0.0f};
     SceneDistanceFog scene_distance_fog_;
     bool scene_clears_depth_ = false;
     /// Whether the opaque scene is drawn twice, depth alone first. See DrawList::DrawPass.

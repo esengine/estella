@@ -1990,8 +1990,12 @@ bool GLDevice::backendCreateFramebuffer(u32 id, const FramebufferDesc& desc) {
     auto attach = [&](GLenum point, TextureHandle texture) {
         const u32 textureId = static_cast<u32>(texture);
         const u32 name = nameOf(texture_names_, textureId);
+        const TextureDesc* td = textureDesc(texture);
         if (isRenderbuffer(textureId)) {
             glFramebufferRenderbuffer(GL_FRAMEBUFFER, point, GL_RENDERBUFFER, name);
+        } else if (td && td->isArray()) {
+            // One layer of an array: only the first colour attachment names one (FramebufferDesc::color0Layer).
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, point, name, 0, static_cast<GLint>(point == GL_COLOR_ATTACHMENT0 ? desc.color0Layer : 0));
         } else {
             glFramebufferTexture2D(GL_FRAMEBUFFER, point, GL_TEXTURE_2D, name, 0);
         }

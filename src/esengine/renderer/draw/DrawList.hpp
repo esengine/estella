@@ -41,11 +41,6 @@ public:
         for (auto& command : commands_) command.shader_id = remap(command.shader_id);
     }
 
-    /// How many of the frame's TOP texture units are screen-space light masks: one for
-    /// the shadow mask, two when a light also carries a shape. Set BEFORE finalize (the
-    /// merge spends slots) and reserved top-down, so a sampler's unit never moves.
-    void reserveMask2DSlots(u32 count) { mask_2d_slots_ = std::min(count, MAX_CMD_TEXTURE_SLOTS); }
-
     /// The lowest and highest sort key of the commands it holds; false when it holds none. Two lists drawn one after the other
     /// draw as one list would only while the first's highest is below the second's lowest.
     bool sortKeyRange(u64& lo, u64& hi) const {
@@ -59,16 +54,14 @@ public:
         return true;
     }
 
-    /// What the frame has set on @p other for how it sorts and draws - the sort masks, the 2D masks and their slots, the second
+    /// What the frame has set on @p other for how it sorts and draws - the sort masks, the second
     /// output, the screen colour and layer modes, the shader-run sink - set here too: a second list the frame draws with.
     void copySettingsFrom(const DrawList& other) {
         shader_run_sink_ = other.shader_run_sink_;
         defer_screen_color_ = other.defer_screen_color_;
         layer_alpha_ = other.layer_alpha_;
         layerless_visible_ = other.layerless_visible_;
-        std::copy(std::begin(other.mask_2d_textures_), std::end(other.mask_2d_textures_), std::begin(mask_2d_textures_));
         gbuffer_pass_ = other.gbuffer_pass_;
-        mask_2d_slots_ = other.mask_2d_slots_;
         ysort_mask_ = other.ysort_mask_;
         tree_mask_ = other.tree_mask_;
         depth_mask_ = other.depth_mask_;
@@ -79,12 +72,6 @@ public:
     /// whose shaders write it say so in their pipelines. Set for the scene pass and cleared after:
     /// the same list is executed into other targets, which have no second output to take.
     void setGBufferPass(bool on) { gbuffer_pass_ = on; }
-
-    /// A mask itself, which every draw then binds on its unit. Zero leaves the unit
-    /// filled with white — "nothing shadows anything", and "the shape covers all".
-    void setMask2DTexture(u32 unit, u32 textureId) {
-        if (unit < MAX_CMD_TEXTURE_SLOTS) mask_2d_textures_[unit] = textureId;
-    }
 
     // Each merged command resolves to an immutable pipeline (program + layout + blend +
     // depth + stencil + cull) bound via GfxDevice::setPipeline; per-draw dynamic state
@@ -372,11 +359,7 @@ private:
     std::vector<DrawCommand> stencil_stack_scratch_;
     std::vector<u32> stencil_level_first_;
     bool ui_stencil_required_ = false;
-    /// @see setMask2DTexture — indexed by texture unit, 0 where that unit is not a mask.
-    u32 mask_2d_textures_[MAX_CMD_TEXTURE_SLOTS] = {};
-    /// @see reserveMask2DSlots
     bool gbuffer_pass_ = false;
-    u32 mask_2d_slots_ = 0;
     u32 merged_draw_calls_ = 0;
     u32 merged_away_ = 0;
     u32 breaks_[static_cast<u32>(BatchBreak::Count)] = {};

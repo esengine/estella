@@ -216,7 +216,7 @@ void RenderContext::updateCameraConstants(const glm::mat4& viewProjection) {
                          viewProjection);
 }
 
-void RenderContext::updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec2& raster,
+void RenderContext::updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec4& raster,
                                           const SceneDistanceFog& distanceFog) {
     // Added to clip xy in proportion to w, so it is the same shift in NDC under a
     // perspective divide and under none: row 0 and 1 each gain a multiple of row 3.
@@ -259,14 +259,14 @@ void RenderContext::bindFrameConstants(BufferHandle ubo) {
 // `engine` is the projection in the engine's own convention, which is what the
 // viewpoint is read from: the two agree on it, but only one of them is the answer
 // to "where is the eye" that the rest of the engine also holds.
-void RenderContext::uploadFrameConstants(const glm::mat4& upload, const glm::mat4& engine, const glm::vec2& raster,
+void RenderContext::uploadFrameConstants(const glm::mat4& upload, const glm::mat4& engine, const glm::vec4& raster,
                                          const SceneDistanceFog& distanceFog) {
     viewProjection_ = engine;
     // The viewpoint from `engine` and the un-projection from `upload`: the two
     // agree about where the eye is, but only the uploaded one describes the clip
     // space a shader will hand back.
     const FrameConstants frame{upload, cameraFromViewProjection(engine), glm::inverse(upload), glm::vec4(glm::vec3(renderOrigin()), 0.0f),
-                               glm::vec4(raster, 0.0f, 0.0f), distanceFog};
+                               raster, distanceFog};
     device_.updateBuffer(frameUbo_, 0, &frame, sizeof(FrameConstants));
     // Take the binding back. A pass that draws several views points this slot at
     // one buffer per view; without this the scene would keep reading whichever

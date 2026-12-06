@@ -67,6 +67,12 @@ depth edges.
 
 The quality levels govern both through one ambient-occlusion switch; the low level leaves `gtao` out.
 
+Occlusion darkens the light that arrives from everywhere: the ambient and sky light, reflections, clearcoat and sheen. A sunlit
+crease keeps its sunlight. Where the scene draws a depth prepass (the `depthPrepass` quality setting, on at medium and high),
+the effect is worked out from that depth before the scene is lit, and the lit materials read it beside their own occlusion map.
+Without a prepass, and in a scene drawn in layers (a refractive surface, water seen from above it, a depth fade), it darkens the
+finished picture instead, direct light included.
+
 ## Contact Shadows
 
 `contactShadows` marches a short ray from each pixel toward the sun through the depth buffer and darkens the pixel where the

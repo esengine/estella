@@ -22,6 +22,7 @@
 
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <functional>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -316,6 +317,17 @@ public:
      *          there the cleared pixels are what the picture shows, and they must stay the camera's colour.
      */
     bool sceneCoverageWanted();
+
+    /// Whether the chain holds a screen-space occlusion effect (SSAO or GTAO) that runs this frame: what RenderFrame lights the scene
+    /// with, in place of darkening the finished picture with it.
+    bool lightingAOWanted() const { return lightingAOEffect() >= 0; }
+    /**
+     * @brief Declares the occlusion effect's passes between the scene's depth and its colour, the last of them drawing the occlusion
+     *        alone, at full size, into @p layer (a layer of the frame's screen array) for the lit shaders to read.
+     * @details @p declareDepth is called first, to declare the pass that draws the scene's depth (the passes here read it). The chain
+     *          then skips the effect this frame. False, and nothing declared, when the chain has no such effect to run.
+     */
+    bool declareLightingAO(rg::ResourceId scene, rg::ResourceId layer, const std::function<void()>& declareDepth);
 
     /// Selects the view for feedback passes that do not read the camera's previous matrix.
     void selectView(u64 key) { temporalKey_ = key; }
@@ -822,6 +834,10 @@ private:
     f32 view_exposure_ = 0.0f;
     /// The graph resource the scene is drawn into, live between begin() and end().
     rg::ResourceId sceneResource_ = rg::kNoResource;
+    /// The first pass of the occlusion effect declared ahead of the scene's colour this frame (declareLightingAO), -1 for none.
+    i32 lighting_ao_first_ = -1;
+    /// The first pass of a live SSAO or GTAO effect whose four passes all run, -1 for none.
+    i32 lightingAOEffect() const;
     TextureHandle sceneTexture_ = TextureHandle::Invalid;
 
     FramebufferHandle output_target_fbo_ = FramebufferHandle::Default;

@@ -265,6 +265,7 @@ void RenderFrame::shutdown() {
     releaseShadowFrameUbos();
     releaseShadow2DResources();
     releaseShape2DResources();
+    releaseFrameScreen();
     releaseRadiance2DResources();
     releaseOverlayBackdrop();
     releaseFrameTargets();
@@ -308,7 +309,7 @@ void RenderFrame::submitColorList(DrawList& list, TransientBufferPool& buffers, 
     const bool opaque = phase == DrawList::Phase::All || phase == DrawList::Phase::WithoutSceneColor || phase == DrawList::Phase::OpaqueOnly;
     const u32 prepassDraws = depth_prepass_ && opaque ? list.depthPrepassDraws() : 0u;
     const bool prepass = prepassDraws > 0;
-    if (opaque) ES_PROFILE_COUNTER(prepassCounter, prepassDraws);
+    if (opaque && prepass_split_ != PrepassSplit::ColorOnly) ES_PROFILE_COUNTER(prepassCounter, prepassDraws);
     const bool detail = running_pass_timer_ && gpuDetailWanted();
     const auto sinkFor = [this, &list](const char* prefix) {
         rg::PassTimer* timer = running_pass_timer_;
@@ -316,7 +317,7 @@ void RenderFrame::submitColorList(DrawList& list, TransientBufferPool& buffers, 
             timer->segment(shader ? std::string(prefix) + shader : std::string("tail"));
         });
     };
-    if (prepass) {
+    if (prepass && prepass_split_ != PrepassSplit::ColorOnly) {
         ES_PROFILE_SCOPE("render.submit.prepass");
         if (detail) sinkFor("prepass:");
         // The color pass reuses these instance entries, including the individual draws of a capture.
@@ -324,6 +325,8 @@ void RenderFrame::submitColorList(DrawList& list, TransientBufferPool& buffers, 
                      capture, context_.perDrawBlocks(), phase, DrawList::DrawPass::DepthPrepass);
         if (detail) list.setShaderRunSink(nullptr);
     }
+    // The depth half of a scene lit with its own occlusion: the colour follows once the occlusion is worked out from this depth.
+    if (prepass_split_ == PrepassSplit::DepthOnly) return;
     if (detail) sinkFor("");
     list.execute(device_, buffers, context_.materials(), context_.getWhiteTextureId(),
                  capture, context_.perDrawBlocks(), phase,
@@ -347,7 +350,8 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
 #ifdef ES_ENABLE_POSTPROCESS
     // The atlas the meshes reflect, for an effect that adds a reflection of its own where the scene's ray found none.
     if (post_process_) post_process_->setEnvironmentTexture(environment_texture_id_);
-    if (phase == DrawList::Phase::SceneColorOnly || phase == DrawList::Phase::BlendedOnly || phase == DrawList::Phase::ScreenColorOnly) {
+    if (phase == DrawList::Phase::SceneColorOnly || phase == DrawList::Phase::BlendedOnly || phase == DrawList::Phase::ScreenColorOnly
+        || prepass_split_ == PrepassSplit::ColorOnly) {
         // The second half of a scene drawn in two: the same camera, shifted the same way, and a frame that must not step the
         // temporal view a second time.
         jitter = scene_jitter_;
@@ -366,8 +370,10 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
 #ifdef ES_ENABLE_POSTPROCESS
     const bool singleSample = post_process_ && post_process_->isEngaged() && post_process_->sceneSamples() == 1;
     const bool sharpened = singleSample && post_process_->temporalActive();
+    // z: the frame's screen layer the lit shaders read the ambient occlusion from, plus one; zero where it darkens the picture after.
     scene_raster_ = {singleSample ? 1.0f : 0.0f,
-                     sharpened ? -context_.qualityValues().get(QualityValue::CutoutMipSharpen) : 0.0f};
+                     sharpened ? -context_.qualityValues().get(QualityValue::CutoutMipSharpen) : 0.0f,
+                     screen_ao_lit_ ? static_cast<f32>(screen_ao_layer_ + 1) : 0.0f, 0.0f};
 #endif
     context_.updateCameraConstants(view_projection_, jitter, scene_raster_, scene_distance_fog_);
     // Where THIS camera's pixels sit inside the 2D shadow mask. Per camera because the
@@ -385,9 +391,7 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
     } else {
         context_.lights().setMask2DRect(glm::vec4(0.0f));
     }
-    draw_list_.setMask2DTexture(SHADOW_2D_TEXTURE_UNIT, shadow_2d_masks_[0].textureId);
-    // Unit 6 is the shape mask's, or the second shadow mask's in a frame with no cookie (see MAX_SHADOW_2D_LIGHTS).
-    draw_list_.setMask2DTexture(SHAPE_2D_TEXTURE_UNIT, shape_2d_texture_id_ != 0 ? shape_2d_texture_id_ : shadow_2d_masks_[1].textureId);
+
     // Here and not in flush(): the shadow pass runs before this one and decides
     // which atlas tile each light reads, so the block has to go up after it.
     // Multiple views and paused redraws can consume the last completed simulation step.
@@ -405,6 +409,9 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
     context_.lights().setRadiance2D(radiance2D ? radiance_2d_intensity_ : 0.0f, radiance2D ? radiance_2d_margin_ : 0.0f);
     device_.bindTexture(WATER_SUN_TEXTURE_UNIT, radiance2D ? TextureHandle{radiance_2d_light_texture_}
         : field.texture == TextureHandle::Invalid ? TextureHandle{context_.getWhiteTextureId()} : field.texture);
+    // The frame's screen layers, one array on one unit (prepareFrameScreen). Bound only where the frame draws a layer: a lit shader
+    // reads none otherwise (u_mask2DRect and raster.z say so), and WebGPU fills an unbound array binding with a blank one.
+    if (const TextureHandle layers = frameScreenTexture(); layers != TextureHandle::Invalid) device_.bindTexture(FRAME_SCREEN_TEXTURE_UNIT, layers);
     context_.lights().uploadAndBind();
 
     {
@@ -775,12 +782,6 @@ void RenderFrame::flush() {
         // upload afterwards is its own clock and cannot be read off this one.
         {
             ES_PROFILE_SCOPE("render.finalize.drawList");
-            // Before the merge, which spends texture slots: a mask needs a top one and
-            // does not exist yet. The shape mask sits below the shadow one, so a frame
-            // with a shape keeps both whether anything casts or not.
-            draw_list_.reserveMask2DSlots(
-                (shape_2d_resource_ != rg::kNoResource || shadow_2d_masks_[1].resource != rg::kNoResource) ? 2u
-                    : (shadow_2d_masks_[0].resource != rg::kNoResource ? 1u : 0u));
             draw_list_.finalize(pool_);
         }
         {
@@ -1078,7 +1079,32 @@ void RenderFrame::end() {
         // writes depth, then the blended draws, depth-tested against it. Those in front of the surface land on it, those under it are hidden.
         const bool ordered = !glass && draw_list_.anyUsesSceneColor(context_.materials())
                      && draw_list_.anyBlendedWithoutSceneColor(context_.materials());
-        scene.execute = [this, glass, layered, ordered, depthFade, screen](const rg::PassContext&) {
+        // The scene's ambient occlusion worked out before it is lit (screen_ao_layer_), on the plain path only: its depth drawn alone
+        // first, the occlusion effect's passes run from that depth into the frame's screen layer, then its colour, the lit shaders
+        // reading the layer. The chain then skips the effect, which would otherwise darken the finished picture, direct light and all.
+        bool aoLit = false;
+#ifdef ES_ENABLE_POSTPROCESS
+        if (usePostProcess && !glass && !depthFade && !screen && !ordered && screen_ao_layer_ >= 0 && depth_prepass_
+            && draw_list_.depthPrepassDraws() > 0) {
+            const rg::ResourceId aoLayer = frameScreenLayer(static_cast<u32>(screen_ao_layer_));
+            if (aoLayer != rg::kNoResource && post_process_->declareLightingAO(scene_resource_, aoLayer, [this, scene]() {
+                    rg::PassDesc depth = scene;
+                    depth.name = "scene-depth";
+                    depth.execute = [this](const rg::PassContext&) {
+                        prepass_split_ = PrepassSplit::DepthOnly;
+                        drawScene(DrawList::Phase::All);
+                        prepass_split_ = PrepassSplit::Both;
+                    };
+                    graph_.addPass(std::move(depth));
+                })) {
+                aoLit = true;
+                screen_ao_lit_ = true;
+                scene.dependencies.push_back(aoLayer);
+            }
+        }
+#endif
+        scene.execute = [this, glass, layered, ordered, depthFade, screen, aoLit](const rg::PassContext&) {
+            if (aoLit) prepass_split_ = PrepassSplit::ColorOnly;
             if (ordered) {
                 drawScene(DrawList::Phase::OpaqueOnly);
                 drawScene(DrawList::Phase::SceneColorOnly);
@@ -1086,6 +1112,7 @@ void RenderFrame::end() {
             } else {
                 drawScene(layered || depthFade ? DrawList::Phase::OpaqueOnly : glass ? DrawList::Phase::WithoutSceneColor : DrawList::Phase::All);
             }
+            prepass_split_ = PrepassSplit::Both;
             if (!glass && !depthFade && !screen && presented_overlay_draw_) presented_overlay_draw_->flushDeferred();
         };
         graph_.addPass(std::move(scene));
@@ -2632,6 +2659,7 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
     // loop above just filled.
     collectShadow2D(registry);
     collectShape2D(registry);
+    prepareFrameScreen();
     collectRadiance2D(registry);
 }
 
@@ -2709,6 +2737,7 @@ void RenderFrame::collectStudioLights(ecs::Registry& registry) {
     // and with none of the scene's lights in it they come back empty rather than stale.
     collectShadow2D(registry);
     collectShape2D(registry);
+    prepareFrameScreen();
 }
 
 resource::EnvironmentHandle RenderFrame::environmentOf(const ecs::Light& light) const {

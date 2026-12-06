@@ -2239,6 +2239,7 @@ void main() {
 #pragma version 300 es
 #pragma domain PostProcess
 ${gtao ? GTAO_AO_PARAMS : SSAO_AO_PARAMS}
+#pragma param u_aoOnly float default(0) range(0,1)
 
 #pragma fragment
 precision highp float;
@@ -2260,7 +2261,9 @@ void main() {
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     ivec2 dc = screenTexel(v_texCoord, dsize);
     float d = depthAt(dc, dsize);
-    if (d >= 1.0) { fragColor = scene; return; }
+    // u_aoOnly: worked out ahead of the scene's colour, for the lit shaders to darken only the light that comes from everywhere
+    // (RenderFrame's screen layers). The picture is not drawn yet, so the occlusion is the output, and the sky is open.
+    if (d >= 1.0) { fragColor = u_aoOnly > 0.5 ? vec4(1.0) : scene; return; }
 
     vec2 cuv = uvOfTexel(dc, dsize);
     vec3 P = worldFromDepth(cuv, d);
@@ -2292,7 +2295,7 @@ void main() {
     }
     // The reduced grid can miss a thin surface; evaluate it at its own depth.
     float ao = wsum > 1e-5 ? sum / wsum : estimateAO(dc, dsize, d, cuv, P);
-    fragColor = vec4(scene.rgb * ao, scene.a);
+    fragColor = u_aoOnly > 0.5 ? vec4(ao, ao, ao, 1.0) : vec4(scene.rgb * ao, scene.a);
 }
 #pragma end
 

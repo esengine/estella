@@ -1187,7 +1187,65 @@ void PostProcessPipeline::declareChain(bool sceneAlphaIsCoverage) {
     runChain(passes_, sceneResource_, sceneAlphaIsCoverage);
 }
 
+i32 PostProcessPipeline::lightingAOEffect() const {
+    // The four passes the effect registers (sdk/src/postprocess/effects.ts): the estimate, two depth-aware blurs and the composite,
+    // whose AO-only form is what the lit shaders read.
+    for (usize i = 0; i + 3 < passes_.size(); ++i) {
+        const auto& first = passes_[i];
+        if (first.continuesEffect || (first.name != "ssao_ao" && first.name != "gtao_ao")) continue;
+        const std::string kind = first.name.substr(0, 4);
+        bool ok = true;
+        for (usize k = 0; k < 4 && ok; ++k) {
+            const auto& pass = passes_[i + k];
+            ok = runnable(pass) && !programPending(pass) && (k == 0 || pass.continuesEffect) && pass.name.rfind(kind, 0) == 0;
+        }
+        if (ok && passes_[i + 3].name == kind + "_composite") return static_cast<i32>(i);
+    }
+    return -1;
+}
+
+bool PostProcessPipeline::declareLightingAO(rg::ResourceId scene, rg::ResourceId layer, const std::function<void()>& declareDepth) {
+    const i32 first = lightingAOEffect();
+    if (first < 0 || !graph_ || scene == rg::kNoResource || layer == rg::kNoResource) return false;
+    declareDepth();
+    lighting_ao_first_ = first;
+    const rg::TargetDesc desc = chainTarget(/*withDepth=*/false);
+    rg::ResourceId input = scene;
+    for (usize k = 0; k < 4; ++k) {
+        auto& pass = passes_[static_cast<usize>(first) + k];
+        pass.temporal = false;
+        pass.feedback = false;
+        pass.earlierInputs.clear();
+        if (const MaterialUniformLayout* layout = context_.materials().layoutFor(pass.shader); layout && layout->find("u_aoOnly")) {
+            const f32 value = k == 3 ? 1.0f : 0.0f;
+            const auto [held, added] = pass.floatUniforms.try_emplace("u_aoOnly", value);
+            if (added || held->second != value) {
+                held->second = value;
+                pass.paramDirty = true;
+            }
+        }
+        rg::PassDesc node;
+        node.name = pass.name + "-lighting";
+        // Unit 1 is what the effect started from, as in the chain: the scene, whose colour the AO-only composite does not read.
+        node.reads = {input, scene};
+        node.dependencies.push_back(scene);
+        if (k < 3) {
+            rg::TargetDesc d = desc;
+            d.scale = pass.scale;
+            if (passIsHighPrecision(pass)) d.format = GfxPixelFormat::RGBA16F;
+            node.write = graph_->createTarget(d);
+        } else {
+            node.write = layer;
+        }
+        node.execute = [this, &pass](const rg::PassContext& ctx) { renderPass(pass, ctx); };
+        input = node.write;
+        graph_->addPass(std::move(node));
+    }
+    return true;
+}
+
 void PostProcessPipeline::chainDone() {
+    lighting_ao_first_ = -1;
     velocity_active_ = false;
     cover_active_ = false;
     background_sky_ = false;
@@ -1712,6 +1770,10 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     // way a draw does - every pass of the effect together, since a later one reads the earlier ones' pictures by name.
     std::vector<char> live(passes.size());
     for (usize i = 0; i < passes.size(); ++i) live[i] = runnable(passes[i]) ? 1 : 0;
+    // The occlusion effect ran ahead of the scene's colour (declareLightingAO): the lit shaders took it, and the picture is not darkened again.
+    if (&passes == &passes_ && lighting_ao_first_ >= 0) {
+        for (usize k = 0; k < 4 && static_cast<usize>(lighting_ao_first_) + k < live.size(); ++k) live[static_cast<usize>(lighting_ao_first_) + k] = 0;
+    }
     if (device_.skipPendingPrograms()) {
         for (usize begin = 0; begin < passes.size();) {
             usize end = begin + 1;
@@ -1794,6 +1856,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             setFlag("u_hasSkySource", skyLayersForEffect.geometry != rg::kNoResource);
             setFlag("u_skyGeometryOnly", false);
             setFlag("u_sampledDepthResolve", sampledDepthResolve);
+            setFlag("u_aoOnly", false);
             carrySkyGeometry = skyLayersForEffect.geometry != rg::kNoResource
                 && layout->find("u_skyGeometryOnly") && followedBySkyFog(i + 1);
             if (layout->find("u_skyLayers")) {

@@ -1177,6 +1177,21 @@ bool WebGPUDevice::makeTexture(const TextureDesc& desc, const void* pixels, Text
     out.layers = layers;
     out.volume = desc.volume;
     out.array = desc.isArray();
+    if (out.array && td.sampleCount == 1 && !isDepthFormat(td.format)) {
+        // Each layer as a 2D view of its own, for a pass that draws into it: an attachment is one layer of one level.
+        out.layerViews.reserve(layers);
+        for (u32 layer = 0; layer < layers; ++layer) {
+            WGPUTextureViewDescriptor lv{};
+            lv.format = td.format;
+            lv.dimension = WGPUTextureViewDimension_2D;
+            lv.baseMipLevel = 0;
+            lv.mipLevelCount = 1;
+            lv.baseArrayLayer = layer;
+            lv.arrayLayerCount = 1;
+            lv.aspect = WGPUTextureAspect_All;
+            out.layerViews.push_back(wgpuTextureCreateView(texture, &lv));
+        }
+    }
 
     if (pixels && !isDepthFormat(td.format) && desc.layered()) {
         // An array takes its layers in the rows given, as GL does (which cannot flip a 3D upload); a volume its slices,
@@ -1284,6 +1299,9 @@ void WebGPUDevice::releaseTexture(TextureRec& rec) {
     if (rec.view) {
         evictBindGroups(static_cast<u64>(reinterpret_cast<uintptr_t>(rec.view)));
         wgpuTextureViewRelease(rec.view);
+    }
+    for (WGPUTextureView layer : rec.layerViews) {
+        if (layer) wgpuTextureViewRelease(layer);
     }
     if (rec.texture) wgpuTextureRelease(rec.texture);
     rec = TextureRec{};
@@ -2787,7 +2805,8 @@ void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstCol
             ES_LOG_ERROR("WebGPUDevice::beginRenderPass: framebuffer color texture missing");
             return;
         }
-        targetView = texIt->second.view;
+        targetView = texIt->second.array && fb->color0Layer < texIt->second.layerViews.size()
+            ? texIt->second.layerViews[fb->color0Layer] : texIt->second.view;
         pass_color_format_ = texIt->second.format;
         pass_color_texture_ = color0;
         pass_samples_ = texIt->second.samples;

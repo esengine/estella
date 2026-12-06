@@ -228,7 +228,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
                 // use that copy. Existing samplers still fit at the slot ceiling.
                 if ((blocker == BatchBreak::None || blocker == BatchBreak::IndexGap)
                     && head.layout_id == LayoutId::Batch && source.texture_count >= 1
-                    && head.texture_count >= head.textureSlotBudget(mask_2d_slots_)) {
+                    && head.texture_count >= head.textureSlotBudget()) {
                     const auto* begin = head.texture_ids;
                     const auto* end = begin + head.texture_count;
                     if (std::find(begin, end, source.texture_ids[0]) == end) {
@@ -265,7 +265,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
                     if (head.layout_id == LayoutId::Batch && source.texture_count >= 1) {
                         // Multi-texture: give this command's texture a slot in the head's set
                         // (or bail to a new draw if all 8 slots are taken), then stamp its verts.
-                        const u8 slotBudget = head.textureSlotBudget(mask_2d_slots_);
+                        const u8 slotBudget = head.textureSlotBudget();
                         i32 slot = head.addTextureSlot(source.texture_ids[0], slotBudget);
                         if (slot >= 0) {
                             // Staging verts default to texIndex 0, so only a non-zero slot
@@ -843,14 +843,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
                 constexpr u32 batchUnits = (1u << MAX_CMD_TEXTURE_SLOTS) - 1u;
                 for (u32 units = sampled & batchUnits; units != 0; units &= units - 1) {
                     const u32 slot = static_cast<u32>(std::countr_zero(units));
-                    // The top units are the frame's screen-space light masks wherever one
-                    // exists — the merge was kept off them, so what a draw holds there is
-                    // the mask, or the fill where the pass drew nothing.
-                    const bool masked = slot >= MAX_CMD_TEXTURE_SLOTS - mask_2d_slots_;
-                    u32 tex = masked ? (mask_2d_textures_[slot] != 0 ? mask_2d_textures_[slot]
-                                                                     : white_texture_id)
-                                     : ((slot < cmd.texture_count) ? cmd.texture_ids[slot]
-                                                                   : white_texture_id);
+                    const u32 tex = slot < cmd.texture_count ? cmd.texture_ids[slot] : white_texture_id;
                     device.bindTexture(slot, TextureHandle{tex});
                 }
             }

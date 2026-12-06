@@ -51,25 +51,6 @@ inline constexpr u32 LIGHTMAP_TEXTURE_UNIT = 5;
 inline constexpr const char* PROBE_GRID_SAMPLER = "u_probeGrid";
 inline constexpr u32 PROBE_GRID_TEXTURE_UNIT = LIGHTMAP_TEXTURE_UNIT;
 
-/**
- * @brief The 2D light-shape mask, and the unit below the shadow mask's.
- * @details The same target shape carrying the other half of "how much of this light is
- *          here": what its SHAPE covers, drawn as the light's own cookie. Two planes
- *          rather than one channel, because a fragment needs both numbers to multiply
- *          them — a single channel could only carry their sum.
- */
-inline constexpr const char* SHAPE_2D_SAMPLER = "u_lightShape2D";
-inline constexpr u32 SHAPE_2D_TEXTURE_UNIT = 6;
-
-/**
- * @brief The 2D shadow mask, and the texture unit every Lit shader samples it from.
- * @details One screen-sized RGBA8 target, a channel per casting light: the shadow pass
- *          draws what each occluder hides and a Lit fragment reads its own channel at
- *          its own pixel. Unit 7 is the top of the batch stream's eight, taken from it
- *          only while a mask exists — so a scene with no 2D shadows pays no merge slot.
- */
-inline constexpr const char* SHADOW_2D_SAMPLER = "u_shadow2D";
-inline constexpr u32 SHADOW_2D_TEXTURE_UNIT = 7;
 
 // Fragment-only frame texture. Units 0..15 retain the material, batch and vertex-record ABI.
 inline constexpr const char* WATER_SUN_SAMPLER = "u_waterSunField";
@@ -82,6 +63,17 @@ inline constexpr u32 WATER_SUN_TEXTURE_UNIT = 16;
  */
 inline constexpr const char* RADIANCE_2D_SAMPLER = "u_radiance2D";
 inline constexpr u32 RADIANCE_2D_TEXTURE_UNIT = 16;
+
+/**
+ * @brief The frame's screen layers (RenderFrame::prepareFrameScreen), and the unit every Lit shader samples them from.
+ * @details One RGBA8 2D array the size of the target, a layer per kind of per-pixel data the engine hands lit shading: layer 0 the
+ *          2D shadow mask (a channel per casting light), layer 1 the light-shape mask or, in a frame with no cookie, the shadow mask
+ *          of lights 5 to 8. A fragment reads the texel it was drawn over. One unit for all of them, so a new kind is a layer and not
+ *          one more of the 16 textures a fragment stage has. A frame texture like the water's field: bound once for the pass
+ *          (RenderFrame::drawScene), above the batch stream's eight, which keep every slot for the merge.
+ */
+inline constexpr const char* FRAME_SCREEN_SAMPLER = "u_frameScreen";
+inline constexpr u32 FRAME_SCREEN_TEXTURE_UNIT = 17;
 
 /**
  * @brief The record texture a resident mesh's vertex stage reads its placement from (InstanceConstants.hpp), on the top of the
@@ -110,8 +102,7 @@ inline constexpr EngineSampler ENGINE_SAMPLERS[] = {
     {MORPH_DELTA_SAMPLER, MORPH_DELTA_TEXTURE_UNIT},
     {LIGHTMAP_SAMPLER, LIGHTMAP_TEXTURE_UNIT},
     {PROBE_GRID_SAMPLER, PROBE_GRID_TEXTURE_UNIT},
-    {SHAPE_2D_SAMPLER, SHAPE_2D_TEXTURE_UNIT},
-    {SHADOW_2D_SAMPLER, SHADOW_2D_TEXTURE_UNIT},
+    {FRAME_SCREEN_SAMPLER, FRAME_SCREEN_TEXTURE_UNIT},
     {INSTANCE_DATA_SAMPLER, INSTANCE_DATA_TEXTURE_UNIT},
     {WATER_SUN_SAMPLER, WATER_SUN_TEXTURE_UNIT},
     {RADIANCE_2D_SAMPLER, RADIANCE_2D_TEXTURE_UNIT},

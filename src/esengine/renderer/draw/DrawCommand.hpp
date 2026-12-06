@@ -352,9 +352,9 @@ struct DrawCommand {
      * program. An authored shader samples the sprite at slot 0, so that run
      * stays with one texture.
      */
-    u8 textureSlotBudget(u8 reservedSlots) const {
+    u8 textureSlotBudget() const {
         if (material_id != 0 && !batch_texture_slots) return 1;
-        return static_cast<u8>(MAX_CMD_TEXTURE_SLOTS - reservedSlots);
+        return static_cast<u8>(MAX_CMD_TEXTURE_SLOTS);
     }
 
     i32 addTextureSlot(u32 texId, u8 limit = MAX_CMD_TEXTURE_SLOTS) {

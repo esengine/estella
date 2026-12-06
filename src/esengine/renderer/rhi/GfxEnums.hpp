@@ -428,8 +428,9 @@ struct TextureDesc {
     /// that supportsCompute(); a texture asked for this elsewhere is created without it.
     bool storage = false;
     /// A 2D array has this many layers, sampled through `sampler2DArray` /
-    /// `texture_2d_array`. Its pixels are the layers back to back, each width * height texels. Colour, single-sample
-    /// and sampled only: never an attachment, a storage target or compressed, and `flipY` does not apply.
+    /// `texture_2d_array`. Its pixels are the layers back to back, each width * height texels. Colour and single-sample:
+    /// never a storage target or compressed, and `flipY` does not apply. One layer at a time can be a framebuffer's first
+    /// colour attachment (FramebufferDesc::color0Layer), so a pass draws into it.
     u32 layers = 1;
     /// A 3D texture, `layers` deep, sampled through `sampler3D` / `texture_3d`: filtered across its depth as well as its
     /// rows, which an array never is. Its pixels are its slices back to back, as an array's layers are, and it carries
@@ -454,6 +455,9 @@ struct TextureDesc {
  */
 struct FramebufferDesc {
     TextureHandle color0 = TextureHandle::Invalid;
+    /// When `color0` is a 2D array: the one layer drawn into. Every pass on this target writes that layer alone, and the
+    /// array is sampled whole (TextureDesc::layers). Zero, and unread, for any other texture.
+    u32 color0Layer = 0;
     TextureHandle depthStencil = TextureHandle::Invalid;
     /// Single-sample attachments a multisampled target resolves into. Set them
     /// and the device resolves whenever the target is left, so nothing above the

@@ -134,6 +134,12 @@ emscripten::val esshader_cookInfo(const std::string& source, const std::string& 
     out.set("features", featureNames);
     out.set("vertGlsl", vert);
     out.set("fragGlsl", frag);
+    // The fragment stage WebGPU compiles, where the source carries its WGSL (a twin written or derived): what counts against a
+    // stage's texture limit there (tools/check-texture-budget.mjs), since the WGSL header declares textures of its own.
+    if (parsed.wgslStages.count(resource::ShaderStage::Fragment) != 0) {
+        out.set("fragWgsl", resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Fragment, "", features,
+                                                                   resource::ShaderTargetLanguage::WGSL));
+    }
     emscripten::val textures = emscripten::val::array();
     u32 count = 0;
     for (const auto& p : parsed.properties) {

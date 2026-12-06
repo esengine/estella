@@ -2963,14 +2963,10 @@ TEST_CASE("camera mask: resident geometry skips excluded indices with both sourc
 }
 
 TEST_CASE("finalize: full texture slots reject index copies but allow existing textures") {
-    for (bool masked : {false, true}) {
+    {
         for (bool reuse : {false, true}) {
             Harness h;
-            if (masked) {
-                h.list.reserveMask2DSlots(1);
-                h.list.setMask2DTexture(7, 123);
-            }
-            const u32 budget = MAX_CMD_TEXTURE_SLOTS - (masked ? 1 : 0);
+            const u32 budget = MAX_CMD_TEXTURE_SLOTS;
             BatchVertex quad[4] = {};
             appendQuad(h.pool, h.list, h.clips, quad, quadKey(reuse ? 1 : 99, 2));
             for (u32 texture = 1; texture <= budget; ++texture) {
