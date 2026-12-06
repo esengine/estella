@@ -301,6 +301,9 @@ public:
     }
     /// Draws, into the target being drawn, the distance to the opaque scene at every pixel (the scene's depth, read at its unit).
     void grabDepth();
+    /// Draws, into the target being drawn (the occlusion grid, OcclusionView::kSize a side), the farthest depth of @p sceneDepth
+    /// under each of its texels, 24 bits packed into RGB and rounded up (see RenderFrame's depth occlusion).
+    void reduceOcclusionDepth(TextureHandle sceneDepth);
 
     /**
      * @brief Whether the scene is to be cleared to nothing (all four channels zero) so that its alpha says how much of each pixel geometry covers.
@@ -788,6 +791,8 @@ private:
     /// The copy that keeps alpha (grabScene(false)): the opaque scene kept aside and put back around the blended draws.
     resource::ShaderHandle exactCopyShader_;
     resource::ShaderHandle copyDepthShader_;
+    resource::ShaderHandle occlusionDepthShader_;
+    bool occlusionDepthTried_ = false;
     /// The selection outline, and the scene depth its mask is laid on.
     resource::ShaderHandle outlineShader_;
     resource::ShaderHandle outlineGroundShader_;

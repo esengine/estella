@@ -159,6 +159,7 @@ public:
     bool supportsAsyncCompute() const override;
 #endif
     bool supportsCompute() const override { return device_ != nullptr; }
+    bool readsBackWithoutWaiting() const override { return true; }
     ReadbackHandle requestBufferReadback(BufferHandle buffer, u32 offsetBytes, u32 sizeBytes) override;
     ReadbackHandle requestTextureReadback(TextureHandle texture) override;
 

@@ -269,6 +269,11 @@ void PostProcessPipeline::shutdown() {
         resourceManager_.releaseShader(copyDepthShader_);
         copyDepthShader_ = resource::ShaderHandle{};
     }
+    if (occlusionDepthShader_.isValid()) {
+        resourceManager_.releaseShader(occlusionDepthShader_);
+        occlusionDepthShader_ = resource::ShaderHandle{};
+    }
+    occlusionDepthTried_ = false;
     for (auto* outline : {&outlineShader_, &outlineGroundShader_}) {
         if (outline->isValid()) resourceManager_.releaseShader(*outline);
         *outline = resource::ShaderHandle{};
@@ -1618,6 +1623,28 @@ void PostProcessPipeline::grabDepth() {
     device_.bindTexture(kSceneDepthUnit, graph_ ? graph_->depthTextureOf(sceneResource_) : TextureHandle::Invalid);
     bindBlitInputs(copyDepthShader_);
     drawScreenQuad();
+}
+
+void PostProcessPipeline::reduceOcclusionDepth(TextureHandle sceneDepth) {
+    if (!occlusionDepthShader_.isValid()) {
+        if (occlusionDepthTried_) return;
+        occlusionDepthTried_ = true;
+        occlusionDepthShader_ = compileBlit({"ES_OCCLUSION_DEPTH"});
+        if (!occlusionDepthShader_.isValid()) {
+            ES_LOG_ERROR("PostProcessPipeline: no occlusion depth shader; depth occlusion is off this run");
+            return;
+        }
+    }
+    Shader* shader = resourceManager_.getShader(occlusionDepthShader_);
+    if (!shader) return;
+    applyPassPipeline(*shader);
+    if (shader->hasUniform("u_texture")) shader->setUniform("u_texture", 0);
+    if (shader->hasUniform("u_sceneDepth")) shader->setUniform("u_sceneDepth", static_cast<i32>(kSceneDepthUnit));
+    shader->commitParams();
+    device_.bindTexture(kSceneDepthUnit, sceneDepth);
+    bindBlitInputs(occlusionDepthShader_);
+    drawScreenQuad();
+    device_.bindTexture(kSceneDepthUnit, TextureHandle::Invalid);
 }
 
 void PostProcessPipeline::blitPass() {

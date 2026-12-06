@@ -9820,6 +9820,7 @@ cloudUpperSteps: number
 contactShadowRays: number
 contactShadowSteps: number
 cutoutMipSharpen: number
+depthOcclusion: boolean
 depthPrepass: boolean
 detailScale: number
 dofSamples: number

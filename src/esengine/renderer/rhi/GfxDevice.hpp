@@ -874,6 +874,15 @@ public:
      */
     virtual ReadbackHandle requestReadback(FramebufferHandle target, u32 w, u32 h) = 0;
 
+    /**
+     * @brief Whether taking a Ready readback costs the CPU nothing: a frame may then read one back every few frames, unseen.
+     * @details WebGPU maps the copy when it has landed. A browser's WebGL answers the copy out of a pixel-pack buffer through its
+     *          GPU process, behind every command queued before it: measured on Bistro, a whole GPU frame (about 25 ms) each,
+     *          a fence passed or not. Something read back now and then (a capture) may pay that; something read back all the
+     *          time (depth occlusion) may not.
+     */
+    virtual bool readsBackWithoutWaiting() const { return false; }
+
     /** @brief The state of an in-flight readback; pumps backend completion events.
      *         A Failed readback is released by the poll that reported it. */
     virtual GfxReadbackStatus pollReadback(ReadbackHandle handle) = 0;

@@ -55,6 +55,20 @@ export const VIEW_DISTANCE_SETTINGS = [
         },
     },
     {
+        key: 'depthOcclusion',
+        type: 'boolean',
+        engine: 'depthOcclusion',
+        defaults: { low: true, medium: true, high: true },
+        group: 'viewDistance',
+        preference: false,
+        requires: { postProcess: true },
+        label: { en: 'Occlusion from the drawn frame', zh: '用已画帧做遮挡剔除' },
+        description: {
+            en: 'WebGPU and native builds. Also hide what stands behind whatever a 3D view drew a frame or two before: its depth is read back as a 64-texel grid (without waiting for it) and added to the occlusion grid beside the declared occluders. No authoring needed, and an object it hides is neither collected nor drawn. What moves never hides anything through it, and near parts of it are used only while the camera keeps still. WebGL2 reads back only by waiting a GPU frame, so there it stays off.',
+            zh: '仅 WebGPU 与原生构建。把 3D 视图前一两帧画出来的东西也当遮挡体：它的深度以 64 格的栅格回读（不等待），和声明的遮挡体一起加入遮挡栅格。不需要摆遮挡体，被挡住的物体不收集也不绘制。会动的物体不会通过它挡住别的东西，近处的部分只在相机静止时才用。WebGL2 回读要等一整个 GPU 帧，所以那里不启用。',
+        },
+    },
+    {
         key: 'batchScanFrames',
         type: 'number',
         defaults: { low: 60, medium: 30, high: 30 },

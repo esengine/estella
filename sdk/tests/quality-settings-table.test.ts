@@ -161,8 +161,8 @@ describe('the values the engine reads by name', () => {
     });
 
     it('are the level\'s values, and the high ones with no level at all', () => {
-        expect(Object.fromEntries(qualityEngineValues(defaultQualityProfile('low')))).toEqual({ loopLights: 8, tiledLights: 32, shadowTiles: 8, textureStreaming: 1, cutoutMipSharpen: 1 });
-        expect(Object.fromEntries(qualityEngineValues(null))).toEqual({ ...ENGINE_HIGH, textureStreaming: 0 });
+        expect(Object.fromEntries(qualityEngineValues(defaultQualityProfile('low')))).toEqual({ loopLights: 8, tiledLights: 32, shadowTiles: 8, textureStreaming: 1, cutoutMipSharpen: 1, depthOcclusion: 1 });
+        expect(Object.fromEntries(qualityEngineValues(null))).toEqual({ ...ENGINE_HIGH, textureStreaming: 0, depthOcclusion: 1 });
     });
 
     it('marks the soft-shadow and tiled-light values as acting only with full lighting', () => {

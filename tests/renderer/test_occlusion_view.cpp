@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 using namespace esengine;
 
@@ -263,6 +264,63 @@ static void testCoarserGridHidesLess(const glm::mat4& vp) {
     CHECK(v.size() == OcclusionView::kSize, "and no grid is larger than the one it is stored in");
 }
 
+/**
+ * A grid of what a frame drew: a wall across the middle third of the view at 100, nothing (the sky) elsewhere — each
+ * block its farthest depth, in the clip depth @p vp writes.
+ */
+static std::vector<f32> wallGrid(const glm::mat4& vp, u32 side) {
+    const glm::vec4 c = vp * glm::vec4(0.0f, 0.0f, -100.0f, 1.0f);
+    std::vector<f32> grid(static_cast<usize>(side) * side, 1.0f);
+    for (u32 y = side / 3; y < side - side / 3; ++y) {
+        for (u32 x = side / 3; x < side - side / 3; ++x) grid[static_cast<usize>(y) * side + x] = c.z / c.w;
+    }
+    return grid;
+}
+
+static void testDepthGrid(const glm::mat4& vp) {
+    const u32 side = OcclusionView::kSize;
+    const std::vector<f32> grid = wallGrid(vp, side);
+        {
+        OcclusionView v;
+        v.begin(vp);
+        CHECK(v.addDepthGrid(grid.data(), side, vp, 0.0f) > 0, "a drawn frame blocks texels of the grid");
+        v.finish();
+        CHECK(v.hidden({0.0f, 0.0f, -300.0f}, {5.0f, 5.0f, 5.0f}), "what stands behind what the frame drew is hidden");
+        CHECK(!v.hidden({0.0f, 0.0f, -60.0f}, {5.0f, 5.0f, 5.0f}), "what stands in front of it is drawn");
+        CHECK(!v.hidden({0.0f, 150.0f, -300.0f}, {5.0f, 5.0f, 5.0f}), "what stands where the frame drew only sky is drawn");
+    }
+    {
+        // Turned a little: the wall is where it was in the world, only seen from a turned eye.
+        const glm::mat4 turned = vp * glm::rotate(glm::mat4(1.0f), glm::radians(5.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        OcclusionView v;
+        v.begin(turned);
+        v.addDepthGrid(grid.data(), side, vp, 0.0f);
+        v.finish();
+        CHECK(v.hidden({0.0f, 0.0f, -300.0f}, {5.0f, 5.0f, 5.0f}), "a turned eye still finds the wall in the world");
+    }
+    {
+        // Something that moves stood in the middle of the wall when the frame was drawn: those blocks are not taken.
+        std::vector<u8> movers(static_cast<usize>(side) * side, 0);
+        for (u32 y = side / 2 - 2; y < side / 2 + 2; ++y) {
+            for (u32 x = side / 2 - 2; x < side / 2 + 2; ++x) movers[static_cast<usize>(y) * side + x] = 1;
+        }
+        OcclusionView v;
+        v.begin(vp);
+        v.addDepthGrid(grid.data(), side, vp, 0.0f, movers.data());
+        v.finish();
+        CHECK(!v.hidden({0.0f, 0.0f, -300.0f}, {5.0f, 5.0f, 5.0f}), "what stood behind a mover is drawn");
+        CHECK(v.hidden({-20.0f, 0.0f, -300.0f}, {5.0f, 5.0f, 5.0f}), "what stands behind the still part of the wall is hidden");
+    }
+    {
+        OcclusionView v;
+        v.begin(vp);
+        // The blocks at 100 are about 3.6 wide; an eye that moved 10 cannot trust any of them.
+        CHECK(v.addDepthGrid(grid.data(), side, vp, 10.0f) == 0, "an eye that moved more than half a block blocks nothing");
+        v.finish();
+        CHECK(!v.hidden({0.0f, 0.0f, -300.0f}, {5.0f, 5.0f, 5.0f}), "and hides nothing");
+    }
+}
+
 static void runAll(const char* name, const glm::mat4& vp) {
     g_convention = name;
     testNothingDeclared(vp);
@@ -276,6 +334,7 @@ static void runAll(const char* name, const glm::mat4& vp) {
     testOrderDoesNotMatter(vp);
     testReopening(vp);
     testCoarserGridHidesLess(vp);
+    testDepthGrid(vp);
 }
 
 int main() {

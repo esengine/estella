@@ -17,6 +17,7 @@
  *   ESTELLA_VERIFY_MANIFEST  texture manifest url
  *   ESTELLA_VERIFY_W / _H    capture size (default 640×480)
  *   ESTELLA_VERIFY_STEPS     fixed-dt frames to advance before capture (default 30)
+ *   ESTELLA_VERIFY_STEP_WAIT_MS  advance those frames one a task, this long apart (what lands between tasks: readbacks)
  *   ESTELLA_VERIFY_GRID      editor-grid on/off pixel-diff assertion (value = spacing)
  *   ESTELLA_VERIFY_GRID_EXPECT  what that diff must be: "frame" (default) or "nothing"
  *   ESTELLA_VERIFY_GRID_RESPACE  respace the drawn grid; the frame must change with it
@@ -107,6 +108,7 @@ const MANIFEST = process.env.ESTELLA_VERIFY_MANIFEST ?? '/scenes/sprite-renderin
 const W = Number(process.env.ESTELLA_VERIFY_W) || 640;
 const H = Number(process.env.ESTELLA_VERIFY_H) || 480;
 const STEPS = Number(process.env.ESTELLA_VERIFY_STEPS) || 30;
+const STEP_WAIT_MS = Number(process.env.ESTELLA_VERIFY_STEP_WAIT_MS) || 0;
 const ROUNDS = Number(process.env.ESTELLA_VERIFY_LOSS_ROUNDS) || 1;
 // ESTELLA_VERIFY_BACKEND=webgpu runs the same scene + assertions on the WebGPU
 // backend (needs a real adapter — local runs; CI runners have none).
@@ -442,7 +444,16 @@ app.whenReady().then(async () => {
         })()`);
         console.log(`[verify:water-disturb] ${taken}`);
       }
-      await exec(`window.__estellaHeadless.api.step(${STEPS}, 1 / 60)`);
+      if (STEP_WAIT_MS > 0) {
+        // One frame a task, as a browser's frame loop runs them: what the device answers between tasks (a readback's fence, a
+        // buffer map) lands before the next frame, which a run of frames in one task never lets it.
+        for (let n = 0; n < STEPS; n++) {
+          await exec(`window.__estellaHeadless.api.step(1, 1 / 60)`);
+          await new Promise((resolve) => setTimeout(resolve, STEP_WAIT_MS));
+        }
+      } else {
+        await exec(`window.__estellaHeadless.api.step(${STEPS}, 1 / 60)`);
+      }
     }
 
     // ESTELLA_VERIFY_PROFILE = N: record N more frames through the SDK's own

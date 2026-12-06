@@ -825,6 +825,70 @@ private:
     const Frustum& shadowFrustum() const { return shadow_view_set_ ? shadow_frustum_ : frustum_; }
     /// The other half of this camera's cull, rebuilt from the scene each collect.
     OcclusionView occlusion_;
+    /**
+     * @brief Depth occlusion (QualityValue::DepthOcclusion): what a view drew, as an occluder for the frames after it.
+     *
+     * @details A pass after the scene reduces its depth to a grid of farthest depths (OcclusionView::kSize a side), read back
+     *          without waiting; when it lands, the next collects of that view take it into the occlusion grid beside the
+     *          declared boxes (OcclusionView::addDepthGrid). Per view, because a grid says what ONE eye saw. Only a grid
+     *          at most kDepthOcclusionMaxAge renders of that view old is used: what moved in the scene since is the one thing
+     *          it cannot know, and a few frames bound how late something stepping out from behind a mover can appear.
+     */
+    struct DepthOcclusionGrid {
+        ReadbackHandle readback = ReadbackHandle::Invalid;
+        /// The blocks something that moves stood in when the grid was drawn: never taken (see markDepthOcclusionMovers).
+        std::vector<u8> pendingMovers;
+        std::vector<u8> movers;
+        glm::mat4 pendingViewProjection{1.0f};
+        glm::dvec3 pendingOrigin{0.0};
+        u64 pendingRender = 0;
+        u64 pendingMoversRender = 0;
+        u64 moversRender = 0;
+        std::vector<f32> depth;
+        glm::mat4 viewProjection{1.0f};
+        glm::dvec3 origin{0.0};
+        u64 render = 0;
+        u64 renders = 0;
+        u32 drawnBlocks = 0;
+        bool valid = false;
+        /// What the newest grid blocks through the view it was last asked from (OcclusionView::depthGridCells).
+        std::vector<f32> cells;
+        glm::mat4 cellsView{1.0f};
+        f32 cellsMoved = -1.0f;
+        u32 cellsSize = 0;
+        u32 cellsTaken = 0;
+        bool cellsKnown = false;
+    };
+    /// Renders of its view a grid is used for. What moves is left out of it, and the eye's own move is judged block by block, so
+    /// this bounds what neither sees: something that stood still for a long time and then went (a door torn off, an entity removed
+    /// is caught by the activity epoch).
+    static constexpr u64 kDepthOcclusionMaxAge = 120;
+    /// A mesh whose transform was written within this many renders, or that has a skin, moves: it hides nothing through a grid.
+    static constexpr u64 kDepthOcclusionMoverRenders = 120;
+    std::unordered_map<u32, std::pair<Entity, u64>> depth_movers_;
+    u64 depth_movers_registry_ = 0;
+    u32 depth_movers_tick_ = 0;
+    u32 depth_movers_activity_ = 0;
+    u64 depth_movers_render_ = 0;
+    /// The render something last started to move in (depth_movers_render_'s count): grids drawn before it are not used.
+    u64 depth_movers_started_ = 0;
+    /// The blocks of this render's grid something that moves stands in.
+    std::vector<u8> depth_occlusion_mask_;
+    void trackDepthOcclusionMovers(ecs::Registry& registry);
+    void markDepthOcclusionMovers(ecs::Registry& registry);
+    std::unordered_map<u32, DepthOcclusionGrid> depth_occlusion_;
+    Unique<Framebuffer> depth_occlusion_target_;
+    /// This render's grid: the view it is for and whether its pass is in the graph (and so needs reading back after it).
+    bool depth_occlusion_drawn_ = false;
+    bool depth_occlusion_reduced_ = false;
+    glm::mat4 depth_occlusion_view_projection_{1.0f};
+    /// What the collect took from a grid this render, for the counters.
+    u32 depth_occlusion_texels_ = 0;
+    u32 depth_occlusion_age_ = 0;
+    bool depthOcclusionWanted() const;
+    void declareDepthOcclusionPass();
+    void requestDepthOcclusionReadback();
+    void takeDepthOcclusion(ecs::Registry& registry);
     RenderTargetManager::Handle current_target_ = 0;
     RenderStage current_stage_ = RenderStage::Transparent;
 

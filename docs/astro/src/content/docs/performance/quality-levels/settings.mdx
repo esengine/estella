@@ -31,6 +31,7 @@ post-process volume on the camera.
 | Draw call budget | `drawCallBudget` | 150 / 400 / 1,500 | Target maximum of GPU draws per frame. |
 | LOD distance scale | `lodDistanceScale` | 0.6 / 0.8 / 1 | Multiplier on LOD and impostor switch sizes. Range 0.25–2. |
 | Occlusion grid | `occlusionGridSize` | 64 / 64 / 64 | Side of the CPU occlusion grid: 16, 32 or 64. |
+| Occlusion from the drawn frame | `depthOcclusion` | on / on / on | WebGPU and native: what a 3D view drew a frame or two before hides what stands behind it, with no occluder declared. Moving meshes never hide anything this way. |
 | Batch scan interval | `batchScanFrames` | 60 / 30 / 30 | Frames between rescans of static batches and composite batches. |
 
 - **Depth pre-pass** pays where surfaces overlap (dense foliage, crowds) on GPUs that shade what they rasterize; on GPUs

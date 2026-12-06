@@ -387,7 +387,7 @@ precision highp float;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
-#if defined(ES_COPY_DEPTH) || defined(ES_SELECTION_SCENE_DEPTH)
+#if defined(ES_COPY_DEPTH) || defined(ES_SELECTION_SCENE_DEPTH) || defined(ES_OCCLUSION_DEPTH)
 uniform highp sampler2D u_sceneDepth;
 #endif
 #ifdef ES_SELECTION_OUTLINE
@@ -484,6 +484,24 @@ void main() {
     vec3 scenePoint = worldFromDepth(v_texCoord, sceneZ);
     float sceneDistance = u_camera.w > 0.5 ? length(scenePoint - u_camera.xyz) : -dot(scenePoint, u_camera.xyz);
     fragColor = vec4(0.0, sceneZ >= 1.0 ? 1e30 : sceneDistance, 0.0, 0.0);
+    return;
+#endif
+#ifdef ES_OCCLUSION_DEPTH
+
+
+
+    ivec2 depthSize = textureSize(u_sceneDepth, 0);
+    ivec2 cell = ivec2(gl_FragCoord.xy);
+    ivec2 lo = cell * depthSize / 64;
+    ivec2 hi = max((cell + 1) * depthSize / 64, lo + 1);
+    float farthest = 0.0;
+    for (int y = lo.y; y < hi.y; ++y) {
+        for (int x = lo.x; x < hi.x; ++x) farthest = max(farthest, texelFetch(u_sceneDepth, ivec2(x, y), 0).r);
+    }
+    float v = min(ceil(clamp(farthest, 0.0, 1.0) * 16777215.0), 16777215.0);
+    float r = floor(v / 65536.0);
+    float g = floor((v - r * 65536.0) / 256.0);
+    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
     return;
 #endif
 #ifdef ES_COPY_DEPTH
@@ -642,6 +660,21 @@ fn displayLookup(c : vec3f) -> vec3f {
     if (frame.camera.w > 0.5) { sceneDistance = length(scenePoint - frame.camera.xyz); }
     return vec4f(0.0, select(sceneDistance, 1e30, sceneZ >= 1.0), 0.0, 0.0);
 #endif
+#ifdef ES_OCCLUSION_DEPTH
+
+    let depthSize = vec2i(textureDimensions(t7, 0));
+    let cell = vec2i(v.pos.xy);
+    let lo = cell * depthSize / 64;
+    let hi = max((cell + vec2i(1)) * depthSize / 64, lo + vec2i(1));
+    var farthest = 0.0;
+    for (var y = lo.y; y < hi.y; y += 1) {
+        for (var x = lo.x; x < hi.x; x += 1) { farthest = max(farthest, textureLoad(t7, vec2i(x, y), 0)); }
+    }
+    let value = min(ceil(clamp(farthest, 0.0, 1.0) * 16777215.0), 16777215.0);
+    let r = floor(value / 65536.0);
+    let g = floor((value - r * 65536.0) / 256.0);
+    return vec4f(r, g, value - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+#endif
 #ifdef ES_COPY_DEPTH
     let depthSize = vec2i(textureDimensions(t7, 0));
     let rawDepth = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(depthSize)), vec2i(0), depthSize - vec2i(1)), 0);
@@ -665,7 +698,8 @@ fn displayLookup(c : vec3f) -> vec3f {
     return c;
 #endif
 #ifdef ES_COPY
-    return vec4f(c.rgb, 0.5);
+)esshader"
+    R"esshader(    return vec4f(c.rgb, 0.5);
 #endif
 #ifdef ES_RGBM
     if (c.a <= 0.001) { return vec4f(0.0); }

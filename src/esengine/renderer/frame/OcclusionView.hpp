@@ -34,6 +34,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace esengine {
 
@@ -76,6 +77,7 @@ public:
         levels_ = 1;
         while ((side >>= 1) > 0) ++levels_;
         boxes_ = 0;
+        grid_ = false;
     }
 
     u32 size() const { return size_; }
@@ -86,6 +88,7 @@ public:
     void begin(const glm::mat4& viewProjection) {
         view_projection_ = viewProjection;
         boxes_ = 0;
+        grid_ = false;
     }
 
     /**
@@ -129,31 +132,145 @@ public:
         // Every face edge-on at once means a box with no thickness on screen.
         if (faceCount == 0) return false;
 
-        if (boxes_ == 0) base_.fill(kOpen);
+        if (empty()) base_.fill(kOpen);
         ++boxes_;
+        takeFaces(faces, faceCount, x0, y0, x1, y1);
+        return true;
+    }
 
-        for (i32 y = y0; y <= y1; ++y) {
-            for (i32 x = x0; x <= x1; ++x) {
-                const glm::vec2 p(static_cast<f32>(x) + 0.5f, static_cast<f32>(y) + 0.5f);
-                f32 blocked = kOpen;
-                for (u32 f = 0; f < faceCount; ++f) {
-                    const Face& face = faces[f];
-                    if (!face.covers(p)) continue;
-                    // The face's FARTHEST depth over the whole texel, not its depth
-                    // at the centre: the claim a texel makes is about every point in
-                    // it, and half a texel of slope is what separates the two.
-                    blocked = std::min(blocked, face.maxDepthOver(p));
+    /**
+     * @brief Takes what a frame already drew as something sight does not pass through: a grid of
+     *        @p side x @p side blocks over that frame's view, each the FARTHEST depth drawn in it.
+     *
+     * @details @p depth is row by row from the bottom, in the clip depth the matrices here are built in; 1 or more
+     *          is a block where nothing was drawn (the sky). @p sourceViewProjection is the view that frame was
+     *          drawn through. A block is a flat quad at its farthest depth: behind everything the frame drew in it,
+     *          so whatever the quad hides was hidden then too.
+     *
+     *          Asked texel by texel of THIS grid, not block by block: a texel looks back along its four corner rays
+     *          into the frame that drew the blocks, and is blocked only where every block it lands on drew
+     *          something, at the farthest of their quads. Turned, the blocks no longer line up with the texels and
+     *          no one of them covers a texel whole; looked up this way the seams between them cost nothing.
+     *
+     *          Moved, a flat quad is not what the frame drew: seen from elsewhere, something standing in front of it
+     *          hides a different stretch of what is behind. How far that can be off is how far the eye moved
+     *          (@p eyeMoved, world units) against how wide a block is where it stands, so a block is trusted only
+     *          while the eye moved under half its width, and the look back is widened by half a block for it: a far
+     *          block survives a walk, a near one waits for the eye to stop. Turning is exact. What moved in the
+     *          scene since the frame was drawn is the one thing this cannot know: the caller says how old a grid it
+     *          trusts.
+     *
+     *          @p movers, when given, marks the blocks something that moves stood in when the frame was drawn (non-zero):
+     *          they are never taken. What moved away left only its own depth there, and what stood behind it is seen now.
+     *
+     * @return How many texels of this grid it blocked.
+     */
+    u32 addDepthGrid(const f32* depth, u32 side, const glm::mat4& sourceViewProjection, f32 eyeMoved, const u8* movers = nullptr) {
+        std::vector<f32> cells;
+        const u32 taken = depthGridCells(depth, side, sourceViewProjection, eyeMoved, movers, cells);
+        takeCells(cells.data(), taken);
+        return taken;
+    }
+
+    /**
+     * @brief addDepthGrid's answer without taking it: the depth each texel of this grid is blocked at (kOpen where it is not),
+     *        so a caller whose grid and view have not changed takes the same answer again (takeCells) instead of working it out.
+     * @return How many texels are blocked.
+     */
+    u32 depthGridCells(const f32* depth, u32 side, const glm::mat4& sourceViewProjection, f32 eyeMoved, const u8* movers,
+                       std::vector<f32>& cells) const {
+        cells.assign(static_cast<usize>(size_) * size_, kOpen);
+        if (!depth || side == 0) return 0;
+        const glm::mat4 sourceInverse = glm::inverse(sourceViewProjection);
+        const glm::mat4 inverse = glm::inverse(view_projection_);
+        const f32 step = 2.0f / static_cast<f32>(side);
+        // Each block once: its quad in this grid, or nothing where it cannot be trusted.
+        std::vector<Face>& faces = scratch_faces_;
+        std::vector<u8>& usable = scratch_usable_;
+        faces.resize(static_cast<usize>(side) * side);
+        usable.assign(static_cast<usize>(side) * side, 0);
+        for (u32 by = 0; by < side; ++by) {
+            for (u32 bx = 0; bx < side; ++bx) {
+                const usize at = static_cast<usize>(by) * side + bx;
+                const f32 z = depth[at];
+                if (!(z < 1.0f) || z < -1.0f || (movers && movers[at] != 0)) continue;
+                const f32 x0 = -1.0f + step * static_cast<f32>(bx), y0 = -1.0f + step * static_cast<f32>(by);
+                const glm::vec2 ndc[4] = {{x0, y0}, {x0 + step, y0}, {x0 + step, y0 + step}, {x0, y0 + step}};
+                glm::vec3 corners[8];
+                glm::vec3 world[4];
+                bool ok = true;
+                for (u32 i = 0; i < 4 && ok; ++i) {
+                    const glm::vec4 h = sourceInverse * glm::vec4(ndc[i], z, 1.0f);
+                    ok = std::fabs(h.w) > 1e-12f;
+                    if (ok) world[i] = glm::vec3(h) / h.w;
+                    ok = ok && projectPoint(world[i], corners[i]);
                 }
-                if (blocked < kOpen) {
-                    f32& cell = base_[static_cast<usize>(y) * size_ + static_cast<usize>(x)];
-                    // Nearest wins: whatever is in front blocks most, and which box
-                    // it came from cannot change the answer — so the order the
-                    // registry hands them over in cannot either.
-                    cell = std::min(cell, blocked);
-                }
+                if (!ok) continue;
+                const f32 width = std::min(glm::length(world[1] - world[0]), glm::length(world[3] - world[0]));
+                if (!(eyeMoved < 0.5f * width)) continue;
+                static constexpr u32 kQuad[4] = {0, 1, 2, 3};
+                if (!buildFace(corners, kQuad, faces[at])) continue;
+                usable[at] = 1;
             }
         }
-        return true;
+        // Half a block of slack each way in the look back, for what a move of under half a block shifts.
+        const f32 slack = eyeMoved > 0.0f ? 0.5f * step : 0.0f;
+        u32 taken = 0;
+        for (u32 y = 0; y < size_; ++y) {
+            for (u32 x = 0; x < size_; ++x) {
+                glm::vec2 lo(2.0f), hi(-2.0f);
+                bool ok = true;
+                for (u32 i = 0; i < 4 && ok; ++i) {
+                    const f32 gx = static_cast<f32>(x + (i & 1u)), gy = static_cast<f32>(y + (i >> 1u));
+                    const glm::vec2 here(gx / static_cast<f32>(size_) * 2.0f - 1.0f, gy / static_cast<f32>(size_) * 2.0f - 1.0f);
+                    // The corner ray, as a point far along it: where the source frame sees that ray is where its
+                    // blocks answer for it (exactly so for a turn; the slack covers a move).
+                    const glm::vec4 far = inverse * glm::vec4(here, 0.999f, 1.0f);
+                    ok = std::fabs(far.w) > 1e-12f;
+                    if (!ok) break;
+                    const glm::vec4 back = sourceViewProjection * glm::vec4(glm::vec3(far) / far.w, 1.0f);
+                    ok = back.w > kMinW;
+                    if (!ok) break;
+                    const glm::vec2 p = glm::vec2(back) / back.w;
+                    lo = glm::min(lo, p);
+                    hi = glm::max(hi, p);
+                }
+                if (!ok) continue;
+                lo -= glm::vec2(slack);
+                hi += glm::vec2(slack);
+                // Outside the source view: nothing is known there.
+                if (lo.x < -1.0f || lo.y < -1.0f || hi.x > 1.0f || hi.y > 1.0f) continue;
+                // A texel edge landing on a block edge does not reach into the next block: a hair of slack each way, far under a
+                // block, so the rounding of the look back does not drag a neighbour in.
+                constexpr f32 kEdge = 1e-3f;
+                const i32 bx0 = static_cast<i32>(std::floor((lo.x + 1.0f) / step + kEdge));
+                const i32 by0 = static_cast<i32>(std::floor((lo.y + 1.0f) / step + kEdge));
+                const i32 bx1 = std::min(static_cast<i32>(side) - 1, static_cast<i32>(std::floor((hi.x + 1.0f) / step - kEdge)));
+                const i32 by1 = std::min(static_cast<i32>(side) - 1, static_cast<i32>(std::floor((hi.y + 1.0f) / step - kEdge)));
+                const glm::vec2 centre(static_cast<f32>(x) + 0.5f, static_cast<f32>(y) + 0.5f);
+                f32 blocked = -kOpen;
+                for (i32 by = std::max(by0, 0); by <= by1 && ok; ++by) {
+                    for (i32 bx = std::max(bx0, 0); bx <= bx1 && ok; ++bx) {
+                        const usize at = static_cast<usize>(by) * side + static_cast<usize>(bx);
+                        ok = usable[at] != 0;
+                        if (ok) blocked = std::max(blocked, faces[at].maxDepthOver(centre));
+                    }
+                }
+                if (!ok || !(blocked < kOpen) || blocked == -kOpen) continue;
+                ++taken;
+                cells[static_cast<usize>(y) * size_ + x] = blocked;
+            }
+        }
+        return taken;
+    }
+
+    /** @brief Takes cells depthGridCells worked out for this grid's size and view; @p taken is its answer (none: nothing to take). */
+    void takeCells(const f32* cells, u32 taken) {
+        if (taken == 0 || !cells) return;
+        if (empty()) base_.fill(kOpen);
+        grid_ = true;
+        const usize n = static_cast<usize>(size_) * size_;
+        for (usize i = 0; i < n; ++i) base_[i] = std::min(base_[i], cells[i]);
     }
 
     /** @brief Closes the view: reduces the grid by MAXIMUM into a pyramid, so a
@@ -161,7 +278,7 @@ public:
      *         A coarse texel answers for a whole region, and taking the farthest
      *         of them is what keeps a region that is only partly blocked drawn. */
     void finish() {
-        if (boxes_ == 0) return;
+        if (empty()) return;
         for (u32 level = 1; level < levels_; ++level) {
             const u32 size = size_ >> level;
             const u32 src = size_ >> (level - 1);
@@ -182,7 +299,7 @@ public:
     /** @brief Whether nothing of a box bounded by @p centre / @p half can be seen,
      *         because every texel it covers is blocked nearer than its nearest point. */
     bool hidden(const glm::vec3& centre, const glm::vec3& half) const {
-        if (boxes_ == 0) return false;
+        if (empty()) return false;
 
         glm::vec3 corners[8];
         if (!projectBox(centre, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), half, corners)) return false;
@@ -228,7 +345,7 @@ public:
     }
 
     /** @brief Whether this view blocks nothing, so every bound is visible to it. */
-    bool empty() const { return boxes_ == 0; }
+    bool empty() const { return boxes_ == 0 && !grid_; }
 
     /** @brief How many declared boxes this view took. */
     u32 boxes() const { return boxes_; }
@@ -292,6 +409,41 @@ private:
         return true;
     }
 
+    /** @brief One world point into grid space with depth; false at or behind the eye plane, as projectBox. */
+    bool projectPoint(const glm::vec3& world, glm::vec3& out) const {
+        const glm::vec4 clip = view_projection_ * glm::vec4(world, 1.0f);
+        if (clip.w <= kMinW) return false;
+        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+        if (ndc.z < -1.0f) return false;
+        out = {(ndc.x + 1.0f) * 0.5f * static_cast<f32>(size_), (ndc.y + 1.0f) * 0.5f * static_cast<f32>(size_), ndc.z};
+        return true;
+    }
+
+    /** @brief Writes into the grid, over the texels x0..x1, y0..y1, the nearest depth any of @p faces blocks each WHOLE texel at. */
+    void takeFaces(const Face* faces, u32 faceCount, i32 x0, i32 y0, i32 x1, i32 y1) {
+        for (i32 y = y0; y <= y1; ++y) {
+            for (i32 x = x0; x <= x1; ++x) {
+                const glm::vec2 p(static_cast<f32>(x) + 0.5f, static_cast<f32>(y) + 0.5f);
+                f32 blocked = kOpen;
+                for (u32 f = 0; f < faceCount; ++f) {
+                    const Face& face = faces[f];
+                    if (!face.covers(p)) continue;
+                    // The face's FARTHEST depth over the whole texel, not its depth
+                    // at the centre: the claim a texel makes is about every point in
+                    // it, and half a texel of slope is what separates the two.
+                    blocked = std::min(blocked, face.maxDepthOver(p));
+                }
+                if (blocked < kOpen) {
+                    f32& cell = base_[static_cast<usize>(y) * size_ + static_cast<usize>(x)];
+                    // Nearest wins: whatever is in front blocks most, and which box
+                    // it came from cannot change the answer — so the order the
+                    // registry hands them over in cannot either.
+                    cell = std::min(cell, blocked);
+                }
+            }
+        }
+    }
+
     /** @brief Builds the face @p quad names, or false if it projected to a sliver —
      *         a face seen edge-on covers nothing and has no depth to give. */
     static bool buildFace(const glm::vec3 (&corners)[8], const u32 (&quad)[4], Face& out) {
@@ -347,6 +499,10 @@ private:
     glm::mat4 view_projection_{1.0f};
     std::array<f32, kCells> base_{};
     u32 boxes_ = 0;
+    /// Whether a drawn frame's grid (addDepthGrid) blocked anything: not a declared box, and not counted as one.
+    bool grid_ = false;
+    mutable std::vector<Face> scratch_faces_;
+    mutable std::vector<u8> scratch_usable_;
     u32 size_ = kSize;
     u32 levels_ = kLevels;
 };

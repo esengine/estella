@@ -25,6 +25,7 @@ description: 各档位画质设置参考——分辨率与抗锯齿、视距与�
 | Draw call budget | `drawCallBudget` | 150 / 400 / 1,500 | 每帧 GPU draw 的目标上限。 |
 | LOD distance scale | `lodDistanceScale` | 0.6 / 0.8 / 1 | LOD 与 Impostor 切换尺寸的乘数。范围 0.25–2。 |
 | Occlusion grid | `occlusionGridSize` | 64 / 64 / 64 | CPU 遮挡网格的边长：16、32 或 64。 |
+| Occlusion from the drawn frame | `depthOcclusion` | 开 / 开 / 开 | 仅 WebGPU 与原生：3D 视图前一两帧画出的东西会挡住后面的物体，不需要声明遮挡体。会动的网格不会以这种方式挡住别的东西。 |
 | Batch scan interval | `batchScanFrames` | 60 / 30 / 30 | 静态合并与组合合批两次重新扫描之间的帧数。 |
 
 - **Depth pre-pass** 在表面重叠较多（茂密植被、人群）且 GPU 对光栅化内容逐一着色时有收益；在把着色推迟到图块末尾的 GPU 上，它相当于几何绘制两遍。预通道与颜色通道在 WebGL2 与 WebGPU 上都把顶点位置声明为不变量，因此表面总能通过与自身深度相等的深度测试。

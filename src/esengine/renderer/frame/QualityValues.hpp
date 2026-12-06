@@ -17,6 +17,7 @@ enum class QualityValue : u32 {
     ShadowTiles,
     TextureStreaming,
     CutoutMipSharpen,
+    DepthOcclusion,
     Count,
 };
 
@@ -33,6 +34,7 @@ inline constexpr QualityValueSpec QUALITY_VALUE_SPECS[] = {
     {QualityValue::ShadowTiles, "shadowTiles", 16.0f, 16.0f},
     {QualityValue::TextureStreaming, "textureStreaming", 1.0f, 1.0f},
     {QualityValue::CutoutMipSharpen, "cutoutMipSharpen", 1.0f, 2.0f},
+    {QualityValue::DepthOcclusion, "depthOcclusion", 0.0f, 1.0f},
 };
 
 inline constexpr u32 QUALITY_VALUE_COUNT = static_cast<u32>(QualityValue::Count);
