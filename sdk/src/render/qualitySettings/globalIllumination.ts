@@ -295,4 +295,19 @@ export const GLOBAL_ILLUMINATION_SETTINGS = [
             zh: '接触阴影效果为了软边，在太阳圆盘上平均多少条射线，每条都完整走一遍：开销随条数增长。射线每帧转一个角度，所以有时间性通道（TAA、时间性放大）时，平均到的方向比一帧画的多。柔和度为 0 时无论这里设多少都只走一条。',
         },
     },
+    {
+        key: 'contactShadowResolution',
+        type: 'number',
+        defaults: { low: 0.5, medium: 0.5, high: 1 },
+        min: 0.25, max: 1, step: 0.125,
+        group: 'globalIllumination',
+        preference: true,
+        requires: { postProcess: true },
+        scalesEffects: ['contactShadows'],
+        label: { en: 'Contact shadow resolution', zh: '接触阴影分辨率' },
+        description: {
+            en: 'How large the Contact Shadows effect marches its rays, as a share of the screen, down to a quarter of it. The shadow is laid over the picture at full size, each pixel reading the march\'s pixels about it that lie on the same surface, so a smaller march softens the shadow\'s edge without bleeding it across an outline.',
+            zh: '接触阴影效果按屏幕多大比例步进射线，最小到屏幕的四分之一。阴影始终按全尺寸叠回画面，每个像素读取周围落在同一表面上的步进结果，所以步进尺寸变小时阴影边缘变软，但不会越过物体轮廓渗到别处。',
+        },
+    },
 ] as const satisfies readonly QualitySetting[];

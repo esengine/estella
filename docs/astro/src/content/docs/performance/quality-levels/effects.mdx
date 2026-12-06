@@ -54,10 +54,15 @@ always run at full size.
 | Fog volume resolution | `fogResolution` | Light in height fog | Sky & Volumetrics | an eighth |
 | Lens flare resolution | `lensFlareResolution` | Lens flare | Post-Processing | an eighth |
 | SSR resolution | `ssrResolution` | Screen-space reflections, the trace | Reflections | an eighth |
+| Contact shadow resolution | `contactShadowResolution` | Contact Shadows, the march | Global Illumination & Occlusion | a quarter of the picture |
 
 Each defaults to 0.25 / 0.5 / 1. At Low, ambient occlusion and the voxel gather stop at a quarter and the others draw at an
 eighth; at Medium all draw at a quarter; at High as authored. Each can be overridden by a player preference, for example
 `quality.setPreferences({ fogResolution: 0.5 })`.
+
+Contact Shadows is the exception: its march is authored at the picture's full size, so `1` is full size and `0.5` half,
+down to a quarter. It defaults to 0.5 / 0.5 / 1. The shadow is laid over the picture at full size either way, each pixel
+reading the march's pixels about it that lie on the same surface.
 
 The ambient occlusion term is composited by depth, and the depth tolerance grows as the term is drawn smaller, so a
 quarter-size term does not band on ground seen at a grazing angle. Sky clouds and bloom always draw at half size and have

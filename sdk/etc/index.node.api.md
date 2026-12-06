@@ -9787,6 +9787,7 @@ uniform: QualityEffectUniform | undefined
 ```
 antialiasing: "msaa" | "off" | "temporal" | undefined
 aoResolution: number | undefined
+contactShadowResolution: number | undefined
 fogResolution: number | undefined
 froxelFogResolution: number | undefined
 lensFlareResolution: number | undefined
@@ -9809,6 +9810,7 @@ cloudShadowSamples: number
 cloudSteps: number
 cloudUpperSteps: number
 contactShadowRays: number
+contactShadowResolution: number
 contactShadowSteps: number
 cutoutMipSharpen: number
 depthOcclusion: boolean

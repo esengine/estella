@@ -41,8 +41,11 @@ description: 后处理效果画质参考——各档位运行哪些效果、效�
 | Fog volume resolution | `fogResolution` | 高度雾中的光照 | 天空与体积 | 八分之一 |
 | Lens flare resolution | `lensFlareResolution` | 镜头光晕 | 后处理 | 八分之一 |
 | SSR resolution | `ssrResolution` | 屏幕空间反射的追踪 | 反射 | 八分之一 |
+| Contact shadow resolution | `contactShadowResolution` | 接触阴影的步进 | 全局光照与遮蔽 | 画面的四分之一 |
 
 默认均为 0.25 / 0.5 / 1。在 Low 上，环境光遮蔽与体素收集停在四分之一，其余为八分之一；在 Medium 上全部为四分之一；在 High 上按原样绘制。每项都可以被玩家偏好覆盖，例如 `quality.setPreferences({ fogResolution: 0.5 })`。
+
+接触阴影是例外：它的步进按画面全尺寸编写，所以 `1` 是全尺寸，`0.5` 是一半，最小到四分之一。默认 0.5 / 0.5 / 1。无论步进多大，阴影都按全尺寸叠回画面，每个像素读取周围落在同一表面上的步进结果。
 
 环境光遮蔽项按深度合成，深度容差随其绘制尺寸缩小而增大，因此四分之一尺寸的遮蔽在掠射角观察的地面上不会出现条带。天空云层与泛光始终以一半尺寸绘制，没有分辨率设置。
 

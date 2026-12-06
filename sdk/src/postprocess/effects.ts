@@ -879,6 +879,12 @@ registerEffect({
         // averaged) instead of cut on the depth buffer's pixels; 0 is a point light's hard edge, one ray instead of four.
         { name: 'u_softness', label: 'Softness', min: 0, max: 20, step: 0.1, defaultValue: 1.5 },
     ],
+    // The march at the size the quality level gives it, then laid over the picture at full size, read back from the march's
+    // pixels on the same surface.
+    multiPass: [
+        { name: 'contact_march', factory: () => postProcessEffects.createContactShadowsMarch(), scale: 1, minScale: 0.25 },
+        { name: 'contact_apply', factory: () => postProcessEffects.createContactShadowsApply() },
+    ],
 });
 
 registerEffect({

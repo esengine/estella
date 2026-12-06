@@ -79,9 +79,12 @@ const RESOLUTIONS = {
     fogResolution: ['heightFog'],
     lensFlareResolution: ['lensFlare'],
     ssrResolution: ['ssr'],
+    contactShadowResolution: ['contactShadows'],
 } as const;
 type ResolutionKey = keyof typeof RESOLUTIONS;
 const KEYS = Object.keys(RESOLUTIONS) as ResolutionKey[];
+// The effects authored at half the picture per side. Contact shadows march at full size, and their setting runs from there.
+const HALF_SIZE_KEYS = KEYS.filter((key) => key !== 'contactShadowResolution');
 
 const keyOf = (effect: string): ResolutionKey | undefined => KEYS.find((key) => (RESOLUTIONS[key] as readonly string[]).includes(effect));
 const at = (values: Partial<Record<ResolutionKey, number>>): QualityProfile => resolveQualityProfile('high', { ...values, skipEffects: [] });
@@ -101,13 +104,13 @@ describe('the resolution of each effect that is drawn small', () => {
     });
 
     it('is a quarter, a half and all of the authored size at low, medium and high', () => {
-        for (const key of KEYS) {
+        for (const key of HALF_SIZE_KEYS) {
             expect((['low', 'medium', 'high'] as const).map((l) => defaultQualityProfile(l)[key]), key).toEqual([0.25, 0.5, 1]);
         }
     });
 
     it('takes a project override, held between an eighth and one, and ignores what is not a number', () => {
-        for (const key of KEYS) {
+        for (const key of HALF_SIZE_KEYS) {
             expect(resolveQualityProfile('high', { [key]: 0.5 })[key], key).toBe(0.5);
             expect(resolveQualityProfile('high', { [key]: 0.01 })[key], key).toBe(0.125);
             expect(resolveQualityProfile('low', { [key]: 4 })[key], key).toBe(1);
@@ -117,6 +120,12 @@ describe('the resolution of each effect that is drawn small', () => {
         const profile = new QualityController(config).profile;
         expect(profile.fogResolution).toBe(0.5);
         expect(profile.aoResolution).toBe(0.25);
+    });
+
+    it('marches contact shadows from full size down to a quarter, at half size on low and medium', () => {
+        expect((['low', 'medium', 'high'] as const).map((l) => defaultQualityProfile(l).contactShadowResolution)).toEqual([0.5, 0.5, 1]);
+        expect(resolveQualityProfile('high', { contactShadowResolution: 0.01 }).contactShadowResolution).toBe(0.25);
+        expect(resolveQualityProfile('low', { contactShadowResolution: 4 }).contactShadowResolution).toBe(1);
     });
 
     it('is a player preference over the level, kept through a change of level and dropped with null', () => {

@@ -827,6 +827,289 @@ const SSR_APPLY_MAIN = `void main() {
     fragColor = vec4(mix(scene.rgb, found.rgb, clamp(surface.weight, 0.0, 1.0)), scene.a);
 }`;
 
+const CONTACT_MARCH_MAIN = `void main() {
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    ivec2 c = screenTexel(v_texCoord, size);
+    float d = depthAt(c, size);
+    fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    if (d >= 1.0 || u_intensity <= 0.0) return;
+    vec4 lightDir, lightColor;
+    ivec2 tiles;
+    vec3 L, P, N;
+    float viewDepth, near, slack, facing;
+    if (!contactSetup(c, d, size, lightDir, lightColor, tiles, L, P, viewDepth, near, slack, N, facing)) return;
+    float lift = slack + u_thickness * 0.04;
+    // A different start offset every frame as well as every pixel, so what a temporal pass averages is the whole march and not one
+    // fixed pattern of it.
+    float jitter = ign(gl_FragCoord.xy + 5.588238 * float(int(u_time.x * 60.0) & 63));
+    float steps = clamp(floor(u_contactShadowSteps), 1.0, float(CONTACT_SHADOW_STEPS_MAX));
+    // Which clip depth range worldFromDepth reads the buffer in: a point it un-projects at depth 0.5 lands at clip z 0 under GL's
+    // -1..1 and at 0.5 under 0..1.
+    vec4 halfway = u_projection * vec4(worldFromDepth(v_texCoord, 0.5), 1.0);
+    float zGL = abs(halfway.z / halfway.w) < 0.25 ? 1.0 : 0.0;
+    // The sun is a disc, not a point: rays to the edges of a cone u_softness degrees wide, each from its own start, averaged. Where a
+    // blocker's outline crosses the cone the shadow comes out partial, so its edge is graded instead of the staircase of the depth
+    // buffer's pixels, with or without a temporal pass to average it. 0 is one ray at the sun's centre, the hard edge.
+    float occluded = 0.0;
+    if (u_softness <= 0.0) {
+        occluded = marchOccluded(P, L, N, jitter, steps, slack, lift, size, zGL);
+    } else {
+        vec3 T = normalize(abs(L.y) < 0.99 ? cross(L, vec3(0.0, 1.0, 0.0)) : cross(L, vec3(1.0, 0.0, 0.0)));
+        vec3 B = cross(L, T);
+        float spread = tan(radians(min(u_softness, 20.0)));
+        // Turned every frame as well as every pixel, so a temporal pass averages more of the disc than the rays one frame draws.
+        float turn = ign(gl_FragCoord.yx + 17.0 + 3.718 * float(int(u_time.x * 60.0) & 63)) * 6.2831853;
+        float rays = clamp(floor(u_contactShadowRays), 1.0, float(CONTACT_SOFT_RAYS));
+        for (int r = 0; r < CONTACT_SOFT_RAYS; ++r) {
+            if (float(r) >= rays) break;
+            float a = turn + float(r) * (6.2831853 / rays);
+            vec3 Lr = normalize(L + spread * (cos(a) * T + sin(a) * B));
+            occluded += marchOccluded(P, Lr, N, fract(jitter + float(r) / rays), steps, slack, lift, size, zGL);
+        }
+        occluded /= rays;
+    }
+    fragColor = vec4(occluded * near, 0.0, 0.0, 1.0);
+}
+`;
+
+const CONTACT_APPLY_MAIN = `// The march's result at a full-size pixel. Where the march ran smaller, its four pixels about this one are weighted by how near they
+// are and by whether they lie on the same surface (how far off this pixel's plane they are), so a shadow does not bleed across an
+// outline onto what stands in front of or behind it. The plane, not the view depth: along a floor seen at a slant the depth runs
+// on from pixel to pixel, and a test on it would keep only the nearest of the four and draw the march's pixels as steps.
+float contactBlocked(ivec2 c, ivec2 size, vec3 P, vec3 N, float viewDepth) {
+    ivec2 low = textureSize(u_texture, 0);
+    if (low == size) return texelFetch(u_texture, c, 0).r;
+    vec2 f = v_texCoord * vec2(low) - 0.5;
+    ivec2 base = ivec2(floor(f));
+    vec2 w = f - vec2(base);
+    float sum = 0.0;
+    float wsum = 0.0;
+    float nearest = 1e30;
+    float nearestValue = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        ivec2 t = clamp(base + o, ivec2(0), low - 1);
+        ivec2 tx = screenTexel((vec2(t) + 0.5) / vec2(low), size);
+        float dt = depthAt(tx, size);
+        if (dt >= 1.0) continue;
+        float apart = abs(dot(worldAt(tx, size) - P, N)) / max(viewDepth * 0.004, 1e-4);
+        float value = texelFetch(u_texture, t, 0).r;
+        if (apart < nearest) { nearest = apart; nearestValue = value; }
+        float wk = (o.x == 1 ? w.x : 1.0 - w.x) * (o.y == 1 ? w.y : 1.0 - w.y) / (1.0 + apart * apart);
+        sum += value * wk;
+        wsum += wk;
+    }
+    return wsum > 1e-4 ? sum / wsum : nearestValue;
+}
+
+void main() {
+    vec4 src = texture(u_sceneTexture, v_texCoord);
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    ivec2 c = screenTexel(v_texCoord, size);
+    float d = depthAt(c, size);
+    if (d >= 1.0 || u_intensity <= 0.0) { fragColor = src; return; }
+    vec4 lightDir, lightColor;
+    ivec2 tiles;
+    vec3 L, P, N;
+    float viewDepth, near, slack, facing;
+    if (!contactSetup(c, d, size, lightDir, lightColor, tiles, L, P, viewDepth, near, slack, N, facing)) { fragColor = src; return; }
+    float block = u_intensity * contactBlocked(c, size, P, N, viewDepth);
+    // What the shadow map already took: the sun did not light this point, so a blocker found here takes nothing more.
+    bool sunLit = u_followSun > 0.5 && lightDir.w > 0.5;
+    float lit = sunLit ? sunVisibility(P, tiles.x, tiles.y) : 1.0;
+    vec4 written = texelFetch(u_sceneAlbedo, min(c, textureSize(u_sceneAlbedo, 0) - ivec2(1)), 0);
+    if (written.a > 0.5 && sunLit) {
+        // The sun's diffuse light on this point, as the lit pass added it: colour times intensity times N.L, through the map.
+        // Taken as its share of the pixel's brightness rather than subtracted channel by channel: effects earlier in the
+        // chain (ambient occlusion above all) have already scaled the picture, so the sun's light as the lit pass added it
+        // can be more than is left of it here, and a subtraction would take the red out of skin first and leave it cyan.
+        // Facing taken from the normal the surface shaded with (its normal map, its smoothing), not the one the depth
+        // buffer gives: a facet the depth calls turned to the sun may have been shaded as turned away, and lit by the sky.
+        Surface sf = readSurface(c);
+        vec3 Ns = sf.known ? sf.normal : N;
+        vec3 sun = written.rgb * lightColor.rgb * (lightColor.a * max(dot(Ns, L), 0.0) * lit);
+        const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+        float share = clamp(dot(sun, LUMA) / max(dot(src.rgb, LUMA), 1e-4), 0.0, 1.0);
+        fragColor = vec4(src.rgb * (1.0 - block * share), src.a);
+    } else {
+        fragColor = vec4(src.rgb * (1.0 - block * facing * lit), src.a);
+    }
+}
+`;
+
+/** One of the two contact shadow passes: the shared params and helpers, and the pass's own main. */
+function contactShadowsPass(kind: 'march' | 'apply'): ShaderHandle {
+    const source = `#pragma shader "PP Contact Shadows ${kind === 'march' ? 'March' : 'Apply'}"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma param u_intensity float default(0.6) range(0,1)
+#pragma param u_length float default(60) range(5,600)
+#pragma param u_thickness float default(8) range(0.5,80)
+#pragma param u_followSun float default(1) range(0,1)
+#pragma param u_sunAzimuth float default(40) range(0,360)
+#pragma param u_sunElevation float default(35) range(-90,90)
+#pragma param u_fadeStart float default(1500) range(0,100000)
+#pragma param u_fadeEnd float default(3000) range(0,100000)
+#pragma param u_softness float default(1.5) range(0,20)
+// The scene's diffuse colour beside its surface record (alpha 1 where a surface wrote one); black is "none written".
+#pragma param u_sceneAlbedo texture default(black) texel(data)
+${qualityUniformParam('contactShadowSteps')}
+${qualityUniformParam('contactShadowRays')}
+#pragma lights
+#pragma gbuffer
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform sampler2D u_texture;
+uniform sampler2D u_sceneTexture;
+uniform highp sampler2D u_sceneDepth;
+uniform sampler2D u_gbuffer;
+out vec4 fragColor;
+
+const int CONTACT_SHADOW_STEPS_MAX = ${qualityUniformMax('contactShadowSteps')};
+// The most rays a soft contact shadow averages; the quality level says how many of them it draws.
+const int CONTACT_SOFT_RAYS = ${qualityUniformMax('contactShadowRays')};
+
+${SSAO_GLSL}
+${GBUFFER_GLSL}
+
+${IGN_GLSL}
+
+const float CONTACT_OFF_SCREEN = -1e9;
+
+// The clip w (view depth) of the surface the depth buffer shows at a texel. worldFromDepth followed by a projection, folded: the
+// un-projected point's w is the inverse matrix's last row against the clip position, and projecting it back gives 1 over that.
+// zGL is 1 where clip depth runs -1..1 (GL) and 0 where it runs 0..1, as worldFromDepth reads it.
+float surfaceW(ivec2 tx, float d, ivec2 size, float zGL) {
+    vec2 uv = uvOfTexel(tx, size);
+    vec4 clip = vec4(uv * 2.0 - 1.0, mix(d, d * 2.0 - 1.0, zGL), 1.0);
+    mat4 inv = u_inverseViewProjection;
+    return 1.0 / dot(vec4(inv[0].w, inv[1].w, inv[2].w, inv[3].w), clip);
+}
+
+// How far behind what the depth buffer shows the point at distance t along the ray is, in view depth; negative in front of it.
+// CONTACT_OFF_SCREEN where the ray has left the picture, and a large negative where it crosses the sky. The ray is given in clip
+// space, where a projection keeps it straight: the point t along it is qP + qL * t.
+float behindAt(vec4 qP, vec4 qL, float t, ivec2 size, float zGL) {
+    vec4 q = qP + qL * t;
+    if (q.w <= 1e-4) return CONTACT_OFF_SCREEN;
+    vec2 uv = q.xy / q.w * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return CONTACT_OFF_SCREEN;
+    ivec2 tx = screenTexel(uv, size);
+    float d = depthAt(tx, size);
+    if (d >= 1.0) return -1e8;
+    return q.w - surfaceW(tx, d, size, zGL);
+}
+
+// The surface the picture shows where the point at distance t along the ray falls: the one behindAt measured against.
+vec3 surfaceAt(vec4 qP, vec4 qL, float t, ivec2 size) {
+    vec4 q = qP + qL * t;
+    return worldAt(screenTexel(q.xy / q.w * 0.5 + 0.5, size), size);
+}
+
+// How much one ray from P toward the light along L is blocked, 0 to 1: the march described in main, from a start offset of jitter.
+float marchOccluded(vec3 P, vec3 L, vec3 N, float jitter, float steps, float slack, float lift, ivec2 size, float zGL) {
+    vec4 qP = u_projection * vec4(P, 1.0);
+    vec4 qL = u_projection * vec4(L, 0.0);
+    float occluded = 0.0;
+    // A sample is in front of the picture, in the thin layer just under a surface (a blocker), or deeper than a wall is thick
+    // (behind something, which may be a thin thing far in front and no blocker at all). A step can jump the layer: a ray
+    // meets a surface seen edge-on a hair inside it and is already deep, and one that entered a thick thing through a side
+    // the picture does not show only meets the layer on its way out. So whenever two samples in a row are on opposite sides
+    // of it, the gap between them is halved to look for it. Through a surface the depth is continuous and the layer is
+    // there; round an outline the depth breaks, the layer is not, and a thing merely in front casts nothing.
+    float last = 0.0;        // the sample before this one
+    bool lastDeep = false;
+    float entered = -1.0;    // where the ray first went behind anything since it was last in front
+    bool blocked = false;
+    for (int i = 0; i < CONTACT_SHADOW_STEPS_MAX; ++i) {
+        if (float(i) >= steps) break;
+        float t = (float(i) + jitter + 0.5) / steps * u_length;
+        float behind = behindAt(qP, qL, t, size, zGL);
+        if (behind == CONTACT_OFF_SCREEN) break;
+        bool front = behind <= u_thickness * 0.08 + t * 0.01 + slack;
+        bool deep = behind >= u_thickness;
+        if (!front && !deep && dot(surfaceAt(qP, qL, t, size) - P, N) <= lift) front = true;
+        // A step lands somewhere past where the blocker begins; the middle of the step is the even guess, and varies half as
+        // much with the jittered start as the landing does.
+        if (!front && entered < 0.0) entered = max(t - 0.5 * u_length / steps, 0.0);
+        if (!front && !deep) { blocked = true; break; }
+        if (deep != lastDeep) {
+            float lo = last;
+            float hi = t;
+            for (int k = 0; k < 6; ++k) {
+                float mid = 0.5 * (lo + hi);
+                float b = behindAt(qP, qL, mid, size, zGL);
+                bool midFront = b <= u_thickness * 0.08 + mid * 0.01 + slack;
+                bool midDeep = b >= u_thickness;
+                if (!midFront && !midDeep && dot(surfaceAt(qP, qL, mid, size) - P, N) <= lift) midFront = true;
+                if (!midFront && !midDeep) { blocked = true; break; }
+                if (midDeep == lastDeep) lo = mid; else hi = mid;
+            }
+            if (blocked) {
+                if (deep) entered = lo;
+                break;
+            }
+        }
+        if (front) entered = -1.0;
+        last = t;
+        lastDeep = deep;
+    }
+    if (blocked) {
+        // The nearer the blocker, the harder the contact: one met at the far end of the march is half a shadow, not a whole one.
+        float reach = clamp(entered / u_length, 0.0, 1.0);
+        occluded = 1.0 - reach * reach;
+    }
+    return occluded;
+}
+
+// What both passes work out for a pixel before the march: the light's direction, the surface point, its view depth and how much of
+// the shadow distance leaves (near), the depth buffer's normal and how squarely it faces the light. False where there is no
+// contact shadow to look for: the pixel is past the fade, or turned from the light.
+bool contactSetup(ivec2 c, float d, ivec2 size, out vec4 lightDir, out vec4 lightColor, out ivec2 tiles, out vec3 L, out vec3 P,
+                  out float viewDepth, out float near, out float slack, out vec3 N, out float facing) {
+    findSun(lightDir, lightColor, tiles);
+    float az = radians(u_sunAzimuth);
+    float el = radians(u_sunElevation);
+    L = (u_followSun > 0.5 && lightDir.w > 0.5) ? lightDir.xyz
+           : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
+
+    P = worldFromDepth(uvOfTexel(c, size), d);
+    // A contact shadow is a detail of what is near. Far off, the depth buffer is too coarse to tell a surface from the
+    // one behind it, and a ray skimming distant ground finds blockers in its own rounding: it fades out over distance.
+    viewDepth = (u_projection * vec4(P, 1.0)).w;
+    near = 1.0 - smoothstep(u_fadeStart, max(u_fadeEnd, u_fadeStart + 1.0), viewDepth);
+    if (near <= 0.0) return false;
+    // What the buffer can resolve grows with distance, so the test for being in front of a surface does too.
+    slack = viewDepth * 0.002;
+    // A surface that faces away from the sun is already dark, and a shadow on it is a second one: the term fades out before
+    // the terminator instead of speckling the dark side. The normal is the depth buffer's own, from the nearer neighbour on
+    // each axis (the same pick the occlusion passes make, so a silhouette does not average into a normal facing neither).
+    float dl = depthAt(c + ivec2(-1, 0), size);
+    float dr = depthAt(c + ivec2( 1, 0), size);
+    float dd = depthAt(c + ivec2(0, -1), size);
+    float du = depthAt(c + ivec2(0,  1), size);
+    vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
+    vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
+    N = normalize(cross(ax, ay));
+    if (dot(N, viewDirection(P)) < 0.0) N = -N;
+    facing = smoothstep(0.02, 0.25, dot(N, L));
+    if (facing <= 0.0) return false;
+    // What stands between a point and the sun stands above the plane the point lies in, on the side the sun is. A ray leaving a
+    // rounded thing toward the sun goes behind the thing's own near side as the picture sees it (an arm, a leg, a post thinner
+    // than u_thickness): that surface lies below the plane, and a convex thing does not shadow the side of it that faces the
+    // light. Counted, it laid a stripe along every facet of a curved surface lit from behind.
+    return true;
+}
+
+${kind === 'march' ? CONTACT_MARCH_MAIN : CONTACT_APPLY_MAIN}#pragma end
+
+`;
+    return Material.compileShader(source);
+}
+
 /** One of the SSR passes: the shared params and helpers, and the pass's own main. */
 function ssrPass(kind: 'trace' | 'resolve' | 'temporal' | 'apply'): ShaderHandle {
     const extra = kind === 'temporal' ? `
@@ -1338,229 +1621,24 @@ void main() {
      * point turned away from the sun, not darker, and a point the shadow map has already put in shadow loses nothing twice.
      * A surface that wrote no colour of its own falls back to darkening the picture, by what the shadow map left lit.
      */
-    createContactShadows(): ShaderHandle {
-        const source = `#pragma shader "PP Contact Shadows"
-#pragma version 300 es
-#pragma domain PostProcess
-#pragma param u_intensity float default(0.6) range(0,1)
-#pragma param u_length float default(60) range(5,600)
-#pragma param u_thickness float default(8) range(0.5,80)
-#pragma param u_followSun float default(1) range(0,1)
-#pragma param u_sunAzimuth float default(40) range(0,360)
-#pragma param u_sunElevation float default(35) range(-90,90)
-#pragma param u_fadeStart float default(1500) range(0,100000)
-#pragma param u_fadeEnd float default(3000) range(0,100000)
-#pragma param u_softness float default(1.5) range(0,20)
-// The scene's diffuse colour beside its surface record (alpha 1 where a surface wrote one); black is "none written".
-#pragma param u_sceneAlbedo texture default(black) texel(data)
-${qualityUniformParam('contactShadowSteps')}
-${qualityUniformParam('contactShadowRays')}
-#pragma lights
-#pragma gbuffer
-
-#pragma fragment
-precision highp float;
-
-in vec2 v_texCoord;
-uniform sampler2D u_texture;
-uniform highp sampler2D u_sceneDepth;
-uniform sampler2D u_gbuffer;
-out vec4 fragColor;
-
-const int CONTACT_SHADOW_STEPS_MAX = ${qualityUniformMax('contactShadowSteps')};
-// The most rays a soft contact shadow averages; the quality level says how many of them it draws.
-const int CONTACT_SOFT_RAYS = ${qualityUniformMax('contactShadowRays')};
-
-${SSAO_GLSL}
-${GBUFFER_GLSL}
-
-${IGN_GLSL}
-
-const float CONTACT_OFF_SCREEN = -1e9;
-
-// The clip w (view depth) of the surface the depth buffer shows at a texel. worldFromDepth followed by a projection, folded: the
-// un-projected point's w is the inverse matrix's last row against the clip position, and projecting it back gives 1 over that.
-// zGL is 1 where clip depth runs -1..1 (GL) and 0 where it runs 0..1, as worldFromDepth reads it.
-float surfaceW(ivec2 tx, float d, ivec2 size, float zGL) {
-    vec2 uv = uvOfTexel(tx, size);
-    vec4 clip = vec4(uv * 2.0 - 1.0, mix(d, d * 2.0 - 1.0, zGL), 1.0);
-    mat4 inv = u_inverseViewProjection;
-    return 1.0 / dot(vec4(inv[0].w, inv[1].w, inv[2].w, inv[3].w), clip);
-}
-
-// How far behind what the depth buffer shows the point at distance t along the ray is, in view depth; negative in front of it.
-// CONTACT_OFF_SCREEN where the ray has left the picture, and a large negative where it crosses the sky. The ray is given in clip
-// space, where a projection keeps it straight: the point t along it is qP + qL * t.
-float behindAt(vec4 qP, vec4 qL, float t, ivec2 size, float zGL) {
-    vec4 q = qP + qL * t;
-    if (q.w <= 1e-4) return CONTACT_OFF_SCREEN;
-    vec2 uv = q.xy / q.w * 0.5 + 0.5;
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return CONTACT_OFF_SCREEN;
-    ivec2 tx = screenTexel(uv, size);
-    float d = depthAt(tx, size);
-    if (d >= 1.0) return -1e8;
-    return q.w - surfaceW(tx, d, size, zGL);
-}
-
-// The surface the picture shows where the point at distance t along the ray falls: the one behindAt measured against.
-vec3 surfaceAt(vec4 qP, vec4 qL, float t, ivec2 size) {
-    vec4 q = qP + qL * t;
-    return worldAt(screenTexel(q.xy / q.w * 0.5 + 0.5, size), size);
-}
-
-// How much one ray from P toward the light along L is blocked, 0 to 1: the march described in main, from a start offset of jitter.
-float marchOccluded(vec3 P, vec3 L, vec3 N, float jitter, float steps, float slack, float lift, ivec2 size, float zGL) {
-    vec4 qP = u_projection * vec4(P, 1.0);
-    vec4 qL = u_projection * vec4(L, 0.0);
-    float occluded = 0.0;
-    // A sample is in front of the picture, in the thin layer just under a surface (a blocker), or deeper than a wall is thick
-    // (behind something, which may be a thin thing far in front and no blocker at all). A step can jump the layer: a ray
-    // meets a surface seen edge-on a hair inside it and is already deep, and one that entered a thick thing through a side
-    // the picture does not show only meets the layer on its way out. So whenever two samples in a row are on opposite sides
-    // of it, the gap between them is halved to look for it. Through a surface the depth is continuous and the layer is
-    // there; round an outline the depth breaks, the layer is not, and a thing merely in front casts nothing.
-    float last = 0.0;        // the sample before this one
-    bool lastDeep = false;
-    float entered = -1.0;    // where the ray first went behind anything since it was last in front
-    bool blocked = false;
-    for (int i = 0; i < CONTACT_SHADOW_STEPS_MAX; ++i) {
-        if (float(i) >= steps) break;
-        float t = (float(i) + jitter + 0.5) / steps * u_length;
-        float behind = behindAt(qP, qL, t, size, zGL);
-        if (behind == CONTACT_OFF_SCREEN) break;
-        bool front = behind <= u_thickness * 0.08 + t * 0.01 + slack;
-        bool deep = behind >= u_thickness;
-        if (!front && !deep && dot(surfaceAt(qP, qL, t, size) - P, N) <= lift) front = true;
-        // A step lands somewhere past where the blocker begins; the middle of the step is the even guess, and varies half as
-        // much with the jittered start as the landing does.
-        if (!front && entered < 0.0) entered = max(t - 0.5 * u_length / steps, 0.0);
-        if (!front && !deep) { blocked = true; break; }
-        if (deep != lastDeep) {
-            float lo = last;
-            float hi = t;
-            for (int k = 0; k < 6; ++k) {
-                float mid = 0.5 * (lo + hi);
-                float b = behindAt(qP, qL, mid, size, zGL);
-                bool midFront = b <= u_thickness * 0.08 + mid * 0.01 + slack;
-                bool midDeep = b >= u_thickness;
-                if (!midFront && !midDeep && dot(surfaceAt(qP, qL, mid, size) - P, N) <= lift) midFront = true;
-                if (!midFront && !midDeep) { blocked = true; break; }
-                if (midDeep == lastDeep) lo = mid; else hi = mid;
-            }
-            if (blocked) {
-                if (deep) entered = lo;
-                break;
-            }
-        }
-        if (front) entered = -1.0;
-        last = t;
-        lastDeep = deep;
-    }
-    if (blocked) {
-        // The nearer the blocker, the harder the contact: one met at the far end of the march is half a shadow, not a whole one.
-        float reach = clamp(entered / u_length, 0.0, 1.0);
-        occluded = 1.0 - reach * reach;
-    }
-    return occluded;
-}
-
-void main() {
-    vec4 src = texture(u_texture, v_texCoord);
-    ivec2 size = textureSize(u_sceneDepth, 0);
-    ivec2 c = screenTexel(v_texCoord, size);
-    float d = depthAt(c, size);
-    if (d >= 1.0 || u_intensity <= 0.0) { fragColor = src; return; }
-
-    vec4 lightDir, lightColor;
-    ivec2 tiles;
-    findSun(lightDir, lightColor, tiles);
-    float az = radians(u_sunAzimuth);
-    float el = radians(u_sunElevation);
-    vec3 L = (u_followSun > 0.5 && lightDir.w > 0.5) ? lightDir.xyz
-           : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
-
-    vec3 P = worldFromDepth(uvOfTexel(c, size), d);
-    // A contact shadow is a detail of what is near. Far off, the depth buffer is too coarse to tell a surface from the
-    // one behind it, and a ray skimming distant ground finds blockers in its own rounding: it fades out over distance.
-    float viewDepth = (u_projection * vec4(P, 1.0)).w;
-    float near = 1.0 - smoothstep(u_fadeStart, max(u_fadeEnd, u_fadeStart + 1.0), viewDepth);
-    if (near <= 0.0) { fragColor = src; return; }
-    // What the buffer can resolve grows with distance, so the test for being in front of a surface does too.
-    float slack = viewDepth * 0.002;
-    // A surface that faces away from the sun is already dark, and a shadow on it is a second one: the term fades out before
-    // the terminator instead of speckling the dark side. The normal is the depth buffer's own, from the nearer neighbour on
-    // each axis (the same pick the occlusion passes make, so a silhouette does not average into a normal facing neither).
-    float dl = depthAt(c + ivec2(-1, 0), size);
-    float dr = depthAt(c + ivec2( 1, 0), size);
-    float dd = depthAt(c + ivec2(0, -1), size);
-    float du = depthAt(c + ivec2(0,  1), size);
-    vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
-    vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
-    vec3 N = normalize(cross(ax, ay));
-    if (dot(N, viewDirection(P)) < 0.0) N = -N;
-    float facing = smoothstep(0.02, 0.25, dot(N, L));
-    if (facing <= 0.0) { fragColor = src; return; }
-    // What stands between a point and the sun stands above the plane the point lies in, on the side the sun is. A ray leaving a
-    // rounded thing toward the sun goes behind the thing's own near side as the picture sees it (an arm, a leg, a post thinner
-    // than u_thickness): that surface lies below the plane, and a convex thing does not shadow the side of it that faces the
-    // light. Counted, it laid a stripe along every facet of a curved surface lit from behind.
-    float lift = slack + u_thickness * 0.04;
-    // A different start offset every frame as well as every pixel, so what a temporal pass averages is the whole march and not one
-    // fixed pattern of it.
-    float jitter = ign(gl_FragCoord.xy + 5.588238 * float(int(u_time.x * 60.0) & 63));
-    float steps = clamp(floor(u_contactShadowSteps), 1.0, float(CONTACT_SHADOW_STEPS_MAX));
-    // Which clip depth range worldFromDepth reads the buffer in: a point it un-projects at depth 0.5 lands at clip z 0 under GL's
-    // -1..1 and at 0.5 under 0..1.
-    vec4 halfway = u_projection * vec4(worldFromDepth(v_texCoord, 0.5), 1.0);
-    float zGL = abs(halfway.z / halfway.w) < 0.25 ? 1.0 : 0.0;
-    // The sun is a disc, not a point: rays to the edges of a cone u_softness degrees wide, each from its own start, averaged. Where a
-    // blocker's outline crosses the cone the shadow comes out partial, so its edge is graded instead of the staircase of the depth
-    // buffer's pixels, with or without a temporal pass to average it. 0 is one ray at the sun's centre, the hard edge.
-    float occluded = 0.0;
-    if (u_softness <= 0.0) {
-        occluded = marchOccluded(P, L, N, jitter, steps, slack, lift, size, zGL);
-    } else {
-        vec3 T = normalize(abs(L.y) < 0.99 ? cross(L, vec3(0.0, 1.0, 0.0)) : cross(L, vec3(1.0, 0.0, 0.0)));
-        vec3 B = cross(L, T);
-        float spread = tan(radians(min(u_softness, 20.0)));
-        // Turned every frame as well as every pixel, so a temporal pass averages more of the disc than the rays one frame draws.
-        float turn = ign(gl_FragCoord.yx + 17.0 + 3.718 * float(int(u_time.x * 60.0) & 63)) * 6.2831853;
-        float rays = clamp(floor(u_contactShadowRays), 1.0, float(CONTACT_SOFT_RAYS));
-        for (int r = 0; r < CONTACT_SOFT_RAYS; ++r) {
-            if (float(r) >= rays) break;
-            float a = turn + float(r) * (6.2831853 / rays);
-            vec3 Lr = normalize(L + spread * (cos(a) * T + sin(a) * B));
-            occluded += marchOccluded(P, Lr, N, fract(jitter + float(r) / rays), steps, slack, lift, size, zGL);
-        }
-        occluded /= rays;
-    }
-    float block = u_intensity * occluded * near;
-    // What the shadow map already took: the sun did not light this point, so a blocker found here takes nothing more.
-    bool sunLit = u_followSun > 0.5 && lightDir.w > 0.5;
-    float lit = sunLit ? sunVisibility(P, tiles.x, tiles.y) : 1.0;
-    vec4 written = texelFetch(u_sceneAlbedo, min(c, textureSize(u_sceneAlbedo, 0) - ivec2(1)), 0);
-    if (written.a > 0.5 && sunLit) {
-        // The sun's diffuse light on this point, as the lit pass added it: colour times intensity times N.L, through the map.
-        // Taken as its share of the pixel's brightness rather than subtracted channel by channel: effects earlier in the
-        // chain (ambient occlusion above all) have already scaled the picture, so the sun's light as the lit pass added it
-        // can be more than is left of it here, and a subtraction would take the red out of skin first and leave it cyan.
-        // Facing taken from the normal the surface shaded with (its normal map, its smoothing), not the one the depth
-        // buffer gives: a facet the depth calls turned to the sun may have been shaded as turned away, and lit by the sky.
-        Surface sf = readSurface(c);
-        vec3 Ns = sf.known ? sf.normal : N;
-        vec3 sun = written.rgb * lightColor.rgb * (lightColor.a * max(dot(Ns, L), 0.0) * lit);
-        const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-        float share = clamp(dot(sun, LUMA) / max(dot(src.rgb, LUMA), 1e-4), 0.0, 1.0);
-        fragColor = vec4(src.rgb * (1.0 - block * share), src.a);
-    } else {
-        fragColor = vec4(src.rgb * (1.0 - block * facing * lit), src.a);
-    }
-}
-#pragma end
-
-`;
-        return Material.compileShader(source);
-    },
+    /**
+     * Contact shadows: the small, sharp shadows a shadow map is too coarse to hold — a lamp's foot on the ground, a
+     * fold of cloth, the crack under a door. From each pixel a short ray is marched toward the sun in the depth buffer; a
+     * step that lands just behind what the buffer shows is a surface standing between this point and the light. It is
+     * laid over the finished picture, so what it takes away is the light the sun put there and nothing else: the sun's
+     * diffuse share of the pixel (the surface's own colour times the sun's, by how squarely it faces it, where the sun's
+     * shadow map lets it through). The sky, the ambient and the other lights stay, so a shadowed point is as bright as a
+     * point turned away from the sun, not darker, and a point the shadow map has already put in shadow loses nothing twice.
+     * A surface that wrote no colour of its own falls back to darkening the picture, by what the shadow map left lit.
+     *
+     * Two passes: the march, at the size the quality level gives it (`contactShadowResolution`), writes how much of each
+     * pixel's light is blocked; the laying over, at full size, reads that back from the march's pixels on the same surface.
+     */
+    createContactShadows(): ShaderHandle { return contactShadowsPass('apply'); },
+    /** Contact shadows, pass 1 of 2: how much of each pixel's sun is blocked, at the march's size. */
+    createContactShadowsMarch(): ShaderHandle { return contactShadowsPass('march'); },
+    /** Contact shadows, pass 2 of 2: the march's result read back at full size and laid over the picture. */
+    createContactShadowsApply(): ShaderHandle { return contactShadowsPass('apply'); },
     /**
      * Light shafts: the sun's light through whatever stands between it and the camera, found in
      * screen space. From each pixel a short march toward the sun's position on screen collects
