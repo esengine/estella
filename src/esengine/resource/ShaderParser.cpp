@@ -2355,6 +2355,10 @@ fn visibilitySmithGGX(NdotV : f32, NdotL : f32, a : f32) -> f32 {
 fn fresnelSchlick(VdotH : f32, F0 : vec3f) -> vec3f {
     return F0 + (vec3f(1.0) - F0) * pow(1.0 - VdotH, 5.0);
 }
+// How much of the environment's reflection an occluded point still sees (see the GLSL twin). 1 where nothing occludes.
+fn specularOcclusion(NdotV : f32, ao : f32, roughness : f32) -> f32 {
+    return clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
+}
 // The split-sum environment term of GGX (height-correlated Smith, alpha = roughness^2): the scale and bias of F0 over the hemisphere,
 // fitted to the integral by tools/gen-dfg-fit.py (worst 3%, mean under 0.6%; Karis' fit before it was 21% low for a metal at roughness 0.5).
 fn envBRDFApprox(NdotV : f32, roughness : f32) -> vec2f {
@@ -2799,7 +2803,7 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
     }
     var envF = FssEss + FmsEms;
     if (ext.film.x > 0.0) { envF = filmFresnel(envF, NdotV, ext.film); }
-    gloss += envRadiance(envR, roughness, reflectionColumn(), worldPos) * (ao * specular)
+    gloss += envRadiance(envR, roughness, reflectionColumn(), worldPos) * (specularOcclusion(NdotV, ao, roughness) * specular)
            * envF;
     let base = diffuse * lit * kd + gloss;
     var baseScale = 1.0;
@@ -2810,7 +2814,8 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
         let coatF0 = select(0.04, ext.coat.z, ext.coat.z > 0.0);
         let Fc = (coatF0 * cab.x + cab.y) * ext.coat.x;
         baseScale *= 1.0 - Fc;
-        extra += envRadiance(reflect(-V, ext.coatN.xyz), ext.coat.y, reflectionColumn(), worldPos) * (ao * Fc);
+        extra += envRadiance(reflect(-V, ext.coatN.xyz), ext.coat.y, reflectionColumn(), worldPos)
+               * (specularOcclusion(coatNdotV, ao, ext.coat.y) * Fc);
     }
     if (dot(ext.sheen.rgb, vec3f(1.0)) > 0.0) {
         let sheenAlbedo = 0.2 + 0.3 * ext.sheen.a;
@@ -4084,6 +4089,12 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "highp vec3 fresnelSchlick(in highp float VdotH, in highp vec3 F0) {\n"
             "    return F0 + (vec3(1.0) - F0) * pow(1.0 - VdotH, 5.0);\n"
             "}\n"
+            // How much of the environment's reflection an occluded point still sees (Lagarde and de Rousiers, "Moving Frostbite to
+            // PBR"): the visible cone of a rough lobe is wide and loses what the occlusion says; a smooth one looking along the surface
+            // is narrow and keeps more. Exactly 1 where nothing occludes, so an open surface reflects as it did.
+            "highp float specularOcclusion(in highp float NdotV, in highp float ao, in highp float roughness) {\n"
+            "    return clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);\n"
+            "}\n"
             // The split-sum environment term of GGX, fitted to the integral by tools/gen-dfg-fit.py. See the WGSL twin.
             "highp vec2 envBRDFApprox(in highp float NdotV, in highp float roughness) {\n"
             "    highp float tx = (2.0 * (clamp(NdotV, 0.02, 1.0) - 0.02) / 0.98 - 1.0);\n"
@@ -4609,7 +4620,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp vec3 envF = FssEss + FmsEms;\n"
             "    if (ext.film.x > 0.0) envF = filmFresnel(envF, NdotV, ext.film);\n"
             "    gloss += envRadiance(envR, roughness, reflectionColumn(), worldPos)\n"
-            "           * (ao * specular)\n"
+            "           * (specularOcclusion(NdotV, ao, roughness) * specular)\n"
             "           * envF;\n"
             "    highp vec3 base = diffuse * lit * kd + gloss;\n"
             "    highp float baseScale = 1.0;\n"
@@ -4619,7 +4630,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        highp float coatF0 = ext.coat.z > 0.0 ? ext.coat.z : 0.04;\n"
             "        highp float Fc = (coatF0 * cab.x + cab.y) * ext.coat.x;\n"
             "        baseScale *= 1.0 - Fc;\n"
-            "        extra += envRadiance(reflect(-V, ext.coatN.xyz), ext.coat.y, reflectionColumn(), worldPos) * (ao * Fc);\n"
+            "        extra += envRadiance(reflect(-V, ext.coatN.xyz), ext.coat.y, reflectionColumn(), worldPos)\n"
+            "               * (specularOcclusion(coatNdotV, ao, ext.coat.y) * Fc);\n"
             "    }\n"
             "    if (dot(ext.sheen.rgb, vec3(1.0)) > 0.0) {\n"
             "        highp float sheenAlbedo = 0.2 + 0.3 * ext.sheen.a;\n"
