@@ -706,6 +706,11 @@ jobs:
       if: matrix.shard == 1
       run: node tools/gen-shader-api.mjs --check
 
+    # Every built-in shader's fragment stage within the 16 textures every device has.
+    - name: Check texture budget
+      if: matrix.shard == 1
+      run: node tools/check-texture-budget.mjs
+
     # Pipeline smoke: strip a fixture's twins into a temp copy and require the
     # vendored converters (glslang wasm + naga WASI wasm) to produce one —
     # exercises the whole GLSL→SPIR-V→WGSL chain on every CI run.
