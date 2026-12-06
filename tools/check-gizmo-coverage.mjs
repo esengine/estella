@@ -109,6 +109,7 @@ const DISPOSITION = {
   'ParticleEmitter.shapeSize': 'extent',
   'PostProcessVolume.size': 'extent',
   'ShadowCaster2D.size': 'extent',
+  'Emitter2D.size': 'extent',
   'TilemapLayer.cellSize': 'extent',
   'StreamedWorld.cellSize': 'extent',
   'WorldStreamingSource.prefetchRadius': 'extent',

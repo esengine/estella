@@ -2369,6 +2369,50 @@
       ]
     },
     {
+      "name": "Emitter2D",
+      "source": "cpp",
+      "fields": [
+        {
+          "key": "color",
+          "type": "Color",
+          "default": "#ffffff"
+        },
+        {
+          "key": "intensity",
+          "type": "number",
+          "default": "1",
+          "doc": "How bright the light it gives is: what a surface surrounded by it on every side receives.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "size",
+          "type": "Vec2",
+          "default": "(16, 16)",
+          "doc": "Box size in world units (centred on the entity, turning with it). Unused when it has an outline.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "path",
+          "type": "array",
+          "default": "empty"
+        },
+        {
+          "key": "enabled",
+          "type": "boolean",
+          "default": "true"
+        }
+      ],
+      "animatable": [
+        "color.r",
+        "color.g",
+        "color.b",
+        "color.a",
+        "intensity",
+        "size.x",
+        "size.y"
+      ]
+    },
+    {
       "name": "EventBinding",
       "source": "ts",
       "fields": [
@@ -3479,6 +3523,55 @@
         "layer",
         "printTexture",
         "rippleTexture"
+      ]
+    },
+    {
+      "name": "GlobalIllumination2D",
+      "source": "cpp",
+      "fields": [
+        {
+          "key": "intensity",
+          "type": "number",
+          "default": "1",
+          "doc": "What the gathered light is multiplied by before a surface adds it.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "resolution",
+          "type": "number",
+          "default": "0.5",
+          "doc": "The size it is worked out at, as a share of the camera's view on a side. Smaller is cheaper; small emitters and thin walls want more.",
+          "range": "0.125–1, step 0.125"
+        },
+        {
+          "key": "bounce",
+          "type": "number",
+          "default": "0.5",
+          "doc": "How much of the light reaching a ShadowCaster2D it gives back (the walls' albedo). 0 is walls that only block.",
+          "range": "0–1"
+        },
+        {
+          "key": "margin",
+          "type": "number",
+          "default": "0.125",
+          "doc": "How far past the view's edges the light is gathered, as a share of the view on each side. Emitters and walls within it light and shade what is on screen; more costs more.",
+          "range": "0–1"
+        },
+        {
+          "key": "smooth",
+          "type": "boolean",
+          "default": "false",
+          "doc": "Merge the cascades with a ray to each probe of the next one (the bilinear fix): no faint grid far from an emitter and no light through thin walls, for about four times the cascades' cost."
+        },
+        {
+          "key": "enabled",
+          "type": "boolean",
+          "default": "true"
+        }
+      ],
+      "animatable": [
+        "intensity",
+        "bounce"
       ]
     },
     {
