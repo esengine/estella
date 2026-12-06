@@ -443,7 +443,8 @@ function flareHDRRange(intensity) {
     ]),
   ]);
   const rgb = encodeLinear8(highlightCompression(ratios.map(c => c * peak), compression, threshold));
-  return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }],
+  // The sky fills the view, so one colour (within the flare's slight falloff) is the answer.
+  return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }], uniform: true, count: [{ rgb, tol: 4, atLeast: SIZE * SIZE }],
     about: intensity > 2 ? 'The intermediate flare texture keeps the hue of intense light'
       : 'A representable flare and scene colour keep their hue when their sum exceeds the HDR range' };
 }

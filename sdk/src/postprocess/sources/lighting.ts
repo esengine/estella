@@ -1104,7 +1104,8 @@ bool contactSetup(ivec2 c, float d, ivec2 size, out vec4 lightDir, out vec4 ligh
     return true;
 }
 
-${kind === 'march' ? CONTACT_MARCH_MAIN : CONTACT_APPLY_MAIN}#pragma end
+${kind === 'march' ? CONTACT_MARCH_MAIN : CONTACT_APPLY_MAIN}
+#pragma end
 
 `;
     return Material.compileShader(source);

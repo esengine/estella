@@ -93,7 +93,8 @@ function underwaterTargetedExclusion(inRoom) {
   });
   const absorption = inRoom ? lowerAbsorption : upperAbsorption;
   const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-absorption[i] * density * (400 - bottom))));
-  return { id, doc, colorSpace: 'linear', warm: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 5 }],
+  // The bottom fills the view, so one colour is the answer, within what the longer slant paths at its edges absorb.
+  return { id, doc, colorSpace: 'linear', warm: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 5 }], uniform: true, count: [{ rgb, tol: 10, atLeast: SIZE * SIZE }],
     about: inRoom ? 'A targeted exclusion removes only the excluded body’s underwater look inside the room'
       : 'The higher priority underwater look still applies outside its exclusion room' };
 }
