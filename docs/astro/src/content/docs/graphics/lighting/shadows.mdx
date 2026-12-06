@@ -178,6 +178,11 @@ Walls give light back. Each frame a caster gives out the light the previous fram
 lamp lights lights the floor round the corner. Each frame adds one more bounce. The previous frame's light is found through
 the previous frame's view, so a moving camera does not smear it.
 
+The gathered light also keeps which way it leans. A lit sprite with a normal map takes more of it on the texels turned toward
+where it comes from and less on those turned away, as if the light arrived 45 degrees above the plane; a sprite without one
+(its normal facing the eye) takes it as it always has. Only the strength of the lean is kept, not a colour per direction, so
+two lights of different colours from opposite sides tint both sides alike.
+
 At 1920×1080 with `resolution` 0.5 the whole gather takes about 1.4 ms of GPU time on a desktop GPU (RTX 3060, WebGL2
 and WebGPU alike) with the default `margin`, and about 0.9 ms with `margin` 0. Most of it is the cascades and the jump
 flooding.

@@ -134,7 +134,9 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
 
     // The light this view gathered last frame, which the walls give back, and the target this frame's goes into.
     Radiance2DHistory& history = radiance_2d_history_[view_id_];
-    const u32 lightWidth = width / 2;
+    // Two halves side by side: the light each probe gathered on the left, and the way it leans on the right (the luminance-weighted
+    // mean of its directions over the mean), which a surface with a normal map reads to turn toward or away from the light.
+    const u32 lightWidth = width;
     const u32 lightHeight = height / 2;
     if (!history.light[0] || history.light[0]->getSpecification().width != lightWidth || history.light[0]->getSpecification().height != lightHeight) {
         for (auto& light : history.light) {

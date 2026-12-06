@@ -1679,6 +1679,7 @@ inline constexpr const char* RADIANCE2D = R"esshader(#pragma shader "Radiance2D"
 
 
 
+
 #pragma vertex
 layout(location = 0) in vec2 a_position;
 layout(location = 1) in vec4 a_data;
@@ -1780,7 +1781,9 @@ void main() {
 
         vec3 back = vec3(0.0);
         if (v_data.z > 0.0 && v_last.x >= 0.0 && v_last.y >= 0.0 && v_last.x <= 1.0 && v_last.y <= 1.0) {
-            back = texture(u_rc0, v_last).rgb * v_data.z;
+
+            float halfWidth = 0.5 - 0.5 / float(textureSize(u_rc0, 0).x);
+            back = texture(u_rc0, vec2(min(v_last.x * 0.5, halfWidth), v_last.y)).rgb * v_data.z;
         }
         fragColor = vec4(back, 0.5);
     } else {
@@ -1870,9 +1873,20 @@ void main() {
 #ifdef ES_RC_FLUENCE
     ivec2 probes = textureSize(u_rc0, 0) / 2;
     ivec2 at = ivec2(gl_FragCoord.xy);
-    vec3 sum = texelFetch(u_rc0, at, 0).rgb + texelFetch(u_rc0, at + ivec2(probes.x, 0), 0).rgb
-             + texelFetch(u_rc0, at + ivec2(0, probes.y), 0).rgb + texelFetch(u_rc0, at + probes, 0).rgb;
-    fragColor = vec4(sum * 0.25, 1.0);
+    bool lean = at.x >= probes.x;
+    if (lean) at.x -= probes.x;
+
+    vec3 l0 = texelFetch(u_rc0, at, 0).rgb, l1 = texelFetch(u_rc0, at + ivec2(probes.x, 0), 0).rgb;
+    vec3 l2 = texelFetch(u_rc0, at + ivec2(0, probes.y), 0).rgb, l3 = texelFetch(u_rc0, at + probes, 0).rgb;
+    if (!lean) {
+        fragColor = vec4((l0 + l1 + l2 + l3) * 0.25, 1.0);
+    } else {
+        const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
+        float y0 = dot(l0, Y), y1 = dot(l1, Y), y2 = dot(l2, Y), y3 = dot(l3, Y);
+        float total = y0 + y1 + y2 + y3;
+        vec2 toward = 0.70710678 * vec2(y0 - y1 - y2 + y3, y0 + y1 - y2 - y3);
+        fragColor = vec4(total > 1e-5 ? toward / total : vec2(0.0), 0.0, 1.0);
+    }
 #endif
 }
 #pragma end
@@ -1972,7 +1986,8 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
     if (v.v_data.w < 0.0) {
         var back = vec3f(0.0);
         if (v.v_data.z > 0.0 && all(v.v_last >= vec2f(0.0)) && all(v.v_last <= vec2f(1.0))) {
-            back = textureSampleLevel(t0, s0, v.v_last, 0.0).rgb * v.v_data.z;
+            let halfWidth = 0.5 - 0.5 / f32(textureDimensions(t0, 0).x);
+            back = textureSampleLevel(t0, s0, vec2f(min(v.v_last.x * 0.5, halfWidth), v.v_last.y), 0.0).rgb * v.v_data.z;
         }
         return vec4f(back, 0.5);
     }
@@ -2019,7 +2034,8 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
     let start = reach * f32((1 << u32(2 * level)) - 1) / 3.0;
     let stretch = reach * f32(1 << u32(2 * level));
     let angle = (f32(d) + 0.5) / f32(dirs) * 6.2831853;
-    let dir = vec2f(cos(angle), sin(angle));
+)esshader"
+    R"esshader(    let dir = vec2f(cos(angle), sin(angle));
     if (v.v_data.w > 1.5) {
 
         let upSide = side * 2;
@@ -2033,8 +2049,7 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
             let probeK = vec2i(select(hi.x, lo.x, (k & 1) == 0), select(hi.y, lo.y, (k >> 1u) == 0));
             let weight = select(f.x, 1.0 - f.x, (k & 1) == 0) * select(f.y, 1.0 - f.y, (k >> 1u) == 0);
             let rayFrom = origin + dir * start;
-)esshader"
-    R"esshader(            let rayTo = (vec2f(probeK) + 0.5) * f32(upSide) + dir * (start + stretch);
+            let rayTo = (vec2f(probeK) + 0.5) * f32(upSide) + dir * (start + stretch);
             let span = length(rayTo - rayFrom);
             var ray = rcMarch(rayFrom, select(dir, (rayTo - rayFrom) / span, span > 1e-4), 0.0, span, level == 0);
             if (ray.a > 0.0) { ray = vec4f(ray.rgb + rcUpperAt(d, upSide, upProbes, probeK), ray.a); }
@@ -2058,10 +2073,22 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
 #endif
 #ifdef ES_RC_FLUENCE
     let probes = vec2i(textureDimensions(t0, 0)) / 2;
-    let at = rcTexel(v.pos, probes);
-    let sum = textureLoad(t0, at, 0).rgb + textureLoad(t0, at + vec2i(probes.x, 0), 0).rgb
-            + textureLoad(t0, at + vec2i(0, probes.y), 0).rgb + textureLoad(t0, at + probes, 0).rgb;
-    return vec4f(sum * 0.25, 1.0);
+    var at = rcTexel(v.pos, vec2i(probes.x * 2, probes.y));
+    let lean = at.x >= probes.x;
+    if (lean) { at.x -= probes.x; }
+    let l0 = textureLoad(t0, at, 0).rgb;
+    let l1 = textureLoad(t0, at + vec2i(probes.x, 0), 0).rgb;
+    let l2 = textureLoad(t0, at + vec2i(0, probes.y), 0).rgb;
+    let l3 = textureLoad(t0, at + probes, 0).rgb;
+    if (!lean) { return vec4f((l0 + l1 + l2 + l3) * 0.25, 1.0); }
+    let Y = vec3f(0.2126, 0.7152, 0.0722);
+    let y0 = dot(l0, Y);
+    let y1 = dot(l1, Y);
+    let y2 = dot(l2, Y);
+    let y3 = dot(l3, Y);
+    let total = y0 + y1 + y2 + y3;
+    let toward = 0.70710678 * vec2f(y0 - y1 - y2 + y3, y0 + y1 - y2 - y3);
+    return vec4f(select(vec2f(0.0), toward / total, total > 1e-5), 0.0, 1.0);
 #endif
 }
 #pragma end

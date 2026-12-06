@@ -9,7 +9,8 @@
 //                  last step every texel names the nearest texel that holds anything, which is how far a ray may skip.
 //   ES_RC_CASCADE  one cascade: its rays marched over their stretch of distance, each one that reaches the end open taking
 //                  what the next cascade up found beyond it in the same directions.
-//   ES_RC_FLUENCE  the light at each probe of the lowest cascade, averaged over its directions: what a surface reads.
+//   ES_RC_FLUENCE  the light at each probe of the lowest cascade, averaged over its directions: what a surface reads. The target
+//                  is twice as wide: the left half that light, the right half the way it leans (rg, -1 to 1).
 //
 // Every step but the first draws a quad over the whole target; `a_data` carries the step's numbers, the same at every
 // corner. A cascade is laid out direction first: its texture is a grid of tiles, one per direction, and each tile is a
@@ -117,7 +118,9 @@ void main() {
         // of it before they can be stopped, so what arrived at its face).
         vec3 back = vec3(0.0);
         if (v_data.z > 0.0 && v_last.x >= 0.0 && v_last.y >= 0.0 && v_last.x <= 1.0 && v_last.y <= 1.0) {
-            back = texture(u_rc0, v_last).rgb * v_data.z;
+            // The left half of last frame's target is its light (ES_RC_FLUENCE), up to the middle of its last column.
+            float halfWidth = 0.5 - 0.5 / float(textureSize(u_rc0, 0).x);
+            back = texture(u_rc0, vec2(min(v_last.x * 0.5, halfWidth), v_last.y)).rgb * v_data.z;
         }
         fragColor = vec4(back, 0.5);
     } else {
@@ -207,9 +210,20 @@ void main() {
 #ifdef ES_RC_FLUENCE
     ivec2 probes = textureSize(u_rc0, 0) / 2;
     ivec2 at = ivec2(gl_FragCoord.xy);
-    vec3 sum = texelFetch(u_rc0, at, 0).rgb + texelFetch(u_rc0, at + ivec2(probes.x, 0), 0).rgb
-             + texelFetch(u_rc0, at + ivec2(0, probes.y), 0).rgb + texelFetch(u_rc0, at + probes, 0).rgb;
-    fragColor = vec4(sum * 0.25, 1.0);
+    bool lean = at.x >= probes.x;
+    if (lean) at.x -= probes.x;
+    // The lowest cascade's four directions, at 45, 135, 225 and 315 degrees (tile 0, 1 on the bottom row, 2, 3 above).
+    vec3 l0 = texelFetch(u_rc0, at, 0).rgb, l1 = texelFetch(u_rc0, at + ivec2(probes.x, 0), 0).rgb;
+    vec3 l2 = texelFetch(u_rc0, at + ivec2(0, probes.y), 0).rgb, l3 = texelFetch(u_rc0, at + probes, 0).rgb;
+    if (!lean) {
+        fragColor = vec4((l0 + l1 + l2 + l3) * 0.25, 1.0);
+    } else {
+        const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
+        float y0 = dot(l0, Y), y1 = dot(l1, Y), y2 = dot(l2, Y), y3 = dot(l3, Y);
+        float total = y0 + y1 + y2 + y3;
+        vec2 toward = 0.70710678 * vec2(y0 - y1 - y2 + y3, y0 + y1 - y2 - y3);
+        fragColor = vec4(total > 1e-5 ? toward / total : vec2(0.0), 0.0, 1.0);
+    }
 #endif
 }
 #pragma end
@@ -309,7 +323,8 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
     if (v.v_data.w < 0.0) {
         var back = vec3f(0.0);
         if (v.v_data.z > 0.0 && all(v.v_last >= vec2f(0.0)) && all(v.v_last <= vec2f(1.0))) {
-            back = textureSampleLevel(t0, s0, v.v_last, 0.0).rgb * v.v_data.z;
+            let halfWidth = 0.5 - 0.5 / f32(textureDimensions(t0, 0).x);
+            back = textureSampleLevel(t0, s0, vec2f(min(v.v_last.x * 0.5, halfWidth), v.v_last.y), 0.0).rgb * v.v_data.z;
         }
         return vec4f(back, 0.5);
     }
@@ -394,10 +409,22 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
 #endif
 #ifdef ES_RC_FLUENCE
     let probes = vec2i(textureDimensions(t0, 0)) / 2;
-    let at = rcTexel(v.pos, probes);
-    let sum = textureLoad(t0, at, 0).rgb + textureLoad(t0, at + vec2i(probes.x, 0), 0).rgb
-            + textureLoad(t0, at + vec2i(0, probes.y), 0).rgb + textureLoad(t0, at + probes, 0).rgb;
-    return vec4f(sum * 0.25, 1.0);
+    var at = rcTexel(v.pos, vec2i(probes.x * 2, probes.y));
+    let lean = at.x >= probes.x;
+    if (lean) { at.x -= probes.x; }
+    let l0 = textureLoad(t0, at, 0).rgb;
+    let l1 = textureLoad(t0, at + vec2i(probes.x, 0), 0).rgb;
+    let l2 = textureLoad(t0, at + vec2i(0, probes.y), 0).rgb;
+    let l3 = textureLoad(t0, at + probes, 0).rgb;
+    if (!lean) { return vec4f((l0 + l1 + l2 + l3) * 0.25, 1.0); }
+    let Y = vec3f(0.2126, 0.7152, 0.0722);
+    let y0 = dot(l0, Y);
+    let y1 = dot(l1, Y);
+    let y2 = dot(l2, Y);
+    let y3 = dot(l3, Y);
+    let total = y0 + y1 + y2 + y3;
+    let toward = 0.70710678 * vec2f(y0 - y1 - y2 + y3, y0 + y1 - y2 - y3);
+    return vec4f(select(vec2f(0.0), toward / total, total > 1e-5), 0.0, 1.0);
 #endif
 }
 #pragma end
