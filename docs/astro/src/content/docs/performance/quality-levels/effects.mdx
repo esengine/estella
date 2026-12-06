@@ -87,6 +87,7 @@ field covers the same world with larger cells.
 | Dynamic GI field build budget | `dynamicGIFieldBuildMs` | ms per frame the field rebuilds in after a move (four times this for a scene's first field) | 1 / 2 / 3 |
 | Per-pixel light probes | `probesPerPixel` | Probe volume lookup for meshes without lightmap UVs | off / on / on |
 | Contact shadow steps | `contactShadowSteps` | Contact Shadows, steps marched per pixel | 8 / 12 / 20 |
+| Contact shadow rays | `contactShadowRays` | Contact Shadows, rays averaged for a soft edge (each a full march; turned every frame) | 1 / 2 / 4 |
 | SSR steps | `ssrSteps` | Screen-space reflections: most depth-pyramid cells a ray visits | 32 / 64 / 96 |
 | Sky lighting update interval | `skyEnvironmentInterval` | Seconds between bakes of a changing sky | 4 / 2 / 1 |
 | Sky lighting cloud steps | `skyEnvironmentCloudSteps` | The sky bake's march through clouds | 8 / 12 / 16 |

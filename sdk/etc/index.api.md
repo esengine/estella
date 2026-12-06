@@ -9824,6 +9824,7 @@ bloomLevels: number
 cloudShadowSamples: number
 cloudSteps: number
 cloudUpperSteps: number
+contactShadowRays: number
 contactShadowSteps: number
 cutoutMipSharpen: number
 depthPrepass: boolean
@@ -15926,6 +15927,7 @@ z: number
 @internal field_: WaterField | null
 @internal influences_: Map<number, { islands: number[]; exclusions: number[]; }>
 @internal instance_: number
+@internal isExcludedAt: (x: number, y: number, z: number, body: number) => boolean
 @internal opticalField_: OpticalField | null
 @internal qualityOverrides_: Partial<WaterQuality>
 @internal rainRipples_: GpuRipples | null

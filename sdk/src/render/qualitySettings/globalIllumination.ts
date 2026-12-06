@@ -280,4 +280,19 @@ export const GLOBAL_ILLUMINATION_SETTINGS = [
             zh: '接触阴影效果从每个像素朝太阳走多少步，总长是效果自己设的长度。步数少每步就长：比一步还薄的遮挡物可能被跨过去，阴影末端会出条带。',
         },
     },
+    {
+        key: 'contactShadowRays',
+        type: 'number',
+        defaults: { low: 1, medium: 2, high: 4 },
+        min: 1, max: 4, step: 1, integer: true,
+        group: 'globalIllumination',
+        preference: false,
+        requires: { postProcess: true },
+        uniform: { effects: ['contactShadows'], name: 'u_contactShadowRays' },
+        label: { en: 'Contact shadow rays', zh: '接触阴影射线数' },
+        description: {
+            en: 'How many rays across the sun\'s disc the Contact Shadows effect averages for a soft edge, each a full march: the cost grows with the count. The rays turn every frame, so a temporal pass (TAA, temporal upscaling) averages more directions than one frame draws. A Softness of 0 marches one ray whatever this says.',
+            zh: '接触阴影效果为了软边，在太阳圆盘上平均多少条射线，每条都完整走一遍：开销随条数增长。射线每帧转一个角度，所以有时间性通道（TAA、时间性放大）时，平均到的方向比一帧画的多。柔和度为 0 时无论这里设多少都只走一条。',
+        },
+    },
 ] as const satisfies readonly QualitySetting[];

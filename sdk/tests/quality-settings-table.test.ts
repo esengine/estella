@@ -174,12 +174,18 @@ describe('the values the engine reads by name', () => {
         expect(qualitySettingRequirementsMet(byKey('loopLights'), defaultQualityProfile('low'))).toBe(true);
     });
 
-    it('sends the contact shadow march its steps, bounded by the loop the shader compiles', () => {
-        expect(qualityEffectUniforms(defaultQualityProfile('low'), 'contactShadows')).toEqual([['u_contactShadowSteps', 8]]);
-        expect(qualityEffectUniforms(defaultQualityProfile('high'), 'contactShadows')).toEqual([['u_contactShadowSteps', 20]]);
+    it('sends the contact shadow march its steps and soft rays, bounded by the loops the shader compiles', () => {
+        expect(qualityEffectUniforms(defaultQualityProfile('low'), 'contactShadows'))
+            .toEqual([['u_contactShadowSteps', 8], ['u_contactShadowRays', 1]]);
+        expect(qualityEffectUniforms(defaultQualityProfile('medium'), 'contactShadows'))
+            .toEqual([['u_contactShadowSteps', 12], ['u_contactShadowRays', 2]]);
+        expect(qualityEffectUniforms(defaultQualityProfile('high'), 'contactShadows'))
+            .toEqual([['u_contactShadowSteps', 20], ['u_contactShadowRays', 4]]);
         const source = readFileSync(resolve(__dirname, '../src/postprocess/sources/lighting.ts'), 'utf8');
         expect(source).toContain("CONTACT_SHADOW_STEPS_MAX = ${qualityUniformMax('contactShadowSteps')}");
         expect(source).toContain("${qualityUniformParam('contactShadowSteps')}");
+        expect(source).toContain("CONTACT_SOFT_RAYS = ${qualityUniformMax('contactShadowRays')}");
+        expect(source).toContain("${qualityUniformParam('contactShadowRays')}");
     });
 
     it('gives the soft 3D shadow its three numbers in the material slots, 0 being the engine\'s own with no level', () => {
