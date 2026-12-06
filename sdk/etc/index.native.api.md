@@ -5,7 +5,7 @@ Symbols: 115 public · 175 beta · 2546 experimental · 3 deprecated
 
 ## ABI_LAYOUT_HASH — const @experimental
 ```
-"0453a14ea03e5e0e"
+"ecededb7118f9247"
 ```
 
 ## ANCHOR_AXES — const @experimental
@@ -5673,6 +5673,7 @@ BuiltinComponentDef<GlobalIllumination2DData>
 
 ## GlobalIllumination2DData — interface @experimental
 ```
+bounce: number
 enabled: boolean
 intensity: number
 resolution: number

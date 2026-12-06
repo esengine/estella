@@ -681,6 +681,7 @@ export interface FlexContainer {
 export interface GlobalIllumination2D {
     intensity: number;
     resolution: number;
+    bounce: number;
     enabled: boolean;
 }
 

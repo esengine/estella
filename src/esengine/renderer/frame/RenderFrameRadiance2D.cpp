@@ -126,9 +126,32 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     const u32 width = ((static_cast<u32>(std::ceil(w)) + step - 1) / step) * step;
     const u32 height = ((static_cast<u32>(std::ceil(h)) + step - 1) / step) * step;
 
-    // What emits and what stops, as triangles in world space: the walls black, then the emitters over them in their colour.
+    // The light this view gathered last frame, which the walls give back, and the target this frame's goes into.
+    Radiance2DHistory& history = radiance_2d_history_[view_id_];
+    const u32 lightWidth = width / 2;
+    const u32 lightHeight = height / 2;
+    if (!history.light[0] || history.light[0]->getSpecification().width != lightWidth || history.light[0]->getSpecification().height != lightHeight) {
+        for (auto& light : history.light) {
+            FramebufferSpec spec;
+            spec.width = lightWidth;
+            spec.height = lightHeight;
+            spec.depthStencil = false;
+            spec.linearFilter = true;
+            spec.colorFormat = GfxPixelFormat::RGBA16F;
+            light = Framebuffer::create(device_, spec);
+            if (!light) return;
+        }
+        history.valid = false;
+    }
+    const f32 bounce = std::clamp(settings->bounce, 0.0f, 1.0f);
+    const bool bounces = history.valid && bounce > 0.0f;
+    const glm::mat4 lastViewProjection = history.viewProjection;
+
+    // What emits and what stops, as triangles in world space: the walls first, then the emitters over them in their colour,
+    // alpha 1. A wall is alpha 0.5, and carries where it stood in last frame's light (its uv there, worked out here through
+    // that frame's view, so a camera that moved finds the same wall) and how much of that light it gives back.
     const auto addShape = [&](const ecs::Transform& transform, const glm::vec2& size, const std::vector<glm::vec2>& path,
-                              const glm::vec4& colour) {
+                              const glm::vec4& colour, bool wall) {
         const glm::vec3 p = rebased(transform.worldPosition);
         const glm::vec2 turn = flatTurnZ(transform.worldRotation);
         const auto place = [&](f32 lx, f32 ly) {
@@ -145,7 +168,13 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
         }
         triangulate(radiance_2d_points_);
         for (const glm::vec2& v : radiance_2d_points_) {
-            radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {v.x, v.y, colour.r, colour.g, colour.b, colour.a});
+            if (wall) {
+                const glm::vec4 clip = lastViewProjection * glm::vec4(v, 0.0f, 1.0f);
+                const glm::vec2 uv = clip.w > 1e-6f ? glm::vec2(clip) / clip.w * 0.5f + 0.5f : glm::vec2(-1.0f);
+                radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {v.x, v.y, uv.x, uv.y, bounces ? bounce : 0.0f, -0.5f});
+            } else {
+                radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {v.x, v.y, colour.r, colour.g, colour.b, colour.a});
+            }
         }
     };
     u32 shapes = 0;
@@ -156,7 +185,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
             if (!caster.enabled) continue;
             auto& transform = casters.get<ecs::Transform>(entity);
             transform.ensureDecomposed();
-            addShape(transform, caster.size, caster.path, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+            addShape(transform, caster.size, caster.path, glm::vec4(0.0f), true);
             ++shapes;
         }
         auto emitters = registry.activeView<ecs::Transform, ecs::Emitter2D>();
@@ -166,7 +195,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
             auto& transform = emitters.get<ecs::Transform>(entity);
             transform.ensureDecomposed();
             const glm::vec3 c = glm::vec3(emitter.color) * (emitter.color.a * emitter.intensity);
-            addShape(transform, emitter.size, emitter.path, glm::vec4(c, 1.0f));
+            addShape(transform, emitter.size, emitter.path, glm::vec4(c, 1.0f), false);
             ++shapes;
         }
     }
@@ -189,7 +218,15 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     };
 
     const rg::ResourceId scene = target(width, height, false);
-    radiance_2d_passes_.push_back({kRcScene, {}, scene, 0, sceneVertices, "radiance-2d-scene"});
+    // The walls read last frame's light. Bound every frame, as the WGSL names its unit whether it reads it or not: a frame with
+    // none to read (the first, or no bounce) hands its walls a bounce of 0 and they read nothing from it.
+    std::vector<rg::ResourceId> sceneReads;
+    {
+        Framebuffer& last = *history.light[history.latest];
+        const rg::ResourceId read = graph_.importTexture(last.getColorAttachment(), lightWidth, lightHeight);
+        if (read != rg::kNoResource) sceneReads.push_back(read);
+    }
+    radiance_2d_passes_.push_back({kRcScene, sceneReads, scene, 0, sceneVertices, "radiance-2d-scene"});
     rg::ResourceId seeds = target(width, height, false);
     radiance_2d_passes_.push_back({kRcSeed, {scene}, seeds, quad(0, 0, 0, 0), 6, "radiance-2d-seed"});
     u32 jump = 1;
@@ -209,9 +246,16 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
                                        6, "radiance-2d-cascade"});
         above = here;
     }
-    radiance_2d_light_ = target(width / 2, height / 2, true);
+    // Into the history target not last frame's, which the walls above read: next frame's walls read this one.
+    const u32 next = history.valid ? 1u - history.latest : 0u;
+    Framebuffer& out = *history.light[next];
+    radiance_2d_light_ = graph_.importTarget(out.handle(), lightWidth, lightHeight, /*output=*/false, out.getColorAttachment());
+    if (radiance_2d_light_ == rg::kNoResource) { radiance_2d_passes_.clear(); return; }
     radiance_2d_passes_.push_back({kRcFluence, {above}, radiance_2d_light_, quad(0, 0, 0, 0), 6, "radiance-2d-light"});
     radiance_2d_intensity_ = settings->intensity;
+    history.latest = next;
+    history.valid = true;
+    history.viewProjection = view_projection_;
 
     ES_PROFILE_COUNTER("render.radiance2d.shapes", shapes);
     ES_PROFILE_COUNTER("render.radiance2d.cascades", cascades);
@@ -219,6 +263,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
 }
 
 void RenderFrame::releaseRadiance2DResources() {
+    radiance_2d_history_.clear();
     if (radiance_2d_vbo_ != BufferHandle::Invalid) device_.deleteBuffer(radiance_2d_vbo_);
     if (radiance_2d_layout_ != VertexLayoutHandle::Invalid) device_.deleteVertexLayout(radiance_2d_layout_);
     radiance_2d_vbo_ = BufferHandle::Invalid;
@@ -275,6 +320,8 @@ void RenderFrame::declareRadiance2DPasses() {
         // Only the scene is drawn over part of its target; every other step covers all of its own.
         pass.clear = step.variant == kRcScene;
         pass.clearColor[0] = pass.clearColor[1] = pass.clearColor[2] = pass.clearColor[3] = 0.0f;
+        // The light goes into a target the graph does not own, which the scene reads through a pinned unit.
+        pass.keep = step.variant == kRcFluence;
         pass.execute = [this, i](const rg::PassContext&) { executeRadiance2DPass(i); };
         graph_.addPass(std::move(pass));
     }
@@ -284,7 +331,10 @@ void RenderFrame::executeRadiance2DPass(u32 index) {
     if (index >= radiance_2d_passes_.size() || !ensureRadiance2DShaders()) return;
     const Radiance2DPass& step = radiance_2d_passes_[index];
     ES_PROFILE_SCOPE("render.radiance2d");
-    if (step.variant == kRcFluence) radiance_2d_light_texture_ = static_cast<u32>(graph_.textureOf(step.write));
+    if (step.variant == kRcFluence) {
+        const auto& history = radiance_2d_history_[view_id_];
+        if (history.light[history.latest]) radiance_2d_light_texture_ = static_cast<u32>(history.light[history.latest]->getColorAttachment());
+    }
     if (step.vertexCount == 0) return;
 
     if (!radiance_2d_uploaded_) {

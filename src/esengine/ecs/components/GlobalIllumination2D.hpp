@@ -37,6 +37,14 @@ struct GlobalIllumination2D {
     ES_PROPERTY(min=0.125, max=1, step=0.125, slider, tooltip="The size it is worked out at, as a share of the camera's view on a side. Smaller is cheaper; small emitters and thin walls want more.")
     f32 resolution{0.5f};
 
+    /**
+     * @brief How much of the light that reaches a ShadowCaster2D it gives back, 0 to 1: the walls' albedo.
+     * @details A wall gives out the light the last frame found at it, times this, so a lit wall lights the floor beside it
+     *          and every frame adds one more bounce. 0 is walls that only block.
+     */
+    ES_PROPERTY(animatable, min=0, max=1, slider, tooltip="How much of the light reaching a ShadowCaster2D it gives back (the walls' albedo). 0 is walls that only block.")
+    f32 bounce{0.5f};
+
     /** @brief Disabled, the scene has no 2D global illumination. */
     ES_PROPERTY()
     bool enabled{true};

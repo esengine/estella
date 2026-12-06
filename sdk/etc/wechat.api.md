@@ -5660,6 +5660,7 @@ BuiltinComponentDef<GlobalIllumination2DData>
 
 ## GlobalIllumination2DData — interface @experimental
 ```
+bounce: number
 enabled: boolean
 intensity: number
 resolution: number

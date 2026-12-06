@@ -812,6 +812,7 @@ export function createFlexContainerData(): FlexContainerPtrData {
 export interface GlobalIllumination2DPtrData {
     intensity: number;
     resolution: number;
+    bounce: number;
     enabled: boolean;
 }
 
@@ -821,7 +822,8 @@ export function fillGlobalIllumination2D(
 ): void {
     out.intensity = f32[ptr >> 2];
     out.resolution = f32[(ptr + 4) >> 2];
-    out.enabled = u8[ptr + 8] !== 0;
+    out.bounce = f32[(ptr + 8) >> 2];
+    out.enabled = u8[ptr + 12] !== 0;
 }
 
 export function writeGlobalIllumination2D(
@@ -830,13 +832,15 @@ export function writeGlobalIllumination2D(
 ): void {
     f32[ptr >> 2] = data.intensity;
     f32[(ptr + 4) >> 2] = data.resolution;
-    u8[ptr + 8] = data.enabled ? 1 : 0;
+    f32[(ptr + 8) >> 2] = data.bounce;
+    u8[ptr + 12] = data.enabled ? 1 : 0;
 }
 
 export function createGlobalIllumination2DData(): GlobalIllumination2DPtrData {
     return {
         intensity: 0,
         resolution: 0,
+        bounce: 0,
         enabled: false,
     };
 }

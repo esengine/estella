@@ -245,6 +245,12 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
   },
   "GlobalIllumination2D": {
+    "bounce": {
+      "max": 1,
+      "min": 0,
+      "slider": true,
+      "tooltip": "How much of the light reaching a ShadowCaster2D it gives back (the walls' albedo). 0 is walls that only block.",
+    },
     "intensity": {
       "min": 0,
       "tooltip": "What the gathered light is multiplied by before a surface adds it.",

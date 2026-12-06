@@ -1689,6 +1689,8 @@ layout(location = 1) in vec4 a_data;
 
 flat out vec4 v_data;
 
+out vec2 v_last;
+
 void main() {
 #ifdef ES_RC_SCENE
     gl_Position = u_projection * vec4(a_position, 0.0, 1.0);
@@ -1696,6 +1698,7 @@ void main() {
     gl_Position = vec4(a_position, 0.0, 1.0);
 #endif
     v_data = a_data;
+    v_last = a_data.xy;
 }
 #pragma end
 
@@ -1704,11 +1707,10 @@ precision highp float;
 precision highp int;
 
 flat in vec4 v_data;
+in vec2 v_last;
 out vec4 fragColor;
 
-#ifndef ES_RC_SCENE
 uniform highp sampler2D u_rc0;
-#endif
 #if defined(ES_RC_CASCADE)
 uniform highp sampler2D u_rc1;
 uniform highp sampler2D u_rc2;
@@ -1737,7 +1739,7 @@ vec4 rcMarch(vec2 origin, vec2 dir, float start, float end, bool own) {
         if (gap < 1.0) {
 
             vec4 here = texelFetch(u_rc0, ivec2(nearest), 0);
-            bool wall = max(here.r, max(here.g, here.b)) <= 0.0;
+            bool wall = here.a < 0.75;
             if (!(inside && wall && t < 4.0)) return vec4(here.rgb, 0.0);
             t += 1.0;
         } else {
@@ -1767,7 +1769,17 @@ vec3 rcUpper(ivec2 tile, ivec2 probes, vec2 q) {
 
 void main() {
 #ifdef ES_RC_SCENE
-    fragColor = v_data;
+    if (v_data.w < 0.0) {
+
+
+        vec3 back = vec3(0.0);
+        if (v_data.z > 0.0 && v_last.x >= 0.0 && v_last.y >= 0.0 && v_last.x <= 1.0 && v_last.y <= 1.0) {
+            back = texture(u_rc0, v_last).rgb * v_data.z;
+        }
+        fragColor = vec4(back, 0.5);
+    } else {
+        fragColor = v_data;
+    }
 #endif
 #ifdef ES_RC_SEED
     ivec2 at = ivec2(gl_FragCoord.xy);
@@ -1841,6 +1853,7 @@ struct VSIn {
 struct VSOut {
     @builtin(position) pos : vec4f,
     @location(0) @interpolate(flat) v_data : vec4f,
+    @location(1) v_last : vec2f,
 };
 
 @vertex fn vs_main(v : VSIn) -> VSOut {
@@ -1853,6 +1866,7 @@ struct VSOut {
 
     out.pos.y = -out.pos.y;
     out.v_data = v.a_data;
+    out.v_last = v.a_data.xy;
     return out;
 }
 #pragma end
@@ -1861,6 +1875,7 @@ struct VSOut {
 struct VSOut {
     @builtin(position) pos : vec4f,
     @location(0) @interpolate(flat) v_data : vec4f,
+    @location(1) v_last : vec2f,
 };
 
 const RC_NOWHERE : f32 = -30000.0;
@@ -1885,7 +1900,7 @@ fn rcMarch(origin : vec2f, dir : vec2f, start : f32, end : f32, own : bool) -> v
         let gap = length(nearest - p);
         if (gap < 1.0) {
             let here = textureLoad(t0, vec2i(nearest), 0);
-            let wall = max(here.r, max(here.g, here.b)) <= 0.0;
+            let wall = here.a < 0.75;
             if (!(inside && wall && t < 4.0)) { return vec4f(here.rgb, 0.0); }
             t += 1.0;
         } else {
@@ -1913,6 +1928,13 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
 
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
 #ifdef ES_RC_SCENE
+    if (v.v_data.w < 0.0) {
+        var back = vec3f(0.0);
+        if (v.v_data.z > 0.0 && all(v.v_last >= vec2f(0.0)) && all(v.v_last <= vec2f(1.0))) {
+            back = textureSampleLevel(t0, s0, v.v_last, 0.0).rgb * v.v_data.z;
+        }
+        return vec4f(back, 0.5);
+    }
     return v.v_data;
 #endif
 #ifdef ES_RC_SEED

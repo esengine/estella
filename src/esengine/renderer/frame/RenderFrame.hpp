@@ -1533,6 +1533,15 @@ private:
     u32 radiance_2d_vbo_bytes_ = 0;
     VertexLayoutHandle radiance_2d_layout_ = VertexLayoutHandle::Invalid;
     resource::ShaderHandle radiance_2d_shaders_[5]{};
+    /// A view's last gathered light, kept for the next frame's bounce: two targets in turn, the one written last and the
+    /// view-projection it was drawn through, so a wall finds where it stood in it.
+    struct Radiance2DHistory {
+        Unique<Framebuffer> light[2];
+        u32 latest = 0;
+        bool valid = false;
+        glm::mat4 viewProjection{1.0f};
+    };
+    std::unordered_map<u32, Radiance2DHistory> radiance_2d_history_;
     bool radiance_2d_shaders_tried_ = false;
 
     /// The atlas as a graph resource: the shadow pass writes it and the scene names

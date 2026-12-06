@@ -2136,6 +2136,7 @@ EMSCRIPTEN_BINDINGS(esengine_components) {
     value_object<esengine::ecs::GlobalIllumination2D>("GlobalIllumination2D")
         .field("intensity", &esengine::ecs::GlobalIllumination2D::intensity)
         .field("resolution", &esengine::ecs::GlobalIllumination2D::resolution)
+        .field("bounce", &esengine::ecs::GlobalIllumination2D::bounce)
         .field("enabled", &esengine::ecs::GlobalIllumination2D::enabled);
 
     value_object<esengine::ecs::GroupOpacity>("GroupOpacity")
@@ -4807,7 +4808,8 @@ static_assert(offsetof(esengine::ecs::FlexContainer, gap) == 8, "ABI offset drif
 static_assert(offsetof(esengine::ecs::FlexContainer, padding) == 16, "ABI offset drift: esengine::ecs::FlexContainer.padding (EHT expected 16)");
 static_assert(offsetof(esengine::ecs::GlobalIllumination2D, intensity) == 0, "ABI offset drift: esengine::ecs::GlobalIllumination2D.intensity (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::GlobalIllumination2D, resolution) == 4, "ABI offset drift: esengine::ecs::GlobalIllumination2D.resolution (EHT expected 4)");
-static_assert(offsetof(esengine::ecs::GlobalIllumination2D, enabled) == 8, "ABI offset drift: esengine::ecs::GlobalIllumination2D.enabled (EHT expected 8)");
+static_assert(offsetof(esengine::ecs::GlobalIllumination2D, bounce) == 8, "ABI offset drift: esengine::ecs::GlobalIllumination2D.bounce (EHT expected 8)");
+static_assert(offsetof(esengine::ecs::GlobalIllumination2D, enabled) == 12, "ABI offset drift: esengine::ecs::GlobalIllumination2D.enabled (EHT expected 12)");
 static_assert(offsetof(esengine::ecs::GroupOpacity, opacity) == 0, "ABI offset drift: esengine::ecs::GroupOpacity.opacity (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::GroupOpacity, enabled) == 4, "ABI offset drift: esengine::ecs::GroupOpacity.enabled (EHT expected 4)");
 static_assert(offsetof(esengine::ecs::Impostor, screenSize) == 0, "ABI offset drift: esengine::ecs::Impostor.screenSize (EHT expected 0)");
@@ -5192,7 +5194,7 @@ static_assert(offsetof(esengine::ecs::Velocity, angular) == 12, "ABI offset drif
 // ABI Hash -- runtime handshake against the SDK bundle
 // =============================================================================
 
-static const char* kEsAbiLayoutHash = "0453a14ea03e5e0e";
+static const char* kEsAbiLayoutHash = "ecededb7118f9247";
 
 std::string esengineGetAbiLayoutHash() {
     return std::string(kEsAbiLayoutHash);
