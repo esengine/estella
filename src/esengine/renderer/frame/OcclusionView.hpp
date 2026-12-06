@@ -225,10 +225,10 @@ public:
                     const glm::vec2 here(gx / static_cast<f32>(size_) * 2.0f - 1.0f, gy / static_cast<f32>(size_) * 2.0f - 1.0f);
                     // The corner ray, as a point far along it: where the source frame sees that ray is where its
                     // blocks answer for it (exactly so for a turn; the slack covers a move).
-                    const glm::vec4 far = inverse * glm::vec4(here, 0.999f, 1.0f);
-                    ok = std::fabs(far.w) > 1e-12f;
+                    const glm::vec4 farPoint = inverse * glm::vec4(here, 0.999f, 1.0f);
+                    ok = std::fabs(farPoint.w) > 1e-12f;
                     if (!ok) break;
-                    const glm::vec4 back = sourceViewProjection * glm::vec4(glm::vec3(far) / far.w, 1.0f);
+                    const glm::vec4 back = sourceViewProjection * glm::vec4(glm::vec3(farPoint) / farPoint.w, 1.0f);
                     ok = back.w > kMinW;
                     if (!ok) break;
                     const glm::vec2 p = glm::vec2(back) / back.w;
