@@ -5663,6 +5663,7 @@ BuiltinComponentDef<GlobalIllumination2DData>
 bounce: number
 enabled: boolean
 intensity: number
+margin: number
 resolution: number
 ```
 

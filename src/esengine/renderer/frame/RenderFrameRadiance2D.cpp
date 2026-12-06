@@ -113,9 +113,15 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
 
     // The size: the view's, scaled, then rounded up so the top cascade's probes divide it, which is what lets every cascade
     // be the same texture. Enough cascades that the top one's stretch ends past the far corner.
+    // The gather covers the view and a margin round it, drawn through the camera with clip space shrunk to fit: an emitter or a
+    // wall just off screen lights and shades what is on it.
     const f32 share = std::clamp(settings->resolution, 0.125f, 1.0f);
-    const f32 w = std::max(8.0f, static_cast<f32>(scene_viewport_.w) * share);
-    const f32 h = std::max(8.0f, static_cast<f32>(scene_viewport_.h) * share);
+    const f32 margin = std::clamp(settings->margin, 0.0f, 1.0f);
+    const f32 grow = 1.0f + 2.0f * margin;
+    radiance_2d_margin_ = margin;
+    radiance_2d_view_projection_ = glm::scale(glm::mat4(1.0f), glm::vec3(1.0f / grow, 1.0f / grow, 1.0f)) * view_projection_;
+    const f32 w = std::max(8.0f, static_cast<f32>(scene_viewport_.w) * share * grow);
+    const f32 h = std::max(8.0f, static_cast<f32>(scene_viewport_.h) * share * grow);
     const f32 corner = std::sqrt(w * w + h * h);
     u32 cascades = 1;
     while (cascades < kRadiance2DMaxCascades
@@ -255,7 +261,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     radiance_2d_intensity_ = settings->intensity;
     history.latest = next;
     history.valid = true;
-    history.viewProjection = view_projection_;
+    history.viewProjection = radiance_2d_view_projection_;
 
     ES_PROFILE_COUNTER("render.radiance2d.shapes", shapes);
     ES_PROFILE_COUNTER("render.radiance2d.cascades", cascades);
@@ -359,7 +365,7 @@ void RenderFrame::executeRadiance2DPass(u32 index) {
     desc.depthTest = false;
     desc.depthWrite = false;
     device_.setPipeline(device_.createPipeline(desc));
-    if (step.variant == kRcScene) context_.updateCameraConstants(view_projection_);
+    if (step.variant == kRcScene) context_.updateCameraConstants(radiance_2d_view_projection_);
     device_.setVertexBuffer(0, radiance_2d_vbo_, 0);
     device_.setIndexBuffer(BufferHandle::Invalid);
     device_.drawArrays(step.firstVertex, step.vertexCount);

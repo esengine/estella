@@ -45,6 +45,15 @@ struct GlobalIllumination2D {
     ES_PROPERTY(animatable, min=0, max=1, slider, tooltip="How much of the light reaching a ShadowCaster2D it gives back (the walls' albedo). 0 is walls that only block.")
     f32 bounce{0.5f};
 
+    /**
+     * @brief How far past the view's edges the light is gathered, as a share of the view on each side, 0 to 1.
+     * @details An emitter or a wall just off screen still lights or shades what is on it. The gather grows with it (an eighth
+     *          on each side, the default, is 1.56 times the area at the same detail; a quarter, 2.25 times), and what lies
+     *          past the margin gives nothing.
+     */
+    ES_PROPERTY(min=0, max=1, slider, tooltip="How far past the view's edges the light is gathered, as a share of the view on each side. Emitters and walls within it light and shade what is on screen; more costs more.")
+    f32 margin{0.125f};
+
     /** @brief Disabled, the scene has no 2D global illumination. */
     ES_PROPERTY()
     bool enabled{true};

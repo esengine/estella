@@ -1528,6 +1528,9 @@ private:
     rg::ResourceId radiance_2d_light_ = rg::kNoResource;  ///< what a flat surface reads
     u32 radiance_2d_light_texture_ = 0;
     f32 radiance_2d_intensity_ = 0.0f;
+    f32 radiance_2d_margin_ = 0.0f;
+    /// The camera's view-projection with clip space shrunk by the margin: what the gather is drawn through.
+    glm::mat4 radiance_2d_view_projection_{1.0f};
     bool radiance_2d_uploaded_ = false;
     BufferHandle radiance_2d_vbo_ = BufferHandle::Invalid;
     u32 radiance_2d_vbo_bytes_ = 0;

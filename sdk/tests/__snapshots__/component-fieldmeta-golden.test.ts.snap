@@ -255,6 +255,12 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       "min": 0,
       "tooltip": "What the gathered light is multiplied by before a surface adds it.",
     },
+    "margin": {
+      "max": 1,
+      "min": 0,
+      "slider": true,
+      "tooltip": "How far past the view's edges the light is gathered, as a share of the view on each side. Emitters and walls within it light and shade what is on screen; more costs more.",
+    },
     "resolution": {
       "max": 1,
       "min": 0.125,

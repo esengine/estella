@@ -402,7 +402,7 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
     context_.lights().setWaterSun(field.rect, field.depth, field.sun);
     // The unit is the water's or the 2D gathered light's (EngineTextureUnits.hpp): the water's when the frame has its field.
     const bool radiance2D = field.texture == TextureHandle::Invalid && radiance_2d_light_texture_ != 0;
-    context_.lights().setRadiance2D(radiance2D ? radiance_2d_intensity_ : 0.0f);
+    context_.lights().setRadiance2D(radiance2D ? radiance_2d_intensity_ : 0.0f, radiance2D ? radiance_2d_margin_ : 0.0f);
     device_.bindTexture(WATER_SUN_TEXTURE_UNIT, radiance2D ? TextureHandle{radiance_2d_light_texture_}
         : field.texture == TextureHandle::Invalid ? TextureHandle{context_.getWhiteTextureId()} : field.texture);
     context_.lights().uploadAndBind();

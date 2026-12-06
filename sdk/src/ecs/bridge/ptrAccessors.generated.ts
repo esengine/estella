@@ -813,6 +813,7 @@ export interface GlobalIllumination2DPtrData {
     intensity: number;
     resolution: number;
     bounce: number;
+    margin: number;
     enabled: boolean;
 }
 
@@ -823,7 +824,8 @@ export function fillGlobalIllumination2D(
     out.intensity = f32[ptr >> 2];
     out.resolution = f32[(ptr + 4) >> 2];
     out.bounce = f32[(ptr + 8) >> 2];
-    out.enabled = u8[ptr + 12] !== 0;
+    out.margin = f32[(ptr + 12) >> 2];
+    out.enabled = u8[ptr + 16] !== 0;
 }
 
 export function writeGlobalIllumination2D(
@@ -833,7 +835,8 @@ export function writeGlobalIllumination2D(
     f32[ptr >> 2] = data.intensity;
     f32[(ptr + 4) >> 2] = data.resolution;
     f32[(ptr + 8) >> 2] = data.bounce;
-    u8[ptr + 12] = data.enabled ? 1 : 0;
+    f32[(ptr + 12) >> 2] = data.margin;
+    u8[ptr + 16] = data.enabled ? 1 : 0;
 }
 
 export function createGlobalIllumination2DData(): GlobalIllumination2DPtrData {
@@ -841,6 +844,7 @@ export function createGlobalIllumination2DData(): GlobalIllumination2DPtrData {
         intensity: 0,
         resolution: 0,
         bounce: 0,
+        margin: 0,
         enabled: false,
     };
 }

@@ -330,10 +330,12 @@ public:
         dirty_ = true;
     }
 
-    /// What a flat surface multiplies the frame's gathered 2D light by (u_radiance2D); 0 = none to read this frame.
-    void setRadiance2D(f32 intensity) {
-        if (data_.reflParams.w == intensity) return;
+    /// What a flat surface multiplies the frame's gathered 2D light by (u_radiance2D), 0 = none to read this frame, and how far
+    /// past the view that light was gathered, as a share of the view on each side.
+    void setRadiance2D(f32 intensity, f32 margin) {
+        if (data_.reflParams.w == intensity && data_.ambientGround.w == margin) return;
         data_.reflParams.w = intensity;
+        data_.ambientGround.w = margin;
         dirty_ = true;
     }
 

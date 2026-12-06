@@ -189,7 +189,8 @@ struct LightConstants {
     /// w = flags for which halves of the fourth word can exclude a light: 1 for 2D, 2 for 3D.
     glm::vec4 tileInfo{0.0f};
     /// rgb = what the ambient term moves by between a surface facing up and one facing down: ground minus
-    /// sky, so zero (no hemisphere light) leaves `ambient` as the flat term, pixel for pixel. Last, because a
+    /// sky, so zero (no hemisphere light) leaves `ambient` as the flat term, pixel for pixel. w = how far past the
+    /// view the 2D gathered light reaches (u_radiance2D), as a share of the view on each side. Last, because a
     /// block that does not read it is free not to declare it.
     glm::vec4 ambientGround{0.0f};
     /// The view the tile masks were marked through (LightStore::markLoopLights). A lit 3D surface finds its tile through THIS,

@@ -3030,7 +3030,7 @@ fn radiance2D(worldPos : vec2f) -> vec3f {
     if (lc.u_reflParams.w <= 0.0) { return vec3f(0.0); }
     let clip = frame.projection * vec4f(worldPos, 0.0, 1.0);
     if (clip.w <= 0.0) { return vec3f(0.0); }
-    let uv = clip.xy / clip.w * 0.5 + 0.5;
+    let uv = clip.xy / clip.w / (1.0 + 2.0 * lc.u_ambientGround.w) * 0.5 + 0.5;
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { return vec3f(0.0); }
     let size = vec2i(textureDimensions(u_radiance2D, 0));
     let q = uv * vec2f(size) - 0.5;
@@ -3730,7 +3730,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    if (u_reflParams.w <= 0.0) return vec3(0.0);\n"
             "    highp vec4 clip = u_projection * vec4(worldPos, 0.0, 1.0);\n"
             "    if (clip.w <= 0.0) return vec3(0.0);\n"
-            "    highp vec2 uv = clip.xy / clip.w * 0.5 + 0.5;\n"
+            // The gather reaches past the view by u_ambientGround.w of it on each side.
+            "    highp vec2 uv = clip.xy / clip.w / (1.0 + 2.0 * u_ambientGround.w) * 0.5 + 0.5;\n"
             "    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);\n"
             "    ivec2 size = textureSize(u_radiance2D, 0);\n"
             "    highp vec2 q = uv * vec2(size) - 0.5;\n"

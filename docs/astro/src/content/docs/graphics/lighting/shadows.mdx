@@ -146,6 +146,7 @@ to their ambient light. `ambientOcclusion` scales it. A shader declared `#pragma
 | `intensity` | `1` | What the gathered light is multiplied by before a surface adds it. |
 | `resolution` | `0.5` | The size the light is worked out at, as a share of the camera's view on a side, from 0.125 to 1. Smaller is cheaper; small emitters and thin walls need more. |
 | `bounce` | `0.5` | How much of the light reaching a `ShadowCaster2D` it gives back, 0 to 1 (the walls' albedo). `0` is walls that only block. |
+| `margin` | `0.125` | How far past the view's edges the light is gathered, as a share of the view on each side, 0 to 1. Emitters and walls within it light and shade what is on screen. The cost grows with the area: 1.56 times at the default, 2.25 times at 0.25. |
 | `enabled` | `true` | Disabled, emitters give no light. |
 
 The first enabled one in the scene is used.
@@ -176,15 +177,16 @@ Walls give light back. Each frame a caster gives out the light the previous fram
 lamp lights lights the floor round the corner. Each frame adds one more bounce. The previous frame's light is found through
 the previous frame's view, so a moving camera does not smear it.
 
-At 1920×1080 with `resolution` 0.5 the whole gather takes about 0.8 ms of GPU time on a desktop GPU (RTX 3060, WebGL2
-and WebGPU alike). Most of it is the cascades and the jump flooding.
+At 1920×1080 with `resolution` 0.5 the whole gather takes about 1.4 ms of GPU time on a desktop GPU (RTX 3060, WebGL2
+and WebGPU alike) with the default `margin`, and about 0.9 ms with `margin` 0. Most of it is the cascades and the jump
+flooding.
 
 Limits of this version:
 
 - A caster thinner than about two texels of the gather gives back light on both of its sides, the one the light reached
   and the one it did not. A thicker caster gives light back only on its lit side.
 - Bounced light takes a few frames to settle after a light turns on or a wall moves.
-- Light comes only from what is on screen. An emitter outside the view lights nothing.
+- An emitter further off screen than `margin` lights nothing, and its light disappears as it crosses that line.
 - A scene that also has 3D water with a sun field gives the water the texture unit, and the 2D light is off in that frame.
 - Far from an emitter, the light can show a faint pattern of the top cascades' coarse probes. A higher `resolution` makes
   it smaller.
