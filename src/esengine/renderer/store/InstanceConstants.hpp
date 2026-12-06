@@ -38,9 +38,6 @@ inline constexpr u32 INSTANCE_CONSTANTS_BINDING = 8;
 /** @brief GLSL block name; must match the injected mesh header + Shader::compile lookup. */
 inline constexpr const char* INSTANCE_CONSTANTS_BLOCK = "InstanceConstants";
 
-/** @brief GLSL name of the record texture; pinned to its unit by Shader::compile. */
-inline constexpr const char* INSTANCE_DATA_SAMPLER = "u_instanceData";
-
 /** @brief Where one draw's entry is: a texel of the record texture. */
 struct InstanceConstants {
     u32 entry = 0;

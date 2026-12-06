@@ -49,6 +49,7 @@ inline constexpr u32 LIGHTMAP_TEXTURE_UNIT = 5;
  *          variant compiled with the bake's sampler declares no atlas at all and reads its volume per object.
  */
 inline constexpr const char* PROBE_GRID_SAMPLER = "u_probeGrid";
+inline constexpr u32 PROBE_GRID_TEXTURE_UNIT = LIGHTMAP_TEXTURE_UNIT;
 
 /**
  * @brief The 2D light-shape mask, and the unit below the shadow mask's.
@@ -81,5 +82,39 @@ inline constexpr u32 WATER_SUN_TEXTURE_UNIT = 16;
  */
 inline constexpr const char* RADIANCE_2D_SAMPLER = "u_radiance2D";
 inline constexpr u32 RADIANCE_2D_TEXTURE_UNIT = 16;
+
+/**
+ * @brief The record texture a resident mesh's vertex stage reads its placement from (InstanceConstants.hpp), on the top of the
+ *        units below the frame's: a material's own textures are handed units upward from 8. Equal to MESH_INSTANCE_TEXTURE_UNIT.
+ */
+inline constexpr const char* INSTANCE_DATA_SAMPLER = "u_instanceData";
+inline constexpr u32 INSTANCE_DATA_TEXTURE_UNIT = 15;
+
+/** @brief A sampler the engine's injected headers declare, and the unit it is pinned to. */
+struct EngineSampler {
+    const char* name;
+    u32 unit;
+};
+
+/**
+ * @brief Every sampler the engine injects, the one list the rest is read from.
+ * @details Shader::compile pins these units (GLSL ES 300 has no layout(binding)); tools/lib/engineSamplers.mjs reads this table for
+ *          the WGSL twin generator and the shader API table, so a sampler added here is known to all three and one added anywhere
+ *          else is not. Two names may share a unit when no program declares both (see each). What a fullscreen pass binds of its
+ *          own (u_sceneDepth, u_gbuffer) is PostProcessPipeline's and is not here. Each entry costs a unit in every program that
+ *          declares it: tools/check-texture-budget.mjs counts what the built-in shaders read against the 16 every device has.
+ */
+inline constexpr EngineSampler ENGINE_SAMPLERS[] = {
+    {SHADOW_MAP_SAMPLER, SHADOW_MAP_TEXTURE_UNIT},
+    {ENV_MAP_SAMPLER, ENV_MAP_TEXTURE_UNIT},
+    {MORPH_DELTA_SAMPLER, MORPH_DELTA_TEXTURE_UNIT},
+    {LIGHTMAP_SAMPLER, LIGHTMAP_TEXTURE_UNIT},
+    {PROBE_GRID_SAMPLER, PROBE_GRID_TEXTURE_UNIT},
+    {SHAPE_2D_SAMPLER, SHAPE_2D_TEXTURE_UNIT},
+    {SHADOW_2D_SAMPLER, SHADOW_2D_TEXTURE_UNIT},
+    {INSTANCE_DATA_SAMPLER, INSTANCE_DATA_TEXTURE_UNIT},
+    {WATER_SUN_SAMPLER, WATER_SUN_TEXTURE_UNIT},
+    {RADIANCE_2D_SAMPLER, RADIANCE_2D_TEXTURE_UNIT},
+};
 
 }  // namespace esengine

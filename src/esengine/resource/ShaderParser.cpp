@@ -31,6 +31,9 @@
 
 namespace esengine::resource {
 
+// The WGSL header names the 2D light's binding as a number in its text (u_radiance2D, below): it is this unit's.
+static_assert(textureBindingForUnit(RADIANCE_2D_TEXTURE_UNIT) == 32, "u_radiance2D's WGSL binding moved with its unit");
+
 // =============================================================================
 // Include Expansion
 // =============================================================================

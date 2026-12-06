@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadTwinModule, liveAt } from './gen-shader-twins.mjs';
 import { importSdkSource } from './lib/sdkSource.mjs';
+import { engineSamplers } from './lib/engineSamplers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'sdk/src/shaders/wgsl/engineApi.generated.ts');
@@ -66,7 +67,7 @@ function wgslHeader() {
 
 /**
  * The units the engine binds its own samplers to, by GLSL name: a WGSL twin names a texture by its unit (`t2`, `s2`), so the name a
- * shader's GLSL reads is its unit. Read from where the engine binds them — EngineTextureUnits.hpp (every domain) and the fullscreen
+ * shader's GLSL reads is its unit. Read from where the engine binds them — EngineTextureUnits.hpp's ENGINE_SAMPLERS (every domain) and the fullscreen
  * pass's own bindings in PostProcessPipeline.cpp — never listed here.
  */
 function engineSamplerUnits() {
@@ -74,11 +75,7 @@ function engineSamplerUnits() {
   const units = read('src/esengine/renderer/store/EngineTextureUnits.hpp');
   const consts = { ...Object.fromEntries([...units.matchAll(/constexpr\s+u32\s+(\w+)\s*=\s*(\d+)/g)].map((m) => [m[1], Number(m[2])])),
     ...Object.fromEntries([...read('src/esengine/renderer/store/MaterialConstants.hpp').matchAll(/constexpr\s+u32\s+(\w+)\s*=\s*(\d+)/g)].map((m) => [m[1], Number(m[2])])) };
-  const all = {};
-  for (const m of units.matchAll(/constexpr\s+const\s+char\*\s+(\w+)_SAMPLER\s*=\s*"(\w+)"/g)) {
-    const unit = consts[`${m[1]}_TEXTURE_UNIT`];
-    if (unit !== undefined) all[m[2]] = [unit, 'color'];
-  }
+  const all = Object.fromEntries(engineSamplers().map(({ name, unit }) => [name, [unit, 'color']]));
   const post = { ...all };
   for (const m of read('src/esengine/renderer/frame/PostProcessPipeline.cpp').matchAll(/setUniform\("(u_\w+)",\s*(?:static_cast<i32>\()?(\w+)\)?\)/g)) {
     const unit = /^\d+$/.test(m[2]) ? Number(m[2]) : consts[m[2]];

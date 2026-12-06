@@ -53,6 +53,7 @@ import { pathToFileURL } from 'node:url';
 import { glslToSpv } from '../build-tools/shader-twins/glslang.mjs';
 import { resolveWasmDir } from './lib/wasmDir.mjs';
 import { spvFileToWgsl } from '../build-tools/shader-twins/naga.mjs';
+import { engineSamplers } from './lib/engineSamplers.mjs';
 
 const WASM_GLUE = path.join(resolveWasmDir('esengine.js'), 'esengine.js');
 
@@ -80,28 +81,9 @@ const BLOCK_DECLARATION = new RegExp(
   'g',
 );
 
-// The samplers the Lit-2D header declares, on the units it pins them to. Mirrors
-// LightConstants.hpp, which is where a unit is decided: a twin generated against a
-// stale copy binds the wrong texture and says nothing.
-const ENGINE_SAMPLERS = [
-  { name: 'u_shadowMap', unit: 2 },
-  { name: 'u_waterSunField', unit: 16 },
-  // The 2D scene's gathered light, on the same unit: a flat surface declares it and a 3D one the water's field (EngineTextureUnits.hpp).
-  { name: 'u_radiance2D', unit: 16 },
-  { name: 'u_envMap', unit: 3 },
-  { name: 'u_shadow2D', unit: 7 },
-  { name: 'u_lightShape2D', unit: 6 },
-  { name: 'u_lightmap', unit: 5 },
-  // The probe atlas a volume read per pixel samples, on the bake's unit: a variant declares one or the other (EngineTextureUnits.hpp).
-  { name: 'u_probeGrid', unit: 5 },
-  // The two the VERTEX stage reads, pinned in EngineTextureUnits.hpp and
-  // InstanceConstants.hpp: a mesh's morph deltas, and the record texture, which
-  // also holds each draw's entry and its shapes' weights. The record sits on the
-  // TOP unit, above every unit a material's own textures are handed (see GfxEnums
-  // MESH_INSTANCE_TEXTURE_UNIT).
-  { name: 'u_morphDeltas', unit: 4 },
-  { name: 'u_instanceData', unit: 15 },
-];
+// The samplers the engine's headers declare, on the units it pins them to: EngineTextureUnits.hpp's table, read and never copied
+// (a twin generated against a stale copy binds the wrong texture and says nothing).
+const ENGINE_SAMPLERS = engineSamplers();
 
 // Group-1 unit map — mirrors WebGPUMappings textureBindingForUnit/samplerBindingForUnit.
 const textureBindingForUnit = (u) => (u < 8 ? u : u < 16 ? u + 8 : 32 + 2 * (u - 16));

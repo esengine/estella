@@ -302,22 +302,10 @@ void Shader::finishLink() {
 
     // Engine-injected samplers sit on fixed units, pinned here because GLSL ES 300
     // has no layout(binding) and a compile site that forgot one samples slot 0
-    // silently. The last two are read by the VERTEX stage.
-    struct PinnedSampler { const char* name; u32 unit; };
-    static const PinnedSampler kPinned[] = {
-        {SHADOW_MAP_SAMPLER, SHADOW_MAP_TEXTURE_UNIT},
-        {ENV_MAP_SAMPLER, ENV_MAP_TEXTURE_UNIT},
-        {SHADOW_2D_SAMPLER, SHADOW_2D_TEXTURE_UNIT},
-        {SHAPE_2D_SAMPLER, SHAPE_2D_TEXTURE_UNIT},
-        {WATER_SUN_SAMPLER, WATER_SUN_TEXTURE_UNIT},
-        {RADIANCE_2D_SAMPLER, RADIANCE_2D_TEXTURE_UNIT},
-        {LIGHTMAP_SAMPLER, LIGHTMAP_TEXTURE_UNIT},
-        {PROBE_GRID_SAMPLER, LIGHTMAP_TEXTURE_UNIT},
-        {MORPH_DELTA_SAMPLER, MORPH_DELTA_TEXTURE_UNIT},
-        {INSTANCE_DATA_SAMPLER, MESH_INSTANCE_TEXTURE_UNIT},
-    };
+    // silently. The table is EngineTextureUnits.hpp's, the one the tools read too.
+    static_assert(INSTANCE_DATA_TEXTURE_UNIT == MESH_INSTANCE_TEXTURE_UNIT, "the record texture's unit is named twice");
     bool pinned = false;
-    for (const PinnedSampler& p : kPinned) {
+    for (const EngineSampler& p : ENGINE_SAMPLERS) {
         if (!hasUniform(p.name)) continue;
         if (!pinned) { bind(); pinned = true; }
         setUniform(p.name, static_cast<i32>(p.unit));
