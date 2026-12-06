@@ -683,6 +683,7 @@ export interface GlobalIllumination2D {
     resolution: number;
     bounce: number;
     margin: number;
+    smooth: boolean;
     enabled: boolean;
 }
 

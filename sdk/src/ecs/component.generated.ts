@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = '2fc37e33ad179512';
+export const ABI_LAYOUT_HASH = '65c6ae5eb0e96002';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -477,6 +477,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             resolution: 0.5,
             bounce: 0.5,
             margin: 0.125,
+            smooth: false,
             enabled: true,
         },
         renderableField: 'enabled',
@@ -489,6 +490,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             resolution: { min: 0.125, max: 1, step: 0.125, slider: true, tooltip: "The size it is worked out at, as a share of the camera's view on a side. Smaller is cheaper; small emitters and thin walls want more." },
             bounce: { min: 0, max: 1, slider: true, tooltip: "How much of the light reaching a ShadowCaster2D it gives back (the walls' albedo). 0 is walls that only block." },
             margin: { min: 0, max: 1, slider: true, tooltip: "How far past the view's edges the light is gathered, as a share of the view on each side. Emitters and walls within it light and shade what is on screen; more costs more." },
+            smooth: { tooltip: "Merge the cascades with a ray to each probe of the next one (the bilinear fix): no faint grid far from an emitter and no light through thin walls, for about four times the cascades' cost." },
         },
     },
     GroupOpacity: {
@@ -1792,6 +1794,7 @@ export interface GlobalIllumination2DData {
     resolution: number;
     bounce: number;
     margin: number;
+    smooth: boolean;
     enabled: boolean;
 }
 

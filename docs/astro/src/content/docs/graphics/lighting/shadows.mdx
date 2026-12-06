@@ -146,6 +146,7 @@ to their ambient light. `ambientOcclusion` scales it. A shader declared `#pragma
 | `intensity` | `1` | What the gathered light is multiplied by before a surface adds it. |
 | `resolution` | `0.5` | The size the light is worked out at, as a share of the camera's view on a side, from 0.125 to 1. Smaller is cheaper; small emitters and thin walls need more. |
 | `bounce` | `0.5` | How much of the light reaching a `ShadowCaster2D` it gives back, 0 to 1 (the walls' albedo). `0` is walls that only block. |
+| `smooth` | `false` | Merge the cascades with a ray to each probe of the next one (the bilinear fix). It removes the faint blotches round an emitter's light and the light a probe across a thin wall lends through it. The cascades cost about 2.4 times as much: at 1920×1080 the whole gather goes from about 1.3 to 2.4 ms. |
 | `margin` | `0.125` | How far past the view's edges the light is gathered, as a share of the view on each side, 0 to 1. Emitters and walls within it light and shade what is on screen. The cost grows with the area: 1.56 times at the default, 2.25 times at 0.25. |
 | `enabled` | `true` | Disabled, emitters give no light. |
 
@@ -188,8 +189,8 @@ Limits of this version:
 - Bounced light takes a few frames to settle after a light turns on or a wall moves.
 - An emitter further off screen than `margin` lights nothing, and its light disappears as it crosses that line.
 - A scene that also has 3D water with a sun field gives the water the texture unit, and the 2D light is off in that frame.
-- Far from an emitter, the light can show a faint pattern of the top cascades' coarse probes. A higher `resolution` makes
-  it smaller.
+- Without `smooth`, the light round an emitter can show faint square blotches from the coarse probes of the upper
+  cascades, and a little light is lent through thin walls.
 
 ## Blob shadows
 

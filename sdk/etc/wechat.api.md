@@ -5665,6 +5665,7 @@ enabled: boolean
 intensity: number
 margin: number
 resolution: number
+smooth: boolean
 ```
 
 ## GlyphPreload — interface @experimental

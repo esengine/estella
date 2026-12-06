@@ -84,6 +84,16 @@ vec4 rcMarch(vec2 origin, vec2 dir, float start, float end, bool own) {
     return vec4(0.0, 0.0, 0.0, 1.0);
 }
 
+// The next cascade's light at one of its probes, averaged over the four directions direction d splits into there.
+vec3 rcUpperAt(int d, int upSide, ivec2 upProbes, ivec2 probe) {
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < 4; ++k) {
+        int u = d * 4 + k;
+        sum += texelFetch(u_rc2, ivec2(u - (u / upSide) * upSide, u / upSide) * upProbes + probe, 0).rgb;
+    }
+    return sum * 0.25;
+}
+
 // The next cascade's light for one of its directions at a point (in its probe units), filtered between the four probes
 // round it and clamped to the direction's own tile.
 vec3 rcUpper(ivec2 tile, ivec2 probes, vec2 q) {
@@ -153,7 +163,33 @@ void main() {
     float start = reach * float((1 << (2 * level)) - 1) / 3.0;
     float stretch = reach * float(1 << (2 * level));
     float angle = (float(d) + 0.5) / float(dirs) * 6.2831853;
-    vec4 found = rcMarch(origin, vec2(cos(angle), sin(angle)), start, start + stretch, level == 0);
+    vec2 dir = vec2(cos(angle), sin(angle));
+    if (v_data.w > 1.5) {
+        // The bilinear fix: a ray toward each of the four probes of the next cascade round this one, from where this one's
+        // stretch starts to where that probe's starts, each taking that probe's light beyond and weighted as a filter between
+        // them would. One ray to the middle and the filter after it lets a probe on the far side of a wall lend its light here,
+        // which is the faint grid round an emitter's light; these rays meet the wall.
+        int upSide = side * 2;
+        ivec2 upProbes = size / upSide;
+        vec2 q = clamp(origin / float(upSide) - 0.5, vec2(0.0), vec2(upProbes - 1));
+        ivec2 lo = ivec2(floor(q));
+        vec2 f = q - vec2(lo);
+        ivec2 hi = min(lo + 1, upProbes - 1);
+        vec3 total = vec3(0.0);
+        for (int k = 0; k < 4; ++k) {
+            ivec2 probeK = ivec2((k & 1) == 0 ? lo.x : hi.x, (k >> 1) == 0 ? lo.y : hi.y);
+            float weight = ((k & 1) == 0 ? 1.0 - f.x : f.x) * ((k >> 1) == 0 ? 1.0 - f.y : f.y);
+            vec2 rayFrom = origin + dir * start;
+            vec2 rayTo = (vec2(probeK) + 0.5) * float(upSide) + dir * (start + stretch);
+            float span = length(rayTo - rayFrom);
+            vec4 ray = rcMarch(rayFrom, span > 1e-4 ? (rayTo - rayFrom) / span : dir, 0.0, span, level == 0);
+            if (ray.a > 0.0) ray.rgb += rcUpperAt(d, upSide, upProbes, probeK);
+            total += ray.rgb * weight;
+        }
+        fragColor = vec4(total, 1.0);
+        return;
+    }
+    vec4 found = rcMarch(origin, dir, start, start + stretch, level == 0);
     if (found.a > 0.0 && v_data.w > 0.5) {
         // Open to the end: what the next cascade found beyond it, in the four directions this one splits into there.
         int upSide = side * 2;
@@ -245,6 +281,15 @@ fn rcMarch(origin : vec2f, dir : vec2f, start : f32, end : f32, own : bool) -> v
     return vec4f(0.0, 0.0, 0.0, 1.0);
 }
 
+fn rcUpperAt(d : i32, upSide : i32, upProbes : vec2i, probe : vec2i) -> vec3f {
+    var sum = vec3f(0.0);
+    for (var k = 0; k < 4; k += 1) {
+        let u = d * 4 + k;
+        sum += textureLoad(t2, vec2i(u - (u / upSide) * upSide, u / upSide) * upProbes + probe, 0).rgb;
+    }
+    return sum * 0.25;
+}
+
 fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
     let q = clamp(at, vec2f(0.0), vec2f(probes - vec2i(1)));
     let lo = vec2i(floor(q));
@@ -311,7 +356,29 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
     let start = reach * f32((1 << u32(2 * level)) - 1) / 3.0;
     let stretch = reach * f32(1 << u32(2 * level));
     let angle = (f32(d) + 0.5) / f32(dirs) * 6.2831853;
-    var found = rcMarch(origin, vec2f(cos(angle), sin(angle)), start, start + stretch, level == 0);
+    let dir = vec2f(cos(angle), sin(angle));
+    if (v.v_data.w > 1.5) {
+        // See the GLSL twin.
+        let upSide = side * 2;
+        let upProbes = size / vec2i(upSide);
+        let q = clamp(origin / f32(upSide) - 0.5, vec2f(0.0), vec2f(upProbes - vec2i(1)));
+        let lo = vec2i(floor(q));
+        let f = q - vec2f(lo);
+        let hi = min(lo + vec2i(1), upProbes - vec2i(1));
+        var total = vec3f(0.0);
+        for (var k = 0; k < 4; k += 1) {
+            let probeK = vec2i(select(hi.x, lo.x, (k & 1) == 0), select(hi.y, lo.y, (k >> 1u) == 0));
+            let weight = select(f.x, 1.0 - f.x, (k & 1) == 0) * select(f.y, 1.0 - f.y, (k >> 1u) == 0);
+            let rayFrom = origin + dir * start;
+            let rayTo = (vec2f(probeK) + 0.5) * f32(upSide) + dir * (start + stretch);
+            let span = length(rayTo - rayFrom);
+            var ray = rcMarch(rayFrom, select(dir, (rayTo - rayFrom) / span, span > 1e-4), 0.0, span, level == 0);
+            if (ray.a > 0.0) { ray = vec4f(ray.rgb + rcUpperAt(d, upSide, upProbes, probeK), ray.a); }
+            total += ray.rgb * weight;
+        }
+        return vec4f(total, 1.0);
+    }
+    var found = rcMarch(origin, dir, start, start + stretch, level == 0);
     if (found.a > 0.0 && v.v_data.w > 0.5) {
         let upSide = side * 2;
         let upProbes = size / vec2i(upSide);

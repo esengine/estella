@@ -242,13 +242,16 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
         radiance_2d_passes_.push_back({kRcJump, {seeds}, next, quad(static_cast<f32>(jump), 0, 0, 0), 6, "radiance-2d-jump"});
         seeds = next;
     }
+    // How a cascade takes the next one's light: one ray and a filter after it, or a ray to each of the four probes round it.
+    const bool smooth = settings->smooth;
     rg::ResourceId above = rg::kNoResource;
     for (u32 level = cascades; level-- > 0;) {
         const rg::ResourceId here = target(width, height, false);
         const bool merges = above != rg::kNoResource;
         // The top cascade has nothing above to read; it is handed the seeds there so every unit it names is bound.
         radiance_2d_passes_.push_back({kRcCascade, {scene, seeds, merges ? above : seeds}, here,
-                                       quad(static_cast<f32>(level), static_cast<f32>(cascades), kRadiance2DReach, merges ? 1.0f : 0.0f),
+                                       quad(static_cast<f32>(level), static_cast<f32>(cascades), kRadiance2DReach,
+                                            merges ? (smooth ? 2.0f : 1.0f) : 0.0f),
                                        6, "radiance-2d-cascade"});
         above = here;
     }

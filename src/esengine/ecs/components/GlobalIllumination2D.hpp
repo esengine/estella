@@ -54,6 +54,14 @@ struct GlobalIllumination2D {
     ES_PROPERTY(min=0, max=1, slider, tooltip="How far past the view's edges the light is gathered, as a share of the view on each side. Emitters and walls within it light and shade what is on screen; more costs more.")
     f32 margin{0.125f};
 
+    /**
+     * @brief Merge the cascades with a ray to each probe of the next one rather than one ray and a filter (the bilinear fix).
+     * @details Takes out the faint grid the light can show far from an emitter and the light a probe across a wall lends
+     *          through it, for about four times the cascades' cost below the top one.
+     */
+    ES_PROPERTY(tooltip="Merge the cascades with a ray to each probe of the next one (the bilinear fix): no faint grid far from an emitter and no light through thin walls, for about four times the cascades' cost.")
+    bool smooth{false};
+
     /** @brief Disabled, the scene has no 2D global illumination. */
     ES_PROPERTY()
     bool enabled{true};

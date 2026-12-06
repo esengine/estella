@@ -268,6 +268,9 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       "step": 0.125,
       "tooltip": "The size it is worked out at, as a share of the camera's view on a side. Smaller is cheaper; small emitters and thin walls want more.",
     },
+    "smooth": {
+      "tooltip": "Merge the cascades with a ray to each probe of the next one (the bilinear fix): no faint grid far from an emitter and no light through thin walls, for about four times the cascades' cost.",
+    },
   },
   "GroupOpacity": {
     "opacity": {

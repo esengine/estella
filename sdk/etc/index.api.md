@@ -5,7 +5,7 @@ Symbols: 115 public · 170 beta · 2543 experimental · 3 deprecated
 
 ## ABI_LAYOUT_HASH — const @experimental
 ```
-"2fc37e33ad179512"
+"65c6ae5eb0e96002"
 ```
 
 ## ANCHOR_AXES — const @experimental
@@ -5681,6 +5681,7 @@ enabled: boolean
 intensity: number
 margin: number
 resolution: number
+smooth: boolean
 ```
 
 ## GlyphPreload — interface @experimental
