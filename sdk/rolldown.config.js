@@ -151,6 +151,17 @@ export default defineConfig([
             sourcemap: true,
             chunkFileNames: 'shared/[name].js',
             minify,
+            // Base modules the optional world subsystems (terrain, water, foliage, planets) also import. Left to themselves they
+            // share a chunk with whatever else those entries reach, the terrain plugin included, and a package that reads one
+            // of them then carries that chunk's top-level definitions: a blank mini-game took the Terrain component this way
+            // (tools/check-lean-bundle.mjs). Their own chunk keeps the base to them alone.
+            codeSplitting: {
+                groups: [{
+                    name: 'renderView',
+                    test: /[\\/]src[\\/](camera[\\/]RenderViewpoint|render[\\/]renderOrigin)\.ts$/,
+                    includeDependenciesRecursively: false,
+                }],
+            },
         },
         plugins: [stripShaderComments(), preserveViteIgnore(), emitChunkManifest()],
         treeshake,
