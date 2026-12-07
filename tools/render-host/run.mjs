@@ -69,7 +69,10 @@ import { ROOT } from '../lib/repo.mjs';
 
 // The launcher that started this reads its output through a pipe. If that launcher is stopped, the pipe is gone and the next line printed
 // would raise an uncaught exception, which Electron shows as a dialog box: a run nobody is listening to ends quietly instead.
-for (const stream of [process.stdout, process.stderr]) stream.on('error', () => app.exit(0));
+// Under batch.mjs this file is loaded once per scene, in one Electron that outlives each of them: the scene reports its
+// end to the batch instead of ending the process, and what belongs to the process is set up by the batch, once.
+const BATCH = globalThis.__estellaRenderBatch ?? null;
+if (!BATCH) for (const stream of [process.stdout, process.stderr]) stream.on('error', () => app.exit(0));
 import os from 'node:os';
 import { writeFile } from 'node:fs/promises';
 import { appendFileSync, writeFileSync } from 'node:fs';
@@ -169,7 +172,12 @@ if (BACKEND === 'webgpu') {
 }
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 
+let finished = false;
 function finish(result, server) {
+  // One verdict a scene: its watchdog and its own run can both arrive, and under a batch the later one would be read
+  // as the next scene's.
+  if (finished) return;
+  finished = true;
   // Both modes assert the loss was seen and reported and the device ended Live
   // with nothing left on the placeholder. Only the driven mode asserts the steps
   // between: the auto mode has none, which is the point of it.
@@ -269,6 +277,13 @@ function finish(result, server) {
     server?.close();
   } catch {
     /* ignore */
+  }
+  if (BATCH) {
+    clearTimeout(watchdog);
+    for (const open of BrowserWindow.getAllWindows()) open.destroy();
+    // A scene that ran out its time may still be running behind this verdict, so the batch ends with it.
+    BATCH.done(ok ? 0 : 1, /^timeout after /.test(result.error ?? ''));
+    return;
   }
   // app.exit, not process.exitCode + app.quit: Electron leaves the process with
   // status 0 on quit whatever exitCode says, so the FAIL above was printed and
@@ -1529,4 +1544,4 @@ app.whenReady().then(async () => {
 // A verdict of "it took too long" is one this process can report; the runner
 // kills it a launch margin later, and that one names no scene.
 const TIMEOUT_MS = Number(process.env.ESTELLA_VERIFY_TIMEOUT_MS) || 45000;
-setTimeout(() => finish({ ok: false, error: `timeout after ${TIMEOUT_MS} ms` }), TIMEOUT_MS);
+const watchdog = setTimeout(() => finish({ ok: false, error: `timeout after ${TIMEOUT_MS} ms` }), TIMEOUT_MS);

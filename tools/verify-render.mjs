@@ -10,9 +10,12 @@
  *   node tools/verify-render.mjs --tier pr
  *   node tools/verify-render.mjs --tier pr --backend webgpu --budget 35 --shard 1/2
  *   node tools/verify-render.mjs --tier nightly --only spine,video
+ *   node tools/verify-render.mjs --tier pr --batch        one Electron for the scenes that pass (render-host/batch.mjs)
  */
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { TIERS, SCENES, scenesAtTier, sceneWatchdogMs } from './renderScenes.mjs';
 import { retryOnDeadGpu, deadGpuVerdict, failureLines, gpuFailed, launchNeverHappenedVerdict, resultMeasured } from './lib/deadGpu.mjs';
 import { runTool } from './lib/runTool.mjs';
@@ -22,7 +25,7 @@ import { ROOT } from './lib/repo.mjs';
 
 const DESKTOP = path.join(ROOT, 'desktop');
 
-const ARGS = toolArgs({ tier: 'pr', host: '', only: '', backend: 'webgl2', budget: '', shard: '', 'no-build': false, 'no-xvfb': false, 'allow-stale-engine': false });
+const ARGS = toolArgs({ tier: 'pr', host: '', only: '', backend: 'webgl2', budget: '', shard: '', batch: false, 'no-build': false, 'no-xvfb': false, 'allow-stale-engine': false });
 
 const TIER = ARGS.tier;
 // Which host's scenes to run. The engine's gates stand on their own, so a
@@ -69,7 +72,7 @@ if (BUDGET && !(Number(BUDGET) > 0)) {
   process.exit(2);
 }
 // The launcher reads the display environment on import, after --no-xvfb takes effect.
-const { NEEDS_XVFB, runWithElectronDisplay, runElectron } = await import('./lib/electronRun.mjs');
+const { NEEDS_XVFB, runWithElectronDisplay, runElectron, spawnElectron } = await import('./lib/electronRun.mjs');
 if (NEEDS_XVFB) {
   const run = runWithElectronDisplay(process.argv.slice(1), { cwd: ROOT, stdio: 'inherit' });
   if (run.error) throw run.error;
@@ -169,21 +172,45 @@ if (hostsUsed.has('editor')) {
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
 
-function runScene(scene) {
-  const RUNNER = 'tools/render-host/run.mjs';
+/** How long a scene's own watchdog gives it on this backend and machine. */
+function watchdogOf(scene) {
   const softwareWebgl = BACKEND === 'webgl2' && (softwareGpu || Boolean(process.env.ESTELLA_VERIFY_SOFTWARE_GPU));
-  const watchdog = sceneWatchdogMs(BACKEND, scene.host, softwareWebgl ? scene.softwareWatchdogMs : 0);
+  return sceneWatchdogMs(BACKEND, scene.host, softwareWebgl ? scene.softwareWatchdogMs : 0);
+}
+
+/** The environment a scene is run in, over the launcher's own. */
+const sceneEnv = (scene) => ({
+  ESTELLA_VERIFY_TIMEOUT_MS: String(watchdogOf(scene)),
+  ESTELLA_VERIFY_HOST: scene.host,
+  ...scene.env,
+});
+
+/**
+ * Passes read from a shared host (`--batch`), by scene. Only a pass is kept: a scene that failed there, ran out its
+ * time or was never reached is measured below as every scene was before, alone and with its retries, so the scenes
+ * that shared a process with it can cost it time and cannot make it red.
+ */
+const batchPasses = new Map();
+
+function runScene(scene) {
+  const kept = batchPasses.get(scene.id);
+  // Once: a retry is a new measurement.
+  batchPasses.delete(scene.id);
+  if (kept) return judged({ status: 0, stdout: kept.out, stderr: '' }, kept.ms);
+  const RUNNER = 'tools/render-host/run.mjs';
+  const watchdog = watchdogOf(scene);
   const at = Date.now();
   const r = runElectron([RUNNER], {
     cwd: ROOT,
     encoding: 'utf8',
     timeout: watchdog + LAUNCH_MARGIN_MS,
-    env: {
-      ESTELLA_VERIFY_TIMEOUT_MS: String(watchdog),
-      ESTELLA_VERIFY_HOST: scene.host,
-      ...scene.env,
-    },
+    env: sceneEnv(scene),
   });
+  return judged(r, Date.now() - at);
+}
+
+/** What a finished run says: one reading of its output, whichever process produced it. */
+function judged(r, ms) {
   const out = `${r.stdout || ''}\n${r.stderr || ''}`;
   // DRIVE_RESULT is the run's own verdict: printed once the page loaded, the
   // engine booted and the driver finished. Whether it is there answers "did a
@@ -198,7 +225,7 @@ function runScene(scene) {
   return {
     ok: r.status === 0,
     out,
-    ms: Date.now() - at,
+    ms,
     measured: resultMeasured(result),
     drew: result?.capture?.rendered,
     verdict: r.timedOut
@@ -218,6 +245,105 @@ if (corporaNeeded.length) {
 const failed = [];
 const unmeasured = [];
 const startedAt = Date.now();
+const outOfBudget = () => BUDGET_MS > 0 && Date.now() - startedAt >= BUDGET_MS;
+
+/** End a launched Electron and what it started. On Windows the launch goes through a shell, which is not the tree. */
+function endTree(child) {
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  else child.kill('SIGKILL');
+}
+
+/**
+ * Run scenes in one Electron, in order, until it ends. Resolves with how many reported an end and whether one was
+ * left in flight: that one is not asked of a shared host again.
+ */
+function sharedHost(list, dir) {
+  const jobs = path.join(dir, `jobs-${Date.now()}-${list.length}.json`);
+  writeFileSync(jobs, JSON.stringify(list.map((scene) => ({ id: scene.id, env: sceneEnv(scene) }))));
+  return new Promise((resolve) => {
+    const child = spawnElectron(['tools/render-host/batch.mjs', jobs], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    let ended = 0;
+    let current = null;
+    let deadline = null;
+    let partial = '';
+    const line = (text) => {
+      const begin = /^BATCH_BEGIN (\S+)$/.exec(text);
+      if (begin) {
+        const scene = list[ended];
+        current = { id: begin[1], out: '', at: Date.now() };
+        // The scene's own watchdog gives a verdict; this is for the scene that never reaches it.
+        deadline = setTimeout(() => endTree(child), watchdogOf(scene) + LAUNCH_MARGIN_MS);
+        return;
+      }
+      const end = /^BATCH_END (\S+) (\d+)$/.exec(text);
+      if (end && current && end[1] === current.id) {
+        clearTimeout(deadline);
+        if (end[2] === '0') batchPasses.set(current.id, { out: current.out, ms: Date.now() - current.at });
+        else {
+          console.log(`· ${current.id.padEnd(28)} ${seconds(Date.now() - current.at).padStart(7)}  no pass in the shared host (exit ${end[2]}): measured alone below`);
+          // What it said there, kept short: the lone run below is the verdict, and this is what tells the two apart.
+          for (const said of failureLines(current.out, 3)) console.log(`    shared host: ${said.slice(0, 300)}`);
+        }
+        current = null;
+        ended++;
+        // The tier's budget is the run's, not the lone scenes': a shared host that outlives it is stopped.
+        if (outOfBudget()) endTree(child);
+        return;
+      }
+      if (current) current.out += text + '\n';
+    };
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      const lines = (partial + chunk).split(/\r?\n/);
+      partial = lines.pop();
+      for (const text of lines) line(text);
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => { if (current) current.out += chunk; });
+    const done = () => {
+      clearTimeout(deadline);
+      if (current) console.log(`· ${current.id.padEnd(28)} ${seconds(Date.now() - current.at).padStart(7)}  the shared host ended under it: measured alone below`);
+      resolve({ ended, inFlight: Boolean(current) });
+    };
+    child.on('error', done);
+    child.on('close', done);
+  });
+}
+
+if (ARGS.batch) {
+  // What is settled before the app is ready is the same for every scene of one host: run.mjs sets it when first loaded.
+  const SETTLED_AT_LAUNCH = ['ESTELLA_VERIFY_BACKEND', 'ESTELLA_VERIFY_WEBGPU_ADAPTER', 'ESTELLA_VERIFY_SOFTWARE_GPU'];
+  // How many scenes one Electron is asked for before another takes over. A launch is then a hundredth of a scene's
+  // cost, and whatever a browser process gathers over its scenes is let go: four hundred into one, on one machine,
+  // four scenes running failed inside a fifth of a second each and passed alone.
+  const HOST_SCENES = 100;
+  const groups = new Map();
+  for (const scene of scenes) {
+    // A scene that takes the device away takes it from whatever shares its GPU service: it runs alone, as before.
+    if (Object.keys(scene.env).some((name) => /LOSS/.test(name))) continue;
+    const key = SETTLED_AT_LAUNCH.map((name) => scene.env[name] ?? process.env[name] ?? '').join('|');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(scene);
+  }
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'estella-render-batch-'));
+  let hosts = 0;
+  try {
+    for (const group of groups.values()) {
+      let rest = group;
+      // A host that reaches no scene twice running is not going to: the scenes are measured alone.
+      for (let barren = 0; rest.length > 0 && barren < 2 && !outOfBudget();) {
+        const { ended, inFlight } = await sharedHost(rest.slice(0, HOST_SCENES), dir);
+        hosts++;
+        barren = ended > 0 ? 0 : barren + 1;
+        rest = rest.slice(ended + (inFlight ? 1 : 0));
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  console.log(`shared host: ${batchPasses.size} of ${scenes.length} scene(s) passed in ${hosts} Electron launch(es)`
+    + ` in ${seconds(Date.now() - startedAt)}; the rest are measured alone`);
+}
 let retried = 0;
 // A runner with no GPU for this backend fails every scene the same way, six
 // attempts apiece — an hour to say nothing, with the rest blamed on the budget.
@@ -227,10 +353,15 @@ let deadInARow = 0;
 let drewSomething = false;
 let noGpu = false;
 for (const [index, scene] of scenes.entries()) {
-  const outOfBudget = BUDGET_MS && Date.now() - startedAt >= BUDGET_MS;
   noGpu = !drewSomething && deadInARow >= DEAD_GPU_GIVE_UP;
-  if (outOfBudget || noGpu) {
-    for (const rest of scenes.slice(index)) unmeasured.push(rest.id);
+  if (outOfBudget() || noGpu) {
+    // A pass already read from a shared host was measured inside the budget; only what would still have to run was not.
+    for (const rest of scenes.slice(index)) if (!batchPasses.has(rest.id) || noGpu) unmeasured.push(rest.id);
+    for (const rest of scenes.slice(index)) {
+      if (noGpu || !batchPasses.has(rest.id)) continue;
+      const run = runScene(rest);
+      console.log(`✓ ${rest.id.padEnd(28)} ${seconds(run.ms).padStart(7)}  ${run.verdict}`);
+    }
     break;
   }
   // A scene that TAKES the GPU away on purpose owns its own device-loss result;

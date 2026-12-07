@@ -728,6 +728,9 @@ jobs:
           echo "expected would-generate (exit 1) for a twin-less shader"; exit 1
         fi
 
+    # --batch: one Electron for a hundred scenes, each in a window and a renderer process of its own, and only a pass
+    # is taken from it: a scene that does not pass there is measured alone, as every scene was before. A scene alone
+    # is a second of launch before it draws anything (the quickest of 207 took 1.0 s), and there are eight hundred.
     - name: Run headless verify scenes
       # The list lives in tools/renderScenes.mjs, not here: CI and a developer
       # ran two lists that had drifted both ways — thirty-two declared gates
@@ -738,7 +741,7 @@ jobs:
       # policy correctly retries each outage and the tier outgrows the job's
       # minutes — which GitHub answers by killing it, so the run says nothing at
       # all. A budget makes it report what it measured and name what it did not.
-      run: node tools/verify-render.mjs --tier pr --host engine --no-build --budget 25 --shard ${{ matrix.shard }}/4
+      run: node tools/verify-render.mjs --tier pr --host engine --no-build --batch --budget 25 --shard ${{ matrix.shard }}/4
 
   # The golden corpus, packaged and opened the way a player opens it: every
   # project exports, boots, draws what its points say, and answers the input it
