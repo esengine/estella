@@ -4,7 +4,8 @@
  * The tree step: one step grows a whole tree, the same numbers the same tree, at three levels of detail.
  */
 import { describe, expect, it } from 'vitest';
-import { bakeModel, treeLeafPicture, TREE_HABITS, TREE_LEAVES, TREE_SHAPES, TREE_SPECIES } from '../src/modeling';
+import { bakeModel, modelMaterialDoc, treeLeafPicture, TREE_HABITS, TREE_LEAVES, TREE_SHAPES, TREE_SPECIES } from '../src/modeling';
+import { MeshChannel } from '../../sdk/src/asset/meshFormat';
 
 const grow = (fields: Record<string, unknown>) => bakeModel({ version: 1, steps: [{ op: 'tree', height: 1000, seed: 4, ...fields }] });
 const tagged = (m: ReturnType<typeof grow>, tag: string) => m.poly.faces.filter((f) => f.tag === tag);
@@ -188,5 +189,62 @@ describe('a tree grown by how it branches', () => {
             expect(a(size / 2, y0 + 30), shape).toBeGreaterThan(90);
             expect(a(x0 + 8, y1 - 20) + a(x1 - 9, y1 - 20), shape).toBe(0);
         }
+    });
+});
+
+describe('what a tree tells the wind', () => {
+    const secondUv = (m: ReturnType<typeof grow>) => m.data.channels.find((c) => c.semantic === MeshChannel.TexCoord1);
+
+    it('says of every corner how high it is, which limb it is on and how far it swings, and which flutter', () => {
+        const m = grow({ species: 'oak' });
+        const of = (tag: string) => tagged(m, tag).flatMap((f) => [...f.cornerSway!]);
+        const bark = of('bark'), leaf = of('leaf');
+        expect(m.poly.faces.every((f) => f.cornerSway?.length === f.v.length)).toBe(true);
+        // Wood does not flutter and leaves do; how high is a share of the tree, from its foot to its top.
+        expect(bark.every(([up]) => up >= 0 && up <= 1)).toBe(true);
+        expect(leaf.every(([up]) => up >= 2 && up <= 3)).toBe(true);
+        expect(Math.min(...bark.map(([up]) => up))).toBe(0);
+        expect(Math.max(...leaf.map(([up]) => up))).toBeGreaterThan(2.95);
+        // The trunk is limb 0 and swings with none; every other stem is on one of the six limbs, further along the further out it is.
+        const limbs = new Set([...bark, ...leaf].map(([, code]) => Math.floor(code)));
+        expect([...limbs].sort((x, y) => x - y)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+        expect(bark.filter(([, code]) => code < 1).every(([, code]) => code === 0)).toBe(true);
+        const swing = (list: (readonly [number, number])[]) => list.map(([, code]) => code - Math.floor(code));
+        expect(Math.max(...swing(bark))).toBeLessThan(1);
+        expect(Math.max(...swing(leaf))).toBeGreaterThan(0.7);
+        expect(swing(leaf).reduce((x, y) => x + y, 0) / leaf.length).toBeGreaterThan(swing(bark).reduce((x, y) => x + y, 0) / bark.length);
+        // A band along a twig holds its rib to the twig and lets its edges flutter.
+        const fronds = tagged(grow({ species: 'palm' }), 'leaf').flatMap((f) => [...f.cornerSway!]);
+        expect(fronds.some(([up]) => up < 1.5)).toBe(true);
+        expect(fronds.some(([up]) => up >= 2)).toBe(true);
+    });
+
+    it('bakes it as the second uv in place of a lightmap, and says how tall the tree is', () => {
+        const m = grow({ species: 'birch' });
+        expect(secondUv(m)).toMatchObject({ components: 2 });
+        expect(m.sway!.height).toBeGreaterThan(990);
+        expect(m.sway!.wind).toBe(1);
+        expect(m.report.warnings.some((w) => w.includes('lightmap'))).toBe(false);
+        // The far tree and the thinned one hold it too: they are drawn with the near tree's material.
+        expect(secondUv(grow({ species: 'birch', detail: 0 }))).toBeDefined();
+        const thin = bakeModel({ version: 1, steps: [{ op: 'tree', height: 1000, species: 'birch' }, { op: 'decimate', faces: 'bark', ratio: 0.3 }] });
+        expect(tagged(thin, 'bark').every((f) => f.cornerSway?.length === 3)).toBe(true);
+        expect(thin.sway).toBeDefined();
+        // Asked to stand still it keeps a lightmap's uv, and what else wants the second uv is said.
+        const still = bakeModel({ version: 1, material: { wind: 0 }, steps: [{ op: 'tree', height: 1000, species: 'birch' }] });
+        expect(still.sway).toBeUndefined();
+        const atlas = bakeModel({ version: 1, uvAtlas: true, steps: [{ op: 'tree', height: 1000, species: 'birch', detail: 0 }] });
+        expect(atlas.sway).toBeUndefined();
+        expect(atlas.report.warnings.some((w) => w.includes('will not sway'))).toBe(true);
+        // A tree by `shape` is as it was.
+        expect(grow({}).sway).toBeUndefined();
+    });
+
+    it('writes a Tree material that knows the height and how far a vertex may go', () => {
+        const doc = modelMaterialDoc({ version: 1, steps: [], material: { alpha: 'cutout', wind: 0.5 } }, false, { sway: { height: 1200, wind: 0.5 } })!;
+        expect(doc.shader).toBe('builtin:tree');
+        expect(doc.properties).toMatchObject({ u_treeHeight: 1200, u_vertexReach: 180, u_windStrength: 0.5, u_alphaCutoff: 0.5 });
+        expect(modelMaterialDoc({ version: 1, steps: [] }, false, { sway: { height: 10, wind: 1 } })!.shader).toBe('builtin:tree');
+        expect(modelMaterialDoc({ version: 1, steps: [], material: { roughness: 1 } }, false, {})!.shader).toBe('builtin:model');
     });
 });

@@ -29,6 +29,7 @@ export interface ModelProducts {
     leaves?: boolean;
     bark?: TreeBark;
     leafShape?: TreeLeaf;
+    sway?: { height: number; wind: number };
     /** A fractured model's pieces: each one's `.esmesh` bytes, and where its middle is in the model. */
     shards?: { center: Vec3; mesh: Uint8Array }[];
 }
@@ -49,6 +50,7 @@ export function modelProductsOf(baked: BakedModel, normal: NormalMap | null): Mo
         ...(baked.leaves ? { leaves: true } : {}),
         ...(baked.bark ? { bark: baked.bark } : {}),
         ...(baked.leafShape ? { leafShape: baked.leafShape } : {}),
+        ...(baked.sway ? { sway: baked.sway } : {}),
         ...(baked.shards ? { shards: baked.shards.map((shard) => ({ center: shard.center, mesh: encodeMesh(shard.data) })) } : {}),
     };
 }

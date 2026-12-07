@@ -86,6 +86,8 @@ export interface BakedModel {
     leaves?: boolean;
     /** What the bark of a tree with leaf cards is, for whoever draws its picture. */
     bark?: TreeBark;
+    /** Its mesh holds what the wind reads, and this is how tall it stands and how much of the wind it takes: its material is a Tree's. */
+    sway?: { height: number; wind: number };
     /** What its leaf cards show, for the same. */
     leafShape?: TreeLeaf;
     /** One triangle per entry: its three positions' indices, and the face it came from. */
@@ -151,12 +153,16 @@ export function cornerNormals(mesh: PolyMesh, smoothAngle: number): Vec3[][] {
     }));
 }
 
-function toMeshData(mesh: PolyMesh, triangles: readonly [number, number, number][][], source: ModelSource, rig?: BakedModel['rig'], shapes?: BakedModel['shapes']): MeshData {
+const NO_SWAY: readonly [number, number] = [0, 0];
+
+function toMeshData(mesh: PolyMesh, triangles: readonly [number, number, number][][], source: ModelSource, rig?: BakedModel['rig'], shapes?: BakedModel['shapes'], sway = false): MeshData {
     const { channels, vertexStride } = packChannels([
         { semantic: MeshChannel.Position, components: 3, type: MeshChannelType.Float32 },
         { semantic: MeshChannel.TexCoord0, components: 2, type: MeshChannelType.Float32 },
         { semantic: MeshChannel.Color, components: 4, type: MeshChannelType.UNorm8 },
         { semantic: MeshChannel.Normal, components: 3, type: MeshChannelType.Float32 },
+        // What the wind is told of a tree's vertices, where a lightmap's uv would be: a thing that sways holds no baked light.
+        ...(sway ? [{ semantic: MeshChannel.TexCoord1, components: 2, type: MeshChannelType.Float32 }] : []),
         ...(rig ? [
             { semantic: MeshChannel.Joints, components: 4, type: MeshChannelType.UInt16 },
             { semantic: MeshChannel.Weights, components: 4, type: MeshChannelType.Float32 },
@@ -165,7 +171,7 @@ function toMeshData(mesh: PolyMesh, triangles: readonly [number, number, number]
     const normals = cornerNormals(mesh, source.smoothAngle ?? DEFAULT_SMOOTH_ANGLE);
     const uvScale = source.uvScale ?? 1;
     const seen = new Map<string, number>();
-    const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], source_: number[] = [], cornerOf: [number, number][] = [];
+    const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], rides: number[] = [], source_: number[] = [], cornerOf: [number, number][] = [];
     const indices: number[] = [];
     const uvs = new Map<number, Map<number, readonly [number, number]>>();
     const vertexOf = (f: number, v: number): number => {
@@ -176,7 +182,8 @@ function toMeshData(mesh: PolyMesh, triangles: readonly [number, number, number]
         if (!corners) { corners = faceUvs(mesh, face, uvScale); uvs.set(f, corners); }
         const [tu, tv] = corners.get(v)!;
         const color = (face.color ?? [1, 1, 1, 1]).map((c) => Math.round(c * 255));
-        const key = `${v}|${n.map((x) => x.toFixed(4))}|${tu.toFixed(5)},${tv.toFixed(5)}|${color}`;
+        const held = (sway && face.cornerSway?.[face.v.indexOf(v)]) || NO_SWAY;
+        const key = `${v}|${n.map((x) => x.toFixed(4))}|${tu.toFixed(5)},${tv.toFixed(5)}|${color}${sway ? `|${held[0].toFixed(4)},${held[1].toFixed(4)}` : ''}`;
         let at = seen.get(key);
         if (at === undefined) {
             at = pos.length / 3;
@@ -184,6 +191,7 @@ function toMeshData(mesh: PolyMesh, triangles: readonly [number, number, number]
             pos.push(p[0], p[1], p[2]);
             nrm.push(n[0], n[1], n[2]);
             uv.push(tu, tv);
+            rides.push(held[0], held[1]);
             col.push(...color);
             source_.push(v);
             cornerOf.push([f, face.v.indexOf(v)]);
@@ -209,6 +217,7 @@ function toMeshData(mesh: PolyMesh, triangles: readonly [number, number, number]
         view.setFloat32(at + uvAt, uv[i * 2]!, true);
         view.setFloat32(at + uvAt + 4, uv[i * 2 + 1]!, true);
         for (let k = 0; k < 4; k++) view.setUint8(at + colorAt + k, col[i * 4 + k]!);
+        if (sway) for (let k = 0; k < 2; k++) view.setFloat32(at + offset(MeshChannel.TexCoord1) + k * 4, rides[i * 2 + k]!, true);
         if (rig) {
             const from = source_[i]! * 4;
             const [jointAt, weightAt] = [offset(MeshChannel.Joints), offset(MeshChannel.Weights)];
@@ -299,8 +308,11 @@ function withTangents(mesh: MeshData): MeshData {
     };
 }
 
+/** The furthest a tree's vertex is moved by the wind, as a share of its height: what the Tree shader stops at. */
+export const TREE_SWAY_REACH = 0.15;
+
 /** What a material has to say about a model, or null where a plain MeshRenderer says all of it. */
-export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, maps: { normal?: string | null; surface?: string | null; occlusion?: string | null; color?: string | null; emissive?: string | null; hair?: { flow: string; shift: string } | null; packed?: { occlusion?: true; glow?: true } | null }): Record<string, unknown> | null {
+export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, maps: { normal?: string | null; surface?: string | null; occlusion?: string | null; color?: string | null; emissive?: string | null; hair?: { flow: string; shift: string } | null; packed?: { occlusion?: true; glow?: true } | null; sway?: { height: number; wind: number } | null }): Record<string, unknown> | null {
     const { material } = source;
     if (maps.hair) {
         return {
@@ -325,12 +337,12 @@ export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, ma
     // What the surface map carries is read from it: its red by the occlusion's sampler, its alpha as the share of the paint that glows.
     const occlusion = maps.occlusion ?? (maps.packed?.occlusion ? maps.surface : null);
     const glows = !!maps.packed?.glow && !!maps.surface && !!maps.color;
-    if (!material && !maps.surface && !occlusion && !maps.emissive) return null;
+    if (!material && !maps.surface && !occlusion && !maps.emissive && !maps.sway) return null;
     const blended = material?.alpha === 'blend';
     return {
         version: MATERIAL_FORMAT_VERSION,
         type: 'material',
-        shader: 'builtin:model',
+        shader: maps.sway ? 'builtin:tree' : 'builtin:model',
         blendMode: blended ? BlendMode.Normal : BlendMode.None,
         depthTest: true,
         // What is seen through a blended surface is drawn first, so it must not stop what lies behind it from being drawn.
@@ -338,6 +350,8 @@ export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, ma
         cull: cullBackfaces && !material?.alpha ? CullMode.Back : CullMode.None,
         properties: {
             ...(material?.alpha === 'cutout' ? { u_alphaCutoff: material.cutoff ?? 0.5 } : {}),
+            // The tree's height is what its sway is a share of, and the reach how far a vertex may go: what culling allows for.
+            ...(maps.sway ? { u_treeHeight: maps.sway.height, u_vertexReach: maps.sway.height * TREE_SWAY_REACH, u_windStrength: maps.sway.wind } : {}),
             ...(material?.translucency ? { u_translucency: material.translucency } : {}),
             ...(material?.coat ? { u_clearcoat: material.coat, u_clearcoatRoughness: material.coatRoughness ?? 0.1 } : {}),
             ...(maps.emissive || glows ? {
@@ -390,7 +404,9 @@ export function bakeModel(raw: unknown): BakedModel {
     const bake = source.normalBake;
     const size = bake?.size ?? DEFAULT_NORMAL_SIZE;
     // A mesh that moves takes no lightmap: a bake holds still. A normal map moves with it, and needs texels of its own all the same.
-    const baked = toMeshData(mesh, triangles, source, rig, shapes);
+    // A normal bake and an atlas lay texels of their own in the second uv, which is where the wind's numbers would go.
+    const swaying = mesh.faces.some((f) => f.cornerSway) && (source.material?.wind ?? 1) > 0, sways = swaying && !bake && !source.uvAtlas && !rig && !shapes;
+    const baked = toMeshData(mesh, triangles, source, rig, shapes, sways);
     const triangleCount = triangles.reduce((n, t) => n + t.length, 0);
     let layoutNote: string | null = null;
     let unwrapped = baked;
@@ -404,6 +420,8 @@ export function bakeModel(raw: unknown): BakedModel {
     } else if (cards) {
         // Cards are read from a strand texture by the frame it runs in, and nobody bakes light onto hair.
         unwrapped = withTangents(baked);
+    } else if (sways) {
+        // Its second uv is the wind's.
     } else if (!rig && !shapes) {
         // This is optional, and costs minutes past a point where nobody would bake light onto the model anyway. Nothing else needs it.
         layoutNote = 'it has no lightmap UV: baked light will not land on it, and is not worth it at this density';
@@ -442,7 +460,7 @@ export function bakeModel(raw: unknown): BakedModel {
     const tags: Record<string, number> = {};
     for (const f of mesh.faces) if (f.tag) tags[f.tag] = (tags[f.tag] ?? 0) + 1;
 
-    const warnings: string[] = [...notes, ...(layoutNote ? [layoutNote] : [])];
+    const warnings: string[] = [...notes, ...(layoutNote ? [layoutNote] : []), ...(swaying && !sways ? ['the tree will not sway: a normalBake, a uvAtlas, a rig or shapes take the second uv the wind reads'] : [])];
     if (!bake?.surface && (high ?? mesh).faces.some((f) => f.roughness !== undefined || f.metallic !== undefined)) {
         const uniform = mesh.faces.every((f) => f.roughness === mesh.faces[0]!.roughness && f.metallic === mesh.faces[0]!.metallic);
         warnings.push(`faces say their own roughness or metallic, and nothing carries that: give normalBake \`surface: true\`${uniform ? ', or say it once in `material`' : ''}`);
@@ -511,6 +529,7 @@ export function bakeModel(raw: unknown): BakedModel {
         ...(rig ? { rig } : {}),
         ...(shapes ? { shapes } : {}),
         ...(source.steps.some((s) => s.op === 'tree') && mesh.faces.some((f) => f.tag === 'leaf' && f.cornerNormals) ? { leaves: true, ...treeLook(source.steps.find((s) => s.op === 'tree') as Record<string, unknown>) } : {}),
+        ...(sways ? { sway: { height: Math.max(...mesh.positions.map((q) => q[1])), wind: source.material?.wind ?? 1 } } : {}),
         ...(shards.length ? { shards, cut: { poly: cut, triangles: cut.faces.flatMap((f, face) => triangulateFace(cut, f).map((v) => ({ v, face }))) } } : {}),
         ...(cards ? { hair: { maps: hairMaps((source.steps.find((s) => s.op === 'hair')?.seed as number | undefined) ?? 1), ...(swing ? { chainRoots: swing.chainRoots } : {}) } } : {}),
         ...(bake && high ? { detail: { high, size, ...(bake.distance !== undefined ? { distance: bake.distance } : {}), smoothAngle: source.smoothAngle ?? DEFAULT_SMOOTH_ANGLE, ...(lowColors ? { lowColors } : {}), ...(bake.occlusion ? { occlusion: typeof bake.occlusion === 'object' ? bake.occlusion : {} } : {}), ...(bake.surface ? { surface: { roughness: source.material?.roughness ?? 1, metallic: source.material?.metallic ?? 0 } } : {}), ...(built.stains ? { stains: built.stains } : {}) } } : {}),

@@ -179,7 +179,11 @@ const BARK = [0.26, 0.17, 0.10], LEAF = [0.16, 0.36, 0.10];
 const MOST_STEMS = 6000;
 const UP: Vec3 = [0, 1, 0];
 
-interface Stem { pts: Vec3[]; rad: number[]; len: number; level: number; share: number }
+/** `limb` is which limb off the trunk it belongs to (0 the trunk), `rides` how far it already swings where it leaves its parent. */
+interface Stem { pts: Vec3[]; rad: number[]; len: number; level: number; share: number; limb: number; rides: number }
+
+/** How far a place on a stem swings with its limb, 0 where the limb leaves the trunk and toward 1 at the last twig's tip. */
+const swings = (stem: Stem, t: number): number => (stem.level < 0 ? 0 : Math.min(stem.rides + (1 - stem.rides) * t * 0.6, 0.98));
 
 const pair = (v: number | readonly number[] | undefined, standing: number): readonly [number, number] =>
     (v === undefined ? [standing, standing] : typeof v === 'number' ? [v, v] : [v[0]!, v[1] ?? v[0]!]);
@@ -210,7 +214,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
 
     // The trunk: thick at its foot (and under the ground, so it stands in a slope), bending a little on its way up.
     const lean = (p.lean ?? 0.03) * h, turn = r() * Math.PI * 2, top = fork * h, foot = -h * 0.05;
-    const trunk: Stem = { pts: [], rad: [], len: top - foot, level: -1, share: 1 };
+    const trunk: Stem = { pts: [], rad: [], len: top - foot, level: -1, share: 1, limb: 0, rides: 0 };
     for (let i = 0; i <= 10; i++) {
         const t = i / 10, y = foot + (top - foot) * t, u = Math.max(y, 0) / top;
         trunk.pts.push([Math.cos(turn) * lean * u * u + Math.sin(u * 3 + turn) * girth * 0.5, y, Math.sin(turn) * lean * u * u + Math.cos(u * 2.3 + turn) * girth * 0.5]);
@@ -229,7 +233,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
         for (let i = 0; i < count; i++) {
             const ring = Math.floor(i / whorl);
             const u = whorl > 1 ? (rings > 1 ? ring / (rings - 1) : 0.5) : Math.min(Math.max((i + 0.5 + (r() - 0.5) * 0.6) / count, 0), 1);
-            const here = at(parent, mix(from, to, u)), a = square(here.way), b = cross(here.way, a);
+            const joined = mix(from, to, u), here = at(parent, joined), a = square(here.way), b = cross(here.way, a);
             let round = whorl > 1 ? ring * 0.9 + (i % whorl) * Math.PI * 2 / whorl + (r() - 0.5) * 0.3 : spin + i * 2.39996 + (r() - 0.5) * 0.5;
             if (r() < (level.flat ?? 0)) round = (i % 2 ? 1 : -1) * Math.PI / 2 + (r() - 0.5) * 0.5;
             const off = (mix(angle[0], angle[1], u) + (r() - 0.5) * 14) * Math.PI / 180;
@@ -237,7 +241,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
             let way = normalize(add(scale(here.way, Math.cos(off)), scale(out, Math.sin(off))));
             const reach = mix(long[0], long[1], u), len = (li === 0 ? h * (p.spread ?? 1) : parent.len) * reach * (0.85 + 0.3 * r());
             const thick = Math.min(here.radius * (level.thickness ?? 0.6), here.radius * 0.9);
-            const stem: Stem = { pts: [here.point], rad: [thick], len, level: li, share: Math.min(Math.max(reach / most, 0.25), 1) };
+            const stem: Stem = { pts: [here.point], rad: [thick], len, level: li, share: Math.min(Math.max(reach / most, 0.25), 1), limb: li === 0 ? 1 + (i % 30) : parent.limb, rides: swings(parent, joined) };
             for (let s = 1; s <= segments; s++) {
                 way = normalize([way[0] + (r() - 0.5) * wander, way[1] - droop / segments + (r() - 0.5) * wander, way[2] + (r() - 0.5) * wander]);
                 stem.pts.push(add(stem.pts[s - 1]!, scale(way, len / segments)));
@@ -255,6 +259,8 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
     const drawn = (stem: Stem): boolean => (detail === 2 ? true : detail === 1 ? stem.level < Math.max(levels.length - 1, 1) : stem.level < (bare ? 1 : 0));
     const sides = (stem: Stem): number => (detail === 2 ? [10, 6, 4, 3, 3] : detail === 1 ? [6, 4, 3, 3, 3] : [4, 3, 3, 3, 3])[stem.level + 1] ?? 3;
     const positions: Vec3[] = [], faces: Face[] = [];
+    // What the wind is told of each vertex: its limb and how far it swings with it, and whether it flutters as a leaf does.
+    const held: (readonly [number, number])[] = [];
     const bark = rgba(p.bark ?? habit.bark ?? BARK), grain = h * 0.16;
     const barkAt = (run: number, k: number, n: number): readonly [number, number] =>
         reads(BARK_AT[0] + BARK_INSET + fold(run / grain) * (BARK_AT[2] - BARK_INSET * 2), BARK_AT[1] + BARK_INSET + fold(k / n * 2) * (BARK_AT[3] - BARK_INSET * 2));
@@ -274,6 +280,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
             for (let k = 0; k < n; k++) {
                 const turnBy = k / n * Math.PI * 2;
                 positions.push(add(stem.pts[i]!, add(scale(side, Math.cos(turnBy) * stem.rad[i]!), scale(over, Math.sin(turnBy) * stem.rad[i]!))));
+                held.push([stem.limb + swings(stem, i / last), 0]);
             }
         });
         for (let row = 0; row + 1 < keep.length; row++) for (let k = 0; k < n; k++) {
@@ -283,6 +290,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
         // A stem ends in a point, not in a hole: the way it was going, as far again as it is thick.
         const tipRing = base + (keep.length - 1) * n, wayOut = normalize(sub(stem.pts[last]!, stem.pts[last - 1]!));
         positions.push(add(stem.pts[last]!, scale(wayOut, stem.rad[last]! * 1.5)));
+        held.push([stem.limb + swings(stem, 1), 0]);
         for (let k = 0; k < n; k++) {
             faces.push({ v: [tipRing + k, tipRing + (k + 1) % n, positions.length - 1], tag: 'bark', color: bark, smooth: true, cornerUvs: [barkAt(run, k, n), barkAt(run, k + 1, n), barkAt(run + stem.rad[last]!, k + 0.5, n)] });
         }
@@ -291,7 +299,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
 
     // Leaves, grown whole whatever is drawn of them: the outline a far tree is drawn by is the outline of these.
     const size = h * habit.leafSize * (p.crown ?? 1), lr = dice((p.seed ?? 1) * 7 + 3);
-    const cards: { v: Vec3[]; loops: number[][]; uvs: (readonly [number, number])[]; middle: Vec3; vary: number }[] = [];
+    const cards: { v: Vec3[]; loops: number[][]; uvs: (readonly [number, number])[]; held: (readonly [number, number])[]; middle: Vec3; vary: number }[] = [];
     for (const stem of stems) {
         const n = bears(stem.level);
         if (n <= 0) continue;
@@ -303,7 +311,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
                 const first = at(stem, 0.1).way, flatWay = cross(first, UP);
                 let across = length(flatWay) > 0.2 ? normalize(flatWay) : cross(first, square(first));
                 across = add(scale(across, Math.cos(roll)), scale(cross(first, across), Math.sin(roll)));
-                const v: Vec3[] = [], uvs: (readonly [number, number])[] = [];
+                const v: Vec3[] = [], uvs: (readonly [number, number])[] = [], rides: (readonly [number, number])[] = [];
                 for (let row = 0; row < rows; row++) {
                     const t = row / (rows - 1), on = at(stem, Math.min(0.1 + t * 1.02, 1));
                     const centre = t * 1.02 + 0.1 > 1 ? add(on.point, scale(on.way, stem.len * (t * 1.02 + 0.1 - 1))) : on.point;
@@ -312,24 +320,26 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
                     for (const c of [-1, 0, 1]) {
                         v.push(add(add(centre, scale(across, c * wide)), scale(under, Math.abs(c) * cup * wide)));
                         uvs.push(reads(TUFT[0] + TUFT[2] * (0.004 + 0.992 * (c + 1) / 2), TUFT[1] + TUFT[2] * (0.996 - 0.992 * t)));
+                        // The rib rides its twig; the leaflets either side of it flutter.
+                        rides.push([stem.limb + swings(stem, Math.min(0.1 + t * 1.02, 1)), c === 0 ? 0 : 1]);
                     }
                 }
                 const loops: number[][] = [];
                 for (let row = 0; row + 1 < rows; row++) for (let c = 0; c < 2; c++) loops.push([row * 3 + c, row * 3 + c + 1, row * 3 + c + 4, row * 3 + c + 3]);
-                cards.push({ v, loops, uvs, middle: at(stem, 0.6).point, vary });
+                cards.push({ v, loops, uvs, held: rides, middle: at(stem, 0.6).point, vary });
             }
             continue;
         }
         for (let j = 0; j < n; j++) {
             // A tuft on the twig, the last at its tip, facing its own way and turned about that at random.
-            const on = at(stem, n === 1 ? 1 : 0.35 + 0.65 * j / (n - 1));
+            const sits = n === 1 ? 1 : 0.35 + 0.65 * j / (n - 1), on = at(stem, sits), rides = [stem.limb + swings(stem, sits), 1] as const;
             const facing = normalize([on.way[0] + (lr() - 0.5) * 1.6, on.way[1] + (lr() - 0.5) * 1.6 + 0.3, on.way[2] + (lr() - 0.5) * 1.6]);
             const roll = lr() * Math.PI * 2, half = size * (0.85 + 0.3 * lr()) / 2, vary = 0.94 + 0.12 * lr(), flip = lr() < 0.5;
             const a = square(facing), b = cross(facing, a);
             const U = add(scale(a, Math.cos(roll)), scale(b, Math.sin(roll))), V = sub(scale(b, Math.cos(roll)), scale(a, Math.sin(roll)));
             const corner = (x: number, y: number): Vec3 => add(on.point, add(scale(U, x * half), scale(V, y * half)));
             const uv = [reads(TUFT[0], TUFT[1]), reads(TUFT[0] + TUFT[2], TUFT[1]), reads(TUFT[0] + TUFT[2], TUFT[1] + TUFT[2]), reads(TUFT[0], TUFT[1] + TUFT[2])];
-            cards.push({ v: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)], loops: [[0, 1, 2, 3]], uvs: flip ? [uv[1]!, uv[0]!, uv[3]!, uv[2]!] : uv, middle: on.point, vary });
+            cards.push({ v: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)], loops: [[0, 1, 2, 3]], uvs: flip ? [uv[1]!, uv[0]!, uv[3]!, uv[2]!] : uv, held: [rides, rides, rides, rides], middle: on.point, vary });
         }
     }
 
@@ -356,8 +366,10 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
         for (const ring of rings) for (let k = 0; k < n; k++) {
             const turnBy = k / n * Math.PI * 2;
             positions.push([ring.x + Math.cos(turnBy) * ring.r, ring.y, ring.z - Math.sin(turnBy) * ring.r]);
+            held.push([0, 0]);
         }
         const under = positions.push([rings[0]!.x, lo, rings[0]!.z]) - 1, over = positions.push([rings.at(-1)!.x, hi, rings.at(-1)!.z]) - 1;
+        held.push([0, 0], [0, 0]);
         const tone = (t: number): readonly [number, number, number, number] => [mix(deep[0]!, lit[0]!, t), mix(deep[1]!, lit[1]!, t), mix(deep[2]!, lit[2]!, t), 1];
         const body = (v: number[], t: number): Face => ({ v, tag: 'leaf', color: tone(t), smooth: true, cornerUvs: v.map(() => SOLID_AT) });
         for (let k = 0; k < n; k++) {
@@ -377,6 +389,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
             const color = rgba([0, 1, 2].map((k) => Math.min(mix(leaf[k]!, toward[k]!, by) * c.vary, 1)));
             const normals = c.v.map((q) => { const o = normalize(sub(q, heart)); return normalize([o[0], o[1] + 0.3, o[2]]); });
             positions.push(...c.v.map((q) => add(c.middle, scale(sub(q, c.middle), swell))));
+            held.push(...c.held);
             for (const loop of c.loops) faces.push({ v: loop.map((i) => base + i), tag: 'leaf', color, cornerUvs: loop.map((i) => c.uvs[i]!), cornerNormals: loop.map((i) => normals[i]!) });
         });
     }
@@ -390,7 +403,11 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
     const perLevel = levels.map((_, li) => stems.filter((s) => s.level === li).length);
     return {
         positions: [...mesh.positions, ...positions.map((q): Vec3 => [q[0] * fit + where[0], q[1] * fit + where[1], q[2] * fit + where[2]])],
-        faces: [...mesh.faces, ...faces.map((f) => ({ ...f, v: f.v.map((i) => i + first) }))],
+        // The first number is how high up the tree a vertex is, 0..1, and 2 more where it flutters; the second its limb and its swing.
+        faces: [...mesh.faces, ...faces.map((f) => ({
+            ...f, v: f.v.map((i) => i + first),
+            cornerSway: f.v.map((i): readonly [number, number] => [Math.min(Math.max(positions[i]![1] / (highest || 1), 0), 1) + 2 * held[i]![1], held[i]![0]]),
+        }))],
         notes: [`tree: a trunk and ${perLevel.join(' + ')} branches by level, ${woodFaces} faces of wood, ${solid ? 'a solid crown' : bare ? 'no leaves' : `${detail === 1 ? Math.ceil(cards.length / 2) : cards.length} leaf cards`}${p.species ? `; ${p.species} is ${describeSpecies(p.species)}` : ''}`],
     };
 }

@@ -224,7 +224,7 @@ describe('the built-in shaders written in GLSL alone', () => {
 
     it('are the ones whose twin was taken out', () => {
         expect(glslOnly.map(([n]) => n).sort()).toEqual(
-            ['Distortion', 'Eye', 'Foliage', 'Gradient', 'Ground Blend', 'Hair', 'Lit Particle', 'Matcap', 'Model', 'Particle', 'Skin', 'Strands', 'Terrain Layers', 'Toon', 'Voxel Ground', 'Water'].sort());
+            ['Distortion', 'Eye', 'Foliage', 'Gradient', 'Ground Blend', 'Hair', 'Lit Particle', 'Matcap', 'Model', 'Particle', 'Skin', 'Strands', 'Terrain Layers', 'Toon', 'Tree', 'Voxel Ground', 'Water'].sort());
     });
 
     it.each(glslOnly)('%s transpiles', (_, source) => {

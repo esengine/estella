@@ -183,6 +183,7 @@ struct MaterialUniformLayout {
         i32 sceneColor = -1, sceneDepth = -1, screenColor = -1;
         i32 transmission = -1, blendDistance = -1;          // params
         i32 coverage = -1, tip = -1, hairShadow = -1;       // params
+        i32 vertexReach = -1;                               // param
         bool coverageIsCutoff = false;
         bool requiresSceneDepth = false;
         std::array<i32, 6> modelExtensions{-1, -1, -1, -1, -1, -1};
@@ -214,6 +215,7 @@ struct MaterialUniformLayout {
         }
         named.transmission = param("u_transmission");
         named.blendDistance = param("u_blendDistance");
+        named.vertexReach = param("u_vertexReach");
         named.requiresSceneDepth = named.sceneDepth >= 0 && param("u_requiresSceneDepth") >= 0;
         named.coverage = param(coverageParam);
         named.tip = param(tipParam);
@@ -408,11 +410,13 @@ public:
     }
 
     /// How far @p materialId's vertex hook can move a vertex from the mesh's own bounds, in the
-    /// mesh's local units; 0 for a material without one.
+    /// mesh's local units; 0 for a material without one. The larger of the shader's `#pragma vertexbounds` and the material's
+    /// own `u_vertexReach`, for a hook whose reach is the material's to say (a tree's sway is a share of its own height).
     float vertexBounds(u32 materialId) const {
         const MaterialRecord* m = find(materialId);
         const MaterialUniformLayout* layout = m ? layoutFor(m->shaderRef) : nullptr;
-        return layout ? layout->vertexBounds : 0.0f;
+        if (!layout) return 0.0f;
+        return std::max(layout->vertexBounds, paramValue(*m, *layout, layout->named.vertexReach));
     }
 
     /// Whether what @p materialId draws can show a shadow: false only for a shader known to be unlit. A material whose shader is not

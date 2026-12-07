@@ -112,7 +112,7 @@ export function decimate(mesh: PolyMesh, p: DecimateParams): PolyMesh {
         }
         // A face's own corners (a place in a picture, a way it is lit) belong to its vertices, and a triangle that is kept has three of
         // those: each takes what any old face held for it there.
-        const corner = <K extends 'cornerUvs' | 'cornerNormals'>(key: K): Pick<Face, K> | Record<string, never> => {
+        const corner = <K extends 'cornerUvs' | 'cornerNormals' | 'cornerSway'>(key: K): Pick<Face, K> | Record<string, never> => {
             if (!from![key]) return {};
             const held = [a, b, c].map((v) => {
                 for (const face of around.get(v)!) {
@@ -123,7 +123,7 @@ export function decimate(mesh: PolyMesh, p: DecimateParams): PolyMesh {
             });
             return { [key]: held } as unknown as Pick<Face, K>;
         };
-        made.push({ ...from!, v: [a, b, c], ...corner('cornerUvs'), ...corner('cornerNormals') });
+        made.push({ ...from!, v: [a, b, c], ...corner('cornerUvs'), ...corner('cornerNormals'), ...corner('cornerSway') });
     }
     return compact({ positions: mesh.positions, faces: [...mesh.faces.filter((_, f) => !chosen.has(f)), ...made] });
 }

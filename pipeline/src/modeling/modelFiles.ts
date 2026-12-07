@@ -63,6 +63,7 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
         emissive: normal?.emissiveRgba ? `${stem}_emissive.png` : null,
         material: `${stem}.esmaterial`,
         packed: normal?.packed ?? null,
+        sway: baked.sway ?? null,
     };
     const closed = baked.report.openEdges === 0;
     const material = modelMaterialDoc(source, closed, names);

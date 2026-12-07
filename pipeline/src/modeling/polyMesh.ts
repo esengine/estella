@@ -31,6 +31,12 @@ export interface Face {
     cornerUvs?: readonly (readonly [number, number])[];
     /** The way each corner is lit from, in the order of `v`, in place of the face's own: a leaf card shaded as part of its crown. */
     cornerNormals?: readonly (readonly [number, number, number])[];
+    /**
+     * What the wind is told of each corner, in the order of `v`, for a tree: [how high up the tree, 0..1, and 2 more on what flutters as
+     * a leaf; which limb off the trunk it is on, a whole number, plus how far along that limb's swing it is, under 1]. Baked as the
+     * mesh's second uv, which the Tree shader reads.
+     */
+    cornerSway?: readonly (readonly [number, number])[];
     /** Part of a continuous skin: shaded smooth with its neighbours whatever the angle, and its edges are not features. */
     smooth?: boolean;
     /** How this face takes its texture, from a `uv` step; absent, a box projection at the source's uvScale. */

@@ -1,0 +1,24 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:tree",
+  "blendMode": 0,
+  "depthTest": false,
+  "properties": {
+    "u_metallic": 0,
+    "u_roughness": 1,
+    "u_tint": {
+      "r": 1,
+      "g": 0.2,
+      "b": 0.2,
+      "a": 1
+    },
+    "u_windStrength": 4,
+    "u_windDirection": 90,
+    "u_trunkSway": 0.2,
+    "u_branchSway": 0,
+    "u_leafFlutter": 0,
+    "u_treeHeight": 400,
+    "u_vertexReach": 30
+  }
+}
