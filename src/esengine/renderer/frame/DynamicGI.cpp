@@ -164,6 +164,36 @@ fn clearOrigin(o : vec3f, seen : bool) -> vec3f {
     return p;
 }
 
+// Whether p is clear of every body by what a trace calls a hit, in the level that holds it.
+fn sdfClear(p : vec3f) -> bool {
+    let li = levelAt(p);
+    if (li < 0) { return true; }
+    return sdfSample(u32(li), p) >= gi.levelB[u32(li)].x * gi.trace.w;
+}
+// Where the ray from the surface point pos (facing n) along d starts: as high off the surface as the lifted point `origin`, but on the
+// ray's own line and not above pos. From above pos a floor sees over a sill what it does not see, and the edge of every shadow moves by
+// the lift. A ray too shallow to be that high within four lifts keeps the lifted point (lower, it meets its own wall at once and is
+// answered by the wall's far face, the sunlit one of a sealed room), and so does one with anything by the way there but its own surface.
+fn rayStart(pos : vec3f, n : vec3f, origin : vec3f, lift : f32, d : vec3f) -> vec3f {
+    let rise = dot(d, n);
+    if (rise < 0.25 || !sdfClear(origin)) { return origin; }
+    let l = u32(max(levelAt(origin), 0));
+    let cell = gi.levelB[l].x;
+    let along = lift / rise;
+    let start = pos + d * along;
+    let steps = ceil(along / cell);
+    if (steps > 6.0 || !sdfClear(start)) { return origin; }
+    let skin = lift - 0.5 * cell;
+    for (var k = 1.0; k <= steps; k = k + 1.0) {
+        let s = along * (k / steps);
+        // What the ray's own surface alone would read there, a quarter cell allowed: a wall's end standing in the way reads less.
+        if (sdfSample(l, pos + d * s) < s * rise - skin - 0.25 * cell) { return origin; }
+        // And from the lifted point, which is in the room where pos may be under the wall its card runs on beneath.
+        if (!sdfClear(mix(origin, start, k / steps))) { return origin; }
+    }
+    return start;
+}
+
 fn instBase(i : u32) -> u32 { return i * 20u; }
 fn faceAxes(face : u32) -> vec2u {
     let axis = face / 2u;
@@ -293,7 +323,7 @@ fn lightFalloff(dist : f32, reach : f32, inner : f32, fy : f32) -> f32 {
 }
 
 // What the point and spot lights give a surface at pos facing n, shadowed by the field: each is a ray from just off the surface to the light.
-fn lightsDirect(pos : vec3f, n : vec3f, origin : vec3f) -> vec3f {
+fn lightsDirect(pos : vec3f, n : vec3f, origin : vec3f, lift : f32) -> vec3f {
     var sum = vec3f(0.0);
     for (var i = 0u; i < u32(gi.sdf.y); i = i + 1u) {
         let a = gi.lights[i * 4u]; let b = gi.lights[i * 4u + 1u]; let c = gi.lights[i * 4u + 2u]; let d = gi.lights[i * 4u + 3u];
@@ -306,7 +336,8 @@ fn lightsDirect(pos : vec3f, n : vec3f, origin : vec3f) -> vec3f {
         var atten = lightFalloff(dist, a.w, d.x, c.w);
         if (b.w > 1.5) { atten = atten * smoothstep(d.z, d.y, dot(c.xyz, -dir)); }
         if (atten <= 0.0) { continue; }
-        let t = sdfTrace(origin, dir, max(dist - gi.sunRad.w, 0.0));
+        let start = rayStart(pos, n, origin, lift, dir);
+        let t = sdfTrace(start, dir, max(dist - length(start - pos) - gi.sunRad.w, 0.0));
         if (t < 0.0) { sum = sum + b.xyz * atten * ndl; }
     }
     return sum;
@@ -395,7 +426,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
     let origin = clearOrigin(pos + n * lift, false);
     let ray = probeRay(lid & 7u, lid >> 3u, n, p, u32(gi.origin.w));
     let d = ray.xyz;
-    cardSum[lid] = rayRadiance(origin, d) * (dot(d, n) * ray.w);
+    cardSum[lid] = rayRadiance(rayStart(pos, n, origin, lift, d), d) * (dot(d, n) * ray.w);
     // How much of the pixel the sun reaches, asked at 16 places (a 4 x 4 grid moved every relight): a pixel is a fifth of a metre and more,
     // and its middle alone makes it all lit or all dark. A place counts only if the middle sees it (y counts those): a pixel that runs on
     // under a wall has places in the sun outside a sealed room.
@@ -408,11 +439,12 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
             var at = local;
             at = setComp(at, uv.x, comp(lmin, uv.x) + (f32(px) + su) / f.x * (comp(lmax, uv.x) - comp(lmin, uv.x)));
             at = setComp(at, uv.y, comp(lmin, uv.y) + (f32(py) + sv) / f.y * (comp(lmax, uv.y) - comp(lmin, uv.y)));
-            let start = clearOrigin(m0.xyz * at.x + m1.xyz * at.y + m2.xyz * at.z + m3.xyz + n * lift, false);
+            let place = m0.xyz * at.x + m1.xyz * at.y + m2.xyz * at.z + m3.xyz;
+            let start = clearOrigin(place + n * lift, false);
             let across = start - origin;
             let span = length(across);
             if (span < 1e-4 || sdfTrace(origin, across / span, span) < 0.0) {
-                sun = vec2f(select(0.0, ndl, sdfTrace(start, gi.sunDir.xyz, gi.trace.x) < 0.0), 1.0);
+                sun = vec2f(select(0.0, ndl, sdfTrace(rayStart(place, n, start, lift, gi.sunDir.xyz), gi.sunDir.xyz, gi.trace.x) < 0.0), 1.0);
             }
         }
     }
@@ -425,7 +457,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
     if (lid != 0u) { return; }
     let albedo = unpackColour(pix.y >> 8u);
     let emissive = unpackColour(pix.z) * insts[b + 9u].w;
-    let direct = gi.sunRad.xyz * (cardSun[0].x / max(cardSun[0].y, 1.0)) + lightsDirect(pos, n, origin);
+    let direct = gi.sunRad.xyz * (cardSun[0].x / max(cardSun[0].y, 1.0)) + lightsDirect(pos, n, origin, lift);
     let now = albedo * (direct + cardSum[0] * (2.0 / 64.0)) + emissive;
     // A card is relit once in `slices` frames, so each relight carries that much more of the change.
     let blend = select(min(gi.trace.z * f32(slices), 1.0), 1.0, !settled);
@@ -529,7 +561,8 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
         if (((lid3.x + lid3.y * 3u + u32(gi.origin.w)) % stride) == 0u) {
             let ray = probeRay(lid3.x, lid3.y, n, wg.x + wg.y * gi.counts.z, u32(gi.origin.w));
             let d = ray.xyz;
-            let L = rayRadiance(clearOrigin(pos + n * liftAt(pos, n), true), d) * ray.w;
+            let lift = liftAt(pos, n);
+            let L = rayRadiance(rayStart(pos, n, clearOrigin(pos + n * lift, true), lift, d), d) * ray.w;
             contribution = array<vec3f, 3>(d * L.x * f32(stride), d * L.y * f32(stride), d * L.z * f32(stride));
         }
     }

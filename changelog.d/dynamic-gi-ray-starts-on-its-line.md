@@ -1,0 +1,6 @@
+---
+section: Fixed
+commits:
+  - "fix(render): a dynamic GI ray starts on its own line through the surface point, so a floor no longer sees over a sill"
+---
+**Dynamic GI no longer moves the edge of an indirect shadow toward what casts it.** A ray left a surface from a point lifted off it along the normal, so that it would not meet the surface it came from; from that point, half a cell and more above where it should be, a floor sees over a window sill a strip of sky it does not see, and every such edge sat nearer its occluder by about the lift. A ray now starts as high off the surface but on its own line through the surface point, where nothing but that surface is by the way there; a ray too shallow to get that high within four lifts keeps the old start. The same holds for the rays that ask the sun and the lamps. In the render lab's window scene the floor on the edge of the sill's shadow went from 1.35 of Blender's Cycles to 0.98, and the lit floor inside it, which had gained a tenth from the same error, reads 0.84 where it read 0.87. A room lit by a lamp whose boxes are meshes reads 0.68 to 0.92 of Cycles where it read 0.76 to 0.99: a mesh's distance field is grown all round when it is baked, and the lifted start had seen past some of that.
