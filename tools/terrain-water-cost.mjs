@@ -89,6 +89,8 @@ const VARIANTS = [
   { id: 'no-plants', label: 'no plants (world generation)', scene: dropEntities(...PLANTS) },
   { id: 'no-terrain', label: 'no terrain (and no plants on it)', scene: dropEntities('Ground', ...PLANTS) },
   // The ground drawn from its virtual texture (baked surface pages): from level 1 (the default), from level 0, and with no plants over it.
+  { id: 'terrain-detail-50', label: 'the ground split at half the distance (about a quarter of its triangles)', scene: (d) => { for (const t of comp(d, 'Terrain')) t.data.detail = (t.data.detail ?? 1) * 0.5; } },
+  { id: 'terrain-detail-200', label: 'the ground split at twice the distance (about four times its triangles)', scene: (d) => { for (const t of comp(d, 'Terrain')) t.data.detail = (t.data.detail ?? 1) * 2; } },
   { id: 'vt', label: 'terrain virtual texture on', scene: (d) => { for (const t of comp(d, 'Terrain')) t.data.virtualTexture = true; } },
   { id: 'vt-from0', label: 'terrain virtual texture on, the nearest level too', scene: (d) => { for (const t of comp(d, 'Terrain')) Object.assign(t.data, { virtualTexture: true, virtualTextureFrom: 0 }); } },
   // The scene written back unchanged: what a variant that edits the scene costs before its edit does anything.
