@@ -51,7 +51,7 @@ BANDS = {
     ('gi_room', 'dgi'): (0.58, 1.05),
     ('gi_away', 'dgi'): (0.70, 1.05),
     ('gi_leak', 'dgi'): ('zero', 0.0005),
-    ('gi_emissive', 'dgi'): (0.65, 1.15),
+    ('gi_emissive', 'dgi'): (0.72, 1.15),
     ('gi_room', 'dgim'): (0.58, 1.05),
     ('gi_away', 'dgim'): (0.70, 1.05),
     ('gi_leak', 'dgim'): ('zero', 0.0005),
@@ -66,12 +66,13 @@ BANDS = {
     # 2026-12-07, a box's distance exact and a level growing it by half a cell: 0.66 to 0.91 in gi_room, the rest within what they were.
     # 2026-12-07, a box grown only along a side thinner than a cell and every ray started on its own line through the surface point: 0.82
     # to 1.04 in gi_room, 0.78 to 0.99 by the panel with boxes. The panel's room lost what a lamp drawn a tenth too wide and a start lifted
-    # over its neighbours had given it; with meshes (grown all round by their bake, which the lift no longer sees past) it is 0.68 to 0.92.
+    # over its neighbours had given it. With meshes it was 0.68 to 0.92 while their bake grew them all round; grown only where thinner than
+    # the bake's grid, 0.83 to 0.97 by the panel and 0.86 to 1.05 in gi_room (0.66 to 0.89).
     ('gi_spot', 'dgi'): (0.72, 1.22),
     ('gi_spot', 'dgim'): (0.72, 1.22),
     ('gi_spot', 'dgil'): (0.72, 1.22),
-    ('gi_emissive', 'dgim'): (0.65, 1.15),
-    ('gi_emissive', 'dgil'): (0.65, 1.15),
+    ('gi_emissive', 'dgim'): (0.72, 1.15),
+    ('gi_emissive', 'dgil'): (0.72, 1.15),
 }
 # Wrong today, on purpose written down: the lightmap baker has no notion of an emissive surface (tools/lightmap-wasm/kernel.cpp carries albedo
 # and the sun, nothing that emits), so a room lit only by a glowing panel bakes black. The region shares are asserted to stay under this.
