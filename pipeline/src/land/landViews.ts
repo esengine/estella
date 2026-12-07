@@ -9,12 +9,28 @@
  * engine: it draws from the heights alone, so it shows the land before anything is built on it.
  */
 import { landBend, type BakedLand } from './landBake';
+import { landSky, landWater } from './landDrainage';
 import type { Point2 } from './landSource';
 
 export interface LandPictureOut { width: number; height: number; rgba: Uint8Array }
 
-export type LandViewName = 'relief' | 'slope' | 'creases' | 'contours' | 'layers' | 'oblique';
-export const LAND_VIEWS: readonly LandViewName[] = ['relief', 'slope', 'creases', 'contours', 'layers', 'oblique'];
+export type LandViewName = 'relief' | 'slope' | 'creases' | 'contours' | 'layers' | 'water' | 'sky' | 'oblique';
+export const LAND_VIEWS: readonly LandViewName[] = ['relief', 'slope', 'creases', 'contours', 'layers', 'water', 'sky', 'oblique'];
+
+// What a `where` reads by `wetter` and `shaded`, worked out once for a land however often it is looked at.
+const waterOf = new WeakMap<BakedLand, Float32Array>(), skyOf = new WeakMap<BakedLand, Float32Array>();
+function landWaterOf(land: BakedLand): Float32Array {
+    let water = waterOf.get(land);
+    if (!water) waterOf.set(land, water = landWater(land.heights, land.n, land.size[0] / (land.n - 1), land.size[1] / (land.n - 1), land.report.sea ?? -Infinity));
+    return water;
+}
+function landSkyOf(land: BakedLand): Float32Array {
+    let sky = skyOf.get(land);
+    if (!sky) skyOf.set(land, sky = landSky(land.heights, land.n, land.size[0] / (land.n - 1), land.size[1] / (land.n - 1)));
+    return sky;
+}
+// How much water gathers: dry ground pale, the foot of a slope green, then blue from 0.5 (a gully) through 0.7 (a river) to the trunk.
+const WATER_RAMP: readonly (readonly [number, Rgb])[] = [[0, [240, 236, 222]], [0.3, [222, 228, 200]], [0.45, [170, 206, 170]], [0.5, [96, 178, 214]], [0.7, [30, 96, 200]], [1, [60, 20, 110]]];
 
 export interface LandViewOptions {
     /** The part looked at: its middle and its size in world units. Default the whole land. */
@@ -82,6 +98,14 @@ function colourAt(land: BakedLand, view: LandViewName, read: ReturnType<typeof s
         const bend = landBend(land.heights, n, land.size[0] / (n - 1), land.size[1] / (n - 1), i, j);
         if (sea !== null && y < sea) return [200, 214, 232];
         return bend < 6 ? [236, 240, 232] : bend < 14 ? [226, 214, 150] : bend < 25 ? [236, 160, 70] : [212, 50, 46];
+    }
+    if (view === 'water' || view === 'sky') {
+        if (sea !== null && y < sea) return [200, 214, 232];
+        const k = read.index(x, z);
+        if (view === 'water') return ramp(WATER_RAMP, landWaterOf(land)[k]!);
+        // The share of the sky hidden: open ground white, darker the more is hidden, and black where half of it is.
+        const hidden = 1 - landSkyOf(land)[k]!, tone = 250 - 230 * clamp(hidden / 0.5, 0, 1);
+        return [tone, tone, Math.min(tone + 12, 255)];
     }
     if (view === 'layers' && land.weights.length > 0) {
         const k = Math.min(Math.round(clamp((z - land.center[1]) / land.size[1] + 0.5, 0, 1) * (land.m - 1)), land.m - 1) * land.m + Math.min(Math.round(clamp((x - land.center[0]) / land.size[0] + 0.5, 0, 1) * (land.m - 1)), land.m - 1);
@@ -285,6 +309,9 @@ export interface LandProbe {
     /** Above the sea by this much (negative under it), when the land has a sea. */
     aboveSea?: number;
     layers?: Record<string, number>;
+    /** How much water gathers there and how much of the sky is hidden from it, each 0 to 1: what a `where` reads by `wetter` and `shaded`. */
+    water?: number;
+    shaded?: number;
     /** How far the nearest water's edge, road's edge, lake's shore and coast are (negative inside it; the coast positive inland). */
     river?: number;
     road?: number;
@@ -304,6 +331,8 @@ export function probeLand(land: BakedLand, points: readonly Point2[]): LandProbe
             const km = Math.min(Math.floor(k / land.n), land.m - 1) * land.m + Math.min(k % land.n, land.m - 1);
             out.layers = Object.fromEntries(land.weights.map((w) => [w.name, +(w.values[km]! / 255).toFixed(2)]).filter(([, v]) => (v as number) > 0));
         }
+        out.water = +landWaterOf(land)[k]!.toFixed(2);
+        out.shaded = +(1 - landSkyOf(land)[k]!).toFixed(2);
         for (const key of ['river', 'road', 'lake', 'coast'] as const) {
             const field = land.fields[key];
             if (field && field[k]! < 1e8) out[key] = +field[k]!.toFixed(1);

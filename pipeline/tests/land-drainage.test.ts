@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * Where a land's water goes and what it does: every sample drains off the land, a valley gathers what its slopes shed, `wear` cuts
+ * valleys and leaves the edge and the sea bed alone, and a `where` can ask for wet ground, hollows, crests and shaded folds.
+ */
+import { describe, expect, it } from 'vitest';
+import { bakeLand, landHeightAt, landInWorldUnits, probeLand, renderLandSheet, type LandSource, type LandStep } from '../src/land';
+import { floodOrder, gatherWater, growGrid, landHollow, landSky, landWater, shrinkGrid, wearLand, workSide } from '../src/land/landDrainage';
+
+// A valley running along z and falling toward +z, with a pit dug in one slope.
+function valley(n: number, pit = false): Float32Array {
+    const h = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const across = Math.abs(i / (n - 1) - 0.5) * 2, along = 1 - j / (n - 1);
+        h[j * n + i] = 300 * across + 120 * along;
+    }
+    if (pit) for (let j = 20; j < 26; j++) for (let i = 10; i < 16; i++) h[j * n + i] = h[j * n + i]! - 90;
+    return h;
+}
+// Lumps: ground with no drainage of its own, for water to make one in.
+function lumps(n: number): Float32Array {
+    const h = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const x = i / (n - 1), z = j / (n - 1);
+        h[j * n + i] = 80 + 56 * Math.sin(x * 9.1 + 0.4) * Math.cos(z * 7.3 + 1.1) + 30 * Math.sin((x + z) * 17.7) + 90 * (1 - Math.hypot(x - 0.5, z - 0.5) * 1.6);
+    }
+    return h;
+}
+const CELL = 8;
+const land = (steps: LandStep[], over: Partial<LandSource> = {}) => bakeLand({ version: 1, size: [1024, 1024], resolution: 129, steps, ...over });
+
+describe('where water goes', () => {
+    it('finds every sample a way off the land, through a pit as over a rim', () => {
+        const n = 65, h = valley(n, true), flood = floodOrder(h, n, -Infinity);
+        expect(new Set(flood.order).size).toBe(n * n);
+        for (let c = 0; c < n * n; c++) {
+            const i = c % n, j = (c - i) / n, edge = i === 0 || j === 0 || i === n - 1 || j === n - 1;
+            if (edge) expect(flood.out[c]).toBe(-1);
+            else expect(flood.rank[flood.out[c]!]!).toBeLessThan(flood.rank[c]!);
+        }
+    });
+
+    it('gathers in the valley what the slopes shed, and loses none of it', () => {
+        const n = 65, h = valley(n), flood = floodOrder(h, n, -Infinity), water = gatherWater(h, n, CELL, CELL, flood);
+        const mid = (n - 1) / 2;
+        expect(water[50 * n + mid]!).toBeGreaterThan(water[50 * n + 12]! * 20);
+        expect(water[50 * n + mid]!).toBeGreaterThan(water[10 * n + mid]!);
+        let left = 0;
+        for (let c = 0; c < n * n; c++) if (flood.out[c] === -1) left += water[c]!;
+        expect(left).toBeCloseTo(n * n, 0);
+    });
+
+    it('reads wet ground 0 to 1: a bed high, a slope near nothing', () => {
+        const n = 129, wet = landWater(valley(n), n, CELL, CELL), mid = (n - 1) / 2;
+        expect(wet[100 * n + mid]!).toBeGreaterThan(0.6);
+        expect(wet[100 * n + 20]!).toBeLessThan(0.45);
+        for (const v of wet) expect(v >= 0 && v <= 1).toBe(true);
+    });
+
+    it('reads a hollow below the ground about it and a crest above, and an even slope as neither', () => {
+        const n = 129, h = new Float32Array(n * n);
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = i * 3 + 40 * Math.exp(-(((i - 96) / 5) ** 2 + ((j - 64) / 5) ** 2)) - 40 * Math.exp(-(((i - 32) / 5) ** 2 + ((j - 64) / 5) ** 2));
+        const hollow = landHollow(h, n, CELL, CELL, 160);
+        expect(hollow[64 * n + 32]!).toBeGreaterThan(20);
+        expect(hollow[64 * n + 96]!).toBeLessThan(-20);
+        expect(Math.abs(hollow[20 * n + 64]!)).toBeLessThan(0.01);
+    });
+
+    it('reads how much sky a place sees: all of it on a plain, less in a gorge', () => {
+        const n = 129, h = new Float32Array(n * n);
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = Math.abs(i - 96) < 3 ? 0 : i > 64 ? 200 : 0;
+        const sky = landSky(h, n, CELL, CELL);
+        // Far enough from the wall that it is under the horizon looked along.
+        expect(sky[64 * n + 2]!).toBeCloseTo(1, 3);
+        expect(sky[64 * n + 96]!).toBeLessThan(0.6);
+    });
+
+    it('works a large grid at a smaller size and reads it back', () => {
+        expect(workSide(4097)).toBe(1025);
+        expect(workSide(4097, 513)).toBe(513);
+        expect(workSide(257)).toBe(257);
+        const n = 65, plane = new Float32Array(n * n);
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) plane[j * n + i] = i * 2 + j;
+        const small = shrinkGrid(plane, n, 17), back = growGrid(small, 17, n);
+        // The mean of a plane about a sample is the sample, away from the edge.
+        expect(small[8 * 17 + 8]!).toBeCloseTo(plane[32 * n + 32]!, 4);
+        expect(back[30 * n + 30]!).toBeCloseTo(plane[30 * n + 30]!, 3);
+    });
+});
+
+describe('wearing a land', () => {
+    const n = 129, wear = (h: Float32Array, amount = 0.6, seed = 3, more: object = {}) => wearLand(h, n, CELL, CELL, { amount, repose: 38, seed, ...more });
+
+    it('wears the same ground the same way from the same seed, another way from another, and not at all with no time', () => {
+        const a = wear(lumps(n)), b = wear(lumps(n)), c = wear(lumps(n), 0.6, 4);
+        expect(Array.from(a)).toEqual(Array.from(b));
+        expect(Array.from(a)).not.toEqual(Array.from(c));
+        expect(Array.from(wear(lumps(n), 0))).toEqual(Array.from(lumps(n)));
+    });
+
+    it('cuts valleys, and leaves the edge of the land where it was', () => {
+        const before = lumps(n), after = wear(before);
+        let deepest = 0, cut = 0;
+        for (let k = 0; k < before.length; k++) { const d = before[k]! - after[k]!; if (d > deepest) deepest = d; if (d > 5) cut++; }
+        expect(deepest).toBeGreaterThan(15);
+        // Valleys are a part of the land, not the whole of it lowered.
+        expect(cut / before.length).toBeGreaterThan(0.05);
+        expect(cut / before.length).toBeLessThan(0.9);
+        for (let i = 0; i < n; i++) for (const k of [i, (n - 1) * n + i, i * n, i * n + n - 1]) expect(after[k]).toBe(before[k]);
+    });
+
+    it('drains the hollows the lumps held water in', () => {
+        const before = lumps(n), after = wear(before, 1);
+        const pits = (h: Float32Array): number => {
+            let count = 0;
+            for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+                const k = j * n + i, v = h[k]!;
+                if (v < h[k - 1]! && v < h[k + 1]! && v < h[k - n]! && v < h[k + n]! && v < h[k - n - 1]! && v < h[k - n + 1]! && v < h[k + n - 1]! && v < h[k + n + 1]!) count++;
+            }
+            return count;
+        };
+        expect(pits(before)).toBeGreaterThan(0);
+        expect(pits(after)).toBeLessThan(pits(before));
+    });
+
+    it('leaves what lies under the sea', () => {
+        const before = lumps(n), after = wear(before, 1, 3, { sea: 60 });
+        let under = 0;
+        for (let k = 0; k < before.length; k++) if (before[k]! < 60) { under++; expect(after[k]).toBe(before[k]); }
+        expect(under).toBeGreaterThan(100);
+    });
+
+    it('lets the sides of what it cuts stand no steeper than their repose, give or take the rock', () => {
+        const h = new Float32Array(n * n);
+        // A table with a notch in its rim: water cuts back from the notch, and the cut has sides.
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = 200 - 0.2 * j * CELL * 0.1 - (Math.abs(i - 64) < 2 && j > 110 ? 150 : 0) - (j > 122 ? 150 : 0);
+        const after = wearLand(h, n, CELL, CELL, { amount: 1, repose: 30, seed: 2 });
+        let steepest = 0;
+        for (let j = 20; j < 100; j++) for (let i = 20; i < 108; i++) {
+            const k = j * n + i;
+            steepest = Math.max(steepest, Math.hypot((after[k + 1]! - after[k - 1]!) / (2 * CELL), (after[k + n]! - after[k - n]!) / (2 * CELL)));
+        }
+        // 30 degrees, and the quarter more the hardest rock stands at.
+        expect(Math.atan(steepest) * 180 / Math.PI).toBeLessThan(37);
+    });
+
+    it('keeps a larger land\'s own fine ground on the slopes between its valleys', { timeout: 60_000 }, () => {
+        const big = 1025, h = new Float32Array(big * big);
+        for (let j = 0; j < big; j++) for (let i = 0; i < big; i++) {
+            const x = i / (big - 1), z = j / (big - 1);
+            h[j * big + i] = 300 * x + 60 * Math.sin(z * 12) + ((i + j) % 2 ? 0.5 : -0.5);
+        }
+        const after = wearLand(h, big, 2, 2, { amount: 0.4, repose: 38, seed: 1 });
+        let kept = 0, cut = 0;
+        for (let j = 200; j < 800; j += 7) for (let i = 200; i < 800; i += 7) {
+            const k = j * big + i;
+            // The ripple one sample wide is the land's own: what the water laid over it is smooth beside it.
+            if (Math.abs((after[k]! - after[k + 1]!) - (h[k]! - h[k + 1]!)) < 0.6) kept++;
+            if (h[k]! - after[k]! > 2) cut++;
+        }
+        expect(kept).toBeGreaterThan(3000);
+        expect(cut).toBeGreaterThan(200);
+    });
+});
+
+describe('a land that is worn, and laid by its water', () => {
+    const mountains: LandStep[] = [{ op: 'fill', height: 20 }, { op: 'noise', amplitude: 300, scale: 400, seed: 5 }];
+
+    it('runs wear as a step: valleys cut, measured in the report, and held to its `where`', () => {
+        const raw = land(mountains), worn = land([...mountains, { op: 'wear', amount: 0.6, silt: 0, seed: 2 }]);
+        const step = worn.report.steps[2]!;
+        expect(step.op).toBe('wear');
+        expect(step.lowered).toBeGreaterThan(20);
+        // With no silt nothing is laid: all that rises is the little that creeps into a fold.
+        expect(step.raised).toBeLessThan(step.lowered / 4);
+        expect(worn.report.max).toBeLessThanOrEqual(raw.report.max);
+        // With it the basins the noise left fill toward flats.
+        expect(land([...mountains, { op: 'wear', amount: 0.6, seed: 2 }]).report.steps[2]!.raised).toBeGreaterThan(step.raised * 3);
+        const half = land([...mountains, { op: 'wear', amount: 0.6, seed: 2, where: { within: { at: [-300, -300], radius: 150 } } }]);
+        expect(landHeightAt(half, 350, 350)).toBeCloseTo(landHeightAt(raw, 350, 350), 4);
+    });
+
+    it('lays a layer where water gathers, in the hollows, on the crests and in the shade', () => {
+        const steps: LandStep[] = [...mountains, { op: 'wear', amount: 0.8, seed: 2 }];
+        const l = land(steps, {
+            layers: [{ name: 'grass' }, { name: 'silt', where: { wetter: 0.5 } }, { name: 'rock', where: { crest: { across: 120 } } }],
+            maps: [{ name: 'dells', where: { hollow: { across: 120 } } }, { name: 'shade', where: { shaded: 0.2 } }, { name: 'dry', where: { drier: 0.5 } }, { name: 'open', where: { open: 0.2 } }],
+        });
+        const cover = Object.fromEntries(l.report.layers.map((c) => [c.name, c.cover]));
+        expect(cover.silt).toBeGreaterThan(0.005);
+        expect(cover.silt).toBeLessThan(0.3);
+        expect(cover.rock).toBeGreaterThan(0.02);
+        const share = (name: string): number => { let sum = 0; const v = l.maps.find((m) => m.name === name)!.values; for (const b of v) sum += b; return sum / 255 / v.length; };
+        expect(share('dells')).toBeGreaterThan(0.02);
+        expect(share('shade')).toBeGreaterThan(0.01);
+        // What is not wet is dry, and what is not shaded is open: each pair covers the land between them.
+        expect(share('dry') + cover.silt!).toBeGreaterThan(0.9);
+        expect(share('open') + share('shade')).toBeCloseTo(1, 1);
+        // Silt lies in the beds: lower ground than the rock on the crests.
+        const mean = (values: Uint8Array): number => { let sum = 0, weight = 0; for (let j = 0; j < l.m; j++) for (let i = 0; i < l.m; i++) { const w = values[j * l.m + i]!; sum += w * l.heights[j * l.n + i]!; weight += w; } return sum / weight; };
+        expect(mean(l.weights[1]!.values)).toBeLessThan(mean(l.weights[2]!.values) - 20);
+    });
+
+    it('measures a hollow in the unit the source is written in', () => {
+        const world = landInWorldUnits({ version: 1, unit: 100, size: [10, 10], resolution: 129, steps: [{ op: 'fill', height: 1, where: { hollow: { across: 2, by: 0.1 }, crest: { across: 3 }, wetter: 0.4 } }] });
+        expect(world.steps[0]!.where).toEqual({ hollow: { across: 200, by: 10 }, crest: { across: 300 }, wetter: 0.4 });
+        expect(() => land([{ op: 'fill', height: 1, where: { hollow: { across: 0 } } }])).toThrow(/where.hollow wants `across`/);
+    });
+
+    it('writes how much sky the ground sees when asked to, and not otherwise', () => {
+        const steps: LandStep[] = [{ op: 'fill', height: 100 }, { op: 'valley', path: [[-400, 0, 0], [400, 0, 0]], width: 60, walls: 3, straight: true }];
+        expect(land(steps).occlusion).toBeNull();
+        const l = land(steps, { occlusion: 0.8 });
+        expect(l.occlusion).toHaveLength(l.m * l.m);
+        const at = (x: number, z: number): number => l.occlusion![Math.round((z / 1024 + 0.5) * (l.m - 1)) * l.m + Math.round((x / 1024 + 0.5) * (l.m - 1))]!;
+        expect(at(0, 350)).toBeGreaterThan(250);
+        expect(at(0, 0)).toBeLessThan(200);
+    });
+
+    it('shows its water and its shade, and reads both at a place', () => {
+        const l = land([...mountains, { op: 'wear', amount: 0.8, seed: 2 }]);
+        const sheet = renderLandSheet(l, ['water', 'sky'], { size: 128 });
+        expect(sheet.width).toBe(128 * 2 + 6);
+        const water = landWater(l.heights, l.n, 8, 8);
+        let wettest = 0;
+        for (let k = 0; k < water.length; k++) if (water[k]! > water[wettest]!) wettest = k;
+        const i = wettest % l.n, j = (wettest - i) / l.n;
+        const [bed] = probeLand(l, [[(i / (l.n - 1) - 0.5) * 1024, (j / (l.n - 1) - 0.5) * 1024]]);
+        expect(bed!.water).toBeGreaterThan(0.5);
+        expect(bed!.shaded).toBeGreaterThanOrEqual(0);
+    });
+});

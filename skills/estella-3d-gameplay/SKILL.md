@@ -76,7 +76,7 @@ scene lacks (shadows are off until a light has `meshShadows`; no sky light, fog,
 them in one undo step. Then `screenshot { crop: "game" }` and change one thing at a time: sun direction, sky, fog,
 exposure, grade. Light intensity multiplies albedo directly: a three.js number divided by pi is the one to use here.
 
-- Land: `terrain_write`, look at it with `terrain_views`, then `terrain_apply`.
+- Land: `terrain_write`, look at it with `terrain_views`, then `terrain_apply`. For mountains read its `mountains` topic first: `wear` cuts the valleys, and layers are laid by where water gathers, the crests and the shade.
 - Plants: `audit_vegetation` before adding them; short grass casts no shadow.
 - Props and characters: `model_write`. Read its topics with `tool_guide` first (a person: people, organic, colour, hair,
   drape), and judge a model from every side, not the front alone.

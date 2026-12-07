@@ -41,6 +41,27 @@ export interface Where {
     /** By the weight an earlier layer has there (layers and maps only). */
     layer?: string;
     /**
+     * By the water that gathers there, 0 to 1: 0 a crest, 1 where the whole land drains through, each 0.25 between sixteen times the
+     * ground draining there of the one before. The foot of a long even slope is about 0.4, so `wetter: 0.5` is the gullies and
+     * everything below them and `wetter: 0.7` the rivers; `drier` is the rest; each fades over 0.05. Worked out from the ground as it
+     * lies, whatever made it.
+     */
+    wetter?: number;
+    drier?: number;
+    /**
+     * Where the ground lies lower (`hollow`) or higher (`crest`) than the ground within `across` of it, by at least `by` (default 3% of
+     * `across`): a gully, a dell and the foot of a slope are hollow; a ridge, a knoll and the lip of a cliff are crest. An even slope
+     * is neither, however steep.
+     */
+    hollow?: { across: number; by?: number };
+    crest?: { across: number; by?: number };
+    /**
+     * By how much of the sky the ground about a place hides from it, 0 to 1: `shaded: 0.2` is the gorges, the feet of cliffs and the
+     * folds between hills, `open: 0.05` the tops and the plains; each fades over 0.04.
+     */
+    shaded?: number;
+    open?: number;
+    /**
      * None of it where this holds: a place to keep out (a town in a wood), or several, each a `where` of its own. Its edges fade as
      * its own keys say, so a clearing has as soft a rim as the circle or outline that makes it.
      */
@@ -67,6 +88,7 @@ export type LandStep = StepBase & (
     | { op: 'coast'; at?: Point2; radius?: number; outline?: readonly Point2[]; ragged?: number; beach: number; cliffs?: number; shelf?: readonly [number, number]; floor: number; seed?: number }
     | { op: 'smooth'; radius?: number; passes?: number }
     | { op: 'erode'; amount: number; seed?: number }
+    | { op: 'wear'; amount: number; repose?: number; silt?: number; seed?: number }
     | { op: 'valley'; path: readonly LinePoint[]; width: number; depth?: number; floor?: number; walls?: number; straight?: boolean; seed?: number }
     | { op: 'crater'; at: Point2; radius: number; depth: number; rim?: number }
     | { op: 'dunes'; height: number; length: number; heading?: number; seed?: number }
@@ -193,6 +215,11 @@ export interface LandSource {
     layers?: LandLayer[];
     maps?: LandMap[];
     tints?: LandTint[];
+    /**
+     * 0 to 1: how much the ground is darkened where the land about it hides the sky (a gorge, the foot of a cliff, the fold between
+     * two hills). With it the bake writes how much sky every place sees as a picture, the Terrain's Occlusion Map, applied by this much.
+     */
+    occlusion?: number;
     stands?: LandStand[];
     plants?: LandPlant[];
 }
@@ -213,6 +240,7 @@ export const LAND_OPS: Readonly<Record<LandOp, { fields: string; does: string }>
     coast: { fields: 'at + radius | outline, ragged?, beach, cliffs?, shelf?, floor, seed?', does: 'ends the land at a shore: inside it the last `beach` units run down to the sea (ground higher than `cliffs` above the sea stays as a cliff), outside a `shelf` [width, depth] of shallows and then the bed at `floor` below the sea' },
     smooth: { fields: 'radius?, passes?', does: 'rounds the ground off: every crease and corner narrower than `radius` world units is worn to a curve that wide (default three samples), `passes` times over. Painted and stylised country is round: run it after what cuts hard edges (plateau, terrace, river, road, pillars), wide over meadow and hills, and with a `where` (gentler than 40 degrees, say) to leave the cliffs their faces' },
     erode: { fields: 'amount, seed?', does: 'lets rain wear it: gullies down the slopes and silt in the hollows, 0..1' },
+    wear: { fields: 'amount, repose?, silt?, seed?', does: 'lets running water work on the whole land for an age: its rain gathers into streams that join, each cutting back from where it leaves the land, so lumps of noise become valleys that branch like a tree with ridges standing between them, the valley sides fallen back to `repose` degrees (default 38; ground that was steeper keeps its slope). `amount` is how long it worked: 0.3 scores the slopes, 1 cuts the trunk valleys the whole length of the land, 2 leaves little of the old surface. A hollow with no way out holds water and silts up to a level flat with a stream across it, by `silt` 0..1 (default 1; 0 keeps the basin, for a lake). The edge and the sea bed stay. Run it on the raw mountains, before rivers, lakes, roads and anything set by hand, and follow it with erode for the gullies' },
     valley: { fields: 'path, width, depth?, floor?, walls?, seed?', does: 'cuts a dry valley or a canyon along [x, z, y?] points: a floor `floor` wide at the heights given (or `depth` under the ground as it lay), then walls rising `walls` per unit out; 3 and more is a slot canyon, 0.4 a broad dale' },
     crater: { fields: 'at, radius, depth, rim?', does: 'a bowl with a raised rim: a crater, a caldera on a hill, a sinkhole with rim 0' },
     dunes: { fields: 'height, length, heading?, seed?', does: 'lays dunes `length` from crest to crest, their gentle side to the wind from `heading` degrees and their steep side away' },
@@ -250,6 +278,7 @@ const STEP_LENGTHS: Readonly<Record<LandOp, readonly string[]>> = {
     coast: ['at', 'radius', 'outline', 'ragged', 'beach', 'cliffs', 'shelf', 'floor'],
     smooth: ['radius'],
     erode: [],
+    wear: [],
     valley: ['path', 'width', 'depth', 'floor'],
     crater: ['at', 'radius', 'depth', 'rim'],
     dunes: ['height', 'length'],
@@ -273,6 +302,10 @@ function whereInWorld(where: Where | undefined, k: number): Where | undefined {
     for (const key of ['above', 'below', 'feather', 'outline', 'outlineFeather']) if (w[key] !== undefined) w[key] = scaled(w[key], k);
     if (where.within) w.within = { ...where.within, at: scaled(where.within.at, k), radius: scaled(where.within.radius, k), ...(where.within.feather !== undefined ? { feather: scaled(where.within.feather, k) } : {}) };
     if (where.noise) w.noise = { ...where.noise, scale: scaled(where.noise.scale, k) };
+    for (const key of ['hollow', 'crest'] as const) {
+        const by = where[key];
+        if (by) w[key] = { across: scaled(by.across, k), ...(by.by !== undefined ? { by: scaled(by.by, k) } : {}) };
+    }
     for (const key of ['near', 'far'] as const) {
         const by = where[key];
         if (by) w[key] = { ...by, within: scaled(by.within, k), ...(by.fade !== undefined ? { fade: scaled(by.fade, k) } : {}) };
@@ -401,7 +434,7 @@ export type LandEdit =
     | { op: 'set'; step: number | string; fields: Record<string, unknown> }
     | { op: 'insert'; step: LandStep; before?: number | string; after?: number | string }
     | { op: 'remove'; step: number | string }
-    | { op: 'settings'; fields: Partial<Pick<LandSource, 'size' | 'center' | 'resolution' | 'sea' | 'unit' | 'layers' | 'maps' | 'tints' | 'stands' | 'plants'>> };
+    | { op: 'settings'; fields: Partial<Pick<LandSource, 'size' | 'center' | 'resolution' | 'sea' | 'unit' | 'layers' | 'maps' | 'tints' | 'occlusion' | 'stands' | 'plants'>> };
 
 /** A source with edits applied, in order: what land_edit does. A step is named by its id or its index. */
 export function applyLandEdits(source: LandSource, edits: readonly LandEdit[]): LandSource {

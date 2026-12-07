@@ -9,6 +9,7 @@
  * laid by. Nothing here knows an engine: it is arithmetic, so a test or a tool can run it anywhere.
  */
 import { erodeHeightfield } from '../../../sdk/src/terrain/heightfield';
+import { landHollow, landSky, landWater, wearLand } from './landDrainage';
 import { LandBuildError, landInWorldUnits, validateLandSource, type LandLayer, type LandMap, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type Where } from './landSource';
 
 export interface BakedRiver {
@@ -78,6 +79,8 @@ export interface BakedLand {
     maps: { name: string; values: Uint8Array }[];
     /** The wash of colour, m * m RGBA bytes (sRGB, its alpha how much of it is laid), where the source has tints. */
     tint: Uint8Array | null;
+    /** How much of the sky each place sees, m * m bytes (255 all of it), where the source asks for occlusion. */
+    occlusion: Uint8Array | null;
     /** What stands on the land, each place in the world: where its foot is, which model, how large, turned (degrees about upright) and leant (a unit axis in the ground and degrees about it). */
     stands: BakedStand[];
     /** The plants that are placed one by one (those with `lods`), a grove for each. */
@@ -187,6 +190,11 @@ class Grid {
     roadD: Float32Array | null = null;
     lakeD: Float32Array | null = null;
     coastD: Float32Array | null = null;
+    /** The sea's height, where the land has one: where its water leaves. */
+    sea = -Infinity;
+    /** Counts the steps run: what is worked out from the heights (water, hollows, sky) is kept until they change. */
+    stamp = 0;
+    private readonly made = new Map<string, { stamp: number; values: Float32Array }>();
     constructor(readonly n: number, readonly sx: number, readonly sz: number, readonly cx: number, readonly cz: number) {
         this.h = new Float32Array(n * n);
         this.cellX = sx / (n - 1);
@@ -216,6 +224,19 @@ class Grid {
         const gz = (this.h[d * n + i]! - this.h[c * n + i]!) / ((d - c) * this.cellZ);
         return Math.atan(Math.hypot(gx, gz)) * 180 / Math.PI;
     }
+    private kept(key: string, make: () => Float32Array): Float32Array {
+        const have = this.made.get(key);
+        if (have && have.stamp === this.stamp) return have.values;
+        const values = make();
+        this.made.set(key, { stamp: this.stamp, values });
+        return values;
+    }
+    /** How much water gathers at each sample, 0 to 1. */
+    water(): Float32Array { return this.kept('water', () => landWater(this.h, this.n, this.cellX, this.cellZ, this.sea)); }
+    /** How far each sample lies below the ground within `across` of it. */
+    hollow(across: number): Float32Array { return this.kept(`hollow:${across}`, () => landHollow(this.h, this.n, this.cellX, this.cellZ, across)); }
+    /** How much of the sky each sample sees, 0 to 1. */
+    sky(): Float32Array { return this.kept('sky', () => landSky(this.h, this.n, this.cellX, this.cellZ)); }
     field(name: 'riverD' | 'roadD' | 'lakeD' | 'coastD'): Float32Array {
         return this[name] ??= new Float32Array(this.n * this.n).fill(name === 'coastD' ? 1e9 : 1e9);
     }
@@ -240,6 +261,15 @@ function maskOf(g: Grid, where: Where | undefined, range: number, weights?: Read
         const by = where[key];
         if (by && !fieldOf(by.what)) throw new LandBuildError(`where.${key} asks for the nearest ${by.what}, and no step has made one`);
     }
+    const water = where.wetter !== undefined || where.drier !== undefined ? g.water() : null;
+    const sky = where.shaded !== undefined || where.open !== undefined ? g.sky() : null;
+    const relief = (['hollow', 'crest'] as const).map((key) => {
+        const by = where[key];
+        if (!by) return null;
+        if (!(by.across > 0)) throw new LandBuildError(`where.${key} wants \`across\`: how wide the ground it is measured against is, in the land's units`);
+        const least = Math.max(by.by ?? by.across * 0.03, 1e-6);
+        return { depth: g.hollow(by.across), least, sign: key === 'hollow' ? 1 : -1 };
+    });
     const nots = (where.not === undefined ? [] : Array.isArray(where.not) ? where.not : [where.not as Where]).map((n) => maskOf(g, n, range, weights));
     return (i, j) => {
         const k = j * g.n + i, h = g.h[k]!;
@@ -271,6 +301,15 @@ function maskOf(g: Grid, where: Where | undefined, range: number, weights?: Read
         }
         if (where.near) { const d = fieldOf(where.near.what)![k]!; m *= smooth(where.near.within + Math.max(where.near.fade ?? 0, 1e-6), where.near.within, where.near.what === 'coast' ? Math.abs(d) : d); }
         if (where.far) { const d = fieldOf(where.far.what)![k]!; m *= smooth(where.far.within, where.far.within + Math.max(where.far.fade ?? 0, 1e-6), where.far.what === 'coast' ? Math.abs(d) : d); }
+        if (water) {
+            if (where.wetter !== undefined) m *= smooth(where.wetter - 0.05, where.wetter + 0.05, water[k]!);
+            if (where.drier !== undefined) m *= smooth(where.drier + 0.05, where.drier - 0.05, water[k]!);
+        }
+        for (const r of relief) if (r) m *= smooth(r.least * 0.5, r.least * 1.5, r.depth[k]! * r.sign);
+        if (sky) {
+            if (where.shaded !== undefined) m *= smooth(where.shaded - 0.04, where.shaded + 0.04, 1 - sky[k]!);
+            if (where.open !== undefined) m *= smooth(where.open + 0.04, where.open - 0.04, 1 - sky[k]!);
+        }
         if (layer) m *= layer[k]!;
         return m;
     };
@@ -712,6 +751,11 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, lo + worn.field.data[k]! * span, m); });
             return;
         }
+        case 'wear': {
+            const worn = wearLand(h, n, g.cellX, g.cellZ, { amount: clamp(step.amount, 0, 4), repose: step.repose ?? 38, seed, ...(step.silt !== undefined ? { silt: step.silt } : {}), ...(source.sea !== undefined ? { sea: source.sea } : {}) });
+            each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, worn[k]!, m); });
+            return;
+        }
         case 'valley': {
             const bent = step.straight ? step.path.map((p) => [...p] as (number | undefined)[]) : rounded(step.path.map((p) => [p[0], p[1], p.length >= 3 ? p[2] : undefined] as const), step.width, step.width);
             const line = lineOf(bent as number[][]);
@@ -927,12 +971,14 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
     const source = landInWorldUnits(validateLandSource(raw));
     const n = source.resolution, center = source.center ?? [0, 0];
     const g = new Grid(n, source.size[0], source.size[1], center[0], center[1]);
+    if (source.sea !== undefined) g.sea = source.sea;
     const out: StepOut = { rivers: [], roads: [], lakes: [], warnings: [], ...(inputs ? { inputs } : {}) };
     const steps: LandReport['steps'] = [];
     const before = new Float32Array(n * n);
     let range = 1;
     source.steps.forEach((step, index) => {
         before.set(g.h);
+        g.stamp++;
         try {
             runStep(g, step, index, source, out, range);
         } catch (e) {
@@ -953,6 +999,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         }
         if (raised === 0 && lowered === 0 && step.op !== 'fill') out.warnings.push(`step ${index} (${step.op}${step.id ? ` "${step.id}"` : ''}) changed nothing: it lies outside the land, or its \`where\` matches no ground`);
     });
+    g.stamp++;
     let min = Infinity, max = -Infinity;
     for (const v of g.h) { if (v < min) min = v; if (v > max) max = v; }
     // How steep the ground is, of what stands above the sea.
@@ -1073,6 +1120,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
             tint[o] = toSrgb(rgb[k * 3]!); tint[o + 1] = toSrgb(rgb[k * 3 + 1]!); tint[o + 2] = toSrgb(rgb[k * 3 + 2]!); tint[o + 3] = Math.round(clamp(laid[k]!, 0, 1) * 255);
         }
     }
+    const occlusion = (source.occlusion ?? 0) > 0 ? pack(g.sky()) : null;
     const cover = weights.map((w) => { let sum = 0; for (const v of w.values) sum += v; return { name: w.name, cover: +(sum / 255 / (m * m)).toFixed(3) }; });
     for (const c of cover) if (c.cover === 0) out.warnings.push(`layer "${c.name}" lies nowhere: its \`where\` matches no ground`);
     for (const river of out.rivers) {
@@ -1082,7 +1130,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         }
     }
     return {
-        source, n, size: [source.size[0], source.size[1]], center: [center[0], center[1]], heights: g.h, m, weights, maps, tint, stands, groves,
+        source, n, size: [source.size[0], source.size[1]], center: [center[0], center[1]], heights: g.h, m, weights, maps, tint, occlusion, stands, groves,
         fields: { river: g.riverD, road: g.roadD, lake: g.lakeD, coast: g.coastD },
         report: {
             resolution: n, cell: +g.cellX.toFixed(3), min: +min.toFixed(2), max: +max.toFixed(2), sea: source.sea ?? null,
