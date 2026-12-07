@@ -88,6 +88,23 @@ describe('a mesh distance field', () => {
         expect(sampleMeshSdf(sdf, [0, 0, 0.05 + 0.5 * sdf.cell + 0.15])).toBeGreaterThan(0);
     });
 
+    // Grown all round, a crate half a metre from a wall closes the gap a ray should see through (the render lab's lamp room of meshes read
+    // 0.68 of Cycles where the same room of boxes, grown only where thin, read 0.78).
+    it('grows what is thinner than the grid and leaves the rest where it is', () => {
+        const crate = bakeMeshSdf(box([0.4, 0.4, 0.4]), { cellSize: 0.1 })!;
+        expect(crate.inflate).toBeCloseTo(0.05, 6);
+        // A face of a body four cells thick is where it is, not half a cell out.
+        expect(Math.abs(sampleMeshSdf(crate, [0.4, 0, 0]))).toBeLessThan(0.02);
+        expect(sampleMeshSdf(crate, [0.5, 0, 0])).toBeCloseTo(0.1, 1);
+        expect(sampleMeshSdf(crate, [0, 0.45, 0])).toBeGreaterThan(0.03);
+
+        // A sheet a fifth of a cell thick is grown half a cell a side, as it was.
+        const sheet = bakeMeshSdf(box([0.5, 0.5, 0.01]), { cellSize: 0.1 })!;
+        expect(sampleMeshSdf(sheet, [0, 0, 0])).toBeLessThan(0);
+        expect(sampleMeshSdf(sheet, [0, 0, 0.04])).toBeLessThan(0);
+        expect(sampleMeshSdf(sheet, [0, 0, 0.12])).toBeGreaterThan(0.03);
+    });
+
     it('measures an open surface exactly on the side its faces look at', () => {
         const plane = meshOf([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], [0, 2, 1, 0, 3, 2]);
         const sdf = bakeMeshSdf(plane, { cellSize: 0.1, inflate: 0 })!;

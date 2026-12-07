@@ -16,9 +16,10 @@
  *               the rest is inside. The band's own sign (from the face normal) is what keeps a wall thinner than a cell
  *               negative at its centre.
  *
- *          The result is then grown by `inflate` cells (default half a cell) so that a structure thinner than the grid still
- *          blocks a ray: a 10 cm wall in a 40 cm cell is a wall to a trace, not a gap. That makes everything up to half a cell
- *          fatter, which is the price of the field being coarse and is stated here, not hidden.
+ *          What is thinner than the grid is then grown by `inflate` cells (default half a cell) so that it still blocks a ray: a
+ *          10 cm wall in a 40 cm cell is a wall to a trace, not a gap. Only that: grown all round, a crate half a metre from a wall
+ *          closes the gap a ray should see through, and every room of meshes reads darker than it is. A part is thin where no cell
+ *          centre lies a quarter of a cell inside it (see `growThin`).
  */
 import { MeshChannel, MeshChannelType, type MeshData } from 'esengine';
 
@@ -133,31 +134,7 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
     }
 
     // Cells the band missed: a chamfer sweep over the 13 forward then the 13 backward neighbours.
-    const offsets: Array<[number, number, number, number]> = [];
-    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dy === 0 && dz === 0) continue;
-        offsets.push([dx, dy, dz, Math.hypot(dx, dy, dz) * cell]);
-    }
-    const sweep = (forward: boolean) => {
-        const relevant = offsets.filter(([dx, dy, dz]) => {
-            const lead = dz !== 0 ? dz : dy !== 0 ? dy : dx;
-            return forward ? lead < 0 : lead > 0;
-        });
-        for (let n = 0; n < total; n++) {
-            const idx = forward ? n : total - 1 - n;
-            const x = idx % nx, y = Math.floor(idx / nx) % ny, z = Math.floor(idx / (nx * ny));
-            if (near[idx]) continue;
-            let best = dist[idx]!;
-            for (const [dx, dy, dz, w] of relevant) {
-                const X = x + dx, Y = y + dy, Z = z + dz;
-                if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue;
-                const d = dist[X + Y * nx + Z * nx * ny]! + w;
-                if (d < best) best = d;
-            }
-            dist[idx] = best;
-        }
-    };
-    sweep(true); sweep(false); sweep(true); sweep(false);
+    chamfer(dist, near, dims, cell);
 
     // Far cells: outside when the border reaches them without crossing a banded cell, inside otherwise.
     const outside = new Uint8Array(total);
@@ -184,7 +161,66 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
     const out = new Float32Array(total);
     for (let i = 0; i < total; i++) {
         const negative = near[i] ? sign[i]! < 0 : !outside[i];
-        out[i] = (negative ? -dist[i]! : dist[i]!) - inflate;
+        out[i] = negative ? -dist[i]! : dist[i]!;
     }
+    if (inflate > 0) growThin(out, dims, cell, inflate);
     return { dims, cell, origin, distance: out, inflate };
+}
+
+/** Fills the cells of `values` that `fixed` does not hold with the least a neighbour holds plus the way to it: two sweeps, twice. */
+function chamfer(values: Float32Array, fixed: Uint8Array, dims: readonly [number, number, number], cell: number): void {
+    const [nx, ny, nz] = dims, total = nx * ny * nz;
+    const offsets: Array<[number, number, number, number]> = [];
+    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0 && dz === 0) continue;
+        offsets.push([dx, dy, dz, Math.hypot(dx, dy, dz) * cell]);
+    }
+    const sweep = (forward: boolean) => {
+        const relevant = offsets.filter(([dx, dy, dz]) => {
+            const lead = dz !== 0 ? dz : dy !== 0 ? dy : dx;
+            return forward ? lead < 0 : lead > 0;
+        });
+        for (let n = 0; n < total; n++) {
+            const idx = forward ? n : total - 1 - n;
+            if (fixed[idx]) continue;
+            const x = idx % nx, y = Math.floor(idx / nx) % ny, z = Math.floor(idx / (nx * ny));
+            let best = values[idx]!;
+            for (const [dx, dy, dz, w] of relevant) {
+                const X = x + dx, Y = y + dy, Z = z + dz;
+                if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue;
+                const d = values[X + Y * nx + Z * nx * ny]! + w;
+                if (d < best) best = d;
+            }
+            values[idx] = best;
+        }
+    };
+    sweep(true); sweep(false); sweep(true); sweep(false);
+}
+
+/**
+ * Grows by `inflate` the parts of a signed field thinner than its grid, in place, and nothing else.
+ *
+ * The body is worn down by a quarter of a cell and grown back by as much: what is left out is what had no cell centre that deep in it
+ * (a sheet under half a cell thick never has one; one a cell and a half thick always has). The surface cells the result stands more than
+ * half a cell off are the thin part, and the field becomes the nearer of the body and that part grown: two distances, so still one.
+ */
+function growThin(field: Float32Array, dims: readonly [number, number, number], cell: number, inflate: number): void {
+    const total = field.length, worn = 0.25 * cell;
+    const core = new Float32Array(total), deep = new Uint8Array(total);
+    for (let i = 0; i < total; i++) {
+        deep[i] = field[i]! <= -worn ? 1 : 0;
+        core[i] = deep[i] ? field[i]! + worn : INF;
+    }
+    chamfer(core, deep, dims, cell);
+    const thin = new Float32Array(total), seed = new Uint8Array(total);
+    let any = false;
+    for (let i = 0; i < total; i++) {
+        const d = field[i]!;
+        seed[i] = Math.abs(d) < 2 * cell && core[i]! - worn - d > 0.5 * cell ? 1 : 0;
+        thin[i] = seed[i] ? Math.abs(d) : INF;
+        if (seed[i]) any = true;
+    }
+    if (!any) return;
+    chamfer(thin, seed, dims, cell);
+    for (let i = 0; i < total; i++) field[i] = Math.min(field[i]!, thin[i]! - inflate);
 }

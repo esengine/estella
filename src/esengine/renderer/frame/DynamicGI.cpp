@@ -126,13 +126,13 @@ fn sdfTrace(origin : vec3f, dir : vec3f, maxT : f32) -> f32 {
     }
     return -1.0;
 }
-// How far off its surface a ray from p (facing n) starts: half a cell of p's level past what the level grew the body by, which the field
-// at p says (a surface reads minus its skin: nothing for a body a cell thick, see GlobalSdf.grownBox), or past what a mesh's own field was
-// grown by. Farther, and a gap a few cells wide between two bodies is a gap the ray starts most of the way across.
+// How far off its surface a ray from p (facing n) starts: half a cell of p's level past what the body was grown by there, which the field
+// at p says (a surface reads minus its skin: nothing where the body is a cell thick, see GlobalSdf.grownBox and the mesh bake's growThin).
+// Farther, and a gap a few cells wide between two bodies is a gap the ray starts most of the way across.
 fn liftAt(p : vec3f, n : vec3f) -> f32 {
     let l = u32(max(levelAt(p), 0));
     let cell = gi.levelB[l].x;
-    let lift = max(max(-sdfSample(l, p), 0.0) + 0.5 * cell, gi.misc.w * 1.8);
+    let lift = max(-sdfSample(l, p), 0.0) + 0.5 * cell;
     // The cells of a coarse level round a thin wall read shallower than its skin is: where the point is still not half a cell clear, the rest.
     return lift + clamp(0.5 * cell - sdfSample(l, p + n * lift), 0.0, cell);
 }
