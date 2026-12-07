@@ -193,6 +193,8 @@ fn rayStart(pos : vec3f, n : vec3f, origin : vec3f, lift : f32, d : vec3f) -> ve
     return start;
 }
 
+)WGSL"
+R"WGSL(
 fn instBase(i : u32) -> u32 { return i * 20u; }
 fn faceAxes(face : u32) -> vec2u {
     let axis = face / 2u;
