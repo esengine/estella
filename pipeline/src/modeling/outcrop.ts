@@ -12,9 +12,9 @@
  */
 import { hash3 } from './hash';
 import { organic, type OrganicPart } from './organic';
-import { cross, normalize, type Face, type PolyMesh, type Vec3 } from './polyMesh';
+import { compact, cross, normalize, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 import { gradientNoise } from './displace';
-import { ROCK_KINDS, stoneTone, type RockKind, type RockParams } from './rock';
+import { ROCK_KINDS, stoneTone, stoneWear, type RockKind, type RockParams } from './rock';
 
 export const OUTCROP_FORMS = ['pile', 'arch', 'overhang', 'stack', 'wall'] as const;
 export type OutcropForm = typeof OUTCROP_FORMS[number];
@@ -241,6 +241,55 @@ function layOut(p: OutcropParams, form: Form, [w, h, d]: Vec3): OrganicPart[] {
     }
 }
 
+/**
+ * The faces of @p loops that lie in the plane where @p axis is @p at, made one face: a wall's back and its underside are flat, are
+ * never seen, and found on a grid are a third of its triangles. Left as they were where that flat is not one piece with one outline.
+ */
+function asOneFace(positions: readonly Vec3[], loops: number[][], axis: number, at: number, within: number): number[][] {
+    const flat = (v: number): boolean => Math.abs(positions[v]![axis]! - at) < within;
+    const kept: number[][] = [], open = new Set<number>(), many = positions.length;
+    let lying = 0;
+    for (const loop of loops) {
+        if (!loop.every(flat)) { kept.push(loop); continue; }
+        lying++;
+        // An edge two of these faces share is walked both ways and cancels; what is left is the outline, walked the way the faces face.
+        for (let i = 0; i < loop.length; i++) {
+            const a = loop[i]!, b = loop[(i + 1) % loop.length]!;
+            if (!open.delete(b * many + a)) open.add(a * many + b);
+        }
+    }
+    if (lying < 8 || open.size < 3) return loops;
+    // Each corner of an outline is left once; where two outlines touch at a corner there is no saying which way to go on.
+    const next = new Map<number, number>();
+    for (const edge of open) {
+        const a = Math.floor(edge / many);
+        if (next.has(a)) return loops;
+        next.set(a, edge - a * many);
+    }
+    // Each outline walked round. A flat in several pieces is several faces. One with a hole in it is left as it was found, as one
+    // face cannot say a hole: a hole's outline runs the other way round from the piece it is in.
+    const [u, w] = axis === 0 ? [1, 2] : axis === 1 ? [2, 0] : [0, 1], outlines: { loop: number[]; area: number }[] = [];
+    while (next.size > 0) {
+        const first = next.keys().next().value as number, loop: number[] = [];
+        for (let v: number | undefined = first; v !== undefined && next.has(v);) {
+            loop.push(v);
+            const to: number = next.get(v)!;
+            next.delete(v);
+            v = to === first ? undefined : to;
+        }
+        if (loop.length < 3 || !open.has(loop[loop.length - 1]! * many + first)) return loops;
+        let area = 0;
+        for (let i = 0; i < loop.length; i++) {
+            const p = positions[loop[i]!]!, q = positions[loop[(i + 1) % loop.length]!]!;
+            area += p[u]! * q[w]! - q[u]! * p[w]!;
+        }
+        outlines.push({ loop, area });
+    }
+    const largest = outlines.reduce((most, o) => (Math.abs(o.area) > Math.abs(most.area) ? o : most));
+    if (outlines.some((o) => o.area * largest.area < 0)) return loops;
+    return [...kept, ...outlines.map((o) => o.loop)];
+}
+
 /** The outcrop as one skin, sized and set in the ground, appended to @p mesh. */
 export function outcrop(mesh: PolyMesh, p: OutcropParams): PolyMesh {
     if (!OUTCROP_FORMS.includes(p.form)) throw new Error(`form ${JSON.stringify(p.form)} must be one of ${OUTCROP_FORMS.join(', ')}`);
@@ -263,8 +312,10 @@ export function outcrop(mesh: PolyMesh, p: OutcropParams): PolyMesh {
 
     const longest = Math.max(sized[0]!, sized[1]!, sized[2]!);
     const box: Vec3 = typeof p.size === 'number' ? [form.build[0] * longest, form.build[1] * longest, form.build[2] * longest] : [sized[0]!, sized[1]!, sized[2]!];
-    const parts = layOut(p, form, box);
-    const skin = organic({ positions: [], faces: [] }, { parts, resolution: RESOLUTION[detail]!, tag: 'rock' });
+    // A stone the grid cannot hold is left out and not refused: far off, the small ones of a pile and what lies at a wall's foot are not seen.
+    const coarse = (Math.max(box[0], box[1], box[2]) * 1.25) / RESOLUTION[detail]!;
+    const parts = layOut(p, form, box).filter((part, i) => i === 0 || part.shape !== 'rock' || Math.min(part.size![0], part.size![1], part.size![2]) > coarse * 2);
+    const skin = organic({ positions: [], faces: [] }, { parts, resolution: RESOLUTION[detail]!, tag: 'rock', sharp: true });
 
     // Sized as asked: stones laid out by rule overrun their box a little, and an outcrop must come out the size it was given.
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -272,7 +323,7 @@ export function outcrop(mesh: PolyMesh, p: OutcropParams): PolyMesh {
     const spans = [hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!];
     const one = longest / Math.max(spans[0]!, spans[1]!, spans[2]!);
     const fit: Vec3 = typeof p.size === 'number' ? [one, one, one] : [box[0] / spans[0]!, box[1] / spans[1]!, box[2] / spans[2]!];
-    const height = spans[1]! * fit[1], sink = p.sink ?? 0.05, at = p.at ?? [0, 0, 0], start = mesh.positions.length;
+    const height = spans[1]! * fit[1], sink = p.sink ?? 0.05, at = p.at ?? [0, 0, 0];
     const positions: Vec3[] = skin.positions.map((q) => [
         (q[0] - (lo[0]! + hi[0]!) / 2) * fit[0] + at[0],
         (q[1] - lo[1]!) * fit[1] - sink * height + at[1],
@@ -282,16 +333,33 @@ export function outcrop(mesh: PolyMesh, p: OutcropParams): PolyMesh {
     const tag = p.tag ?? 'rock';
     let mossed = 0;
     const beds = p.form === 'wall' ? cliffShape(p, box).bed : null;
-    const faces: Face[] = skin.faces.map((face) => {
-        const [pa, pb, pc] = [positions[face.v[0]!]!, positions[face.v[1]!]!, positions[face.v[face.v.length - 1]!]!];
+    let loops = skin.faces.map((face) => face.v);
+    if (p.form === 'wall') {
+        const floor = Math.min(...positions.map((q) => q[1])), back = Math.min(...positions.map((q) => q[2]));
+        loops = asOneFace(positions, asOneFace(positions, loops, 2, back, box[2] * 0.004), 1, floor, box[1] * 0.004);
+    }
+    // Where stone meets stone and under what overhangs is in shade and holds dirt, which is what tells the stones of a pile apart.
+    const wear = stoneWear(positions, skin.faces.map((face) => face.v));
+    const start = mesh.positions.length;
+    const over = (of: Float32Array, v: readonly number[]): number => v.reduce((sum, i) => sum + of[i]!, 0) / v.length;
+    const faces: Face[] = loops.map((v) => {
+        const face = { v };
+        const pa = positions[face.v[0]!]!;
         const raw = skin.positions[face.v[0]!]!;
-        const n = normalize(cross([pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]], [pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]]));
+        // The way it faces, from all its corners: a flat of many sides begins with three in a line.
+        let n: Vec3 = [0, 0, 0];
+        for (let i = 1; i + 1 < v.length; i++) {
+            const [q, r] = [positions[v[i]!]!, positions[v[i + 1]!]!], c = cross([q[0] - pa[0], q[1] - pa[1], q[2] - pa[2]], [r[0] - pa[0], r[1] - pa[1], r[2] - pa[2]]);
+            n = [n[0] + c[0], n[1] + c[1], n[2] + c[2]];
+        }
+        n = normalize(n);
         const mid: Vec3 = [(pa[0] - at[0]) / longest, (pa[1] - at[1]) / longest, (pa[2] - at[2]) / longest];
-        const { color, grown } = stoneTone(p, n, mid, 0, beds ? beds(raw[0], raw[1]) : 0);
+        const { color, grown } = stoneTone(p, n, mid, 0.3 * over(wear.cavity, face.v), beds ? beds(raw[0], raw[1]) : 0, over(wear.edge, face.v));
         if (grown > 0.5) mossed++;
-        return { v: face.v.map((v) => v + start), tag: grown > 0.5 ? 'moss' : tag, color, smooth: true, ...(grown > 0.5 ? { roughness: 1 } : {}) };
+        return { v: face.v.map((v) => v + start), tag: grown > 0.5 ? 'moss' : tag, color, ...(grown > 0.5 ? { roughness: 1 } : {}) };
     });
-    const out: PolyMesh = { positions: [...mesh.positions, ...positions], faces: [...mesh.faces, ...faces] };
+    // What lay inside a flat made one face is no longer a corner of anything.
+    const out = compact({ positions: [...mesh.positions, ...positions], faces: [...mesh.faces, ...faces] });
     const stones = parts.filter((part) => part.shape === 'rock').length;
     const made = p.form === 'wall' ? `${Math.round(p.count ?? form.count)} buttresses and ${stones} fallen blocks` : `${stones} stone${stones === 1 ? '' : 's'} of ${p.kind ?? form.kind}${parts.length > stones ? `, ${parts.length - stones} hollow carved` : ''}`;
     return { ...out, notes: [`rock: a ${p.form} is ${form.says}; ${made}, ${out.faces.length - mesh.faces.length} faces${mossed ? `, ${mossed} of them moss` : ''}`] };

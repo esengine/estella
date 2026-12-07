@@ -19,6 +19,8 @@ export interface RockGrain {
     seed: number;
     /** How far its beds show as laminations, 0..1. */
     bedded: number;
+    /** How far water has run down it and left its marks, 0..1: a face that stands in the weather. */
+    streaks: number;
     /** Scene units one repeat of the picture covers. */
     size: number;
     /** How much it varies the colour and tilts the light: a material's `detail.strength` and `detail.bump`. */
@@ -28,6 +30,11 @@ export interface RockGrain {
 
 /** Pixels along a side of the picture. */
 export const ROCK_GRAIN_SIZE = 512;
+/**
+ * How the picture is to be imported: as numbers, and repeating. Said outright, as what a picture does past its edge when nothing
+ * says is not the same on every backend, and a grain that stops at its edge is drawn out into stripes from there on.
+ */
+export const ROCK_GRAIN_IMPORT = { sRGB: false, wrapMode: 'repeat' } as const;
 
 /** What each kind's stone is made of: how coarse its grain, how speckled, how cracked, how laminated. */
 const STONE: Record<RockKind, { grain: number; speckle: number; cracks: number; beds: number }> = {
@@ -47,9 +54,10 @@ export function rockGrainOf(step: Record<string, unknown>, longest: number): Roc
     const rough = typeof step.rough === 'number' ? step.rough : ROCK_HABITS[kind].rough;
     const tones = typeof step.tones === 'number' ? step.tones : 0.5;
     // A wall is all beds; elsewhere a caller who asked for strata asked for stone that has them.
+    const streaks = form === 'wall' ? 0.8 : form === 'arch' || form === 'overhang' || form === 'stack' || kind === 'crag' || kind === 'column' ? 0.5 : 0;
     const bedded = form === 'wall' ? Math.max(0.8, STONE[kind].beds) : Math.max(STONE[kind].beds, typeof step.strata === 'number' ? step.strata : 0);
     // Laminations are drawn more than they are cut: tilted as hard as grain is, they read as courses of brick.
-    return { kind, seed: typeof step.seed === 'number' ? step.seed : 1, bedded, size: longest * 0.4, strength: 0.3 + 0.4 * tones, bump: (0.3 + rough) * (1 - 0.4 * bedded) };
+    return { kind, seed: typeof step.seed === 'number' ? step.seed : 1, bedded, streaks, size: longest * 0.4, strength: 0.3 + 0.4 * tones, bump: (0.3 + rough) * (1 - 0.4 * bedded) };
 }
 
 const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
@@ -80,7 +88,7 @@ function scattered(x: number, y: number, period: number, seed: number): { f1: nu
 }
 
 /** The picture, RGBA from the top, grey in every channel: 128 where the stone is as painted, lighter and darker where its grain is. */
-export function rockGrainPicture(size: number, grain: Pick<RockGrain, 'kind' | 'seed' | 'bedded'>): Uint8Array {
+export function rockGrainPicture(size: number, grain: Pick<RockGrain, 'kind' | 'seed' | 'bedded'> & { streaks?: number }): Uint8Array {
     const stone = STONE[grain.kind], seed = grain.seed * 7 + 100, values = new Float32Array(size * size);
     let sum = 0;
     for (let j = 0; j < size; j++) {
@@ -91,18 +99,30 @@ export function rockGrainPicture(size: number, grain: Pick<RockGrain, 'kind' | '
             for (let o = 0, cells = 10, amp = 0.36; o < 5; o++, cells *= 2, amp *= 0.7) g += stone.grain * amp * repeating(u * cells, v * cells, cells, cells, seed + o);
             if (grain.bedded > 0) {
                 // Laminations: long along the picture and thin up it, and a finer set between them.
-                g += grain.bedded * (0.34 * repeating(u * 4, v * 26, 4, 26, seed + 11) + 0.18 * repeating(u * 7, v * 70, 7, 70, seed + 12));
+                // Some beds are marked and most are not: a lamination drawn as strong all the way up is a course of bricks.
+                const marked = 0.35 + 0.65 * Math.max(0, repeating(u * 2, v * 6, 2, 6, seed + 13) + 0.35);
+                g += grain.bedded * marked * (0.34 * repeating(u * 4, v * 26, 4, 26, seed + 11) + 0.18 * repeating(u * 7, v * 70, 7, 70, seed + 12));
+            }
+            if ((grain.streaks ?? 0) > 0) {
+                // Where water runs down a face it leaves a dark line, wider at its head and broken along its length.
+                const run = repeating(u * 13 + 0.6 * repeating(u * 3, v * 3, 3, 3, seed + 41), v * 1, 13, 1, seed + 42);
+                const wet = Math.max(0, run - 0.3) * (0.5 + 0.5 * repeating(u * 6, v * 5, 6, 5, seed + 43));
+                g -= grain.streaks! * 1.1 * wet;
             }
             if (stone.speckle > 0) {
                 // Crystals: dark flecks and a few pale ones, each its own cell.
                 const fleck = scattered(u * 44, v * 44, 44, seed + 21);
-                if (fleck.f1 < 0.36 && Math.abs(fleck.which) > 0.3) g += stone.speckle * (fleck.which > 0.55 ? 0.6 : -0.7) * (1 - fleck.f1 / 0.36);
+                // Each its own size, and faint: flecks all alike and strong are a rash of pimples under a low sun.
+                const wide = 0.16 + 0.26 * Math.abs(fleck.which);
+                if (fleck.f1 < wide && Math.abs(fleck.which) > 0.35) g += stone.speckle * (fleck.which > 0.55 ? 0.3 : -0.38) * (1 - fleck.f1 / wide);
             }
             if (stone.cracks > 0) {
                 // Hairline cracks along where two cells meet, and only some of those: a crack ends.
-                const cell = scattered(u * 5 + 0.2 * repeating(u * 9, v * 9, 9, 9, seed + 31), v * 5 + 0.2 * repeating(u * 9, v * 9, 9, 9, seed + 32), 5, seed + 33);
+                // In bedded stone they are fewer and wander more, so they do not rule it off into blocks with its beds.
+                const few = grain.bedded > 0.3 ? 3 : 5, bend = grain.bedded > 0.3 ? 0.45 : 0.2;
+                const cell = scattered(u * few + bend * repeating(u * 9, v * 9, 9, 9, seed + 31), v * few + bend * repeating(u * 9, v * 9, 9, 9, seed + 32), few, seed + 33);
                 const edge = cell.f2 - cell.f1, runs = repeating(u * 4, v * 4, 4, 4, seed + 34);
-                if (edge < 0.03 && runs > -0.15) g -= stone.cracks * 0.9 * (1 - edge / 0.03) * Math.min(1, (runs + 0.15) * 4);
+                if (edge < 0.03 && runs > (grain.bedded > 0.3 ? 0.05 : -0.15)) g -= stone.cracks * 0.9 * (1 - edge / 0.03) * Math.min(1, (runs + 0.15) * 4);
             }
             values[j * size + i] = g;
             sum += g;

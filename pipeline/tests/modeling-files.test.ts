@@ -90,7 +90,8 @@ describe('the files a still model bakes to', () => {
     it('writes a rock with the grain of its stone, as numbers, and a material that lays it over the rock', async () => {
         const { files, renderer } = await bakeModelFiles({ version: 1, steps: [{ op: 'rock', size: 2, kind: 'crag', detail: 1 }] }, 'crag');
         expect(files.map((f) => f.name).sort()).toEqual(['crag.esmaterial', 'crag.esmesh', 'crag_grain.png']);
-        expect(files.find((f) => f.name === 'crag_grain.png')!.importer).toEqual({ sRGB: false });
+        // It says it repeats: left unsaid, one backend repeats it and another stops it at its edge.
+        expect(files.find((f) => f.name === 'crag_grain.png')!.importer).toEqual({ sRGB: false, wrapMode: 'repeat' });
         const material = JSON.parse(new TextDecoder().decode(files.find((f) => f.name === 'crag.esmaterial')!.bytes));
         expect(material.shader).toBe('builtin:model');
         expect(material.properties).toMatchObject({ u_detailMap: 'crag_grain.png', u_detailStrength: 0.5 });

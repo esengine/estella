@@ -84,8 +84,8 @@ interface Habit {
 /** What each kind is, in the numbers a caller may give instead. */
 export const ROCK_HABITS: Record<RockKind, Habit> = {
     boulder: { build: [1, 0.72, 0.86], cuts: 14, blocky: 0.35, wear: 0.3, strata: 0, layers: 6, tilt: 10, chips: 0.5, chipSize: 0.3, lumps: 0.5, rough: 0.5, flat: 0.35, sink: 0.12, depth: [0.62, 0.95], says: 'a block as broad as it is tall, broken on a dozen faces and half worn' },
-    slab: { build: [1, 0.3, 0.74], cuts: 12, blocky: 0.9, wear: 0.25, strata: 0.7, layers: 5, tilt: 4, chips: 0.35, chipSize: 0.22, lumps: 0.25, rough: 0.45, flat: 0.5, sink: 0.1, depth: [0.7, 0.96], says: 'a flat bed of sandstone, square at its ends, its layers showing along its sides' },
-    pebble: { build: [1, 0.55, 0.78], cuts: 5, blocky: 0, wear: 1, strata: 0, layers: 4, tilt: 0, chips: 0, chipSize: 0.3, lumps: 0.3, rough: 0.12, flat: 0.1, sink: 0.08, depth: [0.8, 0.98], says: 'a river stone, every edge gone' },
+    slab: { build: [1, 0.3, 0.74], cuts: 12, blocky: 0.9, wear: 0.25, strata: 0.9, layers: 5, tilt: 4, chips: 0.35, chipSize: 0.22, lumps: 0.25, rough: 0.45, flat: 0.5, sink: 0.1, depth: [0.7, 0.96], says: 'a flat bed of sandstone, square at its ends, its layers showing along its sides' },
+    pebble: { build: [1, 0.55, 0.78], cuts: 5, blocky: 0, wear: 1, strata: 0, layers: 4, tilt: 0, chips: 0, chipSize: 0.3, lumps: 0.3, rough: 0.06, flat: 0.1, sink: 0.08, depth: [0.8, 0.98], says: 'a river stone, every edge gone' },
     shard: { build: [1, 0.2, 0.5], cuts: 9, blocky: 0.2, wear: 0.05, strata: 0.45, layers: 7, tilt: 0, chips: 0.6, chipSize: 0.24, lumps: 0.15, rough: 0.35, flat: 0, sink: 0.05, depth: [0.45, 0.9], says: 'a thin sharp flake of slate or flint' },
     column: { build: [0.42, 1, 0.42], cuts: 3, blocky: 1, wear: 0.15, strata: 0.2, layers: 5, tilt: 0, chips: 0.3, chipSize: 0.2, lumps: 0.12, rough: 0.4, flat: 1, sink: 0.04, depth: [0.72, 0.95], sides: 6, says: 'a six-sided column of basalt, broken off across its top' },
     crag: { build: [0.7, 1, 0.62], cuts: 22, blocky: 0.6, wear: 0.12, strata: 0.5, layers: 9, tilt: 14, chips: 0.6, chipSize: 0.2, lumps: 0.6, rough: 0.55, flat: 0.8, sink: 0.06, depth: [0.5, 0.95], says: 'an outcrop standing taller than it is wide, bedded and much broken' },
@@ -383,12 +383,57 @@ export function rockField(p: RockParams, cell: number): { field: (x: number, y: 
     };
 }
 
+/**
+ * How each vertex of a stone has weathered, read off its shape: `edge` where it stands proud of what is round it (an arris, which
+ * rubs pale), `cavity` where it lies below (a crack, the foot of a ledge, where two stones meet, which hold dirt and damp). Each is
+ * 0..1. The fine reading is one edge of the mesh wide; the cavity is also read broadly, so a deep recess is dark across its width.
+ */
+export function stoneWear(positions: readonly Vec3[], loops: readonly (readonly number[])[], from = 0): { edge: Float32Array; cavity: Float32Array } {
+    const count = positions.length - from, sum = new Float64Array(count * 3), normal = new Float64Array(count * 3), links = new Float32Array(count), reach = new Float64Array(count);
+    for (const loop of loops) {
+        const [a, b, c] = [positions[loop[0]!]!, positions[loop[1]!]!, positions[loop[loop.length - 1]!]!];
+        const n = cross([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        for (let i = 0; i < loop.length; i++) {
+            const v = loop[i]! - from, to = positions[loop[(i + 1) % loop.length]!]!, at = positions[loop[i]!]!;
+            normal[v * 3] += n[0]; normal[v * 3 + 1] += n[1]; normal[v * 3 + 2] += n[2];
+            // Each edge is walked once from either end, by the two faces that share it.
+            sum[v * 3] += to[0] - at[0]; sum[v * 3 + 1] += to[1] - at[1]; sum[v * 3 + 2] += to[2] - at[2];
+            reach[v] += Math.hypot(to[0] - at[0], to[1] - at[1], to[2] - at[2]);
+            links[v]++;
+        }
+    }
+    // How far the middle of a vertex's neighbours lies along the way it faces, against how far off they are: above it is a hollow.
+    const bend = new Float32Array(count);
+    for (let v = 0; v < count; v++) {
+        const l = Math.hypot(normal[v * 3]!, normal[v * 3 + 1]!, normal[v * 3 + 2]!) || 1, n = links[v] || 1;
+        bend[v] = (sum[v * 3]! * normal[v * 3]! + sum[v * 3 + 1]! * normal[v * 3 + 1]! + sum[v * 3 + 2]! * normal[v * 3 + 2]!) / l / n / ((reach[v]! / n) || 1);
+    }
+    // The broad reading: the same number averaged over a vertex's neighbours a few times.
+    let broad = bend;
+    for (let pass = 0; pass < 4; pass++) {
+        const next = new Float32Array(count), n = new Float32Array(count);
+        for (const loop of loops) for (let i = 0; i < loop.length; i++) {
+            const v = loop[i]! - from, w = loop[(i + 1) % loop.length]! - from;
+            next[v] += broad[w]!; n[v]++;
+        }
+        for (let v = 0; v < count; v++) next[v] = n[v] ? 0.5 * broad[v]! + 0.5 * next[v]! / n[v]! : broad[v]!;
+        broad = next;
+    }
+    const edge = new Float32Array(count), cavity = new Float32Array(count);
+    for (let v = 0; v < count; v++) {
+        edge[v] = Math.max(0, Math.min(1, -bend[v]! * 3.2 - 0.12));
+        cavity[v] = Math.max(0, Math.min(1, Math.max(bend[v]! * 2.6 - 0.1, broad[v]! * 6 - 0.08)));
+    }
+    return { edge, cavity };
+}
+
 /** How a place on a stone is painted: its colour, and how far moss has it (past a half, it is moss). */
-export function stoneTone(look: { color?: readonly number[]; tones?: number; moss?: number; mossColor?: readonly number[]; seed?: number }, n: Vec3, mid: Vec3, hollow = 0, bed = 0): { color: [number, number, number, number]; grown: number } {
+export function stoneTone(look: { color?: readonly number[]; tones?: number; moss?: number; mossColor?: readonly number[]; seed?: number }, n: Vec3, mid: Vec3, hollow = 0, bed = 0, edge = 0): { color: [number, number, number, number]; grown: number } {
     const base = look.color ?? GREY, tones = look.tones ?? 0.5, moss = look.moss ?? 0, mossColor = look.mossColor ?? MOSS, seed = look.seed ?? 1;
-    // A bed is a little lighter or darker than the next, the stone is mottled, a hollow holds dirt, and what faces the ground is in its own shade.
+    // A bed is a little lighter or darker than the next, the stone is mottled, a hollow holds dirt, an arris has rubbed pale, and what
+    // faces the ground is in its own shade.
     const mottle = gradientNoise(mid[0] * 4.3, mid[1] * 4.3 + 7.7, mid[2] * 4.3, seed + 52) + 0.5 * gradientNoise(mid[0] * 17, mid[1] * 17, mid[2] * 17 + 3.1, seed + 53);
-    const tone = 1 + tones * (0.22 * bed + 0.2 * mottle - 1.5 * Math.min(hollow, 0.3) - 0.12 * Math.max(0, -n[1]));
+    const tone = 1 + tones * (0.22 * bed + 0.2 * mottle - 1.5 * Math.min(hollow, 0.3) + 0.8 * edge - 0.12 * Math.max(0, -n[1]));
     let color: [number, number, number] = [Math.min(1, base[0]! * tone), Math.min(1, base[1]! * tone), Math.min(1, base[2]! * tone)];
     let grown = 0;
     if (moss > 0) {
@@ -425,12 +470,14 @@ export function rock(mesh: PolyMesh, p: RockParams): PolyMesh {
 
     const tag = p.tag ?? 'rock', start = mesh.positions.length;
     let mossed = 0;
+    const wear = stoneWear(positions, triangles);
     const faces: Face[] = triangles.map(([a, b, c]) => {
         const [pa, pb, pc] = [positions[a]!, positions[b]!, positions[c]!];
         const n = normalize(cross([pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]], [pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]]));
-        const hollow = (read[a]!.hollow + read[b]!.hollow + read[c]!.hollow) / 3, bed = (read[a]!.bed + read[b]!.bed + read[c]!.bed) / 3;
+        // A dish the mesh is too coarse to show still holds its dirt, and a cavity of the shape holds it wherever it came from.
+        const hollow = Math.max((read[a]!.hollow + read[b]!.hollow + read[c]!.hollow) / 3, 0.3 * (wear.cavity[a]! + wear.cavity[b]! + wear.cavity[c]!) / 3), bed = (read[a]!.bed + read[b]!.bed + read[c]!.bed) / 3;
         const mid: Vec3 = [(pa[0] + pb[0] + pc[0]) / 3 / longest, (pa[1] + pb[1] + pc[1]) / 3 / longest, (pa[2] + pb[2] + pc[2]) / 3 / longest];
-        const { color, grown } = stoneTone(p, n, mid, hollow, bed);
+        const { color, grown } = stoneTone(p, n, mid, hollow, bed, (wear.edge[a]! + wear.edge[b]! + wear.edge[c]!) / 3);
         if (grown > 0.5) mossed++;
         return { v: [a + start, b + start, c + start], tag: grown > 0.5 ? 'moss' : tag, color, ...(grown > 0.5 ? { roughness: 1 } : {}) };
     });

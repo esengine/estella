@@ -563,7 +563,8 @@ export function bakeModel(raw: unknown): BakedModel {
     const crossed = look && !source.material?.texture && !bake ? bakeTreeFar(mesh, triangles, treeLeafPicture(256, look.bark, look.leafShape), 256, source.material?.cutoff ?? 0.35) : null;
     const far = crossed ? { data: withTangents(toMeshData(crossed.poly, crossed.poly.faces.map((f) => triangulateFace(crossed.poly, f)), { version: 1, steps: [], smoothAngle: 0 }, undefined, undefined, sways)), width: crossed.width, height: crossed.height, rgba: crossed.rgba, normal: crossed.normal } : null;
     // A rock is given the grain of its stone, unless its source laid a grain of its own over it.
-    const rockStep = source.steps.find((s) => s.op === 'rock');
+    const stoneOf = (s: { op: string; parts?: unknown }): Record<string, unknown> | undefined => s.op === 'rock' ? s : s.op === 'organic' && Array.isArray(s.parts) ? (s.parts as Record<string, unknown>[]).find((part) => part.shape === 'rock') : undefined;
+    const rockStep = source.steps.map((s) => stoneOf(s as { op: string; parts?: unknown })).find((s) => s);
     const grain = rockStep && !source.material?.detail ? rockGrainOf(rockStep as Record<string, unknown>, Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2])) : null;
     return {
         poly: mesh,

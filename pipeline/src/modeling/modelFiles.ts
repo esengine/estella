@@ -3,7 +3,8 @@
 import { createRequire } from 'node:module';
 import { encodeMesh } from 'esengine';
 import { encodeRgbaPng } from '../assets/png';
-import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, rockGrainPicture, rockMaterialSource, ROCK_GRAIN_SIZE, treeFarMaterialDoc, treeLeafPicture, treeMaterialSource, validateModelSource, type ModelReport } from './index';
+import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, rockGrainPicture, rockMaterialSource, ROCK_GRAIN_IMPORT, ROCK_GRAIN_SIZE, treeFarMaterialDoc, treeLeafPicture, treeMaterialSource, validateModelSource, type ModelReport } from './index';
+import { piecesPrefabOf } from './fracture';
 import { startNormalBake, type NormalMap } from './normalBake';
 import { openProbeCache } from './probeCache';
 import { probeCount, runBakeAcross, shadeAcross } from './probeWorkers';
@@ -28,6 +29,8 @@ export interface ModelFileOptions {
     sheet?: boolean;
     jobs?: number;
     cacheDir?: string;
+    /** Where in the project the files will lie (`assets/models`): a fractured model's prefab names its pieces' meshes from there. */
+    assetDir?: string;
 }
 
 const dataMap = (size: number): Record<string, unknown> => ({ sRGB: false, maxSize: size });
@@ -36,7 +39,7 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     const source = validateModelSource(raw);
     if (needsPreparing(source.steps)) await prepareModeling(createRequire(import.meta.url).resolve('manifold-3d/manifold.wasm'));
     const baked = bakeModel(source);
-    for (const [what, has] of [['a rig', baked.rig], ['shapes', baked.shapes], ['hair cards', baked.hair], ['fractured pieces', baked.shards]] as const) {
+    for (const [what, has] of [['a rig', baked.rig], ['shapes', baked.shapes], ['hair cards', baked.hair]] as const) {
         if (has) throw new Error(`bake-model writes a still model's mesh, maps and material; this one has ${what}, which the editor writes`);
     }
     let normal: NormalMap | null = null;
@@ -81,7 +84,7 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     if (normal?.emissiveRgba && names.emissive) files.push({ name: names.emissive, bytes: encodeRgbaPng(normal.size, normal.size, normal.emissiveRgba), importer: dataMap(normal.size) });
     if (normal?.occlusion && names.occlusion) files.push({ name: names.occlusion, bytes: encodeRgbaPng(normal.occlusion.size, normal.occlusion.size, normal.occlusion.rgba), importer: dataMap(normal.occlusion.size) });
     const leaves = `${stem}_leaves.png`, far = treed && baked.far ? { mesh: `${stem}_far.esmesh`, texture: `${stem}_far.png`, material: `${stem}_far.esmaterial` } : null;
-    if (baked.grain) files.push({ name: grain, bytes: encodeRgbaPng(ROCK_GRAIN_SIZE, ROCK_GRAIN_SIZE, rockGrainPicture(ROCK_GRAIN_SIZE, baked.grain)), importer: { sRGB: false } });
+    if (baked.grain) files.push({ name: grain, bytes: encodeRgbaPng(ROCK_GRAIN_SIZE, ROCK_GRAIN_SIZE, rockGrainPicture(ROCK_GRAIN_SIZE, baked.grain)), importer: ROCK_GRAIN_IMPORT });
     if (treed) files.push({ name: leaves, bytes: encodeRgbaPng(256, 256, treeLeafPicture(256, baked.bark, baked.leafShape)) });
     if (far) {
         files.push({ name: far.mesh, bytes: encodeMesh(baked.far!.data) });
@@ -100,6 +103,18 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
         opaque: !blended,
         cullBackfaces: closed && !dressed.material?.alpha,
     };
+    // A fractured model's pieces, as the editor writes them: a mesh each and the prefab a `Breakable` lets go, which
+    // names its files as it is told they will lie (`assetDir`), since a prefab finds a mesh by its place in the project.
+    const shards = baked.shards ?? [];
+    const placed = (name: string): string => `${options.assetDir ? `${options.assetDir.replace(/\/+$/, '')}/` : ''}${name}`;
+    shards.forEach((shard, k) => files.push({ name: `${stem}_piece_${k + 1}.esmesh`, bytes: encodeMesh(shard.data) }));
+    if (shards.length) {
+        const prefab = piecesPrefabOf(stem, shards.map((shard, k) => ({ mesh: placed(`${stem}_piece_${k + 1}.esmesh`), center: shard.center })), {
+            material: material ? placed(names.material) : null, texture: source.material?.texture ?? null,
+        });
+        files.push({ name: `${stem}_pieces.esprefab`, bytes: new TextEncoder().encode(`${JSON.stringify(prefab, null, 2)}
+`) });
+    }
     if (!options.sheet) return { report: baked.report, files, renderer, ...(far ? { far } : {}), ...(probes ? { probes } : {}) };
     const sheet = renderModelSheet(baked, ['front', 'right', 'top', 'iso'], 512);
     return { report: baked.report, files, renderer, ...(far ? { far } : {}), sheet: encodeRgbaPng(sheet.width, sheet.height, sheet.rgba), ...(probes ? { probes } : {}) };

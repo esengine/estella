@@ -137,6 +137,37 @@ describe('rock of several stones', () => {
         }
     });
 
+    it('is made at every detail, the far one leaving out the stones too small to see', () => {
+        for (const name of OUTCROP_FORMS) for (const detail of [0, 2]) {
+            const m = form(name, { detail });
+            expect(m.report.openEdges, `${name} ${detail}`).toBe(0);
+        }
+        expect(form('pile', { count: 16, detail: 0 }).report.openEdges).toBe(0);
+    });
+
+    it('keeps the edges its stones broke along: a pile of fresh blocks has arrises, where a skin of clay would have none', () => {
+        // Faces that meet at more than forty-five degrees, as a share of all that meet.
+        const creased = (m: ReturnType<typeof form>): number => {
+            const P = m.poly.positions, first = new Map<string, number[]>();
+            let sharp = 0, all = 0;
+            for (const f of m.poly.faces) {
+                const [a, b, c] = [P[f.v[0]!]!, P[f.v[1]!]!, P[f.v[f.v.length - 1]!]!];
+                const n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+                const l = Math.hypot(n[0]!, n[1]!, n[2]!) || 1;
+                for (let i = 0; i < f.v.length; i++) {
+                    const [p, q] = [f.v[i]!, f.v[(i + 1) % f.v.length]!], key = p < q ? `${p}:${q}` : `${q}:${p}`, other = first.get(key);
+                    if (!other) { first.set(key, [n[0]! / l, n[1]! / l, n[2]! / l]); continue; }
+                    all++;
+                    if ((n[0]! * other[0]! + n[1]! * other[1]! + n[2]! * other[2]!) / l < Math.cos(Math.PI / 4)) sharp++;
+                }
+            }
+            return sharp / all;
+        };
+        const plain = { chips: 0, rough: 0, lumps: 0, strata: 0, detail: 2 };
+        expect(creased(form('pile', { ...plain, wear: 0, blocky: 1 }))).toBeGreaterThan(creased(form('pile', { ...plain, wear: 1 })) * 2);
+        expect(form('pile', plain).poly.faces.some((f) => f.smooth)).toBe(false);
+    });
+
     it('has a way through an arch and air under an overhang, which one stone cannot have', () => {
         const arch = form('arch', { size: [600, 420, 240] });
         // Low in the middle is the opening, and over it the span.
@@ -198,8 +229,6 @@ describe('a wall of cliff', () => {
         const m = wall();
         expect(m.report.openEdges).toBe(0);
         const P = m.poly.positions, back = m.report.bounds.min[2];
-        // The back is one plane: a good share of its points lie on it.
-        expect(P.filter((p) => p[2] - back < 2).length).toBeGreaterThan(P.length * 0.1);
         // The face stands well forward of that in the middle, and has come back to it by the ends.
         expect(front(m, 0, h * 0.5) - back).toBeGreaterThan(d * 0.3);
         expect(front(m, w * 0.49, h * 0.3, 12) - back).toBeLessThan(d * 0.25);
@@ -221,6 +250,18 @@ describe('a wall of cliff', () => {
         };
         const plain = { lumps: 0, chips: 0, rough: 0 };
         expect(steps(wall({ ...plain, strata: 1 }))).toBeGreaterThan(steps(wall({ ...plain, strata: 0 })) * 1.8);
+    });
+
+    it('spends no triangles on its back or its underside, each one flat face', () => {
+        const m = wall({ detail: 2 }), back = m.report.bounds.min[2], floor = m.report.bounds.min[1];
+        const lying = (axis: number, at: number) => m.poly.faces.filter((f) => f.v.every((v) => Math.abs(m.poly.positions[v]![axis]! - at) < 3));
+        // One face of many corners in each, and beside it only the small ones along its rim, where thousands lay before.
+        for (const [axis, at] of [[2, back], [1, floor]] as const) {
+            const faces = lying(axis, at);
+            expect(faces.filter((f) => f.v.length > 50).length).toBe(1);
+            expect(faces.length).toBeLessThan(400);
+        }
+        expect(m.report.openEdges).toBe(0);
     });
 
     it('leaves what fell from it at its foot', () => {
@@ -258,8 +299,8 @@ describe("the grain of a rock's stone", () => {
             }
             return rows / columns;
         };
-        expect(lean('slab')).toBeGreaterThan(1.35);
-        expect(lean('pebble')).toBeLessThan(1.25);
+        expect(lean('slab')).toBeGreaterThan(lean('pebble') * 1.15);
+        expect(lean('pebble')).toBeLessThan(1.1);
     });
 
     it('comes with a rock, sized to it, and stands aside for a grain the source lays itself', () => {
@@ -272,5 +313,26 @@ describe("the grain of a rock's stone", () => {
         expect(bakeModel({ version: 1, steps: [{ op: 'rock', size: 300, form: 'wall' }] }).grain).toMatchObject({ kind: 'crag', bedded: 0.8 });
         expect(bakeModel({ version: 1, material: { detail: { texture: 'assets/mine.png', size: 50 } }, steps: [{ op: 'rock', size: 300 }] }).grain).toBeUndefined();
         expect(bakeModel({ version: 1, steps: [{ op: 'box', size: 1 }] }).grain).toBeUndefined();
+    });
+});
+
+describe('how a stone has weathered', () => {
+    it('is pale along the edges it broke on and dark in its hollows, and one flat grey when told not to tone it', () => {
+        const plain = { chips: 0, rough: 0, lumps: 0, strata: 0, wear: 0, cuts: 12, color: [0.4, 0.4, 0.4] };
+        const reds = (m: ReturnType<typeof make>) => m.poly.faces.map((f) => f.color![0]);
+        const toned = reds(make({ ...plain, tones: 1 })), flat = reds(make({ ...plain, tones: 0 }));
+        expect(Math.max(...flat) - Math.min(...flat)).toBeLessThan(1e-6);
+        // An arris is well lighter than the paint; most of a flat face is near it.
+        expect(Math.max(...toned)).toBeGreaterThan(0.4 * 1.3);
+        expect(toned.filter((r) => r > 0.4 * 1.25).length).toBeLessThan(toned.length * 0.3);
+        // Where stone meets stone in a pile is darker than anywhere on a stone alone.
+        const pile = bakeModel({ version: 1, steps: [{ op: 'rock', form: 'pile', size: 600, seed: 4, detail: 1, color: [0.4, 0.4, 0.4], tones: 1 }] });
+        expect(Math.min(...pile.poly.faces.map((f) => f.color![0]))).toBeLessThan(0.4 * 0.6);
+    });
+
+    it('gives stones joined by hand their grey and the model their grain', () => {
+        const m = bakeModel({ version: 1, steps: [{ op: 'organic', resolution: 32, parts: [{ shape: 'rock', size: [4, 3, 2], kind: 'slab', seed: 2 }, { shape: 'rock', size: [2, 2, 2], at: [1.5, 1, 0] }] }] });
+        expect(m.poly.faces.every((f) => f.color && Math.abs(f.color[0] - 0.34) < 1e-6)).toBe(true);
+        expect(m.grain).toMatchObject({ kind: 'slab', bedded: 1 });
     });
 });

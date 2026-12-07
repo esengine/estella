@@ -100,6 +100,11 @@ export interface OrganicParams {
     maxResolution?: number;
     /** Around these places the skin is split finer and settled back on the true surface: a face, a hand. No seam, as it stays one skin. */
     fine?: readonly { at: Vec3; radius: number; longest: number; mirror?: 'x' }[];
+    /**
+     * Keeps what is sharp in the volume sharp in the skin: a vertex goes where the faces crossing its cell meet, on an edge or at a
+     * corner, and its faces are left to shade by the angle between them. For what broke, not what grew: rock (outcrop.ts).
+     */
+    sharp?: boolean;
     blend?: number;
     noise?: OrganicNoise;
     at?: Vec3;
@@ -506,7 +511,8 @@ function compilePart(part: OrganicPart, index: number, params: OrganicParams, ce
     if (blend < 0) throw new Error(`part ${label}: blend ${blend} must not be negative`);
     return {
         distance, blend, subtract: part.subtract === true, tag: part.tag ?? params.tag ?? '',
-        color: toColor(part.color), min, max, thinnest, label, costly: part.shape === 'limb' || part.shape === 'outline' || part.shape === 'rock' || part.shape === 'field',
+        // A stone comes in stone's own grey where it is given no colour: joined by hand as by a form, it is rock.
+        color: toColor(part.color ?? (part.shape === 'rock' && !params.color ? [0.34, 0.325, 0.3] : undefined)), min, max, thinnest, label, costly: part.shape === 'limb' || part.shape === 'outline' || part.shape === 'rock' || part.shape === 'field',
     };
 }
 
@@ -685,6 +691,68 @@ export function organic(mesh: PolyMesh, params: OrganicParams): PolyMesh {
     const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]] as const;
     const cellVertex = new Int32Array(nx * ny * nz).fill(-1);
     const positions: Vec3[] = [];
+    /** Which vertices were put where their cell's faces meet, and are not to be moved off it. */
+    const placed: boolean[] = [];
+    // Where the surface crosses an edge of the grid and which way it faces there, kept by edge: four cells share each.
+    const crossings = new Map<number, Float64Array>();
+    const crossing = (i: number, j: number, k: number, axis: number): Float64Array => {
+        const key = idx(i, j, k) * 3 + axis;
+        let c = crossings.get(key);
+        if (c) return c;
+        const [ax, ay, az] = [ox + i * cell, oy + j * cell, oz + k * cell];
+        const along = (t: number): Vec3 => [ax + (axis === 0 ? t * cell : 0), ay + (axis === 1 ? t * cell : 0), az + (axis === 2 ? t * cell : 0)];
+        const va = values[idx(i, j, k)]!, vb = values[idx(i + (axis === 0 ? 1 : 0), j + (axis === 1 ? 1 : 0), k + (axis === 2 ? 1 : 0))]!;
+        // Straight between the two ends, then once more with the field asked where that landed: a field is not a ramp.
+        let t = va / (va - vb);
+        const [mx, my, mz] = along(t), vm = field(mx, my, mz);
+        if ((vm < 0) === (va < 0)) { if (Math.abs(vm - vb) > 1e-12) t = t + (1 - t) * (vm / (vm - vb)); } else if (Math.abs(va - vm) > 1e-12) t = t * (va / (va - vm));
+        const [x, y, z] = along(Math.max(0, Math.min(1, t))), h = cell * 0.2;
+        let gx = field(x + h, y, z) - field(x - h, y, z), gy = field(x, y + h, z) - field(x, y - h, z), gz = field(x, y, z + h) - field(x, y, z - h);
+        const g = Math.hypot(gx, gy, gz) || 1;
+        gx /= g; gy /= g; gz /= g;
+        c = Float64Array.of(x, y, z, gx, gy, gz);
+        crossings.set(key, c);
+        return c;
+    };
+    const EDGE_AXIS = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2] as const;
+    /**
+     * The place in a cell nearest to every face that crosses it: each crossing of its edges is a point on a face and the way that
+     * face looks, and the point that lies on all those faces at once is on their edge, or at their corner. Held toward the middle of
+     * the crossings where the faces do not say (one flat face says nothing of where along it), and given up for that middle where
+     * they put it outside the cell.
+     */
+    const meeting = (i: number, j: number, k: number, at: Float32Array): Vec3 | null => {
+        const found: Float64Array[] = [];
+        for (let e = 0; e < 12; e++) {
+            const [a, b] = EDGES[e]!;
+            if ((at[a]! < 0) === (at[b]! < 0)) continue;
+            const A = CORNERS[a]!;
+            found.push(crossing(i + A[0], j + A[1], k + A[2], EDGE_AXIS[e]!));
+        }
+        if (found.length < 3) return null;
+        let mx = 0, my = 0, mz = 0;
+        for (const c of found) { mx += c[0]!; my += c[1]!; mz += c[2]!; }
+        mx /= found.length; my /= found.length; mz /= found.length;
+        // Do the faces here differ? Where they all look one way there is no edge to find, and the settled middle is the better point.
+        let spread = 0;
+        for (const c of found) spread = Math.max(spread, 1 - (c[3]! * found[0]![3]! + c[4]! * found[0]![4]! + c[5]! * found[0]![5]!));
+        if (spread < 0.06) return null;
+        const hold = 0.12 * found.length;
+        let a00 = hold, a01 = 0, a02 = 0, a11 = hold, a12 = 0, a22 = hold, b0 = 0, b1 = 0, b2 = 0;
+        for (const c of found) {
+            const [nx_, ny_, nz_] = [c[3]!, c[4]!, c[5]!], d = nx_ * (c[0]! - mx) + ny_ * (c[1]! - my) + nz_ * (c[2]! - mz);
+            a00 += nx_ * nx_; a01 += nx_ * ny_; a02 += nx_ * nz_; a11 += ny_ * ny_; a12 += ny_ * nz_; a22 += nz_ * nz_;
+            b0 += nx_ * d; b1 += ny_ * d; b2 += nz_ * d;
+        }
+        const det = a00 * (a11 * a22 - a12 * a12) - a01 * (a01 * a22 - a12 * a02) + a02 * (a01 * a12 - a11 * a02);
+        if (Math.abs(det) < 1e-12) return null;
+        const x = (b0 * (a11 * a22 - a12 * a12) - a01 * (b1 * a22 - a12 * b2) + a02 * (b1 * a12 - a11 * b2)) / det;
+        const y = (a00 * (b1 * a22 - a12 * b2) - b0 * (a01 * a22 - a12 * a02) + a02 * (a01 * b2 - b1 * a02)) / det;
+        const z = (a00 * (a11 * b2 - b1 * a12) - a01 * (a01 * b2 - b1 * a02) + b0 * (a01 * a12 - a11 * a02)) / det;
+        const [px, py, pz] = [mx + x, my + y, mz + z], slack = cell * 0.1;
+        if (px < ox + i * cell - slack || px > ox + (i + 1) * cell + slack || py < oy + j * cell - slack || py > oy + (j + 1) * cell + slack || pz < oz + k * cell - slack || pz > oz + (k + 1) * cell + slack) return null;
+        return [px, py, pz];
+    };
     const corner = new Float32Array(8);
     for (let k = 0; k < nz - 1; k++) {
         for (let j = 0; j < ny - 1; j++) {
@@ -708,7 +776,10 @@ export function organic(mesh: PolyMesh, params: OrganicParams): PolyMesh {
                     count++;
                 }
                 cellVertex[idx(i, j, k)] = positions.length;
-                positions.push([ox + (i + sx / count) * cell, oy + (j + sy / count) * cell, oz + (k + sz / count) * cell]);
+                const mean: Vec3 = [ox + (i + sx / count) * cell, oy + (j + sy / count) * cell, oz + (k + sz / count) * cell];
+                const met = params.sharp ? meeting(i, j, k, corner) : null;
+                placed.push(met !== null);
+                positions.push(met ?? mean);
             }
         }
     }
@@ -717,6 +788,7 @@ export function organic(mesh: PolyMesh, params: OrganicParams): PolyMesh {
     // Settled onto the true surface: the mean of the crossings is only near it, and that is what makes a grid show through as terracing.
     const e = cell * 0.25;
     for (let n = 0; n < positions.length; n++) {
+        if (placed[n]) continue;
         let [x, y, z] = positions[n]!;
         for (let step = 0; step < 2; step++) {
             const d = field(x, y, z);
@@ -765,7 +837,7 @@ export function organic(mesh: PolyMesh, params: OrganicParams): PolyMesh {
             cx += where[v]![0]; cy += where[v]![1]; cz += where[v]![2];
         }
         const { tag, color } = paintAt(parts, base, cx / loop.length, cy / loop.length, cz / loop.length);
-        return { v: [...loop], tag: tag || params.tag || '', smooth: true, ...(color ? { color } : {}) };
+        return { v: [...loop], tag: tag || params.tag || '', ...(params.sharp ? {} : { smooth: true }), ...(color ? { color } : {}) };
     };
     let skin: PolyMesh = { positions, faces: keepLargeIslands(quads, positions.length).map((loop) => painted(loop, positions)) };
     for (const region of params.fine ?? []) {
