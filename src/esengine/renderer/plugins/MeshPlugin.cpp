@@ -757,9 +757,10 @@ bool MeshPlugin::castInputs(RenderFrameContext& ctx, ecs::Registry& registry, u6
             constexpr u32 kRecentLooks = 8;
             registry.anyChangedSinceWhere<ecs::Transform>(since, [&](Entity e) {
                 // A mesh that casts nothing moves no shadow: a field of drifting rocks beside one ship that casts left her
-                // shadow drawn again every frame. Rain cover draws what does not cast too, so there every mesh counts.
+                // shadow drawn again every frame. Rain cover and the caustic receiver maps draw what does not cast too,
+                // so there every mesh counts.
                 const ecs::MeshRenderer* mesh = registry.tryGet<ecs::MeshRenderer>(e);
-                if (!mesh || (!mesh->castShadows && !ctx.rainCover)) return false;
+                if (!mesh || (!mesh->castShadows && !ctx.rainCover && !ctx.causticReceivers)) return false;
                 why |= 64u;
                 const u32 index = e.index();
                 if (index >= cast_changed_at_.size()) cast_changed_at_.resize(static_cast<usize>(index) + 1, 0);
