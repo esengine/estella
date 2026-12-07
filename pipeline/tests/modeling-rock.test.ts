@@ -4,7 +4,7 @@
  * The rock step: one step makes a whole stone, the same numbers the same stone, at four levels of detail and one size.
  */
 import { describe, expect, it } from 'vitest';
-import { bakeModel, OUTCROP_FORMS, ROCK_HABITS, ROCK_KINDS, validateModelSource } from '../src/modeling';
+import { bakeModel, modelMaterialDoc, OUTCROP_FORMS, ROCK_HABITS, ROCK_KINDS, rockGrainOf, rockGrainPicture, rockMaterialSource, validateModelSource } from '../src/modeling';
 
 const make = (fields: Record<string, unknown> = {}) => bakeModel({ version: 1, steps: [{ op: 'rock', size: 200, seed: 4, ...fields }] });
 const span = (m: ReturnType<typeof make>) => m.report.bounds.size;
@@ -226,5 +226,51 @@ describe('a wall of cliff', () => {
     it('leaves what fell from it at its foot', () => {
         expect(wall().report.warnings.join(' ')).toMatch(/6 buttresses and 5 fallen blocks/);
         expect(wall({ count: 10 }).report.warnings.join(' ')).toMatch(/10 buttresses and 7 fallen blocks/);
+    });
+});
+
+describe("the grain of a rock's stone", () => {
+    it('is a grey picture that repeats with no seam and leaves the paint as it was on the whole', () => {
+        for (const kind of ROCK_KINDS) {
+            const size = 128, rgba = rockGrainPicture(size, rockGrainOf({ op: 'rock', kind, seed: 2 }, 2));
+            const at = (x: number, y: number): number => rgba[(((y + size) % size) * size + ((x + size) % size)) * 4]!;
+            let sum = 0, across = 0, within = 0;
+            for (let y = 0; y < size; y++) {
+                for (let x = 0; x < size; x++) sum += at(x, y);
+                // The step over the picture's edge is no larger than a step anywhere else in it.
+                across += Math.abs(at(-1, y) - at(0, y)) + Math.abs(at(y, -1) - at(y, 0));
+                within += Math.abs(at(40, y) - at(41, y)) + Math.abs(at(y, 40) - at(y, 41));
+            }
+            expect(Math.abs(sum / (size * size) - 128), kind).toBeLessThan(4);
+            expect(across, kind).toBeLessThan(within * 1.6 + size);
+            expect(rgba.every((v, n) => n % 4 === 3 ? v === 255 : v === rgba[n - (n % 4)]), kind).toBe(true);
+        }
+    });
+
+    it('is laminated where the stone is bedded, and not where it is not', () => {
+        // Laminations run along the picture: it changes more from row to row than from column to column.
+        const lean = (kind: string): number => {
+            const size = 128, rgba = rockGrainPicture(size, rockGrainOf({ op: 'rock', kind, seed: 2 }, 2));
+            let rows = 0, columns = 0;
+            for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) {
+                rows += Math.abs(rgba[((y + 1) * size + x) * 4]! - rgba[(y * size + x) * 4]!);
+                columns += Math.abs(rgba[(y * size + x + 1) * 4]! - rgba[(y * size + x) * 4]!);
+            }
+            return rows / columns;
+        };
+        expect(lean('slab')).toBeGreaterThan(1.35);
+        expect(lean('pebble')).toBeLessThan(1.25);
+    });
+
+    it('comes with a rock, sized to it, and stands aside for a grain the source lays itself', () => {
+        const m = bakeModel({ version: 1, steps: [{ op: 'rock', size: 300, kind: 'slab' }] });
+        expect(m.grain).toMatchObject({ kind: 'slab', bedded: 1 });
+        expect(m.grain!.size).toBeGreaterThan(90);
+        expect(m.grain!.size).toBeLessThan(150);
+        const doc = modelMaterialDoc(rockMaterialSource({ version: 1, steps: [] }, m.grain!, 'slab_grain.png'), true, {})!;
+        expect(doc.properties).toMatchObject({ u_detailMap: 'slab_grain.png', u_detailSize: m.grain!.size });
+        expect(bakeModel({ version: 1, steps: [{ op: 'rock', size: 300, form: 'wall' }] }).grain).toMatchObject({ kind: 'crag', bedded: 0.8 });
+        expect(bakeModel({ version: 1, material: { detail: { texture: 'assets/mine.png', size: 50 } }, steps: [{ op: 'rock', size: 300 }] }).grain).toBeUndefined();
+        expect(bakeModel({ version: 1, steps: [{ op: 'box', size: 1 }] }).grain).toBeUndefined();
     });
 });

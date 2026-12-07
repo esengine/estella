@@ -22,6 +22,7 @@ import type { StainParams } from './stain';
 import { buildPolyMesh, expandModelSource, validateModelSource, writtenStepReports, type ModelSource, type StepReport } from './modelSource';
 import { treeLeafPicture, treeLook, type TreeBark } from './tree';
 import { bakeTreeFar } from './treeFar';
+import { rockGrainOf, type RockGrain } from './rockGrain';
 import type { TreeLeaf } from './treeGrowth';
 import {
     boundsOf, collectEdges, cross, dot, faceArea, faceNormal, length, normalize, sub,
@@ -98,6 +99,8 @@ export interface BakedModel {
     sway?: { height: number; wind: number };
     /** What its leaf cards show, for the same. */
     leafShape?: TreeLeaf;
+    /** A rock's stone: the grain its material lays over it, drawn as a picture the caller writes beside it (rockGrain.ts). */
+    grain?: RockGrain;
     /** One triangle per entry: its three positions' indices, and the face it came from. */
     triangles: { v: [number, number, number]; face: number }[];
     /** Present where a source has a normalBake: what bakeNormalMap carries, onto a mesh already unwrapped and given tangents for it. */
@@ -332,6 +335,11 @@ export function treeFarMaterialDoc(source: ModelSource, tree: { bare?: boolean; 
     return { ...modelMaterialDoc(treeMaterialSource(source, tree), false, { sway: tree.sway ?? null, normal: normalMap })!, cull: CullMode.Back };
 }
 
+/** The source a rock's material is written from: its own, with the grain of its stone (@p texture, as the material names it) laid over it. */
+export function rockMaterialSource(source: ModelSource, grain: RockGrain, texture: string): ModelSource {
+    return { ...source, material: { ...source.material, detail: { texture, size: grain.size, strength: grain.strength, bump: grain.bump } } };
+}
+
 /** The furthest a tree's vertex is moved by the wind, as a share of its height: what the Tree shader stops at. */
 export const TREE_SWAY_REACH = 0.15;
 
@@ -554,9 +562,13 @@ export function bakeModel(raw: unknown): BakedModel {
     const look = leafy || bare ? treeLook(treeStep as Record<string, unknown>) : null;
     const crossed = look && !source.material?.texture && !bake ? bakeTreeFar(mesh, triangles, treeLeafPicture(256, look.bark, look.leafShape), 256, source.material?.cutoff ?? 0.35) : null;
     const far = crossed ? { data: withTangents(toMeshData(crossed.poly, crossed.poly.faces.map((f) => triangulateFace(crossed.poly, f)), { version: 1, steps: [], smoothAngle: 0 }, undefined, undefined, sways)), width: crossed.width, height: crossed.height, rgba: crossed.rgba, normal: crossed.normal } : null;
+    // A rock is given the grain of its stone, unless its source laid a grain of its own over it.
+    const rockStep = source.steps.find((s) => s.op === 'rock');
+    const grain = rockStep && !source.material?.detail ? rockGrainOf(rockStep as Record<string, unknown>, Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2])) : null;
     return {
         poly: mesh,
         data: unwrapped,
+        ...(grain ? { grain } : {}),
         ...(rig ? { rig } : {}),
         ...(shapes ? { shapes } : {}),
         ...(look ? { ...(leafy ? { leaves: true } : { bare: true }), ...look } : {}),

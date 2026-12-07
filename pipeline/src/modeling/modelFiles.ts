@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 import { encodeMesh } from 'esengine';
 import { encodeRgbaPng } from '../assets/png';
-import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, treeFarMaterialDoc, treeLeafPicture, treeMaterialSource, validateModelSource, type ModelReport } from './index';
+import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, rockGrainPicture, rockMaterialSource, ROCK_GRAIN_SIZE, treeFarMaterialDoc, treeLeafPicture, treeMaterialSource, validateModelSource, type ModelReport } from './index';
 import { startNormalBake, type NormalMap } from './normalBake';
 import { openProbeCache } from './probeCache';
 import { probeCount, runBakeAcross, shadeAcross } from './probeWorkers';
@@ -70,7 +70,9 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     const closed = baked.report.openEdges === 0;
     // A tree reads a picture written beside it (its leaves' cut-out and its bark), and is a cutout for it.
     const treed = (!!baked.leaves || !!baked.bare) && !source.material?.texture && !normal?.colorRgba;
-    const dressed = treed ? treeMaterialSource(source, baked) : source;
+    // A rock reads the grain of its stone from a picture written beside it.
+    const grain = `${stem}_grain.png`;
+    const dressed = treed ? treeMaterialSource(source, baked) : baked.grain ? rockMaterialSource(source, baked.grain, grain) : source;
     const material = modelMaterialDoc(dressed, closed, names);
     const files: ModelFile[] = [{ name: names.mesh, bytes: encodeMesh(baked.data) }];
     if (normal && names.normal) files.push({ name: names.normal, bytes: encodeRgbaPng(normal.size, normal.size, normal.rgba), importer: dataMap(normal.size) });
@@ -79,6 +81,7 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     if (normal?.emissiveRgba && names.emissive) files.push({ name: names.emissive, bytes: encodeRgbaPng(normal.size, normal.size, normal.emissiveRgba), importer: dataMap(normal.size) });
     if (normal?.occlusion && names.occlusion) files.push({ name: names.occlusion, bytes: encodeRgbaPng(normal.occlusion.size, normal.occlusion.size, normal.occlusion.rgba), importer: dataMap(normal.occlusion.size) });
     const leaves = `${stem}_leaves.png`, far = treed && baked.far ? { mesh: `${stem}_far.esmesh`, texture: `${stem}_far.png`, material: `${stem}_far.esmaterial` } : null;
+    if (baked.grain) files.push({ name: grain, bytes: encodeRgbaPng(ROCK_GRAIN_SIZE, ROCK_GRAIN_SIZE, rockGrainPicture(ROCK_GRAIN_SIZE, baked.grain)), importer: { sRGB: false } });
     if (treed) files.push({ name: leaves, bytes: encodeRgbaPng(256, 256, treeLeafPicture(256, baked.bark, baked.leafShape)) });
     if (far) {
         files.push({ name: far.mesh, bytes: encodeMesh(baked.far!.data) });

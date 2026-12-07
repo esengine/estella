@@ -15,6 +15,7 @@ import type { Vec3 } from './polyMesh';
 import type { RigJoint, RigSpring } from './rig';
 import type { TreeBark } from './tree';
 import type { TreeLeaf } from './treeGrowth';
+import type { RockGrain } from './rockGrain';
 
 export interface ModelProducts {
     report: ModelReport;
@@ -30,6 +31,7 @@ export interface ModelProducts {
     bare?: boolean;
     bark?: TreeBark;
     leafShape?: TreeLeaf;
+    grain?: RockGrain;
     sway?: { height: number; wind: number };
     /** A tree as it is drawn far off: its two cards' `.esmesh` bytes and the picture they show, linear RGBA from the top. */
     far?: { mesh: Uint8Array; width: number; height: number; rgba: Uint8Array; normal: Uint8Array };
@@ -55,6 +57,7 @@ export function modelProductsOf(baked: BakedModel, normal: NormalMap | null): Mo
         ...(baked.bark ? { bark: baked.bark } : {}),
         ...(baked.leafShape ? { leafShape: baked.leafShape } : {}),
         ...(baked.sway ? { sway: baked.sway } : {}),
+        ...(baked.grain ? { grain: baked.grain } : {}),
         ...(baked.far ? { far: { mesh: encodeMesh(baked.far.data), width: baked.far.width, height: baked.far.height, rgba: baked.far.rgba, normal: baked.far.normal } } : {}),
         ...(baked.shards ? { shards: baked.shards.map((shard) => ({ center: shard.center, mesh: encodeMesh(shard.data) })) } : {}),
     };

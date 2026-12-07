@@ -87,6 +87,17 @@ describe('the files a still model bakes to', () => {
         expect(bare.far).toMatchObject({ mesh: 'snag_far.esmesh', texture: 'snag_far.png' });
     });
 
+    it('writes a rock with the grain of its stone, as numbers, and a material that lays it over the rock', async () => {
+        const { files, renderer } = await bakeModelFiles({ version: 1, steps: [{ op: 'rock', size: 2, kind: 'crag', detail: 1 }] }, 'crag');
+        expect(files.map((f) => f.name).sort()).toEqual(['crag.esmaterial', 'crag.esmesh', 'crag_grain.png']);
+        expect(files.find((f) => f.name === 'crag_grain.png')!.importer).toEqual({ sRGB: false });
+        const material = JSON.parse(new TextDecoder().decode(files.find((f) => f.name === 'crag.esmaterial')!.bytes));
+        expect(material.shader).toBe('builtin:model');
+        expect(material.properties).toMatchObject({ u_detailMap: 'crag_grain.png', u_detailStrength: 0.5 });
+        expect(material.properties.u_detailSize).toBeGreaterThan(0.6);
+        expect(renderer).toMatchObject({ mesh: 'crag.esmesh', material: 'crag.esmaterial' });
+    });
+
     it('leaves a model with a rig to the editor, and says so', async () => {
         await expect(bakeModelFiles({
             version: 1, rig: { joints: [{ name: 'root', at: [0, 0, 0] }, { name: 'tip', at: [0, 1, 0], parent: 'root' }] },
