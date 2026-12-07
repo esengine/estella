@@ -13,11 +13,17 @@
  *        result is offsets for a person's shape (personShape.ts), which is what makes it this person's and not a slider's.
  */
 import { FACE_LANDMARKS, FACE_LANDMARK_TRUST, fitFace, pictureRows, type FaceCamera, type FaceView } from './faceFit';
+import { FACE_MESH_MAP } from './faceMeshMap';
 import type { MakeHumanData } from './makehumanData';
 
 export interface RefineView extends FaceView {
     /** Points along the edge of the face in this picture, in pixels: the far cheek, the jaw, the chin. Not the hair, not an ear. */
     outline?: readonly (readonly [number, number])[];
+    /**
+     * A detected face mesh for this picture, in pixels, in the detector's order (faceMeshMap.ts): hundreds of points where
+     * `landmarks` are tens, each asking the place on the skin it is to be seen there. Points past the mesh's own are ignored.
+     */
+    mesh?: readonly (readonly [number, number])[];
     /** How much this picture counts beside the others. Default 1; a small or doubtful one less. */
     weight?: number;
 }
@@ -45,7 +51,8 @@ export interface RefineResult {
 
 const RAD = Math.PI / 180;
 
-interface Ask { vertex: number; rows: number[]; target: [number, number]; weight: number }
+/** A place on the skin, as template vertices and the share of each, asked to be seen at `target`. */
+interface Ask { vertices: readonly number[]; shares: readonly number[]; rows: number[]; target: [number, number]; weight: number }
 
 export function refineFace(data: MakeHumanData, positions: Float32Array, views: readonly RefineView[], options: RefineOptions): RefineResult {
     if (views.length === 0) throw new Error('refining a face needs at least one picture');
@@ -118,15 +125,32 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
                 c.scale * (rows[0]! * shape[v * 3]! + rows[1]! * shape[v * 3 + 1]! + rows[2]! * shape[v * 3 + 2]!) + c.offset[0],
                 c.scale * (rows[3]! * shape[v * 3]! + rows[4]! * shape[v * 3 + 1]! + rows[5]! * shape[v * 3 + 2]!) + c.offset[1],
             ];
-            const ask = (v: number, q: readonly [number, number], w: number): void => {
-                if (!inRegion[v]) return;
-                // Measured from the vertex's own place before any round moved it: each round solves for the whole move, not for a step added to the last.
-                const x0 = positions[v * 3]!, y0 = positions[v * 3 + 1]!, z0 = positions[v * 3 + 2]!;
-                asks.push({ vertex: v, rows, weight: w * weight, target: [
+            const askAt = (vertices: readonly number[], shares: readonly number[], q: readonly [number, number], w: number): void => {
+                if (vertices.some((v) => !inRegion[v])) return;
+                // Measured from the place before any round moved it: each round solves for the whole move, not for a step added to the last.
+                let x0 = 0, y0 = 0, z0 = 0;
+                vertices.forEach((v, k) => { x0 += positions[v * 3]! * shares[k]!; y0 += positions[v * 3 + 1]! * shares[k]!; z0 += positions[v * 3 + 2]! * shares[k]!; });
+                asks.push({ vertices, shares, rows, weight: w * weight, target: [
                     (q[0] - c.offset[0]) / c.scale - (rows[0]! * x0 + rows[1]! * y0 + rows[2]! * z0),
                     (q[1] - c.offset[1]) / c.scale - (rows[3]! * x0 + rows[4]! * y0 + rows[5]! * z0),
                 ] });
             };
+            const ask = (v: number, q: readonly [number, number], w: number): void => askAt([v], [1], q, w);
+            if (view.mesh) {
+                // The way the camera looks, in the body's own space: a place turned away from it is one the detector guessed at.
+                const toward = [rows[1]! * -rows[5]! - rows[2]! * -rows[4]!, rows[2]! * -rows[3]! - rows[0]! * -rows[5]!, rows[0]! * -rows[4]! - rows[1]! * -rows[3]!];
+                FACE_MESH_MAP.forEach((place, i) => {
+                    const q = view.mesh![i];
+                    if (!q) return;
+                    const [a, b, e] = [place[0] * 3, place[1] * 3, place[2] * 3];
+                    const ux = shape[b]! - shape[a]!, uy = shape[b + 1]! - shape[a + 1]!, uz = shape[b + 2]! - shape[a + 2]!;
+                    const vx = shape[e]! - shape[a]!, vy = shape[e + 1]! - shape[a + 1]!, vz = shape[e + 2]! - shape[a + 2]!;
+                    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+                    const facing = (nx * toward[0]! + ny * toward[1]! + nz * toward[2]!) / (Math.hypot(nx, ny, nz) || 1);
+                    const seenWell = Math.min(1, Math.max(0, facing / 0.35));
+                    askAt([place[0], place[1], place[2]], [place[3], place[4], place[5]], q, 0.5 * (0.15 + 0.85 * seenWell));
+                });
+            }
             for (const [name, q] of Object.entries(view.landmarks)) ask(FACE_LANDMARKS[name]!, q, FACE_LANDMARK_TRUST[name] ?? 1);
             if (view.outline && view.outline.length > 0 && options.outline && options.outline.length > 0) {
                 // The outline is whichever vertex stands furthest out from the middle of the face, the way each marked point lies.
@@ -152,14 +176,16 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
         // Least squares: the asks, a plate's resistance to bending, and a little against moving at all. Solved by conjugate gradients.
         const spread = (u: Float64Array): void => { for (const v of options.region) { const k = slot[v]! * 3; d[v * 3] = u[k]! * sign[v]!; d[v * 3 + 1] = u[k + 1]!; d[v * 3 + 2] = u[k + 2]!; } };
         const gather = (out: Float64Array): void => { out.fill(0); for (const v of options.region) { const k = slot[v]! * 3; out[k] = out[k]! + g[v * 3]! * sign[v]!; out[k + 1] = out[k + 1]! + g[v * 3 + 1]!; out[k + 2] = out[k + 2]! + g[v * 3 + 2]!; } };
-        const lambda = stiffness * 6, mu = 1e-3;
+        const lambda = stiffness * 6, sheet = stiffness * 0.05, mu = 1e-3;
         const apply = (u: Float64Array, out: Float64Array): void => {
             spread(u);
             for (const v of options.region) for (let k = 0; k < 3; k++) g[v * 3 + k] = mu * d[v * 3 + k]!;
             for (const a of asks) {
-                const v = a.vertex * 3, w = a.weight * a.weight;
-                const sx = a.rows[0]! * d[v]! + a.rows[1]! * d[v + 1]! + a.rows[2]! * d[v + 2]!, sy = a.rows[3]! * d[v]! + a.rows[4]! * d[v + 1]! + a.rows[5]! * d[v + 2]!;
-                for (let k = 0; k < 3; k++) g[v + k] = g[v + k]! + w * (a.rows[k]! * sx + a.rows[3 + k]! * sy);
+                const w = a.weight * a.weight;
+                let mx = 0, my = 0, mz = 0;
+                a.vertices.forEach((v, k) => { mx += d[v * 3]! * a.shares[k]!; my += d[v * 3 + 1]! * a.shares[k]!; mz += d[v * 3 + 2]! * a.shares[k]!; });
+                const sx = a.rows[0]! * mx + a.rows[1]! * my + a.rows[2]! * mz, sy = a.rows[3]! * mx + a.rows[4]! * my + a.rows[5]! * mz;
+                a.vertices.forEach((v, i) => { for (let k = 0; k < 3; k++) g[v * 3 + k] = g[v * 3 + k]! + w * a.shares[i]! * (a.rows[k]! * sx + a.rows[3 + k]! * sy); });
             }
             // How far each vertex is from the middle of its neighbours, and that again: a plate, not a membrane.
             for (const v of options.region) {
@@ -177,11 +203,19 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
                     g[v * 3 + k] = g[v * 3 + k]! + lambda * (bend[v * 3 + k]! - sum);
                 }
             }
+            // And a little as a sheet that pulls flat. A plate alone carries a slope on for ever where nothing is asked, and the
+            // inside of the mouth hangs off the lips with nothing asked of it: it would swing out through the face.
+            for (const v of options.region) {
+                for (const j of near[v]!) {
+                    if (!inRegion[j]) continue;
+                    for (let k = 0; k < 3; k++) g[v * 3 + k] = g[v * 3 + k]! + sheet * (d[v * 3 + k]! - d[j * 3 + k]!);
+                }
+            }
             gather(out);
         };
         const rhs = new Float64Array(unknowns * 3);
         g.fill(0);
-        for (const a of asks) { const v = a.vertex * 3, w = a.weight * a.weight; for (let k = 0; k < 3; k++) g[v + k] = g[v + k]! + w * (a.rows[k]! * a.target[0] + a.rows[3 + k]! * a.target[1]); }
+        for (const a of asks) { const w = a.weight * a.weight; a.vertices.forEach((v, i) => { for (let k = 0; k < 3; k++) g[v * 3 + k] = g[v * 3 + k]! + w * a.shares[i]! * (a.rows[k]! * a.target[0] + a.rows[3 + k]! * a.target[1]); }); }
         gather(rhs);
         const u = new Float64Array(unknowns * 3), r = Float64Array.from(rhs), p = Float64Array.from(rhs), ap = new Float64Array(unknowns * 3);
         let rr = 0;

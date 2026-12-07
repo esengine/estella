@@ -4,8 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import { MakeHumanData, findMakeHumanData } from '../src/people/makehumanData';
 import { shapePositions } from '../src/people/personShape';
-import { FACE_LANDMARKS } from '../src/people/faceFit';
+import { FACE_LANDMARKS, pictureRows } from '../src/people/faceFit';
 import { refineFace } from '../src/people/faceRefine';
+import { FACE_MESH_MAP, FACE_MESH_POINTS } from '../src/people/faceMeshMap';
 import { personFaceVertices, personHeadVertices } from '../src/modeling/person';
 
 // The template is MakeHuman's, which is not in the repository: these run where MakeHuman or MPFB is installed.
@@ -72,6 +73,67 @@ describe.skipIf(!folder)('refining a face', () => {
         const eye = data.base().groups.get('helper-l-eye')!;
         const first = delta.get(eye[0]!);
         if (first) for (const v of eye) expect(delta.get(v)).toEqual(first);
+    }, 60000);
+
+    /** A detector's mesh as a camera far away sees it, turned by @p yaw degrees: each point where the map says it is on the skin. */
+    const shootMesh = (from: Float32Array, yaw: number): [number, number][] => {
+        const a = yaw * Math.PI / 180;
+        return FACE_MESH_MAP.map((place) => {
+            let x = 0, y = 0, z = 0;
+            for (let k = 0; k < 3; k++) { const v = place[k]! * 3, w = place[3 + k]!; x += from[v]! * w; y += from[v + 1]! * w; z += from[v + 2]! * w; }
+            return [400 + 3000 * (Math.cos(a) * x + Math.sin(a) * z), 5000 - 3000 * y];
+        });
+    };
+
+    it('knows where on the skin each point of a detected mesh is', () => {
+        const base = data.base(), skin = new Set<number>();
+        for (const face of base.faces) if (face.group === 'body') for (const v of face.v) skin.add(v);
+        expect(FACE_MESH_MAP.length).toBe(FACE_MESH_POINTS);
+        const lips = base.positions[FACE_LANDMARKS.lipsMid! * 3 + 2]!;
+        for (const place of FACE_MESH_MAP) {
+            expect(place[3] + place[4] + place[5]).toBeCloseTo(1, 3);
+            let x = 0, z = 0;
+            for (let k = 0; k < 3; k++) { expect(skin.has(place[k]!)).toBe(true); x += base.positions[place[k]! * 3]! * place[3 + k]!; z += base.positions[place[k]! * 3 + 2]! * place[3 + k]!; }
+            // None is on the inside of the mouth, which a picture does not show: the template is in decimetres.
+            if (Math.abs(x) < 0.03) expect(z).toBeGreaterThan(lips - 0.05);
+        }
+    });
+
+    it('moves the face to where a detected mesh puts it, and the inside of the mouth goes with the lips', () => {
+        const rest = shapePositions(data, who);
+        const at = (n: string): [number, number, number] => [rest[FACE_LANDMARKS[n]! * 3]!, rest[FACE_LANDMARKS[n]! * 3 + 1]!, rest[FACE_LANDMARKS[n]! * 3 + 2]!];
+        // Fuller lips set forward and a lower chin: places the named points alone mark thinly, and the mesh marks all over.
+        const face = shapePositions(data, { ...who, strokes: [
+            { brush: 'move', at: at('lipsMid'), radius: 0.02, by: [0, -0.002, 0.003] },
+            { brush: 'move', at: at('chinFront'), radius: 0.03, by: [0, -0.004, 0] },
+        ] });
+        const few = (n: string): boolean => /^(eye|noseTip|nasion|chinBottom)/.test(n);
+        const views = [
+            { landmarks: shoot(face, 0, few), mesh: shootMesh(face, 0), yaw: 0 },
+            { landmarks: shoot(face, 40, few), mesh: shootMesh(face, 40), yaw: 40 },
+        ];
+        const out = refineFace(data, rest, views, { region: personHeadVertices(data), outline: personFaceVertices(data) });
+        const shaped = Float32Array.from(rest);
+        out.offsets.indices.forEach((v, i) => { for (let k = 0; k < 3; k++) shaped[v * 3 + k] = shaped[v * 3 + k]! + out.offsets.deltas[i * 3 + k]!; });
+        // How far the mesh's points are from where the picture has them, in metres, as the camera found for that picture sees them.
+        const camera = out.cameras[0]!, rows = pictureRows(camera.yaw * Math.PI / 180, camera.pitch * Math.PI / 180, camera.roll * Math.PI / 180);
+        let sum = 0;
+        FACE_MESH_MAP.forEach((place, i) => {
+            let x = 0, y = 0, z = 0;
+            for (let k = 0; k < 3; k++) { const v = place[k]! * 3, w = place[3 + k]!; x += shaped[v]! * w; y += shaped[v + 1]! * w; z += shaped[v + 2]! * w; }
+            const q = views[0]!.mesh[i]!;
+            sum += (rows[0]! * x + rows[1]! * y + rows[2]! * z + (camera.offset[0] - q[0]) / camera.scale) ** 2 + (rows[3]! * x + rows[4]! * y + rows[5]! * z + (camera.offset[1] - q[1]) / camera.scale) ** 2;
+        });
+        const after = Math.sqrt(sum / FACE_MESH_POINTS);
+        // Before, the same points were this far off as a camera that knew the face's size saw them.
+        const meant = shootMesh(face, 0);
+        const before = Math.sqrt(shootMesh(rest, 0).reduce((all, q, i) => all + ((q[0] - meant[i]![0]) ** 2 + (q[1] - meant[i]![1]) ** 2) / 9e6, 0) / FACE_MESH_POINTS);
+        expect(before).toBeGreaterThan(0.0005);
+        expect(after).toBeLessThan(before * 0.4);
+        // Nothing swings out: the inside of the mouth, which no point marks, moves no further than the lips were pulled.
+        let most = 0;
+        for (let i = 0; i < out.offsets.indices.length; i++) most = Math.max(most, Math.hypot(out.offsets.deltas[i * 3]!, out.offsets.deltas[i * 3 + 1]!, out.offsets.deltas[i * 3 + 2]!));
+        expect(most).toBeLessThan(0.008);
     }, 60000);
 
     it('says what it cannot work with', () => {
