@@ -119,6 +119,12 @@ export interface TerrainData {
     /** How much of the occlusion map is applied. */
     occlusionStrength: number;
     /**
+     * 0 to 1: how much the occlusion map's horizon hides the sun. A map a land bakes holds, beside the sky in its red, how high the
+     * ground stands toward east, south and west (green, blue, alpha): with this the sun is hidden wherever it is lower than the ground
+     * toward it, so a range throws its shadow across a valley however far off it stands. 0 for a map that is only grey.
+     */
+    horizonShadow: number;
+    /**
      * The terrain layers (`.esterrainlayer` files, up to eight) the ground is drawn with, in the order the paint weighs them. With any,
      * the ground is drawn on the Terrain Layers shader (its material, if one is named, must be on it); with none, by the four colours.
      */
@@ -179,7 +185,7 @@ const rgb = (r: number, g: number, b: number): Color => ({ r, g, b, a: 1 });
  * @experimental
  */
 export const Terrain: ComponentDef<TerrainData> = /* @__PURE__ */ defineComponent<TerrainData>('Terrain', {
-    extent: TerrainExtent.Area, provider: NOISE_PROVIDER, world: '', generatorVersion: 1, heightmap: '', tiles: '', heightmapFormat: HeightmapFormat.Grey, splatmap: '', splatmap2: '', colorMap: 0, colorMapStrength: 1, occlusionMap: 0, occlusionStrength: 1, layers: [] as string[], material: 0,
+    extent: TerrainExtent.Area, provider: NOISE_PROVIDER, world: '', generatorVersion: 1, heightmap: '', tiles: '', heightmapFormat: HeightmapFormat.Grey, splatmap: '', splatmap2: '', horizonShadow: 0, colorMap: 0, colorMapStrength: 1, occlusionMap: 0, occlusionStrength: 1, layers: [] as string[], material: 0,
     landscapeSpline: { points: [], segments: [] }, paintLayers: [] as TerrainPaintBinding[],
     // Lengths at the engine's reference of 100 units a metre (ecs/worldUnits.ts): a kilometre of ground 150 m high on 2 m cells in any project.
     sizeX: 100000, sizeZ: 100000, height: 15000, cellSize: 200, detail: 1, drawDistance: 400000, virtualTexture: false, virtualTextureFrom: 1,
@@ -226,6 +232,7 @@ export const Terrain: ComponentDef<TerrainData> = /* @__PURE__ */ defineComponen
         colorMapStrength: { min: 0, max: 1, step: 0.01, slider: true, category: 'Layers', tooltip: 'How much of the colour map is mixed in where its alpha is whole.', shownWhen: { field: 'extent', values: [TerrainExtent.Area] } },
         occlusionMap: { tooltip: 'An image over the whole area whose red says how much of the sky reaches the ground: white all of it, black none. It dims the light from all round, not the sun\'s. Its Use is Data.', category: 'Layers', shownWhen: { field: 'extent', values: [TerrainExtent.Area] } },
         occlusionStrength: { min: 0, max: 1, step: 0.01, slider: true, category: 'Layers', tooltip: 'How much of the occlusion map is applied.', shownWhen: { field: 'extent', values: [TerrainExtent.Area] } },
+        horizonShadow: { min: 0, max: 1, step: 0.01, slider: true, category: 'Layers', tooltip: 'How much the occlusion map\'s horizon hides the sun: the shadow a range throws across a valley, further than a shadow map reaches. For a map a land baked (its green, blue and alpha hold the horizon); leave 0 for a grey one.', shownWhen: { field: 'extent', values: [TerrainExtent.Area] } },
         layers: { tooltip: 'The terrain layers (.esterrainlayer, up to eight) the ground is drawn with, in the order the paint weighs them. Empty draws the four layer colours.', category: 'Layers' },
         material: { tooltip: 'A material on the Terrain shader (on Terrain Layers when the ground has layers). Empty uses the stock one.', category: 'Layers' },
         sizeX: { min: 1, category: 'Shape', tooltip: 'An area\'s size along x; for ground without end, the span its hills are spread over.' },
@@ -965,7 +972,7 @@ export function isGroundLoadingIn(app: App, area: readonly [number, number, numb
 /** What, changed, rebuilds the ground: everything but the colours, the colour map, the detail and the collision, which are read each frame. */
 function signatureOf(data: TerrainData, at: { x: number; z: number }, images: string, atlasSize: number): string {
     const { paintLayers: _paint, landscapeSpline: _splines, layerColor0: _a, layerColor1: _b, layerColor2: _c, layerColor3: _d, detail: _e, drawDistance: _f, virtualTexture: _vt, virtualTextureFrom: _vtf,
-        collision: _g, collisionDistance: _h, collisionLayer: _i, friction: _j, colorMap: _k, colorMapStrength: _l, occlusionMap: _m, occlusionStrength: _n, layers, ...rest } = data;
+        collision: _g, collisionDistance: _h, collisionLayer: _i, friction: _j, colorMap: _k, colorMapStrength: _l, occlusionMap: _m, occlusionStrength: _n, horizonShadow: _hs, layers, ...rest } = data;
     // Which layers are only what the arrays are packed from; whether there are any is which shader the ground is drawn with.
     const shape = rest;
     // Ground read from a provider is the world's where the terrain stands: moved, it is read again; and a game's own provider is read
@@ -1632,6 +1639,7 @@ export class TerrainPlugin implements Plugin {
             set('u_occlusionMap', Material.tex(built.data.occlusionMap));
             set('u_occlusionStrength', shade);
         }
+        if (materialDeclaresUniform(built.instance, 'u_horizonShadow')) set('u_horizonShadow', hasShade ? Math.min(Math.max(built.data.horizonShadow ?? 0, 0), 1) : 0);
         built.washed = hasWash;
         built.shaded = hasShade;
         built.separateAreaMaps = separateAreaMaps;

@@ -2698,10 +2698,17 @@ fn distanceFalloff(dist : f32, reach : f32, fo : vec4f) -> f32 {
 }
 )"
 // Split again for the same reason: the surface layers and the lighting that reads them.
-R"(struct SurfaceExt { coat : vec4f, coatN : vec4f, sheen : vec4f, aniso : vec4f, scatter : vec4f, trans : vec4f, film : vec4f, misc : vec4f, strand : vec4f };
+R"(struct SurfaceExt { coat : vec4f, coatN : vec4f, sheen : vec4f, aniso : vec4f, scatter : vec4f, trans : vec4f, film : vec4f, misc : vec4f, strand : vec4f, horizon : vec4f };
 fn surfaceExtNone(N : vec3f) -> SurfaceExt {
     return SurfaceExt(vec4f(0.0), vec4f(N, 0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0),
-                      vec4f(0.04, 0.0, 0.0, 0.0), vec4f(0.6, 0.0, 0.0, 0.0));
+                      vec4f(0.04, 0.0, 0.0, 0.0), vec4f(0.6, 0.0, 0.0, 0.0), vec4f(0.0));
+}
+fn horizonSun(horizon : vec4f, L : vec3f) -> f32 {
+    if (horizon.x + horizon.y + horizon.z + horizon.w <= 0.0) { return 1.0; }
+    let d = L.xz / max(length(L.xz), 1e-4);
+    let w = vec4f(max(d.x, 0.0), max(d.y, 0.0), max(-d.x, 0.0), max(-d.y, 0.0));
+    let rise = dot(horizon, w * w);
+    return smoothstep(rise - 0.03, rise + 0.03, L.y);
 }
 fn distributionCharlie(NdotH : f32, a : f32) -> f32 {
     let invA = 1.0 / max(a, 1e-3);
@@ -2908,6 +2915,7 @@ fn shadeLight(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo : 
             castShadow = sh.y > 0.0 && dot(toLight, toLight) > 0.5;
             aim = worldPos.xy + toLight * sh.y;
             if (sp.x > 0.5) { atten = atten * cloudShadow3D(worldPos, i32(sp.x) - 1); }
+            atten = atten * horizonSun(ext.horizon, L);
         } else {
             let toL = lightVector(pd, sh, worldPos);
             let dist = lightDistance(toL);
@@ -4544,10 +4552,20 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp vec4 film;\n"
             "    highp vec4 misc;\n"
             "    highp vec4 strand;\n"
+            "    highp vec4 horizon;\n"
             "};\n"
             "SurfaceExt surfaceExtNone(in highp vec3 N) {\n"
             "    return SurfaceExt(vec4(0.0), vec4(N, 0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0),\n"
-            "                      vec4(0.04, 0.0, 0.0, 0.0), vec4(0.6, 0.0, 0.0, 0.0));\n"
+            "                      vec4(0.04, 0.0, 0.0, 0.0), vec4(0.6, 0.0, 0.0, 0.0), vec4(0.0));\n"
+            "}\n"
+            // A surface that knows its horizon (east, south, west, north, as the sine of each angle) hides a sun lower than it:
+            // the shadow of ground too far off for a shadow map. A surface that gives none is lit as before.
+            "highp float horizonSun(in highp vec4 horizon, in highp vec3 L) {\n"
+            "    if (horizon.x + horizon.y + horizon.z + horizon.w <= 0.0) return 1.0;\n"
+            "    highp vec2 d = L.xz / max(length(L.xz), 1e-4);\n"
+            "    highp vec4 w = vec4(max(d.x, 0.0), max(d.y, 0.0), max(-d.x, 0.0), max(-d.y, 0.0));\n"
+            "    highp float rise = dot(horizon, w * w);\n"
+            "    return smoothstep(rise - 0.03, rise + 0.03, L.y);\n"
             "}\n"
             "highp float distributionCharlie(in highp float NdotH, in highp float a) {\n"
             "    highp float invA = 1.0 / max(a, 1e-3);\n"
@@ -4772,6 +4790,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "            target = worldPos.xy + toLight * sh.y;\n"
             // The sky's cloud shadow on the sun, where a sky casts one: x is its tile plus one (a directional light has no cone).
             "            if (sp.x > 0.5) atten *= cloudShadow3D(worldPos, int(sp.x) - 1);\n"
+            "            atten *= horizonSun(ext.horizon, L);\n"
             "        } else {\n"
             "            highp vec3 toL = lightVector(pd, sh, worldPos);\n"
             "            highp float dist = lightDistance(toL);\n"

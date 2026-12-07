@@ -13446,6 +13446,7 @@ generatorVersion: number
 height: number
 heightmap: string
 heightmapFormat: number
+horizonShadow: number
 landscapeSpline: LandscapeSpline | undefined
 layerColor0: Color
 layerColor1: Color

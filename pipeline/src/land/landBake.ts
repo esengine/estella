@@ -9,7 +9,7 @@
  * laid by. Nothing here knows an engine: it is arithmetic, so a test or a tool can run it anywhere.
  */
 import { erodeHeightfield } from '../../../sdk/src/terrain/heightfield';
-import { landHollow, landSky, landWater, wearLand } from './landDrainage';
+import { landHollow, landHorizon, landSky, landWater, wearLand, type LandHorizon } from './landDrainage';
 import { LandBuildError, landInWorldUnits, validateLandSource, type LandLayer, type LandMap, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type Where } from './landSource';
 
 export interface BakedRiver {
@@ -79,7 +79,11 @@ export interface BakedLand {
     maps: { name: string; values: Uint8Array }[];
     /** The wash of colour, m * m RGBA bytes (sRGB, its alpha how much of it is laid), where the source has tints. */
     tint: Uint8Array | null;
-    /** How much of the sky each place sees, m * m bytes (255 all of it), where the source asks for occlusion. */
+    /**
+     * The land's occlusion picture, m * m RGBA bytes, where the source asks for occlusion: red how much of the sky each place sees
+     * (255 all of it), green, blue and alpha how high its horizon stands toward east (+x), south (+z) and west (255 straight up, as
+     * the sine of the angle). North's is what is left: four times what red hides, less the other three.
+     */
     occlusion: Uint8Array | null;
     /** What stands on the land, each place in the world: where its foot is, which model, how large, turned (degrees about upright) and leant (a unit axis in the ground and degrees about it). */
     stands: BakedStand[];
@@ -271,7 +275,14 @@ class Grid {
     /** How far each sample lies below the ground within `across` of it. */
     hollow(across: number): Float32Array { return this.kept(`hollow:${across}`, () => landHollow(this.h, this.n, this.cellX, this.cellZ, across)); }
     /** How much of the sky each sample sees, 0 to 1. */
-    sky(): Float32Array { return this.kept('sky', () => landSky(this.h, this.n, this.cellX, this.cellZ)); }
+    sky(): Float32Array { return this.kept('sky', () => landSky(this.horizon())); }
+    /** How high the horizon stands toward each quarter of the compass. */
+    horizon(): LandHorizon {
+        if (this.horizonAt !== this.stamp || !this.horizonHeld) { this.horizonHeld = landHorizon(this.h, this.n, this.cellX, this.cellZ); this.horizonAt = this.stamp; }
+        return this.horizonHeld;
+    }
+    private horizonHeld: LandHorizon | null = null;
+    private horizonAt = -1;
     field(name: 'riverD' | 'roadD' | 'lakeD' | 'coastD'): Float32Array {
         return this[name] ??= new Float32Array(this.n * this.n).fill(name === 'coastD' ? 1e9 : 1e9);
     }
@@ -1155,7 +1166,17 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
             tint[o] = toSrgb(rgb[k * 3]!); tint[o + 1] = toSrgb(rgb[k * 3 + 1]!); tint[o + 2] = toSrgb(rgb[k * 3 + 2]!); tint[o + 3] = Math.round(clamp(laid[k]!, 0, 1) * 255);
         }
     }
-    const occlusion = (source.occlusion ?? 0) > 0 ? pack(g.sky()) : null;
+    let occlusion: Uint8Array | null = null;
+    if ((source.occlusion ?? 0) > 0) {
+        const horizon = g.horizon(), byte = (v: number): number => Math.round(clamp(v, 0, 1) * 255);
+        occlusion = new Uint8Array(m * m * 4);
+        for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+            const k = j * n + i, o = (j * m + i) * 4;
+            const east = byte(horizon.east[k]!), south = byte(horizon.south[k]!), west = byte(horizon.west[k]!), north = byte(horizon.north[k]!);
+            // Red is worked from the bytes written, so north read back from the four is the north that was meant.
+            occlusion[o] = 255 - Math.round((east + south + west + north) / 4); occlusion[o + 1] = east; occlusion[o + 2] = south; occlusion[o + 3] = west;
+        }
+    }
     const cover = weights.map((w) => { let sum = 0; for (const v of w.values) sum += v; return { name: w.name, cover: +(sum / 255 / (m * m)).toFixed(3) }; });
     for (const c of cover) if (c.cover === 0) out.warnings.push(`layer "${c.name}" lies nowhere: its \`where\` matches no ground`);
     for (const river of out.rivers) {

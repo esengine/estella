@@ -152,7 +152,10 @@ export function drainTo(h: Float32Array, n: number, cellX: number, cellZ: number
         if (seed === undefined) { to[c] = bestAt; continue; }
         let pick = hash(i, j, seed) * sum;
         to[c] = which[found - 1]!;
-        for (let k = 0; k < found; k++) { pick -= weights[k]!; if (pick <= 0) { to[c] = which[k]!; break; } }
+        for (let k = 0; k < found; k++) {
+            pick -= weights[k]!;
+            if (pick <= 0) { to[c] = which[k]!; break; }
+        }
     }
     return to;
 }
@@ -368,32 +371,48 @@ export function landHollow(h: Float32Array, n: number, cellX: number, cellZ: num
     return out;
 }
 
-/** How far the sky is looked for, in samples of the grid it is worked on, along each of eight ways. */
-const SKY_STEPS = [1, 2, 3, 5, 8, 12, 18, 27, 40, 60];
+/** How far the horizon is looked for, in samples of the grid it is worked on, along each ray: out to two fifths of the land. */
+const SKY_STEPS = [1, 2, 3, 5, 8, 12, 18, 27, 40, 60, 90, 135, 200];
+/** The rays the horizon is looked along: sixteen round the compass, four to each quarter (east +x, south +z, west -x, north -z). */
+const SKY_RAYS = 16;
+
+/** A land's horizon: how high the ground about each sample stands into the sky, as the sine of its angle, toward each quarter. */
+export interface LandHorizon { east: Float32Array; south: Float32Array; west: Float32Array; north: Float32Array }
 
 /**
- * How much of the sky each sample sees, 0 to 1: 1 on open ground and on a crest, less in a gorge, under a cliff and in the fold
- * between two hills, where the ground about it stands up into the sky. What the Terrain's occlusion map holds: the shade of folds
- * too wide for anything that works from the screen to find.
+ * How high the horizon stands at each sample toward east, south, west and north: the sine of the angle the ground that way rises to
+ * (0 on open ground, 0.5 under a ridge that stands 30 degrees up), the mean of four rays across each quarter. A sun lower than the
+ * horizon toward it is hidden: the shadow a range throws across a valley, further than any shadow map reaches.
  */
-export function landSky(h: Float32Array, n: number, cellX: number, cellZ: number): Float32Array {
+export function landHorizon(h: Float32Array, n: number, cellX: number, cellZ: number): LandHorizon {
     const side = workSide(n, 513), f = (n - 1) / (side - 1), H = shrinkGrid(h, n, side), cx = cellX * f, cz = cellZ * f;
-    const out = new Float32Array(side * side);
-    for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
-        const here = H[j * side + i]!;
-        let seen = 0;
-        for (let d = 0; d < 8; d++) {
-            const dx = DX[d]!, dz = DZ[d]!, run = Math.hypot(dx * cx, dz * cz);
+    const quarters = [0, 1, 2, 3].map(() => new Float32Array(side * side));
+    for (let r = 0; r < SKY_RAYS; r++) {
+        const turn = ((r + 0.5) / SKY_RAYS) * Math.PI * 2 - Math.PI / 4, dx = Math.cos(turn), dz = Math.sin(turn), run = Math.hypot(dx * cx, dz * cz);
+        const into = quarters[Math.floor(r / (SKY_RAYS / 4))]!;
+        for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+            const here = H[j * side + i]!;
             let rise = 0;
             for (const s of SKY_STEPS) {
-                const a = i + dx * s, b = j + dz * s;
+                const a = Math.round(i + dx * s), b = Math.round(j + dz * s);
                 if (a < 0 || b < 0 || a >= side || b >= side) break;
                 const t = (H[b * side + a]! - here) / (run * s);
                 if (t > rise) rise = t;
             }
-            seen += 1 - rise / Math.sqrt(1 + rise * rise);
+            into[j * side + i] = into[j * side + i]! + rise / Math.sqrt(1 + rise * rise) / (SKY_RAYS / 4);
         }
-        out[j * side + i] = seen / 8;
     }
-    return growGrid(out, side, n);
+    const [east, south, west, north] = quarters.map((q) => growGrid(q, side, n)) as [Float32Array, Float32Array, Float32Array, Float32Array];
+    return { east, south, west, north };
+}
+
+/**
+ * How much of the sky each sample sees, 0 to 1: 1 on open ground and on a crest, less in a gorge, under a cliff and in the fold
+ * between two hills, where the ground about it stands up into the sky. One less the mean of its horizon round the compass: what the
+ * red of a Terrain's occlusion map holds.
+ */
+export function landSky(horizon: LandHorizon): Float32Array {
+    const sky = new Float32Array(horizon.east.length);
+    for (let k = 0; k < sky.length; k++) sky[k] = 1 - (horizon.east[k]! + horizon.south[k]! + horizon.west[k]! + horizon.north[k]!) / 4;
+    return sky;
 }

@@ -9,7 +9,7 @@
  * engine: it draws from the heights alone, so it shows the land before anything is built on it.
  */
 import { landBend, type BakedLand } from './landBake';
-import { landSky, landWater } from './landDrainage';
+import { landHorizon, landSky, landWater } from './landDrainage';
 import type { Point2 } from './landSource';
 
 export interface LandPictureOut { width: number; height: number; rgba: Uint8Array }
@@ -26,7 +26,7 @@ function landWaterOf(land: BakedLand): Float32Array {
 }
 function landSkyOf(land: BakedLand): Float32Array {
     let sky = skyOf.get(land);
-    if (!sky) skyOf.set(land, sky = landSky(land.heights, land.n, land.size[0] / (land.n - 1), land.size[1] / (land.n - 1)));
+    if (!sky) skyOf.set(land, sky = landSky(landHorizon(land.heights, land.n, land.size[0] / (land.n - 1), land.size[1] / (land.n - 1))));
     return sky;
 }
 // How much water gathers: dry ground pale, the foot of a slope green, then blue from 0.5 (a gully) through 0.7 (a river) to the trunk.

@@ -9726,6 +9726,13 @@
           "doc": "An image whose red, green, blue and alpha are the weights of layers 5 to 8."
         },
         {
+          "key": "horizonShadow",
+          "type": "number",
+          "default": "0",
+          "doc": "How much the occlusion map's horizon hides the sun: the shadow a range throws across a valley, further than a shadow map reaches. For a map a land baked (its green, blue and alpha hold the horizon); leave 0 for a grey one.",
+          "range": "0–1, step 0.01"
+        },
+        {
           "key": "colorMap",
           "type": "Asset<texture>",
           "default": "none",
@@ -9959,6 +9966,7 @@
         "extent",
         "generatorVersion",
         "heightmapFormat",
+        "horizonShadow",
         "colorMap",
         "colorMapStrength",
         "occlusionMap",

@@ -935,3 +935,32 @@ for (const layered of [false, true]) {
     about: 'A resident planet stays in place on the first frame whose camera shifts the render origin',
   });
 }
+
+// A Terrain hides a sun lower than the horizon its occlusion map holds toward it (green east, blue south, alpha west, north what
+// red leaves). Five level plots under one sun: sin 0.5 to the east, west and north, none, and the eastern one with horizonShadow off.
+// Lit by albedo x N.L where the sun stands above the horizon weighed toward it, black below.
+for (const [name, pitch, yaw] of [['east-low', 23.58, 90], ['east-high', 38.3, 90], ['north-low', 23.58, 180], ['west-low', 23.58, 270]]) {
+  const id = `oracle-terrain-horizon-${name}`;
+  const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
+  // [x, the map, horizonShadow, its horizon as east, south, west, north]
+  const plots = [[-80, 'east', 1, [0.502, 0, 0, 0]], [-40, 'west', 1, [0, 0, 0.502, 0]], [0, 'north', 1, [0, 0, 0, 0.502]],
+    [40, 'open', 1, [0, 0, 0, 0]], [80, 'east', 0, [0, 0, 0, 0]]];
+  const aim = sunAim(pitch, yaw);
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), sun(aim, 1),
+    ...plots.map(([x, map, horizonShadow]) => entity(`Horizon ${map}${horizonShadow ? '' : ' off'}`, [
+      transform([x, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 30, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false, heightmap: '/scenes/terrain-paint/height.png', layers: [soil],
+        occlusionMap: `/scenes/oracle-terrain-horizon-${map}.png`, occlusionStrength: 1, horizonShadow,
+      } },
+    ])),
+  ]);
+  const [lx, ly, lz] = aim.toLight, flat = Math.hypot(lx, lz), d = [lx / flat, lz / flat];
+  const weights = [Math.max(d[0], 0), Math.max(d[1], 0), Math.max(-d[0], 0), Math.max(-d[1], 0)].map(w => w * w);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 12,
+    expect: plots.map(([x, , , horizon]) => {
+      const rise = horizon.reduce((sum, h, k) => sum + h * weights[k], 0);
+      const light = ly > rise + 0.03 ? ly : 0;
+      return { ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: 6 };
+    }),
+    about: 'A terrain hides a sun lower than the horizon its occlusion map holds toward it, and no other' });
+}

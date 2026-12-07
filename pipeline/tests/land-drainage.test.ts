@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { bakeLand, landHeightAt, landInWorldUnits, probeLand, renderLandSheet, type LandSource, type LandStep } from '../src/land';
 import { wornNoise } from '../src/land/landBake';
-import { floodOrder, gatherWater, growGrid, landHollow, landSky, landWater, shrinkGrid, wearLand, workSide } from '../src/land/landDrainage';
+import { floodOrder, gatherWater, growGrid, landHollow, landHorizon, landSky, landWater, shrinkGrid, wearLand, workSide } from '../src/land/landDrainage';
 
 // A valley running along z and falling toward +z, with a pit dug in one slope.
 function valley(n: number, pit = false): Float32Array {
@@ -68,13 +68,25 @@ describe('where water goes', () => {
         expect(Math.abs(hollow[20 * n + 64]!)).toBeLessThan(0.01);
     });
 
-    it('reads how much sky a place sees: all of it on a plain, less in a gorge', () => {
+    it('reads the horizon toward each quarter, and from it how much sky a place sees', () => {
+        // A wall along x = 64 and beyond it high ground, with a valley forty samples wide cut down through it about x = 96.
         const n = 129, h = new Float32Array(n * n);
-        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = Math.abs(i - 96) < 3 ? 0 : i > 64 ? 200 : 0;
-        const sky = landSky(h, n, CELL, CELL);
-        // Far enough from the wall that it is under the horizon looked along.
-        expect(sky[64 * n + 2]!).toBeCloseTo(1, 3);
-        expect(sky[64 * n + 96]!).toBeLessThan(0.6);
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = Math.abs(i - 96) < 20 ? 0 : i > 64 ? 200 : 0;
+        const horizon = landHorizon(h, n, CELL, CELL), sky = landSky(horizon), west = 64 * n + 40, gorge = 64 * n + 96;
+        // West of the wall, 24 samples off: 200 up over 192 along is 46 degrees to the east, and nothing any other way.
+        expect(horizon.east[west]!).toBeGreaterThan(0.45);
+        expect(horizon.east[west]!).toBeLessThan(0.75);
+        expect(horizon.west[west]!).toBe(0);
+        expect(horizon.north[west]!).toBeLessThan(0.3);
+        // In the valley the walls stand east and west, and it is open along its length: a quarter is four rays, so the rays that
+        // leave its length aslant still meet a wall, lower down.
+        expect(horizon.east[gorge]!).toBeGreaterThan(0.6);
+        expect(horizon.west[gorge]!).toBeGreaterThan(0.6);
+        expect(horizon.north[gorge]!).toBeLessThan(horizon.east[gorge]! - 0.2);
+        expect(sky[gorge]!).toBeLessThan(0.6);
+        expect(sky[64 * n + 40]!).toBeCloseTo(1 - (horizon.east[west]! + horizon.north[west]! + horizon.south[west]!) / 4, 5);
+        // On the top, away from the edge, nothing stands above.
+        expect(sky[20 * n + 120]!).toBe(1);
     });
 
     it('works a large grid at a smaller size and reads it back', () => {
@@ -213,10 +225,16 @@ describe('a land that is worn, and laid by its water', () => {
         const steps: LandStep[] = [{ op: 'fill', height: 100 }, { op: 'valley', path: [[-400, 0, 0], [400, 0, 0]], width: 60, walls: 3, straight: true }];
         expect(land(steps).occlusion).toBeNull();
         const l = land(steps, { occlusion: 0.8 });
-        expect(l.occlusion).toHaveLength(l.m * l.m);
-        const at = (x: number, z: number): number => l.occlusion![Math.round((z / 1024 + 0.5) * (l.m - 1)) * l.m + Math.round((x / 1024 + 0.5) * (l.m - 1))]!;
-        expect(at(0, 350)).toBeGreaterThan(250);
-        expect(at(0, 0)).toBeLessThan(200);
+        expect(l.occlusion).toHaveLength(l.m * l.m * 4);
+        const at = (x: number, z: number): number[] => { const o = (Math.round((z / 1024 + 0.5) * (l.m - 1)) * l.m + Math.round((x / 1024 + 0.5) * (l.m - 1))) * 4; return [...l.occlusion!.subarray(o, o + 4)]; };
+        expect(at(0, 350)[0]).toBeGreaterThan(240);
+        // In the canyon (it runs along x): its walls stand south and north, and red hides a quarter of the four horizons together.
+        const [red, east, south, west] = at(0, 0) as [number, number, number, number], north = 4 * (255 - red) - east - south - west;
+        expect(red).toBeLessThan(200);
+        expect(south).toBeGreaterThan(120);
+        expect(north).toBeGreaterThan(120);
+        expect(Math.abs(north - south)).toBeLessThan(40);
+        expect(east).toBeLessThan(south - 60);
     });
 
     it('shows its water and its shade, and reads both at a place', () => {

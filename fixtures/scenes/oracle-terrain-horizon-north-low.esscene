@@ -1,0 +1,266 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-horizon-north-low",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 5.99405252703671e-17,
+       "x": -1.2511310361713823e-17,
+       "y": 0.9789030651466206,
+       "z": 0.20432520413926178
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Horizon east",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -80,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 30,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "layers": [
+       "/scenes/terrain-layer-occlusion/open.esterrainlayer"
+      ],
+      "occlusionMap": "/scenes/oracle-terrain-horizon-east.png",
+      "occlusionStrength": 1,
+      "horizonShadow": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Horizon west",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -40,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 30,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "layers": [
+       "/scenes/terrain-layer-occlusion/open.esterrainlayer"
+      ],
+      "occlusionMap": "/scenes/oracle-terrain-horizon-west.png",
+      "occlusionStrength": 1,
+      "horizonShadow": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Horizon north",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 30,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "layers": [
+       "/scenes/terrain-layer-occlusion/open.esterrainlayer"
+      ],
+      "occlusionMap": "/scenes/oracle-terrain-horizon-north.png",
+      "occlusionStrength": 1,
+      "horizonShadow": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Horizon open",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 40,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 30,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "layers": [
+       "/scenes/terrain-layer-occlusion/open.esterrainlayer"
+      ],
+      "occlusionMap": "/scenes/oracle-terrain-horizon-open.png",
+      "occlusionStrength": 1,
+      "horizonShadow": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Horizon east off",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 80,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 30,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "layers": [
+       "/scenes/terrain-layer-occlusion/open.esterrainlayer"
+      ],
+      "occlusionMap": "/scenes/oracle-terrain-horizon-east.png",
+      "occlusionStrength": 1,
+      "horizonShadow": 0
+     }
+    }
+   ]
+  }
+ ]
+}
