@@ -889,7 +889,7 @@ jobs:
   # never gets a GPU is told from a wrong pixel by tools/lib/deadGpu.mjs, not by
   # this flag; making the flag carry it would go on hiding real ones.
   verify-render-webgpu:
-    name: Render verify (second backend)
+    name: Render verify (second backend) (${{ matrix.shard }})
     if: github.event_name != 'pull_request'
     # macOS, for the GPU. The Linux runner ships no graphics driver, and every run
     # this job ever had died the same way: the GPU process exiting during init and
@@ -899,6 +899,12 @@ jobs:
     # software one — which is the portability question it was created to ask.
     runs-on: macos-latest
     needs: build-emscripten
+    # Two runners: the tier takes 35 minutes on one in a good hour and 46 in a slow one (801 scenes measured, every one
+    # passing, and the 45-minute budget gone with eight left). Each half has the whole of the old budget's headroom.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
 
     steps:
     - uses: actions/checkout@v7
@@ -915,17 +921,22 @@ jobs:
     - name: Second backend, PR tier
       env:
         ESTELLA_VERIFY_WEBGPU_ADAPTER: ''
-      run: node tools/verify-render.mjs --tier pr --backend webgpu --host engine --no-build --budget 45
+      run: node tools/verify-render.mjs --tier pr --backend webgpu --host engine --no-build --budget 35 --shard ${{ matrix.shard }}/2
+    # The four checks below are not part of the tier and are run once, beside its first half.
     - name: Check composite lifecycle and mixed shadow policies on the second backend
+      if: matrix.shard == 1
       run: node tools/tests/composite-batch.e2e.mjs --webgpu-only
     - name: Check 2D and 3D world residency teardown on the second backend
+      if: matrix.shard == 1
       run: node tools/tests/world-residency.e2e.mjs --webgpu-only
     - name: Check a streamed cell's far proxy on the second backend
+      if: matrix.shard == 1
       run: node tools/tests/far-proxy.e2e.mjs --webgpu-only
     - name: Check baked static proxy geometry and materials on the second backend
+      if: matrix.shard == 1
       run: node tools/tests/static-proxy.e2e.mjs --webgpu-only
     - name: Upload second-backend static proxy observations
-      if: always()
+      if: always() && matrix.shard == 1
       uses: actions/upload-artifact@v7
       with:
         name: static-proxy-webgpu
@@ -934,14 +945,14 @@ jobs:
           output/static-proxy/report.json
         retention-days: 3
     - name: Upload second-backend world residency observations
-      if: always()
+      if: always() && matrix.shard == 1
       uses: actions/upload-artifact@v7
       with:
         name: world-residency-webgpu
         path: output/world-residency/
         retention-days: 3
     - name: Upload second-backend composite batching observations
-      if: always()
+      if: always() && matrix.shard == 1
       uses: actions/upload-artifact@v7
       with:
         name: composite-batch-webgpu

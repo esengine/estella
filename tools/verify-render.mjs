@@ -8,7 +8,7 @@
  * first failure: which scenes broke is the useful answer, not which broke first.
  *
  *   node tools/verify-render.mjs --tier pr
- *   node tools/verify-render.mjs --tier pr --backend webgpu --budget 45
+ *   node tools/verify-render.mjs --tier pr --backend webgpu --budget 35 --shard 1/2
  *   node tools/verify-render.mjs --tier nightly --only spine,video
  */
 import path from 'node:path';
