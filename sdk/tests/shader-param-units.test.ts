@@ -74,4 +74,18 @@ describe('the wind over plants', () => {
             expect(wavelength(tree) / unitsPerMetre).toBeCloseTo(Math.PI * 10, 6);
         }
     });
+
+    it('moves grass as far in metres whatever a world unit is: a tip two centimetres, and culling allows for thirty', () => {
+        const grass = FOLIAGE_SHADER_TEMPLATE.source;
+        // What each is at the reference, where a meadow reads as it always did, in metres.
+        const metres = { u_windStrength: 0.02, u_flutter: 0.004, u_wakeMax: 0.24, u_contactMax: 0.24, u_vertexReach: 0.3 };
+        expect(param(grass, 'u_windStrength').default).toEqual([2]);
+        expect(param(grass, 'u_vertexReach').default).toEqual([30]);
+        for (const unitsPerMetre of [100, 1, 32]) {
+            setWorldUnitsPerMeter(unitsPerMetre);
+            for (const [name, length] of Object.entries(metres)) expect(param(grass, name).default[0]! / unitsPerMetre, name).toBeCloseTo(length, 9);
+        }
+        // The bound is the material's to say now, and no longer one number for every scale.
+        expect(grass).not.toMatch(/#pragma vertexbounds/);
+    });
 });

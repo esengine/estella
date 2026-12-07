@@ -77,12 +77,13 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma param u_groundNormal float default(0) range(0,1) ui(slider)
 // The wind: how hard it blows, how fast it moves, where it comes from (degrees), how long a gust is (the lower, the longer), and how much flutter rides on it.
 // The gust is a rate per length, so unset it is as long in metres whatever a world unit is: about three metres from crest to crest.
-#pragma param u_windStrength float default(2) range(0,20) ui(slider)
+// How hard it blows and how far it flutters are how far a tip is moved, lengths: two centimetres and four millimetres unset, at any scale.
+#pragma param u_windStrength float default(2) range(0,20) ui(slider) unit(length)
 #pragma param u_swayWind float default(1)
 #pragma param u_windSpeed float default(1.2) range(0,6) ui(slider)
 #pragma param u_windDirection float default(40) range(0,360) ui(slider)
 #pragma param u_gustScale float default(0.02) range(0.001,0.5) ui(slider) unit(perLength)
-#pragma param u_flutter float default(0.4) range(0,4) ui(slider)
+#pragma param u_flutter float default(0.4) range(0,4) ui(slider) unit(length)
 // Plants thin with distance, each by its own number (the Foliage component writes these; a thin distance of 0 thins nothing): the share
 // drawn falls as a power of the distance so that it is u_thinKeep where the first far version takes over (u_thinDistance), u_thinKeep of
 // that u_thinStep times further out, and so on, and none at u_thinEnd. Each far version holds the plants still drawn where it takes over.
@@ -115,6 +116,8 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma param u_bladeFaceEye float default(0) range(0,1) ui(slider)
 // How far plants part from what touches them, as a share of its reach. The four contacts are written each frame (a FoliageContact): where each is, and how far it reaches now.
 #pragma param u_contactBend float default(0.7) range(0,2) ui(slider)
+// The most a contact parts a plant by, a length, so a blade stays inside what its cell's bounds allow for.
+#pragma param u_contactMax float default(24) range(0,100000) ui(slider) unit(length)
 #pragma param u_contact0 vec4 default(0,0,0,0)
 #pragma param u_contact1 vec4 default(0,0,0,0)
 #pragma param u_contact2 vec4 default(0,0,0,0)
@@ -123,9 +126,10 @@ const FOLIAGE = `#pragma shader "Foliage"
 // pushed over, back past upright and still within two seconds. The passes and fronts are written each frame (windField.ts).
 #pragma param u_wakeBend float default(0.05) range(0,1) ui(slider)
 // The most a plant's tip is moved by it, in world units, however hard the air pushes.
-#pragma param u_wakeMax float default(24) range(0,100000) ui(slider)
+#pragma param u_wakeMax float default(24) range(0,100000) ui(slider) unit(length)
 ${WIND_FIELD_PARAMS}
-#pragma vertexbounds 30
+// The furthest the hook moves a vertex, which culling grows a cell's box by: a length, as what moves it is.
+#pragma param u_vertexReach float default(30) range(0,100000) unit(length)
 #pragma vertexoffset
 ${WIND_FIELD_GLSL}
 // How far one contact parts a vertex: away from it on the ground, most near it and nothing at its reach or far above or below it.
@@ -185,7 +189,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // Bounded so a blade cannot leave what its cell's bounds allow for; the wind has the rest of that.
     float partedLen = length(parted);
     if (partedLen > 0.0) {
-        parted *= min(partedLen * u_contactBend, 24.0) / partedLen * weight;
+        parted *= min(partedLen * u_contactBend, u_contactMax) / partedLen * weight;
         local.xz += parted;
         local.y -= length(parted) * 0.6 * weight;
     }
@@ -298,7 +302,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
         + foliageContactPush(mc.u_contact2, anchor) + foliageContactPush(mc.u_contact3, anchor);
     let partedLen = length(parted);
     if (partedLen > 0.0) {
-        parted = parted * min(partedLen * mc.u_contactBend, 24.0) / partedLen * weight;
+        parted = parted * min(partedLen * mc.u_contactBend, mc.u_contactMax) / partedLen * weight;
         (*local).x = (*local).x + parted.x;
         (*local).z = (*local).z + parted.y;
         (*local).y = (*local).y - length(parted) * 0.6 * weight;

@@ -131,10 +131,10 @@ travels across the world and a flutter is added on top.
 
 | Parameter | Description |
 |---|---|
-| `u_windStrength`, `u_windSpeed` | Bend amount and wind speed. A `Weather` with the Wind drive scales `u_windStrength`. |
+| `u_windStrength`, `u_windSpeed` | How far a tip is moved, in world units, and wind speed. A `Weather` with the Wind drive scales `u_windStrength`. Left unset the strength follows the project's units per metre: two centimetres at any scale. |
 | `u_windDirection` | Wind heading in degrees. |
 | `u_gustScale` | Gust scale, per world unit; lower is longer gusts. Left unset it follows the project's units per metre, so a gust is about three metres from crest to crest at any scale. |
-| `u_flutter` | High-frequency flutter. |
+| `u_flutter` | High-frequency flutter, in world units; unset it is four millimetres at any scale. |
 | `u_translucency`, `u_translucencyColor` | Light transmitted through the two-sided plant, and its colour (a leaf glows yellower from behind than from the front). |
 | `u_specular` | Reflection of sun and sky. |
 | `u_bladeFaceEye` | How far a grass blade turns its flat side toward the eye, so it is not a line when seen edge-on. |
