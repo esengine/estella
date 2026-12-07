@@ -24,6 +24,7 @@ import { TextureFormatLog, type TextureFormatReport } from '../textureFormatRepo
 import {
     uploadBoundTextureImage, applyBoundTextureSampling, handOverNewTexture, findWebGL2Context,
 } from '../glTextureUpload';
+import { DEFAULT_IMAGE_WRAP } from '../glTexParams';
 import { createTextureFromPixels, textureFilterCode, textureWrapCode, type TextureParams } from '../../runtime/runtimeAssets';
 import { isTextureRecipePath, renderTextureRecipe } from '../textureRecipe';
 
@@ -88,9 +89,9 @@ interface TextureDecodeSize {
     allowPendingPreview?: boolean;
 }
 
-/** An asset's settings for the engine's pixel upload: mipmapped unless it says not, as the WebGL upload is. */
+/** An asset's settings for the engine's pixel upload: mipmapped unless it says not and repeating unless it says not, as the WebGL upload is. */
 function pixelParams(settings: TextureImportSettings | undefined): TextureParams {
-    return { filterMode: settings?.filter, wrapMode: settings?.wrap, srgb: settings?.srgb, mipmaps: settings?.mipmaps ?? true };
+    return { filterMode: settings?.filter, wrapMode: settings?.wrap ?? DEFAULT_IMAGE_WRAP, srgb: settings?.srgb, mipmaps: settings?.mipmaps ?? true };
 }
 
 /**
@@ -661,13 +662,15 @@ export class TextureLoader implements AssetLoader<TextureResult> {
             { ...settings, srgb: samplesAsSrgb(settings?.srgb), maxEdge }, this.uploadTarget_);
     }
 
-    /** Compressed engine uploads start with a linear, clamped sampler. Address the device texture owned by this loader. */
+    /**
+     * Compressed engine uploads start with a linear, clamped sampler, and an image repeats unless its settings say otherwise:
+     * the sampler is always set. Address the device texture owned by this loader.
+     */
     private applyCompressedSampler_(rm: CppResourceManager, handle: number, settings?: TextureImportSettings): void {
-        if (!settings?.filter && !settings?.wrap) return;
         const engine = this.module_ ?? nativeEngineApi();
         if (!engine?.renderer_setTextureParams) return;
-        const filter = textureFilterCode({ filterMode: settings.filter });
-        const wrap = textureWrapCode(settings.wrap);
+        const filter = textureFilterCode({ filterMode: settings?.filter });
+        const wrap = textureWrapCode(settings?.wrap ?? DEFAULT_IMAGE_WRAP);
         try {
             engine.renderer_setTextureParams(rm.getTextureGLId(handle), filter, filter, wrap, wrap);
         } catch (error) {

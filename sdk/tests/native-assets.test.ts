@@ -573,10 +573,11 @@ describe('native Assets.loadTexture', () => {
 
         // The bytes reached the engine entry point: 4×2 RGBA, format 1 (gamma),
         // flip=true, and — with no import settings on this texture — Linear with a
-        // mip chain (code 1|2), as the WebGL upload gives an asset, and ClampToEdge.
+        // mip chain (code 1|2) and Repeat (code 0), as the WebGL upload gives an asset:
+        // an image that does not say tiles the same on every backend.
         expect(createSpy).toHaveBeenCalledTimes(1);
         const [w, h, pixels, pixelsLen, format, flip, filter, wrap] = createSpy.mock.calls[0];
-        expect([w, h, format, flip, filter, wrap]).toEqual([4, 2, 1, true, 3, 1]);
+        expect([w, h, format, flip, filter, wrap]).toEqual([4, 2, 1, true, 3, 0]);
         expect((pixels as Uint8Array).length).toBe(4 * 2 * 4);
         expect(pixelsLen).toBe(4 * 2 * 4);
 
