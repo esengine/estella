@@ -1285,7 +1285,7 @@ export class World {
 
     private storeComponent_<C extends AnyComponentDef>(
         entity: Entity, component: C, data: ComponentData<C>, kind: 'replace' | 'edit' | 'projection',
-        edited?: ReadonlySet<string>,
+        edited?: ReadonlySet<string>, read = false,
     ): void {
         this.speculation_?.record(this, entity, component);
         if (this.isHierarchyComponent_(component)) {
@@ -1293,11 +1293,10 @@ export class World {
             return;
         }
         if (isBuiltinComponent(component)) {
-            // `set` is insert-or-replace: adding a builtin the entity LACKS must run
-            // the full structural bookkeeping (entity set + query dirty + recordAdded),
-            // or the C++ side holds it while queries / has() (entity-set fast path)
-            // never see it. Route the new case through insert.
-            if (this.builtin_.hasCpp && !this.has(entity, component)) {
+            // `set` is insert-or-replace: a builtin the entity LACKS goes through insert, whose bookkeeping (entity set,
+            // query dirty, recordAdded) is what lets queries and has() see it. A value just read out of the entity
+            // (`read`) is of a component it has.
+            if (!read && this.builtin_.hasCpp && !this.has(entity, component)) {
                 this.insert(entity, component, data as Partial<ComponentData<C>>);
                 return;
             }
@@ -1305,7 +1304,7 @@ export class World {
             const refs = this.takeAssetRefs_(component, raw);
             if (this.builtin_.hasCpp) {
                 try {
-                    this.builtin_.set(entity, component, refs?.clean ?? raw, kind === 'projection');
+                    this.builtin_.set(entity, component, refs?.clean ?? raw, kind === 'projection', read);
                 } catch (e) {
                     handleWasmError(e, `set(${component._name}, entity=${entity})`);
                 }
@@ -1439,9 +1438,9 @@ export class World {
             try {
                 edit(draft);
             } finally {
-                if (this.pendingAssetFields_ && this.set === worldSet) {
-                    this.storeComponent_(entity, component, draft, 'edit', assetEditsOf(draft, component));
-                } else this.set(entity, component, draft);
+                if (this.set !== worldSet) this.set(entity, component, draft);
+                else if (this.pendingAssetFields_) this.storeComponent_(entity, component, draft, 'edit', assetEditsOf(draft, component), true);
+                else this.storeComponent_(entity, component, draft, 'replace', undefined, true);
             }
             return;
         }

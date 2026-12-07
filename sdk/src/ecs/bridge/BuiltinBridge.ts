@@ -13,7 +13,7 @@
 */
 import { flushEngineStamps } from '../engineStamps';
 import type { Entity } from '../../types';
-import { completeBuiltinDefaults, mergeIntoDefaults } from '../component';
+import { completeBuiltinDefaults, holdsEveryDefault, mergeIntoDefaults } from '../component';
 import type { BuiltinComponentDef } from '../component';
 import { copyComponentData } from '../componentProjection';
 import type { CppRegistry, ESEngineModule } from '../../wasm';
@@ -973,10 +973,15 @@ export class BuiltinBridge {
         return { merged, isNew: isNew || !tracked };
     }
 
-    set<T>(entity: Entity, component: BuiltinComponentDef<T>, data: Record<string, unknown>, projection = false): void {
+    /**
+     * `read` says `data` is a value this bridge read out and the caller edited (`World.update`'s draft): where it still
+     * holds every declared field it is stored as it is, without the copy that completes a value from the defaults.
+     */
+    set<T>(entity: Entity, component: BuiltinComponentDef<T>, data: Record<string, unknown>, projection = false, read = false): void {
         if (data == null) throw new TypeError('Expected component data');
         if (projection && this.getBuiltinMethods(component._cppName).addFields?.(entity, data)) return;
-        const complete = mergeIntoDefaults(component._default as Record<string, unknown>, data, 'declared');
+        const defaults = component._default as Record<string, unknown>;
+        const complete = read && holdsEveryDefault(defaults, data) ? data : mergeIntoDefaults(defaults, data, 'declared');
         // A rejected projection falls through to the object binding once.
         this.replace(entity, component, complete, !projection);
     }

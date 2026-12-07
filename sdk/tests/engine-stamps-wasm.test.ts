@@ -30,6 +30,18 @@ describe.skipIf(!HAS_WASM)('engine change stamps from script writes', () => {
     });
     const changedSince = (entity: number, tick: number) => registry.componentChangedSince(transformId, entity, tick);
 
+    it('an update stores the draft it was handed, and still completes a field the edit left short', () => {
+        const entity = app.world.spawn();
+        app.world.insert(entity, Transform, { position: { x: 1, y: 2, z: 3 }, scale: { x: 2, y: 2, z: 2 } });
+        app.world.update(entity, Transform, (t: TransformData) => { t.position.x = 7; });
+        expect(app.world.get(entity, Transform).position).toEqual({ x: 7, y: 2, z: 3 });
+        expect(app.world.get(entity, Transform).scale).toEqual({ x: 2, y: 2, z: 2 });
+        // A field replaced by a value with an axis missing is read as that field with the default's axis.
+        app.world.update(entity, Transform, (t: TransformData) => { t.position = { x: 4, y: 5 } as never; });
+        expect(app.world.get(entity, Transform).position).toEqual({ x: 4, y: 5, z: 0 });
+        expect(app.world.get(entity, Transform).scale).toEqual({ x: 2, y: 2, z: 2 });
+    });
+
     it('stamps a set, an update and a markChanged once they are handed over, and nothing else', () => {
         const entity = app.world.spawn();
         app.world.insert(entity, Transform);

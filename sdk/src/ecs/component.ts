@@ -319,6 +319,38 @@ export function mergeIntoDefaults<T extends object>(
     return out as T;
 }
 
+interface WholeShape { readonly keys: readonly string[]; readonly inner: readonly (readonly string[] | null)[] }
+const wholeShapes = new WeakMap<object, WholeShape>();
+
+/**
+ * @internal Whether `data` already holds every field `defaults` declares, one level into its plain objects: the value
+ * {@link mergeIntoDefaults} would hand back is then `data`'s own fields, and the copy it makes is saved. True of a
+ * component read out of the engine and edited in place, which is what `World.update` stores many times a frame.
+ */
+export function holdsEveryDefault(defaults: object, data: Record<string, unknown>): boolean {
+    let shape = wholeShapes.get(defaults);
+    if (!shape) {
+        const keys = Object.keys(defaults);
+        shape = { keys, inner: keys.map((key) => {
+            const base = (defaults as Record<string, unknown>)[key];
+            return base !== null && typeof base === 'object' && !Array.isArray(base) ? Object.keys(base) : null;
+        }) };
+        wholeShapes.set(defaults, shape);
+    }
+    const { keys, inner } = shape;
+    for (let i = 0; i < keys.length; i++) {
+        const value = data[keys[i]!];
+        if (value === undefined) return false;
+        const fields = inner[i];
+        if (!fields || value === null || typeof value !== 'object' || Array.isArray(value)) continue;
+        for (let k = 0; k < fields.length; k++) {
+            const field = fields[k]!;
+            if ((value as Record<string, unknown>)[field] === undefined && !(field in value)) return false;
+        }
+    }
+    return true;
+}
+
 /** @internal Complete an already validated, prototype-free snapshot of builtin fields. */
 export function completeBuiltinDefaults(
     defaults: Record<string, unknown>, snapshot: Record<string, unknown> | undefined, authoredCount: number,

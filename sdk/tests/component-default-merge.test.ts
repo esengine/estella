@@ -11,7 +11,7 @@
  * engine's own particle scenes went black exactly that way.
  */
 import { describe, it, expect } from 'vitest';
-import { mergeIntoDefaults, defineComponent, clearUserComponents } from '../src/ecs/component';
+import { holdsEveryDefault, mergeIntoDefaults, defineComponent, clearUserComponents } from '../src/ecs/component';
 
 describe('mergeIntoDefaults', () => {
     it('fills in the axis older data does not carry', () => {
@@ -73,5 +73,29 @@ describe('mergeIntoDefaults', () => {
         const Comp = defineComponent('MergeProbe', { v: { x: 0, y: 0, z: 0 }, n: 1 });
         expect(Comp.create({ v: { x: 3, y: 4 } as never })).toEqual({ v: { x: 3, y: 4, z: 0 }, n: 1 });
         clearUserComponents();
+    });
+});
+
+describe('holdsEveryDefault', () => {
+    const defaults = { position: { x: 0, y: 0, z: 0 }, stops: [1, 2], layer: 0, name: '' };
+    const whole = () => ({ position: { x: 1, y: 2, z: 3 }, stops: [9], layer: 4, name: 'a' });
+
+    it('is true of a value that carries every field, where completing it would change nothing', () => {
+        const value = whole();
+        expect(holdsEveryDefault(defaults, value)).toBe(true);
+        expect(mergeIntoDefaults(defaults, value, 'declared')).toEqual(value);
+    });
+
+    it('is false where a field is missing or undefined, at the top or one level in', () => {
+        const { layer: _layer, ...short } = whole();
+        expect(holdsEveryDefault(defaults, short)).toBe(false);
+        expect(holdsEveryDefault(defaults, { ...whole(), name: undefined })).toBe(false);
+        expect(holdsEveryDefault(defaults, { ...whole(), position: { x: 1, y: 2 } })).toBe(false);
+    });
+
+    it('does not ask a field written whole with another kind of value to look like the default', () => {
+        // The merge hands these through as they are, so they are whole to it.
+        expect(holdsEveryDefault(defaults, { ...whole(), position: null })).toBe(true);
+        expect(holdsEveryDefault(defaults, { ...whole(), stops: [] })).toBe(true);
     });
 });
