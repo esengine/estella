@@ -132,6 +132,27 @@ describe('normalBake occlusion', () => {
         expect(inSlot).toBeLessThan(open * 0.6);
     }, 60000);
 
+    it('is the red of the surface map where there is one, the same shade spread to its size, and no map of its own', () => {
+        const steps = [
+            { id: 'form', op: 'organic', resolution: 60, blend: 0.01, parts: [
+                { shape: 'box', size: [3, 2, 2] }, { shape: 'box', size: [0.3, 3, 1.4], at: [0, 0, 0.75], subtract: true, blend: 0.01 },
+            ] },
+        ];
+        const bake = { size: 256, from: 'form', occlusion: { reach: 1, samples: 36 } };
+        const m = bakeModel({ version: 1, normalBake: { ...bake, surface: true }, steps });
+        const map = bakeNormalMap(m);
+        expect(map.packed).toEqual({ occlusion: true });
+        expect(map.occlusion).toBeUndefined();
+        const apart = bakeNormalMap(bakeModel({ version: 1, normalBake: bake, steps })).occlusion!;
+        const red = { size: map.size, rgba: map.surfaceRgba! };
+        for (const place of [[0, 0, 0.05], [1, 0, 1], [-1, 1, 0]]) expect(Math.abs(at(m, red, place) - at(m, apart, place))).toBeLessThan(24);
+        expect(at(m, red, [0, 0, 0.05])).toBeLessThan(at(m, red, [1, 0, 1]) * 0.6);
+        // Roughness and metal are where they were.
+        expect(map.surfaceRgba![1]).toBeGreaterThan(0);
+        expect(modelMaterialDoc(validateModelSource({ version: 1, normalBake: { ...bake, surface: true }, steps }), true, { surface: 'a_surface.png', packed: map.packed })!.properties)
+            .toMatchObject({ u_occlusionMap: 'a_surface.png', u_metallicRoughnessMap: 'a_surface.png', u_occlusionStrength: 1 });
+    }, 60000);
+
     it('sees where two parts meet, and not one far away', () => {
         const bake = (gap: number) => {
             const m = bakeModel({ version: 1, normalBake: { size: 256, from: 'high', occlusion: { reach: 0.5, samples: 36, size: 128 } }, steps: [

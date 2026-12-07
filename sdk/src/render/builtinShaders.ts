@@ -577,6 +577,9 @@ export const MODEL = `#pragma shader "Model"
 #pragma param u_normalScale float default(1) range(-4,4) ui(slider) group(Normal)
 #pragma param u_emissive color default(0,0,0,1) group(Emissive)
 #pragma param u_emissiveMap texture default(white) group(Emissive)
+// How far the metallic-roughness map's alpha says what share of the emissive map glows: a baked model keeps that share
+// there and names its paint as the emissive map, where a map of the glow by itself was the paint over again, mostly black.
+#pragma param u_emissiveMask float default(0) range(0,1) ui(slider) group(Emissive)
 #pragma param u_occlusionMap texture default(white) texel(data) group(Occlusion)
 #pragma param u_occlusionStrength float default(1) range(0,1) ui(slider) group(Occlusion)
 #pragma param u_alphaCutoff float default(0) range(0,1) ui(slider) group(Base)
@@ -863,6 +866,10 @@ void main() {
     if (u_subsurface > 0.0 && u_alphaCutoff <= 0.0) alpha = min(alpha, ${SCENE_SUBSURFACE_ALPHA});
     vec3 emission = u_emissive.rgb;
     if (any(notEqual(emission, vec3(0.0)))) emission *= texture(u_emissiveMap, uv).rgb;
+#ifndef ES_SPECULAR_GLOSSINESS
+    // That alpha is the gloss of a specular-glossiness material, so only this workflow has it to spare.
+    emission *= mix(1.0, mr.a, u_emissiveMask);
+#endif
     fragColor = vec4(lit + seen + emission, alpha);
 #ifdef ES_GBUFFER
     // Alpha says something was drawn here (0 is "nothing wrote"), and carries the metalness above 0.75: a pixel that

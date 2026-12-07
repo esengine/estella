@@ -63,9 +63,19 @@ export interface NormalMap {
     colorRgba?: Uint8Array;
     /** The dense surface's roughness in green and metal in blue, with `normalBake.surface`: glTF's packing, which u_metallicRoughnessMap reads. */
     surfaceRgba?: Uint8Array;
+    /** What glows, as the paint times how much of it glows. Only where there is no surface map to carry the share: see `packed`. */
     emissiveRgba?: Uint8Array;
-    /** How much sky each texel sees, with `normalBake.occlusion`, grey. Smaller than the others: what it holds has no fine detail, and each texel costs dozens of rays. */
+    /**
+     * How much sky each texel sees, with `normalBake.occlusion`, grey. Smaller than the others: what it holds has no fine
+     * detail, and each texel costs dozens of rays. Only where there is no surface map to carry it: see `packed`.
+     */
     occlusion?: { size: number; rgba: Uint8Array };
+    /**
+     * What the surface map carries beside roughness and metal, so that it is not a map of its own: the occlusion in red
+     * (glTF's packing, which u_occlusionMap reads from the same picture) and, in alpha, the share of the paint that glows
+     * (u_emissiveMask), where a map of the glow by itself was three channels the size of the paint and nearly all black.
+     */
+    packed?: { occlusion?: true; glow?: true };
     report: NormalBakeReport;
     warnings: string[];
 }
@@ -653,10 +663,19 @@ export function startNormalBake(model: BakedModel): NormalBakeStart {
                 stainPainter(work, probes)(0, slots.length);
                 work.painted = true;
             }
-            const occlusion = shade ? finishOcclusion(shade) : undefined;
+            const shaded = shade ? finishOcclusion(shade) : undefined;
+            const packed: NonNullable<NormalMap['packed']> = {};
+            if (shaded && surfaceRgba) {
+                spreadInto(shaded, surfaceRgba, size);
+                packed.occlusion = true;
+            }
+            const occlusion = packed.occlusion ? undefined : shaded;
             const inside = hits + missed;
             let emissiveRgba: Uint8Array | undefined;
-            if (glow && colorRgba) {
+            if (glow && colorRgba && surfaceRgba) {
+                for (let i = 0; i < size * size; i++) surfaceRgba[i * 4 + 3] = glow[i]!;
+                packed.glow = true;
+            } else if (glow && colorRgba) {
                 emissiveRgba = new Uint8Array(size * size * 4);
                 for (let i = 0; i < size * size; i++) {
                     for (let k = 0; k < 3; k++) emissiveRgba[i * 4 + k] = Math.round(colorRgba[i * 4 + k]! * glow[i]! / 255);
@@ -674,6 +693,7 @@ export function startNormalBake(model: BakedModel): NormalBakeStart {
             if (from <= to) warnings.push(`the surface baked from has ${from} triangles and this one ${to}: there is no detail to carry. normalBake.from should name a step before the decimate`);
             return {
                 size, rgba, warnings, ...(colorRgba ? { colorRgba } : {}), ...(surfaceRgba ? { surfaceRgba } : {}), ...(emissiveRgba ? { emissiveRgba } : {}), ...(occlusion ? { occlusion } : {}),
+                ...(packed.occlusion || packed.glow ? { packed } : {}),
                 report: {
                     size, from, to,
                     coverage: Math.round((inside / (size * size)) * 1000) / 1000,
@@ -725,6 +745,20 @@ function planOcclusion(
         places.push(place[0]!, place[1]!);
     });
     return { size, values, probe: { reach, samples, bias, texels: Int32Array.from(texels), triangles: Int32Array.from(triangles), places: Float64Array.from(places), values: new Float32Array(texels.length).fill(NaN), todo: Int32Array.from(texels, (_, i) => i) } };
+}
+
+/** Writes a grey map into the red of a larger one laid out the same, each texel read between the four of the small map round it. */
+function spreadInto(small: { size: number; rgba: Uint8Array }, into: Uint8Array, size: number): void {
+    const from = small.size, step = from / size, last = from - 1;
+    for (let y = 0; y < size; y++) {
+        const fy = Math.max(0, Math.min(last, (y + 0.5) * step - 0.5)), y0 = Math.floor(fy), y1 = Math.min(last, y0 + 1), ty = fy - y0;
+        for (let x = 0; x < size; x++) {
+            const fx = Math.max(0, Math.min(last, (x + 0.5) * step - 0.5)), x0 = Math.floor(fx), x1 = Math.min(last, x0 + 1), tx = fx - x0;
+            const top = small.rgba[(y0 * from + x0) * 4]! * (1 - tx) + small.rgba[(y0 * from + x1) * 4]! * tx;
+            const low = small.rgba[(y1 * from + x0) * 4]! * (1 - tx) + small.rgba[(y1 * from + x1) * 4]! * tx;
+            into[(y * size + x) * 4] = Math.round(top * (1 - ty) + low * ty);
+        }
+    }
 }
 
 function finishOcclusion(plan: OcclusionPlan): { size: number; rgba: Uint8Array } {

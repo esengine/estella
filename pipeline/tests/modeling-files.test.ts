@@ -20,10 +20,22 @@ describe('the files a still model bakes to', () => {
             version: 1, normalBake: { from: 'dense', size: 128, color: true, surface: true, occlusion: true },
             steps: [{ ...slab, id: 'box' }, { id: 'dense', op: 'paint', faces: '+y', glow: 1 }, thin],
         }, 'crate');
-        expect(files.map((f) => f.name)).toEqual(['crate.esmesh', 'crate_normal.png', 'crate_color.png', 'crate_surface.png', 'crate_emissive.png', 'crate_occlusion.png', 'crate.esmaterial']);
+        // The surface map carries the occlusion and the share that glows, so neither is a file: three maps, not five.
+        expect(files.map((f) => f.name)).toEqual(['crate.esmesh', 'crate_normal.png', 'crate_color.png', 'crate_surface.png', 'crate.esmaterial']);
         const properties = text(files.at(-1)!.bytes).properties as Record<string, unknown>;
-        expect(properties).toMatchObject({ u_normalMap: 'crate_normal.png', u_metallicRoughnessMap: 'crate_surface.png', u_occlusionMap: 'crate_occlusion.png', u_emissiveMap: 'crate_emissive.png' });
+        expect(properties).toMatchObject({ u_normalMap: 'crate_normal.png', u_metallicRoughnessMap: 'crate_surface.png', u_occlusionMap: 'crate_surface.png', u_emissiveMap: 'crate_color.png', u_emissiveMask: 1 });
         expect(renderer).toMatchObject({ material: 'crate.esmaterial', texture: 'crate_color.png' });
+    });
+
+    it('writes the occlusion and the glow as maps of their own where there is no surface map to carry them', async () => {
+        const { files } = await bakeModelFiles({
+            version: 1, normalBake: { from: 'dense', size: 128, color: true, occlusion: true },
+            steps: [{ ...slab, id: 'box' }, { id: 'dense', op: 'paint', faces: '+y', glow: 1 }, thin],
+        }, 'crate');
+        expect(files.map((f) => f.name)).toEqual(['crate.esmesh', 'crate_normal.png', 'crate_color.png', 'crate_emissive.png', 'crate_occlusion.png', 'crate.esmaterial']);
+        const properties = text(files.at(-1)!.bytes).properties as Record<string, unknown>;
+        expect(properties).toMatchObject({ u_occlusionMap: 'crate_occlusion.png', u_emissiveMap: 'crate_emissive.png' });
+        expect(properties.u_emissiveMask).toBeUndefined();
     });
 
     it('marks every map as data and as large as it was baked, so a build does not ship it smaller', async () => {

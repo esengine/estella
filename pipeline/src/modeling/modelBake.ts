@@ -297,7 +297,7 @@ function withTangents(mesh: MeshData): MeshData {
 }
 
 /** What a material has to say about a model, or null where a plain MeshRenderer says all of it. */
-export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, maps: { normal?: string | null; surface?: string | null; occlusion?: string | null; color?: string | null; emissive?: string | null; hair?: { flow: string; shift: string } | null }): Record<string, unknown> | null {
+export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, maps: { normal?: string | null; surface?: string | null; occlusion?: string | null; color?: string | null; emissive?: string | null; hair?: { flow: string; shift: string } | null; packed?: { occlusion?: true; glow?: true } | null }): Record<string, unknown> | null {
     const { material } = source;
     if (maps.hair) {
         return {
@@ -319,7 +319,10 @@ export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, ma
             },
         };
     }
-    if (!material && !maps.surface && !maps.occlusion && !maps.emissive) return null;
+    // What the surface map carries is read from it: its red by the occlusion's sampler, its alpha as the share of the paint that glows.
+    const occlusion = maps.occlusion ?? (maps.packed?.occlusion ? maps.surface : null);
+    const glows = !!maps.packed?.glow && !!maps.surface && !!maps.color;
+    if (!material && !maps.surface && !occlusion && !maps.emissive) return null;
     const blended = material?.alpha === 'blend';
     return {
         version: MATERIAL_FORMAT_VERSION,
@@ -334,17 +337,17 @@ export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, ma
             ...(material?.alpha === 'cutout' ? { u_alphaCutoff: material.cutoff ?? 0.5 } : {}),
             ...(material?.translucency ? { u_translucency: material.translucency } : {}),
             ...(material?.coat ? { u_clearcoat: material.coat, u_clearcoatRoughness: material.coatRoughness ?? 0.1 } : {}),
-            ...(maps.emissive ? {
+            ...(maps.emissive || glows ? {
                 u_emissive: { r: material?.emissive?.[0] ?? 1, g: material?.emissive?.[1] ?? 1, b: material?.emissive?.[2] ?? 1, a: 1 },
-                u_emissiveMap: maps.emissive,
+                ...(maps.emissive ? { u_emissiveMap: maps.emissive } : { u_emissiveMap: maps.color, u_emissiveMask: 1 }),
             } : material?.emissive ? {
                 u_emissive: { r: material.emissive[0]!, g: material.emissive[1]!, b: material.emissive[2]!, a: 1 },
                 ...(maps.color ? { u_emissiveMap: maps.color } : {}),
             } : {}),
             ...(maps.normal ? { u_normalMap: maps.normal } : {}),
             ...(material?.detail ? { u_detailMap: material.detail.texture, u_detailSize: material.detail.size, u_detailStrength: material.detail.strength ?? 0.5, u_detailBump: material.detail.bump ?? 0.5 } : {}),
-            ...(maps.occlusion ? {
-                u_occlusionMap: maps.occlusion,
+            ...(occlusion ? {
+                u_occlusionMap: occlusion,
                 u_occlusionStrength: typeof source.normalBake?.occlusion === 'object' ? source.normalBake.occlusion.strength ?? 1 : 1,
             } : {}),
             // A map holds the values and the factors multiply it, so they stand aside.

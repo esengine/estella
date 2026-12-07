@@ -29,7 +29,7 @@ function source(stains: ModelStep[], size = 128): Record<string, unknown> {
 const model = (stains: ModelStep[], size?: number) => bakeModel(source(stains, size) as never);
 
 function maps(map: NormalMap): Uint8Array[] {
-    return [map.rgba, map.colorRgba!, map.surfaceRgba!, map.occlusion!.rgba, ...(map.emissiveRgba ? [map.emissiveRgba] : [])];
+    return [map.rgba, map.colorRgba!, map.surfaceRgba!, ...(map.occlusion ? [map.occlusion.rgba] : []), ...(map.emissiveRgba ? [map.emissiveRgba] : [])];
 }
 
 describe('the texels a bake shades', () => {
@@ -181,7 +181,7 @@ describe('bake-model across threads', () => {
         const one = run(path.join(scratch, 'one'), '--jobs', '1');
         expect(one.probes).toMatchObject({ reused: 0, jobs: 1 });
         expect(one.probes.computed).toBeGreaterThan(20_000);
-        expect(Object.keys(one.files)).toHaveLength(7);
+        expect(Object.keys(one.files)).toHaveLength(5);
 
         const project = path.join(scratch, 'project');
         mkdirSync(project, { recursive: true });

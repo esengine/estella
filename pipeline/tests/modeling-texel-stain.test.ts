@@ -137,10 +137,35 @@ describe('glow', () => {
     it('a texel stain can light a spot or put one out', () => {
         const spot = bake([{ ...slab, id: 'dense' }, { op: 'stain', texel: true, near: { at: [0, 0.2, 0], radius: 0.5 }, hard: true, color: RED, glow: 1 }, { op: 'decimate', from: 'dense', ratio: 1 }]);
         let on = 0;
-        for (let i = 0; i < spot.emissiveRgba!.length; i += 4) if (spot.emissiveRgba![i] === 255) on++;
+        for (let i = 0; i < spot.surfaceRgba!.length; i += 4) if (spot.surfaceRgba![i + 3] === 255) on++;
         expect(on).toBeGreaterThan(20);
+        expect(on).toBeLessThan(spot.size * spot.size / 2);
         const out = bake([...lit.slice(0, 3), { op: 'stain', texel: true, near: { at: [0, 0.3, 0], radius: 9 }, hard: true, glow: 0 }, lit[3]!]);
-        expect(out.emissiveRgba!.every((b, i) => i % 4 === 3 || b === 0)).toBe(true);
+        expect(out.surfaceRgba!.every((b, i) => i % 4 !== 3 || b === 0)).toBe(true);
+    });
+
+    it('is the alpha of the surface map where there is one: the share of the paint that glows, and no map of its own', () => {
+        const map = bake(lit);
+        expect(map.packed).toEqual({ glow: true });
+        expect(map.emissiveRgba).toBeUndefined();
+        const apart = bake(lit, { surface: false }).emissiveRgba!;
+        // The paint times that share is the map the bake writes without a surface map, to a rounding.
+        let lamp = 0;
+        for (let i = 0; i < apart.length; i += 4) {
+            const share = map.surfaceRgba![i + 3]! / 255;
+            if (share === 1) lamp++;
+            for (let k = 0; k < 3; k++) expect(Math.abs(map.colorRgba![i + k]! * share - apart[i + k]!)).toBeLessThanOrEqual(1);
+        }
+        expect(lamp).toBeGreaterThan(100);
+        // Nothing glowing leaves the alpha as a picture's is, and says nothing is packed there.
+        const dull = bake([{ ...slab, id: 'dense' }, { op: 'decimate', from: 'dense', ratio: 1 }]);
+        expect(dull.packed).toBeUndefined();
+        expect(dull.surfaceRgba!.every((b, i) => i % 4 !== 3 || b === 255)).toBe(true);
+    });
+
+    it('the material reads a packed glow from the paint, masked by the surface map', () => {
+        const properties = modelMaterialDoc(validateModelSource({ version: 1, steps: lit }), true, { color: 'a_color.png', surface: 'a_surface.png', packed: { glow: true } })!.properties as Record<string, unknown>;
+        expect(properties).toMatchObject({ u_emissiveMap: 'a_color.png', u_emissiveMask: 1, u_emissive: { r: 1, g: 1, b: 1, a: 1 } });
     });
 
     it('the material reads the map, times the emissive the source gives or 1', () => {
