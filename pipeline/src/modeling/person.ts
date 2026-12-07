@@ -107,6 +107,22 @@ function onLips(x: number, y: number, z: number): boolean {
     return y > 1.479 && y < 1.4945 && z > 0.136 && Math.abs(x) < 0.021 * Math.sqrt(Math.max(0, 1 - ((y - 1.4868) / 0.0082) ** 2));
 }
 
+/** The template's faces hair grows from, as indices into the base mesh's faces: the same on every person, whatever their head. */
+export function personScalpFaces(data: MakeHumanData): number[] {
+    const base = data.base();
+    let neutral = neutralOf.get(data);
+    if (!neutral) neutralOf.set(data, neutral = shapePositions(data, {}));
+    const parts = vertexParts(data), headPart = PART_NAMES.indexOf('head');
+    const out: number[] = [];
+    base.faces.forEach((face, f) => {
+        if (face.group !== 'body' || face.v.filter((v) => parts[v] === headPart).length * 2 <= face.v.length) return;
+        let x = 0, y = 0, z = 0;
+        for (const v of face.v) { x += neutral![v * 3]!; y += neutral![v * 3 + 1]!; z += neutral![v * 3 + 2]!; }
+        if (headTag(x / face.v.length, y / face.v.length, z / face.v.length) === 'scalp') out.push(f);
+    });
+    return out;
+}
+
 export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
     const data = personData(p.data);
     const base = data.base();

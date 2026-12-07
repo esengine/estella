@@ -32,6 +32,10 @@ export interface SkinPaint {
     liner?: FaceLayer & { /** Millimetres. Default 0.9. */ thickness?: number; /** How far the line runs out past the corner, in millimetres. Default 3. */ wing?: number };
     shadow?: FaceLayer;
     blush?: FaceLayer;
+    /** The scalp under the hair, in the hair's own colour, so that a thin place in the hair shows hair and not skin. Painted on `scalpFaces`. */
+    scalp?: FaceLayer;
+    /** The template's faces hair grows from, as indices into the base mesh's faces. */
+    scalpFaces?: readonly number[];
     lips?: FaceLayer & { /** How much darker the lips are where they meet, 0..1. Default 0.35. */ depth?: number };
 }
 
@@ -97,12 +101,15 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
     const lips = { color: [0.74, 0.36, 0.38] as Rgb, strength: 0.9, depth: 0.35, ...paint.lips };
 
     /** The colour of the skin at a place on the body. */
-    const shade = (px: number, py: number, pz: number, out: Float32Array): void => {
+    const scalp = { color: [0.4, 0.4, 0.43] as Rgb, strength: 0.85, ...paint.scalp };
+    const haired = new Set(paint.scalpFaces ?? []);
+    const shade = (px: number, py: number, pz: number, out: Float32Array, underHair: boolean): void => {
         // Tone: broad patches a little warmer or cooler, and a finer mottle, which is what keeps skin from reading as plastic.
         const broad = valueNoise(px, py, pz, 0.06) - 0.5, fine = valueNoise(px, py, pz, 0.004) - 0.5;
         const warm = 1 + broad * 0.07 * variation, mottle = 1 + fine * 0.035 * variation;
         let r = skin[0] * warm * mottle, g = skin[1] * (1 + broad * 0.02 * variation) * mottle, b = skin[2] * (1 - broad * 0.04 * variation) * mottle;
         const lay = (c: Rgb, a: number): void => { r += (c[0] - r) * a; g += (c[1] - g) * a; b += (c[2] - b) * a; };
+        if (underHair) lay(scalp.color, scalp.strength);
         const x = Math.abs(px);
         // Everything below is on the front of the head, between the chin and the top of the forehead.
         const onFace = pz > faceDepth && py > chin[1] - 0.01 && py < forehead[1] + 0.05 ? 1 : 0;
@@ -164,8 +171,9 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
     const done = new Uint8Array(size * size);
     const color = new Float32Array(3);
     for (let i = 0; i < size * size; i++) { rgba[i * 4] = Math.round(skin[0] * 255); rgba[i * 4 + 1] = Math.round(skin[1] * 255); rgba[i * 4 + 2] = Math.round(skin[2] * 255); rgba[i * 4 + 3] = 255; }
-    for (const face of base.faces) {
-        if (face.group !== 'body' || face.uv.length !== face.v.length) continue;
+    base.faces.forEach((face, faceIndex) => {
+        if (face.group !== 'body' || face.uv.length !== face.v.length) return;
+        const underHair = haired.has(faceIndex);
         for (let k = 1; k + 1 < face.v.length; k++) {
             const tri = [0, k, k + 1];
             const u = tri.map((c) => base.uvs[face.uv[c]! * 2]! * size), v = tri.map((c) => (1 - base.uvs[face.uv[c]! * 2 + 1]!) * size);
@@ -186,12 +194,12 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
                 shade(
                     w0 * positions[p[0]!]! + w1 * positions[p[1]!]! + w2 * positions[p[2]!]!,
                     w0 * positions[p[0]! + 1]! + w1 * positions[p[1]! + 1]! + w2 * positions[p[2]! + 1]!,
-                    w0 * positions[p[0]! + 2]! + w1 * positions[p[1]! + 2]! + w2 * positions[p[2]! + 2]!, color);
+                    w0 * positions[p[0]! + 2]! + w1 * positions[p[1]! + 2]! + w2 * positions[p[2]! + 2]!, color, underHair);
                 const at = (y * size + x) * 4;
                 rgba[at] = Math.round(color[0]! * 255); rgba[at + 1] = Math.round(color[1]! * 255); rgba[at + 2] = Math.round(color[2]! * 255);
                 if (within) done[y * size + x] = 1;
             }
         }
-    }
+    });
     return { size, rgba };
 }
