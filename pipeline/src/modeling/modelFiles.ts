@@ -113,8 +113,7 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
             material: material ? placed(names.material) : null, normalMap: !material && names.normal ? placed(names.normal) : null,
             texture: names.color ? placed(names.color) : source.material?.texture ?? null,
         });
-        files.push({ name: `${stem}_pieces.esprefab`, bytes: new TextEncoder().encode(`${JSON.stringify(prefab, null, 2)}
-`) });
+        files.push({ name: `${stem}_pieces.esprefab`, bytes: new TextEncoder().encode(`${JSON.stringify(prefab, null, 2)}\n`) });
     }
     if (!options.sheet) return { report: baked.report, files, renderer, ...(far ? { far } : {}), ...(probes ? { probes } : {}) };
     const sheet = renderModelSheet(baked, ['front', 'right', 'top', 'iso'], 512);
