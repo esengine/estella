@@ -102,7 +102,7 @@ function headTag(x: number, y: number, z: number): string {
 
 /** The lips, on the same neutral template: the red of them, between the corners of the mouth. */
 function onLips(x: number, y: number, z: number): boolean {
-    return Math.abs(x) < 0.0225 && y > 1.4775 && y < 1.4965 && z > 0.136 && Math.abs(x) < 0.0225 * Math.sqrt(Math.max(0, 1 - ((y - 1.487) / 0.0098) ** 2)) + 0.004;
+    return y > 1.479 && y < 1.4945 && z > 0.136 && Math.abs(x) < 0.021 * Math.sqrt(Math.max(0, 1 - ((y - 1.4868) / 0.0082) ** 2));
 }
 
 export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
@@ -117,7 +117,7 @@ export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
         return [v[0]!, v[1]!, v[2]!, v[3] ?? 1];
     };
     const skin = colour(p.skin, SKIN);
-    const lips = colour(p.lips, [skin[0] * 0.92, skin[1] * 0.62, skin[2] * 0.66]);
+    const lips = colour(p.lips, [skin[0] * 0.94, skin[1] * 0.7, skin[2] * 0.72]);
     const sclera = colour(p.sclera, SCLERA), iris = colour(p.iris, IRIS);
 
     const out: PolyMesh = { positions: [...mesh.positions], faces: [...mesh.faces] };
@@ -165,8 +165,9 @@ export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
             const m = centre(positions, face.v);
             const off = Math.hypot(m[0] - eye.c[0], m[1] - eye.c[1]) / eye.r;
             const front = m[2] > eye.c[2];
-            if (front && off < 0.26) put(face.v, 'pupil', [0.01, 0.01, 0.01, 1], { roughness: 0.1 });
-            else if (front && off < 0.62) put(face.v, 'iris', iris, { roughness: 0.15 });
+            // The template's eye is rings of faces about its front: the two innermost are the pupil, and the iris ends where its texture does.
+            if (front && off < 0.12) put(face.v, 'pupil', [0.01, 0.01, 0.01, 1], { roughness: 0.1 });
+            else if (front && off < 0.46) put(face.v, 'iris', iris, { roughness: 0.15 });
             else put(face.v, 'eye', sclera, { roughness: 0.2 });
         } else if (face.group === 'helper-upper-teeth' || face.group === 'helper-lower-teeth') put(face.v, 'teeth', colour(undefined, TEETH), { roughness: 0.25 });
         else if (face.group === 'helper-tongue') put(face.v, 'tongue', colour(undefined, TONGUE));
