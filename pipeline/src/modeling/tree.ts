@@ -12,6 +12,7 @@
  *          kilometre off. A plant placed in thousands wants all three.
  */
 import { organic, type OrganicPart } from './organic';
+import { repeating, scattered } from './tiling';
 import { append, paint } from './modelOps';
 import { stain } from './stain';
 import type { PolyMesh, Vec3 } from './polyMesh';
@@ -313,21 +314,42 @@ function barked(mesh: PolyMesh, wood: readonly OrganicPart[], off: readonly numb
  * it, with a solid corner the wood reads. `size` pixels a side, RGBA.
  */
 export function treeLeafPicture(size = 256, bark: TreeBark = 'furrowed', shape: TreeLeaf = 'tuft'): Uint8Array {
-    const rgba = new Uint8Array(size * size * 4), r = dice(91);
+    return drawTreePictures(size, bark, shape).rgba;
+}
+
+/**
+ * The relief that goes with a tree's picture, as a normal map laid the same way: its bark's ridges and the cracks between them, and
+ * each leaf folded a little along its rib and curled toward its tip, so a crown of flat cards catches the light leaf by leaf.
+ */
+export function treeNormalPicture(size = 256, bark: TreeBark = 'furrowed', shape: TreeLeaf = 'tuft'): Uint8Array {
+    return drawTreePictures(size, bark, shape).normal;
+}
+
+function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba: Uint8Array; normal: Uint8Array } {
+    const rgba = new Uint8Array(size * size * 4), r = dice(91), hue = dice(92);
+    // Facing straight out wherever nothing says otherwise.
+    const normal = new Uint8Array(size * size * 4);
+    for (let k = 0; k < normal.length; k += 4) { normal[k] = 128; normal[k + 1] = 128; normal[k + 2] = 255; normal[k + 3] = 255; }
     // Every shape but the tuft is held inside the square a card shows: a leaf across its edge is a leaf cut by a straight line.
     const rim = shape === 'tuft' ? -size : Math.ceil(size * 0.025), x0 = size * TUFT[0], y0 = size * TUFT[1], x1 = x0 + size * TUFT[2], y1 = y0 + size * TUFT[2];
-    const put = (x: number, y: number, tone: number, alpha: number): void => {
+    const put = (x: number, y: number, tone: number, alpha: number, tint: readonly [number, number], tx: number, ty: number): void => {
         if (x < 0 || y < 0 || x >= size || y >= size) return;
         if (x < x0 + rim || y < y0 + rim || x >= x1 - rim || y >= y1 - rim) return;
         const k = (y * size + x) * 4, a = Math.round(alpha * 255);
         if (a <= rgba[k + 3]!) return;
-        const t = Math.round(tone * 255);
-        rgba[k] = t; rgba[k + 1] = t; rgba[k + 2] = t; rgba[k + 3] = a;
+        // Red is the leaf's tone, which is all a far card reads; green and blue turn some leaves toward yellow.
+        const t = Math.min(tone, 1) * 255;
+        rgba[k] = Math.round(t); rgba[k + 1] = Math.round(t * tint[0]); rgba[k + 2] = Math.round(t * tint[1]); rgba[k + 3] = a;
+        // A picture's rows run down and a normal map's green runs up.
+        const l = Math.hypot(tx, ty, 1);
+        normal[k] = Math.round((tx / l * 0.5 + 0.5) * 255); normal[k + 1] = Math.round((-ty / l * 0.5 + 0.5) * 255); normal[k + 2] = Math.round((1 / l * 0.5 + 0.5) * 255);
     };
     // A leaf is a pointed oval lying along its own way, lighter toward its edge than along its rib.
     const span = size * TUFT[2], cx = size * TUFT[0] + span / 2, cy = size * TUFT[1] + span / 2;
     const leafAt = (ox: number, oy: number, turn: number, long: number, wide: number, shade: number): void => {
         const ca = Math.cos(turn), sa = Math.sin(turn), reach = Math.ceil(long);
+        // Most leaves are the tree's green and some have begun to turn: what keeps a crown from being one flat colour.
+        const turned = hue(), tint: readonly [number, number] = turned < 0.14 ? [0.97, 0.58] : turned < 0.32 ? [0.99, 0.8] : [1, 1];
         for (let y = Math.floor(oy - reach); y <= oy + reach; y++) for (let x = Math.floor(ox - reach); x <= ox + reach; x++) {
             const px = x - ox, py = y - oy, along = (px * ca + py * sa) / long, across = (-px * sa + py * ca) / wide;
             if (along < -1 || along > 1) continue;
@@ -336,7 +358,10 @@ export function treeLeafPicture(size = 256, bark: TreeBark = 'furrowed', shape: 
             const inside = edge - Math.abs(across);
             if (inside <= 0) continue;
             // Where a leaf lies over the one under it its rim is in that one's shade: what parts leaf from leaf in a solid mass.
-            put(x, y, shade * (0.74 + 0.26 * Math.min(inside * 2.4, 1)) * (0.9 + 0.1 * (along + 1) / 2), Math.min(inside * wide * 0.6, 1));
+            // Folded along its rib, each half tilted to it, and curling down toward its tip; the rib itself a pale line.
+            const fold = -0.45 * Math.max(-1, Math.min(1, across / Math.max(edge, 1e-6))), curl = 0.3 * along;
+            const rib = Math.abs(across) * wide < Math.max(0.6, wide * 0.07) ? 1.1 : 1;
+            put(x, y, shade * rib * (0.74 + 0.26 * Math.min(inside * 2.4, 1)) * (0.9 + 0.1 * (along + 1) / 2), Math.min(inside * wide * 0.6, 1), tint, fold * -sa + curl * ca, fold * ca + curl * sa);
         }
     };
     if (leafLiesAlong(shape)) {
@@ -382,35 +407,70 @@ export function treeLeafPicture(size = 256, bark: TreeBark = 'furrowed', shape: 
         }
     }
     // The white a solid crown reads, and the bark: grey, as the wood's own colour is what it tints.
-    const fill = (box: readonly number[], tone: (u: number, v: number) => number): void => {
+    const fill = (box: readonly number[], tone: (u: number, v: number) => number, relief = 0): void => {
         const x0 = Math.round(box[0]! * size), y0 = Math.round(box[1]! * size), w = Math.round(box[2]! * size), hgt = Math.round(box[3]! * size);
+        const tones = new Float32Array(w * hgt);
         for (let y = 0; y < hgt; y++) for (let x = 0; x < w; x++) {
-            const k = ((y0 + y) * size + x0 + x) * 4, g = Math.round(Math.min(Math.max(tone((x + 0.5) / w, (y + 0.5) / hgt), 0), 1) * 255);
+            const k = ((y0 + y) * size + x0 + x) * 4, value = Math.min(Math.max(tone((x + 0.5) / w, (y + 0.5) / hgt), 0), 1), g = Math.round(value * 255);
+            tones[y * w + x] = value;
             rgba[k] = g; rgba[k + 1] = g; rgba[k + 2] = g; rgba[k + 3] = 255;
+        }
+        if (relief <= 0) return;
+        // What is dark in bark is deep: its tone is read as a height, and the slope of that is the way each place faces. Measured
+        // against the block's own size, so a larger picture is the same bark drawn finer and not a steeper one.
+        const at = (x: number, y: number): number => tones[Math.max(0, Math.min(hgt - 1, y)) * w + Math.max(0, Math.min(w - 1, x))]!;
+        for (let y = 0; y < hgt; y++) for (let x = 0; x < w; x++) {
+            const k = ((y0 + y) * size + x0 + x) * 4;
+            const tx = -(at(x + 1, y) - at(x - 1, y)) * relief * hgt * 0.07, ty = -(at(x, y + 1) - at(x, y - 1)) * relief * hgt * 0.07, l = Math.hypot(tx, ty, 1);
+            normal[k] = Math.round((tx / l * 0.5 + 0.5) * 255); normal[k + 1] = Math.round((-ty / l * 0.5 + 0.5) * 255); normal[k + 2] = Math.round((1 / l * 0.5 + 0.5) * 255);
         }
     };
     fill(SOLID, () => 1);
-    const wob = (x: number, y: number): number => Math.sin(x * 12.9898 + y * 78.233) * 0.5 + Math.sin(x * 39.3 - y * 17.7) * 0.3 + Math.sin(x * 7.1 + y * 5.3) * 0.2;
-    fill(BARK_AT, bark === 'smooth' ? () => 0.96 : bark === 'banded'
-        // Pale bark with dark marks lying round the stem, each a short dash, and a faint grain along it.
+    // Bark is drawn in the measure it has on the tree: the band is laid a third of the way round a trunk and some four times as
+    // far along it, so a place in it is [along, across] with the way across as the unit. It comes round both ways: everything
+    // here is read from noise that repeats after the band's length and after its height, so bark laid again beside itself along a
+    // stem or round it shows no join. A stem reads the band a little inside its upper and lower edges (BARK_INSET), and what lies
+    // outside those is the bark carried on round, so a filtered texel at the edge takes its neighbour's and not the picture's.
+    const LONG = 4, MARGIN = BARK_INSET / BARK_AT[3];
+    const round = (v: number): number => (v - MARGIN) / (1 - 2 * MARGIN);
+    const noise = (u: number, y: number, fx: number, fy: number, seed: number): number => repeating(u * fx, y * fy, fx, fy, seed);
+    fill(BARK_AT, bark === 'smooth'
+        // A skin with little on it: a slow mottle, a fine grain along the stem, and the pores it breathes by.
         ? (u, v) => {
-            let tone = 0.95 + 0.04 * Math.sin(v * 40 + wob(u * 3, v * 2) * 3);
-            for (let i = 0; i < 26; i++) {
-                const mu = (i * 0.618034) % 1, mv = (i * 0.381966 + 0.13) % 1, long = 0.1 + 0.16 * ((i * 0.7548) % 1), thick = 0.006 + 0.007 * ((i * 0.5698) % 1);
-                const du = Math.abs(u - mu) / thick, dv = Math.abs(v - mv) / long;
-                if (du < 1 && dv < 1) tone = Math.min(tone, 0.3 + 0.65 * Math.max(du, dv * dv));
-            }
-            return tone;
+            const y = round(v), pore = scattered(u * 24, y * 9, 24, 9, 61);
+            return 0.9 + 0.045 * noise(u, y, 4, 3, 62) + 0.025 * noise(u, y, 30, 22, 63) - (pore.f1 < 0.14 && pore.which > 0.3 ? 0.18 * (1 - pore.f1 / 0.14) : 0);
         }
-        // Ridges that run along the stem, wander, part and meet, with deep cracks between them.
+        : bark === 'banded'
+        // Pale bark with dark marks lying round the stem, each a short dash, the hairlines where it peels round it, and a scar or two.
+        ? (u, v) => {
+            const y = round(v);
+            let tone = 0.94 + 0.03 * noise(u, y, 40, 2, 64) + 0.02 * noise(u, y, 5, 3, 65);
+            // Dashes: thin lines round the stem where one noise crosses nothing, kept only where another is high, so each is short.
+            const line = Math.abs(noise(u, y, 20, 1, 68)), kept = noise(u, y, 9, 5, 69);
+            if (line < 0.035 && kept > 0.3) tone = Math.min(tone, 0.3 + 0.6 * (line / 0.035));
+            // Where it peels: hairlines round the stem, a few of them, darker than the skin.
+            const peel = Math.abs(noise(u, y, 13, 1, 70));
+            if (peel < 0.02) tone -= 0.1 * (1 - peel / 0.02);
+            // A scar where a branch was: dark, lying across the stem.
+            for (const [su, sv] of [[0.27, 0.3], [0.71, 0.75]] as const) {
+                const dx = Math.min(Math.abs(u - su), 1 - Math.abs(u - su)) * LONG / 0.05, wrapped = Math.abs(y - sv), dy = Math.min(wrapped, 1 - wrapped) / 0.14, r = dx * dx + dy * dy;
+                if (r < 1) tone = Math.min(tone, 0.24 + 0.7 * Math.sqrt(r));
+            }
+            return tone * (0.97 + 0.03 * noise(u, y, 60, 40, 71));
+        }
+        // Ridges many times longer than they are wide, each its own shade, parted by cracks that run with the stem, wander, and
+        // here and there cross from one to the next; and on each ridge the fibre of the bark, running the same way.
         : (u, v) => {
-            const lane = v * 4 + 0.32 * Math.sin(u * 9.4 + v * 4) + 0.16 * Math.sin(u * 27 + 1.7) + 0.05 * wob(u * 4, v * 3);
-            const crack = Math.min(Math.abs(Math.sin(lane * Math.PI)) / 0.38, 1), ridge = crack * crack * (3 - 2 * crack);
-            // A ridge is broken across here and there, each at its own places, and is a little lighter along its crown.
-            const which = Math.floor(lane), notch = Math.abs(Math.sin(u * 21 + which * 2.4 + 0.6 * Math.sin(u * 7 + which)));
-            return (0.36 + 0.6 * ridge) * (notch < 0.1 ? 0.72 + 2.8 * notch : 1) * (0.95 + 0.05 * Math.sin(u * 60 + which));
-        });
-    return rgba;
+            const y = round(v);
+            const wander = 0.45 * noise(u, y, 3, 2, 66) + 0.2 * noise(u, y, 8, 3, 67);
+            const plate = scattered(u * 4 + 0.3 * noise(u, y, 3, 6, 72), y * 7 + wander, 4, 7, 73);
+            // A crack is as wide as it likes: narrow where the ridges press, open where they have drawn apart.
+            const open = 0.1 + 0.1 * (0.5 + 0.5 * noise(u, y, 6, 4, 74));
+            const t = Math.max(0, Math.min(1, (plate.f2 - plate.f1) / open)), up = t * t * (3 - 2 * t);
+            const fibre = 0.08 * noise(u, y, 6, 50, 68) + 0.05 * noise(u, y, 20, 110, 69);
+            return (0.3 + 0.56 * up) * (1 + 0.12 * plate.which) + up * fibre;
+        }, bark === 'smooth' ? 0.3 : bark === 'banded' ? 0.45 : 0.6);
+    return { rgba, normal };
 }
 
 /** What the picture of the tree a `tree` step grows shows: its bark, and the leaf its cards are cut out by. */

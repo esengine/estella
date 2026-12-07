@@ -58,7 +58,8 @@ export function bakeTreeFar(poly: PolyMesh, triangles: readonly (readonly [numbe
     for (let i = 0; i < width * height; i++) normal.set([128, 128, 255, 255], i * 4);
     const hole = cutoff * 255;
     const sample = (u: number, v: number): number => {
-        const x = Math.min(Math.max(Math.floor(u * pictureSize), 0), pictureSize - 1), y = Math.min(Math.max(Math.floor((1 - v) * pictureSize), 0), pictureSize - 1);
+        // Bark runs on past the picture's side and comes round again.
+        const x = Math.floor((u - Math.floor(u)) * pictureSize) % pictureSize, y = Math.min(Math.max(Math.floor((1 - v) * pictureSize), 0), pictureSize - 1);
         return (y * pictureSize + x) * 4;
     };
     for (let view = 0; view < 3; view++) {

@@ -3,15 +3,22 @@
 /**
  * @file  treeLayout.ts — where things lie in a tree's picture, and the dice a tree is grown by.
  *
- *        One picture serves a whole tree: its bark along the top, a block of solid white beside it, and under them the square its
- *        leaf cards show. Whatever grows a tree and whatever draws its picture read the same places from here.
+ *        One picture serves a whole tree: its bark in a band right across the top, a band of solid white under that, and under
+ *        them the square its leaf cards show. The bark goes right across because it is laid along a stem again and again, each time
+ *        the picture's whole width, and so has to meet itself from one side of the picture to the other. Whatever grows a tree and whatever draws its picture read the same places from here.
  */
 
 /**
- * Shares of the picture's side: the bark [x, y, wide, high] and a block of solid white along its top, and under them the square
- * [x, y, side] a leaf card shows, clear of every edge: a picture is read round its edges.
+ * Shares of the picture's side: the bark [x, y, wide, high] and the solid white under it, each the picture's whole width, and under
+ * them the square [x, y, side] a leaf card shows, clear of every edge: a picture is read round its edges.
  */
-export const BARK_AT = [0, 0, 0.68, 0.14] as const, SOLID = [0.72, 0, 0.28, 0.14] as const, TUFT = [0.14, 0.22, 0.72] as const;
+export const BARK_AT = [0, 0, 1, 0.12] as const, SOLID = [0, 0.12, 1, 0.08] as const, TUFT = [0.14, 0.22, 0.72] as const;
+/**
+ * Pixels along a side of the picture a tree is written with, and of the relief that goes with it. The bark is a seventh of its
+ * height and is laid a quarter of the way round a stem: at this size that is some five hundred texels to a metre of an oak's trunk,
+ * and at half of it a trunk stood beside is a blur.
+ */
+export const TREE_PICTURE_SIZE = 1024;
 /** A place in the picture, x from its left and y from its top as it is drawn, as the UV that reads it: a mesh's v runs up from the picture's foot. */
 export const reads = (x: number, y: number): readonly [number, number] => [x, 1 - y];
 export const SOLID_AT = reads(SOLID[0] + SOLID[2] / 2, SOLID[1] + SOLID[3] / 2);

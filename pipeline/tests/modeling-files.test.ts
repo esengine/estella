@@ -67,7 +67,10 @@ describe('the files a still model bakes to', () => {
 
     it('writes a tree whole: its picture, a material cut out by it that sways, and the cards that stand for it far off', async () => {
         const { files, renderer, far } = await bakeModelFiles({ version: 1, steps: [{ op: 'tree', height: 12, species: 'birch', seed: 2 }] }, 'birch');
-        expect(files.map((f) => f.name).sort()).toEqual(['birch.esmaterial', 'birch.esmesh', 'birch_far.esmaterial', 'birch_far.esmesh', 'birch_far.png', 'birch_far_normal.png', 'birch_leaves.png']);
+        expect(files.map((f) => f.name).sort()).toEqual(['birch.esmaterial', 'birch.esmesh', 'birch_far.esmaterial', 'birch_far.esmesh', 'birch_far.png', 'birch_far_normal.png', 'birch_leaves.png', 'birch_leaves_normal.png']);
+        // Its picture and the relief that goes with it: bark runs past the picture's side, so both say they repeat, and the relief is numbers.
+        expect(files.find((f) => f.name === 'birch_leaves.png')!.importer).toEqual({ wrapMode: 'repeat' });
+        expect(files.find((f) => f.name === 'birch_leaves_normal.png')!.importer).toEqual({ sRGB: false, wrapMode: 'repeat' });
         expect(far).toEqual({ mesh: 'birch_far.esmesh', texture: 'birch_far.png', material: 'birch_far.esmaterial' });
         // The cards' own material: the tree's, with their normal map, each face drawn from its own side.
         const cards = JSON.parse(new TextDecoder().decode(files.find((f) => f.name === 'birch_far.esmaterial')!.bytes));
@@ -77,7 +80,7 @@ describe('the files a still model bakes to', () => {
         expect(files.find((f) => f.name === 'birch_far.png')!.importer).toEqual({ sRGB: false });
         const material = JSON.parse(new TextDecoder().decode(files.find((f) => f.name === 'birch.esmaterial')!.bytes));
         expect(material.shader).toBe('builtin:tree');
-        expect(material.properties).toMatchObject({ u_alphaCutoff: 0.35, u_translucency: 0.6, u_treeHeight: 12 });
+        expect(material.properties).toMatchObject({ u_alphaCutoff: 0.35, u_translucency: 0.6, u_treeHeight: 12, u_normalMap: 'birch_leaves_normal.png' });
         expect(renderer).toMatchObject({ mesh: 'birch.esmesh', material: 'birch.esmaterial', texture: 'birch_leaves.png', cullBackfaces: false });
         // A bare tree is cut out too, for its far cards, and lets no light through its wood.
         const bare = await bakeModelFiles({ version: 1, steps: [{ op: 'tree', height: 12, species: 'birch', leaves: 'none' }] }, 'snag');

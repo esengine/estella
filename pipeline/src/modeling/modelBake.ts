@@ -454,7 +454,8 @@ export function bakeModel(raw: unknown): BakedModel {
         // Cards are read from a strand texture by the frame it runs in, and nobody bakes light onto hair.
         unwrapped = withTangents(baked);
     } else if (sways) {
-        // Its second uv is the wind's.
+        // Its second uv is the wind's. Reading its own picture it reads that picture's relief too, in the frame its uv lays out.
+        if (!source.material?.texture && !bake) unwrapped = withTangents(baked);
     } else if (!rig && !shapes) {
         // This is optional, and costs minutes past a point where nobody would bake light onto the model anyway. Nothing else needs it.
         layoutNote = 'it has no lightmap UV: baked light will not land on it, and is not worth it at this density';

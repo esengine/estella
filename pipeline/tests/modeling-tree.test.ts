@@ -4,7 +4,7 @@
  * The tree step: one step grows a whole tree, the same numbers the same tree, at three levels of detail.
  */
 import { describe, expect, it } from 'vitest';
-import { bakeModel, modelMaterialDoc, treeLeafPicture, TREE_HABITS, TREE_LEAVES, TREE_SHAPES, TREE_SPECIES } from '../src/modeling';
+import { bakeModel, modelMaterialDoc, treeLeafPicture, treeNormalPicture, TREE_HABITS, TREE_LEAVES, TREE_SHAPES, TREE_SPECIES } from '../src/modeling';
 import { MeshChannel } from '../../sdk/src/asset/meshFormat';
 
 const grow = (fields: Record<string, unknown>) => bakeModel({ version: 1, steps: [{ op: 'tree', height: 1000, seed: 4, ...fields }] });
@@ -23,9 +23,9 @@ describe('the tree step', () => {
         // the grain runs along a limb and round it.
         const bark = tagged(m, 'bark').flatMap((f) => [...(f.cornerUvs ?? [])]);
         expect(bark.length).toBeGreaterThan(150);
-        expect(bark.every((uv) => uv[0] > 0 && uv[0] < 0.68 && uv[1] > 0.8 && uv[1] < 1)).toBe(true);
+        expect(bark.every((uv) => uv[0] >= 0 && uv[0] <= 1 && uv[1] > 0.88 && uv[1] < 1)).toBe(true);
         expect(Math.max(...bark.map((uv) => uv[0])) - Math.min(...bark.map((uv) => uv[0]))).toBeGreaterThan(0.5);
-        expect(Math.max(...bark.map((uv) => uv[1])) - Math.min(...bark.map((uv) => uv[1]))).toBeGreaterThan(0.08);
+        expect(Math.max(...bark.map((uv) => uv[1])) - Math.min(...bark.map((uv) => uv[1]))).toBeGreaterThan(0.07);
         // A card shows the square under it, and nothing of the bark.
         expect(leaves.every((f) => f.cornerUvs!.every((uv) => uv[1] < 0.79 && uv[1] > 0.05 && uv[0] > 0.1))).toBe(true);
         const { min, max } = m.report.bounds;
@@ -45,14 +45,14 @@ describe('the tree step', () => {
         expect(far.leaves).toBeUndefined();
         expect(far.report.triangles).toBeLessThan(full.report.triangles);
         // Drawn with the near trees' cut-out material, a far tree must not have holes: every face reads what is solid, the
-        // bark or the white beside it, both in the band along the picture's top.
+        // bark or the white under it, both in bands right across the picture's top.
         expect(far.poly.faces.every((f) => f.cornerUvs?.every((uv) => uv[1] > 0.8))).toBe(true);
-        expect(tagged(far, 'leaf').every((f) => f.cornerUvs!.every((uv) => uv[0] > 0.72))).toBe(true);
+        expect(tagged(far, 'leaf').every((f) => f.cornerUvs!.every((uv) => uv[1] > 0.8 && uv[1] < 0.88))).toBe(true);
         // Thinned, wood keeps each corner's own place in the bark, and a card its light.
         const thin = bakeModel({ version: 1, steps: [{ op: 'tree', height: 1000, seed: 4 }, { op: 'decimate', faces: 'bark', triangles: 120 }] });
         const kept = tagged(thin, 'bark');
         expect(kept.length).toBeLessThan(600);
-        expect(kept.every((f) => f.cornerUvs?.length === 3 && f.cornerUvs.every((uv) => uv[0] < 0.68 && uv[1] > 0.8))).toBe(true);
+        expect(kept.every((f) => f.cornerUvs?.length === 3 && f.cornerUvs.every((uv) => uv[1] > 0.88))).toBe(true);
         expect(kept.some((f) => f.cornerUvs![0]![0] !== f.cornerUvs![1]![0])).toBe(true);
         expect(tagged(thin, 'leaf').every((f) => f.cornerNormals?.length === 4)).toBe(true);
     });
@@ -78,17 +78,25 @@ describe('the tree step', () => {
         expect(solid).toBeGreaterThan((x1 - x0) * (y1 - y0) * 0.25);
         // Nothing lies along the foot of the picture, which a card reading its lowest row would meet the top band through.
         for (let x = 0; x < size; x++) for (let y = y1 + 2; y < size; y++) expect(at(x, y, 3)).toBe(0);
-        // The band along the top is solid everywhere a face reads it: bark, which has light and dark in it, and white.
+        // The two bands across the top are solid everywhere a face reads them: bark, which has light and dark in it, and under it white.
         const tones = new Set<number>();
-        for (let y = 2; y < size * 0.14 - 2; y++) for (let x = 2; x < size * 0.68 - 2; x++) { expect(at(x, y, 3)).toBe(255); tones.add(at(x, y, 0)); }
+        for (let y = 0; y < size * 0.12 - 1; y++) for (let x = 0; x < size; x++) { expect(at(x, y, 3)).toBe(255); tones.add(at(x, y, 0)); }
         expect(Math.max(...tones) - Math.min(...tones)).toBeGreaterThan(100);
-        for (let y = 2; y < size * 0.14 - 2; y++) for (let x = Math.ceil(size * 0.72) + 2; x < size - 2; x++) expect(at(x, y, 0) + at(x, y, 3)).toBe(510);
+        for (let y = Math.ceil(size * 0.12) + 1; y < size * 0.2 - 1; y++) for (let x = 0; x < size; x++) expect(at(x, y, 0) + at(x, y, 3)).toBe(510);
+        // The bark meets itself from one side of the picture to the other and from the foot of its band to the top, as it is laid
+        // along a stem and round it again and again: the step over either edge is no larger than a step beside it.
+        const inset = Math.round(size * 0.012), top = inset, foot = Math.round(size * 0.12) - inset;
+        let over = 0, beside = 0;
+        for (let y = top; y < foot; y++) { over += Math.abs(at(size - 1, y, 0) - at(0, y, 0)); beside += Math.abs(at(40, y, 0) - at(41, y, 0)); }
+        for (let x = 0; x < size; x++) { over += Math.abs(at(x, foot - 1, 0) - at(x, top, 0)); beside += Math.abs(at(x, top + 20, 0) - at(x, top + 21, 0)); }
+        expect(over).toBeLessThan(beside * 2.5 + size);
         // A birch's bark is pale with dark marks; smooth bark is one tone.
         const tone = (bark: 'banded' | 'smooth') => { const q = treeLeafPicture(size, bark), all: number[] = []; for (let y = 2; y < 34; y++) for (let x = 2; x < 170; x++) all.push(q[(y * size + x) * 4]!); return all; };
         const banded = tone('banded'), smooth = tone('smooth');
         expect(banded.filter((g) => g > 220).length).toBeGreaterThan(banded.length * 0.7);
         expect(Math.min(...banded)).toBeLessThan(140);
-        expect(new Set(smooth).size).toBe(1);
+        // Smooth bark is nearly one tone: a faint mottle and its pores, and nothing as dark as a birch's marks.
+        expect(smooth.filter((g) => g > 200).length).toBeGreaterThan(smooth.length * 0.97);
     });
 });
 
@@ -103,7 +111,9 @@ describe('a tree grown by how it branches', () => {
             expect(m.report.bounds.min[1], species).toBeLessThan(0);
             const bark = tagged(m, 'bark');
             expect(bark.length, species).toBeGreaterThan(100);
-            expect(bark.every((f) => f.smooth && f.cornerUvs!.every((uv) => uv[0] > 0 && uv[0] < 0.68 && uv[1] > 0.86 && uv[1] < 1)), species).toBe(true);
+            // Bark runs along a stem past the picture's side, where it comes round, and stays inside its band.
+            expect(bark.every((f) => f.smooth && f.cornerUvs!.every((uv) => uv[0] >= 0 && uv[1] > 0.88 && uv[1] < 1)), species).toBe(true);
+            expect(Math.max(...bark.flatMap((f) => f.cornerUvs!.map((uv) => uv[0]))), species).toBeGreaterThan(1.5);
             expect(cards(m).length, species).toBeGreaterThan(8);
             expect(cards(m).every((f) => f.cornerUvs!.every((uv) => uv[0] >= 0.14 && uv[0] <= 0.86 && uv[1] >= 0.06 && uv[1] <= 0.78)), species).toBe(true);
             expect(m.leaves, species).toBe(true);
@@ -126,7 +136,7 @@ describe('a tree grown by how it branches', () => {
         expect(far.leaves).toBeUndefined();
         expect(far.report.triangles).toBeLessThan(120);
         expect(far.poly.faces.every((f) => f.cornerUvs?.every((uv) => uv[1] > 0.8))).toBe(true);
-        expect(tagged(far, 'leaf').every((f) => f.cornerUvs!.every((uv) => uv[0] > 0.72))).toBe(true);
+        expect(tagged(far, 'leaf').every((f) => f.cornerUvs!.every((uv) => uv[1] > 0.8 && uv[1] < 0.88))).toBe(true);
         // The far crown stands where the near one does.
         expect(Math.abs(far.report.bounds.max[0] - full.report.bounds.max[0])).toBeLessThan(250);
         const solid = grow({ species: 'oak', leaves: 'solid' });
@@ -173,7 +183,8 @@ describe('a tree grown by how it branches', () => {
         for (const shape of TREE_LEAVES) {
             const p = treeLeafPicture(size, 'furrowed', shape);
             let solid = 0;
-            for (let y = Math.round(size * 0.15); y < size; y++) for (let x = 0; x < size; x++) {
+            // Below the two bands across the top.
+            for (let y = Math.round(size * 0.2) + 1; y < size; y++) for (let x = 0; x < size; x++) {
                 const a = p[(y * size + x) * 4 + 3]!, inside = x >= x0 + 4 && x < x1 - 4 && y >= y0 + 4 && y < y1 - 4;
                 if (!inside) expect(a, `${shape} ${x},${y}`).toBe(0);
                 else if (a > 90) solid++;
@@ -334,5 +345,51 @@ describe('a tree for the far distance', () => {
         expect(covered(bare.far!.rgba)).toBeGreaterThan(1500);
         expect(covered(bare.far!.rgba)).toBeLessThan(covered(grow({ species: 'oak' }).far!.rgba) * 0.5);
         expect(bakeModel({ version: 1, steps: [{ op: 'box', size: 1 }] }).far).toBeUndefined();
+    });
+});
+
+describe("a tree's picture and its relief", () => {
+    const size = 256;
+    it('turns some leaves toward yellow and leaves the tone a far card reads alone', () => {
+        const p = treeLeafPicture(size, 'furrowed', 'round');
+        let leaves = 0, turned = 0;
+        for (let k = Math.round(size * 0.22) * size * 4; k < p.length; k += 4) {
+            if (p[k + 3]! < 200) continue;
+            leaves++;
+            // Green and blue are never above red, and blue falls well under it on a leaf that has turned.
+            expect(p[k + 1]!).toBeLessThanOrEqual(p[k]!);
+            if (p[k + 2]! < p[k]! * 0.85) turned++;
+        }
+        expect(turned).toBeGreaterThan(leaves * 0.08);
+        expect(turned).toBeLessThan(leaves * 0.6);
+    });
+
+    it('has a relief laid the same way: flat where there is nothing, ridged on the bark, and each leaf folded', () => {
+        const n = treeNormalPicture(size, 'furrowed', 'lobed'), p = treeLeafPicture(size, 'furrowed', 'lobed');
+        const tilt = (k: number): number => Math.hypot(n[k]! - 128, n[k + 1]! - 128);
+        let bark = 0, steep = 0, leaf = 0, folded = 0;
+        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+            const k = (y * size + x) * 4;
+            expect(n[k + 2]!).toBeGreaterThan(128);
+            if (y < Math.round(size * 0.12)) { bark++; if (tilt(k) > 12) steep++; }
+            else if (y < size * 0.2 || p[k + 3]! === 0) expect(tilt(k)).toBeLessThan(2);
+            else if (p[k + 3]! > 200) { leaf++; if (tilt(k) > 12) folded++; }
+        }
+        // The cracks between ridges are a small share of the bark and steep; most of a leaf leans one way or the other from its rib.
+        expect(steep).toBeGreaterThan(bark * 0.04);
+        expect(steep).toBeLessThan(bark * 0.7);
+        expect(folded).toBeGreaterThan(leaf * 0.5);
+        // Smooth bark has next to none.
+        const flat = treeNormalPicture(size, 'smooth');
+        let rough = 0;
+        for (let y = 0; y < size * 0.12 - 1; y++) for (let x = 0; x < size; x++) if (Math.hypot(flat[(y * size + x) * 4]! - 128, flat[(y * size + x) * 4 + 1]! - 128) > 12) rough++;
+        expect(rough).toBeLessThan(steep * 0.5);
+    });
+
+    it('gives a tree that sways the frame its relief is read in, and a tree with a picture of its own none', () => {
+        const swaying = bakeModel({ version: 1, steps: [{ op: 'tree', height: 10, species: 'oak' }] });
+        expect(swaying.data.channels.some((c) => c.semantic === MeshChannel.Tangent)).toBe(true);
+        const own = bakeModel({ version: 1, material: { texture: 'assets/leaf.png', alpha: 'cutout' }, steps: [{ op: 'tree', height: 10, species: 'oak' }] });
+        expect(own.data.channels.some((c) => c.semantic === MeshChannel.Tangent)).toBe(false);
     });
 });

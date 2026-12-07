@@ -10,9 +10,9 @@
  *          cracks where it is brittle, laminations where it is bedded, which run level on every upright face because the
  *          picture's rows are the world's height there. Its middle grey changes nothing, so the rock keeps its paint.
  */
-import { hash3 } from './hash';
 import { OUTCROP_HABITS, type OutcropForm } from './outcrop';
 import { ROCK_HABITS, ROCK_KINDS, type RockKind } from './rock';
+import { repeating, scattered } from './tiling';
 
 export interface RockGrain {
     kind: RockKind;
@@ -60,33 +60,6 @@ export function rockGrainOf(step: Record<string, unknown>, longest: number): Roc
     return { kind, seed: typeof step.seed === 'number' ? step.seed : 1, bedded, streaks, size: longest * 0.4, strength: 0.3 + 0.4 * tones, bump: (0.3 + rough) * (1 - 0.4 * bedded) };
 }
 
-const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
-const wrap = (i: number, n: number): number => ((i % n) + n) % n;
-
-/** Gradient noise that comes round again after @p px by @p py cells: what lets a picture of it repeat with no seam. */
-function repeating(x: number, y: number, px: number, py: number, seed: number): number {
-    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
-    const corner = (dx: number, dy: number): number => {
-        const a = hash3(wrap(ix + dx, px), wrap(iy + dy, py), 3, seed) * Math.PI;
-        return Math.cos(a) * (fx - dx) + Math.sin(a) * (fy - dy);
-    };
-    const u = fade(fx), v = fade(fy);
-    const low = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * u, high = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * u;
-    return (low + (high - low) * v) * 1.5;
-}
-
-/** The nearest and second-nearest of points scattered one to a cell, coming round after @p period cells, and a number for the nearest. */
-function scattered(x: number, y: number, period: number, seed: number): { f1: number; f2: number; which: number } {
-    const ix = Math.floor(x), iy = Math.floor(y);
-    let f1 = Infinity, f2 = Infinity, which = 0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const cx = wrap(ix + dx, period), cy = wrap(iy + dy, period);
-        const d = Math.hypot(ix + dx + 0.5 + hash3(cx, cy, 1, seed) * 0.45 - x, iy + dy + 0.5 + hash3(cx, cy, 2, seed) * 0.45 - y);
-        if (d < f1) { f2 = f1; f1 = d; which = hash3(cx, cy, 5, seed); } else if (d < f2) f2 = d;
-    }
-    return { f1, f2, which };
-}
-
 /** The picture, RGBA from the top, grey in every channel: 128 where the stone is as painted, lighter and darker where its grain is. */
 export function rockGrainPicture(size: number, grain: Pick<RockGrain, 'kind' | 'seed' | 'bedded'> & { streaks?: number }): Uint8Array {
     const stone = STONE[grain.kind], seed = grain.seed * 7 + 100, values = new Float32Array(size * size);
@@ -111,7 +84,7 @@ export function rockGrainPicture(size: number, grain: Pick<RockGrain, 'kind' | '
             }
             if (stone.speckle > 0) {
                 // Crystals: dark flecks and a few pale ones, each its own cell.
-                const fleck = scattered(u * 44, v * 44, 44, seed + 21);
+                const fleck = scattered(u * 44, v * 44, 44, 44, seed + 21);
                 // Each its own size, and faint: flecks all alike and strong are a rash of pimples under a low sun.
                 const wide = 0.16 + 0.26 * Math.abs(fleck.which);
                 if (fleck.f1 < wide && Math.abs(fleck.which) > 0.35) g += stone.speckle * (fleck.which > 0.55 ? 0.3 : -0.38) * (1 - fleck.f1 / wide);
@@ -120,7 +93,7 @@ export function rockGrainPicture(size: number, grain: Pick<RockGrain, 'kind' | '
                 // Hairline cracks along where two cells meet, and only some of those: a crack ends.
                 // In bedded stone they are fewer and wander more, so they do not rule it off into blocks with its beds.
                 const few = grain.bedded > 0.3 ? 3 : 5, bend = grain.bedded > 0.3 ? 0.45 : 0.2;
-                const cell = scattered(u * few + bend * repeating(u * 9, v * 9, 9, 9, seed + 31), v * few + bend * repeating(u * 9, v * 9, 9, 9, seed + 32), few, seed + 33);
+                const cell = scattered(u * few + bend * repeating(u * 9, v * 9, 9, 9, seed + 31), v * few + bend * repeating(u * 9, v * 9, 9, 9, seed + 32), few, few, seed + 33);
                 const edge = cell.f2 - cell.f1, runs = repeating(u * 4, v * 4, 4, 4, seed + 34);
                 if (edge < 0.03 && runs > (grain.bedded > 0.3 ? 0.05 : -0.15)) g -= stone.cracks * 0.9 * (1 - edge / 0.03) * Math.min(1, (runs + 0.15) * 4);
             }

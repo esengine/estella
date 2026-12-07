@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 import { encodeMesh } from 'esengine';
 import { encodeRgbaPng } from '../assets/png';
-import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, rockGrainPicture, rockMaterialSource, ROCK_GRAIN_IMPORT, ROCK_GRAIN_SIZE, treeFarMaterialDoc, treeLeafPicture, treeMaterialSource, validateModelSource, type ModelReport } from './index';
+import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, rockGrainPicture, rockMaterialSource, ROCK_GRAIN_IMPORT, ROCK_GRAIN_SIZE, TREE_PICTURE_SIZE, treeFarMaterialDoc, treeLeafPicture, treeMaterialSource, treeNormalPicture, validateModelSource, type ModelReport } from './index';
 import { piecesPrefabOf } from './fracture';
 import { startNormalBake, type NormalMap } from './normalBake';
 import { openProbeCache } from './probeCache';
@@ -76,7 +76,9 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     // A rock reads the grain of its stone from a picture written beside it.
     const grain = `${stem}_grain.png`;
     const dressed = treed ? treeMaterialSource(source, baked) : baked.grain ? rockMaterialSource(source, baked.grain, grain) : source;
-    const material = modelMaterialDoc(dressed, closed, names);
+    // A tree that sways holds the frame its picture's relief is read in: the bark's ridges and cracks, and each leaf's fold.
+    const relief = treed && baked.sway ? `${stem}_leaves_normal.png` : null;
+    const material = modelMaterialDoc(dressed, closed, relief ? { ...names, normal: relief } : names);
     const files: ModelFile[] = [{ name: names.mesh, bytes: encodeMesh(baked.data) }];
     if (normal && names.normal) files.push({ name: names.normal, bytes: encodeRgbaPng(normal.size, normal.size, normal.rgba), importer: dataMap(normal.size) });
     if (normal?.colorRgba && names.color) files.push({ name: names.color, bytes: encodeRgbaPng(normal.size, normal.size, normal.colorRgba), importer: dataMap(normal.size) });
@@ -85,7 +87,9 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     if (normal?.occlusion && names.occlusion) files.push({ name: names.occlusion, bytes: encodeRgbaPng(normal.occlusion.size, normal.occlusion.size, normal.occlusion.rgba), importer: dataMap(normal.occlusion.size) });
     const leaves = `${stem}_leaves.png`, far = treed && baked.far ? { mesh: `${stem}_far.esmesh`, texture: `${stem}_far.png`, material: `${stem}_far.esmaterial` } : null;
     if (baked.grain) files.push({ name: grain, bytes: encodeRgbaPng(ROCK_GRAIN_SIZE, ROCK_GRAIN_SIZE, rockGrainPicture(ROCK_GRAIN_SIZE, baked.grain)), importer: ROCK_GRAIN_IMPORT });
-    if (treed) files.push({ name: leaves, bytes: encodeRgbaPng(256, 256, treeLeafPicture(256, baked.bark, baked.leafShape)) });
+    // The bark runs on past the picture's side, so the picture says it repeats.
+    if (treed) files.push({ name: leaves, bytes: encodeRgbaPng(TREE_PICTURE_SIZE, TREE_PICTURE_SIZE, treeLeafPicture(TREE_PICTURE_SIZE, baked.bark, baked.leafShape)), importer: { wrapMode: 'repeat' } });
+    if (relief) files.push({ name: relief, bytes: encodeRgbaPng(TREE_PICTURE_SIZE, TREE_PICTURE_SIZE, treeNormalPicture(TREE_PICTURE_SIZE, baked.bark, baked.leafShape)), importer: { sRGB: false, wrapMode: 'repeat' } });
     if (far) {
         files.push({ name: far.mesh, bytes: encodeMesh(baked.far!.data) });
         // Colours as the material multiplies them, linear: read as numbers.

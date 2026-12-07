@@ -15,7 +15,7 @@
  *          the three levels of one tree stand in the same places and one fades into the next.
  */
 import { add, cross, dot, length, normalize, scale, sub, type Face, type PolyMesh, type Vec3 } from './polyMesh';
-import { BARK_AT, BARK_INSET, SOLID_AT, TUFT, dice, fold, reads } from './treeLayout';
+import { BARK_AT, BARK_INSET, SOLID_AT, TUFT, dice, reads } from './treeLayout';
 
 export const TREE_SPECIES = ['oak', 'maple', 'birch', 'poplar', 'willow', 'acacia', 'spruce', 'pine', 'palm', 'shrub', 'fern'] as const;
 export type TreeSpecies = typeof TREE_SPECIES[number];
@@ -257,13 +257,20 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
     // Wood. A far tree is its trunk; a tree at the middle distance has lost its last level, which was a few pixels of twig.
     const bare = p.leaves === 'none';
     const drawn = (stem: Stem): boolean => (detail === 2 ? true : detail === 1 ? stem.level < Math.max(levels.length - 1, 1) : stem.level < (bare ? 1 : 0));
-    const sides = (stem: Stem): number => (detail === 2 ? [10, 6, 4, 3, 3] : detail === 1 ? [6, 4, 3, 3, 3] : [4, 3, 3, 3, 3])[stem.level + 1] ?? 3;
+    const sides = (stem: Stem): number => (detail === 2 ? [12, 6, 4, 3, 3] : detail === 1 ? [6, 4, 3, 3, 3] : [4, 3, 3, 3, 3])[stem.level + 1] ?? 3;
     const positions: Vec3[] = [], faces: Face[] = [];
     // What the wind is told of each vertex: its limb and how far it swings with it, and whether it flutters as a leaf does.
     const held: (readonly [number, number])[] = [];
-    const bark = rgba(p.bark ?? habit.bark ?? BARK), grain = h * 0.16;
-    const barkAt = (run: number, k: number, n: number): readonly [number, number] =>
-        reads(BARK_AT[0] + BARK_INSET + fold(run / grain) * (BARK_AT[2] - BARK_INSET * 2), BARK_AT[1] + BARK_INSET + fold(k / n * 2) * (BARK_AT[3] - BARK_INSET * 2));
+    // The bark runs along a stem without turning back, the picture's width to a fifth of the tree's height, and on past the
+    // picture's edge, where it comes round again. Round a stem it goes the same way: the band is crossed a whole number of times
+    // in a turn, each crossing a whole number of faces, and it meets itself from its foot to its top as it does from side to side.
+    // A place between two rings of a stem is then a place in the picture whatever the rings' spacing, and no face is the mirror of
+    // its neighbour: bark that turned back on itself, as it once did, was a smear from ring to ring and the same shape twice round.
+    const bark = rgba(p.bark ?? habit.bark ?? BARK), grain = h * 0.2;
+    /** How many faces cross the band once, for a stem of @p n sides: a third of the way round a trunk, half round a limb, all round a twig. */
+    const across = (n: number): number => (n % 3 === 0 && n >= 9 ? n / 3 : n % 2 === 0 && n >= 6 ? n / 2 : n);
+    const barkAt = (run: number, step: number, of: number): readonly [number, number] =>
+        reads(run / grain, BARK_AT[1] + BARK_INSET + (step / of) * (BARK_AT[3] - BARK_INSET * 2));
     for (const stem of stems) {
         if (!drawn(stem)) continue;
         const last = stem.pts.length - 1, n = sides(stem);
@@ -284,15 +291,16 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
             }
         });
         for (let row = 0; row + 1 < keep.length; row++) for (let k = 0; k < n; k++) {
-            const k1 = (k + 1) % n, a = base + row * n, b = a + n;
-            faces.push({ v: [a + k, a + k1, b + k1, b + k], tag: 'bark', color: bark, smooth: true, cornerUvs: [barkAt(runs[row]!, k, n), barkAt(runs[row]!, k + 1, n), barkAt(runs[row + 1]!, k + 1, n), barkAt(runs[row + 1]!, k, n)] });
+            const k1 = (k + 1) % n, a = base + row * n, b = a + n, of = across(n), step = k % of;
+            faces.push({ v: [a + k, a + k1, b + k1, b + k], tag: 'bark', color: bark, smooth: true, cornerUvs: [barkAt(runs[row]!, step, of), barkAt(runs[row]!, step + 1, of), barkAt(runs[row + 1]!, step + 1, of), barkAt(runs[row + 1]!, step, of)] });
         }
         // A stem ends in a point, not in a hole: the way it was going, as far again as it is thick.
         const tipRing = base + (keep.length - 1) * n, wayOut = normalize(sub(stem.pts[last]!, stem.pts[last - 1]!));
         positions.push(add(stem.pts[last]!, scale(wayOut, stem.rad[last]! * 1.5)));
         held.push([stem.limb + swings(stem, 1), 0]);
         for (let k = 0; k < n; k++) {
-            faces.push({ v: [tipRing + k, tipRing + (k + 1) % n, positions.length - 1], tag: 'bark', color: bark, smooth: true, cornerUvs: [barkAt(run, k, n), barkAt(run, k + 1, n), barkAt(run + stem.rad[last]!, k + 0.5, n)] });
+            const of = across(n), step = k % of;
+            faces.push({ v: [tipRing + k, tipRing + (k + 1) % n, positions.length - 1], tag: 'bark', color: bark, smooth: true, cornerUvs: [barkAt(run, step, of), barkAt(run, step + 1, of), barkAt(run + stem.rad[last]!, step + 0.5, of)] });
         }
     }
     const woodFaces = faces.length;
