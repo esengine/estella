@@ -15,7 +15,7 @@
 export const BARK_AT = [0, 0, 1, 0.12] as const, SOLID = [0, 0.12, 1, 0.08] as const, TUFT = [0.14, 0.22, 0.72] as const;
 /**
  * Pixels along a side of the picture a tree is written with, and of the relief that goes with it. The bark is a seventh of its
- * height and is laid a quarter of the way round a stem: at this size that is some five hundred texels to a metre of an oak's trunk,
+ * height and is laid a sixth of the way round a trunk: at this size that is some five hundred texels to a metre along an oak's trunk,
  * and at half of it a trunk stood beside is a blur.
  */
 export const TREE_PICTURE_SIZE = 1024;

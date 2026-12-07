@@ -55,7 +55,9 @@ describe('the tree step', () => {
         // Thinned, wood keeps each corner's own place in the bark, and a card its light.
         const thin = bakeModel({ version: 1, steps: [{ op: 'tree', height: 1000, seed: 4 }, { op: 'decimate', faces: 'bark', triangles: 120 }] });
         const kept = tagged(thin, 'bark');
-        expect(kept.length).toBeLessThan(600);
+        // Not down to what was asked: the bark starts again where a limb leaves the trunk and where its band comes round, and a
+        // corner on such a line is kept.
+        expect(kept.length).toBeLessThan(1000);
         expect(kept.every((f) => f.cornerUvs?.length === 3 && f.cornerUvs.every((uv) => uv[1] > 0.88))).toBe(true);
         expect(kept.some((f) => f.cornerUvs![0]![0] !== f.cornerUvs![1]![0])).toBe(true);
         expect(tagged(thin, 'leaf').every((f) => f.cornerNormals?.length === 4)).toBe(true);
@@ -67,6 +69,28 @@ describe('the tree step', () => {
         expect(() => grow({ shape: 'palm' })).toThrow(/round, tall, flat, bush, cone/);
         expect(() => grow({ detail: 3 })).toThrow(/detail/);
         expect(() => grow({ height: 0 })).toThrow(/height/);
+    });
+
+    it('cuts the skin of a tree by shape where its bark starts again, and leaves it closed', () => {
+        for (const shape of ['round', 'flat', 'cone'] as const) {
+            const poly = bakeModel({ version: 1, steps: [{ op: 'tree', height: 1000, shape, seed: 2 }] }).poly;
+            const bark = poly.faces.filter((f) => f.tag === 'bark');
+            // The wood is one closed skin: whatever a cut put on an edge, the face across that edge has too.
+            const sides = new Set<string>();
+            for (const f of bark) for (let i = 0; i < f.v.length; i++) sides.add(`${f.v[i]}>${f.v[(i + 1) % f.v.length]}`);
+            let open = 0;
+            for (const side of sides) { const [a, b] = side.split('>'); if (!sides.has(`${b}>${a}`)) open++; }
+            expect(open, shape).toBe(0);
+            // The band comes round at a line the faces end on: corners lie on its two edges, and no face is drawn out to reach one.
+            const top = 1 - 0.012, foot = 1 - 0.12 + 0.012;
+            const onEdge = bark.filter((f) => f.cornerUvs!.some((uv) => Math.abs(uv[1] - top) < 1e-9) || f.cornerUvs!.some((uv) => Math.abs(uv[1] - foot) < 1e-9));
+            expect(onEdge.length, shape).toBeGreaterThan(40);
+            for (const f of bark) {
+                const round = f.cornerUvs!.map((uv) => uv[1]), flat = Math.max(...round) - Math.min(...round) < 1e-9;
+                // A face with the whole band's edge for every corner has been pressed flat against it.
+                expect(flat && f.v.length > 2 && (Math.abs(round[0]! - top) < 1e-9 || Math.abs(round[0]! - foot) < 1e-9) && new Set(f.cornerUvs!.map((uv) => uv[0].toFixed(6))).size > 2, shape).toBe(false);
+            }
+        }
     });
 
     it('draws a tuft clear all round, with bark and solid white along the top of the picture', () => {
@@ -379,9 +403,8 @@ describe("a tree's picture and its relief", () => {
             else if (y < size * 0.2 || p[k + 3]! === 0) expect(tilt(k)).toBeLessThan(2);
             else if (p[k + 3]! > 200) { leaf++; if (tilt(k) > 12) folded++; }
         }
-        // The cracks between ridges are a small share of the bark and steep; most of a leaf leans one way or the other from its rib.
-        expect(steep).toBeGreaterThan(bark * 0.04);
-        expect(steep).toBeLessThan(bark * 0.7);
+        // Furrowed bark is ridge and furrow all over, with no flat top to a ridge: most of it leans; so does most of a leaf, one way or the other from its rib.
+        expect(steep).toBeGreaterThan(bark * 0.5);
         expect(folded).toBeGreaterThan(leaf * 0.5);
         // Smooth bark has next to none.
         const flat = treeNormalPicture(size, 'smooth');

@@ -15,7 +15,8 @@ import { organic, type OrganicPart } from './organic';
 import { repeating, scattered } from './tiling';
 import { append, paint } from './modelOps';
 import { stain } from './stain';
-import type { Face, PolyMesh, Vec3 } from './polyMesh';
+import type { PolyMesh, Vec3 } from './polyMesh';
+import { barked } from './treeBark';
 import { BARK_AT, BARK_INSET, SOLID, SOLID_AT, TUFT, dice, reads } from './treeLayout';
 import { SPECIES, TREE_LEAVES, TREE_SPECIES, growBranching, leafLiesAlong, type TreeLeaf, type TreeLevel, type TreeSpecies } from './treeGrowth';
 
@@ -265,63 +266,6 @@ export function tree(mesh: PolyMesh, p: TreeParams): PolyMesh {
 }
 
 /**
- * Lays the bark over the wood: each place on it reads the picture by how far along its limb it is and how far round it, so the grain
- * runs up a trunk and out along a branch. @p wood is the chains the skin was drawn from, @p off where the tree stands.
- */
-function barked(mesh: PolyMesh, wood: readonly OrganicPart[], off: readonly number[], h: number): PolyMesh {
-    const limbs: { a: Vec3; b: Vec3; from: number; side: Vec3; over: Vec3 }[] = [];
-    for (const part of wood) {
-        let run = 0;
-        const pts = part.points ?? [];
-        for (let i = 0; i + 1 < pts.length; i++) {
-            const a: Vec3 = [pts[i]![0]! + off[0]!, pts[i]![1]! + off[1]!, pts[i]![2]! + off[2]!], b: Vec3 = [pts[i + 1]![0]! + off[0]!, pts[i + 1]![1]! + off[1]!, pts[i + 1]![2]! + off[2]!];
-            const d: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(d[0], d[1], d[2]);
-            if (len < 1e-6) continue;
-            const ax: Vec3 = [d[0] / len, d[1] / len, d[2] / len], pick: Vec3 = Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
-            const s: Vec3 = [ax[1] * pick[2] - ax[2] * pick[1], ax[2] * pick[0] - ax[0] * pick[2], ax[0] * pick[1] - ax[1] * pick[0]], sl = Math.hypot(s[0], s[1], s[2]);
-            const side: Vec3 = [s[0] / sl, s[1] / sl, s[2] / sl];
-            limbs.push({ a, b, from: run, side, over: [ax[1] * side[2] - ax[2] * side[1], ax[2] * side[0] - ax[0] * side[2], ax[0] * side[1] - ax[1] * side[0]] });
-            run += len;
-        }
-    }
-    if (limbs.length === 0) return mesh;
-    // The picture's width to a fifth of the tree's height along a limb, running on past the picture's side where it comes round
-    // again, and its band three times round: the way a tree grown by its branches reads the same bark (treeGrowth.ts). A face is laid by
-    // the limb its middle is nearest, all its corners by that one limb, so no face is drawn out between two limbs' measures; and
-    // every corner is kept in the one crossing of the band its middle is in, so no face reaches across the band's edge.
-    const along = h * 0.2, inset = BARK_INSET, ROUND = 3;
-    const measure = (q: Vec3, limb: typeof limbs[number]): { run: number; turn: number; far: number } => {
-        const d: Vec3 = [limb.b[0] - limb.a[0], limb.b[1] - limb.a[1], limb.b[2] - limb.a[2]], len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-        const s = Math.min(Math.max(((q[0] - limb.a[0]) * d[0] + (q[1] - limb.a[1]) * d[1] + (q[2] - limb.a[2]) * d[2]) / len2, 0), 1);
-        const o: Vec3 = [q[0] - limb.a[0] - d[0] * s, q[1] - limb.a[1] - d[1] * s, q[2] - limb.a[2] - d[2] * s];
-        return {
-            run: limb.from + Math.sqrt(len2) * s,
-            turn: Math.atan2(o[0] * limb.over[0] + o[1] * limb.over[1] + o[2] * limb.over[2], o[0] * limb.side[0] + o[1] * limb.side[1] + o[2] * limb.side[2]) / (Math.PI * 2),
-            far: o[0] * o[0] + o[1] * o[1] + o[2] * o[2],
-        };
-    };
-    const laid = (f: Face): Face => {
-        const mid: Vec3 = [0, 1, 2].map((k) => f.v.reduce((sum, v) => sum + mesh.positions[v]![k]!, 0) / f.v.length) as unknown as Vec3;
-        let limb = limbs[0]!, here = measure(mid, limb);
-        for (const other of limbs) {
-            const m = measure(mid, other);
-            if (m.far < here.far) { limb = other; here = m; }
-        }
-        const crossing = Math.floor(here.turn * ROUND);
-        return {
-            ...f,
-            cornerUvs: f.v.map((v) => {
-                const m = measure(mesh.positions[v]!, limb);
-                // The same way round as the face's middle: a corner just past where the turn starts again is beside it, not a turn away.
-                const turn = m.turn - here.turn > 0.5 ? m.turn - 1 : m.turn - here.turn < -0.5 ? m.turn + 1 : m.turn;
-                return reads(m.run / along, BARK_AT[1] + inset + Math.min(Math.max(turn * ROUND - crossing, 0), 1) * (BARK_AT[3] - inset * 2));
-            }),
-        };
-    };
-    return { ...mesh, faces: mesh.faces.map((f) => (f.tag === 'bark' ? laid(f) : f)) };
-}
-
-/**
  * The picture a tree's leaf cards are cut out by: a tuft of leaves, solid at its heart and leaves at its rim, white (a card's own colour is the leaf's), clear round
  * it, with a solid corner the wood reads. `size` pixels a side, RGBA.
  */
@@ -438,12 +382,12 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
         }
     };
     fill(SOLID, () => 1);
-    // Bark is drawn in the measure it has on the tree: the band is laid a third of the way round a trunk and some four times as
+    // Bark is drawn in the measure it has on the tree: the band is laid a sixth of the way round a trunk and some five times as
     // far along it, so a place in it is [along, across] with the way across as the unit. It comes round both ways: everything
     // here is read from noise that repeats after the band's length and after its height, so bark laid again beside itself along a
     // stem or round it shows no join. A stem reads the band a little inside its upper and lower edges (BARK_INSET), and what lies
     // outside those is the bark carried on round, so a filtered texel at the edge takes its neighbour's and not the picture's.
-    const LONG = 4, MARGIN = BARK_INSET / BARK_AT[3];
+    const MARGIN = BARK_INSET / BARK_AT[3];
     const round = (v: number): number => (v - MARGIN) / (1 - 2 * MARGIN);
     const noise = (u: number, y: number, fx: number, fy: number, seed: number): number => repeating(u * fx, y * fy, fx, fy, seed);
     fill(BARK_AT, bark === 'smooth'
@@ -453,34 +397,37 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
             return 0.9 + 0.045 * noise(u, y, 4, 3, 62) + 0.025 * noise(u, y, 30, 22, 63) - (pore.f1 < 0.14 && pore.which > 0.3 ? 0.18 * (1 - pore.f1 / 0.14) : 0);
         }
         : bark === 'banded'
-        // Pale bark with dark marks lying round the stem, each a short dash, the hairlines where it peels round it, and a scar or two.
+        // Pale bark with dark marks lying round the stem: each a short dash, and the hairlines where it peels. Both are read from
+        // how far along the stem a place is and hardly at all from how far round, so a mark lies level and meets itself where the
+        // band comes round; and nothing here is a thing to be counted, a scar or a knot, since the band is seen six times round a trunk.
         ? (u, v) => {
-            const y = round(v);
+            const y = round(v), level = u + 0.004 * noise(u, y, 5, 2, 66);
             let tone = 0.94 + 0.03 * noise(u, y, 40, 2, 64) + 0.02 * noise(u, y, 5, 3, 65);
             // Dashes: thin lines round the stem where one noise crosses nothing, kept only where another is high, so each is short.
-            const line = Math.abs(noise(u, y, 20, 1, 68)), kept = noise(u, y, 9, 5, 69);
-            if (line < 0.035 && kept > 0.3) tone = Math.min(tone, 0.3 + 0.6 * (line / 0.035));
+            const line = Math.abs(repeating(level * 28, 0.5, 28, 1, 68)), kept = noise(u, y, 9, 3, 69);
+            if (line < 0.05 && kept > 0.25) tone = Math.min(tone, 0.3 + 0.6 * (line / 0.05));
             // Where it peels: hairlines round the stem, a few of them, darker than the skin.
-            const peel = Math.abs(noise(u, y, 13, 1, 70));
-            if (peel < 0.02) tone -= 0.1 * (1 - peel / 0.02);
-            // A scar where a branch was: dark, lying across the stem.
-            for (const [su, sv] of [[0.27, 0.3], [0.71, 0.75]] as const) {
-                const dx = Math.min(Math.abs(u - su), 1 - Math.abs(u - su)) * LONG / 0.05, wrapped = Math.abs(y - sv), dy = Math.min(wrapped, 1 - wrapped) / 0.14, r = dx * dx + dy * dy;
-                if (r < 1) tone = Math.min(tone, 0.24 + 0.7 * Math.sqrt(r));
-            }
+            const peel = Math.abs(repeating(level * 13, 0.5, 13, 1, 70));
+            if (peel < 0.02 && noise(u, y, 4, 2, 72) > -0.2) tone -= 0.1 * (1 - peel / 0.02);
             return tone * (0.97 + 0.03 * noise(u, y, 60, 40, 71));
         }
-        // Ridges many times longer than they are wide, each its own shade, parted by cracks that run with the stem, wander, and
-        // here and there cross from one to the next; and on each ridge the fibre of the bark, running the same way.
+        // Furrowed bark is ridges with furrows between them, and the furrows are what is seen: wide, deep and dark, running with
+        // the stem, wandering, and joining and parting so the ridges between them braid. A ridge is narrow, a hand long or two,
+        // broken across here and there, lighter along its crown than down its sides, with the fibre of the bark along it.
         : (u, v) => {
             const y = round(v);
-            const wander = 0.45 * noise(u, y, 3, 2, 66) + 0.2 * noise(u, y, 8, 3, 67);
-            const plate = scattered(u * 4 + 0.3 * noise(u, y, 3, 6, 72), y * 7 + wander, 4, 7, 73);
-            // A crack is as wide as it likes: narrow where the ridges press, open where they have drawn apart.
-            const open = 0.1 + 0.1 * (0.5 + 0.5 * noise(u, y, 6, 4, 74));
-            const t = Math.max(0, Math.min(1, (plate.f2 - plate.f1) / open)), up = t * t * (3 - 2 * t);
-            const fibre = 0.08 * noise(u, y, 6, 50, 68) + 0.05 * noise(u, y, 20, 110, 69);
-            return (0.3 + 0.56 * up) * (1 + 0.12 * plate.which) + up * fibre;
+            const wander = 0.5 * noise(u, y, 3, 2, 66) + 0.22 * noise(u, y, 9, 3, 67);
+            // A furrow lies where a slow noise, drawn out along the stem, passes nothing: such lines close on themselves and meet.
+            // A finer one under it parts the broad ridges that leaves into narrow ones.
+            const net = Math.abs(repeating(u * 5 + 0.4 * noise(u, y, 2, 3, 72), y * 6 + wander, 5, 6, 73) + 0.5 * repeating(u * 9, y * 13 + wander * 2, 9, 13, 75));
+            const wide = 0.42 + 0.12 * noise(u, y, 4, 3, 74);
+            // A ridge rises from its furrow all the way to its crown: no flat top, as a plate has.
+            const t = Math.max(0, Math.min(1, net / wide)), up = t * (2 - t);
+            // A ridge is in blocks: cracked across where the stem has grown under it, each block a little its own shade.
+            const block = scattered(u * 14 + 0.5 * noise(u, y, 5, 4, 76), y * 4, 14, 4, 77), gap = block.f2 - block.f1;
+            const broken = gap < 0.12 ? (1 - gap / 0.12) * up : 0;
+            const fibre = 0.06 * noise(u, y, 10, 36, 68) + 0.05 * noise(u, y, 34, 22, 69);
+            return 0.16 + up * (0.66 * (0.88 + 0.07 * block.which + 0.08 * noise(u, y, 3, 4, 78)) + fibre) * (1 - 0.3 * broken);
         }, bark === 'smooth' ? 0.3 : bark === 'banded' ? 0.45 : 0.6);
     return { rgba, normal };
 }
