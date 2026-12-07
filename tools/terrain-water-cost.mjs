@@ -15,7 +15,7 @@
  *   node tools/terrain-water-cost.mjs --dir <package> --view 2 --w 2560 --h 1440 --out cost.json
  *   node tools/terrain-water-cost.mjs --view sun --only base,lensflare-off,bloom-off,fog-off --shots output/sun
  *
- * `--view` picks the camera. Use 0 for the scene camera, 1 to 4 for the example's viewpoints, 5 and 6 for views that are mostly sea, 7 and 8 for a low view and a step on from it, or `sun` for the backlit horizon.
+ * `--view` picks the camera. Use 0 for the scene camera, 1 to 4 for the example's viewpoints, 5 and 6 for views that are mostly sea, 7 and 8 for a low view and a step on from it, 9 for the ground at your feet, or `sun` for the backlit horizon.
  * The package's `?headless` hook uses WebGL2.
  */
 import { chromium } from 'playwright';
@@ -58,6 +58,8 @@ const VIEWS = [
   // Low over the ground and nearly level, then a step on: what changes between two frames of a walk is what shimmers.
   { pos: [-3350, 1070, -1000], yaw: -1.5, pitch: -0.08 },
   { pos: [-3355, 1070, -1000.35], yaw: -1.5, pitch: -0.08 },
+  // Close over the ground: what a layer's own relief looks like at your feet.
+  { pos: [-3350, 1070, -1000], yaw: -1.5, pitch: -0.55 },
 ];
 const SUN_VIEW = { pos: [-6300, 1175, 3000], yaw: 4.818006534586112, pitch: 0.05600120029316738 };
 if (VIEW !== 'sun' && !Object.hasOwn(VIEWS, VIEW)) throw new Error(`Unknown view: ${ARGS.view}`);
