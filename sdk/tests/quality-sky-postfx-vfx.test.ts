@@ -17,7 +17,7 @@ import { PostProcessAPI, initPostProcessAPI, shutdownPostProcessAPI } from '../s
 import { postProcessVolumeSystem } from '../src/postprocess/volumeSystem';
 import { qualityPassAllowed, qualityPassUniforms } from '../src/postprocess/qualityFilter';
 import { effectSourcesOf } from '../src/postprocess/effectSources';
-import { getEffectDef } from '../src/postprocess/effects';
+import { getEffectDef, registerEffect } from '../src/postprocess/effects';
 import { defaultQualityProfile, resolveQualityProfile, type QualityProfile } from '../src/render/quality';
 import { QUALITY_SETTINGS, qualityMaterialConstants, type QualityNumberSetting } from '../src/render/qualitySettings/index';
 import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
@@ -219,5 +219,22 @@ describe('the GPU particles\' depth grid', () => {
         expect(LEVELS.map((l) => defaultQualityProfile(l).particleDepthGrid)).toEqual([320, 480, 640]);
         expect(resolveQualityProfile('high', { particleDepthGrid: 4096 } as never).particleDepthGrid).toBe(640);
         expect(resolveQualityProfile('high', { particleDepthGrid: 1 } as never).particleDepthGrid).toBe(64);
+    });
+});
+
+describe('what a level answers about a pass', () => {
+    const level = (): Parameters<typeof qualityPassAllowed>[0] => ({ postProcess: true, antialiasing: 'msaa', skipEffects: ['lateArrival'] }) as never;
+
+    it('is asked of the registry once a level, and again when an effect is registered', () => {
+        const profile = level();
+        // Nobody answers to the type yet, so the entry is a prefix of the pass name, as such lists once meant.
+        expect(qualityPassAllowed(profile, 'lateArrival_blur')).toBe(false);
+        expect(qualityPassAllowed(profile, 'la_measure')).toBe(true);
+        registerEffect({ type: 'lateArrival', label: 'Late arrival', params: [], multiPass: [{ name: 'la_measure', shader: '' }, { name: 'la_apply', shader: '' }] } as never);
+        expect(qualityPassAllowed(profile, 'la_measure')).toBe(false);
+        expect(qualityPassAllowed(profile, 'lateArrival_blur')).toBe(true);
+        // Another level that skips nothing is its own answer.
+        expect(qualityPassAllowed({ ...profile, skipEffects: [] } as never, 'la_measure')).toBe(true);
+        expect(qualityPassAllowed(profile, 'la_measure')).toBe(false);
     });
 });

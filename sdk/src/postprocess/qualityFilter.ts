@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { QualityProfile } from '../render/quality';
 import { qualityEffectScale, qualityEffectUniforms } from '../render/qualitySettings/index';
-import { effectOfPass, effectPassNames, getEffectDef } from './effects';
+import { effectOfPass, effectPassNames, effectRegistryRevision, getEffectDef } from './effects';
 
 /**
  * Whether a quality level lets a pass of the chain run.
@@ -16,6 +16,24 @@ import { effectOfPass, effectPassNames, getEffectDef } from './effects';
 export function qualityPassAllowed(profile: Readonly<QualityProfile> | null, passName: string): boolean {
     if (profile === null) return true;
     if (!profile.postProcess) return false;
+    // Asked of every pass of every camera's chain every frame, and the answer is the level's and the registry's: a level is
+    // replaced when it changes, never edited, so what it answered stands until an effect is registered.
+    let known = answers.get(profile);
+    if (!known || known.registry !== effectRegistryRevision()) {
+        known = { registry: effectRegistryRevision(), allowed: new Map() };
+        answers.set(profile, known);
+    }
+    let allowed = known.allowed.get(passName);
+    if (allowed === undefined) {
+        allowed = passAllowed(profile, passName);
+        known.allowed.set(passName, allowed);
+    }
+    return allowed;
+}
+
+const answers = new WeakMap<object, { registry: number; allowed: Map<string, boolean> }>();
+
+function passAllowed(profile: Readonly<QualityProfile>, passName: string): boolean {
     const name = passName.toLowerCase();
     // Temporal anti-aliasing is the level's smoothing: its pass runs whatever the level skips, and FXAA, which would soften what it has settled, does not.
     if (profile.antialiasing === 'temporal') {

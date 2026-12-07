@@ -196,9 +196,17 @@ const effectRegistry = new Map<string, EffectDef>();
 
 let passOwners: Map<string, string> | null = null;
 
+let registryRevision = 0;
+
 export function registerEffect(def: EffectDef): void {
     effectRegistry.set(def.type, def);
     passOwners = null;
+    registryRevision++;
+}
+
+/** Moves whenever an effect is registered: what was worked out from the registry before it moved is to be worked out again. */
+export function effectRegistryRevision(): number {
+    return registryRevision;
 }
 
 export function getEffectDef(type: string): EffectDef | undefined {
