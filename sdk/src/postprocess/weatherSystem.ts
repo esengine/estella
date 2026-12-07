@@ -32,6 +32,9 @@ import { timeOfDayAt, setCurrentTimeOfDay, timeScaleOfLight, TimeDrive, type Tim
 import { PostProcess, type PostProcessAPI } from './PostProcessAPI';
 import { resolvedLightingSky } from './volumeSystem';
 
+/** How much of its colour an ambient light loses under a wholly clouded sky: nearly all, the light of thick cloud being a cool white. */
+export const SKY_GREYS = 0.85;
+
 /** What a light was authored with, kept so a weather scales the author's number and never its own last answer. */
 interface LightBase {
     intensity: number;
@@ -246,6 +249,9 @@ export function applyLights(world: World, rig: LightRig): boolean {
         const byTime = lightsByTime ? timeScaleOfLight(time!, sun, rig.skyLightsScene && !data.environment) : null;
         const tScale = byTime ? byTime.scale : 1;
         const wTint: [number, number, number] = lightsByWeather && sun ? weather!.sunTint : [1, 1, 1];
+        // Under cloud the sky's light is the cloud's, which is grey: an ambient light keeps as much of its colour as the sky is
+        // clear (a blue one lighting a rainy scene, with the sun all but gone, turned the whole of it blue).
+        const greyed = lightsByWeather && !sun ? Math.min(Math.max(weather!.overcast, 0), 1) * SKY_GREYS : 0;
         const tTint: [number, number, number] = byTime ? byTime.tint : [1, 1, 1];
         const reflections = !sun && (reflectionsByWeather || reflectionsByTime);
         const refl = (reflectionsByWeather ? weather!.reflection : 1) * (reflectionsByTime ? time!.reflection : 1);
@@ -257,12 +263,14 @@ export function applyLights(world: World, rig: LightRig): boolean {
         const key = [
             wScale, tScale, wTint[0], wTint[1], wTint[2], tTint[0], tTint[1], tTint[2], reflections ? refl : 0, reflections ? reflSat : 0,
             lightsByWeather && sun ? weather!.shadowSoftness : 0, lightsByWeather && sun ? weather!.shadowStrength : 0,
-            bake ? 1 : 0, aimed ? 1 : 0,
+            bake ? 1 : 0, aimed ? 1 : 0, greyed,
         ].map((v) => v.toFixed(5)).join(',');
         if (base.applied === key) continue;
         base.applied = key;
+        const luma = 0.2126 * base.color.r + 0.7152 * base.color.g + 0.0722 * base.color.b;
+        const own = { r: base.color.r + (luma - base.color.r) * greyed, g: base.color.g + (luma - base.color.g) * greyed, b: base.color.b + (luma - base.color.b) * greyed };
         const color = {
-            r: base.color.r * wTint[0] * tTint[0], g: base.color.g * wTint[1] * tTint[1], b: base.color.b * wTint[2] * tTint[2], a: base.color.a,
+            r: own.r * wTint[0] * tTint[0], g: own.g * wTint[1] * tTint[1], b: own.b * wTint[2] * tTint[2], a: base.color.a,
         };
         // A sun's width in the sky is 0.53 degrees: softer shadows are a wider source, and a hard-edged light (0) gains the
         // difference too, so the setting always means something.

@@ -4,8 +4,8 @@ import { Light, Parent, Transform, type AnyComponentDef, type ComponentData } fr
 import type { Entity } from '../src/types';
 import type { World } from '../src/ecs/world';
 import { timeOfDayAt, TimeDrive } from '../src/postprocess/timeOfDay';
-import { blendWeather, WEATHER_CLEAR, WeatherDrive } from '../src/postprocess/weather';
-import { applyLights, resetWeatherSystem } from '../src/postprocess/weatherSystem';
+import { blendWeather, WEATHER_CLEAR, WEATHER_RAIN, WeatherDrive } from '../src/postprocess/weather';
+import { applyLights, resetWeatherSystem, SKY_GREYS } from '../src/postprocess/weatherSystem';
 import { q } from '../src/math/quat';
 import { lightAimOf } from '../src/render/lightAim';
 
@@ -163,5 +163,34 @@ describe('the clock on a scene\'s lights', () => {
                 }
             }
         }
+    });
+});
+
+describe('the light of the sky under cloud', () => {
+    beforeEach(() => resetWeatherSystem());
+    const under = (lights: Lights, weather: number) => {
+        applyLights(lights as unknown as World, { weather: blendWeather(weather, weather, 0), weatherDrive: WeatherDrive.Lights, time: null, timeDrive: 0, skyLightsScene: false });
+        return { sun: lights.get(SUN, Light), sky: lights.get(SKY, Light) };
+    };
+
+    it('keeps its colour under a clear sky', () => {
+        const { sky } = under(new Lights(), WEATHER_CLEAR);
+        expect(sky.color).toEqual({ r: 0.8, g: 0.88, b: 1, a: 1 });
+    });
+
+    it('goes grey as the sky clouds over, keeping its brightness, and comes back when it clears', () => {
+        const lights = new Lights();
+        const rain = blendWeather(WEATHER_RAIN, WEATHER_RAIN, 0);
+        const { sky, sun } = under(lights, WEATHER_RAIN);
+        const luma = 0.2126 * 0.8 + 0.7152 * 0.88 + 0.0722 * 1;
+        const kept = 1 - rain.overcast * SKY_GREYS;
+        expect(sky.color.r).toBeCloseTo(luma + (0.8 - luma) * kept, 6);
+        expect(sky.color.b).toBeCloseTo(luma + (1 - luma) * kept, 6);
+        // Greyer than it was, and no dimmer for it: the weather's own scale is what dims it.
+        expect(sky.color.b - sky.color.r).toBeLessThan(0.06);
+        expect(0.2126 * sky.color.r + 0.7152 * sky.color.g + 0.0722 * sky.color.b).toBeCloseTo(luma, 6);
+        // The sun takes the weather's own tint and is not greyed.
+        expect(sun.color.r).toBeCloseTo(rain.sunTint[0], 6);
+        expect(under(lights, WEATHER_CLEAR).sky.color).toEqual({ r: 0.8, g: 0.88, b: 1, a: 1 });
     });
 });
