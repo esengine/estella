@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-    audioRecipeCacheKey, audioRecipeStats, hasAudioRecipeMaker, isAudioRecipePath, renderAudioRecipe, setAudioRecipeMaker,
+    audioRecipeCacheKey, audioRecipeStats, hasAudioRecipeMaker, isAudioRecipePath, isRecordingFile, renderAudioRecipe, setAudioRecipeMaker,
     type AudioRecipeFileReader,
 } from '../src/asset/audioRecipe';
 import { contentHashHex } from '../src/asset/contentHash';
@@ -43,6 +43,12 @@ describe('an audio recipe', () => {
     it('is a path that ends in .essound or .esmusic, whatever its case or its query', () => {
         expect(isAudioRecipePath('assets/audio/step.essound')).toBe(true);
         expect(isAudioRecipePath('assets/audio/Theme.ESMUSIC?v=3')).toBe(true);
+        // A recipe a build played out resolves to the recording it made, staged as the package's host takes it.
+        expect(isRecordingFile('assets/3d7c2415aed67488.mp3')).toBe(true);
+        expect(isRecordingFile('https://cdn.example/remote/audio/ab12.WAV?v=2')).toBe(true);
+        expect(isRecordingFile('assets/ab12.mp3.bin')).toBe(true);
+        expect(isRecordingFile('assets/ab12.essound')).toBe(false);
+        expect(isRecordingFile('assets/ab12.esmusic.bin')).toBe(false);
         expect(isAudioRecipePath('assets/audio/step.wav')).toBe(false);
         expect(isAudioRecipePath('assets/audio/step.essound.wav')).toBe(false);
         expect(getEditorType('assets/audio/step.essound')).toBe('audio');

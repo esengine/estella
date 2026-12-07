@@ -942,6 +942,20 @@ export async function cookAssets(
       let ext = path.extname(entry.path);
       const inferredPng = !ext && entry.type === 'texture' && pngSizeFromHeader(data) !== null;
       if (inferredPng) ext = '.png';
+      // A sound or a piece of music whose import settings have the build play it out (`bake: 'build'`) ships as the clip it
+      // makes, where its source would be played out on the device each first run: a theme is seconds of a desktop's
+      // processor and far longer of a phone's. It is a `.wav` from here on, and is compressed as any recording is.
+      if ((entry.type === 'soundSource' || entry.type === 'musicSource') && entry.importer?.bake === 'build') {
+        const { makeSound, soundNeeds } = await import('../../../sdk/src/sound/soundWorker');
+        const text = source.toString('utf8');
+        const files: Record<string, ArrayBuffer> = {};
+        for (const need of soundNeeds(text, entry.path)) {
+          const bytes = await readFile(path.join(root, need));
+          files[need] = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        }
+        data = new Uint8Array(makeSound({ source: text, path: entry.path, files }));
+        ext = '.wav';
+      }
       let tail: StreamTail | null = null;
       let compressedFormats: string[] | undefined;
       let sourceImageSize: CookManifestEntry['sourceImageSize'];

@@ -10,7 +10,7 @@ import { log } from '../util/logger';
 import { disposeAll } from '../util/disposeAll';
 import { reservePromise } from '../util/reservePromise';
 import { addAudioSource, audioLoadProfile, removeAudioSource, type AudioSourceKey, type AudioSourceMap } from './audioSourceCache';
-import { isAudioRecipePath, renderAudioRecipe } from '../asset/audioRecipe';
+import { isAudioRecipePath, isRecordingFile, renderAudioRecipe } from '../asset/audioRecipe';
 import { resolveIndexedProjectRef } from '../asset/documentRef';
 import { getPlatform } from '../platform/base';
 
@@ -612,7 +612,8 @@ export class AudioAPI {
         const cached = this.bufferCache_.get(ref);
         if (cached) return cached.handle;
         const address = this.addressResolver_?.(ref) ?? file?.address ?? ref;
-        const recipe = isAudioRecipePath(address);
+        // A recipe the build played out is the recording it resolves to, and is loaded as one.
+        const recipe = isAudioRecipePath(address) && !isRecordingFile(file?.url ?? this.resolveUrl_(ref));
         return this.ensureBuffer_(ref, recipe ? RECIPE_LOAD : this.loadOptions_(ref, address), async (source, options, current) => {
             let bytes: ArrayBuffer | null | undefined;
             if (typeof input === 'function') {

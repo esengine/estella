@@ -51,6 +51,19 @@ export function isAudioRecipePath(path: string): boolean {
     return RECIPE_EXTENSIONS.some((ext) => bare.endsWith(ext));
 }
 
+const RECORDINGS = ['.wav', '.mp3', '.ogg', '.m4a', '.aac', '.flac'] as const;
+
+/**
+ * Whether the file a clip's reference resolves to is a recording: a recipe a build has already played out ships as the clip it
+ * makes, under the recipe's own project path, and is loaded as that clip. `.bin` is what a package stages a file under where its
+ * host refuses the extension.
+ */
+export function isRecordingFile(file: string): boolean {
+    const end = file.search(/[?#]/);
+    const bare = (end < 0 ? file : file.slice(0, end)).toLowerCase().replace(/\.bin$/, '');
+    return RECORDINGS.some((ext) => bare.endsWith(ext));
+}
+
 /** Installs what makes recipes (null takes it out again). `esengine/sound` does this on import. */
 export function setAudioRecipeMaker(next: AudioRecipeMaker | null): void {
     maker = next;
