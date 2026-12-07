@@ -14,7 +14,7 @@ export { tree, treeLeafPicture, treeLook, treeParts, TREE_BARKS, TREE_SHAPES, ty
 export { bakeTreeFar, type TreeFarCards } from './treeFar';
 export { SPECIES as TREE_HABITS, TREE_LEAVES, TREE_SPECIES, describeSpecies, type TreeHabit, type TreeLeaf, type TreeLevel, type TreeSpecies } from './treeGrowth';
 export { piecesPrefabOf, type FractureParams } from './fracture';
-export { bakeModel, HAIR_CUTOFF, modelMaterialDoc, type BakedModel, type ModelReport } from './modelBake';
+export { bakeModel, HAIR_CUTOFF, modelMaterialDoc, treeMaterialSource, type BakedModel, type ModelReport } from './modelBake';
 export { bakeNormalMap, planNormalBake, runProbes, startNormalBake, type BakeProbes, type NormalBakePlan, type NormalBakeReport, type NormalBakeStart, type NormalMap } from './normalBake';
 export type { FaceSelector } from './polyMesh';
 export { DEFAULT_MODEL_VIEWS, MODEL_VIEWS, renderModelSheet, renderRigSheet, type ModelSheet, type ModelViewName, type RigViewOptions } from './modelViews';

@@ -65,6 +65,23 @@ describe('the files a still model bakes to', () => {
         expect(Array.from(sheet!.subarray(1, 4))).toEqual([0x50, 0x4e, 0x47]);
     });
 
+    it('writes a tree whole: its picture, a material cut out by it that sways, and the cards that stand for it far off', async () => {
+        const { files, renderer, far } = await bakeModelFiles({ version: 1, steps: [{ op: 'tree', height: 12, species: 'birch', seed: 2 }] }, 'birch');
+        expect(files.map((f) => f.name).sort()).toEqual(['birch.esmaterial', 'birch.esmesh', 'birch_far.esmesh', 'birch_far.png', 'birch_leaves.png']);
+        expect(far).toEqual({ mesh: 'birch_far.esmesh', texture: 'birch_far.png' });
+        expect(files.find((f) => f.name === 'birch_far.png')!.importer).toEqual({ sRGB: false });
+        const material = JSON.parse(new TextDecoder().decode(files.find((f) => f.name === 'birch.esmaterial')!.bytes));
+        expect(material.shader).toBe('builtin:tree');
+        expect(material.properties).toMatchObject({ u_alphaCutoff: 0.35, u_translucency: 0.6, u_treeHeight: 12 });
+        expect(renderer).toMatchObject({ mesh: 'birch.esmesh', material: 'birch.esmaterial', texture: 'birch_leaves.png', cullBackfaces: false });
+        // A bare tree is cut out too, for its far cards, and lets no light through its wood.
+        const bare = await bakeModelFiles({ version: 1, steps: [{ op: 'tree', height: 12, species: 'birch', leaves: 'none' }] }, 'snag');
+        const wood = JSON.parse(new TextDecoder().decode(bare.files.find((f) => f.name === 'snag.esmaterial')!.bytes));
+        expect(wood.properties.u_alphaCutoff).toBe(0.35);
+        expect(wood.properties.u_translucency).toBeUndefined();
+        expect(bare.far).toEqual({ mesh: 'snag_far.esmesh', texture: 'snag_far.png' });
+    });
+
     it('leaves a model with a rig to the editor, and says so', async () => {
         await expect(bakeModelFiles({
             version: 1, rig: { joints: [{ name: 'root', at: [0, 0, 0] }, { name: 'tip', at: [0, 1, 0], parent: 'root' }] },

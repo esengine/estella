@@ -85,6 +85,8 @@ export interface BakedModel {
     cut?: { poly: PolyMesh; triangles: { v: [number, number, number]; face: number }[] };
     /** True where the model has leaf cards (the tree step): its faces read a sprig's picture, cut out by its alpha, which the caller writes beside it. */
     leaves?: boolean;
+    /** A tree with no leaves at all: its wood reads the same picture, and its far cards are cut out by theirs. */
+    bare?: boolean;
     /** What the bark of a tree with leaf cards is, for whoever draws its picture. */
     bark?: TreeBark;
     /**
@@ -314,6 +316,14 @@ function withTangents(mesh: MeshData): MeshData {
     };
 }
 
+/**
+ * The source a tree's material is written from: cut out by its picture whether or not it said so (its leaf cards, and the cards that
+ * stand for it far off), and letting light through its leaves.
+ */
+export function treeMaterialSource(source: ModelSource, tree: { bare?: boolean }): ModelSource {
+    return { ...source, material: { ...source.material, alpha: 'cutout', cutoff: source.material?.cutoff ?? 0.35, translucency: source.material?.translucency ?? (tree.bare ? 0 : 0.6) } };
+}
+
 /** The furthest a tree's vertex is moved by the wind, as a share of its height: what the Tree shader stops at. */
 export const TREE_SWAY_REACH = 0.15;
 
@@ -529,9 +539,11 @@ export function bakeModel(raw: unknown): BakedModel {
             data: toMeshData(about, tris, source),
         };
     });
-    // A tree with leaf cards is also made as it stands far off. One that reads a picture of the caller's is not: its cards are cut by that.
-    const treeStep = source.steps.find((s) => s.op === 'tree'), leafy = !!treeStep && mesh.faces.some((f) => f.tag === 'leaf' && f.cornerNormals);
-    const look = leafy ? treeLook(treeStep as Record<string, unknown>) : null;
+    // A tree with leaf cards, and a bare one, is also made as it stands far off; one with a solid crown is its own far tree. One that
+    // reads a picture of the caller's is not: its cards are cut by that.
+    const treeStep = source.steps.find((s) => s.op === 'tree'), wooded = !!treeStep && mesh.faces.some((f) => f.tag === 'bark' && f.cornerUvs);
+    const leafy = wooded && mesh.faces.some((f) => f.tag === 'leaf' && f.cornerNormals), bare = wooded && !mesh.faces.some((f) => f.tag === 'leaf');
+    const look = leafy || bare ? treeLook(treeStep as Record<string, unknown>) : null;
     const crossed = look && !source.material?.texture && !bake ? bakeTreeFar(mesh, triangles, treeLeafPicture(256, look.bark, look.leafShape), 256, source.material?.cutoff ?? 0.35) : null;
     const far = crossed ? { data: toMeshData(crossed.poly, crossed.poly.faces.map((f) => triangulateFace(crossed.poly, f)), { version: 1, steps: [] }, undefined, undefined, sways), width: crossed.width, height: crossed.height, rgba: crossed.rgba } : null;
     return {
@@ -539,7 +551,7 @@ export function bakeModel(raw: unknown): BakedModel {
         data: unwrapped,
         ...(rig ? { rig } : {}),
         ...(shapes ? { shapes } : {}),
-        ...(look ? { leaves: true, ...look } : {}),
+        ...(look ? { ...(leafy ? { leaves: true } : { bare: true }), ...look } : {}),
         ...(far ? { far } : {}),
         ...(sways ? { sway: { height: Math.max(...mesh.positions.map((q) => q[1])), wind: source.material?.wind ?? 1 } } : {}),
         ...(shards.length ? { shards, cut: { poly: cut, triangles: cut.faces.flatMap((f, face) => triangulateFace(cut, f).map((v) => ({ v, face }))) } } : {}),

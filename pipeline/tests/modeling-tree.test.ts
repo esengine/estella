@@ -250,9 +250,9 @@ describe('what a tree tells the wind', () => {
 });
 
 describe('a tree for the far distance', () => {
-    it('is two cards crossed through the trunk, as tall and as wide as the tree, told to the wind', () => {
+    it('is two cards crossed through the trunk and one level across the crown, as tall and as wide as the tree, told to the wind', () => {
         const m = grow({ species: 'oak' }), far = m.far!;
-        expect(far.data.indices.length / 3).toBe(12);
+        expect(far.data.indices.length / 3).toBe(14);
         expect(far.data.channels.some((c) => c.semantic === MeshChannel.TexCoord1)).toBe(true);
         // As tall as the tree, and as wide as its widest reach from the trunk, in both planes.
         expect(far.data.aabbMax[1]).toBeCloseTo(m.report.bounds.max[1], 3);
@@ -262,13 +262,13 @@ describe('a tree for the far distance', () => {
         expect(far.data.aabbMin[2]).toBeCloseTo(-reach, 3);
     });
 
-    it('shows the tree from the front and from the side: leaves cut out, sky between them, a trunk under the crown', () => {
+    it('shows the tree from the front, the side and above: leaves cut out, sky between them, a trunk under the crown', () => {
         const { width, height, rgba } = grow({ species: 'birch' }).far!;
-        expect([width, height]).toEqual([512, 256]);
+        expect([width, height]).toEqual([512, 512]);
         const alpha = (x: number, y: number) => rgba[(y * width + x) * 4 + 3]!;
         for (const view of [0, 1]) {
             let solid = 0, clear = 0;
-            for (let y = 0; y < height; y++) for (let x = 0; x < 256; x++) { if (alpha(view * 256 + x, y) > 200) solid++; else if (alpha(view * 256 + x, y) === 0) clear++; }
+            for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { if (alpha(view * 256 + x, y) > 200) solid++; else if (alpha(view * 256 + x, y) === 0) clear++; }
             // A tree, not a slab: a good share of the square is tree and a good share is sky.
             expect(solid, `view ${view}`).toBeGreaterThan(256 * 256 * 0.08);
             expect(clear, `view ${view}`).toBeGreaterThan(256 * 256 * 0.4);
@@ -281,18 +281,33 @@ describe('a tree for the far distance', () => {
         for (let y = 20; y < 120; y++) for (let x = 60; x < 200; x++) if (alpha(x, y) > 200) greens.push([rgba[(y * width + x) * 4]!, rgba[(y * width + x) * 4 + 1]!]);
         expect(greens.length).toBeGreaterThan(500);
         expect(greens.filter(([r, g]) => g > r).length).toBeGreaterThan(greens.length * 0.9);
+        // From above the crown is round the trunk, at the middle of its square, and the square's corners are sky; the fourth square is empty.
+        let over = 0, corners = 0, spare = 0;
+        for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+            if (Math.hypot(x - 128, y - 128) < 40 && alpha(x, 256 + y) > 200) over++;
+            if (Math.hypot(x - 128, y - 128) > 170 && alpha(x, 256 + y) > 0) corners++;
+            if (alpha(256 + x, 256 + y) > 0) spare++;
+        }
+        expect(over).toBeGreaterThan(40 * 40 * Math.PI * 0.3);
+        expect(corners + spare).toBe(0);
         // What is clear beside the tree holds the tree's colour, so a filtered edge does not fade to black.
         let fringed = 0;
-        for (let y = 1; y < height - 1; y++) for (let x = 1; x < 255; x++) if (alpha(x, y) === 0 && alpha(x + 1, y) > 200 && rgba[(y * width + x) * 4 + 1]! > 0) fringed++;
+        for (let y = 1; y < 255; y++) for (let x = 1; x < 255; x++) if (alpha(x, y) === 0 && alpha(x + 1, y) > 200 && rgba[(y * width + x) * 4 + 1]! > 0) fringed++;
         expect(fringed).toBeGreaterThan(50);
     });
 
-    it('is made for every species, the same for the same numbers, and not for what has no leaf cards', () => {
+    it('is made for every species and for a bare tree, the same for the same numbers, and not for a solid crown', () => {
         for (const species of TREE_SPECIES) expect(grow({ species }).far, species).toBeDefined();
         expect(grow({ species: 'oak' }).far!.rgba).toEqual(grow({ species: 'oak' }).far!.rgba);
         expect(grow({}).far).toBeDefined();
         expect(grow({ species: 'oak', detail: 0 }).far).toBeUndefined();
-        expect(grow({ species: 'oak', leaves: 'none' }).far).toBeUndefined();
+        expect(grow({ species: 'oak', leaves: 'solid' }).far).toBeUndefined();
+        // A bare tree is its branches against the sky: far less of the square than the tree in leaf.
+        const bare = grow({ species: 'oak', leaves: 'none' }), covered = (rgba: Uint8Array) => { let n = 0; for (let i = 3; i < 256 * 512 * 4; i += 4) if (rgba[i]! > 90) n++; return n; };
+        expect(bare).toMatchObject({ bare: true, bark: 'furrowed' });
+        expect(bare.leaves).toBeUndefined();
+        expect(covered(bare.far!.rgba)).toBeGreaterThan(1500);
+        expect(covered(bare.far!.rgba)).toBeLessThan(covered(grow({ species: 'oak' }).far!.rgba) * 0.5);
         expect(bakeModel({ version: 1, steps: [{ op: 'box', size: 1 }] }).far).toBeUndefined();
     });
 });

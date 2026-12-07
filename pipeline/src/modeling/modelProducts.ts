@@ -27,6 +27,7 @@ export interface ModelProducts {
     shapes?: string[];
     hair?: { maps: HairMaps; chainRoots?: number[] };
     leaves?: boolean;
+    bare?: boolean;
     bark?: TreeBark;
     leafShape?: TreeLeaf;
     sway?: { height: number; wind: number };
@@ -50,6 +51,7 @@ export function modelProductsOf(baked: BakedModel, normal: NormalMap | null): Mo
         ...(baked.shapes ? { shapes: baked.shapes.names } : {}),
         ...(baked.hair ? { hair: baked.hair } : {}),
         ...(baked.leaves ? { leaves: true } : {}),
+        ...(baked.bare ? { bare: true } : {}),
         ...(baked.bark ? { bark: baked.bark } : {}),
         ...(baked.leafShape ? { leafShape: baked.leafShape } : {}),
         ...(baked.sway ? { sway: baked.sway } : {}),

@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 import { encodeMesh } from 'esengine';
 import { encodeRgbaPng } from '../assets/png';
-import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, validateModelSource, type ModelReport } from './index';
+import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, treeLeafPicture, treeMaterialSource, validateModelSource, type ModelReport } from './index';
 import { startNormalBake, type NormalMap } from './normalBake';
 import { openProbeCache } from './probeCache';
 import { probeCount, runBakeAcross, shadeAcross } from './probeWorkers';
@@ -18,6 +18,8 @@ export interface ModelFiles {
     report: ModelReport;
     files: ModelFile[];
     renderer: Record<string, unknown>;
+    /** A tree as it is drawn past a plant's reach: the names of its cards' mesh and of the picture they show. */
+    far?: { mesh: string; texture: string };
     sheet?: Uint8Array;
     probes?: { computed: number; reused: number; jobs: number };
 }
@@ -34,7 +36,7 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     const source = validateModelSource(raw);
     if (needsPreparing(source.steps)) await prepareModeling(createRequire(import.meta.url).resolve('manifold-3d/manifold.wasm'));
     const baked = bakeModel(source);
-    for (const [what, has] of [['a rig', baked.rig], ['shapes', baked.shapes], ['hair cards', baked.hair], ['fractured pieces', baked.shards], ['leaf cards', baked.leaves]] as const) {
+    for (const [what, has] of [['a rig', baked.rig], ['shapes', baked.shapes], ['hair cards', baked.hair], ['fractured pieces', baked.shards]] as const) {
         if (has) throw new Error(`bake-model writes a still model's mesh, maps and material; this one has ${what}, which the editor writes`);
     }
     let normal: NormalMap | null = null;
@@ -66,24 +68,34 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
         sway: baked.sway ?? null,
     };
     const closed = baked.report.openEdges === 0;
-    const material = modelMaterialDoc(source, closed, names);
+    // A tree reads a picture written beside it (its leaves' cut-out and its bark), and is a cutout for it.
+    const treed = (!!baked.leaves || !!baked.bare) && !source.material?.texture && !normal?.colorRgba;
+    const dressed = treed ? treeMaterialSource(source, baked) : source;
+    const material = modelMaterialDoc(dressed, closed, names);
     const files: ModelFile[] = [{ name: names.mesh, bytes: encodeMesh(baked.data) }];
     if (normal && names.normal) files.push({ name: names.normal, bytes: encodeRgbaPng(normal.size, normal.size, normal.rgba), importer: dataMap(normal.size) });
     if (normal?.colorRgba && names.color) files.push({ name: names.color, bytes: encodeRgbaPng(normal.size, normal.size, normal.colorRgba), importer: dataMap(normal.size) });
     if (normal?.surfaceRgba && names.surface) files.push({ name: names.surface, bytes: encodeRgbaPng(normal.size, normal.size, normal.surfaceRgba), importer: dataMap(normal.size) });
     if (normal?.emissiveRgba && names.emissive) files.push({ name: names.emissive, bytes: encodeRgbaPng(normal.size, normal.size, normal.emissiveRgba), importer: dataMap(normal.size) });
     if (normal?.occlusion && names.occlusion) files.push({ name: names.occlusion, bytes: encodeRgbaPng(normal.occlusion.size, normal.occlusion.size, normal.occlusion.rgba), importer: dataMap(normal.occlusion.size) });
+    const leaves = `${stem}_leaves.png`, far = treed && baked.far ? { mesh: `${stem}_far.esmesh`, texture: `${stem}_far.png` } : null;
+    if (treed) files.push({ name: leaves, bytes: encodeRgbaPng(256, 256, treeLeafPicture(256, baked.bark, baked.leafShape)) });
+    if (far) {
+        files.push({ name: far.mesh, bytes: encodeMesh(baked.far!.data) });
+        // Colours as the material multiplies them, linear: read as numbers.
+        files.push({ name: far.texture, bytes: encodeRgbaPng(baked.far!.width, baked.far!.height, baked.far!.rgba), importer: { sRGB: false } });
+    }
     if (material) files.push({ name: names.material, bytes: new TextEncoder().encode(`${JSON.stringify(material, null, 2)}\n`) });
-    const blended = source.material?.alpha === 'blend';
+    const blended = dressed.material?.alpha === 'blend';
     const renderer = {
         mesh: names.mesh,
         ...(material ? { material: names.material } : names.normal ? { normalMap: names.normal } : {}),
-        ...(names.color ? { texture: names.color } : source.material?.texture ? { texture: source.material.texture } : {}),
+        ...(names.color ? { texture: names.color } : source.material?.texture ? { texture: source.material.texture } : treed ? { texture: leaves } : {}),
         lit: true,
         opaque: !blended,
-        cullBackfaces: closed && !source.material?.alpha,
+        cullBackfaces: closed && !dressed.material?.alpha,
     };
-    if (!options.sheet) return { report: baked.report, files, renderer, ...(probes ? { probes } : {}) };
+    if (!options.sheet) return { report: baked.report, files, renderer, ...(far ? { far } : {}), ...(probes ? { probes } : {}) };
     const sheet = renderModelSheet(baked, ['front', 'right', 'top', 'iso'], 512);
-    return { report: baked.report, files, renderer, sheet: encodeRgbaPng(sheet.width, sheet.height, sheet.rgba), ...(probes ? { probes } : {}) };
+    return { report: baked.report, files, renderer, ...(far ? { far } : {}), sheet: encodeRgbaPng(sheet.width, sheet.height, sheet.rgba), ...(probes ? { probes } : {}) };
 }

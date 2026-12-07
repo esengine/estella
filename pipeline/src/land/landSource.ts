@@ -147,9 +147,9 @@ export interface LandPlant {
      */
     lods?: string[];
     /**
-     * The plant as it is drawn past its `reach`, out to three times as far: a tree's two crossed cards (the `far.mesh` a model of a
-     * tree answers) and the picture they show (its `far.texture`), drawn with the plant's `material`. Without them a far wood is
-     * its cheapest mesh.
+     * The plant as it is drawn past its `reach`, out to three times as far: a tree's far cards (the `far.mesh` a model of a tree
+     * answers) and the picture they show (its `far.texture`), drawn with the plant's `material`. Without them a far wood is its
+     * cheapest mesh.
      */
     far?: string;
     farTexture?: string;
