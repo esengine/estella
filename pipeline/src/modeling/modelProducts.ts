@@ -14,6 +14,7 @@ import type { NormalMap } from './normalBake';
 import type { Vec3 } from './polyMesh';
 import type { RigJoint, RigSpring } from './rig';
 import type { TreeBark } from './tree';
+import type { TreeLeaf } from './treeGrowth';
 
 export interface ModelProducts {
     report: ModelReport;
@@ -27,6 +28,7 @@ export interface ModelProducts {
     hair?: { maps: HairMaps; chainRoots?: number[] };
     leaves?: boolean;
     bark?: TreeBark;
+    leafShape?: TreeLeaf;
     /** A fractured model's pieces: each one's `.esmesh` bytes, and where its middle is in the model. */
     shards?: { center: Vec3; mesh: Uint8Array }[];
 }
@@ -46,6 +48,7 @@ export function modelProductsOf(baked: BakedModel, normal: NormalMap | null): Mo
         ...(baked.hair ? { hair: baked.hair } : {}),
         ...(baked.leaves ? { leaves: true } : {}),
         ...(baked.bark ? { bark: baked.bark } : {}),
+        ...(baked.leafShape ? { leafShape: baked.leafShape } : {}),
         ...(baked.shards ? { shards: baked.shards.map((shard) => ({ center: shard.center, mesh: encodeMesh(shard.data) })) } : {}),
     };
 }

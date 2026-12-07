@@ -15,6 +15,8 @@ import { organic, type OrganicPart } from './organic';
 import { append, paint } from './modelOps';
 import { stain } from './stain';
 import type { PolyMesh, Vec3 } from './polyMesh';
+import { BARK_AT, BARK_INSET, SOLID, SOLID_AT, TUFT, dice, fold, reads } from './treeLayout';
+import { SPECIES, TREE_LEAVES, TREE_SPECIES, growBranching, leafLiesAlong, type TreeLeaf, type TreeLevel, type TreeSpecies } from './treeGrowth';
 
 export const TREE_SHAPES = ['round', 'tall', 'flat', 'bush', 'cone'] as const;
 export type TreeShape = typeof TREE_SHAPES[number];
@@ -26,6 +28,19 @@ export interface TreeParams {
     height: number;
     /** round: an oak, a crown as wide as it is tall. tall: a poplar or a birch. flat: an umbrella on long level limbs. bush: a crown that sits on the ground. cone: a conifer, in tiers. */
     shape?: TreeShape;
+    /**
+     * A known tree, grown level by level as it branches (treeGrowth.ts): its limbs, the branches off them and the twigs off those,
+     * each by a rule of its own. In place of `shape`.
+     */
+    species?: TreeSpecies;
+    /** The rules themselves, the first for what leaves the trunk: a species' own where it is given too, a tree of the caller's where not. */
+    levels?: readonly TreeLevel[];
+    /** With `species` or `levels`: where the trunk gives way to its limbs, how much girth it loses on the way, how wide it stands at its foot. */
+    fork?: number;
+    taper?: number;
+    flare?: number;
+    /** What a leaf card shows: a cluster (tuft, round, lobed) or what lies along a twig (needle, frond, spray; with `species` or `levels`). */
+    leafShape?: TreeLeaf;
     /** How thick the trunk is, times what its height would have. */
     trunk?: number;
     /** How far the top stands off the foot, as a share of the height. */
@@ -42,7 +57,7 @@ export interface TreeParams {
      * cards (default): the crown is leaves, flat cards of a sprig cut out by its picture's alpha, set over each clump and shaded by where
      * they sit in it. solid: one smooth body, a crown of clay, for a toy or for what is only ever seen far off. A tree at detail 0 is solid.
      */
-    leaves?: 'cards' | 'solid';
+    leaves?: 'cards' | 'solid' | 'none';
     seed?: number;
     /** What the bark is: furrowed (default; an oak, a pine), banded (a birch, a cherry: pale, with dark marks round it) or smooth. */
     barkStyle?: TreeBark;
@@ -62,11 +77,6 @@ const HABITS: Record<Exclude<TreeShape, 'cone'>, Habit> = {
 };
 
 const BARK = [0.26, 0.17, 0.10], LEAF = [0.16, 0.36, 0.10];
-
-function dice(seed: number): () => number {
-    let s = (Math.imul(seed | 0, 2654435761) ^ 0x9e3779b9) >>> 0;
-    return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-}
 
 /** The parts of a tree: its wood as chains, its leaves as clumps. */
 export function treeParts(p: TreeParams): OrganicPart[] {
@@ -158,8 +168,19 @@ export function tree(mesh: PolyMesh, p: TreeParams): PolyMesh {
     const detail = p.detail ?? 2;
     if (![0, 1, 2].includes(detail)) throw new Error('detail is 2 (the tree), 1 (coarser, no twigs) or 0 (a stem and the outline of its crown, for far off)');
     if (p.barkStyle !== undefined && !TREE_BARKS.includes(p.barkStyle)) throw new Error(`barkStyle ${JSON.stringify(p.barkStyle)} must be one of ${TREE_BARKS.join(', ')}`);
-    if (p.leaves !== undefined && p.leaves !== 'cards' && p.leaves !== 'solid') throw new Error('leaves is cards (flat sprigs cut out by a picture) or solid (one smooth body)');
+    if (p.leaves !== undefined && p.leaves !== 'cards' && p.leaves !== 'solid' && p.leaves !== 'none') throw new Error('leaves is cards (cut out by a picture), solid (one smooth body) or none (a bare tree, with `species` or `levels`)');
     for (const key of ['trunk', 'spread', 'crown'] as const) if (p[key] !== undefined && !(p[key]! > 0)) throw new Error(`${key} ${p[key]} must be above 0`);
+    if (p.species !== undefined && !TREE_SPECIES.includes(p.species)) throw new Error(`species ${JSON.stringify(p.species)} must be one of ${TREE_SPECIES.join(', ')}; any other tree is \`levels\` of its own`);
+    if (p.leafShape !== undefined && !TREE_LEAVES.includes(p.leafShape)) throw new Error(`leafShape ${JSON.stringify(p.leafShape)} must be one of ${TREE_LEAVES.join(', ')}`);
+    const branching = p.species !== undefined || p.levels !== undefined;
+    if (branching) {
+        if (p.shape !== undefined) throw new Error('`shape` is the outline of a quick tree and `species` or `levels` how a tree branches: give one');
+        if (p.fork !== undefined && !(p.fork > 0 && p.fork <= 1)) throw new Error(`fork ${p.fork} is a share of the height, above 0 and up to 1`);
+        return growBranching(mesh, p);
+    }
+    for (const key of ['fork', 'taper', 'flare'] as const) if (p[key] !== undefined) throw new Error(`${key} goes with \`species\` or \`levels\``);
+    if (p.leaves === 'none') throw new Error('a bare tree is grown by its branches: give `species` or `levels` with leaves none');
+    if (p.leafShape !== undefined && leafLiesAlong(p.leafShape)) throw new Error(`a ${p.leafShape} lies along a twig, and a tree by \`shape\` has clumps and no twigs for it: give \`species\` or \`levels\``);
     const h = p.height, bark = p.bark ?? BARK, leaf = p.leaf ?? LEAF;
     const cards = detail > 0 && (p.leaves ?? 'cards') === 'cards';
     const resolution = detail === 2 ? 112 : detail === 1 ? 60 : 24;
@@ -243,18 +264,6 @@ export function tree(mesh: PolyMesh, p: TreeParams): PolyMesh {
 }
 
 /**
- * Where things lie in a tree's picture, as shares of its side: the bark [x, y, wide, high] and a block of solid white along its top,
- * and under them the square [x, y, side] a leaf card shows, the tuft in it, clear of every edge: a picture is read round its edges.
- */
-const BARK_AT = [0, 0, 0.68, 0.14] as const, SOLID = [0.72, 0, 0.28, 0.14] as const, TUFT = [0.14, 0.22, 0.72] as const;
-/** A place in the picture, x from its left and y from its top as it is drawn, as the UV that reads it: a mesh's v runs up from the picture's foot. */
-const reads = (x: number, y: number): readonly [number, number] => [x, 1 - y];
-const SOLID_AT = reads(SOLID[0] + SOLID[2] / 2, SOLID[1] + SOLID[3] / 2);
-
-/** Up and back between 0 and 1, once a unit: a picture laid this way meets itself at every turn, whatever its edges are. */
-const fold = (x: number): number => 1 - Math.abs(2 * (x - Math.floor(x)) - 1);
-
-/**
  * Lays the bark over the wood: each place on it reads the picture by how far along its limb it is and how far round it, so the grain
  * runs up a trunk and out along a branch. @p wood is the chains the skin was drawn from, @p off where the tree stands.
  */
@@ -276,7 +285,7 @@ function barked(mesh: PolyMesh, wood: readonly OrganicPart[], off: readonly numb
     }
     if (limbs.length === 0) return mesh;
     // One turn of the picture to a sixth of the tree's height along a limb, and four times round it: bark about as wide as it is long.
-    const along = h * 0.16, inset = 0.012;
+    const along = h * 0.16, inset = BARK_INSET;
     const at = new Map<number, readonly [number, number]>();
     const place = (v: number): readonly [number, number] => {
         const known = at.get(v);
@@ -303,10 +312,13 @@ function barked(mesh: PolyMesh, wood: readonly OrganicPart[], off: readonly numb
  * The picture a tree's leaf cards are cut out by: a tuft of leaves, solid at its heart and leaves at its rim, white (a card's own colour is the leaf's), clear round
  * it, with a solid corner the wood reads. `size` pixels a side, RGBA.
  */
-export function treeLeafPicture(size = 256, bark: TreeBark = 'furrowed'): Uint8Array {
+export function treeLeafPicture(size = 256, bark: TreeBark = 'furrowed', shape: TreeLeaf = 'tuft'): Uint8Array {
     const rgba = new Uint8Array(size * size * 4), r = dice(91);
+    // Every shape but the tuft is held inside the square a card shows: a leaf across its edge is a leaf cut by a straight line.
+    const rim = shape === 'tuft' ? -size : Math.ceil(size * 0.025), x0 = size * TUFT[0], y0 = size * TUFT[1], x1 = x0 + size * TUFT[2], y1 = y0 + size * TUFT[2];
     const put = (x: number, y: number, tone: number, alpha: number): void => {
         if (x < 0 || y < 0 || x >= size || y >= size) return;
+        if (x < x0 + rim || y < y0 + rim || x >= x1 - rim || y >= y1 - rim) return;
         const k = (y * size + x) * 4, a = Math.round(alpha * 255);
         if (a <= rgba[k + 3]!) return;
         const t = Math.round(tone * 255);
@@ -327,12 +339,46 @@ export function treeLeafPicture(size = 256, bark: TreeBark = 'furrowed'): Uint8A
             put(x, y, shade * (0.74 + 0.26 * Math.min(inside * 2.4, 1)) * (0.9 + 0.1 * (along + 1) / 2), Math.min(inside * wide * 0.6, 1));
         }
     };
-    // A tuft: leaves lying outward round a middle in rings, the inner over the outer as scales lie, close enough to leave no sky
-    // inside it. Its heart is deeper than its rim, as the middle of a mass of leaves is.
-    for (const [count, out, long] of [[4, 0.03, 0.085], [8, 0.09, 0.09], [12, 0.17, 0.095], [16, 0.25, 0.095], [20, 0.33, 0.095]] as const) {
-        for (let i = 0; i < count; i++) {
-            const a = (i / count) * Math.PI * 2 + r() * 0.5, d = span * out * (0.9 + 0.15 * r());
-            leafAt(cx + Math.cos(a) * d, cy + Math.sin(a) * d, a + (r() - 0.5) * 0.8, span * long * (0.9 + 0.25 * r()), span * 0.05 * (0.9 + 0.25 * r()), (0.74 + 0.6 * out) * (0.9 + 0.1 * r()));
+    if (leafLiesAlong(shape)) {
+        // What lies along a twig: a rib from the foot of the square to its top, and off it by turns needles, the leaflets of a frond
+        // (longest at its middle) or the leaves of a spray, each leaning toward the tip and more so near it.
+        const foot = cy + span / 2 - rim * 2, run = span - rim * 4;
+        const [pairs, long, wide, lean, tipLean] = shape === 'needle' ? [40, 0.2, 0.022, 1.0, 0.5] : shape === 'frond' ? [20, 0.17, 0.028, 1.25, 0.45] : [8, 0.12, 0.036, 0.85, 0.6];
+        leafAt(cx, foot - run / 2, -Math.PI / 2, run / 2, span * (shape === 'spray' ? 0.016 : 0.02), 0.62);
+        for (let i = 0; i < pairs; i++) for (const side of [-1, 1]) {
+            const t = (i + (side > 0 ? 0.5 : 0)) / pairs, y = foot - run * t * 0.93, a = lean + (tipLean - lean) * t;
+            const swell = shape === 'needle' ? 1 - 0.5 * t : shape === 'frond' ? Math.sin(Math.PI * (0.15 + 0.8 * t)) : 1 - 0.25 * t;
+            const dx = side * Math.sin(a), dy = -Math.cos(a), half = span * long * swell * (0.9 + 0.2 * r());
+            leafAt(cx + dx * half, y + dy * half, Math.atan2(dy, dx), half, span * wide * (0.9 + 0.2 * r()), 0.8 + 0.2 * r());
+        }
+    } else if (shape === 'lobed') {
+        // Fewer and larger leaves, each five lobes fanned from its foot: a maple's, an oak's, a plane's.
+        for (const [count, out, long] of [[4, 0.04, 0.13], [7, 0.15, 0.14], [11, 0.27, 0.14], [14, 0.36, 0.13]] as const) {
+            for (let i = 0; i < count; i++) {
+                const a = (i / count) * Math.PI * 2 + r() * 0.6, d = span * out * (0.9 + 0.15 * r()), turn = a + (r() - 0.5) * 0.8, shade = (0.74 + 0.6 * out) * (0.9 + 0.1 * r());
+                const fx = cx + Math.cos(a) * d - Math.cos(turn) * span * long * 0.5, fy = cy + Math.sin(a) * d - Math.sin(turn) * span * long * 0.5;
+                for (const [fan, reach] of [[-1.25, 0.5], [-0.62, 0.8], [0, 1], [0.62, 0.8], [1.25, 0.5]] as const) {
+                    const half = span * long * reach * 0.5;
+                    leafAt(fx + Math.cos(turn + fan) * half, fy + Math.sin(turn + fan) * half, turn + fan, half, span * long * 0.17, shade);
+                }
+            }
+        }
+    } else if (shape === 'round') {
+        // Small leaves nearly as wide as they are long, set a little apart: a birch's, an aspen's, with sky between them at the rim.
+        for (const [count, out] of [[4, 0.03], [8, 0.1], [13, 0.19], [18, 0.28], [22, 0.36]] as const) {
+            for (let i = 0; i < count; i++) {
+                const a = (i / count) * Math.PI * 2 + r() * 0.5, d = span * out * (0.9 + 0.15 * r());
+                leafAt(cx + Math.cos(a) * d, cy + Math.sin(a) * d, a + (r() - 0.5) * 1.2, span * 0.062 * (0.9 + 0.25 * r()), span * 0.058 * (0.9 + 0.25 * r()), (0.74 + 0.6 * out) * (0.9 + 0.1 * r()));
+            }
+        }
+    } else {
+        // A tuft: leaves lying outward round a middle in rings, the inner over the outer as scales lie, close enough to leave no sky
+        // inside it. Its heart is deeper than its rim, as the middle of a mass of leaves is.
+        for (const [count, out, long] of [[4, 0.03, 0.085], [8, 0.09, 0.09], [12, 0.17, 0.095], [16, 0.25, 0.095], [20, 0.33, 0.095]] as const) {
+            for (let i = 0; i < count; i++) {
+                const a = (i / count) * Math.PI * 2 + r() * 0.5, d = span * out * (0.9 + 0.15 * r());
+                leafAt(cx + Math.cos(a) * d, cy + Math.sin(a) * d, a + (r() - 0.5) * 0.8, span * long * (0.9 + 0.25 * r()), span * 0.05 * (0.9 + 0.25 * r()), (0.74 + 0.6 * out) * (0.9 + 0.1 * r()));
+            }
         }
     }
     // The white a solid crown reads, and the bark: grey, as the wood's own colour is what it tints.
@@ -365,4 +411,10 @@ export function treeLeafPicture(size = 256, bark: TreeBark = 'furrowed'): Uint8A
             return (0.36 + 0.6 * ridge) * (notch < 0.1 ? 0.72 + 2.8 * notch : 1) * (0.95 + 0.05 * Math.sin(u * 60 + which));
         });
     return rgba;
+}
+
+/** What the picture of the tree a `tree` step grows shows: its bark, and the leaf its cards are cut out by. */
+export function treeLook(step: { species?: unknown; barkStyle?: unknown; leafShape?: unknown }): { bark: TreeBark; leafShape: TreeLeaf } {
+    const habit = TREE_SPECIES.includes(step.species as TreeSpecies) ? SPECIES[step.species as TreeSpecies] : undefined;
+    return { bark: (step.barkStyle as TreeBark | undefined) ?? habit?.barkStyle ?? 'furrowed', leafShape: (step.leafShape as TreeLeaf | undefined) ?? habit?.leafShape ?? 'tuft' };
 }

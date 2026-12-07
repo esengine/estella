@@ -103,7 +103,7 @@ export function renderModelSheet(model: BakedModel, views: readonly ModelViewNam
     });
     for (let i = 0; i < vertexNormals.length; i++) if (vertexNormals[i]) vertexNormals[i] = normalize(vertexNormals[i]!);
     // A tree's leaves are cards cut out by a picture: drawn whole they are a pile of squares, and nothing of the crown can be judged.
-    const LEAVES = 128, leaves = model.leaves ? treeLeafPicture(LEAVES, model.bark) : null;
+    const LEAVES = 128, leaves = model.leaves ? treeLeafPicture(LEAVES, model.bark, model.leafShape) : null;
     const depth = new Float32Array(panel * panel);
     // The edges a shape actually has. Every polygon edge on a curved surface or a cut's triangles is a net over what is being judged, so that is on request.
     const FEATURE = Math.cos((30 * Math.PI) / 180);

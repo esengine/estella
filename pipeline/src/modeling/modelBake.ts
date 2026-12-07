@@ -20,7 +20,8 @@ import { adjustWeights, bindMatrices, computeWeights, computeWornWeights, drapeR
 import type { NormalBakeReport } from './normalBake';
 import type { StainParams } from './stain';
 import { buildPolyMesh, expandModelSource, validateModelSource, writtenStepReports, type ModelSource, type StepReport } from './modelSource';
-import type { TreeBark } from './tree';
+import { treeLook, type TreeBark } from './tree';
+import type { TreeLeaf } from './treeGrowth';
 import {
     boundsOf, collectEdges, cross, dot, faceArea, faceNormal, length, normalize, sub,
     type PolyMesh, type Vec3, compact,
@@ -85,6 +86,8 @@ export interface BakedModel {
     leaves?: boolean;
     /** What the bark of a tree with leaf cards is, for whoever draws its picture. */
     bark?: TreeBark;
+    /** What its leaf cards show, for the same. */
+    leafShape?: TreeLeaf;
     /** One triangle per entry: its three positions' indices, and the face it came from. */
     triangles: { v: [number, number, number]; face: number }[];
     /** Present where a source has a normalBake: what bakeNormalMap carries, onto a mesh already unwrapped and given tangents for it. */
@@ -507,7 +510,7 @@ export function bakeModel(raw: unknown): BakedModel {
         data: unwrapped,
         ...(rig ? { rig } : {}),
         ...(shapes ? { shapes } : {}),
-        ...(source.steps.some((s) => s.op === 'tree') && mesh.faces.some((f) => f.tag === 'leaf' && f.cornerNormals) ? { leaves: true, bark: (source.steps.find((s) => s.op === 'tree') as { barkStyle?: TreeBark }).barkStyle ?? 'furrowed' } : {}),
+        ...(source.steps.some((s) => s.op === 'tree') && mesh.faces.some((f) => f.tag === 'leaf' && f.cornerNormals) ? { leaves: true, ...treeLook(source.steps.find((s) => s.op === 'tree') as Record<string, unknown>) } : {}),
         ...(shards.length ? { shards, cut: { poly: cut, triangles: cut.faces.flatMap((f, face) => triangulateFace(cut, f).map((v) => ({ v, face }))) } } : {}),
         ...(cards ? { hair: { maps: hairMaps((source.steps.find((s) => s.op === 'hair')?.seed as number | undefined) ?? 1), ...(swing ? { chainRoots: swing.chainRoots } : {}) } } : {}),
         ...(bake && high ? { detail: { high, size, ...(bake.distance !== undefined ? { distance: bake.distance } : {}), smoothAngle: source.smoothAngle ?? DEFAULT_SMOOTH_ANGLE, ...(lowColors ? { lowColors } : {}), ...(bake.occlusion ? { occlusion: typeof bake.occlusion === 'object' ? bake.occlusion : {} } : {}), ...(bake.surface ? { surface: { roughness: source.material?.roughness ?? 1, metallic: source.material?.metallic ?? 0 } } : {}), ...(built.stains ? { stains: built.stains } : {}) } } : {}),

@@ -4,7 +4,7 @@
  * The tree step: one step grows a whole tree, the same numbers the same tree, at three levels of detail.
  */
 import { describe, expect, it } from 'vitest';
-import { bakeModel, treeLeafPicture, TREE_SHAPES } from '../src/modeling';
+import { bakeModel, treeLeafPicture, TREE_HABITS, TREE_LEAVES, TREE_SHAPES, TREE_SPECIES } from '../src/modeling';
 
 const grow = (fields: Record<string, unknown>) => bakeModel({ version: 1, steps: [{ op: 'tree', height: 1000, seed: 4, ...fields }] });
 const tagged = (m: ReturnType<typeof grow>, tag: string) => m.poly.faces.filter((f) => f.tag === tag);
@@ -88,5 +88,105 @@ describe('the tree step', () => {
         expect(banded.filter((g) => g > 220).length).toBeGreaterThan(banded.length * 0.7);
         expect(Math.min(...banded)).toBeLessThan(140);
         expect(new Set(smooth).size).toBe(1);
+    });
+});
+
+describe('a tree grown by how it branches', () => {
+    const top = (m: ReturnType<typeof grow>) => m.report.bounds.max[1];
+    const cards = (m: ReturnType<typeof grow>) => tagged(m, 'leaf').filter((f) => f.cornerNormals);
+
+    it('grows every species as tall as asked, wood that reads the bark and cards that read the leaf square', () => {
+        for (const species of TREE_SPECIES) {
+            const m = grow({ species });
+            expect(Math.abs(top(m) - 1000), species).toBeLessThan(10);
+            expect(m.report.bounds.min[1], species).toBeLessThan(0);
+            const bark = tagged(m, 'bark');
+            expect(bark.length, species).toBeGreaterThan(100);
+            expect(bark.every((f) => f.smooth && f.cornerUvs!.every((uv) => uv[0] > 0 && uv[0] < 0.68 && uv[1] > 0.86 && uv[1] < 1)), species).toBe(true);
+            expect(cards(m).length, species).toBeGreaterThan(8);
+            expect(cards(m).every((f) => f.cornerUvs!.every((uv) => uv[0] >= 0.14 && uv[0] <= 0.86 && uv[1] >= 0.06 && uv[1] <= 0.78)), species).toBe(true);
+            expect(m.leaves, species).toBe(true);
+            expect(m.leafShape, species).toBe(TREE_HABITS[species].leafShape);
+            expect(m.report.warnings.some((w) => w.includes(`${species} is {`)), species).toBe(true);
+        }
+        expect(grow({ species: 'birch' }).bark).toBe('banded');
+        expect(grow({ species: 'birch', barkStyle: 'smooth', leafShape: 'lobed' })).toMatchObject({ bark: 'smooth', leafShape: 'lobed' });
+    });
+
+    it('is the same tree at every detail: the trunk in one place, half the cards at 1, one solid body at 0', () => {
+        const full = grow({ species: 'oak' }), mid = grow({ species: 'oak', detail: 1 }), far = grow({ species: 'oak', detail: 0 });
+        expect(grow({ species: 'oak' }).poly.positions).toEqual(full.poly.positions);
+        expect(grow({ species: 'oak', seed: 9 }).poly.positions).not.toEqual(full.poly.positions);
+        // The first ring of the trunk is the first thing built, whatever else is drawn.
+        for (const k of [0, 1, 2]) expect(mid.poly.positions[0]![k]).toBeCloseTo(full.poly.positions[0]![k]!, 6);
+        expect(cards(mid).length).toBeGreaterThan(cards(full).length * 0.4);
+        expect(cards(mid).length).toBeLessThan(cards(full).length * 0.6);
+        expect(tagged(mid, 'bark').length).toBeLessThan(tagged(full, 'bark').length * 0.4);
+        expect(far.leaves).toBeUndefined();
+        expect(far.report.triangles).toBeLessThan(120);
+        expect(far.poly.faces.every((f) => f.cornerUvs?.every((uv) => uv[1] > 0.8))).toBe(true);
+        expect(tagged(far, 'leaf').every((f) => f.cornerUvs!.every((uv) => uv[0] > 0.72))).toBe(true);
+        // The far crown stands where the near one does.
+        expect(Math.abs(far.report.bounds.max[0] - full.report.bounds.max[0])).toBeLessThan(250);
+        const solid = grow({ species: 'oak', leaves: 'solid' });
+        expect(solid.leaves).toBeUndefined();
+        expect(tagged(solid, 'leaf').length).toBeGreaterThan(tagged(far, 'leaf').length);
+    });
+
+    it('follows its levels: counts, a cone by lengths, droop that hangs and lifts, rings, and leaves where a level says', () => {
+        const said = (m: ReturnType<typeof grow>) => m.report.warnings.find((w) => w.includes('branches by level'))!;
+        expect(said(grow({ levels: [{ count: 5, length: 0.3 }, { count: 2 }] }))).toContain('a trunk and 5 + 10 branches');
+        expect(said(grow({ levels: [{ count: 5 }], limbs: 9 }))).toContain('a trunk and 9 branches');
+        // A short parent carries fewer: a cone's upper limbs have less on them than its lower.
+        expect(said(grow({ fork: 1, levels: [{ count: 10, length: [0.3, 0.03] }, { count: 8 }] }))).toMatch(/10 \+ (3\d|4\d|5\d) branches/);
+        const lowest = (droop: number) => grow({ fork: 0.9, leaves: 'none', levels: [{ count: 6, from: 0.9, to: 1, angle: 90, length: 0.4, droop, wander: 0 }] }).report.bounds.min[1] + grow({ fork: 0.9, leaves: 'none', levels: [{ count: 6, from: 0.9, to: 1, angle: 90, length: 0.4, droop, wander: 0 }] }).poly.positions.reduce((sum, q) => sum + q[1], 0);
+        expect(lowest(150)).toBeLessThan(lowest(-60));
+        // Rings: five limbs leave the trunk at one height.
+        const ringed = grow({ fork: 1, leaves: 'none', levels: [{ count: 10, whorl: 5, from: 0.3, to: 0.8, angle: 90, wander: 0 }] });
+        expect(tagged(ringed, 'leaf').length).toBe(0);
+        expect(said(ringed)).toContain('no leaves');
+        // Leaves on the level that says, and bands along a twig for what lies along it.
+        const both = grow({ levels: [{ count: 4, leaves: 2 }, { count: 3, leaves: 0 }] });
+        expect(cards(both).length).toBe(8);
+        const fronds = grow({ leafShape: 'frond', levels: [{ count: 4 }] });
+        expect(said(fronds)).toContain('4 leaf cards');
+        expect(cards(fronds).length).toBeGreaterThan(4 * 8);
+    });
+
+    it('refuses what it does not know, naming what it takes', () => {
+        expect(() => grow({ species: 'baobab' })).toThrow(/oak, maple, birch/);
+        expect(() => grow({ species: 'oak', shape: 'round' })).toThrow(/give one/);
+        expect(() => grow({ leafShape: 'needle' })).toThrow(/species/);
+        expect(() => grow({ leafShape: 'star' })).toThrow(/tuft, round, lobed, needle, frond, spray/);
+        expect(() => grow({ fork: 0.5 })).toThrow(/species/);
+        expect(() => grow({ leaves: 'none' })).toThrow(/species/);
+        expect(() => grow({ levels: [{ count: 3, sag: 20 }] })).toThrow(/unknown field "sag"; a level takes count, from, to, angle/);
+        expect(() => grow({ levels: [] })).toThrow(/1 to 4 levels/);
+        expect(() => grow({ levels: [{ count: 200 }, { count: 200 }] })).toThrow(/lower a count/);
+    });
+
+    it('draws each leaf inside the square a card shows, and the tuft as it always was', () => {
+        const size = 256, x0 = Math.round(size * 0.14), x1 = Math.round(size * 0.86), y0 = Math.round(size * 0.22), y1 = Math.round(size * 0.94);
+        expect(treeLeafPicture(size, 'furrowed', 'tuft')).toEqual(treeLeafPicture(size));
+        const covers: Record<string, number> = {};
+        for (const shape of TREE_LEAVES) {
+            const p = treeLeafPicture(size, 'furrowed', shape);
+            let solid = 0;
+            for (let y = Math.round(size * 0.15); y < size; y++) for (let x = 0; x < size; x++) {
+                const a = p[(y * size + x) * 4 + 3]!, inside = x >= x0 + 4 && x < x1 - 4 && y >= y0 + 4 && y < y1 - 4;
+                if (!inside) expect(a, `${shape} ${x},${y}`).toBe(0);
+                else if (a > 90) solid++;
+            }
+            covers[shape] = solid / ((x1 - x0) * (y1 - y0));
+            expect(covers[shape], shape).toBeGreaterThan(0.08);
+            expect(covers[shape], shape).toBeLessThan(0.8);
+        }
+        // What lies along a twig stands on the foot of the square, at its middle, and reaches its top.
+        for (const shape of ['needle', 'frond', 'spray'] as const) {
+            const p = treeLeafPicture(size, 'furrowed', shape), a = (x: number, y: number) => p[(y * size + x) * 4 + 3]!;
+            expect(a(size / 2, y1 - 40), shape).toBeGreaterThan(90);
+            expect(a(size / 2, y0 + 30), shape).toBeGreaterThan(90);
+            expect(a(x0 + 8, y1 - 20) + a(x1 - 9, y1 - 20), shape).toBe(0);
+        }
     });
 });

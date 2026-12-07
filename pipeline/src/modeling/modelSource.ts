@@ -142,7 +142,7 @@ export interface NormalBakeSource {
 }
 
 type Kind = 'number' | 'integer' | 'boolean' | 'string' | 'vec3' | 'number|vec3' | 'number|vec2' | 'number|numbers'
-    | 'color' | 'points' | 'faces' | 'edges' | 'axis' | 'pivot' | 'parts' | 'noise' | 'sections' | 'section' | 'vec3s' | 'numbers' | 'operation' | 'uvmode' | 'number|vec2only' | 'vec2' | 'pattern' | 'near' | 'where' | 'guides' | 'line' | 'view' | 'strokes' | 'loose' | 'cuts' | 'build' | 'angles' | 'reaches';
+    | 'color' | 'points' | 'faces' | 'edges' | 'axis' | 'pivot' | 'parts' | 'noise' | 'sections' | 'section' | 'vec3s' | 'numbers' | 'operation' | 'uvmode' | 'number|vec2only' | 'vec2' | 'pattern' | 'near' | 'where' | 'guides' | 'line' | 'view' | 'strokes' | 'loose' | 'cuts' | 'build' | 'angles' | 'reaches' | 'levels';
 
 interface OpSpec {
     params: Record<string, Kind>;
@@ -166,7 +166,7 @@ export const MODEL_OPS: Record<string, OpSpec> = {
     loft: { params: { sections: 'sections', path: 'vec3s', section: 'section', scales: 'numbers', sides: 'integer', closed: 'boolean', curve: 'integer', up: 'vec3', ...PLACED }, required: [], run: loft as unknown as OpSpec['run'], says: 'joins cross-sections along a path: a pipe, a handle, a bottle, a hull; `up` says which way a section stands where the path starts' },
     strip: { params: { path: 'vec3s', width: 'number', widths: 'numbers', up: 'vec3', cup: 'number', twist: 'number', curve: 'integer', region: 'numbers', ...PLACED }, required: ['path', 'width'], run: strip as unknown as OpSpec['run'], says: 'carries a flat band along a `path`, `width` wide and shaped by `widths` from root to tip, its face to `up`, folded by `cup`: a leaf, a blade of grass, a ribbon. It has no thickness and both sides draw; a picture lies along it root to tip (`region` for one of a sheet), which with `material.texture` and `alpha` gives it the picture\'s outline' },
     organic: { params: { parts: 'parts', resolution: 'integer', blend: 'number', noise: 'noise', at: 'vec3', tag: 'string', color: 'color' }, required: ['parts'], run: organic as unknown as OpSpec['run'], says: 'adds one continuous skin over a body of parts that melt into each other' },
-    tree: { params: { height: 'number', shape: 'string', trunk: 'number', lean: 'number', limbs: 'integer', spread: 'number', crown: 'number', detail: 'integer', leaves: 'string', seed: 'integer', bark: 'color', barkStyle: 'string', leaf: 'color', at: 'vec3' }, required: ['height'], run: tree as unknown as OpSpec['run'], says: 'grows a whole tree `height` tall, its foot at y 0: a trunk that forks into limbs and, on them, a crown of leaves: large tufts cut out by a picture the model is given with it (`leaves: "solid"` makes the crown one smooth body instead), painted, tagged `bark` and `leaf`. The same picture holds its bark, laid along every limb and round it: `barkStyle` furrowed (default), banded (a birch) or smooth, tinted by `bark`. `shape` is round (an oak), tall (a birch), flat (an umbrella), bush (a crown on the ground) or cone (a conifer in tiers); `detail` 2 is the tree, 1 the same tree coarser and without twigs, 0 a stem and the outline of its crown in a few dozen triangles, for what is placed in thousands and seen from far' },
+    tree: { params: { height: 'number', shape: 'string', species: 'string', levels: 'levels', fork: 'number', taper: 'number', flare: 'number', leafShape: 'string', trunk: 'number', lean: 'number', limbs: 'integer', spread: 'number', crown: 'number', detail: 'integer', leaves: 'string', seed: 'integer', bark: 'color', barkStyle: 'string', leaf: 'color', at: 'vec3' }, required: ['height'], run: tree as unknown as OpSpec['run'], says: 'grows a whole tree `height` tall, its foot at y 0: a trunk that forks into limbs and, on them, a crown of leaves: large tufts cut out by a picture the model is given with it (`leaves: "solid"` makes the crown one smooth body instead), painted, tagged `bark` and `leaf`. The same picture holds its bark, laid along every limb and round it: `barkStyle` furrowed (default), banded (a birch) or smooth, tinted by `bark`. `shape` is round (an oak), tall (a birch), flat (an umbrella), bush (a crown on the ground) or cone (a conifer in tiers); `detail` 2 is the tree, 1 the same tree coarser and without twigs, 0 a stem and the outline of its crown in a few dozen triangles, for what is placed in thousands and seen from far. `species` (oak, maple, birch, poplar, willow, acacia, spruce, pine, palm, shrub, fern) in place of `shape` grows it as that tree branches, level by level, and `levels` gives the rules themselves: [{ count, from, to, angle, length, thickness, droop, wander, whorl, flat, leaves }], the first for what leaves the trunk, each next for what leaves those; `fork` is where the trunk gives way to its limbs, `leafShape` what a card shows (tuft, round, lobed on a twig; needle, frond, spray along it), and `leaves: "none"` a bare tree' },
     humanoid: { params: { height: 'number', head: 'number', shoulders: 'number', chest: 'number', waist: 'number', hips: 'number', limbs: 'number', resolution: 'integer', eyes: 'string', skin: 'color', sclera: 'color', iris: 'color', lips: 'color', tag: 'string' }, required: [], run: humanoid as unknown as OpSpec['run'], says: 'adds a whole person standing in an A-pose, facing +z with feet on y 0, whole from every side, with fingers, a face and ears; `rig: { humanoid: {...} }` gives bones that fit the same build' },
     garment: { params: { faces: 'faces', ease: 'number', relax: 'number', loose: 'loose', cut: 'cuts', thickness: 'number', hide: 'boolean', color: 'color', tag: 'string' }, required: ['faces'], run: garment as unknown as OpSpec['run'], says: 'makes clothes from a piece of the surface already there: relaxed, stood off by `ease`, `loose` for a bell sleeve, `cut` for a hem, with a thickness; they fit from every side and move with the same bones' },
     pose: { params: { humanoid: 'build', rotate: 'angles', move: 'angles', reach: 'reaches', rigid: 'string' }, required: ['humanoid'], run: poseStep as unknown as OpSpec['run'], says: 'holds what is there in a pose, by a humanoid\'s bones: for a still, as a character in a game takes hers from a clip' },
@@ -326,6 +326,35 @@ function checkParts(v: unknown): string | null {
     return null;
 }
 
+const LEVEL_FIELDS: Record<string, (v: unknown) => string | null> = {
+    count: (v) => (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 200 ? null : 'must be a whole number, 1..200'),
+    from: (v) => (isNum(v) && v >= 0 && v <= 1 ? null : "must be 0..1, a share of the parent's length"),
+    to: (v) => (isNum(v) && v >= 0 && v <= 1 ? null : "must be 0..1, a share of the parent's length"),
+    angle: (v) => (isNum(v) || isNums(v, 2) ? null : 'must be degrees, or [at `from`, at `to`]'),
+    length: (v) => ((isNum(v) && v > 0) || (isNums(v, 2) && (v as number[]).every((n) => n > 0)) ? null : 'must be a share above 0, or [at `from`, at `to`]'),
+    thickness: (v) => (isNum(v) && v > 0 && v <= 1 ? null : 'must be above 0 and up to 1, a share of the parent where it leaves'),
+    droop: (v) => (isNum(v) && Math.abs(v) <= 360 ? null : 'must be degrees, negative to lift'),
+    wander: (v) => (isNum(v) && v >= 0 && v <= 90 ? null : 'must be degrees, 0..90'),
+    whorl: (v) => (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 12 ? null : 'must be a whole number, 1..12'),
+    flat: (v) => (isNum(v) && v >= 0 && v <= 1 ? null : 'must be 0..1'),
+    leaves: (v) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 12 ? null : 'must be a whole number, 0..12'),
+};
+
+function checkLevels(v: unknown): string | null {
+    if (!Array.isArray(v) || v.length < 1 || v.length > 4) return 'must be 1 to 4 levels, the first for what leaves the trunk';
+    for (let i = 0; i < v.length; i++) {
+        const level = v[i] as Record<string, unknown> | null;
+        if (typeof level !== 'object' || level === null || Array.isArray(level)) return `[${i}] must be an object`;
+        for (const [key, value] of Object.entries(level)) {
+            const check = LEVEL_FIELDS[key];
+            if (!check) return `[${i}] has an unknown field "${key}"; a level takes ${Object.keys(LEVEL_FIELDS).join(', ')}`;
+            const bad = check(value);
+            if (bad) return `[${i}].${key} ${bad}`;
+        }
+    }
+    return null;
+}
+
 const KIND_CHECK: Record<Kind, (v: unknown) => string | null> = {
     number: (v) => (isNum(v) ? null : 'must be a number'),
     integer: (v) => (Number.isInteger(v) ? null : 'must be a whole number'),
@@ -364,6 +393,7 @@ const KIND_CHECK: Record<Kind, (v: unknown) => string | null> = {
     angles: (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((q) => isNums(q, 3)) ? null : 'must be { jointName: [x, y, z] }'),
     view: (v) => (VIEW_NAMES.includes(v as string) ? null : `must be one of ${VIEW_NAMES.join(', ')}`),
     strokes: (v) => (Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === 'object' && s !== null) ? null : 'must be a non-empty array of strokes, each { brush, ... }'),
+    levels: checkLevels,
     guides: (v) => (Array.isArray(v) && v.every((line) => Array.isArray(line) && line.length >= 2 && line.every((q) => isNums(q, 3))) ? null : 'must be an array of lines, each two or more [x, y, z]'),
     pattern: (v) => (DISPLACE_PATTERNS.includes(v as never) ? null : `must be one of ${DISPLACE_PATTERNS.join(', ')}`),
     where: (v) => (v === 'cavity' || v === 'edges' ? null : 'must be cavity or edges'),
