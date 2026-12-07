@@ -139,6 +139,10 @@ export const HOST_PAGE = (entry, failSubpackage = null, { hostGlobal = null, sub
   const screenCanvas = document.createElement('canvas');
   screenCanvas.width = window.innerWidth;
   screenCanvas.height = window.innerHeight;
+  // A host shows its screen canvas over the whole screen however many pixels the game gives it: left at its pixel size, one
+  // drawn at a phone's pixel ratio is a corner of the picture.
+  screenCanvas.style.width = '100vw';
+  screenCanvas.style.height = '100vh';
   document.body.appendChild(screenCanvas);
   const touchBridge = (${miniGameTouchBridge.toString()})(screenCanvas);
   const keyboardBridge = (${miniGameKeyboardBridge.toString()})(window);
