@@ -126,7 +126,9 @@ fn sdfTrace(origin : vec3f, dir : vec3f, maxT : f32) -> f32 {
     }
     return -1.0;
 }
-// Which way the field rises at p (away from the nearest surface), or zero where no level holds p.
+// Which way the field rises at p (away from the nearest surface), or zero where no level holds p or the field there is too flat to say:
+// a distance rises a unit a unit, and where the cells read less than half of that (on a wall thinner than the cell, whose two sides the
+// cells average into a level floor) what is left after the division is the noise along the wall.
 fn sdfSlope(p : vec3f) -> vec3f {
     let li = levelAt(p);
     if (li < 0) { return vec3f(0.0); }
@@ -136,7 +138,7 @@ fn sdfSlope(p : vec3f) -> vec3f {
                   sdfSample(l, p + vec3f(0.0, h, 0.0)) - sdfSample(l, p - vec3f(0.0, h, 0.0)),
                   sdfSample(l, p + vec3f(0.0, 0.0, h)) - sdfSample(l, p - vec3f(0.0, 0.0, h)));
     let len = length(g);
-    if (len < 1e-6) { return vec3f(0.0); }
+    if (len < h) { return vec3f(0.0); }
     return g / len;
 }
 // How far off its surface a ray from p starts: past the skin the level p is in grows every body by (half a cell of that level, or what the
@@ -500,11 +502,11 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
         let pos = worldFromDepth((vec2f(t) + 0.5) / vec2f(size), depth);
         if (dot(n, viewDirection(pos)) < 0.0) { n = -n; }
         eyeDistance = length(pos - frame.camera.xyz);
-        // A pixel on the edge two walls share holds, in a resolved G-buffer, a normal that is neither wall's (two octahedral codes averaged)
-        // and may face into one of them: a probe there would gather what comes out of that wall alone, and the edge pixels beside it, which
-        // hold the same wrong normal, would take it as theirs - a dashed dark line down the edge. The field knows which way is out.
+        // An edge pixel two walls share holds a normal that is neither's (a resolved G-buffer) and may face into one: a dashed dark line down
+        // the edge. The field's slope replaces it only toward the eye: in a level coarser than a wall is thick the slope may point out through
+        // the wall, and a probe turned that way starts outside the room and gathers the sky (a white band round the wall).
         let away = sdfSlope(pos);
-        if (dot(away, away) > 0.5 && dot(n, away) < 0.2) { n = away; }
+        if (dot(away, away) > 0.5 && dot(away, viewDirection(pos)) > 0.0 && dot(n, away) < 0.2) { n = away; }
         probePos = pos;
         probeNormal = n;
         // One ray in `stride` of the 64 is traced this frame, the cells alternating like a checkerboard from frame to frame.

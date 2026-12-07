@@ -26,6 +26,9 @@ REFERENCE = os.path.join(HERE, 'le_reference.json')
 REGIONS = {'right wall': (1050, 300), 'left wall': (150, 300), 'ceiling': (640, 60), 'floor': (640, 620), 'back wall': (440, 300),
            'red crate front': (880, 580), 'blue crate front': (350, 660), 'shelf front': (390, 430)}
 BAND = (0.45, 1.30)
+# One field over the scene is coarser than the crates are apart from the walls and gathers less (0.40 to 0.83 measured); what it is held to
+# is the top, which the white band broke by tens of times.
+COARSE_BAND = (0.30, 1.30)
 RADIUS = 10
 
 
@@ -42,24 +45,28 @@ def main():
         print('wrote', REFERENCE)
         return 0
     reference = json.load(open(REFERENCE))['regions']
-    picture = os.path.join(OUT, 'le_oracle.png')
-    if os.path.exists(picture):
-        os.remove(picture)
-    env = dict(os.environ, BACKEND='webgpu', HEADLESS_GPU='1', FILL='0', OUT=OUT.replace('\\', '/'),
-               EFFECTS=json.dumps([{'type': 'dynamicGI', 'enabled': True, 'uniforms': {'u_cellSize': 10}}]))
-    for name in ('PROJECT', 'SUN_INTENSITY', 'SUN_ELEV', 'SUN_AZIM'):
-        env.pop(name, None)
-    result = subprocess.run([shutil.which('bash') or 'bash', os.path.join(HERE, 'le-run.sh'), 'oracle'], env=env, cwd=ROOT, capture_output=True, text=True, encoding='utf8', errors='replace')
-    if result.returncode != 0 or not os.path.exists(picture):
-        raise SystemExit('no picture\n' + (result.stdout + result.stderr)[-600:])
-    engine = read(picture)
     failures = []
-    for name in REGIONS:
-        share = engine[name][1] / max(reference[name][1], 1e-6)
-        ok = BAND[0] <= share <= BAND[1]
-        print('%-18s cycles %.3f  engine %.3f  share %.2f%s' % (name, reference[name][1], engine[name][1], share, '' if ok else '   OUT OF BAND'))
-        if not ok:
-            failures.append('%s: share %.2f' % (name, share))
+    # Twice: the field that follows the camera at a 10 cm cell, and the one field over the whole scene (33 cm here, three times a wall's
+    # thickness), where a probe on a wall was turned to face out through it and drew a white band round the window (2026-12-06).
+    for cell, name, band in ((10, 'oracle', BAND), (0, 'oracle_one', COARSE_BAND)):
+        picture = os.path.join(OUT, 'le_%s.png' % name)
+        if os.path.exists(picture):
+            os.remove(picture)
+        env = dict(os.environ, BACKEND='webgpu', HEADLESS_GPU='1', FILL='0', OUT=OUT.replace(os.sep, '/'),
+                   EFFECTS=json.dumps([{'type': 'dynamicGI', 'enabled': True, 'uniforms': {'u_cellSize': cell}}]))
+        for key in ('PROJECT', 'SUN_INTENSITY', 'SUN_ELEV', 'SUN_AZIM'):
+            env.pop(key, None)
+        result = subprocess.run([shutil.which('bash') or 'bash', os.path.join(HERE, 'le-run.sh'), name], env=env, cwd=ROOT, capture_output=True, text=True, encoding='utf8', errors='replace')
+        if result.returncode != 0 or not os.path.exists(picture):
+            raise SystemExit('no picture: ' + (result.stdout + result.stderr)[-600:])
+        engine = read(picture)
+        print('u_cellSize %d' % cell)
+        for region in REGIONS:
+            share = engine[region][1] / max(reference[region][1], 1e-6)
+            ok = band[0] <= share <= band[1]
+            print('  %-18s cycles %.3f  engine %.3f  share %.2f%s' % (region, reference[region][1], engine[region][1], share, '' if ok else '   OUT OF BAND'))
+            if not ok:
+                failures.append('u_cellSize %d, %s: share %.2f' % (cell, region, share))
     print('window scene check ' + ('FAILED:\n   ' + '\n   '.join(failures) if failures else 'passed'))
     return 1 if failures else 0
 
