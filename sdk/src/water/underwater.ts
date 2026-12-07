@@ -118,14 +118,18 @@ void main() {
     if (descent > 0.0 && lensDepth < length(lens - entry) * descent) {
         entry = lens - dir * (max(lensDepth, 0.0) / descent);
     }
-    float len = sky ? u_range : min(length(target - entry), u_range);
+    // The water between the eye and what it sees, as far as that is: only the sky, which is nowhere, is given a length (u_range).
+    // What is seen was cut off at that length too, and past it the water took nothing more out: the far surface and the far bed
+    // kept half their light whatever lay between, and met at the horizon in a line.
+    float len = sky ? u_range : length(target - entry);
     // A standalone volume's plane is its surface. A rising ray travels through air beyond it.
     // Managed water draws its displaced surface into the depth buffer.
     if (u_managedSurface <= 0.5 && descent < 0.0) {
         float entryDepth = planeOffset - dot(up, entry);
         len = min(len, max(entryDepth, 0.0) / -descent);
     }
-    vec3 transmit = exp(-u_absorption.rgb * (u_density * len));
+    vec3 sigma = u_absorption.rgb * u_density;
+    vec3 transmit = exp(-sigma * len);
     float extinction = max(dot(u_absorption.rgb, vec3(1.0 / 3.0)) * u_density, 1e-5);
 
     vec4 sunDir, sunColor;
@@ -163,7 +167,15 @@ void main() {
     vec3 skyLight = max(u_ambient.rgb + 0.282095 * u_envIrradiance[0].rgb * u_envTint.rgb, vec3(0.0));
     vec3 direct = sunny ? sunColor.rgb * sunColor.a * max(cosUp,0.0) : vec3(0.0);
     scatter *= (skyLight + direct) * exp(-u_lightFalloff * u_cameraDepth);
-    vec3 col = colour * transmit + scatter * (1.0 - transmit);
+    // What the water along the ray gives back is summed along it, not taken at the camera: the light it scatters dims with depth at
+    // every place on the ray as it does at the eye (u_lightFalloff), so a ray going down gathers less than one going level and one
+    // going up more, and the water is dark below and bright toward the surface. Each place gives sigma of the light there and loses
+    // exp(-sigma s) of it on the way back, so the sum is sigma (1 - exp(-k len)) / k with k = sigma + falloff * descent: level, k is
+    // sigma and this is what it was (1 - transmit). A ray up a long way (k below nothing) is held to what the surface itself has.
+    vec3 k = sigma + u_lightFalloff * descent;
+    vec3 steady = step(vec3(1e-6), abs(k));
+    vec3 gathered = steady * sigma * (1.0 - exp(min(-k * len, vec3(12.0)))) / (k * steady + (1.0 - steady)) + (1.0 - steady) * sigma * len;
+    vec3 col = colour * transmit + scatter * min(gathered, vec3(exp(min(u_lightFalloff * u_cameraDepth, 12.0))));
 
     // Shafts: the sun scattered toward the eye by the water along the ray, wherever the shadow map says it gets in and in the pattern the waves throw.
     // The light of open, even water has an answer without walking the ray: what reaches a point s along it came down through
@@ -173,17 +185,16 @@ void main() {
     // water does: summed with one extinction for all three colours it stayed the sun's own colour, and deep water looked brown.
     if (sunny && u_shaftStrength > 0.0) {
         float span = min(len, u_shaftRange);
-        vec3 sigma = u_absorption.rgb * u_density;
-        float descent = -dot(lightUp, dir);
+        float sink = -dot(lightUp, dir);
         float depth0 = lightSurface - dot(lightUp, entry);
-        // The stretch of the ray that is under the surface, within the shafts' range.
-        float s0 = depth0 < 0.0 && descent > 0.0 ? -depth0 / descent : 0.0;
-        float s1 = descent < 0.0 ? min(span, max(depth0, 0.0) / -descent) : span;
-        s1 = depth0 < 0.0 && descent <= 0.0 ? s0 : max(s1, s0);
-        vec3 k = sigma * (descent / slant + 1.0);
-        vec3 steep = step(vec3(1e-5), abs(k));
+        // The stretch of the ray that is under the surface: all of it, as the sum has no need of a range (the walk has: u_shaftRange).
+        float s0 = depth0 < 0.0 && sink > 0.0 ? -depth0 / sink : 0.0;
+        float s1 = sink < 0.0 ? min(len, max(depth0, 0.0) / -sink) : len;
+        s1 = depth0 < 0.0 && sink <= 0.0 ? s0 : max(s1, s0);
+        vec3 ks = sigma * (sink / slant + 1.0);
+        vec3 steep = step(vec3(1e-5), abs(ks));
         vec3 open = exp(-sigma * (max(depth0, 0.0) / slant))
-            * (steep * (exp(-k * s0) - exp(-k * s1)) / (k * steep + (1.0 - steep)) + (1.0 - steep) * (s1 - s0));
+            * (steep * (exp(min(-ks * s0, vec3(12.0))) - exp(min(-ks * s1, vec3(12.0)))) / (ks * steep + (1.0 - steep)) + (1.0 - steep) * (s1 - s0));
         float phase = phaseHG(dot(dir, sunWater));
         // The step a ray through the whole range takes: a shorter ray (the bed a metre off) takes as many of them as it needs, not all of
         // them, so the water near the eye is sampled as finely as far off and the pixels that see something close are cheap.
@@ -249,7 +260,7 @@ export function registerUnderwaterEffect(): void {
             { name: 'u_cameraDepth', label: 'Camera Depth', min: 0, max: 100000, step: 1, defaultValue: 0 },
             // How fast the water's own light dims with the camera's depth, per world unit.
             { name: 'u_lightFalloff', label: 'Light Falloff', min: 0, max: 1, step: 0.0005, defaultValue: 0.004, worldUnits: -1 },
-            // The longest the water is seen through: what the sky, which has no surface, is fogged by.
+            // What the sky, which is nowhere, is fogged by. What is seen is fogged by how far off it is, however far.
             { name: 'u_range', label: 'Range', min: 10, max: 100000, step: 10, defaultValue: 4000, worldUnits: 1 },
             // The surface at the camera, which the water module sets: its normal and offset, and how soft the line it makes across the lens is.
             { name: 'u_planeNx', label: 'Surface Normal X', min: -1, max: 1, step: 0.01, defaultValue: 0 },
