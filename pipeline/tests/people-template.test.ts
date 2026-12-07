@@ -186,7 +186,8 @@ describe.skipIf(!folder)('the hm08 template', () => {
         expect(alone.cameras[0]!.error).toBeLessThan(0.02);
         expect(both.cameras[1]!.error).toBeLessThan(0.02);
         expect(noseError({})).toBeGreaterThan(0.0015);
-        expect(noseError(both.details)).toBeLessThan(0.0006);
+        // Within a millimetre: a face kept even gives up the sliders that would carry the nose sideways, which had been taking up some of this.
+        expect(noseError(both.details)).toBeLessThan(0.001);
         expect(noseError(both.details)).toBeLessThan(noseError(alone.details) * 0.5);
         // Both sides of the face come out the same, under a name that sets both.
         expect(Object.keys(both.details).some((n) => /\/[lr]-/.test(n))).toBe(false);

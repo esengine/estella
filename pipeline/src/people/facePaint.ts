@@ -28,7 +28,7 @@ export interface SkinPaint {
     skin?: Rgb;
     /** How much the tone varies over the body, 0..1. Default 0.5. */
     variation?: number;
-    brows?: FaceLayer & { /** Millimetres thick where it starts; it thins to its tail. Default 3.4. */ thickness?: number; /** How far the tail runs past the corner of the eye, in millimetres. Default 7. */ tail?: number; /** How much it arches, in millimetres. Default 1. */ arch?: number; /** How far above the corner of the eye it starts, in millimetres. Default 11. */ height?: number };
+    brows?: FaceLayer & { /** Millimetres thick where it starts; it thins to its tail. Default 3.4. */ thickness?: number; /** How far the tail runs past the corner of the eye, in millimetres. Default 7. */ tail?: number; /** How much it arches, in millimetres. Default 1. */ arch?: number; /** How far above the corner of the eye it starts, in millimetres. Default 11. */ height?: number; /** How far its inner end sits below that, in millimetres: a level or lowered brow. Default 1. */ slant?: number };
     liner?: FaceLayer & { /** Millimetres. Default 0.9. */ thickness?: number; /** How far the line runs out past the corner, in millimetres. Default 3. */ wing?: number };
     shadow?: FaceLayer;
     blush?: FaceLayer;
@@ -94,7 +94,7 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
     const cheek = mark('cheekL'), nose = mark('noseTip'), chin = mark('chinBottom'), forehead = mark('forehead');
     const faceDepth = nose[2] - 0.075;
 
-    const brows = { color: [0.2, 0.17, 0.16] as Rgb, strength: 0.85, thickness: 3.4, tail: 7, arch: 1, height: 11, ...paint.brows };
+    const brows = { color: [0.2, 0.17, 0.16] as Rgb, strength: 0.85, thickness: 3.4, tail: 7, arch: 1, height: 11, slant: 1, ...paint.brows };
     const liner = { color: [0.1, 0.07, 0.07] as Rgb, strength: 0.85, thickness: 0.9, wing: 3, ...paint.liner };
     const shadow = { color: [0.62, 0.38, 0.36] as Rgb, strength: 0.3, ...paint.shadow };
     const blush = { color: [0.9, 0.52, 0.5] as Rgb, strength: 0.16, ...paint.blush };
@@ -140,7 +140,7 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
             if (brows.strength > 0) {
                 // Placed from the eye it is over: a brow sits a finger's width above the lid, whatever the brow bone does.
                 const rise = brows.height * mm;
-                const a = [eyeIn[0] - 1.5 * mm, eyeIn[1] + rise - 1 * mm], m = [lidUp[0] + 3 * mm, lidUp[1] + rise * 0.72 + brows.arch * mm];
+                const a = [eyeIn[0] - 1.5 * mm, eyeIn[1] + rise - brows.slant * mm], m = [lidUp[0] + 3 * mm, lidUp[1] + rise * 0.72 + brows.arch * mm];
                 const b = [eyeOut[0] + brows.tail * mm, eyeOut[1] + rise * 0.7];
                 const [d, t] = nearCurve(x, py, a, m, b);
                 const thick = brows.thickness * mm * (t < 0.12 ? 0.55 + 0.45 * (t / 0.12) : 1 - 0.62 * smooth(0.35, 1, t)) * 0.5;

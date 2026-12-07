@@ -185,9 +185,9 @@ export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
             const m = centre(positions, face.v);
             const off = Math.hypot(m[0] - eye.c[0], m[1] - eye.c[1]) / eye.r;
             const front = m[2] > eye.c[2];
-            // The template's eye is rings of faces about its front: the two innermost are the pupil, and the iris ends where its texture does.
+            // The template's eye is rings of faces about its front: the innermost are the pupil, and the iris is out to the ring its texture ends on.
             if (front && off < 0.12) put(face.v, 'pupil', [0.01, 0.01, 0.01, 1], { roughness: 0.1 });
-            else if (front && off < 0.46) put(face.v, 'iris', iris, { roughness: 0.15 });
+            else if (front && off < 0.6) put(face.v, 'iris', iris, { roughness: 0.15 });
             else put(face.v, 'eye', sclera, { roughness: 0.2 });
         } else if (face.group === 'helper-upper-teeth' || face.group === 'helper-lower-teeth') put(face.v, 'teeth', colour(undefined, TEETH), { roughness: 0.25 });
         else if (face.group === 'helper-tongue') put(face.v, 'tongue', colour(undefined, TONGUE));

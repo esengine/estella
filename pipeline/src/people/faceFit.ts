@@ -431,6 +431,9 @@ export function fitFace(data: MakeHumanData, positions: Float32Array, views: rea
     };
     const byName = new Map(modifiers.map((m) => [m.name, m]));
     for (const m of modifiers) {
+        // A slider that carries the nose or the mouth to one side has no twin to balance it: in a face meant to be even it stays where
+        // it is, or one picture taken a little from the side is answered by a crooked face.
+        if (symmetric && !m.side && /-in-out$/.test(m.name)) continue;
         if (!symmetric || !m.side) { add(m.name, [m]); continue; }
         if (m.side === 'right') continue;
         const slash = m.name.indexOf('/');
