@@ -13,7 +13,7 @@ import { fetchSoundFont, libraryFont, soundFontFile, soundFontLibraryStatus, SOU
 import { creditOf, licenceWarnings, soundFontCredit, upsertCredit } from '../src/sound/credits';
 
 const root = mkdtempSync(path.join(tmpdir(), 'es-soundfonts-'));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 
 const BANK = new Uint8Array(4096).map((_, i) => (i * 31) & 255);
 const font = (over: Partial<LibraryFont> = {}): LibraryFont => ({
