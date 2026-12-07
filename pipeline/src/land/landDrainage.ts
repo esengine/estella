@@ -450,8 +450,11 @@ const SKY_RAYS = 16;
 /** The ways a horizon is kept for, in the order its numbers are held: east, south-east, south, south-west, west, north-west, north, north-east. */
 export const HORIZON_WAYS = 8;
 
-/** A land's horizon: how high the ground about each sample stands into the sky, as the sine of its angle, toward each of {@link HORIZON_WAYS} ways. */
-export type LandHorizon = Float32Array[];
+/**
+ * A land's horizon: how high the ground about each sample stands into the sky, as the sine of its angle, toward each of
+ * {@link HORIZON_WAYS} ways. Kept on the grid it was found on (`side` samples a side): eight grids the size of a large land are half a gigabyte.
+ */
+export interface LandHorizon { side: number; ways: Float32Array[] }
 
 /**
  * How high the horizon stands at each sample toward eight ways round the compass: the sine of the angle the ground that way rises
@@ -477,16 +480,16 @@ export function landHorizon(h: Float32Array, n: number, cellX: number, cellZ: nu
             into[j * side + i] = into[j * side + i]! + rise / Math.sqrt(1 + rise * rise) / each;
         }
     }
-    return ways.map((way) => growGrid(way, side, n));
+    return { side, ways };
 }
 
 /**
  * How much of the sky each sample sees, 0 to 1: 1 on open ground and on a crest, less in a gorge, under a cliff and in the fold
  * between two hills, where the ground about it stands up into the sky. One less the mean of its horizon round the compass: what the
- * red of a Terrain's occlusion map holds.
+ * red of a Terrain's occlusion map holds. Read at `n` samples a side.
  */
-export function landSky(horizon: LandHorizon): Float32Array {
-    const sky = new Float32Array(horizon[0]!.length);
-    for (let k = 0; k < sky.length; k++) { let sum = 0; for (const way of horizon) sum += way[k]!; sky[k] = 1 - sum / horizon.length; }
-    return sky;
+export function landSky(horizon: LandHorizon, n: number): Float32Array {
+    const sky = new Float32Array(horizon.side * horizon.side);
+    for (let k = 0; k < sky.length; k++) { let sum = 0; for (const way of horizon.ways) sum += way[k]!; sky[k] = 1 - sum / horizon.ways.length; }
+    return growGrid(sky, horizon.side, n);
 }

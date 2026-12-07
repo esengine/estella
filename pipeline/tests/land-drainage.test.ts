@@ -73,8 +73,8 @@ describe('where water goes', () => {
         // A wall along x = 64 and beyond it high ground, with a valley forty samples wide cut down through it about x = 96.
         const n = 129, h = new Float32Array(n * n);
         for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = Math.abs(i - 96) < 20 ? 0 : i > 64 ? 200 : 0;
-        const horizon = landHorizon(h, n, CELL, CELL), sky = landSky(horizon), west = 64 * n + 40, valley = 64 * n + 96;
-        const [east, southEast, south, southWest, westward, northWest, north, northEast] = horizon as [Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array];
+        const horizon = landHorizon(h, n, CELL, CELL), sky = landSky(horizon, n), west = 64 * n + 40, valley = 64 * n + 96;
+        const [east, southEast, south, southWest, westward, northWest, north, northEast] = horizon.ways as [Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array];
         // West of the wall, 24 samples off: 200 up over 192 along is 46 degrees to the east, less aslant, and nothing behind.
         expect(east[west]!).toBeGreaterThan(0.6);
         expect(southEast[west]!).toBeGreaterThan(0.3);
@@ -87,7 +87,8 @@ describe('where water goes', () => {
         expect(north[valley]!).toBeLessThan(0.25);
         expect(south[valley]!).toBeLessThan(0.25);
         expect(sky[valley]!).toBeLessThan(0.65);
-        expect(sky[west]!).toBeCloseTo(1 - horizon.reduce((sum, way) => sum + way[west]!, 0) / 8, 5);
+        expect(horizon.side).toBe(n);
+        expect(sky[west]!).toBeCloseTo(1 - horizon.ways.reduce((sum, way) => sum + way[west]!, 0) / 8, 5);
         // On the top, away from the edge, nothing stands above.
         expect(sky[20 * n + 120]!).toBe(1);
     });

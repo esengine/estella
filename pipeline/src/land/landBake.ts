@@ -283,7 +283,7 @@ class Grid {
     /** How far each sample lies below the ground within `across` of it. */
     hollow(across: number): Float32Array { return this.kept(`hollow:${across}`, () => landHollow(this.h, this.n, this.cellX, this.cellZ, across)); }
     /** How much of the sky each sample sees, 0 to 1. */
-    sky(): Float32Array { return this.kept('sky', () => landSky(this.horizon())); }
+    sky(): Float32Array { return this.kept('sky', () => landSky(this.horizon(), this.n)); }
     /** How high the horizon stands toward each quarter of the compass. */
     horizon(): LandHorizon {
         if (this.horizonAt !== this.stamp || !this.horizonHeld) { this.horizonHeld = landHorizon(this.h, this.n, this.cellX, this.cellZ); this.horizonAt = this.stamp; }
@@ -1218,19 +1218,22 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
     }
     let occlusion: Uint8Array | null = null, horizonRest: Uint8Array | null = null;
     if ((source.occlusion ?? 0) > 0) {
-        const horizon = g.horizon(), byte = (v: number): number => Math.round(clamp(v, 0, 1) * 255);
+        const horizon = g.horizon(), sum = new Uint16Array(m * m);
         occlusion = new Uint8Array(m * m * 4);
         horizonRest = new Uint8Array(m * m * 4);
-        for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
-            const k = j * n + i, o = (j * m + i) * 4;
-            let sum = 0;
-            for (let way = 0; way < 8; way++) {
-                const v = byte(horizon[way]![k]!);
-                sum += v;
-                if (way < 3) occlusion[o + 1 + way] = v; else if (way < 7) horizonRest[o + way - 3] = v;
+        // A way at a time: each is read at the land's own size, written, and let go.
+        for (let way = 0; way < 7; way++) {
+            const whole = growGrid(horizon.ways[way]!, horizon.side, n), into = way < 3 ? occlusion : horizonRest, at = way < 3 ? 1 + way : way - 3;
+            for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+                const o = j * m + i, v = Math.round(clamp(whole[j * n + i]!, 0, 1) * 255);
+                into[o * 4 + at] = v; sum[o] = sum[o]! + v;
             }
-            // Red is worked from the bytes written, so north-east read back from the eight is the north-east that was meant.
-            occlusion[o] = 255 - Math.round(sum / 8);
+        }
+        // Red is worked from the bytes written, so north-east read back from the eight is the north-east that was meant.
+        const last = growGrid(horizon.ways[7]!, horizon.side, n);
+        for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+            const o = j * m + i;
+            occlusion[o * 4] = 255 - Math.round((sum[o]! + Math.round(clamp(last[j * n + i]!, 0, 1) * 255)) / 8);
         }
     }
     const cover = weights.map((w) => { let sum = 0; for (const v of w.values) sum += v; return { name: w.name, cover: +(sum / 255 / (m * m)).toFixed(3) }; });

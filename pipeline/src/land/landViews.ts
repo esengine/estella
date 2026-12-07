@@ -26,7 +26,7 @@ function landWaterOf(land: BakedLand): Float32Array {
 }
 function landSkyOf(land: BakedLand): Float32Array {
     let sky = skyOf.get(land);
-    if (!sky) skyOf.set(land, sky = landSky(landHorizon(land.heights, land.n, land.size[0] / (land.n - 1), land.size[1] / (land.n - 1))));
+    if (!sky) skyOf.set(land, sky = landSky(landHorizon(land.heights, land.n, land.size[0] / (land.n - 1), land.size[1] / (land.n - 1)), land.n));
     return sky;
 }
 // How much water gathers: dry ground pale, the foot of a slope green, then blue from 0.5 (a gully) through 0.7 (a river) to the trunk.
