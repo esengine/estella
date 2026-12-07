@@ -7,6 +7,7 @@ import { applyStrokes, shapePositions } from '../src/people/personShape';
 import { paintSkin, poreNormals } from '../src/people/facePaint';
 import { eyeMaps } from '../src/people/eyeMaps';
 import { FACE_LANDMARKS } from '../src/people/faceFit';
+import { personScalpFaces } from '../src/modeling/person';
 
 describe('strokes', () => {
     // A strip of five quads along x, each side of the middle.
@@ -131,6 +132,35 @@ describe.skipIf(!folder)('the skin\'s picture', () => {
         expect(rough(FACE_LANDMARKS.lipsMid!)).toBeLessThan(rough(FACE_LANDMARKS.jawL!) - 40);
         expect(at({ size: tex.size, rgba: tex.surface }, FACE_LANDMARKS.jawL!)[2]).toBe(0);
     }, 60000);
+
+    it('keeps the hollow of the mouth dark with nothing on the lips, so a corner that gapes does not show pale skin', () => {
+        const positions = shapePositions(data, who);
+        const tex = paintSkin(data.base(), positions, { size: 1024, skin: [0.8, 0.65, 0.58], variation: 0, lips: { strength: 0 } });
+        const lip = FACE_LANDMARKS.lipsMid! * 3;
+        const inside: number[] = [];
+        for (const face of data.base().faces) {
+            if (face.group !== 'body') continue;
+            for (const v of face.v) if (Math.abs(positions[v * 3]!) < 0.03 && Math.abs(positions[v * 3 + 1]! - positions[lip + 1]!) < 0.012 && positions[lip + 2]! - positions[v * 3 + 2]! > 0.012 && positions[lip + 2]! - positions[v * 3 + 2]! < 0.06) inside.push(v);
+        }
+        expect(inside.length).toBeGreaterThan(3);
+        for (const v of inside) expect(at(tex, v)[0]).toBeLessThan(90);
+        // The lip itself is left the skin's.
+        expect(at(tex, FACE_LANDMARKS.lowerLipBottom!)[0]).toBeGreaterThan(180);
+    });
+
+    it('tones the scalp to a soft edge that crosses faces, not along their outline', () => {
+        const positions = shapePositions(data, who);
+        const scalpFaces = personScalpFaces(data);
+        const off = { strength: 0 };
+        const tex = paintSkin(data.base(), positions, { size: 1024, skin: [1, 0, 0], variation: 0, scalpFaces, scalp: { color: [0, 0, 1], strength: 1 }, brows: off, blush: off, shadow: off, liner: off, lips: off });
+        const scalp = new Set(scalpFaces.flatMap((f) => data.base().faces[f]!.v));
+        let hair = 0, between = 0;
+        for (const v of scalp) { const blue = at(tex, v)[2]!; if (blue > 240) hair++; else if (blue > 25 && blue < 230) between++; }
+        expect(hair).toBeGreaterThan(50);
+        expect(between).toBeGreaterThan(10);
+        // The brow is no part of it.
+        expect(at(tex, FACE_LANDMARKS.browMidL!)).toEqual([255, 0, 0]);
+    });
 
     it('refuses a size that is not a picture\'s', () => {
         expect(() => paintSkin(data.base(), shapePositions(data, who), { size: 10 })).toThrow(/size 10 must be/);

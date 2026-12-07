@@ -14,6 +14,7 @@
  */
 import { pictureRows, type FaceCamera } from './faceFit';
 import type { BaseMesh } from './makehumanData';
+import { padTexels, usedTexels } from './skinTexels';
 
 export interface SkinPicture {
     /** Four bytes a pixel, rows from the top, as a picture stores colour (sRGB). */
@@ -151,7 +152,7 @@ export function projectSkin(base: BaseMesh, positions: Float32Array, under: { si
             if (!(u >= 0 && v >= 0 && u < w - 1 && v < h - 1)) continue;
             // Behind something nearer this camera, by more than the grid could be wrong.
             const cell = Math.min(s.lines - 1, Math.floor((v + 0.5) * s.fine)) * s.cols + Math.min(s.cols - 1, Math.floor((u + 0.5) * s.fine));
-            if (s.toward[0] * x + s.toward[1] * y + s.toward[2] * z < s.depth[cell]! - 0.003) continue;
+            if (s.toward[0] * x + s.toward[1] * y + s.toward[2] * z < s.depth[cell]! - 0.002) continue;
             const iu = Math.floor(u), iv = Math.floor(v), fu = u - iu, fv = v - iv;
             const at = (iv * w + iu) * 4, w00 = (1 - fu) * (1 - fv), w10 = fu * (1 - fv), w01 = (1 - fu) * fv, w11 = fu * fv;
             // Squared: a place seen at a slant is stretched thin in the picture, and loses to the same place seen square on from its other side.
@@ -198,6 +199,30 @@ export function projectSkin(base: BaseMesh, positions: Float32Array, under: { si
         }
     }
 
+    // A sliver no camera saw between places they did (the crease where the lips meet, the fold of a lid) takes what is seen beside it:
+    // left as it was, it shows as a line of the old skin through the new. Only a sliver: each pass reaches a texel further and counts less.
+    for (let pass = Math.max(1, Math.round(size * 0.004)); pass > 0; pass--) {
+        const filled: number[] = [];
+        for (let y = 1; y < size - 1; y++) {
+            for (let x = 1; x < size - 1; x++) {
+                const texel = y * size + x;
+                if (!done[texel] || sure[texel]! > 0) continue;
+                let weight = 0, from = 0, r = 0, g = 0, b = 0;
+                for (const beside of [texel - 1, texel + 1, texel - size, texel + size]) {
+                    const w = sure[beside]!;
+                    if (w <= 0) continue;
+                    weight += w; from++; r += got[beside * 3]! * w; g += got[beside * 3 + 1]! * w; b += got[beside * 3 + 2]! * w;
+                }
+                if (weight > 0) filled.push(texel, r / weight, g / weight, b / weight, weight / from * 0.9);
+            }
+        }
+        for (let i = 0; i < filled.length; i += 5) {
+            const texel = filled[i]!;
+            got[texel * 3] = filled[i + 1]!; got[texel * 3 + 1] = filled[i + 2]!; got[texel * 3 + 2] = filled[i + 3]!;
+            sure[texel] = filled[i + 4]!;
+        }
+    }
+
     // The tone of what was seen well against the tone it replaces, for the body no picture saw.
     const tone: [number, number, number] = [1, 1, 1];
     if (options.matchTone ?? true) {
@@ -238,6 +263,8 @@ export function projectSkin(base: BaseMesh, positions: Float32Array, under: { si
         }
         rgba[i * 4 + 3] = under.rgba[i * 4 + 3]!;
     }
+    // What no face uses takes the new skin beside it, as it took the old.
+    padTexels(rgba, usedTexels(base, size), size);
     return { size, rgba, coverage, tone };
 }
 
