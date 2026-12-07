@@ -123,6 +123,28 @@ export function personScalpFaces(data: MakeHumanData): number[] {
     return out;
 }
 
+/** The head's skin, as template vertices: what a fit to a picture may move (people/faceRefine.ts). */
+export function personHeadVertices(data: MakeHumanData): number[] {
+    const parts = vertexParts(data), headPart = PART_NAMES.indexOf('head');
+    return (data.base().groups.get('body') ?? []).filter((v) => parts[v] === headPart);
+}
+
+/** The front of the face, as template vertices, without the scalp and the ears: what can be the face's outline in a picture. */
+export function personFaceVertices(data: MakeHumanData): number[] {
+    const base = data.base();
+    let neutral = neutralOf.get(data);
+    if (!neutral) neutralOf.set(data, neutral = shapePositions(data, {}));
+    const parts = vertexParts(data), headPart = PART_NAMES.indexOf('head');
+    const out = new Set<number>();
+    for (const face of base.faces) {
+        if (face.group !== 'body' || face.v.filter((v) => parts[v] === headPart).length * 2 <= face.v.length) continue;
+        let x = 0, y = 0, z = 0;
+        for (const v of face.v) { x += neutral[v * 3]!; y += neutral[v * 3 + 1]!; z += neutral[v * 3 + 2]!; }
+        if (headTag(x / face.v.length, y / face.v.length, z / face.v.length) === 'face') for (const v of face.v) out.add(v);
+    }
+    return [...out];
+}
+
 export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
     const data = personData(p.data);
     const base = data.base();

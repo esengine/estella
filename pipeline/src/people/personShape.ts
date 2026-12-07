@@ -33,6 +33,11 @@ export interface PersonShape {
      * the texture, the bones and the next person all still fit.
      */
     strokes?: readonly PersonStroke[];
+    /**
+     * This person's own shape past what the sliders say: template vertices and how far each is moved, three numbers each, in metres.
+     * What a fit to a picture leaves (faceRefine.ts), applied after the sliders and before any stroke.
+     */
+    offsets?: { indices: readonly number[]; deltas: readonly number[] };
 }
 
 export interface PersonStroke {
@@ -156,6 +161,14 @@ export function shapePositions(data: MakeHumanData, shape: PersonShape = {}): Fl
         for (const v of ground) y += out[v * 3 + 1]!;
         y /= ground.length;
         for (let i = 1; i < out.length; i += 3) out[i] = out[i]! - y;
+    }
+    if (shape.offsets) {
+        const { indices, deltas } = shape.offsets;
+        if (deltas.length !== indices.length * 3) throw new Error(`offsets: ${indices.length} vertices need ${indices.length * 3} numbers, and there are ${deltas.length}`);
+        indices.forEach((v, i) => {
+            if (!Number.isInteger(v) || v < 0 || v * 3 + 2 >= out.length) throw new Error(`offsets: the template has no vertex ${v}`);
+            for (let k = 0; k < 3; k++) out[v * 3 + k] = out[v * 3 + k]! + deltas[i * 3 + k]!;
+        });
     }
     if (shape.strokes && shape.strokes.length > 0) applyStrokes(base, out, shape.strokes);
     return out;

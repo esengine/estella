@@ -106,7 +106,7 @@ export interface FaceSolution {
 const RAD = Math.PI / 180;
 
 /** The two rows of a turn that a picture sees: x across, and y down. */
-function pictureRows(yaw: number, pitch: number, roll: number): number[] {
+export function pictureRows(yaw: number, pitch: number, roll: number): number[] {
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
     // R = Rz(roll) Rx(pitch) Ry(yaw), rows 0 and 1.
     const r0 = [cr * cy - sr * sp * sy, -sr * cp, cr * sy + sr * sp * cy];
