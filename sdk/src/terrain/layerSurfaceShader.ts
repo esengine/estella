@@ -260,8 +260,7 @@ vec2 tnNearFar(float eye, float scale) {
 struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; float tileScale; };
 // paintA / paintB: the weights of layers 1 to 4 and 5 to 8. at: where the ground is, as its layers are laid (the top plane reads at.xz,
 // the sides (at.z, at.y) and (at.x, at.y)); dpx / dpy its gradients across the screen. N: the ground's normal. planes: how much of each
-// plane is read (x, top, z), their weights summing to one. eye: distance used to soften each layer's repeat. toEye: the unit way
-// from the ground to the eye, for the top plane's relief (zero where there is no eye to lean toward).
+// plane is read (x, top, z), summing to one. eye: its distance, which softens each layer's repeat. toEye: the unit way to the eye (zero: no relief).
 TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye) {
     int count = int(u_layerCount + 0.5);
     // Each painted layer's say, broken up by noise of its own so where two meet the edge is ragged, not the paint's gradient. Three
