@@ -38,6 +38,8 @@ interface Placed {
     inverse: Float64Array;
     min: [number, number, number];
     max: [number, number, number];
+    /** Whether its axes lie along the grid's (see `GlobalSdf.grownBox`). */
+    aligned: boolean;
 }
 
 interface Level {
@@ -64,6 +66,22 @@ export class GlobalSdf {
     /** How far a level grows a body past its surface, in cells of the level, where the body's own field did not already (see `rebuild_`). */
     static readonly SKIN_CELLS = 0.5;
     private placed_ = new Map<number, Placed>();
+
+    /**
+     * The half sizes a level of `cell` gives a box, in the box's own units: each side thinner than a cell is made a cell (the cell's
+     * diagonal where the box is turned against the grid), since a wall thinner than that falls between the cell centres and a ray, the
+     * sun's among them, passes through it. Only that side: grown all round, a crate half a metre from a wall closes the gap a ray
+     * should see through, and a thin lamp is a tenth wider and brighter.
+     */
+    static grownBox(box: readonly [number, number, number], scale: number, aligned: boolean, cell: number): [number, number, number] {
+        const least = ((aligned ? 1 : Math.sqrt(3)) * cell) / (2 * scale);
+        return [Math.max(box[0], least), Math.max(box[1], least), Math.max(box[2], least)];
+    }
+
+    /** How far a level of `cell` grows a mesh past its surface: its thickness is not known, so half a cell a side, less what its own field was grown by. */
+    static skinOf(sdf: MeshSdf, scale: number, cell: number): number {
+        return Math.max(0, GlobalSdf.SKIN_CELLS * cell - sdf.inflate * scale);
+    }
 
     constructor(levels: readonly GlobalSdfLevel[]) {
         this.levels = levels.map((l) => {
@@ -216,16 +234,22 @@ export class GlobalSdf {
                 min[k] = Math.min(min[k], w); max[k] = Math.max(max[k], w);
             }
         }
-        return { instance, scale, inverse, min, max };
+        // Whether its axes are the grid's: every column of the rotation has one component and no more.
+        const aligned = r.every((column) => column.filter((v) => Math.abs(v) > 1e-4).length === 1);
+        return { instance, scale, inverse, min, max, aligned };
     }
 
-    private distanceTo_(placed: Placed, p: readonly [number, number, number]): number {
+    private distanceTo_(placed: Placed, p: readonly [number, number, number], box: readonly [number, number, number] | null = null): number {
         const i = placed.inverse;
         const local: [number, number, number] = [
             i[0]! * p[0]! + i[4]! * p[1]! + i[8]! * p[2]! + i[12]!,
             i[1]! * p[0]! + i[5]! * p[1]! + i[9]! * p[2]! + i[13]!,
             i[2]! * p[0]! + i[6]! * p[1]! + i[10]! * p[2]! + i[14]!,
         ];
+        if (box) {
+            const q = [Math.abs(local[0]) - box[0], Math.abs(local[1]) - box[1], Math.abs(local[2]) - box[2]];
+            return (Math.hypot(Math.max(q[0]!, 0), Math.max(q[1]!, 0), Math.max(q[2]!, 0)) + Math.min(Math.max(q[0]!, q[1]!, q[2]!), 0)) * placed.scale;
+        }
         return sampleMeshSdf(placed.instance.sdf, local) * placed.scale;
     }
 
@@ -261,16 +285,16 @@ export class GlobalSdf {
         const p: [number, number, number] = [0, 0, 0];
         for (const placed of near) {
             const owner = placed.instance.id < 126 ? placed.instance.id + 1 : 127;
-            // Every body is at least a cell of THIS level thick: half a cell a side, less what its own field was already grown by. A wall
-            // thinner than the cell would otherwise fall between the cell centres and a ray, the sun's among them, would pass through it.
-            const skin = Math.max(0, GlobalSdf.SKIN_CELLS * cell - placed.instance.sdf.inflate * placed.scale);
+            const { sdf } = placed.instance;
+            const grown = sdf.box ? GlobalSdf.grownBox(sdf.box, placed.scale, placed.aligned, cell) : null;
+            const skin = grown ? 0 : GlobalSdf.skinOf(sdf, placed.scale, cell);
             // The cells within the reach of this instance box, inside the region.
             const lo2 = [0, 1, 2].map((k) => Math.max(a[k]!, Math.floor((placed.min[k]! - reach) / cell))), hi2 = [0, 1, 2].map((k) => Math.min(b[k]!, Math.ceil((placed.max[k]! + reach) / cell)));
             for (let z = lo2[2]!; z < hi2[2]!; z++) for (let y = lo2[1]!; y < hi2[1]!; y++) for (let x = lo2[0]!; x < hi2[0]!; x++) {
                 p[0] = (x + 0.5) * cell; p[1] = (y + 0.5) * cell; p[2] = (z + 0.5) * cell;
                 if (p[0] < placed.min[0]! - reach || p[0] > placed.max[0]! + reach || p[1] < placed.min[1]! - reach || p[1] > placed.max[1]! + reach
                     || p[2] < placed.min[2]! - reach || p[2] > placed.max[2]! + reach) continue;
-                const v = this.distanceTo_(placed, p) - skin, at = (x & mask) + (y & mask) * dim + (z & mask) * dim * dim;
+                const v = this.distanceTo_(placed, p, grown) - skin, at = (x & mask) + (y & mask) * dim + (z & mask) * dim * dim;
                 if (v >= level.data[at]!) continue;
                 level.data[at] = Math.max(v, -reach);
                 level.ownerWords[at >> 2] = ((level.ownerWords[at >> 2]! & ~(255 << ((at & 3) * 8))) | (owner << ((at & 3) * 8))) >>> 0;

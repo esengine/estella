@@ -126,26 +126,15 @@ fn sdfTrace(origin : vec3f, dir : vec3f, maxT : f32) -> f32 {
     }
     return -1.0;
 }
-// Which way the field rises at p (away from the nearest surface), or zero where no level holds p or the field there is too flat to say:
-// a distance rises a unit a unit, and where the cells read less than half of that (on a wall thinner than the cell, whose two sides the
-// cells average into a level floor) what is left after the division is the noise along the wall.
-fn sdfSlope(p : vec3f) -> vec3f {
-    let li = levelAt(p);
-    if (li < 0) { return vec3f(0.0); }
-    let l = u32(li);
-    let h = gi.levelB[l].x * 0.5;
-    let g = vec3f(sdfSample(l, p + vec3f(h, 0.0, 0.0)) - sdfSample(l, p - vec3f(h, 0.0, 0.0)),
-                  sdfSample(l, p + vec3f(0.0, h, 0.0)) - sdfSample(l, p - vec3f(0.0, h, 0.0)),
-                  sdfSample(l, p + vec3f(0.0, 0.0, h)) - sdfSample(l, p - vec3f(0.0, 0.0, h)));
-    let len = length(g);
-    if (len < h) { return vec3f(0.0); }
-    return g / len;
-}
-// How far off its surface a ray from p starts: past the skin the level p is in grows every body by (half a cell of that level, or what the
-// fattest mesh field was grown by where that is more) and half a cell on, so the field there reads half a cell where nothing else is near.
-fn liftAt(p : vec3f) -> f32 {
-    let cell = gi.levelB[u32(max(levelAt(p), 0))].x;
-    return max(gi.sunRad.w, max(gi.misc.w, 0.5 * cell) + 0.5 * cell);
+// How far off its surface a ray from p (facing n) starts: half a cell of p's level past what the level grew the body by, which the field
+// at p says (a surface reads minus its skin: nothing for a body a cell thick, see GlobalSdf.grownBox), or past what a mesh's own field was
+// grown by. Farther, and a gap a few cells wide between two bodies is a gap the ray starts most of the way across.
+fn liftAt(p : vec3f, n : vec3f) -> f32 {
+    let l = u32(max(levelAt(p), 0));
+    let cell = gi.levelB[l].x;
+    let lift = max(max(-sdfSample(l, p), 0.0) + 0.5 * cell, gi.misc.w * 1.8);
+    // The cells of a coarse level round a thin wall read shallower than its skin is: where the point is still not half a cell clear, the rest.
+    return lift + clamp(0.5 * cell - sdfSample(l, p + n * lift), 0.0, cell);
 }
 // Where a ray from a surface point may start. Lifted off its own surface the point can still be inside what a trace calls a hit of ANOTHER
 // surface (a wall the next wall over meets: the corner of a room), and every ray from there would hit at 0 and bring nothing, which is a
@@ -199,8 +188,8 @@ fn unpackColour(w : u32) -> vec3f {
 }
 
 // What the cards of one instance say a ray brings back from the surface it hit at point, travelling along dir: the cards that face it,
-// blended by how squarely each does, from the pixel whose surface is within the tolerance of the point. w is how far that pixel is, or
-// -1 when no card of the instance holds the point.
+// blended by how squarely each does, from the pixel whose surface is within the tolerance of the point. w is how far that pixel is (and
+// the tolerance more where the point is beside the face, not on it), or -1 when no card of the instance holds the point.
 fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32) -> vec4f {
     let b = instBase(i);
     let wmin = insts[b + 7u];
@@ -244,7 +233,10 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32) -> vec4f {
         let cardDepth = f32(depth16) / 65534.0 * ext;
         let off = abs(cardDepth - pointDepth) * scale;
         if (off > tol) { continue; }
-        offs[axis] = off;
+        // Beside the face and not on it (a ray that passes a quarter of a cell from a body's edge is a hit): it answers only where nothing
+        // has the point within its outline, or a lamp on a wall is as much wider as the cell is coarse and the room that much brighter.
+        let beside = lu < comp(lmin, uv.x) || lu > comp(lmax, uv.x) || lv < comp(lmin, uv.y) || lv > comp(lmax, uv.y);
+        offs[axis] = off + select(0.0, tol, beside);
         lights[axis] = radIn[idx].xyz;
         weights[axis] = weight;
     }
@@ -269,8 +261,8 @@ fn ownerAt(l : u32, c : vec3i) -> u32 {
 }
 
 // What a ray brings back from the surface it hit at point. The field names the instance the point is by, so the cards of that one are
-// asked; only where it says none (or its cards do not hold the point) are all of them, and of those the nearest wins. A hit found in a
-// coarse level is a cell of that level off the surface, and the cards are asked to forgive as much.
+// asked; only where it says none, or the nearest face it has for the ray is over a cell and a mesh's own growth off, are all, and the
+// nearest wins. Under a ceiling beside a wall the cell may be the wall's, whose face on the ray's side is the one outdoors.
 fn lookup(point : vec3f, dir : vec3f) -> vec3f {
     let l = u32(max(levelAt(point), 0));
     let cell = gi.levelB[l].x;
@@ -278,7 +270,7 @@ fn lookup(point : vec3f, dir : vec3f) -> vec3f {
     let owner = ownerAt(l, vec3i(floor(point / cell)));
     if (owner > 0u && owner < 127u && owner <= gi.counts.x) {
         let r = lookupIn(owner - 1u, point, dir, tol);
-        if (r.w >= 0.0) { return r.xyz; }
+        if (r.w >= 0.0 && r.w <= cell + gi.misc.w) { return r.xyz; }
     }
     var best = vec3f(0.0);
     var bestError = 1e30;
@@ -399,7 +391,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
     let scale = insts[b + 7u].w;
     let nl = unpackNormal(pix.x, pix.y);
     let n = normalize((m0.xyz * nl.x + m1.xyz * nl.y + m2.xyz * nl.z) / scale);
-    let lift = liftAt(pos);
+    let lift = liftAt(pos, n);
     let origin = clearOrigin(pos + n * lift, false);
     let ray = probeRay(lid & 7u, lid >> 3u, n, p, u32(gi.origin.w));
     let d = ray.xyz;
@@ -458,6 +450,33 @@ fn viewDirection(p : vec3f) -> vec3f {
     if (frame.camera.w > 0.5) { return normalize(frame.camera.xyz - p); }
     return frame.camera.xyz;
 }
+// The normal of the surface at pixel t, where the G-buffer's own (n) may not be one: a pixel two surfaces share holds, multisampled and
+// resolved, the mean of two octahedral codes, which is neither normal nor between them (a wall facing -z is a corner of the code's square)
+// and turns with how much of the pixel each surface has. Such a pixel's normal is held by the pixels along the edge and by neither side.
+fn steadyNormal(t : vec2i, size : vec2i, n : vec3f, eyeDistance : f32) -> vec3f {
+    // In the open the pixel across the diagonal agrees, and that is the one read this costs.
+    let across = textureLoad(gbuffer, min(t + vec2i(1), size - vec2i(1)), 0);
+    if (across.a > 0.7 && abs(dot(decodeNormal(across), n)) > 0.9) { return n; }
+    // Beside an edge three of the four pixels round it still agree; on one, two at most. What replaces it is the two sides', the nearer more.
+    var agree = 0;
+    var sum = vec3f(0.0);
+    for (var k = 0; k < 4; k = k + 1) {
+        let q = t + vec2i(select(0, select(-1, 1, k == 1), k < 2), select(0, select(-1, 1, k == 3), k >= 2));
+        if (any(q < vec2i(0)) || any(q >= size)) { continue; }
+        let depth = textureLoad(depthTex, q, 0);
+        let g = textureLoad(gbuffer, q, 0);
+        if (depth >= 1.0 || g.a <= 0.7) { continue; }
+        let at = worldFromDepth((vec2f(q) + 0.5) / vec2f(size), depth);
+        var m = decodeNormal(g);
+        if (dot(m, viewDirection(at)) < 0.0) { m = -m; }
+        if (dot(m, n) > 0.9) { agree = agree + 1; continue; }
+        let off = (length(at - frame.camera.xyz) - eyeDistance) / (0.03 * eyeDistance);
+        sum = sum + m / (1.0 + off * off);
+    }
+    let len = length(sum);
+    if (agree >= 3 || len < 0.5) { return n; }
+    return sum / len;
+}
 )WGSL";
 
 // One workgroup is one probe: its 64 threads are the 64 rays, reduced to the vector V = 2/64 * sum(L d) per colour channel, with which
@@ -502,11 +521,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
         let pos = worldFromDepth((vec2f(t) + 0.5) / vec2f(size), depth);
         if (dot(n, viewDirection(pos)) < 0.0) { n = -n; }
         eyeDistance = length(pos - frame.camera.xyz);
-        // An edge pixel two walls share holds a normal that is neither's (a resolved G-buffer) and may face into one: a dashed dark line down
-        // the edge. The field's slope replaces it only toward the eye: in a level coarser than a wall is thick the slope may point out through
-        // the wall, and a probe turned that way starts outside the room and gathers the sky (a white band round the wall).
-        let away = sdfSlope(pos);
-        if (dot(away, away) > 0.5 && dot(away, viewDirection(pos)) > 0.0 && dot(n, away) < 0.2) { n = away; }
+        n = steadyNormal(t, size, n, eyeDistance);
         probePos = pos;
         probeNormal = n;
         // One ray in `stride` of the 64 is traced this frame, the cells alternating like a checkerboard from frame to frame.
@@ -514,7 +529,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
         if (((lid3.x + lid3.y * 3u + u32(gi.origin.w)) % stride) == 0u) {
             let ray = probeRay(lid3.x, lid3.y, n, wg.x + wg.y * gi.counts.z, u32(gi.origin.w));
             let d = ray.xyz;
-            let L = rayRadiance(clearOrigin(pos + n * liftAt(pos), true), d) * ray.w;
+            let L = rayRadiance(clearOrigin(pos + n * liftAt(pos, n), true), d) * ray.w;
             contribution = array<vec3f, 3>(d * L.x * f32(stride), d * L.y * f32(stride), d * L.z * f32(stride));
         }
     }
@@ -610,6 +625,7 @@ fn irradiance(p : vec2i, size : vec2i, depth : f32, g : vec4f) -> vec4f {
     var n = decodeNormal(g);
     let pos = worldFromDepth((vec2f(p) + 0.5) / vec2f(size), depth);
     if (dot(n, viewDirection(pos)) < 0.0) { n = -n; }
+    n = steadyNormal(p, size, n, length(pos - frame.camera.xyz));
     let tiles = vec2i(gi.counts.zw);
     // The probes round the pixel: probe (tx, ty) stands at pixel (tx * spacing + spacing / 2, ...). The four nearest are asked first (a pixel
     // in the open has all it needs there); only where they are on another plane or face another way, as at the corner of two walls, are the
@@ -1078,12 +1094,12 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
             auto& stats = context_.dynamicGI().stats;
             const f32 applyPixels = static_cast<f32>(ctx.width) * static_cast<f32>(ctx.height);
             stats.applyPixels = (p.skip & 4u) ? 0.0f : applyPixels;
-            // The common half-resolution path reads four additional gathered texels.
+            // The common half-resolution path reads four additional gathered texels. One read of the five is the pixel beside it (steadyNormal).
             // Charge the gather across the actual output size; the additional probe lookup at depth edges is data dependent.
             const auto [gatherWidth, gatherHeight] = graph.extentOf(gathered);
             const f32 gatherPixels = static_cast<f32>(gatherWidth) * static_cast<f32>(gatherHeight);
             stats.applyLoadsPerPixel = p.halfRes
-                ? 4.0f + 4.0f + (2.0f + 4.0f * 5.0f) * gatherPixels / applyPixels : 4.0f + 4.0f * 5.0f;
+                ? 4.0f + 4.0f + (3.0f + 4.0f * 5.0f) * gatherPixels / applyPixels : 5.0f + 4.0f * 5.0f;
             stats.width = static_cast<f32>(ctx.width);
             stats.height = static_cast<f32>(ctx.height);
             stats.forcedAttachmentBytes = static_cast<f32>(width) * static_cast<f32>(height) * 12.0f;

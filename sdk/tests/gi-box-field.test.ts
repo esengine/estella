@@ -27,13 +27,36 @@ describe('a box in the dynamic GI', () => {
             for (const [y, z] of [[150, 0], [37, 113], [262, -191]]) {
                 const hit = sdf.sphereTrace([0, y!, z!], [-1, 0, 0], 2000);
                 expect(hit, `cell ${cell}, y ${y}, z ${z}`).not.toBeNull();
-                // The wall's inner face is 200 from the ray's start; a level grows it by half a cell and a hit is a quarter of one off that.
+                // The wall's inner face is 200 from the ray's start; a level grows a wall thinner than its cell to a cell, and a hit is within a
+                // quarter of a cell of where the field crosses nothing.
                 expect(hit!).toBeGreaterThan(200 - cell);
-                expect(hit!).toBeLessThan(200);
+                expect(hit!).toBeLessThan(200 + cell * 0.25);
             }
             // And is no thicker than a cell and its own ten: a point a cell and a half clear of it is in the open.
             expect(sdf.sample([-200 + cell * 1.5, 150, 0])!).toBeGreaterThan(cell * 0.9);
         }
+    });
+
+    // Grown, a crate half a metre from a wall closes the gap a ray should see a window through (2026-12-06: the wall behind the crate read a
+    // third of Cycles' light, four fifths of which it sees directly).
+    it('is grown by a level only along a side thinner than a cell of that level', () => {
+        const crate = analyticBox([80, 80, 80], [0.5, 0.5, 0.5], 20), wall = analyticBox([10, 300, 500], [0.5, 0.5, 0.5], 20);
+        expect(GlobalSdf.grownBox(crate.box!, 1, true, 10)).toEqual([40, 40, 40]);
+        expect(GlobalSdf.grownBox(crate.box!, 1, true, 40)).toEqual([40, 40, 40]);
+        expect(GlobalSdf.grownBox(wall.box!, 1, true, 10)).toEqual([5, 150, 250]);
+        // Thicker, and no longer or taller: a lamp that grew all round was a tenth brighter than it is.
+        expect(GlobalSdf.grownBox(wall.box!, 1, true, 40)).toEqual([20, 150, 250]);
+        // Turned against the grid a wall must be the cell's diagonal thick for a centre to be inside it.
+        expect(GlobalSdf.grownBox(wall.box!, 1, false, 10)[0]).toBeCloseTo((Math.sqrt(3) * 10) / 2, 6);
+        // A mesh's thickness is not known: half a cell, less what its field was grown by already.
+        expect(GlobalSdf.skinOf({ ...crate, box: undefined, inflate: 2 }, 1, 10)).toBeCloseTo(3, 6);
+
+        // The gap between the crate and a wall 50 from it stays open in a 10 cell field: its middle reads the 25 it is from either.
+        const sdf = new GlobalSdf([{ dim: 64, cell: 10 }]);
+        sdf.setCenter([0, 40, 0]);
+        sdf.update({ id: 0, sdf: crate, worldFromLocal: at([-110, 40, 0]) });
+        sdf.update({ id: 1, sdf: wall, worldFromLocal: at([-205, 150, 0]) });
+        expect(sdf.sample([-175, 40, 0])!).toBeGreaterThan(22);
     });
 
     it('shares the card pixels by the total, so one wide ground does not leave the walls a pixel or two', () => {

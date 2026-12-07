@@ -62,7 +62,8 @@ const main = applySource.slice(applySource.indexOf('const char* kApplyFull'), ap
 const loads = (text) => (text.match(/textureLoad\(/g) ?? []).length;
 const mainLoads = loads(main), perProbe = loads(probeTerm);
 // The geometry of a probe is read before the early-out on a probe with nothing in it; five loads a probe is what a probe that counts costs.
-const modelLoads = mainLoads + 4 * perProbe;
+// And one more for the pixel beside it, whose normal a pixel in the open agrees with at the first look (steadyNormal).
+const modelLoads = mainLoads + 1 + 4 * perProbe;
 
 const python = ['python', 'python3'].find((p) => spawnSync(p, ['--version']).status === 0);
 if (!python) skip('no Python to write the lab with');
@@ -109,7 +110,7 @@ try {
         check(Math.abs(s.probeRays - s.probes * BUDGET.probeRaysPerProbe) < 1, `${size}: ${s.probeRays} probe rays, expected ${s.probes * BUDGET.probeRaysPerProbe}`);
         check(s.cardPixelsRelit <= s.cardPixels * BUDGET.cardSliceOfAll, `${size}: ${s.cardPixelsRelit} of ${s.cardPixels} cards relit in a frame, expected at most ${BUDGET.cardSliceOfAll} of them`);
         check(s.applyLoadsPerPixel <= BUDGET.applyLoadsPerPixel, `${size}: ${s.applyLoadsPerPixel} reads a pixel in the apply pass, budget ${BUDGET.applyLoadsPerPixel}`);
-        check(s.applyLoadsPerPixel === modelLoads, `${size}: the engine reports ${s.applyLoadsPerPixel} reads a pixel but the kernel makes ${modelLoads} (${mainLoads} + 4 x ${perProbe}): update DynamicGIStats`);
+        check(s.applyLoadsPerPixel === modelLoads, `${size}: the engine reports ${s.applyLoadsPerPixel} reads a pixel but the kernel makes ${modelLoads} (${mainLoads} + 1 + 4 x ${perProbe}): update DynamicGIStats`);
         check(s.forcedAttachmentBytes / s.applyPixels <= BUDGET.forcedBytesPerPixel, `${size}: ${s.forcedAttachmentBytes / s.applyPixels} bytes a pixel forced on the scene pass, budget ${BUDGET.forcedBytesPerPixel}`);
         check(s.residentBytes <= BUDGET.residentBytes, `${size}: ${s.residentBytes} bytes resident, budget ${BUDGET.residentBytes}`);
     }
