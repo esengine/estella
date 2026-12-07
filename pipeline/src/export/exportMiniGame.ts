@@ -57,7 +57,8 @@ import { glOnlyShadersPlugin } from '../bundle/glOnlyShaders';
 import { explainBundleErrors, type BundleMessage } from '../bundle/bundleDiagnostics';
 import { planSideModules, spineRefusalMessage, sideModuleFiles, textureDecoderBytes, type SpineRuntimePlan } from '../bundle/sideModuleScan';
 import { exportedAssetFiles, pruneExportedAssets } from './assetCleanup';
-import { isEsModule } from './miniGameExportProfile';
+import { GAME_BUNDLE_GLOBAL, isEsModule } from './miniGameExportProfile';
+import { hasMiniGameFeature } from '../project/miniGameFeatures';
 import type { RpkSigningKey } from './rpk';
 import { loadProjectModules, sideModuleDeclarations, stageProjectModules } from './projectModules';
 import { buildCompiledSystems, type BuildMode } from '../bundle/buildCompiledSystems';
@@ -140,6 +141,8 @@ interface RuntimeLayout {
    *  different path rather than a second staging rule. */
   readonly files: ReadonlyArray<{ src: string; staged: string; brotli?: boolean }>;
   readonly engineSubpackage: string | null;
+  /** Where the script bundle lands, package-relative: in the engine's 分包 where the host runs a 分包's entry, else at the root. */
+  readonly bundlePath: string;
   readonly subpackages: Array<{ name: string; root: string }>;
   readonly sideModuleBinaries: Record<string, MiniGameSideModuleBinary>;
   /** Suffix the side-module binaries landed under, for the boot config. */
@@ -152,6 +155,7 @@ interface RuntimeLayout {
  * transport is TOLD the suffix (`sideModuleSuffix`) rather than spelling it.
  */
 const ENGINE_SUBPACKAGE = 'engine';
+const GAME_BUNDLE_FILE = 'game-bundle.js';
 
 /** What a compressed binary is called. The vendor's loader takes this path
  *  verbatim, so the package carries one binary per module, not two. */
@@ -160,7 +164,7 @@ const BROTLI_SUFFIX = '.wasm.br';
 function planRuntimeLayout(
   engineGlueFile: string,
   sideModules: ReadonlyArray<{ id: string; file: string }>,
-  opts: { brotli: boolean; subpackage: boolean; subpackageDir: string; groupNames: string[] },
+  opts: { brotli: boolean; subpackage: boolean; scripts?: boolean; subpackageDir: string; groupNames: string[] },
 ): RuntimeLayout {
   const subpackages: RuntimeLayout['subpackages'] = [];
   const usedNames = new Set(opts.groupNames);
@@ -173,9 +177,9 @@ function planRuntimeLayout(
   const engineSubpackage = opts.subpackage ? reserveName(ENGINE_SUBPACKAGE) : null;
   const engineBinary = engineGlueFile.replace(/\.js$/, '.wasm');
   const engineName = opts.brotli ? `${engineBinary}.br` : engineBinary;
-  // Only the BINARY moves. The glue is `require`d by the entry, and a 分包's files
-  // are not requirable before the host has loaded it — so it stays beside game.js,
-  // which is where every engine that ships this keeps it.
+  // The binary moves, and the script bundle with it where the host runs a 分包's entry (that entry hands the bundle to
+  // the game's). The glue is `require`d by the entry, and a 分包's files are not requirable before the host has loaded
+  // it — so it stays beside game.js, which is where every engine that ships this keeps it.
   const engineDir = engineSubpackage ? `${opts.subpackageDir}/${engineSubpackage}` : 'wasm';
   const enginePath = `${engineDir}/${engineName}`;
   if (engineSubpackage) subpackages.push({ name: engineSubpackage, root: engineDir });
@@ -198,7 +202,8 @@ function planRuntimeLayout(
     files.push({ src: `${file}.js`, staged: `wasm/${file}.js` },
       { src: `${file}.wasm`, staged, brotli: opts.brotli });
   }
-  return { enginePath, runtimeDir: 'wasm', engineSubpackage, subpackages, sideModuleSuffix, sideModuleBinaries, files };
+  const bundlePath = engineSubpackage && opts.scripts ? `${engineDir}/${GAME_BUNDLE_FILE}` : GAME_BUNDLE_FILE;
+  return { enginePath, runtimeDir: 'wasm', engineSubpackage, bundlePath, subpackages, sideModuleSuffix, sideModuleBinaries, files };
 }
 
 /**
@@ -574,6 +579,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     brotli,
     // No API global ⇒ nothing to ask for the 分包 with, so it stays in the main package.
     subpackage: profile.hostGlobal !== null && profile.subpackageDir !== '' && (opts.engineSubpackage ?? false),
+    scripts: hasMiniGameFeature(profile.id, 'scriptSubpackage') && !!profile.subpackageEntry,
     subpackageDir: profile.subpackageDir,
     groupNames: cooked.subPackages.map(s => s.name),
   });
@@ -709,7 +715,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       plugins: [excludedEngineImportsPlugin(moduleChoiceMap), glOnlyShadersPlugin(opts.sdkDir), officialPackagesPlugin(opts.packagesDir)],
       minify: minifiesScripts(opts),
       sourcemap: false,
-      outfile: path.join(absOut, 'game-bundle.js'),
+      outfile: path.join(absOut, runtimeLayout.bundlePath),
       logLevel: 'silent',
       write: true,
       // Once the engine binary can leave the main package, this bundle is the
@@ -719,7 +725,11 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     });
     errors.push(...explainBundleErrors(res.errors));
     gameMetafile = res.metafile;
-    if (gameMetafile) bundleModules = breakdownOf(gameMetafile, 'game-bundle.js', opts.sdkDir);
+    if (gameMetafile) bundleModules = breakdownOf(gameMetafile, GAME_BUNDLE_FILE, opts.sdkDir);
+    // An export into a folder that held the other layout leaves that layout's bundle behind, in a package with a limit.
+    for (const other of [GAME_BUNDLE_FILE, ...(runtimeLayout.engineSubpackage ? [`${profile.subpackageDir}/${runtimeLayout.engineSubpackage}/${GAME_BUNDLE_FILE}`] : [])]) {
+      if (other !== runtimeLayout.bundlePath) await rm(path.join(absOut, other), { force: true });
+    }
   } catch (err) {
     const e = err as { errors?: BundleMessage[]; message?: string };
     errors.push(...(e.errors ? explainBundleErrors(e.errors) : [String(e.message ?? err)]));
@@ -765,17 +775,22 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       // A cook group's root exists because its assets landed there; the engine's
       // is made by the staging below, which has not run yet.
       await mkdir(path.join(absOut, sp.root), { recursive: true });
+      const carriesBundle = sp.name === runtimeLayout.engineSubpackage && runtimeLayout.bundlePath !== GAME_BUNDLE_FILE;
       await writeFile(
         path.join(absOut, sp.root, profile.subpackageEntry),
-        `// Entry for the "${sp.name}" subpackage, which ${profile.id} requires in every\n`
-        + '// subpackage root. This one carries assets the runtime loads by path, so it\n'
-        + '// has nothing to run.\n',
+        carriesBundle
+          ? `// Entry for the "${sp.name}" subpackage, which ${profile.id} runs once it has loaded it: the script bundle is\n`
+            + '// here, and this hands it to the game\'s entry, which boots it.\n'
+            + `(typeof GameGlobal !== 'undefined' ? GameGlobal : globalThis).${GAME_BUNDLE_GLOBAL} = require('./${GAME_BUNDLE_FILE}');\n`
+          : `// Entry for the "${sp.name}" subpackage, which ${profile.id} requires in every\n`
+            + '// subpackage root. This one carries assets the runtime loads by path, so it\n'
+            + '// has nothing to run.\n',
       );
     }
   }
   await writeFile(path.join(absOut, profile.entryFile ?? 'game.js'),
     profile.emitEntry({ sideModules, engineGlueFile, runtimeDir: runtimeLayout.runtimeDir,
-      engineSubpackage: runtimeLayout.engineSubpackage, hostGlobal: profile.hostGlobal }));
+      engineSubpackage: runtimeLayout.engineSubpackage, bundlePath: runtimeLayout.bundlePath, hostGlobal: profile.hostGlobal }));
   const configFiles = profile.emitConfigFiles({
     title,
     appid: opts.appid ?? '',

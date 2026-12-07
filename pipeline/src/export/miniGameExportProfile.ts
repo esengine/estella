@@ -115,7 +115,13 @@ export interface MiniGameEntryContext {
      *  ask the host for it before booting, since the file is not in the package
      *  until then. Null when the binary ships in the main package. */
     engineSubpackage: string | null;
+    /** Where the script bundle is, package-relative. Absent: beside the entry. Inside the engine's 分包, that 分包's own
+     *  entry has handed it over under GAME_BUNDLE_GLOBAL by the time the load succeeds. */
+    bundlePath?: string;
 }
+
+/** The global a 分包's entry leaves the script bundle under, for the game's entry to boot. */
+export const GAME_BUNDLE_GLOBAL = '__estellaGameBundle';
 
 /**
  * The generated mini-game entry: require the engine glue + each side module,
@@ -129,12 +135,17 @@ export function defaultMiniGameEntry(ctx: MiniGameEntryContext, load = 'require'
     const hideNotice = ctx.hostGlobal
         ? `  try { ${ctx.hostGlobal}.hideLoading && ${ctx.hostGlobal}.hideLoading(); } catch (e) {}\n`
         : '';
+    const bundlePath = ctx.bundlePath ?? 'game-bundle.js';
+    // A bundle in a 分包 was run by that 分包's entry. A host that loads a 分包 without running its entry is asked for the file.
+    const bundleAt = bundlePath === 'game-bundle.js'
+        ? `${load}('./game-bundle.js')`
+        : `(typeof GameGlobal !== 'undefined' ? GameGlobal : globalThis).${GAME_BUNDLE_GLOBAL} || ${load}('./${bundlePath}')`;
     const boot = `const asFactory = (m) => (typeof m === 'function' ? m : (m && m.default) || m);
 const engineFactory = asFactory(${load}('./${ctx.runtimeDir}/${ctx.engineGlueFile}'));
 const sideModuleFactories = {
 ${requires}
 };
-const bundle = ${load}('./game-bundle.js');
+const bundle = ${bundleAt};
 Promise.resolve(bundle.boot(engineFactory, sideModuleFactories)).catch(function (e) {
 ${hideNotice}  console.error('[estella] the game did not start: ' + ((e && (e.stack || e.message)) || e));
 });`;

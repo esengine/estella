@@ -970,14 +970,25 @@ describe('exportGame (wechat)', () => {
     // until the host has loaded it.
     expect(existsSync(path.join(o, 'wasm', 'esengine.js'))).toBe(true);
 
-    // 2. The loader is told where it actually is.
-    expect(readFileSync(path.join(o, 'game-bundle.js'), 'utf8'))
+    // 2. The loader is told where it actually is. The script bundle rides in the same 分包: it is the largest file a
+    //    main package would hold, and WeChat runs a 分包's entry once it has loaded it.
+    expect(existsSync(path.join(o, 'game-bundle.js'))).toBe(false);
+    expect(readFileSync(path.join(o, 'subpackages', 'engine', 'game-bundle.js'), 'utf8'))
       .toContain('subpackages/engine/esengine.wasm');
+    // That entry hands the bundle over, and the game's entry takes it from there (asking for the file where a host
+    // loaded the 分包 without running it).
+    expect(readFileSync(path.join(o, 'subpackages', 'engine', 'game.js'), 'utf8'))
+      .toContain("__estellaGameBundle = require('./game-bundle.js')");
+    expect(readFileSync(path.join(o, 'game.js'), 'utf8'))
+      .toContain(".__estellaGameBundle || require('./subpackages/engine/game-bundle.js')");
 
     // 3. game.json declares it, or the host refuses the root at load.
     const cfg = JSON.parse(readFileSync(path.join(o, 'game.json'), 'utf8')) as
       { subPackages?: Array<{ name: string; root: string }> };
     expect(cfg.subPackages ?? []).toContainEqual({ name: 'engine', root: 'subpackages/engine' });
+    // The bundle is counted with the 分包 it is in, not with the main package.
+    const main = res.size?.verdicts.find((v) => v.budget.scope === 'initial');
+    expect(main?.largestFiles?.some((f) => f.path.endsWith('game-bundle.js')) ?? false).toBe(false);
     // WeChat refuses a 分包 root with no game.js.
     expect(existsSync(path.join(o, 'subpackages', 'engine', 'game.js'))).toBe(true);
 

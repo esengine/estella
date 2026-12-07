@@ -42,6 +42,43 @@ function runEntry(opts: { requireThrows?: boolean; bootRejects?: boolean } = {})
     return { titles, events, errors, task, succeed: () => succeed!(), fail: (e: unknown) => fail!(e) };
 }
 
+describe("mini-game entry with the script bundle in the engine's subpackage, executed", () => {
+    function run(handed: boolean) {
+        const asked: string[] = [];
+        const booted: string[] = [];
+        const GameGlobal: Record<string, unknown> = {};
+        const bundle = (from: string) => ({ boot: () => { booted.push(from); return new Promise(() => {}); } });
+        const wx = {
+            showLoading() {}, hideLoading() {},
+            loadSubpackage(o: { success(): void }) {
+                // A host that runs the 分包's entry: that entry leaves the bundle under the global.
+                if (handed) GameGlobal.__estellaGameBundle = bundle('entry');
+                o.success();
+                return {};
+            },
+        };
+        const require = (p: string) => { asked.push(p); return p.endsWith('game-bundle.js') ? bundle('require') : () => {}; };
+        const src = defaultMiniGameEntry({
+            sideModules: [], engineGlueFile: 'esengine.wxgame.js', runtimeDir: 'wasm',
+            hostGlobal: 'wx', engineSubpackage: 'engine', bundlePath: 'subpackages/engine/game-bundle.js',
+        });
+        vm.runInNewContext(src, { wx, GameGlobal, require, console: { error: () => {} }, Promise });
+        return { asked, booted };
+    }
+
+    it("boots the bundle the subpackage's entry handed over, without asking for its file", () => {
+        const r = run(true);
+        expect(r.booted).toEqual(['entry']);
+        expect(r.asked.some((p) => p.endsWith('game-bundle.js'))).toBe(false);
+    });
+
+    it('asks for the file inside the subpackage where the host did not run its entry', () => {
+        const r = run(false);
+        expect(r.booted).toEqual(['require']);
+        expect(r.asked).toContain('./subpackages/engine/game-bundle.js');
+    });
+});
+
 describe('mini-game entry with the engine in a subpackage, executed', () => {
     it('never shows a percentage outside 0–100, whatever the host reports', () => {
         const r = runEntry();

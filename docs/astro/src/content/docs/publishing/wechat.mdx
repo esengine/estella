@@ -113,7 +113,7 @@ The engine `.wasm` is the largest single file in a mini-game. Two settings keep 
   and every side module as `.wasm.br`, about a third of the size, decompressed by WeChat on load. It requires **base
   library 2.14.0** or later. The package carries only the compressed file and the version is not checked at run time,
   so set the mini-game's minimum base library to 2.14.0 in the WeChat console.
-- **Engine in a subpackage** moves the engine binary into a startup subpackage and each optional engine binary into its own subpackage. The loading bar shows the engine download. A scene that uses 3D physics then loads the selected solver on first use. Douyin uses the same layout with uncompressed binaries.
+- **Engine in a subpackage** moves the engine binary into a startup subpackage and each optional engine binary into its own subpackage. On WeChat the script bundle (`game-bundle.js`: the SDK and the project's scripts) goes into that startup subpackage as well, so the main package holds the entry, the engine's glue, the workers and whatever assets are not in a group of their own. The loading bar shows the engine download. A scene that uses 3D physics then loads the selected solver on first use. Douyin uses the same layout with uncompressed binaries.
 
 ## EmscriptenGLX
 

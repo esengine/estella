@@ -20,6 +20,11 @@ export type MiniGameFeature =
   | 'compressWasm'
   /** The host loads subpackages by name, so the engine binary can move out of the main package (`packaging.engineSubpackage`). */
   | 'engineSubpackage'
+  /**
+   * The host runs a subpackage's entry when it has loaded it, so the script bundle (the SDK and the project's scripts, the
+   * largest file of a main package once the binary has left it) rides in the engine's subpackage with the binary.
+   */
+  | 'scriptSubpackage'
   /** WeChat's EmscriptenGLX: GL calls batched inside the wasm (`platforms.wechat.emscriptenGLX`). */
   | 'emscriptenGLX'
   /** The host starts a worker from a package directory, so the engine's jobs run off the main thread. */
@@ -27,7 +32,9 @@ export type MiniGameFeature =
 
 const FEATURES: Readonly<Record<MiniGamePlatform, readonly MiniGameFeature[]>> = {
   // WXWebAssembly takes `.wasm.br` from base library 2.14.0; wx.createWorker with game.json `workers`; wx.loadSubpackage.
-  wechat: ['compressWasm', 'engineSubpackage', 'emscriptenGLX', 'workers'],
+  // scriptSubpackage: minigame/dev/guide/base-ability/subPackage/useSubPackage says wx.loadSubpackage runs the code it
+  // downloaded, with the root's game.js as its entry, and that a plain subpackage has no size limit of its own.
+  wechat: ['compressWasm', 'engineSubpackage', 'scriptSubpackage', 'emscriptenGLX', 'workers'],
   // TTWebAssembly takes a package `.wasm.br` path from base library 3.7.0.0 (mini-game/develop/framework/basic-function/web-assembly);
   // tt.loadSubpackage with game.json `subPackages`. Not workers: tt.createWorker allows ONE worker and documents a message only as
   // "a serializable object", which the engine's job pool is not.

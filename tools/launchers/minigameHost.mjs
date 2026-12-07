@@ -265,6 +265,12 @@ export const HOST_PAGE = (entry, failSubpackage = null, { hostGlobal = null, sub
         return;
       }
       mounted.add(o.name);
+      // A host runs what it loaded: the root's game.js is the 分包's entry.
+      const loaded = subpackages.find(s => s.name === o.name);
+      if (loaded) {
+        try { requireFrom('', './' + loaded.root + '/game.js'); }
+        catch (e) { log('subpackage ' + o.name + ' entry: ' + (e && e.message || e)); }
+      }
       o.success && o.success(); o.complete && o.complete();
     },
     // Storage is real (localStorage), not a stub: a game that saves on boot and
