@@ -318,13 +318,12 @@ function shapeOf(p: RockParams, habit: Habit, build: Vec3): Shape {
     };
 }
 
-/** The rock as a mesh of triangles round the origin, sized and set in the ground, appended to @p mesh. */
-export function rock(mesh: PolyMesh, p: RockParams): PolyMesh {
+/** Refuses what a rock cannot be made from, in the words a caller can act on. */
+export function checkRock(p: RockParams): void {
     const sized = typeof p.size === 'number' ? [p.size, p.size, p.size] : p.size;
     if (!Array.isArray(sized) || sized.length !== 3 || !sized.every((v) => v > 0)) throw new Error(`size ${JSON.stringify(p.size)} must be above 0: its longest side, or [width, height, depth]`);
     if (p.kind !== undefined && !ROCK_KINDS.includes(p.kind)) throw new Error(`kind ${JSON.stringify(p.kind)} must be one of ${ROCK_KINDS.join(', ')}`);
-    const detail = p.detail ?? 2;
-    if (![0, 1, 2, 3].includes(detail)) throw new Error('detail is 3 (the stone a normal map is baked from), 2 (the stone), 1 (coarser) or 0 (for far off)');
+    if (![0, 1, 2, 3].includes(p.detail ?? 2)) throw new Error('detail is 3 (the stone a normal map is baked from), 2 (the stone), 1 (coarser) or 0 (for far off)');
     if (p.cuts !== undefined && !(Number.isInteger(p.cuts) && p.cuts >= 0 && p.cuts <= 64)) throw new Error(`cuts ${p.cuts} must be a whole number, 0..64`);
     for (const key of ['blocky', 'wear', 'strata', 'chips', 'lumps', 'rough', 'flat', 'tones', 'moss'] as const) share(key, p[key]);
     share('sink', p.sink, 0.9);
@@ -335,7 +334,11 @@ export function rock(mesh: PolyMesh, p: RockParams): PolyMesh {
         const c = p[key];
         if (c !== undefined && (c.length !== 3 || c.some((v) => v < 0 || v > 1))) throw new Error(`${key} ${JSON.stringify(c)} must be linear [r, g, b], each 0..1`);
     }
+}
 
+/** A rock's shape with what sizes it: where its surface is before sizing, the box that holds it there, and what each axis is multiplied by. */
+function sizedRock(p: RockParams): { kind: RockKind; habit: Habit; longest: number; build: Vec3; shape: Shape; lo: number[]; hi: number[]; spans: number[]; fit: Vec3 } {
+    const sized = typeof p.size === 'number' ? [p.size, p.size, p.size] : p.size;
     const kind = p.kind ?? 'boulder', habit = ROCK_HABITS[kind];
     const longest = Math.max(sized[0]!, sized[1]!, sized[2]!);
     const build: Vec3 = typeof p.size === 'number' ? habit.build : [sized[0]! / longest, sized[1]! / longest, sized[2]! / longest];
@@ -348,6 +351,60 @@ export function rock(mesh: PolyMesh, p: RockParams): PolyMesh {
     const spans = [hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!];
     const one = longest / Math.max(spans[0]!, spans[1]!, spans[2]!);
     const fit: Vec3 = typeof p.size === 'number' ? [one, one, one] : [sized[0]! / spans[0]!, sized[1]! / spans[1]!, sized[2]! / spans[2]!];
+    return { kind, habit, longest, build, shape, lo, hi, spans, fit };
+}
+
+/**
+ * A rock as a distance: under 0 inside it, about its own middle, for a step that joins several or carves one (organic.ts). The
+ * distance is measured along the way out of the middle and scaled down by how flat the rock is, so it never says a point is
+ * further from the stone than it is; a field that did would let a mesher step over a slab.
+ */
+export function rockField(p: RockParams, cell: number): { field: (x: number, y: number, z: number) => number; reach: number; thinnest: number } {
+    checkRock(p);
+    const { habit, longest, build, shape, lo, hi, spans, fit } = sizedRock(p);
+    const mid = [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2];
+    // A cell of the grid in the rock's own measure, where its longest side is 2: what says whether a dish or the grain can be held.
+    const grid = (cell / longest) * 2;
+    const held = Math.max(0, Math.min(1, ((p.chipSize ?? habit.chipSize) / grid - 2.5) / 4));
+    const fine = grid < 0.03;
+    const least = Math.min(fit[0], fit[1], fit[2]) * (Math.min(build[0], build[1], build[2]) / Math.max(build[0], build[1], build[2])) ** 0.5;
+    const size = [spans[0]! * fit[0], spans[1]! * fit[1], spans[2]! * fit[2]];
+    return {
+        field: (x, y, z) => {
+            const [qx, qy, qz] = [x / fit[0] + mid[0]!, y / fit[1] + mid[1]!, z / fit[2] + mid[2]!];
+            const far = Math.hypot(qx, qy, qz);
+            if (far < 1e-9) return -least * 0.3;
+            const way = normalize([qx / build[0], qy / build[1], qz / build[2]]);
+            const s = shape.at(way, fine, held).point;
+            return (far - Math.hypot(s[0], s[1], s[2])) * least;
+        },
+        reach: Math.hypot(size[0]!, size[1]!, size[2]!) / 2,
+        thinnest: Math.min(size[0]!, size[1]!, size[2]!) / 2,
+    };
+}
+
+/** How a place on a stone is painted: its colour, and how far moss has it (past a half, it is moss). */
+export function stoneTone(look: { color?: readonly number[]; tones?: number; moss?: number; mossColor?: readonly number[]; seed?: number }, n: Vec3, mid: Vec3, hollow = 0, bed = 0): { color: [number, number, number, number]; grown: number } {
+    const base = look.color ?? GREY, tones = look.tones ?? 0.5, moss = look.moss ?? 0, mossColor = look.mossColor ?? MOSS, seed = look.seed ?? 1;
+    // A bed is a little lighter or darker than the next, the stone is mottled, a hollow holds dirt, and what faces the ground is in its own shade.
+    const mottle = gradientNoise(mid[0] * 4.3, mid[1] * 4.3 + 7.7, mid[2] * 4.3, seed + 52) + 0.5 * gradientNoise(mid[0] * 17, mid[1] * 17, mid[2] * 17 + 3.1, seed + 53);
+    const tone = 1 + tones * (0.22 * bed + 0.2 * mottle - 1.5 * Math.min(hollow, 0.3) - 0.12 * Math.max(0, -n[1]));
+    let color: [number, number, number] = [Math.min(1, base[0]! * tone), Math.min(1, base[1]! * tone), Math.min(1, base[2]! * tone)];
+    let grown = 0;
+    if (moss > 0) {
+        // Moss keeps to what faces up, further down the sides the more of it there is, in patches and not to a line.
+        const patch = gradientNoise(mid[0] * 5 + 9.1, mid[1] * 5, mid[2] * 5, seed + 51) * 0.5;
+        grown = Math.max(0, Math.min(1, (n[1] + patch - (1.05 - moss * 0.9)) / 0.18));
+        color = [color[0] + (mossColor[0]! - color[0]) * grown, color[1] + (mossColor[1]! - color[1]) * grown, color[2] + (mossColor[2]! - color[2]) * grown];
+    }
+    return { color: [color[0], color[1], color[2], 1], grown };
+}
+
+/** The rock as a mesh of triangles round the origin, sized and set in the ground, appended to @p mesh. */
+export function rock(mesh: PolyMesh, p: RockParams): PolyMesh {
+    checkRock(p);
+    const detail = p.detail ?? 2;
+    const { kind, habit, longest, build, shape, lo, hi, spans, fit } = sizedRock(p);
     const height = spans[1]! * fit[1], sink = p.sink ?? habit.sink, at = p.at ?? [0, 0, 0];
     const place = (q: Vec3): Vec3 => [
         (q[0] - (lo[0]! + hi[0]!) / 2) * fit[0] + at[0],
@@ -366,28 +423,16 @@ export function rock(mesh: PolyMesh, p: RockParams): PolyMesh {
     const read = points.map((way) => shape.at(way, detail >= 2, held));
     const positions = read.map((r) => place(r.point));
 
-    const base = p.color ?? GREY, tones = p.tones ?? 0.5, moss = p.moss ?? 0, mossColor = p.mossColor ?? MOSS;
-    const seed = p.seed ?? 1, tag = p.tag ?? 'rock', start = mesh.positions.length;
+    const tag = p.tag ?? 'rock', start = mesh.positions.length;
     let mossed = 0;
     const faces: Face[] = triangles.map(([a, b, c]) => {
         const [pa, pb, pc] = [positions[a]!, positions[b]!, positions[c]!];
         const n = normalize(cross([pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]], [pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]]));
         const hollow = (read[a]!.hollow + read[b]!.hollow + read[c]!.hollow) / 3, bed = (read[a]!.bed + read[b]!.bed + read[c]!.bed) / 3;
-        // A bed is a little lighter or darker than the next, the stone is mottled, a hollow holds dirt, and what faces the ground is in its own shade.
         const mid: Vec3 = [(pa[0] + pb[0] + pc[0]) / 3 / longest, (pa[1] + pb[1] + pc[1]) / 3 / longest, (pa[2] + pb[2] + pc[2]) / 3 / longest];
-        const mottle = gradientNoise(mid[0] * 4.3, mid[1] * 4.3 + 7.7, mid[2] * 4.3, seed + 52) + 0.5 * gradientNoise(mid[0] * 17, mid[1] * 17, mid[2] * 17 + 3.1, seed + 53);
-        const tone = 1 + tones * (0.22 * bed + 0.2 * mottle - 1.5 * Math.min(hollow, 0.3) - 0.12 * Math.max(0, -n[1]));
-        let color: [number, number, number] = [Math.min(1, base[0]! * tone), Math.min(1, base[1]! * tone), Math.min(1, base[2]! * tone)];
-        let grown = 0;
-        if (moss > 0) {
-            // Moss keeps to what faces up, further down the sides the more of it there is, in patches and not to a line.
-            const patch = gradientNoise(mid[0] * 5 + 9.1, mid[1] * 5, mid[2] * 5, seed + 51) * 0.5;
-            const edge = 1.05 - moss * 0.9;
-            grown = Math.max(0, Math.min(1, (n[1] + patch - edge) / 0.18));
-            color = [color[0] + (mossColor[0]! - color[0]) * grown, color[1] + (mossColor[1]! - color[1]) * grown, color[2] + (mossColor[2]! - color[2]) * grown];
-            if (grown > 0.5) mossed++;
-        }
-        return { v: [a + start, b + start, c + start], tag: grown > 0.5 ? 'moss' : tag, color: [color[0], color[1], color[2], 1], ...(grown > 0.5 ? { roughness: 1 } : {}) };
+        const { color, grown } = stoneTone(p, n, mid, hollow, bed);
+        if (grown > 0.5) mossed++;
+        return { v: [a + start, b + start, c + start], tag: grown > 0.5 ? 'moss' : tag, color, ...(grown > 0.5 ? { roughness: 1 } : {}) };
     });
 
     return {

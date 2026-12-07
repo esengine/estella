@@ -19,8 +19,9 @@ import { refine } from './displace';
 import { add, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 import { curveThrough } from './surfaces';
 import { hash3 } from './hash';
+import { rockField, type RockKind, type RockParams } from './rock';
 
-export type OrganicShape = 'sphere' | 'ellipsoid' | 'box' | 'torus' | 'chain' | 'outline' | 'limb';
+export type OrganicShape = 'sphere' | 'ellipsoid' | 'box' | 'torus' | 'chain' | 'outline' | 'limb' | 'rock';
 
 /** One cross-section of a limb: an oval standing square to the line it is on. */
 export interface LimbSection {
@@ -51,8 +52,13 @@ export interface OrganicPart {
     radius?: number;
     /** ellipsoid's three half-axes. */
     radii?: Vec3;
-    /** box's whole size. */
+    /** box's whole size; rock's width, height and depth. */
     size?: Vec3;
+    /** rock: what stone it is (rock.ts), and which of that kind. */
+    kind?: RockKind;
+    seed?: number;
+    /** rock: the rest of what a `rock` step takes, for a step that builds with stones (outcrop.ts). */
+    stone?: Partial<RockParams>;
     /** box's corners. */
     rounding?: number;
     /** torus's thickness. */
@@ -161,11 +167,16 @@ function rotateForward(degrees: Vec3, p: Vec3): Vec3 {
 }
 
 /** The part's distance function in its own frame, and how far from `at` it can reach. */
-export function shapeField(part: OrganicPart): { field: (x: number, y: number, z: number) => number; reach: number; thinnest: number } {
+export function shapeField(part: OrganicPart, cell = Infinity): { field: (x: number, y: number, z: number) => number; reach: number; thinnest: number } {
     const need = (name: keyof OrganicPart): void => {
         if (part[name] === undefined) throw new Error(`a ${part.shape} part needs \`${name}\``);
     };
     switch (part.shape) {
+        case 'rock': {
+            // A stone with its cuts, chips and bedding, as the `rock` step makes it: joined to others it is a pile, carved it is an arch.
+            need('size');
+            return rockField({ ...part.stone, size: part.size!, ...(part.kind !== undefined ? { kind: part.kind } : {}), ...(part.seed !== undefined ? { seed: part.seed } : {}) }, cell);
+        }
         case 'sphere': {
             need('radius');
             const r = part.radius!;
@@ -419,8 +430,8 @@ const toColor = (c: readonly number[] | undefined): Color | null => {
     return [c[0]!, c[1]!, c[2]!, c[3] ?? 1];
 };
 
-function compilePart(part: OrganicPart, index: number, params: OrganicParams): CompiledPart {
-    const { field, reach, thinnest } = shapeField(part);
+function compilePart(part: OrganicPart, index: number, params: OrganicParams, cell = Infinity): CompiledPart {
+    const { field, reach, thinnest } = shapeField(part, cell);
     const at = part.at ?? [0, 0, 0];
     const noise = part.noise ? noiseField(part.noise) : null;
     const rotate = part.rotate && part.shape !== 'sphere' && part.shape !== 'chain' && part.shape !== 'limb' ? inverseRotation(part.rotate) : null;
@@ -482,7 +493,7 @@ function compilePart(part: OrganicPart, index: number, params: OrganicParams): C
     if (blend < 0) throw new Error(`part ${label}: blend ${blend} must not be negative`);
     return {
         distance, blend, subtract: part.subtract === true, tag: part.tag ?? params.tag ?? '',
-        color: toColor(part.color), min, max, thinnest, label, costly: part.shape === 'limb' || part.shape === 'outline',
+        color: toColor(part.color), min, max, thinnest, label, costly: part.shape === 'limb' || part.shape === 'outline' || part.shape === 'rock',
     };
 }
 
@@ -590,23 +601,29 @@ export function organic(mesh: PolyMesh, params: OrganicParams): PolyMesh {
     if (!Number.isInteger(resolution) || resolution < 8 || resolution > most) {
         throw new Error(`resolution ${resolution} must be a whole number, 8..${most}`);
     }
-    const parts = params.parts.map((p, i) => {
+    const compiled = (cell?: number): CompiledPart[] => params.parts.map((p, i) => {
         try {
-            return compilePart(p, i, params);
+            return compilePart(p, i, params, cell);
         } catch (e) {
             throw new Error(`part ${p.tag ? `"${p.tag}"` : i}: ${(e as Error).message}`);
         }
     });
+    let parts = compiled();
     if (parts[0]!.subtract) throw new Error('the first part cannot subtract: there is nothing yet to carve');
     const adding = parts.filter((p) => !p.subtract);
 
     const noise = params.noise ? noiseField(params.noise) : null;
-    const field = bodyField(parts, noise);
+    let field = bodyField(parts, noise);
     const margin = (params.noise?.amplitude ?? 0) + Math.max(...adding.map((p) => p.blend));
     const min = [0, 1, 2].map((k) => Math.min(...adding.map((p) => p.min[k]!)) - margin);
     const max = [0, 1, 2].map((k) => Math.max(...adding.map((p) => p.max[k]!)) + margin);
     const longest = Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!);
     const cell = longest / resolution;
+    // A stone leaves out what the grid cannot hold of it, which it can only do once the grid is known.
+    if (params.parts.some((p) => p.shape === 'rock')) {
+        parts = compiled(cell);
+        field = bodyField(parts, noise);
+    }
 
     // A part the grid cannot see simply is not in the result, and it reads as a model that ignored the request.
     // Inside a region to be split finer, the fine faces are what find it.

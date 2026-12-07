@@ -4,7 +4,7 @@
  * The rock step: one step makes a whole stone, the same numbers the same stone, at four levels of detail and one size.
  */
 import { describe, expect, it } from 'vitest';
-import { bakeModel, ROCK_HABITS, ROCK_KINDS, validateModelSource } from '../src/modeling';
+import { bakeModel, OUTCROP_FORMS, ROCK_HABITS, ROCK_KINDS, validateModelSource } from '../src/modeling';
 
 const make = (fields: Record<string, unknown> = {}) => bakeModel({ version: 1, steps: [{ op: 'rock', size: 200, seed: 4, ...fields }] });
 const span = (m: ReturnType<typeof make>) => m.report.bounds.size;
@@ -104,5 +104,82 @@ describe('the rock step', () => {
         expect(bad({ detail: 4 })).toThrow(/detail is 3/);
         expect(bad({ cuts: 100 })).toThrow(/0..64/);
         expect(() => validateModelSource({ version: 1, steps: [{ op: 'rock' }] })).toThrow(/size/);
+    });
+});
+
+describe('rock of several stones', () => {
+    const form = (name: string, fields: Record<string, unknown> = {}) => bakeModel({ version: 1, steps: [{ op: 'rock', size: 600, form: name, seed: 4, detail: 1, ...fields }] });
+    /** Whether the model is solid at a place: a ray up from it leaves through the skin an odd number of times. */
+    const solidAt = (m: ReturnType<typeof form>, at: readonly [number, number, number]): boolean => {
+        let crossings = 0;
+        const P = m.poly.positions;
+        for (const f of m.poly.faces) {
+            for (let i = 1; i + 1 < f.v.length; i++) {
+                const [a, b, c] = [P[f.v[0]!]!, P[f.v[i]!]!, P[f.v[i + 1]!]!];
+                const d = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+                if (Math.abs(d) < 1e-12) continue;
+                const u = ((at[0] - a[0]) * (c[2] - a[2]) - (at[2] - a[2]) * (c[0] - a[0])) / d;
+                const v = ((b[0] - a[0]) * (at[2] - a[2]) - (b[2] - a[2]) * (at[0] - a[0])) / d;
+                if (u < 0 || v < 0 || u + v > 1) continue;
+                if (a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]) > at[1]) crossings++;
+            }
+        }
+        return crossings % 2 === 1;
+    };
+
+    it('makes one closed skin of every form, as long as asked', () => {
+        for (const name of OUTCROP_FORMS) {
+            const m = form(name);
+            expect(m.report.openEdges, name).toBe(0);
+            expect(Math.abs(Math.max(...m.report.bounds.size) - 600), name).toBeLessThan(6);
+            expect(m.report.bounds.min[1], name).toBeLessThan(0);
+            expect(m.poly.faces.every((f) => f.tag === 'rock'), name).toBe(true);
+        }
+    });
+
+    it('has a way through an arch and air under an overhang, which one stone cannot have', () => {
+        const arch = form('arch', { size: [600, 420, 240] });
+        // Low in the middle is the opening, and over it the span.
+        expect(solidAt(arch, [0, 60, 0])).toBe(false);
+        expect(solidAt(arch, [0, 370, 0])).toBe(true);
+        expect(solidAt(arch, [-250, 60, 0])).toBe(true);
+        const over = form('overhang', { size: [600, 480, 420] });
+        // Out under the cap there is nothing, and the cap is over it.
+        expect(solidAt(over, [200, 80, 0])).toBe(false);
+        expect(solidAt(over, [150, 380, 0])).toBe(true);
+    });
+
+    it('is the same outcrop for the same numbers and at every detail the same size', () => {
+        expect(form('pile').poly.positions).toEqual(form('pile').poly.positions);
+        expect(form('pile', { seed: 9 }).poly.positions).not.toEqual(form('pile').poly.positions);
+        const far = form('stack', { detail: 0 }), near = form('stack', { detail: 2 });
+        expect(far.report.triangles).toBeLessThan(near.report.triangles / 4);
+        for (let k = 0; k < 3; k++) expect(Math.abs(far.report.bounds.size[k]! - near.report.bounds.size[k]!)).toBeLessThan(600 * 0.04);
+    });
+
+    it('heaps as many stones as asked, and more stones is more rock', () => {
+        const few = form('pile', { count: 3 }), many = form('pile', { count: 12 });
+        expect(many.report.warnings.join(' ')).toMatch(/12 stones of boulder/);
+        expect(few.report.warnings.join(' ')).toMatch(/3 stones of boulder/);
+    });
+
+    it('takes a stone as a part of an organic body, to be set and carved by hand', () => {
+        const m = bakeModel({ version: 1, steps: [{ op: 'organic', resolution: 40, parts: [
+            { shape: 'rock', size: [4, 3, 2], kind: 'crag', seed: 2 },
+            { shape: 'sphere', radius: 0.8, at: [0, -0.6, 0], subtract: true },
+        ] }] });
+        expect(m.report.openEdges).toBe(0);
+        expect(m.report.bounds.size[0]).toBeGreaterThan(3.6);
+        expect(solidAt(m, [0, -0.6, 0])).toBe(false);
+        expect(() => validateModelSource({ version: 1, steps: [{ op: 'organic', parts: [{ shape: 'rock', size: [1, 1, 1], kind: 'granite' }] }] })).not.toThrow();
+        expect(() => bakeModel({ version: 1, steps: [{ op: 'organic', parts: [{ shape: 'rock', size: [1, 1, 1], kind: 'granite' }] }] })).toThrow(/boulder, slab/);
+    });
+
+    it('says what does not go together', () => {
+        expect(() => form('heap')).toThrow(/pile, arch, overhang, stack, wall/);
+        expect(() => form('arch', { count: 3 })).toThrow(/an arch is one piece/);
+        expect(() => form('pile', { opening: 0.5 })).toThrow(/arch or an overhang/);
+        expect(() => form('pile', { flat: 0.5 })).toThrow(/one stone's/);
+        expect(() => bakeModel({ version: 1, steps: [{ op: 'rock', size: 2, count: 4 }] })).toThrow(/goes with `form`/);
     });
 });

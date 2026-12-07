@@ -24,7 +24,8 @@ import { displace, DISPLACE_PATTERNS } from './displace';
 import { checkStain, stain, type StainParams } from './stain';
 import { panels } from './panels';
 import { tree } from './tree';
-import { rock } from './rock';
+import { rock, type RockParams } from './rock';
+import { outcrop, type OutcropParams } from './outcrop';
 import { sculpt } from './sculpt';
 import { garment } from './garment';
 import { poseStep } from './pose';
@@ -155,6 +156,16 @@ interface OpSpec {
     says: string;
 }
 
+/** A rock is one stone, and with a `form` an outcrop of several (outcrop.ts): one step to a caller, as both are rock. */
+function rockStep(mesh: PolyMesh, p: RockParams & Partial<OutcropParams>): PolyMesh {
+    if (p.form !== undefined) {
+        for (const key of ['flat', 'chipSize'] as const) if (p[key] !== undefined) throw new Error(`${key} is one stone's, and a ${p.form} is several: leave it out`);
+        return outcrop(mesh, p as OutcropParams);
+    }
+    for (const key of ['count', 'opening', 'merge'] as const) if (p[key] !== undefined) throw new Error(`${key} goes with \`form\`: a pile, an arch, an overhang, a stack or a wall`);
+    return rock(mesh, p);
+}
+
 const PLACED = { at: 'vec3', tag: 'string', color: 'color' } as const;
 
 /** Every op a step may name. Add one here and validation, the docs line and the build all know it. */
@@ -170,7 +181,7 @@ export const MODEL_OPS: Record<string, OpSpec> = {
     strip: { params: { path: 'vec3s', width: 'number', widths: 'numbers', up: 'vec3', cup: 'number', twist: 'number', curve: 'integer', region: 'numbers', ...PLACED }, required: ['path', 'width'], run: strip as unknown as OpSpec['run'], says: 'carries a flat band along a `path`, `width` wide and shaped by `widths` from root to tip, its face to `up`, folded by `cup`: a leaf, a blade of grass, a ribbon. It has no thickness and both sides draw; a picture lies along it root to tip (`region` for one of a sheet), which with `material.texture` and `alpha` gives it the picture\'s outline' },
     organic: { params: { parts: 'parts', resolution: 'integer', blend: 'number', noise: 'noise', at: 'vec3', tag: 'string', color: 'color' }, required: ['parts'], run: organic as unknown as OpSpec['run'], says: 'adds one continuous skin over a body of parts that melt into each other' },
     tree: { params: { height: 'number', shape: 'string', species: 'string', levels: 'levels', fork: 'number', taper: 'number', flare: 'number', leafShape: 'string', trunk: 'number', lean: 'number', limbs: 'integer', spread: 'number', crown: 'number', detail: 'integer', leaves: 'string', seed: 'integer', bark: 'color', barkStyle: 'string', leaf: 'color', at: 'vec3' }, required: ['height'], run: tree as unknown as OpSpec['run'], says: 'grows a whole tree `height` tall, its foot at y 0, by `species` or by `levels` of its own, tagged `bark` and `leaf`; `detail` 2, 1 and 0 are the same tree coarser. The tree guide has the rest' },
-    rock: { params: { size: 'number|vec3', kind: 'string', cuts: 'integer', blocky: 'number', wear: 'number', strata: 'number', layers: 'number', tilt: 'number', chips: 'number', chipSize: 'number', lumps: 'number', rough: 'number', flat: 'number', sink: 'number', detail: 'integer', seed: 'integer', color: 'color', tones: 'number', moss: 'number', mossColor: 'color', at: 'vec3', tag: 'string' }, required: ['size'], run: rock as unknown as OpSpec['run'], says: 'makes a whole rock `size` across, part sunk under y 0, of a `kind`: boulder, slab, pebble, shard, column or crag; `detail` 3 is the dense one a `decimate` thins. The rock guide has the rest' },
+    rock: { params: { size: 'number|vec3', kind: 'string', form: 'string', count: 'integer', opening: 'number', merge: 'number', cuts: 'integer', blocky: 'number', wear: 'number', strata: 'number', layers: 'number', tilt: 'number', chips: 'number', chipSize: 'number', lumps: 'number', rough: 'number', flat: 'number', sink: 'number', detail: 'integer', seed: 'integer', color: 'color', tones: 'number', moss: 'number', mossColor: 'color', at: 'vec3', tag: 'string' }, required: ['size'], run: rockStep as unknown as OpSpec['run'], says: 'makes a rock `size` across, part under y 0: one stone of a `kind` or, with `form`, several as a pile, arch, overhang, stack or wall. The rock guide has the rest' },
     humanoid: { params: { height: 'number', head: 'number', shoulders: 'number', chest: 'number', waist: 'number', hips: 'number', limbs: 'number', resolution: 'integer', eyes: 'string', skin: 'color', sclera: 'color', iris: 'color', lips: 'color', tag: 'string' }, required: [], run: humanoid as unknown as OpSpec['run'], says: 'adds a whole person standing in an A-pose, facing +z with feet on y 0, whole from every side, with fingers, a face and ears; `rig: { humanoid: {...} }` gives bones that fit the same build' },
     garment: { params: { faces: 'faces', ease: 'number', relax: 'number', loose: 'loose', cut: 'cuts', thickness: 'number', hide: 'boolean', color: 'color', tag: 'string' }, required: ['faces'], run: garment as unknown as OpSpec['run'], says: 'makes clothes from a piece of the surface already there: relaxed, stood off by `ease`, `loose` for a bell sleeve, `cut` for a hem, with a thickness; they fit from every side and move with the same bones' },
     pose: { params: { humanoid: 'build', rotate: 'angles', move: 'angles', reach: 'reaches', rigid: 'string' }, required: ['humanoid'], run: poseStep as unknown as OpSpec['run'], says: 'holds what is there in a pose, by a humanoid\'s bones: for a still, as a character in a game takes hers from a clip' },
@@ -261,7 +272,9 @@ function checkNoise(v: unknown): string | null {
 }
 
 const PART_FIELDS: Record<string, (v: unknown) => string | null> = {
-    shape: (v) => (['sphere', 'ellipsoid', 'box', 'torus', 'chain', 'outline', 'limb'].includes(v as string) ? null : 'must be sphere, ellipsoid, box, torus, chain, outline or limb'),
+    shape: (v) => (['sphere', 'ellipsoid', 'box', 'torus', 'chain', 'outline', 'limb', 'rock'].includes(v as string) ? null : 'must be sphere, ellipsoid, box, torus, chain, outline, limb or rock'),
+    kind: (v) => (typeof v === 'string' ? null : 'must be a kind of rock'),
+    seed: (v) => (Number.isInteger(v) ? null : 'must be a whole number'),
     sections: (v) => (Array.isArray(v) && v.every((q) => typeof q === 'object' && q !== null && isNums((q as Record<string, unknown>).at, 3) && isNum((q as Record<string, unknown>).across) && isNum((q as Record<string, unknown>).front)) ? null : 'must be an array of { at: [x, y, z], across, front, back? }'),
     side: (v) => (isNums(v, 3) ? null : 'must be [x, y, z]'),
     power: (v) => (isNum(v) ? null : 'must be a number'),
