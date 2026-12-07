@@ -2084,6 +2084,23 @@ fn diskTapSpun(i : i32, n : i32, radius : f32, spin : f32) -> vec2f {
 fn shadowSpin(worldPos : vec3f) -> f32 {
     return 6.2831853 * fract(sin(dot(worldPos, vec3f(12.9898, 78.233, 37.719))) * 43758.5453);
 }
+// One edge, as smooth as the map allows: a tent over the 3x3 texels around the point, weighted by where it falls among them.
+// Equal weights step at every texel and the map's grid shows along the edge; a 2x2 still stair-steps it.
+fn shadowTent(at0 : vec2f, lo : vec2f, hi : vec2f, depth : f32) -> f32 {
+    let texelUv = lc.u_shadowParams.y;
+    let f = at0 / texelUv - 1.0;
+    let c = (floor(f) + 0.5) * texelUv;
+    let t = fract(f);
+    let wx = array<f32, 3>((1.0 - t.x) * 0.5, 0.5, t.x * 0.5);
+    let wy = array<f32, 3>((1.0 - t.y) * 0.5, 0.5, t.y * 0.5);
+    var lit = 0.0;
+    for (var y = 0; y < 3; y++) {
+        for (var x = 0; x < 3; x++) {
+            lit += wx[x] * wy[y] * shadowTap(c + vec2f(f32(x), f32(y)) * texelUv, lo, hi, depth);
+        }
+    }
+    return lit;
+}
 )"
 // Split again for the same cap; the WGSL is unchanged.
 R"(// What of the sun a sky's clouds leave at a world point. See the GLSL twin.
@@ -2159,27 +2176,13 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
             return mix(1.0, exp(-g_hairShadow * max(spanHair, 0.0)), hitsHair * 0.125);
         }
 #endif
-        // A source with no size throws one edge: a tent over the 3x3 texels around the
-        // point, weighted by where it falls among them. Equal weights step at every
-        // texel and the map's grid shows along the edge; a 2x2 still stair-steps it.
+        // A source with no size throws one edge.
 #ifdef ES_LIGHT_DIRECT
         if (true) {
 #else
         if (src <= 0.0 || g_shadowHard > 0.5) {
 #endif
-            let texelUv = lc.u_shadowParams.y;
-            let f = at0 / texelUv - 1.0;
-            let c = (floor(f) + 0.5) * texelUv;
-            let t = fract(f);
-            let wx = array<f32, 3>((1.0 - t.x) * 0.5, 0.5, t.x * 0.5);
-            let wy = array<f32, 3>((1.0 - t.y) * 0.5, 0.5, t.y * 0.5);
-            var lit = 0.0;
-            for (var y = 0; y < 3; y++) {
-                for (var x = 0; x < 3; x++) {
-                    lit += wx[x] * wy[y] * shadowTap(c + vec2f(f32(x), f32(y)) * texelUv, lo, hi, here);
-                }
-            }
-            return lit;
+            return shadowTent(at0, lo, hi, here);
         }
 #ifndef ES_LIGHT_DIRECT
         // What blocks this fragment, over the whole disc an edge can reach across — and
@@ -2196,26 +2199,45 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
         let stepPer = texel * slope;
         var sum = 0.0;
         var hits = 0.0;
-        // See the GLSL twin: the fragment's own texel and the four a step and a half round it, before the sparse wide disc.
-        let fewBlockers = tc.u_quality.y > 0.0 && tc.u_quality.y < 12.0;
-        let disc = select(24.0, max(tc.u_quality.w, 0.5), tc.u_quality.w > 0.0);
-        let blockerTaps = select(21, 13, fewBlockers);
-        let spiralAt = select(13, 5, fewBlockers);
-        for (var n = 0; n < blockerTaps; n++) {
-            let inner = n < 5;
-            let tap = tc.u_shadowTaps[select(n - 5 + spiralAt, n, inner)].xyz;
-            let scale = select(disc, 1.0, inner);
-            let off = scale * vec2f(tap.x * turn.x - tap.y * turn.y, tap.x * turn.y + tap.y * turn.x);
-            let at = clamp(at0 + off * lc.u_shadowParams.y, lo, hi);
+        // See the GLSL twin: round the point itself, the nine texels a tent weighs, read once and kept; then the sparse wide disc.
+        let texelUv = lc.u_shadowParams.y;
+        let tf = at0 / texelUv - 1.0;
+        let tc0 = (floor(tf) + 0.5) * texelUv;
+        let tt = fract(tf);
+        let twx = array<f32, 3>((1.0 - tt.x) * 0.5, 0.5, tt.x * 0.5);
+        let twy = array<f32, 3>((1.0 - tt.y) * 0.5, 0.5, tt.y * 0.5);
+        var nearD : array<f32, 9>;
+        var tentHere = 0.0;
+        for (var j = 0; j < 9; j++) {
+            let y = j / 3;
+            let x = j - y * 3;
+            let at = clamp(tc0 + vec2f(f32(x), f32(y)) * texelUv, lo, hi);
             let d = unpackDepth(textureSampleLevel(t2, s2, at, 0.0).rgb);
-            let cr = lcq + toLight * (stepBase + max(tap.z * scale, 1.0) * stepPer);
+            nearD[j] = d;
+            tentHere += twx[x] * twy[y] * select(1.0, 0.0, d < here);
+            let cr = lcq + toLight * (stepBase + max(length(at - at0) / texelUv, 1.0) * stepPer);
             let reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
             let hit = select(0.0, 1.0, d < reach);
             sum += d * hit;
             hits += hit;
         }
-        if (hits < 0.5) { return 1.0; }
-        if (hits > select(20.5, 12.5, fewBlockers)) { return 0.0; }
+        let fewBlockers = tc.u_quality.y > 0.0 && tc.u_quality.y < 12.0;
+        let disc = select(24.0, max(tc.u_quality.w, 0.5), tc.u_quality.w > 0.0);
+        let discTaps = select(16, 8, fewBlockers);
+        let spiralAt = select(13, 5, fewBlockers);
+        for (var n = 0; n < discTaps; n++) {
+            let tap = tc.u_shadowTaps[spiralAt + n].xyz;
+            let off = disc * vec2f(tap.x * turn.x - tap.y * turn.y, tap.x * turn.y + tap.y * turn.x);
+            let at = clamp(at0 + off * lc.u_shadowParams.y, lo, hi);
+            let d = unpackDepth(textureSampleLevel(t2, s2, at, 0.0).rgb);
+            let cr = lcq + toLight * (stepBase + max(tap.z * disc, 1.0) * stepPer);
+            let reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
+            let hit = select(0.0, 1.0, d < reach);
+            sum += d * hit;
+            hits += hit;
+        }
+        if (hits < 0.5) { return tentHere; }
+        if (hits > select(24.5, 16.5, fewBlockers)) { return 0.0; }
         // How far the receiver stands beyond what blocks it, and how far from the light
         // that blocker is. A is the length of the map's depth row, and each kind of map
         // inverts its own with it: hyperbolic where it has an eye, linear where w is 1.
@@ -2232,8 +2254,18 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
         // falls on, and why a sun's angle and a lamp's size are the same expression.
         let radius = clamp(src * span / max(dbw * texel, 1e-4), 0.5, disc);
         let wide = shadowDepth(m, aside + L * (biasStep * (1.0 + lean) + texel * radius * slope));
+        // See the GLSL twin: a penumbra narrower than the map can draw is one edge, drawn as a sizeless source's is.
+        let narrow = 1.0 - clamp(radius - 1.5, 0.0, 1.0);
+        var tentWide = 0.0;
+        if (narrow > 0.0) {
+            for (var j = 0; j < 9; j++) {
+                let y = j / 3;
+                tentWide += twx[j - y * 3] * twy[y] * select(1.0, 0.0, nearD[j] < wide);
+            }
+        }
+        if (narrow >= 1.0) { return tentWide; }
         var soft = 0.0;
-        let few = radius < 1.5 || (tc.u_quality.z > 0.0 && tc.u_quality.z < 12.0);
+        let few = tc.u_quality.z > 0.0 && tc.u_quality.z < 12.0;
         let some = !few && (radius < 4.0 || (tc.u_quality.z > 0.0 && tc.u_quality.z < 24.0));
         let softTaps = select(select(32, 16, some), 8, few);
         let softAt = select(select(29, 13, some), 5, few);
@@ -2242,7 +2274,9 @@ fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
             let off = radius * vec2f(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);
             soft += shadowTap(at0 + off * lc.u_shadowParams.y, lo, hi, wide);
         }
-        return soft / f32(softTaps);
+        soft /= f32(softTaps);
+        if (narrow > 0.0) { return mix(soft, tentWide, narrow); }
+        return soft;
 #endif
     }
     return 1.0;
@@ -3817,6 +3851,23 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "highp float shadowSpin(in highp vec3 worldPos) {\n"
             "    return 6.2831853 * fract(sin(dot(worldPos, vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n"
             "}\n"
+            // One edge, as smooth as the map allows: a tent over the 3x3 texels around the point, weighted by where it falls among
+            // them. Equal weights step at every texel and the map's grid shows along the edge; a 2x2 still stair-steps it.
+            "highp float shadowTent(in highp vec2 at0, in highp vec2 lo, in highp vec2 hi, in highp float depth) {\n"
+            "    highp float texelUv = u_shadowParams.y;\n"
+            "    highp vec2 f = at0 / texelUv - 1.0;\n"
+            "    highp vec2 c = (floor(f) + 0.5) * texelUv;\n"
+            "    highp vec2 t = fract(f);\n"
+            "    highp vec3 wx = vec3((1.0 - t.x) * 0.5, 0.5, t.x * 0.5);\n"
+            "    highp vec3 wy = vec3((1.0 - t.y) * 0.5, 0.5, t.y * 0.5);\n"
+            "    highp float lit = 0.0;\n"
+            "    for (int y = 0; y < 3; ++y) {\n"
+            "        for (int x = 0; x < 3; ++x) {\n"
+            "            lit += wx[x] * wy[y] * shadowTap(c + vec2(float(x), float(y)) * texelUv, lo, hi, depth);\n"
+            "        }\n"
+            "    }\n"
+            "    return lit;\n"
+            "}\n"
             // Visibility of a world point from the light that rendered the map. Depth is
             // written and compared through the SAME matrix and expression, so the two
             // backends' clip-z conventions cancel. 2x2 taps: one is a staircase.
@@ -3904,20 +3955,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "#else\n"
             "        if (src <= 0.0 || g_shadowHard > 0.5) {\n"
             "#endif\n"
-            "            highp float texelUv = u_shadowParams.y;\n"
-            "            highp vec2 f = at0 / texelUv - 1.0;\n"
-            "            highp vec2 c = (floor(f) + 0.5) * texelUv;\n"
-            "            highp vec2 t = fract(f);\n"
-            "            highp vec3 wx = vec3((1.0 - t.x) * 0.5, 0.5, t.x * 0.5);\n"
-            "            highp vec3 wy = vec3((1.0 - t.y) * 0.5, 0.5, t.y * 0.5);\n"
-            "            highp float lit = 0.0;\n"
-            "            for (int y = 0; y < 3; ++y) {\n"
-            "                for (int x = 0; x < 3; ++x) {\n"
-            "                    lit += wx[x] * wy[y] * shadowTap(c + vec2(float(x), float(y)) * texelUv,\n"
-            "                                                     lo, hi, here);\n"
-            "                }\n"
-            "            }\n"
-            "            return lit;\n"
+            "            return shadowTent(at0, lo, hi, here);\n"
             "        }\n"
             "#ifndef ES_LIGHT_DIRECT\n"
             // What blocks this fragment, over the whole disc an edge can reach across —
@@ -3933,26 +3971,53 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        highp float stepPer = texel * slope;\n"
             "        highp float sum = 0.0;\n"
             "        highp float hits = 0.0;\n"
-            // The spin changes a tap's direction, so get its radius from the spiral before rotating it.
-            "        bool fewBlockers = u_quality.y > 0.0 && u_quality.y < 12.0;\n"
-            "        highp float disc = u_quality.w > 0.0 ? max(u_quality.w, 0.5) : 24.0;\n"
-            "        int blockerTaps = fewBlockers ? 13 : 21;\n"
-            "        int spiralAt = fewBlockers ? 5 : 13;\n"
-            "        for (int n = 0; n < blockerTaps; ++n) {\n"
-            "            bool inner = n < 5;\n"
-            "            highp vec3 tap = u_shadowTaps[inner ? n : n - 5 + spiralAt].xyz;\n"
-            "            highp float scale = inner ? 1.0 : disc;\n"
-            "            highp vec2 off = scale * vec2(tap.x * turn.x - tap.y * turn.y, tap.x * turn.y + tap.y * turn.x);\n"
-            "            highp vec2 at = clamp(at0 + off * u_shadowParams.y, lo, hi);\n"
+            // Round the point itself, the nine texels a tent weighs, each read once and kept: they say what blocks it from close by,
+            // they are the edge a source too small for this map throws, and they are what is drawn where nothing blocks it from
+            // further off. Taps turned at random a texel and a half out stepped over a caster one texel wide beside the point as
+            // often as they found it, and the point it missed was lit among shaded ones: a bright speck.
+            "        highp float texelUv = u_shadowParams.y;\n"
+            "        highp vec2 tf = at0 / texelUv - 1.0;\n"
+            "        highp vec2 tc0 = (floor(tf) + 0.5) * texelUv;\n"
+            "        highp vec2 tt = fract(tf);\n"
+            "        highp vec3 twx = vec3((1.0 - tt.x) * 0.5, 0.5, tt.x * 0.5);\n"
+            "        highp vec3 twy = vec3((1.0 - tt.y) * 0.5, 0.5, tt.y * 0.5);\n"
+            "        highp float nearD[9];\n"
+            "        highp float tentHere = 0.0;\n"
+            "        for (int j = 0; j < 9; ++j) {\n"
+            "            int y = j / 3;\n"
+            "            int x = j - y * 3;\n"
+            "            highp vec2 at = clamp(tc0 + vec2(float(x), float(y)) * texelUv, lo, hi);\n"
+            "#ifdef ES_RECEIVE_SHADOW\n"
             "            highp float d = unpackDepth(textureLod(u_shadowMap, at, 0.0).rgb);\n"
-            "            highp vec4 cr = lcq + toLight * (stepBase + max(tap.z * scale, 1.0) * stepPer);\n"
+            "#else\n"
+            "            highp float d = 1.0;\n"
+            "#endif\n"
+            "            nearD[j] = d;\n"
+            "            tentHere += twx[x] * twy[y] * (d < here ? 0.0 : 1.0);\n"
+            "            highp vec4 cr = lcq + toLight * (stepBase + max(length(at - at0) / texelUv, 1.0) * stepPer);\n"
             "            highp float reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);\n"
             "            highp float hit = d < reach ? 1.0 : 0.0;\n"
             "            sum += d * hit;\n"
             "            hits += hit;\n"
             "        }\n"
-            "        if (hits < 0.5) return 1.0;\n"
-            "        if (hits > (fewBlockers ? 12.5 : 20.5)) return 0.0;\n"
+            // Then the sparse wide disc. The spin changes a tap's direction, so its radius comes from the spiral before it is turned.
+            "        bool fewBlockers = u_quality.y > 0.0 && u_quality.y < 12.0;\n"
+            "        highp float disc = u_quality.w > 0.0 ? max(u_quality.w, 0.5) : 24.0;\n"
+            "        int discTaps = fewBlockers ? 8 : 16;\n"
+            "        int spiralAt = fewBlockers ? 5 : 13;\n"
+            "        for (int n = 0; n < discTaps; ++n) {\n"
+            "            highp vec3 tap = u_shadowTaps[spiralAt + n].xyz;\n"
+            "            highp vec2 off = disc * vec2(tap.x * turn.x - tap.y * turn.y, tap.x * turn.y + tap.y * turn.x);\n"
+            "            highp vec2 at = clamp(at0 + off * u_shadowParams.y, lo, hi);\n"
+            "            highp float d = unpackDepth(textureLod(u_shadowMap, at, 0.0).rgb);\n"
+            "            highp vec4 cr = lcq + toLight * (stepBase + max(tap.z * disc, 1.0) * stepPer);\n"
+            "            highp float reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);\n"
+            "            highp float hit = d < reach ? 1.0 : 0.0;\n"
+            "            sum += d * hit;\n"
+            "            hits += hit;\n"
+            "        }\n"
+            "        if (hits < 0.5) return tentHere;\n"
+            "        if (hits > (fewBlockers ? 16.5 : 24.5)) return 0.0;\n"
 
             // How far the receiver stands beyond what blocks it, and how far from the
             // light that blocker is. A is the length of the map's depth row, and each map
@@ -3971,8 +4036,20 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        highp float radius = clamp(src * span / max(dbw * texel, 1e-4),\n"
             "                                   0.5, disc);\n"
             "        highp float wide = shadowDepth(m, aside + L * (biasStep * (1.0 + lean) + texel * radius * slope));\n"
+            // A penumbra narrower than the map can draw is one edge, and is drawn as one: the tent a sizeless source gets. A handful
+            // of taps turned at random inside a texel and a half are each wholly lit or wholly not, which is grain along the edge and
+            // the map's stairs under it. Past that the disc takes over, across one texel of radius so no line shows where it does.
+            "        highp float narrow = 1.0 - clamp(radius - 1.5, 0.0, 1.0);\n"
+            "        highp float tentWide = 0.0;\n"
+            "        if (narrow > 0.0) {\n"
+            "            for (int j = 0; j < 9; ++j) {\n"
+            "                int y = j / 3;\n"
+            "                tentWide += twx[j - y * 3] * twy[y] * (nearD[j] < wide ? 0.0 : 1.0);\n"
+            "            }\n"
+            "        }\n"
+            "        if (narrow >= 1.0) return tentWide;\n"
             "        highp float soft = 0.0;\n"
-            "        bool few = radius < 1.5 || (u_quality.z > 0.0 && u_quality.z < 12.0);\n"
+            "        bool few = u_quality.z > 0.0 && u_quality.z < 12.0;\n"
             "        bool some = !few && (radius < 4.0 || (u_quality.z > 0.0 && u_quality.z < 24.0));\n"
             "        int softTaps = few ? 8 : (some ? 16 : 32);\n"
             "        int softAt = few ? 5 : (some ? 13 : 29);\n"
@@ -3981,7 +4058,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "            highp vec2 off = radius * vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x);\n"
             "            soft += shadowTap(at0 + off * u_shadowParams.y, lo, hi, wide);\n"
             "        }\n"
-            "        return soft / float(softTaps);\n"
+            "        soft /= float(softTaps);\n"
+            "        return narrow > 0.0 ? mix(soft, tentWide, narrow) : soft;\n"
 
             "#endif\n"
             "    }\n"
