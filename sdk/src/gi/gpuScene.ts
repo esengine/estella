@@ -49,18 +49,15 @@ export const GI_LIGHT_FLOATS = 16;
 export const GI_HEADER_FLOATS = 40 + GI_MAX_LIGHTS * GI_LIGHT_FLOATS + 1;
 export const GI_INSTANCE_FLOATS = 80;
 
-/** A box of the given size centred on the origin, as a distance field and as cards, without any mesh: what a primitive is to the GI. */
-export function analyticBox(size: readonly [number, number, number], colour: readonly [number, number, number], cell: number, cardCell: number, maxResolution = 24, emissive: readonly [number, number, number] = [0, 0, 0]): GIInstance['sdf'] & { cards: MeshCards } {
-    const h = size.map((s) => s / 2);
-    const inflate = 0.5 * cell, pad = 2;
-    const dims = size.map((s) => Math.max(Math.ceil(s / cell), 1) + 2 * pad) as [number, number, number];
-    const origin = h.map((v) => -v - pad * cell) as [number, number, number];
-    const distance = new Float32Array(dims[0] * dims[1] * dims[2]);
-    for (let z = 0; z < dims[2]; z++) for (let y = 0; y < dims[1]; y++) for (let x = 0; x < dims[0]; x++) {
-        const q = [origin[0] + (x + 0.5) * cell, origin[1] + (y + 0.5) * cell, origin[2] + (z + 0.5) * cell].map((v, k) => Math.abs(v) - h[k]!);
-        const d = Math.hypot(Math.max(q[0]!, 0), Math.max(q[1]!, 0), Math.max(q[2]!, 0)) + Math.min(Math.max(q[0]!, q[1]!, q[2]!), 0);
-        distance[x + y * dims[0] + z * dims[0] * dims[1]] = d - inflate;
-    }
+/**
+ * A box of the given size centred on the origin, as a distance field and as cards, without any mesh: what a primitive is to the GI.
+ * Its distance is the box's own (`MeshSdf.box`), exact and not grown: a level of the scene's field grows what is thinner than its cell.
+ */
+export function analyticBox(size: readonly [number, number, number], colour: readonly [number, number, number], cardCell: number, maxResolution = 24, emissive: readonly [number, number, number] = [0, 0, 0]): GIInstance['sdf'] & { cards: MeshCards } {
+    const h = size.map((s) => s / 2) as [number, number, number];
+    const inflate = 0, cell = Math.max(...size), dims: [number, number, number] = [1, 1, 1];
+    const origin = h.map((v) => -v) as [number, number, number];
+    const distance = new Float32Array(1);
     const cards: MeshCards = { aabbMin: h.map((v) => -v) as [number, number, number], aabbMax: h as [number, number, number], cell: cardCell, emissiveScale: Math.max(emissive[0], emissive[1], emissive[2], 1e-6), cards: [] };
     const cap = Math.max(...size) / maxResolution, px = Math.max(cardCell, cap);
     for (const { axis, sign, u, v } of CARD_AXES) {
@@ -75,7 +72,7 @@ export function analyticBox(size: readonly [number, number, number], colour: rea
         }
         cards.cards.push({ width, height, depth: new Uint16Array(n), normal, albedo, emissive: emit });
     }
-    return { dims, cell, origin, distance, inflate, cards };
+    return { dims, cell, origin, distance, inflate, box: h, cards };
 }
 
 const scaleOf = (m: ArrayLike<number>): number => Math.hypot(m[0]!, m[1]!, m[2]!);

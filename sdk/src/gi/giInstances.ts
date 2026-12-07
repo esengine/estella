@@ -69,17 +69,41 @@ export function instanceKey(entries: readonly GIEntry[], cube: number, sidecars:
     return key;
 }
 
+/** The most pixels along a side of a box's card, and the card pixels the boxes of a scene share between them. */
+const BOX_CARD_RESOLUTION = 24, BOX_CARD_PIXELS = 4096;
+
+/** The pixels the six cards of a box of `size` hold at a pixel of `cell` (analyticBox lays them out so). */
+function boxCardPixels(size: readonly number[], cell: number): number {
+    const px = Math.max(cell, Math.max(...size) / BOX_CARD_RESOLUTION);
+    const along = size.map((s) => Math.max(1, Math.min(BOX_CARD_RESOLUTION, Math.ceil(s / px))));
+    return 2 * (along[0]! * along[1]! + along[1]! * along[2]! + along[0]! * along[2]!);
+}
+
+/**
+ * The size of a card pixel for a scene's boxes: the finest one world length that keeps them all within BOX_CARD_PIXELS, found by halving.
+ * One length for all, so a wall and the crate against it are lit at the same grain; and set by the total, not by the largest box, so one
+ * wide ground under a room does not leave the room's walls a few pixels each.
+ */
+export function boxCardCell(sizes: readonly (readonly number[])[]): number {
+    if (sizes.length === 0) return 1;
+    let lo = 1e-3, hi = Math.max(1, ...sizes.flat());
+    for (let i = 0; i < 40; i++) {
+        const mid = Math.sqrt(lo * hi);
+        if (sizes.reduce((sum, size) => sum + boxCardPixels(size, mid), 0) > BOX_CARD_PIXELS) lo = mid; else hi = mid;
+    }
+    return hi;
+}
+
 export function buildInstances(entries: readonly GIEntry[], cube: number, sidecars: (path: string) => GISidecars | null): { instances: GIInstance[]; key: string } {
     const instances: GIInstance[] = [];
     let key = '';
-    const extent = Math.max(1, ...entries.filter((e) => e.mesh === cube).flatMap((e) => [e.transform.worldScale.x, e.transform.worldScale.y, e.transform.worldScale.z].map((v) => v * CUBE)));
+    const cardCell = boxCardCell(entries.filter((e) => e.mesh === cube).map((e) => [e.transform.worldScale.x * CUBE, e.transform.worldScale.y * CUBE, e.transform.worldScale.z * CUBE]));
     for (const e of entries) {
         const s = e.transform.worldScale;
         const pose = poseKey(e);
         if (e.mesh === cube) {
             const size: [number, number, number] = [s.x * CUBE, s.y * CUBE, s.z * CUBE];
-            // A box with a cell fine enough that a wall a tenth of a metre thick is still more than one.
-            const { cards, ...sdf } = analyticBox(size, e.colour, Math.max(extent / 60, 1e-3), extent / 20, 24, e.emissive);
+            const { cards, ...sdf } = analyticBox(size, e.colour, cardCell, BOX_CARD_RESOLUTION, e.emissive);
             instances.push({ sdf, cards, worldFromLocal: matrixOf({ ...e.transform, worldScale: { x: 1, y: 1, z: 1 } }) });
             key += `|c${pose}`;
         } else if (e.path) {

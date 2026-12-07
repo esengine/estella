@@ -18,6 +18,11 @@ export interface MeshSdf {
     distance: Float32Array;
     /** The growth already applied, in mesh units. */
     inflate: number;
+    /**
+     * Set for a box centred on the origin: its half extents. The distance is then the box's own, exact at any point, and `distance` is not
+     * read. A sampled field of a wall is only as thin as its cells, and a cell sized for the largest box of a scene loses every thin one.
+     */
+    box?: readonly [number, number, number];
 }
 
 /** The value a half-float holds nearest to `v` (IEEE 754 binary16, round to nearest even, no NaN). */
@@ -80,6 +85,10 @@ export function decodeMeshSdf(bytes: Uint8Array): MeshSdf {
  * is from the grid (the nearest surface is at least that much further, so a trace may step that far).
  */
 export function sampleMeshSdf(sdf: MeshSdf, point: readonly [number, number, number]): number {
+    if (sdf.box) {
+        const qx = Math.abs(point[0]) - sdf.box[0], qy = Math.abs(point[1]) - sdf.box[1], qz = Math.abs(point[2]) - sdf.box[2];
+        return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - sdf.inflate;
+    }
     const g = [0, 1, 2].map((k) => Math.min(Math.max((point[k]! - sdf.origin[k]!) / sdf.cell - 0.5, 0), sdf.dims[k]! - 1 - 1e-6));
     const i0 = g.map(Math.floor) as number[], f = g.map((v, k) => v - i0[k]!);
     const beyond = Math.hypot(...[0, 1, 2].map((k) => Math.max(sdf.origin[k]! + 0.5 * sdf.cell - point[k]!, point[k]! - (sdf.origin[k]! + (sdf.dims[k]! - 0.5) * sdf.cell), 0)));

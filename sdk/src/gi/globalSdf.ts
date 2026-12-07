@@ -61,6 +61,8 @@ export class GlobalSdf {
     readonly levels: Level[];
     /** How far a cell remembers a surface: +-reach cells of the level. */
     static readonly REACH_CELLS = 6;
+    /** How far a level grows a body past its surface, in cells of the level, where the body's own field did not already (see `rebuild_`). */
+    static readonly SKIN_CELLS = 0.5;
     private placed_ = new Map<number, Placed>();
 
     constructor(levels: readonly GlobalSdfLevel[]) {
@@ -205,7 +207,7 @@ export class GlobalSdf {
         }
         inverse[15] = 1;
         const { sdf } = instance;
-        const lo = sdf.origin, hi = [0, 1, 2].map((k) => sdf.origin[k]! + sdf.dims[k]! * sdf.cell);
+        const lo = sdf.box ? sdf.box.map((v) => -v) : sdf.origin, hi = sdf.box ?? [0, 1, 2].map((k) => sdf.origin[k]! + sdf.dims[k]! * sdf.cell);
         const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
         for (let c = 0; c < 8; c++) {
             const local = [c & 1 ? hi[0]! : lo[0], c & 2 ? hi[1]! : lo[1], c & 4 ? hi[2]! : lo[2]];
@@ -259,13 +261,16 @@ export class GlobalSdf {
         const p: [number, number, number] = [0, 0, 0];
         for (const placed of near) {
             const owner = placed.instance.id < 126 ? placed.instance.id + 1 : 127;
+            // Every body is at least a cell of THIS level thick: half a cell a side, less what its own field was already grown by. A wall
+            // thinner than the cell would otherwise fall between the cell centres and a ray, the sun's among them, would pass through it.
+            const skin = Math.max(0, GlobalSdf.SKIN_CELLS * cell - placed.instance.sdf.inflate * placed.scale);
             // The cells within the reach of this instance box, inside the region.
             const lo2 = [0, 1, 2].map((k) => Math.max(a[k]!, Math.floor((placed.min[k]! - reach) / cell))), hi2 = [0, 1, 2].map((k) => Math.min(b[k]!, Math.ceil((placed.max[k]! + reach) / cell)));
             for (let z = lo2[2]!; z < hi2[2]!; z++) for (let y = lo2[1]!; y < hi2[1]!; y++) for (let x = lo2[0]!; x < hi2[0]!; x++) {
                 p[0] = (x + 0.5) * cell; p[1] = (y + 0.5) * cell; p[2] = (z + 0.5) * cell;
                 if (p[0] < placed.min[0]! - reach || p[0] > placed.max[0]! + reach || p[1] < placed.min[1]! - reach || p[1] > placed.max[1]! + reach
                     || p[2] < placed.min[2]! - reach || p[2] > placed.max[2]! + reach) continue;
-                const v = this.distanceTo_(placed, p), at = (x & mask) + (y & mask) * dim + (z & mask) * dim * dim;
+                const v = this.distanceTo_(placed, p) - skin, at = (x & mask) + (y & mask) * dim + (z & mask) * dim * dim;
                 if (v >= level.data[at]!) continue;
                 level.data[at] = Math.max(v, -reach);
                 level.ownerWords[at >> 2] = ((level.ownerWords[at >> 2]! & ~(255 << ((at & 3) * 8))) | (owner << ((at & 3) * 8))) >>> 0;

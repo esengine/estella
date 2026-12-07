@@ -187,7 +187,7 @@ Measured 2026-12-06, 1280x720:
 - **Edge Stops decides the halo.** At 1.5 the wall under the ceiling carries a bright band along the edge: the two differ by less than 1.5 stops, so the blur ran across them. At 0.8 a trace is left, at 0.4 none. The default is 0.5.
 - **Cost** (`gi_cost.mjs`, WebGL2, this desktop): the full-size pass 0.04 ms, the three small ones under what the tool lists.
 - **GTAO drew ripples in this scene, and the cause was the blur, not the samples.** The floor beside a crate carried ripples and the wall beside the shelf streaks; more samples (six slices of sixteen steps) or half the radius hid them, which read as too few samples. The direction gave it away: streaks down a wall and ripples across a floor are a blur that runs one way. The blur and the upsample held a neighbour to within four texel widths of the pixel's own depth, and along the axis a slanted surface's depth runs no neighbour is. They compare it with the pixel's plane carried to the neighbour now (`depthSlope`, shared.ts). Same three slices of six steps: the step between neighbours on that floor 0.66 -> 0.15 of 255, on that wall 0.21 -> 0.05. Ruled out on the way: the thickness fall-back (off, the ripples stay) and samples lying off their slice's plane (projected back, nothing changed).
-- The scene's bake (`BAKE=1`) failed in this checkout while it was written (the bake's bundle could not resolve `esengine`), and the dynamic GI drew ragged edges and bright seams in it at a 5 and a 10 cm cell. Neither was looked into.
+- The scene's bake (`BAKE=1`) failed in this checkout while it was written (the bake's bundle could not resolve `esengine`). Not looked into.
 
 ## Sampling noise
 
@@ -205,4 +205,29 @@ Measured 2026-12-07 with `u_length` 400, `u_softness` 10, against the same pictu
 - **The gain is the still picture and the grain's shape, not the error under TAA.** The interleaved gradient was made for a 3 x 3 temporal neighbourhood and is a strong baseline: under TAA the two measure alike. What changed is that the gradient drew the grain as diagonal hatching and moved it every frame with or without a pass to average it.
 - **GTAO measured no different** (1.54 of 255 from a many-sample picture either way): its 4 x 4 pattern is near the best there is for the blur that follows it, and what is left is the bias of six steps.
 - **Trap:** `u_historyValid` reaches only a pass that keeps a history itself. A first version asked it whether to move the noise, the noise stood still under TAA, and the mask read twice the gradient's error (1.71 against 1.04). `u_temporalActive` is the uniform for that question.
+
+## Dynamic GI beside a far larger box
+
+The window scene (`le_scene.py`) is a room 4 m wide beside a yard 24 m wide under a sky panel 36 m wide, which none of `gi_oracle.py`'s rooms is. `le_ref.py` draws its Cycles picture and `le_oracle.py` holds the engine to it (`--reference` rewrites `le_reference.json` from the picture):
+
+```bash
+"$B" --background --python tools/render-lab/le_ref.py -- D:/estella/output/render-lab/local-exposure/ref_le_window.png   # 85 s at 256 samples
+python tools/render-lab/le_oracle.py --reference && python tools/render-lab/le_oracle.py
+```
+
+Linear green as a share of Cycles', the field following the camera at a 10 cm cell (2026-12-07):
+
+| Region | Before | After |
+| --- | --- | --- |
+| Right wall, left wall | 1.63, 2.15 | 0.80, 0.72 |
+| Ceiling | 2.15 | 0.69 |
+| Floor | 0.15 | 0.82 |
+| Back wall | 1.81 | 0.60 |
+| Crate fronts, shelf front | 0.00, 0.00, 0.25 | 0.60, 0.66, 0.73 |
+
+- **The cause was one line.** `buildInstances` took the scene's largest cube side as every cube's: a box's field was sampled at a sixtieth of it (60 cm here) and grown by half that so a wall stayed a body, and a card pixel was a twentieth of it (180 cm: a wall's card was 3 x 2). The rooms of `gi_oracle.py` never showed it, their boxes being of a size.
+- **What it is now.** A box's distance is exact (`MeshSdf.box`). `GlobalSdf` grows a body by half a cell of each level, less what its own field was grown by. A ray starts a cell of its level off its surface (`liftAt`). A hit reads the card face nearest it. The boxes share 4096 card pixels at one size (`boxCardCell`).
+- **How it was found**, since four guesses came first: a debug build of the probe pass that wrote, for each probe, how its rays ended (inside a body, hit, met nothing) and then why a trace ended. 75 to 93% of the rays of a closed room met nothing. The same trace run in TypeScript on the same boxes hit every time, until the test was given the cell the engine gives a box.
+- **Still wrong.** With a 5 cm cell the far half of the room is in the 20 cm level, and with one field over the scene (33 cm) all of it is: a bright band lies along the back wall's edges, a cell wide. Not the card lookup (reading the nearest face only did not move it) and not the slope a probe's start is moved along (taking the eye's side of two open ones did not either; taken out). Its rays do meet nothing: the debug picture is blue there.
+- `gi_oracle.py` after: `gi_room` 0.67 to 0.91, `gi_away` 0.73 to 0.88, `gi_emissive` 0.87 to 1.02, the lamp rooms 0.78 to 1.07, no leak. The lab room's cards went from 3678 pixels to 4076.
 

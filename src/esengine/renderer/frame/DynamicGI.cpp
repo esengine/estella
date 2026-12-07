@@ -139,6 +139,12 @@ fn sdfSlope(p : vec3f) -> vec3f {
     if (len < 1e-6) { return vec3f(0.0); }
     return g / len;
 }
+// How far off its surface a ray from p starts: past the skin the level p is in grows every body by (half a cell of that level, or what the
+// fattest mesh field was grown by where that is more) and half a cell on, so the field there reads half a cell where nothing else is near.
+fn liftAt(p : vec3f) -> f32 {
+    let cell = gi.levelB[u32(max(levelAt(p), 0))].x;
+    return max(gi.sunRad.w, max(gi.misc.w, 0.5 * cell) + 0.5 * cell);
+}
 // Where a ray from a surface point may start. Lifted off its own surface the point can still be inside what a trace calls a hit of ANOTHER
 // surface (a wall the next wall over meets: the corner of a room), and every ray from there would hit at 0 and bring nothing, which is a
 // black band along every edge of the room, as wide as the cell is coarse. It is moved out along the field's slope until it is clear.
@@ -155,7 +161,7 @@ fn clearOrigin(o : vec3f, seen : bool) -> vec3f {
         // Under the surface of another body (a card pixel of a wall's end, buried in the wall it meets): left where it is, to bring nothing.
         // Moved out it would come up on whichever side is nearer, the lit outside of a sealed room among them, and the room would leak.
         // A point the eye sees (`seen`: a screen probe) is under nothing, whatever the field says of it a tenth of a cell from a wall.
-        if (!seen && i == 0 && d < cell * 0.1 - gi.misc.w) { return p; }
+        if (!seen && i == 0 && d < cell * 0.1) { return p; }
         let h = cell * 0.5;
         let g = vec3f(sdfSample(l, p + vec3f(h, 0.0, 0.0)) - sdfSample(l, p - vec3f(h, 0.0, 0.0)),
                       sdfSample(l, p + vec3f(0.0, h, 0.0)) - sdfSample(l, p - vec3f(0.0, h, 0.0)),
@@ -206,9 +212,12 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32) -> vec4f {
     let lmax = insts[b + 10u].xyz;
     let scale = wmin.w;
     let cell = wmax.w;
-    var sum = vec3f(0.0);
-    var total = 0.0;
-    var error = 0.0;
+    // The faces the ray could have come in by, each with how far the point is off it. Only those about as near as the nearest are read: a
+    // hit found in a coarse level is half a metre off its surface, and within that of a wall's face is also the face of its end, which the
+    // ray never met (a lintel's underside, lit by the sky, read for a hit on the wall above it).
+    var offs = array<f32, 3>(1e30, 1e30, 1e30);
+    var lights = array<vec3f, 3>(vec3f(0.0), vec3f(0.0), vec3f(0.0));
+    var weights = array<f32, 3>(0.0, 0.0, 0.0);
     for (var axis = 0u; axis < 3u; axis = axis + 1u) {
         let da = comp(d, axis);
         let weight = abs(da);
@@ -233,12 +242,20 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32) -> vec4f {
         let cardDepth = f32(depth16) / 65534.0 * ext;
         let off = abs(cardDepth - pointDepth) * scale;
         if (off > tol) { continue; }
-        error = max(error, off);
-        sum = sum + weight * radIn[idx].xyz;
-        total = total + weight;
+        offs[axis] = off;
+        lights[axis] = radIn[idx].xyz;
+        weights[axis] = weight;
     }
-    if (total <= 0.0) { return vec4f(0.0, 0.0, 0.0, -1.0); }
-    return vec4f(sum / total, error);
+    let nearest = min(offs[0], min(offs[1], offs[2]));
+    if (nearest > 1e29) { return vec4f(0.0, 0.0, 0.0, -1.0); }
+    var sum = vec3f(0.0);
+    var total = 0.0;
+    for (var axis = 0u; axis < 3u; axis = axis + 1u) {
+        if (offs[axis] > nearest + 0.25 * tol) { continue; }
+        sum = sum + weights[axis] * lights[axis];
+        total = total + weights[axis];
+    }
+    return vec4f(sum / max(total, 1e-6), nearest);
 }
 
 // Which instance a cell of a level is nearest to (id + 1; 0 for none, 127 for an id the table cannot hold). The words after the field hold four each.
@@ -380,7 +397,8 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
     let scale = insts[b + 7u].w;
     let nl = unpackNormal(pix.x, pix.y);
     let n = normalize((m0.xyz * nl.x + m1.xyz * nl.y + m2.xyz * nl.z) / scale);
-    let origin = clearOrigin(pos + n * gi.sunRad.w, false);
+    let lift = liftAt(pos);
+    let origin = clearOrigin(pos + n * lift, false);
     let ray = probeRay(lid & 7u, lid >> 3u, n, p, u32(gi.origin.w));
     let d = ray.xyz;
     cardSum[lid] = rayRadiance(origin, d) * (dot(d, n) * ray.w);
@@ -396,7 +414,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
             var at = local;
             at = setComp(at, uv.x, comp(lmin, uv.x) + (f32(px) + su) / f.x * (comp(lmax, uv.x) - comp(lmin, uv.x)));
             at = setComp(at, uv.y, comp(lmin, uv.y) + (f32(py) + sv) / f.y * (comp(lmax, uv.y) - comp(lmin, uv.y)));
-            let start = clearOrigin(m0.xyz * at.x + m1.xyz * at.y + m2.xyz * at.z + m3.xyz + n * gi.sunRad.w, false);
+            let start = clearOrigin(m0.xyz * at.x + m1.xyz * at.y + m2.xyz * at.z + m3.xyz + n * lift, false);
             let across = start - origin;
             let span = length(across);
             if (span < 1e-4 || sdfTrace(origin, across / span, span) < 0.0) {
@@ -494,7 +512,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
         if (((lid3.x + lid3.y * 3u + u32(gi.origin.w)) % stride) == 0u) {
             let ray = probeRay(lid3.x, lid3.y, n, wg.x + wg.y * gi.counts.z, u32(gi.origin.w));
             let d = ray.xyz;
-            let L = rayRadiance(clearOrigin(pos + n * gi.sunRad.w, true), d) * ray.w;
+            let L = rayRadiance(clearOrigin(pos + n * liftAt(pos), true), d) * ray.w;
             contribution = array<vec3f, 3>(d * L.x * f32(stride), d * L.y * f32(stride), d * L.z * f32(stride));
         }
     }
