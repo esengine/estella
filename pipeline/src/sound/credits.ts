@@ -26,8 +26,8 @@ const SECTION = '## Audio';
 
 const NEW_FILE = `# Credits
 
-Third-party material in this project and what was done to it. \`sound_conform\` keeps the rows of the files it makes;
-edit them freely, one row per file.
+Third-party material in this project and what was done to it. \`sound_conform\` and \`soundfont_read\` keep the rows of the
+files they make; edit them freely, one row per file or folder of files.
 
 ${SECTION}
 
@@ -97,4 +97,17 @@ export function licenceWarnings(licence: string | undefined): string[] {
     if (/\bNC\b|NON-?COMMERCIAL/.test(text)) warnings.push(`${licence} forbids commercial use: a game that is sold, or carries ads, cannot use it`);
     if (/\bBY\b/.test(text)) warnings.push(`${licence} needs the author credited where players can see it (a credits screen), not only in CREDITS.md`);
     return warnings;
+}
+
+/**
+ * The credit of the recordings of one instrument taken out of a SoundFont into @p folder: one row for the folder, since
+ * a piano is seventeen files of one origin.
+ */
+export function soundFontCredit(font: { name: string; version: string; author: string; licence: string; source: string }, instrument: string, folder: string, recordings: number): CreditRow {
+    return {
+        file: `${folder.replace(/\\/g, '/').replace(/\/+$/, '')}/*.wav`,
+        title: `${instrument} (${font.name} ${font.version})`,
+        author: font.author, source: font.source, licence: font.licence,
+        changes: `${recordings} recording${recordings === 1 ? '' : 's'} taken out of the SoundFont as they are`,
+    };
 }

@@ -1,0 +1,7 @@
+---
+section: Added
+commits:
+  - "feat(music): a library of SoundFonts a person can be asked to fetch, each pinned to one file, and the credit an instrument taken out of one carries"
+  - "feat(editor): soundfont_fetch asks the person before downloading a SoundFont of the library, and soundfont_read takes its instruments out with their credit"
+---
+**An agent making music asks whether to download real instruments, and the editor fetches them.** A project with no recordings had only made sounds to play a piece on, and a piano or strings made of layers never passes for one; the engine ships none, so the instruments had to be found and put in the project by hand. `soundfont_read` with no arguments now lists the SoundFonts the editor can fetch, with the size, author, licence and source of each, and `soundfont_fetch { font }` answers the question to put to the person and downloads nothing until it is called again with `agreed: true`. The file comes from the one address it is pinned to and is refused unless its size and SHA-256 are the pinned ones; it is kept once for the computer, outside every project. `soundfont_read { font, preset }` then takes an instrument out as recordings in the project, as it does from a `.sf2` in the project, and writes a row for them in `CREDITS.md` with the author, source and licence. `music_write` bakes the piece to a `.wav` as before. The library begins with GeneralUser GS 2.0.3 (32.3 MB, a whole General MIDI set).
