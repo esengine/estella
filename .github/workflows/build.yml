@@ -494,12 +494,14 @@ jobs:
     # pre-push hook used to enumerate their own — seventeen gates ran only on a
     # machine with the hook installed, and five only here.
     # This job is the FAST feedback and deliberately does not wait for
-    # Emscripten, so it cannot cover the engine boundary. It says so: without the
-    # declaration the SDK suite now refuses to run rather than reporting 300
-    # unreachable tests as skipped. `test-engine` covers them where the wasm is.
-    - name: Static gates (incl. the SDK, editor, plugin and compiler suites)
+    # Emscripten, so it cannot cover the engine boundary. The SDK and editor
+    # suites are therefore not run here at all: `test-engine` runs both whole,
+    # where the wasm is. Until 2026-12-07 this job ran them as well with the
+    # engine's tests skipped, 11.7 of its 22 minutes, to tell a push what
+    # `test-engine` told it eleven minutes later; a test that fails now and then
+    # had two jobs to fail in.
+    - name: Static gates (incl. the pipeline, tooling, plugin and compiler suites)
       env:
-        SDK_TEST_MODE: no-wasm
         # This lane installs no emsdk on purpose, so the suites that build a real
         # module cannot run here. Declared rather than discovered: the gate runner
         # counts it as a hole this machine could not answer, and `test-engine`
@@ -508,7 +510,7 @@ jobs:
       # Every gate runs even after a red, and the run is still red: stopping at the first one hid the rest behind it, so a
       # master that went red for one gate (a lean-bundle overrun) went red again for the next (gizmo-coverage) push after
       # push. Reds after the first are marked [after-red], since they may only follow from it.
-      run: node tools/run-gates.mjs --scope ci --keep-going
+      run: node tools/run-gates.mjs --scope ci --suites uncoupled --keep-going
 
   # The engine-coupled half of both suites. 25 test files load the built wasm and
   # `skipIf` themselves out when it is absent — which, in a job that never built

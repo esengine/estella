@@ -18,6 +18,7 @@
  *   node tools/run-gates.mjs --scope ci
  *   node tools/run-gates.mjs --scope local --suites owed
  *   node tools/run-gates.mjs --scope local --suites related
+ *   node tools/run-gates.mjs --scope ci --suites uncoupled   (every suite but those another lane runs with the engine)
  *   node tools/run-gates.mjs --scope local --where local
  *   node tools/run-gates.mjs --scope local --keep-going --matrix out.json
  */
@@ -48,7 +49,7 @@ const HAS_EDITOR = existsSync(path.join(ROOT, 'desktop', 'package.json'));
  * @details A machine that cannot run an owed suite is not silently excused: it
  *          says what it needs and the run stops, per check-suite-preconditions.
  */
-const SUITE_MODES = ['all', 'owed', 'related', 'none'];
+const SUITE_MODES = ['all', 'owed', 'related', 'uncoupled', 'none'];
 if (ARGS['no-suites']) {
   console.error('run-gates: --no-suites is now --suites none (or --suites owed).');
   process.exit(2);
@@ -242,7 +243,9 @@ function reportSuites() {
   if (unpaid.length && !NARROWED) {
     const why = BY_CHANGE
       ? 'nothing changed under what they answer for; CI runs them all'
-      : `--suites ${SUITE_MODE}; CI runs them`;
+      : SUITE_MODE === 'uncoupled'
+        ? 'they load the built engine; the lane that has it runs them whole (`test-engine` in CI)'
+        : `--suites ${SUITE_MODE}; CI runs them`;
     console.log(`  test suites NOT run: ${unpaid.map((g) => g.id).join(', ')} — ${why}`);
   }
   if (narrowed.length) {

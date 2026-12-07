@@ -225,6 +225,20 @@ for (const g of GATES) {
         gateProblems.push(`build.yml names ${own[1]} directly; run-gates already runs it for the ci scope`);
     }
 }
+// A suite the static lane leaves to the engine lane is run there, whole, or it is run nowhere: the lane with the wasm
+// names the command, and makes a missing engine an error rather than three hundred skips.
+if (/run-gates\.mjs[^\n]*--suites uncoupled/.test(ciYml)) {
+    const ciLines = ciYml.split(/\r?\n/);
+    for (const g of GATES) {
+        if (!g.coupled) continue;
+        const at = ciLines.findIndex((l) => l.trim() === `run: ${g.coupled}`);
+        if (at < 0) {
+            gateProblems.push(`build.yml leaves "${g.id}" out of the static gates (--suites uncoupled) and no step runs \`${g.coupled}\``);
+        } else if (!ciLines.slice(Math.max(0, at - 8), at).some((l) => /ESTELLA_REQUIRE_WASM:\s*'1'/.test(l))) {
+            gateProblems.push(`build.yml runs "${g.id}" whole at line ${at + 1} without ESTELLA_REQUIRE_WASM: a missing engine would skip its tests and pass`);
+        }
+    }
+}
 if (gateProblems.length > 0) {
     console.error('\n✗ the static gate list does not hold up:\n');
     for (const p of gateProblems) console.error(`  ${p}`);

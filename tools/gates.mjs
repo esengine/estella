@@ -99,8 +99,12 @@ export const GATES = [
   // prints "No projects matched the filters" and exits 0, so without a checkout
   // this gate reported success having type-checked nothing at all.
   { id: 'tsc-editor', run: 'pnpm --filter @estella/editor exec tsc --noEmit', needs: 'editor' },
+  // `coupled`: part of the suite loads the built engine, and this is the command CI's `test-engine` job runs it whole
+  // with, where the wasm is. The lane with no wasm then does not run it a second time with those tests skipped
+  // (`--suites uncoupled`); check-workflows holds build.yml to running the command named here.
   { id: 'editor-tests', run: 'pnpm --filter @estella/editor test',
-    needs: 'editor', covers: ['desktop/tests'], owns: ['desktop'] },
+    needs: 'editor', covers: ['desktop/tests'], owns: ['desktop'],
+    coupled: 'pnpm --filter @estella/editor exec vitest run' },
   // What type-checking cannot see: the renderer runs in a browser, so a module
   // that reaches it with a node dependency throws before React mounts and takes
   // the whole editor with it.
@@ -121,6 +125,7 @@ export const GATES = [
   // list said 76/76 while four of them did not compile against the source they
   // test, and only a hand-run vitest found it.
   { id: 'sdk-tests', run: 'pnpm --filter ./sdk test', covers: ['sdk/tests'], owns: ['sdk'],
+    coupled: 'pnpm --filter ./sdk exec vitest run',
     related: { root: 'sdk', run: 'pnpm --filter ./sdk exec vitest related --run' } },
   // The AOT compiler carries its own oracle: a real example system lowered to
   // EIR must move a world exactly the way node moves it.
@@ -486,5 +491,6 @@ export function gatesFor(scope, hasEditor = true, { suites = 'all' } = {}) {
   if (!SCOPES.includes(scope)) throw new Error(`unknown scope "${scope}" (have: ${SCOPES.join(', ')})`);
   return GATES.filter((g) => (!g.where || g.where === scope)
     && (hasEditor || g.needs !== 'editor')
-    && (!g.covers?.length || suites === 'all' || (suites !== 'none' && suites.has(g.id))));
+    && (!g.covers?.length || suites === 'all'
+      || (suites === 'uncoupled' ? !g.coupled : suites !== 'none' && suites.has(g.id))));
 }
