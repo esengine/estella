@@ -15,7 +15,7 @@ namespace esengine {
 
 namespace {
 
-constexpr u32 kInstanceVec4 = 20;
+constexpr u32 kInstanceVec4 = 24;
 constexpr u32 kProbeSize = 8;
 constexpr u32 kProbeTexels = 3;  // the vector that integrates a probe against a normal, one texel a colour channel
 
@@ -50,9 +50,7 @@ static_assert(sizeof(ParamsBlock) == 128 + 3 * 48 + 512, "the GI block: eight ve
 // The CPU twin of what is here is in sdk/src/gi (globalSdf.ts sphereTrace, surfaceCache.ts lookup, screenProbes.ts tracePoint);
 // pipeline/tests/gi-lab.test.ts holds the twin to Cycles, and tools/gi/check-sdf-wgsl.mjs ran the trace of this on a GPU.
 //
-// An instance is 20 vec4: 0-3 the matrix local to world; 4-6 the rows of world to local (w the translation, the scale already divided
-// out); 7 the world box min and w the scale; 8 the world box max and w the card pixel size; 9 the local box min and w the emission
-// scale; 10 the local box max; 11-16 the six faces (width, height, first pixel in the card pixel array).
+// An instance is 24 vec4, laid out in sdk/src/gi/gpuScene.ts; a face slot of width 0 (an inner card a mesh has not) is skipped.
 const char* kCommon = R"WGSL(
 struct Frame { projection : mat4x4f, camera : vec4f, inverseViewProjection : mat4x4f, renderOrigin : vec4f };
 struct GI {
@@ -195,7 +193,7 @@ fn rayStart(pos : vec3f, n : vec3f, origin : vec3f, lift : f32, d : vec3f) -> ve
 
 )WGSL"
 R"WGSL(
-fn instBase(i : u32) -> u32 { return i * 20u; }
+fn instBase(i : u32) -> u32 { return i * 24u; }
 fn faceAxes(face : u32) -> vec2u {
     let axis = face / 2u;
     if (axis == 0u) { return vec2u(1u, 2u); }
@@ -255,9 +253,11 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32, slack : f32) -> vec4
         let entered = select(0u, 1u, da > 0.0);
         var off = 1e30;
         var at = 0u;
-        for (var side = 0u; side < 2u; side = side + 1u) {
-            let face = axis * 2u + select(entered, 1u - entered, side == 1u);
-            let f = insts[b + 11u + face];
+        // The two faces of the axis, then the inner card behind each (a room's inner walls), where the mesh has them.
+        for (var side = 0u; side < 4u; side = side + 1u) {
+            let face = axis * 2u + select(entered, 1u - entered, (side & 1u) == 1u);
+            let f = insts[b + 11u + face + select(0u, 6u, side >= 2u)];
+            if (f.x < 0.5) { continue; }
             let idx = u32(f.z) + u32(floor(fu * f.x)) + u32(floor(fv * f.y)) * u32(f.x);
             let pix = cardPix[idx];
             let depth16 = pix.x & 0xffffu;
@@ -266,8 +266,8 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32, slack : f32) -> vec4
             let under = (pointDepth - f32(depth16) / 65534.0 * ext) * scale;
             let faceOff = abs(under);
             // A hit is on a face or short of it, never under it; and met from behind, a face answers only for the ray that has just left
-            // it. (The cards are drawn from outside and hold no inner face: a ray inside a room that is one mesh is nearest the OUTER
-            // face of the wall it meets and a hand under the roof, both in the sun.) `slack` is what a hit may be off by.
+            // it. A ray inside a room that is one mesh is near the OUTER face of the wall it meets and a hand under the roof, both in
+            // the sun: without this they answer for it wherever the inner card has no pixel. `slack` is what a hit may be off by.
             if (under > slack || (faceOff > slack && dot(unpackNormal(pix.x, pix.y), d) > 0.0)) { continue; }
             if (faceOff < off) { off = faceOff; at = idx; }
         }
@@ -409,10 +409,12 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
     let pix = cardPix[p];
     let depth16 = pix.x & 0xffffu;
     if (depth16 == 65535u) { if (lid == 0u) { radIn[p] = vec4f(0.0); } return; }
-    let instance = pix.w >> 3u;
-    let face = pix.w & 7u;
+    let instance = pix.w >> 4u;
+    // 0-5 the six cards, 6-11 the inner card behind each: laid out and measured as the one six before it.
+    let slot = pix.w & 15u;
+    let face = slot % 6u;
     let b = instBase(instance);
-    let f = insts[b + 11u + face];
+    let f = insts[b + 11u + slot];
     let idx = p - u32(f.z);
     let w = u32(f.x);
     let px = idx % w;

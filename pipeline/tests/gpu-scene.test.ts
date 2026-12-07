@@ -112,9 +112,9 @@ describe('the packed scene', () => {
         expect(expected).toBe(scene.header[7]);
         // Every pixel names its instance and face (word 3).
         const w3 = scene.pixels[3]!;
-        expect([w3 >> 3, w3 & 7]).toEqual([0, 0]);
+        expect([w3 >> 4, w3 & 15]).toEqual([0, 0]);
         const last = scene.pixels[(scene.header[7]! - 1) * 4 + 3]!;
-        expect([last >> 3, last & 7]).toEqual([1, 5]);
+        expect([last >> 4, last & 15]).toEqual([1, 5]);
     });
 
     it('stores the world box and the scale where the kernels look for them, and the inverse that undoes the placement', () => {

@@ -9,10 +9,10 @@
  *            header  (floats) dim, cell, origin x y z (cells), reach, instances, card pixels, sun toLight x y z, sun on, sun radiance r g b,
  *                    ray bias, ray range, card tolerance, sky r g b, hit fraction
  *            sdf     dim^3 floats, toroidal like GlobalSdf's level, then dim^3 / 4 words holding the id (+ 1) of the instance nearest each cell
- *            instance (20 vec4 = 80 floats) 0-3 local to world (column major) | 4-6 world to local rows, w the translation, scale divided out |
+ *            instance (24 vec4 = 96 floats) 0-3 local to world (column major) | 4-6 world to local rows, w the translation, scale divided out |
  *                    7 world box min, w scale | 8 world box max, w card pixel size | 9 local box min, w emission scale | 10 local box max |
- *                    11-16 the six faces (width, height, first pixel) | 17-19 spare
- *            pixel   (4 words) 0: depth16 | normal x i8 << 16 | normal y i8 << 24; 1: normal z i8 | albedo rgb << 8; 2: emission rgb; 3: instance << 3 | face
+ *                    11-16 the six faces (width, height, first pixel) | 17-22 the six inner faces, width 0 where the mesh has none | 23 spare
+ *            pixel   (4 words) 0: depth16 | normal x i8 << 16 | normal y i8 << 24; 1: normal z i8 | albedo rgb << 8; 2: emission rgb; 3: instance << 4 | face (0-5 the six cards, 6-11 the inner six)
  *
  *          The CPU twins (globalSdf.ts, surfaceCache.ts, screenProbes.ts) are checked against Cycles; the kernels are the same arithmetic.
  */
@@ -47,7 +47,7 @@ export const GI_MAX_LIGHTS = 8;
 export const GI_LIGHT_FLOATS = 16;
 /** The header ends with one float past the lights: the growth of the fattest instance's field (see `clearOrigin` in DynamicGI.cpp). */
 export const GI_HEADER_FLOATS = 40 + GI_MAX_LIGHTS * GI_LIGHT_FLOATS + 1;
-export const GI_INSTANCE_FLOATS = 80;
+export const GI_INSTANCE_FLOATS = 96;
 
 /**
  * A box of the given size centred on the origin, as a distance field and as cards, without any mesh: what a primitive is to the GI.
@@ -162,7 +162,7 @@ export function packGPUScene(instances: readonly GIInstance[], light: GILight | 
                 pixels[o] = ((depth === NO_DEPTH ? 65535 : depth) | (nx << 16) | (ny << 24)) >>> 0;
                 pixels[o + 1] = (nz | (card.albedo[j * 3]! << 8) | (card.albedo[j * 3 + 1]! << 16) | (card.albedo[j * 3 + 2]! << 24)) >>> 0;
                 pixels[o + 2] = (card.emissive[j * 3]! | (card.emissive[j * 3 + 1]! << 8) | (card.emissive[j * 3 + 2]! << 16)) >>> 0;
-                pixels[o + 3] = ((i << 3) | face) >>> 0;
+                pixels[o + 3] = ((i << 4) | face) >>> 0;
             }
         });
     });

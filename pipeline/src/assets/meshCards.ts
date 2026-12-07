@@ -44,12 +44,15 @@ export function bakeMeshCards(data: MeshData, options: MeshCardOptions): MeshCar
     const extent = [0, 1, 2].map((k) => data.aabbMax[k]! - data.aabbMin[k]!);
     const cell = Math.max(options.cell, Math.max(...extent, 1e-9) / maxRes);
     const emissiveScale = Math.max(...emit, 1e-6);
-    const cards: MeshCard[] = [];
+    const cards: MeshCard[] = [], inner: MeshCard[] = [];
+    let behind = 0;
     for (const { axis, sign, u, v } of CARD_AXES) {
         const width = Math.max(1, Math.min(maxRes, Math.ceil(extent[u]! / cell))), height = Math.max(1, Math.min(maxRes, Math.ceil(extent[v]! / cell)));
         const n = width * height;
         const card: MeshCard = { width, height, depth: new Uint16Array(n).fill(NO_DEPTH), normal: new Int8Array(n * 3), albedo: new Uint8Array(n * 3), emissive: new Uint8Array(n * 3) };
-        const best = new Float32Array(n).fill(Infinity);
+        // The inner card: the farthest surface that faces this viewer, kept where it is not the nearest (see cardFormat.ts).
+        const back: MeshCard = { width, height, depth: new Uint16Array(n).fill(NO_DEPTH), normal: new Int8Array(n * 3), albedo: new Uint8Array(n * 3), emissive: new Uint8Array(n * 3) };
+        const best = new Float32Array(n).fill(Infinity), last = new Float32Array(n).fill(-Infinity);
         const du = extent[u]! / width, dv = extent[v]! / height, ext = extent[axis]! || 1;
         for (let t = 0; t < data.indices.length; t += 3) {
             const i = [data.indices[t]!, data.indices[t + 1]!, data.indices[t + 2]!];
@@ -74,18 +77,24 @@ export function bakeMeshCards(data: MeshData, options: MeshCardOptions): MeshCar
                 const a = l0 * P[0]![axis]! + l1 * P[1]![axis]! + l2 * P[2]![axis]!;
                 const depth = sign > 0 ? data.aabbMax[axis]! - a : a - data.aabbMin[axis]!;
                 const px = x + y * width;
-                if (depth >= best[px]!) continue;
-                best[px] = depth;
-                card.depth[px] = Math.min(Math.round((depth / ext) * 65534), 65534);
-                for (let k = 0; k < 3; k++) {
-                    card.normal[px * 3 + k] = Math.round(nrm[k]! * 127);
-                    const tint = colors ? l0 * colors[i[0]! * 3 + k]! + l1 * colors[i[1]! * 3 + k]! + l2 * colors[i[2]! * 3 + k]! : 1;
-                    card.albedo[px * 3 + k] = Math.round(Math.min(Math.max(base[k]! * tint, 0), 1) * 255);
-                    card.emissive[px * 3 + k] = Math.round(Math.min(Math.max(emit[k]! / emissiveScale, 0), 1) * 255);
+                for (const to of depth < best[px]! && depth > last[px]! ? [card, back] : depth < best[px]! ? [card] : depth > last[px]! ? [back] : []) {
+                    if (to === card) best[px] = depth; else last[px] = depth;
+                    to.depth[px] = Math.min(Math.round((depth / ext) * 65534), 65534);
+                    for (let k = 0; k < 3; k++) {
+                        to.normal[px * 3 + k] = Math.round(nrm[k]! * 127);
+                        const tint = colors ? l0 * colors[i[0]! * 3 + k]! + l1 * colors[i[1]! * 3 + k]! + l2 * colors[i[2]! * 3 + k]! : 1;
+                        to.albedo[px * 3 + k] = Math.round(Math.min(Math.max(base[k]! * tint, 0), 1) * 255);
+                        to.emissive[px * 3 + k] = Math.round(Math.min(Math.max(emit[k]! / emissiveScale, 0), 1) * 255);
+                    }
                 }
             }
         }
+        // A pixel whose farthest is its nearest (to a quarter of a pixel) has nothing behind it: a solid has no inner card at all.
+        for (let px = 0; px < n; px++) {
+            if (last[px]! - best[px]! > 0.25 * cell) behind++; else back.depth[px] = NO_DEPTH;
+        }
         cards.push(card);
+        inner.push(back);
     }
-    return { aabbMin: [...data.aabbMin], aabbMax: [...data.aabbMax], cell, emissiveScale, cards };
+    return { aabbMin: [...data.aabbMin], aabbMax: [...data.aabbMax], cell, emissiveScale, cards: behind > 0 ? [...cards, ...inner] : cards };
 }

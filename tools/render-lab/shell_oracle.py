@@ -1,14 +1,12 @@
-"""The dynamic GI in a closed room that is ONE mesh (shell_scene.py): nothing of the sun on its roof may show inside.
+"""The dynamic GI in a closed room that is ONE mesh (shell_scene.py): nothing of the sun on its roof shows inside, and under its lamp it
+reads as the same room built of six boxes does.
 
     python tools/render-lab/shell_oracle.py
 
-A mesh's six cards are drawn from outside and hold none of its inner faces, so a ray inside such a room finds no card for the wall it
-meets. What it was given instead was the wall's outer face, or the roof's a hand above: sunlight in a sealed room, 0.11 to 0.27 of full
-white with the lamp out (2026-12-07). With the lamp out every pixel is now 0, as it is in the same room of six boxes.
-
-Wrong today, on purpose written down: with the lamp ON the room has the lamp's direct light and no bounce off its own walls (0.16 where
-the room of boxes reads 0.72), because those walls have no cards. That is asserted too, as a ceiling: when a mesh's inner faces get
-cards the number rises and this check says so.
+A mesh's six cards are drawn from outside. Until it had the six inner cards behind them (cardFormat.ts) a ray inside such a room found
+no card for the wall it met: given the wall's outer face or the roof's instead, the room had the sun in it (0.11 to 0.27 of full white
+with the lamp out); given nothing, it had the lamp's direct light and no bounce (0.17 on the back wall where the room of boxes reads
+0.72). Measured 2026-12-07 with the inner cards: 0 in every pixel with the lamp out, 0.98 to 0.99 of the room of boxes with it on.
 """
 import json
 import os
@@ -52,9 +50,9 @@ def main():
     lit = shot('oracle_lit', 1)
     x, y = WALL
     wall = lit[y - 8:y + 8, x - 8:x + 8].mean()
-    print('lamp on: back wall %.3f (0.72 in the room of boxes; 0.17 is the lamp alone)' % wall)
-    if not 0.12 <= wall <= 0.30:
-        failures.append('the back wall under the lamp reads %.3f: outside what a mesh with no inner cards gives (0.12 to 0.30)' % wall)
+    print('lamp on: back wall %.3f (0.73 in the room of boxes; 0.17 is the lamp alone)' % wall)
+    if not 0.62 <= wall <= 0.80:
+        failures.append('the back wall under the lamp reads %.3f, where the room of boxes reads 0.73 (held to 0.62 to 0.80)' % wall)
     print('one-mesh room check ' + ('FAILED:\n   ' + '\n   '.join(failures) if failures else 'passed'))
     return 1 if failures else 0
 

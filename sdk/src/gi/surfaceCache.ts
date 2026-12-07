@@ -15,7 +15,7 @@
  *
  *          This is the reference the GPU refresh follows; it runs on the CPU in tests and in tools.
  */
-import { CARD_AXES, NO_DEPTH, cardPixel, type MeshCards } from './cardFormat';
+import { NO_DEPTH, cardAxes, cardPixel, type MeshCards } from './cardFormat';
 import type { GlobalSdf } from './globalSdf';
 
 export interface CardInstance {
@@ -129,7 +129,7 @@ export class SurfaceCache {
     private pixelSurface_(placed: Placed, face: number, x: number, y: number): { position: [number, number, number]; normal: [number, number, number] } | null {
         const { cards } = placed.instance, card = cards.cards[face]!, i = x + y * card.width;
         if (card.depth[i] === NO_DEPTH) return null;
-        const { axis, sign, u, v } = CARD_AXES[face]!;
+        const { axis, sign, u, v } = cardAxes(face);
         const local: [number, number, number] = [0, 0, 0];
         local[u] = cards.aabbMin[u]! + ((x + 0.5) / card.width) * (cards.aabbMax[u]! - cards.aabbMin[u]!);
         local[v] = cards.aabbMin[v]! + ((y + 0.5) / card.height) * (cards.aabbMax[v]! - cards.aabbMin[v]!);
@@ -218,7 +218,7 @@ export class SurfaceCache {
                 const face = axis * 2 + (d[axis]! > 0 ? 1 : 0);
                 // The point must stand over the card (within a pixel of its edge); a card does not speak for what lies past its rim.
                 const clamped: [number, number, number] = [local[0], local[1], local[2]];
-                const { u, v } = CARD_AXES[face]!;
+                const { u, v } = cardAxes(face);
                 let over = true;
                 for (const k of [u, v]) {
                     if (local[k]! < cards.aabbMin[k]! - cards.cell || local[k]! > cards.aabbMax[k]! + cards.cell) over = false;

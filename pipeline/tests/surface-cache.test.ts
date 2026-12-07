@@ -62,6 +62,40 @@ describe('mesh cards', () => {
         expect(() => decodeMeshCards(new Uint8Array(100))).toThrow();
     });
 
+    // A room that is one mesh: an outer box facing out and an inner one facing in. The six cards are drawn from outside and hold none of
+    // its inner faces, so under a lamp it had the lamp's direct light and no bounce (0.17 on a wall where the room of boxes reads 0.72).
+    it('have an inner card behind each of the six where the mesh has a surface there, and none for a solid', () => {
+        const positions: number[] = [], indices: number[] = [];
+        const shell = (h: number[], inward: boolean) => {
+            const base = positions.length / 3;
+            for (let i = 0; i < 8; i++) positions.push(i & 1 ? h[0]! : -h[0]!, i & 2 ? h[1]! : -h[1]!, i & 4 ? h[2]! : -h[2]!);
+            for (const [a, b, c, d] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]) {
+                for (const t of inward ? [a, c, b, a, d, c] : [a, b, c, a, c, d]) indices.push(base + t!);
+            }
+        };
+        shell([2.2, 1.7, 2.7], false);
+        shell([2, 1.5, 2.5], true);
+        const room = bakeMeshCards(meshOf(positions, indices), { cell: 0.25, baseColor: ALBEDO })!;
+        expect(room.cards.length).toBe(12);
+        // Seen from +x outside: the outer +x face at the box's own face, and behind it the inner face of the -x wall, 4.2 of the 4.4 deep,
+        // looking back at the viewer (its normal +x: into the room).
+        const outer = room.cards[SIDE]!, inner = room.cards[6 + SIDE]!;
+        expect([inner.width, inner.height]).toEqual([outer.width, outer.height]);
+        const middle = Math.floor(inner.width / 2) + Math.floor(inner.height / 2) * inner.width;
+        expect(outer.depth[middle]).toBe(0);
+        expect(inner.depth[middle]! / 65534).toBeCloseTo(4.2 / 4.4, 3);
+        expect(Array.from(inner.normal.slice(middle * 3, middle * 3 + 3))).toEqual([127, 0, 0]);
+        expect(Array.from(inner.albedo.slice(middle * 3, middle * 3 + 3))).toEqual(ALBEDO.map((c) => Math.round(c * 255)));
+        // The rim of the picture is the wall seen end on: nothing behind the outer face there.
+        expect(inner.depth[0]).toBe(65535);
+        // They are written and read back with the six, and a file of six alone is still read.
+        const back = decodeMeshCards(encodeMeshCards(room));
+        expect(back.cards.length).toBe(12);
+        expect(back.cards[6 + SIDE]!.depth).toEqual(inner.depth);
+        expect(decodeMeshCards(encodeMeshCards(cards)).cards.length).toBe(6);
+        expect(() => encodeMeshCards({ ...room, cards: room.cards.slice(0, 7) })).toThrow();
+    });
+
     it('record the depth of a surface set back from the box face', () => {
         // A flat plate at y = 0.5 inside a box of height 1: seen from +y it is 0.5 down from the top of the box, seen from -y it faces away.
         const plate = meshOf([-1, 0.5, -1, 1, 0.5, -1, 1, 0.5, 1, -1, 0.5, 1, 0, 1, 0, 0, -1, 0], [0, 2, 1, 0, 3, 2]);
