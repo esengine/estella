@@ -1107,9 +1107,11 @@ function cloudWindViewports() {
   Object.assign(cloudSettings(globalLook), { u_bakedClouds: 0, u_temporal: 0, u_cloud2Wind: 1 });
   Object.assign(cloudSettings(localLook), { u_windSpeed: 1, u_windDirection: 0, u_cloud2Wind: 1 });
   const setField = { entity: camera.id, component: 'Camera', key: 'isActive', value: true, steps: 60 };
+  // Each probe sits where the cloud around it is level. The last stood on a cloud's upper edge, ten levels a row: an Apple GPU
+  // drew that edge a fraction of a row lower and read 206 for 214 with the five others exact, so it moved four rows into the cloud.
   const expect = [
     [17, 136, [220, 216, 214]], [52, 129, [152, 155, 161]], [113, 132, [156, 158, 164]],
-    [240, 119, [159, 159, 163]], [204, 88, [201, 196, 193]], [212, 143, [214, 210, 209]],
+    [240, 119, [159, 159, 163]], [204, 88, [201, 196, 193]], [213, 147, [219, 216, 213]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'Both views read the cloud drift set by the primary camera' };
 }

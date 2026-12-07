@@ -4102,8 +4102,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "highp vec3 fresnelSchlick(in highp float VdotH, in highp vec3 F0) {\n"
             "    return F0 + (vec3(1.0) - F0) * pow(1.0 - VdotH, 5.0);\n"
             "}\n"
-            // How much of the environment's reflection an occluded point still sees (Lagarde and de Rousiers, "Moving Frostbite to
-            // PBR"): the visible cone of a rough lobe is wide and loses what the occlusion says; a smooth one looking along the surface
+            // How much of the environment's reflection an occluded point still sees (Lagarde and de Rousiers, 2014):
+            // the visible cone of a rough lobe is wide and loses what the occlusion says; a smooth one looking along the surface
             // is narrow and keeps more. Exactly 1 where nothing occludes, so an open surface reflects as it did.
             "highp float specularOcclusion(in highp float NdotV, in highp float ao, in highp float roughness) {\n"
             "    return clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);\n"

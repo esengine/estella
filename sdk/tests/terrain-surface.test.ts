@@ -701,11 +701,15 @@ describe('collision tiles', () => {
             repaired = true;
             assets.invalidate(missing === 'document' ? manifest : overview);
             await tick(app, 12);
+            const ground = () => pieces(app).map(([, piece]) => onPiece(piece, 0, 0)).find(value => value !== null);
+            // The reads the repair starts are real tasks: on a busy machine they finish some ticks after the twelve, so the wait is
+            // for the ground itself, up to a bound that a load which never finishes still fails at.
+            for (let i = 0; i < 240 && (terrains.status(entity)?.state !== 'ready' || ground() === undefined); i++) await tick(app);
             expect(terrains.status(entity)?.state).toBe('ready');
             expect(fetchText).toHaveBeenCalledTimes(2);
             const height = 8 * 128 / 255;
             expect(terrains.heightAt(0, 0)).toBeCloseTo(height, 5);
-            expect(pieces(app).map(([, piece]) => onPiece(piece, 0, 0)).find(value => value !== null)).toBeCloseTo(height, 5);
+            expect(ground()).toBeCloseTo(height, 5);
             if (missing === 'pending overview') {
                 const stalePng = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAADCAAAAAB3tjpeAAAADklEQVR4nGNgYGhg+A8AAoUBgC71XtkAAAAASUVORK5CYII=', 'base64'));
                 staleRead.resolve(stalePng.buffer);
