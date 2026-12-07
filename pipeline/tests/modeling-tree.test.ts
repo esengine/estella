@@ -248,3 +248,51 @@ describe('what a tree tells the wind', () => {
         expect(modelMaterialDoc({ version: 1, steps: [], material: { roughness: 1 } }, false, {})!.shader).toBe('builtin:model');
     });
 });
+
+describe('a tree for the far distance', () => {
+    it('is two cards crossed through the trunk, as tall and as wide as the tree, told to the wind', () => {
+        const m = grow({ species: 'oak' }), far = m.far!;
+        expect(far.data.indices.length / 3).toBe(12);
+        expect(far.data.channels.some((c) => c.semantic === MeshChannel.TexCoord1)).toBe(true);
+        // As tall as the tree, and as wide as its widest reach from the trunk, in both planes.
+        expect(far.data.aabbMax[1]).toBeCloseTo(m.report.bounds.max[1], 3);
+        expect(far.data.aabbMin[1]).toBeCloseTo(m.report.bounds.min[1], 3);
+        const reach = Math.max(...m.poly.positions.map((q) => Math.max(Math.abs(q[0]), Math.abs(q[2]))));
+        expect(far.data.aabbMax[0]).toBeCloseTo(reach, 3);
+        expect(far.data.aabbMin[2]).toBeCloseTo(-reach, 3);
+    });
+
+    it('shows the tree from the front and from the side: leaves cut out, sky between them, a trunk under the crown', () => {
+        const { width, height, rgba } = grow({ species: 'birch' }).far!;
+        expect([width, height]).toEqual([512, 256]);
+        const alpha = (x: number, y: number) => rgba[(y * width + x) * 4 + 3]!;
+        for (const view of [0, 1]) {
+            let solid = 0, clear = 0;
+            for (let y = 0; y < height; y++) for (let x = 0; x < 256; x++) { if (alpha(view * 256 + x, y) > 200) solid++; else if (alpha(view * 256 + x, y) === 0) clear++; }
+            // A tree, not a slab: a good share of the square is tree and a good share is sky.
+            expect(solid, `view ${view}`).toBeGreaterThan(256 * 256 * 0.08);
+            expect(clear, `view ${view}`).toBeGreaterThan(256 * 256 * 0.4);
+            // The trunk stands at the middle of the foot of its view, pale as a birch is, and the crown above it is green.
+            const foot = (240 * width + view * 256 + 128) * 4;
+            expect(rgba[foot + 3]).toBeGreaterThan(200);
+            expect(rgba[foot]! + rgba[foot + 2]!).toBeGreaterThan(rgba[foot + 1]! * 1.6);
+        }
+        const greens = [];
+        for (let y = 20; y < 120; y++) for (let x = 60; x < 200; x++) if (alpha(x, y) > 200) greens.push([rgba[(y * width + x) * 4]!, rgba[(y * width + x) * 4 + 1]!]);
+        expect(greens.length).toBeGreaterThan(500);
+        expect(greens.filter(([r, g]) => g > r).length).toBeGreaterThan(greens.length * 0.9);
+        // What is clear beside the tree holds the tree's colour, so a filtered edge does not fade to black.
+        let fringed = 0;
+        for (let y = 1; y < height - 1; y++) for (let x = 1; x < 255; x++) if (alpha(x, y) === 0 && alpha(x + 1, y) > 200 && rgba[(y * width + x) * 4 + 1]! > 0) fringed++;
+        expect(fringed).toBeGreaterThan(50);
+    });
+
+    it('is made for every species, the same for the same numbers, and not for what has no leaf cards', () => {
+        for (const species of TREE_SPECIES) expect(grow({ species }).far, species).toBeDefined();
+        expect(grow({ species: 'oak' }).far!.rgba).toEqual(grow({ species: 'oak' }).far!.rgba);
+        expect(grow({}).far).toBeDefined();
+        expect(grow({ species: 'oak', detail: 0 }).far).toBeUndefined();
+        expect(grow({ species: 'oak', leaves: 'none' }).far).toBeUndefined();
+        expect(bakeModel({ version: 1, steps: [{ op: 'box', size: 1 }] }).far).toBeUndefined();
+    });
+});

@@ -146,6 +146,13 @@ export interface LandPlant {
      * detail by how far off it is) and keep their own vertex colours; without, a mesh is drawn in whole cells by a Foliage.
      */
     lods?: string[];
+    /**
+     * The plant as it is drawn past its `reach`, out to three times as far: a tree's two crossed cards (the `far.mesh` a model of a
+     * tree answers) and the picture they show (its `far.texture`), drawn with the plant's `material`. Without them a far wood is
+     * its cheapest mesh.
+     */
+    far?: string;
+    farTexture?: string;
     /** How far it is sunk in the ground, so it stands in a slope. */
     sink?: number;
     /** The picture a mesh's colours are in (a model's colour map). */

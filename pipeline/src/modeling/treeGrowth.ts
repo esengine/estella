@@ -358,7 +358,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
             if (near.length === 0) continue;
             const x = near.reduce((s, q) => s + q[0], 0) / near.length, z = near.reduce((s, q) => s + q[2], 0) / near.length;
             const far = near.map((q) => Math.hypot(q[0] - x, q[2] - z)).sort((i, j) => i - j);
-            rings.push({ x, y, z, r: Math.max(far[Math.floor(far.length * 0.85)]!, size * 0.2) });
+            rings.push({ x, y, z, r: Math.max(far[Math.floor(far.length * 0.75)]!, size * 0.2) });
         }
         // Rounded off above and below: a crown ends in a dome, not in a lid.
         if (rings.length > 2) { rings[0]!.r *= 0.6; rings.at(-1)!.r *= 0.6; }
@@ -370,7 +370,8 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
         }
         const under = positions.push([rings[0]!.x, lo, rings[0]!.z]) - 1, over = positions.push([rings.at(-1)!.x, hi, rings.at(-1)!.z]) - 1;
         held.push([0, 0], [0, 0]);
-        const tone = (t: number): readonly [number, number, number, number] => [mix(deep[0]!, lit[0]!, t), mix(deep[1]!, lit[1]!, t), mix(deep[2]!, lit[2]!, t), 1];
+        // Half way to the deep green under it and half way to the lit green on top, as its cards go: a body all of the lit green glows.
+        const tone = (t: number): readonly [number, number, number, number] => { const toward = t < 0.5 ? deep : lit, by = Math.abs(t - 0.5); return [mix(leaf[0]!, toward[0]!, by), mix(leaf[1]!, toward[1]!, by), mix(leaf[2]!, toward[2]!, by), 1]; };
         const body = (v: number[], t: number): Face => ({ v, tag: 'leaf', color: tone(t), smooth: true, cornerUvs: v.map(() => SOLID_AT) });
         for (let k = 0; k < n; k++) {
             const k1 = (k + 1) % n, topRing = base + (rings.length - 1) * n;

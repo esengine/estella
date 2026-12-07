@@ -20,7 +20,8 @@ import { adjustWeights, bindMatrices, computeWeights, computeWornWeights, drapeR
 import type { NormalBakeReport } from './normalBake';
 import type { StainParams } from './stain';
 import { buildPolyMesh, expandModelSource, validateModelSource, writtenStepReports, type ModelSource, type StepReport } from './modelSource';
-import { treeLook, type TreeBark } from './tree';
+import { treeLeafPicture, treeLook, type TreeBark } from './tree';
+import { bakeTreeFar } from './treeFar';
 import type { TreeLeaf } from './treeGrowth';
 import {
     boundsOf, collectEdges, cross, dot, faceArea, faceNormal, length, normalize, sub,
@@ -86,6 +87,11 @@ export interface BakedModel {
     leaves?: boolean;
     /** What the bark of a tree with leaf cards is, for whoever draws its picture. */
     bark?: TreeBark;
+    /**
+     * A tree with leaf cards as it is drawn far off: two cards crossed through its trunk, and the picture of the tree they show
+     * (linear RGBA, from the top). Drawn with the tree's own material and this picture in place of its leaves'.
+     */
+    far?: { data: MeshData; width: number; height: number; rgba: Uint8Array };
     /** Its mesh holds what the wind reads, and this is how tall it stands and how much of the wind it takes: its material is a Tree's. */
     sway?: { height: number; wind: number };
     /** What its leaf cards show, for the same. */
@@ -523,12 +529,18 @@ export function bakeModel(raw: unknown): BakedModel {
             data: toMeshData(about, tris, source),
         };
     });
+    // A tree with leaf cards is also made as it stands far off. One that reads a picture of the caller's is not: its cards are cut by that.
+    const treeStep = source.steps.find((s) => s.op === 'tree'), leafy = !!treeStep && mesh.faces.some((f) => f.tag === 'leaf' && f.cornerNormals);
+    const look = leafy ? treeLook(treeStep as Record<string, unknown>) : null;
+    const crossed = look && !source.material?.texture && !bake ? bakeTreeFar(mesh, triangles, treeLeafPicture(256, look.bark, look.leafShape), 256, source.material?.cutoff ?? 0.35) : null;
+    const far = crossed ? { data: toMeshData(crossed.poly, crossed.poly.faces.map((f) => triangulateFace(crossed.poly, f)), { version: 1, steps: [] }, undefined, undefined, sways), width: crossed.width, height: crossed.height, rgba: crossed.rgba } : null;
     return {
         poly: mesh,
         data: unwrapped,
         ...(rig ? { rig } : {}),
         ...(shapes ? { shapes } : {}),
-        ...(source.steps.some((s) => s.op === 'tree') && mesh.faces.some((f) => f.tag === 'leaf' && f.cornerNormals) ? { leaves: true, ...treeLook(source.steps.find((s) => s.op === 'tree') as Record<string, unknown>) } : {}),
+        ...(look ? { leaves: true, ...look } : {}),
+        ...(far ? { far } : {}),
         ...(sways ? { sway: { height: Math.max(...mesh.positions.map((q) => q[1])), wind: source.material?.wind ?? 1 } } : {}),
         ...(shards.length ? { shards, cut: { poly: cut, triangles: cut.faces.flatMap((f, face) => triangulateFace(cut, f).map((v) => ({ v, face }))) } } : {}),
         ...(cards ? { hair: { maps: hairMaps((source.steps.find((s) => s.op === 'hair')?.seed as number | undefined) ?? 1), ...(swing ? { chainRoots: swing.chainRoots } : {}) } } : {}),
