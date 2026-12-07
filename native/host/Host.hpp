@@ -119,6 +119,8 @@ struct Platform {
     virtual bool pollMotion(MotionState&) { return false; }
     virtual bool vibrate(int, int) { return false; }
     virtual bool keepScreenOn(bool) { return false; }
+    /** Show or hide the system pointer over the game's window. A platform that can says so with bit 32 of deviceCapabilities. */
+    virtual bool setCursorVisible(bool) { return false; }
     /** The game's target frame rate, as App.setTargetFrameRate set it (0 = as fast as the display goes). The loop already
      *  holds it through framePacer(); this is for telling the OS (Android's frame-rate hint), which only a platform can. */
     virtual void setTargetFrameRate(float /*fps*/) {}

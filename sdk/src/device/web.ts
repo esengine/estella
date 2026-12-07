@@ -19,6 +19,7 @@ export class WebDevice implements DeviceBackend {
     private wakeWanted = false;
     private wake: WakeSentinel | null = null;
     private disposed = false;
+    private cursorTarget: HTMLElement | null = null;
     private lastMotion = 0;
     private battery: BatteryManager | null = null;
     private pressure: PowerState['thermal'] = null;
@@ -38,7 +39,9 @@ export class WebDevice implements DeviceBackend {
             orientation: !!scope.DeviceOrientationEvent, vibration: typeof this.nav.vibrate === 'function',
             vibrationIntensity: false, keepScreenOn: !!this.nav.wakeLock,
             fullscreen: typeof this.doc.documentElement?.requestFullscreen === 'function',
-            pointerLock: typeof this.doc.documentElement?.requestPointerLock === 'function' };
+            pointerLock: typeof this.doc.documentElement?.requestPointerLock === 'function',
+            // A page on a phone has no pointer to hide; one that reports a mouse does.
+            cursor: !!this.doc.documentElement?.style && this.win.matchMedia?.('(any-pointer: fine)').matches !== false };
     }
     state() { return { ...this.events.state }; }
     /** What the browser has said so far: the battery (Chromium) and the processor's pressure (Chromium). Both arrive a moment after the first call. */
@@ -156,8 +159,20 @@ export class WebDevice implements DeviceBackend {
             } catch (error) { finish(deviceFailure(error)); }
         });
     }
+    /** Hidden with an important declaration on the element: a cursor a stylesheet gives the canvas does not bring it back. */
+    async cursorVisible(visible: boolean, target?: unknown): Promise<DeviceResult> {
+        const element = (target ?? this.doc.documentElement) as HTMLElement | null;
+        if (this.disposed || !element?.style || !this.capabilities().cursor) return DEVICE_UNAVAILABLE;
+        try {
+            if (this.cursorTarget && this.cursorTarget !== element) this.cursorTarget.style.removeProperty('cursor');
+            if (visible) element.style.removeProperty('cursor'); else element.style.setProperty('cursor', 'none', 'important');
+            this.cursorTarget = visible ? null : element;
+            this.events.update({ cursorHidden: !visible }); return DEVICE_OK;
+        } catch (error) { return deviceFailure(error); }
+    }
     dispose(): void {
         if (this.disposed) return;
+        this.cursorTarget?.style.removeProperty('cursor'); this.cursorTarget = null;
         this.disposed = true; void this.stopMotion(); this.wakeWanted = false; ++this.wakeEpoch; void this.releaseWake();
         this.doc.removeEventListener('visibilitychange', this.visibility);
         this.win.removeEventListener('pagehide', this.hide); this.win.removeEventListener('pageshow', this.visibility);

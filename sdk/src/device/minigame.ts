@@ -103,6 +103,7 @@ export class MiniGameDevice implements DeviceBackend {
     }
     async fullscreen(_enabled: boolean, _target?: unknown): Promise<DeviceResult> { return DEVICE_UNAVAILABLE; }
     async pointerLock(_enabled: boolean, _target?: unknown): Promise<DeviceResult> { return DEVICE_UNAVAILABLE; }
+    async cursorVisible(_visible: boolean, _target?: unknown): Promise<DeviceResult> { return DEVICE_UNAVAILABLE; }
     dispose(): void {
         if (this.disposed) return;
         this.disposed = true; ++this.screenEpoch; void this.stopMotion(); this.screenWanted = false;

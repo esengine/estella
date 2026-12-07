@@ -54,6 +54,16 @@ await Device.keepScreenOn(false);
 
 振动有 `short` 与 `long` 两种时长；在平台报告支持的情况下，短振动可附带 `light` / `medium` / `heavy` 强度。Web 振动无法控制强度。
 
+## 鼠标指针
+
+`Device.cursorVisible(false)` 隐藏游戏画面上的系统指针，`Device.cursorVisible(true)` 恢复显示；`Device.state().cursorHidden` 报告当前状态。指针仍然可以移动和点击，适用于自绘指针或准星的游戏。用鼠标转动视角的游戏应改用 `Device.pointerLock(true)`，它同样会隐藏指针。隐藏指针不需要玩家手势。
+
+```ts
+if (Device.capabilities().cursor) await Device.cursorVisible(false);
+```
+
+带鼠标的设备上的浏览器以及桌面原生宿主支持此功能；手机与小游戏返回 `unavailable`。在编辑器中，运行方式菜单里的**运行时隐藏鼠标指针**可以在预览时隐藏指针，无需游戏自己请求。
+
 ## 平台支持
 
 旧版原生二进制以及缺少相应 API 的平台返回 `unavailable`。原生支持需要包含传感器、权限与框架绑定的当前 Android 与 iOS 运行时。**Mobile Controls** 示例是使用这些 API 的完整项目。

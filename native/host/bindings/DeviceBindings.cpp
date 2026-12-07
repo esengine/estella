@@ -110,6 +110,10 @@ esjs::Val js_keepScreenOn(const esjs::Args& a) {
     return esjs::boolean(hostAlive() && host().platform && a.size() > 0
         && host().platform->keepScreenOn(esjs::toBool(a[0])));
 }
+esjs::Val js_setCursorVisible(const esjs::Args& a) {
+    return esjs::boolean(hostAlive() && host().platform && a.size() > 0
+        && host().platform->setCursorVisible(esjs::toBool(a[0])));
+}
 esjs::Val js_setTargetFrameRate(const esjs::Args& a) {
     const double fps = a.size() > 0 ? esjs::toNumber(a[0]) : 0;
     const float target = fps > 0 ? (float)fps : 0.0f;
@@ -131,6 +135,7 @@ void registerDeviceBindings(HostState& h, esjs::Val global) {
     bindGlobal(global, "es_pollMotion", js_pollMotion, 0);
     bindGlobal(global, "es_vibrate", js_vibrate, 2);
     bindGlobal(global, "es_keepScreenOn", js_keepScreenOn, 1);
+    bindGlobal(global, "es_setCursorVisible", js_setCursorVisible, 1);
     bindGlobal(global, "es_setTargetFrameRate", js_setTargetFrameRate, 1);
 }
 

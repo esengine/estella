@@ -9,7 +9,7 @@ export function emptyMotion(): MotionSample {
 }
 /** Shared filtering and event isolation; platform adapters supply raw measurements. */
 export class DeviceEvents {
-    readonly state: DeviceState = { fullscreen: false, pointerLocked: false, screenOn: false, motionActive: false };
+    readonly state: DeviceState = { fullscreen: false, pointerLocked: false, cursorHidden: false, screenOn: false, motionActive: false };
     private motionHandlers = new Set<(sample: MotionSample) => void>();
     private stateHandlers = new Set<(state: DeviceState) => void>();
     private gravity: Vec3 | null = null;
@@ -59,5 +59,5 @@ export function unavailableDevice(): DeviceBackend {
     return { capabilities: () => ({ ...NO_DEVICE_CAPABILITIES }), state: () => ({ ...events.state }),
         startMotion: unavailable, stopMotion: unavailable, onMotion: h => events.onMotion(h),
         onStateChange: h => events.onStateChange(h), vibrate: unavailable,
-        keepScreenOn: unavailable, fullscreen: unavailable, pointerLock: unavailable, dispose: () => events.dispose() };
+        keepScreenOn: unavailable, fullscreen: unavailable, pointerLock: unavailable, cursorVisible: unavailable, dispose: () => events.dispose() };
 }

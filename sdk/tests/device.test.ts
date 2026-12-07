@@ -52,7 +52,7 @@ describe('device capability results', () => {
     it('an unsupported platform returns unavailable without throwing', async () => {
         const device = unavailableDevice();
         expect(Object.values(device.capabilities()).every(v => !v)).toBe(true);
-        for (const result of await Promise.all([device.startMotion(), device.vibrate(), device.keepScreenOn(true), device.fullscreen(true), device.pointerLock(true)])) {
+        for (const result of await Promise.all([device.startMotion(), device.vibrate(), device.keepScreenOn(true), device.fullscreen(true), device.pointerLock(true), device.cursorVisible(false)])) {
             expect(result.status).toBe('unavailable');
         }
     });
@@ -97,6 +97,28 @@ describe('Web device lifecycle and gesture requests', () => {
         expect(w.device.state().pointerLocked).toBe(false);
         w.element.requestPointerLock.mockImplementation(() => { w.doc.dispatchEvent(new Event('pointerlockerror')); });
         expect((await w.device.pointerLock(true)).status).toBe('denied'); expect(changed).toHaveBeenCalled(); w.device.dispose();
+    });
+    it('hides the system pointer on the page or on one element, says so in its state, and gives it back on dispose', async () => {
+        const w = web();
+        // A page with nothing to style, or one whose only pointer is a finger, has no pointer to hide.
+        expect(w.device.capabilities().cursor).toBe(false); expect((await w.device.cursorVisible(false)).status).toBe('unavailable');
+        const styled = () => { const set = new Map<string, string>();
+            return { set, style: { setProperty: (k: string, v: string, p?: string) => { set.set(k, p ? `${v} !${p}` : v); }, removeProperty: (k: string) => { set.delete(k); } } }; };
+        const root = styled(), canvas = styled();
+        Object.assign(w.doc.documentElement as object, { style: root.style });
+        (w.win as Record<string, unknown>).matchMedia = () => ({ matches: false });
+        expect(w.device.capabilities().cursor).toBe(false);
+        (w.win as Record<string, unknown>).matchMedia = () => ({ matches: true });
+        expect(w.device.capabilities().cursor).toBe(true);
+        const changed = vi.fn(); w.device.onStateChange(changed);
+        expect((await w.device.cursorVisible(false)).status).toBe('ok');
+        expect(root.set.get('cursor')).toBe('none !important'); expect(w.device.state().cursorHidden).toBe(true); expect(changed).toHaveBeenCalledTimes(1);
+        // Hidden over another element: the first is given back, so two are never left hidden.
+        expect((await w.device.cursorVisible(false, canvas)).status).toBe('ok');
+        expect(root.set.has('cursor')).toBe(false); expect(canvas.set.get('cursor')).toBe('none !important');
+        expect((await w.device.cursorVisible(true, canvas)).status).toBe('ok');
+        expect(canvas.set.has('cursor')).toBe(false); expect(w.device.state().cursorHidden).toBe(false);
+        await w.device.cursorVisible(false); w.device.dispose(); expect(root.set.has('cursor')).toBe(false);
     });
     it('releases a wake request which resolves after background or disable', async () => {
         let resolve!: (value: unknown) => void;
@@ -160,6 +182,15 @@ describe('native device bridge', () => {
         expect(poll).toHaveBeenCalledTimes(count); expect(device.state().screenOn).toBe(false);
         show(); await Promise.resolve(); expect(device.state().motionActive).toBe(true); expect(device.state().screenOn).toBe(true);
         device.dispose(); expect(vi.getTimerCount()).toBe(0); expect(stop).toHaveBeenCalled();
+    });
+    it('a desktop host hides its pointer, and one that cannot says unavailable', async () => {
+        const cursor = vi.fn(() => true);
+        const device = new NativeDevice({ es_deviceCapabilities: () => 32, es_setCursorVisible: cursor });
+        expect(device.capabilities().cursor).toBe(true);
+        expect((await device.cursorVisible(false)).status).toBe('ok'); expect(cursor).toHaveBeenLastCalledWith(false); expect(device.state().cursorHidden).toBe(true);
+        device.dispose(); expect(cursor).toHaveBeenLastCalledWith(true);
+        const phone = new NativeDevice({ es_deviceCapabilities: () => 31, es_setCursorVisible: cursor });
+        expect((await phone.cursorVisible(false)).status).toBe('unavailable'); phone.dispose();
     });
     it('an old host or a desktop without sensors remains explicitly unavailable', async () => {
         const device = new NativeDevice({ es_deviceCapabilities: () => 0 });

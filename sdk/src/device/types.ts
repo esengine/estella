@@ -13,6 +13,8 @@ export interface DeviceCapabilities {
     keepScreenOn: boolean;
     fullscreen: boolean;
     pointerLock: boolean;
+    /** The system pointer can be hidden: a mouse is what this platform is played with. */
+    cursor: boolean;
 }
 export type MotionRate = 'normal' | 'ui' | 'game';
 export interface MotionOptions {
@@ -33,7 +35,7 @@ export interface MotionSample {
 }
 export type VibrationIntensity = 'light' | 'medium' | 'heavy';
 export interface VibrationOptions { duration?: 'short' | 'long'; intensity?: VibrationIntensity }
-export interface DeviceState { fullscreen: boolean; pointerLocked: boolean; screenOn: boolean; motionActive: boolean }
+export interface DeviceState { fullscreen: boolean; pointerLocked: boolean; cursorHidden: boolean; screenOn: boolean; motionActive: boolean }
 /** How much the device has left to give: the battery and how hot it runs. A null is a thing this platform does not say, which is not the same as nothing being wrong. */
 export interface PowerState {
     /** The battery's charge, 0 to 1. */
@@ -56,6 +58,9 @@ export interface DeviceBackend {
     keepScreenOn(enabled: boolean): Promise<DeviceResult>;
     fullscreen(enabled: boolean, target?: unknown): Promise<DeviceResult>;
     pointerLock(enabled: boolean, target?: unknown): Promise<DeviceResult>;
+    /** Show or hide the system pointer over the game (or over `target`). The pointer still moves and clicks: a game that
+     *  draws a pointer of its own hides this one, and one that turns a camera with the mouse takes it with pointerLock. */
+    cursorVisible(visible: boolean, target?: unknown): Promise<DeviceResult>;
     dispose(): void;
 }
 export const DEVICE_OK: DeviceResult = { status: 'ok' };
@@ -63,7 +68,7 @@ export const DEVICE_UNAVAILABLE: DeviceResult = { status: 'unavailable' };
 export const NO_DEVICE_CAPABILITIES: DeviceCapabilities = {
     accelerometer: false, gyroscope: false, orientation: false,
     vibration: false, vibrationIntensity: false, keepScreenOn: false,
-    fullscreen: false, pointerLock: false,
+    fullscreen: false, pointerLock: false, cursor: false,
 };
 export function deviceFailure(error: unknown): DeviceResult {
     const name = (error as { name?: string })?.name;

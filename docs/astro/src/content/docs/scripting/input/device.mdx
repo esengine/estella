@@ -62,6 +62,21 @@ pose fusion is performed.
 Vibration has `short` and `long` durations, with an optional `light` / `medium` / `heavy` intensity for short
 vibration where the platform reports support. Web vibration cannot control intensity.
 
+## Mouse pointer
+
+`Device.cursorVisible(false)` hides the system pointer over the game and `Device.cursorVisible(true)` shows it again;
+`Device.state().cursorHidden` says which. The pointer still moves and clicks, so this is for a game that draws a
+pointer or a crosshair of its own. A game that turns a camera with the mouse takes the pointer with
+`Device.pointerLock(true)` instead, which also hides it. Hiding needs no player gesture.
+
+```ts
+if (Device.capabilities().cursor) await Device.cursorVisible(false);
+```
+
+It is available in a browser on a device with a mouse and in the desktop native host; phones and mini-games return
+`unavailable`. In the editor, **Hide Mouse Pointer on Play** in the play-mode menu hides the pointer for a preview
+without the game asking.
+
 ## Platform support
 
 Older native binaries and platforms without the APIs return `unavailable`. Native support requires the current

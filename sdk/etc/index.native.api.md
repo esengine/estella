@@ -3908,12 +3908,13 @@ removed: string[] | undefined
 
 ## Device — const @experimental
 ```
-{ capabilities: () => DeviceCapabilities; state: () => DeviceState; power: () => PowerState; motion: { start: (options?: MotionOptions) => Promise<DeviceResult>; stop: () => Promise<DeviceResult>; onChange: (handler: (sample: MotionSample) => void) => () => void; }; vibrate: (options?: VibrationOptions) => Promise<DeviceResult>; keepScreenOn: (enabled: boolean) => Promise<DeviceResult>; fullscreen: (enabled: boolean, target?: unknown) => Promise<DeviceResult>; pointerLock: (enabled: boolean, target?: unknown) => Promise<DeviceResult>; onChange: (handler: (state: DeviceState) => void) => () => void; dispose: () => void; }
+{ capabilities: () => DeviceCapabilities; state: () => DeviceState; power: () => PowerState; motion: { start: (options?: MotionOptions) => Promise<DeviceResult>; stop: () => Promise<DeviceResult>; onChange: (handler: (sample: MotionSample) => void) => () => void; }; vibrate: (options?: VibrationOptions) => Promise<DeviceResult>; keepScreenOn: (enabled: boolean) => Promise<DeviceResult>; fullscreen: (enabled: boolean, target?: unknown) => Promise<DeviceResult>; pointerLock: (enabled: boolean, target?: unknown) => Promise<DeviceResult>; cursorVisible: (visible: boolean, target?: unknown) => Promise<DeviceResult>; onChange: (handler: (state: DeviceState) => void) => () => void; dispose: () => void; }
 ```
 
 ## DeviceCapabilities — interface @experimental
 ```
 accelerometer: boolean
+cursor: boolean
 fullscreen: boolean
 gyroscope: boolean
 keepScreenOn: boolean
@@ -3977,6 +3978,7 @@ status: DeviceRequestStatus
 
 ## DeviceState — interface @experimental
 ```
+cursorHidden: boolean
 fullscreen: boolean
 motionActive: boolean
 pointerLocked: boolean
@@ -7702,6 +7704,7 @@ es_readCacheFile: ((key: string) => ArrayBuffer | null) | undefined
 es_readDataFile: ((key: string) => ArrayBuffer | null) | undefined
 es_removeStorageItem: ((key: string) => void) | undefined
 es_safeAreaInsets: (() => { top: number; bottom: number; left: number; right: number; }) | undefined
+es_setCursorVisible: ((visible: boolean) => boolean) | undefined
 es_setStorageItem: ((key: string, value: string) => void) | undefined
 es_setWindowSize: ((width: number, height: number) => void) | undefined
 es_startMotion: ((accelerometer: boolean, gyroscope: boolean, intervalMs: number) => boolean) | undefined

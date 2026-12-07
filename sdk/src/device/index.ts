@@ -26,6 +26,8 @@ export const Device = {
     keepScreenOn: (enabled: boolean) => invoke(d => d.keepScreenOn(enabled)),
     fullscreen: (enabled: boolean, target?: unknown) => invoke(d => d.fullscreen(enabled, target)),
     pointerLock: (enabled: boolean, target?: unknown) => invoke(d => d.pointerLock(enabled, target)),
+    /** Show or hide the system pointer over the game; `Device.state().cursorHidden` says which. Needs no player gesture. */
+    cursorVisible: (visible: boolean, target?: unknown) => invoke(d => d.cursorVisible(visible, target)),
     onChange: (handler: (state: DeviceState) => void) => backend().onStateChange(handler),
     dispose: () => backend().dispose(),
 };

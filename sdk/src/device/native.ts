@@ -10,6 +10,7 @@ export interface NativeDeviceHost {
     es_pollMotion?(): Pick<MotionSample, 'timestamp' | 'accelerationIncludingGravity' | 'gyroscope'> | null;
     es_vibrate?(durationMs: number, intensity: number): boolean;
     es_keepScreenOn?(enabled: boolean): boolean;
+    es_setCursorVisible?(visible: boolean): boolean;
 }
 export class NativeDevice implements DeviceBackend {
     private readonly events = new DeviceEvents();
@@ -29,7 +30,8 @@ export class NativeDevice implements DeviceBackend {
         const motion = !!(this.host.es_startMotion && this.host.es_stopMotion && this.host.es_pollMotion);
         return { ...NO_DEVICE_CAPABILITIES, accelerometer: motion && !!(flags & 1), gyroscope: motion && !!(flags & 2),
             vibration: !!this.host.es_vibrate && !!(flags & 4), vibrationIntensity: !!(flags & 16),
-            keepScreenOn: !!this.host.es_keepScreenOn && !!(flags & 8) };
+            keepScreenOn: !!this.host.es_keepScreenOn && !!(flags & 8),
+            cursor: !!this.host.es_setCursorVisible && !!(flags & 32) };
     }
     state() { return { ...this.events.state }; }
     onMotion(handler: Parameters<DeviceBackend['onMotion']>[0]) { return this.events.onMotion(handler); }
@@ -65,10 +67,18 @@ export class NativeDevice implements DeviceBackend {
     }
     async fullscreen(_enabled: boolean, _target?: unknown): Promise<DeviceResult> { return DEVICE_UNAVAILABLE; }
     async pointerLock(_enabled: boolean, _target?: unknown): Promise<DeviceResult> { return DEVICE_UNAVAILABLE; }
+    async cursorVisible(visible: boolean, _target?: unknown): Promise<DeviceResult> {
+        if (this.disposed || !this.capabilities().cursor) return DEVICE_UNAVAILABLE;
+        try {
+            if (!this.host.es_setCursorVisible!(visible)) return { status: 'failed' };
+            this.events.update({ cursorHidden: !visible }); return DEVICE_OK;
+        } catch (error) { return deviceFailure(error); }
+    }
     dispose(): void {
         if (this.disposed) return;
         this.disposed = true; this.options = null; this.pause();
         try { this.host.es_keepScreenOn?.(false); } catch { /* host teardown */ }
+        if (this.events.state.cursorHidden) try { this.host.es_setCursorVisible?.(true); } catch { /* host teardown */ }
         for (const release of this.releases) release(); this.events.dispose();
     }
     private pause(): void {

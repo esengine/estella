@@ -174,6 +174,10 @@ struct DesktopPlatform final : eshost::Platform {
     // The editing surface, which on desktop is US: a phone hands its keyboard the
     // value and gets edits back, and SDL supplies only committed text and an IME
     // preedit. The model in media/text_edit.hpp is the rest.
+    /** Bit 32: the pointer can be hidden. A desktop has no motion sensors, vibration or screen lock to offer. */
+    int deviceCapabilities() const override { return 32; }
+    bool setCursorVisible(bool visible) override { return visible ? SDL_ShowCursor() : SDL_HideCursor(); }
+
     bool hasTextEditor() const override { return true; }
 
     void textEditorFocus(const std::string& value, int selectionStart, int selectionEnd,
