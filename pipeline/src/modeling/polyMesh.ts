@@ -27,6 +27,8 @@ export interface Face {
     card?: number;
     /** Which of the pieces of a fractured solid this is a face of. */
     piece?: number;
+    /** On a piece's skin: the face of the solid it was cut from, by its place among the solid's faces. A face the cut made has none. */
+    from?: number;
     /** A texture's place at each corner, in the order of `v`, in place of any projection. */
     cornerUvs?: readonly (readonly [number, number])[];
     /** The way each corner is lit from, in the order of `v`, in place of the face's own: a leaf card shaded as part of its crown. */

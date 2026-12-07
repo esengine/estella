@@ -169,7 +169,7 @@ export function fractureOp(mesh: PolyMesh, p: FractureParams): PolyMesh {
                     else {
                         const source = mesh.faces[id];
                         if (!source) throw new Error(`the cut lost track of a face (${id})`);
-                        made.push({ ...source, v, piece: count });
+                        made.push({ ...source, v, piece: count, from: id });
                     }
                 }
                 let volume = 0;

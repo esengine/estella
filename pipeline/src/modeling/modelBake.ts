@@ -14,6 +14,7 @@ import { unwrapLightmapUV } from '../../../sdk/src/lightmap/unwrap';
 import { BlendMode } from '../../../sdk/src/render/blend';
 import { generateTangents } from '../assets/meshTangents';
 import { hairMaps, hairRig, hasCards, type HairMaps } from './hair';
+import { pieceInAtlas } from './pieceAtlas';
 import { triangulateFace } from './triangulate';
 import { faceUvs } from './modelUv';
 import { adjustWeights, bindMatrices, computeWeights, computeWornWeights, drapeRig, resolveJoints, shapeDeltas, type ControllerIk, type RigGoal, type RigJoint, type RigSpring, type SkinWeights } from './rig';
@@ -552,7 +553,8 @@ export function bakeModel(raw: unknown): BakedModel {
         return {
             center: roundVec(center), size: roundVec(sub(box.max, box.min)),
             volume: Math.round(Math.abs(signedVolume(about, about.faces.map((_, i) => i), tris)) * 1e6) / 1e6,
-            data: toMeshData(about, tris, source),
+            // Drawn with the whole's material: where that reads maps laid out for the whole, the piece says where in them it is.
+            data: (bake || source.uvAtlas ? pieceInAtlas(about, center, tris, unwrapped, mesh, triangles, !!lowColors) : null) ?? toMeshData(about, tris, source),
         };
     });
     // A tree with leaf cards, and a bare one, is also made as it stands far off; one with a solid crown is its own far tree. One that
