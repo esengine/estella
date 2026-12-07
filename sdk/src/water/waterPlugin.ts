@@ -506,7 +506,13 @@ export class Waters {
     private surfAt(s: FieldSample, time: number): number {
         const z = this.zone_;
         return surfHeight(s.shore, z.surf * grown(s.exposure) * s.swell * s.exposure * s.still,
-            z.surfLength, z.waveSpeed, time, s.surf);
+            z.surfLength, z.waveSpeed, time, s.surf, this.sounded(s.depth));
+    }
+
+    /** A depth as the Water shader reads it: the top of the zone's range is water with no ground under it, or deeper than the range. */
+    private sounded(depth: number): number {
+        const most = this.field_ ? this.field_.ranges().depth : 0;
+        return depth < most * 0.99 ? depth : Infinity;
     }
 
     /** The animated shore break at (x,z), for water-driven spray and rolled foam. Null outside its wet surf band. @experimental */

@@ -229,9 +229,9 @@ export function chopSlope(slope: readonly [number, number], jacobian: readonly n
  * The surf: waves that run in across the last `4 * length` of water, break on the shore and run up past it. `shore` is the distance to
  * the shore (above zero on the water), `height` a breaker's most; the crests are lines of `phase` (a zone's is the shore's, smoothed,
  * so they come in straight). Each has a steep face shoreward and a long back, at a deep-water wave's speed for their length times
- * `speed`. The Water shader draws the same.
+ * `speed`. Where the ground's `depth` under it is known it shoals and breaks by that depth ({@link surfCrest}). The Water shader draws the same.
  */
-export function surfHeight(shore: number, height: number, length: number, speed: number, time: number, phase = shore): number {
+export function surfHeight(shore: number, height: number, length: number, speed: number, time: number, phase = shore, depth = Infinity): number {
     if (height <= 0 || length <= 0) return 0;
     const reach = length * 4;
     if (shore > reach || shore < -reach * 0.05) return 0;
@@ -239,7 +239,30 @@ export function surfHeight(shore: number, height: number, length: number, speed:
     // Seaward of a crest the water falls away slowly; shoreward its face is steep.
     const face = 0.2;
     const g = u > 1 - face ? smooth01((u - (1 - face)) / face) : 1 - smooth01(u / (1 - face));
-    return height * g * g * surfEnvelope(shore, reach);
+    return surfCrest(height, length, depth) * g * g * surfEnvelope(shore, reach);
+}
+
+/** The share of the depth a wave can stand: taller, it breaks (McCowan's 0.78). */
+export const SURF_BREAKS_AT = 0.78;
+
+/**
+ * How tall a breaker of `height` stands in water `depth` deep: it grows as the water shoals (Green's law, from half a length deep, by a
+ * half at most), breaks where it would stand taller than {@link SURF_BREAKS_AT} of the depth and runs on as a bore no taller than that,
+ * down to a sheet at the waterline. Over ground whose depth is not known (`Infinity`) it is `height`, as it always was.
+ */
+export function surfCrest(height: number, length: number, depth: number): number {
+    if (!Number.isFinite(depth)) return height;
+    const d = Math.max(depth, 0);
+    const lifted = height * Math.min(Math.max(Math.pow(length / Math.max(2 * d, 1e-4 * length), 0.25), 1), 1.5);
+    return Math.max(Math.min(lifted, SURF_BREAKS_AT * d), 0.18 * height);
+}
+
+/** How much of a breaker of `height` the breaking has taken where the water is `depth` deep: none seaward of where it breaks, all at the waterline. */
+export function surfBroken(height: number, length: number, depth: number): number {
+    if (!Number.isFinite(depth)) return 0;
+    const d = Math.max(depth, 0);
+    const lifted = height * Math.min(Math.max(Math.pow(length / Math.max(2 * d, 1e-4 * length), 0.25), 1), 1.5);
+    return lifted > SURF_BREAKS_AT * d ? 1 - (SURF_BREAKS_AT * d) / lifted : 0;
 }
 
 /** The shore-distance phase of the rendered breaker, zero at its crest. */

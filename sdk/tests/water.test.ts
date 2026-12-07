@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
 import { worldUnitsPerMeter, setWorldUnitsPerMeter, worldGravity } from '../src/ecs/worldUnits';
-import { WAVE_SET, surfHeight, waveBend, waveFade, waveHeight, waveSlope, type WaveParams } from '../src/water/waves';
+import { SURF_BREAKS_AT, WAVE_SET, surfBroken, surfCrest, surfHeight, waveBend, waveFade, waveHeight, waveSlope, type WaveParams } from '../src/water/waves';
 import { WATER_SHADER_TEMPLATE } from '../src/water/waterShader';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
 
@@ -196,5 +196,53 @@ describe('the surface\'s mesh', () => {
 
     it('snaps to the lattice its coarsest ring lines up on', () => {
         expect(oceanSnap(rings, cell)).toBe(8);
+    });
+});
+
+describe('the surf over ground whose depth is known', () => {
+    const height = 1.2, length = 16;
+
+    it('is as it was where the depth is not known', () => {
+        expect(surfCrest(height, length, Infinity)).toBe(height);
+        expect(surfBroken(height, length, Infinity)).toBe(0);
+        expect(surfHeight(6, height, length, 1, 0.4)).toBe(surfHeight(6, height, length, 1, 0.4, 6, Infinity));
+    });
+
+    it('stands as it came in deep water, and grows as the water shoals, by a half at most', () => {
+        expect(surfCrest(height, length, 40)).toBeCloseTo(height, 9);
+        expect(surfCrest(height, length, length / 2)).toBeCloseTo(height, 9);
+        const at4 = surfCrest(height, length, 4), at3 = surfCrest(height, length, 3);
+        expect(at4).toBeGreaterThan(height);
+        expect(at3).toBeGreaterThan(at4);
+        expect(at3).toBeLessThanOrEqual(height * 1.5);
+        expect(surfBroken(height, length, 3)).toBe(0);
+    });
+
+    it('breaks where it would stand taller than 0.78 of the depth, and runs on as a bore no taller than that', () => {
+        // Where the shoaled wave meets the limit: nothing taken seaward of it, more and more inshore.
+        let breaksAt = 0;
+        for (let d = 6; d > 0; d -= 0.01) if (surfBroken(height, length, d) > 0) { breaksAt = d; break; }
+        expect(breaksAt).toBeGreaterThan(height / SURF_BREAKS_AT);
+        expect(breaksAt).toBeLessThan(1.5 * height / SURF_BREAKS_AT + 0.02);
+        expect(surfCrest(height, length, 1)).toBeCloseTo(SURF_BREAKS_AT, 9);
+        expect(surfBroken(height, length, 1)).toBeGreaterThan(surfBroken(height, length, 1.5));
+        expect(surfBroken(height, length, 0)).toBe(1);
+    });
+
+    it('leaves a sheet at the waterline to run up the ground', () => {
+        expect(surfCrest(height, length, 0)).toBeCloseTo(0.18 * height, 9);
+        expect(surfCrest(height, length, -3)).toBeCloseTo(0.18 * height, 9);
+    });
+
+    it('is the same water at any world scale', () => {
+        for (const units of [1, 100]) {
+            expect(surfCrest(height * units, length * units, 2 * units) / units).toBeCloseTo(surfCrest(height, length, 2), 9);
+            expect(surfBroken(height * units, length * units, 1 * units)).toBeCloseTo(surfBroken(height, length, 1), 9);
+        }
+    });
+
+    it('is what the Water shader draws: the same numbers in its GLSL and in the WGSL written beside it', () => {
+        const source = WATER_SHADER_TEMPLATE.source;
+        for (const text of ['0.78 * d', '0.18 * height', '1.0, 1.5)', 'u_zoneRange.w * 0.99']) expect(source.split(text).length).toBeGreaterThanOrEqual(3);
     });
 });

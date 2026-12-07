@@ -118,28 +118,42 @@ const WATER_ZONE_STEEP_WGSL = `fn waterZoneSteep(p : vec2f) -> f32 {
     let uv = (p - mc.u_zoneOrigin) / max(mc.u_zoneSize, vec2f(1e-4));
     return textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).a;
 }`;
-const WATER_SURF_GLSL = `vec2 waterSurf(float phase, float shore, float height, float time) {
-    if (height <= 0.0 || u_surfLength <= 0.0) return vec2(0.0);
+const WATER_SURF_GLSL = `vec3 waterSurf(float phase, float shore, float height, float time, float depth) {
+    if (height <= 0.0 || u_surfLength <= 0.0) return vec3(0.0);
     float reach = u_surfLength * 4.0;
-    if (shore > reach || shore < -reach * 0.05) return vec2(0.0);
+    if (shore > reach || shore < -reach * 0.05) return vec3(0.0);
     float celerity = sqrt(u_waveGravity * u_surfLength / 6.2831853) * u_surfSpeed;
     float u = fract(phase / u_surfLength + celerity * time / u_surfLength);
     float g = u > 0.8 ? smoothstep(0.0, 1.0, (u - 0.8) / 0.2) : 1.0 - smoothstep(0.0, 1.0, u / 0.8);
     float shoal = 1.0 - smoothstep(0.0, 1.0, (shore - reach * 0.25) / (reach * 0.75));
     float runUp = shore >= 0.0 ? 1.0 : 1.0 - smoothstep(0.0, 1.0, -shore / (reach * 0.05));
     float env = shoal * runUp;
-    // It breaks in the inner third: the crest whitens, and the water behind it stays white a while.
-    float breaking = 1.0 - smoothstep(reach * 0.15, reach * 0.4, shore);
     // A wave breaks only when it is steep for its length: a lake's small surf laps, the sea's breaks white.
     float steep = smoothstep(0.012, 0.045, height / u_surfLength);
+    // Over ground whose depth is known the wave is the water's: it grows as the water shoals (Green's law, from half a length deep,
+    // by a half at most), breaks where it would stand taller than 0.78 of the depth and runs on as a bore no taller than that, to a
+    // sheet at the waterline. broken is how much of it the breaking has taken, none seaward of where it breaks.
+    bool sounded = depth < u_zoneRange.w * 0.99;
+    float d = max(depth, 0.0);
+    float lifted = height * clamp(pow(u_surfLength / max(2.0 * d, 1e-4 * u_surfLength), 0.25), 1.0, 1.5);
+    float held = 0.78 * d;
+    float broken = sounded && lifted > held ? 1.0 - held / lifted : 0.0;
+    float crest = sounded ? max(min(lifted, held), 0.18 * height) : height;
+    // Unsounded, it breaks in the inner third of its reach, as it always did.
+    float breaking = sounded ? smoothstep(0.0, 0.2, broken) : 1.0 - smoothstep(reach * 0.15, reach * 0.4, shore);
+    // The crest whitens as it breaks, and the water behind it stays white a while.
     float white = breaking * steep * max(smoothstep(0.75, 1.0, g), (1.0 - smoothstep(0.0, 0.35, u)) * 0.8) * env;
+    // Inshore of the break the whole surf is white water, brightest behind each bore.
+    float bore = steep * smoothstep(0.05, 0.5, broken) * (0.45 + 0.55 * (1.0 - u)) * env;
     float swash = (1.0 - smoothstep(0.0, 0.18 * u_surfLength, shore)) * (1.0 - smoothstep(0.22, 0.65, u));
-    return vec2(height * g * g * env, max(white, swash * steep * env * 0.74));
+    // x how high it stands here, y how white it is, z how much of that white is water the breaking has churned (a bore's, which is
+    // foam through and through, where a crest about to break is white only along its lip).
+    return vec3(crest * g * g * env, max(max(white, bore), swash * steep * env * 0.74), smoothstep(0.05, 0.5, broken));
 }`;
-const WATER_SURF_WGSL = `fn waterSurf(phase : f32, shore : f32, height : f32, time : f32) -> vec2f {
-    if (height <= 0.0 || mc.u_surfLength <= 0.0) { return vec2f(0.0); }
+const WATER_SURF_WGSL = `fn waterSurf(phase : f32, shore : f32, height : f32, time : f32, depth : f32) -> vec3f {
+    if (height <= 0.0 || mc.u_surfLength <= 0.0) { return vec3f(0.0); }
     let reach = mc.u_surfLength * 4.0;
-    if (shore > reach || shore < -reach * 0.05) { return vec2f(0.0); }
+    if (shore > reach || shore < -reach * 0.05) { return vec3f(0.0); }
     let celerity = sqrt(mc.u_waveGravity * mc.u_surfLength / 6.2831853) * mc.u_surfSpeed;
     let u = fract(phase / mc.u_surfLength + celerity * time / mc.u_surfLength);
     var g = 1.0 - smoothstep(0.0, 1.0, u / 0.8);
@@ -148,11 +162,21 @@ const WATER_SURF_WGSL = `fn waterSurf(phase : f32, shore : f32, height : f32, ti
     var runUp = 1.0;
     if (shore < 0.0) { runUp = 1.0 - smoothstep(0.0, 1.0, -shore / (reach * 0.05)); }
     let env = shoal * runUp;
-    let breaking = 1.0 - smoothstep(reach * 0.15, reach * 0.4, shore);
     let steep = smoothstep(0.012, 0.045, height / mc.u_surfLength);
+    let sounded = depth < mc.u_zoneRange.w * 0.99;
+    let d = max(depth, 0.0);
+    let lifted = height * clamp(pow(mc.u_surfLength / max(2.0 * d, 1e-4 * mc.u_surfLength), 0.25), 1.0, 1.5);
+    let held = 0.78 * d;
+    var broken = 0.0;
+    if (sounded && lifted > held) { broken = 1.0 - held / lifted; }
+    var crest = height;
+    if (sounded) { crest = max(min(lifted, held), 0.18 * height); }
+    var breaking = 1.0 - smoothstep(reach * 0.15, reach * 0.4, shore);
+    if (sounded) { breaking = smoothstep(0.0, 0.2, broken); }
     let white = breaking * steep * max(smoothstep(0.75, 1.0, g), (1.0 - smoothstep(0.0, 0.35, u)) * 0.8) * env;
+    let bore = steep * smoothstep(0.05, 0.5, broken) * (0.45 + 0.55 * (1.0 - u)) * env;
     let swash = (1.0 - smoothstep(0.0, 0.18 * mc.u_surfLength, shore)) * (1.0 - smoothstep(0.22, 0.65, u));
-    return vec2f(height * g * g * env, max(white, swash * steep * env * 0.74));
+    return vec3f(crest * g * g * env, max(max(white, bore), swash * steep * env * 0.74), smoothstep(0.05, 0.5, broken));
 }`;
 export const WATER_BEND_GLSL = `vec4 waterBend(vec2 p, float span) {
     vec2 q = p / span;
@@ -562,13 +586,13 @@ vec3 waterFlowPhase(float time) {
     return vec3(ph0 * cycle, fract(time / cycle + 0.5) * cycle, 1.0 - abs(2.0 * ph0 - 1.0));
 }
 vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
-                  float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec2 surf, out vec2 toSea,
+                  float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec3 surf, out vec2 toSea,
                   out float rainNear, out float area) {
     // The surf: its height across the shore distance gives its slope along the way to the shore, and where it breaks it is white.
     float still = zoneRead ? waterZoneStill(wp) : 1.0;
     float surfH = zoneOn ? u_surfHeight * u_waveHeight * zone.z * zone.w * still : 0.0;
     toSea = vec2(0.0);
-    surf = vec2(0.0);
+    surf = vec3(0.0);
     float surfRise = 0.0;
     // The surf's reach (waterSurf), a step wider for the two reads of its rise: further from the shore it is nothing, and takes no reads to say so.
     float surfReach = u_surfLength * 4.0;
@@ -579,9 +603,9 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
         // A distance to the shore climbs one unit a unit everywhere but on the ridge between two shores, where it turns back: there the way to
         // the shore is no one way, and the surf's slope fades out rather than flipping on a line.
         toSea *= smoothstep(0.55, 0.9, length(toSea));
-        surf = waterSurf(surfDist, shoreDist, surfH, time);
-        surfRise = (waterSurf(surfDist + surfStep * 0.5, shoreDist + surfStep * 0.5, surfH, time).x
-                  - waterSurf(surfDist - surfStep * 0.5, shoreDist - surfStep * 0.5, surfH, time).x) / surfStep;
+        surf = waterSurf(surfDist, shoreDist, surfH, time, zone.y);
+        surfRise = (waterSurf(surfDist + surfStep * 0.5, shoreDist + surfStep * 0.5, surfH, time, zone.y).x
+                  - waterSurf(surfDist - surfStep * 0.5, shoreDist - surfStep * 0.5, surfH, time, zone.y).x) / surfStep;
     }
     vec2 ripSlope = vec2(0.0);
     ripFoam = 0.0;
@@ -872,7 +896,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec4 zone = u_zoneOn > 0.5 ? waterZoneAt(p) : vec4(0.0, 0.0, 1.0, 1.0);
     vec4 field = u_zoneOn > 0.5 ? waterZoneField(p) : vec4(1e6, 0.0, 0.0, 1.0);
     float still = u_zoneOn > 0.5 ? waterZoneStill(p) : 1.0;
-    float surf = waterSurf(u_zoneOn > 0.5 ? waterZoneSurf(p) : 1e6, field.x, u_surfHeight * u_waveHeight * zone.z * zone.w * still, u_time.x).x;
+    float surf = waterSurf(u_zoneOn > 0.5 ? waterZoneSurf(p) : 1e6, field.x, u_surfHeight * u_waveHeight * zone.z * zone.w * still, u_time.x, zone.y).x;
     // The apron past the rings (green 0, see waterMesh.ts) is the open sea out to the horizon: an edge vertex that stands over a river on a
     // cliff, or on the land beside one, would lift a strip of sea eighty kilometres long to the river's height.
     float rest = es_vertexColor.g < 0.5 && u_oceanOn > 0.5 ? u_oceanLevel : zone.x;
@@ -982,7 +1006,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     if (mc.u_zoneOn > 0.5) { still = waterZoneStill(p); }
     var surfAt = 1e6;
     if (mc.u_zoneOn > 0.5) { surfAt = waterZoneSurf(p); }
-    let surf = waterSurf(surfAt, field.x, mc.u_surfHeight * mc.u_waveHeight * zone.z * zone.w * still, tc.u_time.x).x;
+    let surf = waterSurf(surfAt, field.x, mc.u_surfHeight * mc.u_waveHeight * zone.z * zone.w * still, tc.u_time.x, zone.y).x;
     var rest = zone.x;
     if (es_vertexColor.g < 0.5 && mc.u_oceanOn > 0.5) { rest = mc.u_oceanLevel; }
     let lifted = mc.u_geoWaves * select(1.0,0.0,es_vertexColor.g < 0.5 || mc.u_waterMeshView > 1.5);
@@ -1308,7 +1332,8 @@ void main() {
     vec4 px = vec4(dFdx(wp), dFdy(wp));
     float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);
     float crest, ripFoam, rainNear, area;
-    vec2 surf, toSea;
+    vec3 surf;
+    vec2 toSea;
     vec2 slope = surfaceSlope(wp, time, waterDist, px, zone, zoneOn, zoneRead, shoreDist, flow, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
     // Rain softens the reflection more where its rings are too fine to draw.
     float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
@@ -1497,8 +1522,15 @@ void main() {
         // A breaker whitens as much on a beach as the waves are big, but bursts whitest on rock.
         if (surf.y > 0.0) {
             float pitch = smoothstep(0.045, 0.17, surf.x / max(u_surfLength, 1e-4));
-            float aeration = max(pitch, zoneOn ? waterZoneSteep(wp) : 1.0);
+            // White water is aerated wherever it is: a bore on the gentlest beach as much as a burst on rock.
+            float aeration = max(max(pitch, surf.z), zoneOn ? waterZoneSteep(wp) : 1.0);
             surfFoam = surf.y * smoothstep(0.15, 0.6, breakup + surf.y * 0.4) * mix(0.2, 1.0, aeration);
+            // A bore's white water is foam as the swell's is: a sheet behind its front, thinning into bands and clumps of bubbles
+            // toward the next one, not an even white.
+            if (surf.z > 0.0) {
+                surfFoam = mix(surfFoam, waterFoamLace(wp, time, u_rippleLength * 0.8, max(length(dFdx(wp)), length(dFdy(wp))),
+                    surf.y * (0.75 + 0.25 * breakup)), surf.z);
+            }
             // On the beach the moving front is where a real layer of water meets the ground.
             if (haveDepth && shoreDist < 0.0 && u_foamWidth > 0.0) {
                 float edge = 1.0 - smoothstep(0.0, u_foamWidth, vertical);
@@ -1642,7 +1674,8 @@ void main() {
     if (shoreDist < 0.0) { fragColor = vec4(0.0); return; }
     float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);
     float crest, foam, rainNear, area;
-    vec2 surf, toSea;
+    vec3 surf;
+    vec2 toSea;
     vec2 slope = surfaceSlope(wp, time, 0.0, vec4(stepSize, 0.0, 0.0, stepSize), zone, zoneOn, zoneRead, shoreDist,
                               flow, damp, calm, surfStep, crest, foam, surf, toSea, rainNear, area);
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
