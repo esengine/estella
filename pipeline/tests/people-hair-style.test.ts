@@ -31,6 +31,17 @@ describe('dressing hair', () => {
         expect(head.center[1] + head.radii[1]).toBeCloseTo(1.6 + R * Math.sin((Math.PI / 2) * 0.95), 3);
     });
 
+    it('makes a strand several hairs wide unless told its width, thinning to its tip', () => {
+        const knot = [0, 1.6 + R, 0] as const;
+        const plain = style([{ strands: 4, points: 6, to: knot }]).groups[0]!.strands;
+        // Radii in metres: 0.6 mm wide at the root, 0.3 mm at the tip.
+        expect(plain.radii[0]).toBeCloseTo(0.0003, 6);
+        expect(plain.radii[5]).toBeCloseTo(0.00015, 6);
+        const fine = style([{ strands: 4, points: 6, to: knot, width: { root: 0.1, tip: 0.04 } }]).groups[0]!.strands;
+        expect(fine.radii[0]).toBeCloseTo(0.00005, 6);
+        expect(fine.radii[5]).toBeCloseTo(0.00002, 6);
+    });
+
     it('draws a lock to a point over the head, not through it', () => {
         const knot = [0, 1.6 + R, 0] as const;
         const { strands } = style([{ strands: 200, points: 12, to: knot, stray: 0 }]).groups[0]!;

@@ -42,7 +42,10 @@ export interface HairLock {
     lift?: number;
     /** Each strand's own stray by its tip, in metres. Default 0.002. */
     stray?: number;
-    /** A strand's width at its root and tip, in millimetres. Default 0.12 and 0.06: wider than a hair, as a drawn strand stands for several. */
+    /**
+     * A strand's width at its root and tip, in millimetres. Default 0.6 and 0.3: several hairs wide, as a drawn strand stands for
+     * several. A hair's own width is under a pixel in a portrait, and strands that thin draw as grains, not as hair.
+     */
     width?: { root?: number; tip?: number };
     color?: { root?: Rgb; tip?: Rgb; jitter?: number };
 }
@@ -175,7 +178,7 @@ export function styleHair(base: BaseMesh, positions: Float32Array, scalp: readon
         const points = lock.points ?? 16;
         if (!Number.isInteger(points) || points < 2 || points > 64) throw new Error(`${label}: points ${points} must be a whole number, 2..64`);
         const lift = lock.lift ?? 0.004, stray = lock.stray ?? 0.002, gather = lock.gather ?? 0.5;
-        const rootWidth = (lock.width?.root ?? 0.12) / 2000, tipWidth = (lock.width?.tip ?? 0.06) / 2000;
+        const rootWidth = (lock.width?.root ?? 0.6) / 2000, tipWidth = (lock.width?.tip ?? 0.3) / 2000;
         const rootColor = lock.color?.root ?? [0.3, 0.3, 0.33], tipColor = lock.color?.tip ?? [0.56, 0.56, 0.6], jitter = lock.color?.jitter ?? 0.1;
         const lines = lock.guides?.map((g) => ({ start: g[0]!, at: lineOf(g) }));
 
