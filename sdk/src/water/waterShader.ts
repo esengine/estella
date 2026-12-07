@@ -921,6 +921,21 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     local.y += rest + (waterWaveHeight(p, u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(p, cell)) * lifted;
     // The chop carries the water toward the crests; the shading reads the waves where it rested (v_texCoord), so it needs no undoing.
     local.xz += waterChop(p, u_time.x, cell) * (zone.z * field.w * lifted);
+    // A breaker leans as it comes to break: its water is carried toward the shore by as much as it stands, so its face steepens to a
+    // wall and its back draws out, where a wave only lifted is the same hump all the way in. None far from breaking (under half the
+    // height the depth would break), all of it at the break and on as a bore; and never so much that the face folds over a steep wave
+    // (its slope is some ten heights to a length). The shading reads the surf where it rested, as it does under the chop.
+    if (surf > 0.0 && field.x > 0.0 && u_zoneOn > 0.5 && zone.y < u_zoneRange.w * 0.99) {
+        float d = max(zone.y, 1e-4 * u_surfLength);
+        float near = smoothstep(0.5, 1.0, surfMost * clamp(pow(u_surfLength / (2.0 * d), 0.25), 1.0, 1.5) / (0.78 * d));
+        if (near > 0.0) {
+            float e = max(cell, u_surfLength * 0.05);
+            vec2 toSea = vec2(waterZoneSurf(p + vec2(e, 0.0)) - waterZoneSurf(p - vec2(e, 0.0)),
+                              waterZoneSurf(p + vec2(0.0, e)) - waterZoneSurf(p - vec2(0.0, e))) / (2.0 * e);
+            float run = length(toSea);
+            if (run > 0.55) local.xz -= toSea / run * (min(1.0, 0.09 * u_surfLength / surf) * near * surf * lifted);
+        }
+    }
 }
 #pragma end
 
@@ -1031,6 +1046,20 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     (*local).y = (*local).y + rest + (waterWaveHeight(p, tc.u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(p, cell)) * lifted;
     let carry = waterChop(p, tc.u_time.x, cell) * (zone.z * field.w * lifted);
     (*local).x += carry.x; (*local).z += carry.y;
+    if (surf > 0.0 && field.x > 0.0 && mc.u_zoneOn > 0.5 && zone.y < mc.u_zoneRange.w * 0.99) {
+        let d = max(zone.y, 1e-4 * mc.u_surfLength);
+        let near = smoothstep(0.5, 1.0, surfMost * clamp(pow(mc.u_surfLength / (2.0 * d), 0.25), 1.0, 1.5) / (0.78 * d));
+        if (near > 0.0) {
+            let e = max(cell, mc.u_surfLength * 0.05);
+            let toSea = vec2f(waterZoneSurf(p + vec2f(e, 0.0)) - waterZoneSurf(p - vec2f(e, 0.0)),
+                              waterZoneSurf(p + vec2f(0.0, e)) - waterZoneSurf(p - vec2f(0.0, e))) / (2.0 * e);
+            let run = length(toSea);
+            if (run > 0.55) {
+                let lean = toSea / run * (min(1.0, 0.09 * mc.u_surfLength / surf) * near * surf * lifted);
+                (*local).x -= lean.x; (*local).z -= lean.y;
+            }
+        }
+    }
 }
 #pragma end
 
