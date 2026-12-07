@@ -171,24 +171,31 @@ fn sdfClear(p : vec3f) -> bool {
 // Where the ray from the surface point pos (facing n) along d starts: as high off it as the lifted point `origin`, but on the ray's own
 // line. From above pos a floor sees over a sill and every shadow's edge moves by the lift. The lifted point is kept by a ray too shallow
 // to be that high within four lifts (lower, it meets its own wall at once) and by one with anything but its own surface by the way.
-fn rayStart(pos : vec3f, n : vec3f, origin : vec3f, lift : f32, d : vec3f) -> vec3f {
+fn rayStart(pos : vec3f, n : vec3f, origin : vec3f, lift : f32, d : vec3f, state : vec2f) -> vec3f {
     let rise = dot(d, n);
-    if (rise < 0.25 || !sdfClear(origin)) { return origin; }
+    if (rise < 0.25 || state.x < 0.5) { return origin; }
     let l = u32(max(levelAt(origin), 0));
     let cell = gi.levelB[l].x;
     let along = lift / rise;
     let start = pos + d * along;
     let steps = ceil(along / cell);
-    if (steps > 6.0 || !sdfClear(start)) { return origin; }
+    if (steps > 6.0) { return origin; }
     let skin = lift - 0.5 * cell;
     for (var k = 1.0; k <= steps; k = k + 1.0) {
         let s = along * (k / steps);
         // What the ray's own surface alone would read there, a quarter cell allowed: a wall's end standing in the way reads less.
-        if (sdfSample(l, pos + d * s) < s * rise - skin - 0.25 * cell) { return origin; }
-        // And from the lifted point, which is in the room where pos may be under the wall its card runs on beneath.
-        if (!sdfClear(mix(origin, start, k / steps))) { return origin; }
+        let v = sdfSample(l, pos + d * s);
+        if (v < s * rise - skin - 0.25 * cell) { return origin; }
+        // The last of them is the start itself, which must be clear as a trace counts it.
+        if (k == steps && (v < cell * gi.trace.w || levelAt(start) != i32(l)) && !sdfClear(start)) { return origin; }
+        // And from the lifted point where that was moved (`state.y`): it is in the room where pos may be under the wall its card runs beneath.
+        if (state.y > 0.5 && !sdfClear(mix(origin, start, k / steps))) { return origin; }
     }
     return start;
+}
+// What rayStart needs of a lifted point that every ray from it shares: whether it is clear, and whether clearOrigin moved it off `lifted`.
+fn originState(origin : vec3f, lifted : vec3f, lift : f32) -> vec2f {
+    return vec2f(select(0.0, 1.0, sdfClear(origin)), select(0.0, 1.0, distance(origin, lifted) > 1e-3 * lift));
 }
 
 )WGSL"
@@ -299,23 +306,45 @@ fn ownerAt(l : u32, c : vec3i) -> u32 {
     return (bitcast<u32>(sdfData[gi.levelC[l].y + (idx >> 2u)]) >> ((idx & 3u) * 8u)) & 127u;
 }
 
-// What a ray brings back from the surface it hit at point. The field names the instance the point is by, so the cards of that one are
-// asked; only where it says none, or the nearest face it has for the ray is over a cell and a mesh's own growth off, are all, and the
-// nearest wins. Under a ceiling beside a wall the cell may be the wall's, whose face on the ray's side is the one outdoors.
+// What a ray brings back from the surface it hit at point. The field names the instance the point's cell is nearest, whose cards are
+// asked first; where its nearest face is over a cell and a mesh's own growth off (under a ceiling beside a wall the cell is the wall's),
+// the instances the eight cells round the point are nearest are, and the nearest wins. All of them only where a cell cannot name its own.
 fn lookup(point : vec3f, dir : vec3f) -> vec3f {
     let l = u32(max(levelAt(point), 0));
     let cell = gi.levelB[l].x;
     let tol = max(gi.trace.y, cell * 1.5);
+    let slack = 0.5 * cell + gi.misc.w;
     let owner = ownerAt(l, vec3i(floor(point / cell)));
-    if (owner > 0u && owner < 127u && owner <= gi.counts.x) {
-        let r = lookupIn(owner - 1u, point, dir, tol, 0.5 * cell + gi.misc.w);
-        if (r.w >= 0.0 && r.w <= cell + gi.misc.w) { return r.xyz; }
-    }
     var best = vec3f(0.0);
     var bestError = 1e30;
-    for (var i = 0u; i < gi.counts.x; i = i + 1u) {
-        let r = lookupIn(i, point, dir, tol, 0.5 * cell + gi.misc.w);
+    if (owner > 0u && owner < 127u && owner <= gi.counts.x) {
+        let r = lookupIn(owner - 1u, point, dir, tol, slack);
+        if (r.w >= 0.0 && r.w <= cell + gi.misc.w) { return r.xyz; }
+        if (r.w >= 0.0) { bestError = r.w; best = r.xyz; }
+    }
+    // The surface a ray met is within a cell of where it stopped, so its instance is the nearest of one of the cells round the point.
+    let corner = vec3i(floor(point / cell - vec3f(0.5)));
+    var asked = array<u32, 8>(owner, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+    var count = 1u;
+    var unnamed = owner == 127u;
+    for (var k = 0u; k < 8u; k = k + 1u) {
+        let o = ownerAt(l, corner + vec3i(i32(k & 1u), i32((k >> 1u) & 1u), i32(k >> 2u)));
+        if (o == 127u) { unnamed = true; }
+        if (o == 0u || o >= 127u || o > gi.counts.x) { continue; }
+        var seen = false;
+        for (var j = 0u; j < count; j = j + 1u) { if (asked[j] == o) { seen = true; } }
+        if (seen) { continue; }
+        asked[count] = o;
+        count = count + 1u;
+        let r = lookupIn(o - 1u, point, dir, tol, slack);
         if (r.w >= 0.0 && r.w < bestError) { bestError = r.w; best = r.xyz; }
+    }
+    // An instance past the 126th has no number a cell can hold: by one of those, every instance is asked.
+    if (unnamed) {
+        for (var i = 0u; i < gi.counts.x; i = i + 1u) {
+            let r = lookupIn(i, point, dir, tol, slack);
+            if (r.w >= 0.0 && r.w < bestError) { bestError = r.w; best = r.xyz; }
+        }
     }
     return best;
 }
@@ -332,7 +361,7 @@ fn lightFalloff(dist : f32, reach : f32, inner : f32, fy : f32) -> f32 {
 }
 
 // What the point and spot lights give a surface at pos facing n, shadowed by the field: each is a ray from just off the surface to the light.
-fn lightsDirect(pos : vec3f, n : vec3f, origin : vec3f, lift : f32) -> vec3f {
+fn lightsDirect(pos : vec3f, n : vec3f, origin : vec3f, lift : f32, state : vec2f) -> vec3f {
     var sum = vec3f(0.0);
     for (var i = 0u; i < u32(gi.sdf.y); i = i + 1u) {
         let a = gi.lights[i * 4u]; let b = gi.lights[i * 4u + 1u]; let c = gi.lights[i * 4u + 2u]; let d = gi.lights[i * 4u + 3u];
@@ -345,7 +374,7 @@ fn lightsDirect(pos : vec3f, n : vec3f, origin : vec3f, lift : f32) -> vec3f {
         var atten = lightFalloff(dist, a.w, d.x, c.w);
         if (b.w > 1.5) { atten = atten * smoothstep(d.z, d.y, dot(c.xyz, -dir)); }
         if (atten <= 0.0) { continue; }
-        let start = rayStart(pos, n, origin, lift, dir);
+        let start = rayStart(pos, n, origin, lift, dir, state);
         let t = sdfTrace(start, dir, max(dist - length(start - pos) - gi.sunRad.w, 0.0));
         if (t < 0.0) { sum = sum + b.xyz * atten * ndl; }
     }
@@ -396,6 +425,8 @@ fn rayRadiance(origin : vec3f, d : vec3f) -> vec3f {
 const char* kCardLight = R"WGSL(
 var<workgroup> cardSum : array<vec3f, 64>;
 var<workgroup> cardSun : array<vec2f, 64>;
+// The lifted point of the card pixel and what rayStart asks of it: the same for the 64 rays, so one thread finds them.
+var<workgroup> cardFrom : array<vec4f, 2>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid : u32) {
@@ -433,11 +464,19 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
     let scale = insts[b + 7u].w;
     let nl = unpackNormal(pix.x, pix.y);
     let n = normalize((m0.xyz * nl.x + m1.xyz * nl.y + m2.xyz * nl.z) / scale);
-    let lift = liftAt(pos, n);
-    let origin = clearOrigin(pos + n * lift, false);
+    if (lid == 0u) {
+        let up = liftAt(pos, n);
+        let base = clearOrigin(pos + n * up, false);
+        cardFrom[0] = vec4f(base, up);
+        cardFrom[1] = vec4f(originState(base, pos + n * up, up), 0.0, 0.0);
+    }
+    workgroupBarrier();
+    let lift = cardFrom[0].w;
+    let origin = cardFrom[0].xyz;
+    let state = cardFrom[1].xy;
     let ray = probeRay(lid & 7u, lid >> 3u, n, p, u32(gi.origin.w));
     let d = ray.xyz;
-    cardSum[lid] = rayRadiance(rayStart(pos, n, origin, lift, d), d) * (dot(d, n) * ray.w);
+    cardSum[lid] = rayRadiance(rayStart(pos, n, origin, lift, d, state), d) * (dot(d, n) * ray.w);
     // How much of the pixel the sun reaches, asked at 16 places (a 4 x 4 grid moved every relight): a pixel is a fifth of a metre and more,
     // and its middle alone makes it all lit or all dark. A place counts only if the middle sees it (y counts those): a pixel that runs on
     // under a wall has places in the sun outside a sealed room.
@@ -455,7 +494,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
             let across = start - origin;
             let span = length(across);
             if (span < 1e-4 || sdfTrace(origin, across / span, span) < 0.0) {
-                sun = vec2f(select(0.0, ndl, sdfTrace(rayStart(place, n, start, lift, gi.sunDir.xyz), gi.sunDir.xyz, gi.trace.x) < 0.0), 1.0);
+                sun = vec2f(select(0.0, ndl, sdfTrace(rayStart(place, n, start, lift, gi.sunDir.xyz, vec2f(select(0.0, 1.0, sdfClear(start)), 1.0)), gi.sunDir.xyz, gi.trace.x) < 0.0), 1.0);
             }
         }
     }
@@ -468,7 +507,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
     if (lid != 0u) { return; }
     let albedo = unpackColour(pix.y >> 8u);
     let emissive = unpackColour(pix.z) * insts[b + 9u].w;
-    let direct = gi.sunRad.xyz * (cardSun[0].x / max(cardSun[0].y, 1.0)) + lightsDirect(pos, n, origin, lift);
+    let direct = gi.sunRad.xyz * (cardSun[0].x / max(cardSun[0].y, 1.0)) + lightsDirect(pos, n, origin, lift, state);
     let now = albedo * (direct + cardSum[0] * (2.0 / 64.0)) + emissive;
     // A card is relit once in `slices` frames, so each relight carries that much more of the change.
     let blend = select(min(gi.trace.z * f32(slices), 1.0), 1.0, !settled);
@@ -546,34 +585,49 @@ fn histNormal(x : f32, y : f32) -> vec3f {
 var<workgroup> shR : array<vec3f, 64>;
 var<workgroup> shG : array<vec3f, 64>;
 var<workgroup> shB : array<vec3f, 64>;
+// What the 64 rays of a probe share, found by one thread: where it stands (w: 1 if there is a surface), which way it faces (w: the lift),
+// the lifted point (w: its distance from the eye), and what rayStart asks of that point.
+var<workgroup> probeFrom : array<vec4f, 4>;
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : vec3u, @builtin(local_invocation_index) lid : u32) {
-    let size = vec2i(textureDimensions(depthTex));
-    let spacing = i32(gi.misc.z);
-    let t = min(vec2i(wg.xy) * spacing + vec2i(spacing / 2), size - vec2i(1));
-    let depth = textureLoad(depthTex, t, 0);
-    let g = textureLoad(gbuffer, t, 0);
-    let valid = depth < 1.0 && g.a > 0.7;
+    if (lid == 0u) {
+        let size = vec2i(textureDimensions(depthTex));
+        let spacing = i32(gi.misc.z);
+        let t = min(vec2i(wg.xy) * spacing + vec2i(spacing / 2), size - vec2i(1));
+        let depth = textureLoad(depthTex, t, 0);
+        let g = textureLoad(gbuffer, t, 0);
+        probeFrom[0] = vec4f(0.0);
+        probeFrom[1] = vec4f(0.0, 1.0, 0.0, 0.0);
+        probeFrom[2] = vec4f(0.0);
+        probeFrom[3] = vec4f(0.0);
+        if (depth < 1.0 && g.a > 0.7) {
+            var n = decodeNormal(g);
+            let pos = worldFromDepth((vec2f(t) + 0.5) / vec2f(size), depth);
+            if (dot(n, viewDirection(pos)) < 0.0) { n = -n; }
+            let eye = length(pos - frame.camera.xyz);
+            n = steadyNormal(t, size, n, eye);
+            let up = liftAt(pos, n);
+            let base = clearOrigin(pos + n * up, true);
+            probeFrom[0] = vec4f(pos, 1.0);
+            probeFrom[1] = vec4f(n, up);
+            probeFrom[2] = vec4f(base, eye);
+            probeFrom[3] = vec4f(originState(base, pos + n * up, up), 0.0, 0.0);
+        }
+    }
+    workgroupBarrier();
+    let valid = probeFrom[0].w > 0.5;
     var contribution = array<vec3f, 3>(vec3f(0.0), vec3f(0.0), vec3f(0.0));
-    var eyeDistance = 0.0;
-    var probePos = vec3f(0.0);
-    var probeNormal = vec3f(0.0, 1.0, 0.0);
+    let eyeDistance = probeFrom[2].w;
+    let probePos = probeFrom[0].xyz;
+    let probeNormal = probeFrom[1].xyz;
     if (valid) {
-        var n = decodeNormal(g);
-        let pos = worldFromDepth((vec2f(t) + 0.5) / vec2f(size), depth);
-        if (dot(n, viewDirection(pos)) < 0.0) { n = -n; }
-        eyeDistance = length(pos - frame.camera.xyz);
-        n = steadyNormal(t, size, n, eyeDistance);
-        probePos = pos;
-        probeNormal = n;
         // One ray in `stride` of the 64 is traced this frame, the cells alternating like a checkerboard from frame to frame.
         let stride = max(u32(gi.misc.y), 1u);
         if (((lid3.x + lid3.y * 3u + u32(gi.origin.w)) % stride) == 0u) {
-            let ray = probeRay(lid3.x, lid3.y, n, wg.x + wg.y * gi.counts.z, u32(gi.origin.w));
+            let ray = probeRay(lid3.x, lid3.y, probeNormal, wg.x + wg.y * gi.counts.z, u32(gi.origin.w));
             let d = ray.xyz;
-            let lift = liftAt(pos, n);
-            let L = rayRadiance(rayStart(pos, n, clearOrigin(pos + n * lift, true), lift, d), d) * ray.w;
+            let L = rayRadiance(rayStart(probePos, probeNormal, probeFrom[2].xyz, probeFrom[1].w, d, probeFrom[3].xy), d) * ray.w;
             contribution = array<vec3f, 3>(d * L.x * f32(stride), d * L.y * f32(stride), d * L.z * f32(stride));
         }
     }
