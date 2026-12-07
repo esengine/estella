@@ -1,6 +1,6 @@
 #!/bin/bash
 # The engine's picture of the local-exposure lab scene: <out>/le_<name>.png.
-# usage: le-run.sh <name>     env: BACKEND (webgl2|webgpu)  HEADLESS_GPU=1  EFFECTS (json list)  Q  SUN_INTENSITY  BAKE=1  OUT  WAIT_MS
+# usage: le-run.sh <name>     env: PROJECT (the scene: le_project.py, or noise_project.py)  BACKEND (webgl2|webgpu)  HEADLESS_GPU=1  EFFECTS (json list)  Q  SUN_INTENSITY  BAKE=1  OUT  WAIT_MS
 set -e
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -W)"
 ROOT="$(cd "$HERE/../.." && pwd -W)"
@@ -9,7 +9,7 @@ mkdir -p "$OUT"
 NAME=$1
 P="$OUT/proj_$NAME"
 rm -rf "$P" "$OUT/web_$NAME" "$OUT/le_$NAME.png"
-python "$HERE/le_project.py" "$P" > /dev/null
+python "$HERE/${PROJECT:-le_project.py}" "$P" > /dev/null
 cd "$ROOT"
 node tools/asset-meta.js "$P/assets" > /dev/null 2>&1
 if [ "$BAKE" = "1" ]; then

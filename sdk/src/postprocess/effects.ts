@@ -32,6 +32,8 @@ export const postProcessEffects = effectSourcesOf<typeof basicEffects & typeof a
 const lensEffects = effectSourcesOf<typeof LensEffects>('lens');
 const gtaoPasses = effectSourcesOf<typeof GtaoPasses>('gtao');
 const subsurfacePasses = effectSourcesOf<typeof SubsurfacePasses>('subsurface');
+/** The blue-noise mask, by one maker for every effect that reads it: a texture is made once per maker. */
+const BLUE_NOISE = (): BuiltinTexture => gtaoPasses.blueNoise();
 const localExposurePasses = effectSourcesOf<typeof LocalExposurePasses>('localExposure');
 const voxelGIFallback = effectSourcesOf<typeof VoxelGIFallback>('voxelGI');
 
@@ -887,6 +889,7 @@ registerEffect({
         { name: 'contact_march', factory: () => postProcessEffects.createContactShadowsMarch(), scale: 1, minScale: 0.25 },
         { name: 'contact_apply', factory: () => postProcessEffects.createContactShadowsApply() },
     ],
+    builtinTextures: { u_blueNoise: BLUE_NOISE },
 });
 
 registerEffect({
@@ -1170,6 +1173,7 @@ registerEffect({
         { name: 'gtao_blur_y', factory: () => postProcessEffects.createSsaoBlur(1), scale: 0.5, minScale: 0.25 },
         { name: 'gtao_composite', factory: () => postProcessEffects.createSsaoComposite('gtao') },
     ],
+    builtinTextures: { u_blueNoise: BLUE_NOISE },
 });
 
 registerEffect({

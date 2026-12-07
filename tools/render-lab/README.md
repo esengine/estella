@@ -189,3 +189,20 @@ Measured 2026-12-06, 1280x720:
 - **GTAO drew ripples in this scene, and the cause was the blur, not the samples.** The floor beside a crate carried ripples and the wall beside the shelf streaks; more samples (six slices of sixteen steps) or half the radius hid them, which read as too few samples. The direction gave it away: streaks down a wall and ripples across a floor are a blur that runs one way. The blur and the upsample held a neighbour to within four texel widths of the pixel's own depth, and along the axis a slanted surface's depth runs no neighbour is. They compare it with the pixel's plane carried to the neighbour now (`depthSlope`, shared.ts). Same three slices of six steps: the step between neighbours on that floor 0.66 -> 0.15 of 255, on that wall 0.21 -> 0.05. Ruled out on the way: the thickness fall-back (off, the ripples stay) and samples lying off their slice's plane (projected back, nothing changed).
 - The scene's bake (`BAKE=1`) failed in this checkout while it was written (the bake's bundle could not resolve `esengine`), and the dynamic GI drew ragged edges and bright seams in it at a 5 and a 10 cm cell. Neither was looked into.
 
+## Sampling noise
+
+`noise_project.py` is posts, a slab and a wall on open ground under a low sun that casts no shadow map: every shadow is Contact Shadows' march, a few jittered rays a pixel with nothing to blur them, so what the jitter is drawn from is the picture's grain. `PROJECT=noise_project.py bash tools/render-lab/le-run.sh <name>` draws it.
+
+Measured 2026-12-07 with `u_length` 400, `u_softness` 10, against the same picture drawn with 64 rays (rms of 255 over the ground):
+
+| | Interleaved gradient, moved each frame | Blue-noise mask |
+| --- | --- | --- |
+| No TAA, a pixel | 4.38 | 3.89 |
+| No TAA, after a 7 x 7 mean | 0.60 | 0.60 |
+| With TAA, a pixel | 0.85 | 0.82 |
+| Still camera, no TAA: pixels changed between two frames | 24.0% (rms 6.69) | 0 |
+
+- **The gain is the still picture and the grain's shape, not the error under TAA.** The interleaved gradient was made for a 3 x 3 temporal neighbourhood and is a strong baseline: under TAA the two measure alike. What changed is that the gradient drew the grain as diagonal hatching and moved it every frame with or without a pass to average it.
+- **GTAO measured no different** (1.54 of 255 from a many-sample picture either way): its 4 x 4 pattern is near the best there is for the blur that follows it, and what is left is the bias of six steps.
+- **Trap:** `u_historyValid` reaches only a pass that keeps a history itself. A first version asked it whether to move the noise, the noise stood still under TAA, and the mask read twice the gradient's error (1.71 against 1.04). `u_temporalActive` is the uniform for that question.
+

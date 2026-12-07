@@ -1,5 +1,6 @@
 """The local-exposure lab scene: a dim room and, through its window, a yard in the sun under a bright sky.
-python le_project.py <projectDir>   (env as gi_project.py: BACKEND, EFFECTS, Q, SUN_INTENSITY; FILL scales the sky light, 0 for none)
+python le_project.py <projectDir>   (env as gi_project.py: BACKEND, EFFECTS, Q, SUN_INTENSITY; FILL scales the sky light, 0 for none; SUN_ELEV and SUN_AZIM turn the sun,
+35 and 240 bring it in through the window onto the floor and the crate)
 
 One exposure cannot hold both halves of this picture: set for the room, the yard is white; set for the yard, the room is black.
 The scene is written in gi_specs' form and handed to gi_project.py, so the two labs are built by one piece of code.
@@ -44,7 +45,7 @@ boxes = [
 
 S.GI['le_window'] = dict(cam=((0.0, 150.0, -230.0), (0.0, 125.0, 250.0), 62.0), boxes=boxes, emission=1.5,
                          # From behind the camera, over the roof: the yard and the near faces of what stands in it are lit, the room is not.
-                         sun=dict(dir=S.sun_dir(40.0, 20.0), intensity=2.0))
+                         sun=dict(dir=S.sun_dir(float(os.environ.get('SUN_ELEV', '40')), float(os.environ.get('SUN_AZIM', '20'))), intensity=2.0))
 sys.argv = [os.path.join(HERE, 'gi_project.py'), sys.argv[1], 'le_window']
 runpy.run_path(sys.argv[0], run_name='__main__')
 

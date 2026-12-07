@@ -9,6 +9,7 @@ import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
 import { GTAO_AO_ESTIMATOR, GTAO_AO_PARAMS, gtaoPasses } from '../gtao';
 import { subsurfacePasses } from '../subsurface';
+import { BLUE_NOISE_GLSL, BLUE_NOISE_PARAMS } from '../blueNoise';
 import { localExposurePasses } from '../localExposure';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
@@ -840,9 +841,11 @@ const CONTACT_MARCH_MAIN = `void main() {
     float viewDepth, near, slack, facing;
     if (!contactSetup(c, d, size, lightDir, lightColor, tiles, L, P, viewDepth, near, slack, N, facing)) return;
     float lift = slack + u_thickness * 0.04;
-    // A different start offset every frame as well as every pixel, so what a temporal pass averages is the whole march and not one
-    // fixed pattern of it.
-    float jitter = ign(gl_FragCoord.xy + 5.588238 * float(int(u_time.x * 60.0) & 63));
+    // A different start offset every pixel, and every frame while a temporal pass averages them, so what it averages is the whole march
+    // and not one fixed pattern of it: the blue-noise mask, or where none was handed over the interleaved gradient moved on each frame.
+    bool masked = blueNoiseBound();
+    ivec2 own = ivec2(gl_FragCoord.xy);
+    float jitter = masked ? blueNoise(own, blueNoiseFrame(), 0) : ign(gl_FragCoord.xy + 5.588238 * float(int(u_time.x * 60.0) & 63));
     float steps = clamp(floor(u_contactShadowSteps), 1.0, float(CONTACT_SHADOW_STEPS_MAX));
     // Which clip depth range worldFromDepth reads the buffer in: a point it un-projects at depth 0.5 lands at clip z 0 under GL's
     // -1..1 and at 0.5 under 0..1.
@@ -859,7 +862,7 @@ const CONTACT_MARCH_MAIN = `void main() {
         vec3 B = cross(L, T);
         float spread = tan(radians(min(u_softness, 20.0)));
         // Turned every frame as well as every pixel, so a temporal pass averages more of the disc than the rays one frame draws.
-        float turn = ign(gl_FragCoord.yx + 17.0 + 3.718 * float(int(u_time.x * 60.0) & 63)) * 6.2831853;
+        float turn = (masked ? blueNoise(own, blueNoiseFrame(), 1) : ign(gl_FragCoord.yx + 17.0 + 3.718 * float(int(u_time.x * 60.0) & 63))) * 6.2831853;
         float rays = clamp(floor(u_contactShadowRays), 1.0, float(CONTACT_SOFT_RAYS));
         for (int r = 0; r < CONTACT_SOFT_RAYS; ++r) {
             if (float(r) >= rays) break;
@@ -956,6 +959,7 @@ function contactShadowsPass(kind: 'march' | 'apply'): ShaderHandle {
 #pragma param u_sceneAlbedo texture default(black) texel(data)
 ${qualityUniformParam('contactShadowSteps')}
 ${qualityUniformParam('contactShadowRays')}
+${kind === 'march' ? BLUE_NOISE_PARAMS : ''}
 #pragma lights
 #pragma gbuffer
 
@@ -977,6 +981,7 @@ ${SSAO_GLSL}
 ${GBUFFER_GLSL}
 
 ${IGN_GLSL}
+${kind === 'march' ? BLUE_NOISE_GLSL : ''}
 
 const float CONTACT_OFF_SCREEN = -1e9;
 

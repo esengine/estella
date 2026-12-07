@@ -1,0 +1,6 @@
+---
+section: Changed
+commits:
+  - "feat(render): contact shadows and GTAO draw their samples from a spatiotemporal blue-noise mask, and hold them still where nothing averages frames"
+---
+**Contact shadows no longer shimmer on a still camera without TAA, and their grain has no pattern.** Contact Shadows moved its rays' starts and turn every frame whether or not anything averaged the frames, so with no temporal pass a quarter of a penumbra's pixels changed from one frame to the next (6.7 of 255 rms in the render lab's scene); they change by nothing now. The values come from a spatiotemporal blue-noise mask the engine carries (64 x 64 texels over 8 frames, made by `tools/gen-blue-noise.py`): the interleaved gradient it replaces drew the grain as diagonal hatching, the mask draws it even in every direction, and against a 64-ray reference a pixel is 11% nearer with the same rays. With TAA on the two measure alike (0.82 and 0.85 of 255). GTAO takes its slice angle and step offset from the same mask, which measured no different behind its blur. A pass that declares `u_temporalActive` is told by the engine whether a pass of the chain averages frames, which is what lets noise move only then. The mask adds about 44 KB to a build that imports the lighting effects.

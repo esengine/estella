@@ -372,6 +372,8 @@ export const NOT_CONTRACT = {
         'the symbols a pinned vendored spine-c 4.1 release defines, read off its compiled objects by tools/spine-c-rename.mjs — a derivation of third-party code, nothing in the engine it must agree with.',
     'native/spine/SpineCRename42.hpp':
         'the symbols a pinned vendored spine-c 4.2 release defines, read off its compiled objects by tools/spine-c-rename.mjs — a derivation of third-party code, nothing in the engine it must agree with.',
+    'sdk/src/postprocess/blueNoise.generated.ts':
+        'a spatiotemporal blue-noise mask made once by tools/gen-blue-noise.py from a fixed seed (void and cluster): a table of thresholds, nothing in the engine it must agree with but the size sdk/tests/blue-noise.test.ts reads it by.',
     'sdk/src/postprocess/agxLut.generated.ts':
         "the two tables of Blender's AgX (its view transform and the luminance compensation of its contrast looks), packed once from Blender's .cube files by tools/gen-agx-lut.py — third-party data, nothing in the engine it must agree with (tools/oracle/agx.mjs checks the engine's AgX against Blender's own output).",
 };

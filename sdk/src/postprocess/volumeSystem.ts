@@ -83,8 +83,8 @@ export function setBuiltinTextureMaker(maker: BuiltinTextureMaker | null): void 
     builtinTextureMaker = maker;
 }
 
-/** The textures an effect brings itself, made once per App from the pixels its source group installed. */
-const builtinTextureCache = new WeakMap<PostProcessAPI, Map<string, number>>();
+/** The textures an effect brings itself, made once per App and per maker from the pixels its source group installed: effects that name one maker share its texture. */
+const builtinTextureCache = new WeakMap<PostProcessAPI, Map<unknown, number>>();
 
 function applyBuiltinTextures(api: PostProcessAPI, stack: ReturnType<PostProcessAPI['createStack']>, passName: string,
                               def: NonNullable<ReturnType<typeof getEffectDef>>, named: Map<string, string>): void {
@@ -93,12 +93,11 @@ function applyBuiltinTextures(api: PostProcessAPI, stack: ReturnType<PostProcess
     if (!cache) builtinTextureCache.set(api, cache = new Map());
     for (const [uniformName, make] of Object.entries(def.builtinTextures)) {
         if (named.has(uniformName)) continue;
-        const key = `${def.type}:${uniformName}`;
-        let handle = cache.get(key);
+        let handle = cache.get(make);
         if (handle === undefined) {
             if (!builtinTextureMaker) return;
             handle = builtinTextureMaker(make());
-            cache.set(key, handle);
+            cache.set(make, handle);
         }
         stack.setTexture(passName, uniformName, handle);
     }
@@ -471,6 +470,7 @@ function applyBlendedEffects(
                 continuesEffect = true;
                 writePassFloats(stack, subPass.name, effectData.uniforms, subPass.uniforms);
                 applyTextures(stack, subPass.name, effectData.textures);
+                applyBuiltinTextures(api, stack, subPass.name, def, effectData.textures);
                 applyColors(stack, subPass.name, effectData.colors);
             }
         } else if (fallback) {

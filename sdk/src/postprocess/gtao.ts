@@ -13,15 +13,18 @@
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { AO_GRID_GLSL, SSAO_GLSL } from './sources/shared';
+import { BLUE_NOISE_GLSL, BLUE_NOISE_PARAMS, blueNoiseTexture } from './blueNoise';
 
 export const GTAO_AO_PARAMS = `#pragma param u_radius float default(80) range(0.01,500)
 #pragma param u_intensity float default(1) range(0,2)
 #pragma param u_power float default(1.4) range(0.5,4)
 #pragma param u_thickness float default(0.5) range(0,1)
 #pragma param u_gtaoSlices float default(3) range(1,3)
-#pragma param u_gtaoSteps float default(6) range(1,6)`;
+#pragma param u_gtaoSteps float default(6) range(1,6)
+${BLUE_NOISE_PARAMS}`;
 
-export const GTAO_AO_ESTIMATOR = `const int GTAO_SLICES_MAX = 3;
+export const GTAO_AO_ESTIMATOR = `${BLUE_NOISE_GLSL}
+const int GTAO_SLICES_MAX = 3;
 const int GTAO_STEPS_MAX = 6;
 const float PI = 3.14159265359;
 const float HALF_PI = 1.57079632679;
@@ -60,11 +63,17 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
     float reach = smoothstep(1.5, 3.5, u_radius / worldPerTexel) * (1.0 - smoothstep(0.25, 1.0, depthStep / max(0.1 * u_radius, 1e-6)));
     if (reach <= 0.0) return 1.0;
 
-    // A 4x4 pattern of slice angles and march offsets, keyed to this pass's own pixel (c counts full-resolution texels).
+    // The slice angle and the march offset of this pass's own pixel (c counts full-resolution texels): two values of the blue-noise mask,
+    // or, where no mask was handed over, a 4x4 pattern.
     ivec2 rp = c / 2;
     int idx = ((rp.x & 3) * 4 + (rp.y & 3)) * 7;
     float turn = float(idx - (idx / 16) * 16) / 16.0;
     float jitter = fract(float(((rp.x * 5 + rp.y * 3) & 15)) * 0.0625 + 0.03125);
+    if (blueNoiseBound()) {
+        int frame = blueNoiseFrame();
+        turn = blueNoise(rp, frame, 0);
+        jitter = blueNoise(rp, frame, 1);
+    }
 
     float visibility = 0.0;
     float slices = clamp(floor(u_gtaoSlices + 0.5), 1.0, float(GTAO_SLICES_MAX));
@@ -130,6 +139,8 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
 }`;
 
 export const gtaoPasses = {
+    /** The mask the estimator turns its slices and offsets its steps by. */
+    blueNoise: blueNoiseTexture,
     createGtaoAo(): ShaderHandle {
         const source = `#pragma shader "PP GTAO"
 #pragma version 300 es

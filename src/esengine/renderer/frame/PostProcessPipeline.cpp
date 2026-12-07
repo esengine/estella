@@ -1307,6 +1307,15 @@ void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContex
     } else if (pass.feedback) {
         if (auto it = feedback_.find(pass.historyKey); it != feedback_.end()) temporal = &it->second;
     }
+    // A pass that draws from noise asks whether anything in the chain averages frames: only then may the noise move from frame to frame.
+    if (layout && layout->find("u_temporalActive")) {
+        const f32 averaging = temporalActive() ? 1.0f : 0.0f;
+        const auto [held, added] = pass.floatUniforms.try_emplace("u_temporalActive", averaging);
+        if (added || held->second != averaging) {
+            held->second = averaging;
+            pass.paramDirty = true;
+        }
+    }
     if (layout && layout->find("u_backgroundSky")) {
         const f32 behind = background_sky_ ? 1.0f : 0.0f;
         const auto [held, added] = pass.floatUniforms.try_emplace("u_backgroundSky", behind);
