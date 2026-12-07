@@ -36,6 +36,9 @@ describe('a texture recipe', () => {
         expect(isTextureRecipePath('assets/Wall.ESIMAGE?v=3')).toBe(true);
         expect(isTextureRecipePath('assets/wall.png')).toBe(false);
         expect(isTextureRecipePath('assets/wall.esimage.png')).toBe(false);
+        // A mini-game package stages what its host's packer refuses under `.bin`: the texture loader is handed that path.
+        expect(isTextureRecipePath('assets/3d7c2415aed67488.esimage.bin')).toBe(true);
+        expect(isTextureRecipePath('assets/wall.png.bin')).toBe(false);
     });
 
     it('is a texture to whatever asks what an asset is', () => {

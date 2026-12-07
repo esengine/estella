@@ -12,10 +12,14 @@ import { decodeUtf8 } from '../util/utf8';
 /** The extension of a picture's recipe. */
 export const TEXTURE_RECIPE_EXTENSION = '.esimage';
 
-/** Whether a texture's path names a recipe and not an image. */
+/** What a package whose host refuses the extension stages a file under: its own name with this after it. */
+const RESTAGED = '.bin';
+
+/** Whether a texture's path names a recipe and not an image. A recipe a mini-game package staged as `.esimage.bin` is one still. */
 export function isTextureRecipePath(path: string): boolean {
     const end = path.indexOf('?');
-    return (end < 0 ? path : path.slice(0, end)).toLowerCase().endsWith(TEXTURE_RECIPE_EXTENSION);
+    const file = (end < 0 ? path : path.slice(0, end)).toLowerCase();
+    return file.endsWith(TEXTURE_RECIPE_EXTENSION) || file.endsWith(TEXTURE_RECIPE_EXTENSION + RESTAGED);
 }
 
 export async function gatherRecipeFiles(needs: (source: string) => readonly string[], source: string, read: (path: string) => Promise<ArrayBuffer>, files: Map<string, ArrayBuffer>, root: string): Promise<void> {
