@@ -7,6 +7,8 @@ import { WATER_SHADER_TEMPLATE } from '../src/water/waterShader';
 import { WaterBody } from '../src/water/waterPlugin';
 import { WaterZone } from '../src/water/zone';
 import { TERRAIN_LAYERS_SHADER_TEMPLATE, TERRAIN_SHADER_TEMPLATE } from '../src/terrain/terrainShader';
+import { FOLIAGE_SHADER_TEMPLATE } from '../src/foliage/foliageShader';
+import { builtinShaderTemplate } from '../src/render/builtinShaders';
 
 const SOURCE = `#pragma shader "T"
 #pragma param u_reach float default(250) range(10,4000) unit(length)
@@ -55,5 +57,21 @@ describe('a shader param that is a world length', () => {
         const body = WaterBody._default, zone = WaterZone._default;
         expect([body.sizeX, body.waveHeight, body.shoreWidth]).toEqual([100, 0.3, 3]);
         expect([zone.waveLength, zone.cellSize, zone.surfLength]).toEqual([14, 1, 8]);
+    });
+});
+
+describe('the wind over plants', () => {
+    afterEach(() => setWorldUnitsPerMeter(100));
+    const wavelength = (source: string): number => 2 * Math.PI / param(source, 'u_gustScale').default[0]!;
+
+    it('has a gust as long in metres whatever a world unit is: three metres over grass, thirty through a wood', () => {
+        const grass = FOLIAGE_SHADER_TEMPLATE.source, tree = builtinShaderTemplate('tree')!.source;
+        // At the reference a meadow reads as it always did.
+        expect(param(grass, 'u_gustScale').default).toEqual([0.02]);
+        for (const unitsPerMetre of [100, 1, 32]) {
+            setWorldUnitsPerMeter(unitsPerMetre);
+            expect(wavelength(grass) / unitsPerMetre).toBeCloseTo(Math.PI, 6);
+            expect(wavelength(tree) / unitsPerMetre).toBeCloseTo(Math.PI * 10, 6);
+        }
     });
 });

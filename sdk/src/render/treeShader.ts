@@ -16,13 +16,14 @@
 import { modelWithoutDetail } from './modelDetail';
 
 const PARAMS = `// The wind: how much of it the tree takes, how fast it moves, where it comes from (degrees) and how long a gust is across the ground (the
-// lower, the longer). u_swayWind is the weather's wind, written by the engine each frame (1 with none). The same names and values as Foliage, so
-// a wood and the grass under it move to one wind.
+// lower, the longer). u_swayWind is the weather's wind, written by the engine each frame (1 with none). The same names as Foliage, and the
+// same strength, speed and direction, so a wood and the grass under it move to one wind. The gust is a rate per length, as long in metres
+// whatever a world unit is, and ten times a meadow's: grass shows a ripple three metres long, a wood the gust thirty metres long.
 #pragma param u_windStrength float default(1) range(0,4) ui(slider) group(Wind)
 #pragma param u_swayWind float default(1) range(0,4) group(Wind)
 #pragma param u_windSpeed float default(1.2) range(0,6) ui(slider) group(Wind)
 #pragma param u_windDirection float default(40) range(0,360) ui(slider) group(Wind)
-#pragma param u_gustScale float default(0.02) range(0.001,0.5) ui(slider) group(Wind)
+#pragma param u_gustScale float default(0.002) range(0.0001,0.5) ui(slider) unit(perLength) group(Wind)
 // How far the top leans in a full gust, how far a limb's tip rides, and how far a leaf flutters, each as a share of the tree's height.
 #pragma param u_trunkSway float default(0.02) range(0,0.2) ui(slider) group(Wind)
 #pragma param u_branchSway float default(0.012) range(0,0.2) ui(slider) group(Wind)

@@ -122,7 +122,7 @@ description: 植被参考——Foliage 散布组件及其格子、预算与区�
 |---|---|
 | `u_windStrength`、`u_windSpeed` | 弯曲量和风速。带 Wind 驱动的 `Weather` 会缩放 `u_windStrength`。 |
 | `u_windDirection` | 风向，度。 |
-| `u_gustScale` | 阵风尺度；越低阵风越长。 |
+| `u_gustScale` | 阵风尺度，按每世界单位计；越低阵风越长。不设置时跟随项目的每米单位数，所以无论项目用什么比例，一阵风从波峰到波峰都约三米。 |
 | `u_flutter` | 高频颤动。 |
 | `u_translucency`、`u_translucencyColor` | 透过双面植物的光量及其颜色（叶片背光时比正面看起来更黄）。 |
 | `u_specular` | 对阳光和天空的反射。 |

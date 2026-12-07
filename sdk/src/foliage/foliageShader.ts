@@ -76,11 +76,12 @@ const FOLIAGE = `#pragma shader "Foliage"
 // surface, which is how a painted or stylised field reads. 0 leaves each plant its own shape, as a tree or a bush wants.
 #pragma param u_groundNormal float default(0) range(0,1) ui(slider)
 // The wind: how hard it blows, how fast it moves, where it comes from (degrees), how long a gust is (the lower, the longer), and how much flutter rides on it.
+// The gust is a rate per length, so unset it is as long in metres whatever a world unit is: about three metres from crest to crest.
 #pragma param u_windStrength float default(2) range(0,20) ui(slider)
 #pragma param u_swayWind float default(1)
 #pragma param u_windSpeed float default(1.2) range(0,6) ui(slider)
 #pragma param u_windDirection float default(40) range(0,360) ui(slider)
-#pragma param u_gustScale float default(0.02) range(0.001,0.5) ui(slider)
+#pragma param u_gustScale float default(0.02) range(0.001,0.5) ui(slider) unit(perLength)
 #pragma param u_flutter float default(0.4) range(0,4) ui(slider)
 // Plants thin with distance, each by its own number (the Foliage component writes these; a thin distance of 0 thins nothing): the share
 // drawn falls as a power of the distance so that it is u_thinKeep where the first far version takes over (u_thinDistance), u_thinKeep of
