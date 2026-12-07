@@ -143,8 +143,9 @@ const WATER_SURF_GLSL = `vec3 waterSurf(float phase, float shore, float height, 
     float breaking = sounded ? smoothstep(0.0, 0.2, broken) : 1.0 - smoothstep(reach * 0.15, reach * 0.4, shore);
     // The crest whitens as it breaks, and the water behind it stays white a while.
     float white = breaking * steep * max(smoothstep(0.75, 1.0, g), (1.0 - smoothstep(0.0, 0.35, u)) * 0.8) * env;
-    // Inshore of the break the whole surf is white water, brightest behind each bore.
-    float bore = steep * smoothstep(0.05, 0.5, broken) * (0.45 + 0.55 * (1.0 - u)) * env;
+    // Inshore of the break the surf is white water behind each bore,
+    // thick just behind the bore, and thinning fast: by the time the next one comes a tenth of it is left, the bubbles having burst.
+    float bore = steep * smoothstep(0.05, 0.5, broken) * (0.1 + 0.9 * exp(-5.0 * u)) * env;
     float swash = (1.0 - smoothstep(0.0, 0.18 * u_surfLength, shore)) * (1.0 - smoothstep(0.22, 0.65, u));
     // x how high it stands here, y how white it is, z how much of that white is water the breaking has churned (a bore's, which is
     // foam through and through, where a crest about to break is white only along its lip).
@@ -174,7 +175,7 @@ const WATER_SURF_WGSL = `fn waterSurf(phase : f32, shore : f32, height : f32, ti
     var breaking = 1.0 - smoothstep(reach * 0.15, reach * 0.4, shore);
     if (sounded) { breaking = smoothstep(0.0, 0.2, broken); }
     let white = breaking * steep * max(smoothstep(0.75, 1.0, g), (1.0 - smoothstep(0.0, 0.35, u)) * 0.8) * env;
-    let bore = steep * smoothstep(0.05, 0.5, broken) * (0.45 + 0.55 * (1.0 - u)) * env;
+    let bore = steep * smoothstep(0.05, 0.5, broken) * (0.1 + 0.9 * exp(-5.0 * u)) * env;
     let swash = (1.0 - smoothstep(0.0, 0.18 * mc.u_surfLength, shore)) * (1.0 - smoothstep(0.22, 0.65, u));
     return vec3f(crest * g * g * env, max(max(white, bore), swash * steep * env * 0.74), smoothstep(0.05, 0.5, broken));
 }`;
