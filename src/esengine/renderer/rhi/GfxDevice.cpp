@@ -226,8 +226,10 @@ void GfxDevice::settleRecovery() {
 }
 
 void GfxDevice::payTexture(u32 id, GfxTextureRecord& record) {
-    ++texture_shapes_;
+    // Only a texture that was owed its storage is given any here: one written whole every frame (a picture a game draws
+    // into) keeps its size, and counted as a new shape it had everything kept by texture shapes made again every frame.
     if (!record.owed) return;
+    ++texture_shapes_;
     record.owed = false;
     record.revision = nextRevision();
     --owed_count_;

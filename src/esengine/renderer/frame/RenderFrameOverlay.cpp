@@ -549,6 +549,16 @@ bool RenderFrame::keepSegments(ecs::Registry& registry) {
 
     const u64 key = overlayInputs(registry, false);
     const bool fresh = !segments_trusted_ || key != segments_key_;
+    // Which of the inputs every segment shares moved, for whoever asks why none was kept (render.overlay.inputs): 1 the
+    // materials, 2 a texture's size or format, 4 a texture's metadata, 8 the meshes, 16 anything else in the key.
+    const u64 shared[4] = {context_.materials().revision(), device_.textureShapes(), resource_manager_.textureMetadataRevision(),
+                           resource_manager_.meshesRevision()};
+    overlay_inputs_moved_ = 0;
+    for (u32 i = 0; i < 4; ++i) {
+        if (shared[i] != segments_shared_[i]) overlay_inputs_moved_ |= 1u << i;
+        segments_shared_[i] = shared[i];
+    }
+    if (segments_trusted_ && key != segments_key_ && overlay_inputs_moved_ == 0) overlay_inputs_moved_ = 16u;
     std::vector<u64> domains(segments_.size(), 0);
     std::vector<u64> counts(segments_.size(), 0);
     if (screen_domain_) {
@@ -616,6 +626,7 @@ void RenderFrame::endSegmentedOverlay(RenderTargetManager::Handle target) {
     ES_PROFILE_COUNTER("render.overlay.stale", overlay_stale_);
     ES_PROFILE_COUNTER("render.overlay.segments", static_cast<u32>(segments_.size()));
     ES_PROFILE_COUNTER("render.overlay.rebuilt", kept ? 0u : overlay_segments_rebuilt_);
+    ES_PROFILE_COUNTER("render.overlay.inputs", overlay_inputs_moved_);
     if (!kept) overlay_rebuilt_last_ = overlay_segments_rebuilt_;
     ES_PROFILE_COUNTER("render.overlay.rebuiltLast", overlay_rebuilt_last_);
     if (!device_.isDeviceUsable()) {

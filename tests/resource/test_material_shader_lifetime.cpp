@@ -198,6 +198,8 @@ int main() {
         store.setUniform(1, "u_tint", tint, 4);
         const u64 tinted = store.revisionOf(1);
         CHECK(tinted != defined, "a param moves it");
+        store.setUniform(1, "u_tint", tint, 4);
+        CHECK(store.revisionOf(1) == tinted, "set again to what it holds, it does not");
         store.setUniform(1, "u_missing", tint, 4);
         CHECK(store.revisionOf(1) == tinted, "a param it does not have does not");
         store.setTexture(1, "u_tex", resource::TextureHandle(3));
@@ -216,7 +218,8 @@ int main() {
         CHECK(whole != 0, "the store has a revision");
         store.find(2); store.revisionOf(1);
         CHECK(store.revision() == whole, "reading it changes nothing");
-        store.setUniform(1, "u_tint", tint, 4);
+        const f32 green[4] = {0, 1, 0, 1};
+        store.setUniform(1, "u_tint", green, 4);
         CHECK(store.revision() != whole && store.revision() == store.revisionOf(1), "a material's change moves it, to that revision");
         const u64 changed = store.revision();
         store.setUniform(1, "u_missing", tint, 4);

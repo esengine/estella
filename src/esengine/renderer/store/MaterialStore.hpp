@@ -552,6 +552,8 @@ public:
         if (!slot) return;
         ensureDefaults(rec, lit->second);
         const u32 n = std::min(arity, slot->arity);
+        // Set to what it holds, a material has not changed: whoever keeps what they drew from it keeps it.
+        if (std::memcmp(rec.uboBytes.data() + slot->offset, values, n * sizeof(f32)) == 0) return;
         std::memcpy(rec.uboBytes.data() + slot->offset, values, n * sizeof(f32));
         rec.uboDirty = true;
         rec.revision = revise();

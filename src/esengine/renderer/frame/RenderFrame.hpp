@@ -1863,6 +1863,9 @@ private:
     /// a segment unchanged since then still stands. Any pass built otherwise leaves every segment to be built again.
     bool segments_trusted_ = false;
     u64 segments_key_ = 0;
+    /// The inputs every segment shares, as the last segmented pass read them, and which of them had moved (render.overlay.inputs).
+    u64 segments_shared_[4] = {0, 0, 0, 0};
+    u32 overlay_inputs_moved_ = 0;
     u32 segments_tick_ = 0;
     double segments_journal_ = -1;
     /// Roots whose segments drew out of the order one list would (or read the screen's colour): one list until they change.
