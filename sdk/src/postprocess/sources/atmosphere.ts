@@ -323,8 +323,10 @@ float fogDensityAtHeight(float height) {
     return fogDensityAboveBase(height - u_baseHeight);
 }
 float flatFogHeightAboveBase(float localY) {
-    // Subtract the reference altitude before adding the ray's local height.
-    return (u_renderOrigin.y - u_baseHeight) + localY;
+    // Subtract the reference altitude before adding the ray's local height: the two are far larger than the height between them,
+    // and adding the local height to either first rounds it away. The clamp changes no value. It keeps the difference a number
+    // of its own, where a compiler free to reorder a sum (Metal's is) would add the local height to the origin first.
+    return clamp(u_renderOrigin.y - u_baseHeight, -1e30, 1e30) + localY;
 }
 float fogMeanDensityFactor(float rise) {
     float kd = u_heightFalloff * abs(rise);
