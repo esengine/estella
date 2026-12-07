@@ -685,6 +685,9 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 // How far up ground must face (its normal's up) to be drawn from its baked page: steeper ground, where a page seen from above would
 // stretch down the slope, is drawn from the layers on its own planes.
 #pragma param u_surfaceUp float default(0.65) range(0,1) ui(slider)
+// The fewest texels of its page a pixel may be given and still be drawn from it: at 0.7, ground seen so close that a page would be
+// spread over more pixels than it has texels is drawn from the layers, where a page reads blurred. 0 draws every page.
+#pragma param u_surfaceSharp float default(0) range(0,2) ui(slider)
 `;
 
 // What the ground is at a point before it is lit (its colour, its normal with the layers' maps on it, its roughness and its occlusion),
@@ -796,8 +799,11 @@ void main() {
     // from above stretches down a cliff, and the layers are read on the cliff's own planes instead.
     // The atlas may be shared by views. Only sample a page baked for this projection.
     bool perspective = u_camera.w > 0.5;
+    // How many texels of its page each pixel covers, along the way the page is spread widest.
+    vec2 pageTexel = v_color.zw * u_surfaceAtlas.xy;
+    float pageDensity = min(length(dFdx(pageTexel)), length(dFdy(pageTexel)));
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
-        && perspective == (u_surfaceAtlas.w > 0.5);
+        && perspective == (u_surfaceAtlas.w > 0.5) && (!perspective || pageDensity >= u_surfaceSharp);
     if (baked) {
         vec4 b = textureLod(u_surfacePages, v_color.zw + vec2(u_surfaceAtlas.z, 0.0), 0.0);
         // A texel beyond the atlas range marks its bilinear footprint for live shading.

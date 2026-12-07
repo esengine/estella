@@ -19,6 +19,18 @@ function dynamicVectorIndexes(glsl: string): string[] {
 }
 
 describe('the ground\'s layers are one piece of shader code', () => {
+    it('draws a page only where a pixel is given enough of its texels, in both languages, and every page by default', () => {
+        const code = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source);
+        expect(code).toContain('#pragma param u_surfaceSharp float default(0)');
+        // The density is taken from the page's own coordinates before any branch, and an orthographic view keeps its pages.
+        expect(code).toContain('pageDensity = min(length(dFdx(pageTexel)), length(dFdy(pageTexel)))');
+        expect(code).toContain('(!perspective || pageDensity >= u_surfaceSharp)');
+        const twin = code.split('#pragma fragment wgsl')[1]!;
+        expect(twin).toMatch(/pageDensity\s*>=\s*mc\.u_surfaceSharp/);
+        expect(twin).toContain('dpdx(pageTexel)');
+        expect(TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source).not.toContain('pageDensity');
+    });
+
     it('projects the brush on the lit ground in both shader languages and leaves baked surface pages clean', () => {
         for (const shader of [TERRAIN_SHADER_TEMPLATE, TERRAIN_LAYERS_SHADER_TEMPLATE]) {
             const code = withWgslTwin(shader.source);
