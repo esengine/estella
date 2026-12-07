@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { MakeHumanData, findMakeHumanData, parseBaseObj } from '../src/people/makehumanData';
 import { applyStrokes, shapePositions } from '../src/people/personShape';
-import { paintSkin } from '../src/people/facePaint';
+import { paintSkin, poreNormals } from '../src/people/facePaint';
+import { eyeMaps } from '../src/people/eyeMaps';
 import { FACE_LANDMARKS } from '../src/people/faceFit';
 
 describe('strokes', () => {
@@ -58,6 +59,36 @@ describe('strokes', () => {
     });
 });
 
+describe('the pictures a face is shaded with', () => {
+    it('gives an eye a dome over its iris: white at the middle, nothing past its rim, leaning out toward the rim', () => {
+        const maps = eyeMaps(128, 0.2);
+        const depth = (x: number, y: number): number => maps.depth[(y * 128 + x) * 4]!;
+        const normal = (x: number, y: number): number[] => [...maps.normal.slice((y * 128 + x) * 4, (y * 128 + x) * 4 + 3)];
+        expect(depth(64, 64)).toBe(255);
+        expect(depth(4, 4)).toBe(0);
+        expect(depth(64 + 40, 64)).toBe(0);
+        // Flat at the middle and outside; right of the middle it leans right.
+        expect(normal(64, 64)[2]).toBeGreaterThan(250);
+        expect(normal(4, 4)).toEqual([128, 128, 255]);
+        expect(normal(64 + 24, 64)[0]).toBeGreaterThan(150);
+        expect(normal(64 - 24, 64)[0]).toBeLessThan(106);
+        expect(() => eyeMaps(128, 0.6)).toThrow(/irisSize 0.6 must be/);
+    });
+
+    it('gives the skin pores that come round at the edges of the picture, and are bumps rather than a slope', () => {
+        const size = 64, pores = poreNormals(size);
+        let x = 0, y = 0, tilted = 0;
+        for (let i = 0; i < size * size; i++) { x += pores[i * 4]! - 127.5; y += pores[i * 4 + 1]! - 127.5; if (Math.abs(pores[i * 4]! - 128) > 12) tilted++; }
+        expect(Math.abs(x / (size * size))).toBeLessThan(2);
+        expect(Math.abs(y / (size * size))).toBeLessThan(2);
+        expect(tilted).toBeGreaterThan(size * size * 0.1);
+        // The left edge carries on from the right: laid twice, no line shows between them.
+        let jump = 0, within = 0;
+        for (let r = 0; r < size; r++) { jump += Math.abs(pores[(r * size) * 4]! - pores[(r * size + size - 1) * 4]!); within += Math.abs(pores[(r * size + 20) * 4]! - pores[(r * size + 21) * 4]!); }
+        expect(jump).toBeLessThan(within * 3 + size * 4);
+    });
+});
+
 // The template is MakeHuman's, which is not in the repository: these run where MakeHuman or MPFB is installed.
 const folder = findMakeHumanData();
 describe.skipIf(!folder)('the skin\'s picture', () => {
@@ -95,6 +126,10 @@ describe.skipIf(!folder)('the skin\'s picture', () => {
         }
         expect(reddest).toBeLessThan(0.62);
         expect(lip[0]).toBeGreaterThan(0);
+        // Beside the colour, how rough: the lips are wetter than the jaw, and none of it is metal.
+        const rough = (vertex: number): number => at({ size: tex.size, rgba: tex.surface }, vertex)[1]!;
+        expect(rough(FACE_LANDMARKS.lipsMid!)).toBeLessThan(rough(FACE_LANDMARKS.jawL!) - 40);
+        expect(at({ size: tex.size, rgba: tex.surface }, FACE_LANDMARKS.jawL!)[2]).toBe(0);
     }, 60000);
 
     it('refuses a size that is not a picture\'s', () => {

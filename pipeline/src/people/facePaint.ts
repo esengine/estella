@@ -79,7 +79,7 @@ function nearCurve(x: number, y: number, a: readonly number[], m: readonly numbe
  * The skin's picture for the body @p positions gives the template: RGBA, `size` square, rows from the top. Where the
  * template maps nothing the picture is the skin's own tone, so a seam never shows an empty texel.
  */
-export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPaint = {}): { size: number; rgba: Uint8Array } {
+export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPaint = {}): { size: number; rgba: Uint8Array; surface: Uint8Array } {
     const size = paint.size ?? 2048;
     if (!Number.isInteger(size) || size < 64 || size > 8192) throw new Error(`size ${size} must be a whole number, 64..8192`);
     const skin = paint.skin ?? [0.86, 0.72, 0.65];
@@ -165,11 +165,23 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
             }
         }
         out[0] = clamp01(r); out[1] = clamp01(g); out[2] = clamp01(b);
+        // How rough: skin is duller than it looks, the lips are wet, the nose and brow shine a little, and under the hair nothing shines.
+        let rough = 0.58 + (valueNoise(px, py, pz, 0.012) - 0.5) * 0.08;
+        if (onFace) {
+            rough -= 0.1 * Math.exp(-((px / 0.014) ** 2 + ((py - nose[1]) / 0.03) ** 2));
+            const w = corner[0] * 1.02, u = x / w, dy = py - lipMid[1];
+            if (u < 1 && dy < (lipTop[1] - lipMid[1]) && dy > -(lipMid[1] - lipLow[1])) rough = 0.3;
+        }
+        if (underHair) rough = 0.8;
+        out[3] = clamp01(rough);
     };
 
     const rgba = new Uint8Array(size * size * 4);
+    // Occlusion, roughness, metal, as a model's surface map has them: all of the skin is open and none of it metal.
+    const surface = new Uint8Array(size * size * 4);
+    for (let i = 0; i < size * size; i++) { surface[i * 4] = 255; surface[i * 4 + 1] = 148; surface[i * 4 + 2] = 0; surface[i * 4 + 3] = 255; }
     const done = new Uint8Array(size * size);
-    const color = new Float32Array(3);
+    const color = new Float32Array(4);
     for (let i = 0; i < size * size; i++) { rgba[i * 4] = Math.round(skin[0] * 255); rgba[i * 4 + 1] = Math.round(skin[1] * 255); rgba[i * 4 + 2] = Math.round(skin[2] * 255); rgba[i * 4 + 3] = 255; }
     base.faces.forEach((face, faceIndex) => {
         if (face.group !== 'body' || face.uv.length !== face.v.length) return;
@@ -197,9 +209,45 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
                     w0 * positions[p[0]! + 2]! + w1 * positions[p[1]! + 2]! + w2 * positions[p[2]! + 2]!, color, underHair);
                 const at = (y * size + x) * 4;
                 rgba[at] = Math.round(color[0]! * 255); rgba[at + 1] = Math.round(color[1]! * 255); rgba[at + 2] = Math.round(color[2]! * 255);
+                surface[at + 1] = Math.round(color[3]! * 255);
                 if (within) done[y * size + x] = 1;
             }
         }
     });
-    return { size, rgba };
+    return { size, rgba, surface };
+}
+
+/**
+ * Pores, as a normal map that repeats: laid many times over the skin by the Skin shader's detail map. Read as data.
+ * Its bumps are the same size all over the picture and come round at its edges.
+ */
+export function poreNormals(size = 256, depth = 1): Uint8Array {
+    if (!Number.isInteger(size) || size < 16 || size > 2048) throw new Error(`size ${size} must be a whole number, 16..2048`);
+    // A height that repeats: cells of a jittered grid, each a small pit.
+    const cells = Math.max(4, Math.round(size / 9));
+    const pit = (cx: number, cy: number): [number, number, number] => {
+        let h = Math.imul(((cx % cells) + cells) % cells, 374761393) ^ Math.imul(((cy % cells) + cells) % cells, 668265263);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        const a = ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+        h = Math.imul(h ^ 0x9e3779b9, 2246822519);
+        const b = ((h ^ (h >>> 15)) >>> 0) / 4294967295;
+        return [cx + 0.2 + a * 0.6, cy + 0.2 + b * 0.6, 0.5 + 0.5 * a];
+    };
+    const height = (x: number, y: number): number => {
+        const gx = (x / size) * cells, gy = (y / size) * cells;
+        let out = 0;
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+            const [px, py, deep] = pit(Math.floor(gx) + i, Math.floor(gy) + j);
+            const d = Math.hypot(gx - px, gy - py) / 0.42;
+            if (d < 1) out -= deep * (1 - d * d) ** 2;
+        }
+        return out;
+    };
+    const out = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const dx = (height(x + 1, y) - height(x - 1, y)) * depth * 1.4, dy = (height(x, y - 1) - height(x, y + 1)) * depth * 1.4;
+        const l = Math.hypot(dx, dy, 1), at = (y * size + x) * 4;
+        out[at] = Math.round((-dx / l * 0.5 + 0.5) * 255); out[at + 1] = Math.round((-dy / l * 0.5 + 0.5) * 255); out[at + 2] = Math.round((1 / l * 0.5 + 0.5) * 255); out[at + 3] = 255;
+    }
+    return out;
 }

@@ -25,7 +25,7 @@ export interface PersonParams extends Omit<PersonShape, 'origin'> {
     sclera?: readonly number[];
     iris?: readonly number[];
     lips?: readonly number[];
-    /** The skin takes its colour from a picture laid out as the template maps it (people/facePaint.ts), and is white under it. */
+    /** The skin takes its colour from a picture laid out as the template maps it (people/facePaint.ts), and is white under it; the eyes are white too, for the Eye shader to draw. */
     painted?: boolean;
     tag?: string;
 }
@@ -185,6 +185,9 @@ export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
             const m = centre(positions, face.v);
             const off = Math.hypot(m[0] - eye.c[0], m[1] - eye.c[1]) / eye.r;
             const front = m[2] > eye.c[2];
+            // Seen from in front, the ball fills its picture and the pupil is the picture's middle: what the Eye shader draws an iris by.
+            const seen: Partial<Face> = { cornerUvs: face.v.map((v) => [0.5 + (positions[v * 3]! - eye.c[0]) / (2 * eye.r), 0.5 + (positions[v * 3 + 1]! - eye.c[1]) / (2 * eye.r)] as const) };
+            if (p.painted) { put(face.v, front && off < 0.12 ? 'pupil' : front && off < 0.6 ? 'iris' : 'eye', [1, 1, 1, 1], { roughness: 0.1, ...seen }); continue; }
             // The template's eye is rings of faces about its front: the innermost are the pupil, and the iris is out to the ring its texture ends on.
             if (front && off < 0.12) put(face.v, 'pupil', [0.01, 0.01, 0.01, 1], { roughness: 0.1 });
             else if (front && off < 0.6) put(face.v, 'iris', iris, { roughness: 0.15 });
