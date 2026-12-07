@@ -18,11 +18,33 @@
  * will forget, so it belongs to the tool that needs it.
  */
 import { createRequire } from 'node:module';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { runTool, spawnTool } from './runTool.mjs';
 import { ROOT } from './repo.mjs';
 
 let binaryResolved = false;
+/** Electron's binary as each package directory resolves it; null where that directory has none installed. */
+const binaries = new Map();
+
+/**
+ * The Electron binary a package directory would run, or null where it does not resolve one.
+ *
+ * `pnpm exec electron` and `npx electron` start a package manager to find this same file, and that is most of what a
+ * launch costs: 0.36 s for Electron against 1.0 to 1.3 s through pnpm, measured on one machine, and the render tier
+ * alone launches it some sixteen hundred times a build. The package's own `require('electron')` is the path they end at.
+ */
+function electronBinary(packageDir) {
+  if (!binaries.has(packageDir)) {
+    let found = null;
+    try {
+      const resolved = createRequire(path.join(packageDir, 'package.json'))('electron');
+      if (typeof resolved === 'string' && existsSync(resolved)) found = resolved;
+    } catch { /* this directory installs no electron: its package manager is asked instead, as before */ }
+    binaries.set(packageDir, found);
+  }
+  return binaries.get(packageDir);
+}
 
 /**
  * Resolve Electron's binary once, before anything launches it. A binary the install
@@ -80,7 +102,9 @@ export function spawnElectron(args, { via = 'pnpm', env, ...options } = {}) {
 
 function electronCommand(args, { via, env, ...options }) {
   ensureElectronBinary();
-  const electron = via === 'npx' ? ['npx', 'electron'] : ['pnpm', 'exec', 'electron'];
+  // The binary itself where it resolves: for `npx`, the one the caller's own directory installs.
+  const binary = electronBinary(via === 'npx' ? path.resolve(options.cwd ?? process.cwd()) : ROOT);
+  const electron = binary ? [binary] : via === 'npx' ? ['npx', 'electron'] : ['pnpm', 'exec', 'electron'];
   const [cmd, ...rest] = NEEDS_XVFB
     ? ['xvfb-run', '-a', '--server-args', SCREEN, ...electron]
     : electron;
