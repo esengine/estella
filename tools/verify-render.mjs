@@ -339,7 +339,7 @@ if (ARGS.batch) {
       }
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
   console.log(`shared host: ${batchPasses.size} of ${scenes.length} scene(s) passed in ${hosts} Electron launch(es)`
     + ` in ${seconds(Date.now() - startedAt)}; the rest are measured alone`);

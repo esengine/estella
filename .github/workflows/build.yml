@@ -728,9 +728,10 @@ jobs:
           echo "expected would-generate (exit 1) for a twin-less shader"; exit 1
         fi
 
-    # --batch: one Electron for a hundred scenes, each in a window and a renderer process of its own, and only a pass
-    # is taken from it: a scene that does not pass there is measured alone, as every scene was before. A scene alone
-    # is a second of launch before it draws anything (the quickest of 207 took 1.0 s), and there are eight hundred.
+    # Not --batch (one Electron for a hundred scenes, tools/render-host/batch.mjs): measured here on two builds, the
+    # tier took 53 and 59 minutes of runner against 45 without it. The quickest scene went from 1.0 s to 0.6 s, and
+    # the slow ones got slower (the 90th percentile from 5.3 s to 7.6 s): this runner's GPU is a software rasteriser
+    # inside the browser process, and a process kept for a hundred scenes draws the heavy ones more slowly.
     - name: Run headless verify scenes
       # The list lives in tools/renderScenes.mjs, not here: CI and a developer
       # ran two lists that had drifted both ways — thirty-two declared gates
@@ -741,7 +742,7 @@ jobs:
       # policy correctly retries each outage and the tier outgrows the job's
       # minutes — which GitHub answers by killing it, so the run says nothing at
       # all. A budget makes it report what it measured and name what it did not.
-      run: node tools/verify-render.mjs --tier pr --host engine --no-build --batch --budget 25 --shard ${{ matrix.shard }}/4
+      run: node tools/verify-render.mjs --tier pr --host engine --no-build --budget 25 --shard ${{ matrix.shard }}/4
 
   # The golden corpus, packaged and opened the way a player opens it: every
   # project exports, boots, draws what its points say, and answers the input it
@@ -926,7 +927,10 @@ jobs:
     - name: Second backend, PR tier
       env:
         ESTELLA_VERIFY_WEBGPU_ADAPTER: ''
-      run: node tools/verify-render.mjs --tier pr --backend webgpu --host engine --no-build --budget 35 --shard ${{ matrix.shard }}/2
+      # --batch: one Electron for a hundred scenes, each in a window and a renderer process of its own. Only a pass is
+      # taken from it, and a scene that does not pass there is measured alone, as every scene was before. On this
+      # runner the GPU is a process of its own and a scene alone is 1.4 s before it draws anything.
+      run: node tools/verify-render.mjs --tier pr --backend webgpu --host engine --no-build --batch --budget 35 --shard ${{ matrix.shard }}/2
     # The four checks below are not part of the tier and are run once, beside its first half.
     - name: Check composite lifecycle and mixed shadow policies on the second backend
       if: matrix.shard == 1
