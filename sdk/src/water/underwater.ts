@@ -37,8 +37,8 @@ export const UNDERWATER_SHADER = `#pragma shader "PP Underwater"
 #pragma param u_density float default(${WATER_DENSITY}) range(0,0.04)
 #pragma param u_amount float default(1) range(0,1)
 #pragma param u_cameraDepth float default(0) range(0,100000)
-#pragma param u_lightFalloff float default(0.004) range(0,1) unit(perLength)
-#pragma param u_range float default(4000) range(10,100000) unit(length)
+#pragma param u_lightFalloff float default(0) range(0,1) unit(perLength)
+#pragma param u_range float default(40000) range(10,1000000) unit(length)
 #pragma param u_planeNx float default(0) range(-1,1)
 #pragma param u_planeNy float default(1) range(-1,1)
 #pragma param u_planeNz float default(0) range(-1,1)
@@ -53,6 +53,7 @@ ${CAUSTIC_FIELD_PARAMS}
 #pragma param u_shaftStrength float default(0.5) range(0,4)
 #pragma param u_shaftRange float default(2000) range(10,100000) unit(length)
 #pragma param u_shaftSteps float default(${MOST_WATER_SHAFT_STEPS}) range(1,${MOST_WATER_SHAFT_STEPS})
+#pragma param u_shaftWalk float default(1) range(0,1)
 #pragma param u_causticLayers float default(${MOST_WATER_CAUSTIC_LAYERS}) range(1,${MOST_WATER_CAUSTIC_LAYERS})
 #pragma lights
 
@@ -166,16 +167,19 @@ void main() {
     // of its own. The environment's DC coefficient is its mean incident radiance.
     vec3 skyLight = max(u_ambient.rgb + 0.282095 * u_envIrradiance[0].rgb * u_envTint.rgb, vec3(0.0));
     vec3 direct = sunny ? sunColor.rgb * sunColor.a * max(cosUp,0.0) : vec3(0.0);
-    scatter *= (skyLight + direct) * exp(-u_lightFalloff * u_cameraDepth);
+    // The light a place in the water has to scatter came down through the water above it, colour by colour, on a slant (0.8: the
+    // sky's light comes from all over it); u_lightFalloff is murk on top of that.
+    vec3 dim = sigma / 0.8 + u_lightFalloff;
+    scatter *= (skyLight + direct) * exp(-dim * u_cameraDepth);
     // What the water along the ray gives back is summed along it, not taken at the camera: the light it scatters dims with depth at
-    // every place on the ray as it does at the eye (u_lightFalloff), so a ray going down gathers less than one going level and one
+    // every place on the ray as it does at the eye (dim), so a ray going down gathers less than one going level and one
     // going up more, and the water is dark below and bright toward the surface. Each place gives sigma of the light there and loses
-    // exp(-sigma s) of it on the way back, so the sum is sigma (1 - exp(-k len)) / k with k = sigma + falloff * descent: level, k is
+    // exp(-sigma s) of it on the way back, so the sum is sigma (1 - exp(-k len)) / k with k = sigma + dim * descent: level, k is
     // sigma and this is what it was (1 - transmit). A ray up a long way (k below nothing) is held to what the surface itself has.
-    vec3 k = sigma + u_lightFalloff * descent;
+    vec3 k = sigma + dim * descent;
     vec3 steady = step(vec3(1e-6), abs(k));
     vec3 gathered = steady * sigma * (1.0 - exp(min(-k * len, vec3(12.0)))) / (k * steady + (1.0 - steady)) + (1.0 - steady) * sigma * len;
-    vec3 col = colour * transmit + scatter * min(gathered, vec3(exp(min(u_lightFalloff * u_cameraDepth, 12.0))));
+    vec3 col = colour * transmit + scatter * min(gathered, exp(min(dim * u_cameraDepth, vec3(12.0))));
 
     // Shafts: the sun scattered toward the eye by the water along the ray, wherever the shadow map says it gets in and in the pattern the waves throw.
     // The light of open, even water has an answer without walking the ray: what reaches a point s along it came down through
@@ -196,38 +200,43 @@ void main() {
         vec3 open = exp(-sigma * (max(depth0, 0.0) / slant))
             * (steep * (exp(min(-ks * s0, vec3(12.0))) - exp(min(-ks * s1, vec3(12.0)))) / (ks * steep + (1.0 - steep)) + (1.0 - steep) * (s1 - s0));
         float phase = phaseHG(dot(dir, sunWater));
-        // The step a ray through the whole range takes: a shorter ray (the bed a metre off) takes as many of them as it needs, not all of
-        // them, so the water near the eye is sampled as finely as far off and the pixels that see something close are cheap.
-        float most = clamp(floor(u_shaftSteps + 0.5), 1.0, float(SHAFT_STEPS));
-        float steps = clamp(ceil(span / (u_shaftRange / most)), min(4.0, most), most);
-        float ds = span / steps;
-        float jitter = ign(gl_FragCoord.xy);
-        float through = 1.0;
-        float lit = 0.0, even = 0.0;
-        for (int i = 0; i < SHAFT_STEPS; ++i) {
-            if (float(i) >= steps) break;
-            vec3 p = entry + dir * ((float(i) + jitter) * ds);
-            vec3 absolute = p + u_renderOrigin.xyz;
-            float below = lightSurface - dot(lightUp, p);
-            if (below > 0.0) {
-                vec3 beam;
-                float travel, focus;
-                bool visible = waterSunBundle(absolute, below, lightUp, sunWater, u_time.x, false, beam, travel, focus);
-                // The waves' pattern is a web of thin bright sheets, which a walk of this many steps finds or misses a pixel at a time:
-                // it is kept where it is near enough to be seen as shafts and to be walked finely (the first quarter of the range), and
-                // further off the water has the light the pattern holds on average, which is all of it.
-                float near = exp(-(float(i) + jitter) * ds / max(0.25 * u_shaftRange, 1e-4));
-                float shaft = mix(1.0, 0.3 + min(focus, 3.0) * 0.7, near);
-                float weight = through * exp(-extinction * travel);
-                even += weight * phase;
-                if (visible) {
-                    float visibility = shadowStrength > 0.0 ? sunVisibilityInMedium(p, tiles.x, tiles.y) : 1.0;
-                    lit += weight * mix(1.0, visibility, shadowStrength) * shaft * phaseHG(dot(dir, beam));
+        // Where the water's light is switched off for its cost (u_shaftWalk 0: no shadow or pattern is asked for) the sum stands as
+        // it is, the light of open water: the water keeps its colour at every level, and only the shafts in it are left out.
+        float kept = 1.0;
+        if (u_shaftWalk > 0.5) {
+            // The step a ray through the whole range takes: a shorter ray (the bed a metre off) takes as many of them as it needs, not all of
+            // them, so the water near the eye is sampled as finely as far off and the pixels that see something close are cheap.
+            float most = clamp(floor(u_shaftSteps + 0.5), 1.0, float(SHAFT_STEPS));
+            float steps = clamp(ceil(span / (u_shaftRange / most)), min(4.0, most), most);
+            float ds = span / steps;
+            float jitter = ign(gl_FragCoord.xy);
+            float through = 1.0;
+            float lit = 0.0, even = 0.0;
+            for (int i = 0; i < SHAFT_STEPS; ++i) {
+                if (float(i) >= steps) break;
+                vec3 p = entry + dir * ((float(i) + jitter) * ds);
+                vec3 absolute = p + u_renderOrigin.xyz;
+                float below = lightSurface - dot(lightUp, p);
+                if (below > 0.0) {
+                    vec3 beam;
+                    float travel, focus;
+                    bool visible = waterSunBundle(absolute, below, lightUp, sunWater, u_time.x, false, beam, travel, focus);
+                    // The waves' pattern is a web of thin bright sheets, which a walk of this many steps finds or misses a pixel at a time:
+                    // it is kept where it is near enough to be seen as shafts and to be walked finely (the first quarter of the range), and
+                    // further off the water has the light the pattern holds on average, which is all of it.
+                    float near = exp(-(float(i) + jitter) * ds / max(0.25 * u_shaftRange, 1e-4));
+                    float shaft = mix(1.0, 0.3 + min(focus, 3.0) * 0.7, near);
+                    float weight = through * exp(-extinction * travel);
+                    even += weight * phase;
+                    if (visible) {
+                        float visibility = shadowStrength > 0.0 ? sunVisibilityInMedium(p, tiles.x, tiles.y) : 1.0;
+                        lit += weight * mix(1.0, visibility, shadowStrength) * shaft * phaseHG(dot(dir, beam));
+                    }
                 }
+                through *= exp(-extinction * ds);
             }
-            through *= exp(-extinction * ds);
+            kept = even > 1e-6 ? lit / even : 1.0;
         }
-        float kept = even > 1e-6 ? lit / even : 1.0;
         vec3 sunTint = sunColor.rgb / max(max(sunColor.r, sunColor.g), max(sunColor.b, 1e-3));
         col += sunTint * open * (phase * kept) * extinction * 0.5 * waterSunFlux(max(cosUp, 0.0), slant) * u_shaftStrength * clamp(sunColor.a, 0.0, 8.0) * 8.0;
     }
@@ -258,10 +267,13 @@ export function registerUnderwaterEffect(): void {
             // project they stayed as written, so the shafts were walked two kilometres in 24 steps and the sky was fogged by four.
             // How far under the surface the camera is; the water module sets it.
             { name: 'u_cameraDepth', label: 'Camera Depth', min: 0, max: 100000, step: 1, defaultValue: 0 },
-            // How fast the water's own light dims with the camera's depth, per world unit.
-            { name: 'u_lightFalloff', label: 'Light Falloff', min: 0, max: 1, step: 0.0005, defaultValue: 0.004, worldUnits: -1 },
-            // What the sky, which is nowhere, is fogged by. What is seen is fogged by how far off it is, however far.
-            { name: 'u_range', label: 'Range', min: 10, max: 100000, step: 10, defaultValue: 4000, worldUnits: 1 },
+            // How much faster the water's own light dims with depth than the water itself takes it out, per world unit: murk. The
+            // water's absorption already dims it, colour by colour, as it dims the sun's shafts; 0.004 was a second, far steeper law
+            // laid over that, which left water four metres down black wherever the shafts were switched off.
+            { name: 'u_lightFalloff', label: 'Light Falloff', min: 0, max: 1, step: 0.0005, defaultValue: 0, worldUnits: -1 },
+            // What the sky, which is nowhere, is fogged by: far enough that none of it shows through clear water (400 m; at 40 the
+            // stars showed under the sea). What is seen is fogged by how far off it is, however far.
+            { name: 'u_range', label: 'Range', min: 10, max: 1000000, step: 10, defaultValue: 40000, worldUnits: 1 },
             // The surface at the camera, which the water module sets: its normal and offset, and how soft the line it makes across the lens is.
             { name: 'u_planeNx', label: 'Surface Normal X', min: -1, max: 1, step: 0.01, defaultValue: 0 },
             { name: 'u_planeNy', label: 'Surface Normal Y', min: -1, max: 1, step: 0.01, defaultValue: 1 },
@@ -274,6 +286,8 @@ export function registerUnderwaterEffect(): void {
             { name: 'u_causticSpeed', label: 'Fine Caustic Speed', min: 0, max: WATER_CAUSTICS.speed.max, step: 0.01, defaultValue: WATER_CAUSTICS.speed.value },
             // The sun scattered toward the camera by the water along each ray: how strong the shafts are, and how far from the camera they are walked.
             { name: 'u_shaftStrength', label: 'Light Shafts', min: 0, max: 4, step: 0.01, defaultValue: 0.5, neutralValue: 0 },
+            // Whether the ray is walked for shadows and the waves' pattern (1), or the water has only its open light (0): the water module sets it.
+            { name: 'u_shaftWalk', label: 'Shaft Walk', min: 0, max: 1, step: 1, defaultValue: 1 },
             { name: 'u_shaftRange', label: 'Shaft Range', min: 10, max: 100000, step: 10, defaultValue: 2000, worldUnits: 1 },
         ],
         colors: [

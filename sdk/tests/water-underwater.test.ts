@@ -121,8 +121,8 @@ describe('the lengths of the underwater effect', () => {
         applyUnderwaterToEffects(effects, state());
         const under = effects.get('underwater')!;
         expect(under.uniforms.get('u_shaftRange')).toBeCloseTo(20, 9);
-        expect(under.uniforms.get('u_range')).toBeCloseTo(40, 9);
-        expect(under.uniforms.get('u_lightFalloff')).toBeCloseTo(0.4, 9);
+        expect(under.uniforms.get('u_range')).toBeCloseTo(400, 9);
+        expect(under.uniforms.get('u_lightFalloff')).toBeCloseTo(0, 9);
     });
 
     it('leave a length a volume stated as it was stated', () => {
@@ -132,6 +132,6 @@ describe('the lengths of the underwater effect', () => {
         authored.uniforms.set('u_shaftRange', 7);
         applyUnderwaterToEffects(new Map([['underwater', authored]]), state());
         expect(authored.uniforms.get('u_shaftRange')).toBe(7);
-        expect(authored.uniforms.get('u_range')).toBeCloseTo(40, 9);
+        expect(authored.uniforms.get('u_range')).toBeCloseTo(400, 9);
     });
 });

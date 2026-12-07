@@ -102,12 +102,13 @@ describe('the underwater effect under a quality level that turns the light off',
         plane: [0, 1, 0, 0], band: 0.4, causticStrength: 0.6, causticScale: 2, causticSpeed: 0.35, ...extra,
     });
 
-    it('zeroes the web and the shafts, even where a scene authored them', () => {
+    it('zeroes the web and stops walking the shafts, even where a scene authored them, and leaves the water its open light', () => {
         const authored: BlendedEffect = { enabled: true, uniforms: new Map([['u_causticStrength', 1], ['u_shaftStrength', 2]]), textures: new Map(), colors: new Map() };
         const effects = new Map<string, BlendedEffect>([['underwater', authored]]);
         applyUnderwaterToEffects(effects, state({ light: false }));
         expect(authored.uniforms.get('u_causticStrength')).toBe(0);
-        expect(authored.uniforms.get('u_shaftStrength')).toBe(0);
+        expect(authored.uniforms.get('u_shaftWalk')).toBe(0);
+        expect(authored.uniforms.get('u_shaftStrength')).toBe(2);
     });
 
     it('leaves them alone when the light is on', () => {

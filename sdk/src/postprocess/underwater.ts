@@ -113,8 +113,9 @@ export function applyUnderwaterToEffects(effects: Map<string, BlendedEffect>, st
         effect.colors.set('u_causticElevation', { r: field.elevation.x, g: field.elevation.y, b: field.elevation.z, a: field.elevation.w });
     }
     if (state.light === false) {
+        // No web on what is seen and no walk for shafts; the water keeps the light of open water, which costs nothing to sum.
         effect.uniforms.set('u_causticStrength', 0);
-        effect.uniforms.set('u_shaftStrength', 0);
+        effect.uniforms.set('u_shaftWalk', 0);
     }
     effect.uniforms.set('u_amount', Math.min(Math.max(state.amount, 0), 1) * (effect.uniforms.get('u_amount') ?? 1));
     effect.uniforms.set('u_cameraDepth', state.depth);
