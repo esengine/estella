@@ -28,8 +28,10 @@ import { rock, type RockParams } from './rock';
 import { outcrop, type OutcropParams } from './outcrop';
 import { sculpt } from './sculpt';
 import { garment } from './garment';
+import { cloth } from './cloth';
 import { poseStep } from './pose';
 import { HUMANOID_TAGS, humanoid, humanoidJoints, type HumanoidBuild } from './humanoid';
+import { PERSON_TAGS, person, personRigJoints, type PersonParams } from './person';
 import { VIEW_NAMES } from './surfaceLine';
 import { cardsOnly, hair, hasCards, type HairSway } from './hair';
 import { scatter } from './scatter';
@@ -146,7 +148,7 @@ export interface NormalBakeSource {
 }
 
 type Kind = 'number' | 'integer' | 'boolean' | 'string' | 'vec3' | 'number|vec3' | 'number|vec2' | 'number|numbers'
-    | 'color' | 'points' | 'faces' | 'edges' | 'axis' | 'pivot' | 'parts' | 'noise' | 'sections' | 'section' | 'vec3s' | 'numbers' | 'operation' | 'uvmode' | 'number|vec2only' | 'vec2' | 'pattern' | 'near' | 'where' | 'guides' | 'line' | 'view' | 'strokes' | 'loose' | 'cuts' | 'build' | 'angles' | 'reaches' | 'levels';
+    | 'color' | 'points' | 'faces' | 'edges' | 'axis' | 'pivot' | 'parts' | 'noise' | 'sections' | 'section' | 'vec3s' | 'numbers' | 'operation' | 'uvmode' | 'number|vec2only' | 'vec2' | 'pattern' | 'near' | 'where' | 'guides' | 'line' | 'view' | 'strokes' | 'loose' | 'cuts' | 'build' | 'angles' | 'reaches' | 'levels' | 'sliders' | 'clothPanels' | 'clothSeams' | 'clothTacks' | 'clothTies';
 
 interface OpSpec {
     params: Record<string, Kind>;
@@ -183,7 +185,9 @@ export const MODEL_OPS: Record<string, OpSpec> = {
     tree: { params: { height: 'number', shape: 'string', species: 'string', levels: 'levels', fork: 'number', taper: 'number', flare: 'number', leafShape: 'string', trunk: 'number', lean: 'number', limbs: 'integer', spread: 'number', crown: 'number', detail: 'integer', leaves: 'string', seed: 'integer', bark: 'color', barkStyle: 'string', leaf: 'color', at: 'vec3' }, required: ['height'], run: tree as unknown as OpSpec['run'], says: 'grows a whole tree `height` tall, its foot at y 0, by `species` or by `levels` of its own, tagged `bark` and `leaf`; `detail` 2, 1 and 0 are the same tree coarser. The tree guide has the rest' },
     rock: { params: { size: 'number|vec3', kind: 'string', form: 'string', count: 'integer', opening: 'number', merge: 'number', cuts: 'integer', blocky: 'number', wear: 'number', strata: 'number', layers: 'number', tilt: 'number', chips: 'number', chipSize: 'number', lumps: 'number', rough: 'number', flat: 'number', sink: 'number', detail: 'integer', seed: 'integer', color: 'color', tones: 'number', moss: 'number', mossColor: 'color', at: 'vec3', tag: 'string' }, required: ['size'], run: rockStep as unknown as OpSpec['run'], says: 'makes a rock `size` across, part under y 0: one stone of a `kind` or, with `form`, several as a pile, arch, overhang, stack or wall. The rock guide has the rest' },
     humanoid: { params: { height: 'number', head: 'number', shoulders: 'number', chest: 'number', waist: 'number', hips: 'number', limbs: 'number', resolution: 'integer', eyes: 'string', skin: 'color', sclera: 'color', iris: 'color', lips: 'color', tag: 'string' }, required: [], run: humanoid as unknown as OpSpec['run'], says: 'adds a whole person standing in an A-pose, facing +z with feet on y 0, whole from every side, with fingers, a face and ears; `rig: { humanoid: {...} }` gives bones that fit the same build' },
+    person: { params: { data: 'string', gender: 'number', age: 'number', muscle: 'number', weight: 'number', height: 'number', proportions: 'number', cup: 'number', firmness: 'number', african: 'number', asian: 'number', caucasian: 'number', details: 'sliders', skin: 'color', sclera: 'color', iris: 'color', lips: 'color', tag: 'string' }, required: [], run: person as unknown as OpSpec['run'], says: 'adds a real person\'s body from the MakeHuman template, standing in an A-pose facing +z with feet on y 0: sex, age in years, build and origin as numbers, and the face\'s sliders in `details`; `rig: { person: {...} }` gives bones that fit the same body, under a humanoid\'s names' },
     garment: { params: { faces: 'faces', ease: 'number', relax: 'number', loose: 'loose', cut: 'cuts', thickness: 'number', hide: 'boolean', color: 'color', tag: 'string' }, required: ['faces'], run: garment as unknown as OpSpec['run'], says: 'makes clothes from a piece of the surface already there: relaxed, stood off by `ease`, `loose` for a bell sleeve, `cut` for a hem, with a thickness; they fit from every side and move with the same bones' },
+    cloth: { params: { panels: 'clothPanels', seams: 'clothSeams', tacks: 'clothTacks', ties: 'clothTies', over: 'faces', cell: 'number', steps: 'integer', gap: 'number', soft: 'number', grip: 'number', thickness: 'number', color: 'color', tag: 'string' }, required: ['panels'], run: cloth as unknown as OpSpec['run'], says: 'makes loose clothes the way they are made: flat `panels` drawn as outlines and stood in front of or behind the body, `seams` naming the edges sewn together, then let fall onto what is there, with `ties` for a belt or a cuff; folds and hang come from the cloth' },
     pose: { params: { humanoid: 'build', rotate: 'angles', move: 'angles', reach: 'reaches', rigid: 'string' }, required: ['humanoid'], run: poseStep as unknown as OpSpec['run'], says: 'holds what is there in a pose, by a humanoid\'s bones: for a still, as a character in a game takes hers from a clip' },
     transform: { params: { faces: 'faces', translate: 'vec3', rotate: 'vec3', scale: 'number|vec3', pivot: 'pivot' }, required: [], run: ops.transform as OpSpec['run'], says: 'moves the vertices of the faces (default all): scaling a top face in makes a roof' },
     array: { params: { faces: 'faces', count: 'integer', offset: 'vec3', rotate: 'vec3', pivot: 'pivot', tag: 'string' }, required: ['count'], run: ops.array as OpSpec['run'], says: 'repeats the faces, `count` including the original' },
@@ -406,6 +410,11 @@ const KIND_CHECK: Record<Kind, (v: unknown) => string | null> = {
     loose: (v) => (Array.isArray(v) && v.every((q) => typeof q === 'object' && q !== null && isNums((q as Record<string, unknown>).from, 3) && isNums((q as Record<string, unknown>).to, 3)) ? null : 'must be an array of { from, to, ease?: [..], hang?: [..], mirror? }'),
     cuts: (v) => (Array.isArray(v) && v.every((q) => typeof q === 'object' && q !== null && isNums((q as Record<string, unknown>).at, 3) && isNums((q as Record<string, unknown>).keep, 3)) ? null : 'must be an array of { at: [x, y, z], keep: [x, y, z], mirror? }'),
     reaches: (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((q) => typeof q === 'object' && q !== null && isNums((q as Record<string, unknown>).at, 3)) ? null : 'must be { jointName: { at: [x, y, z], pole? } }'),
+    clothPanels: (v) => (Array.isArray(v) && v.length > 0 && v.every((q) => typeof q === 'object' && q !== null && typeof (q as Record<string, unknown>).name === 'string' && Array.isArray((q as Record<string, unknown>).points) && ((q as Record<string, unknown>).points as unknown[]).every((c) => isNums(c, 2)) && (isNums((q as Record<string, unknown>).at, 3) || Array.isArray((q as Record<string, unknown>).along))) ? null : 'must be an array of { name, points: [[across, up], ...], at: [x, y, z] }'),
+    clothSeams: (v) => (Array.isArray(v) && v.every((q) => typeof q === 'object' && q !== null && ['a', 'b'].every((k) => { const run = (q as Record<string, unknown>)[k] as Record<string, unknown> | undefined; return typeof run === 'object' && run !== null && typeof run.panel === 'string' && Number.isInteger(run.from) && Number.isInteger(run.to); })) ? null : 'must be an array of { a: { panel, from, to }, b: { panel, from, to } }'),
+    clothTacks: (v) => (Array.isArray(v) && v.every((q) => typeof q === 'object' && q !== null && ['a', 'b'].every((k) => { const end = (q as Record<string, unknown>)[k] as Record<string, unknown> | undefined; return typeof end === 'object' && end !== null && typeof end.panel === 'string' && Number.isInteger(end.point); })) ? null : 'must be an array of { a: { panel, point }, b: { panel, point } }'),
+    clothTies: (v) => (Array.isArray(v) && v.every((q) => typeof q === 'object' && q !== null && isNums((q as Record<string, unknown>).at, 3)) ? null : 'must be an array of { at: [x, y, z], width? }'),
+    sliders: (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((q) => isNum(q) && (q as number) >= -1 && (q as number) <= 1) ? null : 'must be { sliderName: -1..1 }'),
     build: (v) => (v === true || (typeof v === 'object' && v !== null && !Array.isArray(v)) ? null : 'must be true or the build the humanoid step was given'),
     angles: (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((q) => isNums(q, 3)) ? null : 'must be { jointName: [x, y, z] }'),
     view: (v) => (VIEW_NAMES.includes(v as string) ? null : `must be one of ${VIEW_NAMES.join(', ')}`),
@@ -525,6 +534,16 @@ function validatePlain(raw: unknown): ModelSource {
         if (typeof build !== 'object' || build === null) throw new ModelBuildError('rig.humanoid must be true or the build the humanoid step was given', null, null, null);
         const { humanoid: _given, ...rest } = rigged;
         source.rig = { ...rest, joints: [...humanoidJoints(build), ...(rigged.joints ?? [])], worn: HUMANOID_TAGS };
+    }
+    // A person's bones the same way, from the body the person step was given.
+    const peopled = source.rig as { person?: PersonParams | true; joints?: unknown[] } | undefined;
+    if (peopled && typeof peopled === 'object' && peopled.person !== undefined) {
+        const body = peopled.person === true ? {} : peopled.person;
+        if (typeof body !== 'object' || body === null) throw new ModelBuildError('rig.person must be true or what the person step was given', null, null, null);
+        const { person: _given, ...rest } = peopled;
+        let joints;
+        try { joints = personRigJoints(body); } catch (e) { throw new ModelBuildError(`rig.person: ${(e as Error).message}`, null, null, null); }
+        source.rig = { ...rest, joints: [...joints, ...(peopled.joints ?? [])], worn: PERSON_TAGS };
     }
     if (source.rig !== undefined) {
         const bad = checkRig(source.rig);
@@ -818,7 +837,7 @@ export function applyModelEdits(source: ModelSource, edits: readonly ModelEdit[]
     return validateModelSource(next);
 }
 
-export const UNOFFERED_OPS: ReadonlySet<string> = new Set(['humanoid', 'garment']);
+export const UNOFFERED_OPS: ReadonlySet<string> = new Set(['humanoid', 'person', 'garment', 'cloth']);
 
 /** The op vocabulary as text, for what a tool tells its caller. */
 export const describeModelOps = (): string => Object.entries(MODEL_OPS)
