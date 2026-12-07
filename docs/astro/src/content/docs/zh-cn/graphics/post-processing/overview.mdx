@@ -75,6 +75,7 @@ world.insert(volume, PostProcessVolume, {
 | `lutGrade` | 色彩 | 作用于场景值的查找表调色 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#调色-lut) |
 | `displayLut` | 色彩 | 作用于显示值、位于输出变换之后的查找表调色 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#显示-lut) |
 | `autoExposure` | 色彩 | 随画面亮度自适应的曝光 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#自动曝光) |
+| `localExposure` | 色彩 | 画面各部分各自曝光 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#局部曝光) |
 | `grayscale` | 色彩 | 去色 | [色彩与曝光](/docs/zh-cn/graphics/post-processing/color/#灰度) |
 | `bloom` | 镜头 | 亮部辉光 | [镜头与画面效果](/docs/zh-cn/graphics/post-processing/image-effects/#泛光) |
 | `depthOfField` | 镜头 | 按到焦点的距离模糊 | [镜头与画面效果](/docs/zh-cn/graphics/post-processing/image-effects/#景深) |
@@ -108,6 +109,7 @@ world.insert(volume, PostProcessVolume, {
 | 效果 | 位置 | 原因 |
 |---|---|---|
 | `autoExposure` | `bloom` 之前 | 泛光由此获得适应后的曝光。 |
+| `localExposure` | `autoExposure` 之后、`tonemap` 之前 | 它在场景光上工作，拉向自动曝光定下的中灰。 |
 | `colorGrade`（分离色调、增益/偏移、抬升） | `tonemap` 之后 | 这些控制作用于显示范围的值。 |
 | `taa` | 所有需要它平均噪点的效果之后 | 时间性 pass 只处理排在它之前的效果。 |
 | `agx`、`palette` | 最后 | AgX 输出显示线性值；Palette 对最终画面做量化。 |
@@ -139,7 +141,7 @@ world.insert(volume, PostProcessVolume, {
 |---|---|---|
 | 基础 | `esengine/fx-basic` | blur、bloom、vignette、grayscale、colorGrade、highlightCompression、lutGrade、chromaticAberration、tonemap、fxaa、sharpen、lensDistortion、pixelate、palette、outline、depthOutline、edgeOutline、filmGrain、motionBlur、lensFlare |
 | 大气 | `esengine/fx-atmosphere` | mist2d、rain2d、fog2d、skyAtmosphere、starfield、heightFog、distanceFog、rain、snowCover |
-| 光照 | `esengine/fx-lighting` | ssao、gtao、ssr、ssgi、voxelGI、contactShadows、lightShafts、autoExposure、depthOfField、subsurface、taa |
+| 光照 | `esengine/fx-lighting` | ssao、gtao、ssr、ssgi、voxelGI、contactShadows、lightShafts、autoExposure、localExposure、depthOfField、subsurface、taa |
 | AgX | `esengine/fx-agx` | agx（Blender 的 AgX 表，约 80 KB） |
 
 导出时读取 `PostProcessVolume` 组件中写明的效果，以及 `Weather` 和 `TimeOfDay` 组件（二者驱动大气组），并导入所需的组。从脚本添加的效果

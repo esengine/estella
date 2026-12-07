@@ -23,6 +23,7 @@ import { fog2dEffects } from '../src/postprocess/sources/fog2d';
 import { rain2dEffects } from '../src/postprocess/sources/rain2d';
 import { gtaoPasses } from '../src/postprocess/gtao';
 import { subsurfacePasses } from '../src/postprocess/subsurface';
+import { localExposurePasses } from '../src/postprocess/localExposure';
 import { voxelGIFallback } from '../src/postprocess/voxelGIFallback';
 
 // The filter modules export functions, not their sources — read the sources
@@ -109,7 +110,7 @@ describe('the fullscreen passes the effect groups compile', () => {
         sources.set(/#pragma shader "([^"]+)"/.exec(s)?.[1] ?? s, s);
         return 1;
     };
-    const groups = [basicEffects, lensEffects, lightingEffects, atmosphereEffects, starfieldEffects, agxEffects, fog2dEffects, rain2dEffects, gtaoPasses, subsurfacePasses, voxelGIFallback];
+    const groups = [basicEffects, lensEffects, lightingEffects, atmosphereEffects, starfieldEffects, agxEffects, fog2dEffects, rain2dEffects, gtaoPasses, subsurfacePasses, localExposurePasses, voxelGIFallback];
     try {
         for (const group of groups) {
             for (const make of Object.values(group)) {

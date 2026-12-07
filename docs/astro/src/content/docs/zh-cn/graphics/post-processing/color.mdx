@@ -6,7 +6,7 @@ description: 色调与颜色参考——输出变换项目设置、Tonemap 与 A
 import { Aside } from '@astrojs/starlight/components';
 
 在线性空间中打光的场景可以包含超出显示器显示范围的值。**输出变换**在所有效果之后将完成的帧映射到显示器，仅执行一次。本页的效果在效果链内塑造色调与颜色
-（`tonemap`、`agx`、`colorGrade`、`lutGrade`、`autoExposure`、`grayscale`），或在输出变换之后作用于显示值（`displayLut`）。它们在检视器中均带有**色彩**标签。
+（`tonemap`、`agx`、`colorGrade`、`lutGrade`、`autoExposure`、`localExposure`、`grayscale`），或在输出变换之后作用于显示值（`displayLut`）。它们在检视器中均带有**色彩**标签。
 ## 输出变换
 
 输出变换是项目设置，而非效果：**设置 → 项目 → 渲染 → 输出变换**。它作用于编辑器视口、运行预览和所有导出，修改后无需重新加载即可生效。
@@ -127,6 +127,24 @@ import { Aside } from '@astrojs/starlight/components';
 | `u_meterSize` | Meter Size | 0.35 | 中央重点或点测光的半径，以相机视区短边的比例计。 |
 
 只要设备能渲染到浮点目标，测量值与适应后的曝光就保存在浮点目标中，因此在 8 位效果链中适应行为相同（被曝光的画面本身在那里仍会被截断）。应放在 `bloom` 之前。
+
+## 局部曝光
+
+`localExposure`（Local Exposure）让画面的每个部分各自曝光，昏暗的房间和房间里明亮的窗户都能看清。整帧只用一个曝光值时只能顾一头。
+这个效果把亮度的对数拆成两部分：**基底**（像素周围有多亮）和**细节**（像素与周围的差别），把基底向中灰拉近，再把细节原样加回去，
+于是大范围的明暗差缩小，而边缘和纹理的对比保持不变。
+
+| 参数 | 标签 | 默认值 | 说明 |
+|---|---|---|---|
+| `u_highlightContrast` | Highlight Contrast | 0.65 | 亮区高出中灰的档数保留多少。1 为不变，0.5 为减半。 |
+| `u_shadowContrast` | Shadow Contrast | 0.65 | 暗区同理。越低暗部提得越多，暗部噪点也随之提亮。 |
+| `u_detail` | Detail Strength | 1 | 比周围范围更小的内容的对比度。1 为保持原样。 |
+| `u_middle` | Middle Grey (EV) | 0 | 给画面拉向的灰度（默认 18%）加的档数。 |
+| `u_radius` | Radius | 0.12 | 像素的"周围"延伸多远，以画面高度的比例计。 |
+| `u_edge` | Edge Stops | 0.5 | 周围范围在多大的亮度阶跃处停下，以档计。越低越贴合边缘；越高越平滑，超过约 1 时，亮度差小于该值的两个表面交界处会出现一条亮带（光晕）。 |
+
+基底在画面八分之一尺寸上测量，并用在边缘处停下的滤波器模糊，所以成本是三个小通道加一个全尺寸通道。把它放在 `autoExposure` 之后
+（它拉向后者的中灰）、色调映射之前。在它之后叠加的泛光不会被压缩。
 
 ## 灰度
 

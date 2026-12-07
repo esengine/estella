@@ -9,6 +9,7 @@ import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
 import { GTAO_AO_ESTIMATOR, GTAO_AO_PARAMS, gtaoPasses } from '../gtao';
 import { subsurfacePasses } from '../subsurface';
+import { localExposurePasses } from '../localExposure';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
@@ -2308,6 +2309,7 @@ export function registerLightingEffectSources(): void {
     registerEffectSources('lighting', lightingEffects);
     registerEffectSources('gtao', gtaoPasses);
     registerEffectSources('subsurface', subsurfacePasses);
+    registerEffectSources('localExposure', localExposurePasses);
     registerEffectSources('voxelGI', voxelGIFallback);
     registerEffectSources('froxelFog', froxelFogPasses);
 }

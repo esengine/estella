@@ -17,6 +17,7 @@ import type { agxEffects } from './sources/agx';
 import type { lensEffects as LensEffects } from './lensEffects';
 import type { gtaoPasses as GtaoPasses } from './gtao';
 import type { subsurfacePasses as SubsurfacePasses } from './subsurface';
+import type { localExposurePasses as LocalExposurePasses } from './localExposure';
 import type { voxelGIFallback as VoxelGIFallback } from './voxelGIFallback';
 import type { froxelFogPasses as FroxelFogPasses } from './froxelFog';
 import { VOXEL_ATLAS } from './voxelAtlas';
@@ -31,6 +32,7 @@ export const postProcessEffects = effectSourcesOf<typeof basicEffects & typeof a
 const lensEffects = effectSourcesOf<typeof LensEffects>('lens');
 const gtaoPasses = effectSourcesOf<typeof GtaoPasses>('gtao');
 const subsurfacePasses = effectSourcesOf<typeof SubsurfacePasses>('subsurface');
+const localExposurePasses = effectSourcesOf<typeof LocalExposurePasses>('localExposure');
 const voxelGIFallback = effectSourcesOf<typeof VoxelGIFallback>('voxelGI');
 
 export interface EffectUniformDef {
@@ -936,6 +938,35 @@ registerEffect({
 });
 
 registerEffect({
+    type: 'localExposure',
+    label: 'Local Exposure',
+    factory: () => localExposurePasses.createLocalExposureApply(),
+    // Each part of the picture exposed for itself: a dark room and the bright window in it both seen. Put it after Auto Exposure
+    // (it pulls toward that one's middle grey) and before the tone mapping.
+    uniforms: [
+        // How much of a bright region's distance above middle grey is kept: 1 leaves it, 0.5 halves it in stops.
+        { name: 'u_highlightContrast', label: 'Highlight Contrast', min: 0, max: 1, step: 0.01, defaultValue: 0.65, neutralValue: 1 },
+        // The same below middle grey: lower lifts the shadows more, and their noise with them.
+        { name: 'u_shadowContrast', label: 'Shadow Contrast', min: 0, max: 1, step: 0.01, defaultValue: 0.65, neutralValue: 1 },
+        // The contrast of what is smaller than the surroundings: edges and texture. 1 keeps it as it was.
+        { name: 'u_detail', label: 'Detail Strength', min: 0, max: 2, step: 0.01, defaultValue: 1, neutralValue: 1 },
+        // Stops added to the grey the picture is pulled toward.
+        { name: 'u_middle', label: 'Middle Grey (EV)', min: -4, max: 4, step: 0.1, defaultValue: 0, neutralValue: 0 },
+        // How far the surroundings of a pixel reach, as a share of the picture's height.
+        { name: 'u_radius', label: 'Radius', min: 0.02, max: 0.5, step: 0.01, defaultValue: 0.12 },
+        // The step in brightness, in stops, the surroundings stop at. Lower follows edges closer; higher is smoother and halos sooner.
+        { name: 'u_edge', label: 'Edge Stops', min: 0.1, max: 8, step: 0.1, defaultValue: 0.5 },
+    ],
+    // The picture's log luminance at an eighth of its size, blurred along x then y by a filter that stops at edges, then the scene scaled by it.
+    multiPass: [
+        { name: 'le_measure', factory: () => localExposurePasses.createLocalExposureMeasure(), scale: 0.125 },
+        { name: 'le_blur_x', factory: () => localExposurePasses.createLocalExposureBlur(0), scale: 0.125 },
+        { name: 'le_blur_y', factory: () => localExposurePasses.createLocalExposureBlur(1), scale: 0.125 },
+        { name: 'le_apply', factory: () => localExposurePasses.createLocalExposureApply() },
+    ],
+});
+
+registerEffect({
     type: 'depthOfField',
     label: 'Depth of Field',
     factory: () => postProcessEffects.createDofGather(),
@@ -1335,7 +1366,7 @@ registerEffect({
 
 const CATEGORIES: Record<EffectCategory, string[]> = {
     lens: ['bloom', 'depthOfField', 'motionBlur', 'lensFlare', 'filmGrain', 'chromaticAberration', 'lensDistortion', 'vignette', 'sharpen'],
-    color: ['tonemap', 'agx', 'colorGrade', 'highlightCompression', 'lutGrade', 'displayLut', 'autoExposure', 'grayscale'],
+    color: ['tonemap', 'agx', 'colorGrade', 'highlightCompression', 'lutGrade', 'displayLut', 'autoExposure', 'localExposure', 'grayscale'],
     light: ['ssao', 'gtao', 'ssgi', 'ssr', 'voxelGI', 'contactShadows', 'lightShafts', 'subsurface'],
     atmosphere: ['mist2d', 'rain2d', 'fog2d', 'distanceFog', 'heightFog', 'skyAtmosphere', 'starfield', 'rain', 'snowCover'],
     aa: ['fxaa', 'taa', 'tsr'],
@@ -1367,7 +1398,7 @@ const CHINESE_LABELS: Record<string, string> = {
     depthOutline: '深度描边', edgeOutline: '边缘描边', mist2d: '2D 薄雾', rain2d: '2D 雨', fog2d: '2D 战争迷雾',
     distanceFog: '距离雾', starfield: '星空', skyAtmosphere: '天空大气', voxelGI: '体素 GI', dynamicGI: '动态 GI',
     sharpen: '锐化', heightFog: '高度雾', ssgi: '屏幕空间 GI', contactShadows: '接触阴影', lightShafts: '光束',
-    autoExposure: '自动曝光', depthOfField: '景深', rain: '雨', snowCover: '积雪', ssao: '环境光遮蔽',
+    autoExposure: '自动曝光', localExposure: '局部曝光', depthOfField: '景深', rain: '雨', snowCover: '积雪', ssao: '环境光遮蔽',
     subsurface: '次表面散射', gtao: '环境光遮蔽（GTAO）', ssr: '屏幕空间反射', taa: '时间性抗锯齿', tsr: '时间性放大', motionBlur: '运动模糊',
     filmGrain: '胶片颗粒', lensFlare: '镜头光晕', agx: 'AgX 色调映射', lutGrade: '调色 LUT', palette: '调色板', displayLut: '显示 LUT', froxelFog: '局部灯体积雾',
 };

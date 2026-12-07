@@ -86,6 +86,7 @@ a value the volume states is used as written. The Inspector shows defaults and r
 | `lutGrade` | Colour | Lookup-table grade on scene values | [Color & exposure](/docs/graphics/post-processing/color/#lut-grade) |
 | `displayLut` | Colour | Lookup-table grade on display values, after the output transform | [Color & exposure](/docs/graphics/post-processing/color/#display-lut) |
 | `autoExposure` | Colour | Exposure adapted to picture brightness | [Color & exposure](/docs/graphics/post-processing/color/#auto-exposure) |
+| `localExposure` | Colour | Each part of the picture exposed for itself | [Color & exposure](/docs/graphics/post-processing/color/#local-exposure) |
 | `grayscale` | Colour | Desaturation | [Color & exposure](/docs/graphics/post-processing/color/#grayscale) |
 | `bloom` | Lens | Glow around bright areas | [Lens & image effects](/docs/graphics/post-processing/image-effects/#bloom) |
 | `depthOfField` | Lens | Blur by distance from a focus | [Lens & image effects](/docs/graphics/post-processing/image-effects/#depth-of-field) |
@@ -120,6 +121,7 @@ Effects run in the order of `effects[]` on a volume, or the order passes are add
 | Effect | Position | Reason |
 |---|---|---|
 | `autoExposure` | Before `bloom` | Bloom then sees the adapted exposure. |
+| `localExposure` | After `autoExposure`, before `tonemap` | It pulls toward the middle grey the auto exposure set, on scene light. |
 | `colorGrade` (split toning, gain/offset, lift) | After `tonemap` | These controls act on display-range values. |
 | `taa` | After every effect whose noise it averages | A temporal pass resolves only what runs before it. |
 | `agx`, `palette` | Last | AgX outputs display-linear values; Palette quantizes the final picture. |
@@ -155,7 +157,7 @@ package includes a group only when its content uses one of the group's effects:
 |---|---|---|
 | Basic | `esengine/fx-basic` | blur, bloom, vignette, grayscale, colorGrade, highlightCompression, lutGrade, chromaticAberration, tonemap, fxaa, sharpen, lensDistortion, pixelate, palette, outline, depthOutline, edgeOutline, filmGrain, motionBlur, lensFlare |
 | Atmosphere | `esengine/fx-atmosphere` | mist2d, rain2d, fog2d, skyAtmosphere, starfield, heightFog, distanceFog, rain, snowCover |
-| Lighting | `esengine/fx-lighting` | ssao, gtao, ssr, ssgi, voxelGI, contactShadows, lightShafts, froxelFog, autoExposure, depthOfField, subsurface, taa |
+| Lighting | `esengine/fx-lighting` | ssao, gtao, ssr, ssgi, voxelGI, contactShadows, lightShafts, froxelFog, autoExposure, localExposure, depthOfField, subsurface, taa |
 | AgX | `esengine/fx-agx` | agx (Blender's AgX tables, about 80 KB) |
 
 The export reads the effects named by `PostProcessVolume` components, and by `Weather` and `TimeOfDay` components (which

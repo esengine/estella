@@ -1,5 +1,5 @@
 """The engine's side of a GI lab scene: a project whose scene is the boxes of gi_specs as built-in cubes, the camera and the sun.
-python gi_project.py <projectDir> <lab>   (env BACKEND, EFFECTS (json list), Q (json quality), BAKE=1 adds a BakedLighting entity)
+python gi_project.py <projectDir> <lab>   (env BACKEND, EFFECTS (json list), Q (json quality), SUN_INTENSITY, BAKE=1 adds a BakedLighting entity)
 """
 import json
 import os
@@ -74,7 +74,7 @@ if spec['sun']:
     sw, sx, sy, sz = L.sun_quaternion(spec['sun']['dir'])
     entities.append({'id': 5, 'name': 'Sun', 'parent': None, 'children': [], 'visible': True, 'components': [
         {'type': 'Transform', 'data': {'rotation': {'w': sw, 'x': sx, 'y': sy, 'z': sz}}},
-        {'type': 'Light', 'data': {'type': 1, 'color': {'r': 1, 'g': 1, 'b': 1, 'a': 1}, 'intensity': spec['sun']['intensity'], 'enabled': True,
+        {'type': 'Light', 'data': {'type': 1, 'color': {'r': 1, 'g': 1, 'b': 1, 'a': 1}, 'intensity': float(os.environ.get('SUN_INTENSITY', spec['sun']['intensity'])), 'enabled': True,
                                    'meshShadows': True, 'shadowExtent': 0.0, 'shadowStrength': 1.0, 'sourceAngle': 0.0}}]})
 
 if os.environ.get('BAKE') == '1':

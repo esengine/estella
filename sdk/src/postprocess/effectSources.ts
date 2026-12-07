@@ -12,7 +12,7 @@
  */
 
 type Factory = (...args: never[]) => unknown;
-type EffectSourceGroup = 'agx' | 'atmosphere' | 'basic' | 'froxelFog' | 'gtao' | 'lens' | 'lighting' | 'starfield' | 'subsurface' | 'voxelGI';
+type EffectSourceGroup = 'agx' | 'atmosphere' | 'basic' | 'froxelFog' | 'gtao' | 'lens' | 'lighting' | 'localExposure' | 'starfield' | 'subsurface' | 'voxelGI';
 
 const sourceGroups = new Map<EffectSourceGroup, Map<string, Factory>>();
 

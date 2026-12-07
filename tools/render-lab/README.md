@@ -164,3 +164,28 @@ Held against the old kernels with this lab, the light share and the pixels match
 The route above differed by 5% of the frame because the picture's exact size moved the light. It is not the aspect (1440x720 and 1600x720 read alike) and not chance (five restarts of one size read the same): the green wall probe went 47.3 to 52.7 from 1344x676 to 1344x677. Subtracting the two pictures put the difference on thin faces, the block's top and the patch's edge, and on the wall beside them. The inject took the same one pixel in four every frame, so a face two rows tall landed at one row or two. It now takes a different one each frame: 49.2 to 52.9 across eight sizes, with 1345x677 (odd both ways) still at 55.5, unexplained. Light share, mean error, the leak and frame-to-frame swing (1-3%) are unchanged.
 
 Moving the samples off the surface along the normal, as the sun's are, was tried for the same symptom. It did not help and darkened the wall by 18%, so it was taken out.
+
+## Local exposure
+
+`le_project.py` builds a dim room with a window onto a yard in the sun (the sun comes over the roof from behind the camera, so the room has none of it and the faces of what stands in the yard are lit), and a sky light for the room's fill. `le-run.sh <name>` draws it; the effects are the `EFFECTS` list, as for the GI lab.
+
+```bash
+export BACKEND=webgpu HEADLESS_GPU=1   # or BACKEND=webgl2: the two pictures differ by 0.02 of 255
+AE='{"type":"autoExposure","enabled":true,"uniforms":{}}'; TM='{"type":"tonemap","enabled":true,"uniforms":{}}'
+EFFECTS="[$AE,$TM]" bash tools/render-lab/le-run.sh off
+EFFECTS="[$AE,{\"type\":\"localExposure\",\"enabled\":true,\"uniforms\":{}},$TM]" bash tools/render-lab/le-run.sh on
+```
+
+Measured 2026-12-06, 1280x720:
+
+| | Window burnt to white | Window mean | Ceiling mean | Wall mean |
+| --- | --- | --- | --- | --- |
+| Off | 75.1% | 251 | 56 | 141 |
+| On, defaults (contrast 0.65) | 39.1% | 239 | 79 | 143 |
+| On, contrast 0.40 | 0% | 216 | 99 | 145 |
+
+- **Edge Stops decides the halo.** At 1.5 the wall under the ceiling carries a bright band along the edge: the two differ by less than 1.5 stops, so the blur ran across them. At 0.8 a trace is left, at 0.4 none. The default is 0.5.
+- **Cost** (`gi_cost.mjs`, WebGL2, this desktop): the full-size pass 0.04 ms, the three small ones under what the tool lists.
+- **GTAO was left out of this scene on purpose.** With it the floor beside a crate and the wall beside the shelf carry ripples. They are GTAO's own (the picture without it is clean, and SSAO's is nearly) and come from too few samples: three slices of six steps over a radius of up to 128 texels. At six slices of sixteen steps they are gone; at half the radius nearly. Not fixed here.
+- The scene's bake (`BAKE=1`) failed in this checkout while it was written (the bake's bundle could not resolve `esengine`), and the dynamic GI drew ragged edges and bright seams in it at a 5 and a 10 cm cell. Neither was looked into.
+

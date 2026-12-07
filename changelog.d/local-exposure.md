@@ -1,0 +1,6 @@
+---
+section: Added
+commits:
+  - "feat(render): a Local Exposure effect exposes each part of the picture for itself, so a dim room and the window in it are both seen"
+---
+**A Local Exposure effect, so a dim room and the bright window in it are both readable.** One exposure for the whole frame has to choose between them. The effect (`localExposure`, under Colour) splits the log of the luminance into a base, how bright a pixel's surroundings are, and the detail, how the pixel differs from them; it pulls the base toward middle grey and puts the detail back, so the large differences shrink and edges keep their contrast. Highlight Contrast and Shadow Contrast set how much each side is pulled, Detail Strength the contrast of what is small, and Edge Stops the step in brightness the surroundings stop at, which is what keeps a bright band from forming along an edge. The base is measured at an eighth of the picture's size and blurred by a filter that stops at edges: three small passes and one full-size one, on WebGL2 and WebGPU alike. In the render lab's window scene the share of the window burnt to white went from 75% to 39% at the defaults and to none at a contrast of 0.4, with the room's walls within 3% of where they were. Place it after Auto Exposure and before the tone mapping.

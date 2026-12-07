@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    localExposure.ts
+ * @brief   Local exposure: each part of the picture exposed for itself, so a room and the window in it are both seen.
+ * @details One exposure for the whole frame has to choose between a dark room and the bright patch the sun lays in it. This
+ *          splits the log of the luminance in two: a base, how bright the surroundings of a pixel are, and the detail, how the pixel
+ *          differs from them. The base is pulled toward middle grey (highlights and shadows each by a contrast of their own) and the
+ *          detail is put back whole, so the room comes up and the patch comes down while an edge inside either keeps its contrast.
+ *
+ *          The base is the picture's log luminance at an eighth of its size, blurred with a filter that stops at an edge (a
+ *          bilateral one: a neighbour counts by how near it is and by how like it is in brightness). A plain blur would spread a
+ *          window's brightness over the wall beside it and the wall would be darkened in a band along the frame: a halo. The last
+ *          pass reads the base for its own pixel the same way, from the four texels round it that are like the pixel.
+ *
+ *          It works on scene light, so it belongs before the tone mapping and after an auto exposure, whose middle grey it pulls
+ *          toward. Limits worth knowing: lifting a shadow lifts its noise with it, and what bloom adds after this is not compressed.
+ */
+import type { ShaderHandle } from '../render/material';
+import { Material } from '../render/material';
+import { FIT_HDR_TARGET_GLSL } from './sources/shared';
+
+/** A log luminance in two channels of any target, 16 bits of it: the stops from -12 to 16 over the two. */
+const LOCAL_EXPOSURE_LOG_GLSL = `
+const float LOCAL_LOG_MIN = -12.0;
+const float LOCAL_LOG_SPAN = 28.0;
+
+vec2 packLocalLog(float stops) {
+    float v = clamp((stops - LOCAL_LOG_MIN) / LOCAL_LOG_SPAN, 0.0, 1.0) * 255.0;
+    return vec2(floor(v) / 255.0, fract(v));
+}
+
+float unpackLocalLog(vec2 p) {
+    return (floor(p.x * 255.0 + 0.5) + p.y) / 255.0 * LOCAL_LOG_SPAN + LOCAL_LOG_MIN;
+}
+
+float localLog(vec3 c) {
+#ifdef ES_LINEAR
+#else
+    // A gamma frame holds codes: the light they stand for is what is compared.
+    c = srgbToLinear(c);
+#endif
+    return log2(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), exp2(LOCAL_LOG_MIN)));
+}
+`;
+
+export const localExposurePasses = {
+    /**
+     * Pass 1 of 4: the log luminance of each block of the picture, at an eighth of its size. The mean of the logs, so a small lamp in a
+     * block does not decide it. Written twice: rg is blurred by the next two passes, ba stays as it is and tells them where the edges are.
+     */
+    createLocalExposureMeasure(): ShaderHandle {
+        const source = `#pragma shader "PP Local Exposure Measure"
+#pragma version 300 es
+#pragma domain PostProcess
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform sampler2D u_texture;
+out vec4 fragColor;
+
+${LOCAL_EXPOSURE_LOG_GLSL}
+
+void main() {
+    vec2 texel = 1.0 / vec2(textureSize(u_texture, 0));
+    float sum = 0.0;
+    // Sixteen reads, each the mean of four pixels: the 8 x 8 block this texel stands for, all of it.
+    for (int j = 0; j < 4; ++j) {
+        for (int i = 0; i < 4; ++i) {
+            vec2 at = v_texCoord + (vec2(float(i), float(j)) - 1.5) * 2.0 * texel;
+            sum += localLog(texture(u_texture, at).rgb);
+        }
+    }
+    vec2 packed = packLocalLog(sum / 16.0);
+    fragColor = vec4(packed, packed);
+}
+#pragma end
+
+`;
+        return Material.compileShader(source);
+    },
+
+    /**
+     * Passes 2 and 3 of 4: the base, blurred along one axis. A neighbour counts by its distance and by how near its own block's
+     * brightness (ba, never blurred) is to this one's, within `u_edge` stops: the blur runs along a wall and stops at the window.
+     */
+    createLocalExposureBlur(axis: 0 | 1): ShaderHandle {
+        const dir = axis === 0 ? 'ivec2(1, 0)' : 'ivec2(0, 1)';
+        const source = `#pragma shader "PP Local Exposure Blur ${axis.toFixed(0)}"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma param u_radius float default(0.12) range(0.02,0.5)
+#pragma param u_edge float default(0.5) range(0.1,8)
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform sampler2D u_texture;
+out vec4 fragColor;
+
+${LOCAL_EXPOSURE_LOG_GLSL}
+
+void main() {
+    ivec2 size = textureSize(u_texture, 0);
+    ivec2 t = clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - 1);
+    vec4 centre = texelFetch(u_texture, t, 0);
+    float guide = unpackLocalLog(centre.ba);
+    // The reach is a share of the picture's height, so the look does not change with its size. Seventeen reads span it.
+    float stride = max(u_radius * float(size.y) / 8.0, 1.0);
+    float sum = 0.0;
+    float weight = 0.0;
+    for (int k = -8; k <= 8; ++k) {
+        ivec2 p = clamp(t + ${dir} * int(floor(float(k) * stride + 0.5)), ivec2(0), size - 1);
+        vec4 s = texelFetch(u_texture, p, 0);
+        float near = float(k) / 3.2;
+        float like = (unpackLocalLog(s.ba) - guide) / max(u_edge, 0.1);
+        float w = exp(-0.5 * (near * near + like * like));
+        sum += unpackLocalLog(s.rg) * w;
+        weight += w;
+    }
+    fragColor = vec4(packLocalLog(sum / weight), centre.ba);
+}
+#pragma end
+
+`;
+        return Material.compileShader(source);
+    },
+
+    /**
+     * Pass 4 of 4: the scene, each pixel scaled by what its surroundings ask. The base for the pixel is read from the four texels round
+     * it, each counted by how like the pixel its block is, so a pixel beside an edge takes the base of its own side.
+     */
+    createLocalExposureApply(): ShaderHandle {
+        const source = `#pragma shader "PP Local Exposure Apply"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma param u_highlightContrast float default(0.65) range(0,1)
+#pragma param u_shadowContrast float default(0.65) range(0,1)
+#pragma param u_detail float default(1) range(0,2)
+#pragma param u_middle float default(0) range(-4,4)
+#pragma param u_edge float default(0.5) range(0.1,8)
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform sampler2D u_texture;
+uniform sampler2D u_sceneTexture;
+out vec4 fragColor;
+
+${LOCAL_EXPOSURE_LOG_GLSL}
+${FIT_HDR_TARGET_GLSL}
+
+void main() {
+    vec4 scene = texture(u_sceneTexture, v_texCoord);
+    float own = localLog(scene.rgb);
+    ivec2 size = textureSize(u_texture, 0);
+    vec2 q = v_texCoord * vec2(size) - 0.5;
+    ivec2 q0 = ivec2(floor(q));
+    vec2 f = q - floor(q);
+    float sum = 0.0;
+    float weight = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        vec4 s = texelFetch(u_texture, clamp(q0 + o, ivec2(0), size - 1), 0);
+        float across = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+        float like = (unpackLocalLog(s.ba) - own) / max(u_edge, 0.1);
+        // A pixel unlike all four blocks (a wire against the sky) still has a base: the four, as they lie.
+        float w = across * (exp(-0.5 * like * like) + 1e-3);
+        sum += unpackLocalLog(s.rg) * w;
+        weight += w;
+    }
+    float base = sum / max(weight, 1e-6);
+    // Middle grey is where an auto exposure put the picture's mean; the base is pulled toward it, the detail rides on top.
+    float middle = log2(0.18) + u_middle;
+    float away = base - middle;
+    float pulled = middle + away * (away > 0.0 ? u_highlightContrast : u_shadowContrast);
+    float gain = exp2(pulled - base + (own - base) * (u_detail - 1.0));
+#ifdef ES_LINEAR
+    fragColor = vec4(esFitHDRTarget(scene.rgb * gain), scene.a);
+#else
+    fragColor = vec4(linearToSrgb(srgbToLinear(scene.rgb) * gain), scene.a);
+#endif
+}
+#pragma end
+
+`;
+        return Material.compileShader(source);
+    },
+};

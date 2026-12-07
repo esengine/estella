@@ -7,7 +7,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 A scene lit in linear space can hold values brighter than a display shows. The **output transform** maps the finished
 frame to the display once, after every effect. The effects on this page shape tone and colour inside the chain
-(`tonemap`, `agx`, `colorGrade`, `lutGrade`, `autoExposure`, `grayscale`) or on display values after the output transform
+(`tonemap`, `agx`, `colorGrade`, `lutGrade`, `autoExposure`, `localExposure`, `grayscale`) or on display values after the output transform
 (`displayLut`). All of them carry the **Colour** tag in the Inspector.
 ## Output transform
 
@@ -146,6 +146,26 @@ from the previous frame's value at a rate per second, independent of frame rate.
 
 The measurement and the adapted exposure are kept in float targets wherever the device can render to one, so adaptation
 behaves the same in an 8-bit chain (the exposed picture itself is still clamped there). Place it before `bloom`.
+
+## Local Exposure
+
+`localExposure` exposes each part of the picture for itself, so a dim room and the bright window in it are both readable.
+One exposure for the whole frame has to pick one of them. The effect splits the log of the luminance into a **base** (how
+bright a pixel's surroundings are) and the **detail** (how the pixel differs from them), pulls the base toward middle grey
+and puts the detail back, so edges and texture keep their contrast while the large differences shrink.
+
+| Parameter | Label | Default | Description |
+|---|---|---|---|
+| `u_highlightContrast` | Highlight Contrast | 0.65 | How much of a bright region's distance above middle grey is kept, in stops. 1 leaves it; 0.5 halves it. |
+| `u_shadowContrast` | Shadow Contrast | 0.65 | The same below middle grey. Lower lifts shadows more, and their noise with them. |
+| `u_detail` | Detail Strength | 1 | Contrast of what is smaller than the surroundings. 1 keeps it as it was. |
+| `u_middle` | Middle Grey (EV) | 0 | Stops added to the grey the picture is pulled toward (18% by default). |
+| `u_radius` | Radius | 0.12 | How far a pixel's surroundings reach, as a fraction of the picture's height. |
+| `u_edge` | Edge Stops | 0.5 | The brightness step, in stops, the surroundings stop at. Lower follows edges closer. Higher is smoother, and above about 1 a bright band (a halo) appears along an edge between two surfaces that differ by less than this. |
+
+The base is measured at an eighth of the picture's size and blurred with a filter that stops at edges, so the cost is three
+small passes and one full-size pass. Place it after `autoExposure`, whose middle grey it pulls toward, and before the tone
+mapping. Bloom added after it is not compressed.
 
 ## Grayscale
 
