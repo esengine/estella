@@ -18,6 +18,7 @@
  * This is the reachability + manifest + staging core they all build on.
  */
 import { MODEL_BAKES_FILE, bakesAtLoad, modelProductPaths, type ModelBakesFile, type ModelProductRole } from '../modeling/loadBakeFile';
+import { isTextureRecipePath } from '../../../sdk/src/asset/textureRecipePath';
 import { ENV_IMAGE_FIELDS } from './environmentFormat';
 import { writeFile, mkdir, readFile, open } from 'node:fs/promises';
 import { existsSync, statSync } from 'node:fs';
@@ -955,6 +956,18 @@ export async function cookAssets(
         }
         data = new Uint8Array(makeSound({ source: text, path: entry.path, files }));
         ext = '.wav';
+      }
+      // A picture's recipe is the same bargain: drawn where it is loaded unless its import settings have the build draw it,
+      // and then it ships as the picture. One the build cannot draw (it sets text, and there are no fonts here) ships as
+      // its recipe and says so.
+      if (entry.type === 'imageSource' && isTextureRecipePath(entry.path) && entry.importer?.bake === 'build') {
+        try {
+          const { drawImageFile } = await import('../image/imageFiles');
+          data = (await drawImageFile(entry.path, (need) => readFile(path.join(root, need)))).png;
+          ext = '.png';
+        } catch (err) {
+          warnings.push(`${entry.path}: the build did not draw it, so it ships as its recipe and is drawn on the device — ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
       let tail: StreamTail | null = null;
       let compressedFormats: string[] | undefined;
