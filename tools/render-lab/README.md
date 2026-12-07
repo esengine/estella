@@ -77,6 +77,30 @@ GPU cost at 1280×720, WebGL2, on this desktop:
 - SSGI: gather 0.8–0.9 ms + apply 0.4 ms. Frame 1.25 → 2.8 ms.
 - Voxel GI: voxels 0.6 ms + gather 1.9 ms + apply 0.1 ms. Frame → 4.3 ms.
 
+### Dynamic GI (2026-12-06, WebGPU, headless)
+
+`python tools/render-lab/gi_oracle.py --methods dgi,dgil,dgim` holds these. Frame light share, and the range over the regions:
+
+| Scene | Before | After | Regions after |
+| --- | --- | --- | --- |
+| `gi_room` | 0.78 | 0.91 | 0.75–0.93 (were 0.55–1.11) |
+| `gi_away` | 0.68 | 0.88 | 0.80–0.91 |
+| `gi_emissive` | 0.87 | 1.00 | 0.88–1.06 |
+| `gi_leak` | 0 | 0 | |
+
+Two causes, both in `DynamicGI.cpp`:
+
+1. **The rays were counted alike.** A probe's 64 rays are the cells of an octahedral map, and a cell covers 1 / r^3 of the sphere (r its distance on the octahedron): 3 * sqrt(3) times more at a face's middle than at a corner. Rays along the axes were heard three times too loud. A ceiling straight above the patch read 1.05, a wall beside it 0.6. Each ray carries its weight now, in the CPU solver (`screenProbes.ts`) too.
+2. **The sun was asked at a card pixel's middle.** A pixel is about 21 cm on this floor, and the patch is 33 of them. It is asked at 16 places (4 x 4, moved every relight). A place counts only where the pixel's middle sees it: without that, a pixel that runs on under a wall took the sun outside a sealed room (max 40/255 in `gi_leak`).
+
+The share still moves with the field's cell (0.91 at the default and at 2.5, 0.99 at 5 and 1.25). Not explained; the skylight's edge is a few centimetres fatter in the field than in the mesh.
+
+The lamp rooms are held to the CPU solver, which had cause 1 and five bounces. With the weight and twelve bounces its dim walls in `gi_spot` went from 0.020 to 0.032, and the GPU reads 0.96–1.08 of it in `gi_point` and 0.80–1.12 in `gi_spot`. The oracle read a hand copy of those numbers in `gi_reference.json`; it reads the files the test writes now.
+
+Trap: the oracle had not drawn a picture on Windows since it was written. A bare `bash` from Python is System32's WSL launcher, the run failed unseen, and the picture of 2026-11-11 was read as the new one. It takes the old picture away first now and fails when the run does.
+
+Cost (`node tools/gi/check-gi-cost.mjs`): the cards trace 96 rays a pixel under a sun where they traced 64, 88,320 a frame where there were 58,880, beside 460,800 of the probes. Not timed on a phone.
+
 ### Calibration (2026-11-05, WebGPU)
 
 | Run | Frame light share | Regions |

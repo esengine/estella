@@ -307,21 +307,27 @@ fn hash3(a : u32, b : u32, c : u32) -> f32 {
     h = h ^ (h >> 16u);
     return f32(h) / 4294967296.0;
 }
-fn octahedral(u : f32, v : f32) -> vec3f {
+// The direction at a point of the octahedral square (xyz) and the solid angle a ray drawn there stands for, over the mean (w): 1 / (pi r^3),
+// r the point's distance on the octahedron. A face's middle covers 3 * sqrt(3) times what a corner does; rays counted alike hear the axes
+// three times too loud.
+fn octahedral(u : f32, v : f32) -> vec4f {
     let x = u * 2.0 - 1.0; let y = v * 2.0 - 1.0;
     var p = vec2f(x, y);
     let z = 1.0 - abs(x) - abs(y);
     if (z < 0.0) { p = vec2f((1.0 - abs(y)) * select(-1.0, 1.0, x >= 0.0), (1.0 - abs(x)) * select(-1.0, 1.0, y >= 0.0)); }
-    return normalize(vec3f(p.x, p.y, z));
+    let q = vec3f(p.x, p.y, z);
+    let r = length(q);
+    return vec4f(q / r, 1.0 / (PI * r * r * r));
 }
-// One ray of a probe about normal n: the octahedral cell (i, j), jittered inside it, folded into n's hemisphere.
-fn probeRay(i : u32, j : u32, n : vec3f, seed : u32, frame : u32) -> vec3f {
+// One ray of a probe about normal n: the octahedral cell (i, j), jittered inside it, folded into n's hemisphere. w is the ray's weight.
+fn probeRay(i : u32, j : u32, n : vec3f, seed : u32, frame : u32) -> vec4f {
     let jx = hash3(i, j, seed * 31u + frame * 7u + 1u);
     let jy = hash3(i, j, seed * 17u + frame * 13u + 2u);
-    var d = octahedral((f32(i) + jx) / 8.0, (f32(j) + jy) / 8.0);
+    let o = octahedral((f32(i) + jx) / 8.0, (f32(j) + jy) / 8.0);
+    var d = o.xyz;
     let dn = dot(d, n);
     if (dn < 0.0) { d = d - 2.0 * dn * n; }
-    return d;
+    return vec4f(d, o.w);
 }
 // The light a ray from origin along d brings.
 fn rayRadiance(origin : vec3f, d : vec3f) -> vec3f {
@@ -338,6 +344,7 @@ fn rayRadiance(origin : vec3f, d : vec3f) -> vec3f {
 // of which is a frame of the right answer), so radIn is declared read-write here.
 const char* kCardLight = R"WGSL(
 var<workgroup> cardSum : array<vec3f, 64>;
+var<workgroup> cardSun : array<vec2f, 64>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid : u32) {
@@ -374,22 +381,39 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
     let nl = unpackNormal(pix.x, pix.y);
     let n = normalize((m0.xyz * nl.x + m1.xyz * nl.y + m2.xyz * nl.z) / scale);
     let origin = clearOrigin(pos + n * gi.sunRad.w, false);
-    let d = probeRay(lid & 7u, lid >> 3u, n, p, u32(gi.origin.w));
-    cardSum[lid] = rayRadiance(origin, d) * dot(d, n);
+    let ray = probeRay(lid & 7u, lid >> 3u, n, p, u32(gi.origin.w));
+    let d = ray.xyz;
+    cardSum[lid] = rayRadiance(origin, d) * (dot(d, n) * ray.w);
+    // How much of the pixel the sun reaches, asked at 16 places (a 4 x 4 grid moved every relight): a pixel is a fifth of a metre and more,
+    // and its middle alone makes it all lit or all dark. A place counts only if the middle sees it (y counts those): a pixel that runs on
+    // under a wall has places in the sun outside a sealed room.
+    var sun = vec2f(0.0);
+    if (gi.sunDir.w > 0.5 && lid < 16u) {
+        let ndl = dot(n, gi.sunDir.xyz);
+        if (ndl > 0.0) {
+            let su = (f32(lid & 3u) + hash3(p, lid, u32(gi.origin.w) * 2u + 1u)) * 0.25;
+            let sv = (f32(lid >> 2u) + hash3(p, lid, u32(gi.origin.w) * 2u + 2u)) * 0.25;
+            var at = local;
+            at = setComp(at, uv.x, comp(lmin, uv.x) + (f32(px) + su) / f.x * (comp(lmax, uv.x) - comp(lmin, uv.x)));
+            at = setComp(at, uv.y, comp(lmin, uv.y) + (f32(py) + sv) / f.y * (comp(lmax, uv.y) - comp(lmin, uv.y)));
+            let start = clearOrigin(m0.xyz * at.x + m1.xyz * at.y + m2.xyz * at.z + m3.xyz + n * gi.sunRad.w, false);
+            let across = start - origin;
+            let span = length(across);
+            if (span < 1e-4 || sdfTrace(origin, across / span, span) < 0.0) {
+                sun = vec2f(select(0.0, ndl, sdfTrace(start, gi.sunDir.xyz, gi.trace.x) < 0.0), 1.0);
+            }
+        }
+    }
+    cardSun[lid] = sun;
     workgroupBarrier();
     for (var s = 32u; s > 0u; s = s >> 1u) {
-        if (lid < s) { cardSum[lid] = cardSum[lid] + cardSum[lid + s]; }
+        if (lid < s) { cardSum[lid] = cardSum[lid] + cardSum[lid + s]; cardSun[lid] = cardSun[lid] + cardSun[lid + s]; }
         workgroupBarrier();
     }
     if (lid != 0u) { return; }
     let albedo = unpackColour(pix.y >> 8u);
     let emissive = unpackColour(pix.z) * insts[b + 9u].w;
-    var direct = vec3f(0.0);
-    if (gi.sunDir.w > 0.5) {
-        let ndl = dot(n, gi.sunDir.xyz);
-        if (ndl > 0.0 && sdfTrace(origin, gi.sunDir.xyz, gi.trace.x) < 0.0) { direct = gi.sunRad.xyz * ndl; }
-    }
-    direct = direct + lightsDirect(pos, n, origin);
+    let direct = gi.sunRad.xyz * (cardSun[0].x / max(cardSun[0].y, 1.0)) + lightsDirect(pos, n, origin);
     let now = albedo * (direct + cardSum[0] * (2.0 / 64.0)) + emissive;
     // A card is relit once in `slices` frames, so each relight carries that much more of the change.
     let blend = select(min(gi.trace.z * f32(slices), 1.0), 1.0, !settled);
@@ -468,8 +492,9 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
         // One ray in `stride` of the 64 is traced this frame, the cells alternating like a checkerboard from frame to frame.
         let stride = max(u32(gi.misc.y), 1u);
         if (((lid3.x + lid3.y * 3u + u32(gi.origin.w)) % stride) == 0u) {
-            let d = probeRay(lid3.x, lid3.y, n, wg.x + wg.y * gi.counts.z, u32(gi.origin.w));
-            let L = rayRadiance(clearOrigin(pos + n * gi.sunRad.w, true), d);
+            let ray = probeRay(lid3.x, lid3.y, n, wg.x + wg.y * gi.counts.z, u32(gi.origin.w));
+            let d = ray.xyz;
+            let L = rayRadiance(clearOrigin(pos + n * gi.sunRad.w, true), d) * ray.w;
             contribution = array<vec3f, 3>(d * L.x * f32(stride), d * L.y * f32(stride), d * L.z * f32(stride));
         }
     }
@@ -928,7 +953,9 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
             auto& stats = context_.dynamicGI().stats;
             stats.cardPixels = static_cast<f32>(pixelCount_);
             stats.cardPixelsRelit = (p.skip & 1u) ? 0.0f : static_cast<f32>(active);
-            stats.cardRays = stats.cardPixelsRelit * 64.0f;
+            // 64 of the hemisphere; under a sun, 16 more toward it and the 16 short ones that ask whether the pixel's middle sees where each starts.
+            const std::vector<f32>& head = context_.dynamicGI().scene.header;
+            stats.cardRays = stats.cardPixelsRelit * (head.size() > kSunOn && head[kSunOn] > 0.5f ? 96.0f : 64.0f);
             if (active == 0 || (p.skip & 1u)) return;
             device_.dispatchCompute(cardLight_, bindings, 6, std::min(active, 65535u), (active + 65534u) / 65535u);
         };

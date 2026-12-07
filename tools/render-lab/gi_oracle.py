@@ -12,6 +12,7 @@ wrong and why; when it stops being wrong the check says so.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -46,24 +47,26 @@ BANDS = {
     ('gi_room', 'vgi'): (0.10, 1.70),
     ('gi_away', 'vgi'): (0.25, 0.75),
     ('gi_emissive', 'vgi'): (0.05, 0.70),
-    ('gi_room', 'dgi'): (0.45, 1.25),
-    ('gi_away', 'dgi'): (0.45, 1.00),
+    ('gi_room', 'dgi'): (0.65, 1.05),
+    ('gi_away', 'dgi'): (0.70, 1.05),
     ('gi_leak', 'dgi'): ('zero', 0.0005),
-    ('gi_emissive', 'dgi'): (0.75, 1.35),
-    ('gi_room', 'dgim'): (0.45, 1.45),
-    ('gi_away', 'dgim'): (0.45, 1.30),
+    ('gi_emissive', 'dgi'): (0.78, 1.15),
+    ('gi_room', 'dgim'): (0.65, 1.05),
+    ('gi_away', 'dgim'): (0.70, 1.05),
     ('gi_leak', 'dgim'): ('zero', 0.0005),
-    ('gi_point', 'dgi'): (0.8, 1.25),
-    ('gi_point', 'dgim'): (0.7, 1.4),
-    ('gi_room', 'dgil'): (0.45, 1.45),
-    ('gi_away', 'dgil'): (0.45, 1.30),
+    ('gi_point', 'dgi'): (0.88, 1.18),
+    ('gi_point', 'dgim'): (0.88, 1.18),
+    ('gi_room', 'dgil'): (0.65, 1.05),
+    ('gi_away', 'dgil'): (0.70, 1.05),
     ('gi_leak', 'dgil'): ('zero', 0.0005),
-    ('gi_point', 'dgil'): (0.7, 1.4),
-    # 1.4 since the corners of a room stopped being black (they give light back now): the dim walls read 1.25 to 1.32 from run to run.
-    ('gi_spot', 'dgi'): (0.75, 1.4),
-    ('gi_spot', 'dgim'): (0.7, 1.6),
-    ('gi_spot', 'dgil'): (0.7, 1.4),
-    ('gi_emissive', 'dgim'): (0.75, 1.50),
+    ('gi_point', 'dgil'): (0.88, 1.18),
+    # The dynamic GI's bands were measured 2026-12-06, after each ray was weighed by the solid angle it stands for and the sun was asked at
+    # sixteen places of a card pixel: 0.72 to 0.94 in the sunlit rooms, 0.86 to 1.06 by the panel, 0.96 to 1.08 by the lamp, 0.80 to 1.12 by the spot.
+    ('gi_spot', 'dgi'): (0.72, 1.22),
+    ('gi_spot', 'dgim'): (0.72, 1.22),
+    ('gi_spot', 'dgil'): (0.72, 1.22),
+    ('gi_emissive', 'dgim'): (0.78, 1.15),
+    ('gi_emissive', 'dgil'): (0.78, 1.15),
 }
 # Wrong today, on purpose written down: the lightmap baker has no notion of an emissive surface (tools/lightmap-wasm/kernel.cpp carries albedo
 # and the sun, nothing that emits), so a room lit only by a glowing panel bakes black. The region shares are asserted to stay under this.
@@ -105,9 +108,13 @@ def read(path, lab):
 def run_engine(lab, method):
     env = dict(os.environ, OUT=OUT.replace('\\', '/'), **METHODS[method])
     name = '%s_%s' % (method, lab)
-    result = subprocess.run(['bash', os.path.join(HERE, 'gi-run.sh'), lab, name], env=env, cwd=ROOT, capture_output=True, text=True, encoding='utf8', errors='replace')
     path = os.path.join(OUT, 'engine_%s.png' % name)
-    if not os.path.exists(path):
+    # The picture of an earlier run is taken away first: a run that fails would otherwise leave it to be read as this one's. And the shell is
+    # the one on the PATH, by its full name: on Windows a bare `bash` is found in System32 first, which is the WSL launcher and runs nothing here.
+    if os.path.exists(path):
+        os.remove(path)
+    result = subprocess.run([shutil.which('bash') or 'bash', os.path.join(HERE, 'gi-run.sh'), lab, name], env=env, cwd=ROOT, capture_output=True, text=True, encoding='utf8', errors='replace')
+    if result.returncode != 0 or not os.path.exists(path):
         raise SystemExit('%s: no picture\n%s' % (name, (result.stdout + result.stderr)[-600:]))
     return path
 
@@ -127,6 +134,9 @@ def main():
         print('wrote', REFERENCE)
         return 0
     reference = json.load(open(REFERENCE))['regions']
+    # The lamp rooms have no Cycles picture: theirs is what pipeline/tests/gi-lab.test.ts writes (WRITE_REF=1), read from where it writes it.
+    for lab in ONLY:
+        reference[lab] = json.load(open(os.path.join(HERE, '%s_reference.json' % lab)))['regions']
     methods = flag('--methods', ','.join(METHODS)).split(',')
     failures = []
     for lab in labs:
