@@ -9,7 +9,7 @@
  * laid by. Nothing here knows an engine: it is arithmetic, so a test or a tool can run it anywhere.
  */
 import { erodeHeightfield } from '../../../sdk/src/terrain/heightfield';
-import { landHollow, landHorizon, landSky, landWater, wearLand, type LandHorizon } from './landDrainage';
+import { landHollow, landHorizon, landRivers, landSky, landWater, wearLand, type LandHorizon } from './landDrainage';
 import { LandBuildError, landInWorldUnits, validateLandSource, type LandLayer, type LandMap, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type Where } from './landSource';
 
 export interface BakedRiver {
@@ -798,7 +798,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'wear': {
-            const worn = wearLand(h, n, g.cellX, g.cellZ, { amount: clamp(step.amount, 0, 4), repose: step.repose ?? 38, seed, ...(step.silt !== undefined ? { silt: step.silt } : {}), ...(source.sea !== undefined ? { sea: source.sea } : {}) });
+            const worn = wearLand(h, n, g.cellX, g.cellZ, { amount: clamp(step.amount, 0, 4), repose: step.repose ?? 38, seed, ...(step.silt !== undefined ? { silt: step.silt } : {}), ...(step.floor !== undefined ? { floor: step.floor } : {}), ...(source.sea !== undefined ? { sea: source.sea } : {}) });
             each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, worn[k]!, m); });
             return;
         }
@@ -918,6 +918,37 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
         case 'stream': {
             // Water finds its own way: from where it rises, always to the lowest ground a stride away, and where a hollow holds
             // it, toward the nearest ground lower than it stands on, which its bed is then cut through to.
+            if (!step.from) {
+                // No rising place said: every bed the land's own water makes that gathers enough is a river, the longest first.
+                const least = (1 / 65536) * 65536 ** clamp(step.wetter ?? 0.7, 0.3, 1), most = clamp(Math.round(step.most ?? 8), 1, 32);
+                const found = landRivers(h, n, g.cellX, g.cellZ, source.sea ?? -Infinity, least, most, Math.max(8, (step.width * 20) / g.cellX)), f = (n - 1) / (found.side - 1);
+                if (found.rivers.length === 0) { out.warnings.push(`step ${index} (stream) found no bed that gathers that much water: lower \`wetter\`, or \`wear\` the land first so its water runs together`); return; }
+                const spacing = Math.max(3, Math.round((step.width * 2) / (g.cellX * f)));
+                const levels: number[][] = [];
+                found.rivers.forEach((river, q) => {
+                    const place = (c: number): [number, number] => [g.x((c % found.side) * f), g.z(Math.floor(c / found.side) * f)];
+                    // Water runs at the ground it was found on and never rises: a rim it meets it is cut through, as a stream's is.
+                    const level: number[] = [];
+                    let low = Infinity;
+                    for (const c of river.cells) { const [x, z] = place(c); low = Math.min(low - 1e-3, g.at(x, z)); level.push(low); }
+                    const last = river.cells.length - 1;
+                    if (river.joins >= 0) {
+                        // It runs into the river it meets at that river's own level, never under it.
+                        const main = found.rivers[river.joins]!, met = levels[river.joins]![main.cells.indexOf(river.cells[last]!)]!;
+                        for (let k = 0; k <= last; k++) level[k] = Math.max(level[k]!, met);
+                    }
+                    levels.push(level);
+                    const path: [number, number, number, number][] = [];
+                    for (let k = 0; k <= last; k++) {
+                        if (k % spacing !== 0 && k !== last) continue;
+                        const [x, z] = place(river.cells[k]!);
+                        path.push([x, z, level[k]!, step.width * clamp(Math.sqrt(river.water[k]! / least), 1, 6)]);
+                    }
+                    if (path.length < 2) return;
+                    runStep(g, { op: 'river', name: `${step.name ?? 'stream'}${out.rivers.length + 1}`, path, width: step.width, ...(step.depth !== undefined ? { depth: step.depth } : {}), valley: step.valley ?? 1.4, plain: step.width * 0.3, seed: (step.seed ?? 1) + q, ...(step.where ? { where: step.where } : {}) }, index, source, out, range);
+                });
+                return;
+            }
             const stride = g.cellX * 2, sea = source.sea ?? -Infinity, label = step.name ?? `stream${out.rivers.length + 1}`;
             const path: [number, number, number, number][] = [];
             let x = step.from[0], z = step.from[1], level = g.at(x, z), heading: [number, number] | null = null, run = 0;
@@ -954,7 +985,8 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 const len = Math.hypot(bx - x, bz - z) || 1;
                 heading = [(bx - x) / len, (bz - z) / len];
                 x = bx; z = bz; run += len;
-                level = Math.min(level - 1e-4 * len, bh);
+                // Past the edge there is no ground to read: the water leaves at the height it had.
+                level = Math.min(level - 1e-4 * len, Number.isFinite(bh) ? bh : Infinity);
                 const done = !inside(x, z) || level <= sea || reached(x, z);
                 if (done || guard % 3 === 2) path.push([x, z, done ? Math.max(level, sea - 0.01) : level, step.width + (step.grow ?? 0) * run]);
                 if (done) break;

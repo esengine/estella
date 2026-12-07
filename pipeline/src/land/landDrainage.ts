@@ -223,6 +223,8 @@ export interface WearParams {
     seed: number;
     /** 0 to 1: how far the hollows that hold water silt up toward level flats. Default 1; 0 leaves them the basins they were. */
     silt?: number;
+    /** 0 to 1: how far a stream wears its banks back, the more water the further, so a river's valley has a floor. Default 0.5; 0 leaves every valley a V. */
+    floor?: number;
     /** The height of the sea, where there is one: ground under it is left as it is, and is where water leaves. */
     sea?: number;
 }
@@ -242,6 +244,8 @@ const COARSE_SIDE = 513;
 const TRUNK_FALL = 0.008;
 /** The share of a hollow's depth that silts up each round, for a land worn a whole age: standing water drops what the streams bring it. */
 const SILT = 0.3;
+/** The share of the whole land's water at which a bed wears its banks back as fast as it can; a stream of a hundredth of that, a tenth as fast. */
+const FLOOR_WATER = 0.02;
 /** How far, each round, a slope with no stream on it moves toward the mean of the ground beside it: soil creeps, and crests round off. */
 const CREEP = 0.12;
 
@@ -256,12 +260,13 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
     if (!(amount > 0) || n < 3) return Float32Array.from(h);
     const sea = p.sea ?? -Infinity, repose = Math.tan((Math.min(Math.max(p.repose, 5), 89) * Math.PI) / 180);
     const silt = SILT * Math.min(Math.max(p.silt ?? 1, 0), 1) * Math.min(amount, 1);
+    const floor = Math.min(Math.max(p.floor ?? 0.5, 0), 1) * Math.min(amount, 1);
     // In each round a step in a bed that drains the whole land travels this far upstream.
     const reach = (amount * Math.max(cellX, cellZ) * (n - 1)) / WEAR_ROUNDS;
     // The valleys are found on a coarse grid, where a round is cheap and a drainage is the same shape, then sharpened on a finer one.
     const coarse = workSide(n, COARSE_SIDE), fine = workSide(n);
     const first = shrinkGrid(h, n, coarse), H = Float32Array.from(first);
-    wearRounds(H, first, coarse, (cellX * (n - 1)) / (coarse - 1), (cellZ * (n - 1)) / (coarse - 1), sea, repose, reach, silt, p.seed, 0, WEAR_ROUNDS);
+    wearRounds(H, first, coarse, (cellX * (n - 1)) / (coarse - 1), (cellZ * (n - 1)) / (coarse - 1), sea, repose, reach, silt, floor, p.seed, 0, WEAR_ROUNDS);
     if (coarse === n) return H;
     // A larger land takes what was cut, not what was left: its own fine ground stays on the slopes between.
     const cutOf = (worn: Float32Array, from: Float32Array, side: number, to: number): Float32Array => {
@@ -271,7 +276,7 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
     };
     const start = fine === n ? h : shrinkGrid(h, n, fine), laid = cutOf(H, first, coarse, fine), F = new Float32Array(fine * fine);
     for (let k = 0; k < F.length; k++) F[k] = start[k]! + laid[k]!;
-    wearRounds(F, start, fine, (cellX * (n - 1)) / (fine - 1), (cellZ * (n - 1)) / (fine - 1), sea, repose, reach, silt, p.seed, WEAR_ROUNDS, SHARPEN_ROUNDS);
+    wearRounds(F, start, fine, (cellX * (n - 1)) / (fine - 1), (cellZ * (n - 1)) / (fine - 1), sea, repose, reach, silt, floor, p.seed, WEAR_ROUNDS, SHARPEN_ROUNDS);
     if (fine === n) return F;
     const whole = cutOf(F, start, fine, n);
     for (let k = 0; k < whole.length; k++) whole[k] = h[k]! + whole[k]!;
@@ -279,10 +284,10 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
 }
 
 /**
- * `count` rounds of water over `H`, `silt` of a hollow's depth filled in each, (side by side samples, changed in place), numbered from `from` so no two rounds take the same
+ * `count` rounds of water over `H`, `silt` of a hollow's depth filled and `floor` of a river's bank worn back in each, (side by side samples, changed in place), numbered from `from` so no two rounds take the same
  * chances. `before` is the ground as it stood before any water: what says how steep each place was.
  */
-function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: number, cz: number, sea: number, repose: number, reach: number, silt: number, seed: number, from: number, count: number): void {
+function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: number, cz: number, sea: number, repose: number, reach: number, silt: number, floor: number, seed: number, from: number, count: number): void {
     const total = side * side, diagonal = Math.hypot(cx, cz);
     // The slope each sample may keep: the angle loose rock lies at, or its own if it stood steeper before the water came.
     const keep = new Float32Array(total), next = new Float32Array(total);
@@ -307,6 +312,21 @@ function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: num
             const off = r - c, run = off === 1 || off === -1 ? cx : off === side || off === -side ? cz : diagonal;
             const power = (water[c]! / total) ** WATER_POWER, k = (reach * power) / run;
             H[c] = Math.min(H[c]!, Math.max((H[c]! + k * H[r]!) / (1 + k), H[r]! + (TRUNK_FALL / power) * run));
+        }
+        // A river wears its banks back: the ground beside a bed comes down toward it, the more water in the bed the faster. The
+        // ground it lowers then takes a share of the water itself, so a floor grows outward from the bed as far as the water carries it.
+        if (floor > 0) for (let at = 0; at < total; at++) {
+            const c = flood.order[at]!;
+            if (flood.out[c]! < 0) continue;
+            const rate = floor * Math.min(Math.sqrt(water[c]! / total / FLOOR_WATER), 1);
+            if (rate < 0.02) continue;
+            const i = c % side, j = (c - i) / side;
+            for (let d = 0; d < 8; d++) {
+                const a = i + DX[d]!, b = j + DZ[d]!;
+                if (a < 1 || b < 1 || a >= side - 1 || b >= side - 1) continue;
+                const nb = b * side + a;
+                if (flood.out[nb]! >= 0 && H[nb]! > H[c]!) H[nb] = H[nb]! - (H[nb]! - H[c]!) * rate;
+            }
         }
         // Soil creeps on the slopes between the streams; a bed keeps its cut.
         next.set(H);
@@ -369,6 +389,52 @@ export function landHollow(h: Float32Array, n: number, cellX: number, cellZ: num
         for (let j = 0; j < n; j++) { const a = Math.max(j - rz, 0), b = Math.min(j + rz, n - 1); out[j * n + i] = (run[b + 1]! - run[a]!) / (b - a + 1) - h[j * n + i]!; }
     }
     return out;
+}
+
+/** One river found on a land: the samples its bed runs through from its head down, and the share of the land's water at each. */
+export interface FoundRiver { cells: number[]; water: number[]; joins: number }
+
+/**
+ * The rivers a land's own water makes: every bed that gathers at least `least` of the land's water (a share, 0 to 1), the longest
+ * first, no more than `most` and none shorter than `shortest` samples. A river runs from its head to where the water leaves the land, or to a river found before it:
+ * `joins` is how far along that river's cells it meets it, and -1 where it reaches the edge or the sea. `side` is the grid the
+ * cells are counted on: the land's own, or the smaller one a large land is worked at.
+ */
+export function landRivers(h: Float32Array, n: number, cellX: number, cellZ: number, sea: number, least: number, most: number, shortest = 8): { side: number; rivers: FoundRiver[] } {
+    const side = workSide(n, 513), f = (n - 1) / (side - 1), H = shrinkGrid(h, n, side), total = side * side;
+    const flood = floodOrder(H, side, sea), to = drainTo(H, side, cellX * f, cellZ * f, flood);
+    // One way down for every sample here: a river is a line, and its water is all that runs to it.
+    const water = new Float32Array(total).fill(1), fed = new Uint8Array(total);
+    for (let at = total - 1; at >= 0; at--) { const c = flood.order[at]!, r = to[c]!; if (r >= 0) water[r] = water[r]! + water[c]!; }
+    const bed = (c: number): boolean => water[c]! / total >= least;
+    for (let c = 0; c < total; c++) if (bed(c) && to[c]! >= 0 && bed(to[c]!)) fed[to[c]!] = 1;
+    // How far each head's water runs before it leaves the land: the longest is the river the others are branches of.
+    const heads: { c: number; run: number }[] = [];
+    for (let c = 0; c < total; c++) {
+        if (!bed(c) || fed[c] || to[c]! < 0) continue;
+        let run = 0;
+        for (let at = c; to[at]! >= 0; at = to[at]!) run++;
+        heads.push({ c, run });
+    }
+    heads.sort((a, b) => b.run - a.run || a.c - b.c);
+    const taken = new Int32Array(total).fill(-1), rivers: FoundRiver[] = [];
+    for (const head of heads) {
+        if (rivers.length >= most) break;
+        const cells: number[] = [], shares: number[] = [];
+        let at = head.c, joins = -1;
+        for (;;) {
+            if (taken[at]! >= 0) { joins = taken[at]!; cells.push(at); shares.push(water[at]! / total); break; }
+            cells.push(at); shares.push(water[at]! / total);
+            if (to[at]! < 0) break;
+            at = to[at]!;
+        }
+        // A branch a few samples long is a notch in its river's bank, not a river.
+        if (cells.length < shortest * (side - 1) / (n - 1)) continue;
+        const index = rivers.length;
+        for (let k = 0; k < cells.length - (joins >= 0 ? 1 : 0); k++) taken[cells[k]!] = index;
+        rivers.push({ cells, water: shares, joins });
+    }
+    return { side, rivers };
 }
 
 /** How far the horizon is looked for, in samples of the grid it is worked on, along each ray: out to two fifths of the land. */

@@ -137,6 +137,24 @@ describe('wearing a land', () => {
         expect(pits(after)).toBeLessThan(pits(before));
     });
 
+    it('gives a river a floor: the more its banks are worn back, the more level ground lies along the beds', () => {
+        // A long even valley with a stream down it: ground that gathers water and is level enough to stand on is its floor.
+        const h = new Float32Array(n * n);
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = 40 * Math.abs(i / (n - 1) - 0.5) * 2 + 120 * (1 - j / (n - 1)) + 6 * Math.sin(i * 0.9) * Math.cos(j * 0.7);
+        const floors = (floor: number): number => {
+            const worn = wearLand(h, n, CELL, CELL, { amount: 1, repose: 38, seed: 3, floor }), wet = landWater(worn, n, CELL, CELL);
+            let count = 0;
+            for (let j = 2; j < n - 2; j++) for (let i = 2; i < n - 2; i++) {
+                const k = j * n + i, across = Math.abs(worn[k + 1]! - worn[k - 1]!) / (2 * CELL);
+                if (wet[k]! > 0.45 && across < 0.05) count++;
+            }
+            return count;
+        };
+        const none = floors(0), half = floors(0.5), whole = floors(1);
+        expect(half).toBeGreaterThan(none * 1.2);
+        expect(whole).toBeGreaterThan(half);
+    });
+
     it('leaves what lies under the sea', () => {
         const before = lumps(n), after = wear(before, 1, 3, { sea: 60 });
         let under = 0;
@@ -213,6 +231,37 @@ describe('a land that is worn, and laid by its water', () => {
         // Silt lies in the beds: lower ground than the rock on the crests.
         const mean = (values: Uint8Array): number => { let sum = 0, weight = 0; for (let j = 0; j < l.m; j++) for (let i = 0; i < l.m; i++) { const w = values[j * l.m + i]!; sum += w * l.heights[j * l.n + i]!; weight += w; } return sum / weight; };
         expect(mean(l.weights[1]!.values)).toBeLessThan(mean(l.weights[2]!.values) - 20);
+    });
+
+    it('makes rivers of its own beds when a stream is given no place to rise: the longest first, each running down into the next', () => {
+        const worn: LandStep[] = [...mountains, { op: 'wear', amount: 0.8, seed: 2 }];
+        const l = land([...worn, { op: 'stream', width: 6, wetter: 0.55, most: 5 }]);
+        const rivers = l.report.rivers;
+        expect(rivers.length).toBeGreaterThan(1);
+        expect(rivers.length).toBeLessThanOrEqual(5);
+        expect(rivers.map((r) => r.name)).toEqual(rivers.map((_, i) => `stream${i + 1}`));
+        expect(rivers[0]!.length).toBeGreaterThanOrEqual(Math.max(...rivers.map((r) => r.length)) * 0.6);
+        for (const river of rivers) {
+            expect(river.length).toBeGreaterThanOrEqual(6 * 20 * 0.8);
+            for (let k = 1; k < river.points.length; k++) expect(river.points[k]!.y).toBeLessThanOrEqual(river.points[k - 1]!.y + 1e-6);
+            // It ends where the water leaves the land, or on another of them.
+            const end = river.points[river.points.length - 1]!, edge = Math.max(Math.abs(end.x), Math.abs(end.z)) > 512 - 24;
+            const met = rivers.some((o) => o !== river && o.points.some((p) => Math.hypot(p.x - end.x, p.z - end.z) < 40));
+            expect(edge || met).toBe(true);
+            // More water lower down, and a wider river for it.
+            expect(river.points[river.points.length - 1]!.width).toBeGreaterThanOrEqual(river.points[0]!.width);
+        }
+        expect(l.report.warnings.filter((w) => /rises|banks the ground up/.test(w))).toEqual([]);
+        // The same land the same way, and a stream with a place to rise is still one stream from there.
+        expect(land([...worn, { op: 'stream', width: 6, wetter: 0.55, most: 5 }]).report.rivers).toEqual(rivers);
+        const one = land([...worn, { op: 'stream', from: [0, 0], width: 6 }]).report.rivers;
+        expect(one).toHaveLength(1);
+        // With no sea it runs off the edge of the land, at a height that is a number.
+        expect(Number.isFinite(one[0]!.points[one[0]!.points.length - 1]!.y)).toBe(true);
+        // Ground with no bed to find says so and is left alone.
+        const level = land([{ op: 'fill', height: 5 }, { op: 'stream', width: 6, wetter: 0.9 }]);
+        expect(level.report.rivers).toEqual([]);
+        expect(level.report.warnings.join(' ')).toMatch(/found no bed that gathers that much water/);
     });
 
     it('measures a hollow in the unit the source is written in', () => {

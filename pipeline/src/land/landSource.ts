@@ -88,13 +88,13 @@ export type LandStep = StepBase & (
     | { op: 'coast'; at?: Point2; radius?: number; outline?: readonly Point2[]; ragged?: number; beach: number; cliffs?: number; shelf?: readonly [number, number]; floor: number; seed?: number }
     | { op: 'smooth'; radius?: number; passes?: number }
     | { op: 'erode'; amount: number; seed?: number }
-    | { op: 'wear'; amount: number; repose?: number; silt?: number; seed?: number }
+    | { op: 'wear'; amount: number; repose?: number; silt?: number; floor?: number; seed?: number }
     | { op: 'valley'; path: readonly LinePoint[]; width: number; depth?: number; floor?: number; walls?: number; straight?: boolean; seed?: number }
     | { op: 'crater'; at: Point2; radius: number; depth: number; rim?: number }
     | { op: 'dunes'; height: number; length: number; heading?: number; seed?: number }
     | { op: 'talus'; angle: number; passes?: number }
     | { op: 'sculpt'; strokes: readonly SculptStroke[] }
-    | { op: 'stream'; name?: string; from: Point2; width: number; grow?: number; depth?: number; valley?: number; seed?: number }
+    | { op: 'stream'; name?: string; from?: Point2; wetter?: number; most?: number; width: number; grow?: number; depth?: number; valley?: number; seed?: number }
     | { op: 'image'; file: string; low: number; high: number; at?: Point2; size?: readonly [number, number]; blend?: 'set' | 'add' | 'max' | 'min' }
     | { op: 'clamp'; min?: number; max?: number }
 );
@@ -227,7 +227,7 @@ export interface LandSource {
 /** What each op does, in the words the tool's description gives. */
 export const LAND_OPS: Readonly<Record<LandOp, { fields: string; does: string }>> = {
     fill: { fields: 'height', does: 'sets the ground to one height: where a land starts' },
-    noise: { fields: 'amplitude, scale, octaves?, seed?, ridged?, warp?, worn?', does: 'adds rolling ground, hills `scale` across and `amplitude` high from trough to crest; `ridged` 0..1 turns hills to sharp crests, `warp` 0..1 bends them into winding shapes, `worn` 0..1 keeps the finer hills off the steep slopes, as on ground water has run over (another noise: the same seed gives other hills)' },
+    noise: { fields: 'amplitude, scale, octaves?, seed?, ridged?, warp?, worn?', does: 'adds rolling ground, hills `scale` across and `amplitude` high from trough to crest; `ridged` 0..1 turns hills to sharp crests, `warp` 0..1 bends them into winding shapes, `worn` 0..1 keeps the finer hills off the steep slopes (another noise: a seed gives other hills)' },
     hill: { fields: 'at, radius, height, flat?', does: 'adds one hill (or with a negative height a hollow), level over `flat` at its top' },
     ridge: { fields: 'path, height, width, peaks?, spurs?, seed?', does: 'raises a range along a line, `width` to each side, its crest broken into peaks (`peaks` 0..1) and its flanks into side ridges (`spurs` 0..1)' },
     plateau: { fields: 'at + radius | outline, height, edge, ragged?, ledges?, tilt?, seed?', does: 'sets a level top at `height` with a cliff `edge` wide round it; `ragged` world units bends the rim, `ledges` cuts the face into that many steps, `tilt` [per x, per z] slopes the top' },
@@ -240,13 +240,13 @@ export const LAND_OPS: Readonly<Record<LandOp, { fields: string; does: string }>
     coast: { fields: 'at + radius | outline, ragged?, beach, cliffs?, shelf?, floor, seed?', does: 'ends the land at a shore: inside it the last `beach` units run down to the sea (ground higher than `cliffs` above the sea stays as a cliff), outside a `shelf` [width, depth] of shallows and then the bed at `floor` below the sea' },
     smooth: { fields: 'radius?, passes?', does: 'rounds the ground off: every crease and corner narrower than `radius` world units is worn to a curve that wide (default three samples), `passes` times over. Painted and stylised country is round: run it after what cuts hard edges (plateau, terrace, river, road, pillars), wide over meadow and hills, and with a `where` (gentler than 40 degrees, say) to leave the cliffs their faces' },
     erode: { fields: 'amount, seed?', does: 'lets rain wear it: gullies down the slopes and silt in the hollows, 0..1' },
-    wear: { fields: 'amount, repose?, silt?, seed?', does: 'lets running water work on the whole land: lumps become valleys that branch with ridges between, sides at `repose` degrees (default 38), hollows silted level by `silt` (default 1); `amount` 0.3 scores the slopes, 1 cuts the trunk valleys the length of the land. Before rivers, roads and anything set by hand' },
+    wear: { fields: 'amount, repose?, silt?, floor?, seed?', does: 'running water wears the whole land into valleys that branch: sides at `repose` degrees (38), hollows silted by `silt` (1), river valleys floored by `floor` (0.5); `amount` 0.3 scores the slopes, 1 cuts deep. Before rivers and roads' },
     valley: { fields: 'path, width, depth?, floor?, walls?, seed?', does: 'cuts a dry valley or a canyon along [x, z, y?] points: a floor `floor` wide at the heights given (or `depth` under the ground as it lay), then walls rising `walls` per unit out; 3 and more is a slot canyon, 0.4 a broad dale' },
     crater: { fields: 'at, radius, depth, rim?', does: 'a bowl with a raised rim: a crater, a caldera on a hill, a sinkhole with rim 0' },
     dunes: { fields: 'height, length, heading?, seed?', does: 'lays dunes `length` from crest to crest, their gentle side to the wind from `heading` degrees and their steep side away' },
     talus: { fields: 'angle', does: 'brings ground steeper than `angle` degrees down to it: the top of a face is cut back and its foot filled, as rock that falls gathers below, so a wall becomes a scree slope a character can climb. With a `where` it tames one place and leaves the cliffs elsewhere' },
     sculpt: { fields: 'strokes', does: 'brush strokes where one particular place wants a hand: { brush: raise | lower | smooth | flatten | roughen, points: [[x, z], ...], radius, by?, height?, soft? } in order' },
-    stream: { fields: 'name?, from, width, grow?, depth?, valley?, seed?', does: 'lets water find its own way down from `from` to the sea, a lake or the edge, cutting its bed as a river does and widening by `grow` per unit run; where a hollow stops it, it cuts through. The reply gives the line it took' },
+    stream: { fields: 'name?, from?, wetter?, most?, width, grow?, depth?, valley?, seed?', does: 'lets water find its own way down from `from` to the sea, a lake or the edge, cutting its bed as a river does and widening by `grow` per unit run; where a hollow stops it, it cuts through. The reply gives the line it took. Without `from`: a river in every bed gathering water past `wetter` (0.7), the longest `most` (8); after `wear`' },
     image: { fields: 'file, low, high, at?, size?, blend?', does: 'lays a heightmap picture from the project over the land (or over `size` about `at`), black at `low` and white at `high`: set, add, max or min with what is there' },
     clamp: { fields: 'min?, max?', does: 'holds the ground between two heights' },
 };
