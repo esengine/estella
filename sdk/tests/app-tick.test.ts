@@ -382,6 +382,44 @@ describe('App.stepFrames()', () => {
         }
     });
 
+    // A mini-game host: the platform clock is the time of day and an animation frame's timestamp the time since
+    // launch. A cap set on the first frame's clock named a time the second clock never reaches (#257).
+    it.each([[1796638833476, 0], [0, 1796638833476]])('a capped loop keeps its frames when the platform clock (%i) and the animation frame clock (%i) start apart', async (platformOrigin, frameOrigin) => {
+        const realRaf = globalThis.requestAnimationFrame;
+        let pending: ((ts: number) => void) | null = null;
+        globalThis.requestAnimationFrame = ((fn: FrameRequestCallback) => {
+            pending = fn as unknown as (ts: number) => void;
+            return 1;
+        }) as unknown as typeof globalThis.requestAnimationFrame;
+        setPlatform({ now: () => platformOrigin + 1000 } as unknown as PlatformAdapter);
+        const app = App.new();
+        let frames = 0;
+        const deltas: number[] = [];
+        app.addSystemToSchedule(Schedule.Update, defineSystem([Res(Time)], (time) => { frames++; deltas.push(time.delta); }, { name: 'CountFrames' }));
+        const settle = async (): Promise<void> => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+        try {
+            app.setTargetFrameRate(60);
+            await app.run();
+            await settle();
+            expect(frames).toBe(1);
+            frames = 0; deltas.length = 0;
+            const VSYNC = 1000 / 60;
+            for (let i = 1; i <= 120; i++) {
+                const fire = pending!;
+                pending = null;
+                await fire(frameOrigin + 500 + i * VSYNC);
+                await settle();
+            }
+            expect(frames).toBeGreaterThanOrEqual(119);
+            expect(frames).toBeLessThanOrEqual(120);
+            // The frame where the clocks meet stands still or is clamped; every one after it is a vsync long.
+            for (const delta of deltas.slice(1)) expect(delta).toBeCloseTo(VSYNC / 1000, 4);
+        } finally {
+            app.quit();
+            globalThis.requestAnimationFrame = realRaf;
+        }
+    });
+
     it('keeps running on a host whose requestAnimationFrame refuses an async handler', async () => {
         // vivo's quick-game runtime: "requestAnimationFrame handler is not a function"
         // for anything whose tag is not [object Function] — and an async function's is not.

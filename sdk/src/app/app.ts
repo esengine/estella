@@ -1537,12 +1537,19 @@ export class App {
         // A cadence, not a minimum gap: a cap of two vsyncs measured frame to frame
         // loses to jitter half the time and waits a third (30 fps on 60 Hz ran at 24).
         if (this.targetFrameInterval_ > 0 && !paced) {
-            if (currentTime < this.nextCapFrameAt_ - CAP_JITTER_MS) {
+            const early = this.nextCapFrameAt_ - currentTime;
+            // The next frame is never due more than one interval ahead on one clock. Further than that, the clock is
+            // not the one the cadence was set on: the first frame runs off platformNow() and the rest off the
+            // animation frame's timestamp, and a mini-game host counts those from different moments (the time of
+            // day against the time since launch). Waiting for a time that clock never reaches held every frame
+            // after the first.
+            const otherClock = early > this.targetFrameInterval_ + CAP_JITTER_MS;
+            if (early > CAP_JITTER_MS && !otherClock) {
                 this.queueLoopFrame_();
                 return;
             }
-            // More than a frame behind (a stall, a hidden page): the cadence restarts here.
-            this.nextCapFrameAt_ = currentTime - this.nextCapFrameAt_ > this.targetFrameInterval_
+            // More than a frame behind (a stall, a hidden page), or on another clock: the cadence restarts here.
+            this.nextCapFrameAt_ = otherClock || -early > this.targetFrameInterval_
                 ? currentTime + this.targetFrameInterval_
                 : this.nextCapFrameAt_ + this.targetFrameInterval_;
         }
