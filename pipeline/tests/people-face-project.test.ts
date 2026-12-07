@@ -48,7 +48,7 @@ describe.skipIf(!folder)('skin from pictures', () => {
     };
 
     it('paints each side of the brow with what the picture has over it, and leaves what no picture saw', () => {
-        const made = projectSkin(base, rest, grey(100), [halves(0, [200, 40, 40], [40, 40, 200])], { region, mirror: 0, matchTone: false });
+        const made = projectSkin(base, rest, grey(100), [halves(0, [200, 40, 40], [40, 40, 200])], { region, mirror: 0, flatten: 0, matchTone: false });
         // The person's own left is at the picture's right.
         expect(colour(made, texelOf('browMidL'))).toEqual([40, 40, 200]);
         expect(colour(made, texelOf('browMidR'))).toEqual([200, 40, 40]);
@@ -61,12 +61,22 @@ describe.skipIf(!folder)('skin from pictures', () => {
     it('gives the side a picture did not see what it saw of the other, when asked', () => {
         const picture = halves(-60, [180, 150, 140], [180, 150, 140]);
         // Turned to its own right, the person's left cheek faces the camera and the right one faces away.
-        const alone = projectSkin(base, rest, grey(100), [picture], { region, mirror: 0, matchTone: false });
+        const alone = projectSkin(base, rest, grey(100), [picture], { region, mirror: 0, flatten: 0, matchTone: false });
         const far = alone.coverage[texelOf('cheekL')]! < alone.coverage[texelOf('cheekR')]! ? 'cheekL' : 'cheekR';
         expect(alone.coverage[texelOf(far)]).toBeLessThan(40);
-        const both = projectSkin(base, rest, grey(100), [picture], { region, matchTone: false });
+        const both = projectSkin(base, rest, grey(100), [picture], { region, flatten: 0, matchTone: false });
         expect(both.coverage[texelOf(far)]).toBeGreaterThan(200);
         for (const value of colour(both, texelOf(far)).map((c, k) => Math.abs(c - [180, 150, 140][k]!))) expect(value).toBeLessThanOrEqual(12);
+    });
+
+    it('takes a picture’s own light back out when asked: one side lit and one in shade come nearer each other', () => {
+        const picture = halves(0, [120, 90, 80], [220, 165, 147]);
+        const gap = (flatten: number): number => {
+            const made = projectSkin(base, rest, grey(100), [picture], { region, mirror: 0, flatten, matchTone: false });
+            return Math.abs(colour(made, texelOf('browMidL'))[0]! - colour(made, texelOf('browMidR'))[0]!);
+        };
+        expect(gap(0)).toBe(100);
+        expect(gap(1)).toBeLessThan(gap(0) * 0.7);
     });
 
     it('brings the rest of the body to the tone of the face it saw', () => {
@@ -86,10 +96,10 @@ describe.skipIf(!folder)('skin from pictures', () => {
             for (let k = 0; k < 3; k++) { x += rest[place[k]! * 3]! * place[3 + k]!; y += rest[place[k]! * 3 + 1]! * place[3 + k]!; }
             return [c.scale * x + c.offset[0], -c.scale * y + c.offset[1]];
         });
-        const made = projectSkin(base, rest, grey(100), [halves(0, [200, 40, 40], [200, 40, 40], { mesh })], { region, mirror: 0, matchTone: false });
+        const made = projectSkin(base, rest, grey(100), [halves(0, [200, 40, 40], [200, 40, 40], { mesh })], { region, mirror: 0, flatten: 0, matchTone: false });
         expect(made.coverage[texelOf('nasion')]).toBe(255);
         // The neck under the chin is in the picture, and is not the face.
-        const neck = projectSkin(base, rest, grey(100), [halves(0, [200, 40, 40], [200, 40, 40])], { region, mirror: 0, matchTone: false });
+        const neck = projectSkin(base, rest, grey(100), [halves(0, [200, 40, 40], [200, 40, 40])], { region, mirror: 0, flatten: 0, matchTone: false });
         let withMesh = 0, without = 0;
         for (let i = 0; i < SIZE * SIZE; i++) { if (made.coverage[i]! > 127) withMesh++; if (neck.coverage[i]! > 127) without++; }
         expect(withMesh).toBeGreaterThan(1000);

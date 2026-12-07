@@ -36,6 +36,12 @@ export interface SkinProjectOptions {
     strength?: number;
     /** A side no picture saw takes the other side's, at this share of a seen place's weight. Default 0.6; 0 leaves it as it was. */
     mirror?: number;
+    /**
+     * How much of a picture's own light is taken back out, 0..1: where the skin is lighter or darker over a broad patch than it is
+     * as a whole, it is brought toward the whole. Brows, lids and lips are too small to count as a patch. Default 0.5; 0 copies the
+     * picture as it is.
+     */
+    flatten?: number;
     /** The body outside what was seen is brought to the tone of the face that was. Default true. */
     matchTone?: boolean;
 }
@@ -80,7 +86,7 @@ export function projectSkin(base: BaseMesh, positions: Float32Array, under: { si
     if (pictures.length === 0) throw new Error('painting skin from pictures needs at least one picture');
     if (options.region.length === 0) throw new Error('`region` names no vertex to paint');
     pictures.forEach((p, i) => { if (p.rgba.length !== p.width * p.height * 4) throw new Error(`picture ${i} is ${p.width}x${p.height} and has ${p.rgba.length} bytes, not ${p.width * p.height * 4}`); });
-    const strength = options.strength ?? 1, mirror = options.mirror ?? 0.6;
+    const strength = options.strength ?? 1, mirror = options.mirror ?? 0.6, flatten = options.flatten ?? 0.5;
     const count = positions.length / 3;
     const inRegion = new Uint8Array(count);
     for (const v of options.region) { if (!(v >= 0 && v < count)) throw new Error(`the template has no vertex ${v}`); inRegion[v] = 1; }
@@ -167,6 +173,8 @@ export function projectSkin(base: BaseMesh, positions: Float32Array, under: { si
 
     // Each texel of the head: what was seen there, and how surely.
     const got = new Float32Array(size * size * 3), sure = new Float32Array(size * size);
+    // The same, as the other side of the face was seen: kept apart until the two can be weighed against the skin's own tone.
+    const other = mirror > 0 ? new Float32Array(size * size * 3) : null, otherSure = mirror > 0 ? new Float32Array(size * size) : null;
     const done = new Uint8Array(size * size);
     const sum = new Float64Array(3);
     for (let t = 0; t < triangles.length; t += 3) {
@@ -190,11 +198,63 @@ export function projectSkin(base: BaseMesh, positions: Float32Array, under: { si
                 const at = (k: number, from: Float32Array): number => w0 * from[p[0]! + k]! + w1 * from[p[1]! + k]! + w2 * from[p[2]! + k]!;
                 const [px, py, pz, nx, ny, nz] = [at(0, positions), at(1, positions), at(2, positions), at(0, normals), at(1, normals), at(2, normals)];
                 sum.fill(0);
-                let weight = look(px, py, pz, nx, ny, nz, 1, sum);
-                if (mirror > 0) weight += look(-px, py, pz, -nx, ny, nz, mirror, sum);
+                const weight = look(px, py, pz, nx, ny, nz, 1, sum);
                 sure[texel] = weight;
                 if (weight > 0) for (let k = 0; k < 3; k++) got[texel * 3 + k] = sum[k]! / weight;
+                if (other && otherSure) {
+                    sum.fill(0);
+                    const across = look(-px, py, pz, -nx, ny, nz, mirror, sum);
+                    otherSure[texel] = across;
+                    if (across > 0) for (let k = 0; k < 3; k++) other[texel * 3 + k] = sum[k]! / across;
+                }
                 if (within) done[texel] = 1;
+            }
+        }
+    }
+
+    // The skin's own tone in the pictures: the middle value of what was seen well.
+    const middle = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
+    const skin = [0, 1, 2].map((k) => { const values: number[] = []; for (let i = 0; i < size * size; i += 7) if (sure[i]! > 0.7) values.push(got[i * 3 + k]!); return middle(values); });
+    if (other && otherSure) {
+        // The two sides, each by how well it was seen. Choosing one over the other where they differ was tried and is worse: the
+        // sides of a face are lit differently in any picture, so a rule that drops the odd one drops the lips and leaves edges.
+        for (let i = 0; i < size * size; i++) {
+            const a = sure[i]!, b = otherSure[i]!;
+            if (b <= 0) continue;
+            for (let k = 0; k < 3; k++) got[i * 3 + k] = (got[i * 3 + k]! * a + other[i * 3 + k]! * b) / (a + b);
+            sure[i] = a + b;
+        }
+    }
+
+    if (flatten > 0) {
+        // How light the skin is over a broad patch round each texel, against how light it is as a whole: a picture's own light and
+        // shade, which the body's own light will put back where this body has them.
+        const light = (i: number): number => 0.3 * got[i * 3]! + 0.59 * got[i * 3 + 1]! + 0.11 * got[i * 3 + 2]!;
+        const whole = 0.3 * skin[0]! + 0.59 * skin[1]! + 0.11 * skin[2]!;
+        const sumOf = new Float32Array(size * size), countOf = new Float32Array(size * size), line = new Float32Array(size * 2);
+        for (let i = 0; i < size * size; i++) if (sure[i]! > 0) { const w = Math.min(1, sure[i]!); sumOf[i] = light(i) * w; countOf[i] = w; }
+        const reach = Math.max(1, Math.round(size * 0.02));
+        for (const field of [sumOf, countOf]) {
+            for (let pass = 0; pass < 4; pass++) {
+                const step = pass % 2 === 0 ? 1 : size;
+                for (let row = 0; row < size; row++) {
+                    const first = pass % 2 === 0 ? row * size : row;
+                    let run = 0;
+                    for (let i = -reach; i <= reach; i++) run += field[first + Math.min(size - 1, Math.max(0, i)) * step]!;
+                    for (let i = 0; i < size; i++) {
+                        line[i] = run / (reach * 2 + 1);
+                        run += field[first + Math.min(size - 1, i + reach + 1) * step]! - field[first + Math.max(0, i - reach) * step]!;
+                    }
+                    for (let i = 0; i < size; i++) field[first + i * step] = line[i]!;
+                }
+            }
+        }
+        if (whole > 0) {
+            for (let i = 0; i < size * size; i++) {
+                if (sure[i]! <= 0 || countOf[i]! < 1e-3) continue;
+                // Less where little round the texel was seen: a patch measured from a few texels at the edge of what was seen is no patch.
+                const gain = 1 + (Math.min(1.6, Math.max(0.6, (whole / Math.max(1, sumOf[i]! / countOf[i]!)) ** flatten)) - 1) * Math.min(1, countOf[i]! * 2);
+                for (let k = 0; k < 3; k++) got[i * 3 + k] = Math.min(255, got[i * 3 + k]! * gain);
             }
         }
     }
@@ -232,7 +292,6 @@ export function projectSkin(base: BaseMesh, positions: Float32Array, under: { si
             if (sure[i]! < 0.7) continue;
             for (let k = 0; k < 3; k++) { saw[k]!.push(got[i * 3 + k]!); was[k]!.push(under.rgba[i * 4 + k]!); }
         }
-        const middle = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
         for (let k = 0; k < 3; k++) { const [a, b] = [middle(saw[k]!), middle(was[k]!)]; if (a > 0 && b > 0) tone[k] = a / b; }
     }
     // Where what was seen stops, it stops over a width and not at a line: a texel counts in full only with everything round it seen,
