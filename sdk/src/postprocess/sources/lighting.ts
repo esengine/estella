@@ -2159,8 +2159,8 @@ void main() {
     /**
      * SSAO, passes 2 and 3: a separable blur that will not cross a depth edge,
      * or a contact shadow ends up on the wall behind. Each tap is weighted by
-     * its gap ALONG THE VIEW RAY in world units against the pixel's own scale,
-     * so one constant holds near and far where a raw depth compare would not.
+     * its gap ALONG THE VIEW RAY from the pixel's plane carried to the tap
+     * (`depthSlope`), in world units against the pixel's own scale.
      */
     createSsaoBlur(axis: 0 | 1): ShaderHandle {
         const step = axis === 0 ? 'ivec2(1, 0)' : 'ivec2(0, 1)';
@@ -2199,6 +2199,7 @@ void main() {
     float worldPerTexel = max(length(worldFromDepth(cuv + vec2(1.0 / float(dsize.x), 0.0), d) - P), 1e-6);
     float tol = worldPerTexel * SLOPE * max(1.0, float(dsize.x) / (2.0 * float(hsize.x)));
     float perDepth = worldPerDepth(cuv, d, P);
+    float slope = depthSlope(dc, ${step}, dsize, d, tol / perDepth);
 
     float sum = 0.0;
     float wsum = 0.0;
@@ -2213,8 +2214,10 @@ void main() {
         float dj = depthAt(dt, dsize);
         // Off the far plane there is no surface to agree with; the Gaussian
         // alone would let the sky pull the edge of a silhouette toward white.
+        ivec2 away = (dt - dc) * ${step};
+        float onPlane = d + slope * float(away.x + away.y);
         float w = dj >= 1.0 ? 0.0
-                            : g * (1.0 - clamp(abs(dj - d) * perDepth / tol, 0.0, 1.0));
+                            : g * (1.0 - clamp(abs(dj - onPlane) * perDepth / tol, 0.0, 1.0));
         sum += texelFetch(u_texture, t, 0).r * w;
         wsum += w;
     }
@@ -2272,6 +2275,7 @@ void main() {
     ivec2 hsize = textureSize(u_texture, 0);
     float tol = worldPerTexel * SLOPE * max(1.0, float(dsize.x) / (2.0 * float(hsize.x)));
     float perDepth = worldPerDepth(cuv, d, P);
+    vec2 slope = vec2(depthSlope(dc, ivec2(1, 0), dsize, d, tol / perDepth), depthSlope(dc, ivec2(0, 1), dsize, d, tol / perDepth));
 
     // The four half-resolution texels this pixel falls between, in SCREEN texel
     // space so the bilinear weights mean the same on both backends.
@@ -2289,8 +2293,9 @@ void main() {
 
         ivec2 dt = aoDepthTexel(uv, dsize);
         float dj = depthAt(dt, dsize);
+        float onPlane = d + dot(slope, vec2(dt - dc));
         float w = dj >= 1.0 ? 0.0
-                            : bw * (1.0 - clamp(abs(dj - d) * perDepth / tol, 0.0, 1.0));
+                            : bw * (1.0 - clamp(abs(dj - onPlane) * perDepth / tol, 0.0, 1.0));
         sum += texelFetch(u_texture, t, 0).r * w;
         wsum += w;
     }

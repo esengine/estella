@@ -54,6 +54,15 @@ float worldPerDepth(vec2 uv, float d, vec3 P) {
 // that tie identically when drawing the gather and when reconstructing its taps.
 export const AO_GRID_GLSL = `ivec2 aoDepthTexel(vec2 uv, ivec2 size) {
     return screenTexel(uv + vec2(2e-7), size);
+}
+/// The window depth's change per texel along an axis on texel c's surface (the step to the nearer neighbour). Depth is linear over the
+/// screen along a plane, so a tap n texels on is compared with d + slope * n: held to d, a blur over a floor seen at a glance runs one
+/// way only. A strand a texel wide has no plane (both steps leave it, past the limit and not in line): 0, and its taps are held to d.
+float depthSlope(ivec2 c, ivec2 axis, ivec2 size, float d, float limit) {
+    float ahead = depthAt(c + axis, size) - d;
+    float behind = d - depthAt(c - axis, size);
+    float nearer = abs(ahead) < abs(behind) ? ahead : behind;
+    return abs(nearer) > limit && abs(ahead - behind) > limit ? 0.0 : nearer;
 }`;
 
 /**
