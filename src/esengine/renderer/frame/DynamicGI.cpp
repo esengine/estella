@@ -216,6 +216,7 @@ fn unpackColour(w : u32) -> vec3f {
     return vec3f(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
 }
 
+)WGSL" R"WGSL(
 // What the cards of one instance say a ray brings back from the surface it hit at point, travelling along dir: the cards nearest it,
 // blended by how squarely the ray meets each, from the pixel whose surface is within the tolerance of the point. w is how far that pixel is (and
 // the tolerance more where the point is beside the face, not on it), or -1 when no card of the instance holds the point.
