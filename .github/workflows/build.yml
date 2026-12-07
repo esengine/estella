@@ -1014,8 +1014,21 @@ jobs:
       - name: Fetch Dawn + QuickJS + SDL at their pinned commits
         run: node build-tools/cli.js native --fetch-deps
 
+      # The host is 1070 compiles, 11.5 minutes from nothing on every push, and four pushes in five change no C++:
+      # with the objects kept, those compile the SDK bundle's one file and link. A key of its own, as the
+      # Emscripten jobs have, so no job restores another's objects. One generation is sized by the first run's
+      # statistics, which the action prints when the job ends.
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.23
+        with:
+          key: native-linux
+          max-size: 2G
+
       - name: Build the Linux host and its runtime template
         run: node build-tools/cli.js native --target linux
+        env:
+          # The compiler is the runner image's clang: by content, so a new image with the same clang still hits.
+          CCACHE_COMPILERCHECK: content
 
       - name: Run native renderer regressions
         run: |

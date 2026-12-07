@@ -7,6 +7,14 @@
 cmake_minimum_required(VERSION 3.22)
 project(estella_native_host C CXX)
 
+# The compiler cache the web build uses (cmake/CompilerCache.cmake), before any target is made: a target takes its
+# launcher when it is created. A host build compiles some thousand files, and more than half are Jolt, PhysX, Spine,
+# Yoga and Box2D, which a change to the engine does not touch. Xcode runs the compiler itself and takes no launcher.
+# Not under MSVC yet: its debug information goes to a file the objects share, which a cache has to be told about.
+if(NOT CMAKE_GENERATOR STREQUAL "Xcode" AND NOT MSVC)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/CompilerCache.cmake")
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # The C dependencies (QuickJS-ng, Box2D) use C11 atomics. Clang and GCC default
